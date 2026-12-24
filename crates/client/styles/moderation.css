@@ -140,6 +140,15 @@
   flex: 1 1 160px;
   min-width: 0;
 }
+/* An appeal: the player, the message and their answer, one over the other,
+   and the buttons under them. */
+.mod-appeal .mod-about {
+  flex-basis: 100%;
+}
+.mod-appeal .mod-acts {
+  margin-left: auto;
+  justify-content: flex-end;
+}
 .mod-more {
   display: grid;
   margin-top: var(--s2);

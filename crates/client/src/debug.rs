@@ -46,8 +46,8 @@
 //!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
 //!   `blocked=<name>` act as if the server had confirmed a mute or block,
 //!   `hidden=<name>` as if it hid them for a reason this tab never saw,
-//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed|not-muted`
-//!   shows that notice (for a minute), `longname` names a 16-character player
+//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed|not-muted|
+//!   lifted` shows that notice (for a minute), `longname` names a 16-character player
 //!   in it and on the card, and `chat=closed` collapses the chat first
 //!   (`chat=open` and `menu=` open it, on a phone too). Client-side only:
 //!   the server never hears of these guests, so acting on them goes
@@ -56,7 +56,12 @@
 //!   made-up ban, with the longest message, or before `/me` said why. No
 //!   server needed. `?sanction=mute|why|back|back-open`: in the plaza, the
 //!   closed chat field, its "See why" window, and a banned guest's account
-//!   button and window.
+//!   button and window. With `ban` or `why`, `&appeal=` (M9 Task 14) shows the
+//!   appeal of it: `form`, `empty` and `long` (what the form says of a text it
+//!   does not send), `sending`, the refusals `ended`, `gone`, `signed-out`,
+//!   `busy`, `offline`, `broken` and `refused`, and how it stands: `sent-now`,
+//!   `already`, `sent`, `kept` and `lifted`. What is pressed goes to the real
+//!   server.
 //! - `?moderation=queue|empty|failed|report|gone|gone-form|ban|mute|offline|
 //!   confirm|decided|ended|entry` (M9 Task 11): the moderation panel with
 //!   made-up reports (30 in the queue, a report, one of a deleted account and
@@ -84,13 +89,24 @@
 //!   `hold-already`. A release: `release`, `release-gone`, `release-deletes`,
 //!   `release-deletes-decided`, `release-done`, `release-no-key`,
 //!   `release-cannot-open`, `release-offline` and `release-already`.
+//!   The appeals (M9 Task 14), also only as an owner. The list: `appeals`,
+//!   `appeals-loading`, `appeals-empty`, `appeals-failed`, `appeals-stale`,
+//!   `appeals-more` (a full page), `appeals-more-loading` and
+//!   `appeals-more-failed`. The report of one: `appeal-report`,
+//!   `appeal-report-gone` and `appeal-report-failed`. The confirmations:
+//!   `appeal-keep`, `appeal-lift` and `appeal-offline`; and after them:
+//!   `appeal-kept`, `appeal-lifted`, `appeal-decided` (by someone else) and
+//!   `appeal-ended`.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
 //!   button (login "lia-dev"). `tab=look`, `tab=safety` or `tab=data` opens
 //!   it on that tab, `blocks=empty` shows the empty lists,
 //!   `delete=confirm` the delete window with its box not ticked and
-//!   `delete=checked` with it ticked. The legal pages need no demo: add
+//!   `delete=checked` with it ticked. `reports=` (M9 Task 14) opens "My
+//!   reports": `list`, `loading`, `empty`, `failed` or `banned`; with
+//!   `reports=news` the profile stays, with the mark on its entry and on the
+//!   HUD button. The legal pages need no demo: add
 //!   `#privacy` or `#terms` to any address. The entry screen after
 //!   signing out is `?left=signed_out` (or `deleted`), as a real sign out
 //!   reloads to. Undo, sign out and delete still call the server.
@@ -196,9 +212,9 @@ use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::moderation::{
-    Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction, ModeratorView, OwnSanction,
-    ReportDetail, ReportPlace, ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind,
-    SanctionLength, SanctionView,
+    AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction,
+    ModeratorView, OwnAppeal, OwnReport, OwnSanction, ReportDetail, ReportOutcome, ReportPlace,
+    ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionLength, SanctionView,
 };
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
@@ -211,8 +227,10 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow};
+use crate::appeal::Appeals;
 use crate::masters::{IslandMaster, Marker};
 use crate::moderation::{Action, Ask, Desk, ModError, Step, Tab};
+use crate::my_reports::MyReports;
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -343,10 +361,13 @@ pub fn stays_connecting(query: &str) -> bool {
     param(query, "start") == Some("connecting")
 }
 
+/// The number of the sanction of `?sanction=`.
+const DEMO_SANCTION: i64 = 1;
+
 /// A made-up sanction for `?sanction=`, five days long.
 fn made_up_sanction(kind: SanctionKind, message: &str, now: u64) -> OwnSanction {
     OwnSanction {
-        id: 1,
+        id: DEMO_SANCTION,
         kind,
         rule: ReportCategory::Harassment,
         message: message.to_string(),
@@ -392,6 +413,119 @@ pub fn sanction_demo(query: &str, now: u64) -> Option<SanctionDemo> {
     }
 }
 
+/// `&appeal=`, with `?sanction=`: the player's appeal of it, taken to the
+/// state asked for by the same steps as in the game.
+pub fn appeal_demo(query: &str, now: u64) -> Option<Appeals> {
+    const HOUR: u64 = 60 * 60;
+    let word = param(query, "appeal")?;
+    let mut appeals = Appeals::default();
+    let told = |outcome| {
+        vec![OwnAppeal {
+            sanction: DEMO_SANCTION,
+            kind: SanctionKind::Ban,
+            sent_at: now - 2 * HOUR,
+            outcome,
+        }]
+    };
+    let from_me = match word {
+        "sent" => told(None),
+        "kept" => told(Some(AppealOutcome::Kept)),
+        "lifted" => told(Some(AppealOutcome::Lifted)),
+        _ => Vec::new(),
+    };
+    appeals.signed_in(ACCOUNT_LOGIN, from_me);
+    if matches!(word, "sent" | "kept" | "lifted") {
+        return Some(appeals);
+    }
+    appeals.open(DEMO_SANCTION);
+    match word {
+        "form" => return Some(appeals),
+        "empty" => {}
+        "long" => appeals.write("Foi uma piada entre amigos. ".repeat(20)),
+        _ => appeals.write("Foi uma piada entre amigos, e eu já pedi desculpas.".to_string()),
+    }
+    let sent = appeals.send();
+    let answer = match word {
+        "empty" | "long" | "sending" => return Some(appeals),
+        "sent-now" => Ok(()),
+        "already" => Err(ModError::AlreadyAppealed),
+        "ended" => Err(ModError::NotActive),
+        "gone" => Err(ModError::NotFound),
+        "signed-out" => Err(ModError::SignedOut),
+        "busy" => Err(ModError::Busy),
+        "offline" => Err(ModError::Offline),
+        "broken" => Err(ModError::Broken),
+        "refused" => Err(ModError::Refused),
+        _ => return None,
+    };
+    let (n, _) = sent?;
+    appeals.came(n, answer);
+    Some(appeals)
+}
+
+/// `&reports=`, with `?social&account`: the player's reports. `news` leaves
+/// the profile open, with the mark on its entry.
+pub fn reports_demo(query: &str, now: u64) -> Option<MyReports> {
+    let word = param(query, "reports")?;
+    let mut mine = MyReports::default();
+    let read = mine.ask_news();
+    mine.news_came(ACCOUNT_LOGIN, read, 2);
+    if word == "news" {
+        return Some(mine);
+    }
+    let n = mine.open();
+    let answer = match word {
+        "loading" => return Some(mine),
+        "list" => Ok(made_up_own_reports(now)),
+        "empty" => Ok(Vec::new()),
+        "failed" => Err(ModError::Offline),
+        "banned" => Err(ModError::Banned),
+        _ => return None,
+    };
+    if mine.came(n, answer).is_some() {
+        mine.seen(n, true);
+    }
+    Some(mine)
+}
+
+/// Each way a report can stand, with a long text and with none, and enough
+/// of them to scroll.
+fn made_up_own_reports(now: u64) -> Vec<OwnReport> {
+    const DAY: u64 = 24 * 60 * 60;
+    let outcomes = [
+        ReportOutcome::Open,
+        ReportOutcome::Acted,
+        ReportOutcome::NotActed,
+    ];
+    // Book ch. 13 (iterators): `cycle` starts the three again when they end,
+    // and `zip` stops with the days.
+    (0_i64..9)
+        .zip(outcomes.into_iter().cycle())
+        .map(|(day, outcome)| OwnReport {
+            id: 60 - day,
+            reported_at: now - day.unsigned_abs() * DAY - 2 * 60 * 60,
+            place: if day == 2 {
+                ReportPlace::Other
+            } else {
+                ReportPlace::Room {
+                    name: RoomName {
+                        key: RoomKind::Plaza,
+                        n: 1,
+                        lang: Lang::Pt,
+                        place: None,
+                    },
+                }
+            },
+            details: match day {
+                0 => Some("Já é a terceira vez hoje. <b>Olhem</b>".to_string()),
+                1 => Some("kkkk".repeat(60)),
+                _ => None,
+            },
+            outcome,
+        })
+        .collect()
+}
+
 /// What `?moderation=` shows: the panel as `desk`, or without one the
 /// account menu.
 pub struct ModerationDemo {
@@ -430,6 +564,10 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
     }
     if word.starts_with("team") {
         team_demo(&mut desk, word, role, now)?;
+        return done(Some(desk));
+    }
+    if word.starts_with("appeal") {
+        appeals_demo(&mut desk, word, role, now)?;
         return done(Some(desk));
     }
     if word.starts_with("held") || word.starts_with("release") {
@@ -535,6 +673,124 @@ fn history_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()>
     }
     desk.history_came(page.n, Ok(rows));
     Some(())
+}
+
+/// The same for the appeals that wait, which only an owner sees.
+fn appeals_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let Ask::Appeals(page) = desk.open_tab(Tab::Appeals, Some(role))? else {
+        return None;
+    };
+    let rows = if word.starts_with("appeals-more") {
+        full_appeals_page(now)
+    } else {
+        made_up_appeals(now)
+    };
+    let answer = match word {
+        "appeals-loading" => return Some(()),
+        "appeals-empty" => Ok(Vec::new()),
+        "appeals-failed" => Err(ModError::Offline),
+        _ => Ok(rows.clone()),
+    };
+    desk.appeals_came(page.n, answer);
+    let id = rows[0].id;
+    let outcome = match word {
+        "appeals" | "appeals-empty" | "appeals-failed" | "appeals-more" => return Some(()),
+        "appeals-stale" => {
+            let page = desk.refresh_appeals()?;
+            desk.appeals_came(page.n, Err(ModError::Offline));
+            return Some(());
+        }
+        "appeals-more-loading" | "appeals-more-failed" => {
+            let page = desk.more_appeals()?;
+            if word == "appeals-more-failed" {
+                desk.appeals_came(page.n, Err(ModError::Offline));
+            }
+            return Some(());
+        }
+        "appeal-report" | "appeal-report-gone" | "appeal-report-failed" => {
+            let ask = desk.open_appeal_report(id)?;
+            let answer = match word {
+                "appeal-report" => Ok(made_up_report(now)),
+                "appeal-report-gone" => Err(ModError::NotFound),
+                _ => Err(ModError::Offline),
+            };
+            if let Some(Ask::Appeals(page)) = desk.report_came(ask.n, answer) {
+                desk.appeals_came(page.n, Ok(rows));
+            }
+            return Some(());
+        }
+        "appeal-lift" | "appeal-lifted" => AppealOutcome::Lifted,
+        "appeal-keep" | "appeal-kept" | "appeal-offline" | "appeal-decided" | "appeal-ended" => {
+            AppealOutcome::Kept
+        }
+        _ => return None,
+    };
+    desk.ask_appeal(id, outcome, now);
+    let answer = match word {
+        "appeal-keep" | "appeal-lift" => return Some(()),
+        "appeal-offline" => Err(ModError::Offline),
+        "appeal-decided" => Err(ModError::AlreadyDecided),
+        "appeal-ended" => Err(ModError::NotActive),
+        _ => Ok(()),
+    };
+    let sent = desk.decide_appeal()?;
+    let page = desk.appeal_decided(sent.n, answer)?;
+    let mut rows = rows;
+    if answer != Err(ModError::Offline) {
+        rows.retain(|row| row.id != id);
+    }
+    desk.appeals_came(page.n, Ok(rows));
+    Some(())
+}
+
+/// Three appeals: of a ban with its report, of a mute without one, and one
+/// with every text as long as it can be.
+fn made_up_appeals(now: u64) -> Vec<AppealEntry> {
+    const DAY: u64 = 24 * 60 * 60;
+    let appeal = |id: i64, name: &str, text: &str, kind| AppealEntry {
+        id,
+        name: name.to_string(),
+        sent_at: now - 3 * 60 * 60,
+        text: text.to_string(),
+        sanction: SanctionView {
+            id,
+            kind,
+            rule: ReportCategory::Harassment,
+            starts_at: now - DAY,
+            ends_at: now + 6 * DAY,
+            lifted_at: None,
+        },
+        message: SANCTION_TEXT.to_string(),
+        report_id: None,
+    };
+    let mut rows = vec![
+        appeal(
+            3,
+            "Ana",
+            "Foi uma piada entre amigos. <b>Podem ver</b> a conversa toda?",
+            SanctionKind::Ban,
+        ),
+        appeal(5, "Caio", "Não fui eu.", SanctionKind::ChatMute),
+        appeal(
+            8,
+            "WWWWWWWWWWWWWWWW",
+            &"Peço que olhem de novo. ".repeat(20),
+            SanctionKind::Ban,
+        ),
+    ];
+    rows[0].report_id = Some(DEMO_REPORT);
+    rows
+}
+
+/// A full page, so that "Load more" shows.
+fn full_appeals_page(now: u64) -> Vec<AppealEntry> {
+    let rows = made_up_appeals(now);
+    // Book ch. 13 (iterators): the three again and again, each with an id of
+    // its own.
+    (0..30)
+        .zip(rows.iter().cycle())
+        .map(|(id, row)| AppealEntry { id, ..row.clone() })
+        .collect()
 }
 
 /// The same for the moderators, which only an owner sees.
@@ -3144,6 +3400,24 @@ mod tests {
             ("release-cannot-open", Step::Report),
             ("release-offline", Step::Report),
             ("release-already", Step::Held),
+            ("appeals", Step::Appeals),
+            ("appeals-loading", Step::Appeals),
+            ("appeals-empty", Step::Appeals),
+            ("appeals-failed", Step::Appeals),
+            ("appeals-stale", Step::Appeals),
+            ("appeals-more", Step::Appeals),
+            ("appeals-more-loading", Step::Appeals),
+            ("appeals-more-failed", Step::Appeals),
+            ("appeal-report", Step::Report),
+            ("appeal-report-gone", Step::Appeals),
+            ("appeal-report-failed", Step::Report),
+            ("appeal-keep", Step::Appeal),
+            ("appeal-lift", Step::Appeal),
+            ("appeal-offline", Step::Appeal),
+            ("appeal-kept", Step::Appeals),
+            ("appeal-lifted", Step::Appeals),
+            ("appeal-decided", Step::Appeals),
+            ("appeal-ended", Step::Appeals),
         ] {
             assert_eq!(step(word), Some(window), "{word}");
         }
@@ -3155,10 +3429,11 @@ mod tests {
             "held-other",
             "hold-other",
             "release-other",
+            "appeal-other",
         ] {
             assert_eq!(step(word), None, "{word}");
         }
-        for word in ["team", "held", "held-report", "hold", "release"] {
+        for word in ["team", "held", "held-report", "hold", "release", "appeals"] {
             let query = format!("?moderation={word}&role=moderator");
             assert!(
                 moderation_demo(&query, now).is_none(),
@@ -3182,6 +3457,82 @@ mod tests {
             ids.len() == 30 && ids[0] == 41 && ids[1] == DEMO_REPORT,
             "{ids:?}"
         );
+    }
+
+    #[test]
+    fn appeal_demos_reach_their_state() {
+        use crate::appeal::Status;
+
+        let now = 1_797_000_000;
+        let demo = |word: &str| appeal_demo(&format!("?sanction=ban&appeal={word}"), now);
+        for word in ["form", "sending"] {
+            let appeals = demo(word).unwrap();
+            assert!(appeals.is_open(DEMO_SANCTION), "{word}");
+            assert_eq!(appeals.error(), None, "{word}");
+            assert_eq!(appeals.is_sending(), word == "sending");
+        }
+        // Each of these leaves the form open, with a reason of its own.
+        let mut errors: Vec<_> = [
+            "empty",
+            "long",
+            "ended",
+            "gone",
+            "signed-out",
+            "busy",
+            "offline",
+            "broken",
+            "refused",
+        ]
+        .into_iter()
+        .map(|word| {
+            let appeals = demo(word).unwrap();
+            assert!(appeals.is_open(DEMO_SANCTION), "{word}");
+            appeals.error().expect(word)
+        })
+        .collect();
+        errors.sort();
+        errors.dedup();
+        assert_eq!(errors.len(), 9);
+        for (word, status) in [
+            ("sent", Status::Sent(now - 2 * 60 * 60)),
+            ("sent-now", Status::SentNow),
+            ("already", Status::Already),
+            ("kept", Status::Kept),
+            ("lifted", Status::Lifted),
+        ] {
+            let appeals = demo(word).unwrap();
+            assert_eq!(appeals.status(DEMO_SANCTION), Some(status), "{word}");
+            assert!(!appeals.is_open(DEMO_SANCTION), "{word}");
+        }
+        assert!(demo("other").is_none());
+        assert!(appeal_demo("?sanction=ban", now).is_none());
+    }
+
+    #[test]
+    fn report_demos_reach_their_state() {
+        use crate::my_reports::Rows;
+
+        let now = 1_797_000_000;
+        let demo = |word: &str| reports_demo(&format!("?social&account&reports={word}"), now);
+        let news = demo("news").unwrap();
+        assert!(!news.is_open() && news.news() == 2);
+        for (word, news) in [
+            ("loading", 2),
+            ("list", 0),
+            ("empty", 2),
+            ("failed", 2),
+            ("banned", 2),
+        ] {
+            let mine = demo(word).unwrap();
+            assert!(mine.is_open(), "{word}");
+            assert_eq!(mine.news(), news, "{word}");
+        }
+        assert!(matches!(demo("list").unwrap().rows(), Rows::Loaded(rows) if rows.len() == 9));
+        assert!(demo("other").is_none());
+        // `report=` is another parameter, and `reports=` does not open it.
+        assert!(reports_demo("?social&account&report=player", now).is_none());
+        let social = Social::from_query("?social&account&reports=list").unwrap();
+        assert_eq!(social.report, None);
     }
 
     #[test]

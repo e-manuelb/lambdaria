@@ -902,6 +902,7 @@ mod-error-broken = O servidor falhou.
 mod-tab-queue = Fila
 mod-tab-history = Histórico
 mod-tab-team = Moderadores
+mod-tab-appeals = Recursos
 # The history: a line is who did it, then one of the `mod-kind-` texts.
 mod-history-intro = Você vê tudo o que a moderação fez.
 mod-history-own = Você vê o que você fez.
@@ -1010,6 +1011,64 @@ mod-team-remove-title = Remover { $name }?
 mod-team-remove-lead = O acesso à moderação acaba na hora.
 mod-team-removed = { $name } não faz mais parte da moderação.
 mod-team-gone = Essa pessoa já não fazia parte da moderação.
+# The appeals that wait (M9 Task 14), for the owner.
+mod-appeals-intro = Só você decide recursos.
+mod-appeals-empty = Nenhum recurso esperando.
+mod-appeals-back = Voltar aos recursos
+mod-appeal-sent = Recurso enviado em { $date }
+mod-appeal-text = O que a pessoa escreveu
+mod-appeal-report = Ver a denúncia
+mod-appeal-keep = Manter
+mod-appeal-lift = Retirar punição
+mod-appeal-keep-title = Manter a punição?
+mod-appeal-keep-lead = A punição de { $name } continua como está.
+mod-appeal-final = O recurso termina aqui: a pessoa não pode recorrer de novo.
+# How it went.
+mod-appeal-kept-done = Recurso decidido: a punição continua.
+mod-appeal-lifted-done = Recurso decidido: a punição foi retirada.
+mod-appeal-already = Este recurso já foi decidido. A lista foi atualizada.
+mod-appeal-already-maybe-you = Este recurso já está decidido. Talvez a sua primeira tentativa tenha funcionado.
+mod-appeal-ended = A punição terminou antes da decisão. Não há mais o que decidir.
+mod-appeal-gone = Este recurso não existe mais. A conta pode ter sido excluída.
+mod-appeal-own = Este recurso é seu. Só outra pessoa que administra o jogo pode decidir.
+mod-appeal-report-gone = A denúncia deste recurso não existe mais.
+# A player's own appeal, on the ban screen and in "See why".
+sanction-appeal = Recorrer
+sanction-lifted = Sua punição foi retirada.
+appeal-title = Recorrer da decisão
+appeal-lead = Conte por que a decisão deve mudar. Você pode recorrer uma vez.
+appeal-hint = Seu recurso
+appeal-send = Enviar recurso
+appeal-sent = Recurso enviado em { sanction-date }. Aguarde a resposta.
+# Sent just now: the server has not told the date yet.
+appeal-sent-now = Recurso enviado. Aguarde a resposta.
+appeal-kept = Recurso analisado: a decisão foi mantida.
+appeal-lifted = Recurso analisado: a punição foi retirada.
+# Why an appeal was not sent. What was written stays in the field.
+appeal-error-empty = Escreva o recurso antes de enviar.
+appeal-error-long = O recurso passou de { $max } caracteres. Encurte o texto.
+appeal-error-already = Você já recorreu desta decisão.
+appeal-error-ended = Esta punição já terminou. Não há mais do que recorrer.
+appeal-error-gone = Esta punição não existe mais.
+appeal-error-signed-out = Sua sessão terminou e o recurso não foi enviado. Copie o texto, recarregue a página e entre de novo.
+appeal-error-busy = O servidor está ocupado e o recurso não foi enviado. Tente daqui a pouco.
+appeal-error-refused = O servidor não aceitou o recurso. Copie o texto e recarregue a página.
+appeal-error-offline = Sem conexão. Não sabemos se o recurso chegou. Seu texto continua aqui: tente de novo.
+appeal-error-broken = O servidor falhou. Não sabemos se o recurso chegou. Seu texto continua aqui: tente de novo.
+# The reports a player made, in the account menu.
+my-reports-open = Minhas denúncias
+my-reports-title = Minhas denúncias
+my-reports-new = { $n } com resposta nova
+# Read aloud on the account button, which shows a mark.
+my-reports-news = Há resposta nova para uma denúncia sua.
+my-reports-back = Voltar ao perfil
+my-reports-intro = Denúncias que você fez nos últimos { $days } dias.
+my-reports-state-open = em análise
+my-reports-state-acted = agimos
+my-reports-state-not-acted = sem regra quebrada
+my-reports-empty = Você não fez denúncias nos últimos { $days } dias.
+my-reports-failed = Não deu para carregar suas denúncias.
+my-reports-banned = Sua conta está banida, então esta lista está fechada.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).

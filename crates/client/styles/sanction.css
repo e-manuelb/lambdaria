@@ -42,23 +42,41 @@
   z-index: 9;
   background: var(--scrim);
 }
-.sanc {
+/* The part of the page the player sees, as for the report dialog: it gets
+   shorter while the on-screen keyboard is up (`keep_in_view`), and a tap
+   beside the window goes through to the veil. */
+.sanc-area {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  left: 0;
   z-index: 10;
+  display: flex;
+  box-sizing: border-box;
+  height: 100%;
+  padding: calc(var(--s2) + env(safe-area-inset-top, 0px))
+    calc(var(--s2) + env(safe-area-inset-right, 0px))
+    calc(var(--s2) + env(safe-area-inset-bottom, 0px))
+    calc(var(--s2) + env(safe-area-inset-left, 0px));
+  overflow: auto;
+  pointer-events: none;
+}
+/* With hardly any height left (a phone on its side with the keyboard up)
+   the window keeps 280px, and the whole of it scrolls. */
+.sanc {
+  display: flex;
   width: 460px;
-  max-width: calc(100vw - 16px);
-  height: fit-content;
+  max-width: 100%;
+  max-height: max(100%, 280px);
   margin: auto;
+  pointer-events: auto;
 }
 .sanc > div {
   display: flex;
   box-sizing: border-box;
+  flex: 1;
   flex-direction: column;
-  max-height: calc(100vh - 16px);
-  max-height: calc(
-    100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
-  );
+  min-width: 0;
 }
 .sanc-body {
   flex: 0 1 auto;
@@ -67,6 +85,8 @@
 }
 .sanc-foot {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
   justify-content: flex-end;
   margin-top: var(--s3);
 }
@@ -175,4 +195,22 @@
 }
 .ban-box .prof-ask {
   overflow-wrap: anywhere;
+}
+
+/* The appeal (src/ui/appeal.rs, M9 Task 14): the form, and how it stands. */
+.appeal-lead {
+  margin: var(--s2) 0 var(--s3);
+}
+.appeal-card {
+  margin: var(--s2) 0;
+}
+/* It takes the focus only to be read aloud once the form is gone. */
+.appeal-card:focus {
+  outline: none;
+}
+.appeal-card p {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
 }

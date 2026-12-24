@@ -3,8 +3,10 @@
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
-//! unlink, visibility}`; and the moderation panel's calls (M9 Tasks 11
-//! and 12) under `/mod`, whose answers `moderation.rs` reads.
+//! unlink, visibility}`; and the moderation's calls (M9 Tasks 11, 12 and
+//! 14), whose answers `moderation.rs` reads: the panel's under `/mod`, and a
+//! player's own `POST /me/appeal`, `GET /me/reports` and
+//! `POST /me/reports/seen`.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -24,8 +26,9 @@ use lambdaria_shared::build::{
 };
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::moderation::{
-    AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry, ModeratorView, OwnSanction,
-    ReportDetail, ReportSummary, Role,
+    AppealDecision, AppealEntry, AppealOutcome, AppealRequest, AppointRequest, Appointment,
+    Decision, HeldSummary, HistoryEntry, ModeratorView, OwnAppeal, OwnReport, OwnSanction,
+    ReportDetail, ReportSummary, Role, SeenRequest,
 };
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -84,6 +87,12 @@ pub struct Me {
     /// the role again in every request. An older server sends none.
     #[serde(default)]
     pub role: Option<Role>,
+    /// The account's own appeals (M9 Task 14). An older server sends none.
+    #[serde(default)]
+    pub appeals: Vec<OwnAppeal>,
+    /// How many of the account's reports have an answer it has not seen.
+    #[serde(default)]
+    pub reports_news: u32,
 }
 
 impl Me {
@@ -510,10 +519,11 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    appoint_moderator, build_post, build_project, claim_progress, decide_report, delete_account,
-    get_blocks, get_build, get_build_profile, get_export, get_held, get_history, get_me,
-    get_moderators, get_public, get_report, get_reports, hold_report, lift_sanction,
-    offer_incident, remove_block, remove_moderator, save_profile, sign_out,
+    appoint_moderator, build_post, build_project, claim_progress, decide_appeal, decide_report,
+    delete_account, get_appeals, get_blocks, get_build, get_build_profile, get_export, get_held,
+    get_history, get_me, get_moderators, get_own_reports, get_public, get_report, get_reports,
+    hold_report, lift_sanction, mark_reports_seen, offer_incident, remove_block, remove_moderator,
+    save_profile, send_appeal, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -526,15 +536,16 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
-    use crate::moderation::{Cursor, HeldAfter, ModError, Page, read, read_done};
+    use crate::moderation::{AppealsAfter, Cursor, HeldAfter, ModError, Page, read, read_done};
 
     use super::{
-        ApiError, AppointRequest, Appointment, BuildProfile, BuildRefusal, BuildScreen,
-        ClaimResult, DELETE_BODY, Decision, ExportFile, HeldSummary, HiddenRow, HistoryEntry,
-        IncidentOffer, Lang, Me, MeAnswer, ModeratorView, OfferFailure, ProfileRefusal,
-        ProjectView, ReportDetail, ReportSummary, blocks_answer, build_answer,
-        build_profile_answer, claim_answer, done, export_answer, export_url, me_answer,
-        offer_answer, profile_refusal, project_answer,
+        ApiError, AppealDecision, AppealEntry, AppealOutcome, AppealRequest, AppointRequest,
+        Appointment, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, Decision,
+        ExportFile, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer, Lang, Me, MeAnswer,
+        ModeratorView, OfferFailure, OwnReport, ProfileRefusal, ProjectView, ReportDetail,
+        ReportSummary, SeenRequest, blocks_answer, build_answer, build_profile_answer,
+        claim_answer, done, export_answer, export_url, me_answer, offer_answer, profile_refusal,
+        project_answer,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -645,8 +656,8 @@ mod browser {
         done(status)
     }
 
-    /// How long a request of the moderation panel may take. Past it the panel
-    /// says so, and does not leave a button busy for ever.
+    /// How long a request of the moderation may take. Past it the page says
+    /// so, and does not leave a button busy for ever.
     const MOD_LIMIT: Duration = Duration::from_secs(15);
 
     /// One page of the moderation queue.
@@ -701,6 +712,50 @@ mod browser {
         read_done(status, &body)
     }
 
+    /// One page of the appeals that wait, for an owner.
+    pub async fn get_appeals(
+        base: &str,
+        page: Page<AppealsAfter>,
+    ) -> Result<Vec<AppealEntry>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/mod/appeals/{id}/decide`: keeps or lifts sanction `id`.
+    pub async fn decide_appeal(
+        base: &str,
+        id: i64,
+        outcome: AppealOutcome,
+    ) -> Result<(), ModError> {
+        let url = format!("{base}/mod/appeals/{id}/decide");
+        let decision = AppealDecision { outcome };
+        let body = serde_json::to_string(&decision).expect("a decision always serializes");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
+    /// `POST {base}/me/appeal`: the player's own appeal, also of a banned one.
+    pub async fn send_appeal(base: &str, request: &AppealRequest) -> Result<(), ModError> {
+        let url = format!("{base}/me/appeal");
+        let body = serde_json::to_string(request).expect("an appeal always serializes");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
+    /// `GET {base}/me/reports`: the reports the player made, newest first.
+    pub async fn get_own_reports(base: &str) -> Result<Vec<OwnReport>, ModError> {
+        let (status, body) = moderate("GET", &format!("{base}/me/reports"), None).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/me/reports/seen`: the player has read the answers of `ids`.
+    pub async fn mark_reports_seen(base: &str, ids: Vec<i64>) -> Result<(), ModError> {
+        let url = format!("{base}/me/reports/seen");
+        let body = serde_json::to_string(&SeenRequest { ids }).expect("ids always serialize");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
     /// The moderators, for an owner.
     pub async fn get_moderators(
         base: &str,
@@ -730,7 +785,7 @@ mod browser {
         read_done(status, &body)
     }
 
-    /// One request of the moderation panel, with the session cookie.
+    /// One request of the moderation, with the session cookie.
     async fn moderate(
         method: &str,
         url: &str,
@@ -924,17 +979,21 @@ mod tests {
                 ban: None,
                 mute: None,
                 role: None,
+                appeals: Vec::new(),
+                reports_news: 0,
             }))
         );
         // A banned account is answered as well, with why.
         let banned = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
             "ban":{"id":3,"kind":"ban","rule":"spam","message":"Pare.","ends_at":90},
-            "mute":null,"appeals":[]}"#;
+            "mute":null,
+            "appeals":[{"sanction":3,"kind":"ban","sent_at":60}],"reports_news":0}"#;
         let Ok(MeAnswer::SignedIn(me)) = me_answer(200, banned) else {
             panic!("a signed-in answer");
         };
         assert_eq!(me.ban.map(|ban| ban.ends_at), Some(90));
         assert_eq!(me.mute, None);
+        assert_eq!((me.appeals[0].sanction, me.appeals[0].outcome), (3, None));
         // A moderator's answer says so.
         let moderator = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
             "role":"moderator"}"#;
@@ -955,6 +1014,7 @@ mod tests {
             panic!("a signed-in answer");
         };
         assert_eq!(me.track(), None);
+        assert!(me.appeals.is_empty() && me.reports_news == 0);
         assert_eq!(
             me_answer(401, r#"{"login_available":false}"#),
             Ok(MeAnswer::SignedOut {

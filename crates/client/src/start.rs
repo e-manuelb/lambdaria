@@ -119,6 +119,8 @@ mod tests {
             ban: banned.then(|| ban(90)),
             mute: None,
             role: None,
+            appeals: Vec::new(),
+            reports_news: 0,
         }
     }
 

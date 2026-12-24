@@ -11,6 +11,7 @@
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
 pub mod account_menu;
+pub mod appeal;
 pub mod backpack;
 pub mod battle;
 pub mod build;
@@ -503,6 +504,8 @@ mod tests {
             ban: None,
             mute: None,
             role: None,
+            appeals: Vec::new(),
+            reports_news: 0,
         }
     }
 

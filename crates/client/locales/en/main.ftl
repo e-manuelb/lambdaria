@@ -897,6 +897,7 @@ mod-error-broken = The server failed.
 mod-tab-queue = Queue
 mod-tab-history = History
 mod-tab-team = Moderators
+mod-tab-appeals = Appeals
 # The history: a line is who did it, then one of the `mod-kind-` texts.
 mod-history-intro = You see everything moderation did.
 mod-history-own = You see what you did.
@@ -1005,6 +1006,64 @@ mod-team-remove-title = Remove { $name }?
 mod-team-remove-lead = Their moderation access ends right away.
 mod-team-removed = { $name } is no longer a moderator.
 mod-team-gone = This player was no longer a moderator.
+# The appeals that wait (M9 Task 14), for the owner.
+mod-appeals-intro = Only you decide appeals.
+mod-appeals-empty = No appeals waiting.
+mod-appeals-back = Back to appeals
+mod-appeal-sent = Appeal sent on { $date }
+mod-appeal-text = What the player wrote
+mod-appeal-report = See the report
+mod-appeal-keep = Keep
+mod-appeal-lift = Lift sanction
+mod-appeal-keep-title = Keep the sanction?
+mod-appeal-keep-lead = { $name }’s sanction goes on as it is.
+mod-appeal-final = The appeal ends here: the player can’t appeal again.
+# How it went.
+mod-appeal-kept-done = Appeal decided: the sanction stays.
+mod-appeal-lifted-done = Appeal decided: the sanction was lifted.
+mod-appeal-already = This appeal was already decided. The list was updated.
+mod-appeal-already-maybe-you = This appeal is already decided. Your first try may have worked.
+mod-appeal-ended = The sanction ended before the decision. There is nothing left to decide.
+mod-appeal-gone = This appeal no longer exists. The account may have been deleted.
+mod-appeal-own = This appeal is yours. Only another owner can decide it.
+mod-appeal-report-gone = The report of this appeal no longer exists.
+# A player's own appeal, on the ban screen and in "See why".
+sanction-appeal = Appeal
+sanction-lifted = Your sanction was lifted.
+appeal-title = Appeal the decision
+appeal-lead = Say why the decision should change. You can appeal once.
+appeal-hint = Your appeal
+appeal-send = Send appeal
+appeal-sent = Appeal sent on { sanction-date }. Wait for the answer.
+# Sent just now: the server has not told the date yet.
+appeal-sent-now = Appeal sent. Wait for the answer.
+appeal-kept = Appeal reviewed: the decision stands.
+appeal-lifted = Appeal reviewed: the sanction was lifted.
+# Why an appeal was not sent. What was written stays in the field.
+appeal-error-empty = Write your appeal before you send it.
+appeal-error-long = Your appeal is over { $max } characters. Make it shorter.
+appeal-error-already = You already appealed this decision.
+appeal-error-ended = This sanction is already over. There is nothing left to appeal.
+appeal-error-gone = This sanction no longer exists.
+appeal-error-signed-out = Your session is over and the appeal was not sent. Copy the text, reload the page and sign in again.
+appeal-error-busy = The server is busy and the appeal was not sent. Try again in a moment.
+appeal-error-refused = The server did not accept the appeal. Copy the text and reload the page.
+appeal-error-offline = No connection. We don’t know if the appeal arrived. Your text is still here: try again.
+appeal-error-broken = The server failed. We don’t know if the appeal arrived. Your text is still here: try again.
+# The reports a player made, in the account menu.
+my-reports-open = My reports
+my-reports-title = My reports
+my-reports-new = { $n } with a new answer
+# Read aloud on the account button, which shows a mark.
+my-reports-news = There is a new answer to a report of yours.
+my-reports-back = Back to the profile
+my-reports-intro = Reports you made in the last { $days } days.
+my-reports-state-open = being reviewed
+my-reports-state-acted = we took action
+my-reports-state-not-acted = no broken rule
+my-reports-empty = You made no reports in the last { $days } days.
+my-reports-failed = Could not load your reports.
+my-reports-banned = Your account is banned, so this list is closed.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).

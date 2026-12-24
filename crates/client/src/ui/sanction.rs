@@ -1,7 +1,7 @@
 //! What a muted or a banned player sees (M9 Task 10): the ban screen, the
 //! "Chat paused" dialog and the account window of a banned guest, as in the
 //! approved reference `briefs/m9-moderation` (`d-ban`, `d-muted-why`). The
-//! rules are in `sanction.rs`, `styles/sanction.css` places it.
+//! rules are in `sanction.rs`, `ui/appeal.rs` draws the appeal, `styles/sanction.css` places it.
 //!
 //! The ban screen is alone on the page: the game behind it never started.
 //! What a banned account may still do (its data, its deletion) is here,
@@ -18,13 +18,14 @@ use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::sanction::{Ban, Outcome, Projects, ProjectsAction, end_text, guest_key};
 use crate::start::waiting_key;
+use crate::ui::appeal::{AppealButton, AppealCard, AppealForm, AppealState, FIELD, follow_form};
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::entry::Notice;
 use crate::ui::export::ExportButton;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Panel, TitleBar};
 use crate::ui::profile::{DeleteQuestion, DeleteStep, ProfileState};
-use crate::ui::report::category_key;
+use crate::ui::report::{category_key, keep_in_view};
 use lambdaria_shared::content::Track;
 use lambdaria_shared::moderation::OwnSanction;
 
@@ -118,6 +119,9 @@ pub fn BanScreen(
     /// The question before the account goes, as in the profile.
     delete: ProfileState,
     on_leave: Callback<Notice>,
+    appeals: AppealState,
+    /// The server knows something new about the appeal.
+    on_appeal: Callback<()>,
 ) -> impl IntoView {
     let window = NodeRef::<html::Div>::new();
     let title = NodeRef::<html::H1>::new();
@@ -127,6 +131,15 @@ pub fn BanScreen(
         let _ = delete.open.try_set(false);
     });
     let asking = Memo::new(move |_| delete.step.get().asking());
+    let ban_id = Memo::new(move |_| ban.with(|ban| ban.told().map(|ban| ban.id)));
+    let writing = Memo::new(move |_| ban_id.get().is_some_and(|id| appeals.writing(id)));
+    follow_form(writing, "#ban-title");
+    let can_appeal = Memo::new(move |_| {
+        ban_id
+            .get()
+            .is_some_and(|id| appeals.appeals.with(|a| a.status(id).is_none()))
+    });
+    let area = keep_in_view(FIELD);
     // The two project actions: the one on its way, how they went, and
     // whether the question before the unlink is open, in its button's place.
     let running = RwSignal::new(None::<ProjectsAction>);
@@ -181,6 +194,9 @@ pub fn BanScreen(
         if e.key() == "Escape" && on_question {
             e.stop_propagation();
             delete.back_from_delete();
+        } else if e.key() == "Escape" && writing.get_untracked() {
+            e.stop_propagation();
+            appeals.close();
         } else if e.key() == "Escape" && unlink_asked.get_untracked() {
             e.stop_propagation();
             ask_unlink(false);
@@ -212,6 +228,16 @@ pub fn BanScreen(
         if asking.get() {
             return view! {
                 <DeleteQuestion lang=lang state=delete on_close=back on_leave=on_leave />
+            }
+            .into_any();
+        }
+        if writing.get() {
+            let back = Callback::new(move |()| {
+                appeals.close();
+            });
+            return view! {
+                <AppealForm lang=lang state=appeals title_id="appeal-title" on_news=on_appeal
+                    on_close=back />
             }
             .into_any();
         }
@@ -250,6 +276,20 @@ pub fn BanScreen(
             let outcome = Signal::derive(move || projects.with(|p| p.outcome_of(action)));
             view! { <OutcomeLine lang=lang action=action outcome=outcome /> }
         };
+        // The main button is the appeal while there is one to send, and then
+        // the way in as a guest.
+        let guest = move || {
+            let can_appeal = can_appeal.get();
+            let kind = if can_appeal {
+                ButtonKind::Secondary
+            } else {
+                ButtonKind::Main
+            };
+            view! {
+                <Button label=label("sanction-guest") icon=Icon::Person kind=kind
+                    busy=waiting on_press=on_guest />
+            }
+        };
         view! {
             <div class="ui-head">
                 <Glyph icon=Icon::Block />
@@ -262,9 +302,10 @@ pub fn BanScreen(
             // The region stays on the page, so its text is read aloud when
             // it comes.
             <p class="sanc-news" role="status">{news}</p>
+            <AppealCard lang=lang state=appeals sanction=ban_id />
             <div class="sanc-acts">
-                <Button label=label("sanction-guest") icon=Icon::Person kind=ButtonKind::Main
-                    busy=waiting on_press=on_guest />
+                <AppealButton lang=lang state=appeals sanction=ban_id />
+                {guest}
                 <ExportButton lang=lang />
                 <div class="sanc-project">
                     {project_button(
@@ -290,10 +331,18 @@ pub fn BanScreen(
         .into_any()
     };
     view! {
-        <div class="ban">
+        <div class="ban" style=move || area.get()>
             <div class="ban-box" role="dialog" aria-modal="true" tabindex="-1"
                 node_ref=window
-                aria-labelledby=move || if asking.get() { "prof-title" } else { "ban-title" }
+                aria-labelledby=move || {
+                    if asking.get() {
+                        "prof-title"
+                    } else if writing.get() {
+                        "appeal-title"
+                    } else {
+                        "ban-title"
+                    }
+                }
                 on:keydown=on_keys>
                 <Panel>{inside}</Panel>
             </div>
@@ -385,37 +434,61 @@ fn SmallWindow(
     dialog.on_load(|el| {
         let _ = el.focus();
     });
+    let area = keep_in_view(FIELD);
     view! {
         <div class="sanc-veil" on:click=move |_| on_close.run(())></div>
-        <div class="sanc" role="dialog" aria-modal="true" aria-labelledby=title_id tabindex="-1"
-            node_ref=dialog on:keydown=|e| keep_keys(&e)>
-            <Panel>{children()}</Panel>
+        <div class="sanc-area" style=move || area.get()>
+            <div class="sanc" role="dialog" aria-modal="true" aria-labelledby=title_id
+                tabindex="-1" node_ref=dialog on:keydown=|e| keep_keys(&e)>
+                <Panel>{children()}</Panel>
+            </div>
         </div>
     }
 }
 
 /// "See why": the reason of the mute in force. `mute` is known, or the chat
-/// has no button for this.
+/// has no button for this. The appeal is written in the same window.
 #[component]
 pub fn MuteDialog(
     lang: RwSignal<Lang>,
     mute: OwnSanction,
+    appeals: AppealState,
+    /// The server knows something new about the appeal.
+    on_appeal: Callback<()>,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
-    let ends = ends_in(lang, mute.ends_at);
-    view! {
-        <SmallWindow title_id="mute-title" on_close=on_close>
+    let id = mute.id;
+    let sanction = Signal::derive(move || Some(id));
+    let writing = Memo::new(move |_| appeals.writing(id));
+    follow_form(writing, ".sanc");
+    let inside = move || {
+        if writing.get() {
+            return view! {
+                <AppealForm lang=lang state=appeals title_id="mute-title" on_news=on_appeal
+                    on_close=on_close />
+            }
+            .into_any();
+        }
+        // Book ch. 4 (ownership): the view keeps the facts it draws, and this
+        // closure draws them again after the form, so each time gets a clone.
+        let mute = mute.clone();
+        let ends = ends_in(lang, mute.ends_at);
+        view! {
             <TitleBar title=label("sanction-mute-title") icon=Icon::Mute id="mute-title"
                 close_label=label("dialog-close") on_close=on_close />
             <div class="ui-scroll sanc-body">
                 <Facts lang=lang sanction=mute ends=ends />
+                <AppealCard lang=lang state=appeals sanction=sanction />
             </div>
             <div class="sanc-foot">
                 <Button label=label("dialog-close") on_press=on_close />
+                <AppealButton lang=lang state=appeals sanction=sanction />
             </div>
-        </SmallWindow>
-    }
+        }
+        .into_any()
+    };
+    view! { <SmallWindow title_id="mute-title" on_close=on_close>{inside}</SmallWindow> }
 }
 
 /// The account window of a banned player who plays as a guest: the way back

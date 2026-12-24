@@ -15,16 +15,19 @@
 // private: the rest of the game sees only what this file offers.
 mod appearance;
 mod data;
+mod reports;
 mod security;
 mod you;
 
 use lambdaria_shared::build::BuildProfile;
+use lambdaria_shared::content::IslandRef;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, remove_block_url};
 use crate::i18n::{Lang, t, t_text};
+use crate::my_reports::MyReports;
 use crate::net::SERVER_URL;
 use crate::theme::Choice;
 use crate::ui::account_menu::{Account, Avatar};
@@ -40,6 +43,8 @@ pub use data::DELETE_ITEMS;
 use data::Data;
 pub use data::DeleteQuestion;
 pub use data::DeleteStep;
+use reports::Reports;
+pub use reports::ReportsState;
 use security::Security;
 use you::You;
 pub use you::{Path, path_state};
@@ -330,9 +335,9 @@ fn HiddenList(
 }
 
 /// The profile over a dark veil. "Delete my account" swaps it for its
-/// question. `on_leave` reloads to the entry screen with its notice;
-/// `on_toast` shows the undo notices. Both belong to the app: an answer may
-/// come after this window is gone.
+/// question, and "My reports" for the list. `on_leave` reloads to the entry
+/// screen with its notice; `on_toast` shows the undo notices. Both belong to
+/// the app: an answer may come after this window is gone.
 #[component]
 pub fn Profile(
     lang: RwSignal<Lang>,
@@ -348,6 +353,11 @@ pub fn Profile(
     /// Whether the account has a role in the moderation.
     moderates: Signal<bool>,
     on_moderation: Callback<()>,
+    reports: ReportsState,
+    /// An island's name, once the outline is here.
+    island_name: Callback<IslandRef, Option<String>>,
+    /// Answers to reports were read: `/me` has another count.
+    on_reports_read: Callback<()>,
     on_close: Callback<()>,
     on_leave: Callback<Notice>,
     on_toast: Callback<Toast>,
@@ -360,11 +370,14 @@ pub fn Profile(
             let _ = window.focus();
         }
     };
-    // Rebuilt only when the profile and the question swap, not on each step.
+    // Rebuilt only when the profile, the question and the reports swap, not
+    // on each step.
     let asking = Memo::new(move |_| state.step.get().asking());
+    let reading = Memo::new(move |_| reports.reports.with(MyReports::is_open));
     // As it opens, and after a swap, which takes the focused button away.
     Effect::new(move |_| {
         asking.track();
+        reading.track();
         if window.get().is_some() {
             focus();
         }
@@ -413,7 +426,12 @@ pub fn Profile(
     let content = move || match state.tab.get() {
         ProfileTab::You => view! {
             <You lang=lang state=state path=path project=project on_undo=undo
-                moderates=moderates on_moderation=on_moderation />
+                moderates=moderates on_moderation=on_moderation
+                news=Signal::derive(move || reports.news())
+                on_reports=Callback::new(move |()| {
+                    state.error.set(None);
+                    reports.load(on_leave, on_reports_read);
+                }) />
         }
         .into_any(),
         ProfileTab::Look => view! { <Appearance lang=lang state=state choice=choice /> }.into_any(),
@@ -466,6 +484,12 @@ pub fn Profile(
                     if asking.get() {
                         view! {
                             <DeleteQuestion lang=lang state=state on_close=close on_leave=on_leave />
+                        }
+                        .into_any()
+                    } else if reading.get() {
+                        view! {
+                            <Reports lang=lang state=reports island_name=island_name
+                                on_leave=on_leave on_news=on_reports_read on_close=close />
                         }
                         .into_any()
                     } else {

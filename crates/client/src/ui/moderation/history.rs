@@ -154,11 +154,11 @@ pub fn Lift(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> im
         let lang = lang.get();
         state.desk.with(|desk| {
             let entry = desk.lifting()?;
-            let kind = entry.sanction.as_ref()?.kind;
-            let lead = lift_lead(lang, kind, &target(entry).text(lang));
+            let sanction = entry.sanction.as_ref()?;
+            let lead = lift_lead(lang, sanction.kind, &target(entry).text(lang));
             Some(view! {
                 <p><b>{lead}</b></p>
-                <p>{sanction_text(lang, entry, unix_now(), local_time)}</p>
+                <p>{sanction_text(lang, sanction, unix_now(), local_time)}</p>
             })
         })
     };

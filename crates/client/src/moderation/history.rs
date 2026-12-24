@@ -1,7 +1,9 @@
 //! The history: what each entry says, and which sanction can be lifted from
 //! it.
 
-use lambdaria_shared::moderation::{HISTORY_PAGE, HistoryEntry, ModAction, Role, SanctionKind};
+use lambdaria_shared::moderation::{
+    HISTORY_PAGE, HistoryEntry, ModAction, Role, SanctionKind, SanctionView,
+};
 
 use super::pages::{Page, Row};
 use super::{ModError, Person, day_text, when_text};
@@ -139,17 +141,16 @@ pub fn dates_text(
 /// 14:30."
 pub fn sanction_text(
     lang: Lang,
-    entry: &HistoryEntry,
+    sanction: &SanctionView,
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
-) -> Option<String> {
-    let sanction = entry.sanction.as_ref()?;
+) -> String {
     let key = match sanction.kind {
         SanctionKind::ChatMute => "mod-lift-mute",
         SanctionKind::Ban => "mod-lift-ban",
     };
     let end = when_text(lang, sanction.ends_at, now, clock);
-    Some(t_text(lang, key, &[("end", &end)]))
+    t_text(lang, key, &[("end", &end)])
 }
 
 /// The Fluent key of why the sanction was not lifted, or may not have been.
@@ -163,7 +164,7 @@ pub(super) fn lift_error(error: ModError) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::moderation::{ReportCategory, SanctionView};
+    use lambdaria_shared::moderation::ReportCategory;
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
@@ -336,7 +337,7 @@ mod tests {
         let lift = with_sanction(ModAction::Lifted, SanctionKind::Ban, Some(0));
         assert_eq!(dates(Lang::En, &lift), "Dec 20");
         assert_eq!(
-            sanction_text(Lang::En, &ban, 0, &clock).unwrap(),
+            sanction_text(Lang::En, ban.sanction.as_ref().unwrap(), 0, &clock),
             "Banned until Dec 27 · 0:00."
         );
     }

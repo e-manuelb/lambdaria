@@ -29,6 +29,8 @@ pub enum Toast {
     ReportFailed,
     /// The report was stored, but the mute that came with it was not.
     ReportedNotMuted(String),
+    /// The player's own appeal was accepted: the mute or the ban is over.
+    SanctionLifted,
     /// How something went in the moderation panel.
     Moderation(Outcome),
 }
@@ -51,6 +53,7 @@ impl Toast {
             Toast::Reported => "toast-reported",
             Toast::ReportFailed => "toast-report-failed",
             Toast::ReportedNotMuted(_) => "toast-reported-not-muted",
+            Toast::SanctionLifted => "sanction-lifted",
             Toast::Moderation(outcome) => outcome.key,
         }
     }
@@ -60,11 +63,16 @@ impl Toast {
             Toast::Muted(_) | Toast::MutedVisit(_) => Icon::Mute,
             Toast::Unmuted(_) => Icon::Sound,
             Toast::Blocked(_) => Icon::Block,
-            Toast::Unblocked(_) | Toast::Reported => Icon::Check,
+            Toast::Unblocked(_) | Toast::Reported | Toast::SanctionLifted => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
             Toast::Moderation(outcome) => match outcome.key {
-                "mod-decided" | "mod-held-done" | "mod-lifted" | "mod-team-added"
-                | "mod-team-removed" => Icon::Check,
+                "mod-decided"
+                | "mod-held-done"
+                | "mod-lifted"
+                | "mod-team-added"
+                | "mod-team-removed"
+                | "mod-appeal-kept-done"
+                | "mod-appeal-lifted-done" => Icon::Check,
                 _ => Icon::Info,
             },
         }
@@ -73,7 +81,7 @@ impl Toast {
     /// How long it stays, where most stay `usual`.
     fn stay_ms(&self, usual: u64) -> u64 {
         match self {
-            Toast::Moderation(_) => usual.max(MODERATION_MS),
+            Toast::Moderation(_) | Toast::SanctionLifted => usual.max(MODERATION_MS),
             _ => usual,
         }
     }
@@ -96,7 +104,10 @@ impl Toast {
             Toast::Moderation(Outcome {
                 report: Some(id), ..
             }) => t_with(lang, self.key(), &[("n", *id)]),
-            Toast::Reported | Toast::ReportFailed | Toast::Moderation(_) => t(lang, self.key()),
+            Toast::Reported
+            | Toast::ReportFailed
+            | Toast::SanctionLifted
+            | Toast::Moderation(_) => t(lang, self.key()),
         }
     }
 }
@@ -233,6 +244,12 @@ mod tests {
             "Someone else already decided this report. The queue was updated."
         );
         assert_eq!(decided.icon(), Icon::Info);
+        // An accepted appeal is as long to read, wherever the player is.
+        assert_eq!(Toast::SanctionLifted.stay_ms(TOAST_MS), 6_000);
+        assert_eq!(
+            Toast::SanctionLifted.text(Lang::En),
+            "Your sanction was lifted."
+        );
         // One about the team says the name.
         let added = Toast::Moderation(Outcome {
             name: Some("Ana".to_string()),
