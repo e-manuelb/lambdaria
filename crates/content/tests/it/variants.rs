@@ -315,16 +315,42 @@ fn view_carries_variants() {
         let json = serde_json::to_string(&view).unwrap();
         assert_eq!(serde_json::from_str::<LessonView>(&json).unwrap(), view);
     }
+}
 
-    // The per-track title is read from the front matter; the views carry
-    // it once the owner decides on the Java-heavy masters (ADR 035).
+#[test]
+fn views_carry_the_track_titles() {
     let tree = load(&fixture());
-    let money = master(&tree, "money-in-java");
-    let titles = &money.lessons[&Lang::En].front.track_titles;
-    assert_eq!(
-        titles.get(&Track::Rust).map(String::as_str),
-        Some("Money in Rust")
-    );
+    for (lang, java, rust) in [
+        (Lang::Pt, "Dinheiro em Java", "Dinheiro em Rust"),
+        (Lang::En, "Money in Java", "Money in Rust"),
+    ] {
+        let outline = view::outline(&tree, &[], lang);
+        let find = |id: &str| {
+            outline
+                .tracks
+                .iter()
+                .flat_map(|track| &track.islands)
+                .flat_map(|island| &island.masters)
+                .find(|master| master.id.as_str() == id)
+                .expect("the master is in the outline")
+        };
+        // The catalog and the lesson show the same title.
+        let (listed, open) = (find("money-in-java"), lesson_view("money-in-java", lang));
+        for (track, want) in [
+            (Some(Track::Rust), rust),
+            (Some(Track::Java), java),
+            (Some(Track::Go), java),
+            (None, java),
+        ] {
+            assert_eq!(listed.title_for(track), want, "{lang} {track:?}");
+            assert_eq!(open.title_for(track), want, "{lang} {track:?}");
+        }
+        // A master without the table adds nothing to the JSON.
+        let plain = serde_json::to_string(find("cents")).unwrap();
+        assert!(!plain.contains("track_titles"), "{plain}");
+        let plain = serde_json::to_string(&lesson_view("cents", lang)).unwrap();
+        assert!(!plain.contains("track_titles"), "{plain}");
+    }
 }
 
 /// Adds a Rust track title to both languages of the cents master.
@@ -558,9 +584,11 @@ fn in_c0(track: &Value) -> bool {
 }
 
 /// What a Java player is sent of a lesson: the view without what only
-/// other tracks see (other tracks' code variants and chapter variants).
+/// other tracks see (other tracks' code variants, chapter variants and
+/// titles).
 /// Done on the JSON, so it reads views of any format.
 fn java_lesson(mut view: Value) -> Value {
+    drop_track_titles(&mut view);
     let chapters = view["chapters"].as_array_mut().into_iter().flatten();
     for chapter in chapters {
         if let Some(chapter) = chapter.as_object_mut() {
@@ -577,10 +605,25 @@ fn java_lesson(mut view: Value) -> Value {
     view
 }
 
-/// What a Java player is sent of the outline: the C0 tracks.
+/// Takes the other tracks' titles out of a master's JSON. Java has none of
+/// its own: the check refuses a title for a track with no variant.
+fn drop_track_titles(master: &mut Value) {
+    if let Some(master) = master.as_object_mut() {
+        master.remove("track_titles");
+    }
+}
+
+/// What a Java player is sent of the outline: the C0 tracks, without what
+/// only other tracks see.
 fn java_outline(mut outline: Value) -> Value {
     if let Some(tracks) = outline["tracks"].as_array_mut() {
         tracks.retain(|track| in_c0(&track["track"]));
+        for track in tracks {
+            for island in track["islands"].as_array_mut().into_iter().flatten() {
+                let masters = island["masters"].as_array_mut();
+                masters.into_iter().flatten().for_each(drop_track_titles);
+            }
+        }
     }
     outline
 }

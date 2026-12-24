@@ -396,7 +396,7 @@ fn Tracks(
                     .into_iter()
                     .enumerate()
                     .map(|(i, (island, state))| {
-                        island_view(lang, outline, study, island, i + 1, state, actions)
+                        island_view(lang, outline, study, island, i + 1, state, mine, actions)
                     })
                     .collect_view()
             });
@@ -418,6 +418,7 @@ fn Tracks(
 
 /// One island: its number, name, introduction and state chip; then, when
 /// it is open, its masters and bosses; when closed, what opens it.
+#[allow(clippy::too_many_arguments)]
 fn island_view(
     lang: Lang,
     outline: &Outline,
@@ -425,6 +426,7 @@ fn island_view(
     island: &IslandOutline,
     n: usize,
     state: IslandState,
+    mine: Option<Track>,
     actions: CatalogActions,
 ) -> AnyView {
     let id = format!("isl-{}-{}", island.island.track().id(), island.island.id());
@@ -477,7 +479,7 @@ fn island_view(
             let masters = island
                 .masters
                 .iter()
-                .map(|m| master_view(lang, study, m, actions))
+                .map(|m| master_view(lang, study, m, mine, actions))
                 .collect_view();
             let bosses = (!island.bosses.is_empty()).then(|| {
                 let rows = island
@@ -520,6 +522,7 @@ fn master_view(
     lang: Lang,
     study: &Study,
     master: &MasterOutline,
+    mine: Option<Track>,
     actions: CatalogActions,
 ) -> impl IntoView + use<> {
     let row = master_row(master, study.progress(), study.reviews_due());
@@ -567,7 +570,7 @@ fn master_view(
                 <Portrait look=portrait_look(master.npc_look.as_ref()) zoom=1 draw=actions.draw />
             </span>
             <span class="mst-t">
-                <b>{master.title.clone()}</b>
+                <b>{master.title_for(mine).to_string()}</b>
                 <i>{t_args(lang, "master-with", &[("npc", Arg::Text(&master.npc))])}</i>
                 <span class="prog">
                     <span class="pb" class:full=row.full() aria-hidden="true">
@@ -699,6 +702,7 @@ mod tests {
         MasterOutline {
             id: m(id),
             title: id.to_string(),
+            track_titles: Default::default(),
             npc: id.to_string(),
             npc_look: None,
             required_chapters: required,

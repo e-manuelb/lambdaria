@@ -38,7 +38,10 @@ use crate::quiz::Boss;
 /// 8: each on-call incident carries its one-line summary.
 ///
 /// 9 (M4.6 Task 18): so does each project stage, with its title.
-pub const BUNDLE_FORMAT_VERSION: u32 = 9;
+///
+/// 10 (M4.6 Task 11): the outline and the lessons carry each master's title
+/// per track.
+pub const BUNDLE_FORMAT_VERSION: u32 = 10;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
@@ -92,6 +95,7 @@ pub fn lesson(master: &Master, lang: Lang, atlas_base: Option<&str>) -> LessonVi
     LessonView {
         master: meta.id.clone(),
         title: text.front.title.clone(),
+        track_titles: text.front.track_titles.clone(),
         npc: text.front.npc.clone(),
         npc_look: meta.npc_look.as_ref().map(npc_look),
         hello: text.front.hello.clone(),
@@ -181,6 +185,7 @@ fn master_outline(master: &Master, lang: Lang) -> MasterOutline {
     MasterOutline {
         id: master.meta.id.clone(),
         title: text.front.title.clone(),
+        track_titles: text.front.track_titles.clone(),
         npc: text.front.npc.clone(),
         npc_look: master.meta.npc_look.as_ref().map(npc_look),
         required_chapters: chapters.iter().filter(|chapter| !chapter.extra).count() as u8,

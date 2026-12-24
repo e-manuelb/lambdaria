@@ -53,6 +53,12 @@ pub struct IslandOutline {
 pub struct MasterOutline {
     pub id: MasterId,
     pub title: String,
+    /// The master's title for a track of its own, such as "Money in Rust" on
+    /// a lesson bound to one language (ADR 035); read it with `title_for`.
+    /// Empty for most masters, and then left out of the JSON; `default`
+    /// reads a view stored before the field existed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub track_titles: BTreeMap<Track, String>,
     pub npc: String,
     /// The master NPC's look, for the catalog's portrait (M3 Task 15).
     /// `default`: an outline imported before this field existed reads as
@@ -64,6 +70,37 @@ pub struct MasterOutline {
     pub has_extra: bool,
     /// The techniques finishing the master gives.
     pub techniques: Vec<TechniqueId>,
+}
+
+impl MasterOutline {
+    /// The title a player on `track` sees (`None` for a guest).
+    pub fn title_for(&self, track: Option<Track>) -> &str {
+        title_for_track(&self.title, &self.track_titles, track)
+    }
+}
+
+impl LessonView {
+    /// The title a player on `track` sees (`None` for a guest).
+    pub fn title_for(&self, track: Option<Track>) -> &str {
+        title_for_track(&self.title, &self.track_titles, track)
+    }
+}
+
+/// The one rule for a master's title: the player's track's own title if the
+/// master has one, else `title`, which is what Java players, guests and the
+/// players of every other track see (ADR 035).
+// Book ch. 10 (lifetimes): the answer borrows from `title` or from `titles`,
+// never from `track`, so both share `'a` and nothing is cloned here.
+fn title_for_track<'a>(
+    title: &'a str,
+    titles: &'a BTreeMap<Track, String>,
+    track: Option<Track>,
+) -> &'a str {
+    // Book ch. 6 (`Option`): `and_then` looks the track up only when there is
+    // one, and `map_or` falls back to the base title in both other cases.
+    track
+        .and_then(|track| titles.get(&track))
+        .map_or(title, String::as_str)
 }
 
 /// A boss as the catalog shows it: its name and what it requires. Its
@@ -81,6 +118,9 @@ pub struct BossOutline {
 pub struct LessonView {
     pub master: MasterId,
     pub title: String,
+    /// The same titles as in the outline ([`MasterOutline::track_titles`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub track_titles: BTreeMap<Track, String>,
     pub npc: String,
     pub npc_look: Option<NpcLookView>,
     pub hello: Vec<String>,
@@ -308,4 +348,89 @@ pub struct BarView {
     pub value: f64,
     pub color: Option<String>,
     pub text: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn titles(list: &[(Track, &str)]) -> BTreeMap<Track, String> {
+        list.iter().map(|(t, s)| (*t, s.to_string())).collect()
+    }
+
+    fn outline(track_titles: BTreeMap<Track, String>) -> MasterOutline {
+        MasterOutline {
+            id: MasterId::new("money").unwrap(),
+            title: "Money in Java".to_string(),
+            track_titles,
+            npc: "Leo".to_string(),
+            npc_look: None,
+            required_chapters: 1,
+            has_extra: false,
+            techniques: Vec::new(),
+        }
+    }
+
+    fn lesson(track_titles: BTreeMap<Track, String>) -> LessonView {
+        LessonView {
+            master: MasterId::new("money").unwrap(),
+            title: "Money in Java".to_string(),
+            track_titles,
+            npc: "Leo".to_string(),
+            npc_look: None,
+            hello: Vec::new(),
+            after: String::new(),
+            atlas_url: None,
+            techniques: Vec::new(),
+            chapters: Vec::new(),
+            further_reading: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_track_sees_its_own_title_and_the_others_the_base_one() {
+        let named = titles(&[
+            (Track::Rust, "Money in Rust"),
+            (Track::Python, "Money in Python"),
+        ]);
+        for (track, want) in [
+            (Some(Track::Rust), "Money in Rust"),
+            (Some(Track::Python), "Money in Python"),
+            // Java's title is the base one, a track without a title of its
+            // own gets it too, and so does a guest.
+            (Some(Track::Java), "Money in Java"),
+            (Some(Track::Go), "Money in Java"),
+            (None, "Money in Java"),
+        ] {
+            // The catalog and the open lesson agree.
+            assert_eq!(outline(named.clone()).title_for(track), want, "{track:?}");
+            assert_eq!(lesson(named.clone()).title_for(track), want, "{track:?}");
+        }
+        // Most masters have one title for everyone.
+        let plain = outline(BTreeMap::new());
+        assert_eq!(plain.title_for(Some(Track::Rust)), "Money in Java");
+    }
+
+    #[test]
+    fn views_stored_before_the_track_titles_still_read() {
+        // No titles: the key is not in the JSON, the same bytes as before
+        // the field existed, and that JSON reads back as an empty table.
+        let old = serde_json::to_string(&outline(BTreeMap::new())).unwrap();
+        assert!(!old.contains("track_titles"), "{old}");
+        let read: MasterOutline = serde_json::from_str(&old).unwrap();
+        assert_eq!(read.title_for(Some(Track::Rust)), "Money in Java");
+        let old = serde_json::to_string(&lesson(BTreeMap::new())).unwrap();
+        assert!(!old.contains("track_titles"), "{old}");
+        assert!(serde_json::from_str::<LessonView>(&old).is_ok());
+
+        // With titles, both views go over the wire and back unchanged.
+        let named = titles(&[(Track::JsTs, "Money in TypeScript")]);
+        let view = outline(named.clone());
+        let json = serde_json::to_string(&view).unwrap();
+        assert!(json.contains(r#""track_titles":{"js-ts":"Money in TypeScript"}"#));
+        assert_eq!(serde_json::from_str::<MasterOutline>(&json).unwrap(), view);
+        let view = lesson(named);
+        let json = serde_json::to_string(&view).unwrap();
+        assert_eq!(serde_json::from_str::<LessonView>(&json).unwrap(), view);
+    }
 }

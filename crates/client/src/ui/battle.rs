@@ -441,7 +441,10 @@ pub struct Ctx<'a> {
     pub wide: bool,
     pub info: &'a BattleInfo,
     pub guest: bool,
+    /// The boss's track.
     pub track: Track,
+    /// The player's track (`None` for a guest): picks the masters' titles.
+    pub mine: Option<Track>,
     /// The technique's name and token.
     pub technique: &'a dyn Fn(&TechniqueId) -> TechniqueButton,
     /// The masters a locked boss still needs, as the outline has them.
@@ -1325,7 +1328,7 @@ fn lock_list_html(out: &mut String, c: &Ctx, missing: &Missing) {
         out.push_str("<li><span class=\"pf1\"><canvas class=\"npc\" data-npc=\"");
         out.push_str(&i.to_string());
         out.push_str("\" aria-hidden=\"true\"></canvas></span><span class=\"lkt\"><b>");
-        html::text(out, &master.title);
+        html::text(out, master.title_for(c.mine));
         out.push_str("</b><i>");
         html::text(
             out,
@@ -1838,6 +1841,8 @@ pub fn Battle(
     play: RwSignal<Option<BattlePlay>>,
     send: Callback<ClientMsg, bool>,
     guest: bool,
+    /// The player's track (`None` for a guest).
+    mine: Option<Track>,
     night: bool,
     actions: BattleActions,
 ) -> impl IntoView {
@@ -2002,6 +2007,7 @@ pub fn Battle(
                         info,
                         guest,
                         track,
+                        mine,
                         technique: &technique,
                         missing,
                         opened: p.opened(),
@@ -2444,6 +2450,8 @@ fn stage_figure(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     /// A card without a ticket or a counter.
@@ -2595,6 +2603,7 @@ mod tests {
             info: &info,
             guest: false,
             track: Track::Java,
+            mine: None,
             technique: &|id| TechniqueButton {
                 name: id.to_string(),
                 token: String::new(),
@@ -2643,6 +2652,7 @@ mod tests {
                 info: &info,
                 guest: false,
                 track: Track::Java,
+                mine: None,
                 technique: &|id| TechniqueButton {
                     name: id.to_string(),
                     token: String::new(),
@@ -2799,6 +2809,51 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_boss_names_its_masters_in_the_players_track() {
+        let master = MasterOutline {
+            id: MasterId::new("money").unwrap(),
+            title: "Money in Java".to_string(),
+            // Book ch. 8 (collections): `from` builds the map of one entry.
+            track_titles: BTreeMap::from([(Track::Rust, "Money in Rust".to_string())]),
+            npc: "Leo".to_string(),
+            npc_look: None,
+            required_chapters: 1,
+            has_extra: false,
+            techniques: Vec::new(),
+        };
+        let info = BattleInfo {
+            boss: BossId::new("lag-wraith").unwrap(),
+            name: "Lag Wraith".to_string(),
+            island: IslandRef::try_from("core/networking".to_string()).unwrap(),
+            island_name: "Networking".to_string(),
+            island_n: 1,
+        };
+        for (mine, title) in [
+            (Some(Track::Rust), "<b>Money in Rust</b>"),
+            (Some(Track::Java), "<b>Money in Java</b>"),
+            (None, "<b>Money in Java</b>"),
+        ] {
+            let c = Ctx {
+                l: Lang::En,
+                wide: true,
+                info: &info,
+                guest: mine.is_none(),
+                track: Track::Core,
+                mine,
+                technique: &|id| TechniqueButton {
+                    name: id.to_string(),
+                    token: String::new(),
+                },
+                missing: vec![&master],
+                opened: None,
+            };
+            let mut out = String::new();
+            lock_list_html(&mut out, &c, &Missing::Masters(vec![master.id.clone()]));
+            assert!(out.contains(title), "{mine:?}: {out}");
+        }
+    }
+
+    #[test]
     fn the_phone_rules_screen_shows_the_coffee_off() {
         let boss = BossId::new("lag-wraith").unwrap();
         let (mut play, _) = BattlePlay::start(boss.clone());
@@ -2827,6 +2882,7 @@ mod tests {
             info: &info,
             guest: false,
             track: Track::Core,
+            mine: None,
             technique: &|id| TechniqueButton {
                 name: id.to_string(),
                 token: String::new(),
