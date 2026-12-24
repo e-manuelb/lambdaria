@@ -962,6 +962,7 @@ mod tests {
                     masters: vec![MasterOutline {
                         id: m("rtt"),
                         title: "RTT".to_string(),
+                        track_titles: Default::default(),
                         npc: "Ada".to_string(),
                         npc_look: None,
                         required_chapters: 1,
@@ -990,6 +991,7 @@ mod tests {
         LessonView {
             master: m("rtt"),
             title: "RTT".to_string(),
+            track_titles: Default::default(),
             npc: "Ada".to_string(),
             npc_look: None,
             hello: Vec::new(),

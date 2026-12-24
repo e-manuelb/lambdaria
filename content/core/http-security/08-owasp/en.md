@@ -133,6 +133,66 @@ status = PAID' OR '1'='1
 28 = "The statement is fixed, the value travels separately."
 ```
 
+```python name=injection.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Order:
+    id: int
+    owner: str
+    status: str
+
+
+table = [Order(1, "ana", "PAID"), Order(2, "bia", "PAID")]
+
+
+def concatenated(status: str) -> str:
+    return f"owner = 'ana' AND status = '{status}'"
+
+
+# OR outside the quotes is code, not data
+def ors_in_code(sql: str) -> int:
+    text, n = False, 0
+    for i, char in enumerate(sql):
+        if char == "'":
+            text = not text
+        elif not text and sql.startswith(" OR ", i):
+            n += 1
+    return n
+
+
+# bind: the statement is fixed, the value comes separately
+def bind(owner: str, status: str) -> list[int]:
+    return [o.id for o in table
+            if o.owner == owner and o.status == status]
+
+
+for status in ["PAID", "PAID' OR '1'='1"]:
+    sql = concatenated(status)
+    print("status =", status)
+    print("  concat:", sql)
+    print("    OR became code:", ors_in_code(sql))
+    print("  bind:   owner = ? AND status = ? → rows",
+          bind("ana", status))
+```
+
+```output
+status = PAID
+  concat: owner = 'ana' AND status = 'PAID'
+    OR became code: 0
+  bind:   owner = ? AND status = ? → rows [1]
+status = PAID' OR '1'='1
+  concat: owner = 'ana' AND status = 'PAID' OR '1'='1'
+    OR became code: 1
+  bind:   owner = ? AND status = ? → rows []
+```
+
+```notes
+15 = "The user's text goes into the middle of the statement."
+31 = "The statement is fixed, the value travels separately."
+```
+
 ```go name=injection.go
 package main
 
@@ -352,6 +412,53 @@ id 9999 | without: 404 | owner: 404
 20 = "In Spring, this is findByIdAndCustomerId: the database doesn't even return the row."
 ```
 
+```python name=owner_in_where.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Order:
+    id: int
+    owner: str
+    amount: str
+
+
+DATABASE = {
+    1001: Order(1001, "ana", "120.00"),
+    1002: Order(1002, "bia", "980.00"),
+}
+
+
+# authenticated, so reads any id: IDOR
+def unchecked(user: str, order_id: int) -> Order | None:
+    return DATABASE.get(order_id)
+
+
+# the owner is part of the query
+def of_owner(user: str, order_id: int) -> Order | None:
+    order = DATABASE.get(order_id)
+    return order if order and order.owner == user else None
+
+
+def answer(order: Order | None) -> str:
+    return f"200 {order.owner}" if order else "404"
+
+
+for i in [1001, 1002, 9999]:
+    print(f"id {i} | without: {answer(unchecked('ana', i))}"
+          f" | owner: {answer(of_owner('ana', i))}")
+```
+
+```output
+id 1001 | without: 200 ana | owner: 200 ana
+id 1002 | without: 200 bia | owner: 404
+id 9999 | without: 404 | owner: 404
+```
+
+```notes
+24 = "With SQLAlchemy, this is `where(Order.id == order_id, Order.customer_id == user_id)`: the database doesn't even return the row."
+```
+
 ```go name=owner_in_where.go
 package main
 
@@ -552,6 +659,79 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 ```notes
 13 = "It resolves before deciding: the rule applies to the IP, not the text."
 42 = "A 32-bit number is an IP."
+```
+
+```python name=webhook.py
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+
+
+def internal(ip) -> str | None:
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped  # ::ffff:127.0.0.1
+    if ip.is_loopback:
+        return "loopback"
+    if ip.is_unspecified:
+        return "0.0.0.0"
+    if ip.is_link_local:
+        return "link-local, cloud metadata"
+    if ip.is_private:
+        return "private network"
+    if not ip.is_global or ip.is_multicast:
+        return "not a public address"
+    return None
+
+
+def resolve(host: str) -> list:
+    found = socket.getaddrinfo(
+        host, None, type=socket.SOCK_STREAM)
+    ips = {ipaddress.ip_address(info[4][0]) for info in found}
+    return sorted(ips, key=lambda ip: (ip.version, ip.packed))
+
+
+def validate(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        return "REJECTED: https only"
+    host = parts.hostname
+    if host is None:
+        return "REJECTED: no host"
+    try:
+        ips = resolve(host)
+    except OSError:
+        return "REJECTED: host does not resolve"
+    for ip in ips:
+        if reason := internal(ip):
+            return (f"REJECTED: {host} resolves to {ip} "
+                    f"({reason})")
+    return "accepted"
+
+
+for url in [
+    "https://1.1.1.1/webhook/pix",  # Pix: Brazil's instant payment system
+    "http://169.254.169.254/latest/meta-data",
+    "https://169.254.169.254/latest/meta-data",
+    "https://localhost:8080/actuator/env",
+    "https://2130706433/admin",
+    "https://10.0.0.5/internal",
+]:
+    print(url, "→", validate(url))
+```
+
+```output
+https://1.1.1.1/webhook/pix → accepted
+http://169.254.169.254/latest/meta-data → REJECTED: https only
+https://169.254.169.254/latest/meta-data → REJECTED: 169.254.169.254 resolves to 169.254.169.254 (link-local, cloud metadata)
+https://localhost:8080/actuator/env → REJECTED: localhost resolves to 127.0.0.1 (loopback)
+https://2130706433/admin → REJECTED: 2130706433 resolves to 127.0.0.1 (loopback)
+https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private network)
+```
+
+```notes
+23 = "It resolves before deciding: the rule applies to the IP, not the text."
+15 = "`is_private` covers 10/8, 172.16/12, 192.168/16 and other reserved ranges."
+52 = "A 32-bit number is an IP. This code only validates: a client that resolves again may get another IP."
 ```
 
 ```go name=webhook.go

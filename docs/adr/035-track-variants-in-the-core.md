@@ -125,15 +125,19 @@ front matter (`rust = "Money in Rust"`), read with a serde default so old
 files stay valid. It is only allowed on a core master whose required
 chapters are all language-bound (chapter 1 may be neutral when every other
 required chapter is bound to one language), and PT and EN list the same
-tracks. Masters now set it, but the views and the client do not carry it
-yet (about 1.7 KB of gzip in the client), so the game still shows `title`
-to every track until they do.
+tracks. The outline and the lesson views carry it as `track_titles` (since
+bundle format 11), and one function in `shared::lesson` picks: the player's
+track's own title, else `title`, which is what Java players, guests and
+tracks without a title of their own see. The client uses it wherever it
+names a master: the lessons catalog, the dialogue, the backpack, the review,
+a locked boss's list and the notice of a finished master.
 
 **Unchanged for Java players.** Every new view field is left out of the
 JSON when empty, so the views of the C0 tree are byte for byte what they
 were; `BUNDLE_FORMAT_VERSION` goes to 3 because the builder changed. The
 golden test `java_view_unchanged_for_c0_tree` holds this for every core and
-Java master, in PT and EN, and the outline.
+Java master, in PT and EN, and the outline, leaving out what only other
+tracks see (their variants and titles).
 
 Alternatives that lost:
 

@@ -248,6 +248,7 @@ mod tests {
         MasterOutline {
             id: m(id),
             title: id.to_string(),
+            track_titles: Default::default(),
             npc: id.to_string(),
             npc_look: None,
             required_chapters: required,
