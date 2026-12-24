@@ -349,7 +349,7 @@ On the JVM island and on the generic islands of the two other tracks (and
    panel, Spring shows as open ("Quick return" is only for visited islands)
    and "Set sail" to it is accepted, with no reload. A re-fought boss sends
    no new `island_opened`. A guest's win sends it too, but the catalog says
-   "Sign in to open ..." for it.
+   "Sign in to play this island." for it.
    - [ ] A4.11 — PARTIAL: protocol side PASS (`island_opened` after `progress`, none on a re-fight); the panel without a reload was not reported
 6. **The arena's way out.** The arena's exit puts you on the island at the
    door's front tile (23,9 on the JVM island), not at the boat.
@@ -475,8 +475,8 @@ dev login on staging). The guest plays in PT and in EN
    archipelago's second island shows "Sign in with GitHub" (PT: "Entre com
    GitHub"), and "Set sail" is disabled with "Pick an open island" (PT:
    "Escolha uma ilha aberta"). Every island beyond the first of each track
-   says the same. From the catalog the same island says "Sign in to play
-   this island". **Expected:** nothing is ever accepted for a guest beyond
+   says the same. In the catalog the same island has a padlock and, once
+   chosen, says "Sign in to play this island". **Expected:** nothing is ever accepted for a guest beyond
    the first islands.
    - [x] B5 — PASS in PT and EN; the exact EN catalog sentence was not checked (PT: "Entre para jogar esta ilha.")
 6. **The "Lessons" button still opens everything.** On the plaza, on an
