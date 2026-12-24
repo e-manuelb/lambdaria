@@ -1551,6 +1551,11 @@
 .ide-les .tg:focus-visible {
   outline-offset: -2px;
 }
+/* On a window too short for the terminal, what leaves the middle stops at the
+   footer, which has no background of its own to cover it. */
+.ide-les .ide-body {
+  overflow: clip;
+}
 /* Titles. */
 .ide-les .ide-h,
 .ide-les .ide-f {
