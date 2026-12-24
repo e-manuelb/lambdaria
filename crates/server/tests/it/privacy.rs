@@ -24,6 +24,7 @@ use lambdaria_shared::protocol::Lang;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 
@@ -89,6 +90,7 @@ struct World {
     bia: i64,
     bia_cookie: String,
     caio: i64,
+    caio_cookie: String,
     /// The report Bia filed about Ana.
     about_ana: i64,
 }
@@ -160,7 +162,7 @@ async fn report(
 async fn world(pool: &PgPool) -> World {
     let (ana, ana_cookie) = account(pool, "Ana", Lang::Pt, 0).await;
     let (bia, bia_cookie) = account(pool, "Bia", Lang::Pt, 0).await;
-    let (caio, _) = account(pool, "Caio", Lang::Pt, 0).await;
+    let (caio, caio_cookie) = account(pool, "Caio", Lang::Pt, 0).await;
     identity(pool, ana, "9001", "ana-gh").await;
     identity(pool, bia, "9002", "bia-gh").await;
     // Mutes and blocks, from Ana and about Ana.
@@ -251,6 +253,7 @@ async fn world(pool: &PgPool) -> World {
         bia,
         bia_cookie,
         caio,
+        caio_cookie,
         about_ana,
     }
 }
@@ -489,6 +492,49 @@ async fn until_held(pool: &PgPool, count: usize) -> Vec<i32> {
         .unwrap_or_else(|_| panic!("{count} exports are not held"))
 }
 
+/// An export running on its own.
+fn start_export(app: &Router, cookie: &str) -> JoinHandle<Response> {
+    let (app, request) = (app.clone(), export_req(Some(cookie), None));
+    tokio::spawn(async move { send(&app, request).await })
+}
+
+/// The export of this account finds no place, and is told so at once.
+async fn assert_busy(app: &Router, cookie: &str) {
+    let asked = send(app, export_req(Some(cookie), None));
+    // Below the 10 seconds after which a held export is given up, and
+    // enough for a slow machine.
+    let answer = tokio::time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("refused at once, not queued");
+    assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(header_of(&answer, header::RETRY_AFTER), "25");
+    assert_eq!(body_text(answer).await, "");
+}
+
+/// Asks until this account's export works: one whose client left ends with
+/// nobody there to see it.
+async fn until_exported(app: &Router, cookie: &str) {
+    let free = async {
+        while start_export(app, cookie).await.unwrap().status() != StatusCode::OK {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), free)
+        .await
+        .expect("a place comes back");
+}
+
+/// Both accounts export at the same time, so both places are free.
+async fn assert_both_export(pool: &PgPool, app: &Router, cookies: [&str; 2]) {
+    let held = lock_table(pool, "mod_actions").await;
+    let both = cookies.map(|cookie| start_export(app, cookie));
+    until_held(pool, 2).await;
+    held.rollback().await.unwrap();
+    for running in both {
+        assert_eq!(running.await.unwrap().status(), StatusCode::OK);
+    }
+}
+
 /// Two exports run at once, and one more is refused at once. The place comes
 /// back when the export ends, with the file or with an error, and not when its
 /// client leaves: PostgreSQL still works on it then.
@@ -496,30 +542,15 @@ async fn until_held(pool: &PgPool, count: usize) -> Vec<i32> {
 async fn a_third_export_at_once_is_refused(pool: PgPool) {
     let w = world(&pool).await;
     let app = app_with(settings(), Some(support::server_pool(&pool)));
-    let start = |cookie: &String| {
-        let (app, request) = (app.clone(), export_req(Some(cookie), None));
-        tokio::spawn(async move { send(&app, request).await })
-    };
-    let refused = async || {
-        let asked = send(&app, export_req(Some(&w.bia_cookie), None));
-        // Below the 10 seconds after which a held export is given up, and
-        // enough for a slow machine.
-        let answer = tokio::time::timeout(Duration::from_secs(5), asked)
-            .await
-            .expect("refused at once, not queued");
-        assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(header_of(&answer, header::RETRY_AFTER), "25");
-        assert_eq!(body_text(answer).await, "");
-    };
 
     let held = lock_table(&pool, "mod_actions").await;
-    let fails = start(&w.ana_cookie);
+    let fails = start_export(&app, &w.ana_cookie);
     let [victim] = until_held(&pool, 1).await[..] else {
         panic!("one export is held");
     };
-    let works = start(&w.ana_cookie);
+    let works = start_export(&app, &w.bia_cookie);
     until_held(&pool, 2).await;
-    refused().await;
+    assert_busy(&app, &w.caio_cookie).await;
     // Without a session the answer is about that, busy or not.
     let guest = send(&app, export_req(None, None)).await;
     assert_eq!(guest.status(), StatusCode::UNAUTHORIZED);
@@ -532,38 +563,70 @@ async fn a_third_export_at_once_is_refused(pool: PgPool) {
         .unwrap();
     let failed = fails.await.unwrap().status();
     assert_eq!(failed, StatusCode::INTERNAL_SERVER_ERROR);
-    let other = start(&w.bia_cookie);
+    let other = start_export(&app, &w.ana_cookie);
     until_held(&pool, 2).await;
-    refused().await;
+    assert_busy(&app, &w.caio_cookie).await;
 
     // The clients leave: both requests are dropped.
     for leaves in [works, other] {
         leaves.abort();
         assert!(leaves.await.unwrap_err().is_cancelled());
     }
-    refused().await;
+    assert_busy(&app, &w.caio_cookie).await;
     until_held(&pool, 2).await;
 
-    // The exports end with nobody there to see it, so ask until one works.
     held.rollback().await.unwrap();
-    let free = async {
-        while start(&w.ana_cookie).await.unwrap().status() != StatusCode::OK {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(20), free)
-        .await
-        .expect("a place comes back");
+    // Caio too: being refused left nothing behind that counts as his export.
+    for cookie in [&w.caio_cookie, &w.ana_cookie, &w.bia_cookie] {
+        until_exported(&app, cookie).await;
+    }
     // Both places are free, and again after two exports that worked.
     for _ in 0..2 {
-        let held = lock_table(&pool, "mod_actions").await;
-        let both = [start(&w.ana_cookie), start(&w.bia_cookie)];
-        until_held(&pool, 2).await;
-        held.rollback().await.unwrap();
-        for running in both {
-            assert_eq!(running.await.unwrap().status(), StatusCode::OK);
-        }
+        assert_both_export(&pool, &app, [&w.ana_cookie, &w.bia_cookie]).await;
     }
+}
+
+/// An account has one export at a time, also after its client left, so it
+/// cannot take both places: the second one is there for somebody else.
+#[sqlx::test]
+async fn a_second_export_of_one_account_is_refused(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
+    let held = lock_table(&pool, "mod_actions").await;
+    let first = start_export(&app, &w.ana_cookie);
+    until_held(&pool, 1).await;
+    assert_busy(&app, &w.ana_cookie).await;
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    assert_busy(&app, &w.ana_cookie).await;
+
+    let second = start_export(&app, &w.bia_cookie);
+    until_held(&pool, 2).await;
+    assert_busy(&app, &w.caio_cookie).await;
+    held.rollback().await.unwrap();
+    assert_eq!(second.await.unwrap().status(), StatusCode::OK);
+    until_exported(&app, &w.ana_cookie).await;
+}
+
+/// Two exports that run out of time give back both places, and both accounts
+/// may export again.
+#[sqlx::test]
+async fn exports_out_of_time_give_their_places_back(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
+    let cookies = [w.ana_cookie.as_str(), w.bia_cookie.as_str()];
+    let held = lock_table(&pool, "mod_actions").await;
+    let both = cookies.map(|cookie| start_export(&app, cookie));
+    until_held(&pool, 2).await;
+    for running in both {
+        let answer = tokio::time::timeout(Duration::from_secs(40), running)
+            .await
+            .expect("the export is given up")
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    held.rollback().await.unwrap();
+    assert_both_export(&pool, &app, cookies).await;
 }
 
 /// The export may take longer than the 2 seconds of the other routes, and is
