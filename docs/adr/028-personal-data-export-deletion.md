@@ -105,8 +105,14 @@ expand-only within M2 (ADR 022).
   `Origin` (a program, or the browser opening the URL directly) passes,
   as on every route.
 - **Errors** have their own type, `privacy::PrivacyError`
-  (`Auth`, `NotConfirmed`, `OtherOrigin`), turned into a status by
+  (`Auth`, `NotConfirmed`, `OtherOrigin`, `Busy`, ...), turned into a status by
   `IntoResponse`.
+- **Limits.** *Added 2026-12-24.* The export and the deletion may each take
+  10 seconds for one statement and 20 in all, more than the other routes
+  (`db::limited`), as both cover a whole account. At most 2 exports run at
+  once: one more gets 503 with `Retry-After` and is not queued. An export
+  whose client left runs to its end and counts until then, as it still has
+  its database connection.
 - **Logs:** counts only ("exported an account's data", "deleted an
   account" with the number of connections closed), never ids, names or
   text.

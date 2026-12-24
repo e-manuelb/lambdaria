@@ -1,0 +1,123 @@
+id = "php-strings-and-encoding"
+order = 4
+techniques = ["php-mb-functions-for-text", "php-validate-utf8-at-input", "php-stringable-value-objects"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#f0c8a0"
+hair = "#c9c9c9"
+shirt = "#1f5f5a"
+pants = "#3a2f2a"
+hair_style = "bald"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-types-and-comparison"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bytes.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "report.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-preview.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "letters.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "checking.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "trap_half.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "interpolation.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "blocks.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-mail.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "search.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "stringable.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-search.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "money.php"
+role = "example"
+lang = "php"

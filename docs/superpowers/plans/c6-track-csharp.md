@@ -167,7 +167,7 @@ The Tech Lead does not commit. The Dev commits this file in a **docs-only PR** (
 
 Eight islands, one per topic of spec 7.2's minimum curriculum, in its order. Spec 7.2's own C# islands (".NET, LINQ, async/await, ASP.NET") are all covered: LINQ in island 3, async/await in island 5, ASP.NET Core in island 6, and .NET itself (the SDK, NuGet, the CLR, the JIT and the GC) in islands 7 and 8.
 - Each master has 5 chapters: 4 required plus 1 extra. A master may have 4 (3 + extra) when the topic is small.
-- Each master teaches 3 techniques. The table under each boss lists their **names**; the ids are chosen in the master's task.
+- Each master teaches 3 or 4 techniques. The table under each boss lists their **names**; the ids are chosen in the master's task.
 - `topic` in each master's `meta.toml` is the island's curriculum topic (the plain core topic ids, unchanged).
 
 | Order | Island id | EN name | PT name | `topic` | Masters | Boss |
@@ -795,7 +795,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. a mutable key in a `Dictionary` or `HashSet`: changed after insertion and never found again;
   5. extra: records with collections inside (equality compares the reference of the list), and `EqualityComparer<T>.Create` (.NET 11).
 - **Traps:** a class with `Equals` overridden and `GetHashCode` not. **Incidents:** duplicate entries in a set of "equal" orders; a record with a `List` inside that two "equal" records did not share.
-- **See it in:** no Lambdaria link. Compare: `#[derive(PartialEq, Eq, Hash)]` on the types of `crates/shared/src/progress.rs`.
+- **See it in:** no Lambdaria link. Compare: `#[derive(PartialEq, Eq, Hash)]` on the id types of `crates/shared/src/content.rs` (`MasterId`, `ChapterRef`).
 - **Reference:** .NET docs "Records", "Equality comparisons", "with expression", "init keyword".
 - **Prerequisite:** Task 8.
 
@@ -903,7 +903,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. logging once with `ILogger`: structured properties (`{PedidoId}`), log levels, and not logging and rethrowing at every layer;
   5. extra: `AggregateException` from parallel work as a first look (island 5), and the cost of exceptions in hot paths.
 - **Traps:** a validation failure thrown as an exception and caught as control flow. **Incidents:** the same failure logged five times up the stack; an internal error message leaked to an API client (`nature = "security"`).
-- **See it in:** no Lambdaria link. Compare: `crates/content/src/error.rs` (`thiserror` enums) and the C1 masters `rust-error-types` and `rust-question-mark-and-conversions`.
+- **See it in:** no Lambdaria link. Compare: `crates/content/src/error.rs` (error enums written by hand, with their own `Display`) and the C1 masters `rust-error-types` and `rust-question-mark-and-conversions`.
 - **Reference:** .NET docs "Union types", "Logging in .NET", "High-performance logging", "Best practices for exceptions".
 - **Prerequisites:** Tasks 11 and 18.
 
@@ -933,7 +933,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. passing the token all the way down (HTTP, database, channels), and `PeriodicTimer` for background loops;
   5. extra: cooperative cancellation vs aborting threads, and `CancellationToken.Register`.
 - **Traps:** a token accepted as a parameter and never passed on. **Incidents:** calls to a slow dependency that kept running after the client left; a test suite slowed by real `Task.Delay` waits.
-- **See it in:** no Lambdaria link. Compare: the injected clock in `crates/server/src/clock.rs` and the timeouts in `crates/server/src/limit.rs`.
+- **See it in:** no Lambdaria link. Compare: the injected clock in `crates/server/src/clock.rs` and the timeouts in `crates/server/src/ws.rs` (`tokio::time::timeout`).
 - **Reference:** .NET docs "Cancellation in managed threads", "Task cancellation", "TimeProvider", NuGet `Microsoft.Extensions.TimeProvider.Testing`.
 - **Prerequisite:** Task 22.
 
@@ -945,7 +945,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. `SemaphoreSlim` and `WaitAsync` for async critical sections (no `lock` around `await`, `CS1996`), lock ordering and a deadlock;
   5. extra: `volatile` and the memory model as ideas, and immutability as the simplest thread safety.
 - **Traps:** a `Dictionary` written from several tasks at once. **Incidents:** a corrupted dictionary that made a request spin at 100% CPU; a deadlock from two locks taken in different orders.
-- **See it in:** no Lambdaria link. Compare: Lambdaria's server keeps shared state in one task per room (`crates/server/src/room.rs`), and the C1 master `rust-threads-send-sync`.
+- **See it in:** no Lambdaria link. Compare: Lambdaria's server keeps each room's state in one task (`crates/server/src/room.rs`), and the C1 master `rust-threads-send-sync`.
 - **Reference:** .NET docs "Managed threading best practices", "lock statement", "Thread-safe collections", "SemaphoreSlim".
 - **Prerequisite:** Task 22.
 
@@ -987,7 +987,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. middleware: order printed per request, the exception handler, rate limiting (`AddRateLimiter`), request timeouts (`AddRequestTimeouts`), Kestrel limits; graceful shutdown with `IHostApplicationLifetime`;
   5. extra: keyed services, and why a service locator hides dependencies.
 - **Traps:** a `DbContext` captured by a singleton. **Incidents:** a misspelled config key that silently used the default for months; authentication middleware registered after the endpoints it should protect.
-- **See it in:** no Lambdaria link. Compare: `crates/server/src/config.rs` (configuration read once at startup) and `crates/server/src/limit.rs`.
+- **See it in:** no Lambdaria link. Compare: `crates/server/src/config.rs` (configuration read once at startup) and `crates/server/src/limit.rs` (rate limits on WebSocket messages).
 - **Reference:** .NET docs "Dependency injection in ASP.NET Core", "Service lifetimes", "Options pattern in ASP.NET Core", "ASP.NET Core Middleware", "Rate limiting middleware in ASP.NET Core".
 - **Prerequisite:** Task 27.
 
@@ -1011,7 +1011,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. cancellation tokens and command timeouts on queries, connection pooling and its limits;
   5. extra: choosing between EF Core and Dapper in one service, and `COPY` for bulk loads as an idea.
 - **Traps:** a SQL string built with `$"..."` from input (`nature = "security"`). **Incidents:** a pool exhausted by connections never disposed; a report that hung because a query had no timeout.
-- **See it in:** no Lambdaria link. Compare: `crates/server/src/db.rs` (sqlx queries with bound parameters).
+- **See it in:** no Lambdaria link. Compare: `crates/server/src/auth/session.rs` (sqlx queries with bound parameters).
 - **Reference:** Npgsql documentation ("Basic usage", "Connection pooling"), NuGet `Dapper` documentation; PostgreSQL docs "Arrays".
 - **Prerequisites:** core `relational-sql` and `transactions-acid`; Tasks 19 and 23.
 
@@ -1030,7 +1030,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: package licenses, and why some popular libraries changed to commercial licenses (check before you add).
 - Commands and project files are shown without an output (Global Constraints).
 - **Traps:** a floating version (`*`) in a project file. **Incidents:** a build that broke when a transitive package moved; a vulnerable package found months late.
-- **See it in:** no Lambdaria link. Compare: the root `Cargo.toml` and `Cargo.lock` (ADR 001), and this track's own pins in `crates/content/data/csharp-examples/` (Task 1).
+- **See it in:** no Lambdaria link. Compare: the root `Cargo.toml` (ADR 001) and `Cargo.lock`, and this track's own pins in `crates/content/data/csharp-examples/` (Task 1).
 - **Reference:** .NET docs "global.json overview", "Central Package Management" (NuGet docs), "Locking dependencies" (NuGet docs), "Auditing package dependencies for security vulnerabilities", "Package Source Mapping".
 - **Prerequisite:** Task 6.
 
@@ -1084,7 +1084,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. runtime-async in .NET 11: async moved into the runtime, and what it changes for stack traces and allocations (counted, not timed);
   5. extra: assembly loading and `AssemblyLoadContext` as ideas.
 - **Traps:** a Native AOT build that broke reflection-based JSON at run time. **Incidents:** a cold start that timed out a health check; a "slow" benchmark that measured the JIT, not the code.
-- **See it in:** no Lambdaria link. Compare: Rust's ahead-of-time compilation in `.github/workflows/ci.yml` builds, and the Java track's `java-code-to-jvm`.
+- **See it in:** no Lambdaria link. Compare: ahead-of-time compilation of the Rust server (`cargo build --release` in `crates/server/Dockerfile`), and the Java track's `java-code-to-jvm`.
 - **Reference:** .NET docs "Managed execution process", "Tiered compilation", "ReadyToRun deployment overview", "Native AOT deployment", "What's new in the .NET 11 runtime".
 - **Prerequisite:** Task 22.
 
@@ -1108,7 +1108,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. hidden allocations: boxing, closures capturing locals, LINQ in a hot loop, `params` arrays vs `params` spans;
   5. extra: `ref struct` rules, and `System.IO.Pipelines` as an idea.
 - **Traps:** an array rented from the pool and never returned. **Incidents:** a JSON hot path that allocated per field; a pooled buffer returned twice and shared by two requests.
-- **See it in:** no Lambdaria link. Compare: slices `&[T]` and `&str` in the C1 master `rust-zero-cost-and-memory-layout`.
+- **See it in:** no Lambdaria link. Compare: slices `&[T]` and `&str` in the C1 master `rust-borrowing`.
 - **Reference:** .NET docs "Memory<T> and Span<T> usage guidelines", "Span<T>", "ArrayPool<T>", "Avoid allocations" (performance docs).
 - **Prerequisites:** Tasks 8 and 38.
 
@@ -1310,7 +1310,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 14. **Merge order: the quiz PR first, then the public PR**, as in C1–C5.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Tasks 1 and 71 after their reviewers approve.
 16. **Lessons cite the .NET docs by page title, the C# specification by section, and packages by id**, without quotes and without version-bound links.
-17. **"See it in" never points at a Lambdaria file as C#.** Lambdaria has no C# code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every `crates/` path in this plan exists on `main` as of 2026-12-14); otherwise the task says "no Lambdaria link".
+17. **"See it in" never points at a Lambdaria file as C#.** Lambdaria has no C# code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every `crates/` path named as a comparison exists on `main` as of 2026-12-24); otherwise the task says "no Lambdaria link".
 18. **No island map work.** C# islands use the generic island and arena of M4 Task 17, in the C# biome (crystals, spec 6.1). An own C# island map would be a Designer and Dev task added later only if the owner asks.
 19. **One file per example.** File-based apps make one `.cs` file a complete program; test-mode examples keep the code under test in the same `Tests.cs` file; multi-project layouts are shown, not run.
 20. **Normalization is applied to both sides** (actual and recorded output) for paths, build chatter and durations, so a lesson can paste the real captured text and a reader sees what their terminal shows, except for the normalized tokens a note explains once.

@@ -44,6 +44,7 @@ desc = "Tag de métrica só com poucos valores (método, status, rota); id de pe
 
 ```panel
 kind = "table"
+track = "java"
 title = "Os sinais no Spring Boot 3"
 header = ["Sinal", "Responde", "Custo", "Ferramenta"]
 rows = [
@@ -152,7 +153,7 @@ pedidos sem cabeçalho:
 
 ```notes
 6 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
-19 = "O papel do MDC. Uma thread de executor nasce sem ele: veja o mestre de logs da JVM."
+19 = "O papel do MDC (Mapped Diagnostic Context). Uma thread de executor nasce sem ele: veja o mestre de logs da JVM."
 38 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um cliente criado com new."
 ```
 
@@ -217,6 +218,87 @@ pedidos sem cabeçalho:
 12 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
 24 = "O papel do ThreadLocal, em Python: um valor por thread e por task do asyncio."
 35 = "O bug clássico: pedidos chama sem o cabeçalho."
+```
+
+```go name=traceparent.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"strings"
+)
+
+type Span struct{ TraceID, SpanID string }
+
+func (s Span) Cabecalho() string {
+	return "00-" + s.TraceID + "-" + s.SpanID + "-01"
+}
+
+func ler(h http.Header) (Span, bool) {
+	p := strings.Split(h.Get("traceparent"), "-")
+	if len(p) != 4 {
+		return Span{}, false
+	}
+	return Span{p[1], p[2]}, true
+}
+
+type chaveSpan struct{}
+
+var (
+	cadeia  = []string{"gateway", "pedidos", "pagamentos"}
+	sorteio = rand.New(rand.NewPCG(7, 7))
+)
+
+func salto(i int, h http.Header, propaga bool) {
+	pai, ok := ler(h)
+	id := pai.TraceID
+	if !ok {
+		id = fmt.Sprintf("%016x%016x", sorteio.Uint64(), sorteio.Uint64())
+	}
+	span := Span{id, fmt.Sprintf("%016x", sorteio.Uint64())}
+	ctx := context.WithValue(context.Background(), chaveSpan{}, span)
+	fmt.Printf("[%s] trace=%s recebido\n", cadeia[i], id[:8])
+	if i == len(cadeia)-1 {
+		return
+	}
+	saida := http.Header{}
+	if propaga || cadeia[i] != "pedidos" {
+		injetar(ctx, saida)
+	}
+	salto(i+1, saida, propaga)
+}
+
+func injetar(ctx context.Context, h http.Header) {
+	span := ctx.Value(chaveSpan{}).(Span)
+	h.Set("traceparent", span.Cabecalho())
+}
+
+func main() {
+	fmt.Println("com cabeçalho:")
+	salto(0, http.Header{}, true)
+	fmt.Println("pedidos sem cabeçalho:")
+	salto(0, http.Header{}, false)
+}
+```
+
+```output
+com cabeçalho:
+[gateway] trace=f5c5ce19 recebido
+[pedidos] trace=f5c5ce19 recebido
+[pagamentos] trace=f5c5ce19 recebido
+pedidos sem cabeçalho:
+[gateway] trace=4d444a0d recebido
+[pedidos] trace=4d444a0d recebido
+[pagamentos] trace=90460516 recebido
+```
+
+```notes
+14 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
+39 = "Go não tem armazenamento por goroutine: o que é da requisição viaja num `context.Context`, passado como parâmetro; um `*http.Request` leva um (`Context`, `WithContext`)."
+45 = "O bug clássico: pedidos chama sem o cabeçalho."
 ```
 
 ## armadilha.java
@@ -326,6 +408,53 @@ p99   1500 ms
 13 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
 ```
 
+```go name=medidor.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func percentil(ordenado []int, p int) int {
+	posicao := (p*len(ordenado) + 99) / 100 // arredonda para cima
+	return ordenado[posicao-1]
+}
+
+func main() {
+	// 100 leituras: 97 rápidas, 3 lentas
+	ms := make([]int, 100)
+	total := 0
+	for i := range ms {
+		ms[i] = 1500
+		if i < 97 {
+			ms[i] = 180 + i%10
+		}
+		total += ms[i]
+	}
+	ordenado := slices.Clone(ms)
+	slices.Sort(ordenado)
+
+	media := float64(total) / float64(len(ms))
+	fmt.Printf("média %.0f ms\n", media)
+	for _, p := range []int{50, 95, 99} {
+		fmt.Printf("p%d   %d ms\n", p, percentil(ordenado, p))
+	}
+}
+```
+
+```output
+média 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+9 = "É o percentil exato porque temos todas as leituras. A partir de um histograma do Prometheus, é só uma estimativa."
+27 = "3 lentas em 100 sobem a média em só 40 ms. O p99 mostra 1,5 s."
+```
+
 ## incidente-prometheus.log
 
 {{quiz:c3-incident-1}}
@@ -342,7 +471,7 @@ p99   1500 ms
 # Observation: timer e span de uma vez
 - No Spring Boot 3, uma **Observation** vira um timer e um span. `lowCardinality` vira tag da métrica e do span. `highCardinality` vai só para o span.
 - O Micrometer Tracing faz a ponte para o **OpenTelemetry**, que exporta por OTLP para um **Collector**. Trocar Jaeger, Tempo ou Datadog não mexe no código.
-- traceId e spanId entram no MDC sozinhos. Com `logging.structured.format.console=ecs` (Boot 3.4+), o log sai em JSON (JavaScript Object Notation, Notação de Objetos JavaScript) no formato ECS (Elastic Common Schema), e o trace id vira campo.
+- traceId e spanId entram no MDC (Mapped Diagnostic Context) sozinhos. Com `logging.structured.format.console=ecs` (Boot 3.4+), o log sai em JSON (JavaScript Object Notation, Notação de Objetos JavaScript) no formato ECS (Elastic Common Schema), e o trace id vira campo.
 - O Boot guarda **10%** dos traces, decidido no início, sem saber se vai dar erro.
 ```
 
@@ -473,6 +602,122 @@ spans: 4, último: {'method': 'pix', 'order.id': 'A4'}
 ## incidente-sem-span.log
 
 {{quiz:c4-incident-2}}
+
+# Instrumentando um serviço Go sem perder o trace {track=go}
+
+- O que tem poucos valores vai na métrica e no span; o que tem muitos, só no span.
+- Em Go, o trace viaja no `context.Context`: quem não o repassa começa outro trace.
+- Para guardar todo erro, envio 100% ao Collector e faço tail sampling.
+
+## ideia.md
+
+```md
+# O contexto carrega o trace
+- **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol) e repassa a Jaeger, Tempo ou Datadog.
+- Na subida, uma vez: `TracerProvider` com envio em lote, `MeterProvider`, o propagador (`otel.SetTextMapPropagator`) e, na saída, `Shutdown`.
+- `tracer.Start(ctx, nome)` devolve um novo `ctx`, com o span: é esse que desce para as próximas chamadas. O span só é exportado depois do `End`.
+- O `slog` não conhece o trace: um handler tira o id do `ctx`, e só o recebe nos métodos que pedem `ctx`.
+- **Head sampling** decide antes de saber o resultado; o padrão do SDK de Go guarda tudo. O **tail sampling** no Collector decide depois de ver o trace inteiro.
+```
+
+```notes
+3 = "Pacotes: go.opentelemetry.io/otel, o SDK em otel/sdk e um exporter OTLP."
+```
+
+```panel
+kind = "table"
+title = "Peças prontas do ecossistema"
+header = ["Peça", "O que faz"]
+rows = [
+  ["`otelhttp.NewHandler`", "um span por requisição recebida"],
+  ["`otelhttp.NewTransport`", "um span por chamada HTTP feita"],
+  ["`sdktrace.TraceIDRatioBased`", "guarda uma fração, decidida no início"],
+  ["`otelslog.NewHandler`", "manda o log do `slog` pelo OpenTelemetry"],
+]
+```
+
+## observacao.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+)
+
+type chaveTrace struct{}
+
+type comTrace struct{ slog.Handler }
+
+func (h comTrace) Handle(ctx context.Context, r slog.Record) error {
+	if id, ok := ctx.Value(chaveTrace{}).(string); ok {
+		r.AddAttrs(slog.String("trace_id", id))
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func semHora(_ []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
+}
+
+var (
+	series = map[string]int{}
+	spans  []string
+	logger *slog.Logger
+)
+
+func emitir(ctx context.Context, frete, pacote string) {
+	logger.InfoContext(ctx, "etiqueta emitida", "pacote", pacote)
+	series["etiqueta.emitir carrier="+frete]++
+	spans = append(spans, "carrier="+frete+" parcel.id="+pacote)
+}
+
+func main() {
+	opcoes := &slog.HandlerOptions{ReplaceAttr: semHora}
+	base := slog.NewTextHandler(os.Stdout, opcoes)
+	logger = slog.New(comTrace{base})
+
+	for i, frete := range []string{"road", "air", "road"} {
+		id := fmt.Sprintf("t-%d", i+1)
+		ctx := context.WithValue(context.Background(), chaveTrace{}, id)
+		emitir(ctx, frete, fmt.Sprintf("P%d", 10+i))
+	}
+
+	fmt.Println("séries de métrica:", len(series))
+	fmt.Println("spans:", len(spans))
+	fmt.Println("último span:", spans[len(spans)-1])
+}
+```
+
+```output
+level=INFO msg="etiqueta emitida" pacote=P10 trace_id=t-1
+level=INFO msg="etiqueta emitida" pacote=P11 trace_id=t-2
+level=INFO msg="etiqueta emitida" pacote=P12 trace_id=t-3
+séries de métrica: 2
+spans: 3
+último span: carrier=road parcel.id=P12
+```
+
+```notes
+14 = "O handler recebe o `ctx` de quem logou e acrescenta o trace id ao registro."
+35 = "`InfoContext` entrega o `ctx` ao handler."
+36 = "Só o rótulo de poucos valores (carrier) forma a série da métrica."
+37 = "O span leva tudo, inclusive o id do pacote."
+```
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
+
+## incidente-trace-partido.log
+
+{{quiz:c4-incident-3}}
 
 # Mais fundo: o que o entrevistador cava
 

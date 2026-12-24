@@ -63,7 +63,8 @@ pub const PROTOCOL_VERSION: u16 = 2;
 /// Codes 4000-4999 are left to applications by RFC 6455. The server sends
 /// it on a protocol mismatch, when another connection of the same account
 /// took this one's place ([`CLOSE_REASON_REPLACED`], ADR 039) and when the
-/// account is banned (reason `banned`, M9). The reason tells them apart.
+/// account is banned ([`CLOSE_REASON_BANNED`], M9). The reason tells them
+/// apart.
 pub const CLOSE_NO_RECONNECT: u16 = 4001;
 
 /// The close reason, with [`CLOSE_NO_RECONNECT`], of a connection whose
@@ -73,6 +74,12 @@ pub const CLOSE_NO_RECONNECT: u16 = 4001;
 /// only the code, so it stops and asks for a reload instead of
 /// reconnecting and knocking the newer tab out in turn.
 pub const CLOSE_REASON_REPLACED: &str = "replaced";
+
+/// The close reason, with [`CLOSE_NO_RECONNECT`], of a connection whose
+/// account is banned (M9). A client that knows it shows the ban and offers
+/// to play as a guest; an older client stops and asks for a reload, as for
+/// a version mismatch.
+pub const CLOSE_REASON_BANNED: &str = "banned";
 
 /// The longest walk, in steps, the server accepts for one
 /// [`ClientMsg::MoveTo`] and sends in one [`ServerMsg::Walk`].

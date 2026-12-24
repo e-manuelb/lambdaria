@@ -27,6 +27,11 @@ lang = "java"
 command = "java SessaoEmTresInstancias.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "sessao_instancias.py"
+command = "python3 sessao_instancias.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "sessao_instancias.go"
 command = "go run sessao_instancias.go"
@@ -55,6 +60,11 @@ name = "Jwt.java"
 role = "example"
 lang = "java"
 command = "java Jwt.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "jwt_hs256.py"
+command = "python3 jwt_hs256.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -97,6 +107,11 @@ name = "RefreshRotacao.java"
 role = "example"
 lang = "java"
 command = "java RefreshRotacao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "refresh_rotacao.py"
+command = "python3 refresh_rotacao.py"
 
 [[chapters.files.variants]]
 track = "go"

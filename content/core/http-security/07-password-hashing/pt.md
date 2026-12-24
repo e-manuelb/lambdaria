@@ -215,6 +215,69 @@ diego 13c6f0a4 f59b09b53c… ok
 53 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
 ```
 
+```typescript name=salt-contra-tabela.ts
+import { createHash } from "node:crypto";
+
+const sha = (s: string): string =>
+  createHash("sha256").update(s).digest("hex");
+
+function mostra(u: string, extra: string, h: string,
+    tabela: Map<string, string>): void {
+  const achou = tabela.get(h);
+  const res = achou ? `QUEBRADA: ${achou}` : "ok";
+  console.log(`${u} ${extra}${h.slice(0, 10)}… ${res}`);
+}
+
+// o atacante calcula antes, uma vez só
+const comuns = ["123456", "123456789", "senha", "qwerty",
+  "password", "111111", "brasil", "abc123"];
+const tabela = new Map(comuns.map((s) => [sha(s), s]));
+console.log("tabela:", tabela.size, "hashes pré-calculados");
+
+const usuarios = [
+  { nome: "ana", senha: "123456" },
+  { nome: "bruno", senha: "brasil" },
+  { nome: "carla", senha: "123456" },
+  { nome: "diego", senha: "T3rra-Vermelha!42" },
+];
+
+console.log("\n-- sem salt --");
+for (const u of usuarios)
+  mostra(u.nome, "", sha(u.senha), tabela);
+
+console.log("\n-- com salt --");
+// fixos p/ repetir; em produção: randomBytes
+const salts: Record<string, string> = {
+  ana: "9f2c71e0", bruno: "4ab8d311",
+  carla: "e07d5c92", diego: "13c6f0a4",
+};
+for (const u of usuarios) {
+  const salt = salts[u.nome];
+  mostra(u.nome, `${salt} `, sha(salt + u.senha), tabela);
+}
+```
+
+```output
+tabela: 8 hashes pré-calculados
+
+-- sem salt --
+ana 8d969eef6e… QUEBRADA: 123456
+bruno b08b0a5c88… QUEBRADA: brasil
+carla 8d969eef6e… QUEBRADA: 123456
+diego 83eaeb0a78… ok
+
+-- com salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 dbf0db7000… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+28 = "Ana e carla saem com o mesmo hash: quem olha a base já sabe que as duas usam a mesma senha."
+38 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
+```
+
 ## incidente-code-review.txt
 
 {{quiz:c1-incident-1}}
@@ -386,6 +449,53 @@ confere pix#2026? false
 ```notes
 22 = "Dá para subir as iterações sem quebrar os hashes antigos."
 33 = "O tempo depende do tamanho, não de onde os bytes diferem."
+```
+
+```typescript name=pbkdf2-na-mao.ts
+import {
+  pbkdf2Sync, randomBytes, timingSafeEqual,
+} from "node:crypto";
+
+const iter = 600_000; // OWASP
+
+const derivar = (s: string, salt: Buffer, n: number): Buffer =>
+  pbkdf2Sync(s, salt, n, 32, "sha256");
+
+// algoritmo, iterações, salt e hash juntos
+function gerar(senha: string): string {
+  const salt = randomBytes(16);
+  const hash = derivar(senha, salt, iter);
+  return ["pbkdf2-sha256", iter, salt.toString("base64"),
+    hash.toString("base64")].join("$");
+}
+
+function conferir(senha: string, g: string): boolean {
+  const [, n, salt, hash] = g.split("$");
+  const esperado = Buffer.from(hash, "base64");
+  const calc = derivar(senha,
+    Buffer.from(salt, "base64"), Number(n));
+  return timingSafeEqual(esperado, calc);
+}
+
+const senha = "Pix#2026";
+const g1 = gerar(senha);
+const g2 = gerar(senha);
+console.log(g1.slice(0, 21));
+console.log("mesma senha, valores iguais?", g1 === g2);
+console.log("confere a certa?", conferir(senha, g1));
+console.log("confere pix#2026?", conferir("pix#2026", g1));
+```
+
+```output
+pbkdf2-sha256$600000$
+mesma senha, valores iguais? false
+confere a certa? true
+confere pix#2026? false
+```
+
+```notes
+14 = "Dá para subir as iterações sem quebrar os hashes antigos."
+23 = "O tempo não revela onde os bytes diferem; tamanhos diferentes lançam erro."
 ```
 
 ## armadilha.java
@@ -572,6 +682,57 @@ depois: 600000$fbf557c1c368…
 38 = "Só aqui a senha existe em claro."
 ```
 
+```typescript name=cofre.ts
+import { pbkdf2Sync, timingSafeEqual } from "node:crypto";
+
+const atual = 600_000;
+
+// sal fixo só para a saída repetir; em produção
+// são 16 bytes de randomBytes por usuário
+const sal = Buffer.from("sal-da-ana-2026!");
+
+const derivar = (s: string, n: number): Buffer =>
+  pbkdf2Sync(s, sal, n, 32, "sha256");
+
+let iterGuardada = 310_000;
+let hashGuardado = derivar("Pix#2026", iterGuardada);
+
+function login(senha: string): string {
+  const h = derivar(senha, iterGuardada);
+  // percorre tudo: não vaza onde parou
+  if (!timingSafeEqual(h, hashGuardado))
+    return "recusada";
+  if (iterGuardada < atual) {
+    // só aqui a senha existe em claro
+    hashGuardado = derivar(senha, atual);
+    iterGuardada = atual;
+    return `aceita, rehash para ${atual}`;
+  }
+  return "aceita, hash já atual";
+}
+
+const guardado = (): string =>
+  `${iterGuardada}$${hashGuardado.toString("hex", 0, 6)}…`;
+
+console.log("antes: ", guardado());
+for (const s of ["pix#2026", "Pix#2026", "Pix#2026"])
+  console.log(s, "→", login(s));
+console.log("depois:", guardado());
+```
+
+```output
+antes:  310000$7119b5cc74f3…
+pix#2026 → recusada
+Pix#2026 → aceita, rehash para 600000
+Pix#2026 → aceita, hash já atual
+depois: 600000$fbf557c1c368…
+```
+
+```notes
+20 = "É o papel do upgradeEncoding do Spring, escrito à mão."
+21 = "Só aqui a senha existe em claro."
+```
+
 ## SenhaConfig.java
 
 ```java
@@ -699,8 +860,71 @@ upgradeEncoding: true
 61 = "Algoritmo antigo ou menos iterações: o hash velho ainda confere e é refeito no próximo login."
 ```
 
+```typescript name=senha-config.ts
+import {
+  argon2Sync, randomBytes, scryptSync, timingSafeEqual,
+} from "node:crypto";
+
+type Kdf = (senha: string, salt: Buffer) => Buffer;
+
+const encoders: Record<string, { kdf: Kdf; params: string }> = {
+  scrypt: {
+    kdf: (s, salt) => scryptSync(s, salt, 32),
+    params: "n=16384,r=8,p=1",
+  },
+  argon2: {
+    kdf: (s, salt) => argon2Sync("argon2id", {
+      message: s, nonce: salt, tagLength: 32,
+      memory: 19456, passes: 2, parallelism: 1,
+    }),
+    params: "$argon2id$v=19$m=19456,t=2,p=1",
+  },
+};
+
+const atual = "argon2";
+
+// {id}parâmetros$salt$hash
+function codificar(id: string, senha: string): string {
+  const { kdf, params } = encoders[id];
+  const salt = randomBytes(16);
+  const hash = kdf(senha, salt);
+  return `{${id}}${params}$${salt.toString("base64")}`
+    + `$${hash.toString("base64")}`;
+}
+
+function confere(senha: string, guardado: string): boolean {
+  const id = guardado.slice(1, guardado.indexOf("}"));
+  const [salt, hash] = guardado.split("$").slice(-2);
+  const calc = encoders[id].kdf(senha,
+    Buffer.from(salt, "base64"));
+  return timingSafeEqual(Buffer.from(hash, "base64"), calc);
+}
+
+const precisaRefazer = (guardado: string): boolean =>
+  !guardado.startsWith(`{${atual}}${encoders[atual].params}$`);
+
+const novo = codificar(atual, "Pix#2026");
+console.log(novo.split("$").slice(0, 4).join("$") + "$");
+
+const velho = codificar("scrypt", "Pix#2026");
+console.log("confere {scrypt}:", confere("Pix#2026", velho));
+console.log("precisa refazer:", precisaRefazer(velho));
+```
+
+```output
+{argon2}$argon2id$v=19$m=19456,t=2,p=1$
+confere {scrypt}: true
+precisa refazer: true
+```
+
+```notes
+12 = "O `node:crypto` do Node 26 traz Argon2id e scrypt, mas não bcrypt."
+40 = "Algoritmo ou parâmetros antigos: o hash velho ainda confere e é refeito no próximo login."
+```
+
 ```panel
 kind = "list"
+track = "java"
 title = "O bean que grava o hash novo"
 caption = "O DaoAuthenticationProvider chama este serviço depois do upgradeEncoding."
 items = [

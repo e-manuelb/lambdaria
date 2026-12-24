@@ -209,6 +209,7 @@ stock.low.mg -> discarded
 
 ```panel
 kind = "text"
+track = "java"
 title = "In Spring"
 caption = "Publish to the exchange, never straight to the queue."
 lines = [
@@ -320,6 +321,7 @@ from 3 to 6 partitions: 5 of 10 keys changed
 
 ```panel
 kind = "text"
+track = "java"
 title = "In Spring"
 caption = "`partitions` is the group's parallelism ceiling."
 lines = [

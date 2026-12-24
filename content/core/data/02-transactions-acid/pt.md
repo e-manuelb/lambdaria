@@ -1822,6 +1822,7 @@ e-mail depois do commit:
 
 ```panel
 kind = "list"
+track = "java"
 title = "No Spring"
 items = [
   "`@Retryable(includes = ConcurrencyFailureException.class, maxRetries = 3)` num bean fachada, que chama o bean `@Transactional`.",

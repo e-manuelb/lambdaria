@@ -194,6 +194,49 @@ impostor:    false
 43 = "This is the CertificateVerify: it proves possession of the private key."
 ```
 
+```typescript name=handshake.ts
+import {
+  diffieHellman, generateKeyPairSync, sign, verify,
+} from "node:crypto";
+import type { KeyObject } from "node:crypto";
+
+const pair = () => generateKeyPairSync("x25519");
+
+const agree = (mine: KeyObject, theirs: KeyObject): Buffer =>
+  diffieHellman({ privateKey: mine, publicKey: theirs });
+
+// ECDHE: a fresh pair for each side
+const cli = pair();
+const srv = pair();
+const sc = agree(cli.privateKey, srv.publicKey);
+const ss = agree(srv.privateKey, cli.publicKey);
+console.log(`same secrets? ${sc.equals(ss)}`
+  + ` (${sc.length} bytes)`);
+
+// the certificate's fixed pair only signs
+const cert = generateKeyPairSync("ed25519");
+const transcript = Buffer.from("ClientHello|ServerHello|...");
+const sig = sign(null, transcript, cert.privateKey);
+
+const impostor = generateKeyPairSync("ed25519");
+console.log("certificate:",
+  verify(null, transcript, cert.publicKey, sig));
+console.log("impostor:   ",
+  verify(null, transcript, impostor.publicKey, sig));
+```
+
+```output
+same secrets? true (32 bytes)
+certificate: true
+impostor:    false
+```
+
+```notes
+12 = "A new pair per connection = ephemeral."
+14 = "The AES-GCM key comes from here. Flip one bit and decryption throws."
+22 = "This is the CertificateVerify: it proves possession of the private key."
+```
+
 ## incidente-mitm.log
 
 {{quiz:c1-incident-1}}
@@ -352,6 +395,57 @@ day 201:   expired: api.shop.example.com
 ```notes
 18 = "Verify in crypto/x509 does this: it builds the path, issuer by issuer, up to a root in the truststore."
 32 = "In Go, crypto/tls checks the name against ServerName, which the client takes from the address it dials."
+```
+
+```typescript name=lineage.ts
+type Cert = {
+  name: string;
+  issuer: string;
+  san: string[];
+  expiresDay: number;
+};
+
+// the guard only knows the root (truststore)
+const truststore = new Set(["Root R4"]);
+
+function validate(sent: Cert[],
+    host: string, today: number): string {
+  let { issuer } = sent[0];
+  for (const c of sent.slice(1))
+    if (c.name === issuer) issuer = c.issuer;
+  if (!truststore.has(issuer))
+    return "PKIX: doesn't reach a root";
+  for (const c of sent)
+    if (today > c.expiresDay) return `expired: ${c.name}`;
+  if (!sent[0].san.includes(host))
+    return `name not in SAN: ${host}`;
+  return `ok, chain up to ${issuer}`;
+}
+
+const h = "api.shop.example.com";
+const leaf: Cert = {
+  name: h, issuer: "WE1", san: [h], expiresDay: 200,
+};
+const inter: Cert = {
+  name: "WE1", issuer: "Root R4", san: [], expiresDay: 900,
+};
+const all = [leaf, inter];
+console.log("complete: ", validate(all, h, 100));
+console.log("leaf only:", validate([leaf], h, 100));
+console.log("by IP:    ", validate(all, "10.0.3.17", 100));
+console.log("day 201:  ", validate(all, h, 201));
+```
+
+```output
+complete:  ok, chain up to Root R4
+leaf only: PKIX: doesn't reach a root
+by IP:     name not in SAN: 10.0.3.17
+day 201:   expired: api.shop.example.com
+```
+
+```notes
+14 = "This is what PKIX does: it builds the path, issuer by issuer, up to a truststore root."
+20 = "Node's TLS client checks the name by default: there is nothing to turn on."
 ```
 
 ## incidente-parceiro.log
@@ -531,6 +625,7 @@ rows = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "Hardened Java client"
 items = [
   "TLS 1.0 and 1.1 have been in `jdk.tls.disabledAlgorithms` since JDK 16 and the 2021 updates: check that nobody removed them.",

@@ -99,6 +99,39 @@ GraphQL/BFF: 103 ms
 17 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
 ```
 
+```python name=rodadas.py
+CELULAR = 100  # ms
+INTERNO = 1  # datacenter
+
+
+# cada rodada espera um RTT inteiro
+def esperas(rodadas: int, rtt: int) -> int:
+    return rodadas * rtt
+
+
+# GET /pedidos/1001, depois cliente
+# e produtos em paralelo
+rest = esperas(2, CELULAR)
+
+# 1 POST /graphql; lá dentro, pedido,
+# itens e produtos, um depois do outro
+bff = esperas(1, CELULAR) + esperas(3, INTERNO)
+
+print("REST pelo celular:", rest, "ms")
+print("GraphQL/BFF:", bff, "ms")
+```
+
+```output
+REST pelo celular: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+1 = "Valor ilustrativo, o mesmo da página. É a conta do porto: latência = RTT × esperas."
+12 = "A 2ª rodada espera a 1ª: os ids do cliente e dos produtos vêm nela."
+16 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
+```
+
 ```go name=rodadas.go
 package main
 
@@ -257,6 +290,41 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 9 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
 17 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
+```
+
+```python name=protobuf.py
+# 7 bits por byte; o bit 8 diz "tem mais"
+def varint(saida: bytearray, v: int) -> None:
+    while v >= 0x80:
+        saida.append((v & 0x7F) | 0x80)
+        v >>= 7
+    saida.append(v)
+
+
+pb = bytearray()
+varint(pb, (1 << 3) | 0)  # campo 1, varint
+varint(pb, 150)
+print("campo 1 = 150:", pb.hex(" "))
+
+ident = bytearray()
+varint(ident, 1001)
+print("varint de 1001:", ident.hex(" "))
+
+json = '{"id":150}'
+print("protobuf:", len(pb),
+      "bytes, JSON:", len(json), "bytes")
+# o nome "id" não viaja, só o número 1
+```
+
+```output
+campo 1 = 150: 08 96 01
+varint de 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+4 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
+10 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
 ```
 
 ```go name=protobuf.go
@@ -500,6 +568,77 @@ por lote: 4 SELECTs (7 clientes, 2 produtos)
 42 = "É o @SchemaMapping comum: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
 52 = "É o @BatchMapping: `Map<Pedido, Cliente> cliente(List<Pedido> lote)`, chamado uma vez com todos os pedidos."
 53 = "No Spring o mapa sai de um toMap, que não aceita null: deixe de fora o pedido sem cliente."
+```
+
+```python name=resolvers.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Pedido:
+    id: int
+    cliente_id: int
+
+
+@dataclass(frozen=True)
+class Item:
+    pedido_id: int
+    produto_id: int
+
+
+# repositório falso: cada chamada, 1 SELECT
+selects = 0
+
+
+def consultar[T](linhas: T) -> T:
+    global selects
+    selects += 1
+    return linhas
+
+
+def recentes() -> list[Pedido]:
+    return consultar(
+        [Pedido(i, i % 7) for i in range(1, 51)])
+
+
+def itens(pedidos: list[int]) -> list[Item]:
+    return consultar(
+        [Item(p, n) for p in pedidos for n in (1, 2)])
+
+
+def por_id(tabela: str,
+           ids: set[int]) -> dict[int, str]:
+    return consultar({i: f"{tabela}{i}" for i in ids})
+
+
+# um resolver por objeto: busca sozinho
+for p in recentes():
+    por_id("cliente", {p.cliente_id})
+    for i in itens([p.id]):
+        por_id("prod", {i.produto_id})
+print("campo a campo:", selects, "SELECTs")
+
+# um resolver por campo: a lista inteira
+selects = 0
+ps = recentes()
+clientes = por_id("cliente",
+                  {p.cliente_id for p in ps})
+linhas = itens([p.id for p in ps])
+prods = por_id("prod", {i.produto_id for i in linhas})
+print(f"por lote: {selects} SELECTs "
+      f"({len(clientes)} clientes, "
+      f"{len(prods)} produtos)")
+```
+
+```output
+campo a campo: 201 SELECTs
+por lote: 4 SELECTs (7 clientes, 2 produtos)
+```
+
+```notes
+42 = "Um resolver por objeto: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
+51 = "O resolver em lote: uma chamada recebe os ids de todos os pedidos, como um DataLoader."
+52 = "O set tira ids repetidos: 50 pedidos pedem 7 clientes."
 ```
 
 ```go name=resolvers.go

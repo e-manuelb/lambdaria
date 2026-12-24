@@ -28,6 +28,7 @@ pub fn status_text(lang: Lang, status: &ConnStatus) -> Option<(Mark, String)> {
         ConnStatus::Disconnected => (Mark::Icon(Icon::Offline), "status-disconnected"),
         ConnStatus::MustReload => (Mark::Icon(Icon::Again), "status-must-reload"),
         ConnStatus::Replaced => (Mark::Icon(Icon::Warn), crate::ui::replaced::NOTICE_KEY),
+        ConnStatus::Banned => (Mark::Icon(Icon::Warn), "sanction-ban-title"),
     };
     Some((mark, t(lang, key)))
 }

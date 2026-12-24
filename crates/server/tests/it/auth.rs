@@ -5,6 +5,7 @@
 //! in `tests/it/db.rs`; each gets a fresh database with the migrations applied.
 
 use crate::support;
+use crate::support::chat::FRAME_WAIT;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -303,9 +304,9 @@ async fn connect(
 async fn welcome(client: &mut Client) -> ServerMsg {
     let mut msgs = Vec::new();
     for _ in 0..2 {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
             .await
-            .expect("a frame within 2 s");
+            .expect("a frame within FRAME_WAIT");
         match frame {
             Some(Ok(Message::Text(text))) => msgs.push(decode::<ServerMsg>(&text).unwrap()),
             other => panic!("expected a text frame, got {other:?}"),

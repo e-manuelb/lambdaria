@@ -319,6 +319,7 @@ req2 reloads (version 2) → limit of 4 users reached
 
 ```panel
 kind = "list"
+track = "java"
 title = "In Spring Boot"
 items = [
   "`@Version` on the root.",

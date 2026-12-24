@@ -20,9 +20,10 @@ use crate::db;
 /// The stored progress of `account`; empty for an account with none.
 ///
 /// An id that is no longer valid is skipped: the rules would ignore it
-/// anyway, and it must not stop the rest from loading.
+/// anyway, and it must not stop the rest from loading. It has the time limit
+/// of [`db::limited`].
 pub async fn load(pool: &PgPool, account: i64) -> Result<Progress, sqlx::Error> {
-    load_on(&mut *pool.acquire().await?, account).await
+    db::limited(pool, async |tx| load_on(tx, account).await).await
 }
 
 /// [`load`] on a connection the caller has.

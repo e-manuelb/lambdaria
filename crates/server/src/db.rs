@@ -35,8 +35,8 @@ pub(crate) struct Limits {
     pub transaction: Duration,
 }
 
-/// The limits of [`limited`]. The export has longer ones of its own
-/// (`privacy.rs`).
+/// The limits of [`limited`]. The export and the deletion of an account have
+/// longer ones of their own (`privacy.rs`).
 const SHORT: Limits = Limits {
     statement: Duration::from_secs(2),
     transaction: Duration::from_secs(6),
@@ -215,6 +215,19 @@ pub async fn status(pool: Option<&PgPool>) -> DbStatus {
     match sqlx::query("SELECT 1").execute(pool).await {
         Ok(_) => DbStatus::Ok,
         Err(_) => DbStatus::Error,
+    }
+}
+
+/// Whether `error` says that a [`limited`] ran out of time. On a slow machine
+/// two requests of a test may not meet before that, and it tries them again.
+#[cfg(test)]
+pub(crate) fn out_of_time(error: &sqlx::Error) -> bool {
+    match error {
+        // PostgreSQL's code for a statement it ended. A deadlock, which it
+        // finds after 1 second, has another one.
+        sqlx::Error::Database(error) => error.code().as_deref() == Some("57014"),
+        sqlx::Error::Io(error) => error.kind() == std::io::ErrorKind::TimedOut,
+        _ => false,
     }
 }
 

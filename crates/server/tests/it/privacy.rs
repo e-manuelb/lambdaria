@@ -28,7 +28,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 
 use crate::support;
-use crate::support::chat::{CLIENT_ORIGIN, Client, account, join, settings};
+use crate::support::chat::{CLIENT_ORIGIN, Client, FRAME_WAIT, account, join, settings};
 use crate::support::locks::{connection, lock_table, pool_of, until_blocked};
 use crate::support::moderation::purge;
 
@@ -464,6 +464,108 @@ async fn export_does_not_wait_for_a_lock_without_end(pool: PgPool) {
     small.close().await;
 }
 
+/// Waits until `count` exports wait for a lock on the last table they read,
+/// and returns their connections, the newest wait last.
+async fn until_held(pool: &PgPool, count: usize) -> Vec<i32> {
+    let held = async {
+        loop {
+            let pids: Vec<i32> = sqlx::query_scalar(
+                "SELECT pid FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   AND starts_with(query, 'SELECT kind, to_char(created_at')
+                 ORDER BY query_start",
+            )
+            .fetch_all(pool)
+            .await
+            .unwrap();
+            if pids.len() == count {
+                return pids;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), held)
+        .await
+        .unwrap_or_else(|_| panic!("{count} exports are not held"))
+}
+
+/// Two exports run at once, and one more is refused at once. The place comes
+/// back when the export ends, with the file or with an error, and not when its
+/// client leaves: PostgreSQL still works on it then.
+#[sqlx::test]
+async fn a_third_export_at_once_is_refused(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
+    let start = |cookie: &String| {
+        let (app, request) = (app.clone(), export_req(Some(cookie), None));
+        tokio::spawn(async move { send(&app, request).await })
+    };
+    let refused = async || {
+        let asked = send(&app, export_req(Some(&w.bia_cookie), None));
+        // Below the 10 seconds after which a held export is given up, and
+        // enough for a slow machine.
+        let answer = tokio::time::timeout(Duration::from_secs(5), asked)
+            .await
+            .expect("refused at once, not queued");
+        assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(header_of(&answer, header::RETRY_AFTER), "25");
+        assert_eq!(body_text(answer).await, "");
+    };
+
+    let held = lock_table(&pool, "mod_actions").await;
+    let fails = start(&w.ana_cookie);
+    let [victim] = until_held(&pool, 1).await[..] else {
+        panic!("one export is held");
+    };
+    let works = start(&w.ana_cookie);
+    until_held(&pool, 2).await;
+    refused().await;
+    // Without a session the answer is about that, busy or not.
+    let guest = send(&app, export_req(None, None)).await;
+    assert_eq!(guest.status(), StatusCode::UNAUTHORIZED);
+
+    // The database ends the first one: an error.
+    sqlx::query("SELECT pg_terminate_backend($1)")
+        .bind(victim)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = fails.await.unwrap().status();
+    assert_eq!(failed, StatusCode::INTERNAL_SERVER_ERROR);
+    let other = start(&w.bia_cookie);
+    until_held(&pool, 2).await;
+    refused().await;
+
+    // The clients leave: both requests are dropped.
+    for leaves in [works, other] {
+        leaves.abort();
+        assert!(leaves.await.unwrap_err().is_cancelled());
+    }
+    refused().await;
+    until_held(&pool, 2).await;
+
+    // The exports end with nobody there to see it, so ask until one works.
+    held.rollback().await.unwrap();
+    let free = async {
+        while start(&w.ana_cookie).await.unwrap().status() != StatusCode::OK {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), free)
+        .await
+        .expect("a place comes back");
+    // Both places are free, and again after two exports that worked.
+    for _ in 0..2 {
+        let held = lock_table(&pool, "mod_actions").await;
+        let both = [start(&w.ana_cookie), start(&w.bia_cookie)];
+        until_held(&pool, 2).await;
+        held.rollback().await.unwrap();
+        for running in both {
+            assert_eq!(running.await.unwrap().status(), StatusCode::OK);
+        }
+    }
+}
+
 /// The export may take longer than the 2 seconds of the other routes, and is
 /// still one picture of the database, that of its first read: what is stored
 /// while it runs is not in it.
@@ -766,12 +868,12 @@ async fn serve(app: &Router) -> SocketAddr {
 }
 
 /// Reads frames until the server closes the socket; returns the close
-/// code. Fails if the socket stays open for 2 s.
+/// code. Fails if the socket stays open for `FRAME_WAIT`.
 async fn closed_with(client: &mut Client) -> u16 {
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
             .await
-            .expect("the server closes the connection within 2 s");
+            .expect("the server closes the connection within FRAME_WAIT");
         match frame {
             Some(Ok(Message::Close(Some(frame)))) => return frame.code.into(),
             Some(Ok(Message::Close(None))) | None | Some(Err(_)) => return 1005,

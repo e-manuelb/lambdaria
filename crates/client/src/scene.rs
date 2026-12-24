@@ -79,8 +79,8 @@ use crate::render::order::{self, Backrest, DepthKey, Footprint};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::rect::Rect;
-use crate::render::topdown::cache::{MiniArt, TopDownState, to_canvas};
-use crate::render::topdown::minimap::{self, TopMinimap};
+use crate::render::topdown::cache::{TopDownState, to_canvas};
+use crate::render::topdown::minimap::{self, still};
 use crate::render::topdown::palette::{self, Tint, VOID};
 use crate::render::topdown::sprite::{
     self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
@@ -2018,35 +2018,17 @@ impl Scene {
         self.draw_name_layer(ctx, world, &tags, style, dpr, now);
     }
 
-    /// Paints the minimap: its still picture, drawn once per map, panel
-    /// size and time of day, the masters and the players' dots. Nothing
-    /// while it is collapsed.
+    /// Paints the minimap: the piece of its still picture around you, then
+    /// the masters and the players in view. Nothing while it is hidden.
     fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
-        // A collapsed minimap hides its canvas (`display: none`), which then
-        // has no width.
+        // A hidden minimap's canvas (`display: none`) has no width.
         if self.minimap.client_width() == 0 {
             return;
         }
-        let wide = minimap::is_wide(self.canvas.client_width());
-        let key = (self.map_id.get(), wide, self.is_night(now), self.biome());
-        let mut td = self.topdown.borrow_mut();
-        if td.mini.as_ref().is_none_or(|m| m.key != key) {
-            let layout = TopMinimap::new((map.width(), map.height()), wide);
-            let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
-                return;
-            };
-            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette, key.2, key.3);
-            td.mini = Some(MiniArt {
-                key,
-                layout,
-                canvas,
-            });
-        }
-        let Some(base) = td.mini.as_ref() else {
-            return;
-        };
-        let layout = base.layout;
-        let (w, h) = (layout.w as u32, layout.h as u32);
+        let night = self.is_night(now);
+        let mine = world.your_pos(now).map(|p| (p.x, p.y));
+        let view = minimap::View::new((map.width(), map.height()), mine);
+        let (w, h) = (minimap::VIEW.0 as u32, minimap::VIEW.1 as u32);
         if self.minimap.width() != w || self.minimap.height() != h {
             self.minimap.set_width(w);
             self.minimap.set_height(h);
@@ -2054,9 +2036,36 @@ impl Scene {
         let Some(ctx) = context(&self.minimap) else {
             return;
         };
-        ctx.clear_rect(0.0, 0.0, w.into(), h.into());
-        let _ = ctx.draw_image_with_html_canvas_element(&base.canvas, 0.0, 0.0);
         let mut paint = FramePaint::new(&ctx);
+        {
+            let mut td = self.topdown.borrow_mut();
+            let key = (self.map_id.get(), night, self.biome());
+            let Some(picture) = td.mini.get(key, map, &self.palette, |p| to_canvas(&p)) else {
+                return;
+            };
+            let size = (picture.width() as i32, picture.height() as i32);
+            let piece = view.piece(size, still::PAD);
+            // A room is smaller than the canvas: the ground goes around it.
+            if piece.size != minimap::VIEW {
+                let ground = still::ground(map, &self.palette, night);
+                paint.fill_rect(0, 0, minimap::VIEW.0, minimap::VIEW.1, ground);
+            }
+            // Book ch. 4 (borrowing): the picture is only borrowed from the
+            // cache, for this one copy.
+            let (pw, ph) = (f64::from(piece.size.0), f64::from(piece.size.1));
+            let _ = ctx
+                .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+                    picture,
+                    piece.from.0.into(),
+                    piece.from.1.into(),
+                    pw,
+                    ph,
+                    piece.to.0.into(),
+                    piece.to.1.into(),
+                    pw,
+                    ph,
+                );
+        }
         // The island's masters, once they stand on this map.
         {
             let crew = self.masters.borrow();
@@ -2066,7 +2075,7 @@ impl Scene {
                     .placed
                     .iter()
                     .map(|p| (p.at, p.master.marker));
-                layout.draw_masters(&mut paint, spots, &self.palette);
+                view.draw_masters(&mut paint, spots, &self.palette);
             }
         }
         let you = world.you();
@@ -2074,8 +2083,7 @@ impl Scene {
             .iter()
             .filter(|p| Some(p.id) != you && !is_npc(p.id))
             .map(|p| (p.pos.x, p.pos.y));
-        let mine = world.your_pos(now).map(|p| (p.x, p.y));
-        layout.draw_dots(&mut paint, others, mine, &self.palette);
+        view.draw_dots(&mut paint, others, mine, &self.palette, night);
     }
 
     /// The door veil over the whole scene; the HUD stays above it, in the
@@ -2876,16 +2884,17 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 
 /// The HUD panels on screen, grown by `HUD_MARGIN` on every side, in CSS
 /// pixels (the canvas fills the window), and whether the chat panel is
-/// open. A hidden panel has an empty box and is left out.
+/// open. A hidden panel is left out (`takes_room`).
 fn hud_panels() -> (Vec<Rect>, bool) {
     // `.place` is the panel with the place's name, `.hud-row` the account,
     // Lessons, Backpack and Project buttons under it, `.tsts` the progress
-    // notices.
-    const PANELS: [&str; 10] = [
+    // notices, `.mini-btn` and `.mini-map` the minimap's button and panel.
+    const PANELS: [&str; 11] = [
         ".place",
         ".hud-row",
         ".tsts",
-        ".mini",
+        ".mini-btn",
+        ".mini-map",
         ".gest",
         ".chat",
         ".chat-btn",
@@ -2905,7 +2914,10 @@ fn hud_panels() -> (Vec<Rect>, bool) {
             continue;
         };
         let r = el.get_bounding_client_rect();
-        if r.width() <= 0.0 || r.height() <= 0.0 {
+        // Reading a style costs a little on every frame, so only the
+        // minimap's two are asked: it hides without losing its box.
+        let hides = matches!(selector, ".mini-btn" | ".mini-map");
+        if !takes_room(r.width(), r.height(), || !hides || is_visible(&el)) {
             continue;
         }
         chat_open |= selector == ".chat";
@@ -2917,6 +2929,21 @@ fn hud_panels() -> (Vec<Rect>, bool) {
         });
     }
     (rects, chat_open)
+}
+
+/// Whether the names keep clear of a panel `w`×`h`. `visible` is asked only
+/// of a panel that has a size.
+// Book ch. 13 (closures): `FnOnce` puts the question off, so a panel that is
+// not there never has its style read.
+fn takes_room(w: f64, h: f64, visible: impl FnOnce() -> bool) -> bool {
+    w > 0.0 && h > 0.0 && visible()
+}
+
+/// Whether `el` is drawn: `visibility: hidden` keeps its box.
+fn is_visible(el: &web_sys::Element) -> bool {
+    let style = web_sys::window().and_then(|w| w.get_computed_style(el).ok().flatten());
+    let value = style.and_then(|s| s.get_property_value("visibility").ok());
+    value.is_none_or(|v| v != "hidden")
 }
 
 /// The text of a name pill: the name, and " +N" when `merged` other names
@@ -3183,6 +3210,17 @@ fn listen<E: JsCast>(target: &EventTarget, kind: &str, handler: impl Fn(E) + 'st
 mod tests {
     use super::*;
     use lambdaria_shared::protocol::Seat;
+
+    #[test]
+    fn names_ignore_a_panel_that_is_not_drawn() {
+        assert!(takes_room(212.0, 216.0, || true));
+        // The minimap under the band that names an island: a box, unseen.
+        assert!(!takes_room(212.0, 216.0, || false));
+        // An empty box needs no other question.
+        let ask = || -> bool { panic!("its style was read") };
+        assert!(!takes_room(0.0, 216.0, ask));
+        assert!(!takes_room(212.0, 0.0, ask));
+    }
 
     /// Ana drawn at world pixel `px` in `pose`, sorted by `seat_depth`.
     fn ana(px: (i32, i32), pose: TopPose, seat: Option<Seat>, seat_depth: Option<Seat>) -> Drawn {
