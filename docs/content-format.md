@@ -1125,6 +1125,7 @@ lambdaria-quiz/
 │   ├── length-bias-baseline.toml islands over the longest or shortest limit
 │   ├── length-middle-baseline.toml islands over the middle-length limit
 │   ├── copy-baseline.toml        items already copied from their lesson
+│   ├── parity-baseline.toml      items whose PT and EN code already differ
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 ├── import/
 │   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
@@ -1472,6 +1473,130 @@ new finding or leave an entry stale, and either turns the quiz `main` red; the
 public CI does not run `check-quiz`, so run it before merging such an edit.
 Run the baseline writer with the public repository on a branch that is up to
 date with `main`, or it records the findings of old lessons.
+
+### PT/EN parity gate and its baseline (private)
+
+The two languages of an item must show the same program. `check-quiz` compares
+the `code` of every question and trap, the `log` of every incident and the
+log-like attacks of every boss (every format but `ticket`), in the originals,
+the track variants and the boss phase 2.
+
+Names, string contents and comments may be translated, but no number may
+change. The reader knows no language well: every word outside the list of keywords below is a name, so a
+changed type or modifier (`int` for `long`, `private` for `public`) and a call
+swapped for another pass. What may not differ:
+
+| kind | fails when |
+|---|---|
+| `lines` | the code or log has a different number of lines, or one language lacks it |
+| `numbers` | a line holds different numbers, wherever they stand: code, strings, comments, prose or inside a name (`int64`). A number keeps the letters glued to it (`10ms`, `5L`, `0xFF`, `#a0ff00`), except a capitalised word inside a name: in `t9Zorb` only `9` counts. Such a word starts like `Zor` or, in camel case, like `OfZ` followed by a lower-case letter, and is not made only of hex digits |
+| `operators` | a code line holds different punctuation or operators |
+| `structure` | a code line holds a different sequence of listed keywords, names (whichever they are) and literals |
+| `quoted` | the PT text quotes, in backticks, a name the EN code has but the PT code does not |
+
+Words of the language are compared as written (`if`, `true`, `None`, `null`,
+`volatile`, `synchronized`, the SQL join words and so on). `and`, `or`, `not`,
+`is` and `in` count only in Python, `match` only in Python and Rust, and `go`
+only in Go, where they are reserved. The language of an item is its track
+variant's, else its `lang` in `meta.toml`, else the folder's track. A core
+item that declares neither is read as **unknown**.
+
+Every line is read alone: nothing a line opens (a string, a comment, a
+heredoc) reaches the next one. `numbers` are taken from the line as written.
+For `operators` and `structure`, a string or a comment is left out only when
+it certainly opens and closes on the line; in any doubt the whole line is
+compared as written.
+
+A string is certain when its quote (`"` or `'`) does not follow a word (other
+than a literal prefix such as `f`, `rb`, `N` or `E`), a `/` or a `\`, closes
+on the line with no word right after it, and the first matching quote is not
+escaped. In Ruby a quote right after `?` is not certain. In shell,
+configuration and unknown blocks a `"` string holding `$(` or a backtick is not
+certain. A backtick outside a string or comment, and a `\"` or `\'` outside a
+string, make the whole line doubtful.
+
+A line comment marker counts only in the languages below, at the start of the
+line or right after a space or one of the listed characters, and only if the
+rest of the line holds an even number of `"` and of backticks. A marker glued
+to anything else (`i++//`) leaves the whole line compared, and so does, in the
+languages with `/* */`, a marker with `*/` after it on the line, as it may sit
+in the comment that line closes:
+
+| marker | languages | where it starts a comment |
+|---|---|---|
+| `//` | all but Python, Ruby, shell, SQL and configuration (`yaml`, `toml`, `ini`, `properties`) | at the start or after a space or `; { }`; in an unknown language only at the start of the line or after `; { }`, spaces aside |
+| `#` | shell, configuration, Python, Ruby | at the start or after a space or `;`, but not after `{` or `}`, not when a `\` escapes that space or `;`, and not when the line has `${` before it and `}` after it |
+| `#` | PHP | at the start or after a space or `; { }`, followed by a space or nothing |
+| `--` | SQL | at the start or after a space or `; { }`, followed by a space or nothing |
+
+`/* */` is left out in every language but Python, Ruby, shell and
+configuration, when it closes on the same line with a space, bracket, `,` or
+`;` (or the line's edge) on each outer side. In an unknown language it must
+also stand at the start of the line or after `; { }`.
+
+`operators` and `structure` skip lines that read as prose in either language:
+three words in a row and no mark of a statement. The marks are `{ } = ;`, a
+call such as `zorb(` outside a sentence, a capitalized SQL clause, a Python
+header ending in `:`, and one of these operators with a space (or the line's
+edge) on each side: `<` `>` `<=` `>=` `!=` `+` `-` `*` `/` `%` `**` `&&` `||`
+`&` `|` `^` `&^` `<<` `>>` `>>>` `->` `<-` `?` `?:` `??`, and `//` in Python.
+So a sentence with a spaced dash or arrow is compared as code. When the line holds `//`, `/*`, `#` or `--` with
+something before it, that first part must read as prose too.
+
+Known limits, to be read in review:
+
+- Prose lines are held only to their numbers. A short command of three or more
+  plain words, with no mark of a statement, reads as prose.
+- Only the listed keywords are compared as words, and names joined by `.` or
+  `-` are one name: `a-b` and `a` read the same.
+- Since no line knows about the others, a line inside a multi-line string or
+  comment is read like any other. A line that closes one string and opens
+  another (`", x < y, "`) reads the code between them as a string, and its
+  operators are not compared. Numbers still are.
+- A quote inside a regular expression can pair with a later quote of the same
+  line, leaving out the operators between them.
+- A translation can be reported although the program did not change: the body
+  of a multi-line string or comment, a number written another way (`1.000` and
+  `1000`, `0.5` and `.5`), even in a comment or string, and any line in doubt.
+- Code interpolated inside a string (`f"{a > b}"`, `"#{a && b}"`) is not
+  compared: only its numbers are.
+- `.` and `,` between digits read as the same number (`1,5` and `1.5`,
+  `1.000` and `1,000`). In code, `f(1,5)` and `f(1.5)` still differ by their
+  operators, but not on a line read as prose.
+
+`identifier` is only a warning, never recorded: the PT code keeps a name of 3
+characters or more that the same master's PT lessons spell differently. A
+library method can look like a lesson name, so read the line before changing
+it.
+
+In logs only the line count and the numbers of each line count, in any order.
+These are read as the same value: `7,000` and `7.000`, `0,7` and `0.7`, `13h`
+and `13:00`, `1 p.m.` and `13h`, `7 thousand` and `7 mil`, and a three-letter
+English month (`Sep`) next to a number and the month's number. Durations measured with decimals, thread ids and the
+column of a `file:line:column` position are ignored.
+
+The finding names the quiz file, the item id, the field, the kind and the line
+(in the code or log block; for `quoted`, the text field: 1 is `q` or `hint`,
+then the options, and `why` is last). It never prints item text.
+
+`checks/parity-baseline.toml` records the differences that existed when the
+gate started:
+
+```toml
+[[items]]
+folder = "core/networking/01-round-trip-time"   # or "bosses/<id>"
+id = "c1-q2"
+track = "python"    # only for that track's variant
+field = "code"      # code, log or text
+kind = "numbers"
+lines = 1           # how many lines differ this way
+```
+
+A finding that is not recorded fails, and so does a higher count; a lower one
+passes with a warning; a stale or repeated entry fails.
+`--write-parity-baseline` creates the file and, once it exists, only removes
+entries and lowers counts. Like the copy baseline, it depends on the public
+lessons, so write it with the public repository up to date with `main`.
 
 ## A complete example master (synthetic)
 
