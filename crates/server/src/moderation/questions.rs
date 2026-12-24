@@ -369,7 +369,7 @@ mod tests {
 
     /// A replaced entry makes no room problem, and is the newest again.
     #[test]
-    fn a_new_answer_replaces_the_entry_and_makes_it_the_newest() {
+    fn new_answer_replaces_the_entry() {
         let mut list = Judged::default();
         for n in 1..=50 {
             list.record(judged(QuestionPlace::Chapter, &format!("c1-q{n}"), "old"));

@@ -3,12 +3,12 @@
 //! gestures to the room after the rate limit, checks and stores chat
 //! messages before the room broadcasts them (ADR 025), applies mutes and
 //! blocks and stores reports (ADR 027), also those of a question (ADR
-//! 050), sends an account its progress after each `Welcome` (ADR 031), runs the player's study session
-//! (ADR 030) and an account's spaced reviews, signs a guest's finished
-//! chapters and reads its receipts back (ADR 031), runs the player's solo
-//! boss fight (ADR 033), judges where the player may sail and whether an
-//! island's arena door opens (ADR 040), and forwards what the room sends
-//! back.
+//! 050), sends an account its progress after each `Welcome` (ADR 031),
+//! runs the player's study session (ADR 030) and an account's spaced
+//! reviews, signs a guest's finished chapters and reads its receipts back
+//! (ADR 031), runs the player's solo boss fight (ADR 033), judges where the
+//! player may sail and whether an island's arena door opens (ADR 040), and
+//! forwards what the room sends back.
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;

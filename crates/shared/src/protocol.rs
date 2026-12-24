@@ -52,10 +52,9 @@ pub use crate::world::{Barred, Place};
 /// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`],
 /// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`], and reports of a
 /// question ([`ClientMsg::ReportQuestion`], [`ServerMsg::QuestionReported`]
-/// and [`ServerMsg::QuestionReportRefused`], ADR 050).
-/// All are new
-/// messages an older client cannot decode and drops, and an older server
-/// answers with [`ErrorCode::BadMessage`] and keeps the connection.
+/// and [`ServerMsg::QuestionReportRefused`], ADR 050). All are new messages
+/// an older client cannot decode and drops, and an older server answers
+/// with [`ErrorCode::BadMessage`] and keeps the connection.
 /// M9 also adds an optional `category` to [`ClientMsg::Report`], a message
 /// that already existed: an older server ignores the field and stores the
 /// report.
