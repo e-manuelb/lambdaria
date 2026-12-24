@@ -4623,6 +4623,49 @@ mod tests {
         small.close().await;
     }
 
+    /// The server closes a player who floods the chat. Unlike one who left by
+    /// themselves, they are not waited for: only the message already on its
+    /// way to the database is stored, none of those behind it.
+    #[sqlx::test]
+    async fn a_flood_drops_the_messages_that_wait(pool: PgPool) {
+        let small = pool_to_hold(&pool);
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            over_limit_close_after: Duration::ZERO,
+            // If they were waited for, there would be time to store them all.
+            last_lines: 2 * LIMIT,
+            ..Settings::default()
+        }));
+        let (_, mut client, task) = connect_player(&small, &rooms, &many()).await;
+        let mut other = rooms.join(Lang::Pt);
+        heard_after(&mut client, None).await;
+
+        let held = small.acquire().await.unwrap();
+        for text in ["one", "two", "three"] {
+            send_msg(&mut client, &say(text)).await;
+        }
+        assert_eq!(heard_after(&mut client, None).await, []);
+        // An empty message is refused, and here one refusal is a flood.
+        send_msg(&mut client, &say("")).await;
+        assert_eq!(next_close(&mut client).await, close_code::POLICY);
+        drop(held);
+        drop(client);
+        // Past this nothing new is stored; "one" may still be on its way.
+        task.await.unwrap();
+        let settled = async {
+            while stored_texts(&pool).await.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(LIMIT, settled)
+            .await
+            .expect("the first message is stored");
+        assert_eq!(stored_texts(&pool).await, ["one"]);
+        other.identify(other.id).await;
+        assert_eq!(said_so_far(&mut other), [""; 0]);
+        small.close().await;
+    }
+
     /// A player says something and closes the tab at once: what was on its
     /// way is still heard, in order, if the database answers soon.
     #[sqlx::test]
@@ -4748,6 +4791,29 @@ mod tests {
         drop(session);
         assert_eq!(count_of(&pool, "messages").await, 0);
         small.close().await;
+    }
+
+    /// A player leaves with messages on their way, and the account comes in
+    /// again. The old connection gives up the rest at once, although the
+    /// database has not answered about the first one yet.
+    #[sqlx::test]
+    async fn a_player_who_is_back_ends_the_row_of_the_old_connection(pool: PgPool) {
+        let rooms = patient_rooms();
+        let account = new_account(&pool).await;
+        let mut session = left_behind(&rooms, &pool, account).await;
+        let answer = store_by_hand(&mut session);
+        say_behind(&mut session, "two");
+        // Polled in this order, so the row is waited for when they come back.
+        let (ended, _seat) = tokio::join!(
+            biased;
+            tokio::time::timeout(LIMIT, session.finish_lines()),
+            async { rooms.take_seat(account) },
+        );
+        ended.expect("it does not wait for the message");
+        assert_eq!(session.lines.len(), 2);
+        answer.send(stored("one")).unwrap();
+        drop(session);
+        assert_eq!(count_of(&pool, "messages").await, 0);
     }
 
     /// While the last message of a player who left is being stored, the room
@@ -4919,6 +4985,34 @@ mod tests {
         }
     }
 
+    /// Reads until the list of hidden players is `expected`.
+    async fn until_hidden(client: &mut Client, expected: &[PlayerId]) {
+        let listed = async { while next_hidden(client).await != expected {} };
+        tokio::time::timeout(LIMIT, listed)
+            .await
+            .unwrap_or_else(|_| panic!("not told that {expected:?} is the list now"));
+    }
+
+    /// Makes a commit with this `change`, such as `INSERT ON blocks`, end only
+    /// after the server gave up on it.
+    async fn slow_commit(pool: &PgPool, change: &str) {
+        // A deferred trigger runs during the commit.
+        let trigger = format!(
+            "CREATE CONSTRAINT TRIGGER wait AFTER {change}
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()"
+        );
+        for sql in [
+            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN PERFORM pg_sleep(8); RETURN NULL; END $$",
+            &trigger,
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
+
     /// Two players who hear about each other's blocks, as on a server: first
     /// the one with the id 1, then the one with the id 2.
     async fn connect_two(
@@ -4964,24 +5058,45 @@ mod tests {
     /// it. Both players are told once it holds.
     #[sqlx::test]
     async fn a_block_stored_late_reaches_both_players(pool: PgPool) {
-        // A deferred trigger runs during the commit.
-        for sql in [
-            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql
-             AS $$ BEGIN PERFORM pg_sleep(8); RETURN NULL; END $$",
-            "CREATE CONSTRAINT TRIGGER wait AFTER INSERT ON blocks
-             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()",
-        ] {
-            sqlx::query(sql).execute(&pool).await.unwrap();
-        }
+        slow_commit(&pool, "INSERT ON blocks").await;
         let rooms = strict_rooms();
         let [(mut them, their_task), (mut client, task)] = connect_two(&pool, &rooms).await;
         send_msg(&mut client, &ClientMsg::Block { id: PlayerId(1) }).await;
-        for (reader, hidden) in [(&mut client, PlayerId(1)), (&mut them, PlayerId(2))] {
-            let listed = async { while next_hidden(reader).await != [hidden] {} };
-            tokio::time::timeout(LIMIT, listed)
-                .await
-                .expect("told about the block");
-        }
+        until_hidden(&mut client, &[PlayerId(1)]).await;
+        until_hidden(&mut them, &[PlayerId(2)]).await;
+        drop((them, client));
+        task.await.unwrap();
+        their_task.await.unwrap();
+    }
+
+    /// The same with an unblock: it holds once the row is gone, and then both
+    /// players hear each other again.
+    #[sqlx::test]
+    async fn an_unblock_stored_late_reaches_both_players(pool: PgPool) {
+        slow_commit(&pool, "DELETE ON blocks").await;
+        let rooms = strict_rooms();
+        let [(mut them, their_task), (mut client, task)] = connect_two(&pool, &rooms).await;
+        send_msg(&mut client, &ClientMsg::Block { id: PlayerId(1) }).await;
+        until_hidden(&mut client, &[PlayerId(1)]).await;
+        until_hidden(&mut them, &[PlayerId(2)]).await;
+        send_msg(&mut client, &ClientMsg::Unblock { id: PlayerId(1) }).await;
+        until_hidden(&mut client, &[]).await;
+        until_hidden(&mut them, &[]).await;
+        drop((them, client));
+        task.await.unwrap();
+        their_task.await.unwrap();
+    }
+
+    /// The same with an unmute, which is news only to the player who asked.
+    #[sqlx::test]
+    async fn an_unmute_stored_late_reaches_the_player_who_asked(pool: PgPool) {
+        slow_commit(&pool, "DELETE ON mutes").await;
+        let rooms = strict_rooms();
+        let [(them, their_task), (mut client, task)] = connect_two(&pool, &rooms).await;
+        send_msg(&mut client, &ClientMsg::Mute { id: PlayerId(1) }).await;
+        until_hidden(&mut client, &[PlayerId(1)]).await;
+        send_msg(&mut client, &ClientMsg::Unmute { id: PlayerId(1) }).await;
+        until_hidden(&mut client, &[]).await;
         drop((them, client));
         task.await.unwrap();
         their_task.await.unwrap();
