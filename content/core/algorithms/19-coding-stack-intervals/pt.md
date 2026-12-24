@@ -1240,7 +1240,7 @@ dois arrays: 2
 
 ```notes
 8 = "A sala que vaga primeiro já vagou: reaproveita."
-21 = "Não importa qual reunião terminou em fim[j], só que alguma terminou."
+21 = "Não importa qual reunião terminou em finais[j], só que alguma terminou."
 ```
 
 ## incidente-reserva.log
