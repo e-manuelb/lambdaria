@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Idempotencia.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "idempotencia.kt"
+command = "kotlinc idempotencia.kt -include-runtime -d idempotencia.jar && java -jar idempotencia.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -51,6 +56,11 @@ role = "example"
 lang = "java"
 command = "java QuedaNoMeio.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "queda_no_meio.kt"
+command = "kotlinc queda_no_meio.kt -include-runtime -d queda_no_meio.jar && java -jar queda_no_meio.jar"
+
 [[chapters]]
 index = 3
 
@@ -64,6 +74,11 @@ name = "Pagamento.java"
 role = "example"
 lang = "java"
 command = "java Pagamento.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pagamento.kt"
+command = "kotlinc pagamento.kt -include-runtime -d pagamento.jar && java -jar pagamento.jar"
 
 [[chapters.files]]
 name = "incidente-webhook.log"

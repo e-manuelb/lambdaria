@@ -317,6 +317,57 @@ total: R$ 3500
 27 = "Changed? The item went in."
 ```
 
+```kotlin name=knapsack.kt
+fun main() {
+    val name = listOf("Guitar", "Radio", "Laptop")
+    val weight = intArrayOf(1, 4, 3)
+    val value = intArrayOf(1500, 3000, 2000)
+    val cap = 4
+    val n = name.size
+    // row 0 and column 0 stay zero
+    val t = Array(n + 1) { IntArray(cap + 1) }
+    for (i in 1..n) {
+        val p = weight[i - 1]
+        for (w in 1..cap) {
+            val a = t[i - 1][w] // (A) without the item
+            if (p > w) {
+                t[i][w] = a
+                continue
+            }
+            // (B) item + best of the leftover
+            val b = value[i - 1] + t[i - 1][w - p]
+            t[i][w] = maxOf(a, b)
+        }
+        val cells = t[i].drop(1).joinToString("") { "%6d".format(it) }
+        println(name[i - 1].padEnd(9) + cells)
+    }
+    // way back: changed? the item went in
+    var w = cap
+    for (i in n downTo 1) {
+        if (t[i][w] != t[i - 1][w]) {
+            println("take ${name[i - 1]}")
+            w -= weight[i - 1]
+        }
+    }
+    println("total: R$ ${t[n][cap]}")
+}
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+12 = "Without this item: the best the rows above already found in this space."
+18 = "The leftover is read at i - 1: the row above has not used this item yet."
+27 = "Changed from the one above? Then the item went in: subtract the weight and climb."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -635,6 +686,58 @@ hish × fish  subseq=3 substring=3 edit=1
 23 = "Edit pays 1."
 ```
 
+```kotlin name=words.kt
+fun compare(a: String, b: String) {
+    val m = a.length
+    val n = b.length
+    val seq = Array(m + 1) { IntArray(n + 1) }
+    val sub = Array(m + 1) { IntArray(n + 1) }
+    // edit distance starts with the cost of emptying each prefix
+    val ed = Array(m + 1) { i ->
+        IntArray(n + 1) { j -> if (i == 0 || j == 0) i + j else 0 }
+    }
+    var longest = 0
+    for (i in 1..m) {
+        for (j in 1..n) {
+            val diag = ed[i - 1][j - 1]
+            val up = ed[i - 1][j]
+            val left = ed[i][j - 1]
+            if (a[i - 1] == b[j - 1]) {
+                seq[i][j] = seq[i - 1][j - 1] + 1
+                sub[i][j] = sub[i - 1][j - 1] + 1
+                ed[i][j] = diag
+            } else {
+                seq[i][j] = maxOf(seq[i - 1][j], seq[i][j - 1])
+                sub[i][j] = 0
+                ed[i][j] = 1 + minOf(diag, up, left)
+            }
+            longest = maxOf(longest, sub[i][j])
+        }
+    }
+    println("$a × $b  subseq=${seq[m][n]}" +
+        " substring=$longest edit=${ed[m][n]}")
+}
+
+fun main() {
+    compare("fosh", "fish")
+    compare("fosh", "fort")
+    compare("hish", "fish")
+}
+```
+
+```output
+fosh × fish  subseq=3 substring=2 edit=1
+fosh × fort  subseq=2 substring=2 edit=2
+hish × fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+8 = "Turning \"fos\", the start of fosh, into the empty word: 3 removals."
+21 = "Subsequence: gains no letter, but loses nothing it already had."
+22 = "Substring: the glued piece was interrupted."
+23 = "Edit: pays 1, keeps the cheapest operation."
+```
+
 ```panel
 kind = "list"
 title = "In the backend"
@@ -913,6 +1016,46 @@ table cells: 16,004
 12 = "One stack level per item: thousands raise `RangeError`."
 ```
 
+```kotlin name=knapsack_memo.kt
+import java.util.Locale
+
+val weights = intArrayOf(1000, 4000, 3000) // g
+val values = intArrayOf(1500, 3000, 2000)
+val memo = mutableMapOf<Pair<Int, Int>, Int>()
+
+// best value with the first i items in w
+fun best(i: Int, w: Int): Int {
+    if (i == 0 || w == 0) return 0 // edge
+    return memo.getOrPut(i to w) {
+        val weight = weights[i - 1]
+        val without = best(i - 1, w) // (A)
+        if (weight > w) without
+        else maxOf(without, values[i - 1] + best(i - 1, w - weight))
+    }
+}
+
+fun main() {
+    val cap = 4000
+    val n = weights.size
+    println("best: R$ ${best(n, cap)}")
+    println("states computed: ${memo.size}")
+    val cells = (n + 1) * (cap + 1)
+    println("table cells: %,d".format(Locale.US, cells))
+}
+```
+
+```output
+best: R$ 3500
+states computed: 5
+table cells: 16,004
+```
+
+```notes
+3 = "The same knapsack, in grams: the table would have 4,001 columns per row."
+10 = "Already written down? `getOrPut` returns it; else it runs the block and saves the result. A Pair key compares by value."
+12 = "Each item is one stack level: with tens of thousands of items, StackOverflowError."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -1160,6 +1303,41 @@ best: R$ 3500
 9 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
 11 = "Back to front, like the single row of ch. 3: each item goes in once."
 17 = "The answer: the largest v with minWeight[v] <= capacity."
+```
+
+```kotlin name=knapsack_by_value.kt
+import java.util.Locale
+
+fun main() {
+    // weights in mg, values in hundreds of R$
+    val weights = intArrayOf(1_000_000, 4_000_000, 3_000_000)
+    val values = intArrayOf(15, 30, 20)
+    val cap = 4_000_000L
+    val sum = values.sum()
+    // minWeight[v]: smallest weight that adds up to value v
+    val minWeight = LongArray(sum + 1) { Long.MAX_VALUE }
+    minWeight[0] = 0
+    for ((i, value) in values.withIndex())
+        for (v in sum downTo value) {
+            val s = minWeight[v - value]
+            if (s == Long.MAX_VALUE) continue
+            minWeight[v] = minOf(minWeight[v], s + weights[i])
+        }
+    val best = minWeight.indexOfLast { it <= cap }
+    println("columns: %,d instead of %,d".format(Locale.US, sum + 1, cap + 1))
+    println("best: R$ ${best * 100}")
+}
+```
+
+```output
+columns: 66 instead of 4,000,001
+best: R$ 3500
+```
+
+```notes
+11 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+13 = "Back to front, like the single row of ch. 3: each item goes in once."
+18 = "The answer: the largest v with minWeight[v] <= cap."
 ```
 
 ## ideia.md

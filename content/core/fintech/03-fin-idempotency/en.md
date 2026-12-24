@@ -109,6 +109,53 @@ charges: 1
 19 = "Null response: another copy is still processing. The client waits and repeats with the same key."
 ```
 
+```kotlin name=idempotency.kt
+import java.util.concurrent.ConcurrentHashMap
+
+// null response = still in progress
+data class Rec(val bodyHash: Int, val response: String?)
+
+val keys = ConcurrentHashMap<String, Rec>()
+var charges = 0
+
+fun pay(key: String, body: String): String {
+    val h = body.hashCode()
+    // store the key BEFORE the effect, atomically
+    val r = keys.putIfAbsent(key, Rec(h, null))
+    if (r != null) {
+        if (r.bodyHash != h) return "422 different body"
+        val saved = r.response ?: return "409 in progress"
+        return "200 $saved (replay)"
+    }
+    // effect: charge
+    val resp = "ch_${++charges}"
+    keys[key] = Rec(h, resp)
+    return "201 $resp"
+}
+
+fun main() {
+    // the key is born once, before the 1st attempt
+    val key = "k-123"
+    println(pay(key, "amount=4990"))
+    println(pay(key, "amount=4990"))
+    println(pay(key, "amount=9990"))
+    println("charges: $charges")
+}
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 different body
+charges: 1
+```
+
+```notes
+10 = "In real life, the hash is a SHA-256 (Secure Hash Algorithm) of the canonical body."
+12 = "Only one thread writes. The other gets the record that already exists."
+15 = "Null response: another copy is still processing. The client waits and repeats with the same key."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -203,6 +250,50 @@ charges at the acquirer: 1
 ```notes
 13 = "Without passing the key, the acquirer charges again and the total is 2."
 22 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
+```
+
+```kotlin name=crash_midway.kt
+import java.util.concurrent.ConcurrentHashMap
+
+val acquirer = mutableMapOf<String, String>()
+val response = ConcurrentHashMap<String, String>()
+var charges = 0
+
+// the acquirer dedupes by the key
+fun charge(key: String): String =
+    acquirer.getOrPut(key) { "ch_${++charges}" }
+
+fun pay(key: String, crash: Boolean): String {
+    val before = response.putIfAbsent(key, "")
+    if (!before.isNullOrEmpty())
+        return "200 $before (replay)"
+    // new, or in progress from a copy that crashed
+    val ch = charge(key)
+    check(!crash)
+    response[key] = ch
+    return "201 $ch"
+}
+
+fun main() {
+    try {
+        pay("k-1", true)
+    } catch (e: IllegalStateException) {
+        println("1st attempt: crashed after charging")
+    }
+    println("retry: ${pay("k-1", false)}")
+    println("charges at the acquirer: $charges")
+}
+```
+
+```output
+1st attempt: crashed after charging
+retry: 201 ch_1
+charges at the acquirer: 1
+```
+
+```notes
+9 = "Without passing the key, the acquirer charges again and the total is 2."
+16 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
 ```
 
 ```panel
@@ -318,6 +409,61 @@ AUTHORIZED → REVERSED illegal
 8 = "No default: a new state in the enum becomes a compile error here."
 23 = "In production, the database guarantees this, with the conditional UPDATE."
 24 = "This is what makes a duplicated webhook harmless."
+```
+
+```kotlin name=payment.kt
+enum class Status {
+    CREATED, AUTHORIZED, CAPTURED, FAILED, REVERSED;
+
+    fun next(): Set<Status> = when (this) {
+        CREATED -> setOf(AUTHORIZED, FAILED)
+        AUTHORIZED -> setOf(CAPTURED, FAILED)
+        CAPTURED -> setOf(REVERSED)
+        FAILED, REVERSED -> emptySet()
+    }
+}
+
+class Payment {
+    var status = Status.CREATED
+        private set
+    var version = 0
+        private set
+
+    @Synchronized
+    fun moveTo(target: Status): Boolean {
+        if (status == target) return false
+        check(target in status.next()) {
+            "$status → $target illegal"
+        }
+        status = target
+        version++
+        return true
+    }
+}
+
+fun main() {
+    val p = Payment()
+    val a = Status.AUTHORIZED
+    println("CREATED → AUTHORIZED: ${p.moveTo(a)}")
+    println("again: ${p.moveTo(a)}, version ${p.version}")
+    try {
+        p.moveTo(Status.REVERSED)
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+CREATED → AUTHORIZED: true
+again: false, version 1
+AUTHORIZED → REVERSED illegal
+```
+
+```notes
+4 = "No `else`: a new state in the enum becomes a compile error here."
+18 = "In production, the database guarantees this, with the conditional UPDATE."
+20 = "This is what makes a duplicated webhook harmless."
 ```
 
 ## incidente-webhook.log

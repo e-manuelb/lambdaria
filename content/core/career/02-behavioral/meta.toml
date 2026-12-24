@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java StarCheck.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "checa_star.py"
+command = "python3 checa_star.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -51,6 +56,11 @@ role = "example"
 lang = "java"
 command = "java StoryBank.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "banco_historias.py"
+command = "python3 banco_historias.py"
+
 [[chapters.files]]
 name = "incidente-debrief.log"
 role = "incident"
@@ -70,6 +80,11 @@ name = "Medida.java"
 role = "example"
 lang = "java"
 command = "java Medida.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "medida.py"
+command = "python3 medida.py"
 
 [[chapters.files]]
 name = "incidente-sonda.log"

@@ -39,6 +39,32 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-1"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "dinheiro.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc dinheiro.kt -include-runtime -d dinheiro.jar && java -jar dinheiro.jar"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-fechamento.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-2"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -60,6 +86,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-1"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "arredondar.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc arredondar.kt -include-runtime -d arredondar.jar && java -jar arredondar.jar"
+
+[[chapters.variants.files]]
+name = "incidente-taxa.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
 [[chapters]]
 index = 3
 
@@ -79,6 +125,11 @@ name = "Rateio.java"
 role = "example"
 lang = "java"
 command = "java Rateio.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rateio.kt"
+command = "kotlinc rateio.kt -include-runtime -d rateio.jar && java -jar rateio.jar"
 
 [[chapters]]
 index = 4
@@ -106,6 +157,31 @@ name = "bordas.md"
 role = "idea"
 lang = "md"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "moeda.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc moeda.kt -include-runtime -d moeda.jar && java -jar moeda.jar"
+
+[[chapters.variants.files]]
+name = "incidente-centavo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters.variants.files]]
+name = "bordas.md"
+role = "idea"
+lang = "md"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -127,3 +203,23 @@ name = "incidente-planilha.txt"
 role = "incident"
 lang = "text"
 slot = "c5-incident-1"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "juros.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "juros.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc juros.kt -include-runtime -d juros.jar && java -jar juros.jar"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-2"

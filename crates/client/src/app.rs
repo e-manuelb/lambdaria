@@ -36,7 +36,7 @@ use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
-use crate::safety::{Ask, REPORT_TIMEOUT_MS, Safety, Standing};
+use crate::safety::{Ask, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
 use crate::scene::{self, Scene, SceneHud};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
@@ -204,7 +204,8 @@ fn card_wave(
     )
 }
 
-/// The message that sends `form` as a report, closing the `report` dialog.
+/// The messages that send `form` as a report ([`Safety::report`]), closing
+/// the `report` dialog.
 /// No category, no report: `None`, and the dialog stays open.
 // Book ch. 11 (tests): a function of its own, not lines inside `App`, so a
 // test can call it without a browser.
@@ -213,13 +214,13 @@ fn take_report(
     report: RwSignal<Option<ReportForm>>,
     form: &ReportForm,
     now_ms: f64,
-) -> Option<ClientMsg> {
-    let mut msg = None;
-    safety.update(|s| msg = s.report(form, now_ms));
-    if msg.is_some() {
+) -> Option<[ClientMsg; 2]> {
+    let mut msgs = None;
+    safety.update(|s| msgs = s.report(form, now_ms));
+    if msgs.is_some() {
         report.set(None);
     }
-    msg
+    msgs
 }
 
 /// The window's width and height in CSS pixels right now.
@@ -735,6 +736,8 @@ pub fn App() -> impl IntoView {
                     scene.connection_lost();
                 }
             });
+            // Nor does the server answer a report any more.
+            safety.update(Safety::on_connection_lost);
         }
         if status == ConnStatus::Disconnected {
             chapter_play.update(|p| {
@@ -1200,14 +1203,16 @@ pub fn App() -> impl IntoView {
                 safety.update(|s| done = s.on_reported());
                 notify(done.into_iter().collect());
             }
-            // A refusal while a report waits is the report's answer
+            // The one behind a report (`safety.rs`).
+            ServerMsg::Pong { nonce } => safety.update(|s| s.on_pong(*nonce)),
+            // A refusal while a report's answer may come is that answer
             // (ADR 027); otherwise it is about your last chat line.
             ServerMsg::ChatRefused { reason } => {
-                let mut failed = None;
-                safety.update(|s| failed = s.on_refused(*reason));
-                match failed {
-                    Some(failed) => toast.update(|t| t.show(failed)),
-                    None => gate.update(|g| g.on_refused(*reason, unix_now())),
+                let mut refused = Refused::Chat;
+                safety.update(|s| refused = s.on_refused(*reason));
+                match refused {
+                    Refused::Report(failed) => notify(failed.into_iter().collect()),
+                    Refused::Chat => gate.update(|g| g.on_refused(*reason, unix_now())),
                 }
             }
             _ => {}
@@ -1901,13 +1906,16 @@ pub fn App() -> impl IntoView {
         sign_in: on_sign_in,
         retry: Callback::new(move |()| load_outline()),
     };
-    // The report goes out; its answer (or the lack of one in 10 s) gives
-    // the notice.
+    // The report goes out; its answer (or the lack of one in time) gives the
+    // notice.
     let on_report = Callback::new(move |form: ReportForm| {
-        let Some(msg) = take_report(safety, report, &form, page_now_ms()) else {
+        let Some(msgs) = take_report(safety, report, &form, page_now_ms()) else {
             return;
         };
-        send_chat.run(msg);
+        // Book ch. 13 (iterators): `all` stops at the first that fails.
+        if !msgs.into_iter().all(|msg| send_chat.run(msg)) {
+            safety.update(Safety::on_connection_lost);
+        }
         set_timeout(
             move || {
                 let mut failed = None;
@@ -3121,8 +3129,7 @@ mod tests {
             form.category = Some(ReportCategory::Spam);
             report.set(Some(form.clone()));
             let sent = take_report(safety, report, &form, 0.0);
-            assert_eq!(sent, form.message());
-            assert!(sent.is_some());
+            assert_eq!(sent.map(|[report, _]| report), form.message());
             assert_eq!(report.get_untracked(), None);
         });
     }

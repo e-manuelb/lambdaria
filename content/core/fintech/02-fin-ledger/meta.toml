@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Ledger.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ledger.kt"
+command = "kotlinc ledger.kt -include-runtime -d ledger.jar && java -jar ledger.jar"
+
 [[chapters]]
 index = 2
 
@@ -45,6 +50,11 @@ name = "LivroImutavel.java"
 role = "example"
 lang = "java"
 command = "java LivroImutavel.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "livro_imutavel.kt"
+command = "kotlinc livro_imutavel.kt -include-runtime -d livro_imutavel.jar && java -jar livro_imutavel.jar"
 
 [[chapters.files]]
 name = "incidente-ajuste.log"
@@ -73,6 +83,12 @@ lang = "java"
 command = "java -cp \"libs/*\" LedgerJdbc.java"
 deps = ["com.h2database:h2:2.3.232", "org.springframework:spring-jdbc:6.2.12", "org.springframework:spring-tx:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-beans:6.2.12", "org.springframework:spring-jcl:6.2.12"]
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ledger_jdbc.kt"
+command = "kotlinc -cp \"libs/*\" ledger_jdbc.kt -d out && java -cp \"out:libs/*\" Ledger_jdbcKt"
+deps = ["postgresql"]
+
 [[chapters]]
 index = 4
 
@@ -86,6 +102,11 @@ name = "Reconciliacao.java"
 role = "example"
 lang = "java"
 command = "java Reconciliacao.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "reconciliacao.kt"
+command = "kotlinc reconciliacao.kt -include-runtime -d reconciliacao.jar && java -jar reconciliacao.jar"
 
 [[chapters.files]]
 name = "incidente-liquidacao.log"

@@ -12,6 +12,16 @@ use crate::text::clean_line;
 /// The longest report details, counted in `char`s, like a chat message.
 pub const MAX_REPORT_DETAILS_CHARS: usize = 300;
 
+/// The longest the server takes, in seconds, to store a report and answer it
+/// with [`crate::protocol::ServerMsg::Reported`], from when it starts on the
+/// message: up to 5 for a database connection and 6 for the report itself.
+/// After that no answer comes, so a client that waits less may say "not sent"
+/// of a report that is stored. The way there and back is not counted.
+///
+/// The server's build fails if its own limits (`db.rs`) no longer add up to
+/// this.
+pub const REPORT_ANSWER_SECS: u64 = 11;
+
 /// The details a reporter wrote, cleaned and within the limit.
 // Book ch. 5 (the newtype pattern): `parse` is the only way to get one,
 // so any `ReportDetails` in the code is known to be clean.

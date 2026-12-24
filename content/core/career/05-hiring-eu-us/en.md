@@ -152,6 +152,51 @@ resign 2026-03-02, earliest start 2026-06-02
 29 = "Notice counts in calendar months: plusMonths, not plusDays(90)."
 ```
 
+```python name=overlap.py
+from calendar import monthrange
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+SP = ZoneInfo("America/Sao_Paulo")
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+# the Berlin team works 09:00-17:00 local time
+def day(d):
+    start = datetime(d.year, d.month, d.day, 9, tzinfo=BERLIN)
+    s = start.astimezone(SP)
+    e = s + timedelta(hours=8)
+    # you work 09:00-18:00 in Sao Paulo
+    overlap = e.hour - 9
+    print(f"{d}: their day is {s:%H:%M}-{e:%H:%M}"
+          f" in SP, overlap {overlap} h")
+
+
+def add_months(d, n):
+    years, month = divmod(d.month - 1 + n, 12)
+    year = d.year + years
+    last = monthrange(year, month + 1)[1]
+    return date(year, month + 1, min(d.day, last))
+
+
+day(date(2026, 1, 15))  # their winter
+day(date(2026, 7, 15))  # their summer
+# the contract says 3 months of notice
+resign = date(2026, 3, 2)
+print(f"resign {resign}, earliest start {add_months(resign, 3)}")
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+5 = "`ZoneInfo`, not a fixed offset: DST moves it."
+21 = "Calendar months, not 90 days."
+```
+
 ```panel
 kind = "table"
 title = "Their clock vs São Paulo"
@@ -239,6 +284,40 @@ B: 240000 220000 220000 220000 160000
 ```notes
 8 = "Paid once; sometimes you pay it back if you leave before 1 year."
 9 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
+```
+
+```python name=years.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Offer:
+    name: str
+    base: int
+    sign_on: int = 0
+    grant: int = 0  # 4-year package
+
+    # 4-year vesting, sign-on only in year 1
+    def year(self, y):
+        entry = self.sign_on if y == 1 else 0
+        slice_ = self.grant // 4 if y <= 4 else 0
+        return self.base + entry + slice_
+
+
+offers = [Offer("A", 180_000),
+          Offer("B", 160_000, 20_000, 240_000)]
+for o in offers:
+    print(f"{o.name}:", *(o.year(y) for y in range(1, 6)))
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+13 = "Paid once; sometimes you pay it back if you leave before 1 year."
+14 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
 ```
 
 ```panel
