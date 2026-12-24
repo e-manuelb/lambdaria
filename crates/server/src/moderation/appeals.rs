@@ -284,15 +284,28 @@ const OUTCOME_SQL: &str = "CASE WHEN reported_id IS NULL THEN 'not_acted'
 /// back as the list goes (ADR 048), and `$3` [`MAX_OWN_REPORTS`].
 ///
 /// The list and the count of news both read from it, so the mark never
-/// counts a report the list does not show.
+/// counts a report the list does not show, and `is_new` is the same rows.
 fn own_reports_sql() -> String {
     format!(
-        "SELECT id, floor(extract(epoch FROM created_at))::bigint AS at, room, details,
-                {OUTCOME_SQL} AS outcome, outcome_seen_at
+        "SELECT id, category, floor(extract(epoch FROM created_at))::bigint AS at, room, details,
+                {OUTCOME_SQL} AS outcome,
+                {OUTCOME_SQL} <> 'open' AND outcome_seen_at IS NULL AS is_new
          FROM reports
          WHERE reporter_id = $1 AND created_at > now() - make_interval(secs => $2)
          ORDER BY created_at DESC, id DESC LIMIT $3"
     )
+}
+
+/// A row of that query.
+#[derive(sqlx::FromRow)]
+struct OwnRow {
+    id: i64,
+    category: Option<String>,
+    at: i64,
+    room: String,
+    details: Option<String>,
+    outcome: String,
+    is_new: bool,
 }
 
 /// The reports `account` made, newest first. It has the time limit of
@@ -301,25 +314,22 @@ pub(crate) async fn own_reports(
     pool: &PgPool,
     account: i64,
 ) -> Result<Vec<OwnReport>, sqlx::Error> {
-    let sql = format!(
-        "SELECT id, at, room, details, outcome FROM ({}) AS own",
-        own_reports_sql()
-    );
-    let query = sqlx::query_as(AssertSqlSafe(sql))
+    let query = sqlx::query_as(AssertSqlSafe(own_reports_sql()))
         .bind(account)
         .bind(DISMISSED_REPORT.as_secs_f64())
         .bind(MAX_OWN_REPORTS as i64);
-    let rows: Vec<(i64, i64, String, Option<String>, String)> =
-        db::limited(pool, async |tx| query.fetch_all(&mut **tx).await).await?;
+    let rows: Vec<OwnRow> = db::limited(pool, async |tx| query.fetch_all(&mut **tx).await).await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, at, room, details, outcome)| {
+        .filter_map(|row| {
             Some(OwnReport {
-                id,
-                reported_at: secs(at),
-                place: ReportPlace::from_key(&room),
-                details,
-                outcome: ReportOutcome::from_id(&outcome)?,
+                id: row.id,
+                category: reports::category(row.category),
+                reported_at: secs(row.at),
+                place: ReportPlace::from_key(&row.room),
+                details: row.details,
+                outcome: ReportOutcome::from_id(&row.outcome)?,
+                new: row.is_new,
             })
         })
         .collect())
@@ -332,7 +342,7 @@ pub(crate) async fn reports_news(
     account: i64,
 ) -> Result<u32, sqlx::Error> {
     let sql = format!(
-        "SELECT count(*) FROM ({}) AS own WHERE outcome <> 'open' AND outcome_seen_at IS NULL",
+        "SELECT count(*) FROM ({}) AS own WHERE is_new",
         own_reports_sql()
     );
     let (news,): (i64,) = sqlx::query_as(AssertSqlSafe(sql))

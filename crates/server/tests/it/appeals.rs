@@ -1373,38 +1373,87 @@ async fn reporter_sees_outcome_only(pool: PgPool) {
         let answer = call(&c.app, "POST", &uri, &c.moderator, &decision.to_string()).await;
         assert_eq!(answer, DONE);
     }
-    // The list does not say the category (M9 Task 9): the export does.
-    for id in [open, acted, dismissed] {
-        run(
-            &pool,
-            "UPDATE reports SET category = 'spam' WHERE id = $1",
-            id,
-        )
-        .await;
+    // The category is what Bia chose. One report is from before there were
+    // any. The answer to the dismissed one she has already seen.
+    for id in [open, acted] {
+        let sql = "UPDATE reports SET category = 'hate' WHERE id = $1";
+        run(&pool, sql, id).await;
     }
+    assert_eq!(seen(&c.app, &c.bia, &[dismissed]).await, DONE);
     let list = read(&c.app, "/me/reports", &c.bia).await;
     let at = list[0]["reported_at"].as_u64().unwrap();
     assert!(at > 1_700_000_000, "{at}");
-    // The whole of it, newest first: no name, no sanction, no moderator and
-    // no time of the decision.
-    let expected = [(dismissed, "not_acted"), (acted, "acted"), (open, "open")];
+    // The whole of it, newest first: no name, no sanction (its rule is not
+    // the category of the report), no moderator and no time of the decision.
+    let expected = [
+        (dismissed, "not_acted", None, false),
+        (acted, "acted", Some("hate"), true),
+        (open, "open", Some("hate"), false),
+    ];
     let rows = list.as_array().unwrap();
     assert_eq!(rows.len(), expected.len());
-    for (row, (id, outcome)) in rows.iter().zip(expected) {
-        assert_eq!(
-            row,
-            &json!({
-                "id": id,
-                "reported_at": row["reported_at"],
-                "place": {
-                    "type": "room",
-                    "name": {"key": "room-plaza", "lang": "pt", "n": 1},
-                },
-                "details": DETAILS,
-                "outcome": outcome,
-            })
-        );
+    for (row, (id, outcome, category, new)) in rows.iter().zip(expected) {
+        let mut whole = json!({
+            "id": id,
+            "reported_at": row["reported_at"],
+            "place": {
+                "type": "room",
+                "name": {"key": "room-plaza", "lang": "pt", "n": 1},
+            },
+            "details": DETAILS,
+            "outcome": outcome,
+            "new": new,
+        });
+        if let Some(category) = category {
+            whole["category"] = json!(category);
+        }
+        assert_eq!(row, &whole);
     }
+}
+
+/// The rows marked as new are the ones `/me` counts, at every step.
+#[sqlx::test]
+async fn new_rows_are_the_news(pool: PgPool) {
+    let c = cast(&pool).await;
+    let agree = async |expected: &[i64]| {
+        let list = own_reports(&c.app, &c.bia).await;
+        // Book ch. 13 (iterators): keep the new ones, then only their ids.
+        let new: Vec<i64> = list
+            .iter()
+            .filter(|row| row.new)
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(new, expected);
+        assert_eq!(news(&c.app, &c.bia).await, expected.len() as u64);
+    };
+    agree(&[]).await;
+    let open = report(&pool, c.bia.id, c.ana.id).await;
+    let acted = report(&pool, c.bia.id, c.ana.id).await;
+    let dismissed = report(&pool, c.bia.id, c.ana.id).await;
+    let old = report(&pool, c.bia.id, c.ana.id).await;
+    // Someone else's report counts for neither.
+    let foreign = report(&pool, c.ana.id, c.bia.id).await;
+    agree(&[]).await;
+    for (id, sql) in [
+        (acted, ACT),
+        (dismissed, DISMISS),
+        (old, DISMISS),
+        (foreign, DISMISS),
+    ] {
+        run(&pool, sql, id).await;
+    }
+    agree(&[old, dismissed, acted]).await;
+    // Past the days the list goes back.
+    let sql = "UPDATE reports SET created_at = now() - interval '31 days' WHERE id = $1";
+    run(&pool, sql, old).await;
+    agree(&[dismissed, acted]).await;
+    assert_eq!(seen(&c.app, &c.bia, &[acted, open]).await, DONE);
+    agree(&[dismissed]).await;
+    // An account that goes answers the open report about it.
+    assert_eq!(finish(start_delete(&c.app, &c.ana)).await, DONE);
+    agree(&[dismissed, open]).await;
+    assert_eq!(seen(&c.app, &c.bia, &[dismissed, open]).await, DONE);
+    agree(&[]).await;
 }
 
 /// Once the reported account is gone every report about it reads exactly as
