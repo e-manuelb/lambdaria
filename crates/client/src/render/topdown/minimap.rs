@@ -9,19 +9,26 @@
 //! biome. Each frame copies only the piece in view and draws the masters
 //! and the dots over it.
 //!
+//! The enlarged map (Task 9) is the same drawing with another `View`: the
+//! whole place, at the largest scale that fits the dialog.
+//!
 //! Pure: `app.rs` holds the panel around it and its title, and `scene.rs`
 //! paints it on the HUD's canvas.
 
 pub mod still;
 
-use lambdaria_shared::map::TilePos;
+use std::collections::BTreeSet;
+
+use lambdaria_shared::map::{Map, Object, ObjectKind, TilePos};
 
 use super::palette::Tint;
 use crate::masters::Marker;
+use crate::render::color::Rgba;
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 
-/// Pixels per tile, the same in every place and on every screen.
+/// The minimap's pixels per tile, the same in every place and on every
+/// screen.
 pub const TILE: i32 = 6;
 /// The minimap's canvas, in CSS pixels: about 31 x 24 tiles.
 pub const VIEW: (i32, i32) = (188, 142);
@@ -41,22 +48,223 @@ pub struct Piece {
     pub size: (i32, i32),
 }
 
-/// Which part of the map the minimap shows: the map's pixel at the
-/// canvas's top-left corner. A map smaller than the canvas starts further
-/// in, so there it is negative.
+/// What the map marks and a legend must name.
+// Book ch. 8 (collections): the order here is the legend's order, because
+// `Ord` lets a `BTreeSet` keep the marks sorted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Mark {
+    You,
+    Others,
+    /// A master with a lesson to play or a review due.
+    Lesson,
+    /// A master whose lesson is done.
+    Done,
+    /// A door that leads somewhere.
+    Door,
+    /// The dais of an arena's boss.
+    Boss,
+    /// The floor mark that starts the battle.
+    Fight,
+    Boat,
+}
+
+impl Mark {
+    /// The mark a master carries, if any.
+    fn of_master(marker: Marker) -> Option<Mark> {
+        // Book ch. 6 (match): every marker is named, so a new one does not
+        // compile until it says how the map shows it.
+        match marker {
+            Marker::New | Marker::Review => Some(Mark::Lesson),
+            Marker::Done => Some(Mark::Done),
+            Marker::None => None,
+        }
+    }
+
+    /// The mark an object is, or `None` for scenery: a tree or a sofa needs
+    /// no legend.
+    fn of_object(o: &Object) -> Option<Mark> {
+        use ObjectKind as K;
+        let door = || {
+            let leads = o.door.as_ref().is_some_and(|d| d.link.is_some());
+            leads.then_some(Mark::Door)
+        };
+        match o.kind {
+            K::BuildingStudyRoom
+            | K::BuildingCafe
+            | K::BuildingLibrary
+            | K::BuildingArena
+            | K::HouseSmall
+            | K::RoasterShed
+            | K::DoorInterior => door(),
+            K::Dais => Some(Mark::Boss),
+            K::FloorMark => Some(Mark::Fight),
+            K::Boat => Some(Mark::Boat),
+            // No `_` here: a new kind has to say whether it needs a name.
+            K::Tree
+            | K::LampPost
+            | K::Fountain
+            | K::Bench
+            | K::Fence
+            | K::FlowerBed
+            | K::Signpost
+            | K::NoticeBoard
+            | K::PortSign
+            | K::Barrel
+            | K::CoffeeBush
+            | K::SackPile
+            | K::DryingFloor
+            | K::DeskStudy
+            | K::DeskComputer
+            | K::TableStudy
+            | K::ChairWood
+            | K::ChairOffice
+            | K::Sofa
+            | K::Bookshelf
+            | K::TvStand
+            | K::PlantPot
+            | K::FloorLamp
+            | K::Rug
+            | K::Blackboard
+            | K::Window
+            | K::Poster
+            | K::WallBanner
+            | K::Brazier => None,
+        }
+    }
+
+    /// How many pixels a mark that stands on a point reaches to each side
+    /// of it. The others lie on their own tiles.
+    fn reach(self) -> (i32, i32) {
+        match self {
+            Mark::You => (6, 6),
+            Mark::Others => (4, 4),
+            Mark::Lesson => (3, 5),
+            Mark::Done => (5, 4),
+            Mark::Door | Mark::Boss | Mark::Fight | Mark::Boat => (0, 0),
+        }
+    }
+
+    /// Draws the mark around `(0, 0)`: on the map and in the legend, so the
+    /// two never look different. The masters' marks are told apart by shape
+    /// as well as by colour: a gold "!" for a lesson, a green tick once
+    /// done, both on ink. The others' teal is lighter by `night`, over the
+    /// darker map.
+    pub fn draw<P: Paint>(self, out: &mut P, pal: &Palette, night: bool) {
+        let m = &pal.minimap;
+        let half = self.reach();
+        let ink = (-half.0, -half.1, 2 * half.0 + 1, 2 * half.1 + 1);
+        match self {
+            Mark::You => {
+                out.fill_rect(-6, -6, 13, 13, m.ring);
+                out.fill_rect(-5, -5, 11, 11, m.you_ring);
+                out.fill_rect(-3, -3, 7, 7, m.you);
+            }
+            Mark::Others => {
+                let teal = if night { m.others_night } else { m.others };
+                out.fill_rect(-4, -4, 8, 8, m.ring);
+                out.fill_rect(-2, -2, 4, 4, teal);
+            }
+            Mark::Lesson => {
+                out.fill_rect(ink.0, ink.1, ink.2, ink.3, pal.ink);
+                out.fill_rect(-1, -4, 3, 5, m.master);
+                out.fill_rect(-1, 2, 3, 2, m.master);
+            }
+            Mark::Done => {
+                out.fill_rect(ink.0, ink.1, ink.2, ink.3, pal.ink);
+                for (dx, dy) in [(-3, 0), (-2, 1), (-1, 2), (0, 1), (1, 0), (2, -1), (3, -2)] {
+                    out.fill_rect(dx, dy - 1, 1, 2, m.master_done);
+                }
+            }
+            Mark::Door | Mark::Boss | Mark::Fight | Mark::Boat => {
+                still::draw_mark(out, self, pal, night);
+            }
+        }
+    }
+}
+
+/// The marks the legend of `map` names, with the marks of its `masters`.
+/// You and the others are always there, also in an empty place: people come
+/// and go, and the legend must not jump each time.
+pub fn marks(map: &Map, masters: impl IntoIterator<Item = Marker>) -> Vec<Mark> {
+    let mut found = BTreeSet::from([Mark::You, Mark::Others]);
+    found.extend(map.objects().iter().filter_map(Mark::of_object));
+    found.extend(masters.into_iter().filter_map(Mark::of_master));
+    found.into_iter().collect()
+}
+
+/// A surface that moves a mark to its spot, each of its pixels `zoom` wide.
+struct Stamp<'a, P> {
+    out: &'a mut P,
+    at: (i32, i32),
+    zoom: i32,
+}
+
+impl<P: Paint> Paint for Stamp<'_, P> {
+    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba) {
+        // The middle of the mark's pixel `(0, 0)` stays on the spot.
+        let along = |at: i32, from: i32| at + from * self.zoom - self.zoom / 2;
+        self.out.fill_rect(
+            along(self.at.0, x),
+            along(self.at.1, y),
+            w * self.zoom,
+            h * self.zoom,
+            color,
+        );
+    }
+}
+
+/// Which part of the map a canvas shows, and how large: the map's pixel at
+/// the canvas's top-left corner. A map smaller than the canvas starts
+/// further in, so there it is negative.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct View {
     x: i32,
     y: i32,
+    /// Pixels per tile.
+    px: i32,
+    /// The canvas, in pixels.
+    size: (i32, i32),
 }
 
 /// The map's pixel in the middle of a point, in tiles (a player between two
-/// tiles is between their squares).
+/// tiles is between their squares), at `px` pixels per tile.
 // Book ch. 3 (integer arithmetic): the point is rounded down to a whole
 // pixel here, once. The view and the dots both start from this number, so
 // your dot never shakes against the map as you walk.
-fn pixel(at: f64) -> i32 {
-    ((at + 0.5) * f64::from(TILE)).floor() as i32
+fn pixel(at: f64, px: i32) -> i32 {
+    ((at + 0.5) * f64::from(px)).floor() as i32
+}
+
+/// What a whole map leaves around its tiles: a room shows its walls, and an
+/// open map ends at its last tile.
+fn margin(map: &Map, px: i32) -> i32 {
+    // A map with no arrival tile is a room behind a door.
+    if map.spawn().is_none() {
+        still::pad(px)
+    } else {
+        0
+    }
+}
+
+/// The canvas that shows `map` whole at `px` pixels per tile.
+fn whole_size(map: &Map, px: i32) -> (i32, i32) {
+    let side = |tiles: u16| i32::from(tiles) * px + 2 * margin(map, px);
+    (side(map.width()), side(map.height()))
+}
+
+/// The most pixels per tile at which `map` fits whole in `room`, always a
+/// whole number. A map too large even for one pixel per tile keeps one: it
+/// is wider than the room, and the dialog scrolls.
+pub fn fit(map: &Map, room: (i32, i32)) -> i32 {
+    // Book ch. 13 (iterators): `take_while` stops at the first scale that
+    // does not fit, so the endless `1..` ends there.
+    (1..)
+        .take_while(|&px| {
+            let (w, h) = whole_size(map, px);
+            w <= room.0 && h <= room.1
+        })
+        .last()
+        .unwrap_or(1)
 }
 
 /// Where a view `view` pixels long starts, along a map `tiles` long, with
@@ -80,9 +288,39 @@ impl View {
         let middle = |tiles: u16| f64::from(tiles) / 2.0;
         let (x, y) = you.unwrap_or((middle(size.0), middle(size.1)));
         View {
-            x: start(size.0, VIEW.0, pixel(x)),
-            y: start(size.1, VIEW.1, pixel(y)),
+            x: start(size.0, VIEW.0, pixel(x, TILE)),
+            y: start(size.1, VIEW.1, pixel(y, TILE)),
+            px: TILE,
+            size: VIEW,
         }
+    }
+
+    /// The whole of `map` at `px` pixels per tile.
+    pub fn whole(map: &Map, px: i32) -> View {
+        let margin = margin(map, px);
+        View {
+            x: -margin,
+            y: -margin,
+            px,
+            size: whole_size(map, px),
+        }
+    }
+
+    /// Pixels per tile.
+    pub fn px(self) -> i32 {
+        self.px
+    }
+
+    /// The canvas's size, in pixels.
+    pub fn size(self) -> (i32, i32) {
+        self.size
+    }
+
+    /// How many pixels a mark's pixel takes: more on a larger map, in whole
+    /// steps so the marks stay sharp, and at most three, or a player would
+    /// cover half of a small room.
+    fn zoom(self) -> i32 {
+        (self.px / TILE).clamp(1, 3)
     }
 
     /// The piece of a still picture of `size` pixels, whose map starts
@@ -95,8 +333,8 @@ impl View {
             let from = from.max(0);
             (from, to, (size - from).min(view - to).max(0))
         };
-        let (from_x, to_x, w) = along(self.x, size.0, VIEW.0);
-        let (from_y, to_y, h) = along(self.y, size.1, VIEW.1);
+        let (from_x, to_x, w) = along(self.x, size.0, self.size.0);
+        let (from_y, to_y, h) = along(self.y, size.1, self.size.1);
         Piece {
             from: (from_x, from_y),
             to: (to_x, to_y),
@@ -105,58 +343,52 @@ impl View {
     }
 
     /// The canvas pixel of a point of the map, or `None` outside the view.
-    /// A mark reaching `half` pixels to each side is moved just enough to
-    /// stay whole.
+    /// A mark reaching `half` of its pixels to each side is moved just
+    /// enough to stay whole.
     fn spot(self, (x, y): (f64, f64), half: (i32, i32)) -> Option<(i32, i32)> {
-        let (x, y) = (pixel(x) - self.x, pixel(y) - self.y);
-        let seen = (0..VIEW.0).contains(&x) && (0..VIEW.1).contains(&y);
+        let (x, y) = (pixel(x, self.px) - self.x, pixel(y, self.px) - self.y);
+        let seen = (0..self.size.0).contains(&x) && (0..self.size.1).contains(&y);
+        let zoom = self.zoom();
+        // `min` and `max`, not `clamp`: a canvas smaller than the mark has
+        // its ends the other way round, and there `clamp` would panic.
+        let inside = |at: i32, half: i32, size: i32| {
+            let first = half * zoom + zoom / 2;
+            let last = size - (half + 1) * zoom + zoom / 2;
+            at.min(last).max(first)
+        };
         // Book ch. 6 (`Option`): no spot, no mark; the callers skip it.
         seen.then(|| {
             (
-                x.clamp(half.0, VIEW.0 - 1 - half.0),
-                y.clamp(half.1, VIEW.1 - 1 - half.1),
+                inside(x, half.0, self.size.0),
+                inside(y, half.1, self.size.1),
             )
         })
     }
 
-    /// The masters on their spots, told apart by shape as well as by
-    /// colour: a gold "!" for a lesson to play or a review due, a green
-    /// tick once done, both on ink, and nothing for a master without a
-    /// marker.
+    /// Draws `mark` on a point of the map, if the view shows it.
+    fn stamp<P: Paint>(self, out: &mut P, mark: Mark, at: (f64, f64), pal: &Palette, night: bool) {
+        if let Some(at) = self.spot(at, mark.reach()) {
+            let zoom = self.zoom();
+            mark.draw(&mut Stamp { out, at, zoom }, pal, night);
+        }
+    }
+
+    /// The masters on their spots, and nothing for a master without a
+    /// marker. Their marks are the same by night.
     pub fn draw_masters<P: Paint>(
         self,
         out: &mut P,
         masters: impl IntoIterator<Item = (TilePos, Marker)>,
         pal: &Palette,
     ) {
-        let m = &pal.minimap;
         for (at, marker) in masters {
-            // Book ch. 6 (match): every marker is named, so a new one does
-            // not compile until it says how the minimap shows it.
-            let done = match marker {
-                Marker::New | Marker::Review => false,
-                Marker::Done => true,
-                Marker::None => continue,
-            };
-            let half = if done { (5, 4) } else { (3, 5) };
-            let Some((x, y)) = self.spot((at.x.into(), at.y.into()), half) else {
-                continue;
-            };
-            let ink = (2 * half.0 + 1, 2 * half.1 + 1);
-            out.fill_rect(x - half.0, y - half.1, ink.0, ink.1, pal.ink);
-            if done {
-                for (dx, dy) in [(-3, 0), (-2, 1), (-1, 2), (0, 1), (1, 0), (2, -1), (3, -2)] {
-                    out.fill_rect(x + dx, y + dy - 1, 1, 2, m.master_done);
-                }
-            } else {
-                out.fill_rect(x - 1, y - 4, 3, 5, m.master);
-                out.fill_rect(x - 1, y + 2, 3, 2, m.master);
+            if let Some(mark) = Mark::of_master(marker) {
+                self.stamp(out, mark, (at.x.into(), at.y.into()), pal, false);
             }
         }
     }
 
-    /// The players in view: the others first, then you on top. The teal is
-    /// lighter by `night`, over the darker map.
+    /// The players in view: the others first, then you on top.
     pub fn draw_dots<P: Paint>(
         self,
         out: &mut P,
@@ -165,19 +397,11 @@ impl View {
         pal: &Palette,
         night: bool,
     ) {
-        let m = &pal.minimap;
-        let teal = if night { m.others_night } else { m.others };
-        // Book ch. 13 (iterators): `filter_map` keeps only the players the
-        // view shows.
-        let others = others.into_iter().filter_map(|at| self.spot(at, (4, 4)));
-        for (x, y) in others {
-            out.fill_rect(x - 4, y - 4, 8, 8, m.ring);
-            out.fill_rect(x - 2, y - 2, 4, 4, teal);
+        for at in others {
+            self.stamp(out, Mark::Others, at, pal, night);
         }
-        if let Some((x, y)) = you.and_then(|at| self.spot(at, (6, 6))) {
-            out.fill_rect(x - 6, y - 6, 13, 13, m.ring);
-            out.fill_rect(x - 5, y - 5, 11, 11, m.you_ring);
-            out.fill_rect(x - 3, y - 3, 7, 7, m.you);
+        if let Some(at) = you {
+            self.stamp(out, Mark::You, at, pal, night);
         }
     }
 }
@@ -190,14 +414,12 @@ mod tests {
     use super::super::palette::mini;
     use super::still::{self, PAD};
     use super::*;
-    use crate::render::color::Rgba;
     use crate::render::paint::{Recorder, Rect};
     use crate::render::topdown::art::Pixels;
     use crate::render::topdown::palette::tint;
     use lambdaria_shared::content::Track;
     use lambdaria_shared::map::{
-        ARENA_JVM, ISLAND_GENERIC, ISLAND_JVM, Map, ObjectKind, PLAZA, STUDY_ROOM, Tile, maps,
-        plaza,
+        ARENA_JVM, ISLAND_GENERIC, ISLAND_JVM, PLAZA, STUDY_ROOM, Tile, maps, plaza,
     };
 
     fn map(id: &str) -> &'static Map {
@@ -307,7 +529,7 @@ mod tests {
         // Smaller on one side only: centred there, and following you on the
         // other.
         let wide = View::new((60, 10), Some((30.0, 9.0)));
-        assert_eq!((wide.x, wide.y), (pixel(30.0) - 94, -41));
+        assert_eq!((wide.x, wide.y), (pixel(30.0, TILE) - 94, -41));
         let tall = View::new((10, 60), Some((0.0, 59.0)));
         assert_eq!((tall.x, tall.y), (-64, 60 * TILE - VIEW.1));
         // As long as the view, or one tile longer: no jump between the two
@@ -457,7 +679,7 @@ mod tests {
         let mut still = MiniStill::<Pixels>::default();
         let mut drawn = 0;
         let mut show = |id: &'static str, night: bool, biome: Option<Tint>| {
-            let picture = still.get((id, night, biome), map(id), &pal, |p| {
+            let picture = still.get((id, night, biome), TILE, map(id), &pal, |p| {
                 drawn += 1;
                 Some(p)
             });
@@ -629,5 +851,142 @@ mod tests {
         let both = [(20.0, 20.0), (20.0, 20.0)];
         let drawn = rects(|r| view.draw_dots(r, both, None, &pal, false));
         assert_eq!(drawn[..2], drawn[2..]);
+    }
+
+    #[test]
+    fn still_picture_has_no_hole_at_any_scale() {
+        let pal = Palette::plaza();
+        for (name, map) in every_map() {
+            for px in 1..=13 {
+                let p = still::picture_at(&map, &pal, false, None, px);
+                let side = |tiles: u16| i32::from(tiles) * px + 2 * still::pad(px);
+                assert_eq!((p.w, p.h), (side(map.width()), side(map.height())));
+                for (x, y) in (0..p.h).flat_map(|y| (0..p.w).map(move |x| (x, y))) {
+                    assert_eq!(p.get_buf(x, y).a, 255, "{name} {px} px: {x},{y}");
+                }
+            }
+        }
+        assert_eq!(still::pad(TILE), PAD);
+        // The same drawing: at twice the scale, the middle of each pair of
+        // pixels is the minimap's pixel.
+        let small = still::picture(plaza(), &pal, false, None);
+        let large = still::picture_at(plaza(), &pal, false, None, 2 * TILE);
+        for (x, y) in (0..small.h).flat_map(|y| (0..small.w).map(move |x| (x, y))) {
+            assert_eq!(small.get_buf(x, y), large.get_buf(2 * x, 2 * y), "{x},{y}");
+        }
+    }
+
+    #[test]
+    fn whole_map_is_all_in_view() {
+        let pal = Palette::plaza();
+        for (name, map) in every_map() {
+            for px in 1..=20 {
+                let view = View::whole(&map, px);
+                let (w, h) = view.size();
+                let still = |tiles: u16| i32::from(tiles) * px + 2 * still::pad(px);
+                let picture = (still(map.width()), still(map.height()));
+                let piece = view.piece(picture, still::pad(px));
+                // The picture covers the canvas, corner to corner.
+                assert_eq!((piece.to, piece.size), ((0, 0), (w, h)), "{name} {px}");
+                // A player on any corner is seen, and the mark is whole
+                // wherever the canvas can hold it.
+                let far = (f64::from(map.width() - 1), f64::from(map.height() - 1));
+                let corners = [(0.0, 0.0), (far.0, 0.0), (0.0, far.1), far];
+                let drawn = rects(|r| view.draw_dots(r, corners, Some(far), &pal, false));
+                assert_eq!(drawn.len(), 2 * 4 + 3, "{name} {px}");
+                if w.min(h) >= 13 * view.zoom() {
+                    for r in &drawn {
+                        let whole = r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h;
+                        assert!(whole, "{name} {px}: {r:?} on {w} x {h}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn marks_grow_in_whole_steps() {
+        let pal = Palette::plaza();
+        let you = |px: i32| {
+            let view = View::whole(plaza(), px);
+            let drawn = rects(|r| view.draw_dots(r, [], Some((20.0, 20.0)), &pal, false));
+            let (r, (x, y)) = (drawn[0], view.spot((20.0, 20.0), (6, 6)).expect("in view"));
+            assert!(r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h);
+            (r.w, r.h)
+        };
+        for (px, side) in [(1, 13), (6, 13), (11, 13), (12, 26), (18, 39), (60, 39)] {
+            assert_eq!(you(px), (side, side), "{px} px per tile");
+        }
+    }
+
+    #[test]
+    fn fit_is_the_largest_whole_scale() {
+        for (name, map) in every_map() {
+            for room in [(948, 700), (342, 600), (312, 560), (780, 200), (272, 400)] {
+                let px = fit(&map, room);
+                let fits = |px| {
+                    let (w, h) = View::whole(&map, px).size();
+                    w <= room.0 && h <= room.1
+                };
+                assert!(px >= 1 && fits(px), "{name} in {room:?}: {px}");
+                assert!(!fits(px + 1), "{name} in {room:?}: {px} is not the largest");
+            }
+            // No room for one pixel per tile: still one, and never zero.
+            for none in [(0, 0), (-40, 300), (5, 5)] {
+                assert_eq!(fit(&map, none), 1, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn marks_are_those_of_the_place() {
+        use Mark::{Boat, Boss, Done, Door, Fight, Lesson, Others, You};
+        // No master: only what the place itself has.
+        assert_eq!(marks(map(ARENA_JVM), []), [You, Others, Door, Boss, Fight]);
+        assert_eq!(marks(map(STUDY_ROOM), []), [You, Others, Door]);
+        // The masters' marks, once each and in the legend's order.
+        let crew = [Marker::Done, Marker::None, Marker::Review, Marker::New];
+        assert_eq!(
+            marks(map(ISLAND_JVM), crew),
+            [You, Others, Lesson, Done, Door, Boat]
+        );
+        assert!(!marks(map(ISLAND_JVM), [Marker::None]).contains(&Lesson));
+        // What the legend names is what the picture shows: cyan only with a
+        // door, the boat's sail only with a boat, on every map.
+        let pal = Palette::plaza();
+        for (name, map) in every_map() {
+            let named = marks(&map, []);
+            let drawn = rects(|r| still::draw(r, &map, &pal, false, None));
+            for (mark, color) in [
+                (Door, pal.minimap.door),
+                (Boat, mini::SAIL),
+                (Boss, mini::DAIS),
+                (Fight, mini::RING),
+            ] {
+                let shown = drawn.iter().any(|r| r.color == color);
+                assert_eq!(named.contains(&mark), shown, "{name}: {mark:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn minimap_and_large_map_keep_their_own_picture() {
+        let pal = Palette::plaza();
+        let (mut small, mut large) = (MiniStill::<Pixels>::default(), MiniStill::default());
+        let mut drawn = 0;
+        for _ in 0..60 {
+            for (still, px) in [(&mut small, TILE), (&mut large, 14)] {
+                let picture = still.get((PLAZA, false, None), px, plaza(), &pal, |p| {
+                    drawn += 1;
+                    Some(p)
+                });
+                let width = i32::from(plaza().width()) * px + 2 * still::pad(px);
+                assert_eq!(picture.map(|p| p.w), Some(width));
+            }
+        }
+        assert_eq!(drawn, 2);
+        // A resize is another scale, so another picture.
+        let resized = large.get((PLAZA, false, None), 7, plaza(), &pal, Some);
+        assert_eq!(resized.map(|p| p.h), Some(i32::from(plaza().height()) * 7 + 2 * still::pad(7)));
     }
 }
