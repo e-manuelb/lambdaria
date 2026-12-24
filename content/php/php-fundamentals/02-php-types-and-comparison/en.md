@@ -129,6 +129,7 @@ array / array
 - `<=>` returns -1, 0 or 1: left smaller, equal or greater.
 - `empty($x)` is true for any value that counts as false, or a missing variable.
 - `isset($x)` is true when the variable exists and is not `null`.
+- `hash_equals` compares two strings as texts, never as numbers. Use it for secrets.
 - See the PHP manual, "Comparison Operators" and "PHP type comparison tables".
 ```
 
