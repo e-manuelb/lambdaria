@@ -28,6 +28,7 @@ use crate::safety::{Ask, Standing};
 use crate::ui::build_profile::card_build_section;
 use crate::ui::icon::Icon as Pixels;
 use crate::ui::parts::{Button, ButtonKind, IconButton, Panel};
+use crate::ui::sanction::guest_text;
 use crate::ui::{Anchor, Picked, place_beside};
 
 /// One action of the card or of the message menu.
@@ -479,8 +480,8 @@ pub fn PlayerCard(
     let sign_in = move || {
         is_guest.get().then(|| {
             view! {
-                <p class="pcard-note muted">{move || t(lang.get(), "guest-card-note")}</p>
-                <Button label=Signal::derive(move || t(lang.get(), "chat-guest-sign-in"))
+                <p class="pcard-note muted">{move || guest_text(lang.get(), "guest-card-note")}</p>
+                <Button label=Signal::derive(move || guest_text(lang.get(), "chat-guest-sign-in"))
                     on_press=on_sign_in />
             }
         })
