@@ -172,7 +172,7 @@ fn note(lang: RwSignal<Lang>, rows: &Rows, retry: Callback<()>) -> Option<AnyVie
         }
         .into_any(),
         Rows::Loaded(rows) if rows.is_empty() => view! {
-            <EmptyState mark=Mark::Icon(Icon::Check)>
+            <EmptyState mark=Mark::Icon(Icon::Flag)>
                 <p>{move || days_text(lang.get(), "my-reports-empty")}</p>
             </EmptyState>
         }

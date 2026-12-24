@@ -1,7 +1,8 @@
 //! What a muted or a banned player sees (M9 Task 10): the ban screen, the
 //! "Chat paused" dialog and the account window of a banned guest, as in the
 //! approved reference `briefs/m9-moderation` (`d-ban`, `d-muted-why`). The
-//! rules are in `sanction.rs`, `ui/appeal.rs` draws the appeal, `styles/sanction.css` places it.
+//! rules are in `sanction.rs`, `ui/appeal.rs` draws the appeal,
+//! `styles/sanction.css` places it.
 //!
 //! The ban screen is alone on the page: the game behind it never started.
 //! What a banned account may still do (its data, its deletion) is here,
@@ -136,11 +137,6 @@ pub fn BanScreen(
     let ban_id = Memo::new(move |_| ban.with(|ban| ban.told().map(|ban| ban.id)));
     let writing = Memo::new(move |_| ban_id.get().is_some_and(|id| appeals.writing(id)));
     follow_form(writing, "#ban-title");
-    let can_appeal = Memo::new(move |_| {
-        ban_id
-            .get()
-            .is_some_and(|id| appeals.appeals.with(|a| a.status(id).is_none()))
-    });
     let area = keep_in_view(FIELD);
     // The two project actions: the one on its way, how they went, and
     // whether the question before the unlink is open, in its button's place.
@@ -278,20 +274,6 @@ pub fn BanScreen(
             let outcome = Signal::derive(move || projects.with(|p| p.outcome_of(action)));
             view! { <OutcomeLine lang=lang action=action outcome=outcome /> }
         };
-        // The main button is the appeal while there is one to send, and then
-        // the way in as a guest.
-        let guest = move || {
-            let can_appeal = can_appeal.get();
-            let kind = if can_appeal {
-                ButtonKind::Secondary
-            } else {
-                ButtonKind::Main
-            };
-            view! {
-                <Button label=label("sanction-guest") icon=Icon::Person kind=kind
-                    busy=waiting on_press=on_guest />
-            }
-        };
         view! {
             <div class="ui-head">
                 <Glyph icon=Icon::Block />
@@ -307,7 +289,8 @@ pub fn BanScreen(
             <AppealCard lang=lang state=appeals sanction=ban_id />
             <div class="sanc-acts">
                 <AppealButton lang=lang state=appeals sanction=ban_id />
-                {guest}
+                <Button label=label("sanction-guest") icon=Icon::Person busy=waiting
+                    on_press=on_guest />
                 <ExportButton lang=lang download=download />
                 <div class="sanc-project">
                     {project_button(

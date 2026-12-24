@@ -2,13 +2,13 @@
 //! `briefs/m9-moderation` (`d-queue`, `d-mod-report`, `d-decide-ban`,
 //! `d-confirm-ban`): the queue of open reports, one report, the decision and
 //! its confirmation; the history; and, for an owner, the moderators, the
-//! appeals (`d-appeals`) and the held reports. The rules are in `moderation.rs`, `styles/moderation.css`
-//! places it.
+//! appeals (`d-appeals`) and the held reports. The rules are in
+//! `moderation.rs`, `styles/moderation.css` places it.
 //!
 //! The queue, the history, the moderators and the appeals are the tabs of one
-//! window
-//! ([`Lists`]). The held reports take the queue's place under its tab. A report
-//! has no tabs: "Back" leaves it, so no tab can take a written decision away.
+//! window ([`Lists`]). The held reports take the queue's place under its tab.
+//! A report has no tabs: "Back" leaves it, so no tab can take a written
+//! decision away.
 // Book ch. 7 (modules): one file for each tab and window, `list` and `sure`
 // for what several of them draw, and this one for what all share. They are
 // private: the page only needs `Moderation` and `ModState`.

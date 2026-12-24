@@ -114,7 +114,7 @@ pub fn AppealButton(
         free.then(|| {
             view! {
                 <Button label=Signal::derive(move || t(lang.get(), "sanction-appeal"))
-                    icon=Icon::Doc kind=ButtonKind::Main
+                    kind=ButtonKind::Main
                     on_press=Callback::new(move |()| state.appeals.update(|a| a.open(id)))
                     attr:id=OPEN_ID />
             }
