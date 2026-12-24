@@ -7,7 +7,7 @@ use std::time::Duration;
 use lambdaria_shared::protocol::{ChatAccess, ChatRefusal, Lang, ServerMsg};
 use sqlx::PgPool;
 
-use crate::capture::{Captured, capture};
+use crate::support::capture::{Captured, capture};
 use crate::support::chat::{
     account, join, next_chat, say, say_and_read, settings, spawn_server_and_notifier,
 };

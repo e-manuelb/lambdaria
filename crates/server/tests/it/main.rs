@@ -1,5 +1,6 @@
-//! The server's integration tests that do not read the logs, built as one
-//! test binary (the ones that do are in `tests/logs/`).
+//! The server's integration tests, built as one test binary. The ones that
+//! check what may be in the logs are in `tests/logs/`; here a few read the
+//! errors only, to know why a request failed.
 //!
 // Book ch. 11 (test organization): a folder with a `main.rs` is one test
 // crate, and its other files are modules, so the dependencies are linked

@@ -4,9 +4,8 @@
 //! whole process. Next to tests running in parallel without a subscriber, a
 //! capture misses lines at random, and a test that looks for a secret in the
 //! logs then passes without having looked. So every test added here captures
-//! the logs, through `capture::capture`.
+//! the logs, through `support::capture::capture`.
 
-mod capture;
 #[path = "../support/mod.rs"]
 mod support;
 

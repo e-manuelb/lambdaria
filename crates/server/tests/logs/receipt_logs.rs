@@ -6,7 +6,7 @@ use lambdaria_server::receipt::to_hex;
 use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg};
 use sqlx::PgPool;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::{CLIENT_ORIGIN, account};
 use crate::support::study::{
     catalog, claim, guest_receipt, spawn_study_server, studier, study_router, study_settings,
