@@ -987,6 +987,9 @@ mod tests {
         assert_eq!(drawn, 2);
         // A resize is another scale, so another picture.
         let resized = large.get((PLAZA, false, None), 7, plaza(), &pal, Some);
-        assert_eq!(resized.map(|p| p.h), Some(i32::from(plaza().height()) * 7 + 2 * still::pad(7)));
+        assert_eq!(
+            resized.map(|p| p.h),
+            Some(i32::from(plaza().height()) * 7 + 2 * still::pad(7))
+        );
     }
 }
