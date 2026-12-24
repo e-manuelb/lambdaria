@@ -41,7 +41,7 @@ use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
-use crate::sanction::{Ban, ask_again_ms, is_someone_else, lifted_early};
+use crate::sanction::{Ban, ask_again_ms, is_someone_else};
 use crate::scene::{self, Scene, SceneHud};
 use crate::start::{FIRST_ANSWER_MS, Step, ask_me, next_step, sleep_ms};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
@@ -71,7 +71,9 @@ use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_stat
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
-use crate::ui::sanction::{BanScreen, BannedAccount, MuteDialog, Window as SanctionWindow};
+use crate::ui::sanction::{
+    BanScreen, BannedAccount, BannedGuest, MuteDialog, Window as SanctionWindow,
+};
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{
@@ -423,6 +425,38 @@ fn shows_focus(el: &web_sys::Element) -> bool {
     el.matches(":focus-visible").unwrap_or(false)
 }
 
+/// Whether the focus is somewhere inside the element `selector` finds.
+fn focus_in(selector: &str) -> bool {
+    let active = document().active_element();
+    active.is_some_and(|el| el.closest(selector).ok().flatten().is_some())
+}
+
+/// Hands the focus on after the window that had it closed by itself: to the
+/// chat's field, to its row's button without one, or to the button that opens
+/// the chat. The next frame has the page without the window; a focus that is
+/// somewhere else by then stays.
+fn focus_the_chat() {
+    const PLACES: [&str; 3] = ["#chat-in", ".chat .lock button", ".chat-btn button"];
+    request_animation_frame(|| {
+        let nowhere = document()
+            .active_element()
+            .is_none_or(|el| el.tag_name() == "BODY");
+        if !nowhere {
+            return;
+        }
+        // Book ch. 13 (iterators): `find_map` stops at the first place that
+        // is on the page and shows.
+        let place = PLACES.iter().find_map(|place| {
+            let el = document().query_selector(place).ok().flatten()?;
+            let el = el.dyn_into::<HtmlElement>().ok()?;
+            (el.offset_width() > 0).then_some(el)
+        });
+        if let Some(place) = place {
+            let _ = place.focus();
+        }
+    });
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
@@ -448,6 +482,9 @@ pub fn App() -> impl IntoView {
     let ban = RwSignal::new(Ban::None);
     let mute = RwSignal::new(None::<OwnSanction>);
     let sanction_window = RwSignal::new(None::<SanctionWindow>);
+    provide_context(BannedGuest(Signal::derive(move || {
+        ban.with(Ban::is_banned)
+    })));
     let access_told = RwSignal::new(None::<ChatAccess>);
     let delete_banned = ProfileState::new();
     // A page that closed with a ban opens on it, before `/me` says why.
@@ -1443,7 +1480,6 @@ pub fn App() -> impl IntoView {
                     Some("reported") => Some(Toast::Reported),
                     Some("failed") => Some(Toast::ReportFailed),
                     Some("not-muted") => Some(Toast::ReportedNotMuted(gabi())),
-                    Some("lifted") => Some(Toast::SanctionLifted),
                     _ => None,
                 };
                 if let Some(shown) = shown {
@@ -2084,28 +2120,24 @@ pub fn App() -> impl IntoView {
         })
     });
     let close_why = move || {
+        // The focus was in the window: it goes on in the chat.
+        if focus_in(".sanc") && sanction_window.get_untracked() == Some(SanctionWindow::Mute) {
+            focus_the_chat();
+        }
         mute.set(None);
         if sanction_window.get_untracked() == Some(SanctionWindow::Mute) {
             sanction_window.set(None);
         }
     };
-    Effect::new(move |before: Option<Option<u64>>| {
-        let until = muted_until.get();
-        let Some(end) = until else {
+    Effect::new(move |_| {
+        let Some(end) = muted_until.get() else {
             // Over: nothing is left to explain.
             close_why();
-            let open = gate.with_untracked(|g| g.field(unix_now()).has_input());
-            if let Some(end) = before.flatten()
-                && open
-                && lifted_early(end, unix_now())
-            {
-                notify(vec![Toast::SanctionLifted]);
-            }
-            return until;
+            return;
         };
         // Known since the page opened, or from the last time.
         if mute.with_untracked(|m| m.as_ref().is_some_and(|m| m.ends_at == end)) {
-            return until;
+            return;
         }
         // Another one: the old reason is not shown for it.
         close_why();
@@ -2116,7 +2148,6 @@ pub fn App() -> impl IntoView {
                 mute.set(me.mute);
             }
         });
-        until
     });
     // The dock panel's buttons. "Set sail" only asks: the server moves you
     // with a `Welcome`, or answers `SailRefused`.

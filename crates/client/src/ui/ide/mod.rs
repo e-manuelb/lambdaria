@@ -47,6 +47,7 @@ use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::chapter::{ChapterPlay, refusal_key};
 use crate::ui::catalog::LOCK_ICON;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::sanction::guest_text;
 
 use editor::{Line, Marks, TYPE_TICK_MS, Typing, lay_out, lines_html};
 use panels::panel_html;
@@ -1518,7 +1519,7 @@ pub(crate) fn notices(
             "err refused",
             judge::WARN_ICON,
             "",
-            &t(l, refusal_key(reason)),
+            &guest_text(l, refusal_key(reason)),
         );
     }
 }

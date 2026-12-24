@@ -776,14 +776,13 @@ sanction-person = Uma pessoa tomou esta decisão.
 sanction-terms = Ler os termos
 sanction-guest = Jogar como convidado
 sanction-back-to-ban = Ver meu banimento
-sanction-lifted = Sua punição foi retirada.
 # What a banned account may do with its projects, on every track at once.
-sanction-hide-projects = Esconder meus projetos
+sanction-hide-projects = Esconder links dos projetos
 sanction-unlink-projects = Desvincular meus projetos
 sanction-unlink-title = Desvincular seus projetos?
 sanction-unlink-body = Isso remove os vínculos e os resultados das etapas do Lambdaria. Os repositórios no GitHub não são alterados.
 sanction-unlink-loss = Suas insígnias e o XP de projeto de todas as trilhas somem.
-sanction-projects-hidden = O link dos seus projetos está escondido.
+sanction-projects-hidden = Os links dos seus projetos estão escondidos.
 sanction-projects-unlinked = Seus projetos foram desvinculados.
 sanction-projects-none = Você não tem projeto vinculado.
 sanction-projects-failed = Não deu certo. Tente de novo.

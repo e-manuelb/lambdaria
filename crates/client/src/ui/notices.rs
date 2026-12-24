@@ -21,6 +21,7 @@ use crate::chat_log::WIDE_PX;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, IconButton, Mark, Notice as Line};
+use crate::ui::sanction::guest_text;
 
 /// How long a plain notice stays (the M2 notice's time).
 pub const PLAIN_MS: u64 = 2_500;
@@ -153,7 +154,7 @@ impl Notice {
                 t_args(l, "toast-boss-beaten", &[("boss", Arg::Text(boss))]),
                 None,
             ),
-            Notice::Guest => (t(l, "toast-guest"), None),
+            Notice::Guest => (guest_text(l, "toast-guest"), None),
             Notice::Moved => (t(l, "toast-progress-moved"), None),
         }
     }
@@ -373,7 +374,7 @@ fn notice_view(
             dismiss();
             on_action.run(action.clone());
         });
-        view! { <Button label=Signal::derive(move || t(l, key)) on_press=on_press /> }
+        view! { <Button label=Signal::derive(move || guest_text(l, key)) on_press=on_press /> }
     });
     let close = (queued.notice == Notice::Guest).then(|| {
         view! {

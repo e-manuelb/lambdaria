@@ -30,6 +30,7 @@ use web_sys::HtmlCanvasElement;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::is_typing_target;
 use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
+use crate::sanction::guest_key;
 use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
@@ -38,6 +39,7 @@ use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
 use crate::ui::player_card::CLOSE_ICON;
+use crate::ui::sanction::{guest_text, is_banned_guest};
 
 const SWORD_ICON: &str =
     r#"<path d="M14.5 4.5H19.5V9.5L10 19l-5-5z"/><path d="M4 20l3-3M8.5 12.5l3 3"/>"#;
@@ -1256,10 +1258,8 @@ fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
                 out.push_str("<div class=\"banner info isl-in\">");
                 icon(out, FLAG_ICON);
                 out.push_str("<span><b>");
-                html::text(
-                    out,
-                    &t_args(l, line.key(), &[("island", Arg::Text(island))]),
-                );
+                let key = guest_key(is_banned_guest(), line.key());
+                html::text(out, &t_args(l, key, &[("island", Arg::Text(island))]));
                 out.push_str("</b></span>");
                 // The sign-in the catalog and the guest notice offer.
                 button(
@@ -1267,13 +1267,14 @@ fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
                     "btn primary small",
                     "sign-in",
                     None,
-                    &t(l, "chat-guest-sign-in"),
+                    &guest_text(l, "chat-guest-sign-in"),
                 );
                 out.push_str("</div>");
             }
             None => {}
         }
-        if c.guest {
+        // "Sign in to take it to your account" is not for a banned one.
+        if c.guest && !is_banned_guest() {
             out.push_str("<div class=\"banner info\">");
             icon(out, INFO_ICON);
             html::span(out, "", &t(l, "battle-guest-kept"));
@@ -1365,7 +1366,7 @@ fn stopped_html(out: &mut String, c: &Ctx, stop: Stop) {
     };
     out.push_str("<div class=\"endc lose\" role=\"status\"><div class=\"banner err\">");
     icon(out, WARN_ICON);
-    html::span(out, "", &t(c.l, key));
+    html::span(out, "", &guest_text(c.l, key));
     out.push_str("</div>");
     if c.wide {
         out.push_str("<div class=\"end-acts\">");

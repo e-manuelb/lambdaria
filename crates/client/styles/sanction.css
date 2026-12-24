@@ -99,11 +99,11 @@
   margin: var(--s1) 0 var(--s2);
 }
 /* A panel inside the panel: a thin outline, and no shadow of its own. */
-.sanc-said > div {
+.sanc-card > div {
   padding: var(--s3);
   filter: none;
 }
-.sanc-said > div::before {
+.sanc-card > div::before {
   background: var(--line);
 }
 /* The moderator's own line breaks, and a long word never widens the page. */
@@ -146,27 +146,33 @@
   text-decoration: none;
 }
 
-/* The two project buttons, with how the last one went under them. */
-.sanc-projects {
+/* A project button, with how it went under it. */
+.sanc-project {
   display: grid;
+}
+.sanc-went {
+  display: flex;
+  align-items: center;
   gap: var(--s2);
-}
-.sanc-projects:focus {
-  outline: none;
-}
-.sanc-projects p {
-  margin: 0;
+  margin: var(--s1) 0 0;
   font-size: var(--fs-small);
 }
-/* Out of the grid while it has nothing to say, but still in the page, so a
+.sanc-went.bad {
+  --ico-line: var(--danger);
+  color: var(--danger);
+}
+/* Out of the way while it has nothing to say, but still in the page, so a
    screen reader notices the text when it comes. */
-.sanc-projects p:empty {
-  position: absolute;
+.sanc-went:empty {
+  margin: 0;
 }
 /* The unlink question uses the delete question's text styles. */
-.ban-box .prof-ask {
+.sanc-card h2 {
+  margin: 0;
+}
+.sanc-card .prof-ask p {
   margin-top: var(--s2);
 }
-.ban-box .prof-ask .prof-forever {
-  margin-top: var(--s2);
+.ban-box .prof-ask {
+  overflow-wrap: anywhere;
 }

@@ -46,7 +46,7 @@
 //!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
 //!   `blocked=<name>` act as if the server had confirmed a mute or block,
 //!   `hidden=<name>` as if it hid them for a reason this tab never saw,
-//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed|not-muted|lifted`
+//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed|not-muted`
 //!   shows that notice (for a minute), `longname` names a 16-character player
 //!   in it and on the card, and `chat=closed` collapses the chat first
 //!   (`chat=open` and `menu=` open it, on a phone too). Client-side only:
@@ -56,7 +56,7 @@
 //!   made-up ban, with the longest message, or before `/me` said why. No
 //!   server needed. `?sanction=mute|why|back|back-open`: in the plaza, the
 //!   closed chat field, its "See why" window, and a banned guest's account
-//!   button and window. `?social&toast=lifted` is the notice of a lifted mute.
+//!   button and window.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD

@@ -37,6 +37,7 @@ use crate::typing::TypingSender;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Badge, Button, ButtonKind, Chip, IconButton, Panel, Tooltip};
 use crate::ui::report::Quoted;
+use crate::ui::sanction::guest_text;
 use crate::ui::{Anchor, MenuLine};
 
 /// The Fluent keys that change with the room: the panel's title, the
@@ -96,9 +97,8 @@ pub fn field_text(
     let key = field.key()?;
     let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     Some(match field {
-        Field::Write | Field::NotSent | Field::Guest | Field::Muted { .. } | Field::Wait(_) => {
-            t(lang, key)
-        }
+        Field::Guest => guest_text(lang, key),
+        Field::Write | Field::NotSent | Field::Muted { .. } | Field::Wait(_) => t(lang, key),
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
         Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
     })
@@ -575,7 +575,9 @@ pub fn ChatPanel(
                         <p>{move || foot_text.get().filter(|_| !field.get().has_input())}</p>
                         {move || {
                             (field.get() == Field::Guest).then(|| view! {
-                                <Button label=tr("chat-guest-sign-in") kind=ButtonKind::Main
+                                <Button label=Signal::derive(move || {
+                                        guest_text(lang.get(), "chat-guest-sign-in")
+                                    }) kind=ButtonKind::Main
                                     on_press=on_sign_in />
                             })
                         }}

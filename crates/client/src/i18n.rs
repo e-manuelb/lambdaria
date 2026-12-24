@@ -490,7 +490,6 @@ const KEYS: &[&str] = &[
     "sanction-terms",
     "sanction-guest",
     "sanction-back-to-ban",
-    "sanction-lifted",
     "sanction-no-reason",
     "sanction-hide-projects",
     "sanction-unlink-projects",

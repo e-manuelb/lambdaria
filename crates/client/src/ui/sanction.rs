@@ -10,12 +10,14 @@
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use web_sys::KeyboardEvent;
+use wasm_bindgen::JsCast;
+use web_sys::{HtmlElement, KeyboardEvent};
 
 use crate::api::{self, api_base, export_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
-use crate::sanction::{Ban, ProjectsAction, end_text};
+use crate::sanction::{Ban, Outcome, Projects, ProjectsAction, end_text, guest_key};
+use crate::start::waiting_key;
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::entry::Notice;
 use crate::ui::icon::{Glyph, Icon};
@@ -32,6 +34,22 @@ pub enum Window {
     Mute,
     /// The account button of a banned player who plays as a guest.
     Account,
+}
+
+/// Whether the guest who plays is a banned account. `app.rs` puts it in the
+/// context, for the texts all over the page that ask a guest to sign in.
+#[derive(Clone, Copy)]
+pub struct BannedGuest(pub Signal<bool>);
+
+/// Whether the player is a banned account that visits as a guest. The page
+/// starts again when a ban begins or ends, so nothing has to follow it.
+pub fn is_banned_guest() -> bool {
+    use_context::<BannedGuest>().is_some_and(|banned| banned.0.get_untracked())
+}
+
+/// `t` for a text that may ask a guest to sign in: see [`guest_key`].
+pub fn guest_text(lang: Lang, key: &'static str) -> String {
+    t(lang, guest_key(is_banned_guest(), key))
 }
 
 /// The game listens to the keys on the window: they stay in the dialog.
@@ -68,7 +86,7 @@ pub fn Facts(
         // Book ch. 6 (`Option` in a view): without a message, no empty box.
         {(!message.is_empty()).then(|| view! {
             <p class="sanc-label">{text("sanction-message")}</p>
-            <div class="sanc-said"><Panel><p>{message}</p></Panel></div>
+            <div class="sanc-said sanc-card"><Panel><p>{message}</p></Panel></div>
         })}
         <p class="sanc-person">
             {text("sanction-person")}
@@ -108,37 +126,47 @@ pub fn BanScreen(
         let _ = delete.open.try_set(false);
     });
     let asking = Memo::new(move |_| delete.step.get().asking());
-    // The two project actions: the question before the unlink, whether one is
-    // on its way, and how the last one went.
-    let projects = NodeRef::<html::Div>::new();
+    // The two project actions: the one on its way, how they went, and
+    // whether the question before the unlink is open, in its button's place.
+    let running = RwSignal::new(None::<ProjectsAction>);
+    let projects = RwSignal::new(Projects::default());
     let unlink_asked = RwSignal::new(false);
-    let back_to_projects = StoredValue::new(false);
-    let running = RwSignal::new(false);
-    let outcome = RwSignal::new(None::<&'static str>);
+    let unlink_slot = NodeRef::<html::Div>::new();
     let act = move |action: ProjectsAction| {
         // One at a time, whatever the buttons look like.
-        if running.get_untracked() {
+        if running.get_untracked().is_some() {
             return;
         }
-        running.set(true);
-        outcome.set(None);
+        running.set(Some(action));
+        projects.update(Projects::start);
         spawn_local(async move {
-            let key = on_every_track(action).await;
+            let outcome = on_every_track(action).await;
             // The ban may have ended meanwhile, and this screen with it.
-            let _ = running.try_set(false);
-            let _ = outcome.try_set(Some(key));
+            let _ = running.try_set(None);
+            let _ = projects.try_update(|p| p.end(action, outcome));
         });
     };
-    // The title takes the focus as the screen opens and when the question
-    // goes; the question's window as it comes. After the unlink question, the
-    // project buttons: the line with the outcome is next to them.
+    // The question and its button take turns in one place, and the focus
+    // stays there: on "Cancel", the first button, then on the button again.
+    let ask_unlink = move |open: bool| {
+        unlink_asked.set(open);
+        request_animation_frame(move || {
+            let button = unlink_slot
+                .get_untracked()
+                .and_then(|slot| slot.query_selector("button").ok().flatten())
+                .and_then(|el| el.dyn_into::<HtmlElement>().ok());
+            if let Some(button) = button {
+                let _ = button.focus();
+            }
+        });
+    };
+    // The title takes the focus as the screen opens and when the delete
+    // question goes; the question's window as it comes.
     Effect::new(move |_| {
-        if asking.get() || unlink_asked.get() {
+        if asking.get() {
             if let Some(window) = window.get() {
                 let _ = window.focus();
             }
-        } else if let (true, Some(projects)) = (back_to_projects.get_value(), projects.get()) {
-            let _ = projects.focus();
         } else if let Some(title) = title.get() {
             let _ = title.focus();
         }
@@ -152,7 +180,7 @@ pub fn BanScreen(
             delete.back_from_delete();
         } else if e.key() == "Escape" && unlink_asked.get_untracked() {
             e.stop_propagation();
-            unlink_asked.set(false);
+            ask_unlink(false);
         }
         keep_keys(&e);
     };
@@ -170,11 +198,11 @@ pub fn BanScreen(
     };
     // What the page is waiting for, when it waits.
     let news = move || {
-        let key = match (silent.get(), waiting.get()) {
-            (true, true) => "entry-no-answer",
-            (true, false) if ban.with(|b| b.told().is_none()) => "sanction-no-reason",
-            _ => return None,
-        };
+        let untold = silent.get() && ban.with(|b| b.told().is_none());
+        // Book ch. 6 (`Option::or`): the first of the two that has something
+        // to say.
+        let key =
+            waiting_key(waiting.get(), silent.get()).or(untold.then_some("sanction-no-reason"))?;
         Some(t(lang.get(), key))
     };
     let inside = move || {
@@ -184,17 +212,41 @@ pub fn BanScreen(
             }
             .into_any();
         }
-        if unlink_asked.get() {
-            return view! {
+        let project_button = move |action: ProjectsAction, key, icon, on_press| {
+            let busy = Signal::derive(move || running.get() == Some(action));
+            let off = Signal::derive(move || {
+                projects.with(|p| p.is_off(action)) || running.get().is_some_and(|r| r != action)
+            });
+            view! { <Button label=label(key) icon=icon busy=busy off=off on_press=on_press /> }
+        };
+        let unlink = move || {
+            if !unlink_asked.get() {
+                return project_button(
+                    ProjectsAction::Unlink,
+                    "sanction-unlink-projects",
+                    Icon::Unlink,
+                    Callback::new(move |()| {
+                        // The line of the last try goes: this is a new one.
+                        projects.update(Projects::start);
+                        ask_unlink(true);
+                    }),
+                )
+                .into_any();
+            }
+            view! {
                 <UnlinkQuestion lang=lang
-                    on_cancel=Callback::new(move |()| unlink_asked.set(false))
+                    on_cancel=Callback::new(move |()| ask_unlink(false))
                     on_confirm=Callback::new(move |()| {
-                        unlink_asked.set(false);
+                        ask_unlink(false);
                         act(ProjectsAction::Unlink);
                     }) />
             }
-            .into_any();
-        }
+            .into_any()
+        };
+        let went = move |action| {
+            let outcome = Signal::derive(move || projects.with(|p| p.outcome_of(action)));
+            view! { <OutcomeLine lang=lang action=action outcome=outcome /> }
+        };
         view! {
             <div class="ui-head">
                 <Glyph icon=Icon::Block />
@@ -214,19 +266,22 @@ pub fn BanScreen(
                     <Glyph icon=Icon::Download />
                     <span>{move || t(lang.get(), "account-export")}</span>
                 </a>
-                <div class="sanc-projects" tabindex="-1" node_ref=projects>
-                    <Button label=label("sanction-hide-projects") icon=Icon::Repo busy=running
-                        on_press=Callback::new(move |()| act(ProjectsAction::Hide)) />
-                    <Button label=label("sanction-unlink-projects") icon=Icon::Unlink busy=running
-                        on_press=Callback::new(move |()| {
-                            back_to_projects.set_value(true);
-                            unlink_asked.set(true);
-                        }) />
-                    <p role="status">{move || outcome.get().map(|key| t(lang.get(), key))}</p>
+                <div class="sanc-project">
+                    {project_button(
+                        ProjectsAction::Hide,
+                        "sanction-hide-projects",
+                        Icon::Lock,
+                        Callback::new(move |()| act(ProjectsAction::Hide)),
+                    )}
+                    {went(ProjectsAction::Hide)}
+                </div>
+                <div class="sanc-project" node_ref=unlink_slot>
+                    {unlink}
+                    {went(ProjectsAction::Unlink)}
                 </div>
                 <Button label=label("account-delete") icon=Icon::Trash kind=ButtonKind::Danger
                     on_press=Callback::new(move |()| {
-                        back_to_projects.set_value(false);
+                        unlink_asked.set(false);
                         delete.error.set(None);
                         delete.step.update(|s| *s = s.press_delete());
                     }) />
@@ -238,11 +293,7 @@ pub fn BanScreen(
         <div class="ban">
             <div class="ban-box" role="dialog" aria-modal="true" tabindex="-1"
                 node_ref=window
-                aria-labelledby=move || match (asking.get(), unlink_asked.get()) {
-                    (true, _) => "prof-title",
-                    (false, true) => "unlink-title",
-                    (false, false) => "ban-title",
-                }
+                aria-labelledby=move || if asking.get() { "prof-title" } else { "ban-title" }
                 on:keydown=on_keys>
                 <Panel>{inside}</Panel>
             </div>
@@ -253,7 +304,7 @@ pub fn BanScreen(
 /// Sends `action` for each track, one after the other, and tells how it went.
 // Book ch. 17 (async): each `await` lets the page go on until that answer
 // is here; the next request only leaves then.
-async fn on_every_track(action: ProjectsAction) -> &'static str {
+async fn on_every_track(action: ProjectsAction) -> Outcome {
     let base = api_base(SERVER_URL);
     let mut answers = Vec::new();
     for track in Track::ALL {
@@ -263,7 +314,40 @@ async fn on_every_track(action: ProjectsAction) -> &'static str {
     action.outcome(&answers)
 }
 
-/// The question before every project is unlinked, in place of the ban.
+/// How a project action went, in small under its button.
+#[component]
+fn OutcomeLine(
+    lang: RwSignal<Lang>,
+    action: ProjectsAction,
+    outcome: Signal<Option<Outcome>>,
+) -> impl IntoView {
+    let line = move |failed: bool| {
+        let outcome = outcome
+            .get()
+            .filter(|o| (*o == Outcome::Failed) == failed)?;
+        let (icon, key) = outcome_look(action, outcome);
+        Some(view! { <Glyph icon=icon /><span>{t(lang.get(), key)}</span> })
+    };
+    // Both regions stay on the page, so a screen reader notices the text when
+    // it comes. A failure is read at once.
+    view! {
+        <p class="sanc-went" role="status">{move || line(false)}</p>
+        <p class="sanc-went bad" role="alert">{move || line(true)}</p>
+    }
+}
+
+/// The icon and the Fluent key of an outcome.
+fn outcome_look(action: ProjectsAction, outcome: Outcome) -> (Icon, &'static str) {
+    match (outcome, action) {
+        (Outcome::Done, ProjectsAction::Hide) => (Icon::Check, "sanction-projects-hidden"),
+        (Outcome::Done, ProjectsAction::Unlink) => (Icon::Check, "sanction-projects-unlinked"),
+        (Outcome::NoProject, _) => (Icon::Info, "sanction-projects-none"),
+        (Outcome::Failed, _) => (Icon::Warn, "sanction-projects-failed"),
+    }
+}
+
+/// The question before every project is unlinked: a card in the place of its
+/// button.
 #[component]
 fn UnlinkQuestion(
     lang: RwSignal<Lang>,
@@ -272,18 +356,20 @@ fn UnlinkQuestion(
 ) -> impl IntoView {
     let text = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
     view! {
-        <div class="ui-head">
-            <Glyph icon=Icon::Warn />
-            <h2 class="ui-title" id="unlink-title">{text("sanction-unlink-title")}</h2>
-        </div>
-        <div class="prof-ask">
-            <p>{text("sanction-unlink-body")}</p>
-            <p class="prof-forever">{text("sanction-unlink-loss")}</p>
-            <div class="prof-ask-row">
-                <Button label=text("dialog-cancel") on_press=on_cancel />
-                <Button kind=ButtonKind::Danger icon=Icon::Unlink label=text("build-unlink")
-                    on_press=on_confirm />
-            </div>
+        <div class="sanc-card" role="group" aria-labelledby="unlink-title"
+            aria-describedby="unlink-body unlink-loss">
+            <Panel>
+                <div class="prof-ask">
+                    <h2 class="ui-title" id="unlink-title">{text("sanction-unlink-title")}</h2>
+                    <p id="unlink-body">{text("sanction-unlink-body")}</p>
+                    <p id="unlink-loss" class="prof-forever">{text("sanction-unlink-loss")}</p>
+                    <div class="prof-ask-row">
+                        <Button label=text("dialog-cancel") on_press=on_cancel />
+                        <Button kind=ButtonKind::Danger icon=Icon::Unlink
+                            label=text("build-unlink") on_press=on_confirm />
+                    </div>
+                </div>
+            </Panel>
         </div>
     }
 }
@@ -365,6 +451,46 @@ mod tests {
         };
         let ends = Signal::derive(|| "Dec 29 at 14:30".to_string());
         view! { <Facts lang=lang sanction=sanction ends=ends /> }.to_html()
+    }
+
+    #[test]
+    fn each_outcome_has_its_mark_and_line() {
+        use ProjectsAction::{Hide, Unlink};
+        for (action, outcome, icon, line) in [
+            (
+                Hide,
+                Outcome::Done,
+                Icon::Check,
+                "Your project links are hidden.",
+            ),
+            (
+                Unlink,
+                Outcome::Done,
+                Icon::Check,
+                "Your projects were unlinked.",
+            ),
+            (
+                Hide,
+                Outcome::NoProject,
+                Icon::Info,
+                "You have no linked project.",
+            ),
+            (
+                Hide,
+                Outcome::Failed,
+                Icon::Warn,
+                "That did not work. Try again.",
+            ),
+            (
+                Unlink,
+                Outcome::Failed,
+                Icon::Warn,
+                "That did not work. Try again.",
+            ),
+        ] {
+            let look = outcome_look(action, outcome);
+            assert_eq!((look.0, t(Lang::En, look.1).as_str()), (icon, line));
+        }
     }
 
     #[test]

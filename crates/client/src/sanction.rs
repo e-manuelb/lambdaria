@@ -33,24 +33,94 @@ impl ProjectsAction {
         }
     }
 
-    /// The Fluent key of the one line that tells how it went, from the
-    /// answer of each track. "404" to a hide means no project on that track.
-    pub fn outcome(self, answers: &[Result<(), ApiError>]) -> &'static str {
+    /// How it went, from the answer of each track. "404" to a hide means no
+    /// project on that track.
+    pub fn outcome(self, answers: &[Result<(), ApiError>]) -> Outcome {
         let absent = |a: &Result<(), ApiError>| {
             self == ProjectsAction::Hide && matches!(a, Err(ApiError::Status(404)))
         };
         // Book ch. 13 (iterators): `any` and `all` stop at the first answer
         // that decides.
         if answers.iter().any(|a| a.is_err() && !absent(a)) {
-            return "sanction-projects-failed";
+            Outcome::Failed
+        } else if answers.iter().all(absent) {
+            Outcome::NoProject
+        } else {
+            Outcome::Done
         }
-        if answers.iter().all(absent) {
-            return "sanction-projects-none";
+    }
+}
+
+/// How a [`ProjectsAction`] went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Done,
+    /// There was no project to hide.
+    NoProject,
+    /// On one track at least: the player may try again.
+    Failed,
+}
+
+/// The two project buttons of the ban screen: how the last press went, and
+/// what is done for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Projects {
+    last: Option<(ProjectsAction, Outcome)>,
+    hidden: bool,
+    unlinked: bool,
+}
+
+impl Projects {
+    /// A new request leaves: the last line goes.
+    pub fn start(&mut self) {
+        self.last = None;
+    }
+
+    pub fn end(&mut self, action: ProjectsAction, outcome: Outcome) {
+        self.last = Some((action, outcome));
+        if outcome == Outcome::Done {
+            // Unlinked projects have no link left to hide.
+            self.hidden = true;
+            self.unlinked |= action == ProjectsAction::Unlink;
         }
-        match self {
-            ProjectsAction::Hide => "sanction-projects-hidden",
-            ProjectsAction::Unlink => "sanction-projects-unlinked",
+    }
+
+    /// Whether the button of `action` has nothing left to do.
+    pub fn is_off(&self, action: ProjectsAction) -> bool {
+        match action {
+            ProjectsAction::Hide => self.hidden,
+            ProjectsAction::Unlink => self.unlinked,
         }
+    }
+
+    /// How `action` went, for the line under its button, if it was the last.
+    pub fn outcome_of(&self, action: ProjectsAction) -> Option<Outcome> {
+        // Book ch. 6 (`Option::filter` and `map`): only the last action has
+        // a line, and only its outcome is of interest.
+        self.last.filter(|(a, _)| *a == action).map(|(_, o)| o)
+    }
+}
+
+/// The Fluent key to show in place of `key`, one of the texts that ask a
+/// guest to sign in, or the button beside them. Other keys stay. A banned player has an account
+/// already: they read that it is banned, and the button goes to the ban.
+pub fn guest_key(banned: bool, key: &'static str) -> &'static str {
+    if !banned {
+        return key;
+    }
+    // Book ch. 6 (match): the texts are listed, so a key that asks for
+    // nothing stays as it is.
+    match key {
+        "chat-guest-sign-in" => "sanction-back-to-ban",
+        "chat-guest-locked"
+        | "guest-card-note"
+        | "dock-guest-locked"
+        | "island-guest-sign-in"
+        | "battle-island-sign-in"
+        | "backpack-guest-note"
+        | "reviews-guest"
+        | "toast-guest" => "sanction-ban-title",
+        other => other,
     }
 }
 
@@ -88,13 +158,6 @@ impl Ban {
 pub fn ask_again_ms(ends_at: u64, now: u64) -> u32 {
     let seconds = ends_at.saturating_sub(now).saturating_add(1).clamp(5, 300);
     u32::try_from(seconds * 1000).unwrap_or(u32::MAX)
-}
-
-/// A mute that ended at `now` was lifted by a moderator, rather than run
-/// out: there was more than a minute of it left. The two clocks may differ
-/// by some seconds.
-pub fn lifted_early(until: u64, now: u64) -> bool {
-    until > now.saturating_add(60)
 }
 
 /// Whether the room took the player for somebody else than the page did: a
@@ -180,21 +243,66 @@ pub mod tests {
         use ProjectsAction::{Hide, Unlink};
         let none = Err(ApiError::Status(404));
         // One project among the tracks is enough.
-        assert_eq!(
-            Hide.outcome(&[none, Ok(()), none]),
-            "sanction-projects-hidden"
-        );
-        assert_eq!(Hide.outcome(&[none, none]), "sanction-projects-none");
-        assert_eq!(Unlink.outcome(&[Ok(()); 2]), "sanction-projects-unlinked");
+        assert_eq!(Hide.outcome(&[none, Ok(()), none]), Outcome::Done);
+        assert_eq!(Hide.outcome(&[none, none]), Outcome::NoProject);
+        assert_eq!(Unlink.outcome(&[Ok(()); 2]), Outcome::Done);
         // Done in part is not done: the player tries again.
         for failed in [ApiError::Network, ApiError::Status(500)] {
             for action in [Hide, Unlink] {
                 let answers = [Ok(()), Err(failed), none];
-                assert_eq!(action.outcome(&answers), "sanction-projects-failed");
+                assert_eq!(action.outcome(&answers), Outcome::Failed);
             }
         }
         // Only a hide may answer "no project".
-        assert_eq!(Unlink.outcome(&[none]), "sanction-projects-failed");
+        assert_eq!(Unlink.outcome(&[none]), Outcome::Failed);
+    }
+
+    #[test]
+    fn a_project_button_goes_off_once_it_worked() {
+        use ProjectsAction::{Hide, Unlink};
+        let mut projects = Projects::default();
+        for outcome in [Outcome::Failed, Outcome::NoProject] {
+            projects.end(Hide, outcome);
+            assert!(!projects.is_off(Hide), "{outcome:?}");
+            assert_eq!(projects.outcome_of(Hide), Some(outcome));
+        }
+        projects.end(Hide, Outcome::Done);
+        assert!(projects.is_off(Hide) && !projects.is_off(Unlink));
+        // One line, under the button pressed last.
+        projects.start();
+        assert_eq!(projects.outcome_of(Hide), None);
+        projects.end(Unlink, Outcome::Failed);
+        assert!(!projects.is_off(Unlink));
+        assert_eq!(projects.outcome_of(Hide), None);
+        assert_eq!(projects.outcome_of(Unlink), Some(Outcome::Failed));
+        // Unlinked: nothing is left for either.
+        let mut projects = Projects::default();
+        projects.end(Unlink, Outcome::Done);
+        assert!(projects.is_off(Hide) && projects.is_off(Unlink));
+    }
+
+    /// A banned player who visits as a guest has an account: no text asks
+    /// them to sign in.
+    #[test]
+    fn a_banned_guest_is_never_asked_to_sign_in() {
+        for note in [
+            "chat-guest-locked",
+            "guest-card-note",
+            "dock-guest-locked",
+            "island-guest-sign-in",
+            "battle-island-sign-in",
+            "backpack-guest-note",
+            "reviews-guest",
+            "toast-guest",
+        ] {
+            assert_eq!(guest_key(false, note), note);
+            assert_eq!(guest_key(true, note), "sanction-ban-title");
+        }
+        // Not a request to sign in.
+        assert_eq!(guest_key(true, "study-locked"), "study-locked");
+        let button = "chat-guest-sign-in";
+        assert_eq!(guest_key(false, button), button);
+        assert_eq!(guest_key(true, button), "sanction-back-to-ban");
     }
 
     #[test]
@@ -271,14 +379,6 @@ pub mod tests {
         assert!(Ban::Untold.is_banned());
         assert_eq!(Ban::Untold.told(), None);
         assert_eq!(Ban::Told(ban(90)).told(), Some(&ban(90)));
-    }
-
-    #[test]
-    fn a_mute_is_lifted_only_before_its_end() {
-        assert!(lifted_early(HOUR, 0));
-        assert!(!lifted_early(HOUR, HOUR));
-        assert!(!lifted_early(HOUR, HOUR - 30), "clocks differ");
-        assert!(!lifted_early(HOUR, 2 * HOUR));
     }
 
     /// The page and the room disagree on who plays (board row 949, and a
