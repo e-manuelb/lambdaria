@@ -1,70 +1,94 @@
-/* The minimap (HUD sheet of M1.5 Task 3): a button in the top-right
-   corner, 12 px from the edges and the safe area; collapsed, a 44 px
-   button with a map icon. */
-.mini {
+/* The minimap (M4.6 Task 8, src/ui/minimap.rs): its panel in the top right
+   corner, and the button that hides it and brings it back. Colours and sizes
+   are in styles/tokens.css. `.mini` has no box of its own: the scene keeps
+   the names clear of `.mini-btn` and `.mini-map`. */
+.mini-btn,
+.mini-map {
   position: fixed;
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  right: calc(12px + env(safe-area-inset-right, 0px));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin: 0;
-  padding: 6px 6px 4px;
-  line-height: 1;
-  cursor: pointer;
-  font: inherit;
-  color: #f4efe4;
-  /* Opaque, so the roofs never show through the map (board row 81). */
-  background: #14101c;
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  -webkit-tap-highlight-color: transparent;
-  width: min-content;
+  top: calc(var(--s1) + env(safe-area-inset-top, 0px));
+  right: calc(var(--s1) + env(safe-area-inset-right, 0px));
+}
+.mini:not(.open) .mini-map,
+.mini.open .mini-btn {
+  display: none;
+}
+/* 188px of map, its 2px frame and 10px of panel on each side. */
+.mini-map > div {
+  width: 212px;
+  padding: 10px;
 }
 .mini canvas {
   display: block;
+  border: var(--bw) solid var(--edge);
   image-rendering: pixelated;
 }
-/* The place's name: the panel is as wide as its map (`min-content`),
-   so a long name ("Arena · Ilha Fundamentos") wraps to a second line
-   instead of widening the panel over the status (M4 reference). A
-   longer one stops at two lines with an ellipsis, so the panel never
-   grows taller (board row 633); the full name is the span's
-   `title`. */
-.mini .mt {
+.mini-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: 6px;
+}
+/* Two lines for a long name ("Arena · Ilha Fundamentos"), then an ellipsis,
+   so the panel never grows. */
+.mini-foot > span:first-child {
   display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  overflow: hidden;
-  max-height: 28px;
-  margin-top: 3px;
-  font: 600 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
-  text-align: center;
-  white-space: normal;
+  color: var(--title);
+  font: 600 var(--fs-small) / 1.2 var(--font-title);
+  overflow-wrap: anywhere;
 }
-.mini .mi {
-  display: none;
-  width: 24px;
-  height: 24px;
+/* At the window's side: the tooltip ends where the button does. The attribute
+   gives this rule the weight to win over the tooltip's own place
+   (styles/parts.css). */
+.mini-foot button + span[aria-hidden] {
+  right: 0;
+  left: auto;
+  transform: none;
 }
-.mini.collapsed {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
+/* A phone: the button keeps the corner, and the map opens under the buttons
+   of the top left. */
+@media (max-width: 699px), (max-height: 479px) {
+  .mini.open .mini-btn {
+    display: block;
+  }
+  .mini-btn {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    right: calc(6px + env(safe-area-inset-right, 0px));
+  }
+  .mini-map {
+    top: calc(122px + env(safe-area-inset-top, 0px));
+    right: calc(6px + env(safe-area-inset-right, 0px));
+  }
+  .mini-foot > span:last-child {
+    display: none;
+  }
+  /* The band that names the island you land on stands there for a moment
+     (styles/crossing.css). */
+  main.landing .mini-map {
+    visibility: hidden;
+  }
 }
-.mini.collapsed canvas,
-.mini.collapsed .mt {
-  display: none;
+/* On its side there is no height to lose: right under its button. */
+@media (max-height: 479px) {
+  .mini-map {
+    top: calc(56px + env(safe-area-inset-top, 0px));
+  }
 }
-.mini.collapsed .mi {
-  display: block;
+/* The phone's chat sheet takes the room of an open map on a short screen, and
+   on any screen while you type: map and button wait until it closes, as the
+   gestures do (styles/hud.css). */
+@media (max-width: 699px) {
+  main.kb .mini {
+    display: none;
+  }
 }
-.mini:focus {
-  outline: none;
-}
-.mini:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
+@media (max-width: 699px) and (max-height: 599px) {
+  main.sheet .mini {
+    display: none;
+  }
 }

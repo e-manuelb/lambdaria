@@ -750,3 +750,46 @@ mod-cat-other = Outro motivo
 mod-child-emergency = Se alguém está em perigo agora, ligue para a emergência da sua cidade.
 mod-note-player = Quem modera vê as últimas mensagens da sala.
 mod-report-needs-category = Escolha o problema para enviar.
+
+# Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
+# player sees, and the mute of a report that failed (board row 997).
+toast-reported-not-muted = Denúncia enviada, mas não deu para silenciar { $name }.
+# The new account's wait is over by this clock, and the server opens the chat.
+chat-new-account-soon = Você poderá escrever aqui daqui a pouco.
+# When a mute or a ban ends, by the player's own clock: "29/12 às 14:30", with
+# the year when it is not the current one (`$year` is `this` then). `$dd` and
+# `$mm` have two digits, `$month` is a number.
+sanction-end = { sanction-date } { at-time }
+sanction-date = { $year ->
+    [this] { $dd }/{ $mm }
+   *[other] { $dd }/{ $mm }/{ $year }
+}
+sanction-muted = Sua conversa está pausada até { sanction-end }.
+# The mute is over by this clock, and the server opens the chat.
+sanction-muted-ending = Sua conversa volta daqui a pouco.
+sanction-why = Ver por quê
+sanction-mute-title = Conversa pausada
+sanction-ban-title = Sua conta está banida
+sanction-ban-lead = Por enquanto você não entra com esta conta.
+sanction-rule = Motivo
+sanction-message = Mensagem da moderação
+sanction-ends = Termina
+sanction-local-time = No horário do seu aparelho.
+sanction-person = Uma pessoa tomou esta decisão.
+sanction-terms = Ler os termos
+sanction-guest = Jogar como convidado
+sanction-back-to-ban = Ver meu banimento
+# What a banned account may do with its projects, on every track at once.
+sanction-hide-projects = Esconder links dos projetos
+sanction-unlink-projects = Desvincular meus projetos
+sanction-unlink-title = Desvincular seus projetos?
+sanction-unlink-body = Isso remove os vínculos e os resultados das etapas do Lambdaria. Os repositórios no GitHub não são alterados.
+sanction-unlink-loss = Suas insígnias e o XP de projeto de todas as trilhas somem.
+sanction-projects-hidden = Os links dos seus projetos estão escondidos.
+sanction-projects-unlinked = Seus projetos foram desvinculados.
+sanction-projects-none = Você não tem projeto vinculado.
+sanction-projects-failed = Não deu certo. Tente de novo.
+# The ban is known, but not yet why (`GET /me` failed).
+sanction-no-reason = Não deu para carregar o motivo. Tentando de novo…
+# After "Play as guest", while the server has not said who this browser is.
+entry-no-answer = O servidor não respondeu. Tentando de novo…

@@ -13,9 +13,10 @@ use leptos::prelude::*;
 
 pub use super::player_card::card_model as menu_model;
 use super::player_card::{Action, CardModel, place_pop};
-use crate::i18n::{Lang, t, t_text};
+use crate::i18n::{Lang, t_text};
 use crate::ui::MenuLine;
 use crate::ui::parts::{Button, Panel};
+use crate::ui::sanction::guest_text;
 
 /// The menu of one chat line.
 #[component]
@@ -49,8 +50,8 @@ pub fn MessageMenu(
             .collect_view();
         let sign_in = m.sign_in.then(|| {
             view! {
-                <p>{move || t(lang.get(), "guest-card-note")}</p>
-                <Button label=Signal::derive(move || t(lang.get(), "chat-guest-sign-in"))
+                <p>{move || guest_text(lang.get(), "guest-card-note")}</p>
+                <Button label=Signal::derive(move || guest_text(lang.get(), "chat-guest-sign-in"))
                     on_press=on_sign_in />
             }
         });
