@@ -611,19 +611,22 @@ trap 'rm -f deletions.tmp before-restore.sql before-restore.part.gz restore.read
 trap 'exit 1' HUP INT TERM
 # Once block B has started, the database is no longer the one to list and copy.
 [ ! -e restore.started ] || { echo 'STOP: block B already started, paste B again, not A'; exit 1; }
-# What an earlier try allowed does not count any more.
-rm -f restore.ready restore.loaded restore.replayed
+# A finished A stays as it is: B needs exactly what it listed.
+[ ! -e restore.ready ] || { echo 'STOP: block A already finished, paste B'; exit 1; }
 whole() { gunzip -t "$1" && gunzip -c "$1" | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$'; }
+# Before the game is touched: no dump, no restore.
+whole restore.sql.gz || { echo 'STOP: restore.sql.gz is missing or not whole. This block changed nothing'; exit 1; }
+# What an earlier try allowed does not count any more.
+rm -f restore.loaded restore.replayed
 # 1. Close the game, and make no backup until the end.
 docker compose stop server backup
-whole restore.sql.gz || { echo 'STOP: restore.sql.gz is missing or not whole'; exit 1; }
 files=restore.sql.gz
 # 2. The accounts deleted in the last 30 days, from the database about to go:
 #    one `number,date` per line. It may be empty; an error is not "empty".
 if [ restore.no-list -nt restore.sql.gz ]; then
   echo 'going on WITHOUT the list of deletions'
 else
-  [ ! -e deletions.csv ] || { echo 'STOP: deletions.csv already exists'; exit 1; }
+  [ ! -e deletions.csv ] || { echo 'STOP: deletions.csv already exists, rename it: cd /opt/lambdaria && mv -n deletions.csv "deletions-$(date -u +%FT%H%M%S).csv"'; exit 1; }
   docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F, -v ON_ERROR_STOP=1 -c "SELECT account_id, deleted_at FROM account_deletions ORDER BY account_id"' </dev/null > deletions.tmp
   mv deletions.tmp deletions.csv
   wc -l deletions.csv
@@ -636,7 +639,7 @@ if [ restore.no-copy -nt restore.sql.gz ]; then
     { echo 'STOP: no copy of the volume from this restore'; exit 1; }
   files="$files db-volume-copy.tgz"
 else
-  [ ! -e before-restore.sql.gz ] || { echo 'STOP: before-restore.sql.gz already exists'; exit 1; }
+  [ ! -e before-restore.sql.gz ] || { echo 'STOP: before-restore.sql.gz already exists, rename it: cd /opt/lambdaria && mv -n before-restore.sql.gz "before-restore-$(date -u +%FT%H%M%S).sql.gz"'; exit 1; }
   docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" --no-owner --no-privileges "$POSTGRES_DB"' </dev/null > before-restore.sql
   gzip -c before-restore.sql > before-restore.part.gz
   whole before-restore.part.gz || { echo 'STOP: the copy is not whole'; exit 1; }
@@ -676,8 +679,10 @@ running=$(docker compose ps --status running --status restarting -q server backu
 if [ -n "$running" ]; then
   if [ -e restore.started ]; then
     echo 'STOP: run `docker compose stop server backup`, then paste B again'
+  elif [ -e restore.new-volume ]; then
+    echo 'STOP: the game was opened again, on a new volume: do not give up, run `docker compose stop server backup`, then paste B again'
   else
-    echo 'STOP: the game was opened again: paste "Give up", then start over (if it refuses, or on a new volume, see the notes under D)'
+    echo 'STOP: the game was opened again: paste "Give up", then start over (if it refuses, see the notes under D)'
   fi
   exit 1
 fi
@@ -735,21 +740,25 @@ grep -q ' deletions.csv$' restore.ready || [ ! -e deletions.csv ] ||
   { echo 'STOP: deletions.csv was not replayed, see point 4 of "If the old database does not open"'; exit 1; }
 # 9. The copy before-restore.sql.gz stays.
 docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists restore_check' </dev/null
-rm -f restore.sql.gz deletions.csv restore.ready restore.started restore.loaded restore.replayed restore.no-list restore.no-copy restore.gunzip-failed
+rm -f restore.sql.gz deletions.csv restore.ready restore.started restore.loaded restore.replayed restore.no-list restore.no-copy restore.gunzip-failed restore.new-volume
 echo 'D done'
 )
 ```
 
 - `STOP: ... already exists` in step 2 or 3: the file is from an earlier
-  restore, or block A already passed that step. Block B has not started, or A
-  would have said so. **Rename it, never remove it** (`deletions-<date>.csv`,
-  `before-restore-<date>.sql.gz`), and paste A again.
+  restore, or an earlier try of this one got past that step. **Rename only the
+  file that the STOP names, never remove it**, with its command, and paste A
+  again:
+  - `cd /opt/lambdaria && mv -n deletions.csv "deletions-$(date -u +%FT%H%M%S).csv"`
+  - `cd /opt/lambdaria && mv -n before-restore.sql.gz "before-restore-$(date -u +%FT%H%M%S).sql.gz"`
 - `unknown command` in step 4: the image is from before these commands. Put a
-  newer one in `IMAGE_TAG` (`.env`), rename `deletions.csv` and
-  `before-restore.sql.gz` (made just now) in the same way, and paste A again.
+  newer one in `IMAGE_TAG` (`.env`), rename the files A made just now (the two
+  commands above) and paste A again.
+- A file listed in `restore.ready` keeps its name, or B refuses.
 - **Once A is done, never go back to A.** Only "Give up" starts over, and
   only while the old database still works.
-- To give up before B: the block "Give up" below.
+- To give up before B: the block "Give up" below. It refuses once the volume
+  block has replaced the volume (`restore.new-volume`): finish the restore.
 - The game was opened on the empty database of a new volume, between A and B:
   do not give up, even if somebody signed up there. Run
   `cd /opt/lambdaria && docker compose stop server backup`, then paste B.
@@ -758,9 +767,13 @@ echo 'D done'
   block of "If the old database does not open" with the **same day**, then B,
   C and D. No `restore.no-list`. If the dump was the copy of an undo, there is
   no day for it: a person has to decide.
+- The volume block says `STOP: db-volume-copy.tgz already exists`: the copy is
+  of an earlier restore, or was made earlier in this one.
+  Rename it and paste the volume block again:
+  `cd /opt/lambdaria && mv -n db-volume-copy.tgz "db-volume-copy-$(date -u +%FT%H%M%S).tgz"`
 - The database broke after `C done`: if the game never opened, run
   `cd /opt/lambdaria && rm restore.replayed restore.loaded` and do as in the
-  note above. If it opened, what was played since is only in the broken
+  two notes above. If it opened, what was played since is only in the broken
   database: a person has to decide.
 - `STOP: dropdb failed` the first time B runs: nothing was dropped.
   `rm /opt/lambdaria/restore.started`, then give up or paste B again.
@@ -776,7 +789,7 @@ echo 'D done'
   would read is no longer the old one.
 - `before-restore.sql.gz` stays on the VM until the restore is known to be
   good. **Every file with personal data goes within 30 days:**
-  `before-restore*.sql.gz`, `before-undo.sql.gz`, `db-volume-copy*.tgz`,
+  `before-restore*.sql.gz`, `before-undo*.sql.gz`, `db-volume-copy*.tgz`,
   `deletions*.csv`, any renamed copy and whatever an abandoned restore left.
 - To undo a restore that finished (D done), paste the block "Undo a finished
   restore" below, then A to D (not the check block, which fetches another
@@ -792,6 +805,7 @@ echo 'D done'
 set -eu
 cd /opt/lambdaria
 [ ! -e restore.started ] || { echo 'STOP: block B already started, finish B, C and D'; exit 1; }
+[ ! -e restore.new-volume ] || { echo 'STOP: the database has a new volume, do not give up: finish the restore (B, C, D; A first if it has not finished)'; exit 1; }
 # Never start `backup` on the empty database of a new volume: its dump would
 # take the place of today's good one.
 docker compose up -d --wait db </dev/null
@@ -801,8 +815,8 @@ docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists restore_
 rm -f restore.sql.gz restore.ready restore.loaded restore.replayed restore.no-list restore.no-copy
 # The list and the copy are never removed or overwritten here: they get the
 # date in their name.
-[ ! -e deletions.csv ] || mv deletions.csv "deletions-$(date -u +%FT%H%M%S).csv"
-[ ! -e before-restore.sql.gz ] || mv before-restore.sql.gz "before-restore-$(date -u +%FT%H%M%S).sql.gz"
+[ ! -e deletions.csv ] || mv -n deletions.csv "deletions-$(date -u +%FT%H%M%S).csv"
+[ ! -e before-restore.sql.gz ] || mv -n before-restore.sql.gz "before-restore-$(date -u +%FT%H%M%S).sql.gz"
 docker compose start server backup
 echo 'gave up: the game is open'
 )
@@ -884,7 +898,7 @@ cd /opt/lambdaria
 trap 'rm -f restore.sql.gz.part.gz' EXIT
 trap 'exit 1' HUP INT TERM
 [ ! -e restore.ready ] && [ ! -e restore.started ] || { echo 'STOP: a restore is not finished yet: before B paste "Give up", if B fails "Undo when B keeps failing", after C finish it with D'; exit 1; }
-[ ! -e before-undo.sql.gz ] || { echo 'STOP: before-undo.sql.gz exists, rename it first'; exit 1; }
+[ ! -e before-undo.sql.gz ] || { echo 'STOP: before-undo.sql.gz exists, rename it, then paste this again: cd /opt/lambdaria && mv -n before-undo.sql.gz "before-undo-$(date -u +%FT%H%M%S).sql.gz"'; exit 1; }
 gunzip -t before-restore.sql.gz && gunzip -c before-restore.sql.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
   { echo 'STOP: no whole copy, so no undo'; exit 1; }
 # The copy made after a lost database is of the empty one that took its place.
@@ -929,7 +943,7 @@ D. No notice is needed then.
      grep ' db-volume-copy.tgz$' restore.ready | sha256sum -c - || { echo 'STOP: the volume copy changed since block A'; exit 1; }
      kept=yes
    fi
-   [ -n "$kept" ] || [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists'; exit 1; }
+   [ -n "$kept" ] || [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists, rename it, then paste this again: cd /opt/lambdaria && mv -n db-volume-copy.tgz "db-volume-copy-$(date -u +%FT%H%M%S).tgz"'; exit 1; }
    # What B loaded goes with the volume: C must wait for B.
    rm -f restore.loaded restore.sql.gz restore.no-list restore.no-copy
    docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 </dev/null > restore.sql.gz.part.gz
@@ -950,6 +964,8 @@ D. No notice is needed then.
      mv db-volume-copy.tmp db-volume-copy.tgz
    fi
    docker compose rm -f db
+   # From here on "Give up" refuses: only D removes this mark.
+   : > restore.new-volume
    docker volume rm lambdaria_db_data
    docker compose up -d --wait db
    echo 'new volume done'
@@ -983,7 +999,8 @@ D. No notice is needed then.
    cd /opt/lambdaria
    trap 'rm -f db-volume-copy.tmp' EXIT
    trap 'exit 1' HUP INT TERM
-   [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists'; exit 1; }
+   ! grep -q ' db-volume-copy.tgz$' restore.ready 2>/dev/null || { echo 'STOP: block A listed this volume copy, keep its name and paste B'; exit 1; }
+   [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists, rename it, then paste this again: cd /opt/lambdaria && mv -n db-volume-copy.tgz "db-volume-copy-$(date -u +%FT%H%M%S).tgz"'; exit 1; }
    docker compose stop server backup db
    docker run --rm -v lambdaria_db_data:/v:ro postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 tar cz -C /v . </dev/null > db-volume-copy.tmp
    gunzip -t < db-volume-copy.tmp
@@ -998,7 +1015,9 @@ D. No notice is needed then.
    ```
 
    If the copy failed, `db` is still stopped: `docker compose up -d --wait db`.
-   A `db-volume-copy.tgz` of an earlier restore is renamed, never overwritten.
+   A `db-volume-copy.tgz` that is already there (of an earlier restore, or made
+   earlier in this one) is renamed, never overwritten:
+   `cd /opt/lambdaria && mv -n db-volume-copy.tgz "db-volume-copy-$(date -u +%FT%H%M%S).tgz"`
 3. **Before step 8,** which C then leaves to you, the site must say from which
    date deletions have to be asked for again: the time of the dump, which is
    its `uploaded` line in the log of `backup` (without the log, the start of
@@ -1014,9 +1033,11 @@ D. No notice is needed then.
    step 8. `docker compose start backup` is still needed; then paste D. The
    deploy publishes the client last, so the notice appears a few minutes after
    the server is up.
-4. If the list turns up later, save it as `deletions.csv` (also one that was
-   renamed with a date), stop the server,
-   run step 6 with it and start the server again:
+4. If the list turns up later, save it as `deletions.csv`, stop the server,
+   run step 6 with it and start the server again. One that was renamed gets its
+   name back first, with its own date and time:
+   `cd /opt/lambdaria && mv -n deletions-YYYY-MM-DDTHHMMSS.csv deletions.csv`.
+   Then:
    `cd /opt/lambdaria && docker compose stop server && docker compose run --rm --no-TTY import replay-deletions < deletions.csv && docker compose start server && rm deletions.csv`.
    Whoever made an account since the restore keeps it; one that came back is
    deleted, also if somebody has played with it since.
