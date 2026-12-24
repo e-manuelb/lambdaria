@@ -218,9 +218,9 @@ pub async fn status(pool: Option<&PgPool>) -> DbStatus {
     }
 }
 
-/// Whether `error` says that a [`limited`] ran out of time. On a slow machine
-/// two requests of a test may not meet before that, and it tries them again.
-#[cfg(test)]
+/// Whether `error` says that a [`limited`] ran out of time. The log of the
+/// moderation routes tells it, and so do the tests where two requests meet: on
+/// a slow machine one may give up before that, and only then they try again.
 pub(crate) fn out_of_time(error: &sqlx::Error) -> bool {
     match error {
         // PostgreSQL's code for a statement it ended. A deadlock, which it

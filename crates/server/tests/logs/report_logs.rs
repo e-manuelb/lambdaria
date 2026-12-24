@@ -7,7 +7,7 @@ use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, encode};
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::capture::capture;
+use crate::support::capture::capture;
 use crate::support::chat::{account, join, next_chat, next_msg, say, settings, spawn_server};
 
 #[sqlx::test]

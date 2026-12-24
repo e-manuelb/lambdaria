@@ -11,8 +11,8 @@ use lambdaria_shared::moderation::SanctionLength;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::capture::capture;
 use crate::support;
+use crate::support::capture::capture;
 use crate::support::moderation::{ban, marks};
 use crate::support::{CAROL_ID, FAKE_SECRET, spawn_mock_github};
 

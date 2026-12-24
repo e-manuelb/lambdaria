@@ -235,6 +235,7 @@ fn refused(status: u16, reason: &str) -> (StatusCode, Value) {
 }
 
 const DONE: (StatusCode, Value) = (StatusCode::NO_CONTENT, Value::Null);
+const FAILED: (StatusCode, Value) = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
 const SIGNED_OUT: (StatusCode, Value) = (StatusCode::UNAUTHORIZED, Value::Null);
 
 async fn status_of(pool: &PgPool, report: i64) -> (String, bool) {
