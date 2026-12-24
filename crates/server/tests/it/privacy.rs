@@ -8,7 +8,7 @@
 //! `tests/it/chat.rs`; each gets a fresh database with the migrations applied.
 
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -30,7 +30,7 @@ use tower::ServiceExt;
 
 use crate::support;
 use crate::support::chat::{CLIENT_ORIGIN, Client, FRAME_WAIT, account, join, settings};
-use crate::support::locks::{connection, lock_table, pool_of, until_blocked};
+use crate::support::locks::{connection, lock_table, pool_of, until_blocked, until_wanted};
 use crate::support::moderation::purge;
 
 const OTHER_ORIGIN: &str = "https://evil.example";
@@ -627,6 +627,83 @@ async fn exports_out_of_time_give_their_places_back(pool: PgPool) {
     }
     held.rollback().await.unwrap();
     assert_both_export(&pool, &app, cookies).await;
+}
+
+/// How long [`outlast`] keeps a request at each of the first two tables:
+/// below the 10 seconds of one statement, and with both, less than 10 away
+/// from the 20 of the whole transaction.
+const HELD_FOR: Duration = Duration::from_secs(7);
+
+/// Runs `request` against three locked tables, given in the order it needs
+/// them, and lets it past the first two only: no statement of it runs out of
+/// time, but all of it together does. On a server with one connection,
+/// `small`, that shows which limit it was: only the one of the whole
+/// transaction gives the connection up.
+async fn outlast(pool: &PgPool, small: &PgPool, request: Request<Body>, tables: [&str; 3]) {
+    let app = app_with(settings(), Some(small.clone()));
+    let (before, _) = connection(small).await;
+    let [first, second, third] = tables;
+    let locks = [
+        (first, lock_table(pool, first).await),
+        (second, lock_table(pool, second).await),
+    ];
+    let last = lock_table(pool, third).await;
+    let began = Instant::now();
+    let asked = tokio::spawn(async move { send(&app, request).await });
+    for (table, lock) in locks {
+        until_wanted(pool, table).await;
+        tokio::time::sleep(HELD_FOR).await;
+        lock.rollback().await.unwrap();
+    }
+    until_wanted(pool, third).await;
+    let answer = tokio::time::timeout(Duration::from_secs(40), asked)
+        .await
+        .expect("the request is given up")
+        .unwrap();
+    assert!(began.elapsed() >= Duration::from_secs(20));
+    assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body_text(answer).await, "");
+    let (after, _) = connection(small).await;
+    assert_ne!(
+        after, before,
+        "one statement ran out of time, not all of it"
+    );
+    last.rollback().await.unwrap();
+}
+
+/// Many statements that each stay under their limit still end the export.
+#[sqlx::test]
+async fn export_has_a_limit_for_all_of_it(pool: PgPool) {
+    let w = world(&pool).await;
+    let small = pool_of(&pool, 1);
+    let request = export_req(Some(&w.ana_cookie), None);
+    // None of them is read by the session check, which has limits of its own.
+    let tables = ["messages", "progress_chapters", "mod_actions"];
+    outlast(&pool, &small, request, tables).await;
+    let app = app_with(settings(), Some(small.clone()));
+    export_of(&app, &w.ana_cookie).await;
+    small.close().await;
+}
+
+/// The same for the deletion, which then has deleted nothing.
+#[sqlx::test]
+async fn deletion_has_a_limit_for_all_of_it(pool: PgPool) {
+    let w = world(&pool).await;
+    let before = rows_naming(&pool, w.ana).await;
+    let small = pool_of(&pool, 1);
+    let request = delete_req(Some(&w.ana_cookie), CONFIRM);
+    // The last one is written after the account's own row is deleted.
+    let tables = ["reports", "mod_actions", "account_deletions"];
+    outlast(&pool, &small, request, tables).await;
+    assert_eq!(rows_naming(&pool, w.ana).await, before);
+    let app = app_with(settings(), Some(small.clone()));
+    let again = send(&app, delete_req(Some(&w.ana_cookie), CONFIRM)).await;
+    assert_eq!(again.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM accounts WHERE id = $1", w.ana).await,
+        0
+    );
+    small.close().await;
 }
 
 /// The export may take longer than the 2 seconds of the other routes, and is

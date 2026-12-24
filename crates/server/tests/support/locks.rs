@@ -66,6 +66,27 @@ pub async fn until_blocked(pool: &PgPool, sql: &str) {
         .unwrap_or_else(|_| panic!("no {sql:?} waits for a lock"));
 }
 
+/// Waits until somebody waits for `table` itself, whatever the query.
+pub async fn until_wanted(pool: &PgPool, table: &str) {
+    let wanted = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks
+             WHERE NOT granted AND relation = to_regclass($1)
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .bind(table)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), wanted)
+        .await
+        .unwrap_or_else(|_| panic!("nobody waits for {table}"));
+}
+
 /// The lock of [`pool_locking`], which comes in the middle of a request.
 // Book ch. 16 (shared state): the pool keeps the hook that takes the lock,
 // and the hook must own what it uses, so it shares these with the test
