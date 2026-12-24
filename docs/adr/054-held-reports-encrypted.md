@@ -124,9 +124,10 @@ A decision made while it is held reaches the reporter as every other does, in th
 Migration 0020 only adds a table. A server from before it knows nothing about holding, and during a rollback:
 
 - its purge deletes the emptied row 30 days after the report was made, and a reporter's deletion takes it too. **The sealed content survives both,** and stays in the owner's list when the new server is back. PostgreSQL itself empties the links to deleted accounts, whatever the server's version;
-- it shows the emptied row to moderators: no text, place or category, but the current names of the reporter and of the reported player, while their accounts exist, and that player's sanctions. They can decide it, and the decision stays: the new server refuses a second one while that row is there;
+- it shows the emptied row to moderators: no text, place or category, but the current names of the reporter and of the reported player, while their accounts exist, and that player's sanctions. They can decide it, and the decision stays: the new server refuses a second one while that row is there. If the reporter then deletes their account, the row goes and the sealed one still says `open`, so the owner can decide it again;
 - nobody can open, hold or release;
-- a report whose emptied row its purge took is past its period: releasing it later deletes it.
+- a report whose emptied row its purge took is past its period: releasing it later deletes it;
+- a server with migration 0020 but from before the owner could decide a held report does not hide a late decision: the emptied row is back in the reporter's data copy until the new server returns.
 
 Alternatives that lost:
 
