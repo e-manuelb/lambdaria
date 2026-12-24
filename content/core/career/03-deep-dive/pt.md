@@ -152,6 +152,39 @@ in flight at p99: 69.4
 17 = "O fator de pico vem do dashboard, não de um chute."
 ```
 
+```python name=conta_sanidade.py
+DIA = 86_400  # segundos
+
+# "aguentava 10 mil requisições por segundo"
+clientes = 2_000_000
+por_dia = 10_000 * DIA
+print("chamadas/dia:", por_dia)
+print("por cliente/dia:", por_dia // clientes)
+
+# números que você defende: vêm do painel
+eventos_por_dia = 3_000_000
+media = eventos_por_dia / DIA
+pico = media * 5             # fator de pico
+# Little: em andamento = taxa x tempo (80 ms)
+em_andamento = pico * 0.080
+print(f"média {media:.1f} rps, pico {pico:.1f}, "
+      f"em andamento {em_andamento:.1f}")
+no_p99 = pico * 0.400        # p99: 400 ms
+print(f"em andamento no p99: {no_p99:.1f}")
+```
+
+```output
+chamadas/dia: 864000000
+por cliente/dia: 432
+média 34.7 rps, pico 173.6, em andamento 13.9
+em andamento no p99: 69.4
+```
+
+```notes
+7 = "É a conta que o entrevistador faz de cabeça enquanto você fala."
+12 = "O fator de pico vem do painel, não de um chute."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -268,6 +301,39 @@ pool total: 30
 
 ```notes
 16 = "W é quanto tempo o recurso fica preso, não quanto o request demora."
+```
+
+```python name=pool_preso.py
+BANCO = 0.008     # s de consulta
+PARCEIRO = 0.072  # s esperando
+POOL = 30
+
+
+# Little: em uso = taxa x tempo PRESO
+def em_uso(rps, w):
+    return rps * w
+
+
+for x in (1, 10):
+    rps = 170 * x
+    largo = em_uso(rps, BANCO + PARCEIRO)
+    curto = em_uso(rps, BANCO)
+    print(f"{x}x, parceiro: ~{largo:.1f}")
+    print(f"{x}x, só banco: ~{curto:.1f}")
+print("total do pool:", POOL)
+```
+
+```output
+1x, parceiro: ~13.6
+1x, só banco: ~1.4
+10x, parceiro: ~136.0
+10x, só banco: ~13.6
+total do pool: 30
+```
+
+```notes
+7 = "W: tempo preso, não a requisição."
+17 = "A `Session` segura a conexão até `commit`, `rollback` ou `close`."
 ```
 
 # Mais fundo: dados vivos e provar que foi você

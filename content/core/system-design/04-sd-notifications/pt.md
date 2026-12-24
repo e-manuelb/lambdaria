@@ -101,6 +101,42 @@ e a campanha segue no topico dela
 5 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```kotlin name=prioridade.kt
+data class Lote(val tipo: String, val qtd: Long)
+
+const val ENVIOS_POR_SEG = 3_333L
+
+// segundos até o worker chegar no OTP
+fun esperaDoOtp(fila: List<Lote>): Long {
+    val antes = fila.takeWhile { it.tipo != "otp" }
+        .sumOf { it.qtd }
+    return antes / ENVIOS_POR_SEG
+}
+
+fun main() {
+    val unico = listOf(
+        Lote("campanha", 8_000_000),
+        Lote("otp", 1),
+    )
+    val s = esperaDoOtp(unico)
+    println("um tópico só: OTP espera $s s (${s / 60} min)")
+
+    val transac = listOf(Lote("otp", 1))
+    println("tópico próprio: espera ${esperaDoOtp(transac)} s")
+    println("e a campanha segue no tópico dela")
+}
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+3 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```panel
 kind = "bars"
 title = "Espera do OTP"
@@ -199,6 +235,52 @@ t=200 reentrega: ALREADY_SENT
 28 = "SENT só depois do 200 do provedor."
 ```
 
+```kotlin name=claim.kt
+enum class R { CLAIMED, IN_FLIGHT, ALREADY_SENT }
+enum class S { PENDING, SENDING, SENT }
+
+class Entrega {
+    var status = S.PENDING
+    private var leaseAte = 0L
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < agora)
+    fun claim(agora: Long): R = when {
+        status == S.SENT -> R.ALREADY_SENT
+        status == S.SENDING && leaseAte >= agora -> R.IN_FLIGHT
+        else -> {
+            status = S.SENDING
+            leaseAte = agora + 120 // 2 minutos
+            R.CLAIMED
+        }
+    }
+}
+
+fun main() {
+    val entrega = Entrega()
+    fun ver(quem: String, t: Long) =
+        println("t=$t $quem: ${entrega.claim(t)}")
+
+    ver("worker A", 0) // A morre
+    ver("reentrega", 30)
+    ver("worker B", 121)
+    entrega.status = S.SENT // SENT só depois do 200
+    ver("reentrega", 200)
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+14 = "O UPDATE condicional é atômico no banco: só um worker vence."
+29 = "SENT só depois do 200 do provedor."
+```
+
 ```panel
 kind = "text"
 title = "O UPDATE do claim"
@@ -273,6 +355,54 @@ email-D esgota: DLT em t=15
 
 ```notes
 12 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```kotlin name=retentativa.kt
+data class Msg(val id: String, val falhas: Int)
+data class Fim(val enviada: Boolean, val t: Int)
+
+// até 5 tentativas; espera 1, 2, 4 e 8 s
+fun tentar(m: Msg, inicio: Int = 0): Fim {
+    var t = inicio
+    for (i in 0..<5) {
+        if (i >= m.falhas) return Fim(true, t)
+        if (i < 4) t += 1 shl i
+    }
+    return Fim(false, t)
+}
+
+fun main() {
+    val fila = listOf(Msg("email-A", 3), Msg("otp-B", 0), Msg("otp-C", 0))
+
+    println("-- retenta na partição")
+    var t = 0
+    for (m in fila) {
+        t = tentar(m, t).t // a partição espera
+        println("${m.id} sai em t=$t")
+    }
+    println("-- tópicos de retry")
+    for (m in fila) // cada uma no seu
+        println("${m.id} sai em t=${tentar(m).t}")
+    val d = tentar(Msg("email-D", 9))
+    val destino = if (d.enviada) "enviada" else "DLT"
+    println("email-D esgota: $destino em t=${d.t}")
+}
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+9 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -361,6 +491,59 @@ public class Campanha {
         caso("do checkpoint", false);
         caso("do zero", true);
     }
+}
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+10 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+22 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```kotlin name=campanha.kt
+const val TOTAL = 100
+const val PAGINA = 10
+
+class Disparo {
+    val unicas = mutableSetOf<String>()
+    var repetidas = 0
+
+    // chave única: campanha + usuário + canal
+    fun publicar(usuario: Int) {
+        if (!unicas.add("c7:$usuario:push"))
+            repetidas++ // vira no-op
+    }
+
+    // roda páginas de ini; cai no usuário "cai"
+    fun rodar(ini: Int, cai: Int = -1): Int {
+        var checkpoint = ini
+        for (p in ini until TOTAL step PAGINA) {
+            for (u in p until p + PAGINA) {
+                if (u == cai) return checkpoint
+                publicar(u)
+            }
+            checkpoint = p + PAGINA // a cada página
+        }
+        return checkpoint
+    }
+}
+
+fun caso(nome: String, doZero: Boolean) {
+    val d = Disparo()
+    val cp = d.rodar(0, cai = 65)
+    d.rodar(if (doZero) 0 else cp)
+    val n = d.unicas.size
+    println("$nome: repetidas=${d.repetidas} " +
+        "recebidas=$n puladas=${TOTAL - n}")
+}
+
+fun main() {
+    caso("do checkpoint", doZero = false)
+    caso("do zero", doZero = true)
 }
 ```
 

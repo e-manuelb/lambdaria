@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Prioridade.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "prioridade.kt"
+command = "kotlinc prioridade.kt -include-runtime -d prioridade.jar && java -jar prioridade.jar"
+
 [[chapters.files]]
 name = "incidente-preferencias.log"
 role = "incident"
@@ -52,6 +57,11 @@ role = "example"
 lang = "java"
 command = "java Claim.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "claim.kt"
+command = "kotlinc claim.kt -include-runtime -d claim.jar && java -jar claim.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -66,6 +76,11 @@ name = "Retentativa.java"
 role = "example"
 lang = "java"
 command = "java Retentativa.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "retentativa.kt"
+command = "kotlinc retentativa.kt -include-runtime -d retentativa.jar && java -jar retentativa.jar"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -87,6 +102,11 @@ name = "Campanha.java"
 role = "example"
 lang = "java"
 command = "java Campanha.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "campanha.kt"
+command = "kotlinc campanha.kt -include-runtime -d campanha.jar && java -jar campanha.jar"
 
 [[chapters.files]]
 name = "incidente-8h.log"
