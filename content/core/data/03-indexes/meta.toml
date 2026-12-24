@@ -42,6 +42,11 @@ track = "js-ts"
 name = "busca-com-indice.ts"
 command = "node busca-com-indice.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "busca_com_indice.kt"
+command = "kotlinc busca_com_indice.kt -include-runtime -d busca_com_indice.jar && java -jar busca_com_indice.jar"
+
 [[chapters.files]]
 name = "incidente-carga.log"
 role = "incident"
@@ -76,6 +81,11 @@ command = "go run indice_composto.go"
 track = "js-ts"
 name = "indice-composto.ts"
 command = "node indice-composto.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "indice_composto.kt"
+command = "kotlinc indice_composto.kt -include-runtime -d indice_composto.jar && java -jar indice_composto.jar"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"

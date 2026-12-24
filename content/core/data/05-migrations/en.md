@@ -207,6 +207,60 @@ fix: a new V11
 23 = "Flyway: `Migration checksum mismatch`."
 ```
 
+```go name=migrations.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+	"maps"
+	"slices"
+)
+
+func checksum(sql string) uint32 {
+	return crc32.ChecksumIEEE([]byte(sql))
+}
+
+func main() {
+	// folder: version -> SQL; a map has no order
+	folder := map[int]string{
+		10: "create index ix on t(c);",
+		9:  "alter table t add c int;",
+		1:  "create table t(id int);",
+	}
+	// history in the database: version -> checksum
+	history := map[int]uint32{}
+	for _, v := range slices.Sorted(maps.Keys(folder)) {
+		history[v] = checksum(folder[v])
+		fmt.Printf("applied V%d\n", v)
+	}
+	// someone "fixes" V1, which already ran
+	folder[1] = "create table t(id bigint);"
+	for _, v := range slices.Sorted(maps.Keys(folder)) {
+		if history[v] != checksum(folder[v]) {
+			fmt.Printf("REJECTED: V%d"+
+				" changed after being applied\n", v)
+		}
+	}
+	fmt.Println("fix: a new V11")
+}
+```
+
+```output
+applied V1
+applied V9
+applied V10
+REJECTED: V1 changed after being applied
+fix: a new V11
+```
+
+```notes
+1 = "pgx only sends the SQL I write: a table changes by a migration, a deploy step such as `goose up`."
+11 = "CRC32 (Cyclic Redundancy Check, 32 bits): changes with any single byte."
+23 = "A map has no order: the versions are sorted as ints."
+31 = "goose and golang-migrate keep no checksum: the edit goes unnoticed."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -506,6 +560,119 @@ waiting: 0 of 5
 55 = "The migration failed, the API did not."
 ```
 
+```go name=lock_queue.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Mode int
+
+const (
+	accessShare Mode = iota
+	rowExclusive
+	shareUpdateExclusive
+	share
+	accessExclusive
+)
+
+var names = [...]string{"ACCESS_SHARE",
+	"ROW_EXCLUSIVE", "SHARE_UPDATE_EXCLUSIVE",
+	"SHARE", "ACCESS_EXCLUSIVE"}
+
+// what each mode conflicts with (Postgres docs)
+var conflicts = map[Mode][]Mode{
+	accessShare:  {accessExclusive},
+	rowExclusive: {share, accessExclusive},
+	shareUpdateExclusive: {shareUpdateExclusive,
+		share, accessExclusive},
+	share: {rowExclusive, shareUpdateExclusive,
+		accessExclusive},
+	accessExclusive: {accessShare, rowExclusive,
+		shareUpdateExclusive, share, accessExclusive},
+}
+
+type Request struct {
+	who  string
+	mode Mode
+}
+
+var held, queue []Request
+
+// returns the blocker, or "" if it runs
+func blocker(r Request) string {
+	c := conflicts[r.mode]
+	for _, h := range held {
+		if slices.Contains(c, h.mode) {
+			return h.who
+		}
+	}
+	for _, q := range queue {
+		if slices.Contains(c, q.mode) {
+			return q.who + ", queued"
+		}
+	}
+	return ""
+}
+
+func arrive(requests []Request) {
+	for _, r := range requests {
+		state := "runs"
+		if b := blocker(r); b == "" {
+			held = append(held, r)
+		} else {
+			queue = append(queue, r)
+			state = "waits for " + b
+		}
+		fmt.Printf("%-9s %-16s %s\n",
+			r.who, names[r.mode], state)
+	}
+	fmt.Printf("waiting: %d of 5\n", len(queue))
+}
+
+func main() {
+	fmt.Println("== ADD COLUMN")
+	arrive([]Request{
+		{"report", accessShare},
+		{"migrate", accessExclusive},
+		{"api-1", accessShare},
+		{"api-2", rowExclusive},
+		{"api-3", accessShare},
+	})
+
+	fmt.Println("== 3 s later: lock_timeout")
+	migration := queue[0]
+	fmt.Println(migration.who + "   canceling" +
+		" statement due to lock timeout")
+	rest := slices.Clone(queue[1:])
+	queue = nil
+	arrive(rest)
+}
+```
+
+```output
+== ADD COLUMN
+report    ACCESS_SHARE     runs
+migrate   ACCESS_EXCLUSIVE waits for report
+api-1     ACCESS_SHARE     waits for migrate, queued
+api-2     ROW_EXCLUSIVE    waits for migrate, queued
+api-3     ACCESS_SHARE     waits for migrate, queued
+waiting: 4 of 5
+== 3 s later: lock_timeout
+migrate   canceling statement due to lock timeout
+api-1     ACCESS_SHARE     runs
+api-2     ROW_EXCLUSIVE    runs
+api-3     ACCESS_SHARE     runs
+waiting: 0 of 5
+```
+
+```notes
+49 = "The SELECT does not conflict with the report, but it does with the ACCESS EXCLUSIVE that asked first."
+84 = "The migration failed, the API did not."
+```
+
 ## incidente-pg-locks.log
 
 {{quiz:c2-incident-1}}
@@ -799,6 +966,85 @@ V23 contract    v4 ok
 19 = "Unwritten NOT NULL breaks INSERT: V22 precedes v4."
 11 = "v1: old pods, rollback target."
 12 = "v3 still writes amount."
+```
+
+```go name=expand_contract.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Version struct {
+	name         string
+	uses, writes []string
+}
+
+const V, C = "amount", "amount_cents"
+
+// v2 reads amount, v3 reads amount_cents
+var (
+	v1 = Version{"v1", []string{V}, []string{V}}
+	v2 = Version{"v2", []string{V, C}, []string{V, C}}
+	v3 = Version{"v3", []string{V, C}, []string{V, C}}
+	v4 = Version{"v4", []string{C}, []string{C}}
+)
+
+// "" if the version works with the schema
+func problem(v Version, cols, notNull []string) string {
+	for _, c := range v.uses {
+		if !slices.Contains(cols, c) {
+			return "missing " + c
+		}
+	}
+	for _, c := range notNull {
+		if !slices.Contains(v.writes, c) {
+			return "INSERT without " + c
+		}
+	}
+	return ""
+}
+
+func step(name string, cols, notNull []string,
+	live ...Version) {
+	fmt.Printf("%-15s", name)
+	for _, v := range live {
+		state := "ok"
+		if e := problem(v, cols, notNull); e != "" {
+			state = "BREAKS: " + e
+		}
+		fmt.Print(" ", v.name, " ", state)
+	}
+	fmt.Println()
+}
+
+func main() {
+	vc, v, c := []string{V, C}, []string{V}, []string{C}
+	fmt.Println("== a single migration")
+	step("V20 converts", c, c, v1, v4)
+	fmt.Println("== expand/contract")
+	step("V20 expand", vc, v, v1, v2)
+	step("V21 not null", vc, vc, v2, v3)
+	step("V22 null amount", vc, c, v3, v4)
+	step("V23 contract", c, c, v4)
+}
+```
+
+```output
+== a single migration
+V20 converts    v1 BREAKS: missing amount v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 null amount v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+30 = "A NOT NULL column the version does not write breaks the INSERT: that is why V22 comes before v4."
+17 = "v1 runs on old pods: the rollback target."
+19 = "v3 still writes amount: the contract waits."
 ```
 
 # Going deeper: what the interviewer digs into

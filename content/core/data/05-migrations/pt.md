@@ -207,6 +207,60 @@ correção: um V11 novo
 23 = "Flyway: `Migration checksum mismatch`."
 ```
 
+```go name=migracoes.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+	"maps"
+	"slices"
+)
+
+func checksum(sql string) uint32 {
+	return crc32.ChecksumIEEE([]byte(sql))
+}
+
+func main() {
+	// pasta: versão -> SQL; map não tem ordem
+	pasta := map[int]string{
+		10: "create index ix on t(c);",
+		9:  "alter table t add c int;",
+		1:  "create table t(id int);",
+	}
+	// histórico no banco: versão -> checksum
+	hist := map[int]uint32{}
+	for _, v := range slices.Sorted(maps.Keys(pasta)) {
+		hist[v] = checksum(pasta[v])
+		fmt.Printf("aplicou V%d\n", v)
+	}
+	// alguém "corrige" a V1, que já rodou
+	pasta[1] = "create table t(id bigint);"
+	for _, v := range slices.Sorted(maps.Keys(pasta)) {
+		if hist[v] != checksum(pasta[v]) {
+			fmt.Printf("RECUSADO: V%d"+
+				" mudou depois de aplicada\n", v)
+		}
+	}
+	fmt.Println("correção: um V11 novo")
+}
+```
+
+```output
+aplicou V1
+aplicou V9
+aplicou V10
+RECUSADO: V1 mudou depois de aplicada
+correção: um V11 novo
+```
+
+```notes
+1 = "O pgx só envia o SQL que eu escrevo: tabela muda por migration, um passo do deploy como `goose up`."
+11 = "CRC32 (Cyclic Redundancy Check, 32 bits): muda com qualquer byte."
+23 = "Map não tem ordem: as versões são ordenadas como int."
+31 = "goose e golang-migrate não guardam checksum: a edição passa."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -506,6 +560,119 @@ esperando: 0 de 5
 55 = "A migration falhou, a API não."
 ```
 
+```go name=fila_de_locks.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Modo int
+
+const (
+	accessShare Modo = iota
+	rowExclusive
+	shareUpdateExclusive
+	share
+	accessExclusive
+)
+
+var nomes = [...]string{"ACCESS_SHARE",
+	"ROW_EXCLUSIVE", "SHARE_UPDATE_EXCLUSIVE",
+	"SHARE", "ACCESS_EXCLUSIVE"}
+
+// com quem cada modo conflita (doc. do Postgres)
+var conflitos = map[Modo][]Modo{
+	accessShare:  {accessExclusive},
+	rowExclusive: {share, accessExclusive},
+	shareUpdateExclusive: {shareUpdateExclusive,
+		share, accessExclusive},
+	share: {rowExclusive, shareUpdateExclusive,
+		accessExclusive},
+	accessExclusive: {accessShare, rowExclusive,
+		shareUpdateExclusive, share, accessExclusive},
+}
+
+type Pedido struct {
+	quem string
+	modo Modo
+}
+
+var tem, fila []Pedido
+
+// devolve quem bloqueia, ou "" se roda
+func bloqueio(p Pedido) string {
+	c := conflitos[p.modo]
+	for _, t := range tem {
+		if slices.Contains(c, t.modo) {
+			return t.quem
+		}
+	}
+	for _, f := range fila {
+		if slices.Contains(c, f.modo) {
+			return f.quem + ", na fila"
+		}
+	}
+	return ""
+}
+
+func chegam(pedidos []Pedido) {
+	for _, p := range pedidos {
+		estado := "roda"
+		if b := bloqueio(p); b == "" {
+			tem = append(tem, p)
+		} else {
+			fila = append(fila, p)
+			estado = "espera " + b
+		}
+		fmt.Printf("%-9s %-16s %s\n",
+			p.quem, nomes[p.modo], estado)
+	}
+	fmt.Printf("esperando: %d de 5\n", len(fila))
+}
+
+func main() {
+	fmt.Println("== ADD COLUMN")
+	chegam([]Pedido{
+		{"relatório", accessShare},
+		{"migrate", accessExclusive},
+		{"api-1", accessShare},
+		{"api-2", rowExclusive},
+		{"api-3", accessShare},
+	})
+
+	fmt.Println("== 3 s depois: lock_timeout")
+	migracao := fila[0]
+	fmt.Println(migracao.quem + "   canceling" +
+		" statement due to lock timeout")
+	resto := slices.Clone(fila[1:])
+	fila = nil
+	chegam(resto)
+}
+```
+
+```output
+== ADD COLUMN
+relatório ACCESS_SHARE     roda
+migrate   ACCESS_EXCLUSIVE espera relatório
+api-1     ACCESS_SHARE     espera migrate, na fila
+api-2     ROW_EXCLUSIVE    espera migrate, na fila
+api-3     ACCESS_SHARE     espera migrate, na fila
+esperando: 4 de 5
+== 3 s depois: lock_timeout
+migrate   canceling statement due to lock timeout
+api-1     ACCESS_SHARE     roda
+api-2     ROW_EXCLUSIVE    roda
+api-3     ACCESS_SHARE     roda
+esperando: 0 de 5
+```
+
+```notes
+49 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE que pediu antes."
+84 = "A migration falhou, a API não."
+```
+
 ## incidente-pg-locks.log
 
 {{quiz:c2-incident-1}}
@@ -799,6 +966,85 @@ V23 contract    v4 ok
 19 = "NOT NULL sem gravar quebra INSERT: V22 antes da v4."
 11 = "v1: pods antigos, alvo do rollback."
 12 = "A v3 ainda grava valor."
+```
+
+```go name=expand_contract.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Versao struct {
+	nome       string
+	usa, grava []string
+}
+
+const V, C = "valor", "valor_centavos"
+
+// v2 lê valor, v3 lê valor_centavos
+var (
+	v1 = Versao{"v1", []string{V}, []string{V}}
+	v2 = Versao{"v2", []string{V, C}, []string{V, C}}
+	v3 = Versao{"v3", []string{V, C}, []string{V, C}}
+	v4 = Versao{"v4", []string{C}, []string{C}}
+)
+
+// "" se a versão funciona com o esquema
+func erro(v Versao, cols, notNull []string) string {
+	for _, c := range v.usa {
+		if !slices.Contains(cols, c) {
+			return "falta " + c
+		}
+	}
+	for _, c := range notNull {
+		if !slices.Contains(v.grava, c) {
+			return "INSERT sem " + c
+		}
+	}
+	return ""
+}
+
+func passo(nome string, cols, notNull []string,
+	noAr ...Versao) {
+	fmt.Printf("%-15s", nome)
+	for _, v := range noAr {
+		estado := "ok"
+		if e := erro(v, cols, notNull); e != "" {
+			estado = "QUEBRA: " + e
+		}
+		fmt.Print(" ", v.nome, " ", estado)
+	}
+	fmt.Println()
+}
+
+func main() {
+	vc, v, c := []string{V, C}, []string{V}, []string{C}
+	fmt.Println("== uma migration só")
+	passo("V20 converte", c, c, v1, v4)
+	fmt.Println("== expand/contract")
+	passo("V20 expand", vc, v, v1, v2)
+	passo("V21 not null", vc, vc, v2, v3)
+	passo("V22 valor nulo", vc, c, v3, v4)
+	passo("V23 contract", c, c, v4)
+}
+```
+
+```output
+== uma migration só
+V20 converte    v1 QUEBRA: falta valor v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 valor nulo  v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+30 = "NOT NULL que a versão não grava quebra o INSERT: por isso o V22 vem antes da v4."
+17 = "A v1 roda nos pods antigos: alvo do rollback."
+19 = "A v3 ainda grava valor: o contract espera."
 ```
 
 # Mais fundo: o que o entrevistador cava

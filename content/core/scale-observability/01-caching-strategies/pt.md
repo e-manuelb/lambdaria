@@ -224,6 +224,50 @@ t=70s  18.90 (banco)  <- invalidado
 36 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
 ```
 
+```typescript name=cache-ao-lado.ts
+type Entrada = { valor: string; venceEm: number };
+
+const cache = new Map<string, Entrada>();
+let banco = "19.90";
+let agora = 0; // segundos "de mentira"
+
+function ler(id: string, ttl = 60): string {
+  const entrada = cache.get(id);
+  if (entrada && agora < entrada.venceEm) {
+    return `${entrada.valor} (cache)`;
+  }
+  cache.set(id, { valor: banco, venceEm: agora + ttl });
+  return `${banco} (banco)`;
+}
+
+function passo(t: number, nota = ""): void {
+  agora = t;
+  console.log(`t=${t}s  ${ler("42")}${nota}`);
+}
+
+passo(0);
+passo(10);
+banco = "21.90"; // ninguém apagou a chave
+passo(30, "  <- dado velho");
+passo(61);
+banco = "18.90";
+cache.delete("42"); // a escrita apaga a chave
+passo(70, "  <- invalidado");
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+23 = "Mudou o banco e ninguém apagou a chave: o TTL é o único limite do dado velho."
+27 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
+```
+
 ```panel
 kind = "table"
 title = "Onde mora o cache"
@@ -436,6 +480,49 @@ single-flight: idas ao banco = 1
 ```notes
 24 = "Cada requisição consulta sozinha."
 35 = "O DoChan registra antes de voltar; as seguintes dividem. Só num processo."
+```
+
+```typescript name=estampida.ts
+import { setTimeout as esperar } from "node:timers/promises";
+
+let consultas = 0;
+const emVoo = new Map<string, Promise<string>>();
+
+async function consultar(): Promise<string> {
+  consultas++;
+  await esperar(100); // o banco leva 100 ms
+  return "9.90";
+}
+
+function ler(chave: string, singleFlight: boolean): Promise<string> {
+  if (!singleFlight) return consultar();
+  let pendente = emVoo.get(chave);
+  if (!pendente) { // primeiro a chegar: recarrega
+    pendente = consultar().finally(() => emVoo.delete(chave));
+    emVoo.set(chave, pendente);
+  }
+  return pendente;
+}
+
+for (const singleFlight of [false, true]) {
+  consultas = 0;
+  // a chave quente venceu: 100 pedidos antes da recarga
+  await Promise.all(
+    Array.from({ length: 100 }, () => ler("vitrine", singleFlight)),
+  );
+  const modo = singleFlight ? "single-flight" : "sem proteção";
+  console.log(`${modo}: idas ao banco = ${consultas}`);
+}
+```
+
+```output
+sem proteção: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+15 = "Entre o get e o set não há await: numa só thread, ninguém se mete no meio."
+19 = "Quem chega depois recebe a mesma promise. Vale para um processo; entre instâncias, SET NX PX no Redis."
 ```
 
 ## incidente-jitter.log
@@ -709,6 +796,60 @@ items = [
 
 {{quiz:c4-incident-3}}
 
+# O memoizar por dentro {track=js-ts}
+
+- O JS não traz anotação de cache: memoizar é uma função que recebe uma função e devolve outra, com um Map numa closure, um por processo. Só quem chama a função devolvida passa pelo cache.
+- O Map compara chaves que são objetos pela referência, não pelo conteúdo.
+- O Map guarda exatamente o que a função devolveu; o wrapper não olha o que há dentro.
+- Sem TTL nem limite: quem quiser isso escreve no wrapper.
+
+## memoizar.ts
+
+```typescript
+function memoizar<V>(fn: (id: number) => V): (id: number) => V {
+  const guardado = new Map<number, V>(); // um Map por wrapper
+  return (id) => {
+    if (!guardado.has(id)) guardado.set(id, fn(id));
+    return guardado.get(id)!;
+  };
+}
+
+let idas = 0;
+
+function preco(id: number): string {
+  idas++; // a parte cara: SELECT no banco
+  return `R$ ${10 + id},90`;
+}
+
+const precoComCache = memoizar(preco);
+
+function carrinho(...ids: number[]): string[] {
+  return ids.map((id) => preco(id));
+}
+
+precoComCache(1);
+precoComCache(1);
+precoComCache(1);
+console.log(`3 chamadas de fora: idas = ${idas}`);
+idas = 0;
+carrinho(1, 1, 1);
+console.log(`carrinho(1, 1, 1): idas = ${idas}  <- chama preco`);
+```
+
+```output
+3 chamadas de fora: idas = 1
+carrinho(1, 1, 1): idas = 3  <- chama preco
+```
+
+```notes
+16 = "precoComCache é outra função: preco continua a mesma."
+19 = "Esta chamada vai direto ao preco, por fora do wrapper."
+```
+
+## incidente-tarifa.log
+
+{{quiz:c4-incident-4}}
+
 # Memória cheia e a thread única
 
 - O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
@@ -935,6 +1076,65 @@ LFU: 6 acertos; removidas [C D]
 ```notes
 20 = "A chave recém-usada vai para a frente; o fim da lista é o que o LRU remove."
 46 = "O MinFunc percorre todas as chaves, O(n). Serve na aula, não num cache grande."
+```
+
+```typescript name=remocao-lru-lfu.ts
+class Lru { // o Map guarda a ordem de inserção
+  readonly dados = new Map<string, true>();
+  readonly saiu: string[] = [];
+  readonly capacidade: number;
+  constructor(capacidade: number) { this.capacidade = capacidade; }
+
+  acessar(chave: string): boolean {
+    const achou = this.dados.delete(chave);
+    this.dados.set(chave, true); // volta para o fim
+    if (this.dados.size > this.capacidade) {
+      const [velha] = this.dados.keys();
+      this.dados.delete(velha!);
+      this.saiu.push(velha!);
+    }
+    return achou;
+  }
+}
+
+class Lfu { // ingênuo: tira a menos usada
+  readonly usos = new Map<string, number>();
+  readonly saiu: string[] = [];
+  readonly capacidade: number;
+  constructor(capacidade: number) { this.capacidade = capacidade; }
+
+  acessar(chave: string): boolean {
+    const usos = this.usos.get(chave);
+    if (usos !== undefined) {
+      this.usos.set(chave, usos + 1);
+      return true;
+    }
+    if (this.usos.size === this.capacidade) {
+      const [vitima] = [...this.usos].sort((a, b) => a[1] - b[1])[0]!;
+      this.usos.delete(vitima);
+      this.saiu.push(vitima);
+    }
+    this.usos.set(chave, 1);
+    return false;
+  }
+}
+
+// A e B vendem mais; um relatório lê C, D, E, F
+const seq = "A B A B A B C D E F A B".split(" ");
+for (const [nome, cache] of [["LRU", new Lru(4)], ["LFU", new Lfu(4)]] as const) {
+  const acertos = seq.filter((chave) => cache.acessar(chave)).length;
+  console.log(`${nome}: ${acertos} acertos; saíram [${cache.saiu.join(", ")}]`);
+}
+```
+
+```output
+LRU: 4 acertos; saíram [A, B, C, D]
+LFU: 6 acertos; saíram [C, D]
+```
+
+```notes
+9 = "Apagar e gravar de novo leva a chave para o fim: o Map guarda a ordem de inserção."
+32 = "O sort copia e ordena todas as chaves. Serve para a aula, não para um cache grande."
 ```
 
 ```panel

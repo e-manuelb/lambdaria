@@ -35,6 +35,11 @@ track = "js-ts"
 name = "migracoes.ts"
 command = "node migracoes.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "migracoes.go"
+command = "go run migracoes.go"
+
 [[chapters.files]]
 name = "incidente-typo.log"
 role = "incident"
@@ -64,6 +69,11 @@ command = "python3 fila_de_locks.py"
 track = "js-ts"
 name = "fila-de-locks.ts"
 command = "node fila-de-locks.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fila_de_locks.go"
+command = "go run fila_de_locks.go"
 
 [[chapters.files]]
 name = "incidente-pg-locks.log"
@@ -120,6 +130,11 @@ command = "python3 expand_contract.py"
 track = "js-ts"
 name = "expand-contract.ts"
 command = "node expand-contract.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "expand_contract.go"
+command = "go run expand_contract.go"
 
 [[chapters]]
 index = 5
