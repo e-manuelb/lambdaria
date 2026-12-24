@@ -9,7 +9,7 @@ after = "Now you know who takes the contents, when, and what stays behind."
 
 [techniques.cpp-return-by-value-and-trust-elision]
 name = "Return by value and trust elision"
-desc = "Return locals and temporaries by name or by constructor, without `std::move`."
+desc = "Return locals and temporaries by name or by constructor, and let the compiler place the result."
 
 [techniques.cpp-do-not-read-a-moved-from-object]
 name = "Do not read what was moved from"
@@ -176,7 +176,7 @@ queue.cpp:9:11: note: move occurred here
 # Elision and noexcept
 
 - Return by value.
-- No `std::move` on return.
+- Skip the extra copy.
 - Moves are `noexcept`.
 
 ## idea.md
@@ -184,7 +184,6 @@ queue.cpp:9:11: note: move occurred here
 ```md
 # Elision and noexcept
 - `return T(...);` builds the result straight into its destination: no copy and no move. For a local returned by name, the compiler may elide the move; if it does not, it moves.
-- `return std::move(local);` blocks that elision and gains nothing.
 - When it grows, a `std::vector` carries its elements to a new block. It moves them only if the move constructor is `noexcept` (or there is no copy); otherwise it copies, so it can roll back if something throws.
 - Mark move operations that do not throw as `noexcept`.
 ```

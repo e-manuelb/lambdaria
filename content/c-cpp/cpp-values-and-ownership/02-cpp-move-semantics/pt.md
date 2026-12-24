@@ -9,7 +9,7 @@ after = "Agora você sabe quem leva o conteúdo, quando, e o que sobra para trá
 
 [techniques.cpp-return-by-value-and-trust-elision]
 name = "Devolver por valor e confiar na elisão"
-desc = "Retorne locais e temporários pelo nome ou pelo construtor, sem `std::move`."
+desc = "Retorne locais e temporários pelo nome ou pelo construtor e deixe o compilador posicionar o resultado."
 
 [techniques.cpp-do-not-read-a-moved-from-object]
 name = "Não ler o que foi movido"
@@ -176,7 +176,7 @@ fila.cpp:9:10: note: move occurred here
 # Elisão e noexcept
 
 - Retorne por valor.
-- Não use `std::move` no retorno.
+- Evite a cópia a mais.
 - Movimento `noexcept`.
 
 ## ideia.md
@@ -184,7 +184,6 @@ fila.cpp:9:10: note: move occurred here
 ```md
 # Elisão e noexcept
 - `return T(...);` constrói o resultado direto no destino: não há cópia nem movimento. Para uma variável local devolvida pelo nome, o compilador pode eliminar o movimento; se não eliminar, move.
-- `return std::move(local);` impede essa elisão e não traz ganho.
 - Ao crescer, um `std::vector` leva os elementos para um bloco novo. Ele só os move se o construtor de movimento for `noexcept` (ou se não houver cópia); do contrário, copia, para poder desfazer se algo lançar.
 - Marque como `noexcept` as operações de movimento que não lançam.
 ```
