@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java IndiceInvertido.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "indice_invertido.py"
+command = "python3 indice_invertido.py"
+
 [[chapters.files]]
 name = "incidente-campanha.log"
 role = "incident"
@@ -45,6 +50,11 @@ name = "Analisador.java"
 role = "example"
 lang = "java"
 command = "java Analisador.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "analisador.py"
+command = "python3 analisador.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -66,6 +76,11 @@ role = "example"
 lang = "java"
 command = "java Busca.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "busca.py"
+command = "python3 busca.py"
+
 [[chapters.files]]
 name = "incidente-ranking.txt"
 role = "incident"
@@ -85,6 +100,11 @@ name = "Roteamento.java"
 role = "example"
 lang = "java"
 command = "java Roteamento.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "roteamento.py"
+command = "python3 roteamento.py"
 
 [[chapters.files]]
 name = "incidente-teste.log"
