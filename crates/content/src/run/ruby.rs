@@ -986,8 +986,8 @@ impl RubyRunner {
         }
         // Book ch. 9 (error handling): `map_err` turns the JSON error into
         // ours, and `?` returns it.
-        let report: BTreeMap<String, Vec<usize>> =
-            serde_json::from_str(&stdout).map_err(|err| bad(err.to_string()))?;
+        let report: BTreeMap<String, Vec<usize>> = serde_json::from_str(&stdout)
+            .map_err(|err| bad(format!("{err}: {}", stderr.trim())))?;
         if !report.keys().eq(files.keys()) {
             return Err(bad(format!(
                 "it inspected {} of {} files",
