@@ -808,7 +808,8 @@ echo 'D done'
   or after B: the list and the copy of A are good, keep them. Paste the volume
   block of "If the old database does not open" with the **same day**, then B,
   C and D. No `restore.no-list`. If the dump was the copy of an undo, there is
-  no day for it: a person has to decide.
+  no day for it: a person has to decide. So too if the game was opened since B:
+  what was played and who left since is only in the broken database.
 - The volume block says `STOP: db-volume-copy.tgz already exists`: the copy is
   of an earlier restore, or was made earlier in this one.
   Rename it and paste the volume block again:
@@ -989,8 +990,7 @@ D. No notice is needed then.
      kept=yes
    fi
    [ -n "$kept" ] || [ ! -e db-volume-copy.tgz ] || { echo 'STOP: db-volume-copy.tgz already exists, rename it, then paste this again: cd /opt/lambdaria && mv -n db-volume-copy.tgz "db-volume-copy-$(date -u +%FT%H%M%S).tgz"'; exit 1; }
-   # What B loaded goes with the volume: C must wait for B.
-   rm -f restore.loaded restore.sql.gz restore.no-list restore.no-copy
+   rm -f restore.sql.gz restore.no-list restore.no-copy
    docker compose run --rm --no-TTY --no-deps backup fetch 2026-12-04 </dev/null > restore.sql.gz.part.gz
    gunzip -t restore.sql.gz.part.gz && gunzip -c restore.sql.gz.part.gz | tail -n 20 | grep -q '^-- PostgreSQL database dump complete$' ||
      { echo 'STOP: the dump is not whole'; exit 1; }
@@ -1023,6 +1023,11 @@ D. No notice is needed then.
    # before the removal, so that a lost session leaves the newer one.
    touch -r restore.new-volume mark-date.tmp
    touch restore.new-volume
+   # What B loaded goes with the volume: C must wait for B. Not earlier: after
+   # a STOP above, B must still refuse to load over the data in use.
+   loaded=
+   [ ! -e restore.loaded ] || loaded=yes
+   rm -f restore.loaded
    docker volume rm lambdaria_db_data || {
      docker volume inspect lambdaria_db_data >/dev/null 2>&1 ||
        { echo 'STOP: could not remove the volume or see it: restore.new-volume stays'; exit 1; }
@@ -1030,6 +1035,7 @@ D. No notice is needed then.
      [ -z "$made" ] || [ -e restore.started ] || offer=', or "Give up" if the old database works'
      # The mark of this run goes; an older one gets its date back.
      if [ -n "$made" ]; then rm restore.new-volume; else touch -r mark-date.tmp restore.new-volume; fi
+     [ -z "$loaded" ] || : > restore.loaded
      echo "STOP: the old volume is still there. See what uses it (docker ps -a --filter volume=lambdaria_db_data), then paste this again (rename the copy if it asks)$offer"
      exit 1
    }
