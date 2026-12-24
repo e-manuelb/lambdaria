@@ -81,11 +81,12 @@ impl Session {
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
     /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
     /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`, a
-    /// report's `Reported`, the lessons' `Progress` and `ChapterDone`, and
-    /// the study session's frames: `ChapterStarted`, `SlotOpened`,
-    /// `SlotResult`, `QuestionAsked`, `QuestionResult` and `StudyRefused`)
-    /// received since the last call, oldest first, for the world, the chat
-    /// panel, the report dialog, the lesson catalog and the IDE.
+    /// report's `Reported` and the `Pong` of the ping behind it, the
+    /// lessons' `Progress` and `ChapterDone`, and the study session's
+    /// frames: `ChapterStarted`, `SlotOpened`, `SlotResult`,
+    /// `QuestionAsked`, `QuestionResult` and `StudyRefused`) received since
+    /// the last call, oldest first, for the world, the chat panel, the
+    /// report dialog, the lesson catalog and the IDE.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)

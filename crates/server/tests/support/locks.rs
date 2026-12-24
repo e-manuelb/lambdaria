@@ -41,22 +41,23 @@ pub async fn connection(small: &PgPool) -> (i32, String) {
         .expect("the connection is free")
 }
 
+/// Whether a query that starts with `sql` waits for a lock right now.
+pub async fn is_blocked(pool: &PgPool, sql: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'
+           AND starts_with(query, $1))",
+    )
+    .bind(sql)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 /// Waits until a query that starts with `sql` waits for a lock.
 pub async fn until_blocked(pool: &PgPool, sql: &str) {
     let blocked = async {
-        loop {
-            let found: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                 WHERE datname = current_database() AND wait_event_type = 'Lock'
-                   AND starts_with(query, $1))",
-            )
-            .bind(sql)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            if found {
-                return;
-            }
+        while !is_blocked(pool, sql).await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };

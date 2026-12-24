@@ -7,6 +7,8 @@
 //! The tests need a PostgreSQL through `DATABASE_URL`, as in
 //! `tests/it/chat.rs`; each gets a fresh database with the migrations applied.
 
+use std::time::Duration;
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -25,7 +27,7 @@ use crate::support::chat::{
     CLIENT_ORIGIN, Player, account, assert_nothing_from, join, next_chat, next_hidden, next_msg,
     say, send, settings, spawn_server,
 };
-use crate::support::locks::{lock_table, until_blocked};
+use crate::support::locks::{is_blocked, lock_table, until_blocked};
 use crate::support::moderation::purge;
 
 /// The room's key in `messages`, as the server writes it.
@@ -584,6 +586,102 @@ async fn answered_before_the_mute(pool: PgPool) {
     held.rollback().await.unwrap();
     assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
     assert_eq!(mutes(&pool).await, vec![(ana_id, bia_id)]);
+}
+
+/// The ping the tests below send right behind a report, as the client does.
+const NONCE: u32 = 7;
+
+/// Reports `id`, with "also mute", and sends a ping at once, before reading
+/// any answer.
+async fn report_and_ping(player: &mut Player, id: PlayerId) {
+    let report = ClientMsg::Report {
+        id,
+        msg: None,
+        category: None,
+        details: None,
+        also_mute: true,
+    };
+    send(player, report).await;
+    send(player, ClientMsg::Ping { nonce: NONCE }).await;
+}
+
+/// The answers to reports that come before the `Pong` of [`NONCE`].
+async fn answers_before_pong(player: &mut Player) -> Vec<ServerMsg> {
+    let mut answers = Vec::new();
+    loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::Pong { nonce: NONCE } => return answers,
+            msg @ (ServerMsg::Reported | ServerMsg::ChatRefused { .. }) => answers.push(msg),
+            _ => {}
+        }
+    }
+}
+
+/// The client takes the `Pong` of a ping sent behind a report as "no answer
+/// to that report comes any more" (`safety.rs` there), so the server must
+/// finish the report before it reads the ping.
+#[sqlx::test]
+async fn a_ping_behind_a_report_is_answered_after_it(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+
+    report_and_ping(&mut a, b.id).await;
+    assert_eq!(answers_before_pong(&mut a).await, [ServerMsg::Reported]);
+    // Refused: a player cannot report themselves.
+    let own = a.id;
+    report_and_ping(&mut a, own).await;
+    assert_eq!(answers_before_pong(&mut a).await, [INVALID]);
+}
+
+/// The same while the mute waits for the database: the answer does not wait
+/// for it, but the ping does.
+#[sqlx::test]
+async fn a_ping_behind_a_report_waits_for_its_mute(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+
+    let held = lock_table(&pool, "mutes").await;
+    report_and_ping(&mut a, b.id).await;
+    assert_eq!(answer(&mut a).await, ServerMsg::Reported);
+    until_blocked(&pool, "INSERT INTO mutes").await;
+    // Long enough for a `Pong` that does not wait, and well under the time
+    // the mute has: once that is over, the server may end the connection.
+    let early = tokio::time::timeout(Duration::from_millis(200), answers_before_pong(&mut a));
+    assert!(early.await.is_err(), "Pong before the mute ended");
+
+    held.rollback().await.unwrap();
+    assert_eq!(answers_before_pong(&mut a).await, []);
+    assert_eq!(mutes(&pool).await, vec![(ana_id, bia_id)]);
+}
+
+/// A report the database cannot store has no answer: the `Pong` is what
+/// tells the client so, and it comes once the report gave up.
+#[sqlx::test]
+async fn a_ping_behind_a_report_not_stored_is_answered_alone(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // The report's first look at the table: how many there were in the hour.
+    const REPORT: &str = "SELECT count(*)";
+    let held = lock_table(&pool, "reports").await;
+    report_and_ping(&mut a, b.id).await;
+    until_blocked(&pool, REPORT).await;
+    assert_eq!(answers_before_pong(&mut a).await, []);
+    assert!(
+        !is_blocked(&pool, REPORT).await,
+        "Pong before the report ended"
+    );
+    held.rollback().await.unwrap();
+    assert_eq!(reports(&pool).await, []);
 }
 
 #[sqlx::test]
