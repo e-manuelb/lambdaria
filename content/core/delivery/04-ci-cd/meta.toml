@@ -30,6 +30,11 @@ track = "python"
 name = "esteira.py"
 command = "python3 esteira.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "esteira.go"
+command = "go run esteira.go"
+
 [[chapters.files]]
 name = "incidente-imagem-reconstruida.log"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java AnaliseCanary.java"
 track = "python"
 name = "analise_canary.py"
 command = "python3 analise_canary.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "analise_canary.go"
+command = "go run analise_canary.go"
 
 [[chapters.files]]
 name = "incidente-limite-fixo.log"
@@ -86,6 +96,11 @@ track = "python"
 name = "expand_contract.py"
 command = "python3 expand_contract.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "expand_contract.go"
+command = "go run expand_contract.go"
+
 [[chapters]]
 index = 4
 
@@ -104,6 +119,11 @@ command = "java FeatureFlags.java"
 track = "python"
 name = "feature_flags.py"
 command = "python3 feature_flags.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "feature_flags.go"
+command = "go run feature_flags.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -129,6 +149,11 @@ command = "java LancamentoEscuro.java"
 track = "python"
 name = "lancamento_escuro.py"
 command = "python3 lancamento_escuro.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "lancamento_escuro.go"
+command = "go run lancamento_escuro.go"
 
 [[chapters.files]]
 name = "armadilha-escuro.java"

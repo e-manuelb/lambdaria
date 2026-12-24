@@ -18,6 +18,12 @@ desc = "Contador muito disputado soma em células por thread e junta tudo só na
 [techniques.atomic-merge]
 name = "Uma chamada só no mapa"
 desc = "Verificar e gravar no ConcurrentHashMap vai numa chamada atômica (merge, computeIfAbsent), nunca containsKey e depois put."
+
+[track_titles]
+rust = "Estruturas concorrentes em Rust"
+python = "Estruturas concorrentes em Python"
+go = "Estruturas concorrentes em Go"
+js-ts = "Estruturas concorrentes em JavaScript/TypeScript"
 +++
 
 # count++ perde atualizações

@@ -31,6 +31,11 @@ name = "subconjuntos.py"
 command = "python3 subconjuntos.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "subconjuntos.ts"
+command = "node subconjuntos.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "subconjuntos.go"
 command = "go run subconjuntos.go"
@@ -61,6 +66,11 @@ name = "combinacoes.py"
 command = "python3 combinacoes.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "combinacoes.ts"
+command = "node combinacoes.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "combinacoes.go"
 command = "go run combinacoes.go"
@@ -84,6 +94,11 @@ command = "java Rainhas.java"
 track = "python"
 name = "rainhas.py"
 command = "python3 rainhas.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rainhas.ts"
+command = "node rainhas.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -117,6 +132,11 @@ name = "palavra_na_grade.py"
 command = "python3 palavra_na_grade.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "palavra-na-grade.ts"
+command = "node palavra-na-grade.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "palavra_na_grade.go"
 command = "go run palavra_na_grade.go"
@@ -136,6 +156,11 @@ command = "java Contar.java"
 track = "python"
 name = "contar.py"
 command = "python3 contar.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "contar.ts"
+command = "node contar.ts"
 
 [[chapters.files.variants]]
 track = "go"

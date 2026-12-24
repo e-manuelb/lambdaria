@@ -18,6 +18,12 @@ desc = "A heavily contended counter adds into per-thread cells and joins them on
 [techniques.atomic-merge]
 name = "One call on the map"
 desc = "Check and write on a ConcurrentHashMap go in one atomic call (merge, computeIfAbsent), never containsKey and then put."
+
+[track_titles]
+rust = "Concurrent structures in Rust"
+python = "Concurrent structures in Python"
+go = "Concurrent structures in Go"
+js-ts = "Concurrent structures in JavaScript/TypeScript"
 +++
 
 # count++ loses updates

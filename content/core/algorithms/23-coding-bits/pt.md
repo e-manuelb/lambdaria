@@ -130,6 +130,41 @@ print("-(-2**31) =", -(-(2**31)))
 13 = "Não existe o menor int: todo negativo tem o seu positivo."
 ```
 
+```typescript name=sinal.ts
+const bin = (x: number): string =>
+  (x >>> 0).toString(2).padStart(32, "0");
+
+console.log((-8).toString(2), "sai de toString(2) com -8");
+console.log(bin(-8), "= -8 em 32 bits");
+console.log(bin(-8 >> 1), "=", -8 >> 1);
+console.log(bin(-8 >>> 1), "=", -8 >>> 1);
+console.log("1 << 31 =", 1 << 31);
+console.log("1 << 32 =", 1 << 32);
+console.log("2 ** 32 =", 2 ** 32);
+const menor = -(2 ** 31);
+console.log("-MIN =", -menor, "e -MIN | 0 =", -menor | 0);
+```
+
+```output
+-1000 sai de toString(2) com -8
+11111111111111111111111111111000 = -8 em 32 bits
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1 << 31 = -2147483648
+1 << 32 = 1
+2 ** 32 = 4294967296
+-MIN = 2147483648 e -MIN | 0 = -2147483648
+```
+
+```notes
+1 = "As anotações de tipo servem ao verificador de tipos: o Node as apaga antes de rodar."
+2 = "Operadores de bits transformam um number (float de 64 bits) num inteiro de 32 bits. `>>> 0` lê esses bits sem sinal."
+4 = "`toString(2)` mostra um sinal e a magnitude, não os bits."
+7 = "O bit 31 vira 0: o número passa a ser positivo e enorme."
+9 = "A distância conta só os 5 bits de baixo: deslocar 32 é deslocar 0."
+12 = "Negar dá um número positivo; forçado de volta a 32 bits, ele dá a volta até o mesmo negativo."
+```
+
 ```go name=sinal.go
 package main
 
@@ -294,6 +329,38 @@ uns: 3
 6 = "A ordem não importa: o par de um número desfaz o que ele fez, mesmo chegando depois."
 10 = "`x > 0` tira o zero e todos os negativos."
 19 = "`int.bit_count()` (Python 3.10+) substitui o laço de Kernighan em produção."
+```
+
+```typescript name=bits.ts
+function unico(...nums: number[]): number {
+  return nums.reduce((r, x) => r ^ x, 0); // pares somem
+}
+
+function pot2(x: number): boolean {
+  return x > 0 && (x & (x - 1)) === 0;
+}
+
+const bin = (x: number): string => x.toString(2);
+
+console.log("unico(4,1,2,1,2) =", unico(4, 1, 2, 1, 2));
+const x = 0b1011_0000; // 176
+console.log(`x         = ${bin(x)}`);
+console.log(`x & (x-1) = ${bin(x & (x - 1))}`);
+console.log(`x & -x    = ${bin(x & -x)}`);
+console.log(`pot2: 64=${pot2(64)} 96=${pot2(96)} -64=${pot2(-64)}`);
+```
+
+```output
+unico(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pot2: 64=true 96=false -64=false
+```
+
+```notes
+2 = "A ordem não importa: o par de um número desfaz o que ele fez, mesmo chegando depois."
+6 = "`x > 0` descarta o zero e os negativos. Em JS o `&` guarda 32 bits: o teste vale para inteiros abaixo de 2³²."
 ```
 
 ```go name=bits.go
@@ -506,6 +573,87 @@ True
 
 {{quiz:c3-incident-2}}
 
+# Bits na fronteira do JavaScript {track=js-ts}
+
+- Um Buffer é um Uint8Array: itens de 0 a 255; readInt8 lê o sinal.
+- toString("hex") escreve dois dígitos por byte.
+- Flags: int só na borda; dentro, bits com nome (as const).
+- h % n pode ser negativo; h & (n - 1) nunca é (n potência de 2).
+
+## ideia.md
+
+```md
+# Bytes, flags e restos
+- Campo negativo chega em complemento de dois: leia com sinal.
+- O Node recusa `enum`: use um objeto com `as const`.
+- O `%` do JavaScript fica com o sinal do lado esquerdo: `-7 % 4` é -3.
+- Um `number` é exato até 2⁵³ − 1: id de 64 bits pede `bigint`, escrito como `22n`.
+```
+
+```panel
+kind = "table"
+title = "Em vez de / Use"
+header = ["Em vez de", "Use"]
+rows = [
+  ["deslocar byte a byte na mão", "`buf.readUInt32BE` e os parecidos"],
+  ["constantes int soltas", "um objeto com `as const`"],
+  ["`number` para identificador de 64 bits", "`bigint`"],
+]
+```
+
+## fronteira.ts
+
+```typescript
+import { Buffer } from "node:buffer";
+
+const Permissao = {
+  Ler: 1 << 0, Escrever: 1 << 1, Apagar: 1 << 2, Admin: 1 << 3,
+} as const;
+type Nome = keyof typeof Permissao;
+
+const bruto = Buffer.from([0xf0, 0x0a]);
+console.log(bruto[0], bruto.readInt8(0));
+console.log(bruto.toString("hex"));
+
+const doBanco = 0b0011;
+const dadas = (Object.keys(Permissao) as Nome[])
+  .filter((nome) => Boolean(doBanco & Permissao[nome]));
+console.log(dadas.join("|"));
+console.log(doBanco | Permissao.Admin);
+
+const h = -1873622913;
+console.log(h % 100, h & 15, h % 16);
+
+const fio = Buffer.from("0020000000000001", "hex");
+console.log(`${fio.readBigUInt64BE(0)}`);
+```
+
+```output
+240 -16
+f00a
+Ler|Escrever
+11
+-13 15 -1
+9007199254740993
+```
+
+```notes
+3 = "Cada flag desloca uma casa a mais: 1, 2, 4, 8."
+9 = "Os mesmos oito bits, duas leituras."
+10 = "Dois dígitos por byte, zeros inclusive."
+14 = "`Boolean` transforma o que o `&` deixa em verdadeiro ou falso."
+19 = "`%` mantém o sinal de `h`; o `&` com uma potência de 2 menos um, não."
+22 = "`readBigUInt64BE` devolve um `bigint`: nenhum dígito do id se perde."
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-4}}
+
+## incidente-carrinho.log
+
+{{quiz:c3-incident-4}}
+
 # Bits na fronteira do Go {track=go}
 
 - Um byte é um uint8, 0 a 255; int8(b) lê os mesmos bits com sinal.
@@ -685,6 +833,49 @@ print(dois_unicos([-6, 9, 4, 4]))
 4 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
 7 = "Num int do Python o bit 31 não é sinal: sem isto, -4 sairia como 4294967292. O laço supõe valores que cabem em 32 bits com sinal."
 14 = "O truque do cap. 2: um bit em que x e y discordam. Os pares iguais caem sempre no mesmo grupo."
+```
+
+```typescript name=variacoes.ts
+function unicoEntreTrincas(nums: number[]): number {
+  let r = 0;
+  for (let i = 0; i < 32; i++) {
+    let soma = 0;
+    for (const x of nums) soma += (x >> i) & 1;
+    if (soma % 3 === 1) r |= 1 << i;
+  }
+  return r;
+}
+
+function doisUnicos(nums: number[]): [number, number] {
+  let diff = 0;
+  for (const x of nums) diff ^= x;
+  const bit = diff & -diff;
+  let a = 0;
+  let b = 0;
+  for (const x of nums) {
+    if (x & bit) b ^= x;
+    else a ^= x;
+  }
+  return [a, b];
+}
+
+console.log(unicoEntreTrincas([2, 2, 3, 2]));
+console.log(unicoEntreTrincas([5, -4, 5, 5]));
+console.log(JSON.stringify(doisUnicos([1, 2, 1, 3, 2, 5])));
+console.log(JSON.stringify(doisUnicos([-6, 9, 4, 4])));
+```
+
+```output
+3
+-4
+[5,3]
+[-6,9]
+```
+
+```notes
+5 = "Quem aparece três vezes soma 0 ou 3 na coluna; o único soma 0 ou 1."
+6 = "O bit 31 é o sinal do resultado de 32 bits, por isso os negativos saem certos."
+14 = "O truque do cap. 2: um bit em que x e y discordam. Pares iguais caem sempre no mesmo grupo."
 ```
 
 ```go name=variacoes.go

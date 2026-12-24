@@ -129,6 +129,39 @@ n=4: 16 = 2^4
 10 = "Undo: the path goes back to what it was, ready for the next choice."
 ```
 
+```typescript name=subsets.ts
+function subsets(nums: number[]): number[][] {
+  const out: number[][] = [];
+  const path: number[] = [];
+  function walk(start: number): void {
+    out.push([...path]); // copy
+    for (let i = start; i < nums.length; i++) {
+      path.push(nums[i]); // choose
+      walk(i + 1);        // explore
+      path.pop();         // undo
+    }
+  }
+  walk(0);
+  return out;
+}
+
+console.log(JSON.stringify(subsets([1, 2, 3])));
+console.log(`n=4: ${subsets([1, 2, 3, 4]).length} = 2^4`);
+```
+
+```output
+[[],[1],[1,2],[1,2,3],[1,3],[2],[2,3],[3]]
+n=4: 16 = 2^4
+```
+
+```notes
+1 = "The type annotations are for the type checker: Node erases them before running."
+5 = "Copy: the path keeps changing, and storing the array itself would leave them all equal."
+7 = "Choose: the element enters the path."
+8 = "Explore: i + 1 only looks ahead."
+9 = "Undo: the path goes back to what it was, ready for the next choice."
+```
+
 ```go name=subsets.go
 package main
 
@@ -333,6 +366,53 @@ calls: 17 with break, 47 without
 20 = "reuse: i keeps the candidate. Without reuse: i + 1, each enters once."
 ```
 
+```typescript name=combinations.ts
+function combinationSum(nums: number[], target: number,
+  reuse: boolean, prune = true) {
+  const a = nums.toSorted((x, y) => x - y);
+  const out: number[][] = [];
+  const path: number[] = [];
+  let calls = 0;
+  function walk(start: number, remaining: number): void {
+    calls++;
+    if (remaining < 0) return;
+    if (remaining === 0) {
+      out.push([...path]);
+      return;
+    }
+    for (let i = start; i < a.length; i++) {
+      if (prune && a[i] > remaining) break;
+      if (!reuse && i > start && a[i] === a[i - 1]) continue;
+      path.push(a[i]);
+      walk(reuse ? i : i + 1, remaining - a[i]);
+      path.pop();
+    }
+  }
+  walk(0, target);
+  return { out, calls };
+}
+
+console.log(JSON.stringify(combinationSum([2, 3, 6, 7], 7, true).out));
+const c = [10, 1, 2, 7, 6, 1, 5];
+const withBreak = combinationSum(c, 8, false);
+console.log(JSON.stringify(withBreak.out));
+const without = combinationSum(c, 8, false, false);
+console.log(`calls: ${withBreak.calls} with break, ${without.calls} without`);
+```
+
+```output
+[[2,2,3],[7]]
+[[1,1,6],[1,2,5],[1,7],[2,6]]
+calls: 17 with break, 47 without
+```
+
+```notes
+3 = "`toSorted` returns a new array: the input of the caller stays as it was."
+15 = "Sorted: the rest is even bigger."
+16 = "Only skips equals at the same level: i > start."
+18 = "reuse: i keeps the candidate. Without reuse: i + 1, each enters once."
+```
+
 ```go name=combinations.go
 package main
 
@@ -504,6 +584,47 @@ n=8: 92 solutions, 2057 nodes
 8 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
 11 = "Prune: attacked square, it doesn't even go down."
 13 = "Undo for free: `|` builds a new int, so this level keeps its values."
+```
+
+```typescript name=queens.ts
+// returns [solutions, nodes visited]
+function place(n: number, row: number, cols: number,
+  d1: number, d2: number): [number, number] {
+  if (row === n) return [1, 1];
+  let total = 0;
+  let nodes = 1;
+  for (let c = 0; c < n; c++) {
+    const col = 1 << c;
+    const dg1 = 1 << (row + c);
+    const dg2 = 1 << (row - c + n - 1);
+    if ((cols & col) | (d1 & dg1) | (d2 & dg2)) continue;
+    const [found, seen] = place(n, row + 1,
+      cols | col, d1 | dg1, d2 | dg2);
+    total += found;
+    nodes += seen;
+  }
+  return [total, nodes];
+}
+
+for (let n = 4; n <= 8; n++) {
+  const [solutions, nodes] = place(n, 0, 0, 0, 0);
+  console.log(`n=${n}: ${solutions} solutions, ${nodes} nodes`);
+}
+```
+
+```output
+n=4: 2 solutions, 17 nodes
+n=5: 10 solutions, 54 nodes
+n=6: 4 solutions, 153 nodes
+n=7: 40 solutions, 552 nodes
+n=8: 92 solutions, 2057 nodes
+```
+
+```notes
+2 = "The state travels in the parameters: numbers only, no board."
+9 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
+11 = "Prune: attacked square, it doesn't even go down."
+13 = "Undo for free: `|` produces a new number, so this level keeps its values."
 ```
 
 ```go name=queens.go
@@ -683,6 +804,45 @@ ABCB=False
 24 = "A `str` can't be changed: each row becomes a list of letters."
 ```
 
+```typescript name=word-in-grid.ts
+function exists(grid: string[][], word: string): boolean {
+  const rows = grid.length;
+  const cols = grid[0].length;
+
+  function dfs(r: number, c: number, k: number): boolean {
+    if (k === word.length) return true;
+    if (r < 0 || c < 0 || r >= rows || c >= cols) return false;
+    if (grid[r][c] !== word[k]) return false;
+    const letter = grid[r][c];
+    grid[r][c] = "#";
+    const found = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .some(([dr, dc]) => dfs(r + dr, c + dc, k + 1));
+    grid[r][c] = letter;
+    return found;
+  }
+
+  return grid.some((row, r) => row.some((_, c) => dfs(r, c, 0)));
+}
+
+const board = ["ABCE", "SFCS", "ADEE"].map((row) => [...row]);
+for (const w of ["ABCCED", "SEE", "ABCB"]) {
+  console.log(`${w}=${exists(board, w)}`);
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+10 = "Mark: the square is on the path. The grid stays changed during the search and is restored on the way back."
+12 = "`some` stops at the first neighbor that returns true."
+13 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
+20 = "A string can't be changed: each row is spread into an array of letters."
+```
+
 ```go name=word_in_grid.go
 package main
 
@@ -840,6 +1000,40 @@ print(totals_outside(c, 7))
 ```notes
 3 = "Candidates outside: each multiset once."
 11 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
+```
+
+```typescript name=counting.ts
+function candidatesOutside(cand: number[], target: number): number {
+  const ways = new Array<number>(target + 1).fill(0);
+  ways[0] = 1;
+  for (const x of cand) {
+    for (let t = x; t <= target; t++) ways[t] += ways[t - x];
+  }
+  return ways[target];
+}
+
+function totalsOutside(cand: number[], target: number): number {
+  const ways = new Array<number>(target + 1).fill(0);
+  ways[0] = 1;
+  for (let t = 1; t <= target; t++) {
+    for (const x of cand) if (x <= t) ways[t] += ways[t - x];
+  }
+  return ways[target];
+}
+
+const c = [2, 3, 6, 7];
+console.log(candidatesOutside(c, 7));
+console.log(totalsOutside(c, 7));
+```
+
+```output
+2
+4
+```
+
+```notes
+4 = "Candidates outside: each multiset once."
+14 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
 ```
 
 ```go name=counting.go
