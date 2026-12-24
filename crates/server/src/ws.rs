@@ -2,8 +2,8 @@
 //! connection joins a plaza, passes the guest's moves, doors, seats and
 //! gestures to the room after the rate limit, checks and stores chat
 //! messages before the room broadcasts them (ADR 025), applies mutes and
-//! blocks and stores reports (ADR 027), sends an account its progress
-//! after each `Welcome` (ADR 031), runs the player's study session
+//! blocks and stores reports (ADR 027), also those of a question (ADR
+//! 050), sends an account its progress after each `Welcome` (ADR 031), runs the player's study session
 //! (ADR 030) and an account's spaced reviews, signs a guest's finished
 //! chapters and reads its receipts back (ADR 031), runs the player's solo
 //! boss fight (ADR 033), judges where the player may sail and whether an
@@ -22,13 +22,14 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
-use lambdaria_shared::moderation::ReportCategory;
+use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
     ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt,
-    ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
+    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId,
+    QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg,
+    SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -41,6 +42,7 @@ use crate::auth::{self, AuthError};
 use crate::chat::Stored;
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
+use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
 use crate::receipt::{self, KeyStore};
 use crate::room::{Command, DoorRefused};
@@ -581,6 +583,8 @@ struct Study {
     /// The boss fight going on, if any (ADR 033). Starting a chapter or a
     /// review ends it, and starting a fight ends the chapter.
     fight: Option<boss::Fight>,
+    /// The questions answered here that the player may report (ADR 050).
+    judged: Judged,
     /// A guest's progress on this connection: what its valid receipts
     /// (`GuestProgress`) and the chapters it finished here say. Empty and
     /// unused for an account, whose progress is `Session::progress`.
@@ -589,6 +593,24 @@ struct Study {
     keys: Arc<KeyStore>,
     limit: RateLimit,
     counts: StudyCounts,
+}
+
+impl Study {
+    /// Keeps the question the server just judged an answer to, so that the
+    /// player may report it. It is written down now, not when the report
+    /// comes: by then the chapter may be over, or their track another one.
+    fn remember(&mut self, served: Option<study::Served>) {
+        let catalog = self.catalog.as_ref();
+        let quiz_digest = catalog.and_then(|catalog| catalog.quiz_digest());
+        // Book ch. 6 (`if let`): a version of the content with questions
+        // always has a digest, so nothing is lost here.
+        if let (Some(served), Some(quiz_digest)) = (served, quiz_digest) {
+            self.judged.record(JudgedQuestion {
+                served,
+                quiz_digest: quiz_digest.to_string(),
+            });
+        }
+    }
 }
 
 /// A study message, once decoded.
@@ -1080,6 +1102,14 @@ enum Request {
         details: Option<String>,
         also_mute: bool,
     },
+    /// A report of a question (ADR 050).
+    ReportQuestion {
+        place: QuestionPlace,
+        source: String,
+        question: QuestionId,
+        category: QuestionCategory,
+        text: Option<String>,
+    },
 }
 
 /// Runs one client session until it disconnects or must be closed.
@@ -1221,6 +1251,7 @@ async fn handle(
             track: player_track,
             current: None,
             fight: None,
+            judged: Judged::default(),
             guest_progress: Progress::default(),
             keys,
             limit: RateLimit::with_burst(
@@ -1421,6 +1452,22 @@ impl Session {
                 },
                 false,
             ),
+            Ok(ClientMsg::ReportQuestion {
+                place,
+                source,
+                question,
+                category,
+                text,
+            }) => (
+                Request::ReportQuestion {
+                    place,
+                    source,
+                    question,
+                    category,
+                    text,
+                },
+                false,
+            ),
             // Study messages have their own limit and answers.
             Ok(ClientMsg::StartChapter { master, chapter }) => {
                 return self.on_study(StudyRequest::Start { master, chapter }).await;
@@ -1500,6 +1547,17 @@ impl Session {
             } => {
                 return self
                     .on_report(id, msg, category, details.as_deref(), also_mute)
+                    .await;
+            }
+            Request::ReportQuestion {
+                place,
+                source,
+                question,
+                category,
+                text,
+            } => {
+                return self
+                    .on_question_report(place, &source, &question, category, text.as_deref())
                     .await;
             }
         }
@@ -1752,6 +1810,63 @@ impl Session {
 
     async fn refuse_report(&mut self, reason: ChatRefusal) -> Next {
         self.send(&ServerMsg::ChatRefused { reason }).await
+    }
+
+    /// A report of a question the player answered on this connection (ADR
+    /// 050). Always answers: `QuestionReported` once stored, or
+    /// `QuestionReportRefused` with the reason. The text, the category and
+    /// the question are never logged.
+    async fn on_question_report(
+        &mut self,
+        place: QuestionPlace,
+        source: &str,
+        question: &QuestionId,
+        category: QuestionCategory,
+        text: Option<&str>,
+    ) -> Next {
+        let stored = self
+            .store_question_report(place, source, question, category, text)
+            .await;
+        // Book ch. 9 (`Result`): the refusals all leave through one `Err`,
+        // so none of them can be left without an answer.
+        self.send(&match stored {
+            Ok(()) => ServerMsg::QuestionReported,
+            Err(reason) => ServerMsg::QuestionReportRefused { reason },
+        })
+        .await
+    }
+
+    // `&mut self` changes nothing here. The future of a `&self` could only
+    // move between threads if a socket could be shared by them, and it
+    // cannot (Book ch. 16, `Send` and `Sync`); a `&mut self` is never shared.
+    async fn store_question_report(
+        &mut self,
+        place: QuestionPlace,
+        source: &str,
+        question: &QuestionId,
+        category: QuestionCategory,
+        text: Option<&str>,
+    ) -> Result<(), QuestionReportRefusal> {
+        let writer = self.chat.writer.as_ref();
+        let writer = writer.ok_or(QuestionReportRefusal::Guest)?;
+        let details = clean_details(text).ok_or(QuestionReportRefusal::TooLong)?;
+        // What the client says only finds the entry; the entry is stored.
+        let judged = self.study.judged.find(place, source, question);
+        let judged = judged.ok_or(QuestionReportRefusal::NotAnswered)?;
+        let (pool, account) = (&writer.pool, writer.account);
+        questions::report(pool, account, judged, category, details.as_ref())
+            .await
+            .map_err(|error| match error {
+                QuestionReportError::AlreadyOpen => QuestionReportRefusal::AlreadyOpen,
+                QuestionReportError::OverLimit { retry_after_secs } => {
+                    QuestionReportRefusal::SlowDown { retry_after_secs }
+                }
+                // The error names the failure only.
+                QuestionReportError::Db(_) => {
+                    tracing::error!("{error}");
+                    QuestionReportRefusal::Failed
+                }
+            })
     }
 
     /// Reads the account's stored mutes and blocks again, after a change. If
@@ -2044,7 +2159,14 @@ impl Session {
                 .with_session(|session| session.next_question())
                 .map(|msg| vec![msg]),
             StudyRequest::AnswerQuestion(question, pick) => {
-                self.with_session(|session| session.answer_question(&question, pick))
+                let judged = self.with_session(|session| session.answer_question(&question, pick));
+                // Before the answers go: a review may be over with them.
+                if judged.is_ok() {
+                    let current = self.study.current.as_ref();
+                    let served = current.and_then(study::Session::served);
+                    self.study.remember(served);
+                }
+                judged
             }
         };
         match answer {
@@ -2517,6 +2639,7 @@ impl Session {
             Ok(answered) => answered,
             Err(reason) => return self.refuse_boss(reason).await,
         };
+        self.study.remember(answered.question);
         if let Next::Close = self.send(&answered.result).await {
             return Next::Close;
         }
@@ -2901,6 +3024,7 @@ mod tests {
                 track: None,
                 current: None,
                 fight: None,
+                judged: Judged::default(),
                 guest_progress: Progress::default(),
                 keys: Arc::new(KeyStore::new(None)),
                 limit: RateLimit::with_burst(
@@ -5003,6 +5127,30 @@ mod tests {
         assert_eq!(count_of(&pool, "reports").await, 0);
         safety::report(&pool, &new).await.unwrap();
         assert_eq!(count_of(&pool, "reports").await, 1);
+    }
+
+    /// The answer says that it failed, never that it is stored, and nothing
+    /// is: a retry goes through.
+    #[sqlx::test]
+    async fn a_question_report_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        let judged = JudgedQuestion {
+            served: study::Served {
+                place: QuestionPlace::Chapter,
+                source: "round-trip-time".to_string(),
+                question: QuestionId::new("c1-q1").unwrap(),
+                variant: None,
+                lang: Lang::Pt,
+            },
+            quiz_digest: "d".to_string(),
+        };
+        let report = async |pool: &PgPool| {
+            questions::report(pool, account, &judged, QuestionCategory::Typo, None).await
+        };
+        stopped_by_a_lock(&pool, "question_reports", async |small| report(small).await).await;
+        assert_eq!(count_of(&pool, "question_reports").await, 0);
+        report(&pool).await.unwrap();
+        assert_eq!(count_of(&pool, "question_reports").await, 1);
     }
 
     /// The first load of the receipts key. Those who wait for the load of

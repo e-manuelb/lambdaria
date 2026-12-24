@@ -24,6 +24,8 @@ use super::ContentState;
 #[derive(Debug)]
 pub struct Catalog {
     version: i64,
+    /// Names the questions of this version; `None` without the quiz.
+    quiz_digest: Option<String>,
     outlines: HashMap<Lang, Bytes>,
     /// The outline parsed, for the progress rules (study sessions, M3
     /// Task 10). Its structure is the same in every language; the
@@ -49,6 +51,12 @@ impl Catalog {
     /// The id of the version in `content_versions`.
     pub fn version(&self) -> i64 {
         self.version
+    }
+
+    /// The SHA-256 of the questions, in hex, as in `content_versions`;
+    /// `None` when the version has no quiz.
+    pub fn quiz_digest(&self) -> Option<&str> {
+        self.quiz_digest.as_deref()
     }
 
     /// `ok` with the assessment, `lessons-only` without it.
@@ -194,11 +202,11 @@ impl From<sqlx::Error> for LoadError {
 }
 
 async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
-    let active: Option<(i64, bool)> =
-        sqlx::query_as("SELECT id, has_quiz FROM content_versions WHERE active")
+    let active: Option<(i64, bool, Option<String>)> =
+        sqlx::query_as("SELECT id, has_quiz, quiz_digest FROM content_versions WHERE active")
             .fetch_optional(pool)
             .await?;
-    let Some((version, has_quiz)) = active else {
+    let Some((version, has_quiz, quiz_digest)) = active else {
         return Ok(None);
     };
 
@@ -290,6 +298,7 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
     };
     Ok(Some(Catalog {
         version,
+        quiz_digest,
         outlines,
         workshops,
         rules,

@@ -235,15 +235,20 @@ pub struct QuestionVariantItem {
 }
 
 impl QuestionItem {
+    /// The variant a player on `track` (`None` for a guest) gets, or `None`
+    /// when they get the question itself.
+    pub fn variant_for(&self, track: Option<Track>) -> Option<&QuestionVariantItem> {
+        // Book ch. 6 (`Option`) and ch. 13 (closures): `and_then` looks
+        // for a variant only when there is a track; a guest's `None` skips
+        // straight to the original.
+        track.and_then(|track| self.variants.iter().find(|v| v.track == track))
+    }
+
     /// The question a player on `track` gets (`None` for a guest): the
     /// track's variant under the same id, else the question itself. Either
     /// way the id and chapter stay, so progress and reviews do not change.
     pub fn for_track(&self, track: Option<Track>) -> QuestionItem {
-        // Book ch. 6 (`Option`) and ch. 13 (closures): `and_then` looks
-        // for a variant only when there is a track; a guest's `None` skips
-        // straight to the original.
-        let variant = track.and_then(|track| self.variants.iter().find(|v| v.track == track));
-        match variant {
+        match self.variant_for(track) {
             Some(variant) => QuestionItem {
                 id: self.id.clone(),
                 chapter: self.chapter,
@@ -375,6 +380,14 @@ impl MasterAssessment {
             .filter(|item| asked_in_version(Track::from_id(&item.tag), &variants, shown))
             .map(|item| item.for_track(track))
             .collect()
+    }
+
+    /// The track of the variant [`MasterAssessment::chapter_questions`]
+    /// gives for the question `id`, or `None` when it gives the original,
+    /// which it does also for a track the question has no variant for.
+    pub fn variant_track(&self, id: &QuestionId, track: Option<Track>) -> Option<Track> {
+        let item = self.questions.iter().find(|item| item.id == *id)?;
+        item.variant_for(track).map(|variant| variant.track)
     }
 }
 
