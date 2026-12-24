@@ -97,6 +97,91 @@ true
 
 {{quiz:c1-incident-1}}
 
+# Dinheiro não é Double {track=kotlin}
+
+- O Double guarda frações em base 2, então 0,1 vira dízima e 0.1 + 0.2 dá 0.30000000000000004.
+- Saldo em Long de centavos, taxa e conta do meio em BigDecimal criado de String.
+- No BigDecimal, == chama equals, que olha a escala (2.0 ≠ 2.00): comparo com compareTo, < ou >.
+
+## ideia.md
+
+```md
+# Dinheiro não é Double
+- **Double** guarda frações em base 2: 0,1 vira dízima, como 1/3 em decimal.
+- Saldo e lançamento: **Long** de centavos. É exato e cabe num BIGINT.
+- Taxa, juros e conta do meio: **BigDecimal**, criado de String: `"0.1".toBigDecimal()`.
+- BigDecimal aceita `+ - * /`. O `==` chama `equals`, que olha a escala também; `compareTo`, `<` e `>` olham só o valor.
+- BigDecimal é imutável: `total + x` sem atribuir não faz nada.
+```
+
+```notes
+2 = "A régua do double marca potências de 2. Um décimo não cai em marca nenhuma."
+3 = "A conta com `Long` dá a volta em silêncio no estouro. `Math.addExact` e `multiplyExact` lançam ArithmeticException."
+```
+
+```panel
+kind = "table"
+title = "Qual tipo, para quê"
+header = ["Tipo", "Use para"]
+rows = [
+  ["`Long` de centavos", "saldo, lançamento, valor de pagamento"],
+  ["`BigDecimal`", "taxa, juros, câmbio, conta do meio"],
+  ["`Double`", "nunca para valor; ok para métrica"],
+]
+```
+
+## dinheiro.kt
+
+```kotlin
+import java.math.BigDecimal
+
+fun main() {
+    println(0.1 + 0.2)
+    println(BigDecimal(0.1))
+    println(0.1.toBigDecimal())
+    println("0.1".toBigDecimal())
+
+    val a = "2.0".toBigDecimal()
+    val b = "2.00".toBigDecimal()
+    println(a == b)
+    println(a.compareTo(b) == 0)
+    println(setOf(a, b).size)
+
+    var total = a
+    total + b
+    println(total)
+    total += b
+    println(total)
+}
+```
+
+```output
+0.30000000000000004
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+0.1
+false
+true
+2
+2.0
+4.00
+```
+
+```notes
+5 = "O construtor de Double herda o erro: o 0.1 que já chegou torto da base 2 vira esses 55 dígitos."
+6 = "O `Double.toBigDecimal()` do Kotlin passa pelo texto do Double, por isso imprime 0.1. Ele não conserta uma soma que já desviou."
+13 = "Dois elementos: `2.0` e `2.00` têm hashes diferentes. O `sortedSetOf` usa compareTo e guardaria 1."
+16 = "O resultado é jogado fora, e o compilador avisa. `total += b` numa `var` guarda o objeto novo."
+```
+
+## armadilha.kt
+
+{{quiz:c1-trap-2}}
+
+## incidente-fechamento.log
+
+{{quiz:c1-incident-2}}
+
 # Arredondar uma vez, com a regra do contrato
 
 - Toda conta que cria casas pede escala e modo explícitos: divide sem escala numa dízima lança ArithmeticException.
@@ -181,6 +266,89 @@ Non-terminating decimal expansion
 ## incidente-parcelas.log
 
 {{quiz:c2-incident-1}}
+
+# Arredondar uma vez, com a regra do contrato {track=kotlin}
+
+- Toda conta que cria casas pede escala e modo: divide sem eles numa dízima lança ArithmeticException.
+- O / do Kotlin no BigDecimal arredonda com HALF_EVEN e mantém a escala do lado esquerdo: prático, e fácil de perder casas.
+- HALF_UP acumula viés numa soma. O modo vem do contrato ou do regulador, e arredondo uma vez, no fim.
+
+## ideia.md
+
+```md
+# Uma casa nova pede escala e modo
+- Divisão, taxa, juros e câmbio criam casas: saiba sempre a **escala** e o **modo**.
+- **HALF_UP** sobe todo empate e cria viés. **HALF_EVEN**, o do banqueiro, leva o empate ao par: 2,345 vira 2,34 e 2,355 vira 2,36.
+- `a / b` é `a.divide(b, RoundingMode.HALF_EVEN)`: o resultado tem a **escala de `a`**.
+- O modo vem do **contrato** ou do regulador. Eu o deixo explícito, num lugar só, com teste.
+- Arredonde **uma vez, no fim**: arredondar a cada passo faz o erro render.
+```
+
+```notes
+2 = "`UNNECESSARY` lança exceção se precisar arredondar: bom para validar entrada."
+3 = "`DOWN` trunca rumo a zero. `FLOOR` desce mesmo nos negativos: -2.345 vira -2.35."
+```
+
+```panel
+kind = "bars"
+title = "Somando 10.000 valores com meio centavo"
+caption = "Soma exata: 500.000,00. A cantina que sobe todo meio centavo ganha em cada troco."
+unit = "R$"
+items = [
+  { label = "HALF_UP", value = 50.0, color = "erro", text = "+50.00" },
+  { label = "HALF_EVEN", value = 0.0, color = "ok", text = "+0.00" },
+]
+```
+
+## arredondar.kt
+
+```kotlin
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.math.RoundingMode.*
+
+fun r(v: String, modo: RoundingMode) =
+    v.toBigDecimal().setScale(2, modo)
+
+fun main() {
+    for (v in listOf("2.345", "2.355", "-2.345")) {
+        println("$v UP=${r(v, HALF_UP)}" +
+            " EVEN=${r(v, HALF_EVEN)}" +
+            " DOWN=${r(v, DOWN)}" +
+            " FLOOR=${r(v, FLOOR)}")
+    }
+    val dez = "10".toBigDecimal()
+    val tres = "3".toBigDecimal()
+    try {
+        dez.divide(tres)
+    } catch (e: ArithmeticException) {
+        println(e.message?.substringBefore(";"))
+    }
+    println(dez.divide(tres, 2, HALF_EVEN))
+    println(dez / tres)
+    println("10.00".toBigDecimal() / tres)
+}
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+Non-terminating decimal expansion
+3.33
+3
+3.33
+```
+
+```notes
+13 = "DOWN e FLOOR só se separam nos negativos: -2.345 dá -2.34 com DOWN e -2.35 com FLOOR."
+18 = "Sem escala, 10/3 não termina e lança exceção."
+23 = "O operador mantém a escala do lado esquerdo: `10` tem escala 0, então 10 / 3 dá 3."
+```
+
+## incidente-taxa.log
+
+{{quiz:c2-incident-2}}
 
 # O centavo que sobra
 
@@ -291,6 +459,67 @@ public class Rateio {
 ```notes
 18 = "Arrays.sort de objetos é estável: no empate de resto, vence o menor índice. É o desempate fixo."
 47 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
+```
+
+```kotlin name=rateio.kt
+import java.math.BigDecimal
+import kotlin.math.abs
+import kotlin.random.Random
+
+fun ratear(total: Long, pesos: List<Long>): LongArray {
+    val soma = pesos.sum()
+    val exato = pesos.map {
+        Math.multiplyExact(total, it)
+    }
+    val parte = LongArray(pesos.size) { exato[it] / soma }
+    val ordem = pesos.indices
+        .sortedByDescending { exato[it] % soma }
+    val sobra = (total - parte.sum()).toInt()
+    for (i in ordem.take(sobra)) parte[i]++
+    return parte
+}
+
+fun mostrar(a: LongArray) =
+    a.map { BigDecimal.valueOf(it, 2) }
+
+fun fecha(total: Long, pesos: List<Long>): Boolean {
+    val parte = ratear(total, pesos)
+    val soma = pesos.sum()
+    val perto = pesos.indices.all {
+        val ideal = 1.0 * total * pesos[it] / soma
+        abs(parte[it] - ideal) < 1
+    }
+    return perto && parte.sum() == total
+}
+
+fun main() {
+    println(mostrar(ratear(10_000, listOf(1L, 1, 1))))
+    println(mostrar(ratear(10_000, listOf(50L, 30, 20))))
+    println(mostrar(ratear(1_999, listOf(85L, 10, 5))))
+
+    val rnd = Random(3)
+    val ok = (1..100_000).all {
+        val total = rnd.nextLong(10_000_000)
+        val pesos = List(rnd.nextInt(1, 13)) {
+            rnd.nextLong(1, 1000)
+        }
+        fecha(total, pesos)
+    }
+    val res = if (ok) "ok" else "FALHOU"
+    println("100 mil rateios: $res")
+}
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100 mil rateios: ok
+```
+
+```notes
+12 = "`sortedByDescending` é estável: empate de resto vai para o menor índice. É o desempate fixo."
+37 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
 ```
 
 # Valor tem moeda, e a borda devolve o double
@@ -411,6 +640,125 @@ rows = [
 ]
 ```
 
+# Valor tem moeda, e a borda devolve o Double {track=kotlin}
+
+- Valor sem moeda é número solto: a data class Money recusa somar moedas diferentes.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): uso defaultFractionDigits, nunca × 100 fixo.
+- Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca FLOAT.
+
+## ideia.md
+
+```md
+# Valor tem moeda
+- **Money** = valor em unidade menor + moeda, juntos numa data class.
+- Cada moeda tem suas casas. Pergunte à moeda, nunca assuma 2.
+- Com `operator fun plus`, o `a + b` confere as moedas: o Money recusa misturar.
+- Casas demais também: 10,005 em EUR é recusado.
+```
+
+```panel
+kind = "table"
+title = "Casas por moeda"
+header = ["Moeda", "Casas"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## moeda.kt
+
+```kotlin
+import java.math.BigDecimal
+import java.math.RoundingMode.UNNECESSARY
+import java.util.Currency
+
+data class Money(val centavos: Long, val moeda: Currency) {
+    operator fun plus(outro: Money): Money {
+        require(moeda == outro.moeda) {
+            "moedas diferentes"
+        }
+        val soma = Math.addExact(centavos, outro.centavos)
+        return copy(centavos = soma)
+    }
+
+    override fun toString(): String {
+        val casas = moeda.defaultFractionDigits
+        return BigDecimal.valueOf(centavos, casas)
+            .toString() + " " + moeda.currencyCode
+    }
+
+    companion object {
+        fun de(valor: String, codigo: String): Money {
+            val moeda = Currency.getInstance(codigo)
+            val casas = moeda.defaultFractionDigits
+            val unidades = valor.toBigDecimal()
+                .setScale(casas, UNNECESSARY)
+                .movePointRight(casas)
+            return Money(unidades.longValueExact(), moeda)
+        }
+    }
+}
+
+fun tenta(rotulo: String, bloco: () -> Unit) {
+    try {
+        bloco()
+    } catch (e: RuntimeException) {
+        println("$rotulo: ${e.message}")
+    }
+}
+
+fun main() {
+    val iene = Money.de("1500", "JPY")
+    val dinar = Money.de("12.345", "KWD")
+    println("$iene · $dinar")
+    tenta("10.005 EUR") { Money.de("10.005", "EUR") }
+    tenta("EUR + BRL") {
+        Money.de("10", "EUR") + Money.de("10", "BRL")
+    }
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: Rounding necessary
+EUR + BRL: moedas diferentes
+```
+
+```notes
+25 = "UNNECESSARY recusa 10.005 em EUR: arredondar seria perder dinheiro em silêncio."
+27 = "O longValueExact estoura em vez de truncar."
+```
+
+## incidente-centavo.log
+
+{{quiz:c4-incident-2}}
+
+## bordas.md
+
+```md
+# Na borda, o Double volta
+- Na **API** (Application Programming Interface, Interface de Programação de Aplicações), o valor vai como inteiro na unidade menor mais a moeda: `{"amount": 1999, "currency": "BRL"}`.
+- Número **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) como `19.99` vira double no JavaScript e, sem configuração, também no Jackson.
+- Com **kotlinx.serialization**, declare a propriedade do DTO como `val amount: Long`. BigDecimal não tem serializer pronto: envie uma String ou escreva o seu.
+- No banco, `NUMERIC` ou `BIGINT` de centavos, com a moeda numa coluna ao lado. No **Exposed**, `decimal("amount", 19, 4)`.
+```
+
+```panel
+kind = "table"
+title = "Na borda"
+header = ["Camada", "Faça", "Nunca"]
+rows = [
+  ["JSON", "`amount` inteiro + `currency`, ou string", "número 19.99"],
+  ["DTO", "`Long`, ou `String` convertida em `BigDecimal`", "propriedade `Double`"],
+  ["Jackson", "`USE_BIG_DECIMAL_FOR_FLOATS`", "DTO com `Double`"],
+  ["Banco", "`NUMERIC(19,4)` ou `BIGINT` + moeda", "`FLOAT`"],
+  ["Exposed", "`decimal(\"amount\", 19, 4)`", "`double(\"amount\")`"],
+]
+```
+
 # Mais fundo: juros, planilha e câmbio
 
 - Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
@@ -473,3 +821,64 @@ escala sem MathContext: 235
 ## incidente-planilha.txt
 
 {{quiz:c5-incident-1}}
+
+# Mais fundo: juros, planilha e câmbio {track=kotlin}
+
+- Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
+- Diferença contra a planilha: compare a regra antes do código e uma amostra antes do total.
+- Câmbio é fato histórico: guardo taxa, fonte e momento, e nunca recalculo com a taxa de hoje.
+
+## juros.md
+
+```md
+# Juros: uma conta, um arredondamento
+- **Simples**: `principal * taxa * dias.toBigDecimal()`, e um `setScale` no fim.
+- **Compostos**: principal × (1 + taxa)^n. Arredondar a cada dia faz o erro render.
+- O `*` soma as escalas, e o `pow` sem limite cria casas sem fim. O **MathContext** fixa a precisão do meio: `DECIMAL128` dá 34 dígitos.
+- **Precisão** é o total de dígitos. **Escala** são as casas depois da vírgula, e só entra no resultado.
+- **Câmbio** é fato histórico: guarde origem, destino, taxa, fonte e hora.
+```
+
+```notes
+2 = "A taxa entra como String ou do banco como NUMERIC, nunca passando por double."
+6 = "O ledger lança as duas pontas, e a diferença vai para uma conta de ganho ou perda cambial."
+```
+
+## juros.kt
+
+```kotlin
+import java.math.BigDecimal
+import java.math.MathContext.DECIMAL128
+import java.math.RoundingMode.HALF_EVEN
+
+fun main() {
+    val principal = "1234.56".toBigDecimal()
+    val taxa = "0.00033".toBigDecimal() // ao dia
+    val dias = 47
+
+    val simples = (principal * taxa * dias.toBigDecimal())
+        .setScale(2, HALF_EVEN)
+    val fator = BigDecimal.ONE + taxa
+    val potencia = fator.pow(dias, DECIMAL128)
+    val composto = (principal * potencia - principal)
+        .setScale(2, HALF_EVEN)
+    println("simples:  $simples")
+    println("composto: $composto")
+    println("escala sem MathContext: " +
+        fator.pow(dias).scale())
+}
+```
+
+```output
+simples:  19.15
+composto: 19.29
+escala sem MathContext: 235
+```
+
+```notes
+11 = "O modo vem do contrato, não do engenheiro."
+```
+
+## incidente-relatorio.txt
+
+{{quiz:c5-incident-2}}

@@ -117,6 +117,55 @@ fees: -100
 41 = "Negative is credit: the company owes Ana, and the books close at zero."
 ```
 
+```kotlin name=ledger.kt
+// debit +, credit -, in cents
+data class Leg(val account: String, val cents: Long)
+
+val journal = mutableListOf<List<Leg>>()
+
+fun post(vararg legs: Leg) {
+    val sum = legs.sumOf { it.cents }
+    require(sum == 0L) { "unbalanced, sum $sum" }
+    journal.add(legs.toList()) // append only
+}
+
+fun balance(account: String): Long =
+    journal.flatten()
+        .filter { it.account == account }
+        .sumOf { it.cents }
+
+fun p(account: String, c: Long) = Leg(account, c)
+
+fun main() {
+    // Ana deposits; pix-7: 30.00 and fee 1.00
+    post(p("bank", 10_000), p("ana", -10_000))
+    post(p("ana", 3_100), p("bruno", -3_000),
+         p("fees", -100))
+    try {
+        post(p("bank", 500), p("fees", -400))
+    } catch (e: IllegalArgumentException) {
+        println("rejected: ${e.message}")
+    }
+    println("journal: ${journal.size}")
+    for (a in listOf("bank", "ana", "bruno", "fees"))
+        println("$a: ${balance(a)}")
+}
+```
+
+```output
+rejected: unbalanced, sum 100
+journal: 2
+bank: 10000
+ana: -6900
+bruno: -3000
+fees: -100
+```
+
+```notes
+22 = "Three legs, sum zero: 3,100 - 3,000 - 100."
+30 = "Negative is credit: the company owes Ana, and the books close at zero."
+```
+
 # Nothing gets erased
 
 - The journal only grows: a mistake is fixed with a reversal, a new entry with inverted legs.
@@ -225,6 +274,72 @@ check: projection diverged at bruno
 ```notes
 15 = "The same id with other content is a bug in the caller, not a retry."
 30 = "The seed of the nightly invariants job: recompute from the journal and compare."
+```
+
+```kotlin name=immutable_ledger.kt
+data class Leg(val account: String, val v: Long)
+
+val journal = mutableMapOf<String, List<Leg>>()
+val balances = mutableMapOf<String, Long>()
+
+fun post(id: String, vararg legs: Leg) {
+    val fresh = legs.toList()
+    val old = journal[id]
+    if (old != null) {
+        check(old == fresh) { "id $id with other content" }
+        return
+    }
+    journal[id] = fresh
+    for (l in fresh)
+        balances.merge(l.account, l.v, Long::plus)
+}
+
+fun reverse(id: String) {
+    val inverted = journal.getValue(id)
+        .map { it.copy(v = -it.v) }
+        .toTypedArray()
+    post("$id-reversal", *inverted)
+}
+
+fun verify(): String {
+    val calc = journal.values.flatten()
+        .groupBy { it.account }
+        .mapValues { (_, ls) -> ls.sumOf { it.v } }
+    val bad = calc.keys
+        .firstOrNull { calc[it] != balances[it] }
+    return if (bad == null) "ok"
+    else "projection diverged at $bad"
+}
+
+fun main() {
+    val pix = arrayOf(
+        Leg("ana", 3_100),
+        Leg("bruno", -3_000),
+        Leg("fees", -100))
+    post("pix-7", *pix)
+    post("pix-7", *pix)
+    println("journal: ${journal.size}")
+
+    post("fee-err", Leg("bruno", 200), Leg("fees", -200))
+    reverse("fee-err")
+    println("journal: ${journal.size}")
+    println("check: ${verify()}")
+
+    balances["bruno"] = -3_200 // support adjusts
+    println("check: ${verify()}")
+}
+```
+
+```output
+journal: 1
+journal: 3
+check: ok
+check: projection diverged at bruno
+```
+
+```notes
+10 = "The same id with other content is a bug in the caller, not a retry. `check` throws IllegalStateException."
+25 = "The seed of the nightly invariants job: recompute from the journal and compare."
 ```
 
 ## incidente-ajuste.log
@@ -366,6 +481,97 @@ pix-7 again: already existed, 1 entry
 49 = "The primary key rejects the repeated id. That holds across pods."
 ```
 
+```kotlin name=ledger_jdbc.kt
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.SQLException
+
+data class P(val account: String, val v: Long)
+
+const val MOVE =
+    "UPDATE balances SET cents = cents + ? " +
+    "WHERE account = ? " +
+    "AND (kind <> 'LIABILITY' OR cents + ? <= 0)"
+const val ENTRY = "INSERT INTO entries VALUES (?)"
+const val LEG = "INSERT INTO legs VALUES (?, ?, ?)"
+
+fun Connection.run(sql: String, vararg args: Any): Int =
+    prepareStatement(sql).use { st ->
+        args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
+        st.executeUpdate()
+    }
+
+fun Connection.count(tab: String, col: String, id: String) =
+    prepareStatement(
+        "SELECT count(*) FROM $tab WHERE $col = ?"
+    ).use { st ->
+        st.setString(1, id)
+        st.executeQuery().run { next(); getLong(1) }
+    }
+
+fun Connection.post(id: String, vararg legs: P): String =
+    try {
+        run(ENTRY, id)
+        for (p in legs) {
+            run(LEG, id, p.account, p.v)
+            val n = run(MOVE, p.v, p.account, p.v)
+            check(n == 1)
+        }
+        commit()
+        "$id: posted"
+    } catch (e: IllegalStateException) {
+        rollback()
+        val n = count("legs", "entry", id)
+        "$id: rejected, $n legs stored"
+    } catch (e: SQLException) {
+        rollback()
+        if (e.sqlState != "23505") throw e // duplicate key
+        val n = count("entries", "id", id)
+        "$id again: already existed, $n entry"
+    }
+
+fun main() {
+    val url = System.getenv("JDBC_DATABASE_URL")
+    DriverManager.getConnection(url).use { db ->
+        for (s in listOf(
+            "CREATE TEMP TABLE entries(id text PRIMARY KEY)",
+            "CREATE TEMP TABLE legs(entry text, " +
+                "account text, cents bigint)",
+            "CREATE TEMP TABLE balances(" +
+                "account text PRIMARY KEY, " +
+                "kind text, cents bigint)",
+            "INSERT INTO balances VALUES " +
+                "('bank', 'ASSET', 10000), " +
+                "('ana', 'LIABILITY', -10000), " +
+                "('bruno', 'LIABILITY', 0), " +
+                "('fees', 'REVENUE', 0)"
+        )) db.run(s)
+        db.autoCommit = false
+
+        val pix = arrayOf(
+            P("ana", 3_100), P("bruno", -3_000),
+            P("fees", -100))
+        println(db.post("pix-7", *pix))
+        println(db.post("withdrawal-9",
+            P("ana", 8_000), P("bank", -8_000)))
+        println(db.post("pix-7", *pix))
+    }
+}
+```
+
+```output
+pix-7: posted
+withdrawal-9: rejected, 0 legs stored
+pix-7 again: already existed, 1 entry
+```
+
+```notes
+10 = "Liability: debiting the wallet moves the raw balance up toward zero. Going past zero is a negative customer balance."
+34 = "Zero rows updated: the exception leads to `rollback`, and no leg stays stored."
+44 = "The primary key rejects the repeated id (PostgreSQL error 23505). That holds across pods."
+65 = "From here on, nothing is written until `commit`."
+```
+
 # Reconciliation: the ledger against the bank
 
 - Reconciling is matching the ledger with the bank statement and the acquirer report, by reference and amount, every day.
@@ -454,6 +660,50 @@ different amount: [fee-1 (ledger -50, bank -55)]
 ```notes
 18 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
 34 = "The bank moved money and the ledger doesn't know."
+```
+
+```kotlin name=reconciliation.kt
+data class Line(val ref: String, val cents: Long)
+
+fun main() {
+    val ledger = mapOf(
+        "dep-1" to 10_000L,
+        "fee-1" to -50L,
+        "dep-2" to 5_000L)
+    val statement = listOf(
+        Line("dep-1", 10_000),
+        Line("fee-1", -55),
+        Line("chargeback-9", -2_500))
+
+    val bank = statement.groupBy { it.ref }
+        .mapValues { (_, ls) -> ls.sumOf { it.cents } }
+
+    val (found, ledgerOnly) =
+        ledger.keys.partition { it in bank }
+    val (ok, differ) =
+        found.partition { bank[it] == ledger[it] }
+    val bankOnly = bank.keys - ledger.keys
+    val diff = differ.map {
+        "$it (ledger ${ledger[it]}, bank ${bank[it]})"
+    }
+
+    println("matched:          $ok")
+    println("only in ledger:   $ledgerOnly")
+    println("only in bank:     $bankOnly")
+    println("different amount: $diff")
+}
+```
+
+```output
+matched:          [dep-1]
+only in ledger:   [dep-2]
+only in bank:     [chargeback-9]
+different amount: [fee-1 (ledger -50, bank -55)]
+```
+
+```notes
+13 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
+20 = "The bank moved money and the ledger doesn't know."
 ```
 
 ## incidente-liquidacao.log
