@@ -55,9 +55,9 @@ defaults:
 
 # Caches: GitHub keeps 10 GB per repository, and a cache saved by a pull
 # request is visible to that pull request only. So the large ones (rust-cache,
-# the Go, Rust, Maven and LLVM folders) are saved by runs on main and only
-# restored by pull requests. A missing cache only makes a job slower: every
-# example still runs.
+# the Go, Rust, Maven, LLVM, uv and npm folders) are saved by runs on main and
+# only restored by pull requests. A missing cache only makes a job slower:
+# every example still runs.
 env:
   CARGO_TERM_COLOR: always
 

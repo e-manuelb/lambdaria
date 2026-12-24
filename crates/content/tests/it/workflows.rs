@@ -324,15 +324,13 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
     };
     let export = line_at(r#"export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod""#);
     let tidy = line_at("go mod tidy -diff");
-    assert!(
-        export < line_at("go mod verify") && export < tidy,
-        "{script}"
-    );
+    let verify = line_at("go mod verify");
+    assert!(export < verify && export < tidy, "{script}");
     // Nothing may `unset` the variable or point it elsewhere on the way, so
-    // the export is the only line before `tidy` that names it.
+    // the export is the only line naming it before the later of the two.
     let naming: Vec<_> = script
         .lines()
-        .take(tidy)
+        .take(tidy.max(verify))
         .filter(|line| line.contains("GOMODCACHE"))
         .collect();
     assert_eq!(naming.len(), 1, "{script}");
