@@ -2643,10 +2643,34 @@ fn php_other_spellings_of_a_package_name_are_rejected() {
             "claimed",
             "namespace Illuminate\\Container;\n\nnew Container();",
         ),
+        // A namespace that is the class's own name does not make it the file's.
+        (
+            "namespace-named-like-the-class",
+            "namespace Illuminate\\Container\\Container;\n\nnew \\Illuminate\\Container\\Container();",
+        ),
+        (
+            "braced-namespace-named-like-the-class",
+            "namespace illuminate\\container\\container {}\n\nnamespace {\nnew Illuminate\\Container\\Container();",
+        ),
+        // `?>` ends a statement, as `;` does.
+        (
+            "import-closed-by-a-tag",
+            "use Illuminate as I ?><?php\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "group-import-closed-by-a-tag",
+            "use Illuminate\\{Container as I} ?><?php\n\nnew I\\Container();",
+        ),
     ] {
         // The `require` comes last: a `namespace` must be the first statement.
+        // In the braced form it must be inside the braces, which are closed here.
+        let end = if name.starts_with("braced-") {
+            "}\n"
+        } else {
+            ""
+        };
         let code = format!(
-            "<?php\n\n{body}\nrequire __DIR__ . '/vendor/autoload.php';\necho 'loaded', PHP_EOL;\n"
+            "<?php\n\n{body}\nrequire __DIR__ . '/vendor/autoload.php';\necho 'loaded', PHP_EOL;\n{end}"
         );
         let mut example = php_example_with(PHP_BASICS, "hello.php", &code, "loaded");
         example.deps = vec!["log".to_string()];

@@ -981,13 +981,16 @@ These rules hold for every runner.
   Apache-2.0, so no `unsafe`). A process in a domain cannot read the
   environment or the memory of a process outside it, even as root. The
   ruleset takes no file access away. It also sets `no_new_privs`, so `sudo`
-  does not work in an example. The tool makes itself non-dumpable too, which
-  covers the moment between the start of the thread that enters the domain
-  and its restriction. It needs Linux 5.19 or newer with Landlock; without it
-  the run fails instead of running open. **This is not a sandbox:** the
-  example still runs as the same user, can read that user's files (a token a
-  CI step wrote to disk included), the command lines in `/proc/<pid>/cmdline`
-  and use the network. Other systems have no such wall.
+  does not work in an example. The tool is also marked non-dumpable: the
+  walled thread is part of the tool and shares its environment, so this
+  covers the moment between the program's start and the end of that thread.
+  It needs Linux 5.19 or newer with Landlock; without it the run fails
+  instead of running open. **This is not a sandbox:** the example still runs
+  as the same user, can read that user's files (a token a CI step wrote to
+  disk included), the command lines in `/proc/<pid>/cmdline` and use the
+  network. It can also ask a local process outside the domain (the Docker
+  daemon, `systemd-run`, the database server) to act or read for it. Other
+  systems have no such wall.
 - **Output limit.** A program may write up to 16 MiB to each of stdout and
   stderr. They go to files whose size is watched while it runs; past the
   limit its process group is killed and the verdict says so. The runner never

@@ -77,7 +77,8 @@ function scan(string $code, array $internal, array $installed): array
             $prefix = '';
             $name = '';
             $alias = null;
-            for ($i++; $i < $count && $text($i) !== ';'; $i++) {
+            // A closing tag ends a statement just as `;` does.
+            for ($i++; $i < $count && $text($i) !== ';' && !$tokens[$i]->is(T_CLOSE_TAG); $i++) {
                 $part = $tokens[$i];
                 if ($part->is([T_FUNCTION, T_CONST])) {
                     continue;
@@ -135,7 +136,7 @@ function scan(string $code, array $internal, array $installed): array
                         break;
                     }
                     $depth--;
-                } elseif ($part === ';' && $depth === 0) {
+                } elseif (($part === ';' && $depth === 0) || $tokens[$j]->is(T_CLOSE_TAG)) {
                     break;
                 }
                 $target .= $part;
@@ -147,12 +148,18 @@ function scan(string $code, array $internal, array $installed): array
         }
     }
 
+    $packaged = array_fill_keys(array_map('strtolower', $installed), true);
     $outside = array_values(array_unique(array_filter(
         $names,
-        function (string $name) use ($internal, $namespaces): bool {
+        function (string $name) use ($internal, $namespaces, $packaged): bool {
             // A name without a namespace is PHP's own or the file's.
             if (!str_contains($name, '\\') || isset($internal[strtolower($name)])) {
                 return false;
+            }
+            // An installed class stays a package's, even when the file has a
+            // namespace of the same name: PHP still loads it.
+            if (isset($packaged[strtolower($name)])) {
+                return true;
             }
             foreach ($namespaces as $namespace) {
                 if (stripos($name . '\\', $namespace . '\\') === 0) {
