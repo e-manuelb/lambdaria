@@ -673,6 +673,8 @@ cd /opt/lambdaria
 # After block C the data is in use again: loading the dump once more would
 # lose what was done since.
 [ ! -e restore.replayed ] || { echo 'STOP: block C already ran'; exit 1; }
+# Nor after a finished B: the game may have been opened on this data.
+[ ! -e restore.loaded ] || { echo 'STOP: block B already finished: paste C'; exit 1; }
 # Never drop without a whole dump that block A listed, and nothing changed.
 grep -q ' restore.sql.gz$' restore.ready || { echo 'STOP: restore.ready does not list restore.sql.gz'; exit 1; }
 sha256sum -c restore.ready || { echo 'STOP: a file above is marked FAILED, see the notes under D'; exit 1; }
@@ -690,7 +692,7 @@ if [ -n "$running" ]; then
   fi
   exit 1
 fi
-rm -f restore.loaded restore.gunzip-failed
+rm -f restore.gunzip-failed
 : > restore.started
 # 5. `--if-exists`: the block also works after it failed halfway.
 docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB"' </dev/null ||
@@ -766,6 +768,14 @@ echo 'D done'
   `cd /opt/lambdaria && mv -n restore.ready "restore-ready-$(date -u +%FT%H%M%S)"`,
   then paste A again, and rename the files that its STOPs name, until it says
   `A done` (the list can come up twice).
+- `STOP: block B already finished`, in a restore that was abandoned and the
+  game opened since: run
+  `cd /opt/lambdaria && docker compose stop server backup`, then paste C and D.
+  They keep the data that is there now and delete the listed accounts again
+  (without a list, C leaves the game closed: point 3 of "If the old database
+  does not open"). Only then start a new restore. If B had not finished
+  (`restore.started` without `restore.loaded`) and the game was opened since, a
+  person has to decide.
 - To give up before B: the block "Give up" below. It refuses once the volume
   block has replaced the volume (`restore.new-volume`): finish the restore.
 - `STOP: the database has a new volume`, but from an earlier restore that was
