@@ -314,10 +314,10 @@ Desconhecido PENDING 202 IN_PROGRESS
 kind = "table"
 title = "A exceção diz o desfecho"
 caption = "É a tabela de exceções por camada do Porto, agora com o dinheiro em jogo."
-header = ["Exceção do cliente HTTP", "Desfecho"]
+header = ["Falha no cliente HTTP", "Desfecho"]
 rows = [
-  ["`ConnectException`", "não enviado: libera a chave"],
-  ["`HttpTimeoutException` (leitura)", "desconhecido: PENDING"],
+  ["não conectou", "não enviado: libera a chave"],
+  ["timeout de leitura", "desconhecido: PENDING"],
   ["resposta 402 do PSP", "recusado: FAILED"],
 ]
 ```

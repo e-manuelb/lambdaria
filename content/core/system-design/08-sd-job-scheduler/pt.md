@@ -24,7 +24,7 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 
 - Dimensiono pelo pico, não pela média: 1,16 mil/s no dia, mas 8,3 mil/s na virada. A melhor decisão é desfazer o pico, espalhando o run_at.
 - A tabela é cadastro e fila; vários despachantes pegam lotes com FOR UPDATE SKIP LOCKED, sem esperar um pelo outro.
-- Para poucas tarefas periódicas, @Scheduled com ShedLock basta; milhões de jobs com hora própria pedem tabela e despachante.
+- Para poucas tarefas periódicas, um agendador no próprio app com lock compartilhado basta; milhões de jobs com hora própria pedem tabela e despachante.
 
 ## ideia.md
 
@@ -39,7 +39,7 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 
 ```notes
 3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
-5 = "Tabela e despachante se pagam com milhões de jobs de hora própria. Para poucas tarefas periódicas, o @Scheduled roda em cada pod: um lock compartilhado como o ShedLock escolhe um."
+5 = "Tabela e despachante se pagam com milhões de jobs de hora própria. Para poucas, o @Scheduled do Spring roda em cada pod: um lock compartilhado como o ShedLock escolhe um."
 6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
 ```
 
@@ -73,7 +73,7 @@ items = [
 - `QUEUED` não tem lease: no pico, o job espera minutos na fila.
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
-- Durante a execução, um **heartbeat** renova o lease. No `scheduleAtFixedRate`, uma exceção não tratada suprime em silêncio as execuções seguintes: use try/catch.
+- Durante a execução, um **heartbeat** renova o lease. No `scheduleAtFixedRate` do Java, uma exceção não tratada suprime em silêncio as execuções seguintes: use try/catch.
 ```
 
 ```notes
@@ -148,7 +148,7 @@ lease no claim: 0 vencem
 
 ```md
 # A proteção mora onde o efeito acontece
-- O dono pode estar vivo e não saber: pausa de **GC** (Garbage Collector, Coletor de Lixo) da **JVM** (Java Virtual Machine, Máquina Virtual Java), **VM** (Virtual Machine, Máquina Virtual) congelada, rede fora.
+- O dono pode estar vivo e não saber: pausa de **GC** (Garbage Collector, Coletor de Lixo), **VM** (Virtual Machine, Máquina Virtual) congelada, rede fora.
 - Checar o relógio antes de escrever não salva: a pausa cabe entre a checagem e a escrita.
 - O token na linha protege o banco: `where fencing_token = :meu`, e zero linhas é rollback.
 - A chave no PSP protege o que o rollback não desfaz. Como o vigia que cochila: a fechadura só aceita a chave de número mais alto.

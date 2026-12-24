@@ -38,7 +38,7 @@ desc = "O pagamento só anda para a frente, e repetir a mesma transição não f
 ```
 
 ```notes
-6 = "Atômico é INSERT numa tabela com chave única, putIfAbsent ou SET NX no Redis: só um consegue."
+6 = "Atômico é INSERT numa tabela com chave única, um put-if-absent atômico ou SET NX no Redis: só um consegue."
 ```
 
 ```panel

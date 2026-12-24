@@ -234,7 +234,7 @@ rows = [
 # Little says how many. Next: holding what?
 A request that holds a connection during an external HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) call sizes the pool by the partner latency, not the query latency.
 At 10x, in flight x10 (14 to 140 average, 70 to 700 worst case). Read replicas do not help: those connections run no query, they wait.
-Fix 1: short transaction only around the database, and `spring.jpa.open-in-view=false`.
+Fix 1: short transaction only around the database, and, in Spring, `spring.jpa.open-in-view=false`.
 Fix 2: timeout and bulkhead on the partner call.
 Fix 3, only then: a pooler (PgBouncer) or replicas, if reads grow.
 ```
