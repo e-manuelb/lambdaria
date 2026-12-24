@@ -30,6 +30,11 @@ track = "go"
 name = "salt_contra_tabela.go"
 command = "go run salt_contra_tabela.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "salt-contra-tabela.ts"
+command = "node salt-contra-tabela.ts"
+
 [[chapters.files]]
 name = "incidente-code-review.txt"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java Pbkdf2NaMao.java"
 track = "go"
 name = "pbkdf2_na_mao.go"
 command = "go run pbkdf2_na_mao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pbkdf2-na-mao.ts"
+command = "node pbkdf2-na-mao.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -86,6 +96,11 @@ track = "go"
 name = "cofre.go"
 command = "go run cofre.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cofre.ts"
+command = "node cofre.ts"
+
 [[chapters.files]]
 name = "SenhaConfig.java"
 role = "example"
@@ -97,6 +112,11 @@ deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.spring
 track = "go"
 name = "senha_config.go"
 command = "go run senha_config.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "senha-config.ts"
+command = "node senha-config.ts"
 
 [[chapters.files]]
 name = "incidente-migracao.txt"

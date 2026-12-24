@@ -383,6 +383,7 @@ steps = [
 
 ```panel
 kind = "text"
+track = "java"
 title = "Onde mora no Spring"
 lines = [
   "`@PostMapping`",

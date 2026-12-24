@@ -194,6 +194,49 @@ impostor:    false
 43 = "Isto é o CertificateVerify: prova a posse da chave privada."
 ```
 
+```typescript name=aperto.ts
+import {
+  diffieHellman, generateKeyPairSync, sign, verify,
+} from "node:crypto";
+import type { KeyObject } from "node:crypto";
+
+const par = () => generateKeyPairSync("x25519");
+
+const acordo = (meu: KeyObject, dele: KeyObject): Buffer =>
+  diffieHellman({ privateKey: meu, publicKey: dele });
+
+// ECDHE: um par novo para cada lado
+const cli = par();
+const srv = par();
+const sc = acordo(cli.privateKey, srv.publicKey);
+const ss = acordo(srv.privateKey, cli.publicKey);
+console.log(`segredos iguais? ${sc.equals(ss)}`
+  + ` (${sc.length} bytes)`);
+
+// o par fixo do certificado só assina
+const cert = generateKeyPairSync("ed25519");
+const conversa = Buffer.from("ClientHello|ServerHello|...");
+const ass = sign(null, conversa, cert.privateKey);
+
+const impostor = generateKeyPairSync("ed25519");
+console.log("certificado:",
+  verify(null, conversa, cert.publicKey, ass));
+console.log("impostor:   ",
+  verify(null, conversa, impostor.publicKey, ass));
+```
+
+```output
+segredos iguais? true (32 bytes)
+certificado: true
+impostor:    false
+```
+
+```notes
+12 = "Par novo por conexão = efêmero."
+14 = "Daqui sai a chave AES-GCM. Um bit trocado e o decifrar lança erro."
+22 = "Isto é o CertificateVerify: prova a posse da chave privada."
+```
+
 ## incidente-mitm.log
 
 {{quiz:c1-incident-1}}
@@ -352,6 +395,57 @@ dia 201:  vencido: api.loja.com.br
 ```notes
 18 = "O Verify do crypto/x509 faz isso: monta o caminho, de emissor em emissor, até uma raiz do truststore."
 32 = "No Go, o crypto/tls confere o nome contra o ServerName, que o cliente tira do endereço que disca."
+```
+
+```typescript name=linhagem.ts
+type Cert = {
+  nome: string;
+  emissor: string;
+  san: string[];
+  venceDia: number;
+};
+
+// o guarda só conhece a raiz (truststore)
+const truststore = new Set(["Raiz R4"]);
+
+function validar(enviada: Cert[],
+    host: string, hoje: number): string {
+  let { emissor } = enviada[0];
+  for (const c of enviada.slice(1))
+    if (c.nome === emissor) emissor = c.emissor;
+  if (!truststore.has(emissor))
+    return "PKIX: não chega a uma raiz";
+  for (const c of enviada)
+    if (hoje > c.venceDia) return `vencido: ${c.nome}`;
+  if (!enviada[0].san.includes(host))
+    return `nome fora do SAN: ${host}`;
+  return `ok, cadeia até ${emissor}`;
+}
+
+const h = "api.loja.com.br";
+const folha: Cert = {
+  nome: h, emissor: "WE1", san: [h], venceDia: 200,
+};
+const inter: Cert = {
+  nome: "WE1", emissor: "Raiz R4", san: [], venceDia: 900,
+};
+const tudo = [folha, inter];
+console.log("completa:", validar(tudo, h, 100));
+console.log("só folha:", validar([folha], h, 100));
+console.log("pelo IP: ", validar(tudo, "10.0.3.17", 100));
+console.log("dia 201: ", validar(tudo, h, 201));
+```
+
+```output
+completa: ok, cadeia até Raiz R4
+só folha: PKIX: não chega a uma raiz
+pelo IP:  nome fora do SAN: 10.0.3.17
+dia 201:  vencido: api.loja.com.br
+```
+
+```notes
+14 = "É isso que o PKIX faz: monta o caminho, de emissor em emissor, até uma raiz do truststore."
+20 = "O cliente TLS do Node confere o nome por padrão: não há o que ligar."
 ```
 
 ## incidente-parceiro.log

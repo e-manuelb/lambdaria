@@ -192,6 +192,48 @@ hmac: usr_eb82940084 (mesmo token)
 45 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
 ```
 
+```typescript name=pseudonimo.ts
+import { createHash, createHmac } from "node:crypto";
+
+const sha = (email: string): string =>
+  createHash("sha256").update(email).digest("hex").slice(0, 10);
+
+// mesmo e-mail, mesmo token; sem o segredo,
+// não se volta ao e-mail. Ainda é pessoal.
+const pseudonimo = (email: string, s: string): string =>
+  "usr_" + createHmac("sha256", s)
+    .update(email.toLowerCase())
+    .digest("hex").slice(0, 10);
+
+const conhecidos = ["bia@pix.com",
+  "ana@pix.com", "caio@pix.com"];
+const cofre = "segredo-no-cofre";
+
+const h = sha("ana@pix.com");
+for (const e of conhecidos)
+  if (sha(e) === h) console.log("sha256: reidentificou", e);
+
+const t = pseudonimo("ana@pix.com", cofre);
+const achou = conhecidos.find(
+  (e) => pseudonimo(e, "palpite") === t) ?? "nenhum";
+console.log("hmac sem segredo:", achou);
+const igual = pseudonimo("ANA@pix.com", cofre) === t
+  ? " (mesmo token)" : "";
+console.log("hmac: " + t + igual);
+```
+
+```output
+sha256: reidentificou ana@pix.com
+hmac sem segredo: nenhum
+hmac: usr_eb82940084 (mesmo token)
+```
+
+```notes
+17 = "Sem segredo, qualquer um que tenha uma lista de e-mails recalcula cada hash e acha a pessoa."
+21 = "HMAC reduz o risco, não tira do GDPR: o controlador tem o segredo e liga o token ao titular."
+22 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -363,6 +405,63 @@ pedido 2 segue: 55 reais, anon-42@invalid
 ```notes
 39 = "O prazo vem da política de retenção: 90 dias."
 47 = "Inativo há 2 anos vira anon-42@invalid; o pedido fica."
+```
+
+```typescript name=retencao.ts
+type Pedido = {
+  id: number; clienteId: number; valor: number;
+  endereco: string | null; telefone: string | null;
+  entrega: Date;
+};
+type Cliente = { id: number; email: string; ultimoAcesso: Date };
+
+const hoje = new Date("2026-11-12");
+const pedidos: Pedido[] = [
+  { id: 1, clienteId: 41, valor: 80, endereco: "Rua A, 10",
+    telefone: "1199-0001", entrega: new Date("2026-11-01") },
+  { id: 2, clienteId: 42, valor: 55, endereco: "Rua B, 20",
+    telefone: "1199-0002", entrega: new Date("2024-03-09") },
+];
+const clientes: Cliente[] = [
+  { id: 41, email: "ana@pix.com",
+    ultimoAcesso: new Date("2026-10-01") },
+  { id: 42, email: "bia@pix.com",
+    ultimoAcesso: new Date("2024-03-09") },
+];
+
+const noventaDias = new Date(hoje);
+noventaDias.setUTCDate(noventaDias.getUTCDate() - 90);
+const doisAnos = new Date(hoje);
+doisAnos.setUTCFullYear(doisAnos.getUTCFullYear() - 2);
+
+let enderecos = 0;
+let contas = 0;
+for (const p of pedidos) {
+  if (p.endereco !== null && p.entrega < noventaDias) {
+    p.endereco = null;
+    p.telefone = null;
+    enderecos++;
+  }
+}
+for (const c of clientes) {
+  if (c.ultimoAcesso < doisAnos) {
+    c.email = `anon-${c.id}@invalid`;
+    contas++;
+  }
+}
+console.log(`retenção: ${enderecos} endereço, ${contas} conta`);
+console.log(`pedido 2 segue: ${pedidos[1].valor} reais, `
+  + clientes[1].email);
+```
+
+```output
+retenção: 1 endereço, 1 conta
+pedido 2 segue: 55 reais, anon-42@invalid
+```
+
+```notes
+23 = "O prazo vem da política de retenção: 90 dias."
+38 = "Inativo há 2 anos vira anon-42@invalid; o pedido fica."
 ```
 
 ```panel
@@ -595,6 +694,62 @@ bytes no backup: 41
 57 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
 ```
 
+```typescript name=apagamento-com-chave.ts
+import {
+  createCipheriv, createDecipheriv, randomBytes,
+} from "node:crypto";
+
+// uma chave por titular; em produção, no KMS,
+// longe do banco e dos backups
+const chaves = new Map<string, Buffer>();
+
+type Cifrado = { iv: Buffer; dados: Buffer };
+
+function cifrar(id: string, texto: string): Cifrado {
+  let k = chaves.get(id);
+  if (!k) chaves.set(id, k = randomBytes(32));
+  const iv = randomBytes(12); // IV novo a cada cifra
+  const c = createCipheriv("aes-256-gcm", k, iv);
+  // o tag de 16 bytes vai no fim dos dados
+  const dados = Buffer.concat(
+    [c.update(texto), c.final(), c.getAuthTag()]);
+  return { iv, dados };
+}
+
+function decifrar(id: string, x: Cifrado): string {
+  const k = chaves.get(id);
+  if (!k) return "(ilegível: sem chave)";
+  const d = createDecipheriv("aes-256-gcm", k, x.iv,
+    { authTagLength: 16 });
+  d.setAuthTag(x.dados.subarray(-16));
+  return d.update(x.dados.subarray(0, -16), undefined, "utf8")
+    + d.final("utf8");
+}
+
+const banco = cifrar("cliente-42", "Ana Souza, 123.456.789-09");
+const backup = {
+  iv: Buffer.from(banco.iv), dados: Buffer.from(banco.dados),
+};
+console.log("antes, backup:", decifrar("cliente-42", backup));
+chaves.delete("cliente-42");
+console.log("depois, banco:", decifrar("cliente-42", banco));
+console.log("depois, backup:", decifrar("cliente-42", backup));
+console.log("bytes no backup:", backup.dados.length);
+```
+
+```output
+antes, backup: Ana Souza, 123.456.789-09
+depois, banco: (ilegível: sem chave)
+depois, backup: (ilegível: sem chave)
+bytes no backup: 41
+```
+
+```notes
+7 = "A chave do titular fica no KMS, separada do banco e dos backups."
+14 = "IV novo a cada cifra: o AES (Advanced Encryption Standard, Padrão de Criptografia Avançada) com GCM (Galois/Counter Mode, Modo Galois/Contador) exige."
+37 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
+```
+
 # Vazou: o relógio e a fronteira
 
 - Vazou com risco: aviso à autoridade em até 72 h corridas da ciência, fim de semana incluído.
@@ -744,6 +899,51 @@ titulares expostos: 3 [cli-12, cli-7, cli-9]
 9 = "Fusos embutidos: o LoadLocation sempre funciona."
 30 = "Atrasou? Notifica com os motivos."
 47 = "A contagem decide o risco e o aviso aos titulares."
+```
+
+```typescript name=prazo.ts
+function diasUteis(t: Temporal.ZonedDateTime,
+    n: number): Temporal.ZonedDateTime {
+  while (n > 0) {
+    t = t.add({ days: 1 });
+    if (t.dayOfWeek < 6) n--; // 6 é sábado, 7 é domingo
+  }
+  return t;
+}
+
+const hora = (t: Temporal.ZonedDateTime): string =>
+  t.toPlainDateTime().toString({ smallestUnit: "minute" });
+
+const ciencia = Temporal.ZonedDateTime.from(
+  "2026-11-13T22:00[Europe/Lisbon]");
+console.log("GDPR 72 h:", hora(ciencia.add({ hours: 72 })));
+console.log("ANPD 3 dias úteis:",
+  hora(diasUteis(ciencia, 3)));
+
+// IP externo e titular de cada GET no bucket
+const log = ["203.0.113.9 cli-7",
+  "10.0.0.5 cli-7", "203.0.113.9 cli-9",
+  "198.51.100.2 cli-7", "198.51.100.2 cli-12"];
+const titulares = new Set<string>();
+for (const l of log) {
+  const [ip, titular] = l.split(" ");
+  if (!ip.startsWith("10.")) titulares.add(titular);
+}
+const lista = [...titulares].sort();
+console.log(`titulares expostos: ${lista.length}`
+  + ` [${lista.join(", ")}]`);
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 dias úteis: 2026-11-18T22:00
+titulares expostos: 3 [cli-12, cli-7, cli-9]
+```
+
+```notes
+14 = "`Temporal` vem no Node 26, sem biblioteca; o fuso vai dentro do texto."
+15 = "Atrasou? Notifica com os motivos."
+28 = "A contagem decide o risco e o aviso aos titulares."
 ```
 
 # Mais fundo: o que o entrevistador cava

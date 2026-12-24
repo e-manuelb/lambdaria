@@ -44,6 +44,7 @@ desc = "A metric tag has only a few values (method, status, route); the order id
 
 ```panel
 kind = "table"
+track = "java"
 title = "The signals in Spring Boot 3"
 header = ["Signal", "Answers", "Cost", "Tool"]
 rows = [
@@ -152,7 +153,7 @@ orders without header:
 
 ```notes
 6 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
-19 = "The role of the MDC. An executor thread is born without it: see the JVM logs master."
+19 = "The role of the MDC (Mapped Diagnostic Context). An executor thread is born without it: see the JVM logs master."
 38 = "The classic bug: orders calls without the header, e.g. with a client created with new."
 ```
 
@@ -470,7 +471,7 @@ p99   1500 ms
 # Observation: a timer and a span at once
 - In Spring Boot 3, an **Observation** becomes a timer and a span. `lowCardinality` becomes a tag on the metric and on the span. `highCardinality` goes only to the span.
 - Micrometer Tracing bridges to **OpenTelemetry**, which exports over OTLP to a **Collector**. Switching to Jaeger, Tempo or Datadog doesn't touch the code.
-- traceId and spanId enter the MDC by themselves. With `logging.structured.format.console=ecs` (Boot 3.4+), the log comes out as JSON (JavaScript Object Notation) in the ECS (Elastic Common Schema) format, and the trace id becomes a field.
+- traceId and spanId enter the MDC (Mapped Diagnostic Context) by themselves. With `logging.structured.format.console=ecs` (Boot 3.4+), the log comes out as JSON (JavaScript Object Notation) in the ECS (Elastic Common Schema) format, and the trace id becomes a field.
 - Boot keeps **10%** of traces, decided at the start, without knowing whether it will error.
 ```
 
