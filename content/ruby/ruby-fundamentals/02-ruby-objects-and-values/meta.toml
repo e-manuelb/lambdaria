@@ -1,0 +1,128 @@
+id = "ruby-objects-and-values"
+order = 2
+techniques = ["only-nil-and-false-are-falsy", "safe-navigation-where-nil-is-valid", "exact-amounts-without-float"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#c9c2b8"
+shirt = "#2e6f6b"
+pants = "#3b2f2a"
+hat = "#d35f3c"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "classes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "ancestrais.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "verdade.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "apelido.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-alerta.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-desconto.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fatorial.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "contas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "iguais.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "chaves.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-pagamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preco.rb"
+role = "example"
+lang = "ruby"
+deps = ["bigdecimal"]
+
+[[chapters.files]]
+name = "comparar.rb"
+role = "example"
+lang = "ruby"
