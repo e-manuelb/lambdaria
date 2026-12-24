@@ -186,7 +186,10 @@ the owner and bob the player; ban and mute him from the panel as before.
   appeal" on an empty text says so and sends nothing; 501 characters turn the
   counter red (an emoji counts as one) and do not leave either. Write a text
   and send it: the ban screen is back with "Appeal sent on" and the date, and
-  the button is gone. Reload: the same.
+  the button is gone. Reload: the same. Ban him again, and lift it from the
+  history while he writes: within five minutes the form says that the sanction
+  is over and his text stays. "Cancel" enters the game. With the form empty or
+  closed, the game starts by itself.
 - [ ] **P34 Appeal a mute.** As bob, muted, open "See why" and press "Appeal".
   Escape goes back to the reason and a second Escape closes the window. Send
   it: the same window shows that it was sent. Mute him again, and lift it from
