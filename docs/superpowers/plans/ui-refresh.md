@@ -301,13 +301,13 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/render/topdown/{minimap,palette}.rs`, `src/scene.rs`, `src/app.rs` (the `Minimap` view), `styles/hud.css`, both `main.ftl`.
 
-- [ ] A view of about 31 × 24 tiles around the player (6 pixels per tile), in whole pixels. At the map's edge the view stops, and a small room is centred.
-- [ ] Drawn as a map: striped roofs, windows, doors, the plaza's chequered floor, fountain, benches, flowers, beach, waves, pier and boat. All of it comes from the map's tiles and objects, so every island works with no drawing of its own.
-- [ ] The still part is drawn once per map, time of day and biome, as today. Each frame copies only the visible piece and draws the dots.
-- [ ] You: an amber dot with a white edge. Others: teal. Masters, doors, bosses and the boat keep their marks, still told apart by shape as well as by colour.
-- [ ] At night the map darkens and the windows light up, following the same `is_night`.
-- [ ] Below the map: the place's name, a button to enlarge (it opens Task 9's view and stays hidden until then) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
-- [ ] Measure the time per frame before and after on the plaza and on an island. It does not grow by more than 0.5 ms on the Dev's machine, and both numbers go in the PR.
+- [x] A view of about 31 × 24 tiles around the player (6 pixels per tile), in whole pixels. At the map's edge the view stops, and a small room is centred.
+- [x] Drawn as a map: striped roofs, windows, doors, the plaza's chequered floor, fountain, benches, flowers, beach, waves, pier and boat. All of it comes from the map's tiles and objects, so every island works with no drawing of its own.
+- [x] The still part is drawn once per map, time of day and biome, as today. Each frame copies only the visible piece and draws the dots.
+- [x] You: an amber dot with a white edge. Others: teal. Masters, doors, bosses and the boat keep their marks, still told apart by shape as well as by colour.
+- [x] At night the map darkens and the windows light up, following the same `is_night`.
+- [x] Below the map: the place's name, a button to enlarge (it opens Task 9's view and stays hidden until then) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
+- [x] Measure the time per frame before and after on the plaza and on an island. It does not grow by more than 0.5 ms on the Dev's machine, and both numbers go in the PR.
 
 **Tests (host):** `view_follows_the_player`, `view_stops_at_the_edges`, `small_room_is_centred`, `whole_pixels_everywhere`, `every_map_draws`, and today's marker tests.
 
