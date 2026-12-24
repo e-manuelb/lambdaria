@@ -521,6 +521,27 @@ mod tests {
         assert!(!off.contains("ui-main") && !off.contains("ui-ico"), "{off}");
     }
 
+    /// The screens in the new look stand inside the page's `<main>`, which
+    /// gives the old one: what it sets, each of their roots sets again. A
+    /// `<main>` inside a screen (the legal pages) gets nothing from it.
+    #[test]
+    fn the_old_look_of_main_stops_at_the_page() {
+        let base = css::rules(&css::read("styles/base.css"));
+        for (file, root) in [("entry", ".entry"), ("legal", ".legal")] {
+            let screen = css::rules(&css::read(&format!("styles/{file}.css")));
+            for property in ["color", "font-variant-ligatures", "color-scheme"] {
+                assert_eq!(css::value(&base, "", "main", property), None);
+                assert!(css::value(&base, "", "body > main", property).is_some());
+                assert!(
+                    css::value(&screen, "", root, property).is_some(),
+                    "{root} {property}"
+                );
+            }
+            let font = css::value(&screen, "", root, "font").expect(root);
+            assert!(font.ends_with("var(--font-text)"), "{root}: {font}");
+        }
+    }
+
     #[test]
     fn me_response_routes_to_screen() {
         let signed_out = Ok(MeAnswer::SignedOut {
