@@ -333,7 +333,7 @@ title = "Com SQLAlchemy e aiokafka"
 items = [
   "`with session.begin():` segura a marca e a cobrança: as duas fazem commit juntas.",
   "`insert(...).on_conflict_do_nothing()`, de `sqlalchemy.dialects.postgresql`.",
-  "`rowcount` 0 quer dizer que já estava lá: pule a cobrança.",
+  "Com `.returning(Processed.id)`, `session.scalar(stmt)` é `None` se já estava lá: pule a cobrança.",
   "Com `enable_auto_commit=False`, chame `await consumer.commit()` só depois do bloco.",
 ]
 ```
@@ -366,6 +366,16 @@ items = [
 2 = "Por que não 2PC (two-phase commit, commit em duas fases)? O Kafka não participa dele, e o 2PC é lento e põe um coordenador como ponto único."
 3 = "O AFTER_COMMIT ainda perde o evento se o processo cair logo depois do COMMIT. O registro de publicações do Modulith é a mesma ideia da outbox."
 4 = "O `aggregate_id` vira a chave Kafka: os eventos do mesmo pedido ficam em ordem na partição."
+```
+
+```python name=ideia.md
+# Gravar e avisar: dual write e outbox
+- Salvar o pedido e publicar o evento são **duas escritas** sem transação comum. `with session.begin():` cobre o banco, não o Kafka.
+- **Dual write** falha nos dois sentidos: pedido sem evento ou evento fantasma de pedido desfeito.
+- **Outbox**: o evento entra numa tabela `outbox` **na mesma transação** do pedido.
+- Um **relay** separado lê as pendentes, publica, espera o ack e marca.
+- O relay lê por polling ou por **CDC** (Change Data Capture, Captura de Mudanças de Dados), que lê o **WAL** (Write-Ahead Log, Log de Escrita Antecipada).
+- O relay também cai entre publicar e marcar: é **at-least-once até o broker**. O consumidor do cap. 2 continua obrigatório.
 ```
 
 ```panel
@@ -552,6 +562,18 @@ print(f"   → consumidor aplicou {len(set(topico))} vez")
 
 ```notes
 3 = "No `application.yml`: `transaction-id-prefix: faturamento-tx-`, `isolation-level: read_committed` e `enable-auto-commit: false`."
+```
+
+```python name=ideia.md
+# Exactly-once: até onde o Kafka vai
+- **Produtor idempotente** (`enable_idempotence=True`; desligado por padrão no aiokafka): o broker descarta a repetição dos próprios retries.
+- **Transação** + `read_committed`: escrever nos tópicos e avançar o offset viram um commit só.
+- Isso é exactly-once **de Kafka para Kafka**: `async with producer.transaction():` mais `send_offsets_to_transaction`.
+- Banco, provedor e e-mail ficam fora. Para eles: at-least-once + idempotência (**effectively once**).
+```
+
+```notes
+3 = "No aiokafka: um `transactional_id` no produtor; `isolation_level=\"read_committed\"` e `enable_auto_commit=False` no consumidor. `exactly_once_v2` é o nome no Kafka Streams, uma biblioteca Java."
 ```
 
 ```panel

@@ -179,6 +179,20 @@ O RabbitMQ fala **AMQP** (Advanced Message Queuing Protocol, Protocolo Avançado
 4 = "mandatory=true devolve ao produtor; um alternate exchange recolhe. O returns do Spring está no Vale."
 ```
 
+```python name=ideia.md
+# O exchange roteia, o prefetch reparte
+O RabbitMQ fala **AMQP** (Advanced Message Queuing Protocol, Protocolo Avançado de Enfileiramento de Mensagens). É como nos Correios: balcão, triagem, malote.
+- O produtor publica num **exchange** com uma **routing key**. O exchange não guarda nada.
+- Os **bindings** ("a fila X quer tal chave") copiam a mensagem para cada fila que casar. Nenhuma casou: **descartada sem aviso**.
+- **direct**: chave igual. **topic**: padrão com `*` (uma palavra) e `#` (zero ou mais). **fanout**: todas as filas ligadas.
+- **Prefetch**: quantas mensagens sem ack um consumidor pode segurar. pika e aio-pika não têm limite até você chamar `basic_qos` ou `set_qos`.
+- Não perder: **quorum queue**, replicada com Raft (as filas espelhadas saíram no 4.0), e **publisher confirms** no produtor.
+```
+
+```notes
+4 = "mandatory=True devolve ao produtor; um alternate exchange recolhe."
+```
+
 ```panel
 kind = "table"
 title = "Topic exchange do laboratório 2"
@@ -483,6 +497,20 @@ lines = [
 - Cada partição tem um **líder** e seguidoras. As que estão em dia formam a **ISR** (In-Sync Replicas, Réplicas em Sincronia).
 - **acks=all**: o líder só confirma quando a ISR gravou. **min.insync.replicas** é o mínimo para aceitar a escrita.
 - Desde o Kafka 3.0, o produtor já vem com acks=all e **idempotência** ligada.
+- Processo morto para o **heartbeat** e sai em session.timeout.ms (45 s). Processo vivo e lento sai em **max.poll.interval.ms** (5 min entre dois poll()).
+- **Lag** = log end offset menos o offset que o grupo confirmou, por partição.
+```
+
+```notes
+4 = "Ela só deduplica os retries da mesma sessão do produtor. Exactly-once fica com a Dona Hildegarda."
+6 = "Lag em registros não diz o atraso em tempo: depende da vazão. O alarme é o lag que só cresce."
+```
+
+```python name=ideia.md
+# Não perder, não travar
+- Cada partição tem um **líder** e seguidoras. As que estão em dia formam a **ISR** (In-Sync Replicas, Réplicas em Sincronia).
+- **acks=all**: o líder só confirma quando a ISR gravou. **min.insync.replicas** é o mínimo para aceitar a escrita.
+- No aiokafka o produtor começa com acks=1 e sem idempotência (o cliente Java liga os dois): passe `enable_idempotence=True`.
 - Processo morto para o **heartbeat** e sai em session.timeout.ms (45 s). Processo vivo e lento sai em **max.poll.interval.ms** (5 min entre dois poll()).
 - **Lag** = log end offset menos o offset que o grupo confirmou, por partição.
 ```

@@ -18,6 +18,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Canais.java"
 role = "example"
@@ -110,6 +114,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-60s.log"
 role = "incident"
@@ -136,3 +144,7 @@ slot = "c5-incident-1"
 name = "seguranca.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "seguranca.md"

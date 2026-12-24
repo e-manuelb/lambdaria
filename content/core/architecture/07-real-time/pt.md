@@ -43,6 +43,20 @@ desc = "Conexão longa troca ping (: ping no SSE, ping/pong no WebSocket) em int
 3 = "No Spring é um `DeferredResult`: libera a thread do servlet até alguém chamar `setResult`."
 ```
 
+```python name=ideia.md
+# Quatro jeitos de saber da encomenda
+- **Short polling**: descer na portaria a cada meia hora. Em HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) comum.
+- **Long polling**: sentar na portaria até a encomenda chegar, e descer de novo.
+- **SSE** (Server-Sent Events, Eventos Enviados pelo Servidor): o interfone ligado; só o porteiro fala.
+- **WebSocket**: rádio de duas vias; os dois falam quando quiserem.
+**Regra prática**: o cliente só escuta, SSE. Os dois conversam o tempo todo, WebSocket. Muda pouco e pode atrasar, polling.
+```
+
+```notes
+2 = "Espera média de metade do intervalo: o evento cai em qualquer ponto entre duas perguntas. O intervalo inteiro é o pior caso."
+3 = "No FastAPI: `async def` com `asyncio.wait_for`; não segura thread."
+```
+
 ```panel
 kind = "table"
 title = "As quatro lado a lado"
@@ -282,14 +296,14 @@ data: entregue
 - O `EventSourceResponse` (de `fastapi.sse`) transforma um **gerador assíncrono** em `text/event-stream`: um `yield`, um evento.
 - `ServerSentEvent(data=obj)` manda JSON; `raw_data` manda a string exatamente como está.
 - Na reconexão, o EventSource manda **Last-Event-ID**, que chega como parâmetro `Header()`.
-- Eventos ao vivo: uma `asyncio.Queue` por conexão, registrada no começo e removida num **`finally`**.
-- O cliente sai: o gerador é **cancelado** no `await` em que está esperando.
+- Eventos ao vivo: uma `asyncio.Queue` por conexão, registrada no começo e retirada quando a conexão termina.
 - Espere com `await`: uma chamada bloqueante para o **event loop**, e todas as conexões juntas.
 ```
 
 ```notes
+2 = "Dentro de um gerador, `try`/`finally` funciona como em qualquer função."
 3 = "Sem `raw_data`, a string sai entre aspas: `data` é sempre serializado em JSON."
-7 = "Parado por 15 s, o FastAPI manda sozinho um comentário `: ping`."
+6 = "Parado por 15 s, o FastAPI manda sozinho um comentário `: ping`."
 ```
 
 ```panel
@@ -507,6 +521,20 @@ com canal: 5 de 5 receberam ['Ana', 'Davi', 'Bruno', 'Eva', 'Carla']
 4 = "Atrás de Nginx: `proxy_buffering off` ou o header `X-Accel-Buffering: no`, senão os eventos ficam presos."
 ```
 
+```python name=ideia.md
+# Cada conexão custa
+- Socket, memória e descritor de arquivo: dimensione por **conexões simultâneas**, não por req/s.
+- Com `async def`, o limite é memória e `ulimit -n`, não threads.
+- Proxy corta o ocioso: heartbeat abaixo dele. `: ping` no SSE, ping/pong no WebSocket.
+- Deploy derruba todos juntos: backoff exponencial com jitter, deploy gradual e limite de conexões novas por segundo.
+- HTTP/1.1: no máximo 6 conexões por domínio, e seis abas com SSE travam o site. O HTTP/2 multiplexa.
+```
+
+```notes
+3 = "Chamada bloqueante para o event loop: use `asyncio.to_thread`."
+4 = "Atrás de Nginx: `proxy_buffering off` ou o header `X-Accel-Buffering: no`, senão os eventos ficam presos."
+```
+
 ```panel
 kind = "bars"
 title = "Quem corta a conexão ociosa"
@@ -553,6 +581,20 @@ items = [
 ```notes
 3 = "O ticket vem de uma chamada autenticada e vale poucos segundos."
 4 = "O Spring aceita só a mesma origem por padrão; `setAllowedOriginPatterns` amplia."
+```
+
+```python name=seguranca.md
+# Autenticar e vigiar a conexão
+- O WebSocket do navegador não deixa mandar `Authorization` no handshake.
+- Caminhos: cookie de sessão, ticket curto de uso único na query, ou token na primeira mensagem (com STOMP, o quadro CONNECT), validado antes de qualquer outra coisa.
+- Com cookie, confira `Origin`: WebSocket não segue CORS (Cross-Origin Resource Sharing, Compartilhamento de Recursos entre Origens). O ataque é o cross-site WebSocket hijacking.
+- Token longo na query string acaba no log de acesso.
+- A conexão vive mais que o token: guarde a expiração por sessão e feche, ou peça token renovado. O mesmo registro fecha tudo no logout.
+```
+
+```notes
+3 = "O ticket vem de uma chamada autenticada e vale poucos segundos."
+4 = "O FastAPI não confere `Origin` no WebSocket, e o `CORSMiddleware` só cobre HTTP: compare `websocket.headers[\"origin\"]` antes do `accept()`."
 ```
 
 ```panel

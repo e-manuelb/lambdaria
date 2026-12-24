@@ -43,6 +43,20 @@ desc = "A long connection exchanges pings (: ping in SSE, ping/pong in WebSocket
 3 = "In Spring it is a `DeferredResult`: it frees the servlet thread until someone calls `setResult`."
 ```
 
+```python name=ideia.md
+# Four ways to know about your package
+- **Short polling**: going down to the front desk every half hour. Plain HTTP (Hypertext Transfer Protocol).
+- **Long polling**: sitting at the front desk until the package arrives, then going down again.
+- **SSE** (Server-Sent Events): the intercom left on; only the doorman talks.
+- **WebSocket**: a two-way radio; both talk whenever they want.
+**Rule of thumb**: the client only listens, SSE. Both talk all the time, WebSocket. It changes little and can be late, polling.
+```
+
+```notes
+2 = "Average wait is half the interval: the event lands anywhere between two questions. The full interval is the worst case."
+3 = "In FastAPI: `async def` with `asyncio.wait_for`; no thread held."
+```
+
 ```panel
 kind = "table"
 title = "The four side by side"
@@ -282,14 +296,14 @@ data: delivered
 - `EventSourceResponse` (from `fastapi.sse`) turns an **async generator** into `text/event-stream`: one `yield`, one event.
 - `ServerSentEvent(data=obj)` sends JSON; `raw_data` sends the string exactly as it is.
 - On reconnect, EventSource sends **Last-Event-ID**, which arrives as a `Header()` parameter.
-- Live events: one `asyncio.Queue` per connection, registered at the start and removed in a **`finally`**.
-- The client leaves: the generator is **cancelled** at the `await` where it waits.
+- Live events: one `asyncio.Queue` per connection, registered at the start and taken out when the connection ends.
 - Wait with `await`: a blocking call stops the **event loop**, and every connection with it.
 ```
 
 ```notes
+2 = "Inside a generator, `try`/`finally` works as in any function."
 3 = "Without `raw_data`, the string goes out quoted: `data` is always serialized to JSON."
-7 = "Idle for 15 s, FastAPI sends a `: ping` comment on its own."
+6 = "Idle for 15 s, FastAPI sends a `: ping` comment on its own."
 ```
 
 ```panel
@@ -507,6 +521,20 @@ with channel: 5 of 5 received ['Ana', 'Davi', 'Bruno', 'Eva', 'Carla']
 4 = "Behind Nginx: `proxy_buffering off` or the `X-Accel-Buffering: no` header, or the events get stuck."
 ```
 
+```python name=ideia.md
+# Each connection costs
+- Socket, memory and file descriptor: size by **simultaneous connections**, not by req/s.
+- With `async def`, the limit is memory and `ulimit -n`, not threads.
+- A proxy cuts the idle ones: heartbeat below it. `: ping` in SSE, ping/pong in WebSocket.
+- A deploy drops everyone together: exponential backoff with jitter, gradual deploy and a limit on new connections per second.
+- HTTP/1.1: at most 6 connections per domain, and six tabs with SSE freeze the site. HTTP/2 multiplexes.
+```
+
+```notes
+3 = "A blocking call stops the event loop: use `asyncio.to_thread`."
+4 = "Behind Nginx: `proxy_buffering off` or the `X-Accel-Buffering: no` header, or the events get stuck."
+```
+
 ```panel
 kind = "bars"
 title = "Who cuts the idle connection"
@@ -553,6 +581,20 @@ items = [
 ```notes
 3 = "The ticket comes from an authenticated call and is valid for a few seconds."
 4 = "Spring accepts only the same origin by default; `setAllowedOriginPatterns` widens it."
+```
+
+```python name=seguranca.md
+# Authenticating and watching the connection
+- The browser's WebSocket does not let you send `Authorization` in the handshake.
+- Ways: a session cookie, a short single-use ticket in the query, or a token in the first message (with STOMP, the CONNECT frame), validated before anything else.
+- With a cookie, check `Origin`: WebSocket does not follow CORS (Cross-Origin Resource Sharing). The attack is cross-site WebSocket hijacking.
+- A long token in the query string ends up in the access log.
+- The connection outlives the token: keep the expiry per session and close it, or ask for a renewed token. The same record closes everything on logout.
+```
+
+```notes
+3 = "The ticket comes from an authenticated call and is valid for a few seconds."
+4 = "FastAPI does not check `Origin` on a WebSocket, and `CORSMiddleware` only covers HTTP: compare `websocket.headers[\"origin\"]` before `accept()`."
 ```
 
 ```panel

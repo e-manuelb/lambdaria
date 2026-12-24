@@ -333,7 +333,7 @@ title = "With SQLAlchemy and aiokafka"
 items = [
   "`with session.begin():` holds the mark and the charge: both commit together.",
   "`insert(...).on_conflict_do_nothing()`, from `sqlalchemy.dialects.postgresql`.",
-  "`rowcount` 0 means it was already there: skip the charge.",
+  "With `.returning(Processed.id)`, `session.scalar(stmt)` is `None` if it was already there: skip the charge.",
   "With `enable_auto_commit=False`, call `await consumer.commit()` only after the block.",
 ]
 ```
@@ -366,6 +366,16 @@ items = [
 2 = "Why not 2PC (two-phase commit)? Kafka doesn't take part in it, and 2PC is slow and makes a coordinator a single point."
 3 = "AFTER_COMMIT still loses the event if the process crashes right after the COMMIT. Modulith's publication registry is the same idea as the outbox."
 4 = "The `aggregate_id` becomes the Kafka key: the events of the same order stay in order in the partition."
+```
+
+```python name=ideia.md
+# Write and notify: dual write and outbox
+- Saving the order and publishing the event are **two writes** with no shared transaction. `with session.begin():` covers the database, not Kafka.
+- **Dual write** fails both ways: an order with no event, or a phantom event for an undone order.
+- **Outbox**: the event goes into an `outbox` table **in the same transaction** as the order.
+- A separate **relay** reads the pending rows, publishes, waits for the ack and marks them.
+- The relay reads by polling or by **CDC** (Change Data Capture), which reads the **WAL** (Write-Ahead Log).
+- The relay also crashes between publishing and marking: **at-least-once up to the broker**. The consumer from ch. 2 is still required.
 ```
 
 ```panel
@@ -552,6 +562,18 @@ print(f"   → consumer applied {len(set(topic))} time")
 
 ```notes
 3 = "In `application.yml`: `transaction-id-prefix: billing-tx-`, `isolation-level: read_committed` and `enable-auto-commit: false`."
+```
+
+```python name=ideia.md
+# Exactly-once: how far Kafka goes
+- **Idempotent producer** (`enable_idempotence=True`; off by default in aiokafka): the broker discards the repeat from its own retries.
+- **Transaction** + `read_committed`: writing to topics and advancing the offset become a single commit.
+- That is exactly-once **from Kafka to Kafka**: `async with producer.transaction():` plus `send_offsets_to_transaction`.
+- Database, provider and email stay outside. For them: at-least-once + idempotency (**effectively once**).
+```
+
+```notes
+3 = "In aiokafka: a `transactional_id` on the producer; `isolation_level=\"read_committed\"` and `enable_auto_commit=False` on the consumer. `exactly_once_v2` is the Kafka Streams name, a Java library."
 ```
 
 ```panel
