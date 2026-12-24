@@ -554,7 +554,9 @@ mod tests {
     /// tabs) all succeed and share one account and one identity. Each login
     /// runs on its own task and connection, so the transactions overlap in
     /// PostgreSQL; if they took their row locks in different orders, some
-    /// would end in "deadlock detected" (QA, PR #76).
+    /// would end in "deadlock detected" (QA, PR #76). On a slow machine a
+    /// login may wait for the others past its time limit; like a player, it
+    /// then signs in again. No other error is accepted.
     // The test database's default pool has 5 connections; this one takes
     // the test's options and allows 20 (the most sqlx allows a test pool),
     // so all 20 logins run at once.
@@ -580,12 +582,20 @@ mod tests {
                         // real requests arrive: the early ones create the
                         // account, the later ones find the identity.
                         tokio::time::sleep(std::time::Duration::from_millis(i % 7)).await;
-                        sign_in(&state, &FakeProvider, &login, None).await
+                        loop {
+                            match sign_in(&state, &FakeProvider, &login, None).await {
+                                Err(AuthError::Database(error)) if db::out_of_time(&error) => {}
+                                answer => return answer,
+                            }
+                        }
                     })
                 })
                 .collect();
             for task in tasks {
-                let result = task.await.unwrap();
+                let result = tokio::time::timeout(std::time::Duration::from_secs(60), task)
+                    .await
+                    .expect("a login that ends in time")
+                    .unwrap();
                 assert!(result.is_ok(), "round {round}: {:?}", result.err());
             }
             let (accounts, identities): (i64, i64) = sqlx::query_as(

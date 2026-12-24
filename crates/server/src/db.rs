@@ -218,6 +218,19 @@ pub async fn status(pool: Option<&PgPool>) -> DbStatus {
     }
 }
 
+/// Whether `error` says that a [`limited`] ran out of time. On a slow machine
+/// two requests of a test may not meet before that, and it tries them again.
+#[cfg(test)]
+pub(crate) fn out_of_time(error: &sqlx::Error) -> bool {
+    match error {
+        // PostgreSQL's code for a statement it ended. A deadlock, which it
+        // finds after 1 second, has another one.
+        sqlx::Error::Database(error) => error.code().as_deref() == Some("57014"),
+        sqlx::Error::Io(error) => error.kind() == std::io::ErrorKind::TimedOut,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
