@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Little.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "little.py"
+command = "python3 little.py"
+
 [[chapters.files]]
 name = "incidente-black-friday.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "PodsNoBanco.java"
 role = "example"
 lang = "java"
 command = "java PodsNoBanco.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "pods_no_banco.py"
+command = "python3 pods_no_banco.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -73,6 +83,11 @@ role = "example"
 lang = "java"
 command = "java Carrinho.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "carrinho.py"
+command = "python3 carrinho.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -98,6 +113,11 @@ name = "Amdahl.java"
 role = "example"
 lang = "java"
 command = "java Amdahl.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "amdahl.py"
+command = "python3 amdahl.py"
 
 [[chapters.files]]
 name = "incidente-linha-quente.log"

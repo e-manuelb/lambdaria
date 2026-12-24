@@ -110,6 +110,50 @@ number in Result: true
 32 = "Um número, ou um fato que alguém pode conferir."
 ```
 
+```python name=checa_star.py
+import re
+
+
+def palavras(texto):
+    return re.findall(r"\w+", texto.lower())
+
+
+historia = {
+    "S": "Our nightly billing job took 6 hours.",
+    "T": "I owned the job and had to fix it.",
+    "A": "I profiled it and found one query per"
+         " row. I rewrote the hot path with batch"
+         " reads and paired with a junior on the"
+         " tests.",
+    "R": "The run dropped from 6 hours to 40"
+         " minutes.",
+}
+total = sum(len(palavras(t)) for t in historia.values())
+for passo, texto in historia.items():
+    n = len(palavras(texto))
+    print(f"{passo} {n:2} palavras {100 * n // total:3}%")
+print(f"~{total * 60 // 140} s a 140 palavras/min")
+nos = palavras(historia["A"]).count("we")
+print("'we' na Ação:", nos)
+tem_numero = bool(re.search(r"\d", historia["R"]))
+print("número no Resultado:", tem_numero)
+```
+
+```output
+S  7 palavras  14%
+T  9 palavras  18%
+A 25 palavras  50%
+R  9 palavras  18%
+~21 s a 140 palavras/min
+'we' na Ação: 0
+número no Resultado: True
+```
+
+```notes
+22 = "Falar em segunda língua é mais lento: grave-se e meça o seu próprio ritmo."
+25 = "Um número, ou um fato que alguém possa verificar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -213,6 +257,61 @@ beyond the team: 2
 5 = "Sênior precisa de pelo menos uma história com outro time ou a empresa."
 ```
 
+```python name=banco_historias.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Historia:
+    nome: str
+    ano: int
+    alcance: str
+    responde: set[str]
+
+
+banco = [
+    Historia("kafka-vs-polling", 2025, "time",
+             {"conflict", "disagreement"}),
+    Historia("boleto-deploy", 2024, "time",
+             {"failure", "deadline"}),
+    Historia("db-proxy-limit", 2025, "empresa",
+             {"influence", "conflict"}),
+    Historia("partner-503", 2025, "empresa",
+             {"ambiguity", "failure"}),
+    Historia("pr-reviews", 2021, "time",
+             {"conflict", "disagreement"}),
+    Historia("pix-launch", 2024, "time",
+             {"ambiguity", "deadline"}),
+]
+for tema in ["conflict", "failure", "influence",
+             "ambiguity", "mentoring", "deadline",
+             "disagreement"]:
+    n = sum(tema in h.responde for h in banco)
+    aviso = "  <- precisa de 2" if n < 2 else ""
+    print(f"{tema}: {n}{aviso}")
+velhas = [h.nome for h in banco if h.ano < 2023]
+print("mais de 3 anos:", velhas)
+amplas = sum(h.alcance != "time" for h in banco)
+print("além do time:", amplas)
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- precisa de 2
+ambiguity: 2
+mentoring: 0  <- precisa de 2
+deadline: 2
+disagreement: 2
+mais de 3 anos: ['pr-reviews']
+além do time: 2
+```
+
+```notes
+7 = "\"Você tem um exemplo mais recente?\" é uma sondagem comum."
+8 = "Um sênior precisa de ao menos uma história com outro time ou a empresa inteira."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -284,6 +383,33 @@ after-hours: 5 -> 1
 ```notes
 9 = "Liga a queda à causa."
 11 = "Compara com período equivalente: descarta a sazonalidade."
+```
+
+```python name=medida.py
+antes, depois = 11, 4  # alertas por semana
+corrigidos = 7         # alertas ruidosos corrigidos
+ano_passado = 10       # mesmas semanas, ano passado
+queda = antes - depois
+print(f"queda: {queda} alertas/semana")
+print("explicada pelas fontes corrigidas:",
+      f"{min(corrigidos, queda)} de {queda}")
+estacao = ""
+if ano_passado >= antes - 2:
+    estacao = " -> não era época calma"
+print(f"mesmas semanas no ano passado: {ano_passado}{estacao}")
+print("fora do horário: 5 -> 1")
+```
+
+```output
+queda: 7 alertas/semana
+explicada pelas fontes corrigidas: 7 de 7
+mesmas semanas no ano passado: 10 -> não era época calma
+fora do horário: 5 -> 1
+```
+
+```notes
+6 = "Liga a queda à sua causa."
+9 = "Descarta sazonalidade."
 ```
 
 ```panel

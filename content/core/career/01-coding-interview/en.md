@@ -110,6 +110,45 @@ n=100000 hash map: 100000 lookups
 14 = "Look up before storing, or 5 pairs with itself."
 ```
 
+```python name=two_sum.py
+# brute force: every pair, O(n^2)
+def pair_count(n):
+    return n * (n - 1) // 2
+
+
+# one pass, O(n): look up the complement
+# BEFORE storing the current value
+def two_sum(nums, target):
+    seen = {}
+    for i, x in enumerate(nums):
+        j = seen.get(target - x)
+        if j is not None:
+            return [j, i]
+        seen[x] = i
+    return []  # no pair
+
+
+nums = [5, 9, 3, 7]
+print("example:", two_sum(nums, 10))
+# edge case: 5 must not pair with itself
+print("edge case:", two_sum([5, 1], 10))
+n = 100_000
+print(f"n={n} brute force: {pair_count(n)} pairs")
+print(f"n={n} dict: {n} lookups")
+```
+
+```output
+example: [2, 3]
+edge case: []
+n=100000 brute force: 4999950000 pairs
+n=100000 dict: 100000 lookups
+```
+
+```notes
+3 = "Your baseline."
+11 = "Look up before storing."
+```
+
 ```panel
 kind = "list"
 title = "Questions that change the algorithm"
@@ -173,6 +212,42 @@ public class TopK {
 9 = "A ready-made comparator, not a - b: subtraction overflows near the int limits and flips the order."
 10 = "Min-heap by default; ties broken by name so the output is stable."
 17 = "The heap never holds more than k: O(m log k)."
+```
+
+```python name=top_k.py
+import heapq
+from collections import Counter
+
+
+def top_k(sales, k):
+    counts = Counter(sales)
+    # best seller first, ties by name: stable output
+    best = heapq.nsmallest(
+        k,
+        counts.items(),
+        key=lambda item: (-item[1], item[0]))
+    return [name for name, _ in best]
+
+
+sales = ["pao", "cafe", "pao", "leite",
+         "cafe", "pao", "cafe", "suco"]
+print(top_k(sales, 2))
+
+# heapq is a min-heap: smallest[0] is always the smallest
+smallest = [30, 10, 20]
+heapq.heapify(smallest)
+print("top:", smallest[0])
+```
+
+```output
+['cafe', 'pao']
+top: 10
+```
+
+```notes
+6 = "Counts in one line, with no key check."
+8 = "`nsmallest` keeps only k items in a heap: O(m log k)."
+11 = "`key` says what to sort by. No comparator subtraction, and `int` never overflows."
 ```
 
 ```panel
@@ -251,6 +326,33 @@ start advanced 2 positions in total (<= n = 7)
 11 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
 ```
 
+```python name=window.py
+ids = [7, 3, 7, 2, 5, 3, 8]
+last = {}
+start = best = moved = 0
+for end, item in enumerate(ids):
+    seen = last.get(item)
+    if seen is not None and seen >= start:
+        moved += seen + 1 - start
+        start = seen + 1
+    last[item] = end
+    best = max(best, end - start + 1)
+print("longest:", best)
+print(f"start advanced {moved} positions in total"
+      f" (<= n = {len(ids)})")
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+6 = "`get` returns `None` for a new id. Test `is not None`: position 0 is valid and also falsy."
+8 = "The invariant: [start, end] never has a repeat. The second condition keeps start from moving back."
+7 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
+```
+
 ```panel
 kind = "list"
 title = "Say it out loud"
@@ -308,6 +410,26 @@ steps = [
 HashMap is O(1) expected, not worst case. Since Java 8, a bucket with 8 entries becomes a tree if the table has 64+ slots: O(log n) per operation with comparable keys.
 ArrayDeque over Stack (legacy, synchronized) and LinkedList (one node per item): circular array, good locality. It rejects null.
 Formats change: ask the recruiter. In AI-assisted rounds (unofficial Meta reports): read code through its tests, decompose before prompting, review what the AI writes out loud, prove it with a test.
+```
+
+```python name=python_details.py
+# Python details they notice
+from collections import deque
+
+# dict and set: O(1) on average, not a promise.
+# The hash only picks where to start looking;
+# __eq__ decides which stored key is the right one.
+seen = {}
+
+# list: append() and pop() at the END are O(1).
+# Touching the front shifts every other item.
+# deque: O(1) at both ends.
+queue = deque()
+
+# Formats change: ask the recruiter. In AI-assisted
+# rounds (unofficial Meta reports):
+# read code through its tests, decompose before prompting,
+# review what the AI writes out loud, prove it with a test.
 ```
 
 ```panel

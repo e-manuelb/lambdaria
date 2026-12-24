@@ -152,6 +152,51 @@ resign 2026-03-02, earliest start 2026-06-02
 29 = "Aviso conta em meses de calendário: plusMonths, não plusDays(90)."
 ```
 
+```python name=sobreposicao.py
+from calendar import monthrange
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+SP = ZoneInfo("America/Sao_Paulo")
+BERLIM = ZoneInfo("Europe/Berlin")
+
+
+# o time de Berlim trabalha das 09:00 às 17:00 de lá
+def dia(d):
+    inicio = datetime(d.year, d.month, d.day, 9, tzinfo=BERLIM)
+    s = inicio.astimezone(SP)
+    e = s + timedelta(hours=8)
+    # você trabalha das 09:00 às 18:00 em São Paulo
+    comum = e.hour - 9
+    print(f"{d}: o dia deles é {s:%H:%M}-{e:%H:%M}"
+          f" em SP, sobreposição {comum} h")
+
+
+def somar_meses(d, n):
+    anos, mes = divmod(d.month - 1 + n, 12)
+    ano = d.year + anos
+    ultimo = monthrange(ano, mes + 1)[1]
+    return date(ano, mes + 1, min(d.day, ultimo))
+
+
+dia(date(2026, 1, 15))  # inverno de lá
+dia(date(2026, 7, 15))  # verão de lá
+# o contrato pede 3 meses de aviso
+aviso = date(2026, 3, 2)
+print(f"demissão {aviso}, início mais cedo {somar_meses(aviso, 3)}")
+```
+
+```output
+2026-01-15: o dia deles é 05:00-13:00 em SP, sobreposição 4 h
+2026-07-15: o dia deles é 04:00-12:00 em SP, sobreposição 3 h
+demissão 2026-03-02, início mais cedo 2026-06-02
+```
+
+```notes
+5 = "`ZoneInfo`, não offset fixo: há horário de verão."
+21 = "Meses de calendário, não 90 dias."
+```
+
 ```panel
 kind = "table"
 title = "O relógio deles contra São Paulo"
@@ -239,6 +284,40 @@ B: 240000 220000 220000 220000 160000
 ```notes
 8 = "Paga uma vez; às vezes devolve se sair antes de 1 ano."
 9 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
+```
+
+```python name=anos.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Oferta:
+    nome: str
+    base: int
+    bonus_entrada: int = 0
+    acoes: int = 0  # pacote de 4 anos
+
+    # vesting de 4 anos, bônus de entrada só no ano 1
+    def ano(self, y):
+        entrada = self.bonus_entrada if y == 1 else 0
+        parcela = self.acoes // 4 if y <= 4 else 0
+        return self.base + entrada + parcela
+
+
+ofertas = [Oferta("A", 180_000),
+           Oferta("B", 160_000, 20_000, 240_000)]
+for o in ofertas:
+    print(f"{o.nome}:", *(o.ano(y) for y in range(1, 6)))
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+13 = "Pago uma vez; às vezes você devolve se sair antes de 1 ano."
+14 = "Sem refresh, o ano 5 despenca: pergunte se há refresh e como é decidido."
 ```
 
 ```panel

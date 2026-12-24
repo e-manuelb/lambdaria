@@ -210,6 +210,101 @@ autocommit: {'ana': 70, 'bia': 100} soma 170
 32 = "Atomicidade: só reaplica quem tem COMMIT no log. O resto some inteiro."
 ```
 
+```go name=wal_atomicidade.go
+package main
+
+import (
+	"fmt"
+	"maps"
+)
+
+// Tipo: UPDATE (conta = valor) ou COMMIT
+type Registro struct {
+	Tx    int
+	Tipo  string
+	Conta string
+	Valor int
+}
+
+type Banco struct {
+	disco, memoria   map[string]int
+	logMem, logDisco []Registro
+}
+
+func novoBanco() *Banco {
+	disco := map[string]int{"ana": 100, "bia": 100}
+	return &Banco{disco: disco, memoria: maps.Clone(disco)}
+}
+
+func (b *Banco) update(tx int, conta string, v int) {
+	b.logMem = append(b.logMem, Registro{tx, "UPDATE", conta, v})
+	b.memoria[conta] = v // a página vem depois
+}
+
+func (b *Banco) commit(tx int) {
+	b.logMem = append(b.logMem, Registro{Tx: tx, Tipo: "COMMIT"})
+	b.logDisco = append(b.logDisco, b.logMem...) // fsync do log
+	b.logMem = nil
+}
+
+func (b *Banco) cair() {
+	clear(b.memoria)
+	b.logMem = nil
+}
+
+func (b *Banco) recuperar() {
+	ok := map[int]bool{}
+	for _, r := range b.logDisco {
+		if r.Tipo == "COMMIT" {
+			ok[r.Tx] = true
+		}
+	}
+	maps.Copy(b.memoria, b.disco)
+	for _, r := range b.logDisco {
+		if r.Tipo == "UPDATE" && ok[r.Tx] {
+			b.memoria[r.Conta] = r.Valor
+		}
+	}
+}
+
+func main() {
+	b1 := novoBanco()
+	b1.update(1, "ana", 70)
+	b1.cair()
+	b1.recuperar()
+	fmt.Println("antes do COMMIT:", b1.memoria)
+
+	b2 := novoBanco()
+	b2.update(2, "ana", 70)
+	b2.update(2, "bia", 130)
+	b2.commit(2)
+	fmt.Println("disco na queda:", b2.disco)
+	b2.cair()
+	b2.recuperar()
+	fmt.Println("depois do COMMIT:", b2.memoria)
+
+	b3 := novoBanco() // autocommit
+	b3.update(3, "ana", 70)
+	b3.commit(3)
+	b3.cair()
+	b3.recuperar() // bia nunca rodou
+	total := b3.memoria["ana"] + b3.memoria["bia"]
+	fmt.Println("autocommit:", b3.memoria, "total", total)
+}
+```
+
+```output
+antes do COMMIT: map[ana:100 bia:100]
+disco na queda: map[ana:100 bia:100]
+depois do COMMIT: map[ana:70 bia:130]
+autocommit: map[ana:70 bia:100] total 170
+```
+
+```notes
+33 = "Durabilidade: o OK do COMMIT só sai depois disto."
+42 = "Atomicidade: só reaplica transação com COMMIT no log. O resto some inteiro."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -353,6 +448,62 @@ RR saldo: 130 (B repete a transação inteira)
 ```notes
 22 = "B calculou com o 100 velho: o lock da linha só faz B esperar. O depósito de 30 de A some sem erro."
 27 = "Em READ COMMITTED o banco reavalia na versão nova. Em REPEATABLE READ, esta mesma linha também daria 40001."
+```
+
+```go name=dois_depositos.go
+package main
+
+import "fmt"
+
+var saldo, versao int
+
+func reset() { saldo, versao = 100, 1 }
+
+// REPEATABLE READ: a linha mudou depois
+// da minha foto? O banco aborta com 40001.
+func gravarRR(foto, novo int) string {
+	if versao != foto {
+		return "ERROR 40001"
+	}
+	saldo = novo
+	versao++
+	return "UPDATE 1"
+}
+
+func main() {
+	reset()              // READ COMMITTED, ler e gravar
+	a, b := saldo, saldo // os dois leem 100
+	saldo = a + 30       // depósito de A
+	saldo = b + 50       // B grava sobre o 100
+	fmt.Println("RC ler e gravar:", saldo)
+
+	reset() // UPDATE ... SET saldo = saldo + x
+	saldo = saldo + 30
+	saldo = saldo + 50 // reavalia a versão nova
+	fmt.Println("RC saldo + x:   ", saldo)
+
+	reset() // REPEATABLE READ, ler e gravar
+	fotoA, fotoB := versao, versao
+	a = saldo
+	b = saldo
+	ra := gravarRR(fotoA, a+30)
+	rb := gravarRR(fotoB, b+50)
+	fmt.Println("RR A: " + ra + ", B: " + rb)
+	fmt.Println("RR saldo:", saldo,
+		"(B repete a transação inteira)")
+}
+```
+
+```output
+RC ler e gravar: 150
+RC saldo + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR saldo: 130 (B repete a transação inteira)
+```
+
+```notes
+24 = "B calculou com o 100 velho: o lock da linha só fez B esperar. O depósito de 30 some sem erro."
+29 = "Em READ COMMITTED o banco reavalia sobre a versão nova. Em REPEATABLE READ, esta mesma linha também daria 40001."
 ```
 
 ## armadilha.sql
@@ -574,6 +725,108 @@ otimista: B relê 0, saque negado
 64 = "0 linhas: com `version_id_col`, o SQLAlchemy lança `StaleDataError`, e a aplicação relê e decide. Ninguém esperou."
 ```
 
+```go name=saques.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Conta struct {
+	saldo, versao int
+	// o lock da linha, que o FOR UPDATE pega
+	linha sync.Mutex
+}
+
+// UPDATE conta SET saldo = ?, versao = versao + 1
+//
+//	WHERE id = 1 AND versao = ?
+func (c *Conta) gravar(novo, lida int) int {
+	if c.versao != lida {
+		return 0
+	}
+	c.saldo = novo
+	c.versao++
+	return 1
+}
+
+func novaConta() *Conta { return &Conta{saldo: 100, versao: 1} }
+
+func resultado(saldo int) string {
+	if saldo >= 100 {
+		return "ok"
+	}
+	return "negado"
+}
+
+func main() {
+	// 1) sem proteção: os dois leem, depois gravam
+	c := novaConta()
+	lidoA, lidoB := c.saldo, c.saldo
+	if lidoA >= 100 {
+		c.saldo = lidoA - 100
+	}
+	if lidoB >= 100 {
+		c.saldo = lidoB - 100
+	}
+	fmt.Printf("sem proteção: saldo %d, saíram R$ 200\n", c.saldo)
+
+	// 2) pessimista: SELECT ... FOR UPDATE
+	p := novaConta()
+	aTravou, bEspera := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		p.linha.Lock()
+		defer p.linha.Unlock()
+		close(aTravou)
+		<-bEspera // B está a caminho do lock
+		if p.saldo >= 100 {
+			p.saldo -= 100
+		}
+		fmt.Println("pessimista: A sacou, COMMIT solta o lock")
+	})
+	wg.Go(func() {
+		<-aTravou
+		fmt.Println("pessimista: B espera")
+		close(bEspera)
+		p.linha.Lock()
+		defer p.linha.Unlock()
+		fmt.Printf("pessimista: B lê %d, saque %s\n",
+			p.saldo, resultado(p.saldo))
+	})
+	wg.Wait()
+
+	// 3) otimista: os dois leem versao 1
+	o := novaConta()
+	sA, vA := o.saldo, o.versao
+	sB, vB := o.saldo, o.versao
+	fmt.Printf("otimista: A grava versao=%d → %d linha\n",
+		vA, o.gravar(sA-100, vA))
+	n := o.gravar(sB-100, vB)
+	fmt.Printf("otimista: B grava versao=%d → %d linhas\n", vB, n)
+	if n == 0 {
+		fmt.Printf("otimista: B relê %d, saque %s\n",
+			o.saldo, resultado(o.saldo))
+	}
+}
+```
+
+```output
+sem proteção: saldo 0, saíram R$ 200
+pessimista: B espera
+pessimista: A sacou, COMMIT solta o lock
+pessimista: B lê 0, saque negado
+otimista: A grava versao=1 → 1 linha
+otimista: B grava versao=1 → 0 linhas
+otimista: B relê 0, saque negado
+```
+
+```notes
+65 = "B fica parado aqui até o COMMIT de A, e então lê a versão nova da linha."
+78 = "0 linhas não é erro: confira a contagem e releia."
+```
+
 # @Transactional sem surpresas
 
 - @Transactional é um proxy: pega conexão, desliga o autocommit, chama o método e faz COMMIT ou ROLLBACK.
@@ -659,6 +912,38 @@ rows = [
 ## armadilha.py
 
 {{quiz:c4-trap-2}}
+
+# Transações no pgx sem surpresas {track=go}
+
+- O pool abre uma transação com Begin, ou com BeginTx e pgx.TxOptions para escolher o nível.
+- Só o que passa pela tx devolvida faz parte dela.
+- BeginFunc confirma no nil e desfaz no erro ou no panic.
+- À mão: defer tx.Rollback, e confira o que o Commit devolve.
+
+## ideia.md
+
+```md
+# Um movimento, uma alça
+pool.Begin, pool.BeginTx -> uma pgx.Tx
+pgx.BeginFunc: nil confirma, erro desfaz
+tx.Exec: dentro da transação
+pool.Exec: talvez outra conexão
+Comando que falha aborta a tx inteira (25P02).
+tx.Begin dentro de uma tx cria um savepoint.
+Quem segura a tx assina o movimento todo.
+```
+
+```notes
+7 = "Desfazer o savepoint descarta só o que veio depois dele."
+```
+
+## incidente-reserva.log
+
+{{quiz:c4-incident-3}}
+
+## armadilha.go
+
+{{quiz:c4-trap-3}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -795,6 +1080,91 @@ e-mail depois do commit:
 ```notes
 24 = "Com SQLAlchemy, o evento `after_commit` da sessão roda só depois de um COMMIT de verdade. Outbox é a versão robusta."
 31 = "A unidade do retry é a transação inteira. Depois do erro, o PostgreSQL só aceita ROLLBACK. Para subir o nível de uma só transação: `session.connection(execution_options={\"isolation_level\": \"SERIALIZABLE\"})`."
+```
+
+```go name=retentativa.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var erro40001 = errors.New("40001")
+
+var commits, emails int
+
+// o "banco": os 2 primeiros COMMITs dão 40001
+func commit() error {
+	commits++
+	if commits <= 2 {
+		return erro40001
+	}
+	return nil
+}
+
+// a transação inteira: grava, avisa, confirma
+func reservar(aposCommit bool) (string, error) {
+	// ... insert into reserva ...
+	if !aposCommit {
+		emails++ // já saiu
+	}
+	if err := commit(); err != nil {
+		return "", err
+	}
+	if aposCommit {
+		emails++ // só se confirmou
+	}
+	return fmt.Sprintf("  tentativa %d: COMMIT", commits), nil
+}
+
+func executar(tx func() (string, error)) (resultado string, err error) {
+	for i := 1; i <= 3; i++ {
+		resultado, err = tx()
+		if !errors.Is(err, erro40001) {
+			break
+		}
+		fmt.Printf("  tentativa %d: 40001, ROLLBACK\n", i)
+	}
+	return resultado, err
+}
+
+func main() {
+	for _, aposCommit := range []bool{false, true} {
+		commits, emails = 0, 0
+		if aposCommit {
+			fmt.Println("e-mail depois do commit:")
+		} else {
+			fmt.Println("e-mail dentro da transação:")
+		}
+		resultado, err := executar(func() (string, error) {
+			return reservar(aposCommit)
+		})
+		if err != nil {
+			fmt.Println(err)
+		}
+		fmt.Println(resultado)
+		fmt.Println("  e-mails:", emails)
+	}
+}
+```
+
+```output
+e-mail dentro da transação:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 3
+e-mail depois do commit:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 1
+```
+
+```notes
+37 = "A unidade de retry é a transação inteira, recomeçando do BEGIN. Depois do erro, a antiga só aceita rollback."
+30 = "Só sai depois que o COMMIT deu certo, então o retry não reenvia. Outbox é a versão robusta: veja entrega garantida."
 ```
 
 ```panel
