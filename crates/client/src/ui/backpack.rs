@@ -25,6 +25,7 @@ use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, Portrait, load_mess
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::sanction::guest_text;
 
 /// An "i" in a circle: the guest note.
 const INFO_ICON: &str = concat!(
@@ -254,9 +255,9 @@ fn techniques_view(
     let note = guest.then(|| {
         view! {
             <div class="banner info">
-                <Icon paths=INFO_ICON /><span>{t(l, "backpack-guest-note")}</span>
+                <Icon paths=INFO_ICON /><span>{guest_text(l, "backpack-guest-note")}</span>
                 <button class="btn primary small" type="button" on:click=move |_| sign_in.run(())>
-                    {t(l, "chat-guest-sign-in")}
+                    {guest_text(l, "chat-guest-sign-in")}
                 </button>
             </div>
         }
@@ -358,9 +359,9 @@ fn reviews_view(
         return view! {
             <div class="empty">
                 <span class="lk"><Icon paths=LOCK_ICON /></span>
-                <p>{t(l, "reviews-guest")}</p>
+                <p>{guest_text(l, "reviews-guest")}</p>
                 <button class="btn primary" type="button" on:click=move |_| sign_in.run(())>
-                    <Icon paths=ENTER_ICON />{t(l, "chat-guest-sign-in")}
+                    <Icon paths=ENTER_ICON />{guest_text(l, "chat-guest-sign-in")}
                 </button>
             </div>
         }
