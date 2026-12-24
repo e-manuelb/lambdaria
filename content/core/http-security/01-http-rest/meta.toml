@@ -30,6 +30,11 @@ track = "go"
 name = "repetir.go"
 command = "go run repetir.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "repetir.ts"
+command = "node repetir.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -60,6 +65,11 @@ command = "java RepetirComChave.java"
 track = "go"
 name = "repetir_com_chave.go"
 command = "go run repetir_com_chave.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "repetir-com-chave.ts"
+command = "node repetir-com-chave.ts"
 
 [[chapters]]
 index = 3
@@ -120,6 +130,11 @@ command = "java Reserva.java"
 track = "go"
 name = "reserva.go"
 command = "go run reserva.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "reserva.ts"
+command = "node reserva.ts"
 
 [[chapters.files]]
 name = "incidente-presa.log"

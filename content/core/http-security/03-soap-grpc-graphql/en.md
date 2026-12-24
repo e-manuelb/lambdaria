@@ -138,6 +138,39 @@ GraphQL/BFF: 103 ms
 20 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
 ```
 
+```typescript name=rounds.ts
+const MOBILE = 100; // ms
+const INTERNAL = 1; // datacenter
+
+// each round waits a whole RTT
+function waits(rounds: number, rtt: number): number {
+  return rounds * rtt;
+}
+
+// GET /orders/1001, then customer
+// and products in parallel
+const rest = waits(2, MOBILE);
+
+// 1 POST /graphql; inside it, order,
+// items and products, one after another
+const bff = waits(1, MOBILE)
+  + waits(3, INTERNAL);
+
+console.log(`REST over mobile: ${rest} ms`);
+console.log(`GraphQL/BFF: ${bff} ms`);
+```
+
+```output
+REST over mobile: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+1 = "Illustrative value, the same as on the page. It is the harbor's sum: latency = RTT × waits."
+11 = "The 2nd round waits for the 1st: the customer and product ids come in it."
+15 = "The **BFF** (Backend for Frontend) does not remove the lookups: it moves them close to the data."
+```
+
 ## incidente-wsdl.txt
 
 {{quiz:c1-incident-1}}
@@ -265,6 +298,46 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 8 = "Keeps the low 7 bits and sets bit 8: \"another byte follows\". The last byte goes out without it."
 16 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
+```
+
+```typescript name=protobuf.ts
+// 7 bits per byte; bit 8 says "there is more"
+function varint(out: number[], v: number): void {
+  while (v >= 128) {
+    out.push((v % 128) | 0x80);
+    v = Math.floor(v / 128);
+  }
+  out.push(v);
+}
+
+const hex = (bytes: number[]): string =>
+  Buffer.from(bytes).toString("hex")
+    .match(/../g)!.join(" ");
+
+const pb: number[] = [];
+varint(pb, (1 << 3) | 0); // field 1, varint
+varint(pb, 150);
+console.log(`field 1 = 150: ${hex(pb)}`);
+
+const id: number[] = [];
+varint(id, 1001);
+console.log(`varint of 1001: ${hex(id)}`);
+
+const json = JSON.stringify({ id: 150 });
+console.log(`protobuf: ${pb.length} bytes, `
+  + `JSON: ${Buffer.byteLength(json)} bytes`);
+// the name "id" does not travel, only number 1
+```
+
+```output
+field 1 = 150: 08 96 01
+varint of 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+4 = "Keeps the 7 low bits and sets bit 8: \"there is another byte\". The last byte goes without it."
+15 = "Field number shifted by 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
 ```
 
 ## armadilha.proto
@@ -512,6 +585,60 @@ by batch: 4 SELECTs (7 customers, 2 products)
 49 = "One resolver per object: runs once per order. 50 orders, 50 customer lookups."
 63 = "The batch resolver: one call gets the ids of all the orders, as a DataLoader does."
 43 = "Ids repeat: sorted and compacted, 50 orders ask for 7 customers."
+```
+
+```typescript name=resolvers.ts
+type Order = { id: number; customerId: number };
+type Item = { orderId: number; productId: number };
+
+// fake repository: each call is 1 SELECT
+let selects = 0;
+function select<T>(rows: T): T {
+  selects++;
+  return rows;
+}
+
+const recent = (): Order[] => select(Array.from(
+  { length: 50 },
+  (_, i) => ({ id: i + 1, customerId: (i + 1) % 7 })));
+
+const itemsOf = (orders: number[]): Item[] =>
+  select(orders.flatMap((orderId) =>
+    [1, 2].map((prod) => ({ orderId, productId: prod }))));
+
+const byId = (ids: Set<number>, table: string) =>
+  select(new Map(
+    [...ids].map((id) => [id, table + id])));
+
+// one resolver per object: each fetches on its own
+for (const o of recent()) {
+  byId(new Set([o.customerId]), "customer");
+  for (const i of itemsOf([o.id]))
+    byId(new Set([i.productId]), "product");
+}
+console.log(`field by field: ${selects} SELECTs`);
+
+// one resolver per field: the whole list
+selects = 0;
+const orders = recent();
+const customers = byId(
+  new Set(orders.map((o) => o.customerId)), "customer");
+const items = itemsOf(orders.map((o) => o.id));
+const products = byId(
+  new Set(items.map((i) => i.productId)), "product");
+console.log(`by batch: ${selects} SELECTs`
+  + ` (${customers.size} customers,`
+  + ` ${products.size} products)`);
+```
+
+```output
+field by field: 201 SELECTs
+by batch: 4 SELECTs (7 customers, 2 products)
+```
+
+```notes
+25 = "The usual field resolver: it runs once per order. 50 orders, 50 customer lookups."
+34 = "The batch resolver receives all the orders and fetches once. In the JS ecosystem, the DataLoader library does this grouping."
 ```
 
 # Going deeper: what the interviewer digs into

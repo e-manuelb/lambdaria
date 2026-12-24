@@ -31,6 +31,11 @@ track = "go"
 name = "sessao_instancias.go"
 command = "go run sessao_instancias.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "sessao-em-tres-instancias.ts"
+command = "node sessao-em-tres-instancias.ts"
+
 [[chapters.files]]
 name = "incidente-escalar.log"
 role = "incident"
@@ -55,6 +60,11 @@ command = "java Jwt.java"
 track = "go"
 name = "jwt.go"
 command = "go run jwt.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "jwt.ts"
+command = "node jwt.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -92,6 +102,11 @@ command = "java RefreshRotacao.java"
 track = "go"
 name = "refresh_rotacao.go"
 command = "go run refresh_rotacao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "refresh-rotacao.ts"
+command = "node refresh-rotacao.ts"
 
 [[chapters]]
 index = 4

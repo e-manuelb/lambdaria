@@ -174,6 +174,52 @@ replay:     400 code already used
 38 = "The code arrived through the redirect; the verifier never went through there."
 ```
 
+```typescript name=pkce.ts
+import { createHash } from "node:crypto";
+
+const s256 = (verifier: string): string =>
+  createHash("sha256")
+    .update(verifier, "ascii")
+    .digest("base64url");
+
+// the server keeps each code's challenge
+const codes = new Map<string, string>();
+
+function exchange(code: string,
+    verifier?: string): string {
+  const challenge = codes.get(code);
+  codes.delete(code); // single use
+  if (challenge === undefined)
+    return "400 code already used";
+  if (!verifier || s256(verifier) !== challenge)
+    return "400 invalid_grant";
+  return "200 tokens";
+}
+
+// verifier from appendix B of RFC 7636
+const v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r"
+  + "_wW1gFWFOEjXk";
+const ch = s256(v);
+console.log(`challenge: ${ch}`);
+codes.set("c1", ch);
+console.log(`attacker:   ${exchange("c1")}`);
+codes.set("c2", ch);
+console.log(`legitimate: ${exchange("c2", v)}`);
+console.log(`replay:     ${exchange("c2", v)}`);
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+attacker:   400 invalid_grant
+legitimate: 200 tokens
+replay:     400 code already used
+```
+
+```notes
+14 = "Single use: the code vanishes on the 1st exchange, right or wrong."
+30 = "The code arrived through the redirect; the verifier never went through it."
+```
+
 ```panel
 kind = "table"
 title = "What travels where"

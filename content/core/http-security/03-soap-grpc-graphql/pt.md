@@ -138,6 +138,39 @@ GraphQL/BFF: 103 ms
 20 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
 ```
 
+```typescript name=rodadas.ts
+const CELULAR = 100; // ms
+const INTERNO = 1; // datacenter
+
+// cada rodada espera um RTT inteiro
+function esperas(rodadas: number, rtt: number): number {
+  return rodadas * rtt;
+}
+
+// GET /pedidos/1001, depois cliente
+// e produtos em paralelo
+const rest = esperas(2, CELULAR);
+
+// 1 POST /graphql; lá dentro, pedido,
+// itens e produtos, um depois do outro
+const bff = esperas(1, CELULAR)
+  + esperas(3, INTERNO);
+
+console.log(`REST pelo celular: ${rest} ms`);
+console.log(`GraphQL/BFF: ${bff} ms`);
+```
+
+```output
+REST pelo celular: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+1 = "Valor ilustrativo, o mesmo da página. É a conta do porto: latência = RTT × esperas."
+11 = "A 2ª rodada espera a 1ª: os ids do cliente e dos produtos vêm nela."
+15 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
+```
+
 ## incidente-wsdl.txt
 
 {{quiz:c1-incident-1}}
@@ -265,6 +298,46 @@ protobuf: 3 bytes, JSON: 10 bytes
 ```notes
 8 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
 16 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
+```
+
+```typescript name=protobuf.ts
+// 7 bits por byte; o bit 8 diz "tem mais"
+function varint(out: number[], v: number): void {
+  while (v >= 128) {
+    out.push((v % 128) | 0x80);
+    v = Math.floor(v / 128);
+  }
+  out.push(v);
+}
+
+const hex = (bytes: number[]): string =>
+  Buffer.from(bytes).toString("hex")
+    .match(/../g)!.join(" ");
+
+const pb: number[] = [];
+varint(pb, (1 << 3) | 0); // campo 1, varint
+varint(pb, 150);
+console.log(`campo 1 = 150: ${hex(pb)}`);
+
+const id: number[] = [];
+varint(id, 1001);
+console.log(`varint de 1001: ${hex(id)}`);
+
+const json = JSON.stringify({ id: 150 });
+console.log(`protobuf: ${pb.length} bytes, `
+  + `JSON: ${Buffer.byteLength(json)} bytes`);
+// o nome "id" não viaja, só o número 1
+```
+
+```output
+campo 1 = 150: 08 96 01
+varint de 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+4 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
+15 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
 ```
 
 ## armadilha.proto
@@ -512,6 +585,60 @@ por lote: 4 SELECTs (7 clientes, 2 produtos)
 49 = "Um resolver por objeto: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
 63 = "O resolver em lote: uma chamada recebe os ids de todos os pedidos, como um DataLoader."
 43 = "Ids se repetem: ordenados e compactados, 50 pedidos pedem 7 clientes."
+```
+
+```typescript name=resolvers.ts
+type Pedido = { id: number; clienteId: number };
+type Item = { pedidoId: number; produtoId: number };
+
+// repositório falso: cada chamada, 1 SELECT
+let selects = 0;
+function select<T>(linhas: T): T {
+  selects++;
+  return linhas;
+}
+
+const recentes = (): Pedido[] => select(Array.from(
+  { length: 50 },
+  (_, i) => ({ id: i + 1, clienteId: (i + 1) % 7 })));
+
+const itensDe = (pedidos: number[]): Item[] =>
+  select(pedidos.flatMap((pedidoId) =>
+    [1, 2].map((prod) => ({ pedidoId, produtoId: prod }))));
+
+const porId = (ids: Set<number>, tabela: string) =>
+  select(new Map(
+    [...ids].map((id) => [id, tabela + id])));
+
+// um resolver por objeto: busca sozinho
+for (const p of recentes()) {
+  porId(new Set([p.clienteId]), "cliente");
+  for (const i of itensDe([p.id]))
+    porId(new Set([i.produtoId]), "prod");
+}
+console.log(`campo a campo: ${selects} SELECTs`);
+
+// um resolver por campo: a lista inteira
+selects = 0;
+const pedidos = recentes();
+const clientes = porId(
+  new Set(pedidos.map((p) => p.clienteId)), "cliente");
+const itens = itensDe(pedidos.map((p) => p.id));
+const prods = porId(
+  new Set(itens.map((i) => i.produtoId)), "prod");
+console.log(`por lote: ${selects} SELECTs`
+  + ` (${clientes.size} clientes,`
+  + ` ${prods.size} produtos)`);
+```
+
+```output
+campo a campo: 201 SELECTs
+por lote: 4 SELECTs (7 clientes, 2 produtos)
+```
+
+```notes
+25 = "É o resolver de campo comum: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
+34 = "O resolver em lote recebe todos os pedidos e busca uma vez. No ecossistema JS, a biblioteca DataLoader faz essa junção."
 ```
 
 # Mais fundo: o que o entrevistador cava
