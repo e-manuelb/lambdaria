@@ -956,9 +956,9 @@ pins. With the `pg` or `rails` pin it gets an empty database in
 `DATABASE_URL`. Every file passes `ruby -c`, and run and test examples
 outside `ruby/ruby-fundamentals` pass RuboCop with the committed
 `.rubocop.yml`. Before comparing, paths into installed gems and Ruby's
-library become `$GEMS/...` and `$RUBY_LIB/...`, addresses in `inspect` output
-become zeros and test times become zeros, so a lesson may paste what the
-terminal shows. The example's own file is written by its name alone (as
+library on stack and warning lines become `$GEMS/...` and `$RUBY_LIB/...`,
+addresses in `inspect` output become zeros and, in Minitest and RSpec
+reports, times become zeros, so a lesson may paste what the terminal shows. The example's own file is written by its name alone (as
 `ruby <file>` shows it), not with a folder. Print the results of threads,
 Ractors and tasks after joining them, in a fixed order.
 

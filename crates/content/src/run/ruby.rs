@@ -355,6 +355,9 @@ pub struct Plan {
     pub checked: bool,
     /// Whether RuboCop must accept it in `prepare`.
     pub styled: bool,
+    /// Whether the lesson records that the file does not parse, so a
+    /// rejection by `ruby -c` is the point of the example.
+    pub may_not_parse: bool,
 }
 
 /// Checks one example (file name, command, pins, database) and says how to
@@ -393,14 +396,19 @@ pub fn plan(example: &Example, table: &PinTable, has_database: bool) -> Result<P
             uses: "the pg or rails pin".to_string(),
         });
     }
-    // A run whose point is the syntax error records it.
-    let checked = command.mode != Mode::Syntax && !example.expected.contains("(SyntaxError)");
-    let styled = checked && executes && !example.master.starts_with(UNLINTED_ISLAND);
+    let checked = command.mode != Mode::Syntax;
+    let styled = executes && !example.master.starts_with(UNLINTED_ISLAND);
+    // The text alone proves nothing, a program can print it: `check_syntax`
+    // skips a check only if `ruby -c` rejects the file too, and then the run
+    // must really end with 1 and this output.
+    let may_not_parse =
+        matches!(command.mode, Mode::Run { .. }) && records_syntax_error(&example.expected);
     Ok(Plan {
         command,
         database,
         checked,
         styled,
+        may_not_parse,
     })
 }
 
@@ -421,6 +429,13 @@ pub fn shows_exception(text: &str) -> bool {
     ))
     .expect("a valid pattern")
     .is_match(text)
+}
+
+/// Whether a line of the output is Ruby's report of an uncaught `SyntaxError`.
+fn records_syntax_error(recorded: &str) -> bool {
+    normalize(recorded)
+        .lines()
+        .any(|line| line.ends_with("(SyntaxError)") && shows_exception(line))
 }
 
 /// The code of a last line `exit status N`.
@@ -535,40 +550,10 @@ fn strip_run_paths(text: &str, roots: &[Root]) -> String {
     text
 }
 
-/// The normalization both the actual and the recorded output go through, so
-/// a lesson may paste what a reader's terminal shows. Of the paths, only those
-/// into Ruby's library and installed gems are rewritten here: any other one
-/// may be text the program printed (the example's own folder is removed by
-/// `strip_run_paths`).
-// Book ch. 13 (iterators) and ch. 8 (strings): each `replace_all` returns a
-// `Cow<str>`, borrowed when nothing matched, and feeds the next one.
-pub fn normalize_output(text: &str) -> String {
-    let rules: [(&str, &str); 5] = [
-        (
-            // Any machine's path into an installed gem.
-            r#"(^|[\s('"\[])/[^\s:'"()]*?/gems/([A-Za-z0-9_.-]+-\d+(?:\.\w+)*(?:-[a-z0-9_-]+)?)/"#,
-            "${1}$$GEMS/${2}/",
-        ),
-        (
-            // Any machine's path into Ruby's library.
-            r#"(^|[\s('"\[])/[^\s:'"()]*?/lib/ruby/\d+\.\d+\.\d+/"#,
-            "${1}$$RUBY_LIB/",
-        ),
-        // The address in `#<Name:0x...>` and `#<Class:...>:0x...>`; a
-        // hexadecimal number the program prints by itself is compared.
-        (
-            r"((?:#<[A-Za-z_][\w:]*|>):)0x[0-9a-f]{16}\b",
-            "${1}0x0000000000000000",
-        ),
-        (
-            r"(?m)^Finished in \d+\.\d+s, \d+\.\d+ runs/s, \d+\.\d+ assertions/s\.",
-            "Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.",
-        ),
-        (
-            r"(?m)^Finished in [^(\n]*\(files took [^)\n]*\)",
-            "Finished in 0 seconds (files took 0 seconds to load)",
-        ),
-    ];
+/// Replaces each match of every `(pattern, replacement)` rule, in order.
+// Book ch. 13 (iterators) and ch. 8 (strings): `fold` feeds each result to
+// the next rule; `replace_all` borrows the text when nothing matched.
+fn apply(rules: &[(&str, &str)], text: &str) -> String {
     rules
         .iter()
         .fold(text.to_string(), |text, (pattern, with)| {
@@ -577,6 +562,71 @@ pub fn normalize_output(text: &str) -> String {
                 .replace_all(&text, *with)
                 .into_owned()
         })
+}
+
+/// Any machine's paths into an installed gem or Ruby's library, but only as
+/// the place of a stack or warning line (`from <path>:1`, `# <path>:1`,
+/// `<path>:1:in '...'`, `<path>:1: warning:`). Anywhere else a path may be
+/// text the program printed, and it is compared as it is.
+fn normalize_frame_paths(text: &str) -> String {
+    let frame = Regex::new(
+        r#"(?m)^(?P<lead>[ \t]*(?:(?:from|#) )?)(?P<path>/[^\s:'"()]+)(?P<line>:\d+(?P<kind>:in '|: warning:)?)"#,
+    )
+    .expect("a valid pattern");
+    let rules = [
+        (
+            r"^/.*?/gems/([A-Za-z0-9_.-]+-\d+(?:\.\w+)*(?:-[a-z0-9_-]+)?)/",
+            "$$GEMS/${1}/",
+        ),
+        (r"^/.*?/lib/ruby/\d+\.\d+\.\d+/", "$$RUBY_LIB/"),
+    ];
+    // Book ch. 13 (closures): the closure decides match by match whether the
+    // line is a stack or warning line.
+    frame
+        .replace_all(text, |found: &regex::Captures| {
+            let lead = &found["lead"];
+            let marked = lead.ends_with("from ") || lead.ends_with("# ");
+            if marked || found.name("kind").is_some() {
+                format!("{lead}{}{}", apply(&rules, &found["path"]), &found["line"])
+            } else {
+                found[0].to_string()
+            }
+        })
+        .into_owned()
+}
+
+/// The normalization both the actual and the recorded output go through, so
+/// a lesson may paste what a reader's terminal shows. The example's own
+/// folder is removed by `strip_run_paths`. The duration lines are rewritten
+/// only for the test reports: in a plain run they are the program's output.
+pub fn normalize_output(mode: &Mode, text: &str) -> String {
+    let text = normalize_frame_paths(text);
+    // The address in `#<Name:0x...>` and `#<Class:...>:0x...>`; a
+    // hexadecimal number the program prints by itself is compared.
+    let text = apply(
+        &[(
+            r"((?:#<[A-Za-z_][\w:]*|>):)0x[0-9a-f]{16}\b",
+            "${1}0x0000000000000000",
+        )],
+        &text,
+    );
+    match mode {
+        Mode::Minitest { .. } => apply(
+            &[(
+                r"(?m)^Finished in \d+\.\d+s, \d+\.\d+ runs/s, \d+\.\d+ assertions/s\.",
+                "Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.",
+            )],
+            &text,
+        ),
+        Mode::Rspec { .. } => apply(
+            &[(
+                r"(?m)^Finished in [^(\n]*\(files took [^)\n]*\)",
+                "Finished in 0 seconds (files took 0 seconds to load)",
+            )],
+            &text,
+        ),
+        Mode::Run { .. } | Mode::Syntax | Mode::Lint { .. } => text,
+    }
 }
 
 /// What `ruby` says about the installation the runner found.
@@ -842,7 +892,15 @@ impl RubyRunner {
                 .args(["-c", &prepared.plan.command.file])
                 .current_dir(&prepared.folder);
             let (code, stdout, stderr) = self.step(check, &member_name(index), deadline)?;
-            if code != Some(0) {
+            if code == Some(0) {
+                continue;
+            }
+            if prepared.plan.may_not_parse {
+                // RuboCop cannot lint what does not parse.
+                if let Some(prepared) = self.prepared.get_mut(&index) {
+                    prepared.plan.styled = false;
+                }
+            } else {
                 self.findings.insert(
                     index,
                     Finding {
@@ -1082,7 +1140,8 @@ impl Runner for RubyRunner {
         let (Some(prepared), Some(pins)) = (self.prepared.get(&index), &self.pins) else {
             return Err(RunError::NoRunner(RunnerKind::Track(Track::Ruby)));
         };
-        let recorded = compared(&normalize_output(&example.expected));
+        let mode = &prepared.plan.command.mode;
+        let recorded = compared(&normalize_output(mode, &example.expected));
         // A file a check rejected fails without running.
         if let Some(finding) = self.findings.get(&index) {
             return Ok(Verdict::Mismatch {
@@ -1133,9 +1192,10 @@ impl Runner for RubyRunner {
             &recorded,
             example.varies.as_deref(),
             |code, stdout, stderr| {
-                let normalized = |text: &str| normalize_output(&strip_run_paths(text, &roots));
+                let normalized =
+                    |text: &str| normalize_output(mode, &strip_run_paths(text, &roots));
                 read(
-                    &prepared.plan.command.mode,
+                    mode,
                     code,
                     &normalized(stdout),
                     &normalized(stderr),
@@ -1479,7 +1539,7 @@ mod tests {
         assert_eq!(strip_run_paths(text, &roots), expected);
         let pasted = "\tfrom /usr/lib/ruby/gems/4.0.0/gems/rack-3.2.9/lib/rack.rb:1\n\
                       \tfrom /usr/local/lib/ruby/4.0.0/json.rb:2";
-        assert_eq!(normalize_output(pasted), expected);
+        assert_eq!(normalize_output(&run_mode(), pasted), expected);
     }
 
     #[test]
@@ -1490,7 +1550,7 @@ mod tests {
                     mask = 0x00000000ffffffff";
         let zero = "0x0000000000000000";
         assert_eq!(
-            normalize_output(text),
+            normalize_output(&run_mode(), text),
             format!(
                 "#<Pedido:{zero}> #<Class:{zero}>\n#<#<Class:{zero}>:{zero}>\n\
                  #<Thread:{zero} a.rb:4 run>\nmask = 0x00000000ffffffff"
@@ -1500,17 +1560,86 @@ mod tests {
 
     #[test]
     fn minitest_and_rspec_timings_are_normalized() {
+        let minitest = "Finished in 0.000501s, 3992.0160 runs/s, 3992.0160 assertions/s.";
+        let rspec = "Finished in 0.00123 seconds (files took 0.1 seconds to load)";
+        let tests = mode("ruby a_test.rb");
+        let specs = mode("rspec a_spec.rb");
         assert_eq!(
-            normalize_output("Finished in 0.000501s, 3992.0160 runs/s, 3992.0160 assertions/s."),
+            normalize_output(&tests, minitest),
             "Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s."
         );
         assert_eq!(
-            normalize_output("Finished in 0.00123 seconds (files took 0.1 seconds to load)"),
+            normalize_output(&specs, rspec),
             "Finished in 0 seconds (files took 0 seconds to load)"
         );
-        // A line the program prints by itself is left alone.
-        let own = "Finished in 3 steps";
-        assert_eq!(normalize_output(own), own);
+        // In a plain run the same lines are what the program printed.
+        for own in [
+            minitest,
+            rspec,
+            "Finished in 3 days (files took 7 copies)",
+            "Finished in 1.5s, 2.0 runs/s, 3.0 assertions/s.",
+        ] {
+            assert_eq!(normalize_output(&run_mode(), own), own);
+        }
+    }
+
+    #[test]
+    fn printed_gem_and_library_paths_are_compared() {
+        for printed in [
+            "/home/ana/gems/shop-1.2/price.rb",
+            "/home/ana/gems/shop-1.2/price.rb:12",
+            "see /home/ana/gems/shop-1.2/price.rb:12:in 'x'",
+            "/opt/a/lib/ruby/4.0.0/json.rb",
+            "a.rb:2:in '<main>': /home/ana/gems/shop-1.2/price.rb (RuntimeError)",
+        ] {
+            assert_eq!(normalize_output(&run_mode(), printed), printed);
+        }
+    }
+
+    #[test]
+    fn stack_and_warning_lines_get_fixed_prefixes() {
+        let pasted = "/srv/g/gems/rack-3.2.9/lib/rack.rb:1:in 'call': no (RuntimeError)\n\
+                      /usr/lib/ruby/4.0.0/json.rb:2: warning: old\n     \
+                      # /srv/g/gems/rack-3.2.9/lib/rack.rb:3";
+        let expected = "$GEMS/rack-3.2.9/lib/rack.rb:1:in 'call': no (RuntimeError)\n\
+                        $RUBY_LIB/json.rb:2: warning: old\n     \
+                        # $GEMS/rack-3.2.9/lib/rack.rb:3";
+        assert_eq!(normalize_output(&run_mode(), pasted), expected);
+    }
+
+    #[test]
+    fn printed_syntax_error_text_skips_no_check_by_itself() {
+        let mut printed = example("a.rb", None, &[]);
+        printed.expected = "1\n(SyntaxError)".to_string();
+        let plan_of = |example: &Example| plan(example, &table(), true).unwrap();
+        assert!(!plan_of(&printed).may_not_parse);
+        assert!(plan_of(&printed).checked && plan_of(&printed).styled);
+        printed.expected = "ruby: a.rb:2: syntax errors found (SyntaxError)".to_string();
+        assert!(plan_of(&printed).may_not_parse);
+        // Even then both checks stay planned: `ruby -c` has the last word.
+        assert!(plan_of(&printed).checked && plan_of(&printed).styled);
+    }
+
+    // `true` and `false` stand for `ruby -c` accepting and rejecting a file.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_file_ruby_rejects_is_left_unlinted() {
+        let mut recorded = example("a.rb", None, &[]);
+        recorded.expected = "ruby: a.rb:2: syntax errors found (SyntaxError)".to_string();
+        for (ruby, styled) in [("true", true), ("false", false)] {
+            let dir = env::temp_dir().join(format!("lambdaria-ruby-{ruby}-{}", std::process::id()));
+            let mut runner = RubyRunner::new(PathBuf::from(ruby), dir.join("cache"));
+            runner.root = dir.clone();
+            RubyRunner::create(&dir).unwrap();
+            let plan = plan(&recorded, &table(), false).unwrap();
+            let folder = dir.clone();
+            runner.prepared.insert(0, Prepared { plan, folder });
+            let deadline = Instant::now() + Duration::from_secs(60);
+            runner.check_syntax(deadline).unwrap();
+            assert_eq!(runner.prepared[&0].plan.styled, styled, "{ruby}");
+            assert!(runner.findings.is_empty(), "{ruby}");
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     fn prepared(command: &str, file: &str) -> Prepared {
@@ -1706,8 +1835,8 @@ mod tests {
 
     #[test]
     fn a_printed_path_outside_the_run_is_compared() {
-        let printed = normalize_output("/etc/app/pa.rb");
-        assert_ne!(printed, normalize_output("/var/other/pa.rb"));
+        let printed = normalize_output(&run_mode(), "/etc/app/pa.rb");
+        assert_ne!(printed, normalize_output(&run_mode(), "/var/other/pa.rb"));
     }
 
     #[test]

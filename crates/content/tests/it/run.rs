@@ -2822,6 +2822,17 @@ fn ruby_syntax_error_matches() {
     let example = ruby_example_with("hello.rb", "def a\n", "1");
     let (why, _) = ruby_mismatch(example, "ruby-syntax-unrecorded");
     assert!(why.contains("ruby -c"), "{why}");
+    // A run that records the error is not linted either, in an island that is.
+    let mut example = ruby_example("broken.rb");
+    example.master = ruby_example("threads.rb").master;
+    example.command = None;
+    // `ruby <file>` adds `syntax_suggest`'s hint before the report.
+    example.expected = format!(
+        "broken.rb: --> broken.rb\n\nUnmatched keyword, missing `end' ?\n\n\
+         > 1  def total(cents)\n\n{}",
+        example.expected.trim_start_matches("ruby: ")
+    );
+    assert_eq!(run_ruby(&[example], "ruby-syntax-linted"), [Verdict::Match]);
 }
 
 #[test]
@@ -2835,6 +2846,55 @@ fn ruby_unlinted_file_fails() {
     // The fundamentals island is not linted.
     example.master = "ruby/ruby-fundamentals/01-hello".to_string();
     assert_eq!(run_ruby(&[example], "ruby-fundamentals"), [Verdict::Match]);
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_printed_syntax_error_text_is_still_linted() {
+    let code = "x=1\nputs x\nputs \"(SyntaxError)\"\n";
+    let example = ruby_example_with("threads.rb", code, "1\n(SyntaxError)");
+    let (why, actual) = ruby_mismatch(example, "ruby-printed-syntax-error");
+    assert!(why.contains("RuboCop"), "{why}");
+    assert!(actual.contains("Layout/SpaceAroundOperators"), "{actual}");
+}
+
+/// A plain run prints `printed` while the lesson records `recorded`: the
+/// difference must show.
+fn ruby_compares_as_printed(printed: &str, recorded: &str, name: &str) {
+    let code = format!("puts \"{printed}\"\n");
+    let example = ruby_example_with("threads.rb", &code, recorded);
+    let (_, actual) = ruby_mismatch(example, name);
+    assert_eq!(actual, printed);
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_printed_rspec_timing_is_compared() {
+    ruby_compares_as_printed(
+        "Finished in 3 days (files took 7 copies)",
+        "Finished in 90 days (files took 1 copy)",
+        "ruby-printed-rspec-timing-is-compared",
+    );
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_printed_minitest_timing_is_compared() {
+    ruby_compares_as_printed(
+        "Finished in 1.5s, 2.0 runs/s, 3.0 assertions/s.",
+        "Finished in 9.5s, 8.0 runs/s, 7.0 assertions/s.",
+        "ruby-printed-minitest-timing-is-compared",
+    );
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_printed_gem_path_is_compared() {
+    ruby_compares_as_printed(
+        "/home/ana/gems/shop-1.2/price.rb",
+        "/srv/bob/gems/shop-1.2/price.rb",
+        "ruby-printed-gem-path-is-compared",
+    );
 }
 
 #[test]

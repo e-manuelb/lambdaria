@@ -1591,16 +1591,19 @@ Each command may start with one `NAME=value` from `RUBY_YJIT_ENABLE`,
 - Before comparing, both texts lose carriage returns, trailing spaces and
   blank lines at both ends. The folders of the run (the example's, the
   installed gems' and Ruby's library) are replaced in the actual output. Then,
-  on both: paths into installed gems become `$GEMS/<gem>-<version>/...` and
-  into Ruby's library `$RUBY_LIB/...`; a 16-digit address inside
-  `#<Name:0x...>` becomes zeros (a hexadecimal number printed by the program
-  itself is compared); and the durations and rates of Minitest and RSpec are
-  replaced by zeros. No other path is rewritten, so a lesson records the
-  example's file by its name alone, as `ruby <file>` shows it.
+  on both: in the place of a stack or warning line, paths into installed gems
+  become `$GEMS/<gem>-<version>/...` and into Ruby's library `$RUBY_LIB/...`;
+  a 16-digit address inside `#<Name:0x...>` becomes zeros (a hexadecimal
+  number printed by the program itself is compared); and, in the Minitest and
+  RSpec modes only, their durations and rates are replaced by zeros. No other
+  path is rewritten, so a lesson records the example's file by its name alone,
+  as `ruby <file>` shows it.
 
 ### Checks
 
-Every file passes `ruby -c` (except one whose point is the `SyntaxError`).
+Every file passes `ruby -c`, except a run example whose point is the
+`SyntaxError`: it records Ruby's report, `ruby -c` rejects the file and the
+run ends with 1.
 Run, Minitest and RSpec examples outside `ruby/ruby-fundamentals` also pass
 RuboCop with `.rubocop.yml`, run once over all of them. An example that fails
 a check fails without running.
