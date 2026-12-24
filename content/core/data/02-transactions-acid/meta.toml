@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java WalAtomicidade.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "wal_atomicidade.py"
+command = "python3 wal_atomicidade.py"
+
 [[chapters.files]]
 name = "incidente-autocommit.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "DoisDepositos.java"
 role = "example"
 lang = "java"
 command = "java DoisDepositos.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "dois_depositos.py"
+command = "python3 dois_depositos.py"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -73,6 +83,11 @@ role = "example"
 lang = "java"
 command = "java Saques.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "saques.py"
+command = "python3 saques.py"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -94,6 +109,26 @@ role = "trap"
 lang = "java"
 slot = "c4-trap-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-rollback-only.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-2"
+
 [[chapters]]
 index = 5
 extra = true
@@ -109,6 +144,11 @@ name = "Retentativa.java"
 role = "example"
 lang = "java"
 command = "java Retentativa.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "retentativa.py"
+command = "python3 retentativa.py"
 
 [[chapters.files]]
 name = "banco-segurado.md"
