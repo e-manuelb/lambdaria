@@ -133,6 +133,69 @@ ADR 0013: missing negative consequence
 31 = "An ADR with only advantages is advertising, not a decision."
 ```
 
+```typescript name=adrs.ts
+type Adr = {
+  num: number;
+  title: string;
+  status: string;
+  alts: string[];
+  cons: string[];
+};
+
+// docs/adr: one file per decision
+const docs = new Map<number, Adr>();
+const pad = (n: number) => String(n).padStart(4, "0");
+
+function accept(a: Adr) {
+  docs.set(a.num, a);
+}
+
+// the decision changed: add, don't edit
+function supersede(old: number, fresh: Adr) {
+  const v = docs.get(old)!;
+  const status = "superseded by " + pad(fresh.num);
+  docs.set(old, { ...v, status });
+  accept(fresh);
+}
+
+function check(a: Adr) {
+  const id = `ADR ${pad(a.num)}: missing `;
+  if (a.alts.length < 2)
+    console.log(id + "alternative");
+  if (!a.cons.some((c) => c.startsWith("−")))
+    console.log(id + "negative consequence");
+}
+
+const alts = ["RabbitMQ", "Kafka"];
+accept({ num: 7, title: "RabbitMQ for events",
+  status: "accepted", alts, cons: [
+    "+ the team already runs it",
+    "− does not keep events already read"] });
+supersede(7, { num: 12, title: "Kafka for events",
+  status: "accepted", alts, cons: [
+    "+ reprocesses events",
+    "− one more cluster to operate"] });
+console.log("docs/adr");
+for (const a of docs.values())
+  console.log(pad(a.num), a.title.padEnd(22), a.status);
+
+check({ num: 13, title: "Cache on the catalog",
+  status: "proposed", alts: ["Redis", "node-cache"],
+  cons: ["+ fewer database reads"] });
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+21 = "The 0007 stays, only the status changes: the history stays readable."
+29 = "An ADR with only advantages is advertising, not a decision."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -281,6 +344,68 @@ P95: 33.8 days
 43 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
 ```
 
+```typescript name=estimate.ts
+type Task = { opt: number; likely: number; pess: number };
+
+// seeded generator (mulberry32): numbers in [0, 1)
+function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// a draw from a triangular distribution
+function draw(k: Task, rnd: () => number): number {
+  const a = k.opt, c = k.likely, b = k.pess;
+  const u = rnd();
+  return u < (c - a) / (b - a)
+    ? a + Math.sqrt(u * (b - a) * (c - a))
+    : b - Math.sqrt((1 - u) * (b - a) * (b - c));
+}
+
+const task = (opt: number, likely: number,
+    pess: number): Task => ({ opt, likely, pess });
+const project = [
+  task(2, 3, 6), task(3, 4, 8),
+  task(3, 5, 15), // acquirer
+  task(2, 4, 9), task(1, 2, 4),
+  task(2, 3, 7),
+];
+const likely = project.reduce((s, k) => s + k.likely, 0);
+
+const n = 100_000;
+let hits = 0;
+const tot = new Float64Array(n);
+const rnd = seeded(2026); // fixed seed
+for (let i = 0; i < n; i++) {
+  for (const k of project) tot[i] += draw(k, rnd);
+  if (tot[i] <= likely) hits++;
+}
+tot.sort();
+const days = (v: number) => v.toFixed(1);
+console.log(`sum of likely:      ${likely} days`);
+console.log(`chance of meeting:  ${(100 * hits / n).toFixed(0)}%`);
+for (const p of [50, 85, 95])
+  console.log(`P${p}: ${days(tot[(n * p) / 100])} days`);
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+14 = "A triangular draw: simple and enough for an estimate. No need to memorize the formula."
+35 = "Fixed seed: the same output on every run. `Math.random()` takes no seed, so the generator is written here."
+45 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
+```
+
 ```panel
 kind = "bars"
 title = "Spike on the acquirer: 3/5/15 becomes 4/5/7, plus 2 days of spike"
@@ -367,6 +492,42 @@ search   2 to 9: discuss
 
 ```notes
 14 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+```typescript name=risks.ts
+type Vote = {
+  who: string;
+  impact: number;
+  likelihood: number;
+};
+
+function report(part: string, votes: Vote[]) {
+  const scores = votes.map(
+    (v) => v.impact * v.likelihood);
+  const low = Math.min(...scores);
+  const high = Math.max(...scores);
+  const next = high - low >= 3 ? "discuss" : "agreed";
+  console.log(`${part.padEnd(8)} ${low} to ${high}: ${next}`);
+}
+
+const vote = (who: string, impact: number,
+    likelihood: number): Vote =>
+  ({ who, impact, likelihood });
+report("gateway", [
+  vote("Ana", 3, 1), vote("Bia", 3, 1),
+  vote("Caio", 2, 2)]);
+report("search", [
+  vote("Ana", 1, 2), vote("Bia", 2, 1),
+  vote("Caio", 3, 3)]);
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+12 = "A wide gap between people is where the conversation starts, not a number to smooth out."
 ```
 
 ## incidente-sessao-risco.log
