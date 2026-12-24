@@ -1143,8 +1143,8 @@ NaN: true
 # Dois métodos, um contrato
 - `map[k]` chama `k.hashCode()` para escolher a gaveta, depois `equals` no que está nela.
 - **Contrato**: `a == b` implica `a.hashCode() == b.hashCode()`. Sobrescreveu um, sobrescreva o outro.
-- Um `data class` escreve os dois a partir das propriedades do **construtor**; o que é declarado no corpo fica de fora.
-- Ele vale o que vale o `equals` de cada propriedade: um `List` compara o conteúdo, um array compara a identidade.
+- Um `data class` escreve os dois a partir das propriedades do **construtor**.
+- Ele vale o que vale o `equals` de cada propriedade.
 - Uma `class` comum que não sobrescreve nenhum usa identidade: dois objetos com os mesmos campos são duas chaves.
 - Uma chave não deve mudar enquanto está no mapa: prefira `val` e tipos somente leitura.
 ```

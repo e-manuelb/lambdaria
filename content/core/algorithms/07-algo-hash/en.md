@@ -1143,8 +1143,8 @@ NaN: true
 # Two methods, one contract
 - `map[k]` calls `k.hashCode()` to pick the slot, then `equals` on what is in it.
 - **Contract**: `a == b` implies `a.hashCode() == b.hashCode()`. Override one, override the other.
-- A `data class` writes both from its **constructor** properties; what is declared in the body stays out.
-- It is only as good as each property's `equals`: a `List` compares contents, an array compares identity.
+- A `data class` writes both from its **constructor** properties.
+- It is only as good as each property's `equals`.
 - A plain `class` that overrides neither uses identity: two objects with the same fields are two keys.
 - A key should not change while it is in the map: prefer `val` and read-only types.
 ```
