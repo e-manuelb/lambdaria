@@ -507,3 +507,30 @@ fn bound_chapter_variant_has_own_questions() {
         "{report}"
     );
 }
+
+#[test]
+fn length_does_not_add_the_original_block_to_the_track_block() {
+    // An idea file with 300 words of its own and 300 in its Python block:
+    // a player reads one of the two, so no view goes over 550.
+    let trees = fresh_trees("length_does_not_add_the_original_block");
+    edit(
+        &trees.content.join(CENTS).join("meta.toml"),
+        "[[chapters.files]]\n",
+        "[[chapters.files]]\nname = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"\n\n\
+         [[chapters.files.variants]]\ntrack = \"python\"\nname = \"idea.md\"\n\n\
+         [[chapters.files]]\n",
+    );
+    let text = vec!["lorem"; 300].join(" ");
+    let file = format!(
+        "## idea.md\n\n```md\n{text}\n```\n\n```python name=idea.md\n{text}\n```\n\n## Total.java"
+    );
+    for lang in ["pt.md", "en.md"] {
+        edit(
+            &trees.content.join(CENTS).join(lang),
+            "## Total.java",
+            &file,
+        );
+    }
+    let report = trees.check();
+    assert!(report.is_ok(), "{report}");
+}

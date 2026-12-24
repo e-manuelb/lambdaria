@@ -1164,7 +1164,7 @@ fn check_lengths(master: &Master, quiz: &QuizMaster, lengths: &mut Lengths, repo
                 let mut notes: Vec<(&str, &Path)> = chapter
                     .files
                     .iter()
-                    .flat_map(|file| file.blocks_for(track))
+                    .flat_map(|file| file.block_for(Some(track)))
                     .flat_map(|block| block.notes.values())
                     .map(|note| (note.as_str(), lesson.path.as_path()))
                     .collect();
@@ -1253,7 +1253,7 @@ fn lesson_words(chapter: &Chapter, track: Track) -> usize {
         .map(|file| {
             let idea = match file.role {
                 FileRole::Idea => words_of(
-                    file.blocks_for(track)
+                    file.block_for(Some(track))
                         .into_iter()
                         .map(|block| block.code.as_str()),
                 ),

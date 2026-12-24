@@ -231,9 +231,8 @@ the originals, as on the lesson side (plan choice 15).
 both gap checks once for Java, which reads the originals, and once more
 for every other track that one of the master's variants (lesson or
 assessment) is for (`quiz::checked_tracks`). A track's pass reads what its
-players read: the chapter variant, the code blocks shown to every track
-plus the track's own (the first block standing in when there are none),
-and the track's question, trap and incident variants. A finding the Java
+players read: the chapter variant, one code block per file (the track's
+own, else one shown to every track, else the first), and the track's question, trap and incident variants. A finding the Java
 pass also makes is reported once, as Java's, so a master without variants
 gets exactly the findings it got before. The baselines' entries gain an
 optional `track`; an entry without one is Java's, so both baseline files
@@ -260,7 +259,7 @@ and incidents like any slot.
   other; the no-baseline-growth rule of the C1 plan holds per track.
 - The code: `crates/content/src/lesson.rs` (`FileVariantMeta`,
   `ChapterVariantMeta`, `ChapterVariant`, the `{track=<id>}` and
-  `name=<file>` parsing, `Chapter::for_track`, `IdeFile::blocks_for`),
+  `name=<file>` parsing, `Chapter::for_track`, `IdeFile::block_for`),
   `check.rs`, `view.rs`, `run/mod.rs` (`collect_file`), `quiz.rs`
   (`QuestionVariant`, `TrapVariant`, `IncidentVariant`, `TrackText`,
   `checked_tracks`), `cross.rs`, `gaps.rs`, `baseline.rs`, `bundle.rs`

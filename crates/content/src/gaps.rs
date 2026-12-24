@@ -302,7 +302,7 @@ fn push_taught(out: &mut String, chapter: &ChapterView, check: GapCheck) {
     for file in &chapter.lesson.files {
         match &file.role {
             FileRole::Idea | FileRole::Example => {
-                for block in file.blocks_for(chapter.track) {
+                if let Some(block) = file.block_for(Some(chapter.track)) {
                     push(out, &block.code);
                     if let Some(output) = &block.output {
                         push(out, output);

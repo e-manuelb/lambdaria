@@ -128,7 +128,7 @@ impl Corpus {
             self.text(path, chapter.line, bullet);
         }
         for file in &chapter.files {
-            for block in file.blocks_for(track) {
+            if let Some(block) = file.block_for(Some(track)) {
                 // The code starts on the line after the opening fence.
                 let first = block.line + 1;
                 if block.lang == "md" {
