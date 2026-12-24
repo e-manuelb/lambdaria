@@ -211,7 +211,7 @@ int main() {
 - `std::errc`, de `<system_error>`, nomeia os números de erro conhecidos, como `std::errc::no_such_file_or_directory`.
 - Um `std::error_code` guarda um número e a sua categoria; é `false` quando não há erro, e `message()` dá o texto.
 - Muitas funções de `std::filesystem` aceitam um `std::error_code&` e o preenchem em vez de lançar.
-- `std::from_chars`, de `<charconv>`, devolve `ec`, igual a `std::errc{}` no sucesso, e `ptr`, onde parou. Ele para no primeiro caractere que não serve, e isso não é um erro.
+- `std::from_chars`, de `<charconv>`, devolve `ec`, igual a `std::errc{}` no sucesso, e `ptr`, onde parou. Depois de pelo menos um dígito, ele para no primeiro caractere que não serve, e isso não é erro; sem nenhum dígito, `ec` é `std::errc::invalid_argument`.
 - `[[nodiscard]]` antes de uma declaração faz o compilador avisar quando o resultado é descartado.
 ```
 
@@ -261,7 +261,7 @@ true
 # Escolher por camada
 - Uma divisão comum: exceções dentro de um módulo, `std::expected` na fronteira dele, códigos de erro onde código C chama ou é chamado.
 - Uma exceção não pode atravessar para código C: uma função chamada pelo C captura tudo e devolve um código.
-- `std::stoi`, de `<string>`, lança `std::invalid_argument` quando não há número e `std::out_of_range` quando ele não cabe num `int`.
+- `std::stoi`, de `<string>`, lê o número do começo do texto e ignora o resto; lança `std::invalid_argument` quando o texto não começa com um número, e `std::out_of_range` quando o número não cabe num `int`.
 - Escolha um caminho por fronteira e escreva-o na assinatura.
 ```
 

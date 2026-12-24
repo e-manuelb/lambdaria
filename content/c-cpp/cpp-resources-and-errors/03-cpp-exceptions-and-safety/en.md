@@ -23,7 +23,7 @@ desc = "Do every step that may throw on new data, and change the object only wit
 
 # Throw and catch
 
-- `throw` leaves the function.
+- `throw` jumps to a handler.
 - A matching `catch` receives it.
 - Locals are destroyed on the way.
 
@@ -299,6 +299,7 @@ refused: empty name
 # Without exceptions
 - `-fno-exceptions` turns exceptions off; `throw`, `try` and `catch` in your own code become compile errors.
 - Some codebases build this way, for size or by policy, and report every failure through return values.
+- The usual Linux toolchains unwind with tables: a `try` through which nothing is thrown costs almost no run time, the tables make the binary larger, and a real `throw` is far slower than a `return`.
 - A constructor cannot return a value, so such code often uses a factory function that returns success or failure.
 - Exceptions are meant for failures that are rare; a failure that is part of normal work fits a return value, the next master's subject.
 ```

@@ -277,11 +277,11 @@ copy_file.cpp:11:5: note: 'File' has been explicitly marked deleted here
 ```md
 # `unique_ptr` for C handles
 - `std::unique_ptr<T, Deleter>` owns a pointer and calls the deleter once, when it is destroyed or reassigned.
-- A deleter is a type with `operator()(T*)`; it is not called for a null pointer.
+- A deleter is anything callable with a `T*`: usually a type with `operator()(T*)`, or a function pointer type such as `decltype(&fn)`. It is not called for a null pointer.
 - `reset()` calls the deleter right away and leaves the owner empty.
 - `get()` lends the raw pointer and keeps the ownership; `release()` gives the ownership away.
 - A class made only of members that clean up by themselves needs no destructor: the "rule of zero".
-- A `unique_ptr` cannot be copied, so a class with a `unique_ptr` member cannot be copied either.
+- A `unique_ptr` cannot be copied, so the compiler generates no copy for a class with a `unique_ptr` member.
 - See cppreference, "std::unique_ptr".
 ```
 
@@ -344,7 +344,7 @@ closing
 # Explicit and initializer lists
 - A constructor with one parameter also works as a conversion: a number may silently become your type.
 - `explicit` allows only the written form, such as `Port(8080)`.
-- The list after `:` builds each member directly; `const` and reference members cannot be assigned in the constructor body: their value comes from this list or from an initializer in the declaration.
+- The list after `:` builds each member directly; `const` members cannot be assigned in the constructor body, and references cannot be bound there: their value comes from this list or from an initializer in the declaration.
 - Members are built in the order they are declared in the class, whatever the order of the list.
 - See C++ Core Guidelines, `C.46`.
 ```

@@ -211,7 +211,7 @@ int main() {
 - `std::errc` from `<system_error>` names the familiar error numbers, such as `std::errc::no_such_file_or_directory`.
 - A `std::error_code` holds a number and its category; it is `false` when there is no error, and `message()` gives the text.
 - Many `std::filesystem` functions accept an `std::error_code&` and fill it instead of throwing.
-- `std::from_chars` from `<charconv>` returns `ec`, equal to `std::errc{}` on success, and `ptr`, where it stopped. It stops at the first character that does not fit, which is not an error.
+- `std::from_chars` from `<charconv>` returns `ec`, equal to `std::errc{}` on success, and `ptr`, where it stopped. After at least one digit, it stops at the first character that does not fit, which is not an error; with no digit, `ec` is `std::errc::invalid_argument`.
 - `[[nodiscard]]` before a declaration makes the compiler warn when the result is dropped.
 ```
 
@@ -261,7 +261,7 @@ true
 # Choosing per layer
 - A common split: exceptions inside a module, `std::expected` at its boundary, error codes where C code calls or is called.
 - An exception must not cross into C code: a function called from C catches everything and returns a code.
-- `std::stoi` from `<string>` throws `std::invalid_argument` when there is no number and `std::out_of_range` when it does not fit an `int`.
+- `std::stoi` from `<string>` reads the number at the start of the text and ignores the rest; it throws `std::invalid_argument` when the text does not start with a number, and `std::out_of_range` when the number does not fit an `int`.
 - Pick one way per boundary and write it in the signature.
 ```
 

@@ -23,7 +23,7 @@ desc = "Faça em dados novos cada passo que pode lançar, e altere o objeto só 
 
 # Lançar e capturar
 
-- `throw` sai da função.
+- `throw` salta para um tratador.
 - Um `catch` compatível recebe.
 - As locais são destruídas no caminho.
 
@@ -299,6 +299,7 @@ recusado: nome vazio
 # Sem exceções
 - `-fno-exceptions` desliga as exceções; `throw`, `try` e `catch` no seu código passam a ser erro de compilação.
 - Alguns projetos compilam assim, por tamanho ou por regra, e avisam cada falha por valores de retorno.
+- As ferramentas usuais no Linux desenrolam a pilha com tabelas: um `try` em que nada é lançado quase não custa tempo de execução, as tabelas aumentam o binário, e um `throw` de verdade é muito mais lento que um `return`.
 - Um construtor não devolve valor, então esse código costuma usar uma função fábrica que devolve sucesso ou falha.
 - Exceções são para falhas raras; uma falha que faz parte do trabalho normal cabe num valor de retorno, assunto do próximo mestre.
 ```

@@ -277,11 +277,11 @@ copiar_arquivo.cpp:11:5: note: 'Arquivo' has been explicitly marked deleted here
 ```md
 # `unique_ptr` para handles de C
 - `std::unique_ptr<T, Deleter>` é dono de um ponteiro e chama o deleter uma vez, ao ser destruído ou reatribuído.
-- Um deleter é um tipo com `operator()(T*)`; ele não é chamado para um ponteiro nulo.
+- Um deleter é algo que se pode chamar com um `T*`: em geral um tipo com `operator()(T*)`, ou um tipo ponteiro para função como `decltype(&fn)`. Ele não é chamado para um ponteiro nulo.
 - `reset()` chama o deleter na hora e deixa o dono vazio.
 - `get()` empresta o ponteiro cru e mantém a posse; `release()` entrega a posse.
 - Uma classe feita só de membros que se limpam sozinhos não precisa de destrutor: a "regra do zero".
-- Um `unique_ptr` não pode ser copiado, então uma classe com um membro `unique_ptr` também não pode ser copiada.
+- Um `unique_ptr` não pode ser copiado, então o compilador não gera cópia para uma classe com um membro `unique_ptr`.
 - Veja o cppreference, "std::unique_ptr".
 ```
 
@@ -344,7 +344,7 @@ fechando
 # explicit e listas de inicialização
 - Um construtor com um parâmetro também serve de conversão: um número pode virar seu tipo sem você ver.
 - `explicit` só permite a forma escrita, como `Porta(8080)`.
-- A lista depois de `:` constrói cada membro direto; membros `const` e referência não podem receber atribuição no corpo do construtor: o valor vem dessa lista ou de um inicializador na declaração.
+- A lista depois de `:` constrói cada membro direto; membros `const` não podem receber atribuição no corpo do construtor, e referências não podem ser ligadas ali: o valor vem dessa lista ou de um inicializador na declaração.
 - Os membros são construídos na ordem em que a classe os declara, seja qual for a ordem da lista.
 - Veja C++ Core Guidelines, `C.46`.
 ```
