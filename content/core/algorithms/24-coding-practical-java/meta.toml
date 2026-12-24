@@ -27,6 +27,11 @@ lang = "java"
 command = "java Lru.java"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "lru.ts"
+command = "node lru.ts"
+
+[[chapters.files.variants]]
 track = "python"
 name = "lru.py"
 command = "python3 lru.py"
@@ -103,6 +108,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-3"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contadores.ts"
+role = "example"
+lang = "typescript"
+command = "node contadores.ts"
+
+[[chapters.variants.files]]
+name = "incidente-metricas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
+
 [[chapters]]
 index = 3
 bound = "java"
@@ -163,6 +188,26 @@ name = "incidente-relogio.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-3"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "balde.ts"
+role = "example"
+lang = "typescript"
+command = "node balde.ts"
+
+[[chapters.variants.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
 
 [[chapters]]
 index = 4
@@ -225,6 +270,26 @@ role = "trap"
 lang = "go"
 slot = "c4-trap-3"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "fila_limitada.ts"
+role = "example"
+lang = "typescript"
+command = "node fila_limitada.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c4-trap-4"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -285,6 +350,26 @@ name = "cotacao.go"
 role = "example"
 lang = "go"
 command = "go run cotacao.go"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-4"
+
+[[chapters.variants.files]]
+name = "cotacao.ts"
+role = "example"
+lang = "typescript"
+command = "node cotacao.ts"
 
 [[chapters]]
 index = 6
@@ -347,3 +432,23 @@ name = "single_flight.go"
 role = "example"
 lang = "go"
 command = "go run single_flight.go"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "variantes.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-replicas.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-4"
+
+[[chapters.variants.files]]
+name = "single_flight.ts"
+role = "example"
+lang = "typescript"
+command = "node single_flight.ts"

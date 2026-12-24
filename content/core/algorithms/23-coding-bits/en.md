@@ -130,6 +130,41 @@ print("-(-2**31) =", -(-(2**31)))
 13 = "There is no smallest int: every negative has its positive."
 ```
 
+```typescript name=sign.ts
+const bin = (x: number): string =>
+  (x >>> 0).toString(2).padStart(32, "0");
+
+console.log((-8).toString(2), "is what toString(2) shows for -8");
+console.log(bin(-8), "= -8 in 32 bits");
+console.log(bin(-8 >> 1), "=", -8 >> 1);
+console.log(bin(-8 >>> 1), "=", -8 >>> 1);
+console.log("1 << 31 =", 1 << 31);
+console.log("1 << 32 =", 1 << 32);
+console.log("2 ** 32 =", 2 ** 32);
+const smallest = -(2 ** 31);
+console.log("-MIN =", -smallest, "and -MIN | 0 =", -smallest | 0);
+```
+
+```output
+-1000 is what toString(2) shows for -8
+11111111111111111111111111111000 = -8 in 32 bits
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1 << 31 = -2147483648
+1 << 32 = 1
+2 ** 32 = 4294967296
+-MIN = 2147483648 and -MIN | 0 = -2147483648
+```
+
+```notes
+1 = "The type annotations are for the type checker: Node erases them before running."
+2 = "Bitwise operators turn a number (a 64-bit float) into a 32-bit integer. `>>> 0` reads those bits as unsigned."
+4 = "`toString(2)` shows a sign and the magnitude, not the bits."
+7 = "Bit 31 becomes 0: the number turns positive and huge."
+9 = "The distance counts only its low 5 bits: shifting by 32 shifts by 0."
+12 = "Negating gives a positive number; forced back to 32 bits it wraps to the same negative."
+```
+
 ```go name=sign.go
 package main
 
@@ -294,6 +329,38 @@ ones: 3
 6 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
 10 = "`x > 0` rules out zero and every negative."
 19 = "`int.bit_count()` (Python 3.10+) replaces the Kernighan loop in production."
+```
+
+```typescript name=bits.ts
+function single(...nums: number[]): number {
+  return nums.reduce((r, x) => r ^ x, 0); // pairs vanish
+}
+
+function pow2(x: number): boolean {
+  return x > 0 && (x & (x - 1)) === 0;
+}
+
+const bin = (x: number): string => x.toString(2);
+
+console.log("single(4,1,2,1,2) =", single(4, 1, 2, 1, 2));
+const x = 0b1011_0000; // 176
+console.log(`x         = ${bin(x)}`);
+console.log(`x & (x-1) = ${bin(x & (x - 1))}`);
+console.log(`x & -x    = ${bin(x & -x)}`);
+console.log(`pow2: 64=${pow2(64)} 96=${pow2(96)} -64=${pow2(-64)}`);
+```
+
+```output
+single(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pow2: 64=true 96=false -64=false
+```
+
+```notes
+2 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
+6 = "`x > 0` rules out zero and every negative. In JS `&` keeps 32 bits: the test holds for integers below 2³²."
 ```
 
 ```go name=bits.go
@@ -506,6 +573,87 @@ True
 
 {{quiz:c3-incident-2}}
 
+# Bits at JavaScript's border {track=js-ts}
+
+- A Buffer is a Uint8Array: items are 0 to 255; readInt8 reads a sign.
+- toString("hex") writes two digits per byte.
+- Flags: int only at the border; inside, named bits (as const).
+- h % n can be negative; h & (n - 1) never is (n a power of 2).
+
+## ideia.md
+
+```md
+# Bytes, flags and remainders
+- A negative field arrives as two's complement: use a signed read.
+- Node rejects `enum`: use an object with `as const`.
+- JavaScript's `%` takes the sign of the left side, so `-7 % 4` is -3.
+- A `number` is exact up to 2⁵³ − 1: 64-bit ids need `bigint`, written like `22n`.
+```
+
+```panel
+kind = "table"
+title = "Instead of / Use"
+header = ["Instead of", "Use"]
+rows = [
+  ["shifting each byte by hand", "`buf.readUInt32BE` and its siblings"],
+  ["loose int constants", "an object with `as const`"],
+  ["`number` for a 64-bit identifier", "`bigint`"],
+]
+```
+
+## boundary.ts
+
+```typescript
+import { Buffer } from "node:buffer";
+
+const Permission = {
+  Read: 1 << 0, Write: 1 << 1, Delete: 1 << 2, Admin: 1 << 3,
+} as const;
+type Name = keyof typeof Permission;
+
+const raw = Buffer.from([0xf0, 0x0a]);
+console.log(raw[0], raw.readInt8(0));
+console.log(raw.toString("hex"));
+
+const fromDb = 0b0011;
+const granted = (Object.keys(Permission) as Name[])
+  .filter((name) => Boolean(fromDb & Permission[name]));
+console.log(granted.join("|"));
+console.log(fromDb | Permission.Admin);
+
+const h = -1873622913;
+console.log(h % 100, h & 15, h % 16);
+
+const wire = Buffer.from("0020000000000001", "hex");
+console.log(`${wire.readBigUInt64BE(0)}`);
+```
+
+```output
+240 -16
+f00a
+Read|Write
+11
+-13 15 -1
+9007199254740993
+```
+
+```notes
+3 = "Each flag shifts one place more: 1, 2, 4, 8."
+9 = "Same eight bits, two readings."
+10 = "Two digits per byte, zeros included."
+14 = "`Boolean` turns what the `&` leaves into true or false."
+19 = "`%` keeps the sign of `h`; the `&` with a power of 2 minus one does not."
+22 = "`readBigUInt64BE` gives a `bigint`, so no digit of the id is lost."
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-4}}
+
+## incidente-carrinho.log
+
+{{quiz:c3-incident-4}}
+
 # Bits at Go's border {track=go}
 
 - A byte is a uint8, 0 to 255; int8(b) reads the same bits with a sign.
@@ -684,6 +832,49 @@ print(two_singles([-6, 9, 4, 4]))
 ```notes
 4 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
 7 = "Bit 31 is not a sign in a Python int: without this, -4 would come out as 4294967292. The loop assumes values that fit in 32 signed bits."
+14 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
+```
+
+```typescript name=variations.ts
+function singleAmongTriples(nums: number[]): number {
+  let r = 0;
+  for (let i = 0; i < 32; i++) {
+    let sum = 0;
+    for (const x of nums) sum += (x >> i) & 1;
+    if (sum % 3 === 1) r |= 1 << i;
+  }
+  return r;
+}
+
+function twoSingles(nums: number[]): [number, number] {
+  let diff = 0;
+  for (const x of nums) diff ^= x;
+  const bit = diff & -diff;
+  let a = 0;
+  let b = 0;
+  for (const x of nums) {
+    if (x & bit) b ^= x;
+    else a ^= x;
+  }
+  return [a, b];
+}
+
+console.log(singleAmongTriples([2, 2, 3, 2]));
+console.log(singleAmongTriples([5, -4, 5, 5]));
+console.log(JSON.stringify(twoSingles([1, 2, 1, 3, 2, 5])));
+console.log(JSON.stringify(twoSingles([-6, 9, 4, 4])));
+```
+
+```output
+3
+-4
+[5,3]
+[-6,9]
+```
+
+```notes
+5 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
+6 = "Bit 31 is the sign of the 32-bit result, so negatives come out right."
 14 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
 ```
 

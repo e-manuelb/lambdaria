@@ -345,6 +345,101 @@ order: [3 4]
 55 = "Full: the least recent leaves."
 ```
 
+```typescript name=lru.ts
+class Entry<K, V> {
+  key: K;
+  value: V;
+  // alone, an entry points to itself
+  prev: Entry<K, V> = this;
+  next: Entry<K, V> = this;
+  constructor(key: K, value: V) {
+    this.key = key;
+    this.value = value;
+  }
+}
+
+class Lru<K, V> {
+  readonly #capacity: number;
+  readonly #index = new Map<K, Entry<K, V>>();
+  // one sentinel closes the ring: it never holds data
+  readonly #ring = new Entry(undefined as K, undefined as V);
+
+  constructor(capacity: number) {
+    if (capacity <= 0) throw new RangeError("capacity > 0");
+    this.#capacity = capacity;
+  }
+
+  #unlink(entry: Entry<K, V>): void {
+    entry.prev.next = entry.next;
+    entry.next.prev = entry.prev;
+  }
+
+  #addNewest(entry: Entry<K, V>): void {
+    entry.prev = this.#ring.prev;
+    entry.next = this.#ring;
+    this.#ring.prev.next = entry;
+    this.#ring.prev = entry;
+  }
+
+  get(key: K): V | undefined {
+    const entry = this.#index.get(key);
+    if (!entry) return undefined;
+    this.#unlink(entry);
+    this.#addNewest(entry);
+    return entry.value;
+  }
+
+  put(key: K, value: V): void {
+    let entry = this.#index.get(key);
+    if (entry) {
+      entry.value = value;
+      this.#unlink(entry);
+    } else {
+      if (this.#index.size === this.#capacity) {
+        const eldest = this.#ring.next;
+        this.#unlink(eldest);
+        this.#index.delete(eldest.key);
+      }
+      entry = new Entry(key, value);
+      this.#index.set(key, entry);
+    }
+    this.#addNewest(entry);
+  }
+
+  keys(): K[] {
+    const keys: K[] = [];
+    for (let e = this.#ring.next; e !== this.#ring; e = e.next) {
+      keys.push(e.key);
+    }
+    return keys;
+  }
+}
+
+const cache = new Lru<number, number>(2);
+cache.put(1, 1);
+cache.put(2, 2);
+console.log("get(1) =", cache.get(1));
+cache.put(3, 3); // evicts 2
+console.log("get(2) =", cache.get(2));
+cache.put(4, 4); // evicts 1
+console.log("get(1) =", cache.get(1));
+console.log("order:", cache.keys());
+```
+
+```output
+get(1) = 1
+get(2) = undefined
+get(1) = undefined
+order: [ 3, 4 ]
+```
+
+```notes
+17 = "One sentinel closes the ring: no `if` for an empty list or for the first entry."
+25 = "Why doubly linked: without `prev` I would walk the ring to find the previous entry."
+40 = "`get` also writes: it moves the entry."
+51 = "Full: the entry after the sentinel leaves, the least recent."
+```
+
 ```panel
 kind = "table"
 title = "By hand vs the library"
@@ -691,6 +786,116 @@ own tallies: 8000
 
 {{quiz:c2-incident-3}}
 
+# The ++ that loses counts {track=js-ts}
+
+- A copy of a shared value held across an await goes stale, and writing it back erases other additions.
+- Worker threads run in parallel: on a SharedArrayBuffer, `n[0]++` is read, add and write, so I use `Atomics.add`.
+- A test that passed proves nothing: I force the overlap and name the invariant.
+
+## ideia.md
+
+```md
+# Where the race lives in JavaScript
+A Node process runs your code on one **thread**: with no `await` in between, a read and a write cannot be split.
+- Each `await` lets other calls run. What you read before it may be old after it.
+- **Worker threads** run at the same time. Ordinary objects are copied to them; only a `SharedArrayBuffer` is shared.
+- There `n[0]++` is three steps. `Atomics.add` is one.
+- **Check, then act** on a `Map` with an `await` in between is the same race.
+```
+
+
+```panel
+kind = "table"
+title = "Which fix"
+header = ["Where", "Fix"]
+rows = [
+  ["One thread, value in memory", "Read and write after the `await`, not around it"],
+  ["One thread, value in a database", "Let the database add: `set n = n + 1`"],
+  ["Worker threads", "`Atomics`, or one tally per worker"],
+]
+```
+
+
+## counters.ts
+
+```typescript
+import { once } from "node:events";
+import { setImmediate as tick } from "node:timers/promises";
+import { isMainThread, Worker, workerData } from "node:worker_threads";
+
+const WORKERS = 4;
+const EACH = 10_000;
+type Job = { cells: Int32Array; atomic: boolean };
+
+function addInWorker({ cells, atomic }: Job): void {
+  if (atomic) {
+    for (let i = 0; i < EACH; i++) Atomics.add(cells, 0, 1);
+    return;
+  }
+  const seen = Atomics.load(cells, 0); // read
+  // cells[1] counts arrivals: all read before any write
+  let arrived = Atomics.add(cells, 1, 1) + 1;
+  if (arrived === WORKERS) Atomics.notify(cells, 1);
+  while (arrived < WORKERS) {
+    Atomics.wait(cells, 1, arrived);
+    arrived = Atomics.load(cells, 1);
+  }
+  Atomics.store(cells, 0, seen + 1); // write
+}
+
+async function inWorkers(atomic: boolean): Promise<number> {
+  const cells = new Int32Array(new SharedArrayBuffer(8));
+  const workerData: Job = { cells, atomic };
+  const exits = Array.from({ length: WORKERS }, () =>
+    once(new Worker(new URL(import.meta.url), { workerData }),
+      "exit"));
+  await Promise.all(exits);
+  return Atomics.load(cells, 0);
+}
+
+async function inOneThread(holdCopy: boolean): Promise<number> {
+  let total = 0;
+  async function add(): Promise<void> {
+    if (holdCopy) {
+      const seen = total;
+      await tick(); // the other calls run here
+      total = seen + 1;
+    } else {
+      await tick();
+      total += 1; // read and write with no await between
+    }
+  }
+  await Promise.all(Array.from({ length: 1000 }, add));
+  return total;
+}
+
+if (isMainThread) {
+  console.log("copy across an await:", await inOneThread(true));
+  console.log("no await between:", await inOneThread(false));
+  console.log("load, then store:", await inWorkers(false));
+  console.log("Atomics.add:", await inWorkers(true));
+} else {
+  addInWorker(workerData as Job);
+}
+```
+
+```output
+copy across an await: 1
+no await between: 1000
+load, then store: 1
+Atomics.add: 40000
+```
+
+```notes
+14 = "Read, wait, write: the wait is what lets every worker read the same value."
+39 = "This copy is already old when the call resumes."
+```
+
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-4}}
+
 # The time the test controls
 
 - A token bucket refills at request time, time times rate capped at the capacity; refilling and spending share one synchronized.
@@ -969,6 +1174,88 @@ t=60.5s PPPPPxx
 ## incidente-relogio.log
 
 {{quiz:c3-incident-3}}
+
+# The clock the test hands in {track=js-ts}
+
+- A token bucket refills at request time, elapsed time times rate, capped at the capacity; refill and spend with no await between them.
+- `performance.now()` is monotonic; `Date.now()` follows the wall clock, which can jump.
+- I inject the clock as a function, so the test advances time without waiting.
+
+## ideia.md
+
+```md
+# A bucket that fills with time
+There is a token, or you wait.
+- **Capacity** is the largest burst; **rate** is the average pace.
+- Lazy refill: on a request, add time × rate, capped at capacity. No timer fills the bucket.
+- The clock is a function passed to the constructor, with a default for production.
+- A **TTL** (Time To Live) keeps the deadline next to the value and checks it on read.
+```
+
+
+## bucket.ts
+
+```typescript
+type Clock = () => number; // milliseconds
+
+class Bucket {
+  readonly #capacity: number;
+  readonly #perMs: number;
+  readonly #clock: Clock; // injected
+  #tokens: number;
+  #last: number;
+
+  constructor(capacity: number, perSecond: number,
+    clock: Clock = () => performance.now()) {
+    this.#capacity = capacity;
+    this.#perMs = perSecond / 1000;
+    this.#clock = clock;
+    this.#tokens = capacity;
+    this.#last = clock();
+  }
+
+  tryTake(): boolean { // refills and spends, with no await
+    const now = this.#clock();
+    const gained = (now - this.#last) * this.#perMs;
+    this.#tokens = Math.min(this.#capacity, this.#tokens + gained);
+    this.#last = now;
+    if (this.#tokens < 1) return false;
+    this.#tokens -= 1;
+    return true;
+  }
+}
+
+let now = 0; // fake clock
+const bucket = new Bucket(5, 2, () => now);
+
+// P = passed, x = 429
+const requests = (n: number): string =>
+  Array.from({ length: n }, () => (bucket.tryTake() ? "P" : "x"))
+    .join("");
+
+console.log("t=0s   ", requests(7));
+now += 500;
+console.log("t=0.5s ", requests(2));
+now += 60_000;
+console.log("t=60.5s", requests(7));
+```
+
+```output
+t=0s    PPPPPxx
+t=0.5s  Px
+t=60.5s PPPPPxx
+```
+
+```notes
+11 = "The default is a monotonic clock; a test passes its own."
+19 = "No `await` from here to the end: two requests cannot spend the same token."
+22 = "The capacity is the ceiling: 60 s idle is not worth more than 5."
+```
+
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-4}}
 
 # Waiting without burning CPU: the blocking queue
 
@@ -1371,6 +1658,114 @@ full: refuse with 429
 
 {{quiz:c4-trap-3}}
 
+# A queue that makes you wait {track=js-ts}
+
+- Whoever puts waits for space and whoever takes waits for an item: each sleeps on a promise that the other side resolves.
+- The check goes in a `while`: between the wake-up and the resume, another call may get there first.
+- A request does not wait forever: when the queue is full, I refuse with 429.
+
+## ideia.md
+
+```md
+# Waiting without blocking the thread
+A counter that holds 2 trays, with two benches: one to wait for space, one to wait for a tray.
+- `await` suspends the function, not the thread: everyone else keeps running.
+- To sleep, the call leaves its `resolve` function on a bench; whoever changes the queue calls one.
+- Resolving does not run the sleeper at once. It resumes after the current code finishes.
+- So it checks again, in a `while`.
+```
+
+
+```panel
+kind = "flow"
+title = "Another call cuts in line"
+caption = "With if, the sleeper would take from an empty queue and get undefined."
+steps = [
+  "sleeper: waits for an item",
+  "producer: puts A and resolves it",
+  "cutter: takes A before the sleeper resumes",
+  "sleeper: resumes, checks, sleeps again",
+]
+```
+
+
+## bounded_queue.ts
+
+```typescript
+type Wake = () => void;
+
+class BoundedQueue<T> {
+  readonly #items: T[] = [];
+  readonly #capacity: number;
+  // two waiting rooms: each holds the calls that are asleep
+  readonly #putters: Wake[] = [];
+  readonly #takers: Wake[] = [];
+
+  constructor(capacity: number) {
+    this.#capacity = capacity;
+  }
+
+  async put(item: T): Promise<void> {
+    while (this.#items.length === this.#capacity) {
+      await new Promise<void>((wake) => this.#putters.push(wake));
+    }
+    this.#items.push(item);
+    this.#takers.shift()?.();
+  }
+
+  async take(): Promise<T> {
+    while (this.#items.length === 0) {
+      await new Promise<void>((wake) => this.#takers.push(wake));
+    }
+    const item = this.#items.shift() as T;
+    this.#putters.shift()?.();
+    return item;
+  }
+
+  offer(item: T): boolean { // never waits
+    if (this.#items.length === this.#capacity) return false;
+    void this.put(item);
+    return true;
+  }
+}
+
+const queue = new BoundedQueue<string>(1);
+const sleeper = queue.take(); // empty queue: it sleeps
+void queue.put("A"); // wakes it, but it has not run yet
+const cutter = queue.take(); // cuts in line and takes A
+void queue.put("B");
+console.log("cutter:", await cutter, "| sleeper:", await sleeper);
+
+await queue.put("C");
+let entered = false;
+const producer = queue.put("D").then(() => (entered = true));
+await new Promise(setImmediate);
+console.log("producer done:", entered);
+console.log("offer:", queue.offer("E") ? "accepted" : "429");
+console.log("took:", await queue.take());
+await producer;
+console.log("producer done:", entered);
+```
+
+```output
+cutter: A | sleeper: B
+producer done: false
+offer: 429
+took: C
+producer done: true
+```
+
+```notes
+15 = "Waking up does not guarantee space: check again."
+19 = "One new item: waking ONE consumer is enough."
+32 = "Refusing early keeps the backlog from growing."
+```
+
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
+
 # The deadline that frees the thread
 
 - Fan-out goes on its own executor, never on the commonPool, with completeOnTimeout per call and overall, and Optional.empty() as the fallback.
@@ -1683,6 +2078,95 @@ best: Rapidex
 43 = "Releases the timer even when everyone answers early."
 52 = "Each goroutine writes only its own slot."
 56 = "Returns around 300 ms: the slow call gave up."
+```
+
+# The signal that stops the call {track=js-ts}
+
+- A race against a timer only stops the waiting: the slow call keeps running.
+- `AbortSignal.timeout(ms)` gives a deadline that the call itself can watch.
+- Each call has its own fallback, so one slow vendor does not take the response down.
+
+## ideia.md
+
+```md
+# Cancelling is cooperative
+- Nothing kills a promise from outside: the code doing the work has to listen.
+- `fetch` and the timers of `node:timers/promises` take a `signal` option and stop on it.
+- Your own loop has to check `signal.aborted` or call `signal.throwIfAborted()`.
+- Fan-out ("call three services and join"): `Promise.all` rejects at the first failure, so catch inside each call.
+```
+
+
+```panel
+kind = "table"
+title = "What stops what"
+header = ["Mechanism", "What it stops"]
+rows = [
+  ["`Promise.race` with a timer", "Only the waiting"],
+  ["`signal` passed to the call", "The call, if it listens"],
+  ["Server or database timeout", "The work on the other side"],
+]
+```
+
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-4}}
+
+## quote.ts
+
+```typescript
+import { setTimeout as sleep } from "node:timers/promises";
+
+type Offer = { vendor: string; cents: number };
+
+async function quote(vendor: string, cents: number, ms: number,
+  signal: AbortSignal, fails = false): Promise<Offer> {
+  // the signal reaches the wait itself, so the wait stops
+  await sleep(ms, undefined, { signal });
+  if (fails) throw new Error("503");
+  return { vendor, cents };
+}
+
+async function guarded(vendor: string,
+  call: (signal: AbortSignal) => Promise<Offer>) {
+  try {
+    return await call(AbortSignal.timeout(300));
+  } catch (error) {
+    console.log(vendor, "gave up:", (error as Error).name);
+    return undefined; // fallback
+  }
+}
+
+const offers = await Promise.all([
+  guarded("Rapidex", (s) => quote("Rapidex", 2590, 80, s)),
+  guarded("Cheapo", (s) => quote("Cheapo", 1990, 5000, s)),
+  guarded("Flaky", (s) => quote("Flaky", 1500, 50, s, true)),
+]);
+const best = offers
+  .filter((offer) => offer !== undefined)
+  .toSorted((a, b) => a.cents - b.cents)[0];
+console.log("best:", best?.vendor);
+
+// a race only stops the waiting: the loser keeps going
+const loser = sleep(200, "late").then((value) => {
+  console.log("still ran:", value);
+});
+console.log("race:", await Promise.race([loser, sleep(50, "out")]));
+```
+
+```output
+Flaky gave up: Error
+Cheapo gave up: AbortError
+best: Rapidex
+race: out
+still ran: late
+```
+
+```notes
+8 = "The wait rejects with an `AbortError` as soon as the signal fires."
+16 = "After 300 ms this signal fires and the wait gives up."
+30 = "`toSorted` returns a new array, cheapest first."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -1998,4 +2482,79 @@ first and last: customer-42 customer-42
 29 = "Looking and registering happen under one lock."
 36 = "A receive on a closed channel returns at once, for any number of waiters."
 45 = "Only the first caller loads, outside the lock."
+```
+
+# Deeper: caches, stampedes and processes {track=js-ts}
+
+- In one thread a `get` that only touches memory needs no lock; an await in the middle of it brings the race back.
+- Against a stampede, I store the load's promise before any await, and later callers wait on it.
+- With several processes or instances, a limit kept in memory is one limit per copy: it moves to Redis or the gateway.
+
+## variants.md
+
+```md
+# Making the LRU safe
+- **One thread**: a synchronous `get` or `put` runs whole. No lock.
+- **Worker threads**: each has its own objects, so each has its own cache. To share one, a single thread owns it and answers messages.
+- **Single flight**: the `Map` holds promises, and the entry is removed when the load ends.
+- Little's law, L = λ × W: a queue of 1,000 items with a consumer at 200 items/s makes the last one wait about 5 s.
+```
+
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-4}}
+
+## single_flight.ts
+
+```typescript
+import { setTimeout as sleep } from "node:timers/promises";
+
+let trips = 0;
+const inFlight = new Map<string, Promise<string>>();
+
+async function load(id: string): Promise<string> { // slow database
+  trips += 1;
+  await sleep(100);
+  return `customer-${id}`;
+}
+
+function fetchOnce(id: string): Promise<string> {
+  let pending = inFlight.get(id);
+  if (!pending) {
+    // stored before anyone can run: no await above
+    pending = load(id).finally(() => inFlight.delete(id));
+    inFlight.set(id, pending);
+  }
+  return pending;
+}
+
+async function naive(id: string): Promise<string> {
+  const pending = inFlight.get(id); // checks...
+  await sleep(10); // a log call, say: the others check too
+  if (pending) return pending;
+  const fresh = load(id); // ...and acts later
+  inFlight.set(id, fresh);
+  return fresh;
+}
+
+async function run(lookup: (id: string) => Promise<string>) {
+  trips = 0;
+  inFlight.clear();
+  await Promise.all(Array.from({ length: 50 }, () => lookup("42")));
+  return trips;
+}
+
+console.log("requests: 50, database trips:", await run(fetchOnce));
+console.log("check, await, store:", await run(naive));
+```
+
+```output
+requests: 50, database trips: 1
+check, await, store: 50
+```
+
+```notes
+16 = "`finally` drops the entry on success and on failure alike."
+24 = "While this call sleeps, the other 49 also find the map empty."
 ```
