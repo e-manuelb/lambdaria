@@ -86,7 +86,7 @@ Oi, Mestra Ada
 2 = "Sem block: resposta simples."
 ```
 
-## incidente-resumo.log
+## incidente-fichas.log
 
 {{quiz:c1-incident-1}}
 

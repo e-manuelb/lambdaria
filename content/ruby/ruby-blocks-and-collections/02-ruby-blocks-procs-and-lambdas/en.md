@@ -86,7 +86,7 @@ Hi, Master Ada
 2 = "No block: a plain answer."
 ```
 
-## incident-report.log
+## incident-tickets.log
 
 {{quiz:c1-incident-1}}
 
