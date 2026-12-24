@@ -305,6 +305,83 @@ autocommit: map[ana:70 bia:100] total 170
 42 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
 ```
 
+```typescript name=wal-atomicity.ts
+// type: UPDATE (account = value) or COMMIT
+type LogEntry =
+  | { tx: number; type: "UPDATE"; account: string; value: number }
+  | { tx: number; type: "COMMIT" };
+
+class Bank {
+  disk = new Map([["ana", 100], ["bia", 100]]);
+  memory = new Map(this.disk);
+  logMem: LogEntry[] = [];
+  logOnDisk: LogEntry[] = [];
+
+  update(tx: number, c: string, v: number): void {
+    this.logMem.push(
+      { tx, type: "UPDATE", account: c, value: v });
+    this.memory.set(c, v); // the page comes later
+  }
+  commit(tx: number): void {
+    this.logMem.push({ tx, type: "COMMIT" });
+    this.logOnDisk.push(...this.logMem); // log fsync
+    this.logMem = [];
+  }
+  crash(): void {
+    this.memory.clear();
+    this.logMem = [];
+  }
+  recover(): void {
+    const ok = new Set<number>();
+    for (const r of this.logOnDisk)
+      if (r.type === "COMMIT") ok.add(r.tx);
+    this.memory = new Map(this.disk);
+    for (const r of this.logOnDisk)
+      if (r.type === "UPDATE" && ok.has(r.tx))
+        this.memory.set(r.account, r.value);
+  }
+}
+
+const show = (m: Map<string, number>): string =>
+  JSON.stringify(Object.fromEntries(m));
+
+const b1 = new Bank();
+b1.update(1, "ana", 70);
+b1.crash();
+b1.recover();
+console.log(`before COMMIT: ${show(b1.memory)}`);
+
+const b2 = new Bank();
+b2.update(2, "ana", 70);
+b2.update(2, "bia", 130);
+b2.commit(2);
+console.log(`disk at crash: ${show(b2.disk)}`);
+b2.crash();
+b2.recover();
+console.log(`after COMMIT: ${show(b2.memory)}`);
+
+const b3 = new Bank(); // autocommit
+b3.update(3, "ana", 70);
+b3.commit(3);
+b3.crash();
+b3.recover(); // bia never ran
+const total = [...b3.memory.values()]
+  .reduce((s, v) => s + v, 0);
+console.log(`autocommit: ${show(b3.memory)} total ${total}`);
+```
+
+```output
+before COMMIT: {"ana":100,"bia":100}
+disk at crash: {"ana":100,"bia":100}
+after COMMIT: {"ana":70,"bia":130}
+autocommit: {"ana":70,"bia":100} total 170
+```
+
+```notes
+19 = "Durability: COMMIT's OK only goes out after this."
+29 = "Atomicity: only transactions with a COMMIT in the log are replayed. The rest vanishes entirely."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -504,6 +581,60 @@ RR balance: 130 (B repeats the whole transaction)
 ```notes
 24 = "B computed from the stale 100: the row lock only made B wait. A's deposit of 30 vanishes without an error."
 29 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
+```
+
+```typescript name=two-deposits.ts
+let balance = 100;
+let version = 1;
+
+function reset(): void {
+  balance = 100;
+  version = 1;
+}
+
+// REPEATABLE READ: did the row change after
+// my snapshot? The database aborts with 40001.
+function writeRR(snapshot: number, newValue: number): string {
+  if (version !== snapshot) return "ERROR 40001";
+  balance = newValue;
+  version++;
+  return "UPDATE 1";
+}
+
+reset(); // READ COMMITTED, read and write
+let a = balance;
+let b = balance; // both read 100
+balance = a + 30; // A's deposit
+balance = b + 50; // B writes over the 100
+console.log(`RC read and write: ${balance}`);
+
+reset(); // UPDATE ... SET balance = balance + x
+balance = balance + 30;
+balance = balance + 50; // reevaluates the new version
+console.log(`RC balance + x:    ${balance}`);
+
+reset(); // REPEATABLE READ, read and write
+const snapshotA = version;
+const snapshotB = version;
+a = balance;
+b = balance;
+const ra = writeRR(snapshotA, a + 30);
+const rb = writeRR(snapshotB, b + 50);
+console.log(`RR A: ${ra}, B: ${rb}`);
+console.log(`RR balance: ${balance}`
+  + " (B repeats the whole transaction)");
+```
+
+```output
+RC read and write: 150
+RC balance + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR balance: 130 (B repeats the whole transaction)
+```
+
+```notes
+22 = "B computed from the stale 100: the row lock only made B wait. A's deposit of 30 vanishes without an error."
+27 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
 ```
 
 ## armadilha.sql
@@ -827,6 +958,96 @@ optimistic: B rereads 0, withdrawal denied
 78 = "0 rows is no error: check the count and reread."
 ```
 
+```typescript name=withdrawals.ts
+// the row lock, which FOR UPDATE takes
+class Lock {
+  #tail: Promise<void> = Promise.resolve();
+
+  async acquire(): Promise<() => void> {
+    const previous = this.#tail;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#tail = promise;
+    await previous;
+    return resolve;
+  }
+}
+
+class Account {
+  balance = 100;
+  version = 1;
+  row = new Lock();
+  // UPDATE account SET balance = ?, version = version + 1
+  //  WHERE id = 1 AND version = ?
+  write(newValue: number, read: number): number {
+    if (this.version !== read) return 0;
+    this.balance = newValue;
+    this.version++;
+    return 1;
+  }
+}
+
+const network = () => new Promise((ok) => setImmediate(ok));
+const withdrawal = (s: number) => (s >= 100 ? "ok" : "denied");
+
+// 1) unprotected: both read, then both write
+const c = new Account();
+async function unprotected(): Promise<void> {
+  const seen = c.balance;
+  await network();
+  if (seen >= 100) c.balance = seen - 100;
+}
+await Promise.all([unprotected(), unprotected()]);
+console.log(`unprotected: balance ${c.balance},`
+  + " R$ 200 left");
+
+// 2) pessimistic: SELECT ... FOR UPDATE
+const p = new Account();
+async function withdrawA(): Promise<void> {
+  const release = await p.row.acquire();
+  await network();
+  if (p.balance >= 100) p.balance -= 100;
+  console.log("pessimistic: A withdrew,"
+    + " COMMIT releases the lock");
+  release();
+}
+async function withdrawB(): Promise<void> {
+  console.log("pessimistic: B waits");
+  const release = await p.row.acquire();
+  console.log(`pessimistic: B reads ${p.balance}, `
+    + `withdrawal ${withdrawal(p.balance)}`);
+  release();
+}
+await Promise.all([withdrawA(), withdrawB()]);
+
+// 3) optimistic: both read version 1
+const o = new Account();
+const bA = o.balance, vA = o.version;
+const bB = o.balance, vB = o.version;
+console.log(`optimistic: A writes version=${vA} → `
+  + `${o.write(bA - 100, vA)} row`);
+const n = o.write(bB - 100, vB);
+console.log(`optimistic: B writes version=${vB} → `
+  + `${n} rows`);
+if (n === 0)
+  console.log(`optimistic: B rereads ${o.balance}, `
+    + `withdrawal ${withdrawal(o.balance)}`);
+```
+
+```output
+unprotected: balance 0, R$ 200 left
+pessimistic: B waits
+pessimistic: A withdrew, COMMIT releases the lock
+pessimistic: B reads 0, withdrawal denied
+optimistic: A writes version=1 → 1 row
+optimistic: B writes version=1 → 0 rows
+optimistic: B rereads 0, withdrawal denied
+```
+
+```notes
+54 = "B stays at this `await` until A's COMMIT, and then reads the row's new version."
+67 = "0 rows: the application has to check the count, then reread and decide. Nobody waited."
+```
+
 # @Transactional without surprises
 
 - @Transactional is a proxy: it takes a connection, turns autocommit off, calls the method and does COMMIT or ROLLBACK.
@@ -944,6 +1165,50 @@ Whoever holds the tx signs the whole move.
 ## armadilha.go
 
 {{quiz:c4-trap-3}}
+
+# Transactions with pg without surprises {track=js-ts}
+
+- BEGIN, COMMIT and ROLLBACK are plain queries: all of them go through one client, taken with pool.connect().
+- pool.query uses whichever connection is free: it isn't part of my transaction.
+- A failed statement aborts the transaction: until the ROLLBACK, the rest fails.
+- Short transaction: no HTTP, email or queue inside; release in finally.
+
+## ideia.md
+
+```md
+# The transaction lives in the connection
+pool.connect() -> one client, for me
+BEGIN ... COMMIT / ROLLBACK: ordinary queries
+client.query: inside the transaction
+pool.query: whichever connection is free
+A failed command aborts the tx (25P02).
+SAVEPOINT s / ROLLBACK TO s: undo one step
+A second BEGIN opens nothing: just a warning.
+finally: client.release()
+```
+
+```notes
+6 = "COMMIT on an aborted transaction throws nothing: the result has `command` equal to `ROLLBACK`."
+7 = "Rolling back to the savepoint takes the transaction out of the aborted state."
+```
+
+```panel
+kind = "table"
+title = "Where the query runs"
+header = ["Call", "Where it runs"]
+rows = [
+  ["`client.query`", "in the transaction open on that client"],
+  ["`pool.query`", "on another connection, committing by itself"],
+]
+```
+
+## incidente-bonus.log
+
+{{quiz:c4-incident-4}}
+
+## armadilha.ts
+
+{{quiz:c4-trap-4}}
 
 # Going deeper: what the interviewer digs into
 
@@ -1165,6 +1430,67 @@ email after the commit:
 ```notes
 37 = "The retry unit is the whole transaction, starting again from BEGIN. After the error, the old one can only be rolled back."
 30 = "Sent only after COMMIT worked, so a retry doesn't send it again. Outbox is the robust version: see guaranteed delivery."
+```
+
+```typescript name=retry.ts
+class Error40001 extends Error {}
+
+let commits = 0;
+let emails = 0;
+
+// the "database": the first 2 COMMITs give 40001
+function commit(): void {
+  if (++commits <= 2) throw new Error40001();
+}
+
+// the whole transaction: write, notify, commit
+function reserve(afterCommit: boolean): string {
+  // ... insert into reservation ...
+  if (!afterCommit) emails++; // already sent
+  commit();
+  if (afterCommit) emails++; // only if committed
+  return `  attempt ${commits}: COMMIT`;
+}
+
+function execute<T>(tx: () => T): T {
+  for (let i = 1; ; i++) {
+    try {
+      return tx();
+    } catch (e) {
+      if (!(e instanceof Error40001)) throw e;
+      console.log(`  attempt ${i}: 40001, ROLLBACK`);
+      if (i === 3) throw e;
+    }
+  }
+}
+
+for (const ac of [false, true]) {
+  commits = 0;
+  emails = 0;
+  console.log(ac
+    ? "email after the commit:"
+    : "email inside the transaction:");
+  console.log(execute(() => reserve(ac)));
+  console.log(`  emails: ${emails}`);
+}
+```
+
+```output
+email inside the transaction:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 3
+email after the commit:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 1
+```
+
+```notes
+16 = "Send only after COMMIT returns. Outbox is the robust version: see guaranteed delivery."
+21 = "The retry unit is the whole transaction, BEGIN included. After the error, PostgreSQL only accepts ROLLBACK."
 ```
 
 ```panel
