@@ -188,6 +188,64 @@ processa em 45 s, visibilidade 90 s:
 28 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
+```go name=fila.go
+package main
+
+import "fmt"
+
+// SQS: quem recebe deixa a mensagem invisível
+// por "vis" segundos; se não apagar, ela volta.
+func entregas(duracao, vis int) int {
+	n, visivelEm := 0, 0
+	apagaEm := -1 // nada agendado ainda
+	for t := range 121 {
+		if t == apagaEm {
+			break // apagada
+		}
+		if t < visivelEm {
+			continue
+		}
+		n++ // um consumidor recebe
+		visivelEm = t + vis
+		if apagaEm < 0 {
+			apagaEm = t + duracao
+		}
+		fmt.Printf("  t=%ds entrega %d\n", t, n)
+	}
+	return n
+}
+
+func caso(duracao, vis int) {
+	fmt.Printf("processa em %d s, visibilidade %d s:\n",
+		duracao, vis)
+	fmt.Println("  notas emitidas:", entregas(duracao, vis))
+}
+
+func main() {
+	caso(12, 30)
+	caso(45, 30) // passou do timeout
+	caso(45, 90) // timeout > pior caso
+}
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+17 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+35 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

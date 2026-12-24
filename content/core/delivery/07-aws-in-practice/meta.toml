@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java FanOut.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fan_out.go"
+command = "go run fan_out.go"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -53,6 +58,11 @@ lang = "java"
 command = "java -cp \"libs/*\" Assinar.java"
 deps = ["software.amazon.awssdk:s3:2.41.14", "software.amazon.awssdk:auth:2.41.14", "software.amazon.awssdk:aws-core:2.41.14", "software.amazon.awssdk:sdk-core:2.41.14", "software.amazon.awssdk:regions:2.41.14", "software.amazon.awssdk:utils:2.41.14", "software.amazon.awssdk:annotations:2.41.14", "software.amazon.awssdk:http-client-spi:2.41.14", "software.amazon.awssdk:identity-spi:2.41.14", "software.amazon.awssdk:http-auth-spi:2.41.14", "software.amazon.awssdk:http-auth-aws:2.41.14", "software.amazon.awssdk:http-auth:2.41.14", "software.amazon.awssdk:endpoints-spi:2.41.14", "software.amazon.awssdk:metrics-spi:2.41.14", "software.amazon.awssdk:profiles:2.41.14", "software.amazon.awssdk:retries-spi:2.41.14", "software.amazon.awssdk:retries:2.41.14", "software.amazon.awssdk:checksums-spi:2.41.14", "software.amazon.awssdk:checksums:2.41.14", "software.amazon.awssdk:arns:2.41.14", "software.amazon.awssdk:aws-xml-protocol:2.41.14", "software.amazon.awssdk:protocol-core:2.41.14", "software.amazon.awssdk:json-utils:2.41.14", "software.amazon.awssdk:third-party-jackson-core:2.41.14", "software.amazon.awssdk:aws-query-protocol:2.41.14", "software.amazon.awssdk:utils-lite:2.41.14", "software.amazon.eventstream:eventstream:1.0.1", "org.reactivestreams:reactive-streams:1.0.4", "org.slf4j:slf4j-api:2.0.17"]
 
+[[chapters.files.variants]]
+track = "go"
+name = "assinar.go"
+command = "go run assinar.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -72,6 +82,11 @@ name = "Tabela.java"
 role = "example"
 lang = "java"
 command = "java Tabela.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tabela.go"
+command = "go run tabela.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -93,6 +108,11 @@ name = "Particoes.java"
 role = "example"
 lang = "java"
 command = "java Particoes.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "particoes.go"
+command = "go run particoes.go"
 
 [[chapters]]
 index = 5

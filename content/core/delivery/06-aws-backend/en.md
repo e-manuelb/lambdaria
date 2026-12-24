@@ -188,6 +188,64 @@ processing takes 45 s, visibility 90 s:
 28 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
+```go name=message_queue.go
+package main
+
+import "fmt"
+
+// SQS: whoever receives leaves the message invisible
+// for "vis" seconds; if it isn't deleted, it comes back.
+func deliveries(duration, vis int) int {
+	n, visibleAt := 0, 0
+	deleteAt := -1 // no delete scheduled yet
+	for t := range 121 {
+		if t == deleteAt {
+			break // deleted
+		}
+		if t < visibleAt {
+			continue
+		}
+		n++ // a consumer receives
+		visibleAt = t + vis
+		if deleteAt < 0 {
+			deleteAt = t + duration
+		}
+		fmt.Printf("  t=%ds delivery %d\n", t, n)
+	}
+	return n
+}
+
+func scenario(duration, vis int) {
+	fmt.Printf("processing takes %d s, visibility %d s:\n",
+		duration, vis)
+	fmt.Println("  invoices issued:", deliveries(duration, vis))
+}
+
+func main() {
+	scenario(12, 30)
+	scenario(45, 30) // went past the timeout
+	scenario(45, 90) // timeout > worst case
+}
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+17 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+35 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

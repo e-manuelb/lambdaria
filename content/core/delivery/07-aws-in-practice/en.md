@@ -114,6 +114,67 @@ publisher sent 6 messages, not 18
 29 = "The message waits in the queue. After N failures, it goes to the DLQ."
 ```
 
+```go name=fan_out.go
+package main
+
+import "fmt"
+
+var services = []string{"antifraud", "email", "accounting"}
+
+func show(title string, n []int) {
+	fmt.Println(title)
+	for i, name := range services {
+		fmt.Printf("  %s: %d\n", name, n[i])
+	}
+}
+
+func main() {
+	// one queue: each message goes to only one
+	queue := make([]int, len(services))
+	for p := range 6 {
+		queue[p%len(queue)]++
+	}
+	show("one queue (of 6):", queue)
+
+	// topic + one queue per service
+	queues := make([]int, len(services))
+	sent := 0
+	for range 6 {
+		sent++ // the publisher sends each message once
+		for i := range queues {
+			queues[i]++
+		}
+	}
+	show("topic + queues (of 6):", queues)
+
+	// email goes down; the others consume everything
+	queues[0], queues[2] = 0, 0
+	show("email is down (pending):", queues)
+	fmt.Println("publisher sent", sent, "messages, not 18")
+}
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+28 = "Publishes once; SNS copies it to each subscribing queue."
+35 = "The message waits in the queue. After N failures, it goes to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -220,6 +281,85 @@ file bytes through the API: 0
 12 = "One per application, as a @Bean. This holds for S3Client: thread-safe, it keeps the connection pool. Signing is local math: it does not call the network."
 ```
 
+```go name=presign.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// fake keys, just to run offline
+const key, secret = "AKIAFAKE", "fake-secret"
+const region = "eu-west-1"
+
+func mac(k []byte, data string) []byte {
+	h := hmac.New(sha256.New, k)
+	h.Write([]byte(data))
+	return h.Sum(nil)
+}
+
+// presign builds an S3 URL signed with SigV4, offline
+func presign(method, host, path string,
+	now time.Time, ttl time.Duration) string {
+	day := now.Format("20060102")
+	stamp := now.Format("20060102T150405Z")
+	scope := day + "/" + region + "/s3/aws4_request"
+	q := url.Values{
+		"X-Amz-Algorithm":     {"AWS4-HMAC-SHA256"},
+		"X-Amz-Credential":    {key + "/" + scope},
+		"X-Amz-Date":          {stamp},
+		"X-Amz-Expires":       {strconv.Itoa(int(ttl.Seconds()))},
+		"X-Amz-SignedHeaders": {"host"},
+	}.Encode() // sorted by name, as the signature needs
+	request := strings.Join([]string{method, path, q,
+		"host:" + host + "\n", "host", "UNSIGNED-PAYLOAD"}, "\n")
+	sum := sha256.Sum256([]byte(request))
+	toSign := "AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" +
+		hex.EncodeToString(sum[:])
+	k := mac([]byte("AWS4"+secret), day)
+	k = mac(mac(mac(k, region), "s3"), "aws4_request")
+	return "https://" + host + path + "?" + q +
+		"&X-Amz-Signature=" + hex.EncodeToString(mac(k, toSign))
+}
+
+func main() {
+	host := "acme-receipts.s3." + region + ".amazonaws.com"
+	signed := presign("PUT", host, "/payments/p233.pdf",
+		time.Now().UTC(), 10*time.Minute)
+	u, err := url.Parse(signed)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("method: PUT")
+	fmt.Println("host:", u.Host)
+	fmt.Println("path:", u.Path)
+	fmt.Println("expires (s):", u.Query().Get("X-Amz-Expires"))
+	fmt.Println("signed:", u.Query().Get("X-Amz-SignedHeaders"))
+	fmt.Println("file bytes through the API:", 0)
+}
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+15 = "In production, no keys here: the default credentials chain finds the ECS (Elastic Container Service) task role."
+25 = "In production, aws-sdk-go-v2 does this (s3.NewPresignClient): one client per application, safe for concurrent use. Signing is local math: it does not call the network."
+```
+
 ```panel
 kind = "table"
 title = "In Spring Boot (Spring Cloud AWS 3.x)"
@@ -323,6 +463,71 @@ Scan would read: 2005
 32 = "The Scan's filter comes after the read: you pay for all 2,005 items."
 ```
 
+```go name=table.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type Item struct{ SK, Value string }
+
+// PK -> items kept in SK order
+var table = map[string][]Item{}
+
+func position(items []Item, sk string) int {
+	i, _ := slices.BinarySearchFunc(items, sk,
+		func(it Item, sk string) int { return cmp.Compare(it.SK, sk) })
+	return i
+}
+
+func put(pk, sk, value string) {
+	items := table[pk]
+	i := position(items, sk)
+	table[pk] = slices.Insert(items, i, Item{sk, value})
+}
+
+func main() {
+	pk := "CUSTOMER#42"
+	put(pk, "PROFILE", "Ana")
+	put(pk, "ORDER#2026-09-12", "39.90")
+	put(pk, "ORDER#2026-10-01", "120.00")
+	put(pk, "ORDER#2026-10-15", "15.50")
+	put(pk, "ORDER#2026-11-02", "42.00")
+	for c := range 2000 {
+		put(fmt.Sprintf("CUSTOMER#%d", 1001+c),
+			"ORDER#2026-10-05", "10.00")
+	}
+
+	// Query: one PK and an SK range
+	items := table[pk]
+	october := items[position(items, "ORDER#2026-10"):position(items,
+		"ORDER#2026-11")]
+	fmt.Println("Query:", october)
+	fmt.Println("items read:", len(october))
+
+	// Scan: reads the whole table and filters later
+	read := 0
+	for _, all := range table {
+		read += len(all)
+	}
+	fmt.Println("Scan would read:", read)
+}
+```
+
+```output
+Query: [{ORDER#2026-10-01 120.00} {ORDER#2026-10-15 15.50}]
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+40 = "This is the Query: one PK and an SK range. It reads only what it returns."
+46 = "The Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -401,6 +606,87 @@ PK = orderId (UUID)        ▂▂▆▆▂▆▂▂▆▂  rejected    0
 40 = "All the day's writes on the same key: 80% rejected."
 43 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
 45 = "It spreads well, but only answers \"order X\"."
+```
+
+```go name=partitions.go
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"uuid"
+)
+
+const n, limit = 10, 1000
+
+func partition(pk string) int {
+	return int(crc32.ChecksumIEEE([]byte(pk)) % n)
+}
+
+func bar(x int) string {
+	switch {
+	case x > limit:
+		return "█"
+	case x > limit/2:
+		return "▆"
+	case x > 0:
+		return "▂"
+	}
+	return "·"
+}
+
+// 5,000 writes/s; each key lands on a partition
+func load(name string, key func() string) {
+	var p [n]int
+	for range 5000 {
+		p[partition(key())]++
+	}
+	rej := 0
+	var b strings.Builder
+	for _, x := range p {
+		rej += max(0, x-limit)
+		b.WriteString(bar(x))
+	}
+	fmt.Printf("%-26s %s  rejected %4d\n", name, b.String(), rej)
+}
+
+func main() {
+	r := rand.New(rand.NewPCG(1, 2))
+	// 200 stores; store-1 has 40% of the traffic
+	store := func() string {
+		if r.Float64() < 0.4 {
+			return "store-1"
+		}
+		return "store-" + strconv.Itoa(2+r.IntN(199))
+	}
+	load("PK = date", func() string { return "2026-10-29" })
+	load("PK = storeId", store)
+	load("PK = storeId + suffix 0..9",
+		func() string { return store() + "#" + strconv.Itoa(r.IntN(10)) })
+	load("PK = orderId (UUID)", func() string {
+		var id uuid.UUID
+		binary.BigEndian.PutUint64(id[:8], r.Uint64())
+		binary.BigEndian.PutUint64(id[8:], r.Uint64())
+		return id.String()
+	})
+}
+```
+
+```output
+PK = date                  ········█·  rejected 4000
+PK = storeId               ▂▂█▂▂▂▂▂▂▂  rejected 1276
+PK = storeId + suffix 0..9 ▂▂▆▂▂▆▆▆▂▂  rejected    0
+PK = orderId (UUID)        ▂▆▂▂▆▂▆▂▂▆  rejected    0
+```
+
+```notes
+55 = "All the day's writes on the same key: 80% rejected."
+58 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
+59 = "It spreads well, but only answers \"order X\"."
 ```
 
 ```panel
