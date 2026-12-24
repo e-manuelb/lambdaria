@@ -17,7 +17,7 @@ The queue matches players by similar rating, and the spec proposes a simple Elo.
 
 Alternatives that lost:
 
-- A list of duels and their answers, which the spec first had: more personal data than the queue needs.
+- A list of duels, which the spec first had among the stored data: more personal data than the queue needs.
 - A shown rating or a ranking of it: seasons and leagues are out of M6.
 
 ## Consequences

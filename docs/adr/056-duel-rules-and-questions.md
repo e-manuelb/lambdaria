@@ -33,7 +33,7 @@ The spec fixes the frame of the quiz duel: invite or Arena queue, 2 picks and 1 
 
 ### Who plays and who watches
 
-- A challenge goes to a friend who is online, or to any account in the same room. Not to or from guests, and not across a mute or a block. After a refusal the same person cannot invite again for 10 minutes.
+- A challenge goes to a friend who is online, or to any account in the same room. Not to or from guests, and not across a mute or a block. After a refusal the same person cannot invite that player again for 10 minutes.
 - When the queue finds someone, both have 15 seconds to accept, so nobody who walked away starts a duel.
 - Only queue duels can be watched; an invited duel is private. Spectators see the two names, the score, and each question only after its round ends, so nobody can whisper an answer in time.
 
