@@ -31,6 +31,11 @@ track = "python"
 name = "bulkhead.py"
 command = "python3 bulkhead.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "bulkhead.go"
+command = "go run bulkhead.go"
+
 [[chapters.files]]
 name = "incidente-timeout.log"
 role = "incident"
@@ -55,6 +60,11 @@ command = "java Disjuntor.java"
 track = "python"
 name = "disjuntor.py"
 command = "python3 disjuntor.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "disjuntor.go"
+command = "go run disjuntor.go"
 
 [[chapters.files]]
 name = "incidente-breaker.log"
@@ -101,6 +111,11 @@ track = "python"
 name = "senhas.py"
 command = "python3 senhas.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "senhas.go"
+command = "go run senhas.go"
+
 [[chapters.files]]
 name = "incidente-fila.log"
 role = "incident"
@@ -125,6 +140,11 @@ command = "java Metaestavel.java"
 track = "python"
 name = "metaestavel.py"
 command = "python3 metaestavel.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "metaestavel.go"
+command = "go run metaestavel.go"
 
 [[chapters]]
 index = 6

@@ -40,6 +40,7 @@ use lambdaria_shared::crate_version;
 use lambdaria_shared::map::MapSet;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 
 use crate::auth::github::{GitHubProvider, GitHubSettings};
 use crate::auth::oauth_state::PendingLogins;
@@ -207,6 +208,10 @@ pub(crate) struct AppState {
     /// Build mode's reader of GitHub's public API, behind the one rate
     /// guard every request shares (ADR 042).
     pub build_github: BuildGitHub,
+    /// The places for exports that run at once, [`privacy::EXPORTS_AT_ONCE`].
+    // Book ch. 16 (shared state): a `Semaphore` is a counter that many
+    // requests may take from at the same time.
+    pub exports: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -232,6 +237,7 @@ impl AppState {
             pending_logins: Arc::default(),
             watchers: Arc::default(),
             catalog,
+            exports: Arc::new(Semaphore::new(privacy::EXPORTS_AT_ONCE)),
         }
     }
 
