@@ -350,6 +350,56 @@ K=15: grapefruit (3x12)
 29 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
 ```
 
+```kotlin name=neighbors.kt
+import kotlin.math.hypot
+
+data class Fruit(val cm: Double, val color: Double, val type: String)
+
+fun o(c: Double, r: Double) = Fruit(c, r, "orange")
+fun g(c: Double, r: Double) = Fruit(c, r, "grapefruit")
+
+val fruits = listOf(
+    o(9.7, 4.9), o(9.8, 5.4), o(10.8, 3.5),
+    o(6.6, 4.0), o(7.3, 4.7), o(6.3, 3.8),
+    o(7.5, 6.0), o(5.6, 5.0), o(6.2, 4.5),
+    o(9.1, 2.2), o(7.3, 3.5), o(9.0, 3.4),
+    o(9.7, 4.4), o(9.7, 2.6), g(10.2, 8.9),
+    g(12.7, 4.8), g(13.4, 5.6), g(13.2, 5.6),
+    g(13.5, 8.1), g(12.2, 6.8), g(14.9, 7.7),
+    g(12.9, 7.0), g(11.7, 7.3), g(12.8, 6.6),
+    g(12.4, 6.3), g(10.3, 6.9), g(12.7, 6.2),
+    g(13.9, 7.3), o(12.2, 6.4), g(8.6, 4.6),
+)
+
+fun dist(a: Fruit, b: Fruit) = hypot(a.cm - b.cm, a.color - b.color)
+
+fun knn(query: Fruit, k: Int): String {
+    val nearest = fruits.sortedBy { dist(it, query) }.take(k)
+    val nOrange = nearest.count { it.type == "orange" }
+    val vote = if (nOrange > k - nOrange) "orange" else "grapefruit"
+    return "$vote (${nOrange}x${k - nOrange})"
+}
+
+fun main() {
+    val newFruit = Fruit(12.0, 6.2, "?")
+    for (k in listOf(1, 3, 5, 15))
+        println("K=$k: ${knn(newFruit, k)}")
+}
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+18 = "On this line, (12.2; 6.4) is the stray orange, in the middle of the grapefruits. The new fruit lands right next to it."
+24 = "Sorting everything is O(n log n). Ch. 3 does better."
+32 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -690,6 +740,71 @@ norm: grapefruit (1x4)
 ```notes
 30 = "Min and max come from history; the query uses the same ruler."
 39 = "Only the unit changed, and the answer flipped."
+```
+
+```kotlin name=scale.kt
+import kotlin.math.hypot
+
+// {size cm, redness 0-10, is it an orange?}
+data class Known(val size: Double, val color: Double, val isOrange: Boolean)
+
+val known = listOf(
+    Known(9.7, 4.9, true), Known(9.8, 5.4, true),
+    Known(10.8, 3.5, true), Known(6.6, 4.0, true),
+    Known(7.3, 4.7, true), Known(6.3, 3.8, true),
+    Known(7.5, 6.0, true), Known(5.6, 5.0, true),
+    Known(6.2, 4.5, true), Known(9.1, 2.2, true),
+    Known(7.3, 3.5, true), Known(9.0, 3.4, true),
+    Known(9.7, 4.4, true), Known(9.7, 2.6, true),
+    Known(10.2, 8.9, false), Known(12.7, 4.8, false),
+    Known(13.4, 5.6, false), Known(13.2, 5.6, false),
+    Known(13.5, 8.1, false), Known(12.2, 6.8, false),
+    Known(14.9, 7.7, false), Known(12.9, 7.0, false),
+    Known(11.7, 7.3, false), Known(12.8, 6.6, false),
+    Known(12.4, 6.3, false), Known(10.3, 6.9, false),
+    Known(12.7, 6.2, false), Known(13.9, 7.3, false),
+    Known(12.2, 6.4, true), Known(8.6, 4.6, false),
+)
+
+typealias Ruler = (Double) -> Double
+
+// fx, fy: transform each feature
+fun knn(query: Pair<Double, Double>, k: Int, fx: Ruler, fy: Ruler): String {
+    val (x, y) = query
+    val nOrange = known
+        .sortedBy { hypot(fx(it.size) - fx(x), fy(it.color) - fy(y)) }
+        .take(k)
+        .count { it.isOrange }
+    val vote = if (nOrange > k - nOrange) "orange" else "grapefruit"
+    return "$vote (${nOrange}x${k - nOrange})"
+}
+
+fun minMax(values: List<Double>): Ruler {
+    val lo = values.min()
+    val span = values.max() - lo
+    return { (it - lo) / span }
+}
+
+fun main() {
+    val fruit = 9.0 to 8.0
+    val same: Ruler = { it }
+    val bySize = minMax(known.map { it.size })
+    val byColor = minMax(known.map { it.color })
+    println("cm:   " + knn(fruit, 5, same, same))
+    println("mm:   " + knn(fruit, 5, { it * 10 }, same))
+    println("norm: " + knn(fruit, 5, bySize, byColor))
+}
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+46 = "Min and max come from history."
+49 = "Only the unit changed."
 ```
 
 ## incidente-similares.log
@@ -1105,6 +1220,67 @@ votes: 4 orange x 1 grapefruit
 48 = "Leaves from the farthest to the nearest: it is the max-heap order."
 ```
 
+```kotlin name=neighbors_heap.kt
+import java.util.Locale
+import java.util.PriorityQueue
+import kotlin.math.sqrt
+
+data class Fruit(val cm: Double, val color: Double, val type: String)
+
+// the mystery fruit: 10.4 cm, redness 5.4
+const val X = 10.4
+const val Y = 5.4
+
+// squared distance: no root, same order
+fun d2(f: Fruit): Double {
+    val dx = f.cm - X
+    val dy = f.color - Y
+    return dx * dx + dy * dy
+}
+
+fun main() {
+    val known = listOf(
+        Fruit(9.8, 5.4, "orange"),
+        Fruit(12.7, 6.2, "grapefruit"),
+        Fruit(9.7, 4.9, "orange"),
+        Fruit(9.7, 4.4, "orange"),
+        Fruit(10.3, 6.9, "grapefruit"),
+        Fruit(10.8, 3.5, "orange"),
+    )
+    val k = 5
+    // MAX heap: the farthest stays on top
+    val heap = PriorityQueue<Fruit>(compareByDescending { d2(it) })
+    for (f in known) {
+        heap.add(f)
+        // went past k? the worst (the top) leaves
+        if (heap.size > k) heap.poll()
+    }
+    var oranges = 0
+    // leaves from the farthest to the nearest
+    while (heap.isNotEmpty()) {
+        val f = heap.poll()
+        if (f.type == "orange") oranges++
+        println("%s at %.2f".format(Locale.US, f.type, sqrt(d2(f))))
+    }
+    println("votes: $oranges orange x ${k - oranges} grapefruit")
+}
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+15 = "No sqrt: if a < b, √a < √b. The root only comes in to print."
+29 = "Java's PriorityQueue, with compareByDescending: the largest distance stays on top."
+37 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1375,6 +1551,41 @@ d=1000 far/near = 1.12
 20 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
 ```
 
+```kotlin name=dimensions.kt
+import java.util.Locale
+import java.util.Random
+import kotlin.math.sqrt
+
+fun point(random: Random, d: Int) = DoubleArray(d) { random.nextDouble() }
+
+fun dist(a: DoubleArray, b: DoubleArray) =
+    sqrt(a.indices.sumOf { (a[it] - b[it]) * (a[it] - b[it]) })
+
+// 1,000 random points and a query
+fun ratio(d: Int): Double {
+    val random = Random(42)
+    val query = point(random, d)
+    val distances = List(1000) { dist(query, point(random, d)) }
+    return distances.max() / distances.min()
+}
+
+fun main() {
+    for (d in listOf(2, 10, 100, 1000))
+        println("d=%-4d far/near = %.2f".format(Locale.US, d, ratio(d)))
+}
+```
+
+```output
+d=2    far/near = 121.39
+d=10   far/near = 4.05
+d=100  far/near = 1.43
+d=1000 far/near = 1.13
+```
+
+```notes
+15 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
 # Going deeper: millions of vectors
 
 - With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
@@ -1618,6 +1829,43 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 17 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```kotlin name=unit_vectors.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+fun dot(a: DoubleArray, b: DoubleArray) = a.indices.sumOf { a[it] * b[it] }
+
+// vector divided by its own length: |v| = 1
+fun unit(vararg v: Double): DoubleArray {
+    val length = sqrt(dot(v, v))
+    return DoubleArray(v.size) { v[it] / length }
+}
+
+fun main() {
+    val q = unit(3.0, 4.0, 0.0)
+    val docs = listOf(
+        unit(4.0, 3.0, 0.0),
+        unit(0.0, 1.0, 1.0),
+        unit(1.0, 1.0, 1.0),
+    )
+    for ((i, doc) in docs.withIndex()) {
+        val d2 = q.indices.sumOf { (q[it] - doc[it]) * (q[it] - doc[it]) }
+        val cos = dot(q, doc)
+        println("doc%d: |q-d|²=%.4f  2-2cos=%.4f".format(Locale.US, i, d2, 2 - 2 * cos))
+    }
+}
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+21 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

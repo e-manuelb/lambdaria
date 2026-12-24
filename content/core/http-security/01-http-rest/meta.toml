@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Repetir.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "repetir.go"
+command = "go run repetir.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -50,6 +55,11 @@ name = "RepetirComChave.java"
 role = "example"
 lang = "java"
 command = "java RepetirComChave.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "repetir_com_chave.go"
+command = "go run repetir_com_chave.go"
 
 [[chapters]]
 index = 3
@@ -105,6 +115,11 @@ name = "Reserva.java"
 role = "example"
 lang = "java"
 command = "java Reserva.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "reserva.go"
+command = "go run reserva.go"
 
 [[chapters.files]]
 name = "incidente-presa.log"

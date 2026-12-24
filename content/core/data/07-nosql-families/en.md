@@ -152,6 +152,52 @@ the screen shows 5 and reads 3906 KB
 24 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
 ```
 
+```python name=reviews.py
+KB = 1024
+MB = KB * KB
+PER_REVIEW = 200  # bytes (assumption)
+BASE = 500        # product without reviews
+
+def report(n: int, doc: int,
+           embedded: int, separate: int) -> None:
+    print(f"{n} reviews:")
+    print(f"  document: {doc // KB} KB")
+    print(f"  embedded wrote {embedded // MB} MB")
+    print(f"  separate wrote {separate // KB} KB")
+
+doc = BASE
+embedded = separate = 0
+for n in range(1, 20_001):
+    doc += PER_REVIEW
+    embedded += doc          # rewrites everything
+    separate += PER_REVIEW   # 1 new doc
+    if n in (1_000, 20_000):
+        report(n, doc, embedded, separate)
+
+ceiling = 16 * MB  # 16 MiB per document
+print(f"ceiling: {(ceiling - BASE) // PER_REVIEW} reviews")
+print(f"the screen shows 5 and reads {doc // KB} KB")
+```
+
+```output
+1000 reviews:
+  document: 195 KB
+  embedded wrote 95 MB
+  separate wrote 195 KB
+20000 reviews:
+  document: 3906 KB
+  embedded wrote 38158 MB
+  separate wrote 3906 KB
+ceiling: 83883 reviews
+the screen shows 5 and reads 3906 KB
+```
+
+```notes
+17 = "Each `$push` rewrites the whole document: the cost of a new review grows with the size of the product."
+22 = "16 MiB is the limit of BSON (Binary JSON), the document format. The slowdown comes much earlier."
+23 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
+```
+
 # One document, one operation
 
 - An operation on a single document is atomic: $push and $inc in the same updateOne go together, no transaction.
@@ -255,6 +301,58 @@ push+inc in the db: 5 items, R$ 207.30
 32 = "MongoDB guarantees this per document, no lock needed."
 ```
 
+```python name=lost_item.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Order:
+    items: tuple[str, ...]
+    total: int  # cents
+
+    def with_item(
+        self, item: str, value: int
+    ) -> "Order":
+        return Order((*self.items, item), self.total + value)
+
+def fresh() -> Order:
+    return Order(("COF-500 x2", "FLT-103", "MUG-01"), 11730)
+
+db = fresh()  # document 981
+
+# updateOne: $push + $inc
+def push_inc(item: str, value: int) -> None:
+    global db
+    db = db.with_item(item, value)
+
+def show(label: str) -> None:
+    whole, cents = divmod(db.total, 100)
+    print(f"{label}: {len(db.items)} items, "
+          f"R$ {whole}.{cents:02}")
+
+MUG = 4500  # cents
+# two clicks on "Add mug"
+r1 = db  # 1st click
+r2 = db  # 2nd click
+db = r1.with_item("MUG-01", MUG)  # replace_one
+db = r2.with_item("MUG-01", MUG)  # replace_one
+show("whole save")
+
+db = fresh()
+push_inc("MUG-01", MUG)
+push_inc("MUG-01", MUG)
+show("push+inc in the db")
+```
+
+```output
+whole save: 4 items, R$ 162.30
+push+inc in the db: 5 items, R$ 207.30
+```
+
+```notes
+33 = "The trap: the 2nd writes the old copy. Expected: 5 items."
+20 = "Guaranteed per document, no lock."
+```
+
 ## incidente-indice.log
 
 {{quiz:c3-incident-1}}
@@ -346,6 +444,62 @@ public class WriteConcernReplicaSet {
 20 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
 25 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
 33 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
+```
+
+```python name=write_concern_replica_set.py
+from dataclasses import dataclass, field
+
+@dataclass
+class Node:
+    name: str
+    oplog: list[int] = field(default_factory=lambda: [980])
+
+    def __repr__(self) -> str:
+        return f"{self.name}{self.oplog}"
+
+def scenario(majority: bool) -> None:
+    print("== w: majority" if majority else "== w: 1")
+    a, b, c = Node("A"), Node("B"), Node("C")
+    a.oplog.append(990)  # writes on the primary
+    if majority:
+        b.oplog.append(990)
+    print(f"1. OK to the client: {[a, b, c]}")
+    # 2. A goes down before replicating more
+    # 3. election between B and C
+    elected = max(b, c, key=lambda node: len(node.oplog))
+    print(f"3. elected: {elected}")
+    # 4. order 991 enters the new primary
+    elected.oplog.append(991)
+    # 5. A returns and compares
+    undone = [
+        op for op in a.oplog if op not in elected.oplog
+    ]
+    print("5. rollback on A:",
+          undone or "nothing")
+    print("6. does order 990 exist?",
+          990 in elected.oplog)
+
+scenario(majority=False)
+scenario(majority=True)
+```
+
+```output
+== w: 1
+1. OK to the client: [A[980, 990], B[980], C[980]]
+3. elected: B[980]
+5. rollback on A: [990]
+6. does order 990 exist? False
+== w: majority
+1. OK to the client: [A[980, 990], B[980, 990], C[980]]
+3. elected: B[980, 990]
+5. rollback on A: nothing
+6. does order 990 exist? True
+```
+
+```notes
+16 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
+20 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
+25 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
 ```
 
 ```panel
@@ -447,6 +601,43 @@ public class JobQueue {
 ```notes
 18 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
 24 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
+```
+
+```python name=job_queue.py
+TOMBSTONE = object()
+
+# n jobs inserted, processed and deleted;
+# 1 new job waits at the head of the queue
+def read(n: int) -> None:
+    partition: dict[int, object] = {}
+    for job_id in range(n):
+        partition[job_id] = "job"       # INSERT
+        partition[job_id] = TOMBSTONE   # DELETE
+    partition[n] = "job"
+    dead = 0
+    for _, value in sorted(partition.items()):
+        if value is not TOMBSTONE:
+            break
+        dead += 1
+        if dead > 100_000:
+            print(f"{n}: ERROR query aborted")
+            return
+    level = "WARN " if dead > 1_000 else "ok "
+    print(f"{n}: {level}1 live, {dead} tombstones")
+
+for n in (500, 50_000, 150_000):
+    read(n)
+```
+
+```output
+500: ok 1 live, 500 tombstones
+50000: WARN 1 live, 50000 tombstones
+150000: ERROR query aborted
+```
+
+```notes
+9 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
+16 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
 ```
 
 ## incidente-zumbi.log

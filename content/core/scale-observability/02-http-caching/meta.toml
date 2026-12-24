@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Revalida.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "revalida.py"
+command = "python3 revalida.py"
+
 [[chapters.files]]
 name = "incidente-catalogo.log"
 role = "incident"
@@ -47,6 +52,12 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" Politicas.java"
 deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "politicas.py"
+command = "python3 politicas.py"
+deps = ["fastapi"]
 
 [[chapters.files]]
 name = "incidente-cdn.log"
@@ -74,6 +85,33 @@ name = "incidente-security.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "rota_etag.py"
+role = "example"
+lang = "python"
+command = "python3 rota_etag.py"
+deps = ["fastapi"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-cdn-zero.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
 
 [[chapters]]
 index = 4

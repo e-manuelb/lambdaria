@@ -823,6 +823,7 @@ pub fn EmptyState(mark: Mark, children: Children) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css::without_comments;
 
     /// A fixed text, as a caller's signal.
     fn text(text: &'static str) -> Signal<String> {
@@ -1173,16 +1174,6 @@ mod tests {
     /// `parts.css` without its comments.
     fn css() -> String {
         without_comments(include_str!("../../styles/parts.css"))
-    }
-
-    fn without_comments(css: &str) -> String {
-        css.split("/*")
-            .enumerate()
-            .map(|(i, part)| match i {
-                0 => part,
-                _ => part.split_once("*/").expect("the end of the comment").1,
-            })
-            .collect()
     }
 
     #[test]

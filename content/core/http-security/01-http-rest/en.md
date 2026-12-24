@@ -132,6 +132,90 @@ POST /charges
 20 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
+```go name=repeat.go
+package main
+
+import "fmt"
+
+type resp struct {
+	status int
+	body   string
+}
+
+var charges = map[int]string{}
+var nextID = 43
+
+func server(method string, id int,
+	body string) resp {
+	switch method {
+	case "PUT":
+		charges[id] = body
+		return resp{200, body}
+	case "DELETE":
+		if _, ok := charges[id]; ok {
+			delete(charges, id)
+			return resp{204, "no body"}
+		}
+		return resp{404, "does not exist"}
+	}
+	created := nextID // POST
+	nextID++
+	charges[created] = body
+	path := fmt.Sprintf("/charges/%d", created)
+	return resp{201, path}
+}
+
+// the first 2 responses get lost on the network
+func withRetry(method string, id int,
+	body string) {
+	path := "/charges"
+	if id > 0 {
+		path += fmt.Sprintf("/%d", id)
+	}
+	fmt.Println(method, path)
+	for t := 1; t <= 3; t++ {
+		r := server(method, id, body)
+		fate := "(lost)"
+		if t == 3 {
+			fate = "(received)"
+		}
+		fmt.Printf("  %d: %d %s %s\n",
+			t, r.status, r.body, fate)
+	}
+	fmt.Println("  state:", charges)
+}
+
+func main() {
+	charges[42] = "R$ 100.00 PENDING"
+	withRetry("PUT", 42, "R$ 100.00 PAID")
+	withRetry("DELETE", 42, "")
+	withRetry("POST", 0, "R$ 250.00")
+}
+```
+
+```output
+PUT /charges/42
+  1: 200 R$ 100.00 PAID (lost)
+  2: 200 R$ 100.00 PAID (lost)
+  3: 200 R$ 100.00 PAID (received)
+  state: map[42:R$ 100.00 PAID]
+DELETE /charges/42
+  1: 204 no body (lost)
+  2: 404 does not exist (lost)
+  3: 404 does not exist (received)
+  state: map[]
+POST /charges
+  1: 201 /charges/43 (lost)
+  2: 201 /charges/44 (lost)
+  3: 201 /charges/45 (received)
+  state: map[43:R$ 250.00 44:R$ 250.00 45:R$ 250.00]
+```
+
+```notes
+24 = "The response changed, the effect didn't: treat that 404 as success."
+26 = "Each POST is born with a new id: 3 attempts, 3 charges."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -229,6 +313,53 @@ POST /charges
 
 ```notes
 6 = "Here it's a map. In production it's a table with a unique key; the map only protects one JVM (Java Virtual Machine), as the Extra shows."
+```
+
+```go name=repeat_with_key.go
+package main
+
+import "fmt"
+
+var charges = map[int]string{}
+var responsesByKey = map[string]string{}
+var nextID = 43
+
+func post(key, body string) string {
+	if stored, ok := responsesByKey[key]; ok {
+		return stored
+	}
+	id := nextID
+	nextID++
+	charges[id] = body
+	r := fmt.Sprintf(
+		"201 Location: /charges/%d", id)
+	responsesByKey[key] = r
+	return r
+}
+
+func main() {
+	key := "7f3c9a10-order-981"
+	fmt.Println("POST /charges")
+	fmt.Println("  Idempotency-Key:", key)
+	for t := 1; t <= 3; t++ {
+		fmt.Printf("  %d: %s\n",
+			t, post(key, "R$ 250.00"))
+	}
+	fmt.Println("  state:", charges)
+}
+```
+
+```output
+POST /charges
+  Idempotency-Key: 7f3c9a10-order-981
+  1: 201 Location: /charges/43
+  2: 201 Location: /charges/43
+  3: 201 Location: /charges/43
+  state: map[43:R$ 250.00]
+```
+
+```notes
+6 = "A map with no lock: one request at a time. In production, a table with a unique key; a map covers one process only, as the Extra shows."
 ```
 
 # The number on the seal
@@ -437,6 +568,86 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 ```notes
 16 = "The latch forces both to check before either inserts: the race happens on every run."
 28 = "putIfAbsent is the UNIQUE of a single JVM. In the database, it's the INSERT that fails."
+```
+
+```go name=reservation.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+var (
+	keys    sync.Map
+	charges atomic.Int32
+	checked sync.WaitGroup
+	seen    chan struct{}
+)
+
+// check and then insert: two steps
+func naive(key string) string {
+	_, exists := keys.Load(key)
+	checked.Done()
+	checked.Wait() // both have checked
+	if exists {
+		return "stored"
+	}
+	charges.Add(1)
+	keys.Store(key, "COMPLETED")
+	return "201"
+}
+
+// reserve before charging: a single step
+func withReservation(key string) string {
+	checked.Done()
+	checked.Wait() // they arrive together
+	before, found := keys.LoadOrStore(key,
+		"IN_PROGRESS")
+	if found {
+		close(seen)
+		return "409 " + before.(string)
+	}
+	<-seen // the other arrives midway
+	charges.Add(1)
+	keys.Store(key, "COMPLETED")
+	return "201"
+}
+
+func run(name string, route func(string) string) {
+	keys.Clear()
+	charges.Store(0)
+	checked.Add(2)
+	seen = make(chan struct{})
+	r := make([]string, 2)
+	var wg sync.WaitGroup
+	for i := range r {
+		wg.Go(func() { r[i] = route("order-981") })
+	}
+	wg.Wait()
+	slices.Sort(r)
+	fmt.Printf("%s: %d charge(s) [%s]\n",
+		name, charges.Load(),
+		strings.Join(r, ", "))
+}
+
+func main() {
+	run("naive", naive)
+	run("reservation", withReservation)
+}
+```
+
+```output
+naive: 2 charge(s) [201, 201]
+reservation: 1 charge(s) [201, 409 IN_PROGRESS]
+```
+
+```notes
+22 = "Wait makes both check before either inserts: the race happens on every run."
+35 = "LoadOrStore is the UNIQUE of a single process. In the database, it's the INSERT that fails."
 ```
 
 ## incidente-presa.log

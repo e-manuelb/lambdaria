@@ -1583,11 +1583,12 @@ impl Session {
     }
 
     /// A report of the player `target` in this room, maybe of one of their
-    /// messages (ADR 027). Answers `Reported` once stored, or
-    /// `ChatRefused`: `Guest` from a guest, `SlowDown` over the hourly
-    /// limit, and `Invalid` for anything else (a target that is a guest,
-    /// not in the room, or the reporter's own account; a message that is
-    /// not theirs in this room; details too long). The details, the
+    /// messages (ADR 027). Answers `Reported` once stored, before the mute
+    /// that may come with it, or `ChatRefused`: `Guest` from a guest,
+    /// `SlowDown` over the hourly limit, and `Invalid` for anything else (a
+    /// target that is a guest, not in the room, or the reporter's own
+    /// account; a message that is not theirs in this room; details too
+    /// long). The details, the
     /// category and the messages are never logged.
     async fn on_report(
         &mut self,
@@ -1639,17 +1640,19 @@ impl Session {
                 return Next::Continue;
             }
         }
-        // `also_mute` is a Task 11 mute, stored the same way.
-        if also_mute
-            && let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await
-        {
-            tracing::error!("{error}");
-        }
+        // The report is stored, so the answer goes now: the mute may wait for
+        // the database as long again, and the client's report window would
+        // give up meanwhile (`REPORT_ANSWER_SECS`).
         let next = self.send(&ServerMsg::Reported).await;
-        // After `Reported`, so the client gets the toast before the new
-        // hidden list; every tab of the reporter reads its list again, also
-        // after an error (see `on_hide`).
+        // `also_mute` is a Task 11 mute, stored the same way, also when the
+        // answer could not be sent: the player asked for both.
         if also_mute {
+            if let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await {
+                tracing::error!("{error}");
+            }
+            // After `Reported`, so the client gets the toast before the new
+            // hidden list; every tab of the reporter reads its list again,
+            // also after an error (see `on_hide`).
             self.hides.watchers.changed(reporter);
         }
         next
@@ -4265,6 +4268,32 @@ mod tests {
         drop((other, client));
         task.await.unwrap();
         other_task.await.unwrap();
+    }
+
+    /// The player leaves before the answer. What they asked for holds all the
+    /// same: the report is stored, and the mute after it.
+    #[sqlx::test]
+    async fn also_mute_is_stored_when_nobody_reads_the_answer(pool: PgPool) {
+        let (by, of) = (new_account(&pool).await, new_account(&pool).await);
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let join = |account| {
+            let (name, seat) = ("x".to_string(), rooms.take_seat(account));
+            let look = crate::guest::look();
+            rooms.join_as(Lang::Pt, name, look, Some(seat), HashSet::new())
+        };
+        let (member, them) = (join(by), join(of));
+        let (socket, _client) = socket_pair().await;
+        let mut session = session(socket, Arc::clone(&rooms), member);
+        session.chat = chat_of(tokio::time::Instant::now(), None, None);
+        let writer = session.chat.writer.as_mut().unwrap();
+        (writer.account, writer.pool) = (by, pool.clone());
+        // Nothing can be sent after the Close frame.
+        session.close(close_code::NORMAL, "bye").await;
+
+        let next = session.on_report(them.id, None, None, None, true).await;
+        assert!(matches!(next, Next::Close), "the answer was not sent");
+        assert_eq!(count_of(&pool, "reports").await, 1);
+        assert_eq!(count_of(&pool, "mutes").await, 1);
     }
 
     /// The copy of the messages is the last thing a report writes: the report

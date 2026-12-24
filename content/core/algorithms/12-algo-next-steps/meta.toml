@@ -47,6 +47,11 @@ track = "js-ts"
 name = "arvore.ts"
 command = "node arvore.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "arvore.kt"
+command = "kotlinc arvore.kt -include-runtime -d arvore.jar && java -jar arvore.jar"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -93,6 +98,11 @@ track = "js-ts"
 name = "indice.ts"
 command = "node indice.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "indice.kt"
+command = "kotlinc indice.kt -include-runtime -d indice.jar && java -jar indice.jar"
+
 [[chapters]]
 index = 3
 
@@ -126,6 +136,11 @@ command = "go run bloom.go"
 track = "js-ts"
 name = "bloom.ts"
 command = "node bloom.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "bloom.kt"
+command = "kotlinc bloom.kt -include-runtime -d bloom.jar && java -jar bloom.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -174,6 +189,11 @@ track = "js-ts"
 name = "senhas.ts"
 command = "node senhas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "senhas.kt"
+command = "kotlinc senhas.kt -include-runtime -d senhas.jar && java -jar senhas.jar"
+
 [[chapters]]
 index = 5
 extra = true
@@ -208,6 +228,11 @@ command = "go run dimensionar.go"
 track = "js-ts"
 name = "dimensionar.ts"
 command = "node dimensionar.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "dimensionar.kt"
+command = "kotlinc dimensionar.kt -include-runtime -d dimensionar.jar && java -jar dimensionar.jar"
 
 [[chapters.files]]
 name = "incidente-bloom.log"

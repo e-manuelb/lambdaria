@@ -96,6 +96,35 @@ Limpa[pan=411111******1111, centavos=4990]
 12 = "Sobrescreva o toString de todo DTO (Data Transfer Object, Objeto de Transferência de Dados) com dado sensível."
 ```
 
+```kotlin name=cobranca.kt
+fun mascarar(pan: String): String =
+    pan.take(6) + "*".repeat(pan.length - 10) +
+        pan.takeLast(4)
+
+data class Vaza(val pan: String, val centavos: Long)
+
+data class Limpa(val pan: String, val centavos: Long) {
+    override fun toString() =
+        "Limpa(pan=${mascarar(pan)}, centavos=$centavos)"
+}
+
+fun main() {
+    val pan = "4111111111111111"
+    println(Vaza(pan, 4_990))
+    println(Limpa(pan, 4_990))
+}
+```
+
+```output
+Vaza(pan=4111111111111111, centavos=4990)
+Limpa(pan=411111******1111, centavos=4990)
+```
+
+```notes
+5 = "Uma data class gera um toString com toda propriedade do construtor primário. Basta logar o objeto para vazar o PAN."
+8 = "Sobrescreva o toString de todo DTO (Data Transfer Object, Objeto de Transferência de Dados) com dado sensível."
+```
+
 ```panel
 kind = "list"
 title = "Onde o cartão escapa"
@@ -184,6 +213,39 @@ mostra: saldo insuficiente
 ```notes
 7 = "O soft decline volta com código próprio, como authentication_required, separado de saldo e de suspeita."
 13 = "Sealed com switch: o compilador obriga a tratar o soft decline."
+```
+
+```kotlin name=checkout.kt
+sealed interface Resultado
+data class Aprovada(val id: String) : Resultado
+data class SoftDecline(val codigo: String) : Resultado
+data class Recusada(val motivo: String) : Resultado
+
+fun tratar(r: Resultado): String = when (r) {
+    is Aprovada -> "confirma ${r.id}"
+    is SoftDecline -> "desafio 3DS e cobra de novo"
+    is Recusada -> "mostra: ${r.motivo}"
+}
+
+fun main() {
+    val casos = listOf(
+        Aprovada("ch_1"),
+        SoftDecline("authentication_required"),
+        Recusada("saldo insuficiente"))
+    for (r in casos)
+        println(tratar(r))
+}
+```
+
+```output
+confirma ch_1
+desafio 3DS e cobra de novo
+mostra: saldo insuficiente
+```
+
+```notes
+3 = "O soft decline volta com código próprio, como authentication_required, separado de saldo e de suspeita."
+6 = "Sealed com `when`: o compilador obriga a tratar o soft decline."
 ```
 
 ## incidente-conversao.log
@@ -275,6 +337,50 @@ menos de 1,2 s: true
 16 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e um resultado velho é pior que nenhum."
 ```
 
+```kotlin name=vop.kt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.measureTime
+
+enum class Resultado {
+    BATE, PARCIAL, NAO_BATE, INDISPONIVEL
+}
+
+data class Pagamento(val e2e: String, val vop: Resultado)
+
+suspend fun consultar(msDoBanco: Long): Resultado =
+    withTimeoutOrNull(800) {
+        delay(msDoBanco)
+        Resultado.BATE
+    } ?: Resultado.INDISPONIVEL
+
+fun main() = runBlocking {
+    val pagamentos: List<Pagamento>
+    val gasto = measureTime {
+        pagamentos = listOf(
+            Pagamento("E2E-1", consultar(50)),
+            Pagamento("E2E-2", consultar(3_000)))
+    }
+    for (p in pagamentos)
+        println("${p.e2e} vop=${p.vop}")
+    val rapido = gasto.inWholeMilliseconds < 1_200
+    println("menos de 1,2 s: $rapido")
+}
+```
+
+```output
+E2E-1 vop=BATE
+E2E-2 vop=INDISPONIVEL
+menos de 1,2 s: true
+```
+
+```notes
+10 = "O vop gravado no objeto é a prova do que o cliente viu."
+13 = "Timeout curto: a VoP gasta o orçamento do usuário, não o dos 10 s."
+16 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e um resultado velho é pior que nenhum."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -355,6 +461,44 @@ classificado 29/10 23:10 -> avisar até 30/10 02:10
 
 ```notes
 6 = "ZonedDateTime conta horas reais. Com LocalDateTime, uma troca de horário no meio do incidente erra o prazo em 1 h."
+```
+
+```kotlin name=regulacao.kt
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+// DORA: 4 h da classificação, até 24 h da detecção
+fun prazoInicial(
+    detectado: ZonedDateTime,
+    classificado: ZonedDateTime,
+): ZonedDateTime = minOf(
+    classificado.plusHours(4),
+    detectado.plusHours(24))
+
+fun main() {
+    val lisboa = ZoneId.of("Europe/Lisbon")
+    val f = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+    val det = ZonedDateTime.of(
+        2026, 10, 29, 2, 10, 0, 0, lisboa)
+    println("detectado ${det.format(f)}")
+    for (horas in listOf(2L, 21L)) {
+        val cls = det.plusHours(horas)
+        val fim = prazoInicial(det, cls)
+        println("classificado ${cls.format(f)} " +
+            "-> avisar até ${fim.format(f)}")
+    }
+}
+```
+
+```output
+detectado 29/10 02:10
+classificado 29/10 04:10 -> avisar até 29/10 08:10
+classificado 29/10 23:10 -> avisar até 30/10 02:10
+```
+
+```notes
+7 = "ZonedDateTime conta horas reais. Com LocalDateTime, uma troca de horário no meio do incidente erra o prazo em 1 h."
 ```
 
 ## incidente-nuvem.log
@@ -440,6 +584,71 @@ rejeitada: cvc-complex-type.2.4.a
 ```notes
 10 = "Em produção, classes geradas do XSD (XML Schema Definition, Definição de Esquema XML) oficial, com JAXB (Jakarta XML Binding) ou Prowide."
 31 = "O tipo gerado não sai da fronteira: o resto do serviço vê o seu record."
+```
+
+```kotlin name=iso20022.kt
+import java.io.StringReader
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.stream.StreamSource
+import javax.xml.validation.SchemaFactory
+import javax.xml.xpath.XPathFactory
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+
+val XSD = """
+    <schema xmlns="http://www.w3.org/2001/XMLSchema">
+      <element name="pacs"><complexType><sequence>
+        <element name="EndToEndId" type="string"/>
+        <element name="Amt" type="decimal"/>
+        <element name="CdtrIBAN" type="string"/>
+      </sequence></complexType></element>
+    </schema>""".trimIndent()
+
+data class Recebida(
+    val e2e: String, val valor: String, val iban: String)
+
+fun src(s: String) = StreamSource(StringReader(s))
+
+fun ler(xml: String): Recebida {
+    val sf = SchemaFactory.newInstance(
+        XMLConstants.W3C_XML_SCHEMA_NS_URI)
+    val schema = sf.newSchema(src(XSD))
+    schema.newValidator().validate(src(xml))
+    val doc = DocumentBuilderFactory.newInstance()
+        .newDocumentBuilder()
+        .parse(InputSource(StringReader(xml)))
+    val xp = XPathFactory.newInstance().newXPath()
+    return Recebida(
+        xp.evaluate("/pacs/EndToEndId", doc),
+        xp.evaluate("/pacs/Amt", doc),
+        xp.evaluate("/pacs/CdtrIBAN", doc))
+}
+
+fun main() {
+    val ok = "<pacs><EndToEndId>E2E-9</EndToEndId>" +
+        "<Amt>8000.00</Amt>" +
+        "<CdtrIBAN>PT50000201231234567890154" +
+        "</CdtrIBAN></pacs>"
+    val sem = "<pacs><Amt>8000.00</Amt></pacs>"
+    println(ler(ok))
+    try {
+        ler(sem)
+    } catch (e: SAXException) {
+        val msg = e.message?.substringBefore(":")
+        println("rejeitada: $msg")
+    }
+}
+```
+
+```output
+Recebida(e2e=E2E-9, valor=8000.00, iban=PT50000201231234567890154)
+rejeitada: cvc-complex-type.2.4.a
+```
+
+```notes
+10 = "Em produção, classes geradas do XSD (XML Schema Definition, Definição de Esquema XML) oficial, com JAXB (Jakarta XML Binding) ou Prowide."
+33 = "O tipo gerado não sai da fronteira: o resto do serviço vê a sua data class."
 ```
 
 ## pci-v4.md

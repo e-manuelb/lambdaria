@@ -28,6 +28,10 @@ content/
 ├── go/                        the Go track, same layout
 ├── python/                    the Python track, same layout
 │   └── workshop/              practice exercises in the browser, not an island
+├── csharp/                    the C# track, same layout
+├── php/                       the PHP track, same layout
+├── c-cpp/                     the C and C++ track, same layout
+├── ruby/                      the Ruby track, same layout
 ├── project/                   production incidents of the track projects, not a track
 ├── GLOSSARY.md                recurring terms, island names and honorifics
 ├── TRANSLATING.md             how to translate a lesson

@@ -179,6 +179,97 @@ Index Scan: 3 + 1 = 4 páginas
 25 = "Em cada página, a busca binária (`bisect`) escolhe o filho certo: uma leitura de página por nível."
 ```
 
+```go name=busca_com_indice.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+const (
+	linhasPorPagina = 81
+	chavesPorPagina = 366
+)
+
+type Pagina struct {
+	chaves []int
+	filhos []*Pagina // nil numa folha
+}
+
+// de baixo para cima: folhas, depois internos
+func construir(ordenados []int) *Pagina {
+	var nivel []*Pagina
+	for pedaco := range slices.Chunk(ordenados, chavesPorPagina) {
+		nivel = append(nivel, &Pagina{chaves: pedaco})
+	}
+	for len(nivel) > 1 {
+		var acima []*Pagina
+		for grupo := range slices.Chunk(nivel, chavesPorPagina) {
+			sep := make([]int, len(grupo))
+			for i, p := range grupo {
+				sep[i] = p.chaves[0]
+			}
+			acima = append(acima, &Pagina{sep, grupo})
+		}
+		nivel = acima
+	}
+	return nivel[0]
+}
+
+func paginasParaAchar(p *Pagina, k int) int {
+	lidas := 0
+	for {
+		lidas++
+		pos, achou := slices.BinarySearch(p.chaves, k)
+		if p.filhos == nil {
+			if achou {
+				return lidas
+			}
+			return -1
+		}
+		if !achou {
+			pos--
+		}
+		p = p.filhos[max(pos, 0)]
+	}
+}
+
+// milhares escreve n com um ponto a cada 3 dígitos.
+func milhares(n int) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "." + s[i:]
+	}
+	return s
+}
+
+func main() {
+	n := 1_000_000
+	ids := make([]int, n)
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	paginas := (n + linhasPorPagina - 1) / linhasPorPagina
+	fmt.Printf("Tabela: %s linhas em %s páginas\n",
+		milhares(n), milhares(paginas))
+	h := paginasParaAchar(construir(ids), 500_000)
+	fmt.Printf("B-tree: %d níveis\n", h)
+	fmt.Printf("Index Scan: %d + 1 = %d páginas\n", h, h+1)
+}
+```
+
+```output
+Tabela: 1.000.000 linhas em 12.346 páginas
+B-tree: 3 níveis
+Index Scan: 3 + 1 = 4 páginas
+```
+
+```notes
+10 = "Medido no `pedido_pkey`: 1 milhão de chaves em ~2.745 páginas."
+42 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
+```
+
 ```panel
 kind = "table"
 title = "A altura cresce em log de base ~366"
@@ -322,6 +413,65 @@ Seq Scan: 1235 páginas, 100000 linhas lidas
 ```notes
 13 = "Tuplas comparam coluna a coluna: as entradas de um mesmo primeiro valor ficam juntas."
 23 = "Sem a 1ª coluna, não há trecho: lê tudo."
+```
+
+```go name=indice_composto.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+const m = 1_000_000 // espaço p/ o id
+
+// trecho devolve as chaves em [de, ate) de um índice ordenado.
+func trecho(indice []int, de, ate int) []int {
+	ini, _ := slices.BinarySearch(indice, de)
+	fim, _ := slices.BinarySearch(indice, ate)
+	return indice[ini:fim]
+}
+
+func main() {
+	n := 100_000
+	var cliHora, horaCli []int // ordenados, como as folhas da B-tree
+	for id := range n {
+		cli, hora := id%1000, id%24
+		cliHora = append(cliHora, (cli*100+hora)*m+id)
+		horaCli = append(horaCli, (hora*10_000+cli)*m+id)
+	}
+	slices.Sort(cliHora)
+	slices.Sort(horaCli)
+	fmt.Println("Seq Scan:", (n+80)/81, "páginas,", n, "linhas lidas")
+	// (cliente_id, hora) WHERE cliente_id = 42
+	a := trecho(cliHora, 4200*m, 4300*m)
+	fmt.Println("(cliente, hora) cliente=42:", len(a), "entradas lidas")
+	// (cliente_id, hora) WHERE hora = 10:
+	// as horas 10 estão espalhadas, lê tudo
+	lidas, achou := 0, 0
+	for _, k := range cliHora {
+		lidas++
+		if k/m%100 == 10 {
+			achou++
+		}
+	}
+	fmt.Println("(cliente, hora) hora=10:", lidas, "lidas,", achou, "achadas")
+	// (hora, cliente_id) WHERE hora = 10
+	c := trecho(horaCli, 100_000*m, 110_000*m)
+	fmt.Println("(hora, cliente) hora=10:", len(c), "lidas")
+}
+```
+
+```output
+Seq Scan: 1235 páginas, 100000 linhas lidas
+(cliente, hora) cliente=42: 100 entradas lidas
+(cliente, hora) hora=10: 100000 lidas, 4167 achadas
+(hora, cliente) hora=10: 4167 lidas
+```
+
+```notes
+29 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
+34 = "Sem a 1ª coluna, não há trecho: lê tudo."
 ```
 
 ## incidente-relatorio.log

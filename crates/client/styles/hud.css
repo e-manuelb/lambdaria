@@ -226,11 +226,22 @@ main.landing .place:not(.trouble) {
   main.kb .gest {
     display: none;
   }
-  /* A player's card lies over them: over the chat's sheet they would stick
-     out above it, cut in half. The card has its own Wave. */
+}
+/* On a phone, either way up, a player's card lies over the gestures: part of
+   them would stick out from under it. The card has its own Wave. */
+@media (max-width: 699px), (max-height: 479px) {
   main.carded .gest {
     display: none;
   }
+}
+/* On its side there is no room beside the card either: it would cut the
+   chat's lines, and leave a strip of the minimap over it. When that is so is
+   decided by `card_alone` in src/ui/mod.rs, as a chat asked for then closes
+   the card. `visibility` and not `display`, which would lose the chat's scroll
+   position. */
+main.card-alone .mini,
+main.card-alone .chat {
+  visibility: hidden;
 }
 /* A phone on its side (`max_notices` in src/ui/notices.rs has the same
    numbers): one notice at a time, lower and with less padding. It may still

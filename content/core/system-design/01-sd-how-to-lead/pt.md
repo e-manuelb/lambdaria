@@ -113,6 +113,47 @@ public class Noves {
 4 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```kotlin name=noves.kt
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// minutos fora do ar para uma meta de SLO
+fun foraDoAr(slo: Double, minutos: Int) =
+    minutos * (1 - slo)
+
+fun legivel(min: Double) = when {
+    min >= 60 -> "%.1f h".format(Locale.ROOT, min / 60)
+    min >= 1 -> "%.1f min".format(Locale.ROOT, min)
+    else -> "${(min * 60).roundToInt()} s"
+}
+
+fun main() {
+    val metas = listOf(
+        Triple("99%", 0.99, "reinício automático"),
+        Triple("99.9%", 0.999, "redundância"),
+        Triple("99.99%", 0.9999, "várias zonas"),
+        Triple("99.999%", 0.99999, "várias regiões"),
+    )
+    for ((nome, slo, exige) in metas) {
+        val mes = legivel(foraDoAr(slo, 43_200))
+        val ano = legivel(foraDoAr(slo, 525_600))
+        println("$nome: $mes/mês, " +
+            "$ano/ano, $exige")
+    }
+}
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+6 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -188,6 +229,48 @@ conclusao: leitura manda; cache na frente
 ```notes
 18 = "Dimensione por este número."
 27 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```kotlin name=estimativa.kt
+import java.util.Locale
+import kotlin.math.roundToLong
+
+const val DIA = 86_400.0 // segundos
+
+fun porSeg(porDia: Double, pico: Int = 1) =
+    (porDia / DIA * pico).roundToLong()
+
+fun main() {
+    val dau = 10_000_000.0
+    val leituras = dau * 10   // por dia
+    val escritas = dau * 0.1  // por dia
+    val pico = 3
+
+    println("leituras/s: ${porSeg(leituras)} média, " +
+        "${porSeg(leituras, pico)} pico")
+    println("escritas/s: ${porSeg(escritas)} média, " +
+        "${porSeg(escritas, pico)} pico")
+    val razao = leituras / escritas
+    println("leitura:escrita = %.0f:1".format(Locale.ROOT, razao))
+
+    // 500 bytes, 5 anos, 3 réplicas
+    val bytes = escritas * 500 * 365 * 5
+    println("disco: %.1f TB".format(Locale.ROOT, bytes * 3 / 1e12))
+    println("conclusão: leitura manda; cache na frente")
+}
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+7 = "Dimensione por este número."
+23 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```panel
@@ -309,6 +392,51 @@ pico 10x: 34720
 ```notes
 6 = "Vem de teste de carga ou da lei de Little (Usina): 200 threads ÷ 0,1 s."
 10 = "O banco só vê as faltas."
+```
+
+```kotlin name=gargalo.kt
+data class Etapa(val nome: String, val teto: Double)
+
+fun menor(api: Int, acerto: Double) = listOf(
+    Etapa("API", api * 2_000.0),
+    Etapa("redis", if (acerto > 0) 100_000.0 else 1e9),
+    Etapa("banco", 10_000 / (1 - acerto)),
+).minBy { it.teto }
+
+fun mostrar(cfg: String, api: Int, a: Double) {
+    val m = menor(api, a)
+    println("$cfg: ${m.teto.toLong()} req/s, limita ${m.nome}")
+}
+
+fun main() {
+    mostrar("sem cache, 10 API", 10, 0.0)
+    mostrar("cache 90%, 10 API", 10, 0.9)
+    mostrar("cache 90%, 40 API", 40, 0.9)
+    mostrar("cache 80%, 40 API", 40, 0.8)
+    val pico = 3_472 * 10.0
+    println("pico 10x: ${pico.toLong()}")
+    for (n in listOf(10, 20)) {
+        val m = menor(n, 0.9)
+        val veredito =
+            if (m.teto >= pico) "aguenta" else "quebra"
+        println("$n API: $veredito (${m.teto.toLong()})")
+    }
+}
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+4 = "Vem de teste de carga ou da lei de Little (Usina): 200 threads ÷ 0,1 s."
+6 = "O banco só vê as faltas."
 ```
 
 ## incidente-black-friday.log
@@ -442,6 +570,37 @@ R=1 W=3: R+W>N true, cruza true
 ```notes
 15 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 20 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+```
+
+```kotlin name=quorum.kt
+const val N = 3
+
+// toda leitura cruza toda escrita?
+fun cruza(r: Int, w: Int): Boolean {
+    val conjuntos = 0 until (1 shl N)
+    return conjuntos.filter { it.countOneBits() == w }.all { ws ->
+        conjuntos.filter { it.countOneBits() == r }
+            .all { rs -> ws and rs != 0 }
+    }
+}
+
+fun main() {
+    for ((r, w) in listOf(2 to 2, 1 to 1, 1 to 3)) {
+        println("R=$r W=$w: R+W>N ${r + w > N}, " +
+            "cruza ${cruza(r, w)}")
+    }
+}
+```
+
+```output
+R=2 W=2: R+W>N true, cruza true
+R=1 W=1: R+W>N false, cruza false
+R=1 W=3: R+W>N true, cruza true
+```
+
+```notes
+13 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+14 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 ```
 
 ```panel
