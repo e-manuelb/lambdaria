@@ -23,6 +23,8 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
+use crate::support::chat::{FRAME_WAIT, hold_the_clock};
+
 type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Starts the server on `127.0.0.1:0` (the OS picks a free port) and returns
@@ -45,21 +47,21 @@ async fn connect(addr: SocketAddr) -> Client {
     client
 }
 
-/// The next frame, or a failure after 2 s instead of a hang.
+/// The next frame, or a failure after `FRAME_WAIT` instead of a hang.
 async fn next_frame(
     client: &mut Client,
 ) -> Option<Result<Message, tokio_tungstenite::tungstenite::Error>> {
-    tokio::time::timeout(Duration::from_secs(2), client.next())
+    tokio::time::timeout(FRAME_WAIT, client.next())
         .await
-        .expect("a frame within 2 s")
+        .expect("a frame within FRAME_WAIT")
 }
 
 /// Reads the next text frame and decodes it as a server message. Fails
-/// after 2 s instead of hanging.
+/// after `FRAME_WAIT` instead of hanging.
 async fn next_server_msg(client: &mut Client) -> ServerMsg {
-    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+    let frame = tokio::time::timeout(FRAME_WAIT, client.next())
         .await
-        .expect("a frame within 2 s");
+        .expect("a frame within FRAME_WAIT");
     match frame {
         Some(Ok(Message::Text(text))) => decode(&text).unwrap(),
         other => panic!("expected a text frame, got {other:?}"),
@@ -340,17 +342,6 @@ fn walk_time(from: TilePos, path: &[TilePos]) -> Duration {
     Duration::from_millis(lambdaria_shared::path::walk_ms(from, path))
 }
 
-/// Keeps Tokio's paused clock from moving on its own, so only
-/// `tokio::time::advance` moves it (the same helper as in `plaza.rs`,
-/// where it is explained). It gives up after 10 real seconds.
-fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    tokio::task::spawn_blocking(move || {
-        let _ = held.recv_timeout(Duration::from_secs(10));
-    });
-    release
-}
-
 /// One connected guest, as the last `Welcome` it got describes it.
 struct Guest {
     client: Client,
@@ -361,7 +352,7 @@ struct Guest {
 }
 
 /// The next message for a current client, skipping frames for older
-/// clients. Fails after 2 s.
+/// clients. Fails after `FRAME_WAIT`.
 async fn next_msg(client: &mut Client) -> ServerMsg {
     loop {
         match next_frame(client).await {

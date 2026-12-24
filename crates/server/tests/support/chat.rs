@@ -128,19 +128,29 @@ impl Drop for PausedClock {
     }
 }
 
+/// The longest real time [`hold_the_clock`] waits without a sign of life.
+/// It is only a hang guard, not a speed requirement: a starved test process
+/// can stall for minutes, and a test that is really stuck still fails.
+const HOLD_LIMIT: Duration = Duration::from_secs(300);
+
 /// Keeps Tokio's paused clock from moving on its own while the test waits
 /// for the network or the database, so only `tokio::time::advance` moves
 /// it (as in `tests/it/plaza.rs`).
 ///
-/// It gives up after 60 real seconds, so a stuck test fails instead of
-/// hanging. The limit must be far above what a slow machine needs: once it
-/// passes, Tokio jumps to the next timeout while the database is still
-/// answering, and the server, told "pool timed out", refuses the account's
-/// connection.
+/// It gives up after [`HOLD_LIMIT`] of real time, so a stuck test fails
+/// instead of hanging. The limit must be far above what a slow machine
+/// needs: once it passes, Tokio jumps to the next timeout while the
+/// database is still answering, and the server, told "pool timed out",
+/// refuses the account's connection. A test whose own work can take longer
+/// than that sends `()` on the returned sender after each step it
+/// completes: the limit then counts from the last step, not from the start.
 pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     let (release, held) = std::sync::mpsc::channel::<()>();
     tokio::task::spawn_blocking(move || {
-        let _ = held.recv_timeout(Duration::from_secs(60));
+        // Book ch. 16 (message passing): `recv_timeout` is `Ok` for a sign
+        // of life, which starts the wait again. It is `Err` when the limit
+        // passes with none, or when the sender is dropped.
+        while held.recv_timeout(HOLD_LIMIT).is_ok() {}
     });
     release
 }

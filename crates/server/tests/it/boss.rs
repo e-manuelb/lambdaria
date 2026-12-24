@@ -9,7 +9,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 
@@ -26,7 +25,7 @@ use lambdaria_shared::study::{
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::support::chat::{account, join};
+use crate::support::chat::{FRAME_WAIT, account, join};
 use crate::support::study::{
     Recorder, catalog, copy_tree, is_study, m, play_rtt_chapter_1, spawn_study_server, start,
     studier, study_settings, study_trees,
@@ -668,9 +667,9 @@ async fn ask_raw(rec: &mut Recorder, text: &str) -> ServerMsg {
         .await
         .unwrap();
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(2), rec.client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, rec.client.next())
             .await
-            .expect("a frame within 2 s");
+            .expect("a frame within FRAME_WAIT");
         let Some(Ok(Message::Text(text))) = frame else {
             panic!("expected a text frame, got {frame:?}");
         };
