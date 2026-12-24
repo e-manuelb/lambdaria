@@ -319,6 +319,45 @@ func main() {
 51 = "Só `heap.Pop` sai em ordem. Imprimir `*top` mostraria a ordem interna do slice."
 ```
 
+```kotlin name=toplentos.kt
+import java.util.PriorityQueue
+
+data class Chamada(val rota: String, val ms: Int)
+
+fun main() {
+    val fluxo = listOf(
+        Chamada("/extrato", 120),
+        Chamada("/login", 45),
+        Chamada("/pix", 310),
+        Chamada("/saldo", 30),
+        Chamada("/boleto", 210),
+        Chamada("/perfil", 60),
+        Chamada("/pix", 95),
+        Chamada("/extrato", 180),
+    )
+    val k = 3
+    val top = PriorityQueue<Chamada>(compareBy { it.ms })
+    for (c in fluxo) {
+        top.offer(c)
+        if (top.size > k) top.poll()
+    }
+    val lentas = List(top.size) { top.poll() }.asReversed()
+    for (c in lentas) println("${c.rota} ${c.ms}")
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+17 = "A PriorityQueue é de mínimo: compareBy ordena pelo tempo. compareByDescending a viraria de máximo."
+20 = "Sai o mais rápido dos lentos: o topo do heap de mínimo."
+22 = "Só poll() sai em ordem. println(top) mostraria a ordem do array interno."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -327,6 +366,17 @@ items = [
   "No Java, o `ScheduledThreadPoolExecutor` guarda as tarefas num heap pelo instante de execução: o próximo job é o topo.",
   "Top 10 endpoints mais lentos por janela de tempo: este mesmo código, com k = 10.",
   "A `PriorityQueue` do Java não é thread-safe: use `PriorityBlockingQueue`.",
+]
+```
+
+```panel
+kind = "list"
+track = "kotlin"
+title = "Na vida real"
+items = [
+  "Na JVM, o `ScheduledThreadPoolExecutor` guarda as tarefas num heap pelo instante de execução: o próximo job é o topo.",
+  "Top 10 endpoints mais lentos por janela de tempo: este mesmo código, com k = 10.",
+  "A `java.util.PriorityQueue`, usada no Kotlin, não é thread-safe: use `PriorityBlockingQueue`.",
 ]
 ```
 
@@ -607,6 +657,44 @@ medianas: 5.0 10.0 5.0 4.0
 44 = "Convertidos antes de somar: em `int`, dois `math.MaxInt` dão a volta e viram -2."
 ```
 
+```kotlin name=medianfinder.kt
+import java.util.PriorityQueue
+
+class MedianFinder {
+    private val low = PriorityQueue<Int>(reverseOrder())
+    private val high = PriorityQueue<Int>()
+
+    fun addNum(x: Int) {
+        low.offer(x)
+        high.offer(low.poll())
+        if (high.size > low.size) low.offer(high.poll())
+    }
+
+    fun findMedian(): Double {
+        if (low.size > high.size) return low.peek().toDouble()
+        return (low.peek().toLong() + high.peek()) / 2.0
+    }
+}
+
+fun main() {
+    val mf = MedianFinder()
+    val medianas = intArrayOf(5, 15, 1, 3).map {
+        mf.addNum(it)
+        mf.findMedian()
+    }
+    println("medianas: ${medianas.joinToString(" ")}")
+}
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+9 = "Garante que tudo de baixo é menor ou igual a tudo de cima."
+15 = "Dois Int.MAX_VALUE somados em Int dão a volta e viram negativo: converta para Long antes."
+```
+
 ```panel
 kind = "flow"
 title = "Entram 5, 15, 1, 3"
@@ -869,6 +957,42 @@ menor v = 4
 ```notes
 11 = "Teto sem float. Um `int` de 64 bits guarda 1e5 pilhas de 1e9; de 32 bits, dá a volta."
 23 = "mid serve e pode ser a resposta: não descarte."
+```
+
+```kotlin name=bananas.kt
+fun horas(pilhas: IntArray, v: Int): Long =
+    pilhas.sumOf { (it - 1L) / v + 1 }
+
+fun minV(pilhas: IntArray, h: Int): Int {
+    var lo = 1
+    var hi = pilhas.max()
+    while (lo < hi) {
+        val mid = lo + (hi - lo) / 2
+        val t = horas(pilhas, mid)
+        println("[$lo, $hi] v=$mid: $t h")
+        if (t <= h) hi = mid // dá: tente menor
+        else lo = mid + 1    // não dá: suba
+    }
+    return lo
+}
+
+fun main() {
+    val pilhas = intArrayOf(3, 6, 7, 11)
+    println("menor v = ${minV(pilhas, 8)}")
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+2 = "Teto sem Double. É Long porque 1e5 pilhas de 1e9 com v = 1 estouram Int."
+11 = "mid serve e pode ser a resposta: não descarte."
 ```
 
 ## armadilha.java
@@ -1197,6 +1321,56 @@ dp: 0 1 2 1 1 2 2
 38 = "Cada moeda é testada como a última: é isso que o guloso não faz."
 ```
 
+```kotlin name=troco.kt
+fun juntar(usadas: List<Int>) =
+    usadas.joinToString(" + ", "(", ")")
+
+fun guloso(moedas: IntArray, valor: Int): String {
+    var resto = valor
+    val usadas = mutableListOf<Int>()
+    for (c in moedas.reversed())
+        while (c <= resto) {
+            resto -= c
+            usadas.add(c)
+        }
+    return "${usadas.size} ${juntar(usadas)}"
+}
+
+fun main() {
+    val moedas = intArrayOf(1, 3, 4)
+    val valor = 6
+    val inf = valor + 1
+    val dp = IntArray(valor + 1) { inf }
+    dp[0] = 0
+    for (v in 1..valor)
+        for (c in moedas)
+            if (c <= v) dp[v] = minOf(dp[v], dp[v - c] + 1)
+
+    println("guloso: ${guloso(moedas, valor)}")
+    println("dp: ${dp.joinToString(" ")}")
+    val usadas = mutableListOf<Int>()
+    var v = valor
+    while (v > 0) {
+        val moeda = moedas.first { it <= v && dp[v - it] + 1 == dp[v] }
+        usadas.add(moeda)
+        v -= moeda
+    }
+    println("ótimo: ${dp[valor]} ${juntar(usadas)}")
+}
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+ótimo: 2 (3 + 3)
+```
+
+```notes
+18 = "valor + 1 nunca é resposta real e soma sem dar a volta."
+23 = "Cada moeda é testada como a última."
+30 = "first acha uma moeda que explica dp[v]."
+```
+
 ```panel
 kind = "text"
 title = "E o guloso?"
@@ -1426,4 +1600,43 @@ B: 4
 ```notes
 8 = "A troca apaga o passado: as variáveis guardam totais, não escolhas. Para dizer quais casas entraram, mantenha o slice dp inteiro e ande de trás para frente: memória O(n)."
 17 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
+```
+
+```kotlin name=circulo.kt
+fun roubar(casas: IntArray): Int {
+    var sem = 0
+    var com = 0
+    for (c in casas) {
+        val prox = maxOf(com, sem + c)
+        sem = com
+        com = prox
+    }
+    return com
+}
+
+fun roubarCirculo(c: IntArray): Int {
+    if (c.size == 1) return c[0]
+    return maxOf(
+        roubar(c.copyOfRange(0, c.size - 1)),
+        roubar(c.copyOfRange(1, c.size)))
+}
+
+fun main() {
+    val a = intArrayOf(2, 3, 2)    // A
+    val b = intArrayOf(1, 2, 3, 1) // B
+    println("linear: ${roubar(a)}")
+    println("A: ${roubarCirculo(a)}")
+    println("B: ${roubarCirculo(b)}")
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+5 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, mantenha o dp[] inteiro e ande de trás para frente: memória O(n)."
+14 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
 ```

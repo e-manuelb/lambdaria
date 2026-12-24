@@ -402,6 +402,61 @@ valid BST: false
 56 = "The left side inherits the node as its ceiling."
 ```
 
+```kotlin name=tree.kt
+data class Node(
+    val v: Int, val left: Node? = null, val right: Node? = null,
+)
+
+fun maxDepth(r: Node?): Int =
+    if (r == null) 0
+    else 1 + maxOf(maxDepth(r.left), maxDepth(r.right))
+
+fun levelOrder(root: Node?): List<List<Int>> {
+    val out = mutableListOf<List<Int>>()
+    val queue = ArrayDeque<Node>()
+    root?.let { queue.add(it) }
+    while (queue.isNotEmpty()) {
+        out.add(List(queue.size) {
+            val x = queue.removeFirst()
+            x.left?.let { queue.add(it) }
+            x.right?.let { queue.add(it) }
+            x.v
+        })
+    }
+    return out
+}
+
+fun valid(r: Node?, min: Long, max: Long): Boolean {
+    if (r == null) return true
+    if (r.v <= min || r.v >= max) return false
+    return valid(r.left, min, r.v.toLong()) &&
+        valid(r.right, r.v.toLong(), max)
+}
+
+fun main() {
+    val t = Node(3,
+        Node(5, Node(6), Node(2, Node(7), Node(4))),
+        Node(1, Node(0), Node(8)))
+    println(levelOrder(t))
+    println("height: ${maxDepth(t)}")
+    val bst = Node(5, Node(3, right = Node(6)))
+    val ok = valid(bst, Long.MIN_VALUE, Long.MAX_VALUE)
+    println("valid BST: $ok")
+}
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+height: 4
+valid BST: false
+```
+
+```notes
+7 = "A chain-shaped tree overflows the fixed thread stack; -Xss only postpones it."
+14 = "Read once: the size of the level."
+27 = "The left side inherits the node as its ceiling: everything below it must be smaller."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -776,6 +831,63 @@ on dequeue: dist 58, add 1741
 44 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
 ```
 
+```kotlin name=grid.kt
+var adds = 0
+
+data class Cell(val r: Int, val c: Int, val d: Int)
+
+fun steps(g: List<String>, early: Boolean): Int {
+    val rows = g.size
+    val cols = g[0].length
+    val dist = Array(rows) { IntArray(cols) { -1 } }
+    val queue = ArrayDeque<Cell>()
+    queue.add(Cell(0, 0, 0))
+    adds = 1
+    if (early) dist[0][0] = 0
+    val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+    while (queue.isNotEmpty()) {
+        val (r, c, d) = queue.removeFirst()
+        if (!early) {
+            if (dist[r][c] >= 0) continue
+            dist[r][c] = d
+        }
+        if (r == rows - 1 && c == cols - 1) return d
+        for ((dr, dc) in dirs) {
+            val y = r + dr
+            val x = c + dc
+            if (y !in 0 until rows || x !in 0 until cols ||
+                g[y][x] == '#' || dist[y][x] >= 0) continue
+            if (early) dist[y][x] = d + 1
+            queue.add(Cell(y, x, d + 1))
+            adds++
+        }
+    }
+    return -1
+}
+
+fun open(n: Int) = List(n) { ".".repeat(n) }
+
+fun main() {
+    val small = listOf("..#.", ".##.", "....", "#.#.")
+    println("4x4: ${steps(small, true)}")
+    for (early in listOf(true, false)) {
+        val d = steps(open(30), early)
+        val name = if (early) "on enqueue" else "on dequeue"
+        println("$name: dist $d, add $adds")
+    }
+}
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+26 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
 ## Network.java
 
 ```java
@@ -1070,6 +1182,53 @@ time to reach all: 3
 36 = "Finding the old entry to remove it is O(n); skipping is O(1). `heap.Fix` can reorder an updated entry, but only if you track its index."
 ```
 
+```kotlin name=network.kt
+import java.util.PriorityQueue
+
+// t: from, to, weight
+fun time(t: List<Triple<Int, Int, Int>>, n: Int, k: Int): Int {
+    val adj = List(n + 1) { mutableListOf<Pair<Int, Int>>() }
+    for ((from, to, w) in t) adj[from].add(to to w)
+    val dist = IntArray(n + 1) { Int.MAX_VALUE }
+    dist[k] = 0
+    // pairs of node and distance, shortest distance first
+    val pq = PriorityQueue<Pair<Int, Int>>(compareBy { it.second })
+    pq.add(k to 0)
+    while (pq.isNotEmpty()) {
+        val (u, d) = pq.poll()
+        if (d > dist[u]) {
+            println("skipped ($u, $d): " +
+                "dist[$u] is already ${dist[u]}")
+            continue
+        }
+        for ((v, w) in adj[u]) {
+            val nd = dist[u] + w
+            if (nd < dist[v]) {
+                dist[v] = nd
+                pq.add(v to nd)
+            }
+        }
+    }
+    val max = dist.drop(1).max()
+    return if (max == Int.MAX_VALUE) -1 else max
+}
+
+fun main() {
+    val network = listOf(
+        Triple(1, 2, 7), Triple(1, 3, 2), Triple(3, 2, 1))
+    println("time to reach all: ${time(network, 3, 1)}")
+}
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+14 = "Removing the stale one from the queue with remove(element) is O(n): don't. Skipping is O(1)."
+```
+
 # Dependencies: in-degree zero and cycles
 
 - Kahn queues whatever has in-degree 0; each removal lowers the in-degree of its neighbors, and whoever reaches 0 goes in. O(V + E).
@@ -1311,6 +1470,44 @@ with cycle: [0 3], 2 of 4
 ```notes
 10 = "Edge b → a: b comes first. Swapping `p[0]` and `p[1]` flips the whole order."
 30 = "Fewer than n elements: a cycle is left."
+```
+
+```kotlin name=katas.kt
+// pre: (a, b) means that to train a, you need b
+fun order(n: Int, pre: List<Pair<Int, Int>>): List<Int> {
+    val adj = List(n) { mutableListOf<Int>() }
+    val degree = IntArray(n)
+    for ((a, b) in pre) {
+        adj[b].add(a)
+        degree[a]++
+    }
+    val queue = ArrayDeque((0 until n).filter { degree[it] == 0 })
+    val out = mutableListOf<Int>()
+    while (queue.isNotEmpty()) {
+        val u = queue.removeFirst()
+        out.add(u)
+        for (v in adj[u])
+            if (--degree[v] == 0) queue.add(v)
+    }
+    return out // fewer than n: there is a cycle
+}
+
+fun main() {
+    val katas = listOf(1 to 0, 2 to 0, 3 to 1, 3 to 2)
+    println("order: ${order(4, katas)}")
+    val cycle = listOf(1 to 0, 2 to 1, 1 to 2, 3 to 0)
+    val o = order(4, cycle)
+    println("with cycle: $o, ${o.size} of 4")
+}
+```
+
+```output
+order: [0, 1, 2, 3]
+with cycle: [0, 3], 2 of 4
+```
+
+```notes
+6 = "Edge b → a: b comes first."
 ```
 
 ## incidente-ciclo.log
@@ -1708,6 +1905,67 @@ pair (5, 3): already the same
 35 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
 ```
 
+```kotlin name=accounts.kt
+class UnionFind(n: Int) {
+    private val parent = IntArray(n) { it }
+    private val size = IntArray(n) { 1 }
+    var groups = n
+        private set
+
+    fun find(start: Int): Int {
+        var x = start
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        }
+        return x
+    }
+
+    fun union(a: Int, b: Int): Boolean {
+        var ra = find(a)
+        var rb = find(b)
+        if (ra == rb) return false
+        if (size[ra] < size[rb]) ra = rb.also { rb = ra }
+        parent[rb] = ra
+        size[ra] += size[rb]
+        groups--
+        return true
+    }
+}
+
+fun main() {
+    val uf = UnionFind(6)
+    val pairs = listOf(
+        Triple(0, 1, "CPF"),
+        Triple(1, 2, "email"),
+        Triple(3, 4, "phone"),
+        Triple(4, 5, "CPF"),
+        Triple(5, 3, "email"),
+    )
+    for ((a, b, by) in pairs) {
+        if (uf.union(a, b))
+            println("$a and $b ($by): ${uf.groups} groups")
+        else
+            println("pair ($a, $b): already the same")
+    }
+    println((0 until 6).groupBy { uf.find(it) }.values)
+}
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+10 = "Compression: each step skips a level, and the path gets shorter for next time."
+20 = "The smaller hangs from the larger: the tree grows slowly and find stays short. also swaps the two without a temporary."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1904,6 +2162,47 @@ no limit (Dijkstra): 3
 
 ```notes
 15 = "`slices.Clone` makes a copy. Without it, `prev` and `dist` share one array, so one round uses two edges: the 1-stop search takes 3 flights."
+```
+
+```kotlin name=flights.kt
+data class Flight(val from: Int, val to: Int, val price: Int)
+
+fun cheapest(
+    n: Int, flights: List<Flight>, src: Int, dst: Int,
+    k: Int, copy: Boolean,
+): Int {
+    val dist = IntArray(n) { Int.MAX_VALUE }
+    dist[src] = 0
+    repeat(k + 1) {
+        val prev = if (copy) dist.copyOf() else dist
+        for ((from, to, price) in flights)
+            if (prev[from] != Int.MAX_VALUE &&
+                prev[from] + price < dist[to])
+                dist[to] = prev[from] + price
+    }
+    return if (dist[dst] == Int.MAX_VALUE) -1 else dist[dst]
+}
+
+fun main() {
+    val v = listOf(Flight(0, 1, 1), Flight(1, 2, 1),
+        Flight(2, 3, 1), Flight(0, 3, 10))
+    println("with copy, 1 stop: " +
+        cheapest(4, v, 0, 3, 1, true))
+    println("without copy, 1 stop: " +
+        cheapest(4, v, 0, 3, 1, false))
+    println("no limit (Dijkstra): " +
+        cheapest(4, v, 0, 3, 4, true))
+}
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+10 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
 ```
 
 ```panel

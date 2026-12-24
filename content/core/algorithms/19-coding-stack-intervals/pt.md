@@ -251,6 +251,43 @@ operacoes: 14 (n = 8, max 2n = 16)
 10 = "Por isso a pilha guarda índice: a resposta é uma distância."
 ```
 
+```kotlin name=temperaturas.kt
+var ops = 0 // pushes + pops
+
+// dias até esquentar: a pilha guarda quem espera
+fun esperar(t: IntArray): IntArray {
+    val resp = IntArray(t.size)
+    val pilha = ArrayDeque<Int>()
+    for (i in t.indices) {
+        while (pilha.isNotEmpty() && t[pilha.last()] < t[i]) {
+            val j = pilha.removeLast()
+            resp[j] = i - j
+            ops++
+        }
+        pilha.addLast(i)
+        ops++
+    }
+    return resp
+}
+
+fun main() {
+    val t = intArrayOf(73, 74, 75, 71, 69, 72, 76, 73)
+    println(esperar(t).contentToString())
+    println("operações de pilha: $ops" +
+        " (n = ${t.size}, máx. 2n = ${2 * t.size})")
+}
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+operações de pilha: 14 (n = 8, máx. 2n = 16)
+```
+
+```notes
+6 = "ArrayDeque do Kotlin: addLast(), last() e removeLast() mexem na mesma ponta."
+13 = "Por isso a pilha guarda índice: a resposta é uma distância."
+```
+
 ```panel
 kind = "list"
 title = "A conta"
@@ -485,6 +522,43 @@ console.log(maiorRetangulo([3, 3, 3]));
 ```notes
 6 = "i == n vale altura 0: derruba todo mundo que sobrou."
 9 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+```
+
+```kotlin name=histograma.kt
+fun largestRectangleArea(h: IntArray): Int {
+    val pilha = ArrayDeque<Int>()
+    var melhor = 0
+    for (i in 0..h.size) {
+        // i == n vale altura 0: esvazia a pilha
+        val atual = if (i == h.size) 0 else h[i]
+        while (pilha.isNotEmpty() &&
+            h[pilha.last()] >= atual) {
+            val altura = h[pilha.removeLast()]
+            val esquerda = pilha.lastOrNull() ?: -1
+            melhor = maxOf(melhor, altura * (i - esquerda - 1))
+        }
+        pilha.addLast(i)
+    }
+    return melhor
+}
+
+fun main() {
+    println(largestRectangleArea(
+        intArrayOf(2, 1, 5, 6, 2, 3)))
+    println(largestRectangleArea(intArrayOf(2, 4)))
+    println(largestRectangleArea(intArrayOf(3, 3, 3)))
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+6 = "i == n vale altura 0: derruba todo mundo que sobrou."
+10 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 ```
 
 ## armadilha.java
@@ -728,6 +802,46 @@ entrada: [[8,10],[1,3],[2,6],[15,18],[17,20]]
 1 = "Só tipo: a tupla é um array comum quando roda."
 4 = "`toSorted` copia e ordena. `number` não estoura na subtração como um int de 32 bits."
 8 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
+```
+
+```kotlin name=manutencao.kt
+// faixas de .first até .second
+fun merge(faixas: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+    val out = mutableListOf<Pair<Int, Int>>()
+    for (prox in faixas.sortedBy { it.first }) {
+        val ult = out.lastOrNull()
+        if (ult != null && prox.first <= ult.second)
+            out[out.lastIndex] =
+                ult.first to maxOf(ult.second, prox.second)
+        else
+            out.add(prox)
+    }
+    return out
+}
+
+fun mostrar(trechos: List<Pair<Int, Int>>) =
+    trechos.map { (s, e) -> "$s-$e" }.toString()
+
+fun main() {
+    val entrada = listOf(
+        8 to 10, 1 to 3, 2 to 6, 15 to 18, 17 to 20)
+    println(mostrar(merge(entrada)))
+    println("encostados ${mostrar(merge(listOf(1 to 4, 4 to 5)))}")
+    println("contido ${mostrar(merge(listOf(1 to 10, 2 to 3)))}")
+    println("entrada: ${mostrar(entrada)}")
+}
+```
+
+```output
+[1-6, 8-10, 15-20]
+encostados [1-5]
+contido [1-10]
+entrada: [8-10, 1-3, 2-6, 15-18, 17-20]
+```
+
+```notes
+4 = "sortedBy devolve uma cópia ordenada, então a lista de quem chamou mantém a ordem, e compara as chaves sem subtrair."
+6 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
 ```
 
 ```panel
@@ -1084,6 +1198,51 @@ dois arrays: 2
 42 = "Não importa qual reunião terminou em fins[j], só que alguma terminou."
 ```
 
+```kotlin name=tatames.kt
+import java.util.PriorityQueue
+
+// heap com o fim de cada aula em curso
+fun tatames(aulas: List<Pair<Int, Int>>): Int {
+    val fins = PriorityQueue<Int>()
+    for ((ini, fim) in aulas.sortedBy { it.first }) {
+        if (fins.isNotEmpty() && fins.peek() <= ini)
+            fins.poll() // o que vaga primeiro vagou
+        fins.offer(fim)
+    }
+    return fins.size
+}
+
+// sem heap: inícios e fins em listas ordenadas
+fun minRoomsDoisArrays(iv: List<Pair<Int, Int>>): Int {
+    val inicios = iv.map { it.first }.sorted()
+    val finais = iv.map { it.second }.sorted()
+    var salas = 0
+    var j = 0
+    for (s in inicios) {
+        if (s >= finais[j]) j++ else salas++
+    }
+    return salas
+}
+
+fun main() {
+    val aulas = listOf(0 to 30, 5 to 10, 15 to 20, 10 to 15)
+    println("tatames: ${tatames(aulas)}")
+    println("encostadas: ${tatames(listOf(1 to 5, 5 to 9))}")
+    println("dois arrays: ${minRoomsDoisArrays(aulas)}")
+}
+```
+
+```output
+tatames: 2
+encostadas: 1
+dois arrays: 2
+```
+
+```notes
+8 = "A sala que vaga primeiro já vagou: reaproveita."
+21 = "Não importa qual reunião terminou em fim[j], só que alguma terminou."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -1362,6 +1521,55 @@ circular: [ 2, -1, 2 ]
 21 = "Os dias que ele cobria também são cobertos pelo novo."
 ```
 
+```kotlin name=span.kt
+fun nextGreaterCircular(nums: IntArray): IntArray {
+    val n = nums.size
+    val resp = IntArray(n) { -1 }
+    val pilha = ArrayDeque<Int>()
+    for (i in 0 until 2 * n) {
+        val v = nums[i % n]
+        while (pilha.isNotEmpty() && nums[pilha.last()] < v)
+            resp[pilha.removeLast()] = v
+        if (i < n) pilha.addLast(i)
+    }
+    return resp
+}
+
+class StockSpanner {
+    // preço com span
+    private val pilha = ArrayDeque<Pair<Int, Int>>()
+
+    fun next(preco: Int): Int {
+        var span = 1
+        while (pilha.isNotEmpty() &&
+            pilha.last().first <= preco)
+            span += pilha.removeLast().second
+        pilha.addLast(preco to span)
+        return span
+    }
+}
+
+fun main() {
+    val s = StockSpanner()
+    val spans = listOf(100, 80, 60, 70, 60, 75, 85)
+        .map { s.next(it) }
+    println("spans: ${spans.joinToString(" ")}")
+    val volta = nextGreaterCircular(intArrayOf(1, 2, 1))
+    println("circular: ${volta.contentToString()}")
+}
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+9 = "Só a 1ª volta empilha: cada índice continua entrando uma vez."
+21 = "Aqui é <= de propósito: o span conta dias menores OU IGUAIS."
+22 = "Os dias que ele cobria também são cobertos pelo novo."
+```
+
 ## ideia.md
 
 ```md
@@ -1601,6 +1809,44 @@ reservou 11-12
 ```notes
 7 = "Busca binária: acha a primeira reserva que começa em i ou depois. Só os dois vizinhos podem colidir."
 14 = "A busca é O(log n), mas o `splice` desloca o que vem depois: O(n)."
+```
+
+```kotlin name=agenda.kt
+import java.util.TreeMap
+
+// uma sala: início -> fim, em minutos
+fun reservar(sala: TreeMap<Int, Int>, s: Int, e: Int): Boolean {
+    val antes = sala.floorEntry(s)
+    if (antes != null && antes.value > s) return false
+    val depois = sala.ceilingEntry(s)
+    if (depois != null && depois.key < e) return false
+    sala[s] = e
+    return true
+}
+
+fun hm(m: Int): String =
+    if (m % 60 == 0) "${m / 60}" else "${m / 60}:${m % 60}"
+
+fun main() {
+    val sala = TreeMap<Int, Int>()
+    for ((s, e) in listOf(
+        600 to 660, 630 to 690, 660 to 720,
+    )) {
+        val palavra =
+            if (reservar(sala, s, e)) "reservou" else "conflito"
+        println("$palavra ${hm(s)}-${hm(e)}")
+    }
+}
+```
+
+```output
+reservou 10-11
+conflito 10:30-11:30
+reservou 11-12
+```
+
+```notes
+5 = "floorEntry e ceilingEntry dão os dois vizinhos do novo início. Só eles podem colidir."
 ```
 
 ```panel
