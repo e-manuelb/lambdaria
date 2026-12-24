@@ -242,6 +242,57 @@ SSE/WebSocket   100 ms  only the initial connection
 48 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
 ```
 
+```typescript name=channels.ts
+// the lab's five events, in ms
+const EVENTS = [2300, 7100, 7400, 15800, 24000];
+const D = 100;     // one trip over the network
+const N = 100_000; // clients
+
+// short polling: asks every 5 s
+let reqs = 0, sum = 0, i = 0;
+for (let t = 0; t < 30_000; t += 5_000) {
+  reqs++;
+  while (i < EVENTS.length && EVENTS[i] <= t + D)
+    sum += t + 2 * D - EVENTS[i++];
+}
+show("polling 5 s", sum, reqs);
+
+// long polling: holds until the event
+reqs = 0; sum = 0; i = 0;
+for (let t = 0; t < 30_000; ) {
+  reqs++;
+  let resp = t + D + 20_000; // timeout
+  if (i < EVENTS.length) resp = Math.min(
+    resp, Math.max(t + D, EVENTS[i]));
+  while (i < EVENTS.length && EVENTS[i] <= resp)
+    sum += resp + D - EVENTS[i++];
+  t = resp + D; // asks again right away
+}
+show("long polling", sum, reqs);
+
+// SSE and WebSocket: connection already open
+console.log(`SSE/WebSocket   ${D} ms  only the initial connection`);
+
+function show(s: string, total: number, r: number) {
+  const rps = Math.trunc((r * N) / 30); // = N / interval
+  const ms = Math.trunc(total / EVENTS.length);
+  console.log(`${s.padEnd(13)} ${String(ms).padStart(5)} ms`
+    + `  ${r} req  ${rps}/s`);
+}
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  only the initial connection
+```
+
+```notes
+11 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
+24 = "One request per event or timeout, not per interval. With rare events, only the timeout one remains."
+32 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
+```
+
 ## incidente-decisao.txt
 
 {{quiz:c1-incident-1}}
@@ -546,6 +597,114 @@ data: delivered
 
 {{quiz:c2-trap-2}}
 
+# SSE in Node.js: resuming where it stopped {track=js-ts}
+
+- SSE is text: id, event and data blocks, separated by a blank line, in a response that never ends.
+- On reconnect, EventSource sends Last-Event-ID, and the server resends what came after it, if it kept a history.
+- With node:http the handler leaves the response open, keeps it per order and removes it when it closes.
+- An idle connection holds no thread, but it holds a connection, a buffer and a file descriptor.
+
+## ideia.md
+
+```md
+# SSE in Node.js
+- With **node:http**, the handler sends `content-type: text/event-stream` and leaves the response open: each `res.write` sends a piece.
+- The server keeps the open responses per order, in a `Map` of `Set`s, and writes to each one.
+- The client went away: the response emits `close`. That is where it leaves the `Set`.
+- On reconnect, EventSource sends **Last-Event-ID**, read in `req.headers["last-event-id"]`.
+- The server rereads from its history what came after that id.
+```
+
+```notes
+2 = "By default Node does not cut an idle response; whoever does is usually the balancer in front."
+6 = "Use the aggregate version or the offset as the id: that is what lets you reread."
+```
+
+```panel
+kind = "text"
+title = "What goes over the wire"
+caption = "A line starting with `:` is a comment and works as a heartbeat. A compression layer can hold the event: flush it."
+lines = [
+  "`id: 7`",
+  "`event: status`",
+  "`data: {\"order\":1001,\"status\":\"OUT_FOR_DELIVERY\"}`",
+  "(a blank line closes the event)",
+  "`: ping`",
+]
+```
+
+```panel
+kind = "table"
+title = "WebSocket in Node.js: the `ws` library"
+caption = "`ws` has no broker: the fan-out between instances is yours to build."
+header = ["Piece", "Does"]
+rows = [
+  ["`new WebSocketServer({ server })`", "turns the support on"],
+  ["`socket.on(\"message\", ...)`", "receives from one client"],
+  ["`socket.send(data)`", "sends to one connection"],
+  ["a `Set` of sockets per topic", "in memory: this instance only"],
+  ["Redis Pub/Sub", "reaches all instances"],
+]
+```
+
+## resume.ts
+
+```typescript
+type SseEvent = { id: number; data: string };
+const log: SseEvent[] = [];
+
+// one event in the text/event-stream format
+function sse(e: SseEvent): string {
+  return `id: ${e.id}\ndata: ${e.data}\n`;
+}
+
+// the server rereads from the log what came after
+function connect(lastEventId: number) {
+  console.log(`> GET /events Last-Event-ID: ${lastEventId}`);
+  for (const e of log)
+    if (e.id > lastEventId)
+      console.log(sse(e));
+}
+
+function publish(data: string) {
+  log.push({ id: log.length + 1, data });
+}
+
+publish("out for delivery");
+publish("on your street");
+connect(0);
+// the connection drops; two events arrive
+publish("arriving");
+publish("delivered");
+// EventSource reconnects with the last id
+connect(2);
+```
+
+```output
+> GET /events Last-Event-ID: 0
+id: 1
+data: out for delivery
+
+id: 2
+data: on your street
+
+> GET /events Last-Event-ID: 2
+id: 3
+data: arriving
+
+id: 4
+data: delivered
+```
+
+```notes
+2 = "Without a stored history, there is nothing to reread: the server only sends the new."
+13 = "The id is the last one the client ALREADY has: strictly greater."
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-4}}
+
 # The event reached the wrong instance
 
 - Emitters and WebSocket sessions live in the memory of one instance; the event may land on another.
@@ -713,6 +872,41 @@ with channel: 5 of 5 received [Ana Davi Bruno Eva Carla]
 
 ```notes
 13 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
+```
+
+```typescript name=fanout.ts
+// connections in each instance's memory
+const connections = new Map([
+  ["A", ["Ana", "Davi"]],
+  ["B", ["Bruno", "Eva"]],
+  ["C", ["Carla"]],
+]);
+// instances subscribed to the channel
+const channel = ["A", "B", "C"];
+
+const deliverLocal = (inst: string) =>
+  connections.get(inst) ?? [];
+
+// the Kafka record landed on one instance only
+function receive(inst: string, channelOn: boolean) {
+  const who = channelOn // publishes; all deliver
+    ? channel.flatMap(deliverLocal)
+    : deliverLocal(inst);
+  console.log(`${channelOn ? "with" : "without"} channel: `
+    + `${who.length} of 5 received [${who.join(", ")}]`);
+}
+
+receive("A", false);
+receive("A", true);
+```
+
+```output
+without channel: 2 of 5 received [Ana, Davi]
+with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
+```
+
+```notes
+8 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
 ```
 
 # A long connection also needs operating

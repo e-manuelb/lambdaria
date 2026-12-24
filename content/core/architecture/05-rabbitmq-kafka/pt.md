@@ -198,6 +198,46 @@ log nota ainda lê [p2 p3 p4]
 30 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
 ```
 
+```typescript name=fila-e-log.ts
+const msgs = ["p1", "p2", "p3", "p4"];
+
+// fila: consumidores competem
+const fila = [...msgs];
+const cons = ["cobranca", "nota"];
+let i = 0;
+while (fila.length > 0) {
+  const m = fila.shift(); // ack: apaga
+  console.log(`fila ${m} -> ${cons[i++ % 2]}`);
+}
+console.log(`fila depois: [${fila.join(", ")}]`);
+
+// log: ler não apaga; offset por grupo
+const offset = new Map<string, number>();
+offset.set("cobranca", 4);
+offset.set("nota", 1);
+offset.set("antifraude", 0); // grupo novo
+for (const g of [...offset.keys()].sort()) {
+  const falta = msgs.slice(offset.get(g));
+  console.log(`log ${g} ainda lê [${falta.join(", ")}]`);
+}
+```
+
+```output
+fila p1 -> cobranca
+fila p2 -> nota
+fila p3 -> cobranca
+fila p4 -> nota
+fila depois: []
+log antifraude ainda lê [p1, p2, p3, p4]
+log cobranca ainda lê []
+log nota ainda lê [p2, p3, p4]
+```
+
+```notes
+8 = "Aqui o shift entrega e dá ack de uma vez. No broker são dois passos."
+17 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
+```
+
 ```panel
 kind = "list"
 title = "Voltar no tempo de verdade"
@@ -415,6 +455,50 @@ estoque.baixo.mg -> descartada
 ```notes
 14 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
 46 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
+```
+
+```typescript name=topico.ts
+// * = exatamente uma palavra; # = zero ou mais
+function casa(p: string[], i: number,
+    k: string[], j: number): boolean {
+  if (i === p.length) return j === k.length;
+  if (p[i] === "#") {
+    for (let t = j; t <= k.length; t++)
+      if (casa(p, i + 1, k, t)) return true;
+    return false;
+  }
+  return j < k.length
+    && (p[i] === "*" || p[i] === k[j])
+    && casa(p, i + 1, k, j + 1);
+}
+
+const binds = new Map<string, string>();
+binds.set("pedido.criado.*", "q.faturamento");
+binds.set("*.*.sp", "q.sp");
+binds.set("pagamento.#", "q.conciliacao");
+binds.set("pedido.#", "q.auditoria");
+const chaves = ["pedido.criado.sp",
+  "pedido.criado", "estoque.baixo.mg"];
+for (const rk of chaves) {
+  const filas: string[] = [];
+  binds.forEach((q, b) => {
+    if (casa(b.split("."), 0,
+      rk.split("."), 0)) filas.push(q);
+  });
+  console.log(rk + " -> " + (filas.length === 0
+    ? "descartada" : `[${filas.join(", ")}]`));
+}
+```
+
+```output
+pedido.criado.sp -> [q.faturamento, q.sp, q.auditoria]
+pedido.criado -> [q.auditoria]
+estoque.baixo.mg -> descartada
+```
+
+```notes
+19 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
+29 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
 ```
 
 ```panel
@@ -659,6 +743,61 @@ de 3 para 6 partições: 6 de 10 chaves mudaram
 52 = "Com 4 consumidores e 3 partições, o quarto recebe [] e fica ocioso no grupo."
 ```
 
+```typescript name=particoes.ts
+function particao(chave: string, n: number): number {
+  let h = 0; // um hash simples de texto
+  for (let i = 0; i < chave.length; i++)
+    h = (Math.imul(31, h) + chave.charCodeAt(i)) | 0;
+  return ((h % n) + n) % n;
+}
+
+// Range: P / C partições seguidas por
+// consumidor; os primeiros levam uma a mais
+function range(parts: number, cons: number): string {
+  const out: string[] = [];
+  const base = Math.floor(parts / cons);
+  const extra = parts % cons;
+  let p = 0;
+  for (let i = 0; i < cons; i++) {
+    const ps: number[] = [];
+    const n = base + (i < extra ? 1 : 0);
+    for (let j = 0; j < n; j++) ps.push(p++);
+    out.push(`C${i + 1}=[${ps.join(", ")}]`);
+  }
+  return `{${out.join(", ")}}`;
+}
+
+const k1 = "pedido-1001";
+for (const ev of ["criado", "pago", "enviado"])
+  console.log(`${k1} ${ev} -> P${particao(k1, 3)}`);
+
+let mudaram = 0;
+for (let i = 1001; i <= 1010; i++) {
+  const k = `pedido-${i}`;
+  if (particao(k, 3) !== particao(k, 6)) mudaram++;
+}
+console.log(`de 3 para 6 partições: ${mudaram} de 10 chaves mudaram`);
+
+for (let c = 1; c <= 4; c++)
+  console.log(`${c} consumidor(es): ${range(3, c)}`);
+```
+
+```output
+pedido-1001 criado -> P1
+pedido-1001 pago -> P1
+pedido-1001 enviado -> P1
+de 3 para 6 partições: 6 de 10 chaves mudaram
+1 consumidor(es): {C1=[0, 1, 2]}
+2 consumidor(es): {C1=[0, 1], C2=[2]}
+3 consumidor(es): {C1=[0], C2=[1], C3=[2]}
+4 consumidor(es): {C1=[0], C2=[1], C3=[2], C4=[]}
+```
+
+```notes
+5 = "O produtor Java do Kafka usa murmur2 nos bytes da chave, e ali o pedido-1001 cai na P0. A ideia é a mesma."
+36 = "Com 4 consumidores e 3 partições, o C4 recebe [] e fica ocioso no grupo."
+```
+
 ```panel
 kind = "text"
 track = "java"
@@ -849,6 +988,34 @@ só o timeout: 500 x 1s = 8m20s -> EXPULSO
 ```notes
 8 = "5 min é o padrão do cliente Java. Confira o da sua biblioteca Go."
 25 = "O timeout sozinho não basta. Mas sem read timeout, um registro pode prender o loop para sempre."
+```
+
+```typescript name=lote.ts
+const LIMITE_S = 300; // 5 min
+
+function lote(nome: string, registros: number,
+    msPorRegistro: number) {
+  const s = Math.floor((registros * msPorRegistro) / 1000);
+  console.log(`${nome}: ${registros} x ${msPorRegistro}`
+    + ` ms = ${s} s -> `
+    + (s > LIMITE_S ? "EXPULSO" : "ok"));
+}
+
+lote("padrão", 500, 700);
+lote("lote menor", 50, 700);
+// read timeout de 1 s: o pior caso
+lote("só timeout", 500, 1000);
+```
+
+```output
+padrão: 500 x 700 ms = 350 s -> EXPULSO
+lote menor: 50 x 700 ms = 35 s -> ok
+só timeout: 500 x 1000 ms = 500 s -> EXPULSO
+```
+
+```notes
+1 = "max.poll.interval.ms padrão do Java e do librdkafka: o máximo entre dois polls."
+14 = "Sozinho não basta, mas sem AbortSignal.timeout uma chamada lenta prende o consumidor por minutos."
 ```
 
 ## incidente-rebalance.log

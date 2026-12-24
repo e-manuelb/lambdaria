@@ -236,6 +236,58 @@ session u-42: A v2
 39 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
 ```
 
+```typescript name=replica-session.ts
+type Replica = { name: string; version: number };
+
+// the primary already has v2 of the address
+const replicas: Replica[] = [
+  { name: "A", version: 2 }, // up to date
+  { name: "B", version: 1 }, // behind
+];
+let turn = 0;
+
+// load balancer: each read goes to one replica
+function roundRobin(): Replica {
+  return replicas[turn++ % replicas.length];
+}
+
+// pinned session: same user, same replica
+function ofSession(userId: string): Replica {
+  let h = 0; // a simple string hash
+  for (let i = 0; i < userId.length; i++)
+    h = (Math.imul(31, h) + userId.charCodeAt(i)) | 0;
+  const n = replicas.length;
+  return replicas[((h % n) + n) % n];
+}
+
+let seen = 0;
+function read(how: string, r: Replica) {
+  const warning = r.version < seen
+    ? "  <- went back in time" : "";
+  seen = r.version;
+  console.log(`${how}: ${r.name} v${r.version}${warning}`);
+}
+
+read("round-robin", roundRobin());
+read("round-robin", roundRobin());
+seen = 0;
+for (let i = 0; i < 2; i++)
+  read("session u-42", ofSession("u-42"));
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- went back in time
+session u-42: A v2
+session u-42: A v2
+```
+
+```notes
+12 = "The balancer ignores the user: the 2nd refresh lands on the lagging replica."
+17 = "Pinned to B, it would read v1 twice: stale, but not going back."
+24 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
+```
+
 ## incidente-refresh.log
 
 {{quiz:c1-incident-1}}
@@ -509,6 +561,80 @@ W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
 63 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
 ```
 
+```typescript name=quorum-replicas.ts
+type V = { version: number; value: string };
+type Replica = { up: boolean; data: V };
+let rs: Replica[] = [];
+
+// writes in order until W replicas acknowledge
+function write(w: number): boolean {
+  let acks = 0;
+  for (const r of rs) {
+    if (acks === w) break;
+    if (!r.up) continue;
+    r.data = { version: 2, value: "shipping=R$ 25" };
+    acks++;
+  }
+  return acks === w;
+}
+
+// worst case: starts with the lagging ones, at the end
+function read(r: number): V | null {
+  let highest: V | null = null;
+  let answered = 0;
+  for (let i = rs.length - 1;
+      i >= 0 && answered < r; i--) {
+    const rep = rs[i];
+    if (!rep.up) continue;
+    const d = rep.data;
+    if (highest === null || d.version > highest.version)
+      highest = d;
+    answered++;
+  }
+  return answered === r ? highest : null;
+}
+
+function scenario(w: number, r: number, r3Up: boolean) {
+  rs = [];
+  for (let i = 0; i < 3; i++)
+    rs.push({ up: true,
+      data: { version: 1, value: "shipping=R$ 20" } });
+  rs[2].up = r3Up; // is r3 up?
+  const ok = write(w);
+  const got = read(r)!;
+  const sign = r + w > 3 ? " > " : " <= ";
+  console.log(`W=${w} R=${r} (R+W${sign}N): `
+    + (ok ? "" : "write REFUSED, ")
+    + got.value
+    + (got.version === 2 ? " new" : " OLD"));
+}
+
+console.log("N=3, writes v2, reads:");
+scenario(1, 1, true);
+scenario(2, 1, true);
+scenario(2, 2, true);
+scenario(1, 3, true);
+console.log("r3 down:");
+scenario(2, 2, false);
+scenario(3, 1, false);
+```
+
+```output
+N=3, writes v2, reads:
+W=1 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=1 R=3 (R+W > N): shipping=R$ 25 new
+r3 down:
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
+```
+
+```notes
+21 = "The read starts with the lagging replicas: it is the worst case. With R + W > N, it still reaches one that has v2."
+55 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
+```
+
 ## VectorClock.java
 
 ```java
@@ -718,6 +844,68 @@ b and c: b before c
 ```notes
 9 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
 60 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
+```
+
+```typescript name=vector-clock.ts
+// one counter per replica
+type VC = number[];
+
+function tick(v: VC, i: number): VC {
+  const x = [...v];
+  x[i]++;
+  return x;
+}
+
+function merge(a: VC, b: VC, i: number): VC {
+  return tick(a.map((n, k) => Math.max(n, b[k])), i);
+}
+
+// no position greater and one smaller
+function isBefore(a: VC, b: VC): boolean {
+  let smaller = false;
+  for (let k = 0; k < a.length; k++) {
+    if (a[k] > b[k]) return false;
+    if (a[k] < b[k]) smaller = true;
+  }
+  return smaller;
+}
+
+const text = (v: VC) => `[${v.join(", ")}]`;
+
+function show(na: string, a: VC, nb: string, b: VC) {
+  let r = "CONCURRENT: conflict";
+  if (isBefore(a, b)) r = `${na} before ${nb}`;
+  if (isBefore(b, a)) r = `${nb} before ${na}`;
+  console.log(`${na} and ${nb}: ${r}`);
+}
+
+// replica 0 writes "1 T-shirt"
+const base = tick([0, 0], 0);
+// replica 1 receives that write
+const r1 = merge(base, [0, 0], 1);
+const a = tick(base, 0); // 0: adds a cap
+const b = tick(r1, 1);   // 1: removes the T-shirt
+console.log("a (cap)      = " + text(a));
+console.log("b (T-shirt)  = " + text(b));
+show("a", a, "b", b);
+const c = merge(a, b, 0); // merges both
+console.log("c (merge)    = " + text(c));
+show("a", a, "c", c);
+show("b", b, "c", c);
+```
+
+```output
+a (cap)      = [2, 0]
+b (T-shirt)  = [1, 2]
+a and b: CONCURRENT: conflict
+c (merge)    = [3, 2]
+a and c: a before c
+b and c: b before c
+```
+
+```notes
+1 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
+41 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
 ```
 
 ```panel
@@ -994,6 +1182,73 @@ n1 sees term 3: becomes follower
 61 = "No arguing: updates the term and becomes a follower."
 ```
 
+```typescript name=voting.ts
+function majority(n: number): number {
+  return Math.floor(n / 2) + 1;
+}
+
+// end of the log: term and index of the last
+type RaftNode = { id: string; term: number; index: number };
+
+// n1, the leader, went down. Entry 3 is in
+// n0, n1 and n2: majority, so committed.
+const alive: RaftNode[] = [
+  { id: "n0", term: 1, index: 3 },
+  { id: "n2", term: 1, index: 3 },
+  { id: "n3", term: 1, index: 2 },
+  { id: "n4", term: 1, index: 2 },
+];
+
+// election rule: is the candidate's log at
+// least as up to date as mine?
+function upToDate(cand: RaftNode, me: RaftNode): boolean {
+  return cand.term > me.term
+    || (cand.term === me.term
+      && cand.index >= me.index);
+}
+
+function election(cand: RaftNode, term: number) {
+  let votes = 1; // votes for itself
+  for (const me of alive) {
+    if (me === cand) continue;
+    if (upToDate(cand, me)) votes++;
+    else console.log(`  ${me.id} denies: `
+      + `${cand.id}'s log is behind`);
+  }
+  const result = votes >= majority(5) ? "LEADER" : "loses";
+  console.log(`term ${term}: ${cand.id} has ${votes}`
+    + ` of 5 -> ${result}`);
+}
+
+for (let n = 3; n <= 5; n++)
+  console.log(`N=${n}: majority ${majority(n)}, `
+    + `tolerates ${n - majority(n)} failure(s)`);
+election(alive[3], 2); // n4, without entry 3
+election(alive[0], 3); // n0, up to date
+
+// n1 comes back thinking it leads term 1
+const mine = 1, fromMessage = 3;
+if (fromMessage > mine)
+  console.log(`n1 sees term ${fromMessage}: becomes follower`);
+```
+
+```output
+N=3: majority 2, tolerates 1 failure(s)
+N=4: majority 3, tolerates 1 failure(s)
+N=5: majority 3, tolerates 2 failure(s)
+  n0 denies: n4's log is behind
+  n2 denies: n4's log is behind
+term 2: n4 has 2 of 5 -> loses
+term 3: n0 has 4 of 5 -> LEADER
+n1 sees term 3: becomes follower
+```
+
+```notes
+28 = "In Raft, the vote is also one per term; omitted here. The full simulation is on the page."
+39 = "N=4 tolerates 1 failure, same as N=3: the fourth node only adds latency."
+46 = "No arguing: updates the term and becomes a follower."
+```
+
 ## incidente-zona.log
 
 {{quiz:c3-incident-1}}
@@ -1188,6 +1443,52 @@ REFUSED: A came with 33, already saw 34
 ```notes
 8 = "In real life, etcd grants it."
 18 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
+```
+
+```typescript name=fencing-token.ts
+class LockService {
+  next = 33;
+  grant(who: string): number {
+    const token = this.next++; // grows
+    console.log(`lock for ${who}, token ${token}`);
+    return token;
+  }
+}
+
+// the fence lives in the resource, not in the lock
+class Storage {
+  highestSeen = 0;
+  write(who: string, token: number) {
+    if (token < this.highestSeen) {
+      console.log(`REFUSED: ${who} came with ${token}, `
+        + `already saw ${this.highestSeen}`);
+      return;
+    }
+    this.highestSeen = token;
+    console.log(`${who} wrote the batch with ${token}`);
+  }
+}
+
+const lock = new LockService();
+const storage = new Storage();
+const a = lock.grant("A");
+console.log("A pauses 41 s: the lock expires");
+const b = lock.grant("B");
+storage.write("B", b);
+storage.write("A", a); // A wakes up and tries
+```
+
+```output
+lock for A, token 33
+A pauses 41 s: the lock expires
+lock for B, token 34
+B wrote the batch with 34
+REFUSED: A came with 33, already saw 34
+```
+
+```notes
+4 = "In real life, etcd grants it, and the key's revision serves as the token."
+14 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
 ```
 
 # Going deeper: what the interviewer digs into
