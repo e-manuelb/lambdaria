@@ -185,6 +185,35 @@ https://shop.example.com:8443/orders
 18 = "With no port in the URL, the scheme's default applies: 443 for https."
 ```
 
+```typescript name=origin.ts
+const page = "https://shop.example.com";
+
+for (const target of [
+  "https://shop.example.com/api/orders",
+  "https://api.shop.example.com/orders",
+  "http://shop.example.com/orders",
+  "https://shop.example.com:8443/orders",
+]) {
+  const same = new URL(target).origin === page;
+  console.log(`${target}\n  same origin? ${same}`);
+}
+```
+
+```output
+https://shop.example.com/api/orders
+  same origin? true
+https://api.shop.example.com/orders
+  same origin? false
+http://shop.example.com/orders
+  same origin? false
+https://shop.example.com:8443/orders
+  same origin? false
+```
+
+```notes
+9 = "`URL`'s `origin` already drops the scheme's default port: 443 for https."
+```
+
 ## incidente-frete.log
 
 {{quiz:c1-incident-1}}
@@ -533,6 +562,124 @@ https://shop.example.com content-type
 
 {{quiz:c2-incident-2}}
 
+# The preflight and CORS in Fastify {track=js-ts}
+
+- A simple request goes straight out. PUT, DELETE, application/json or Authorization send an OPTIONS first, with no cookie or token.
+- Here a Fastify `onRequest` hook, written by hand, answers the preflight before the handler. Not on the list: 403.
+- Since the preflight carries no token, the CORS hook is registered before the authentication one.
+
+## ideia.md
+
+```md
+# The browser asks first
+- **Simple** is what a form could already do: GET, HEAD or POST of a form or text. It goes straight out.
+- PUT, DELETE, `application/json` or `Authorization`: an `OPTIONS` goes first, the **preflight**.
+- It's the intercom: the doorman confirms before the letter goes up.
+- That `OPTIONS` goes **without cookie and without token**.
+- In Fastify an `onRequest` **hook** answers it: a function that runs before the handler. It can end the request right there.
+- Hooks run in the order they were registered. CORS first: if authentication comes before it, the tokenless preflight stops there.
+- `Access-Control-Max-Age` says for how many seconds the browser may reuse the preflight answer.
+```
+
+```panel
+kind = "flow"
+title = "The order of the hooks"
+steps = [
+  "request arrives",
+  "cors: preflight? answer and stop",
+  "auth: check the token",
+  "handler",
+]
+```
+
+## preflight.ts
+
+```typescript
+import Fastify from "fastify";
+
+const shop = "https://shop.example.com";
+const methods = ["GET", "POST", "PUT"];
+
+const headersOk = (asked = ""): boolean =>
+  asked.split(",").map((h) => h.trim().toLowerCase())
+    .every((h) => h === "" || h === "content-type");
+
+function build(corsFirst: boolean) {
+  const app = Fastify();
+  const cors = () => app.addHook("onRequest", async (req, res) => {
+    const { origin } = req.headers;
+    const askedMethod = req.headers["access-control-request-method"];
+    const asked = req.headers["access-control-request-headers"];
+    res.header("vary", "Origin");
+    const preflight = req.method === "OPTIONS" && askedMethod;
+    if (preflight && (origin !== shop || !headersOk(asked)
+        || !methods.includes(askedMethod)))
+      return res.code(403).send();
+    if (origin !== shop) return;
+    res.header("access-control-allow-origin", origin);
+    res.header("access-control-allow-credentials", "true");
+    if (!preflight) return;
+    res.header("access-control-allow-methods", methods.join(", "));
+    res.header("access-control-allow-headers", asked);
+    return res.code(204).send();
+  });
+  const auth = () => app.addHook("onRequest", async (req, res) => {
+    if (!req.headers.authorization) return res.code(401).send();
+  });
+  // hooks run in the order they were registered
+  for (const hook of corsFirst ? [cors, auth] : [auth, cors])
+    hook();
+  app.post("/api/orders", async () => "ok");
+  return app;
+}
+
+async function attempt(app: ReturnType<typeof build>,
+    origin: string, hdr: string): Promise<void> {
+  const res = await app.inject({
+    method: "OPTIONS",
+    url: "/api/orders",
+    headers: {
+      origin,
+      "access-control-request-method": "POST",
+      "access-control-request-headers": hdr,
+    },
+  });
+  const allowed = res.headers["access-control-allow-origin"];
+  console.log(origin, hdr);
+  console.log(`  status=${res.statusCode}`
+    + ` Allow-Origin=${JSON.stringify(allowed ?? "")}`);
+}
+
+const app = build(true);
+await attempt(app, shop, "content-type");
+await attempt(app, shop, "authorization");
+await attempt(app, "https://evil.example", "content-type");
+console.log("-- auth before cors --");
+await attempt(build(false), shop, "content-type");
+```
+
+```output
+https://shop.example.com content-type
+  status=204 Allow-Origin="https://shop.example.com"
+https://shop.example.com authorization
+  status=403 Allow-Origin=""
+https://evil.example content-type
+  status=403 Allow-Origin=""
+-- auth before cors --
+https://shop.example.com content-type
+  status=401 Allow-Origin=""
+```
+
+```notes
+17 = "It's a preflight if it is OPTIONS with Access-Control-Request-Method."
+20 = "Origin, method or header not on the list: 403, with no Allow-Origin."
+33 = "Registration order is execution order."
+```
+
+## incidente-preflight.log
+
+{{quiz:c2-incident-3}}
+
 # Credentials require an explicit origin
 
 - With a cookie or Authorization, the browser demands the exact origin and Allow-Credentials: true. The * is refused.
@@ -693,6 +840,54 @@ func main() {
 17 = "Go's standard library ships no CORS: rejecting \"*\" with credentials is your job."
 24 = "The suffix keeps the dot: without it, evilshop.example.com would pass."
 44 = "Empty means: without Allow-Origin, the browser hides the response."
+```
+
+```typescript name=credentials.ts
+type Policy = {
+  origin: string; // exact, "*" or "https://*.domain"
+  credentials: boolean;
+};
+
+// answers the request: the allowed origin, or ""
+function allowed(p: Policy, origin: string): string {
+  if (p.origin === "*" && p.credentials)
+    throw new Error(
+      `"*" can't go with credentials: list the origins`);
+  if (p.origin.startsWith("https://*")) {
+    const domain = p.origin.slice("https://*".length);
+    const u = URL.parse(origin);
+    return u?.protocol === "https:" && u.host.endsWith(domain)
+      ? origin : "";
+  }
+  return origin === p.origin ? origin : "";
+}
+
+const wrong = { origin: "*", credentials: true };
+try {
+  allowed(wrong, "https://shop.example.com");
+} catch (e) {
+  console.log("1)", (e as Error).message);
+}
+
+const right = {
+  origin: "https://*.shop.example.com", credentials: true,
+};
+const a = allowed(right, "https://admin.shop.example.com");
+console.log("2)", JSON.stringify(a));
+const b = allowed(right, "https://evil.example");
+console.log("3)", JSON.stringify(b));
+```
+
+```output
+1) "*" can't go with credentials: list the origins
+2) "https://admin.shop.example.com"
+3) ""
+```
+
+```notes
+8 = "This CORS is by hand: rejecting \"*\" with credentials is your job."
+14 = "The suffix keeps the dot: without it, evilshop.example.com would pass."
+17 = "Empty means: without Allow-Origin, the browser hides the response."
 ```
 
 # CSP: only a marked script runs
@@ -861,6 +1056,47 @@ equal? false
 ```notes
 14 = "crypto/rand, not math/rand: the nonce can't be predictable."
 27 = "net/http sends no CSP on its own: the middleware makes a nonce per response and hands it to the template."
+```
+
+```typescript name=nonce.ts
+import { randomBytes } from "node:crypto";
+import Fastify from "fastify";
+
+const nonce = (): string => randomBytes(16).toString("base64");
+
+const csp = (n: string): string =>
+  `script-src 'self' 'nonce-${n}'; form-action 'self'; `
+  + "frame-ancestors 'none'";
+
+const app = Fastify();
+const used: string[] = [];
+
+app.get("/", async (req, res) => {
+  const n = nonce();
+  used.push(n);
+  res.header("content-security-policy", csp(n));
+  res.type("text/html");
+  return `<script nonce="${n}">startCheckout()</script>`;
+});
+
+const first = await app.inject("/");
+await app.inject("/");
+const [a, b] = used;
+console.log("length:", a.length);
+console.log("in header?", String(
+  first.headers["content-security-policy"]).includes(`'nonce-${a}'`));
+console.log("equal?", a === b);
+```
+
+```output
+length: 24
+in header? true
+equal? false
+```
+
+```notes
+4 = "`randomBytes`, not `Math.random`: the nonce can't be predictable."
+16 = "Fastify sends no CSP on its own: make a nonce per response and hand it to the template."
 ```
 
 ## incidente-painel.log

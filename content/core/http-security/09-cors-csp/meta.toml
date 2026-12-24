@@ -37,6 +37,11 @@ track = "go"
 name = "origem.go"
 command = "go run origem.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "origem.ts"
+command = "node origem.ts"
+
 [[chapters.files]]
 name = "incidente-frete.log"
 role = "incident"
@@ -106,6 +111,27 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-2"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "preflight.ts"
+role = "example"
+lang = "typescript"
+command = "node preflight.ts"
+deps = ["fastify"]
+
+[[chapters.variants.files]]
+name = "incidente-preflight.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
+
 [[chapters]]
 index = 3
 
@@ -138,6 +164,11 @@ track = "go"
 name = "credenciais.go"
 command = "go run credenciais.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "credenciais.ts"
+command = "node credenciais.ts"
+
 [[chapters]]
 index = 4
 
@@ -161,6 +192,12 @@ command = "python3 nonce.py"
 track = "go"
 name = "nonce.go"
 command = "go run nonce.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "nonce.ts"
+command = "node nonce.ts"
+deps = ["fastify"]
 
 [[chapters.files]]
 name = "incidente-painel.log"

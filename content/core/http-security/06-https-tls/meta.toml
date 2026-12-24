@@ -37,6 +37,11 @@ track = "go"
 name = "aperto.go"
 command = "go run aperto.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "aperto.ts"
+command = "node aperto.ts"
+
 [[chapters.files]]
 name = "incidente-mitm.log"
 role = "incident"
@@ -66,6 +71,11 @@ command = "python3 linhagem.py"
 track = "go"
 name = "linhagem.go"
 command = "go run linhagem.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "linhagem.ts"
+command = "node linhagem.ts"
 
 [[chapters.files]]
 name = "incidente-parceiro.log"

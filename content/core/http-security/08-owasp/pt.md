@@ -264,6 +264,59 @@ st = PAGO' OR '1'='1
 36 = "O comando é fixo, o valor viaja à parte."
 ```
 
+```typescript name=injecao.ts
+type Pedido = { id: number; dono: string; st: string };
+const tabela: Pedido[] = [
+  { id: 1, dono: "ana", st: "PAGO" },
+  { id: 2, dono: "bia", st: "PAGO" },
+];
+
+const concatenado = (st: string): string =>
+  "dono = 'ana' AND st = '" + st + "'";
+
+// OR fora das aspas é código, não dado
+function orsNoCodigo(sql: string): number {
+  let texto = false;
+  let n = 0;
+  for (let i = 0; i < sql.length; i++) {
+    if (sql[i] === "'") texto = !texto;
+    else if (!texto && sql.startsWith(" OR ", i)) n++;
+  }
+  return n;
+}
+
+// bind: o comando é fixo, o valor vem à parte
+const bind = (dono: string, st: string): number[] =>
+  tabela
+    .filter((p) => p.dono === dono && p.st === st)
+    .map((p) => p.id);
+
+for (const st of ["PAGO", "PAGO' OR '1'='1"]) {
+  const sql = concatenado(st);
+  console.log("st =", st);
+  console.log("  concat:", sql);
+  console.log("    OR virou código:", orsNoCodigo(sql));
+  console.log("  bind:   dono = ? AND st = ? → linhas",
+    JSON.stringify(bind("ana", st)));
+}
+```
+
+```output
+st = PAGO
+  concat: dono = 'ana' AND st = 'PAGO'
+    OR virou código: 0
+  bind:   dono = ? AND st = ? → linhas [1]
+st = PAGO' OR '1'='1
+  concat: dono = 'ana' AND st = 'PAGO' OR '1'='1'
+    OR virou código: 1
+  bind:   dono = ? AND st = ? → linhas []
+```
+
+```notes
+8 = "O texto do usuário entra no meio do comando."
+22 = "O comando é fixo, o valor viaja à parte."
+```
+
 ```panel
 kind = "text"
 title = "O primeiro sinal"
@@ -461,6 +514,44 @@ id 9999 | sem: 404 | dono: 404
 
 ```notes
 24 = "Com database/sql, isso é WHERE id = $1 AND cliente_id = $2: o banco nem devolve a linha."
+```
+
+```typescript name=dono-no-where.ts
+type Pedido = { id: number; dono: string; valor: string };
+
+const banco = new Map<number, Pedido>([
+  [1001, { id: 1001, dono: "ana", valor: "120.00" }],
+  [1002, { id: 1002, dono: "bia", valor: "980.00" }],
+]);
+
+// autenticou, então lê qualquer id: IDOR
+const semChecagem = (usuario: string, id: number) =>
+  banco.get(id);
+
+// o dono faz parte da consulta
+function doDono(usuario: string, id: number) {
+  const p = banco.get(id);
+  return p?.dono === usuario ? p : undefined;
+}
+
+const resposta = (p: Pedido | undefined): string =>
+  p ? `200 ${p.dono}` : "404";
+
+for (const id of [1001, 1002, 9999]) {
+  const sem = resposta(semChecagem("ana", id));
+  const com = resposta(doDono("ana", id));
+  console.log("id", id, "| sem:", sem, "| dono:", com);
+}
+```
+
+```output
+id 1001 | sem: 200 ana | dono: 200 ana
+id 1002 | sem: 200 bia | dono: 404
+id 9999 | sem: 404 | dono: 404
+```
+
+```notes
+15 = "Com o `pg`, isso é `WHERE id = $1 AND cliente_id = $2`: o banco nem devolve a linha."
 ```
 
 ```panel
@@ -725,6 +816,72 @@ https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede priv
 ```notes
 24 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
 62 = "O resolvedor do Go recusa nome só de dígitos; o getaddrinfo do sistema lê 127.0.0.1. Este código só valida: um cliente que resolve de novo pode receber outro IP."
+```
+
+```typescript name=webhook.ts
+import { lookup } from "node:dns/promises";
+import { BlockList } from "node:net";
+
+const regras: [string, BlockList][] = [];
+
+function regra(nome: string, ...redes: string[]): void {
+  const lista = new BlockList();
+  for (const rede of redes) {
+    const [ip, prefixo] = rede.split("/");
+    lista.addSubnet(ip, Number(prefixo),
+      ip.includes(":") ? "ipv6" : "ipv4");
+  }
+  regras.push([nome, lista]);
+}
+
+regra("loopback", "127.0.0.0/8", "::1/128");
+regra("0.0.0.0", "0.0.0.0/8", "::/128");
+regra("link-local, metadata da nuvem",
+  "169.254.0.0/16", "fe80::/10");
+regra("rede privada", "10.0.0.0/8", "172.16.0.0/12",
+  "192.168.0.0/16", "fc00::/7");
+
+async function validar(endereco: string): Promise<string> {
+  const u = URL.parse(endereco);
+  if (u?.protocol !== "https:") return "RECUSADA: só https";
+  // o IPv6 vem entre colchetes
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const ips = await lookup(host,
+    { all: true, order: "ipv4first" }).catch(() => []);
+  if (ips.length === 0) return "RECUSADA: host não resolve";
+  for (const { address, family } of ips) {
+    const tipo = family === 6 ? "ipv6" : "ipv4";
+    for (const [nome, lista] of regras)
+      if (lista.check(address, tipo))
+        return `RECUSADA: ${host} resolve para `
+          + `${address} (${nome})`;
+  }
+  return "aceita";
+}
+
+for (const u of [
+  "https://203.0.113.10/webhook/pix",
+  "http://169.254.169.254/latest/meta-data",
+  "https://169.254.169.254/latest/meta-data",
+  "https://localhost:8080/actuator/env",
+  "https://2130706433/admin",
+  "https://10.0.0.5/interno",
+])
+  console.log(u, "→", await validar(u));
+```
+
+```output
+https://203.0.113.10/webhook/pix → aceita
+http://169.254.169.254/latest/meta-data → RECUSADA: só https
+https://169.254.169.254/latest/meta-data → RECUSADA: 169.254.169.254 resolve para 169.254.169.254 (link-local, metadata da nuvem)
+https://localhost:8080/actuator/env → RECUSADA: localhost resolve para 127.0.0.1 (loopback)
+https://2130706433/admin → RECUSADA: 127.0.0.1 resolve para 127.0.0.1 (loopback)
+https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede privada)
+```
+
+```notes
+28 = "Resolve antes de decidir. Este código só valida: um cliente que resolve de novo pode receber outro IP."
+46 = "O `new URL` já troca o número de 32 bits por 127.0.0.1, antes de qualquer consulta."
 ```
 
 ```panel

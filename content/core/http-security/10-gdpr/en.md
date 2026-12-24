@@ -238,6 +238,48 @@ hmac: usr_aa94d3de92 (same token)
 45 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
+```typescript name=pseudonym.ts
+import { createHash, createHmac } from "node:crypto";
+
+const sha = (email: string): string =>
+  createHash("sha256").update(email).digest("hex").slice(0, 10);
+
+// same email, same token; without the secret,
+// you can't get back to the email. Still personal.
+const pseudonym = (email: string, s: string): string =>
+  "usr_" + createHmac("sha256", s)
+    .update(email.toLowerCase())
+    .digest("hex").slice(0, 10);
+
+const known = ["bia@example.com",
+  "ana@example.com", "caio@example.com"];
+const vault = "secret-in-vault";
+
+const h = sha("ana@example.com");
+for (const e of known)
+  if (sha(e) === h) console.log("sha256: re-identified", e);
+
+const t = pseudonym("ana@example.com", vault);
+const found = known.find(
+  (e) => pseudonym(e, "guess") === t) ?? "none";
+console.log("hmac without secret:", found);
+const same = pseudonym("ANA@example.com", vault) === t
+  ? " (same token)" : "";
+console.log("hmac: " + t + same);
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+17 = "Without a secret, anyone with a list of emails recomputes each hash and finds the person."
+21 = "HMAC lowers the risk but doesn't take it out of GDPR: the controller has the secret and links the token to the subject."
+22 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -470,6 +512,63 @@ order 2 stays: R$ 55, anon-42@invalid
 ```notes
 39 = "The retention policy sets the deadline: 90 days."
 47 = "After 2 idle years: anon-42@invalid. The order stays."
+```
+
+```typescript name=retention.ts
+type Order = {
+  id: number; customerId: number; amount: number;
+  address: string | null; phone: string | null;
+  delivery: Date;
+};
+type Customer = { id: number; email: string; lastAccess: Date };
+
+const today = new Date("2026-11-12");
+const orders: Order[] = [
+  { id: 1, customerId: 41, amount: 80, address: "A Street, 10",
+    phone: "1199-0001", delivery: new Date("2026-11-01") },
+  { id: 2, customerId: 42, amount: 55, address: "B Street, 20",
+    phone: "1199-0002", delivery: new Date("2024-03-09") },
+];
+const customers: Customer[] = [
+  { id: 41, email: "ana@example.com",
+    lastAccess: new Date("2026-10-01") },
+  { id: 42, email: "bia@example.com",
+    lastAccess: new Date("2024-03-09") },
+];
+
+const ninetyDays = new Date(today);
+ninetyDays.setUTCDate(ninetyDays.getUTCDate() - 90);
+const twoYears = new Date(today);
+twoYears.setUTCFullYear(twoYears.getUTCFullYear() - 2);
+
+let addresses = 0;
+let accounts = 0;
+for (const p of orders) {
+  if (p.address !== null && p.delivery < ninetyDays) {
+    p.address = null;
+    p.phone = null;
+    addresses++;
+  }
+}
+for (const c of customers) {
+  if (c.lastAccess < twoYears) {
+    c.email = `anon-${c.id}@invalid`;
+    accounts++;
+  }
+}
+console.log(`retention: ${addresses} address, ${accounts} account`);
+console.log(`order 2 stays: R$ ${orders[1].amount}, `
+  + customers[1].email);
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+23 = "The deadline comes from the retention policy: 90 days."
+38 = "Inactive for 2 years becomes anon-42@invalid; the order stays."
 ```
 
 ```panel
@@ -760,6 +859,62 @@ bytes in backup: 41
 57 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
+```typescript name=key-erasure.ts
+import {
+  createCipheriv, createDecipheriv, randomBytes,
+} from "node:crypto";
+
+// one key per data subject; in production, in the KMS,
+// away from the database and the backups
+const keys = new Map<string, Buffer>();
+
+type Encrypted = { iv: Buffer; data: Buffer };
+
+function encrypt(id: string, text: string): Encrypted {
+  let k = keys.get(id);
+  if (!k) keys.set(id, k = randomBytes(32));
+  const iv = randomBytes(12); // fresh IV for each encryption
+  const c = createCipheriv("aes-256-gcm", k, iv);
+  // the 16-byte tag goes at the end of the data
+  const data = Buffer.concat(
+    [c.update(text), c.final(), c.getAuthTag()]);
+  return { iv, data };
+}
+
+function decrypt(id: string, x: Encrypted): string {
+  const k = keys.get(id);
+  if (!k) return "(unreadable: no key)";
+  const d = createDecipheriv("aes-256-gcm", k, x.iv,
+    { authTagLength: 16 });
+  d.setAuthTag(x.data.subarray(-16));
+  return d.update(x.data.subarray(0, -16), undefined, "utf8")
+    + d.final("utf8");
+}
+
+const db = encrypt("customer-42", "Ana Souza, 123.456.789-09");
+const backup = {
+  iv: Buffer.from(db.iv), data: Buffer.from(db.data),
+};
+console.log("before, backup:", decrypt("customer-42", backup));
+keys.delete("customer-42");
+console.log("after, database:", decrypt("customer-42", db));
+console.log("after, backup:", decrypt("customer-42", backup));
+console.log("bytes in backup:", backup.data.length);
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+7 = "The data subject's key stays in the KMS, apart from the database and the backups."
+14 = "A fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
+37 = "It removes the key and leaves the backup alone. The copies become meaningless bytes."
+```
+
 # It leaked: the clock and the border
 
 - A leak with risk: notify the authority within 72 h of awareness, weekends included.
@@ -954,6 +1109,51 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 9 = "Embeds the time zones, so LoadLocation always works."
 30 = "Late? Notify with the reasons."
 47 = "The count sets the risk and who is told."
+```
+
+```typescript name=deadline.ts
+function businessDays(t: Temporal.ZonedDateTime,
+    n: number): Temporal.ZonedDateTime {
+  while (n > 0) {
+    t = t.add({ days: 1 });
+    if (t.dayOfWeek < 6) n--; // 6 is Saturday, 7 is Sunday
+  }
+  return t;
+}
+
+const format = (t: Temporal.ZonedDateTime): string =>
+  t.toPlainDateTime().toString({ smallestUnit: "minute" });
+
+const awareness = Temporal.ZonedDateTime.from(
+  "2026-11-13T22:00[Europe/Lisbon]");
+console.log("GDPR 72 h:", format(awareness.add({ hours: 72 })));
+console.log("ANPD 3 business days:",
+  format(businessDays(awareness, 3)));
+
+// external IP and data subject of each GET in the bucket
+const log = ["203.0.113.9 cust-7",
+  "10.0.0.5 cust-7", "203.0.113.9 cust-9",
+  "198.51.100.2 cust-7", "198.51.100.2 cust-12"];
+const subjects = new Set<string>();
+for (const l of log) {
+  const [ip, subject] = l.split(" ");
+  if (!ip.startsWith("10.")) subjects.add(subject);
+}
+const list = [...subjects].sort();
+console.log(`exposed data subjects: ${list.length}`
+  + ` [${list.join(", ")}]`);
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+14 = "`Temporal` ships in Node 26, no library needed; the time zone goes inside the text."
+15 = "Late? Notify with the reasons."
+28 = "The count decides the risk and the notice to data subjects."
 ```
 
 # Going deeper: what the interviewer digs into

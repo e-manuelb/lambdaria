@@ -38,6 +38,11 @@ track = "go"
 name = "pseudonimo.go"
 command = "go run pseudonimo.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pseudonimo.ts"
+command = "node pseudonimo.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -67,6 +72,11 @@ command = "python3 retencao.py"
 track = "go"
 name = "retencao.go"
 command = "go run retencao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "retencao.ts"
+command = "node retencao.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -104,6 +114,11 @@ track = "go"
 name = "apagamento_com_chave.go"
 command = "go run apagamento_com_chave.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "apagamento-com-chave.ts"
+command = "node apagamento-com-chave.ts"
+
 [[chapters]]
 index = 4
 
@@ -133,6 +148,11 @@ command = "python3 prazo.py"
 track = "go"
 name = "prazo.go"
 command = "go run prazo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "prazo.ts"
+command = "node prazo.ts"
 
 [[chapters]]
 index = 5

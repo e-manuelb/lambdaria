@@ -124,6 +124,46 @@ budget at 99.9%: 86,400 errors
 11 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
 ```
 
+```go name=budget.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+// a 30-day month has 43,200 minutes
+const minutesPerMonth = 30 * 24 * 60
+
+func show(line string) { fmt.Println(line) }
+
+func main() {
+	for _, slo := range []float64{99, 99.9, 99.99} {
+		down := (100 - slo) / 100 * minutesPerMonth
+		show(fmt.Sprintf("SLO %.2f%%: %.1f min/month", slo, down))
+	}
+
+	requests := 2_000 * minutesPerMonth // 2,000 req/min
+	errors := int(math.Round(float64(requests) * 0.001))
+	fmt.Println("budget at 99.9%:", errors, "errors")
+
+	chain := math.Pow(0.999, 3)
+	show(fmt.Sprintf("3 dependencies: %.2f%%", chain*100))
+}
+```
+
+```output
+SLO 99.00%: 432.0 min/month
+SLO 99.90%: 43.2 min/month
+SLO 99.99%: 4.3 min/month
+budget at 99.9%: 86400 errors
+3 dependencies: 99.70%
+```
+
+```notes
+23 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -254,6 +294,60 @@ budget: 43.2 min/month
 ```notes
 9 = "Both windows must agree."
 18 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
+```
+
+```go name=burn.go
+package main
+
+import (
+	"fmt"
+)
+
+const budget = 1 - 0.999 // 0.1%
+
+func burn(errorRate float64) float64 { return errorRate / budget }
+
+// show prints one line of the report
+func show(line string) { fmt.Println(line) }
+
+// pages only when both windows burn fast
+func decide(hour, fiveMin float64) string {
+	now := burn(hour) >= 14.4 &&
+		burn(fiveMin) >= 14.4
+	if now {
+		return "wakes the on-call"
+	}
+	return "wakes nobody"
+}
+
+func main() {
+	show(fmt.Sprintf("budget: %.1f min/month", budget*30*24*60))
+	// error in the last 1 h and the last 5 min
+	cases := [][2]float64{
+		{0.020, 0.030},  // outage happening
+		{0.020, 0.0005}, // outage already over
+		{0.004, 0.004},  // slow: becomes a ticket
+	}
+	for _, c := range cases {
+		show(fmt.Sprintf("1h %4.1fx, 5min %4.1fx: %s",
+			burn(c[0]), burn(c[1]), decide(c[0], c[1])))
+	}
+	// share of the month's budget spent in 1 h
+	show(fmt.Sprintf("1 h at 14.4x spends %.0f%%", 14.4/(30*24)*100))
+}
+```
+
+```output
+budget: 43.2 min/month
+1h 20.0x, 5min 30.0x: wakes the on-call
+1h 20.0x, 5min  0.5x: wakes nobody
+1h  4.0x, 5min  4.0x: wakes nobody
+1 h at 14.4x spends 2%
+```
+
+```notes
+17 = "Both windows must agree."
+29 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
 ```
 
 ## armadilha.java
@@ -455,6 +549,82 @@ fallback=True
 24 = "Stop rule written before the run: under 99% of checkouts, remove the delay."
 ```
 
+```go name=experiment.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+const (
+	timeout   = 200 * time.Millisecond
+	stockTime = (40 + 300) * time.Millisecond // 300 injected
+)
+
+// simulated: says at once whether the answer fits the deadline
+func stock(ctx context.Context) error {
+	deadline, _ := ctx.Deadline()
+	if time.Until(deadline) < stockTime {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// one checkout while the stock service is slow
+func checkout(fallback bool) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := stock(ctx); err != nil {
+		return fallback // cached stock answers instead
+	}
+	return true
+}
+
+func run(fallback bool) {
+	fmt.Printf("fallback=%t\n", fallback)
+	for _, percent := range []int{1, 5, 25} {
+		users := 1000 * percent / 100
+		ok := 0
+		for range users {
+			if checkout(fallback) {
+				ok++
+			}
+		}
+		rate := 100 * ok / users
+		fmt.Printf("  %d users: %d%% ok\n", users, rate)
+		if rate < 99 {
+			fmt.Println("  stop: remove the delay")
+			return
+		}
+	}
+	fmt.Println("  hypothesis held")
+}
+
+func main() {
+	run(false)
+	run(true)
+}
+```
+
+```output
+fallback=false
+  10 users: 0% ok
+  stop: remove the delay
+fallback=true
+  10 users: 100% ok
+  50 users: 100% ok
+  250 users: 100% ok
+  hypothesis held
+```
+
+```notes
+17 = "Simulated: the stock service says at once whether it fits the deadline."
+36 = "1%, then 5%, then 25% of 1,000 users: each step runs only after the one before it passed."
+45 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -567,6 +737,53 @@ usable per app: 300
 ```notes
 10 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
 17 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
+```
+
+```go name=capacity.go
+package main
+
+import "fmt"
+
+// one load-test step of a single instance
+type Step struct{ rps, p99Ms int }
+
+func usable(test []Step, sloMs int) int {
+	best := 0
+	for _, s := range test {
+		if s.p99Ms <= sloMs {
+			best = max(best, s.rps)
+		}
+	}
+	return best
+}
+
+func main() {
+	app := []Step{{100, 80}, {200, 95}, {300, 140}, {400, 900}}
+	perApp := usable(app, 300)
+	database := 1400 // req/s it sustains, same test
+	fmt.Println("usable per app:", perApp)
+	for _, n := range []int{4, 6, 12} {
+		apps := n * perApp
+		limit := "database"
+		if apps < database {
+			limit = "apps"
+		}
+		fmt.Printf("%2d apps: system %d (%s)\n",
+			n, min(apps, database), limit)
+	}
+}
+```
+
+```output
+usable per app: 300
+ 4 apps: system 1200 (apps)
+ 6 apps: system 1400 (database)
+12 apps: system 1400 (database)
+```
+
+```notes
+11 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
+21 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
 ```
 
 ## armadilha-previsao.java
