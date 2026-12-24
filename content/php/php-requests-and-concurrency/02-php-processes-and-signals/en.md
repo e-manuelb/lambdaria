@@ -147,6 +147,7 @@ center: 6
 - `pcntl_signal` registers a handler; `pcntl_async_signals(true)` lets it run at once.
 - Without async signals, the handlers run only when the script calls `pcntl_signal_dispatch()`.
 - The handler sets a flag. The loop reads it before taking the next job.
+- `sleep($seconds)` asks the system to pause the script.
 - A deploy sends `SIGTERM`, waits for a grace period and then sends `SIGKILL`.
 - `posix_kill(posix_getpid(), SIGTERM)` lets a script signal itself.
 ```

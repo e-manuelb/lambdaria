@@ -77,7 +77,7 @@ main: servido
 ```md
 # Em rodízio
 - Pegue a primeira fiber da fila, inicie ou retome.
-- Se ela suspendeu, volte-a para o fim; se terminou, descarte.
+- Se ela suspendeu, devolva-a ao fim da fila; se terminou, descarte.
 - O escalonamento é cooperativo: nada interrompe uma fiber em execução.
 - Uma tarefa que nunca suspende fica com a vez até retornar.
 ```
@@ -224,7 +224,6 @@ chegou: pronto
 - O controle só muda quando o código em execução retorna ou suspende.
 - Uma função que espera um arquivo, a rede ou o banco não faz nenhum dos dois.
 - Um cálculo longo também não.
-- O `flock` espera enquanto outro processo segura o arquivo; com `LOCK_NB`, devolve false na hora.
 - Enquanto isso dura, timers vencidos e conexões prontas esperam.
 - Código assíncrono pede sem esperar: streams não bloqueantes, `EventLoop::onReadable` e uma suspension.
 ```
@@ -273,7 +272,7 @@ timer: vence em 1 ms
 
 {{quiz:c4-incident-1}}
 
-# Extra: bibliotecas sobre fibers
+# Extra: bibliotecas assíncronas
 
 - AMPHP e ReactPHP oferecem clientes e servidores assíncronos.
 - Esperar ao mesmo tempo é o que economiza tempo.
@@ -283,9 +282,9 @@ timer: vence em 1 ms
 ```md
 # Acima do loop
 - O AMPHP se apoia no Revolt: clientes HTTP e de banco que suspendem enquanto esperam.
-- O ReactPHP tem um event loop próprio, com promises.
+- O ReactPHP tem um event loop próprio e trabalha com promises, não com fibers.
 - Uma biblioteca só ajuda se o I/O passar por ela.
-- Propostas de async nativo no PHP, como a "True Async", ainda são ideias.
+- Propostas de async nativo no PHP, como a "True Async", estão em discussão.
 ```
 
 ## juntos.php

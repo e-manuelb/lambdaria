@@ -177,7 +177,7 @@ Caio: full
 - `FOR UPDATE` locks the rows the query returns, until commit or rollback.
 - Another `FOR UPDATE` on them waits; with `NOWAIT` it fails at once.
 - With `SKIP LOCKED`, the query passes over the locked rows instead.
-- Optimistic locking takes no lock: the `UPDATE` asks for the version that was read.
+- Optimistic locking holds no lock while you read and decide: the `UPDATE` asks for the version that was read.
 - If it changes 0 rows, read again and decide again.
 ```
 
@@ -380,7 +380,7 @@ k-82: applied
 - With several servers, use a shared one: a database or a cache server.
 - PostgreSQL has advisory locks: a number your application gives a meaning to.
 - `pg_advisory_lock` belongs to the session; `pg_advisory_xact_lock` belongs to the transaction.
-- A distributed lock needs an expiry, or a dead owner holds it forever.
+- A lock kept as a key in a cache server needs an expiry, or a dead owner holds it forever.
 - Session advisory locks end when the connection closes.
 ```
 

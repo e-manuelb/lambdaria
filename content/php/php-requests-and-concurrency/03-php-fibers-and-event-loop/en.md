@@ -224,7 +224,6 @@ got ready
 - Control moves only when the running code returns or suspends.
 - A function that waits for a file, the network or the database does neither.
 - A long computation does neither either.
-- `flock` waits while another process holds the file; with `LOCK_NB` it returns false at once.
 - While it lasts, due timers and ready connections wait.
 - Async code asks without waiting: non-blocking streams, `EventLoop::onReadable` and a suspension.
 ```
@@ -273,7 +272,7 @@ timer: due after 1 ms
 
 {{quiz:c4-incident-1}}
 
-# Extra: libraries on fibers
+# Extra: async libraries
 
 - AMPHP and ReactPHP offer async clients and servers.
 - Waiting at the same time is what saves the time.
@@ -283,9 +282,9 @@ timer: due after 1 ms
 ```md
 # Above the loop
 - AMPHP builds on Revolt: clients for HTTP and databases that suspend while they wait.
-- ReactPHP offers an event loop of its own, with promises.
+- ReactPHP has its own event loop and works with promises, not fibers.
 - A library helps only if the I/O goes through it.
-- Proposals for built-in async in PHP, such as "True Async", are still ideas.
+- Proposals for built-in async in PHP, such as "True Async", are under discussion.
 ```
 
 ## together.php

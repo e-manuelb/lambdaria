@@ -177,7 +177,7 @@ Caio: lotado
 - `FOR UPDATE` trava as linhas que a consulta devolve, até o commit ou rollback.
 - Outro `FOR UPDATE` sobre elas espera; com `NOWAIT`, falha na hora.
 - Com `SKIP LOCKED`, a consulta pula as linhas travadas.
-- A trava otimista não trava nada: o `UPDATE` exige a versão que foi lida.
+- A trava otimista não segura trava durante a leitura e a decisão: o `UPDATE` exige a versão que foi lida.
 - Se mudar 0 linhas, leia de novo e decida de novo.
 ```
 
@@ -380,7 +380,7 @@ k-82: aplicado
 - Com vários servidores, use algo compartilhado: um banco ou um servidor de cache.
 - O PostgreSQL tem advisory locks: um número ao qual a sua aplicação dá sentido.
 - `pg_advisory_lock` pertence à sessão; `pg_advisory_xact_lock` pertence à transação.
-- Uma trava distribuída precisa expirar, ou um dono morto a segura para sempre.
+- Uma trava guardada como chave num servidor de cache precisa expirar, ou um dono morto a segura para sempre.
 - Advisory locks de sessão acabam quando a conexão fecha.
 ```
 

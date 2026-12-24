@@ -147,6 +147,7 @@ centro: 6
 - `pcntl_signal` registra um handler; `pcntl_async_signals(true)` faz ele rodar na hora.
 - Sem sinais assíncronos, os handlers só rodam quando o script chama `pcntl_signal_dispatch()`.
 - O handler liga uma flag. O laço a lê antes de pegar o próximo trabalho.
+- `sleep($segundos)` pede ao sistema que pause o script.
 - Um deploy envia `SIGTERM`, espera um prazo e então envia `SIGKILL`.
 - `posix_kill(posix_getpid(), SIGTERM)` faz o script sinalizar a si mesmo.
 ```
