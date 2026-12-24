@@ -17,7 +17,7 @@ desc = "Com 302, por padrão, todo acesso passa pelo servidor: dá para contar c
 
 [techniques.queued-clicks]
 name = "Clique na fila, sem esperar"
-desc = "O send do clique ao Kafka usa max.block.ms de poucos ms (o padrão é 60 s) e descarta o clique se falhar; gravar no banco antes do 302 multiplica as escritas por 100."
+desc = "O send do clique ao Kafka pode esperar só poucos ms (no cliente Java, max.block.ms, padrão 60 s) e descarta o clique se falhar; gravar no banco antes do 302 multiplica as escritas por 100."
 +++
 
 # O código curto: contador, não hash
@@ -223,7 +223,7 @@ items = [
 
 - Redirecionar é o produto: cache-aside, Redis primeiro e banco na falta.
 - Uso 302, para todo acesso passar pelo servidor: contar, expirar e trocar o destino.
-- O clique vai como evento ao Kafka, com max.block.ms de poucos ms, e nunca vira escrita antes do 302.
+- O clique vai como evento ao Kafka, esperando no máximo poucos ms (max.block.ms no Java), e nunca vira escrita antes do 302.
 
 ## ideia.md
 

@@ -17,7 +17,7 @@ desc = "With 302, by default, every visit goes through the server: you can count
 
 [techniques.queued-clicks]
 name = "Queue the click, don't wait"
-desc = "The click's send to Kafka uses a max.block.ms of a few ms (the default is 60 s) and drops the click on failure; writing to the database before the 302 multiplies writes by 100."
+desc = "The click's send to Kafka may wait only a few ms (in the Java client, max.block.ms, default 60 s) and drops the click on failure; writing to the database before the 302 multiplies writes by 100."
 +++
 
 # The short code: a counter, not a hash
@@ -223,7 +223,7 @@ items = [
 
 - Redirecting is the product: cache-aside, Redis first and the database on a miss.
 - I use 302, so every visit goes through the server: count, expire and change the target.
-- The click goes as an event to Kafka, with a max.block.ms of a few ms, and never becomes a write before the 302.
+- The click goes as an event to Kafka, waiting a few ms at most (max.block.ms in Java), and never becomes a write before the 302.
 
 ## ideia.md
 
