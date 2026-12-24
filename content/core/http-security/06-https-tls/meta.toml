@@ -28,6 +28,11 @@ lang = "java"
 command = "java Aperto.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "aperto.py"
+command = "python3 aperto.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "aperto.go"
 command = "go run aperto.go"
@@ -51,6 +56,11 @@ name = "Linhagem.java"
 role = "example"
 lang = "java"
 command = "java Linhagem.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "linhagem.py"
+command = "python3 linhagem.py"
 
 [[chapters.files.variants]]
 track = "go"

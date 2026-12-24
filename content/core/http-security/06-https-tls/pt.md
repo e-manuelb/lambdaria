@@ -126,6 +126,73 @@ impostor:    false
 24 = "Isto é o CertificateVerify: prova a posse da chave privada."
 ```
 
+```python name=aperto.py
+import secrets
+from hashlib import sha256
+
+# conta de brinquedo à mão: o TLS de verdade é do ssl
+P, G = 2**521 - 1, 3
+
+
+def par() -> tuple[int, int]:
+    privado = secrets.randbelow(P - 2) + 1
+    return privado, pow(G, privado, P)
+
+
+def acordo(meu: int, dele: int) -> bytes:
+    return pow(dele, meu, P).to_bytes(66)
+
+
+# RSA de livro-texto, sem padding: nunca assim a sério
+def chaves(p: int, q: int):
+    n, e = p * q, 65537
+    d = pow(e, -1, (p - 1) * (q - 1))
+    return (n, e), (n, d)
+
+
+def resumo(dados: bytes) -> int:
+    return int.from_bytes(sha256(dados).digest())
+
+
+def assinar(privado, dados: bytes) -> int:
+    n, d = privado
+    return pow(resumo(dados), d, n)
+
+
+def conferir(publica, dados: bytes, ass: int) -> bool:
+    n, e = publica
+    return pow(ass, e, n) == resumo(dados)
+
+
+# a ideia do ECDHE com DH puro: um par novo por lado
+cli, cli_publica = par()
+srv, srv_publica = par()
+sc = acordo(cli, srv_publica)
+ss = acordo(srv, cli_publica)
+print(f"segredos iguais? {sc == ss} ({len(sc)} bytes)")
+
+# o par fixo do certificado só assina
+cert_publica, cert_privada = chaves(2**521 - 1, 2**607 - 1)
+conversa = b"ClientHello|ServerHello|..."
+ass = assinar(cert_privada, conversa)
+
+impostor_publica, _ = chaves(2**607 - 1, 2**1279 - 1)
+print("certificado:", conferir(cert_publica, conversa, ass))
+print("impostor:   ", conferir(impostor_publica, conversa, ass))
+```
+
+```output
+segredos iguais? True (66 bytes)
+certificado: True
+impostor:    False
+```
+
+```notes
+8 = "Par efêmero. O TLS costuma usar X25519, que aqui só existe dentro do `ssl`."
+41 = "Daqui sai a chave AES-GCM. No código real, o `ssl` faz tudo."
+48 = "Isto é o CertificateVerify: prova a posse da chave privada."
+```
+
 ```go name=aperto.go
 package main
 
@@ -284,8 +351,61 @@ dia 201:  vencido: api.loja.com.br
 ```
 
 ```notes
-13 = "É isso que o PKIX faz: monta o caminho, de emissor em emissor, até uma raiz do truststore."
+13 = "O PKIX sobe de emissor em emissor até uma raiz."
 21 = "O Java só confere o nome se o `endpointIdentificationAlgorithm` for \"HTTPS\". Num `SSLSocket` puro, quem liga é você."
+```
+
+```python name=linhagem.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Cert:
+    nome: str
+    emissor: str
+    san: tuple[str, ...]
+    vence_dia: int
+
+
+# o guarda só conhece a raiz (truststore)
+TRUSTSTORE = {"Raiz R4"}
+
+
+def validar(enviada: list[Cert], host: str, hoje: int) -> str:
+    emissor = enviada[0].emissor
+    for c in enviada[1:]:
+        if c.nome == emissor:
+            emissor = c.emissor
+    if emissor not in TRUSTSTORE:
+        return "PKIX: não chega a uma raiz"
+    for c in enviada:
+        if hoje > c.vence_dia:
+            return f"vencido: {c.nome}"
+    if host not in enviada[0].san:
+        return f"nome fora do SAN: {host}"
+    return f"ok, cadeia até {emissor}"
+
+
+h = "api.loja.com.br"
+folha = Cert(h, "WE1", (h,), 200)
+inter = Cert("WE1", "Raiz R4", (), 900)
+tudo = [folha, inter]
+print("completa:", validar(tudo, h, 100))
+print("só folha:", validar([folha], h, 100))
+print("pelo IP: ", validar(tudo, "10.0.3.17", 100))
+print("dia 201: ", validar(tudo, h, 201))
+```
+
+```output
+completa: ok, cadeia até Raiz R4
+só folha: PKIX: não chega a uma raiz
+pelo IP:  nome fora do SAN: 10.0.3.17
+dia 201:  vencido: api.loja.com.br
+```
+
+```notes
+18 = "O PKIX sobe de emissor em emissor até uma raiz."
+26 = "O `ssl.create_default_context()` confere o nome contra o `server_hostname`."
 ```
 
 ```go name=linhagem.go

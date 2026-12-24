@@ -98,6 +98,40 @@ https://shop.example.com:8443/orders
 6 = "With no port in the URL, the scheme's default applies: 443 for https."
 ```
 
+```python name=origin.py
+from urllib.parse import urlsplit
+
+
+def origin(url: str) -> str:
+    u = urlsplit(url)
+    port = u.port or (443 if u.scheme == "https" else 80)
+    return f"{u.scheme}://{u.hostname}:{port}"
+
+
+page = "https://shop.example.com"
+for target in ["https://shop.example.com/api/orders",
+               "https://api.shop.example.com/orders",
+               "http://shop.example.com/orders",
+               "https://shop.example.com:8443/orders"]:
+    same = origin(page) == origin(target)
+    print(f"{target}\n  same origin? {same}")
+```
+
+```output
+https://shop.example.com/api/orders
+  same origin? True
+https://api.shop.example.com/orders
+  same origin? False
+http://shop.example.com/orders
+  same origin? False
+https://shop.example.com:8443/orders
+  same origin? False
+```
+
+```notes
+6 = "With no port in the URL, `u.port` is None and the scheme's default applies: 443 for https."
+```
+
 ```go name=origin.go
 package main
 
@@ -251,6 +285,110 @@ https://evil.example content-type
 ## incidente-header.log
 
 {{quiz:c2-incident-1}}
+
+# The preflight and CORSMiddleware {track=python}
+
+- A simple request goes straight out. PUT, DELETE, application/json or Authorization send an OPTIONS first, with no cookie or token.
+- In FastAPI, CORSMiddleware answers the preflight before the route. Not on the list: 400.
+- Since the preflight carries no token, CORS wraps authentication: it is added after it.
+
+## ideia.md
+
+```md
+# The browser asks first
+- **Simple** is what a form could already do: GET, HEAD or POST of a form or text. It goes straight out.
+- PUT, DELETE, `application/json` or `Authorization`: an `OPTIONS` goes first, the **preflight**.
+- It's the intercom: the doorman confirms before the letter goes up.
+- That `OPTIONS` goes **without cookie and without token**.
+- In FastAPI, Starlette's `CORSMiddleware` answers it, before any route or dependency.
+- `add_middleware` wraps from the outside: the last one added runs first. Add CORS after the authentication middleware.
+- `max_age` says for how many seconds the browser may reuse the preflight answer. The default is 600.
+```
+
+```panel
+kind = "flow"
+title = "The order of the chain"
+steps = [
+  "request arrives",
+  "CORSMiddleware: preflight? answer and stop",
+  "auth: check the token",
+  "route",
+]
+```
+
+## preflight.py
+
+```python
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.testclient import TestClient
+
+SHOP = "https://shop.example.com"
+
+
+async def auth(request: Request, call_next) -> Response:
+    if "authorization" not in request.headers:
+        return Response(status_code=401)
+    return await call_next(request)
+
+
+def build(auth_outside: bool) -> FastAPI:
+    app = FastAPI()
+    if not auth_outside:
+        app.middleware("http")(auth)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[SHOP],
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["content-type"],
+        allow_credentials=True,
+    )
+    if auth_outside:  # added last, so it runs first
+        app.middleware("http")(auth)
+    return app
+
+
+def attempt(app: FastAPI, origin: str, header: str) -> None:
+    r = TestClient(app).options("/api/orders", headers={
+        "Origin": origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": header,
+    })
+    allowed = r.headers.get("access-control-allow-origin")
+    print(origin, header)
+    print(f"  status={r.status_code} Allow-Origin={allowed}")
+
+
+app = build(auth_outside=False)
+attempt(app, SHOP, "content-type")
+attempt(app, SHOP, "authorization")
+attempt(app, "https://evil.example", "content-type")
+print("-- auth outside CORS --")
+attempt(build(auth_outside=True), SHOP, "content-type")
+```
+
+```output
+https://shop.example.com content-type
+  status=200 Allow-Origin=https://shop.example.com
+https://shop.example.com authorization
+  status=400 Allow-Origin=https://shop.example.com
+https://evil.example content-type
+  status=400 Allow-Origin=None
+-- auth outside CORS --
+https://shop.example.com content-type
+  status=401 Allow-Origin=None
+```
+
+```notes
+18 = "`CORSMiddleware` answers the preflight by itself: 200 if it passes, 400 if not."
+22 = "Starlette always adds Accept, Accept-Language, Content-Language and Content-Type to this list."
+36 = "The 400 for a refused header still carries Allow-Origin; the browser blocks it anyway, because a preflight needs a 2xx status."
+25 = "Order matters: here auth stops the OPTIONS before CORS can answer."
+```
+
+## incidente-barra.log
+
+{{quiz:c2-incident-3}}
 
 # The preflight and the CORS middleware {track=go}
 
@@ -458,6 +596,45 @@ public class Credentials {
 20 = "null means: without Allow-Origin, the browser hides the response."
 ```
 
+```python name=credentials.py
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.testclient import TestClient
+
+
+def allow_origin(origin: str, **rules) -> str | None:
+    app = FastAPI()
+    app.add_middleware(
+        CORSMiddleware, allow_credentials=True, **rules)
+    r = TestClient(app).options("/", headers={
+        "Origin": origin,
+        "Access-Control-Request-Method": "GET",
+    })
+    return r.headers.get("access-control-allow-origin")
+
+
+print("1)", allow_origin("https://evil.example",
+                         allow_origins=["*"]))
+
+SUBDOMAINS = r"https://[a-z0-9-]+\.shop\.example\.com"
+print("2)", allow_origin("https://admin.shop.example.com",
+                         allow_origin_regex=SUBDOMAINS))
+print("3)", allow_origin("https://evil.example",
+                         allow_origin_regex=SUBDOMAINS))
+```
+
+```output
+1) https://evil.example
+2) https://admin.shop.example.com
+3) None
+```
+
+```notes
+17 = "Starlette doesn't refuse `*` with credentials: it answers with whatever origin asked, so any site can read."
+20 = "The regex has to match the whole origin, and `[a-z0-9-]+` is one name only, stricter than `.*`."
+23 = "None: without Allow-Origin, the browser hides the response."
+```
+
 ```go name=credentials.go
 package main
 
@@ -590,6 +767,37 @@ equal? false
 ```notes
 9 = "SecureRandom, not Random: the nonce can't be predictable."
 14 = "In Spring, policyDirectives writes fixed text and doesn't replace {nonce}: the value comes from a filter or HeaderWriter of your own, exposed to the template."
+```
+
+```python name=nonce.py
+import secrets
+from base64 import b64encode
+
+
+def nonce() -> str:
+    return b64encode(secrets.token_bytes(16)).decode()
+
+
+def csp(value: str) -> str:
+    return (f"script-src 'self' 'nonce-{value}'; "
+            "form-action 'self'; frame-ancestors 'none'")
+
+
+a, b = nonce(), nonce()
+print("length:", len(a))
+print("in header?", f"'nonce-{a}'" in csp(a))
+print("equal?", a == b)
+```
+
+```output
+length: 24
+in header? True
+equal? False
+```
+
+```notes
+6 = "`secrets`, not `random`: the nonce can't be predictable."
+9 = "A middleware with fixed header text would repeat the nonce: build it on every request and hand the same value to the template."
 ```
 
 ```go name=nonce.go

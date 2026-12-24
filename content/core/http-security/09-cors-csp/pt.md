@@ -98,6 +98,40 @@ https://loja.com.br:8443/pedidos
 6 = "Sem porta na URL, vale a padrão do esquema: 443 no https."
 ```
 
+```python name=origem.py
+from urllib.parse import urlsplit
+
+
+def origem(url: str) -> str:
+    u = urlsplit(url)
+    porta = u.port or (443 if u.scheme == "https" else 80)
+    return f"{u.scheme}://{u.hostname}:{porta}"
+
+
+pagina = "https://loja.com.br"
+for alvo in ["https://loja.com.br/api/pedidos",
+               "https://api.loja.com.br/pedidos",
+               "http://loja.com.br/pedidos",
+               "https://loja.com.br:8443/pedidos"]:
+    mesma = origem(pagina) == origem(alvo)
+    print(f"{alvo}\n  mesma origem? {mesma}")
+```
+
+```output
+https://loja.com.br/api/pedidos
+  mesma origem? True
+https://api.loja.com.br/pedidos
+  mesma origem? False
+http://loja.com.br/pedidos
+  mesma origem? False
+https://loja.com.br:8443/pedidos
+  mesma origem? False
+```
+
+```notes
+6 = "Sem porta na URL, `u.port` é None e vale a padrão do scheme: 443 no https."
+```
+
 ```go name=origem.go
 package main
 
@@ -251,6 +285,110 @@ https://evil.example content-type
 ## incidente-header.log
 
 {{quiz:c2-incident-1}}
+
+# O preflight e o CORSMiddleware {track=python}
+
+- Requisição simples vai direto. PUT, DELETE, application/json ou Authorization mandam antes um OPTIONS, sem cookie nem token.
+- No FastAPI, o CORSMiddleware responde o preflight antes da rota. Fora da lista: 400.
+- Como o preflight vai sem token, o CORS envolve a autenticação: é adicionado depois dela.
+
+## ideia.md
+
+```md
+# O navegador pergunta antes
+- **Simples** é o que um formulário já fazia: GET, HEAD ou POST de formulário ou texto. Vai direto.
+- PUT, DELETE, `application/json` ou `Authorization`: vai antes um `OPTIONS`, o **preflight**.
+- É o interfone: o porteiro confirma antes de a carta subir.
+- Esse `OPTIONS` vai **sem cookie e sem token**.
+- No FastAPI, quem responde é o `CORSMiddleware` do Starlette, antes de qualquer rota ou dependência.
+- O `add_middleware` envolve por fora: o último adicionado roda primeiro. Adicione o CORS depois do middleware de autenticação.
+- O `max_age` diz por quantos segundos o navegador pode reaproveitar a resposta do preflight. O padrão é 600.
+```
+
+```panel
+kind = "flow"
+title = "A ordem da cadeia"
+steps = [
+  "chega a requisição",
+  "CORSMiddleware: preflight? responde e para",
+  "auth: confere o token",
+  "rota",
+]
+```
+
+## preflight.py
+
+```python
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.testclient import TestClient
+
+LOJA = "https://loja.com.br"
+
+
+async def auth(request: Request, call_next) -> Response:
+    if "authorization" not in request.headers:
+        return Response(status_code=401)
+    return await call_next(request)
+
+
+def montar(auth_por_fora: bool) -> FastAPI:
+    app = FastAPI()
+    if not auth_por_fora:
+        app.middleware("http")(auth)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[LOJA],
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["content-type"],
+        allow_credentials=True,
+    )
+    if auth_por_fora:  # entrou por último, roda primeiro
+        app.middleware("http")(auth)
+    return app
+
+
+def tentar(app: FastAPI, origem: str, cabecalho: str) -> None:
+    r = TestClient(app).options("/api/pedidos", headers={
+        "Origin": origem,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": cabecalho,
+    })
+    liberada = r.headers.get("access-control-allow-origin")
+    print(origem, cabecalho)
+    print(f"  status={r.status_code} Allow-Origin={liberada}")
+
+
+app = montar(auth_por_fora=False)
+tentar(app, LOJA, "content-type")
+tentar(app, LOJA, "authorization")
+tentar(app, "https://evil.example", "content-type")
+print("-- auth por fora do CORS --")
+tentar(montar(auth_por_fora=True), LOJA, "content-type")
+```
+
+```output
+https://loja.com.br content-type
+  status=200 Allow-Origin=https://loja.com.br
+https://loja.com.br authorization
+  status=400 Allow-Origin=https://loja.com.br
+https://evil.example content-type
+  status=400 Allow-Origin=None
+-- auth por fora do CORS --
+https://loja.com.br content-type
+  status=401 Allow-Origin=None
+```
+
+```notes
+18 = "O `CORSMiddleware` responde o preflight sozinho: 200 se passa, 400 se não."
+22 = "O Starlette sempre soma Accept, Accept-Language, Content-Language e Content-Type a esta lista."
+36 = "O 400 de cabeçalho recusado ainda leva o Allow-Origin; o navegador bloqueia do mesmo jeito, porque o preflight precisa de status 2xx."
+25 = "A ordem importa: aqui o auth para o OPTIONS antes de o CORS responder."
+```
+
+## incidente-barra.log
+
+{{quiz:c2-incident-3}}
 
 # O preflight e o middleware de CORS {track=go}
 
@@ -458,6 +596,45 @@ public class Credenciais {
 20 = "null quer dizer: sem Allow-Origin, o navegador esconde a resposta."
 ```
 
+```python name=credenciais.py
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.testclient import TestClient
+
+
+def origem_liberada(origem: str, **regras) -> str | None:
+    app = FastAPI()
+    app.add_middleware(
+        CORSMiddleware, allow_credentials=True, **regras)
+    r = TestClient(app).options("/", headers={
+        "Origin": origem,
+        "Access-Control-Request-Method": "GET",
+    })
+    return r.headers.get("access-control-allow-origin")
+
+
+print("1)", origem_liberada("https://evil.example",
+                         allow_origins=["*"]))
+
+SUBDOMINIOS = r"https://[a-z0-9-]+\.loja\.com\.br"
+print("2)", origem_liberada("https://admin.loja.com.br",
+                         allow_origin_regex=SUBDOMINIOS))
+print("3)", origem_liberada("https://evil.example",
+                         allow_origin_regex=SUBDOMINIOS))
+```
+
+```output
+1) https://evil.example
+2) https://admin.loja.com.br
+3) None
+```
+
+```notes
+17 = "O Starlette não recusa `*` com credenciais: responde com a origem que perguntou, seja qual for, e qualquer site lê."
+20 = "A regex tem de casar a origem inteira, e `[a-z0-9-]+` é um nome só, mais estrito que `.*`."
+23 = "None: sem o Allow-Origin, o navegador esconde a resposta."
+```
+
 ```go name=credenciais.go
 package main
 
@@ -590,6 +767,37 @@ iguais? false
 ```notes
 9 = "SecureRandom, não Random: o nonce não pode ser previsível."
 14 = "No Spring, policyDirectives escreve texto fixo e não troca {nonce}: o valor vem de um filtro ou HeaderWriter seu, exposto ao template."
+```
+
+```python name=nonce.py
+import secrets
+from base64 import b64encode
+
+
+def nonce() -> str:
+    return b64encode(secrets.token_bytes(16)).decode()
+
+
+def csp(valor: str) -> str:
+    return (f"script-src 'self' 'nonce-{valor}'; "
+            "form-action 'self'; frame-ancestors 'none'")
+
+
+a, b = nonce(), nonce()
+print("tamanho:", len(a))
+print("no cabeçalho?", f"'nonce-{a}'" in csp(a))
+print("iguais?", a == b)
+```
+
+```output
+tamanho: 24
+no cabeçalho? True
+iguais? False
+```
+
+```notes
+6 = "`secrets`, não `random`: o nonce não pode ser previsível."
+9 = "Um middleware com o texto do cabeçalho fixo repetiria o nonce: monte-o a cada requisição e entregue o mesmo valor ao template."
 ```
 
 ```go name=nonce.go
