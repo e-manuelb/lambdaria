@@ -490,8 +490,8 @@ async fn until_held(pool: &PgPool, count: usize) -> Vec<i32> {
 }
 
 /// Two exports run at once, and one more is refused at once. The place comes
-/// back however an export ends: with an error, with its client gone, or with
-/// the file.
+/// back when the export ends, with the file or with an error, and not when its
+/// client leaves: PostgreSQL still works on it then.
 #[sqlx::test]
 async fn a_third_export_at_once_is_refused(pool: PgPool) {
     let w = world(&pool).await;
@@ -502,7 +502,9 @@ async fn a_third_export_at_once_is_refused(pool: PgPool) {
     };
     let refused = async || {
         let asked = send(&app, export_req(Some(&w.bia_cookie), None));
-        let answer = tokio::time::timeout(Duration::from_secs(1), asked)
+        // Below the 10 seconds after which a held export is given up, and
+        // enough for a slow machine.
+        let answer = tokio::time::timeout(Duration::from_secs(5), asked)
             .await
             .expect("refused at once, not queued");
         assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -530,28 +532,37 @@ async fn a_third_export_at_once_is_refused(pool: PgPool) {
         .unwrap();
     let failed = fails.await.unwrap().status();
     assert_eq!(failed, StatusCode::INTERNAL_SERVER_ERROR);
-    let leaves = start(&w.bia_cookie);
+    let other = start(&w.bia_cookie);
     until_held(&pool, 2).await;
     refused().await;
 
-    // Its client leaves. PostgreSQL still works on its query, so three wait.
-    leaves.abort();
-    assert!(leaves.await.unwrap_err().is_cancelled());
-    let last = start(&w.bia_cookie);
-    until_held(&pool, 3).await;
-    refused().await;
-
-    held.rollback().await.unwrap();
-    for running in [works, last] {
-        assert_eq!(running.await.unwrap().status(), StatusCode::OK);
+    // The clients leave: both requests are dropped.
+    for leaves in [works, other] {
+        leaves.abort();
+        assert!(leaves.await.unwrap_err().is_cancelled());
     }
-    // Both places are free again.
-    let held = lock_table(&pool, "mod_actions").await;
-    let both = [start(&w.ana_cookie), start(&w.bia_cookie)];
+    refused().await;
     until_held(&pool, 2).await;
+
+    // The exports end with nobody there to see it, so ask until one works.
     held.rollback().await.unwrap();
-    for running in both {
-        assert_eq!(running.await.unwrap().status(), StatusCode::OK);
+    let free = async {
+        while start(&w.ana_cookie).await.unwrap().status() != StatusCode::OK {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), free)
+        .await
+        .expect("a place comes back");
+    // Both places are free, and again after two exports that worked.
+    for _ in 0..2 {
+        let held = lock_table(&pool, "mod_actions").await;
+        let both = [start(&w.ana_cookie), start(&w.bia_cookie)];
+        until_held(&pool, 2).await;
+        held.rollback().await.unwrap();
+        for running in both {
+            assert_eq!(running.await.unwrap().status(), StatusCode::OK);
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 //! The account routes, the `Origin` check and CORS (ADR 023).
 
+use std::sync::Arc;
+
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
@@ -185,32 +187,44 @@ async fn export(
     let account = signed_in_even_banned(state.pool.as_ref(), &headers).await?;
     // A signed-in account always comes with a pool.
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
-    // Refused at once when the places are taken, never queued.
-    // Book ch. 15 (`Drop`): the permit gives its place back when it goes out
-    // of scope: at the end of this function, at any `?` below, and when the
-    // client leaves, which drops the whole future. Named, as `let _ =` would
-    // drop it right here.
-    let _place = state
-        .exports
-        .try_acquire()
+    // Refused at once when the places are taken, never queued. Owned, as the
+    // task below cannot borrow from this request.
+    let place = Arc::clone(&state.exports)
+        .try_acquire_owned()
         .map_err(|_| PrivacyError::Busy)?;
-    // `None`: deleted between the session check and the export.
-    let export = privacy::export(pool, account.id)
-        .await?
-        .ok_or(AuthError::NotSignedIn)?;
+    // In a task of its own. When the client leaves, this function is dropped
+    // at its `.await`, and the task's handle with it, but that does not stop
+    // the task: PostgreSQL goes on with the query and the connection stays
+    // taken, so the place must stay taken too.
+    // Book ch. 16 (threads): as for `thread::spawn`, `move` makes the task own
+    // what it uses.
+    let pool = pool.clone();
+    let running = tokio::spawn(async move {
+        // Book ch. 15 (`Drop`): the place comes back when this goes out of
+        // scope: at the end, at any `?`, and in a panic. Named, as `let _ =`
+        // would not keep it.
+        let _place = place;
+        // `None`: deleted between the session check and the export.
+        let export = privacy::export(&pool, account.id)
+            .await?
+            .ok_or(AuthError::NotSignedIn)?;
+        // `Json` sets `Content-Type: application/json`.
+        Ok::<_, PrivacyError>(Json(export).into_response())
+    });
+    // Two errors: the task's own end, then the export's.
+    let file = running.await.map_err(|_| PrivacyError::Stopped)??;
     tracing::info!("exported an account's data");
     let disposition = format!(
         "attachment; filename=\"lambdaria-export-{}.json\"",
         account.id
     );
-    // `Json` sets `Content-Type: application/json`.
     Ok((
         [
             (header::CONTENT_DISPOSITION, disposition),
             // Personal data: no cache keeps a copy.
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
-        Json(export),
+        file,
     )
         .into_response())
 }
