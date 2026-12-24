@@ -279,6 +279,47 @@ O(log n) ganha só +1 passo.
 7 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
 ```
 
+```kotlin name=contar_passos.kt
+// olhar um por um: até n passos
+fun umPorUm(n: Int) = n
+
+// cortar ao meio até sobrar 1 carta
+fun aoMeio(n: Int): Int {
+    var resto = n
+    var passos = 1
+    while (resto > 1) {
+        resto /= 2
+        passos++
+    }
+    return passos
+}
+
+fun main() {
+    println("     n | um por um | ao meio")
+    for (n in listOf(16, 32, 64, 128, 256)) {
+        println("%6d | %9d | %7d".format(n, umPorUm(n), aoMeio(n)))
+    }
+    println("n dobrou: O(n) dobra junto.")
+    println("O(log n) ganha só +1 passo.")
+}
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+7 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+9 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -505,6 +546,45 @@ O(n²):      10.000 s
 ```notes
 8 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
 9 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
+```
+
+```kotlin name=estimar.kt
+import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.roundToLong
+
+val br: Locale = Locale.of("pt", "BR")
+
+fun main() {
+    val base = 1.0       // s, medido com n0
+    val n0 = 1_000.0     // no teste
+    val n1 = 100_000.0   // em produção
+    val r = n1 / n0      // n cresceu 100x
+
+    val lin = (base * r).roundToLong()
+    val nlog = (base * r * ln(n1) / ln(n0)).roundToLong()
+    val quad = (base * r * r).roundToLong()
+
+    linha("O(n):", lin)
+    linha("O(n log n):", nlog)
+    linha("O(n²):", quad)
+    println("~%.1f h no O(n²)".format(br, quad / 3600.0))
+}
+
+fun linha(classe: String, s: Long) =
+    println("%-11s %,6d s".format(br, classe, s))
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10.000 s
+~2,8 h no O(n²)
+```
+
+```notes
+14 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
+15 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -753,6 +833,42 @@ Set: 20000 passos, 3333 comuns
 ```notes
 14 = "Uma passada: O(n). É aqui que você paga a memória."
 19 = "Cada consulta vai direto à gaveta: O(1) em média."
+```
+
+```kotlin name=interseccao.kt
+fun main() {
+    val a = (1..10_000).map { it * 2 } // pares
+    val b = (1..10_000).map { it * 3 } // múltiplos de 3
+
+    var passos = 0L
+    var comuns = 0
+    for (x in a) {
+        for (y in b) {
+            passos++
+            if (x == y) comuns++
+        }
+    }
+    println("dois laços: $passos passos, $comuns comuns")
+
+    val vistos = a.toHashSet()
+    passos = a.size.toLong()
+    comuns = 0
+    for (y in b) {
+        passos++
+        if (y in vistos) comuns++
+    }
+    println("HashSet: $passos passos, $comuns comuns")
+}
+```
+
+```output
+dois laços: 100000000 passos, 3333 comuns
+HashSet: 20000 passos, 3333 comuns
+```
+
+```notes
+15 = "Uma passada: O(n). É aqui que você paga a memória."
+20 = "Cada consulta vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava

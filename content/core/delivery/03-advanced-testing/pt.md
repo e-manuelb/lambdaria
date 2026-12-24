@@ -174,6 +174,85 @@ encolhido: 2 em 4 = [0, 0, 0, 2]
 21 = "Tenta entradas menores e fica com a primeira que ainda falha."
 ```
 
+```go name=propriedade.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+)
+
+// com bug: arredonda e joga a sobra na última
+func dividir(total, n int) []int {
+	parte := int(math.Round(float64(total) / float64(n)))
+	partes := slices.Repeat([]int{parte}, n)
+	partes[n-1] = total - parte*(n-1)
+	return partes
+}
+
+// vale para QUALQUER entrada válida
+func vale(total, n int) bool {
+	p := dividir(total, n)
+	soma := 0
+	for _, v := range p {
+		soma += v
+	}
+	menor, maior := slices.Min(p), slices.Max(p)
+	return soma == total && menor >= 0 && maior-menor <= 1
+}
+
+// encolher enquanto o menor ainda falha
+func encolher(total, n int) (int, int) {
+	for mudou := true; mudou; {
+		mudou = false
+		for m := range total {
+			if !vale(m, n) {
+				total, mudou = m, true
+				break
+			}
+		}
+		if n > 1 && !vale(total, n-1) {
+			n, mudou = n-1, true
+		}
+	}
+	return total, n
+}
+
+func main() {
+	fmt.Println("exemplo 1000 em 4:", dividir(1000, 4))
+	rnd := rand.New(rand.NewPCG(7, 0))
+	for i := 1; i <= 1000; i++ {
+		total := rnd.IntN(1_000_000)
+		n := 1 + rnd.IntN(12)
+		if vale(total, n) {
+			continue
+		}
+		fmt.Printf("tentativa %d: falhou com %d em %d\n",
+			i, total, n)
+		total, n = encolher(total, n)
+		fmt.Printf("encolhido: %d em %d = %v\n",
+			total, n, dividir(total, n))
+		return
+	}
+	fmt.Println("1000 entradas, tudo vale")
+}
+```
+
+```output
+exemplo 1000 em 4: [250 250 250 250]
+tentativa 3: falhou com 865393 em 10
+encolhido: 2 em 4 = [1 1 1 -1]
+```
+
+```notes
+12 = "`math.Round` leva o meio para longe do zero: com 2 em 4 a parte é 1 e a última fica 2 − 3 = −1."
+26 = "Três propriedades, nenhum valor esperado fixo: soma igual ao total, nenhuma negativa, diferença de no máximo 1."
+48 = "Semente fixa: a mesma falha se repete. Já o fuzzing do Go (`go test -fuzz`) grava a entrada que falhou em testdata/ e o `go test` a roda de novo."
+33 = "Tenta entradas menores e fica com a primeira que ainda falha."
+```
+
 ## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
@@ -407,6 +486,119 @@ suíte forte
 24 = "Pré-condição também do mutmut: os testes passam no código original. Se algum falhar, não há o que comparar."
 ```
 
+```go name=mutacao.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Calculo func(int64) (int64, error)
+
+type Teste struct {
+	nome string
+	ok   func(Calculo) bool
+}
+
+// k = 0 é o original; 1 a 4 mudam um ponto só
+func tarifa(k int) Calculo {
+	return func(v int64) (int64, error) {
+		invalido, isento := v <= 0, v <= 10_000
+		if k == 1 {
+			invalido = v < 0
+		}
+		if k == 2 {
+			isento = v < 10_000
+		}
+		if invalido {
+			return 0, errors.New("valor inválido")
+		}
+		if isento {
+			return 0, nil
+		}
+		taxa := int64(2)
+		if k == 3 {
+			taxa = 3
+		}
+		x := v * taxa / 100
+		if k == 4 {
+			return x, nil
+		}
+		return min(500, x), nil
+	}
+}
+
+func cobra(valor, esperado int64) func(Calculo) bool {
+	return func(f Calculo) bool {
+		x, err := f(valor)
+		return err == nil && x == esperado
+	}
+}
+
+func rejeitaZero(f Calculo) bool {
+	_, err := f(0)
+	return err != nil
+}
+
+func rodar(titulo string, testes []Teste) {
+	for _, t := range testes {
+		if !t.ok(tarifa(0)) {
+			panic(t.nome)
+		}
+	}
+	mortos := 0
+	fmt.Println(titulo)
+	mutantes := []string{"v < 0", "v < 10_000",
+		"v * 3", "sem min()"}
+	for i, mutante := range mutantes {
+		fim := "SOBREVIVEU"
+		for _, t := range testes {
+			if !t.ok(tarifa(i + 1)) {
+				fim = "MORTO por " + t.nome
+				mortos++
+				break
+			}
+		}
+		fmt.Printf("  %s: %s\n", mutante, fim)
+	}
+	fmt.Printf("  mortos: %d/4\n", mortos)
+}
+
+func main() {
+	fraca := []Teste{
+		{"R$ 50", cobra(5_000, 0)},
+		{"R$ 200", cobra(20_000, 400)},
+	}
+	forte := append(fraca,
+		Teste{"R$ 100,00", cobra(10_000, 0)},
+		Teste{"teto", cobra(100_000, 500)},
+		Teste{"zero", rejeitaZero})
+	rodar("suíte fraca", fraca)
+	rodar("suíte forte", forte)
+}
+```
+
+```output
+suíte fraca
+  v < 0: SOBREVIVEU
+  v < 10_000: SOBREVIVEU
+  v * 3: MORTO por R$ 200
+  sem min(): SOBREVIVEU
+  mortos: 1/4
+suíte forte
+  v < 0: MORTO por zero
+  v < 10_000: MORTO por R$ 100,00
+  v * 3: MORTO por R$ 200
+  sem min(): MORTO por teto
+  mortos: 4/4
+```
+
+```notes
+19 = "Mutante de fronteira: `v < 0` deixa o zero passar. Só um teste com o zero exato o mata."
+57 = "Pré-condição de qualquer mutação: os testes passam no código original. Se algum falhar, não há o que comparar."
+```
+
 ```panel
 kind = "text"
 title = "O código sob teste"
@@ -612,6 +804,98 @@ encolhida: A1 E1
 ```notes
 16 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
 24 = "Candidatas: a sequência sem um comando, ou com um valor cortado ao meio."
+```
+
+```go name=sequencias.go
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+)
+
+type Cmd struct {
+	op byte
+	v  int
+}
+
+func falha(seq []Cmd) bool {
+	aut, cpt, est := 0, 0, 0
+	for _, c := range seq {
+		switch c.op {
+		case 'A':
+			aut += c.v
+		case 'C':
+			if cpt+c.v <= aut {
+				cpt += c.v
+			}
+		default:
+			// bug: devia comparar com cpt
+			if est+c.v <= aut {
+				est += c.v
+			}
+		}
+		if est > cpt { // invariante
+			return true
+		}
+	}
+	return false
+}
+
+func encolher(s []Cmd) []Cmd {
+	for mudou := true; mudou; {
+		mudou = false
+		for i := 0; i < len(s) && !mudou; i++ {
+			c := s[i]
+			t := slices.Delete(slices.Clone(s), i, i+1)
+			if falha(t) {
+				s, mudou = t, true
+			} else if c.v > 1 {
+				t = slices.Insert(t, i, Cmd{c.op, c.v / 2})
+				if falha(t) {
+					s, mudou = t, true
+				}
+			}
+		}
+	}
+	return s
+}
+
+func mostrar(seq []Cmd) string {
+	var partes []string
+	for _, c := range seq {
+		partes = append(partes, fmt.Sprintf("%c%d", c.op, c.v))
+	}
+	return strings.Join(partes, " ")
+}
+
+func main() {
+	rnd := rand.New(rand.NewPCG(11, 0))
+	for n := 1; n <= 1000; n++ {
+		s := make([]Cmd, 2+rnd.IntN(7))
+		for i := range s {
+			s[i] = Cmd{"ACE"[rnd.IntN(3)], 1 + rnd.IntN(200)}
+		}
+		if !falha(s) {
+			continue
+		}
+		fmt.Printf("falhou na %d: %s\n", n, mostrar(s))
+		fmt.Println("encolhida:", mostrar(encolher(s)))
+		return
+	}
+}
+```
+
+```output
+falhou na 2: A15 A147 E122 E198
+encolhida: A1 E1
+```
+
+```notes
+26 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
+43 = "Candidatas: a sequência sem um comando, ou com um valor cortado ao meio."
 ```
 
 ```panel

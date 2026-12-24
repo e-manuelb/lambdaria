@@ -161,6 +161,61 @@ rodar("e4f5a6b", {"testes"})
 19 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
 ```
 
+```go name=esteira.go
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+)
+
+func digest(commit string) string {
+	h := sha256.Sum256([]byte(commit))
+	return fmt.Sprintf("sha256:%x", h[:6])
+}
+
+func rodar(commit string, falha string) {
+	fmt.Println("== commit", commit)
+	// build once: a imagem nasce uma vez só
+	imagem := "pedidos@" + digest(commit)
+	for _, etapa := range []string{"build", "testes",
+		"imagem", "staging", "smoke", "producao"} {
+		if etapa == falha {
+			fmt.Printf("  X %s: esteira para aqui\n", etapa)
+			return
+		}
+		sufixo := ""
+		if etapa == "staging" || etapa == "producao" {
+			sufixo = " <- " + imagem
+		}
+		fmt.Println("  ok " + etapa + sufixo)
+	}
+}
+
+func main() {
+	rodar("a1b2c3d", "")
+	rodar("e4f5a6b", "testes")
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok testes
+  ok imagem
+  ok staging <- pedidos@sha256:c660617cef9b
+  ok smoke
+  ok producao <- pedidos@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X testes: esteira para aqui
+```
+
+```notes
+16 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
+25 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
+```
+
 ## incidente-commit.log
 
 {{quiz:c1-incident-1}}
@@ -346,6 +401,91 @@ PROMOVIDO
 45 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
 ```
 
+```go name=analise_canary.go
+package main
+
+import "fmt"
+
+type Janela struct {
+	peso       int
+	reqE, errE int // estável
+	reqC, errC int // canary
+}
+
+const (
+	amostraMinima   = 500
+	margem          = 0.01
+	falhasToleradas = 1
+)
+
+func taxa(erros, total int) float64 {
+	return float64(erros) / float64(total)
+}
+
+func avaliar(j Janela) string {
+	if j.reqC < amostraMinima {
+		return "INCONCLUSIVO"
+	}
+	if taxa(j.errC, j.reqC) <= taxa(j.errE, j.reqE)+margem {
+		return "PASSOU"
+	}
+	return "FALHOU"
+}
+
+func executar(nome string, janelas []Janela) {
+	fmt.Println("==", nome)
+	falhas := 0
+	for _, j := range janelas {
+		v := avaliar(j)
+		fmt.Printf("peso %2d%% | estável %.2f%% | "+
+			"canary %.2f%% (%d req) -> %s\n",
+			j.peso, 100*taxa(j.errE, j.reqE),
+			100*taxa(j.errC, j.reqC), j.reqC, v)
+		switch v {
+		case "FALHOU":
+			falhas++
+			if falhas > falhasToleradas {
+				fmt.Println("ROLLBACK: peso 0%")
+				return
+			}
+		case "PASSOU":
+			falhas = 0
+		}
+	}
+	fmt.Println("PROMOVIDO")
+}
+
+func main() {
+	executar("bug que só aparece com carga", []Janela{
+		{5, 19_000, 95, 1_000, 7},
+		{25, 15_000, 75, 5_000, 160},
+		{25, 15_000, 78, 5_000, 410},
+		{50, 10_000, 50, 10_000, 1_200}})
+	executar("madrugada com pouco tráfego", []Janela{
+		{5, 2_280, 11, 120, 3},
+		{5, 11_400, 57, 600, 3}})
+}
+```
+
+```output
+== bug que só aparece com carga
+peso  5% | estável 0.50% | canary 0.70% (1000 req) -> PASSOU
+peso 25% | estável 0.50% | canary 3.20% (5000 req) -> FALHOU
+peso 25% | estável 0.52% | canary 8.20% (5000 req) -> FALHOU
+ROLLBACK: peso 0%
+== madrugada com pouco tráfego
+peso  5% | estável 0.48% | canary 2.50% (120 req) -> INCONCLUSIVO
+peso  5% | estável 0.50% | canary 0.50% (600 req) -> PASSOU
+PROMOVIDO
+```
+
+```notes
+12 = "Com 120 requisições, 1 erro vale quase 1 ponto percentual. Amostra pequena engana."
+25 = "Compara com a estável do mesmo intervalo: banco lento para todos não é culpa do canary."
+44 = "A estável nunca saiu do ar. Rollback é só roteamento."
+57 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
+```
+
 ```panel
 kind = "list"
 title = "No cluster"
@@ -517,6 +657,83 @@ expand/contract
 38 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
 ```
 
+```go name=expand_contract.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var usa = map[string][]string{
+	"v1": {"cpf"},
+	"v2": {"cpf", "documento"},
+	"v3": {"documento"},
+}
+
+type Passo struct {
+	nome    string
+	esquema []string
+	rodando []string
+	volta   string
+}
+
+func serve(p Passo, versao string) bool {
+	for _, coluna := range usa[versao] {
+		if !slices.Contains(p.esquema, coluna) {
+			return false
+		}
+	}
+	return true
+}
+
+func rodar(nome string, passos []Passo) {
+	fmt.Println(nome)
+	for _, p := range passos {
+		var quebram []string
+		for _, v := range p.rodando {
+			if !serve(p, v) {
+				quebram = append(quebram, v)
+			}
+		}
+		fim := "QUEBRA"
+		if serve(p, p.volta) {
+			fim = "ok"
+		}
+		fmt.Printf("  %s: quebram %v | volta p/ %s: %s\n",
+			p.nome, quebram, p.volta, fim)
+	}
+}
+
+func main() {
+	duas := []string{"cpf", "documento"}
+	novo := []string{"documento"}
+	rodar("tudo de uma vez", []Passo{
+		{"RENAME cpf p/ documento", novo,
+			[]string{"v1", "v3"}, "v1"}})
+	rodar("expand/contract", []Passo{
+		{"ADD documento", duas, []string{"v1"}, "v1"},
+		{"deploy v2", duas, []string{"v1", "v2"}, "v1"},
+		{"deploy v3", duas, []string{"v2", "v3"}, "v2"},
+		{"DROP cpf", novo, []string{"v3"}, "v2"}})
+}
+```
+
+```output
+tudo de uma vez
+  RENAME cpf p/ documento: quebram [v1] | volta p/ v1: QUEBRA
+expand/contract
+  ADD documento: quebram [] | volta p/ v1: ok
+  deploy v2: quebram [] | volta p/ v1: ok
+  deploy v3: quebram [] | volta p/ v2: ok
+  DROP cpf: quebram [] | volta p/ v2: QUEBRA
+```
+
+```notes
+21 = "O esquema serve à versão se tiver todas as colunas que ela usa."
+58 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
+```
+
 # Implantar não é liberar
 
 - Feature flag separa implantar (o código está em produção) de liberar (o cliente vê). Desligar a flag é mais rápido que qualquer rollback.
@@ -667,6 +884,78 @@ flag que não existe: False
 30 = "Nenhum build, nenhum deploy: só zerar o percentual."
 ```
 
+```go name=feature_flags.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+	"sync"
+)
+
+// flag -> % liberado (vem de um serviço de flags)
+var pct sync.Map
+
+// balde 0 a 99: depende da flag e do cliente
+func balde(flag, cliente string) int {
+	soma := crc32.ChecksumIEEE([]byte(flag + ":" + cliente))
+	return int(soma % 100)
+}
+
+func ligada(flag, cliente string) bool {
+	p, ok := pct.Load(flag)
+	return ok && balde(flag, cliente) < p.(int)
+}
+
+func ligados(flag string) map[int]bool {
+	quem := map[int]bool{}
+	for i := 1; i <= 10_000; i++ {
+		if ligada(flag, fmt.Sprintf("cliente-%d", i)) {
+			quem[i] = true
+		}
+	}
+	return quem
+}
+
+func main() {
+	flag := "pix-parcelado"
+	pct.Store(flag, 10)
+	antes := ligados(flag)
+	fmt.Printf("10%%: %d de 10000\n", len(antes))
+	pct.Store(flag, 50)
+	depois := ligados(flag)
+	perderam := 0
+	for i := range antes {
+		if !depois[i] {
+			perderam++
+		}
+	}
+	fmt.Printf("50%%: %d de 10000, perderam: %d\n",
+		len(depois), perderam)
+	c := "cliente-42"
+	fmt.Printf("%s no balde %d: %t\n",
+		c, balde(flag, c), ligada(flag, c))
+	pct.Store(flag, 0)
+	fmt.Println("kill switch:", len(ligados(flag)))
+	fmt.Println("flag que não existe:",
+		ligada("flag-esquecida", c))
+}
+```
+
+```output
+10%: 981 de 10000
+50%: 5008 de 10000, perderam: 0
+cliente-42 no balde 50: false
+kill switch: 0
+flag que não existe: false
+```
+
+```notes
+14 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem todas as novidades primeiro."
+20 = "Flag desconhecida é desligada: padrão seguro."
+51 = "Nenhum build, nenhum deploy: só zerar o percentual."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -775,6 +1064,53 @@ diferenças: 1
 
 ```notes
 13 = "O resultado novo é calculado e nunca devolvido."
+```
+
+```go name=lancamento_escuro.go
+package main
+
+import "fmt"
+
+func freteAntigo(gramas int) int {
+	if gramas <= 1000 {
+		return 1500
+	}
+	return 2500
+}
+
+func freteNovo(gramas int) int {
+	if gramas < 1000 {
+		return 1500
+	}
+	return 2500
+}
+
+func main() {
+	diferencas := 0
+	var exibidos []int
+	for _, gramas := range []int{300, 1000, 1800} {
+		frete := freteAntigo(gramas)
+		escuro := freteNovo(gramas) // ninguém vê
+		if escuro != frete {
+			diferencas++
+			fmt.Printf("difere em %d g: antigo %d, novo %d\n",
+				gramas, frete, escuro)
+		}
+		exibidos = append(exibidos, frete)
+	}
+	fmt.Println("cliente viu:", exibidos)
+	fmt.Println("diferenças:", diferencas)
+}
+```
+
+```output
+difere em 1000 g: antigo 1500, novo 2500
+cliente viu: [1500 1500 2500]
+diferenças: 1
+```
+
+```notes
+24 = "O resultado novo é calculado e nunca devolvido."
 ```
 
 ## armadilha-escuro.java

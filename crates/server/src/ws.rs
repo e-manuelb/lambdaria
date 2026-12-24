@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Query, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
@@ -388,8 +388,8 @@ pub async fn upgrade(
                         },
                     },
                     Err(error) => {
-                        tracing::error!("chat access lookup failed, joining as a guest: {error}");
-                        Player::Guest { lang }
+                        tracing::error!("chat access lookup failed, refusing the join: {error}");
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
                     }
                 }
             }
@@ -400,10 +400,16 @@ pub async fn upgrade(
         // A banned account plays as a guest until the ban ends: the answer
         // to a rule, not a failure, so nothing is logged.
         Err(AuthError::NotSignedIn | AuthError::Banned) => Player::Guest { lang: query.lang() },
-        // A database error must not lock anyone out: join as a guest.
+        // Who this is cannot be known now. As a guest they would hear the
+        // people they muted or blocked, and be heard by them, without being
+        // told. So the upgrade is refused, before a socket or a seat is
+        // used: for the browser that is a connection that failed, which the
+        // client tries again, each time later (`net::on_close`). A close
+        // after `Hello` would start its waits from one second every time.
+        // Someone without a session is not here: nothing is read for them.
         Err(error) => {
-            tracing::error!("session lookup failed, joining as a guest: {error}");
-            Player::Guest { lang: query.lang() }
+            tracing::error!("session lookup failed, refusing the join: {error}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
     let rooms = state.rooms;
@@ -799,6 +805,7 @@ struct ChatCounts {
     muted: u64,
     slow_down: u64,
     invalid: u64,
+    not_sent: u64,
 }
 
 impl ChatCounts {
@@ -812,6 +819,7 @@ impl ChatCounts {
             ChatRefusal::Muted { .. } => &mut self.muted,
             ChatRefusal::SlowDown { .. } => &mut self.slow_down,
             ChatRefusal::Invalid => &mut self.invalid,
+            ChatRefusal::NotSent => &mut self.not_sent,
         };
         *counter += 1;
     }
@@ -825,8 +833,10 @@ impl ChatCounts {
             muted,
             slow_down,
             invalid,
+            not_sent,
         } = *self;
-        if sent + guest + waiting + needs_lesson + muted + slow_down + invalid > 0 {
+        let refused = guest + waiting + needs_lesson + muted + slow_down + invalid + not_sent;
+        if sent + refused > 0 {
             tracing::info!(
                 sent,
                 guest,
@@ -835,6 +845,7 @@ impl ChatCounts {
                 muted,
                 slow_down,
                 invalid,
+                not_sent,
                 "chat counts"
             );
         }
@@ -1521,7 +1532,9 @@ impl Session {
     /// room (ADR 027). Between two accounts it is stored, and every live
     /// connection of the accounts involved reads its list again (this one
     /// too, through `next_change`). A mute with a guest on either side is
-    /// kept in this connection only. Anything else is ignored with no
+    /// kept in this connection only. After an error they read it too: the
+    /// change may be stored all the same (`db::limited`), and the player is
+    /// shown only what the list says. Anything else is ignored with no
     /// answer: a block with a guest on either side, an id not in the room,
     /// or the player's own account.
     async fn on_hide(&mut self, change: Change, target: PlayerId) {
@@ -1539,7 +1552,6 @@ impl Session {
             (_, Some(by), Some(of), Some(pool)) => {
                 if let Err(error) = safety::apply(&pool, change, by, of).await {
                     tracing::error!("{error}");
-                    return;
                 }
                 self.hides.watchers.changed(by);
                 if matches!(change, Change::Block | Change::Unblock) {
@@ -1619,26 +1631,25 @@ impl Session {
             Err(safety::ReportError::ForeignMessage) => {
                 return self.refuse_report(ChatRefusal::Invalid).await;
             }
-            // Like an unstored chat message: no answer. The error names
-            // the failure only.
+            // No answer: the client's report window waits for `Reported` and
+            // says by itself, after some seconds, that it could not send.
+            // The error names the failure only.
             Err(error @ safety::ReportError::Db(_)) => {
                 tracing::error!("{error}");
                 return Next::Continue;
             }
         }
         // `also_mute` is a Task 11 mute, stored the same way.
-        let muted = also_mute
-            && match safety::apply(&pool, Change::Mute, reporter, reported).await {
-                Ok(()) => true,
-                Err(error) => {
-                    tracing::error!("{error}");
-                    false
-                }
-            };
+        if also_mute
+            && let Err(error) = safety::apply(&pool, Change::Mute, reporter, reported).await
+        {
+            tracing::error!("{error}");
+        }
         let next = self.send(&ServerMsg::Reported).await;
         // After `Reported`, so the client gets the toast before the new
-        // hidden list; every tab of the reporter reads its list again.
-        if muted {
+        // hidden list; every tab of the reporter reads its list again, also
+        // after an error (see `on_hide`).
+        if also_mute {
             self.hides.watchers.changed(reporter);
         }
         next
@@ -1712,9 +1723,18 @@ impl Session {
             // A mute or a ban this connection had not heard of.
             Ok(None) => return self.refuse_sanctioned().await,
             // Nobody hears an unstored message: a report must be able to
-            // point at every message (Task 12). The sender sees no `Said`
-            // and may send it again. The error names the failure only.
-            Err(error) => tracing::error!("storing a message failed: {error}"),
+            // point at every message (Task 12). The sender is told, and may
+            // send it again. When the time ran out during the commit, the
+            // message may be stored after all (`db::limited`). Nobody hears it
+            // even then; only the context copy of a later report could show
+            // it. The error names the failure only.
+            Err(error) => {
+                tracing::error!("storing a message failed: {error}");
+                let reason = ChatRefusal::NotSent;
+                self.chat.counts.refused(reason);
+                // Not `refuse_say`: a fault of the database is not flooding.
+                return self.send(&ServerMsg::ChatRefused { reason }).await;
+            }
         }
         Next::Continue
     }
@@ -2636,6 +2656,7 @@ mod tests {
     use axum::Router;
     use axum::routing::get;
     use futures_util::StreamExt;
+    use lambdaria_shared::progress::ChapterProgress;
     use lambdaria_shared::protocol::TilePos;
     use tokio::net::TcpListener;
     use tokio_tungstenite::tungstenite;
@@ -3994,16 +4015,21 @@ mod tests {
         small.close().await;
     }
 
-    /// A message that cannot be stored in time is not stored at all, and
-    /// nobody hears it, its sender included. The next one goes through.
+    /// A message that cannot be stored in time is not stored at all: nobody
+    /// hears it, and its sender is told so. That is not the player's fault,
+    /// so however often it happens, the connection stays, and the next
+    /// message goes through.
     #[sqlx::test]
-    async fn a_message_under_a_lock_is_neither_stored_nor_heard(pool: PgPool) {
+    async fn a_message_under_a_lock_is_refused_and_not_heard(pool: PgPool) {
         let small = pool_of_one(&pool);
         let rooms = Arc::new(Rooms::new(Settings {
             sanctions_check: Duration::from_secs(3_600),
+            // One refusal counted as flooding would close the connection.
+            over_limit_close_after: Duration::ZERO,
             ..Settings::default()
         }));
         let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        let mut other = rooms.join(Lang::Pt);
         let (_, mut client, task) = connect_player(&small, &rooms, &buckets).await;
         heard_after(&mut client, None).await;
         let first = connection(&small).await;
@@ -4014,9 +4040,14 @@ mod tests {
         };
 
         let held = hold_table(&pool, "messages").await;
-        // The loop answers the ping only once it is done with the message.
-        let heard = heard_after(&mut client, say("first")).await;
-        assert_eq!(heard, []);
+        let not_sent = ServerMsg::ChatRefused {
+            reason: ChatRefusal::NotSent,
+        };
+        for _ in 0..3 {
+            // The loop answers the ping only once it is done with the message.
+            let heard = heard_after(&mut client, say("first")).await;
+            assert_eq!(heard, std::slice::from_ref(&not_sent));
+        }
         assert_eq!(connection(&small).await, first);
         held.rollback().await.unwrap();
 
@@ -4034,8 +4065,253 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stored, ["second"]);
+        // The sender has heard the second one, so the room is past anything
+        // it was given before it.
+        let mut said = Vec::new();
+        while let Ok(msg) = other.outbox.try_recv() {
+            if let ServerMsg::Said { text, .. } = msg {
+                said.push(text);
+            }
+        }
+        assert_eq!(said, ["second"]);
         drop(client);
         task.await.unwrap();
+        small.close().await;
+    }
+
+    /// Runs `work` while `table` is locked, on a pool of one connection. It
+    /// must end by itself, as an error of the database, and give the
+    /// connection back as it was, with nothing of the time limit left on it.
+    // Book ch. 13 (closures): `AsyncFnOnce` is a closure that may `.await`.
+    // `T` and `E` are generic (ch. 10), so one helper serves every query.
+    async fn stopped_by_a_lock<T, E: std::fmt::Debug>(
+        pool: &PgPool,
+        table: &str,
+        work: impl AsyncFnOnce(&PgPool) -> Result<T, E>,
+    ) {
+        let small = pool_of_one(pool);
+        let first = connection(&small).await;
+        let held = hold_table(pool, table).await;
+        let ended = tokio::time::timeout(LIMIT, work(&small)).await;
+        let Err(error) = ended.expect("it does not wait for the lock") else {
+            panic!("a success with {table} locked");
+        };
+        // `query_canceled`: PostgreSQL itself ended the statement.
+        let error = format!("{error:?}");
+        assert!(error.contains("57014"), "{error}");
+        assert_eq!(connection(&small).await, first);
+        held.rollback().await.unwrap();
+        small.close().await;
+    }
+
+    async fn count_of(pool: &PgPool, table: &str) -> i64 {
+        let sql = format!("SELECT count(*) FROM {table}");
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    /// A chapter that finishes its master, saved with its first review.
+    async fn finish_master(pool: &PgPool, account: i64) -> Result<(), sqlx::Error> {
+        let done = ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        };
+        let first = progress::FirstReview {
+            now: 1_000,
+            day: Duration::from_secs(1),
+        };
+        let master = MasterId::new("known").unwrap();
+        progress::save_chapters(pool, account, &master, done, Some(first)).await
+    }
+
+    /// The review is the second thing it writes: the chapter must not stay
+    /// without it.
+    #[sqlx::test]
+    async fn saving_a_chapter_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        stopped_by_a_lock(&pool, "reviews", async |small| {
+            finish_master(small, account).await
+        })
+        .await;
+        assert_eq!(count_of(&pool, "progress_chapters").await, 0);
+        finish_master(&pool, account).await.unwrap();
+        assert_eq!(count_of(&pool, "progress_chapters").await, 1);
+        assert_eq!(count_of(&pool, "reviews").await, 1);
+    }
+
+    #[sqlx::test]
+    async fn asking_for_a_due_review_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        let master = MasterId::new("known").unwrap();
+        stopped_by_a_lock(&pool, "reviews", async |small| {
+            progress::due_step(small, account, &master, 1_000).await
+        })
+        .await;
+    }
+
+    #[sqlx::test]
+    async fn saving_a_review_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        finish_master(&pool, account).await.unwrap();
+        let master = MasterId::new("known").unwrap();
+        let update = progress::ReviewUpdate {
+            step: 1,
+            due_in_days: 3,
+            needs_review: false,
+        };
+        let day = Duration::from_secs(1);
+        // Long after the first review was due.
+        let now = 1_000_000;
+        stopped_by_a_lock(&pool, "reviews", async |small| {
+            progress::save_review(small, account, &master, update, now, day).await
+        })
+        .await;
+        let step = progress::due_step(&pool, account, &master, now).await;
+        assert_eq!(step.unwrap(), Some(0), "still due, as it was");
+        let saved = progress::save_review(&pool, account, &master, update, now, day).await;
+        assert!(saved.unwrap());
+    }
+
+    #[sqlx::test]
+    async fn saving_a_victory_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        let boss = BossId::new("known").unwrap();
+        stopped_by_a_lock(&pool, "boss_victories", async |small| {
+            progress::save_victory(small, account, &boss).await
+        })
+        .await;
+        assert_eq!(count_of(&pool, "boss_victories").await, 0);
+    }
+
+    #[sqlx::test]
+    async fn changing_the_track_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        stopped_by_a_lock(&pool, "accounts", async |small| {
+            auth::set_track(small, account, Track::Rust).await
+        })
+        .await;
+        let track: Option<String> = sqlx::query_scalar("SELECT track FROM accounts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(track, None);
+    }
+
+    #[sqlx::test]
+    async fn muting_and_blocking_end_under_a_lock(pool: PgPool) {
+        let (by, of) = (new_account(&pool).await, new_account(&pool).await);
+        for (change, table) in [(Change::Mute, "mutes"), (Change::Block, "blocks")] {
+            stopped_by_a_lock(&pool, table, async |small| {
+                safety::apply(small, change, by, of).await
+            })
+            .await;
+            assert_eq!(count_of(&pool, table).await, 0);
+        }
+    }
+
+    /// A mute that ends in an error may be stored all the same, when only the
+    /// answer of its commit was lost. So the list is read again, and it tells
+    /// the player what holds: here the mute is stored.
+    #[sqlx::test]
+    async fn a_mute_that_fails_reads_the_list_again(pool: PgPool) {
+        let rooms = Arc::new(Rooms::new(Settings {
+            sanctions_check: Duration::from_secs(3_600),
+            ..Settings::default()
+        }));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        // The ids of a server's players count from 1.
+        let them = PlayerId(1);
+        let (of, other, other_task) = connect_player(&pool, &rooms, &buckets).await;
+        let (by, mut client, task) = connect_player(&pool, &rooms, &buckets).await;
+        heard_after(&mut client, None).await;
+        sqlx::query("INSERT INTO mutes (muter_id, muted_id) VALUES ($1, $2)")
+            .bind(by)
+            .bind(of)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Writes wait for this lock, reads do not.
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE mutes IN SHARE MODE")
+            .execute(&mut *held)
+            .await
+            .unwrap();
+
+        let report = ClientMsg::Report {
+            id: them,
+            msg: None,
+            category: None,
+            details: None,
+            also_mute: true,
+        };
+        for ask in [ClientMsg::Mute { id: them }, report] {
+            let mut heard = heard_after(&mut client, Some(ask)).await;
+            let list = async {
+                loop {
+                    if let Some(ServerMsg::Hidden { ids }) = heard.pop() {
+                        return ids;
+                    }
+                    if heard.is_empty() {
+                        heard.push(next_msg(&mut client).await);
+                    }
+                }
+            };
+            let ids = tokio::time::timeout(LIMIT, list).await;
+            assert_eq!(ids.expect("the list is read again"), [them]);
+        }
+        held.rollback().await.unwrap();
+        drop((other, client));
+        task.await.unwrap();
+        other_task.await.unwrap();
+    }
+
+    /// The copy of the messages is the last thing a report writes: the report
+    /// must not stay without it.
+    #[sqlx::test]
+    async fn a_report_ends_under_a_lock(pool: PgPool) {
+        let (reporter, reported) = (new_account(&pool).await, new_account(&pool).await);
+        let new = safety::NewReport {
+            reporter,
+            reported,
+            room: "village-1",
+            msg: None,
+            category: None,
+            details: None,
+        };
+        stopped_by_a_lock(&pool, "report_messages", async |small| {
+            safety::report(small, &new).await
+        })
+        .await;
+        assert_eq!(count_of(&pool, "reports").await, 0);
+        safety::report(&pool, &new).await.unwrap();
+        assert_eq!(count_of(&pool, "reports").await, 1);
+    }
+
+    /// The first load of the receipts key. Those who wait for the load of
+    /// another connection do not each start one of their own when it fails:
+    /// one after the other, eight would take sixteen seconds. The next call
+    /// tries again.
+    #[sqlx::test]
+    async fn everyone_who_waits_for_the_receipts_key_ends_under_a_lock(pool: PgPool) {
+        let small = pool_of_one(&pool);
+        let first = connection(&small).await;
+        let keys = Arc::new(KeyStore::new(Some(small.clone())));
+        let held = hold_table(&pool, "server_keys").await;
+        // Book ch. 16 (Arc): every task has a pointer of its own to the store.
+        let mut callers = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let keys = Arc::clone(&keys);
+            callers.spawn(async move { keys.get().await.is_some() });
+        }
+        let found = tokio::time::timeout(Duration::from_secs(10), callers.join_all()).await;
+        assert_eq!(found.expect("they do not queue"), [false; 8]);
+        assert_eq!(connection(&small).await, first);
+        held.rollback().await.unwrap();
+        assert_eq!(count_of(&pool, "server_keys").await, 0);
+
+        assert!(keys.get().await.is_some(), "tried again");
         small.close().await;
     }
 

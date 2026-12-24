@@ -55,8 +55,12 @@ GitHub OAuth app, and the login must be testable without the network.
   40 lines, so no `tower-http` for one rule.
 - **The WebSocket joins as the account** when the upgrade carries a valid
   session and the first-login profile is done: the account's name, look and
-  language. Otherwise, or if the lookup fails, the player is a guest as
-  before.
+  language. Otherwise the player is a guest as before.
+  *Amended 2026-12-23:* if the lookup fails, the upgrade is refused with a
+  503 instead, and the client tries again, each time later. As a guest the
+  player would, without being told, hear the people they muted or blocked.
+  A request without a session reads nothing, so guests still join while the
+  database is down.
 - **`dev-login` Cargo feature, off by default:** `GET /auth/dev?login=<name>`
   signs a fake user in through the same `sign_in` and allowlist, then
   redirects to the client origin (204 without one). The release image is

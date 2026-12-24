@@ -195,7 +195,7 @@ processa em 45 s, visibilidade 90 s:
 # Onde roda e quando a zona cai
 
 - API Spring Boot estável roda em contêiner no ECS com Fargate: JVM quente e pool normal.
-- Lambda serve para evento, mas cobra partida a frio, 15 minutos por execução e rajada de conexões.
+- Lambda serve para evento, mas cobra partida a frio, 30 minutos por execução e rajada de conexões.
 - Multi-AZ é desenhar antes: cada zona precisa aguentar o tráfego inteiro sozinha.
 - No failover do RDS, o mesmo nome aponta para outro IP e o pool precisa reconectar.
 
@@ -205,7 +205,7 @@ processa em 45 s, visibilidade 90 s:
 # Onde roda e quando a zona cai
 - **EC2** (Elastic Compute Cloud, Nuvem de Computação Elástica) é comprar o carro: o sistema operacional é seu.
 - **ECS com Fargate** é alugar com motorista: você entrega o contêiner. Serve a API estável.
-- **Lambda** é o aplicativo: bom para evento, mas com partida a frio da JVM, 15 minutos por execução e rajada de conexões no banco.
+- **Lambda** é o aplicativo: bom para evento, mas com partida a frio da JVM, 30 minutos por execução e rajada de conexões no banco.
 - **Multi-AZ** é folga por zona: cada uma aguenta o tráfego todo, ou a que sobra cai por sobrecarga.
 - No failover do RDS, o mesmo nome aponta para outro IP: as conexões abertas morrem.
 ```
@@ -222,7 +222,7 @@ header = ["", "Você cuida de", "Cuidado com"]
 rows = [
   ["EC2", "sistema operacional, patch, escala", "instância ociosa custa igual"],
   ["ECS + Fargate", "imagem e configuração da task", "preço por vCPU, acima do EC2 bem usado"],
-  ["Lambda", "só o código", "partida a frio, 15 min, conexões"],
+  ["Lambda", "só o código", "partida a frio, 30 min, conexões"],
 ]
 ```
 
@@ -267,7 +267,7 @@ kind = "list"
 title = "O que mais ele cava"
 items = [
   "**SCP** (Service Control Policy, Política de Controle de Serviço): teto para tudo que os principals de uma conta da organização podem fazer. Nunca concede, só limita. Entre contas, os dois lados precisam permitir.",
-  "O **RDS** (Relational Database Service, Serviço de Banco de Dados Relacional) Proxy empresta uma conexão real só durante a transação. Estado de sessão (SET, prepared statement no servidor, tabela temporária) prende o cliente à conexão: é o **pinning**. O **JDBC** (Java Database Connectivity, Conectividade Java com Banco de Dados) do PostgreSQL passa a usar prepared statement no servidor a partir da 5ª execução.",
+  "O **RDS** (Relational Database Service, Serviço de Banco de Dados Relacional) Proxy empresta uma conexão real só durante a transação. Estado de sessão no PostgreSQL (um SET de sessão, tabela temporária, cursor) prende o cliente à conexão: é o **pinning**.",
   "Região inteira fora: antes da arquitetura, dois números por serviço. **RTO** (Recovery Time Objective, Objetivo de Tempo de Recuperação) e **RPO** (Recovery Point Objective, Objetivo de Ponto de Recuperação). Quanto menores, mais cara a estratégia, de backup até ativo-ativo.",
 ]
 ```

@@ -174,6 +174,85 @@ shrunk: 2 in 4 = [0, 0, 0, 2]
 21 = "Tries smaller inputs and keeps the first one that still fails."
 ```
 
+```go name=property.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+)
+
+// buggy: rounds and dumps the rest on the last one
+func split(total, n int) []int {
+	part := int(math.Round(float64(total) / float64(n)))
+	parts := slices.Repeat([]int{part}, n)
+	parts[n-1] = total - part*(n-1)
+	return parts
+}
+
+// must hold for ANY valid input
+func holds(total, n int) bool {
+	p := split(total, n)
+	sum := 0
+	for _, v := range p {
+		sum += v
+	}
+	low, high := slices.Min(p), slices.Max(p)
+	return sum == total && low >= 0 && high-low <= 1
+}
+
+// shrink while something smaller still fails
+func shrink(total, n int) (int, int) {
+	for changed := true; changed; {
+		changed = false
+		for m := range total {
+			if !holds(m, n) {
+				total, changed = m, true
+				break
+			}
+		}
+		if n > 1 && !holds(total, n-1) {
+			n, changed = n-1, true
+		}
+	}
+	return total, n
+}
+
+func main() {
+	fmt.Println("example 1000 in 4:", split(1000, 4))
+	rnd := rand.New(rand.NewPCG(7, 0))
+	for i := 1; i <= 1000; i++ {
+		total := rnd.IntN(1_000_000)
+		n := 1 + rnd.IntN(12)
+		if holds(total, n) {
+			continue
+		}
+		fmt.Printf("try %d: failed with %d in %d\n",
+			i, total, n)
+		total, n = shrink(total, n)
+		fmt.Printf("shrunk: %d in %d = %v\n",
+			total, n, split(total, n))
+		return
+	}
+	fmt.Println("1000 inputs, all hold")
+}
+```
+
+```output
+example 1000 in 4: [250 250 250 250]
+try 3: failed with 865393 in 10
+shrunk: 2 in 4 = [1 1 1 -1]
+```
+
+```notes
+12 = "`math.Round` sends a half away from zero: with 2 in 4 the part is 1 and the last is 2 − 3 = −1."
+26 = "Three properties, no fixed expected value: sum equal to the total, none negative, difference of at most 1."
+48 = "Fixed seed: the same failure repeats. Go fuzzing (`go test -fuzz`), instead, saves the failing input in testdata/ and `go test` replays it."
+33 = "Tries smaller inputs and keeps the first one that still fails."
+```
+
 ## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
@@ -407,6 +486,119 @@ strong suite
 24 = "mutmut's precondition too: the tests pass on the original code. If one fails, there is nothing to compare."
 ```
 
+```go name=mutation.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Calc func(int64) (int64, error)
+
+type Test struct {
+	name string
+	ok   func(Calc) bool
+}
+
+// k = 0 is the original; 1 to 4 change one spot only
+func fee(k int) Calc {
+	return func(v int64) (int64, error) {
+		invalid, exempt := v <= 0, v <= 10_000
+		if k == 1 {
+			invalid = v < 0
+		}
+		if k == 2 {
+			exempt = v < 10_000
+		}
+		if invalid {
+			return 0, errors.New("invalid value")
+		}
+		if exempt {
+			return 0, nil
+		}
+		rate := int64(2)
+		if k == 3 {
+			rate = 3
+		}
+		x := v * rate / 100
+		if k == 4 {
+			return x, nil
+		}
+		return min(500, x), nil
+	}
+}
+
+func charges(value, want int64) func(Calc) bool {
+	return func(f Calc) bool {
+		x, err := f(value)
+		return err == nil && x == want
+	}
+}
+
+func rejectsZero(f Calc) bool {
+	_, err := f(0)
+	return err != nil
+}
+
+func run(title string, tests []Test) {
+	for _, t := range tests {
+		if !t.ok(fee(0)) {
+			panic(t.name)
+		}
+	}
+	killed := 0
+	fmt.Println(title)
+	mutants := []string{"v < 0", "v < 10_000",
+		"v * 3", "no min()"}
+	for i, mutant := range mutants {
+		end := "SURVIVED"
+		for _, t := range tests {
+			if !t.ok(fee(i + 1)) {
+				end = "KILLED by " + t.name
+				killed++
+				break
+			}
+		}
+		fmt.Printf("  %s: %s\n", mutant, end)
+	}
+	fmt.Printf("  killed: %d/4\n", killed)
+}
+
+func main() {
+	weak := []Test{
+		{"R$ 50", charges(5_000, 0)},
+		{"R$ 200", charges(20_000, 400)},
+	}
+	strong := append(weak,
+		Test{"R$ 100.00", charges(10_000, 0)},
+		Test{"cap", charges(100_000, 500)},
+		Test{"zero", rejectsZero})
+	run("weak suite", weak)
+	run("strong suite", strong)
+}
+```
+
+```output
+weak suite
+  v < 0: SURVIVED
+  v < 10_000: SURVIVED
+  v * 3: KILLED by R$ 200
+  no min(): SURVIVED
+  killed: 1/4
+strong suite
+  v < 0: KILLED by zero
+  v < 10_000: KILLED by R$ 100.00
+  v * 3: KILLED by R$ 200
+  no min(): KILLED by cap
+  killed: 4/4
+```
+
+```notes
+19 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
+57 = "Precondition of any mutation run: the tests pass on the original code. If one fails, there is nothing to compare."
+```
+
 ```panel
 kind = "text"
 title = "The code under test"
@@ -612,6 +804,98 @@ shrunk: A1 R1
 ```notes
 16 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
 24 = "Candidates: the sequence without one command, or with one amount halved."
+```
+
+```go name=sequences.go
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+)
+
+type Cmd struct {
+	op byte
+	v  int
+}
+
+func fails(seq []Cmd) bool {
+	auth, capt, rev := 0, 0, 0
+	for _, c := range seq {
+		switch c.op {
+		case 'A':
+			auth += c.v
+		case 'C':
+			if capt+c.v <= auth {
+				capt += c.v
+			}
+		default:
+			// bug: should compare with capt
+			if rev+c.v <= auth {
+				rev += c.v
+			}
+		}
+		if rev > capt { // invariant
+			return true
+		}
+	}
+	return false
+}
+
+func shrink(s []Cmd) []Cmd {
+	for changed := true; changed; {
+		changed = false
+		for i := 0; i < len(s) && !changed; i++ {
+			c := s[i]
+			t := slices.Delete(slices.Clone(s), i, i+1)
+			if fails(t) {
+				s, changed = t, true
+			} else if c.v > 1 {
+				t = slices.Insert(t, i, Cmd{c.op, c.v / 2})
+				if fails(t) {
+					s, changed = t, true
+				}
+			}
+		}
+	}
+	return s
+}
+
+func show(seq []Cmd) string {
+	var parts []string
+	for _, c := range seq {
+		parts = append(parts, fmt.Sprintf("%c%d", c.op, c.v))
+	}
+	return strings.Join(parts, " ")
+}
+
+func main() {
+	rnd := rand.New(rand.NewPCG(11, 0))
+	for n := 1; n <= 1000; n++ {
+		s := make([]Cmd, 2+rnd.IntN(7))
+		for i := range s {
+			s[i] = Cmd{"ACR"[rnd.IntN(3)], 1 + rnd.IntN(200)}
+		}
+		if !fails(s) {
+			continue
+		}
+		fmt.Printf("failed on %d: %s\n", n, show(s))
+		fmt.Println("shrunk:", show(shrink(s)))
+		return
+	}
+}
+```
+
+```output
+failed on 2: A15 A147 R122 R198
+shrunk: A1 R1
+```
+
+```notes
+26 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
+43 = "Candidates: the sequence without one command, or with one amount halved."
 ```
 
 ```panel

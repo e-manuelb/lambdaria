@@ -54,6 +54,11 @@ lang = "java"
 command = "java Plano.java"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "plano.ts"
+command = "node plano.ts"
+
+[[chapters.files.variants]]
 track = "python"
 name = "plano.py"
 command = "python3 plano.py"

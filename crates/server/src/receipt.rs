@@ -16,7 +16,7 @@
 //! `Debug`, log line, error or message carries it.
 
 use std::fmt;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, KeyInit, Mac};
 use lambdaria_shared::content::MasterId;
@@ -27,6 +27,7 @@ use sha2::Sha256;
 use sqlx::{PgConnection, PgPool};
 use tokio::sync::OnceCell;
 
+use crate::db;
 use crate::study::{self, Finished};
 
 /// The oldest receipt that still counts: 30 days (the plan's choice 11).
@@ -83,10 +84,10 @@ impl KeySource for ReceiptKey {
 }
 
 impl ReceiptKey {
-    /// The receipts key from `pool`, made now if there is none yet.
+    /// The receipts key from `pool`, made now if there is none yet. It has
+    /// the time limit of [`db::limited`].
     pub async fn load_or_create(pool: &PgPool) -> Result<ReceiptKey, KeyError> {
-        let mut conn = pool.acquire().await?;
-        load_or_create_key(&mut conn, KEY_NAME)
+        db::limited(pool, async |tx| load_or_create_key(tx, KEY_NAME).await)
             .await
             .map(ReceiptKey)
     }
@@ -171,6 +172,10 @@ impl fmt::Display for KeyError {
 
 impl std::error::Error for KeyError {}
 
+/// How long [`KeyStore::get`] waits for the loads of others and still starts
+/// one of its own.
+const LOAD_PATIENCE: Duration = Duration::from_secs(1);
+
 /// The receipts key, loaded once and then kept in memory: shared by every
 /// connection and the claim route through the app's state.
 #[derive(Debug, Default)]
@@ -191,13 +196,24 @@ impl KeyStore {
     /// The key, loading (or making) it the first time. `None` without a
     /// database, or when loading failed (logged; the next call tries
     /// again).
+    ///
+    /// Calls that come during a load wait for it. When it fails, the cell
+    /// lets the next of them load, one at a time, so without a limit the last
+    /// of many would wait for all those loads. Whoever has waited longer than
+    /// [`LOAD_PATIENCE`] fails instead. So a call ends after that and one
+    /// load of 11 seconds at most ([`db::limited`]).
     pub async fn get(&self) -> Option<&ReceiptKey> {
         let pool = self.pool.as_ref()?;
-        match self
-            .key
-            .get_or_try_init(|| ReceiptKey::load_or_create(pool))
-            .await
-        {
+        let asked = Instant::now();
+        // Book ch. 13 (closures): it runs only if the key is still missing
+        // when this call's turn comes, and borrows `asked` from outside.
+        let load = async || {
+            if asked.elapsed() > LOAD_PATIENCE {
+                return Err(KeyError::TimedOut);
+            }
+            ReceiptKey::load_or_create(pool).await
+        };
+        match self.key.get_or_try_init(load).await {
             Ok(key) => Some(key),
             Err(error) => {
                 tracing::error!("{error}");

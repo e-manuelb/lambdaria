@@ -247,6 +247,39 @@ reviews on days 3 and 10
 12 = "One review at 3 days and another at 10."
 ```
 
+```typescript name=plan.ts
+const MIN_NEW = 40; // estimate
+const MIN_REVIEW = 15; // estimate
+
+function plan(name: string, problems: number, weeks: number): void {
+  const fresh = Math.ceil(problems / weeks); // per week
+  const reviews = fresh * 2; // 3 and 10 days
+  const minutes = fresh * MIN_NEW + reviews * MIN_REVIEW;
+  console.log(
+    `${name.padEnd(9)} ${fresh} new + ${reviews} rev` +
+    ` = ${(minutes / 60).toFixed(1)} h/week`);
+}
+
+// weeks of new problems (+1 of review)
+plan("core", 78, 9);
+plan("full", 122, 14);
+plan("light", 78, 14);
+const day = 0; // solved today
+console.log(`reviews on days ${day + 3} and ${day + 10}`);
+```
+
+```output
+core      9 new + 18 rev = 10.5 h/week
+full      9 new + 18 rev = 10.5 h/week
+light     6 new + 12 rev = 7.0 h/week
+reviews on days 3 and 10
+```
+
+```notes
+5 = "`Math.ceil` rounds up: 78 in 9 weeks gives 9 per week, not 8."
+6 = "One review at 3 days and another at 10."
+```
+
 ## incidente-semana.log
 
 {{quiz:c3-incident-1}}

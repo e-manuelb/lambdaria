@@ -14,8 +14,8 @@ use lambdaria_shared::protocol::{
 };
 use sqlx::PgPool;
 use tokio::net::{TcpListener, TcpStream};
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 pub const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
@@ -135,8 +135,8 @@ impl Drop for PausedClock {
 /// It gives up after 60 real seconds, so a stuck test fails instead of
 /// hanging. The limit must be far above what a slow machine needs: once it
 /// passes, Tokio jumps to the next timeout while the database is still
-/// answering, and the server, told "pool timed out", lets the account in as
-/// a guest.
+/// answering, and the server, told "pool timed out", refuses the account's
+/// connection.
 pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     let (release, held) = std::sync::mpsc::channel::<()>();
     tokio::task::spawn_blocking(move || {
@@ -162,6 +162,15 @@ pub struct Player {
 /// Opens the WebSocket with the cookie (a guest without one), asking for
 /// `lang`, and reads nothing yet.
 pub async fn connect(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Client {
+    try_connect(addr, cookie, lang).await.unwrap()
+}
+
+/// [`connect`], for a server that may refuse the upgrade.
+pub async fn try_connect(
+    addr: SocketAddr,
+    cookie: Option<&str>,
+    lang: Lang,
+) -> Result<Client, tungstenite::Error> {
     let mut request = format!("ws://{addr}/ws?lang={}", lang.tag())
         .into_client_request()
         .unwrap();
@@ -170,8 +179,8 @@ pub async fn connect(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Clie
     if let Some(cookie) = cookie {
         headers.insert(header::COOKIE, cookie.parse().unwrap());
     }
-    let (client, _): (Client, _) = connect_async(request).await.unwrap();
-    client
+    let (client, _) = connect_async(request).await?;
+    Ok(client)
 }
 
 /// Connects with the cookie (a guest without one), asking for `lang`.

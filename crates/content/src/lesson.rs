@@ -286,8 +286,9 @@ pub struct FrontMatter {
     pub techniques: BTreeMap<String, TechniqueText>,
     /// `[track_titles]`: the master's title for a track, such as
     /// `rust = "..."`, for a core master whose required chapters are all
-    /// language-bound (ADR 035). Its use by content waits on the owner (C1
-    /// plan, open question 2).
+    /// language-bound, or whose chapter 1 is neutral and the other required
+    /// ones are bound to one language (ADR 035). The views do not carry it
+    /// yet.
     #[serde(default)]
     pub track_titles: BTreeMap<Track, String>,
     /// `[[further_reading]]`: books to read after the lesson, shown at its

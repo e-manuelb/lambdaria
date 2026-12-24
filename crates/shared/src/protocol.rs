@@ -49,8 +49,8 @@ pub use crate::world::{Barred, Place};
 /// [`RoomKind::Island`] and [`RoomKind::Arena`], an optional `place` in
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
 /// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
-/// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`] and
-/// [`ChatRefusal::Muted`].
+/// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`],
+/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`].
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -1252,6 +1252,12 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"muted","until":9}}}"#,
         );
+        pinned(
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::NotSent,
+            },
+            r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"not_sent"}}}"#,
+        );
         // A server from before M3 Task 13 sends no `needs_lesson`.
         assert_eq!(
             decode::<ServerMsg>(
@@ -1313,9 +1319,10 @@ mod tests {
 
     /// What a tab opened before M9 Task 5 makes of a mute: neither frame
     /// decodes, so it drops both. Its field stays open and its messages are
-    /// refused without a text, until the page is reloaded.
+    /// refused without a text, until the page is reloaded. A message that
+    /// could not be stored is the same: no text, as before M9.
     #[test]
-    fn old_client_drops_the_new_variant() {
+    fn old_client_drops_the_new_variants() {
         #[derive(Debug, PartialEq, Deserialize)]
         #[serde(tag = "kind", rename_all = "snake_case")]
         enum OldChatAccess {
@@ -1337,8 +1344,13 @@ mod tests {
         // error, which the client answers by ignoring the frame.
         let access = serde_json::to_string(&ChatAccess::Muted { until: 9 }).unwrap();
         assert!(serde_json::from_str::<OldChatAccess>(&access).is_err());
-        let refusal = serde_json::to_string(&ChatRefusal::Muted { until: 9 }).unwrap();
-        assert!(serde_json::from_str::<OldChatRefusal>(&refusal).is_err());
+        for refusal in [ChatRefusal::Muted { until: 9 }, ChatRefusal::NotSent] {
+            let wire = serde_json::to_string(&refusal).unwrap();
+            assert!(
+                serde_json::from_str::<OldChatRefusal>(&wire).is_err(),
+                "{wire}"
+            );
+        }
         // The frames it already knew are unchanged.
         for (new, old) in [
             (ChatAccess::Open, OldChatAccess::Open),

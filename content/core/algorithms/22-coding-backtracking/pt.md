@@ -129,6 +129,39 @@ n=4: 16 = 2^4
 10 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
 ```
 
+```typescript name=subconjuntos.ts
+function subconjuntos(nums: number[]): number[][] {
+  const saida: number[][] = [];
+  const caminho: number[] = [];
+  function andar(inicio: number): void {
+    saida.push([...caminho]); // copia
+    for (let i = inicio; i < nums.length; i++) {
+      caminho.push(nums[i]); // escolhe
+      andar(i + 1);          // explora
+      caminho.pop();         // desfaz
+    }
+  }
+  andar(0);
+  return saida;
+}
+
+console.log(JSON.stringify(subconjuntos([1, 2, 3])));
+console.log(`n=4: ${subconjuntos([1, 2, 3, 4]).length} = 2^4`);
+```
+
+```output
+[[],[1],[1,2],[1,2,3],[1,3],[2],[2,3],[3]]
+n=4: 16 = 2^4
+```
+
+```notes
+1 = "As anotações de tipo servem ao verificador de tipos: o Node as apaga antes de rodar."
+5 = "Cópia: o caminho continua mudando, e guardar o próprio array deixaria todos iguais."
+7 = "Escolha: o elemento entra no caminho."
+8 = "Explora: i + 1 só olha para a frente."
+9 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
+```
+
 ```go name=subconjuntos.go
 package main
 
@@ -333,6 +366,53 @@ chamadas: 17 com break, 47 sem
 20 = "repetir: i mantém o candidato. Sem repetir: i + 1, cada um entra uma vez."
 ```
 
+```typescript name=combinacoes.ts
+function somaCombinacoes(nums: number[], alvo: number,
+  repetir: boolean, podar = true) {
+  const a = nums.toSorted((x, y) => x - y);
+  const saida: number[][] = [];
+  const caminho: number[] = [];
+  let chamadas = 0;
+  function andar(inicio: number, resto: number): void {
+    chamadas++;
+    if (resto < 0) return;
+    if (resto === 0) {
+      saida.push([...caminho]);
+      return;
+    }
+    for (let i = inicio; i < a.length; i++) {
+      if (podar && a[i] > resto) break;
+      if (!repetir && i > inicio && a[i] === a[i - 1]) continue;
+      caminho.push(a[i]);
+      andar(repetir ? i : i + 1, resto - a[i]);
+      caminho.pop();
+    }
+  }
+  andar(0, alvo);
+  return { saida, chamadas };
+}
+
+console.log(JSON.stringify(somaCombinacoes([2, 3, 6, 7], 7, true).saida));
+const c = [10, 1, 2, 7, 6, 1, 5];
+const comBreak = somaCombinacoes(c, 8, false);
+console.log(JSON.stringify(comBreak.saida));
+const sem = somaCombinacoes(c, 8, false, false);
+console.log(`chamadas: ${comBreak.chamadas} com break, ${sem.chamadas} sem`);
+```
+
+```output
+[[2,2,3],[7]]
+[[1,1,6],[1,2,5],[1,7],[2,6]]
+chamadas: 17 com break, 47 sem
+```
+
+```notes
+3 = "`toSorted` devolve um array novo: a entrada de quem chamou fica como estava."
+15 = "Ordenado: o resto é ainda maior."
+16 = "Só pula iguais no mesmo nível: i > inicio."
+18 = "repetir: i mantém o candidato. Sem repetir: i + 1, cada um entra uma vez."
+```
+
 ```go name=combinacoes.go
 package main
 
@@ -504,6 +584,47 @@ n=8: 92 soluções, 2057 nós
 8 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
 11 = "Poda: casa atacada nem desce."
 13 = "Desfazer de graça: `|` cria um int novo, e este nível mantém os seus valores."
+```
+
+```typescript name=rainhas.ts
+// devolve [solucoes, nos visitados]
+function colocar(n: number, linha: number, cols: number,
+  d1: number, d2: number): [number, number] {
+  if (linha === n) return [1, 1];
+  let total = 0;
+  let nos = 1;
+  for (let c = 0; c < n; c++) {
+    const col = 1 << c;
+    const dg1 = 1 << (linha + c);
+    const dg2 = 1 << (linha - c + n - 1);
+    if ((cols & col) | (d1 & dg1) | (d2 & dg2)) continue;
+    const [achadas, vistos] = colocar(n, linha + 1,
+      cols | col, d1 | dg1, d2 | dg2);
+    total += achadas;
+    nos += vistos;
+  }
+  return [total, nos];
+}
+
+for (let n = 4; n <= 8; n++) {
+  const [solucoes, nos] = colocar(n, 0, 0, 0, 0);
+  console.log(`n=${n}: ${solucoes} solucoes, ${nos} nos`);
+}
+```
+
+```output
+n=4: 2 solucoes, 17 nos
+n=5: 10 solucoes, 54 nos
+n=6: 4 solucoes, 153 nos
+n=7: 40 solucoes, 552 nos
+n=8: 92 solucoes, 2057 nos
+```
+
+```notes
+2 = "O estado viaja nos parâmetros: só números, sem tabuleiro."
+9 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
+11 = "Poda: casa atacada, nem desce."
+13 = "Desfazer sai de graça: `|` produz um número novo, e este nível mantém os seus valores."
 ```
 
 ```go name=rainhas.go
@@ -683,6 +804,45 @@ ABCB=False
 24 = "Uma `str` não pode ser alterada: cada linha vira uma lista de letras."
 ```
 
+```typescript name=palavra-na-grade.ts
+function existe(grade: string[][], palavra: string): boolean {
+  const linhas = grade.length;
+  const colunas = grade[0].length;
+
+  function dfs(l: number, c: number, k: number): boolean {
+    if (k === palavra.length) return true;
+    if (l < 0 || c < 0 || l >= linhas || c >= colunas) return false;
+    if (grade[l][c] !== palavra[k]) return false;
+    const letra = grade[l][c];
+    grade[l][c] = "#";
+    const achou = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .some(([dl, dc]) => dfs(l + dl, c + dc, k + 1));
+    grade[l][c] = letra;
+    return achou;
+  }
+
+  return grade.some((linha, l) => linha.some((_, c) => dfs(l, c, 0)));
+}
+
+const grade = ["ABCE", "SFCS", "ADEE"].map((linha) => [...linha]);
+for (const p of ["ABCCED", "SEE", "ABCB"]) {
+  console.log(`${p}=${existe(grade, p)}`);
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+10 = "Marca: a casa está no caminho. A grade fica alterada durante a busca e é restaurada na volta."
+12 = "`some` para no primeiro vizinho que devolve true."
+13 = "Sem desmarcar, uma casa usada num ramo que falhou ficaria proibida nos seguintes."
+20 = "Uma string não pode ser alterada: cada linha é espalhada num array de letras."
+```
+
 ```go name=palavra_na_grade.go
 package main
 
@@ -840,6 +1000,40 @@ print(totais_fora(c, 7))
 ```notes
 3 = "Candidatos por fora: cada multiconjunto uma vez."
 11 = "Totais por fora: a ordem passa a contar, e {2, 2, 3} vale 3."
+```
+
+```typescript name=contar.ts
+function candidatosFora(cand: number[], alvo: number): number {
+  const formas = new Array<number>(alvo + 1).fill(0);
+  formas[0] = 1;
+  for (const x of cand) {
+    for (let t = x; t <= alvo; t++) formas[t] += formas[t - x];
+  }
+  return formas[alvo];
+}
+
+function totaisFora(cand: number[], alvo: number): number {
+  const formas = new Array<number>(alvo + 1).fill(0);
+  formas[0] = 1;
+  for (let t = 1; t <= alvo; t++) {
+    for (const x of cand) if (x <= t) formas[t] += formas[t - x];
+  }
+  return formas[alvo];
+}
+
+const c = [2, 3, 6, 7];
+console.log(candidatosFora(c, 7));
+console.log(totaisFora(c, 7));
+```
+
+```output
+2
+4
+```
+
+```notes
+4 = "Candidatos por fora: cada multiconjunto uma vez."
+14 = "Totais por fora: a ordem passa a contar, e {2, 2, 3} vale 3."
 ```
 
 ```go name=contar.go

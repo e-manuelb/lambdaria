@@ -33,6 +33,11 @@ name = "sinal.py"
 command = "python3 sinal.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "sinal.ts"
+command = "node sinal.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "sinal.go"
 command = "go run sinal.go"
@@ -61,6 +66,11 @@ command = "java Bits.java"
 track = "python"
 name = "bits.py"
 command = "python3 bits.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "bits.ts"
+command = "node bits.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -122,6 +132,32 @@ lang = "log"
 slot = "c3-incident-2"
 
 [[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "fronteira.ts"
+role = "example"
+lang = "typescript"
+command = "node fronteira.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-carrinho.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -161,6 +197,11 @@ command = "java Variacoes.java"
 track = "python"
 name = "variacoes.py"
 command = "python3 variacoes.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "variacoes.ts"
+command = "node variacoes.ts"
 
 [[chapters.files.variants]]
 track = "go"

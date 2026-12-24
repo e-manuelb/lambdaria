@@ -31,6 +31,11 @@ track = "python"
 name = "propriedade.py"
 command = "python3 propriedade.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "propriedade.go"
+command = "go run propriedade.go"
+
 [[chapters.files]]
 name = "incidente-jqwik.log"
 role = "incident"
@@ -76,6 +81,11 @@ track = "python"
 name = "mutacao.py"
 command = "python3 mutacao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "mutacao.go"
+command = "go run mutacao.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -115,6 +125,11 @@ command = "java Sequencias.java"
 track = "python"
 name = "sequencias.py"
 command = "python3 sequencias.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "sequencias.go"
+command = "go run sequencias.go"
 
 [[chapters.files]]
 name = "incidente-semente.log"

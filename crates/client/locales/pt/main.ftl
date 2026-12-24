@@ -131,6 +131,7 @@ chat-guest-locked = Entre com GitHub para conversar. Como convidado, você só l
 chat-guest-sign-in = Entrar
 chat-slow-down = Devagar! Espere { $seconds } s para mandar outra.
 chat-invalid = A mensagem precisa ter de 1 a { $max } caracteres.
+chat-not-sent = Sua mensagem não foi enviada. Tente de novo.
 # A new account's wait (M4.6 Task 6). `$time` is the player's own clock,
 # 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
 # clock), with `$date` as in `legal-date`.
