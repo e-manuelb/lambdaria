@@ -24,6 +24,11 @@ role = "example"
 lang = "java"
 command = "java Canais.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "canais.py"
+command = "python3 canais.py"
+
 [[chapters.files]]
 name = "incidente-decisao.txt"
 role = "incident"
@@ -51,6 +56,27 @@ role = "trap"
 lang = "java"
 slot = "c2-trap-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "retomar.py"
+role = "example"
+lang = "python"
+command = "python3 retomar.py"
+deps = ["fastapi"]
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-2"
+
 [[chapters]]
 index = 3
 
@@ -70,6 +96,11 @@ name = "Fanout.java"
 role = "example"
 lang = "java"
 command = "java Fanout.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fanout.py"
+command = "python3 fanout.py"
 
 [[chapters]]
 index = 4

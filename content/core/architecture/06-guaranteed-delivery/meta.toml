@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Reentrega.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "reentrega.py"
+command = "python3 reentrega.py"
+
 [[chapters.files]]
 name = "incidente-rebalance.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "ConsumidorIdempotente.java"
 role = "example"
 lang = "java"
 command = "java ConsumidorIdempotente.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "consumidor_idempotente.py"
+command = "python3 consumidor_idempotente.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -65,6 +75,11 @@ role = "example"
 lang = "java"
 command = "java OutboxRelay.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "relay_outbox.py"
+command = "python3 relay_outbox.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +99,11 @@ name = "Fronteira.java"
 role = "example"
 lang = "java"
 command = "java Fronteira.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fronteira.py"
+command = "python3 fronteira.py"
 
 [[chapters.files]]
 name = "incidente-email.txt"

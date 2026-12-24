@@ -115,6 +115,60 @@ session u-42: A v2
 24 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
 ```
 
+```python name=replica_session.py
+from itertools import cycle
+from typing import NamedTuple
+from zlib import crc32
+
+
+class Replica(NamedTuple):
+    name: str
+    version: int
+
+
+# the primary already has v2 of the address
+REPLICAS = [Replica("A", 2),  # up to date
+            Replica("B", 1)]  # behind
+
+# load balancer: each read goes to one replica
+round_robin = cycle(REPLICAS)
+
+
+# pinned session: same user, same replica
+def of_session(user_id: str) -> Replica:
+    return REPLICAS[crc32(user_id.encode()) % len(REPLICAS)]
+
+
+seen = 0
+
+
+def read(how: str, r: Replica) -> None:
+    global seen
+    warning = "  <- went back in time" if r.version < seen else ""
+    seen = r.version
+    print(f"{how}: {r.name} v{r.version}{warning}")
+
+
+read("round-robin", next(round_robin))
+read("round-robin", next(round_robin))
+seen = 0
+for _ in range(2):
+    read("session u-42", of_session("u-42"))
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- went back in time
+session u-42: A v2
+session u-42: A v2
+```
+
+```notes
+16 = "The balancer ignores the user: the 2nd refresh lands on the lagging replica."
+21 = "Pinned to B: stale, but never going back. crc32 matches across processes."
+30 = "Or keep the last version seen and read only up-to-date replicas, as the Library did with the **WAL** (Write-Ahead Log)."
+```
+
 ## incidente-refresh.log
 
 {{quiz:c1-incident-1}}
@@ -227,6 +281,67 @@ W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
 65 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
 ```
 
+```python name=quorum_replicas.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Replica:
+    up: bool = True
+    version: int = 1
+    value: str = "shipping=R$ 20"
+
+
+# writes in order until W replicas acknowledge
+def write(replicas: list[Replica], w: int) -> bool:
+    acks = 0
+    for r in (r for r in replicas if r.up):
+        if acks == w:
+            break
+        r.version, r.value = 2, "shipping=R$ 25"
+        acks += 1
+    return acks == w
+
+
+# worst case: starts with the lagging ones, at the end
+def read(replicas: list[Replica], r: int) -> Replica:
+    answers = [x for x in reversed(replicas) if x.up][:r]
+    return max(answers, key=lambda x: x.version)
+
+
+def scenario(w: int, r: int, r3_up: bool = True) -> None:
+    replicas = [Replica(), Replica(), Replica(up=r3_up)]
+    refused = "" if write(replicas, w) else "write REFUSED, "
+    got = read(replicas, r)
+    sign = " > " if r + w > 3 else " <= "
+    age = " new" if got.version == 2 else " OLD"
+    print(f"W={w} R={r} (R+W{sign}N): {refused}{got.value}{age}")
+
+
+print("N=3, writes v2, reads:")
+for w, r in [(1, 1), (2, 1), (2, 2), (1, 3)]:
+    scenario(w, r)
+print("r3 down:")
+scenario(2, 2, r3_up=False)
+scenario(3, 1, r3_up=False)
+```
+
+```output
+N=3, writes v2, reads:
+W=1 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=1 R=3 (R+W > N): shipping=R$ 25 new
+r3 down:
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
+```
+
+```notes
+24 = "The read starts with the lagging replicas: it is the worst case. With R + W > N, it still reaches one that has v2."
+30 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
+```
+
 ## VectorClock.java
 
 ```java
@@ -300,6 +415,60 @@ b and c: b before c
 ```notes
 4 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
 50 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
+```
+
+```python name=vector_clock.py
+# one counter per replica, in a tuple
+Clock = tuple[int, ...]
+
+
+def tick(clock: Clock, i: int) -> Clock:
+    return tuple(c + (k == i) for k, c in enumerate(clock))
+
+
+def merge(a: Clock, b: Clock, i: int) -> Clock:
+    return tick(tuple(map(max, a, b)), i)
+
+
+# no position greater and one smaller
+def is_before(a: Clock, b: Clock) -> bool:
+    return a != b and all(x <= y for x, y in zip(a, b))
+
+
+def show(na: str, a: Clock, nb: str, b: Clock) -> None:
+    result = "CONCURRENT: conflict"
+    if is_before(a, b):
+        result = f"{na} before {nb}"
+    elif is_before(b, a):
+        result = f"{nb} before {na}"
+    print(f"{na} and {nb}: {result}")
+
+
+base = tick((0, 0), 0)  # replica 0 writes "1 T-shirt"
+r1 = merge(base, (0, 0), 1)  # replica 1 receives that write
+a = tick(base, 0)  # 0: adds a cap
+b = tick(r1, 1)    # 1: removes the T-shirt
+print(f"a (cap)      = {a}")
+print(f"b (T-shirt)  = {b}")
+show("a", a, "b", b)
+c = merge(a, b, 0)  # merges both
+print(f"c (merge)    = {c}")
+show("a", a, "c", c)
+show("b", b, "c", c)
+```
+
+```output
+a (cap)      = (2, 0)
+b (T-shirt)  = (1, 2)
+a and b: CONCURRENT: conflict
+c (merge)    = (3, 2)
+a and c: a before c
+b and c: b before c
+```
+
+```notes
+6 = "A tuple never changes: each step builds a new clock. The Lamport clock is a single counter and can't find concurrency."
+33 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
 ```
 
 ```panel
@@ -422,6 +591,75 @@ n1 sees term 3: becomes follower
 50 = "No arguing: updates the term and becomes a follower."
 ```
 
+```python name=voting.py
+from typing import NamedTuple
+
+
+def majority(n: int) -> int:
+    return n // 2 + 1
+
+
+# end of the log: term and index of the last
+class Node(NamedTuple):
+    id: str
+    term: int
+    index: int
+
+
+# n1, the leader, went down. Entry 3 is in
+# n0, n1 and n2: majority, so committed.
+ALIVE = [Node("n0", 1, 3), Node("n2", 1, 3),
+         Node("n3", 1, 2), Node("n4", 1, 2)]
+
+
+# election rule: is the candidate's log at
+# least as up to date as mine?
+def up_to_date(cand: Node, me: Node) -> bool:
+    return (cand.term, cand.index) >= (me.term, me.index)
+
+
+def election(cand: Node, term: int) -> None:
+    votes = 1  # votes for itself
+    for me in ALIVE:
+        if me == cand:
+            continue
+        if up_to_date(cand, me):
+            votes += 1
+        else:
+            print(f"  {me.id} denies: {cand.id}'s log is behind")
+    result = "LEADER" if votes >= majority(5) else "loses"
+    print(f"term {term}: {cand.id} has {votes} of 5 -> {result}")
+
+
+for n in range(3, 6):
+    print(f"N={n}: majority {majority(n)},"
+          f" tolerates {n - majority(n)} failure(s)")
+election(ALIVE[3], 2)  # n4, without entry 3
+election(ALIVE[0], 3)  # n0, up to date
+
+# n1 comes back thinking it leads term 1
+mine, from_message = 1, 3
+if from_message > mine:
+    print(f"n1 sees term {from_message}: becomes follower")
+```
+
+```output
+N=3: majority 2, tolerates 1 failure(s)
+N=4: majority 3, tolerates 1 failure(s)
+N=5: majority 3, tolerates 2 failure(s)
+  n0 denies: n4's log is behind
+  n2 denies: n4's log is behind
+term 2: n4 has 2 of 5 -> loses
+term 3: n0 has 4 of 5 -> LEADER
+n1 sees term 3: becomes follower
+```
+
+```notes
+24 = "Tuples compare item by item: the term decides, the index breaks the tie. In Raft, the vote is also one per term; omitted here."
+40 = "N=4 tolerates 1 failure, like N=3."
+48 = "Updates the term and follows."
+```
+
 ## incidente-zona.log
 
 {{quiz:c3-incident-1}}
@@ -515,6 +753,54 @@ REFUSED: A came with 33, already saw 34
 ```notes
 5 = "In real life, etcd grants it, and the key's revision serves as the token."
 16 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
+```
+
+```python name=fencing_token.py
+from itertools import count
+
+
+class LockService:
+    def __init__(self) -> None:
+        self._tokens = count(33)  # only grows
+
+    def grant(self, who: str) -> int:
+        token = next(self._tokens)
+        print(f"lock for {who}, token {token}")
+        return token
+
+
+# the fence lives in the resource, not in the lock
+class Storage:
+    highest_seen = 0
+
+    def write(self, who: str, token: int) -> None:
+        if token < self.highest_seen:
+            print(f"REFUSED: {who} came with {token},"
+                  f" already saw {self.highest_seen}")
+            return
+        self.highest_seen = token
+        print(f"{who} wrote the batch with {token}")
+
+
+lock, storage = LockService(), Storage()
+a = lock.grant("A")
+print("A pauses 41 s: the lock expires")
+b = lock.grant("B")
+storage.write("B", b)
+storage.write("A", a)  # A wakes up and tries
+```
+
+```output
+lock for A, token 33
+A pauses 41 s: the lock expires
+lock for B, token 34
+B wrote the batch with 34
+REFUSED: A came with 33, already saw 34
+```
+
+```notes
+6 = "In real life, etcd grants it, and the key's revision serves as the token."
+19 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
 ```
 
 # Going deeper: what the interviewer digs into

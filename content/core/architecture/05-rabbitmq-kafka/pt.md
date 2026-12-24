@@ -106,6 +106,43 @@ log nota ainda lê [p2, p3, p4]
 22 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
 ```
 
+```python name=fila_e_log.py
+from collections import deque
+from itertools import cycle
+
+mensagens = ["p1", "p2", "p3", "p4"]
+
+# fila: consumidores competem
+fila = deque(mensagens)
+consumidores = cycle(["cobranca", "nota"])
+while fila:
+    msg = fila.popleft()  # ack: apaga
+    print(f"fila {msg} -> {next(consumidores)}")
+print(f"fila depois: {list(fila)}")
+
+# log: ler não apaga; offset por grupo
+offsets = {"cobranca": 4, "nota": 1}
+offsets["antifraude"] = 0  # grupo novo
+for grupo, offset in sorted(offsets.items()):
+    print(f"log {grupo} ainda lê {mensagens[offset:]}")
+```
+
+```output
+fila p1 -> cobranca
+fila p2 -> nota
+fila p3 -> cobranca
+fila p4 -> nota
+fila depois: []
+log antifraude ainda lê ['p1', 'p2', 'p3', 'p4']
+log cobranca ainda lê []
+log nota ainda lê ['p2', 'p3', 'p4']
+```
+
+```notes
+10 = "Aqui o popleft entrega e dá ack de uma vez. No broker são dois passos."
+16 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
+```
+
 ```panel
 kind = "list"
 title = "Voltar no tempo de verdade"
@@ -205,6 +242,45 @@ estoque.baixo.mg -> descartada
 ```notes
 24 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
 34 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
+```
+
+```python name=topico.py
+# * = exatamente uma palavra; # = zero ou mais
+def casa(padrao: list[str], chave: list[str]) -> bool:
+    match padrao:
+        case []:
+            return not chave
+        case ["#", *resto]:
+            return any(casa(resto, chave[i:])
+                       for i in range(len(chave) + 1))
+        case [palavra, *resto]:
+            return (bool(chave) and palavra in ("*", chave[0])
+                    and casa(resto, chave[1:]))
+
+
+BINDINGS = {
+    "pedido.criado.*": "q.faturamento",
+    "*.*.sp": "q.sp",
+    "pagamento.#": "q.conciliacao",
+    "pedido.#": "q.auditoria",
+}
+
+for rk in ["pedido.criado.sp", "pedido.criado",
+           "estoque.baixo.mg"]:
+    filas = [fila for binding, fila in BINDINGS.items()
+             if casa(binding.split("."), rk.split("."))]
+    print(f"{rk} -> {filas or 'descartada'}")
+```
+
+```output
+pedido.criado.sp -> ['q.faturamento', 'q.sp', 'q.auditoria']
+pedido.criado -> ['q.auditoria']
+estoque.baixo.mg -> descartada
+```
+
+```notes
+7 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
+25 = "Nenhum binding casou: a exchange descarta, e o produtor não fica sabendo."
 ```
 
 ```panel
@@ -319,6 +395,53 @@ de 3 para 6 partições: 6 de 10 chaves mudaram
 42 = "Com 4 consumidores e 3 partições, o C4 recebe [] e fica ocioso no grupo."
 ```
 
+```python name=particoes.py
+from zlib import crc32
+
+
+def particao(chave: str, n: int) -> int:
+    return crc32(chave.encode()) % n
+
+
+# Range: P / C partições seguidas por
+# consumidor; os primeiros levam uma a mais
+def atribuir(particoes: int, consumidores: int):
+    base, sobra = divmod(particoes, consumidores)
+    saida, inicio = {}, 0
+    for i in range(consumidores):
+        tamanho = base + (i < sobra)
+        saida[f"C{i + 1}"] = list(range(inicio, inicio + tamanho))
+        inicio += tamanho
+    return saida
+
+
+for evento in ("criado", "pago", "enviado"):
+    print(f"pedido-1001 {evento} -> P{particao('pedido-1001', 3)}")
+
+chaves = [f"pedido-{i}" for i in range(1001, 1011)]
+mudaram = sum(particao(k, 3) != particao(k, 6) for k in chaves)
+print(f"de 3 para 6 partições: {mudaram} de 10 chaves mudaram")
+
+for c in range(1, 5):
+    print(f"{c} consumidor(es): {atribuir(3, c)}")
+```
+
+```output
+pedido-1001 criado -> P1
+pedido-1001 pago -> P1
+pedido-1001 enviado -> P1
+de 3 para 6 partições: 4 de 10 chaves mudaram
+1 consumidor(es): {'C1': [0, 1, 2]}
+2 consumidor(es): {'C1': [0, 1], 'C2': [2]}
+3 consumidor(es): {'C1': [0], 'C2': [1], 'C3': [2]}
+4 consumidor(es): {'C1': [0], 'C2': [1], 'C3': [2], 'C4': []}
+```
+
+```notes
+5 = "Não use o hash embutido: para str ele muda a cada execução. O aiokafka usa murmur2, como o Java; o confluent-kafka usa CRC32 por padrão."
+27 = "Com 4 consumidores e 3 partições, C4 recebe [] e fica ocioso no grupo."
+```
+
 ```panel
 kind = "text"
 track = "java"
@@ -327,6 +450,18 @@ caption = "`partitions` é o teto de paralelismo do grupo."
 lines = [
   "`kafka.send(\"pedidos\", \"pedido-\" + id, ev);`",
   "`TopicBuilder.name(\"pedidos\").partitions(6).replicas(3)`",
+]
+```
+
+```panel
+kind = "text"
+track = "python"
+title = "No Python"
+caption = "`num_partitions` é o teto de paralelismo do grupo."
+lines = [
+  "`NewTopic(\"pedidos\", num_partitions=6,`",
+  "`    replication_factor=3)`",
+  "O aiokafka recebe a chave e o valor como `bytes`, a menos que você configure um serializer.",
 ]
 ```
 
@@ -403,6 +538,34 @@ só timeout: 500 x 1000 ms = 500 s -> EXPULSO
 ```notes
 2 = "É o max.poll.interval.ms padrão: o tempo máximo entre dois poll()."
 17 = "O timeout sozinho não basta. Mas sem read timeout, um registro pode prender o loop para sempre."
+```
+
+```python name=lote.py
+LIMITE_S = 300  # 5 min
+
+
+def lote(nome: str, registros: int, ms_por_registro: int) -> None:
+    segundos = registros * ms_por_registro // 1000
+    veredito = "EXPULSO" if segundos > LIMITE_S else "ok"
+    print(f"{nome}: {registros} x {ms_por_registro} ms"
+          f" = {segundos} s -> {veredito}")
+
+
+lote("padrão", 500, 700)
+lote("lote menor", 50, 700)
+# timeout de leitura de 1 s: o pior caso
+lote("só timeout", 500, 1000)
+```
+
+```output
+padrão: 500 x 700 ms = 350 s -> EXPULSO
+lote menor: 50 x 700 ms = 35 s -> ok
+só timeout: 500 x 1000 ms = 500 s -> EXPULSO
+```
+
+```notes
+1 = "No aiokafka, max_poll_interval_ms: o limite entre dois getmany()."
+14 = "O timeout sozinho não basta."
 ```
 
 ## incidente-rebalance.log

@@ -114,6 +114,54 @@ SSE/WebSocket   100 ms  only the initial connection
 37 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
 ```
 
+```python name=channels.py
+EVENTS = [2300, 7100, 7400, 15800, 24000]  # ms
+TRIP = 100  # one trip over the network
+CLIENTS = 100_000
+
+
+def show(name: str, total: int, requests: int) -> None:
+    per_second = requests * CLIENTS // 30  # = N / interval
+    print(f"{name:<13} {total // len(EVENTS):5} ms"
+          f"  {requests} req  {per_second}/s")
+
+
+# short polling: asks every 5 s
+pending, total, requests = list(EVENTS), 0, 0
+for asked in range(0, 30_000, 5_000):
+    requests += 1
+    while pending and pending[0] <= asked + TRIP:
+        total += asked + 2 * TRIP - pending.pop(0)
+show("polling 5 s", total, requests)
+
+# long polling: holds until the event
+pending, total, requests, asked = list(EVENTS), 0, 0, 0
+while asked < 30_000:
+    requests += 1
+    answer = asked + TRIP + 20_000  # timeout
+    if pending:
+        answer = min(answer, max(asked + TRIP, pending[0]))
+    while pending and pending[0] <= answer:
+        total += answer + TRIP - pending.pop(0)
+    asked = answer + TRIP  # asks again right away
+show("long polling", total, requests)
+
+# SSE and WebSocket: connection already open
+print(f"SSE/WebSocket   {TRIP} ms  only the initial connection")
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  only the initial connection
+```
+
+```notes
+17 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
+26 = "One request per event or timeout, not per interval. With rare events, only the timeout one remains."
+7 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
+```
+
 ## incidente-decisao.txt
 
 {{quiz:c1-incident-1}}
@@ -220,6 +268,104 @@ data: delivered
 
 {{quiz:c2-trap-1}}
 
+# SSE in FastAPI: resuming where it stopped {track=python}
+
+- SSE is text: id, event and data blocks, separated by a blank line, in a response that never ends.
+- On reconnect, EventSource sends Last-Event-ID, and the server resends what came after it, if it kept a history.
+- In FastAPI the endpoint declares `response_class=EventSourceResponse` and yields a `ServerSentEvent` at each new event.
+- An idle `async def` connection holds no thread, but it holds a coroutine, a buffer and a file descriptor.
+
+## ideia.md
+
+```md
+# SSE in FastAPI
+- `EventSourceResponse` (from `fastapi.sse`) turns an **async generator** into `text/event-stream`: one `yield`, one event.
+- `ServerSentEvent(data=obj)` sends JSON; `raw_data` sends the string exactly as it is.
+- On reconnect, EventSource sends **Last-Event-ID**, which arrives as a `Header()` parameter.
+- Live events: one `asyncio.Queue` per connection, registered at the start and removed in a **`finally`**.
+- The client leaves: the generator is **cancelled** at the `await` where it waits.
+- Wait with `await`: a blocking call stops the **event loop**, and every connection with it.
+```
+
+```notes
+3 = "Without `raw_data`, the string goes out quoted: `data` is always serialized to JSON."
+7 = "Idle for 15 s, FastAPI sends a `: ping` comment on its own."
+```
+
+```panel
+kind = "text"
+title = "What goes over the wire"
+caption = "A line starting with `:` is a comment and works as a heartbeat. FastAPI writes `data` before `id`; the order of the fields does not matter."
+lines = [
+  "`data: out for delivery`",
+  "`id: 1`",
+  "(a blank line closes the event)",
+  "`: ping`",
+]
+```
+
+## resume.py
+
+```python
+from typing import Annotated
+
+from fastapi import FastAPI, Header
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+history: list[str] = ["out for delivery", "on your street"]
+
+
+# the server rereads from the log what came after
+@app.get("/events", response_class=EventSourceResponse)
+async def events(last_event_id: Annotated[int, Header()] = 0):
+    for n, status in enumerate(history, start=1):
+        if n > last_event_id:
+            yield ServerSentEvent(raw_data=status, id=str(n))
+
+
+client = TestClient(app)
+
+
+def connect(last: int) -> None:
+    print(f"> GET /events Last-Event-ID: {last}")
+    headers = {"Last-Event-ID": str(last)}
+    print(client.get("/events", headers=headers).text, end="")
+
+
+connect(0)
+# the connection drops; two events arrive
+history += ["arriving", "delivered"]
+# EventSource reconnects with the last id
+connect(2)
+```
+
+```output
+> GET /events Last-Event-ID: 0
+data: out for delivery
+id: 1
+
+data: on your street
+id: 2
+
+> GET /events Last-Event-ID: 2
+data: arriving
+id: 3
+
+data: delivered
+id: 4
+```
+
+```notes
+8 = "Without a stored history, there is nothing to reread: the server only sends the new."
+15 = "The id is the last one the client ALREADY has: strictly greater."
+```
+
+## armadilha.py
+
+{{quiz:c2-trap-2}}
+
 # The event reached the wrong instance
 
 - Emitters and WebSocket sessions live in the memory of one instance; the event may land on another.
@@ -302,6 +448,40 @@ with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
 
 ```notes
 10 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
+```
+
+```python name=fanout.py
+# connections in each instance's memory
+CONNECTIONS = {"A": ["Ana", "Davi"],
+               "B": ["Bruno", "Eva"],
+               "C": ["Carla"]}
+# instances subscribed to the channel
+CHANNEL = ["A", "B", "C"]
+
+
+def deliver_local(instance: str) -> list[str]:
+    return CONNECTIONS[instance]
+
+
+# the Kafka record landed on one instance only
+def receive(instance: str, channel_on: bool) -> None:
+    targets = CHANNEL if channel_on else [instance]
+    got = [name for i in targets for name in deliver_local(i)]
+    how = "with" if channel_on else "without"
+    print(f"{how} channel: {len(got)} of 5 received {got}")
+
+
+receive("A", channel_on=False)
+receive("A", channel_on=True)
+```
+
+```output
+without channel: 2 of 5 received ['Ana', 'Davi']
+with channel: 5 of 5 received ['Ana', 'Davi', 'Bruno', 'Eva', 'Carla']
+```
+
+```notes
+15 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
 ```
 
 # A long connection also needs operating

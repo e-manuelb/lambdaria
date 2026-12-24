@@ -102,6 +102,51 @@ cobranças com id: 1
 19 = "Valor final: a 2ª escrita não muda nada."
 ```
 
+```python name=reentrega.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Msg:
+    id: str
+    pedido: str
+
+
+# caiu antes do ack: a mesma mensagem
+# chega duas vezes (at-least-once)
+msg = Msg("msg-7f3a", "1001")
+entregas = [msg, msg]
+
+saldo = 500       # efeito como delta
+status = "NOVO"   # valor absoluto
+feitas: set[str] = set()
+cobrancas = 0     # com o id marcado
+
+for e in entregas:
+    saldo -= 120
+    status = "PAGO"
+    if e.id not in feitas:
+        feitas.add(e.id)
+        cobrancas += 1
+
+print(f"entregas: {len(entregas)}")
+print(f"saldo - 120: {saldo} (esperado 380)")
+print(f"status = PAGO: {status}")
+print(f"cobranças com id: {cobrancas}")
+```
+
+```output
+entregas: 2
+saldo - 120: 260 (esperado 380)
+status = PAGO: PAGO
+cobranças com id: 1
+```
+
+```notes
+21 = "Delta: cada entrega desconta de novo."
+22 = "Valor final: a 2ª escrita não muda nada."
+```
+
 ## incidente-rebalance.log
 
 {{quiz:c1-incident-1}}
@@ -221,6 +266,76 @@ public class ConsumidorIdempotente {
 17 = "Equivale a `INSERT ... ON CONFLICT DO NOTHING`: devolve false se o id já existe."
 23 = "Cobrança e marca entram juntas, ou nenhuma."
 24 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
+```
+
+```python name=consumidor_idempotente.py
+import sqlite3
+from collections import deque
+
+ESQUEMA = """
+CREATE TABLE processada (id TEXT PRIMARY KEY);
+CREATE TABLE cobranca (pedido INTEGER, centavos INTEGER);
+"""
+
+
+def consumir(db, fila, idempotente: bool, cai: bool) -> None:
+    msg_id, pedido = fila[0]  # fica na fila até o ack
+    with db:  # uma transação: COMMIT na saída
+        nova = not idempotente or db.execute(
+            "INSERT INTO processada VALUES (?)"
+            " ON CONFLICT DO NOTHING", (msg_id,)).rowcount == 1
+        if nova:
+            db.execute("INSERT INTO cobranca VALUES (?, 12000)",
+                       (pedido,))
+        else:
+            print(f"  {msg_id} já processada: só dá o ack")
+    if cai:
+        print("  caiu antes do ack")
+        return
+    fila.popleft()  # ack
+
+
+def cenario(titulo: str, idempotente: bool) -> None:
+    print(titulo)
+    db = sqlite3.connect(":memory:")
+    db.executescript(ESQUEMA)
+    fila = deque([("msg-7f3a", 1001)])
+    consumir(db, fila, idempotente, cai=True)
+    consumir(db, fila, idempotente, cai=False)  # volta
+    [(total,)] = db.execute("SELECT count(*) FROM cobranca")
+    print(f"  cobranças: {total}")
+
+
+cenario("1. ack depois, sem idempotência:", False)
+cenario("2. ack depois, idempotente:", True)
+```
+
+```output
+1. ack depois, sem idempotência:
+  caiu antes do ack
+  cobranças: 2
+2. ack depois, idempotente:
+  caiu antes do ack
+  msg-7f3a já processada: só dá o ack
+  cobranças: 1
+```
+
+```notes
+15 = "O sqlite3 aceita a mesma cláusula ON CONFLICT: o rowcount é 0 quando o id já existe."
+12 = "A cobrança e a marca entram juntas, ou nenhuma. Sair do bloco faz commit; uma exceção faz rollback."
+21 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
+```
+
+```panel
+kind = "list"
+track = "python"
+title = "Com SQLAlchemy e aiokafka"
+items = [
+  "`with session.begin():` segura a marca e a cobrança: as duas fazem commit juntas.",
+  "`insert(...).on_conflict_do_nothing()`, de `sqlalchemy.dialects.postgresql`.",
+  "`rowcount` 0 quer dizer que já estava lá: pule a cobrança.",
+  "Com `enable_auto_commit=False`, chame `await consumer.commit()` só depois do bloco.",
+]
 ```
 
 ## armadilha.java
@@ -348,6 +463,72 @@ public class OutboxRelay {
 29 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
 ```
 
+```python name=relay_outbox.py
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.executescript("""
+CREATE TABLE pedidos (id INTEGER PRIMARY KEY);
+CREATE TABLE outbox (ev TEXT, publicado INTEGER DEFAULT 0);
+""")
+topico: list[str] = []
+
+
+def escrita_dupla(pedido: int, broker_no_ar: bool) -> None:
+    with db:  # COMMIT só do pedido
+        db.execute("INSERT INTO pedidos VALUES (?)", (pedido,))
+    if not broker_no_ar:
+        raise ConnectionError("broker fora")
+    topico.append("ev-00")  # send
+
+
+def criar_com_outbox(pedido: int, ev: str) -> None:
+    with db:  # pedido e evento: tudo ou nada
+        db.execute("INSERT INTO pedidos VALUES (?)", (pedido,))
+        db.execute("INSERT INTO outbox (ev) VALUES (?)", (ev,))
+
+
+# lê por estado, publica e só então marca
+def relay(cai_antes_de_marcar: bool) -> None:
+    pendentes = db.execute("SELECT rowid, ev FROM outbox"
+                           " WHERE publicado = 0").fetchall()
+    for linha, ev in pendentes:
+        topico.append(ev)  # send + ack
+        if cai_antes_de_marcar:
+            return
+        with db:
+            db.execute("UPDATE outbox SET publicado = 1"
+                       " WHERE rowid = ?", (linha,))
+
+
+try:
+    escrita_dupla(1001, broker_no_ar=False)
+except ConnectionError:
+    pass
+pedidos = [i for (i,) in db.execute("SELECT id FROM pedidos")]
+print(f"1. dual write: banco {pedidos} | tópico {topico}")
+print("   → pedido existe, evento perdido")
+
+criar_com_outbox(1002, "ev-02")
+relay(cai_antes_de_marcar=True)
+relay(cai_antes_de_marcar=False)  # ainda pendente
+print(f"2. outbox: tópico {topico}")
+print(f"   → consumidor aplicou {len(set(topico))} vez")
+```
+
+```output
+1. dual write: banco [1001] | tópico []
+   → pedido existe, evento perdido
+2. outbox: tópico ['ev-02', 'ev-02']
+   → consumidor aplicou 1 vez
+```
+
+```notes
+20 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
+28 = "Por estado, não por cursor de id: o COMMIT não sai na ordem do id, e o cursor pularia a linha atrasada."
+31 = "Caiu aqui: a linha continua pendente e sai de novo na próxima rodada."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -429,6 +610,42 @@ banco: [cobrança 1001, cobrança 1001] → repetiu
 
 ```notes
 13 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
+```
+
+```python name=fronteira.py
+topico_b: list[str] = []
+banco: list[str] = []
+offset_a = 0
+
+
+# lê de A, cobra no banco, grava em B
+def ciclo(msg: str, cai: bool) -> None:
+    global offset_a
+    # transação do Kafka: B e o offset de A
+    tx = [f"nota-{msg}"]
+    banco.append(f"cobrança {msg}")  # fora dela
+    if cai:
+        print("caiu antes do commit")
+        return  # a transação aborta
+    topico_b.extend(tx)  # commit: os dois
+    offset_a += 1        # juntos ou nenhum
+
+
+topico_a = ["1001"]
+ciclo(topico_a[offset_a], cai=True)
+ciclo(topico_a[offset_a], cai=False)  # volta
+print(f"tópico B: {topico_b} → uma vez")
+print(f"banco: {banco} → repetido")
+```
+
+```output
+caiu antes do commit
+tópico B: ['nota-1001'] → uma vez
+banco: ['cobrança 1001', 'cobrança 1001'] → repetido
+```
+
+```notes
+11 = "`async with produtor.transaction()` não cobre o banco: se abortar, a cobrança fica."
 ```
 
 ## incidente-email.txt
