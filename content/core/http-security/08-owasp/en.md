@@ -133,6 +133,77 @@ status = PAID' OR '1'='1
 28 = "The statement is fixed, the value travels separately."
 ```
 
+```go name=injection.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Order struct {
+	id            int
+	owner, status string
+}
+
+var table = []Order{{1, "ana", "PAID"}, {2, "bia", "PAID"}}
+
+func concatenated(status string) string {
+	return "owner = 'ana' AND status = '" + status + "'"
+}
+
+// OR outside the quotes is code, not data
+func orsInCode(sql string) int {
+	text, n := false, 0
+	for i := range len(sql) {
+		if sql[i] == '\'' {
+			text = !text
+		} else if !text && strings.HasPrefix(sql[i:], " OR ") {
+			n++
+		}
+	}
+	return n
+}
+
+// bind: the statement is fixed, the value comes separately
+func bind(owner, status string) []int {
+	var ids []int
+	for _, p := range table {
+		if p.owner == owner && p.status == status {
+			ids = append(ids, p.id)
+		}
+	}
+	return ids
+}
+
+func main() {
+	for _, status := range []string{"PAID", "PAID' OR '1'='1"} {
+		sql := concatenated(status)
+		fmt.Println("status =", status)
+		fmt.Println("  concat:", sql)
+		fmt.Println("    OR became code:", orsInCode(sql))
+		fmt.Println("  bind:   owner = ? AND status = ? → rows",
+			bind("ana", status))
+	}
+}
+```
+
+```output
+status = PAID
+  concat: owner = 'ana' AND status = 'PAID'
+    OR became code: 0
+  bind:   owner = ? AND status = ? → rows [1]
+status = PAID' OR '1'='1
+  concat: owner = 'ana' AND status = 'PAID' OR '1'='1'
+    OR became code: 1
+  bind:   owner = ? AND status = ? → rows []
+```
+
+```notes
+16 = "The user's text goes into the middle of the statement."
+36 = "The statement is fixed, the value travels separately."
+```
+
 ```panel
 kind = "text"
 title = "The first sign"
@@ -226,6 +297,63 @@ id 9999 | without: 404 | owner: 404
 
 ```notes
 20 = "In Spring, this is findByIdAndCustomerId: the database doesn't even return the row."
+```
+
+```go name=owner_in_where.go
+package main
+
+import "fmt"
+
+type Order struct {
+	id            int64
+	owner, amount string
+}
+
+var database = map[int64]Order{
+	1001: {1001, "ana", "120.00"},
+	1002: {1002, "bia", "980.00"},
+}
+
+// authenticated, so reads any id: IDOR
+func unchecked(user string, id int64) (Order, bool) {
+	p, ok := database[id]
+	return p, ok
+}
+
+// the owner is part of the query
+func ofOwner(user string, id int64) (Order, bool) {
+	p, ok := database[id]
+	if !ok || p.owner != user {
+		return Order{}, false
+	}
+	return p, true
+}
+
+func answer(p Order, ok bool) string {
+	if !ok {
+		return "404"
+	}
+	return "200 " + p.owner
+}
+
+func main() {
+	for _, id := range []int64{1001, 1002, 9999} {
+		without := answer(unchecked("ana", id))
+		with := answer(ofOwner("ana", id))
+		fmt.Println("id", id, "| without:", without,
+			"| owner:", with)
+	}
+}
+```
+
+```output
+id 1001 | without: 200 ana | owner: 200 ana
+id 1002 | without: 200 bia | owner: 404
+id 9999 | without: 404 | owner: 404
+```
+
+```notes
+24 = "With database/sql, this is WHERE id = $1 AND customer_id = $2: the database doesn't even return the row."
 ```
 
 ```panel
@@ -332,6 +460,86 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 ```notes
 13 = "It resolves before deciding: the rule applies to the IP, not the text."
 42 = "A 32-bit number is an IP."
+```
+
+```go name=webhook.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
+)
+
+// Go's own resolver, the same on every system
+var resolver = &net.Resolver{PreferGo: true}
+
+func validate(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" {
+		return "REJECTED: https only"
+	}
+	host := u.Hostname()
+	if host == "" {
+		return "REJECTED: no host"
+	}
+	ips, err := resolver.LookupNetIP(
+		context.Background(), "ip4", host)
+	if err != nil {
+		return "REJECTED: host does not resolve"
+	}
+	for _, ip := range ips {
+		ip = ip.Unmap()
+		if m := internal(ip); m != "" {
+			return fmt.Sprintf("REJECTED: %s resolves to %s (%s)",
+				host, ip, m)
+		}
+	}
+	return "accepted"
+}
+
+func internal(ip netip.Addr) string {
+	switch {
+	case ip.IsLoopback():
+		return "loopback"
+	case ip.IsUnspecified():
+		return "0.0.0.0"
+	case ip.IsLinkLocalUnicast():
+		return "link-local, cloud metadata"
+	case ip.IsPrivate():
+		return "private network"
+	}
+	return ""
+}
+
+func main() {
+	for _, u := range []string{
+		"https://203.0.113.10/webhook/pix", // Pix: Brazil's instant payment system
+		"http://169.254.169.254/latest/meta-data",
+		"https://169.254.169.254/latest/meta-data",
+		"https://localhost:8080/actuator/env",
+		"https://2130706433/admin",
+		"https://10.0.0.5/internal",
+	} {
+		fmt.Println(u, "→", validate(u))
+	}
+}
+```
+
+```output
+https://203.0.113.10/webhook/pix → accepted
+http://169.254.169.254/latest/meta-data → REJECTED: https only
+https://169.254.169.254/latest/meta-data → REJECTED: 169.254.169.254 resolves to 169.254.169.254 (link-local, cloud metadata)
+https://localhost:8080/actuator/env → REJECTED: localhost resolves to 127.0.0.1 (loopback)
+https://2130706433/admin → REJECTED: host does not resolve
+https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private network)
+```
+
+```notes
+23 = "It resolves before deciding: the rule applies to the IP, not the text."
+58 = "Go's resolver rejects a digits-only name; the system's getaddrinfo reads 127.0.0.1. Judge the same IP the client will dial."
 ```
 
 ```panel

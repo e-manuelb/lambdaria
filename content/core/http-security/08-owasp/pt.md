@@ -133,6 +133,77 @@ st = PAGO' OR '1'='1
 28 = "O comando é fixo, o valor viaja à parte."
 ```
 
+```go name=injecao.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Pedido struct {
+	id       int
+	dono, st string
+}
+
+var tabela = []Pedido{{1, "ana", "PAGO"}, {2, "bia", "PAGO"}}
+
+func concatenado(st string) string {
+	return "dono = 'ana' AND st = '" + st + "'"
+}
+
+// OR fora das aspas é código, não dado
+func orsNoCodigo(sql string) int {
+	texto, n := false, 0
+	for i := range len(sql) {
+		if sql[i] == '\'' {
+			texto = !texto
+		} else if !texto && strings.HasPrefix(sql[i:], " OR ") {
+			n++
+		}
+	}
+	return n
+}
+
+// bind: o comando é fixo, o valor vem à parte
+func bind(dono, st string) []int {
+	var ids []int
+	for _, p := range tabela {
+		if p.dono == dono && p.st == st {
+			ids = append(ids, p.id)
+		}
+	}
+	return ids
+}
+
+func main() {
+	for _, st := range []string{"PAGO", "PAGO' OR '1'='1"} {
+		sql := concatenado(st)
+		fmt.Println("st =", st)
+		fmt.Println("  concat:", sql)
+		fmt.Println("    OR virou código:", orsNoCodigo(sql))
+		fmt.Println("  bind:   dono = ? AND st = ? → linhas",
+			bind("ana", st))
+	}
+}
+```
+
+```output
+st = PAGO
+  concat: dono = 'ana' AND st = 'PAGO'
+    OR virou código: 0
+  bind:   dono = ? AND st = ? → linhas [1]
+st = PAGO' OR '1'='1
+  concat: dono = 'ana' AND st = 'PAGO' OR '1'='1'
+    OR virou código: 1
+  bind:   dono = ? AND st = ? → linhas []
+```
+
+```notes
+16 = "O texto do usuário entra no meio do comando."
+36 = "O comando é fixo, o valor viaja à parte."
+```
+
 ```panel
 kind = "text"
 title = "O primeiro sinal"
@@ -226,6 +297,63 @@ id 9999 | sem: 404 | dono: 404
 
 ```notes
 20 = "No Spring, isso é o findByIdAndClienteId: o banco nem devolve a linha."
+```
+
+```go name=dono_no_where.go
+package main
+
+import "fmt"
+
+type Pedido struct {
+	id          int64
+	dono, valor string
+}
+
+var banco = map[int64]Pedido{
+	1001: {1001, "ana", "120.00"},
+	1002: {1002, "bia", "980.00"},
+}
+
+// autenticou, então lê qualquer id: IDOR
+func semChecagem(usuario string, id int64) (Pedido, bool) {
+	p, ok := banco[id]
+	return p, ok
+}
+
+// o dono faz parte da consulta
+func doDono(usuario string, id int64) (Pedido, bool) {
+	p, ok := banco[id]
+	if !ok || p.dono != usuario {
+		return Pedido{}, false
+	}
+	return p, true
+}
+
+func resposta(p Pedido, ok bool) string {
+	if !ok {
+		return "404"
+	}
+	return "200 " + p.dono
+}
+
+func main() {
+	for _, id := range []int64{1001, 1002, 9999} {
+		sem := resposta(semChecagem("ana", id))
+		com := resposta(doDono("ana", id))
+		fmt.Println("id", id, "| sem:", sem,
+			"| dono:", com)
+	}
+}
+```
+
+```output
+id 1001 | sem: 200 ana | dono: 200 ana
+id 1002 | sem: 200 bia | dono: 404
+id 9999 | sem: 404 | dono: 404
+```
+
+```notes
+24 = "Com database/sql, isso é WHERE id = $1 AND cliente_id = $2: o banco nem devolve a linha."
 ```
 
 ```panel
@@ -332,6 +460,86 @@ https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede priv
 ```notes
 13 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
 42 = "Um número de 32 bits é um IP."
+```
+
+```go name=webhook.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
+)
+
+// o resolvedor do próprio Go, igual em todo sistema
+var resolver = &net.Resolver{PreferGo: true}
+
+func validar(endereco string) string {
+	u, err := url.Parse(endereco)
+	if err != nil || u.Scheme != "https" {
+		return "RECUSADA: só https"
+	}
+	host := u.Hostname()
+	if host == "" {
+		return "RECUSADA: sem host"
+	}
+	ips, err := resolver.LookupNetIP(
+		context.Background(), "ip4", host)
+	if err != nil {
+		return "RECUSADA: host não resolve"
+	}
+	for _, ip := range ips {
+		ip = ip.Unmap()
+		if m := interno(ip); m != "" {
+			return fmt.Sprintf("RECUSADA: %s resolve para %s (%s)",
+				host, ip, m)
+		}
+	}
+	return "aceita"
+}
+
+func interno(ip netip.Addr) string {
+	switch {
+	case ip.IsLoopback():
+		return "loopback"
+	case ip.IsUnspecified():
+		return "0.0.0.0"
+	case ip.IsLinkLocalUnicast():
+		return "link-local, metadata da nuvem"
+	case ip.IsPrivate():
+		return "rede privada"
+	}
+	return ""
+}
+
+func main() {
+	for _, u := range []string{
+		"https://203.0.113.10/webhook/pix",
+		"http://169.254.169.254/latest/meta-data",
+		"https://169.254.169.254/latest/meta-data",
+		"https://localhost:8080/actuator/env",
+		"https://2130706433/admin",
+		"https://10.0.0.5/interno",
+	} {
+		fmt.Println(u, "→", validar(u))
+	}
+}
+```
+
+```output
+https://203.0.113.10/webhook/pix → aceita
+http://169.254.169.254/latest/meta-data → RECUSADA: só https
+https://169.254.169.254/latest/meta-data → RECUSADA: 169.254.169.254 resolve para 169.254.169.254 (link-local, metadata da nuvem)
+https://localhost:8080/actuator/env → RECUSADA: localhost resolve para 127.0.0.1 (loopback)
+https://2130706433/admin → RECUSADA: host não resolve
+https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede privada)
+```
+
+```notes
+23 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
+58 = "O resolvedor do Go recusa nome só de dígitos; o getaddrinfo do sistema lê 127.0.0.1. Julgue o mesmo IP que o cliente vai discar."
 ```
 
 ```panel

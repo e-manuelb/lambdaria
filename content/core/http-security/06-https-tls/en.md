@@ -126,6 +126,74 @@ impostor:    false
 24 = "This is the CertificateVerify: it proves possession of the private key."
 ```
 
+```go name=handshake.go
+package main
+
+import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/rand"
+	"fmt"
+	"log"
+)
+
+func pair() *ecdh.PrivateKey {
+	k, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return k
+}
+
+func agree(mine *ecdh.PrivateKey,
+	theirs *ecdh.PublicKey) []byte {
+	s, err := mine.ECDH(theirs)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return s
+}
+
+func main() {
+	// ECDHE: a fresh pair for each side
+	cli, srv := pair(), pair()
+	sc := agree(cli, srv.PublicKey())
+	ss := agree(srv, cli.PublicKey())
+	fmt.Printf("same secrets? %t (%d bytes)\n",
+		bytes.Equal(sc, ss), len(sc))
+
+	// the certificate's fixed pair only signs
+	certPub, certKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	transcript := []byte("ClientHello|ServerHello|...")
+	sig := ed25519.Sign(certKey, transcript)
+
+	impostorPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("certificate:",
+		ed25519.Verify(certPub, transcript, sig))
+	fmt.Println("impostor:   ",
+		ed25519.Verify(impostorPub, transcript, sig))
+}
+```
+
+```output
+same secrets? true (32 bytes)
+certificate: true
+impostor:    false
+```
+
+```notes
+31 = "Fresh pair per connection = ephemeral."
+32 = "The AES-GCM key comes from here. One flipped bit and decrypting returns an error."
+43 = "This is the CertificateVerify: it proves possession of the private key."
+```
+
 ## incidente-mitm.log
 
 {{quiz:c1-incident-1}}
@@ -218,6 +286,72 @@ day 201:   expired: api.shop.example.com
 ```notes
 13 = "That's what PKIX does: it builds the path, issuer by issuer, up to a root in the truststore."
 21 = "Java checks the name only if `endpointIdentificationAlgorithm` is \"HTTPS\". On a bare `SSLSocket`, you turn it on."
+```
+
+```go name=lineage.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Cert struct {
+	name, issuer string
+	san          []string
+	expiresDay   int
+}
+
+// the guard only knows the root (truststore)
+var truststore = map[string]bool{"Root R4": true}
+
+func validate(sent []Cert, host string, today int) string {
+	issuer := sent[0].issuer
+	for _, c := range sent[1:] {
+		if c.name == issuer {
+			issuer = c.issuer
+		}
+	}
+	if !truststore[issuer] {
+		return "PKIX: doesn't reach a root"
+	}
+	for _, c := range sent {
+		if today > c.expiresDay {
+			return "expired: " + c.name
+		}
+	}
+	if !slices.Contains(sent[0].san, host) {
+		return "name not in SAN: " + host
+	}
+	return "ok, chain up to " + issuer
+}
+
+func main() {
+	h := "api.shop.example.com"
+	leaf := Cert{h, "WE1", []string{h}, 200}
+	inter := Cert{"WE1", "Root R4", nil, 900}
+	all := []Cert{leaf, inter}
+	fmt.Println("complete: ",
+		validate(all, h, 100))
+	fmt.Println("leaf only:",
+		validate([]Cert{leaf}, h, 100))
+	fmt.Println("by IP:    ",
+		validate(all, "10.0.3.17", 100))
+	fmt.Println("day 201:  ",
+		validate(all, h, 201))
+}
+```
+
+```output
+complete:  ok, chain up to Root R4
+leaf only: PKIX: doesn't reach a root
+by IP:     name not in SAN: 10.0.3.17
+day 201:   expired: api.shop.example.com
+```
+
+```notes
+18 = "Verify in crypto/x509 does this: it builds the path, issuer by issuer, up to a root in the truststore."
+32 = "In Go, crypto/tls checks the name against ServerName, which the client takes from the address it dials."
 ```
 
 ## incidente-parceiro.log
