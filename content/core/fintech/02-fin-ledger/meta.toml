@@ -31,6 +31,11 @@ track = "kotlin"
 name = "ledger.kt"
 command = "kotlinc ledger.kt -include-runtime -d ledger.jar && java -jar ledger.jar"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ledger.py"
+command = "python3 ledger.py"
+
 [[chapters]]
 index = 2
 
@@ -55,6 +60,11 @@ command = "java LivroImutavel.java"
 track = "kotlin"
 name = "livro_imutavel.kt"
 command = "kotlinc livro_imutavel.kt -include-runtime -d livro_imutavel.jar && java -jar livro_imutavel.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "livro_imutavel.py"
+command = "python3 livro_imutavel.py"
 
 [[chapters.files]]
 name = "incidente-ajuste.log"
@@ -89,6 +99,12 @@ name = "ledger_jdbc.kt"
 command = "kotlinc -cp \"libs/*\" ledger_jdbc.kt -d out && java -cp \"out:libs/*\" Ledger_jdbcKt"
 deps = ["postgresql"]
 
+[[chapters.files.variants]]
+track = "python"
+name = "ledger_sql.py"
+command = "python3 ledger_sql.py"
+deps = ["sqlalchemy"]
+
 [[chapters]]
 index = 4
 
@@ -107,6 +123,11 @@ command = "java Reconciliacao.java"
 track = "kotlin"
 name = "reconciliacao.kt"
 command = "kotlinc reconciliacao.kt -include-runtime -d reconciliacao.jar && java -jar reconciliacao.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "reconciliacao.py"
+command = "python3 reconciliacao.py"
 
 [[chapters.files]]
 name = "incidente-liquidacao.log"

@@ -182,6 +182,93 @@ true
 
 {{quiz:c1-incident-2}}
 
+# Money is not a float {track=python}
+
+- A float stores fractions in base 2, so 0.1 never ends and 0.1 + 0.2 gives 0.30000000000000004.
+- Balances in int cents, rates and intermediate math in a Decimal built from text.
+- Decimal == looks at the value (2.0 == 2.00), but the text keeps the scale.
+
+## ideia.md
+
+```md
+# Money is not a float
+- A **float** stores fractions in base 2: 0.1 never ends, like 1/3 in decimal.
+- Balances and entries: **int** cents. It is exact and fits a BIGINT.
+- Rates, interest and intermediate math: **Decimal**, built from text: `Decimal("0.1")`.
+- `Decimal * float` is refused: it raises TypeError, so the mistake shows early.
+- Decimal is immutable: `total + x` without assigning does nothing.
+```
+
+```notes
+2 = "A float's ruler is marked in powers of 2. One tenth falls on no mark."
+3 = "A Python `int` does not overflow, but a BIGINT column has a limit: validate before saving."
+```
+
+```panel
+kind = "table"
+title = "Which type, for what"
+header = ["Type", "Use it for"]
+rows = [
+  ["`int` cents", "balance, entry, payment amount"],
+  ["`Decimal`", "rates, interest, exchange, intermediate math"],
+  ["`float`", "never for amounts; fine for metrics"],
+]
+```
+
+## money_basics.py
+
+```python
+from decimal import Decimal
+
+print(0.1 + 0.2)
+print(Decimal(0.1))
+print(Decimal(str(0.1)))
+print(Decimal("0.1"))
+
+a = Decimal("2.0")
+b = Decimal("2.00")
+print(a == b, len({a, b}))
+print(a, b)
+
+try:
+    Decimal("19.90") * 1.1
+except TypeError as error:
+    print(type(error).__name__)
+
+total = a
+total + b
+print(total)
+total += b
+print(total)
+```
+
+```output
+0.30000000000000004
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+0.1
+True 1
+2.0 2.00
+TypeError
+2.0
+4.00
+```
+
+```notes
+4 = "`Decimal(0.1)` copies the whole float, base 2 error included: those are the 55 digits."
+5 = "`str(0.1)` is the float's short text and gives 0.1. It does not fix a sum that already drifted."
+10 = "`2.0` and `2.00` are equal and hash alike: the set keeps just one."
+19 = "The result is thrown away, with no warning. `total += b` keeps the new object."
+```
+
+## armadilha.py
+
+{{quiz:c1-trap-3}}
+
+## incidente-webhook.log
+
+{{quiz:c1-incident-3}}
+
 # Round once, by the contract's rule
 
 - Any math that creates decimal places needs an explicit scale and mode: divide without a scale on a repeating fraction throws ArithmeticException.
@@ -349,6 +436,95 @@ Non-terminating decimal expansion
 ## incidente-taxa.log
 
 {{quiz:c2-incident-2}}
+
+# Round once, by the contract's rule {track=python}
+
+- Decimal cuts every operation to the context precision (28 digits): a repeating decimal raises nothing, and the cent comes from a quantize.
+- HALF_UP builds up bias in a sum. HALF_EVEN, the context default, sends a tie to the even digit.
+- The mode comes from the contract or the regulator, and I round once, at the end.
+
+## ideia.md
+
+```md
+# A new decimal place needs a scale and a mode
+- Division, rates, interest and exchange create places: always know the **scale** and the **mode**.
+- **HALF_UP** rounds every tie up and creates bias. **HALF_EVEN**, the banker's, sends a tie to the even digit: 2.345 becomes 2.34 and 2.355 becomes 2.36.
+- `x.quantize(Decimal("0.01"))` gives `x` the places of the model; with no `rounding=`, the context mode applies.
+- The mode comes from the **contract** or the regulator. I keep it explicit, in one place, with a test.
+- Round **once, at the end**: rounding at each step makes the error earn.
+```
+
+```notes
+2 = "Turning on the context's `Inexact` trap makes any rounding raise: good for validating input."
+3 = "`ROUND_DOWN` truncates towards zero. `ROUND_FLOOR` goes down even for negatives: -2.345 becomes -2.35."
+```
+
+```panel
+kind = "bars"
+title = "Adding 10,000 amounts with half a cent"
+caption = "Exact sum: 500,000.00. A canteen that rounds every half cent up gains on each change."
+unit = "R$"
+items = [
+  { label = "HALF_UP", value = 50.0, color = "erro", text = "+50.00" },
+  { label = "HALF_EVEN", value = 0.0, color = "ok", text = "+0.00" },
+]
+```
+
+## rounding.py
+
+```python
+from decimal import (
+    ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_EVEN,
+    ROUND_HALF_UP, Decimal, Inexact, localcontext)
+
+CENT = Decimal("0.01")
+
+
+def r(v, mode):
+    return Decimal(v).quantize(CENT, rounding=mode)
+
+
+for v in ["2.345", "2.355", "-2.345"]:
+    print(f"{v} UP={r(v, ROUND_HALF_UP)}"
+          f" EVEN={r(v, ROUND_HALF_EVEN)}"
+          f" DOWN={r(v, ROUND_DOWN)}"
+          f" FLOOR={r(v, ROUND_FLOOR)}")
+
+third = Decimal("10") / Decimal("3")
+print(third)
+print(third.quantize(CENT))
+print(Decimal("2.665").quantize(CENT))
+print(round(Decimal("2.665"), 2), round(2.665, 2))
+
+with localcontext() as context:
+    context.traps[Inexact] = True
+    try:
+        Decimal("2.665").quantize(CENT)
+    except Inexact:
+        print("would need rounding")
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+3.333333333333333333333333333
+3.33
+2.66
+2.66 2.67
+would need rounding
+```
+
+```notes
+16 = "DOWN and FLOOR differ only for negatives: -2.345 gives -2.34 with DOWN and -2.35 with FLOOR."
+19 = "10/3 never ends, and the context cuts it at 28 digits, with no exception."
+22 = "`round` on a Decimal uses HALF_EVEN. The float 2.665 is already a hair above 2.665, so it goes up."
+25 = "With the trap on, rounding raises `Inexact`."
+```
+
+## incidente-juros.log
+
+{{quiz:c2-incident-3}}
 
 # The leftover cent
 
@@ -520,6 +696,65 @@ fun main() {
 ```notes
 12 = "`sortedByDescending` is stable: on a remainder tie, the lowest index wins. That's the fixed tie-break."
 37 = "Property test: draws 100k random cases and checks the invariant. It's the test I'd take to the project."
+```
+
+```python name=split.py
+import random
+from decimal import Decimal
+
+
+def split(total, weights):
+    whole = sum(weights)
+    cuts = [divmod(total * w, whole) for w in weights]
+    part = [q for q, _ in cuts]
+    order = sorted(range(len(weights)),
+                   key=lambda i: cuts[i][1],
+                   reverse=True)
+    for i in order[:total - sum(part)]:
+        part[i] += 1
+    return part
+
+
+def show(parts):
+    money = [str(Decimal(c).scaleb(-2)) for c in parts]
+    return "[" + ", ".join(money) + "]"
+
+
+def holds(total, weights):
+    parts = split(total, weights)
+    whole = sum(weights)
+    close = all(
+        abs(part * whole - total * weight) < whole
+        for part, weight in zip(parts, weights))
+    return close and sum(parts) == total
+
+
+print(show(split(10_000, [1, 1, 1])))
+print(show(split(10_000, [50, 30, 20])))
+print(show(split(1_001, [40, 35, 25])))
+
+draw = random.Random(3)
+ok = True
+for _ in range(100_000):
+    total = draw.randrange(10_000_000)
+    n = draw.randint(1, 12)
+    weights = [draw.randrange(1, 1000) for _ in range(n)]
+    ok &= holds(total, weights)
+result = "ok" if ok else "FAILED"
+print(f"100 thousand splits: {result}")
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[4.01, 3.50, 2.50]
+100 thousand splits: ok
+```
+
+```notes
+9 = "`sorted` is stable, even with `reverse=True`: on a tie of remainders the lowest index wins. That is the fixed tie-break."
+26 = "The invariant uses only integers: each part is less than 1 cent from the ideal."
+37 = "Property test: draws 100 thousand cases and checks the invariant. It is the test I would take to the project."
 ```
 
 # An amount has a currency, and the edge brings the double back
@@ -759,6 +994,121 @@ rows = [
 ]
 ```
 
+# An amount has a currency, and the edge brings the float back {track=python}
+
+- An amount with no currency is a loose number: the Money dataclass refuses to add different currencies.
+- Each currency has its decimal places (EUR 2, JPY 0, KWD 3): I keep them in a table, never a fixed × 100.
+- In the API the amount travels as an integer in the minor unit plus the currency, and in the database as NUMERIC or BIGINT, never FLOAT.
+
+## ideia.md
+
+```md
+# An amount has a currency
+- **Money** = amount in minor units + currency, together in a dataclass.
+- Each currency has its decimal places. The standard library has no such table: I keep it.
+- With `__add__`, `a + b` checks the currencies: Money refuses to mix them.
+- Too many places too: 10.005 in EUR is refused.
+```
+
+```panel
+kind = "table"
+title = "Places per currency"
+header = ["Currency", "Places"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## currencies.py
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+PLACES = {"EUR": 2, "BRL": 2, "JPY": 0, "KWD": 3}
+
+
+@dataclass(frozen=True)
+class Money:
+    cents: int
+    currency: str
+
+    @classmethod
+    def of(cls, amount, currency):
+        units = Decimal(amount).scaleb(PLACES[currency])
+        if units != units.to_integral_value():
+            raise ValueError("too many places")
+        return cls(int(units), currency)
+
+    def __add__(self, other):
+        if self.currency != other.currency:
+            raise ValueError("different currencies")
+        total = self.cents + other.cents
+        return Money(total, self.currency)
+
+    def __str__(self):
+        places = PLACES[self.currency]
+        amount = Decimal(self.cents).scaleb(-places)
+        return f"{amount} {self.currency}"
+
+
+def attempt(label, action):
+    try:
+        action()
+    except ValueError as error:
+        print(f"{label}: {error}")
+
+
+print(Money.of("1500", "JPY"), "·",
+      Money.of("12.345", "KWD"))
+attempt("10.005 EUR",
+        lambda: Money.of("10.005", "EUR"))
+attempt("EUR + BRL",
+        lambda: Money.of("10", "EUR")
+        + Money.of("10", "BRL"))
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: too many places
+EUR + BRL: different currencies
+```
+
+```notes
+14 = "`scaleb` moves the decimal point without going through a float."
+15 = "A fraction of a cent is left: refusing beats rounding in silence."
+```
+
+## incidente-importacao.log
+
+{{quiz:c4-incident-3}}
+
+## bordas.md
+
+```md
+# At the edge, the float comes back
+- In the **API** (Application Programming Interface), the amount travels as an integer in the minor unit plus the currency: `{"amount": 1999, "currency": "BRL"}`.
+- A **JSON** (JavaScript Object Notation) number such as `19.99` becomes a double in JavaScript and, with no setup, a float in Python's `json`.
+- `json.loads(body, parse_float=Decimal)` hands the number over as a Decimal. For writing, `json.dumps` refuses a Decimal: send `str(amount)`.
+- In the database, `NUMERIC` or `BIGINT` cents, with the currency in a column beside it. In **SQLAlchemy**, `Numeric(19, 4)`.
+```
+
+```panel
+kind = "table"
+title = "At the edge"
+header = ["Layer", "Do", "Never"]
+rows = [
+  ["JSON", "integer `amount` + `currency`, or a string", "the number 19.99"],
+  ["DTO", "`int`, or a `Decimal` read from a string", "a `float` field"],
+  ["`json`", "`parse_float=Decimal`", "a `float` along the way"],
+  ["Database", "`NUMERIC(19,4)` or `BIGINT` + currency", "`FLOAT`"],
+  ["SQLAlchemy", "`Numeric(19, 4)`", "`Float`"],
+]
+```
+
 # Deeper: interest, spreadsheet and exchange
 
 - Simple interest is one calculation and a setScale at the end. For compound interest, the MathContext fixes the intermediate precision.
@@ -882,3 +1232,68 @@ scale without MathContext: 235
 ## incidente-relatorio.txt
 
 {{quiz:c5-incident-2}}
+
+# Deeper: interest, spreadsheet and exchange {track=python}
+
+- Simple interest is one calculation and one quantize at the end. With compound interest, the context precision limits the intermediate digits.
+- A difference against the spreadsheet: compare the rule before the code and a sample before the total.
+- Exchange is a historical fact: I store rate, source and moment, and never recalculate with today's rate.
+
+## juros.md
+
+```md
+# Interest: one calculation, one rounding
+- **Simple**: `principal * rate * days`, and one `quantize` at the end.
+- **Compound**: principal × (1 + rate)^n. Rounding each day makes the error earn.
+- `*` adds up places, up to the **context** limit: 28 digits by default. `localcontext(prec=34)` changes it only inside the block.
+- **Precision** is the total number of digits. **Scale** is the places after the point, and only enters the result.
+- **Exchange** is a historical fact: store source, target, rate, source of the quote and time.
+```
+
+```notes
+2 = "The rate comes in as text or from the database as NUMERIC, never through a float."
+6 = "The ledger posts both legs, and the difference goes to an exchange gain or loss account."
+```
+
+## interest.py
+
+```python
+from decimal import (
+    ROUND_HALF_EVEN, Decimal, getcontext, localcontext)
+
+CENT = Decimal("0.01")
+principal = Decimal("1234.56")
+rate = Decimal("0.00033")  # per day
+days = 47
+
+simple = principal * rate * days
+factor = (1 + rate) ** days
+compound = principal * factor - principal
+for name, interest in [("simple:  ", simple),
+                       ("compound:", compound)]:
+    final = interest.quantize(CENT, ROUND_HALF_EVEN)
+    print(name, final)
+
+print("default precision:", getcontext().prec)
+print("factor places:", -factor.as_tuple().exponent)
+with localcontext(prec=1000):
+    exact = (1 + rate) ** days
+    print("places uncut:", -exact.as_tuple().exponent)
+```
+
+```output
+simple:   19.15
+compound: 19.29
+default precision: 28
+factor places: 27
+places uncut: 235
+```
+
+```notes
+14 = "The mode comes from the contract, not from the engineer."
+19 = "With precision to spare, the exact power would have 235 places."
+```
+
+## incidente-saldo.log
+
+{{quiz:c5-incident-3}}

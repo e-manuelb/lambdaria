@@ -156,6 +156,62 @@ cobranças: 1
 15 = "Resposta nula: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
 ```
 
+```python name=idempotencia.py
+import hashlib
+import threading
+from dataclasses import dataclass
+
+
+@dataclass
+class Reg:
+    hash_corpo: str
+    resposta: str | None = None  # None: em andamento
+
+
+chaves = {}
+trava = threading.Lock()
+cobrancas = []
+
+
+def pagar(chave, corpo):
+    h = hashlib.sha256(corpo.encode()).hexdigest()
+    # grava a chave ANTES do efeito, de forma atômica
+    with trava:
+        r = chaves.get(chave)
+        if r is None:
+            novo = chaves[chave] = Reg(h)
+    if r is not None:
+        if r.hash_corpo != h:
+            return "422 outro corpo"
+        if r.resposta is None:
+            return "409 em andamento"
+        return f"200 {r.resposta} (replay)"
+    cobrancas.append(corpo)  # efeito: cobrar
+    novo.resposta = f"ch_{len(cobrancas)}"
+    return f"201 {novo.resposta}"
+
+
+# a chave nasce uma vez, antes da 1ª tentativa
+chave = "k-123"
+print(pagar(chave, "valor=4990"))
+print(pagar(chave, "valor=4990"))
+print(pagar(chave, "valor=9990"))
+print(f"cobranças: {len(cobrancas)}")
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 outro corpo
+cobranças: 1
+```
+
+```notes
+18 = "SHA-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo; na vida real, do canônico."
+20 = "Só uma thread grava. A outra recebe o registro que já existe."
+27 = "Sem resposta ainda: outra cópia está processando. O cliente espera e repete com a mesma chave."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -296,6 +352,48 @@ cobranças no adquirente: 1
 16 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
 ```
 
+```python name=queda_no_meio.py
+adquirente = {}
+resposta = {}
+
+
+# o adquirente deduplica pela chave
+def cobrar(chave):
+    return adquirente.setdefault(
+        chave, f"ch_{len(adquirente) + 1}")
+
+
+def pagar(chave, cai):
+    antes = resposta.setdefault(chave, "")
+    if antes:
+        return f"200 {antes} (replay)"
+    # novo, ou em andamento de uma cópia que caiu
+    ch = cobrar(chave)
+    if cai:
+        raise ConnectionError
+    resposta[chave] = ch
+    return f"201 {ch}"
+
+
+try:
+    pagar("k-1", True)
+except ConnectionError:
+    print("1ª tentativa: caiu depois de cobrar")
+print(f"retry: {pagar('k-1', False)}")
+print(f"cobranças no adquirente: {len(adquirente)}")
+```
+
+```output
+1ª tentativa: caiu depois de cobrar
+retry: 201 ch_1
+cobranças no adquirente: 1
+```
+
+```notes
+7 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
+16 = "A cópia caiu e a trava já venceu. Antes do prazo, seria 409."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -304,6 +402,17 @@ items = [
   "Um filtro (`OncePerRequestFilter`) ou aspecto lê o cabeçalho. Sem chave num POST, 400.",
   "A chave vai numa tabela com chave única, na mesma transação do lançamento interno.",
   "Redis `SET NX` com prazo só se aceitar perder a atomicidade com o banco.",
+]
+```
+
+```panel
+kind = "list"
+track = "python"
+title = "No FastAPI"
+items = [
+  "`Header(default=None)` lê a chave. POST sem ela: 400.",
+  "Grave-a como única, junto do lançamento.",
+  "`dict` com `threading.Lock` vale só num processo.",
 ]
 ```
 
@@ -465,6 +574,63 @@ AUTORIZADO → ESTORNADO ilegal
 4 = "Sem `else`: um estado novo no enum vira erro de compilação aqui."
 18 = "Em produção, quem garante isso é o banco, com o UPDATE condicional."
 20 = "É isto que torna o webhook duplicado inofensivo."
+```
+
+```python name=pagamento.py
+import threading
+from enum import Enum
+
+Status = Enum("Status", [
+    "CRIADO", "AUTORIZADO", "CAPTURADO",
+    "FALHOU", "ESTORNADO"])
+
+PROXIMOS = {
+    Status.CRIADO: {Status.AUTORIZADO, Status.FALHOU},
+    Status.AUTORIZADO: {Status.CAPTURADO, Status.FALHOU},
+    Status.CAPTURADO: {Status.ESTORNADO},
+    Status.FALHOU: set(),
+    Status.ESTORNADO: set(),
+}
+
+
+class Pagamento:
+    def __init__(self):
+        self.status = Status.CRIADO
+        self.versao = 0
+        self.trava = threading.Lock()
+
+    def mudar(self, novo):
+        with self.trava:
+            if self.status == novo:
+                return False
+            if novo not in PROXIMOS[self.status]:
+                raise ValueError(f"{self.status.name} → "
+                                 f"{novo.name} ilegal")
+            self.status = novo
+            self.versao += 1
+            return True
+
+
+p = Pagamento()
+a = Status.AUTORIZADO
+print(f"CRIADO → AUTORIZADO: {p.mudar(a)}")
+print(f"de novo: {p.mudar(a)}, versão {p.versao}")
+try:
+    p.mudar(Status.ESTORNADO)
+except ValueError as erro:
+    print(erro)
+```
+
+```output
+CRIADO → AUTORIZADO: True
+de novo: False, versão 1
+AUTORIZADO → ESTORNADO ilegal
+```
+
+```notes
+8 = "Estado fora do mapa dá KeyError: teste todos."
+24 = "Em produção, o banco garante: UPDATE condicional."
+26 = "É isto que torna o webhook duplicado inofensivo."
 ```
 
 ## incidente-webhook.log

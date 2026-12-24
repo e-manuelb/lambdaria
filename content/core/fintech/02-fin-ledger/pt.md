@@ -166,6 +166,60 @@ tarifas: -100
 30 = "Negativo é crédito: a empresa deve à Ana, e a conta fecha em zero."
 ```
 
+```python name=ledger.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Perna:  # débito +, crédito -, em centavos
+    conta: str
+    centavos: int
+
+
+diario = []
+
+
+def lancar(*pernas):
+    soma = sum(p.centavos for p in pernas)
+    if soma != 0:
+        raise ValueError(f"desbalanceado, soma {soma}")
+    diario.append(pernas)  # só acrescenta
+
+
+def saldo(conta):
+    return sum(p.centavos
+               for pernas in diario for p in pernas
+               if p.conta == conta)
+
+
+p = Perna
+# Ana deposita; pix-7: 30,00 e tarifa 1,00
+lancar(p("banco", 10_000), p("ana", -10_000))
+lancar(p("ana", 3_100), p("bruno", -3_000),
+       p("tarifas", -100))
+try:
+    lancar(p("banco", 500), p("tarifas", -400))
+except ValueError as erro:
+    print(f"recusado: {erro}")
+print(f"diário: {len(diario)}")
+for c in ["banco", "ana", "bruno", "tarifas"]:
+    print(f"{c}: {saldo(c)}")
+```
+
+```output
+recusado: desbalanceado, soma 100
+diário: 2
+banco: 10000
+ana: -6900
+bruno: -3000
+tarifas: -100
+```
+
+```notes
+30 = "Três pernas, soma zero: 3.100 - 3.000 - 100."
+36 = "Negativo é crédito: a empresa deve à Ana, e o livro fecha em zero."
+```
+
 # Nada se apaga
 
 - O diário só cresce: o erro se corrige com estorno, um lançamento novo de pernas invertidas.
@@ -340,6 +394,77 @@ conferir: projeção divergiu em bruno
 ```notes
 10 = "Mesmo id com outro conteúdo é bug de quem chama, não retry. O `check` lança IllegalStateException."
 25 = "A semente do job noturno de invariantes: recalcula do diário e compara."
+```
+
+```python name=livro_imutavel.py
+from collections import defaultdict
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Perna:
+    conta: str
+    v: int
+
+
+diario = {}
+saldos = defaultdict(int)
+
+
+def lancar(id, *pernas):
+    if id in diario:
+        if diario[id] != pernas:
+            raise ValueError(
+                f"id {id} com outro conteúdo")
+        return
+    diario[id] = pernas
+    for p in pernas:
+        saldos[p.conta] += p.v
+
+
+def estornar(id):
+    inv = [Perna(p.conta, -p.v) for p in diario[id]]
+    lancar(f"{id}-estorno", *inv)
+
+
+def conferir():
+    calc = defaultdict(int)
+    for pernas in diario.values():
+        for p in pernas:
+            calc[p.conta] += p.v
+    for conta, v in calc.items():
+        if v != saldos[conta]:
+            return f"projeção divergiu em {conta}"
+    return "ok"
+
+
+pix = [Perna("ana", 3_100),
+       Perna("bruno", -3_000),
+       Perna("tarifas", -100)]
+lancar("pix-7", *pix)
+lancar("pix-7", *pix)
+print(f"diário: {len(diario)}")
+
+lancar("tar-erro", Perna("bruno", 200),
+       Perna("tarifas", -200))
+estornar("tar-erro")
+print(f"diário: {len(diario)}")
+print(f"conferir: {conferir()}")
+
+saldos["bruno"] = -3_200  # suporte ajusta
+print(f"conferir: {conferir()}")
+```
+
+```output
+diário: 1
+diário: 3
+conferir: ok
+conferir: projeção divergiu em bruno
+```
+
+```notes
+17 = "O mesmo id com outro conteúdo é bug de quem chamou, não reenvio."
+31 = "A semente do job noturno de invariantes: recalcular pelo diário e comparar."
 ```
 
 ## incidente-ajuste.log
@@ -572,6 +697,90 @@ pix-7 de novo: já existia, 1 lançamento
 65 = "Daqui em diante, nada é gravado antes do `commit`."
 ```
 
+```python name=ledger_sql.py
+import os
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
+
+MOVE = text(
+    "UPDATE saldos SET centavos = centavos + :v "
+    "WHERE conta = :conta "
+    "AND (tipo <> 'PASSIVO' OR centavos + :v <= 0)")
+LANC = text("INSERT INTO lancamentos VALUES (:id)")
+PERNA = text(
+    "INSERT INTO pernas VALUES (:id, :conta, :v)")
+
+engine = create_engine(os.environ["DATABASE_URL"])
+
+
+class SemSaldo(Exception):
+    pass
+
+
+def contar(tab, col, id):
+    sql = text(f"SELECT count(*) FROM {tab} "
+               f"WHERE {col} = :id")
+    with engine.connect() as db:
+        return db.scalar(sql, {"id": id})
+
+
+def lancar(id, *pernas):
+    try:
+        with engine.begin() as db:  # uma transação
+            db.execute(LANC, {"id": id})
+            for conta, v in pernas:
+                dados = dict(id=id, conta=conta, v=v)
+                db.execute(PERNA, dados)
+                if db.execute(MOVE, dados).rowcount == 0:
+                    raise SemSaldo()
+        return f"{id}: lançado"
+    except SemSaldo:
+        n = contar("pernas", "lancamento", id)
+        return f"{id}: recusado, {n} pernas gravadas"
+    except IntegrityError as erro:
+        if erro.orig.args[0]["C"] != "23505":
+            raise  # só chave duplicada
+        n = contar("lancamentos", "id", id)
+        return (f"{id} de novo: já existia, "
+                f"{n} lançamento")
+
+
+with engine.begin() as db:
+    for sql in [
+        "CREATE TABLE lancamentos(id text PRIMARY KEY)",
+        "CREATE TABLE pernas(lancamento text, "
+        "conta text, centavos bigint)",
+        "CREATE TABLE saldos(conta text PRIMARY KEY, "
+        "tipo text, centavos bigint)",
+        "INSERT INTO saldos VALUES "
+        "('banco', 'ATIVO', 10000), "
+        "('ana', 'PASSIVO', -10000), "
+        "('bruno', 'PASSIVO', 0), "
+        "('tarifas', 'RECEITA', 0)",
+    ]:
+        db.exec_driver_sql(sql)
+
+pix = [("ana", 3_100), ("bruno", -3_000),
+       ("tarifas", -100)]
+print(lancar("pix-7", *pix))
+print(lancar("saque-9",
+             ("ana", 8_000), ("banco", -8_000)))
+print(lancar("pix-7", *pix))
+```
+
+```output
+pix-7: lançado
+saque-9: recusado, 0 pernas gravadas
+pix-7 de novo: já existia, 1 lançamento
+```
+
+```notes
+9 = "Passivo: debitar a carteira sobe o saldo cru em direção a zero. Passar de zero é saldo negativo do cliente."
+36 = "Nenhuma linha atualizada: a exceção sai do bloco `begin()`, que desfaz tudo. Nenhuma perna fica gravada."
+42 = "A chave primária recusa o id repetido (erro 23505 do PostgreSQL). Isso vale entre pods."
+```
+
 # Reconciliação: o livro contra o banco
 
 - Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por referência e valor, todo dia.
@@ -704,6 +913,43 @@ valor diferente: [taxa-1 (livro -50, banco -55)]
 ```notes
 13 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que aparece a duplicidade."
 20 = "O banco movimentou e o livro não sabe."
+```
+
+```python name=reconciliacao.py
+from collections import defaultdict
+
+livro = {"dep-1": 10_000, "taxa-1": -50, "dep-2": 5_000}
+extrato = [("dep-1", 10_000),
+           ("taxa-1", -55),
+           ("chargeback-9", -2_500)]
+
+banco = defaultdict(int)
+for ref, centavos in extrato:
+    banco[ref] += centavos
+
+so_livro = [r for r in livro if r not in banco]
+so_banco = [r for r in banco if r not in livro]
+ambos = [r for r in livro if r in banco]
+ok = [r for r in ambos if banco[r] == livro[r]]
+dif = [f"{r} (livro {livro[r]}, banco {banco[r]})"
+       for r in ambos if banco[r] != livro[r]]
+
+print("conferidos:     ", ok)
+print("só no livro:    ", so_livro)
+print("só no banco:    ", so_banco)
+print("valor diferente:", dif)
+```
+
+```output
+conferidos:      ['dep-1']
+só no livro:     ['dep-2']
+só no banco:     ['chargeback-9']
+valor diferente: ['taxa-1 (livro -50, banco -55)']
+```
+
+```notes
+10 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: a duplicidade aparece."
+13 = "O banco mexeu no dinheiro e o livro não sabe."
 ```
 
 ## incidente-liquidacao.log

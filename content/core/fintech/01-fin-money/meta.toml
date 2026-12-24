@@ -65,6 +65,32 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "dinheiro.py"
+role = "example"
+lang = "python"
+command = "python3 dinheiro.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-webhook.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-3"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -106,6 +132,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-2"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "arredondar.py"
+role = "example"
+lang = "python"
+command = "python3 arredondar.py"
+
+[[chapters.variants.files]]
+name = "incidente-juros.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
+
 [[chapters]]
 index = 3
 
@@ -130,6 +176,11 @@ command = "java Rateio.java"
 track = "kotlin"
 name = "rateio.kt"
 command = "kotlinc rateio.kt -include-runtime -d rateio.jar && java -jar rateio.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rateio.py"
+command = "python3 rateio.py"
 
 [[chapters]]
 index = 4
@@ -182,6 +233,31 @@ name = "bordas.md"
 role = "idea"
 lang = "md"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "moeda.py"
+role = "example"
+lang = "python"
+command = "python3 moeda.py"
+
+[[chapters.variants.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-3"
+
+[[chapters.variants.files]]
+name = "bordas.md"
+role = "idea"
+lang = "md"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -223,3 +299,23 @@ name = "incidente-relatorio.txt"
 role = "incident"
 lang = "text"
 slot = "c5-incident-2"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "juros.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "juros.py"
+role = "example"
+lang = "python"
+command = "python3 juros.py"
+
+[[chapters.variants.files]]
+name = "incidente-saldo.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-3"
