@@ -133,6 +133,68 @@ ADR 0013: falta consequência negativa
 31 = "ADR só com vantagens é propaganda, não decisão."
 ```
 
+```python name=adrs.py
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class Adr:
+    num: int
+    titulo: str
+    status: str
+    alts: list[str]
+    cons: list[str]
+
+
+# docs/adr: um arquivo por decisão
+docs: dict[int, Adr] = {}
+
+
+def aceitar(a):
+    docs[a.num] = a
+
+
+# a decisão mudou: acrescenta, não edita
+def substituir(velho, novo):
+    status = f"substituído por {novo.num:04}"
+    docs[velho] = replace(docs[velho], status=status)
+    aceitar(novo)
+
+
+def checar(a):
+    prefixo = f"ADR {a.num:04}: falta "
+    if len(a.alts) < 2:
+        print(prefixo + "alternativa")
+    if not any(c.startswith("−") for c in a.cons):
+        print(prefixo + "consequência negativa")
+
+
+alts = ["RabbitMQ", "Kafka"]
+aceitar(Adr(7, "RabbitMQ para eventos", "aceito", alts,
+            ["+ o time já opera", "− não guarda eventos já lidos"]))
+substituir(7, Adr(12, "Kafka para eventos", "aceito", alts,
+                  ["+ reprocessa eventos",
+                   "− mais um cluster para operar"]))
+print("docs/adr")
+for a in docs.values():
+    print(f"{a.num:04} {a.titulo:<22} {a.status}")
+
+checar(Adr(13, "Cache no catálogo", "proposto", ["Redis", "lru_cache"],
+           ["+ menos leituras no banco"]))
+```
+
+```output
+docs/adr
+0007 RabbitMQ para eventos  substituído por 0012
+0012 Kafka para eventos     aceito
+ADR 0013: falta consequência negativa
+```
+
+```notes
+24 = "O 0007 fica, só muda o status: a história continua legível."
+32 = "ADR só com vantagens é propaganda, não decisão."
+```
+
 ```typescript name=adrs.ts
 type Adr = {
   num: number;
@@ -344,6 +406,60 @@ P95: 33,8 dias
 43 = "Percentil é uma posição no vetor ordenado: o P85 é o total que 85% das simulações não passaram."
 ```
 
+```python name=estimativa.py
+import random
+from dataclasses import dataclass
+
+
+@dataclass
+class Tarefa:
+    oti: float
+    prov: float
+    pess: float
+
+    # sorteio numa distribuição triangular
+    def sortear(self, rnd):
+        return rnd.triangular(self.oti, self.pess, self.prov)
+
+
+projeto = [
+    Tarefa(2, 3, 6), Tarefa(3, 4, 8),
+    Tarefa(3, 5, 15),  # adquirente
+    Tarefa(2, 4, 9), Tarefa(1, 2, 4),
+    Tarefa(2, 3, 7),
+]
+prov = sum(t.prov for t in projeto)
+
+n = 100_000
+rnd = random.Random(7)  # semente fixa
+tot = sorted(sum(t.sortear(rnd) for t in projeto) for _ in range(n))
+cumpre = sum(x <= prov for x in tot)
+
+
+def br(v, casas):
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+print(f"soma dos prováveis: {prov} dias")
+print(f"chance de cumprir:  {br(100 * cumpre / n, 0)}%")
+for p in (50, 85, 95):
+    print(f"P{p}: {br(tot[n * p // 100], 1)} dias")
+```
+
+```output
+soma dos prováveis: 21 dias
+chance de cumprir:  2%
+P50: 27,5 dias
+P85: 31,5 dias
+P95: 33,8 dias
+```
+
+```notes
+13 = "Sorteio numa triangular: simples e suficiente para estimativa. `triangular` já vem na biblioteca padrão."
+25 = "Semente fixa: a mesma saída a cada execução."
+37 = "Percentil é uma posição na lista ordenada: o P85 é o total que 85% das simulações não passaram."
+```
+
 ```typescript name=estimativa.ts
 type Tarefa = { oti: number; prov: number; pess: number };
 
@@ -492,6 +608,45 @@ busca    2 a 9: discutir
 
 ```notes
 14 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
+```
+
+```python name=riscos.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Voto:
+    quem: str
+    impacto: int
+    chance: int
+
+    @property
+    def nota(self):
+        return self.impacto * self.chance
+
+
+def relatar(parte, votos):
+    notas = [v.nota for v in votos]
+    menor, maior = min(notas), max(notas)
+    passo = "discutir" if maior - menor >= 3 else "de acordo"
+    print(f"{parte:<8} {menor} a {maior}: {passo}")
+
+
+relatar("gateway", [
+    Voto("Ana", 3, 1), Voto("Bia", 3, 1),
+    Voto("Caio", 2, 2)])
+relatar("busca", [
+    Voto("Ana", 1, 2), Voto("Bia", 2, 1),
+    Voto("Caio", 3, 3)])
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+17 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
 ```
 
 ```typescript name=riscos.ts
