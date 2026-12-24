@@ -185,6 +185,40 @@ fn a_broken_link_as_the_retired_ids_ledger() {
     assert!(message.contains(&path.display().to_string()), "{message}");
 }
 
+/// The folder walk and the reader both see this link, and one of the two
+/// errors is dropped.
+#[test]
+fn a_broken_link_as_an_island_file_is_one_error() {
+    let root = copy("content", "island-file");
+    let path = root.join("core/networking/island.toml");
+    break_link(&path);
+    let errors = lesson::load_tree(&root).expect_err("the broken link is refused");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_unreadable(&errors, &path);
+}
+
+/// No folder walk lists a master's files, so only the reader can report this.
+#[test]
+fn a_broken_link_as_a_master_meta_file() {
+    broken_in_content(
+        "content",
+        "master-meta",
+        "core/networking/02-packet-loss/meta.toml",
+    );
+}
+
+/// A lookup that fails for another reason than "not found" is not an absent
+/// file either.
+// Book ch. 9 (`ErrorKind`): a path below a regular file fails with "not a
+// directory", which says nothing about the file being absent.
+#[test]
+fn a_failed_lookup_is_not_an_absent_file() {
+    let root = common::fresh_dir("links-not-a-folder").join("file");
+    fs::write(&root, "").unwrap();
+    let error = PublisherAllowlist::load(&root).expect_err("the lookup fails");
+    assert_unreadable(&[error], &root.join("publisher-allowlist.txt"));
+}
+
 #[test]
 fn a_link_to_a_real_file_is_read() {
     let root = copy("content", "valid");
