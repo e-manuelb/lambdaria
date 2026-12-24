@@ -180,14 +180,46 @@ fn ask_about(
     safety.ask(id, name, ask, guest)
 }
 
-/// An answer about player `id` came. If it says that they have an account,
-/// a block in doubt is one: the notices of what waited for that.
-fn learned(safety: &mut Safety, profiles: &CardProfiles, id: PlayerId) -> Vec<Toast> {
+/// The server's answer to ask number `n` said whether there is an `account`
+/// behind player `id`, already noted in `profiles`. It settles a block in
+/// doubt: the notices of what waited for an account, or for a guest nothing.
+fn learned(
+    safety: &mut Safety,
+    profiles: &CardProfiles,
+    n: u64,
+    id: PlayerId,
+    account: bool,
+) -> Vec<Toast> {
     if profiles.is_account(id) {
-        safety.on_account(id)
-    } else {
-        Vec::new()
+        return safety.on_account(id);
     }
+    if !account && profiles.counts(n) {
+        safety.on_guest(id);
+    }
+    Vec::new()
+}
+
+/// What pressing `action` in the open window sends, `None` for a report,
+/// which opens its dialog first. Before it, the notices of a block that
+/// waited to know who the player is: whoever wrote a line has an account.
+fn pressed(
+    safety: &mut Safety,
+    profiles: &mut CardProfiles,
+    open: &Pop,
+    action: Action,
+    guest: bool,
+) -> (Vec<Toast>, Option<ClientMsg>) {
+    // Book ch. 6 (match): the arms borrow from `open` and give one tuple.
+    let (id, name, toasts) = match open {
+        Pop::Card(picked) => (picked.id, &picked.name, Vec::new()),
+        Pop::Menu(line) => {
+            profiles.wrote(line.id);
+            (line.id, &line.name, safety.on_account(line.id))
+        }
+    };
+    let ask = action.ask();
+    let msg = ask.map(|ask| ask_about(safety, profiles, id, name, ask, guest));
+    (toasts, msg)
 }
 
 /// The repository a report from the open window covers: the link its card
@@ -583,9 +615,11 @@ pub fn App() -> impl IntoView {
     let own_build = Memo::new(move |_| build.with(|b| b.as_ref().map(own_profile)));
     let card_build = RwSignal::new(CardProfiles::default());
     // After each answer about a player: a block may have waited for it.
-    let tell_learned = move |id: PlayerId| {
+    let tell_learned = move |n: u64, id: PlayerId, account: bool| {
         let mut toasts = Vec::new();
-        safety.update(|s| toasts = card_build.with_untracked(|c| learned(s, c, id)));
+        safety.update(|s| {
+            toasts = card_build.with_untracked(|c| learned(s, c, n, id, account));
+        });
         notify(toasts);
     };
     // Each time a card opens, an account asks for that player's profile;
@@ -616,11 +650,14 @@ pub fn App() -> impl IntoView {
             // Book ch. 6 (match): a request that failed (no network, too
             // many of them) says nothing of the player, and must not keep
             // anyone from blocking or reporting them.
-            card_build.update(|c| match answer {
-                Ok(profile) => c.answered(n, id, profile),
-                Err(_) => c.no_answer(n, id),
-            });
-            tell_learned(id);
+            match answer {
+                Ok(profile) => {
+                    let account = profile.is_some();
+                    card_build.update(|c| c.answered(n, id, profile));
+                    tell_learned(n, id, account);
+                }
+                Err(_) => card_build.update(|c| c.no_answer(n, id)),
+            }
         });
         // Nor must a slow one.
         set_timeout(
@@ -1089,16 +1126,17 @@ pub fn App() -> impl IntoView {
                 let mut toasts = Vec::new();
                 safety.update(|s| toasts = s.on_hidden(ids));
                 notify(toasts);
-                // A block the list cannot tell from a mute, of a player
-                // whose profile did not come: the server is asked again.
+                // A block of a player whose profile did not come, so of a
+                // guest maybe: the server is asked again who they are.
                 for id in safety.try_update(Safety::take_doubts).unwrap_or_default() {
                     let n = card_build.with_untracked(CardProfiles::latest);
                     spawn_local(async move {
                         let base = api::api_base(SERVER_URL);
                         let asked = lang.get_untracked();
                         if let Ok(profile) = api::get_build_profile(&base, id.0, asked).await {
-                            card_build.update(|c| c.answered_beside(n, id, profile.is_some()));
-                            tell_learned(id);
+                            let account = profile.is_some();
+                            card_build.update(|c| c.answered_beside(n, id, account));
+                            tell_learned(n, id, account);
                         }
                     });
                 }
@@ -1861,34 +1899,28 @@ pub fn App() -> impl IntoView {
         // While the card is still what it was.
         let repo =
             safety.with_untracked(|s| card_build.with_untracked(|c| reported_link(&open, s, c)));
-        if let Pop::Menu(line) = &open {
-            card_build.update(|c| c.wrote(line.id));
-        }
+        let is_guest = guest.get_untracked();
+        let mut sent = (Vec::new(), None);
+        safety.update(|s| {
+            card_build.update(|c| sent = pressed(s, c, &open, action, is_guest));
+        });
         pop.set(None);
+        let (toasts, msg) = sent;
+        notify(toasts);
+        if let Some(msg) = msg {
+            send_chat.run(msg);
+            return;
+        }
         let (id, name, quote) = match open {
             Pop::Card(picked) => (picked.id, picked.name, None),
             Pop::Menu(line) => (line.id, line.name, Some(line.quote)),
         };
-        match action.ask() {
-            Some(ask) => {
-                let is_guest = guest.get_untracked();
-                let mut msg = None;
-                safety.update(|s| {
-                    let sent =
-                        card_build.with_untracked(|c| ask_about(s, c, id, &name, ask, is_guest));
-                    msg = Some(sent);
-                });
-                if let Some(msg) = msg {
-                    send_chat.run(msg);
-                }
-            }
-            None => report.set(Some(ReportForm::new(ReportTarget {
-                id,
-                name,
-                msg: quote,
-                repo,
-            }))),
-        }
+        report.set(Some(ReportForm::new(ReportTarget {
+            id,
+            name,
+            msg: quote,
+            repo,
+        })));
     };
     let on_action = Callback::new(act);
     let on_sign_in = Callback::new(move |()| go_sign_in(lang.get_untracked()));
@@ -3061,13 +3093,19 @@ mod tests {
         assert!(!card.waiting && card.actions.contains(&Action::Report));
     }
 
-    /// What the server keeps about Enzo and lists after each ask, for the
-    /// test below. It ignores a block of a guest without a word.
+    /// Another player of the room.
+    const DUDA: PlayerId = PlayerId(9);
+
+    /// What the server keeps about Enzo and Duda and lists after each
+    /// change, for the test below. It ignores a block of a guest without a
+    /// word, and lists only who is in the room.
     #[derive(Debug, Clone, Default)]
     struct Judge {
         account: bool,
         muted: bool,
         blocked: bool,
+        away: bool,
+        duda_muted: bool,
         lists: Vec<Vec<PlayerId>>,
     }
 
@@ -3081,9 +3119,29 @@ mod tests {
                 ClientMsg::Unblock { .. } => self.blocked = false,
                 other => panic!("not about a player: {other:?}"),
             }
-            let hidden = self.muted || self.blocked;
-            self.lists
-                .push(hidden.then_some(ENZO).into_iter().collect());
+            self.lists.push(self.list());
+        }
+
+        fn list(&self) -> Vec<PlayerId> {
+            let enzo = (self.muted || self.blocked) && !self.away;
+            let both = [(enzo, ENZO), (self.duda_muted, DUDA)];
+            both.iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, id)| *id)
+                .collect()
+        }
+
+        /// Something that is not about what you asked of Enzo.
+        fn happens(&mut self, aside: Aside) {
+            self.away = aside != Aside::DudaMuted;
+            if aside != Aside::Back {
+                self.duda_muted = true;
+                self.lists.push(self.list());
+            }
+            // A door told the room only of a hidden player who walks in.
+            if std::mem::take(&mut self.away) && (self.muted || self.blocked) {
+                self.lists.push(self.list());
+            }
         }
 
         fn standing(&self) -> Standing {
@@ -3106,50 +3164,97 @@ mod tests {
         Merged,
     }
 
+    /// What else happens in the room.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Aside {
+        /// You mute Duda: a list that is not about Enzo.
+        DudaMuted,
+        /// Enzo leaves and comes back.
+        Back,
+        /// Enzo leaves, you mute Duda, and he comes back: he is not in one
+        /// list and is in the next, with nothing asked in between.
+        BackAfterDuda,
+    }
+
+    /// One case of the test below.
+    #[derive(Debug, Clone, Copy)]
+    struct Case {
+        presses: [Ask; 3],
+        /// Enzo has an account.
+        account: bool,
+        you_guest: bool,
+        lists: Lists,
+        /// Before which press the second request about Enzo ends: 3 is
+        /// before the last lists, 4 after everything.
+        known_at: usize,
+        /// It fails too, so nobody ever knows what he is.
+        failed: bool,
+        /// What else happens, and before which press.
+        aside: Option<(Aside, usize)>,
+    }
+
     /// Board row 967. The first request about Enzo failed, so nobody knows
     /// what he is until a later one answers. Whatever is pressed meanwhile,
-    /// of what the card offers, no block is claimed that the server did not
-    /// make, and once he is known the card says what the server has.
+    /// of what the card offers, and whatever else happens in the room, no
+    /// block is claimed that the server did not make, and once he is known
+    /// the card says what the server has.
     #[test]
     fn block_and_mute_in_every_order_end_as_the_server_has_them() {
         const PRESSES: [Ask; 4] = [Ask::Block, Ask::Mute, Ask::Unmute, Ask::Unblock];
         // Every order of three presses: the digits of a number in base 4.
         let orders = (0..64).map(|n| [n / 16, n / 4 % 4, n % 4].map(|i: usize| PRESSES[i]));
+        let mut asides = vec![None];
+        for aside in [Aside::DudaMuted, Aside::Back, Aside::BackAfterDuda] {
+            asides.extend((0..=3).map(|at| Some((aside, at))));
+        }
         let mut bad = Vec::new();
         let mut cases = 0;
         for presses in orders {
             for (account, you_guest) in [(true, false), (false, false), (true, true)] {
                 for lists in [Lists::AtOnce, Lists::Late, Lists::Merged] {
-                    // Who he is comes before a press, before the last lists
-                    // or after everything.
                     for known_at in 0..=presses.len() + 1 {
-                        let Some(wrong) = play(presses, account, you_guest, lists, known_at) else {
-                            continue;
-                        };
-                        cases += 1;
-                        if !wrong.is_empty() {
-                            bad.push(format!(
-                                "{presses:?} account {account}, you a guest {you_guest}, \
-                                 {lists:?}, known at {known_at}: {wrong}"
-                            ));
+                        for failed in [false, true] {
+                            for &aside in &asides {
+                                let case = Case {
+                                    presses,
+                                    account,
+                                    you_guest,
+                                    lists,
+                                    known_at,
+                                    failed,
+                                    aside,
+                                };
+                                let Some(wrong) = play(case) else {
+                                    continue;
+                                };
+                                cases += 1;
+                                if !wrong.is_empty() {
+                                    bad.push(format!("{case:?}: {wrong}"));
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        assert!(cases > 100, "only {cases} cases");
-        assert!(bad.is_empty(), "{} of {cases}: {bad:#?}", bad.len());
+        println!("{cases} cases");
+        assert!(cases > 5_000, "only {cases} cases");
+        let some = &bad[..bad.len().min(12)];
+        assert!(bad.is_empty(), "{} of {cases}: {some:#?}", bad.len());
     }
 
-    /// One case of the test above: what went wrong, or nothing. `None` when
-    /// the card does not offer one of the presses.
-    fn play(
-        presses: [Ask; 3],
-        account: bool,
-        you_guest: bool,
-        lists: Lists,
-        known_at: usize,
-    ) -> Option<String> {
+    /// Plays one case of the test above: what went wrong, or nothing. `None`
+    /// when the card does not offer one of the presses.
+    fn play(case: Case) -> Option<String> {
+        let Case {
+            presses,
+            account,
+            you_guest,
+            lists,
+            known_at,
+            failed,
+            aside,
+        } = case;
         let mut safety = Safety::default();
         let mut profiles = CardProfiles::default();
         let mut judge = Judge {
@@ -3161,34 +3266,40 @@ mod tests {
         let n = profiles.ask();
         profiles.no_answer(n, ENZO);
         let know = |safety: &mut Safety, profiles: &mut CardProfiles| {
-            if you_guest {
+            let n = profiles.ask();
+            if failed || you_guest {
+                profiles.no_answer(n, ENZO);
                 return Vec::new();
             }
-            let n = profiles.ask();
             profiles.answered(n, ENZO, account.then(linked));
-            learned(safety, profiles, ENZO)
+            learned(safety, profiles, n, ENZO, account)
         };
         let mut made = 0;
-        for (i, ask) in presses.into_iter().enumerate() {
-            if i == known_at {
+        // One step more than the presses: what comes after the last one.
+        for step in 0..=presses.len() {
+            if let Some((aside, at)) = aside
+                && at == step
+            {
+                judge.happens(aside);
+            }
+            if step == known_at {
                 told.extend(know(&mut safety, &mut profiles));
             }
-            let card = open_card(you_guest, &safety, &profiles, ENZO);
-            if !card.actions.iter().any(|a| a.ask() == Some(ask)) {
-                return None;
+            if let Some(&ask) = presses.get(step) {
+                let card = open_card(you_guest, &safety, &profiles, ENZO);
+                if !card.actions.iter().any(|a| a.ask() == Some(ask)) {
+                    return None;
+                }
+                let msg = ask_about(&mut safety, &profiles, ENZO, "Enzo", ask, you_guest);
+                let before = judge.blocked;
+                judge.take(&msg);
+                made += usize::from(judge.blocked && !before);
             }
-            let msg = ask_about(&mut safety, &profiles, ENZO, "Enzo", ask, you_guest);
-            let before = judge.blocked;
-            judge.take(&msg);
-            made += usize::from(judge.blocked && !before);
             if lists == Lists::AtOnce {
                 for list in std::mem::take(&mut judge.lists) {
                     told.extend(safety.on_hidden(&list));
                 }
             }
-        }
-        if known_at == presses.len() {
-            told.extend(know(&mut safety, &mut profiles));
         }
         if lists == Lists::Merged {
             judge.lists = judge.lists.split_off(judge.lists.len().saturating_sub(1));
@@ -3196,32 +3307,127 @@ mod tests {
         for list in std::mem::take(&mut judge.lists) {
             told.extend(safety.on_hidden(&list));
         }
-        let blocked = Toast::Blocked("Enzo".to_string());
+        let gone = aside.is_some_and(|(aside, _)| aside == Aside::BackAfterDuda);
+        // An older limit, with nothing in doubt: the game forgot the mute of
+        // a player who left, so while it stands it takes their unblock for
+        // one still on its way.
+        let forgot = gone && judge.muted && presses.contains(&Ask::Unblock);
         // Not known yet: the card may say less than the server has, but
         // never a block that is not there.
-        if safety.standing(ENZO) == Standing::Blocked && !judge.blocked {
+        if safety.standing(ENZO) == Standing::Blocked && !judge.blocked && !forgot {
             wrong += "claims a block; ";
         }
         if known_at > presses.len() {
             told.extend(know(&mut safety, &mut profiles));
         }
-        if safety.standing(ENZO) != judge.standing() {
-            wrong += &format!("{:?}, not {:?}; ", safety.standing(ENZO), judge.standing());
+        let known = !failed && !you_guest;
+        let seen = safety.standing(ENZO);
+        // The game forgets why it hides a player who is off the list, and
+        // may not tell a block of someone it knows nothing about.
+        let vague = seen == Standing::Hidden && judge.standing() != Standing::Heard && gone;
+        let less = !known && judge.blocked && seen != Standing::Blocked;
+        if seen != judge.standing() && !vague && !less && !forgot {
+            wrong += &format!("{seen:?}, not {:?}; ", judge.standing());
         }
-        let times = told.iter().filter(|t| **t == blocked).count();
-        if times > made || judge.blocked && times == 0 {
-            wrong += &format!("told {told:?}; ");
+        // Nothing is left for a later list to tell, nor a block for the lists
+        // of when he leaves and comes back.
+        let blocked = Toast::Blocked("Enzo".to_string());
+        let mut late = safety.on_hidden(&judge.list());
+        judge.happens(Aside::BackAfterDuda);
+        for list in std::mem::take(&mut judge.lists) {
+            let told = safety.on_hidden(&list);
+            late.extend(told.into_iter().filter(|t| *t == blocked));
         }
-        // Nothing is left for a later list to tell.
-        let list: &[PlayerId] = match judge.standing() {
-            Standing::Heard => &[],
-            _ => &[ENZO],
-        };
-        let late = safety.on_hidden(list);
         if !late.is_empty() {
             wrong += &format!("told late {late:?}; ");
         }
+        let times = told.iter().filter(|t| **t == blocked).count();
+        let missed = known && judge.blocked && times == 0;
+        if times > made || missed || !known && times > 0 {
+            wrong += &format!("told {told:?}; ");
+        }
         Some(wrong)
+    }
+
+    /// What an answer does to a block in doubt, wherever it comes from.
+    #[test]
+    fn an_answer_settles_a_block_in_doubt() {
+        let doubt = || {
+            let mut safety = Safety::default();
+            safety.block_in_doubt(ENZO, "Enzo", false);
+            safety.on_hidden(&[ENZO]);
+            safety
+        };
+        let blocked = vec![Toast::Blocked("Enzo".to_string())];
+        let mut profiles = CardProfiles::default();
+        let old = profiles.ask();
+        profiles.on_welcome();
+        let n = profiles.latest();
+        profiles.ask();
+
+        // Of the connection before, where the number was someone else's:
+        // it says nothing.
+        for account in [true, false] {
+            let mut safety = doubt();
+            profiles.answered_beside(old, ENZO, account);
+            assert_eq!(learned(&mut safety, &profiles, old, ENZO, account), []);
+            assert_eq!(safety.take_doubts(), [ENZO], "still in doubt");
+        }
+        // A guest, though the card that asked is closed.
+        let mut safety = doubt();
+        profiles.answered_beside(n, ENZO, false);
+        assert_eq!(learned(&mut safety, &profiles, n, ENZO, false), []);
+        assert_eq!(safety.take_doubts(), [], "dropped");
+        assert_eq!(safety.on_account(ENZO), []);
+
+        let mut safety = doubt();
+        profiles.answered_beside(n, ENZO, true);
+        assert_eq!(learned(&mut safety, &profiles, n, ENZO, true), blocked);
+        // An account between two rooms answers as a guest does: it is one
+        // already known.
+        let mut safety = doubt();
+        assert_eq!(learned(&mut safety, &profiles, n, ENZO, false), blocked);
+    }
+
+    /// Only an account writes in the chat, so nothing pressed in the menu of
+    /// a line is in doubt, and a block that was is one.
+    #[test]
+    fn the_menu_of_a_line_knows_that_its_player_has_an_account() {
+        let blocked = Toast::Blocked("Enzo".to_string());
+        let menu = Pop::Menu(MenuLine {
+            key: 1,
+            id: ENZO,
+            name: "Enzo".to_string(),
+            quote: Quoted {
+                msg: MessageId(7),
+                text: "hi".to_string(),
+                at: 0,
+            },
+            anchor: Anchor::default(),
+        });
+        let failed = || {
+            let mut profiles = CardProfiles::default();
+            let n = profiles.ask();
+            profiles.no_answer(n, ENZO);
+            (Safety::default(), profiles)
+        };
+        let block = Some(ClientMsg::Block { id: ENZO });
+
+        let (mut safety, mut profiles) = failed();
+        let sent = pressed(&mut safety, &mut profiles, &menu, Action::Block, false);
+        assert_eq!(sent, (vec![], block.clone()));
+        assert_eq!(safety.on_hidden(&[ENZO]), vec![blocked.clone()]);
+
+        // From his card it is in doubt, until something is pressed in the
+        // menu: here the report, which sends nothing yet.
+        let (mut safety, mut profiles) = failed();
+        let card = card_of(ENZO);
+        let sent = pressed(&mut safety, &mut profiles, &card, Action::Block, false);
+        assert_eq!(sent, (vec![], block));
+        assert_eq!(safety.on_hidden(&[ENZO]), vec![]);
+        let sent = pressed(&mut safety, &mut profiles, &menu, Action::Report, false);
+        assert_eq!(sent, (vec![blocked], None));
+        assert!(profiles.is_account(ENZO));
     }
 
     /// Remembered as a guest, then a request that failed: Block and Report

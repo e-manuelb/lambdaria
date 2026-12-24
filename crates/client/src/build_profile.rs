@@ -200,9 +200,15 @@ impl CardProfiles {
     /// latest ask: whether there is an `account` behind player `id`. Without
     /// one nothing is noted, as in [`CardProfiles::no_answer`].
     pub fn answered_beside(&mut self, n: u64, id: PlayerId, account: bool) {
-        if n >= self.since && account {
+        if self.counts(n) && account {
             self.who.insert(id, Who::Account);
         }
+    }
+
+    /// Whether an answer to ask number `n` is still about the same player:
+    /// not one asked for before this connection.
+    pub fn counts(&self, n: u64) -> bool {
+        n >= self.since
     }
 
     /// Ask number `n`, about player `id`, failed or is late. An answer that
