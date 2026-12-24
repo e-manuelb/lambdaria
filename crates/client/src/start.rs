@@ -26,7 +26,7 @@ pub enum Step {
     /// This screen shows. It may be the one already there.
     Show(Screen),
     /// Into the game as this account.
-    Join(Me),
+    Join(Box<Me>),
     /// Into the game as a guest, as the player asked.
     Guest,
 }
@@ -115,8 +115,8 @@ mod tests {
     use super::*;
     use crate::sanction::tests::ban;
 
-    fn me(needs_profile: bool, banned: bool) -> Me {
-        Me {
+    fn me(needs_profile: bool, banned: bool) -> Box<Me> {
+        Box::new(Me {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
@@ -127,7 +127,7 @@ mod tests {
             role: None,
             appeals: Vec::new(),
             reports_news: 0,
-        }
+        })
     }
 
     const SIGNED_OUT: Result<MeAnswer, ApiError> = Ok(MeAnswer::SignedOut {

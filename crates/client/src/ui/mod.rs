@@ -75,7 +75,7 @@ pub enum Screen {
     Ban,
     /// Signed in, but the profile (name, language, track, terms) is not
     /// done yet.
-    FirstLogin(Me),
+    FirstLogin(Box<Me>),
     /// Playing: the HUD over the game.
     Plaza,
 }
@@ -494,8 +494,8 @@ mod tests {
     use super::*;
     use crate::css;
 
-    fn me(needs_profile: bool) -> Me {
-        Me {
+    fn me(needs_profile: bool) -> Box<Me> {
+        Box::new(Me {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
@@ -506,7 +506,7 @@ mod tests {
             role: None,
             appeals: Vec::new(),
             reports_news: 0,
-        }
+        })
     }
 
     #[test]

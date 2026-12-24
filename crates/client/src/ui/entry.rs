@@ -61,7 +61,9 @@ pub fn Connecting(lang: RwSignal<Lang>) -> impl IntoView {
     let waited = RwSignal::new(0);
     set_timeout(
         // `try_`: the answer may have come, and this screen gone.
-        move || drop(waited.try_set(CONNECTING_MS)),
+        move || {
+            let _ = waited.try_set(CONNECTING_MS);
+        },
         std::time::Duration::from_millis(u64::from(CONNECTING_MS)),
     );
     connecting(lang, waited.into())

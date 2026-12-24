@@ -266,7 +266,7 @@ pub mod tests {
 
     #[test]
     fn the_next_page_of_appeals_starts_after_the_last_one() {
-        let page = |after| Page { n: 1, after };
+        let page = |after: Option<AppealsAfter>| Page { n: 1, after };
         assert_eq!(page(None).url("http://h"), "http://h/mod/appeals");
         let after = Some(appeal(5).after());
         assert_eq!(page(after).url("http://h"), "http://h/mod/appeals?after=5");

@@ -500,6 +500,8 @@ pub fn App() -> impl IntoView {
     // A mute that ended with its appeal half written or on its way: the
     // window stays with it until the player closes it.
     let kept_mute = RwSignal::new(None::<OwnSanction>);
+    // The same for a ban, by its id: the game waits for its form.
+    let kept_ban = RwSignal::new(None::<i64>);
     let sanction_window = RwSignal::new(None::<SanctionWindow>);
     provide_context(BannedGuest(Signal::derive(move || {
         ban.with(Ban::is_banned)
@@ -1891,10 +1893,19 @@ pub fn App() -> impl IntoView {
                         heard(me, read);
                         let old = ban.with_untracked(|ban| ban.told().map(|ban| ban.id));
                         let news = me.ban.clone().map_or(Ban::None, Ban::Told);
-                        if let (Some(old), Ban::None) = (old, &news) {
+                        let now = news.told().map(|ban| ban.id);
+                        if let Some(old) = old
+                            && now != Some(old)
+                        {
                             // This answer has the appeals too: if they do
                             // not say why yet, the next one does.
                             sanction_ended(old);
+                        }
+                        // The screen stays under the player's hands. `/me` is
+                        // asked again when the form closes.
+                        if appeals.appeals.with_untracked(|a| a.holds_ban(old, now)) {
+                            kept_ban.set(old);
+                            return;
                         }
                         again = news.told().map(|b| ask_again_ms(b.ends_at, unix_now()));
                         if ban.with_untracked(|old| *old != news) {
@@ -1921,6 +1932,18 @@ pub fn App() -> impl IntoView {
             }
         });
     };
+
+    // The form of a ban that is over closed: into the game, or to the ban
+    // that came after it.
+    Effect::new(move |_| {
+        let Some(ban) = kept_ban.get() else {
+            return;
+        };
+        if !appeals.appeals.with(|a| a.is_open(ban)) {
+            kept_ban.set(None);
+            ask_who();
+        }
+    });
 
     // An appeal was sent, or refused in a way `/me` explains. The ban screen
     // follows the whole answer, since the ban may be over.
@@ -3395,7 +3418,7 @@ pub fn App() -> impl IntoView {
         }
         .into_any(),
         Screen::FirstLogin(me) => view! {
-            <FirstLogin lang=lang me=me on_saved=on_saved on_signed_out=on_signed_out />
+            <FirstLogin lang=lang me=*me on_saved=on_saved on_signed_out=on_signed_out />
         }
         .into_any(),
         Screen::Plaza => view! {

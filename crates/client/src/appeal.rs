@@ -165,6 +165,14 @@ impl Appeals {
         self.status(sanction) == Some(Status::Lifted)
     }
 
+    /// Whether the ban screen waits for its form: `/me` says that `now` is
+    /// the ban in force, and the form of `shown` is still open.
+    pub fn holds_ban(&self, shown: Option<i64>, now: Option<i64>) -> bool {
+        // Book ch. 6 (`Option`): `None`, no ban at all, also differs from
+        // the one shown.
+        shown != now && shown.is_some_and(|ban| self.is_open(ban))
+    }
+
     /// Whether the window of `sanction`, which is over, has nothing left to
     /// show: neither its form nor how its appeal went.
     pub fn is_done(&self, sanction: i64) -> bool {
@@ -584,6 +592,34 @@ pub mod tests {
         // With nothing written there is nothing to keep.
         appeals.ended(4);
         assert!(!appeals.is_open(4) && appeals.is_done(4));
+    }
+
+    #[test]
+    fn a_ban_that_ends_waits_for_the_written_text() {
+        // Seen by the server first, or by `/me`.
+        for refused in [false, true] {
+            let mut appeals = written();
+            assert!(!appeals.holds_ban(Some(3), Some(3)), "still banned");
+            if refused {
+                let (n, _) = appeals.send().unwrap();
+                appeals.came(n, Err(ModError::NotActive));
+            }
+            appeals.signed_in("lia", Vec::new());
+            appeals.ended(3);
+            assert!(appeals.holds_ban(Some(3), None), "no ban any more");
+            assert!(appeals.holds_ban(Some(3), Some(4)), "another ban");
+            assert_eq!(appeals.error(), Some("appeal-error-ended"));
+            assert_eq!(appeals.text(), "Foi engano.");
+            // Closed by the player: the game may start.
+            appeals.close();
+            assert!(!appeals.holds_ban(Some(3), None));
+        }
+        // Nothing written, or no ban on the screen: nothing to wait for.
+        let mut appeals = written();
+        appeals.write("  ".to_string());
+        appeals.ended(3);
+        assert!(!appeals.holds_ban(Some(3), None));
+        assert!(!written().holds_ban(None, None));
     }
 
     #[test]

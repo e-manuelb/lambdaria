@@ -110,7 +110,9 @@ impl Me {
 /// What `GET /me` said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeAnswer {
-    SignedIn(Me),
+    // Book ch. 15 (Box): an enum is as big as its largest variant. The
+    // account lives on the heap, so passing an answer around stays cheap.
+    SignedIn(Box<Me>),
     /// No session. `login_available` says whether the GitHub login works on
     /// this server.
     SignedOut {
@@ -970,7 +972,7 @@ mod tests {
             "track":null,"needs_profile":true,"login_available":true}"#;
         assert_eq!(
             me_answer(200, signed_in),
-            Ok(MeAnswer::SignedIn(Me {
+            Ok(MeAnswer::SignedIn(Box::new(Me {
                 login: "lia-dev".to_string(),
                 name: None,
                 lang: None,
@@ -981,7 +983,7 @@ mod tests {
                 role: None,
                 appeals: Vec::new(),
                 reports_news: 0,
-            }))
+            })))
         );
         // A banned account is answered as well, with why.
         let banned = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
