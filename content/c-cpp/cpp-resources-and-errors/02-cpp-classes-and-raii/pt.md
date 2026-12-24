@@ -324,6 +324,7 @@ fechando
 ```
 
 ```notes
+9 = "Um deleter não avisa se o `fclose` falhar: para dados que precisam ser salvos, feche e confira à mão."
 25 = "`get()` empresta o handle para a função de C."
 ```
 

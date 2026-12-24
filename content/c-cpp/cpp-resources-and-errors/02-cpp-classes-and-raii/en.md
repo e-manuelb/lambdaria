@@ -324,6 +324,7 @@ closing
 ```
 
 ```notes
+9 = "A deleter cannot report a failed `fclose`: for data that must be saved, close and check it yourself."
 25 = "`get()` lends the handle to the C function."
 ```
 
