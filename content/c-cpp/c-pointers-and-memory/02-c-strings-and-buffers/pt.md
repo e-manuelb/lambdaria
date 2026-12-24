@@ -185,7 +185,7 @@ server-12 pedia=12 cortou=1
 ```
 
 ```notes
-6 = "Doze caracteres pedidos, nove guardados."
+5 = "Doze caracteres pedidos, nove guardados."
 ```
 
 ## incidente_limpeza.log

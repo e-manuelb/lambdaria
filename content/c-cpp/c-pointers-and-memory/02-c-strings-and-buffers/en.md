@@ -185,7 +185,7 @@ server-12 needed=12 cut=1
 ```
 
 ```notes
-6 = "Twelve characters wanted, nine kept."
+5 = "Twelve characters wanted, nine kept."
 ```
 
 ## incident_cleanup.log
