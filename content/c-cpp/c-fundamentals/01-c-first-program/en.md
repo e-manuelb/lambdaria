@@ -41,7 +41,7 @@ desc = "Turn warnings on from day one and let none pile up: an ignored warning h
 ```
 
 ```notes
-3 = "Without the `include`, the compiler does not know `printf` and rejects the call."
+2 = "Without the `include`, the compiler does not know `printf` and rejects the call."
 6 = "The shell and scripts read this number to decide whether to go on."
 ```
 
@@ -103,7 +103,7 @@ gate open
 - `clang` is the compiler, and `-std=c23` picks the version of the language.
 - `-Wall -Wextra` turns on a large set of warnings. Despite the name, not all of them.
 - `-g` keeps file names and line numbers in the program, for the reports.
-- `-fsanitize=address,undefined` adds checks that stop the program on memory errors and undefined behavior (UB).
+- `-fsanitize=address,undefined` adds checks for memory errors, which end the program, and for undefined behavior (UB), which is reported and may go on. These lessons run with `UBSAN_OPTIONS=halt_on_error=1`, which stops at the first report.
 - `-o app` names the executable, and `./app` runs it.
 - `&&` runs the right side only if the left one ends with code 0.
 - See the Clang docs, "Clang Compiler User's Manual".
@@ -148,7 +148,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior division.c:7:40
 ```
 
 ```notes
-7 = "Dividing an integer by zero is UB. The sanitizer names the line and column and stops the program."
+7 = "Dividing an integer by zero is UB. The sanitizer names the line and column, and `halt_on_error=1` stops the program there."
 ```
 
 # The compiler teaches
@@ -170,7 +170,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior division.c:7:40
 ```
 
 ```notes
-3 = "Often the cause is a little before the marked spot, such as at the end of the line above."
+2 = "Often the cause is a little before the marked spot, such as at the end of the line above."
 6 = "If you let one warning stay, you soon stop noticing the next one."
 ```
 

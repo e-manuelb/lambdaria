@@ -41,7 +41,7 @@ desc = "Ligue os avisos desde o primeiro dia e não deixe nenhum acumular: um av
 ```
 
 ```notes
-3 = "Sem o `include`, o compilador não conhece `printf` e recusa a chamada."
+2 = "Sem o `include`, o compilador não conhece `printf` e recusa a chamada."
 6 = "O shell e os scripts leem esse número para decidir se continuam."
 ```
 
@@ -103,7 +103,7 @@ portao aberto
 - `clang` é o compilador, e `-std=c23` escolhe a versão da linguagem.
 - `-Wall -Wextra` liga um conjunto grande de avisos. Apesar do nome, não são todos.
 - `-g` guarda no programa os nomes de arquivo e as linhas, para os relatórios.
-- `-fsanitize=address,undefined` insere checagens que param o programa em erros de memória e em comportamento indefinido (undefined behavior, UB).
+- `-fsanitize=address,undefined` insere checagens de erros de memória, que encerram o programa, e de comportamento indefinido (undefined behavior, UB), que é relatado e pode seguir. Estas lições rodam com `UBSAN_OPTIONS=halt_on_error=1`, que para no primeiro relatório.
 - `-o app` dá o nome do executável, e `./app` o roda.
 - `&&` só executa o lado direito se o esquerdo terminar com código 0.
 - Veja o manual do usuário do Clang, "Clang Compiler User's Manual".
@@ -148,7 +148,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior divisao.c:7:40
 ```
 
 ```notes
-7 = "Dividir um inteiro por zero é UB. O sanitizer aponta a linha e a coluna e para o programa."
+7 = "Dividir um inteiro por zero é UB. O sanitizer aponta a linha e a coluna, e o `halt_on_error=1` para o programa ali."
 ```
 
 # O compilador ensina
@@ -170,7 +170,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior divisao.c:7:40
 ```
 
 ```notes
-3 = "Muitas vezes a causa está um pouco antes do ponto marcado, como no fim da linha anterior."
+2 = "Muitas vezes a causa está um pouco antes do ponto marcado, como no fim da linha anterior."
 6 = "Se você deixa um aviso ficar, logo não percebe o próximo que aparece."
 ```
 

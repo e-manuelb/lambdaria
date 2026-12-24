@@ -79,7 +79,7 @@ moedas: 5000000000
 ```md
 # Estouro de inteiros
 - Passar do limite de um inteiro com sinal é UB: o compilador pode assumir que isso nunca acontece.
-- Com `-fsanitize=undefined`, a execução para com um `runtime error` que mostra linha e coluna.
+- Com `-fsanitize=undefined`, a execução imprime um `runtime error` que mostra linha e coluna. Com `UBSAN_OPTIONS=halt_on_error=1`, como nestas execuções, ela para ali.
 - Inteiros sem sinal fazem a conta módulo 2 elevado à largura: depois do máximo vem 0, e antes do 0 vem o máximo.
 - `<limits.h>` traz `INT_MAX`, `INT_MIN` e `UINT_MAX`.
 - Sem sinal serve para bits e tamanhos. Não serve como promessa de "nunca negativo".
@@ -87,7 +87,7 @@ moedas: 5000000000
 ```
 
 ```notes
-1 = "O sanitizer só pega o que realmente executa."
+3 = "O sanitizer só pega o que realmente executa."
 ```
 
 ## estouro.c
@@ -112,7 +112,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior estouro.c:7:12
 ```
 
 ```notes
-7 = "Aqui o programa para: a última linha nunca sai."
+7 = "Com `halt_on_error=1`, o programa para aqui: a última linha nunca sai."
 ```
 
 ## volta.c
@@ -238,7 +238,7 @@ aviso_sinal.c:2:23: warning: comparison of integers of different signs: 'int' an
 ```
 
 ```notes
-5 = "Teste o retorno: o resultado sozinho não conta se estourou."
+6 = "Teste o retorno: o resultado sozinho não conta se estourou."
 ```
 
 ## novidades.c
@@ -313,7 +313,7 @@ nao coube
 ```
 
 ```notes
-3 = "Uma contagem de centavos soma exatamente."
+4 = "Uma contagem de centavos soma exatamente."
 ```
 
 ## reais.c

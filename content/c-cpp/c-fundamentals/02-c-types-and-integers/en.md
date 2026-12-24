@@ -79,7 +79,7 @@ coins: 5000000000
 ```md
 # Integer overflow
 - Going past the limit of a signed integer is UB: the compiler may assume it never happens.
-- With `-fsanitize=undefined`, the run stops with a `runtime error` naming line and column.
+- With `-fsanitize=undefined`, the run prints a `runtime error` naming line and column. With `UBSAN_OPTIONS=halt_on_error=1`, as in these runs, it stops there.
 - Unsigned integers compute modulo 2 to the width: after the maximum comes 0, and before 0 comes the maximum.
 - `<limits.h>` provides `INT_MAX`, `INT_MIN` and `UINT_MAX`.
 - Unsigned is for bits and sizes. It is not a promise of "never negative".
@@ -87,7 +87,7 @@ coins: 5000000000
 ```
 
 ```notes
-1 = "The sanitizer only catches what really runs."
+3 = "The sanitizer only catches what really runs."
 ```
 
 ## overflow.c
@@ -112,7 +112,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior overflow.c:7:12
 ```
 
 ```notes
-7 = "The program stops here: the last line never comes out."
+7 = "With `halt_on_error=1`, the program stops here: the last line never comes out."
 ```
 
 ## wraparound.c
@@ -238,7 +238,7 @@ sign_warning.c:2:24: warning: comparison of integers of different signs: 'int' a
 ```
 
 ```notes
-5 = "Test the return: the result alone does not say whether it overflowed."
+6 = "Test the return: the result alone does not say whether it overflowed."
 ```
 
 ## new_features.c
@@ -313,7 +313,7 @@ did not fit
 ```
 
 ```notes
-3 = "A count of cents adds up exactly."
+4 = "A count of cents adds up exactly."
 ```
 
 ## money.c
