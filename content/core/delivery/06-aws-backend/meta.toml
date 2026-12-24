@@ -69,6 +69,11 @@ track = "go"
 name = "fila.go"
 command = "go run fila.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fila.ts"
+command = "node fila.ts"
+
 [[chapters.files]]
 name = "incidente-nota.log"
 role = "incident"
