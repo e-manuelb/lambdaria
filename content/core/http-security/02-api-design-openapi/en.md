@@ -150,6 +150,44 @@ cursor id < 9 [8 7 6 5]
 32 = "The new ones push everything two positions."
 ```
 
+```typescript name=pages.ts
+// ids grow over time: newest first
+let table: number[] = [];
+
+function insert(...ids: number[]) {
+  table = [...table, ...ids].sort((a, b) => b - a);
+}
+
+function byOffset(skip: number): number[] {
+  return table.slice(skip, skip + 4);
+}
+
+function byCursor(last: number): number[] {
+  return table.filter((id) => id < last).slice(0, 4);
+}
+
+for (let i = 1; i <= 12; i++) insert(i);
+const p1 = byOffset(0);
+console.log("page 1:        ", p1.join(", "));
+insert(13, 14); // 2 new ones
+console.log("offset 4:      ",
+  byOffset(4).join(", "), " repeats 10 and 9");
+const last = p1[p1.length - 1];
+console.log(`cursor id < ${last}:`,
+  byCursor(last).join(", "));
+```
+
+```output
+page 1:         12, 11, 10, 9
+offset 4:       10, 9, 8, 7  repeats 10 and 9
+cursor id < 9: 8, 7, 6, 5
+```
+
+```notes
+9 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+19 = "The new ones push everything two positions."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -312,6 +350,57 @@ func main() {
 33 = "Headers go before WriteHeader, which sends them; later changes are ignored."
 ```
 
+```typescript name=charge-not-found.ts
+type Problem = {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  [extension: string]: unknown;
+};
+
+class ChargeNotFound extends Error {
+  readonly problem: Problem;
+  constructor(id: number) {
+    super(`charge ${id} not found`);
+    this.problem = {
+      type: "https://api.example.com"
+        + "/problems/charge-not-found",
+      title: "Charge not found",
+      status: 404,
+      detail: `Charge ${id} does not exist.`,
+      chargeId: id,
+    };
+  }
+}
+
+try {
+  throw new ChargeNotFound(999);
+} catch (e) {
+  if (!(e instanceof ChargeNotFound)) throw e;
+  const { type, title, status, detail, ...extensions }
+    = e.problem;
+  console.log(type);
+  console.log(title);
+  console.log(status);
+  console.log(detail);
+  console.log(extensions);
+}
+```
+
+```output
+https://api.example.com/problems/charge-not-found
+Charge not found
+404
+Charge 999 does not exist.
+{ chargeId: 999 }
+```
+
+```notes
+14 = "Stable and documented: the client switches on it, never on detail."
+19 = "An extension member, allowed by the RFC: it goes at the top level of the JSON."
+```
+
 ```panel
 kind = "table"
 title = "Real responses from the application"
@@ -446,6 +535,33 @@ unknown status "REVERSED"
 10 = "A plain string type would take REVERSED in silence: this method makes the reader strict."
 26 = "An unknown field is ignored unless the decoder calls DisallowUnknownFields."
 30 = "For the backend it was just one more value."
+```
+
+```typescript name=new-enum.ts
+import { z } from "zod";
+
+const Charge = z.object({
+  id: z.number(),
+  status: z.enum(["PENDING", "PAID"]),
+});
+
+console.log(Charge.parse(JSON.parse(
+  '{"id":1,"status":"PAID","newField":"x"}')));
+
+const result = Charge.safeParse(JSON.parse(
+  '{"id":1,"status":"REVERSED"}'));
+if (!result.success)
+  console.log(result.error.issues[0]?.message);
+```
+
+```output
+{ id: 1, status: 'PAID' }
+Invalid option: expected one of "PENDING"|"PAID"
+```
+
+```notes
+3 = "`z.object` drops unknown fields; a `z.strictObject` would fail already on the new field."
+13 = "For the backend it was just one more value."
 ```
 
 ## incidente-estornada.log
@@ -697,6 +813,56 @@ charge 5
 26 = "The limit of 4 is the page size: in SQL it would be LIMIT 4."
 43 = "The cursor is the last id seen. A null sort column would break the comparison."
 23 = "With another sort column, id still goes at the end: the tiebreaker from ch. 1."
+```
+
+```typescript name=window-scroll.ts
+type Charge = { id: number; status: string };
+type Slice = { items: Charge[]; hasNext: boolean };
+
+const TABLE: Charge[] = [10, 9, 8, 7, 6, 5]
+  .map((id) => ({ id, status: "PAID" }));
+const PAGE_SIZE = 4;
+
+// fake repository: keyset on id, newest first
+async function findByStatus(status: string,
+    before: number): Promise<Slice> {
+  const rows = TABLE
+    .filter((c) => c.status === status)
+    .filter((c) => c.id < before);
+  return {
+    items: rows.slice(0, PAGE_SIZE),
+    hasNext: rows.length > PAGE_SIZE,
+  };
+}
+
+async function* scroll(status: string) {
+  let before = Number.MAX_SAFE_INTEGER;
+  while (true) {
+    const { items, hasNext } =
+      await findByStatus(status, before);
+    yield* items;
+    if (!hasNext) return;
+    before = items[items.length - 1].id;
+  }
+}
+
+for await (const c of scroll("PAID"))
+  console.log(`charge ${c.id}`);
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+6 = "The size of each window is a fixed limit, decided by the server."
+13 = "A null sort column breaks the row comparison."
+27 = "The id is unique, so it works alone. Sorting by another column, add the primary key at the end: the tiebreaker of ch. 1."
 ```
 
 ```panel
