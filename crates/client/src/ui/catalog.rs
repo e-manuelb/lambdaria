@@ -86,6 +86,13 @@ pub enum IslandState {
     SignIn,
 }
 
+impl IslandState {
+    /// Not to be played yet, whatever would open it.
+    fn closed(&self) -> bool {
+        matches!(self, IslandState::Locked(_) | IslandState::SignIn)
+    }
+}
+
 /// The islands of `track` in order, each with its state for `progress`.
 /// A guest plays only the first island of each track.
 pub fn island_states<'a>(
@@ -747,12 +754,45 @@ fn Trail(
 ) -> impl IntoView {
     // Whether a phone shows all the islands.
     let open = RwSignal::new(false);
-    let toggle = NodeRef::<ButtonTag>::new();
     // Another track starts closed.
     Effect::new(move |_| {
         track.track();
         open.set(false);
     });
+    // The chosen island's row may be below the ones that fit, as when every
+    // island is done and the last one is on the screen. On the next frame,
+    // when the rows show the new choice.
+    let list = NodeRef::<Div>::new();
+    Effect::new(move |_| {
+        shows.track();
+        request_animation_frame(move || {
+            let row = list
+                .get_untracked()
+                .and_then(|list| list.query_selector("[aria-pressed=true]").ok()?);
+            if let Some(row) = row {
+                let nearest = ScrollIntoViewOptions::new();
+                nearest.set_block(ScrollLogicalPosition::Nearest);
+                row.scroll_into_view_with_scroll_into_view_options(&nearest);
+            }
+        });
+    });
+    trail_view(lang, outline, track, states, shows, on_pick, open, list)
+}
+
+/// What `Trail` shows. It has no effect of its own, so the tests can draw it
+/// on the host, where there is no page.
+#[allow(clippy::too_many_arguments)]
+fn trail_view(
+    lang: Lang,
+    outline: StoredValue<Rc<Outline>, LocalStorage>,
+    track: Memo<Option<Track>>,
+    states: States,
+    shows: Memo<Option<IslandRef>>,
+    on_pick: Callback<IslandRef>,
+    open: RwSignal<bool>,
+    list: NodeRef<Div>,
+) -> impl IntoView {
+    let toggle = NodeRef::<ButtonTag>::new();
     // The islands' names in order.
     let names = Memo::new(move |_| {
         track.get().map_or_else(Vec::new, |track| {
@@ -773,44 +813,32 @@ fn Trail(
         })
     });
     let pick = move |island: IslandRef| {
-        on_pick.run(island);
-        if open.get_untracked() {
-            // The row pressed goes away with the list.
-            open.set(false);
+        pick_row(island, on_pick, open, || {
             if let Some(toggle) = toggle.get_untracked() {
                 let _ = toggle.focus();
             }
-        }
-    };
-    // The chosen island's row may be below the ones that fit, as when every
-    // island is done and the last one is on the screen. On the next frame,
-    // when the rows show the new choice.
-    let list = NodeRef::<Div>::new();
-    Effect::new(move |_| {
-        shows.track();
-        request_animation_frame(move || {
-            let row = list
-                .get_untracked()
-                .and_then(|list| list.query_selector("[aria-pressed=true]").ok()?);
-            if let Some(row) = row {
-                let nearest = ScrollIntoViewOptions::new();
-                nearest.set_block(ScrollLogicalPosition::Nearest);
-                row.scroll_into_view_with_scroll_into_view_options(&nearest);
-            }
         });
-    });
+    };
+    // The mark of an island, the same on its row and on the phone's button.
+    let mark_of = move |island: &IslandRef, quiet: Signal<bool>| {
+        let now = current.with(|current| current.as_ref() == Some(island));
+        state_of(states, island).map(|state| trail_mark(lang, &state, now, quiet))
+    };
+    let closed = move |island: &IslandRef| state_of(states, island).is_some_and(|s| s.closed());
     let face = move || {
-        let shows = shows.get();
+        let island = shows.get()?;
         names.with(|names| {
-            let n = names
-                .iter()
-                .position(|(island, _)| Some(island) == shows.as_ref())?;
+            let n = names.iter().position(|(i, _)| *i == island)?;
             Some(view! {
                 <span class="les-n">{n + 1}</span>
                 <span class="les-name">{names[n].1.clone()}</span>
+                // With the list closed there is no other row to compare with,
+                // so the current island says so in words.
+                {mark_of(&island, Signal::stored(false))}
             })
         })
     };
+    let face_closed = move || shows.with(|island| island.as_ref().is_some_and(closed));
     let rows = move || {
         names.with(|names| {
             names
@@ -824,18 +852,9 @@ fn Trail(
                         island.clone(),
                     );
                     let on = Memo::new(move |_| shows.with(|shows| shows.as_ref() == Some(&id)));
-                    let locked = move || {
-                        matches!(
-                            state_of(states, &of_lock),
-                            Some(IslandState::Locked(_) | IslandState::SignIn)
-                        )
-                    };
-                    let mark = move || {
-                        let now = current.with(|current| current.as_ref() == Some(&of_mark));
-                        state_of(states, &of_mark).map(|state| trail_mark(lang, &state, now, on))
-                    };
+                    let mark = move || mark_of(&of_mark, on.into());
                     view! {
-                        <button class="les-isl" type="button" class:off=locked
+                        <button class="les-isl" type="button" class:off=move || closed(&of_lock)
                             aria-pressed=move || on.get().to_string()
                             on:click=move |_| pick(of_press.clone())>
                             <span class="les-n">{i + 1}</span>
@@ -849,7 +868,7 @@ fn Trail(
     };
     view! {
         <div class="les-trail" class:open=open>
-            <button class="les-isl les-toggle" type="button" node_ref=toggle
+            <button class="les-isl les-toggle" type="button" class:off=face_closed node_ref=toggle
                 aria-expanded=move || open.get().to_string() aria-controls="les-islands"
                 on:click=move |_| open.update(|open| *open = !*open)>
                 {face}
@@ -864,16 +883,31 @@ fn Trail(
     }
 }
 
-/// The mark at the end of an island's row, in words or as an icon with the
-/// words for screen readers. The current island says so only while another
-/// one is on the screen; before that, the row itself stands out.
-fn trail_mark(lang: Lang, state: &IslandState, now: bool, on: Memo<bool>) -> AnyView {
+/// A row of the trail was pressed. On a phone the list closes and the row
+/// goes away with it, so the focus goes back to the button that opened it.
+fn pick_row(
+    island: IslandRef,
+    on_pick: Callback<IslandRef>,
+    open: RwSignal<bool>,
+    focus_toggle: impl FnOnce(),
+) {
+    on_pick.run(island);
+    if open.get_untracked() {
+        open.set(false);
+        focus_toggle();
+    }
+}
+
+/// The mark at the end of an island, in words or as an icon with the words
+/// for screen readers. `now` is the current island; with `quiet` only screen
+/// readers hear it, for a row that stands out by itself while it is chosen.
+fn trail_mark(lang: Lang, state: &IslandState, now: bool, quiet: Signal<bool>) -> AnyView {
     match state {
         IslandState::Cleared => {
             view! { <Chip tone=Tone::Good>{t(lang, "island-cleared")}</Chip> }.into_any()
         }
         IslandState::Open if now => view! {
-            <span class:les-said=on><Chip>{t(lang, "island-current")}</Chip></span>
+            <span class:les-said=quiet><Chip>{t(lang, "island-current")}</Chip></span>
         }
         .into_any(),
         IslandState::Open => ().into_any(),
@@ -1462,6 +1496,97 @@ mod tests {
         // It means nothing in another track.
         let java = keyed(Track::Java, &Progress::default(), false);
         assert_eq!(chosen(&java, picked.as_ref()), at("java/jvm"));
+    }
+
+    /// The core's trail drawn on the host with `states`, `shows` chosen, and
+    /// the phone's list open or not.
+    fn drawn(states: &[(IslandRef, IslandState)], shows: &str, open: bool) -> String {
+        let (states, shows) = (states.to_vec(), at(shows));
+        Owner::new().with(|| {
+            trail_view(
+                Lang::En,
+                StoredValue::new_local(Rc::new(outline())),
+                Memo::new(|_| Some(Track::Core)),
+                Memo::new(move |_| states.clone()),
+                Memo::new(move |_| shows.clone()),
+                Callback::new(|_| ()),
+                RwSignal::new(open),
+                NodeRef::new(),
+            )
+            .to_html()
+        })
+    }
+
+    /// The phone's button in `html`: its opening tag, and what is inside.
+    fn toggle(html: &str) -> (&str, &str) {
+        let at = html.find("les-toggle").expect("the button");
+        let start = html[..at].rfind("<button").expect("its tag");
+        let button = html[start..].split("</button>").next().expect("its end");
+        button.split_once('>').expect("the end of the tag")
+    }
+
+    #[test]
+    fn the_phones_button_says_the_state_of_the_chosen_island() {
+        let account = keyed(Track::Core, &beaten(&["lag"]), false);
+        let guest = keyed(Track::Core, &beaten(&["lag"]), true);
+        // A second open island is not the current one, and has no mark.
+        let mut two = account.clone();
+        two[2].1 = IslandState::Open;
+        // Every state, the words of its mark and whether it looks locked.
+        for (states, shows, words, off) in [
+            (&account, "core/networking", Some("island-cleared"), false),
+            (&account, "core/algorithms", Some("island-current"), false),
+            (&account, "core/fintech", Some("island-locked"), true),
+            (&guest, "core/algorithms", Some("island-locked"), true),
+            (&two, "core/fintech", None, false),
+        ] {
+            let html = drawn(states, shows, false);
+            let (tag, inside) = toggle(&html);
+            assert!(inside.contains(&format!("Island {shows}")), "{inside}");
+            for key in ["island-cleared", "island-current", "island-locked"] {
+                let said = inside.contains(&format!(">{}<", t(Lang::En, key)));
+                assert_eq!(said, words == Some(key), "{key} for {shows}: {inside}");
+            }
+            assert_eq!(tag.contains(" off"), off, "{shows}: {tag}");
+            // "Change island" is only for screen readers, and so is "Locked",
+            // whose padlock is seen. The other words are seen.
+            let unseen = inside.matches("les-said").count();
+            assert_eq!(unseen, if off { 2 } else { 1 }, "{shows}: {inside}");
+        }
+    }
+
+    #[test]
+    fn the_phones_button_says_if_the_list_is_open() {
+        let states = keyed(Track::Core, &Progress::default(), false);
+        for open in [false, true] {
+            let html = drawn(&states, "core/networking", open);
+            let (tag, _) = toggle(&html);
+            assert!(tag.contains(&format!("aria-expanded=\"{open}\"")), "{tag}");
+            assert!(tag.contains("aria-controls=\"les-islands\""), "{tag}");
+            assert!(html.contains("id=\"les-islands\""), "{html}");
+            // The class that `styles/lessons.css` shows the list by.
+            let trail = &html[html.find("les-trail").expect("the trail")..];
+            let trail = trail.split('>').next().expect("the end of its tag");
+            assert_eq!(trail.contains(" open"), open, "{trail}");
+        }
+    }
+
+    #[test]
+    fn a_choice_closes_the_list_and_gives_the_focus_back() {
+        Owner::new().with(|| {
+            let picked = RwSignal::new(None::<IslandRef>);
+            let on_pick = Callback::new(move |island| picked.set(Some(island)));
+            // Open, as on a phone; then never open, as on a wide screen,
+            // where the focus stays on the row.
+            for (was_open, key) in [(true, "core/algorithms"), (false, "core/fintech")] {
+                let open = RwSignal::new(was_open);
+                let mut focused = false;
+                pick_row(at(key).unwrap(), on_pick, open, || focused = true);
+                assert_eq!(picked.get_untracked(), at(key));
+                assert!(!open.get_untracked());
+                assert_eq!(focused, was_open, "{key}");
+            }
+        });
     }
 
     #[test]
