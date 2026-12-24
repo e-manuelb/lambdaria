@@ -13,7 +13,7 @@ desc = "O servidor envia folha e intermediárias; nem todo cliente busca a que f
 
 [techniques.dedicated-truststore]
 name = "Truststore dedicado"
-desc = "A CA interna ou do parceiro é confiável só naquele uso, nunca aceitando qualquer certificado (em Java, um truststore dedicado, nunca um TrustManager que aceita tudo)."
+desc = "A CA interna ou do parceiro é aceita só para aquele uso, nunca aceitando qualquer certificado (em Java, um truststore dedicado, nunca um TrustManager que aceita tudo)."
 
 [techniques.acme-renewal]
 name = "Renovação automática por ACME"

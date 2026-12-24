@@ -17,7 +17,7 @@ desc = "A queue takes in at one end and gives out at the other; a stack uses the
 
 [techniques.list-of-integer]
 name = "What the collection holds"
-desc = "Know whether the collection holds the number itself or an object (in Java, only objects: List<Integer>, never List<int>, and the int is wrapped by itself)."
+desc = "Know whether the collection holds the number itself or an object (in Java, only objects: List<Integer>, never List<int>, and Java wraps the int automatically)."
 
 [track_titles]
 rust = "Rust for algorithms"

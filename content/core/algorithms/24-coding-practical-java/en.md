@@ -480,7 +480,7 @@ Two threads read the same value and one addition vanishes, **with no exception**
 ```panel
 kind = "table"
 title = "Which counter"
-caption = "Deeper theory: Algorithms (CAS loop, LongAdder cells) and JVM (Atomic increment, Volatile flag)."
+caption = "Deeper theory: Algorithms (CAS loop, cells per thread) and JVM (Atomic increment, Volatile flag)."
 header = ["Counter", "When to use", "Cost"]
 rows = [
   ["synchronized", "Simple, little contention", "Threads queue up on the monitor"],
