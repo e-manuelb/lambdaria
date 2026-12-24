@@ -48,6 +48,13 @@ pub const NAME_RESET_REPORT: Duration = days(90);
 /// A sanction, after it ended, and an entry of the moderation history.
 pub const HISTORY: Duration = days(365);
 
+/// A question report nobody closed, after it was sent.
+pub const OPEN_QUESTION_REPORT: Duration = days(365);
+
+/// A question report, after it was closed. Only the closing counts, however
+/// long ago it was sent.
+pub const CLOSED_QUESTION_REPORT: Duration = days(90);
+
 /// A line of the list of deleted accounts: as long as a backup is kept
 /// (`keep_days` in `deploy/staging/backup.sh`).
 pub const DELETION_LIST: Duration = days(30);
@@ -132,11 +139,12 @@ pub enum Rule {
     Sanctions,
     Sessions,
     DeletionList,
+    QuestionReports,
 }
 
 impl Rule {
     /// In the order they run: the history before the sanctions it names.
-    pub const ALL: [Rule; 7] = [
+    pub const ALL: [Rule; 8] = [
         Rule::ChatMessages,
         Rule::Reports,
         Rule::BanMarks,
@@ -144,6 +152,7 @@ impl Rule {
         Rule::Sanctions,
         Rule::Sessions,
         Rule::DeletionList,
+        Rule::QuestionReports,
     ];
 
     /// Its name in the logs.
@@ -156,6 +165,7 @@ impl Rule {
             Rule::Sanctions => "sanctions",
             Rule::Sessions => "sessions",
             Rule::DeletionList => "deletion list",
+            Rule::QuestionReports => "question reports",
         }
     }
 
@@ -193,6 +203,14 @@ impl Rule {
             Rule::DeletionList => {
                 let old = past("deleted_at", DELETION_LIST);
                 delete(tx, "account_deletions", "account_id", &old).await
+            }
+            Rule::QuestionReports => {
+                let old = format!(
+                    "CASE WHEN closed_at IS NULL THEN {} ELSE {} END",
+                    past("created_at", OPEN_QUESTION_REPORT),
+                    past("closed_at", CLOSED_QUESTION_REPORT),
+                );
+                delete(tx, "question_reports", "id", &old).await
             }
         }
     }

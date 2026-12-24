@@ -310,6 +310,46 @@ async fn deletion_list_goes_after_30_days(pool: PgPool) {
 
 /// More old rows than one batch takes, as on the first run after an update,
 /// and two jobs at once: together they delete each row once.
+/// An open question report counts from the day it was sent, a closed one from
+/// the day it was closed and from nothing else.
+#[sqlx::test]
+async fn question_report_goes_by_its_closing_or_after_a_year(pool: PgPool) {
+    let (bia, _) = two(&pool).await;
+    let mut kept = Vec::new();
+    let [year_kept, year_gone] = YEAR;
+    let [closed_kept, closed_gone] = DAY_90;
+    for (n, (sent, closed, stays)) in [
+        (year_kept, None, true),
+        (year_gone, None, false),
+        ("500 days", Some(closed_kept), true),
+        ("91 days", Some(closed_gone), false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO question_reports
+                 (account_id, place, source, question, variant, lang, quiz_digest, category,
+                  created_at, closed_at)
+             VALUES ($1, 'chapter', 'dns', $2, '', 'pt', 'd', 'typo',
+                     now() - $3::interval, now() - $4::interval) RETURNING id",
+        )
+        .bind(bia)
+        .bind(format!("c1-q{n}"))
+        .bind(sent)
+        .bind(closed)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if stays {
+            kept.push(id);
+        }
+    }
+    assert_eq!(purge(&pool, Rule::QuestionReports).await, 2);
+    let left = "SELECT id FROM question_reports ORDER BY id";
+    assert_eq!(ids(&pool, left).await, kept);
+}
+
 #[sqlx::test]
 async fn first_run_and_two_at_once(pool: PgPool) {
     let (ana, _) = account(&pool, "Ana", Lang::Pt, 0).await;
@@ -515,6 +555,14 @@ fn policy_periods_match_the_constants() {
             &[retention::HISTORY, retention::HISTORY],
         ),
         ("Sign-in session", "Sessão de login", &[SESSION_TTL]),
+        (
+            "Question reports",
+            "Avisos sobre perguntas",
+            &[
+                retention::CLOSED_QUESTION_REPORT,
+                retention::OPEN_QUESTION_REPORT,
+            ],
+        ),
         // The list of deletions lasts as long as a backup.
         ("Backups", "Backups", &[retention::DELETION_LIST]),
         (

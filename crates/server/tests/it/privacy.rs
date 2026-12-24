@@ -199,6 +199,23 @@ async fn world(pool: &PgPool) -> World {
         .execute(pool)
         .await
         .unwrap();
+    // Ana reported a question, still open, and another, since closed
+    // (migration 0023).
+    for (question, closed) in [("c1-q1", false), ("c1-q2", true)] {
+        sqlx::query(
+            "INSERT INTO question_reports
+                 (account_id, place, source, question, variant, lang, quiz_digest, category,
+                  details, closed_at)
+             VALUES ($1, 'chapter', 'dns', $2, 'rust', 'pt', 'abc', 'typo', 'ana saw a typo',
+                     CASE WHEN $3 THEN now() END)",
+        )
+        .bind(ana)
+        .bind(question)
+        .bind(closed)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     // Ana's build project (migration 0016).
     build_rows(pool, ana).await;
     // Moderation (migration 0017): Ana is a moderator, was once muted by
@@ -300,6 +317,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
         (
             "held_reports",
             "SELECT count(*) FROM held_reports WHERE reporter_id = $1 OR reported_id = $1",
+        ),
+        (
+            "question_reports",
+            "SELECT count(*) FROM question_reports WHERE account_id = $1",
         ),
         (
             "progress_chapters",
@@ -417,6 +438,60 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(export["boss_victories"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"][0]["master_id"], "dns");
+}
+
+/// Task 23: every column of a question report but the account's own id is in
+/// the copy, and the deletion takes open and closed reports alike.
+#[sqlx::test]
+async fn export_and_deletion_cover_it(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, export) = export_of(&app, &w.ana_cookie).await;
+    let sent = export["question_reports"].as_array().unwrap();
+    let questions: Vec<_> = sent.iter().map(|one| &one["question"]).collect();
+    assert_eq!(questions, ["c1-q1", "c1-q2"]);
+    for (column, expected) in [
+        ("place", "chapter"),
+        ("source", "dns"),
+        ("variant", "rust"),
+        ("lang", "pt"),
+        ("quiz_digest", "abc"),
+        ("category", "typo"),
+        ("details", "ana saw a typo"),
+    ] {
+        assert_eq!(sent[0][column], expected, "{column}");
+    }
+    assert!(sent[0]["created_at"].as_str().unwrap().ends_with('Z'));
+    assert!(sent[0]["closed_at"].is_null());
+    assert!(sent[1]["closed_at"].as_str().unwrap().ends_with('Z'));
+    // A column added later has to be put in the copy too.
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'question_reports'
+           AND column_name <> 'account_id'
+         ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let mut given: Vec<&String> = sent[0].as_object().unwrap().keys().collect();
+    given.sort();
+    assert_eq!(given, columns.iter().collect::<Vec<_>>());
+    // Somebody else's copy has none of them.
+    let (text, export) = export_of(&app, &w.bia_cookie).await;
+    assert_eq!(export["question_reports"], serde_json::json!([]));
+    assert!(!text.contains("ana saw a typo"));
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(w.ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM question_reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 /// The `(report_id, message_id)` of every line in `export`'s
