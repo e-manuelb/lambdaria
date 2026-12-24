@@ -132,6 +132,90 @@ POST /cobrancas
 20 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
+```go name=repetir.go
+package main
+
+import "fmt"
+
+type resp struct {
+	status int
+	corpo  string
+}
+
+var cobrancas = map[int]string{}
+var proximoID = 43
+
+func servidor(metodo string, id int,
+	corpo string) resp {
+	switch metodo {
+	case "PUT":
+		cobrancas[id] = corpo
+		return resp{200, corpo}
+	case "DELETE":
+		if _, ok := cobrancas[id]; ok {
+			delete(cobrancas, id)
+			return resp{204, "sem corpo"}
+		}
+		return resp{404, "não existe"}
+	}
+	novo := proximoID // POST
+	proximoID++
+	cobrancas[novo] = corpo
+	caminho := fmt.Sprintf("/cobrancas/%d", novo)
+	return resp{201, caminho}
+}
+
+// as 2 primeiras respostas se perdem na rede
+func comRetry(metodo string, id int,
+	corpo string) {
+	caminho := "/cobrancas"
+	if id > 0 {
+		caminho += fmt.Sprintf("/%d", id)
+	}
+	fmt.Println(metodo, caminho)
+	for t := 1; t <= 3; t++ {
+		r := servidor(metodo, id, corpo)
+		fim := "(perdida)"
+		if t == 3 {
+			fim = "(recebida)"
+		}
+		fmt.Printf("  %d: %d %s %s\n",
+			t, r.status, r.corpo, fim)
+	}
+	fmt.Println("  estado:", cobrancas)
+}
+
+func main() {
+	cobrancas[42] = "R$ 100,00 PENDENTE"
+	comRetry("PUT", 42, "R$ 100,00 PAGA")
+	comRetry("DELETE", 42, "")
+	comRetry("POST", 0, "R$ 250,00")
+}
+```
+
+```output
+PUT /cobrancas/42
+  1: 200 R$ 100,00 PAGA (perdida)
+  2: 200 R$ 100,00 PAGA (perdida)
+  3: 200 R$ 100,00 PAGA (recebida)
+  estado: map[42:R$ 100,00 PAGA]
+DELETE /cobrancas/42
+  1: 204 sem corpo (perdida)
+  2: 404 não existe (perdida)
+  3: 404 não existe (recebida)
+  estado: map[]
+POST /cobrancas
+  1: 201 /cobrancas/43 (perdida)
+  2: 201 /cobrancas/44 (perdida)
+  3: 201 /cobrancas/45 (recebida)
+  estado: map[43:R$ 250,00 44:R$ 250,00 45:R$ 250,00]
+```
+
+```notes
+24 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
+26 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -229,6 +313,53 @@ POST /cobrancas
 
 ```notes
 6 = "Aqui é um mapa. Em produção é uma tabela com chave única; o mapa só protege uma JVM (Java Virtual Machine, Máquina Virtual Java), como o Extra mostra."
+```
+
+```go name=repetir_com_chave.go
+package main
+
+import "fmt"
+
+var cobrancas = map[int]string{}
+var respostasPorChave = map[string]string{}
+var proximoID = 43
+
+func post(chave, corpo string) string {
+	if guardada, ok := respostasPorChave[chave]; ok {
+		return guardada
+	}
+	id := proximoID
+	proximoID++
+	cobrancas[id] = corpo
+	r := fmt.Sprintf(
+		"201 Location: /cobrancas/%d", id)
+	respostasPorChave[chave] = r
+	return r
+}
+
+func main() {
+	chave := "7f3c9a10-pedido-981"
+	fmt.Println("POST /cobrancas")
+	fmt.Println("  Idempotency-Key:", chave)
+	for t := 1; t <= 3; t++ {
+		fmt.Printf("  %d: %s\n",
+			t, post(chave, "R$ 250,00"))
+	}
+	fmt.Println("  estado:", cobrancas)
+}
+```
+
+```output
+POST /cobrancas
+  Idempotency-Key: 7f3c9a10-pedido-981
+  1: 201 Location: /cobrancas/43
+  2: 201 Location: /cobrancas/43
+  3: 201 Location: /cobrancas/43
+  estado: map[43:R$ 250,00]
+```
+
+```notes
+6 = "Mapa sem trava: um pedido por vez. Em produção, uma tabela com chave única; o mapa só cobre um processo, como o Extra mostra."
 ```
 
 # O número do selo
@@ -437,6 +568,86 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 ```notes
 16 = "O latch força as duas a checar antes de qualquer uma inserir: a corrida acontece em toda execução."
 28 = "putIfAbsent é a UNIQUE de uma JVM só. No banco, é o INSERT que falha."
+```
+
+```go name=reserva.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+var (
+	chaves    sync.Map
+	cobrancas atomic.Int32
+	checaram  sync.WaitGroup
+	viu       chan struct{}
+)
+
+// checar e depois inserir: dois passos
+func ingenua(chave string) string {
+	_, existe := chaves.Load(chave)
+	checaram.Done()
+	checaram.Wait() // as 2 já checaram
+	if existe {
+		return "guardada"
+	}
+	cobrancas.Add(1)
+	chaves.Store(chave, "CONCLUIDA")
+	return "201"
+}
+
+// reservar antes de cobrar: um passo só
+func comReserva(chave string) string {
+	checaram.Done()
+	checaram.Wait() // chegam juntas
+	antes, achou := chaves.LoadOrStore(chave,
+		"EM_ANDAMENTO")
+	if achou {
+		close(viu)
+		return "409 " + antes.(string)
+	}
+	<-viu // a outra chega no meio
+	cobrancas.Add(1)
+	chaves.Store(chave, "CONCLUIDA")
+	return "201"
+}
+
+func rodar(nome string, rota func(string) string) {
+	chaves.Clear()
+	cobrancas.Store(0)
+	checaram.Add(2)
+	viu = make(chan struct{})
+	r := make([]string, 2)
+	var wg sync.WaitGroup
+	for i := range r {
+		wg.Go(func() { r[i] = rota("pedido-981") })
+	}
+	wg.Wait()
+	slices.Sort(r)
+	fmt.Printf("%s: %d cobrança(s) [%s]\n",
+		nome, cobrancas.Load(),
+		strings.Join(r, ", "))
+}
+
+func main() {
+	rodar("ingênua", ingenua)
+	rodar("reserva", comReserva)
+}
+```
+
+```output
+ingênua: 2 cobrança(s) [201, 201]
+reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
+```
+
+```notes
+22 = "O Wait força as duas a checar antes de qualquer uma inserir: a corrida acontece em toda execução."
+35 = "LoadOrStore é a UNIQUE de um processo só. No banco, é o INSERT que falha."
 ```
 
 ## incidente-presa.log

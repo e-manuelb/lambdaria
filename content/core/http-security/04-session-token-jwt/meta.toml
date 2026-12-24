@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java SessaoEmTresInstancias.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "sessao_instancias.go"
+command = "go run sessao_instancias.go"
+
 [[chapters.files]]
 name = "incidente-escalar.log"
 role = "incident"
@@ -45,6 +50,11 @@ name = "Jwt.java"
 role = "example"
 lang = "java"
 command = "java Jwt.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "jwt.go"
+command = "go run jwt.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -77,6 +87,11 @@ name = "RefreshRotacao.java"
 role = "example"
 lang = "java"
 command = "java RefreshRotacao.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "refresh_rotacao.go"
+command = "go run refresh_rotacao.go"
 
 [[chapters]]
 index = 4

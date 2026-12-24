@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Pkce.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "pkce.go"
+command = "go run pkce.go"
+
 [[chapters]]
 index = 2
 
