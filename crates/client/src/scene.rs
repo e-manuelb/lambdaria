@@ -559,7 +559,7 @@ impl Scene {
     /// name. A map already open gives its place to this one.
     pub fn show_place_map(&self, canvas: HtmlCanvasElement, set_marks: WriteSignal<Vec<Mark>>) {
         let marks = self.marks_here(self.map.get());
-        set_marks.set(marks.clone());
+        set_marks.try_set(marks.clone());
         *self.enlarged.borrow_mut() = Some(Enlarged {
             canvas,
             room: None,
@@ -2100,7 +2100,9 @@ impl Scene {
             // Book ch. 15 (`RefCell`): the borrow ends before the page hears
             // of it, as it may call the scene back.
             drop(enlarged);
-            set_marks.set(marks);
+            // `try_set`: the dialog may be closing in this very frame, and
+            // its signal is gone before its canvas is.
+            set_marks.try_set(marks);
         }
     }
 

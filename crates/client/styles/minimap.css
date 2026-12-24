@@ -44,7 +44,7 @@
   overflow-wrap: anywhere;
 }
 /* Small letters, as large as any button for a finger. */
-.mini-grow .ui-btn {
+.mini-grow button {
   padding: var(--s1) var(--s2);
   font-size: var(--fs-label);
 }

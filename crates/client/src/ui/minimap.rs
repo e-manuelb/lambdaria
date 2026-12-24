@@ -118,7 +118,8 @@ const EXPAND: &str = ".mini-grow button";
 
 /// Gives the focus to the one button on screen that shows or hides the map.
 fn focus_shown_button(root: NodeRef<Div>) {
-    if let Some(root) = root.get_untracked() {
+    // A frame later, the minimap itself may be gone.
+    if let Some(root) = root.try_get_untracked().flatten() {
         focus_shown(&root, TOGGLES);
     }
 }
@@ -137,7 +138,7 @@ pub fn focus_expand() {
 
 /// Focuses the first element of `root` for `selector` that is on screen, and
 /// says whether there was one.
-pub(super) fn focus_shown(root: &Element, selector: &str) -> bool {
+fn focus_shown(root: &Element, selector: &str) -> bool {
     let Ok(found) = root.query_selector_all(selector) else {
         return false;
     };

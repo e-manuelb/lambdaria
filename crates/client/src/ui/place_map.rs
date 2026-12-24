@@ -18,8 +18,8 @@ use crate::render::color::Rgba;
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::topdown::minimap::Mark;
+use crate::ui::focus::wrap_focus;
 use crate::ui::icon::Icon;
-use crate::ui::minimap::focus_shown;
 use crate::ui::parts::{Panel, TitleBar};
 use crate::ui::player_card::SizeWatch;
 use crate::ui::px_length;
@@ -168,8 +168,14 @@ pub fn PlaceMap(
     // Book ch. 15 (Drop): dropped with the dialog, they stop watching.
     let watches = StoredValue::new_local(None::<[Option<SizeWatch>; 2]>);
     Effect::new(move |_| {
-        let (Some(frame), Some(dialog), Some(canvas)) = (frame.get(), dialog.get(), canvas.get())
-        else {
+        // `try_`: this runs a moment after the dialog opens, and it may be
+        // closed by then.
+        let parts = (
+            frame.try_get().flatten(),
+            dialog.try_get().flatten(),
+            canvas.try_get().flatten(),
+        );
+        let (Some(frame), Some(dialog), Some(canvas)) = parts else {
             return;
         };
         scene.try_with_value(|scene| {
@@ -178,7 +184,7 @@ pub fn PlaceMap(
             }
         });
         measure();
-        watches.set_value(Some([
+        watches.try_set_value(Some([
             SizeWatch::new(&frame, measure),
             SizeWatch::new(&dialog, measure),
         ]));
@@ -202,7 +208,10 @@ pub fn PlaceMap(
                     if e.key() != "Escape" {
                         e.stop_propagation();
                     }
-                    if e.key() == "Tab" && keep_tab(dialog) {
+                    if e.key() == "Tab"
+                        && let Some(dialog) = dialog.try_get_untracked().flatten()
+                        && wrap_focus(&dialog, e.shift_key())
+                    {
                         e.prevent_default();
                     }
                 }>
@@ -210,14 +219,6 @@ pub fn PlaceMap(
             </div>
         </div>
     }
-}
-
-/// Keeps Tab inside the dialog. Its only stop is the close button, so both
-/// ways lead there. Whether it took the key.
-fn keep_tab(dialog: NodeRef<Div>) -> bool {
-    dialog
-        .get_untracked()
-        .is_some_and(|dialog| focus_shown(&dialog, "button"))
 }
 
 /// The ids the dialog's name and description point at.
@@ -411,7 +412,7 @@ mod tests {
         // Only what is on this map.
         assert_eq!(html.matches("<li").count(), 3, "{html}");
         assert!(!html.contains("Boat"), "{html}");
-        // One stop for Tab, which `keep_tab` counts on.
+        // The only stop for Tab.
         assert_eq!(html.matches("<button").count(), 1, "{html}");
     }
 

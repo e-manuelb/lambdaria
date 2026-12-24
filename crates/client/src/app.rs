@@ -2532,12 +2532,8 @@ pub fn App() -> impl IntoView {
             .into_any(),
         })
     };
-    // The whole map: the button in the minimap opens it, and closing it
-    // gives that button the focus back.
-    let open_map = Callback::new(move |()| {
-        pop.set(None);
-        map_open.set(true);
-    });
+    // Closing the whole map gives the focus back to the button that opened
+    // it, in the minimap.
     let close_map = Callback::new(move |()| {
         map_open.set(false);
         request_animation_frame(focus_expand);
@@ -3064,6 +3060,14 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         if elsewhere.get() {
             map_open.set(false);
+        }
+    });
+    // The minimap's button. Tab still reaches it behind some windows, and
+    // then it does nothing: the map would open under them.
+    let open_map = Callback::new(move |()| {
+        pop.set(None);
+        if !elsewhere.get_untracked() {
+            map_open.set(true);
         }
     });
     let place_map_view = move || {
