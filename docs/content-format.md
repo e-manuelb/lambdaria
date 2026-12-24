@@ -1100,7 +1100,13 @@ It tells only the **symptom**, what people see going wrong. It never gives
 the cause, the fix or a hint of either: finding them is the exercise.
 
 `pt.md` and `en.md` are both required. The first line is `# Title`; the rest
-is the story in Markdown, at most 400 words. The stories are public.
+is the story in Markdown, at most 400 words. The stories are public. The title
+is one line: like the summary, it has no line break of any kind, including the
+Unicode ones such as U+2028.
+
+An incident folder that cannot be read is reported once, with the system's
+error. The other incidents are checked even when some part of the tree does
+not load.
 
 The title and the story travel inside a link to GitHub's new-issue page, so
 the whole link has a limit too: 8,000 bytes, checked in each language on its
