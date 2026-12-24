@@ -46,6 +46,10 @@
 .ui-wood {
   fill: var(--ico-wood);
 }
+/* The "!" on the warning's amber: dark in both themes. */
+.ui-mark {
+  fill: var(--on-pri);
+}
 .ui-glyph {
   display: contents;
 }
