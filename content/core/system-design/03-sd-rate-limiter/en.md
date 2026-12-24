@@ -316,6 +316,7 @@ The limit lives in the gateway or in a service filter. On the client side it's u
 
 ```panel
 kind = "table"
+track = "java"
 title = "RequestRateLimiter (Spring Cloud Gateway)"
 caption = "The same C and r from ch. 1, with the Lua script from ch. 2 underneath."
 header = ["Parameter", "Means"]

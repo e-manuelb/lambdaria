@@ -26,6 +26,11 @@ lang = "java"
 command = "java Repetir.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "repetir.py"
+command = "python3 repetir.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "repetir.go"
 command = "go run repetir.go"
@@ -60,6 +65,11 @@ name = "RepetirComChave.java"
 role = "example"
 lang = "java"
 command = "java RepetirComChave.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "repetir_com_chave.py"
+command = "python3 repetir_com_chave.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -125,6 +135,11 @@ name = "Reserva.java"
 role = "example"
 lang = "java"
 command = "java Reserva.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "reserva.py"
+command = "python3 reserva.py"
 
 [[chapters.files.variants]]
 track = "go"

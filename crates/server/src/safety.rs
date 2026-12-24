@@ -185,8 +185,9 @@ impl Handle {
 /// The people `account` muted or blocked, newest first. Only rows the
 /// account owns: who muted or blocked *it* stays out, as in the export.
 pub(crate) async fn own_list(pool: &PgPool, account: i64) -> Result<Vec<OwnEntry>, SafetyError> {
-    let rows: Vec<(Option<String>, bool, String)> = sqlx::query_as(
-        "SELECT name, block, handle FROM (
+    let rows: Vec<(Option<String>, bool, String)> = db::limited(pool, async |tx| {
+        sqlx::query_as(
+            "SELECT name, block, handle FROM (
              SELECT a.display_name AS name, false AS block, m.handle::text AS handle,
                     m.created_at
              FROM mutes m JOIN accounts a ON a.id = m.muted_id
@@ -197,9 +198,11 @@ pub(crate) async fn own_list(pool: &PgPool, account: i64) -> Result<Vec<OwnEntry
              WHERE b.blocker_id = $1
          ) AS own
          ORDER BY created_at DESC, block, handle",
-    )
-    .bind(account)
-    .fetch_all(pool)
+        )
+        .bind(account)
+        .fetch_all(&mut **tx)
+        .await
+    })
     .await?;
     // Book ch. 8 (vectors): `into_iter` consumes the rows and `collect`
     // builds a new `Vec<OwnEntry>` in the same order.
@@ -229,32 +232,35 @@ pub(crate) async fn remove(
     account: i64,
     handle: &Handle,
 ) -> Result<Option<Removed>, SafetyError> {
-    // Handles are unique per table, and a random UUID in one table is not
-    // in the other, so at most one of these two deletes finds a row.
-    let muted: Option<(i64,)> = sqlx::query_as(
-        "DELETE FROM mutes WHERE handle = $1::uuid AND muter_id = $2 RETURNING muted_id",
-    )
-    .bind(&handle.0)
-    .bind(account)
-    .fetch_optional(pool)
-    .await?;
-    if let Some((other,)) = muted {
-        return Ok(Some(Removed {
-            kind: Kind::Mute,
+    db::limited(pool, async |tx| {
+        // Handles are unique per table, and a random UUID in one table is not
+        // in the other, so at most one of these two deletes finds a row.
+        let muted: Option<(i64,)> = sqlx::query_as(
+            "DELETE FROM mutes WHERE handle = $1::uuid AND muter_id = $2 RETURNING muted_id",
+        )
+        .bind(&handle.0)
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some((other,)) = muted {
+            return Ok(Some(Removed {
+                kind: Kind::Mute,
+                other,
+            }));
+        }
+        let blocked: Option<(i64,)> = sqlx::query_as(
+            "DELETE FROM blocks WHERE handle = $1::uuid AND blocker_id = $2 RETURNING blocked_id",
+        )
+        .bind(&handle.0)
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(blocked.map(|(other,)| Removed {
+            kind: Kind::Block,
             other,
-        }));
-    }
-    let blocked: Option<(i64,)> = sqlx::query_as(
-        "DELETE FROM blocks WHERE handle = $1::uuid AND blocker_id = $2 RETURNING blocked_id",
-    )
-    .bind(&handle.0)
-    .bind(account)
-    .fetch_optional(pool)
-    .await?;
-    Ok(blocked.map(|(other,)| Removed {
-        kind: Kind::Block,
-        other,
-    }))
+        }))
+    })
+    .await
 }
 
 /// How many reports an account may make in an hour (spec 9).
@@ -470,6 +476,7 @@ impl Watchers {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::time::Duration;
 
     use super::*;
@@ -553,11 +560,58 @@ mod tests {
             .unwrap()
     }
 
+    /// Whether a report ran out of time.
+    fn late(answer: &Result<(), ReportError>) -> bool {
+        match answer {
+            Err(ReportError::Db(error)) => db::out_of_time(error),
+            _ => false,
+        }
+    }
+
     /// Runs two reports, each given as (reporter, reported), that certainly
-    /// overlap. `reports` can be read but not written until both wait for a
-    /// lock: for that table, with the count of the hour already read, or for
-    /// the other report to end.
+    /// overlap. Each gives up after 2 seconds of waiting, so on a slow machine
+    /// one may be over before the other comes. Then the pair says nothing, and
+    /// is taken again.
     async fn report_at_once(
+        pool: &PgPool,
+        first: (i64, i64),
+        second: (i64, i64),
+    ) -> [Result<(), ReportError>; 2] {
+        let last: i64 = sqlx::query_scalar("SELECT COALESCE(max(id), 0) FROM reports")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let met = async {
+            loop {
+                let both = try_at_once(pool, first, second).await;
+                if !both.iter().any(late) {
+                    return both;
+                }
+                // Without what the pair stored. The lock first waits for
+                // whatever PostgreSQL still does for it.
+                let mut undo = pool.begin().await.unwrap();
+                sqlx::query("LOCK TABLE reports IN EXCLUSIVE MODE")
+                    .execute(&mut *undo)
+                    .await
+                    .unwrap();
+                sqlx::query("DELETE FROM reports WHERE id > $1")
+                    .bind(last)
+                    .execute(&mut *undo)
+                    .await
+                    .unwrap();
+                undo.commit().await.unwrap();
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(60), met)
+            .await
+            .expect("two reports that overlap and end in time")
+    }
+
+    /// One try of [`report_at_once`]. `reports` can be read but not written
+    /// until both wait for a lock: for that table, with the count of the hour
+    /// already read, or for the other report to end. It is also over when a
+    /// report gave up before.
+    async fn try_at_once(
         pool: &PgPool,
         first: (i64, i64),
         second: (i64, i64),
@@ -567,31 +621,40 @@ mod tests {
             .execute(&mut *held)
             .await
             .unwrap();
+        // Book ch. 15 (interior mutability): the reports set it while the
+        // loop below reads it. A `Cell` is enough, as `join!` runs them all in
+        // one task.
+        let ended = Cell::new(false);
+        let run = async |(reporter, reported)| {
+            let answer = plain_report(pool, reporter, reported).await;
+            ended.set(true);
+            answer
+        };
         let release = async {
-            let both_wait = async {
-                while sqlx::query_scalar::<_, i64>(
+            while !ended.get() {
+                let waiting: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM pg_stat_activity
                      WHERE datname = current_database() AND wait_event_type = 'Lock'",
                 )
                 .fetch_one(pool)
                 .await
-                .unwrap()
-                    < 2
-                {}
-            };
-            tokio::time::timeout(Duration::from_secs(20), both_wait)
-                .await
-                .expect("both reports reach a lock");
+                .unwrap();
+                if waiting == 2 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let gave_up = ended.get();
             held.rollback().await.unwrap();
+            gave_up
         };
         // Book ch. 17 (join!): the three run together, and the results come
         // back once all of them are over.
-        let (first, second, ()) = tokio::join!(
-            plain_report(pool, first.0, first.1),
-            plain_report(pool, second.0, second.1),
-            release,
-        );
-        [first, second]
+        let (first, second, gave_up) = tokio::join!(run(first), run(second), release);
+        let both = [first, second];
+        // Nothing but its time limit ends a report while the table is held.
+        assert!(!gave_up || both.iter().any(late), "{both:?}");
+        both
     }
 
     #[sqlx::test]

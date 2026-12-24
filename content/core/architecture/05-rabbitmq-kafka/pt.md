@@ -209,6 +209,7 @@ estoque.baixo.mg -> descartada
 
 ```panel
 kind = "text"
+track = "java"
 title = "No Spring"
 caption = "Publica no exchange, nunca direto na fila."
 lines = [
@@ -320,6 +321,7 @@ de 3 para 6 partições: 6 de 10 chaves mudaram
 
 ```panel
 kind = "text"
+track = "java"
 title = "No Spring"
 caption = "`partitions` é o teto de paralelismo do grupo."
 lines = [

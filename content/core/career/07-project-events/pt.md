@@ -309,6 +309,7 @@ restored: same trace = true
 
 ```panel
 kind = "list"
+track = "java"
 title = "No Spring"
 items = [
   "`spring.kafka.template.observation-enabled: true`",

@@ -57,6 +57,7 @@ rows = [
 
 ```panel
 kind = "text"
+track = "java"
 title = "application.yml"
 lines = [
   "`spring.jpa.hibernate.ddl-auto: validate`",

@@ -531,6 +531,7 @@ rows = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "Hardened Java client"
 items = [
   "TLS 1.0 and 1.1 have been in `jdk.tls.disabledAlgorithms` since JDK 16 and the 2021 updates: check that nobody removed them.",

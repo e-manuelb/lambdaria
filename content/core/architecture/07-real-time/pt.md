@@ -240,6 +240,7 @@ Central com dez atendentes: o aviso da dona Maria caiu no 3, e ela está na linh
 
 ```panel
 kind = "table"
+track = "java"
 title = "WebSocket no Spring vem com STOMP (Simple Text Oriented Messaging Protocol, Protocolo de Mensagens Simples Orientado a Texto)"
 caption = "O broker relay é o fan-out pronto: o RabbitMQ entrega a quem está inscrito em qualquer instância."
 header = ["Peça", "Faz"]
@@ -376,6 +377,7 @@ items = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "Cliente lento"
 items = [
   "O buffer que cresce é o do servidor, não o do cliente.",

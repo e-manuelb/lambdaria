@@ -366,6 +366,7 @@ In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, C
 
 ```panel
 kind = "list"
+track = "java"
 title = "Commands (Java)"
 items = [
   "`-XX:NativeMemoryTracking=summary`",
