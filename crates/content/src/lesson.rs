@@ -533,13 +533,11 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
     let mut errors = Vec::new();
     let mut tracks = Vec::new();
     let mut incidents = Vec::new();
-    // A file named `project` is not among the folders below, and without
-    // this check its incidents would be dropped in silence.
-    let project = root.join(incident::PROJECT_DIR);
-    if fs::metadata(&project).is_ok_and(|metadata| !metadata.is_dir()) {
-        errors.push(not_a_folder(&project));
-    }
-    for dir in subdirs(root, &mut errors) {
+    // A file with the name of one of these folders would leave all that the
+    // folder holds out, in silence.
+    let is_folder_name =
+        |name: &str| name == incident::PROJECT_DIR || Track::from_id(name).is_some();
+    for dir in subdirs_of_root(root, is_folder_name, &mut errors) {
         let name = folder_name(&dir);
         // The one folder here that is not a track: it serves all of them.
         if name == incident::PROJECT_DIR {
@@ -599,6 +597,33 @@ pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf
 pub(crate) fn only_subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
     let (dirs, files) = entries(dir, errors);
     errors.extend(files.iter().map(|file| not_a_folder(file)));
+    dirs
+}
+
+/// [`subdirs`] for a folder whose own files all have an extension
+/// (`track.toml`, `README.md`). The name of a folder in it has none, so a
+/// file without one stands where a folder should be, and is an error.
+pub(crate) fn subdirs_beside_files(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
+    let (dirs, files) = entries(dir, errors);
+    let misplaced = files.iter().filter(|file| file.extension().is_none());
+    errors.extend(misplaced.map(|file| not_a_folder(file)));
+    dirs
+}
+
+/// [`subdirs`] for the root of a tree, which holds files of any name
+/// (`LICENSE`): only a file that `is_folder_name` knows is an error.
+// Book ch. 13 (closures): the caller passes in the rule, so the lesson and
+// the quiz trees share the walk and keep their own folder names.
+pub(crate) fn subdirs_of_root(
+    dir: &Path,
+    is_folder_name: impl Fn(&str) -> bool,
+    errors: &mut Vec<ContentError>,
+) -> Vec<PathBuf> {
+    let (dirs, files) = entries(dir, errors);
+    let misplaced = files
+        .iter()
+        .filter(|file| is_folder_name(&folder_name(file)));
+    errors.extend(misplaced.map(|file| not_a_folder(file)));
     dirs
 }
 
@@ -825,9 +850,10 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
     // Every folder of a track is an island, except its workshop. Taking it
     // out here keeps it from every tool that walks the tree's islands.
     // Book ch. 13 (iterators): `partition` splits one list in two.
-    let (workshop_dirs, island_dirs): (Vec<PathBuf>, Vec<PathBuf>) = subdirs(dir, errors)
-        .into_iter()
-        .partition(|dir| folder_name(dir) == workshop::WORKSHOP_DIR);
+    let (workshop_dirs, island_dirs): (Vec<PathBuf>, Vec<PathBuf>) =
+        subdirs_beside_files(dir, errors)
+            .into_iter()
+            .partition(|dir| folder_name(dir) == workshop::WORKSHOP_DIR);
     // A track folder with no folder inside and no `track.toml` (only a
     // `.gitkeep`) is a placeholder for content to come.
     if island_dirs.is_empty() && workshop_dirs.is_empty() && !dir.join("track.toml").exists() {
@@ -904,7 +930,7 @@ fn load_island(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Opti
         ));
     }
     let texts = load_texts(dir, errors);
-    let masters = subdirs(dir, errors)
+    let masters = subdirs_beside_files(dir, errors)
         .iter()
         .filter_map(|master| load_master(master, errors))
         .collect();

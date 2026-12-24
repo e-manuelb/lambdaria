@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
-    ChapterMeta, Master, PanelContent, folder_name, kebab_id, kebab_ids, read_file, subdirs,
-    toml_error,
+    ChapterMeta, Master, PanelContent, folder_name, kebab_id, kebab_ids, read_file,
+    subdirs_beside_files, subdirs_of_root, toml_error,
 };
 use lambdaria_shared::lesson::asked_in_version;
 // `TechniqueId` moved to `shared` in M3 (the lesson views carry it); the
@@ -762,11 +762,15 @@ pub fn load_tree(root: &Path) -> Result<QuizTree, Vec<ContentError>> {
     let mut errors = Vec::new();
     let mut masters = Vec::new();
     let mut bosses = Vec::new();
-    for dir in subdirs(root, &mut errors) {
+    // `checks` is here for the baselines: a file with that name would make
+    // each of them read as absent.
+    let is_folder_name =
+        |name: &str| name == "bosses" || name == "checks" || Track::from_id(name).is_some();
+    for dir in subdirs_of_root(root, is_folder_name, &mut errors) {
         let name = folder_name(&dir);
         match name.as_str() {
             "bosses" => {
-                for boss in subdirs(&dir, &mut errors) {
+                for boss in subdirs_beside_files(&dir, &mut errors) {
                     bosses.extend(load_boss(&boss, &mut errors));
                 }
             }
@@ -776,8 +780,8 @@ pub fn load_tree(root: &Path) -> Result<QuizTree, Vec<ContentError>> {
             // assessment), which have their own workflow.
             "import" | "checks" | "projects" => {}
             _ if Track::from_id(&name).is_some() => {
-                for island in subdirs(&dir, &mut errors) {
-                    for master in subdirs(&island, &mut errors) {
+                for island in subdirs_beside_files(&dir, &mut errors) {
+                    for master in subdirs_beside_files(&island, &mut errors) {
                         let key =
                             format!("{name}/{}/{}", folder_name(&island), folder_name(&master));
                         masters.extend(load_master(&master, key, &mut errors));
