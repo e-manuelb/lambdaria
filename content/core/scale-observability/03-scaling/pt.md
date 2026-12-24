@@ -127,6 +127,44 @@ a instância entrega: 100 req/s (limite: CPU)
 9 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
 ```
 
+```go name=little.go
+package main
+
+import "fmt"
+
+func main() {
+	lambda := 800.0 // req/s
+	w := 0.050      // s com a conexão
+	fmt.Printf("conexões em uso: %.0f\n", lambda*w)
+
+	nucleos := 2.0
+	cpuPorReq := 0.020 // 20 ms de CPU
+	pool := 10.0
+	cpu := nucleos / cpuPorReq
+	conexoes := pool / w
+	limite := "pool"
+	if cpu < conexoes {
+		limite = "CPU"
+	}
+	fmt.Printf("CPU da instância: %.0f req/s\n", cpu)
+	fmt.Printf("pool da instância: %.0f req/s\n", conexoes)
+	fmt.Printf("a instância entrega: %.0f req/s (limite: %s)\n",
+		min(cpu, conexoes), limite)
+}
+```
+
+```output
+conexões em uso: 40
+CPU da instância: 100 req/s
+pool da instância: 200 req/s
+a instância entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+8 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+14 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -222,6 +260,44 @@ testar(10, 5 + 0)  # max_overflow=0
 ```notes
 12 = "Padrão: pool_size 5 mais max_overflow 10, por processo."
 13 = "O 7º processo já não cabe: 105 contra 97."
+```
+
+```go name=pods_no_banco.go
+package main
+
+import "fmt"
+
+func testar(n, pool int) {
+	livres := 100 - 3 // 3 são do superusuário
+	pedidas := n * pool
+	faltam := max(0, pedidas-livres)
+	fmt.Printf("%d inst. x pool %d pedem %d, faltam %d\n",
+		n, pool, pedidas, faltam)
+}
+
+// pgxpool sem pool_max_conns: o maior entre 4 e as CPUs
+func poolPadrao(cpus int) int {
+	return max(4, cpus)
+}
+
+func main() {
+	for _, cpus := range []int{2, 8, 16} {
+		testar(12, poolPadrao(cpus))
+	}
+	testar(12, 5) // pool_max_conns=5
+}
+```
+
+```output
+12 inst. x pool 4 pedem 48, faltam 0
+12 inst. x pool 8 pedem 96, faltam 0
+12 inst. x pool 16 pedem 192, faltam 95
+12 inst. x pool 5 pedem 60, faltam 0
+```
+
+```notes
+15 = "O pool padrão do pgxpool cresce com o nó. database/sql: SetMaxOpenConns e SetMaxIdleConns são limites diferentes."
+20 = "O mesmo deploy cabe ou não conforme o nó."
 ```
 
 ## armadilha.java
@@ -424,6 +500,91 @@ POST moedor -> app-2  carrinho: ['café', 'filtro', 'caneca', 'moedor']
 27 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
 ```
 
+```go name=carrinho.go
+package main
+
+import "fmt"
+
+type frota struct {
+	modo    string // "memoria", "sticky" ou "redis"
+	noAr    [3]bool
+	local   [3][]string // um carrinho por instância
+	redis   []string    // um carrinho para todas
+	proxima int
+	fixa    int
+}
+
+func (f *frota) escolher() int {
+	if f.fixa >= 0 && f.noAr[f.fixa] {
+		return f.fixa // só escolhe o destino
+	}
+	for {
+		i := f.proxima
+		f.proxima = (f.proxima + 1) % 3
+		if f.noAr[i] {
+			if f.modo == "sticky" {
+				f.fixa = i
+			}
+			return i
+		}
+	}
+}
+
+func (f *frota) adicionar(item string) {
+	i := f.escolher()
+	onde := &f.local[i]
+	if f.modo == "redis" {
+		onde = &f.redis
+	}
+	*onde = append(*onde, item)
+	fmt.Printf("POST %s -> app-%d  carrinho: %v\n", item, i+1, *onde)
+}
+
+func main() {
+	modos := [][2]string{
+		{"memoria", "em memória, round robin"},
+		{"sticky", "em memória, sticky session"},
+		{"redis", "externa (Redis), round robin"},
+	}
+	for _, m := range modos {
+		f := &frota{modo: m[0], noAr: [3]bool{true, true, true}, fixa: -1}
+		fmt.Println("== sessão", m[1])
+		for _, item := range []string{"café", "filtro", "caneca"} {
+			f.adicionar(item)
+		}
+		f.noAr[0] = false
+		fmt.Println("   app-1 caiu")
+		f.adicionar("moedor")
+	}
+}
+```
+
+```output
+== sessão em memória, round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [filtro]
+POST caneca -> app-3  carrinho: [caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [filtro moedor]
+== sessão em memória, sticky session
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-1  carrinho: [café filtro]
+POST caneca -> app-1  carrinho: [café filtro caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [moedor]
+== sessão externa (Redis), round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [café filtro]
+POST caneca -> app-3  carrinho: [café filtro caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [café filtro caneca moedor]
+```
+
+```notes
+16 = "Sticky só escolhe o destino, não copia a sessão."
+34 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -512,6 +673,31 @@ teto: 20x
 
 ```notes
 2 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+```go name=amdahl.go
+package main
+
+import "fmt"
+
+func main() {
+	p := 0.95 // 95% paraleliza, 5% é serial
+	for _, n := range []float64{16, 1024} {
+		ganho := 1 / ((1 - p) + p/n)
+		fmt.Printf("N=%.0f: %.2fx\n", n, ganho)
+	}
+	fmt.Printf("teto: %.0fx\n", 1/(1-p))
+}
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+teto: 20x
+```
+
+```notes
+8 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
 ```
 
 ## incidente-linha-quente.log

@@ -24,7 +24,7 @@ desc = "Uma frase verdadeira a cada volta do laço é a prova de correção."
 
 - O entrevistador preenche uma ficha de sinais: entendeu, comunicou, foi eficiente, código limpo, testou. Silêncio não deixa nada para pontuar.
 - A ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, pedir para codar, narrar, rodar à mão, dizer tempo e espaço.
-- Cada pergunta de esclarecimento pode mudar o algoritmo.
+- Cada esclarecimento pode mudar o algoritmo.
 
 ## ideia.md
 
@@ -32,8 +32,8 @@ desc = "Uma frase verdadeira a cada volta do laço é a prova de correção."
 # Pergunte antes de receitar
 Um bom médico pergunta antes de receitar.
 Ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, "Can I go ahead and code this?", codar em voz alta, rodar à mão, tempo e espaço.
-Cada resposta muda o algoritmo: não ordenado pede HashMap, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
-Travou aos 12 minutos? Diga que vai codar bem a força bruta e aponte onde otimizaria.
+Cada resposta muda o algoritmo: não ordenado pede o HashMap do Java, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
+Travou aos 12 minutos? Diga que codará bem a força bruta e aponte onde otimizaria.
 Silêncio não deixa nada para anotar.
 ```
 
@@ -166,7 +166,7 @@ items = [
 - Uma palavra do enunciado nomeia o padrão: trecho contíguo, par ordenado, menos passos, k maiores, "a menor capacidade que...".
 - Top k é um heap de mínimo limitado a k: O(m log k), e o topo é o pior dos melhores.
 - Busca binária na resposta exige condição monotônica, não entrada ordenada.
-- Um comparator nunca é (a, b) -> a - b: estoura.
+- Um comparator nunca devolve a - b: pode estourar.
 
 ## TopK.java
 
@@ -271,9 +271,9 @@ rows = [
 kind = "list"
 title = "A estrutura vem junto"
 items = [
-  "\"Já vi isso?\": HashMap",
-  "Fila da BFS: ArrayDeque",
-  "\"O menor agora\": PriorityQueue",
+  "\"Já vi isso?\": hash map",
+  "Fila da BFS: ArrayDeque do Java",
+  "\"O menor agora\": heap",
 ]
 ```
 
@@ -370,15 +370,15 @@ items = [
 
 # Mais fundo: o que o entrevistador cava
 
-- A cadeia do two sum: HashMap, depois dois ponteiros, depois partição por faixa para 200 GB, depois pré-processamento para muitas consultas.
+- A cadeia do two sum: hash map, depois dois ponteiros, depois partição por faixa para 200 GB, depois pré-processamento para muitas consultas.
 - Top k com 1 TB: particionar pelo hash do produto, contar, heap de mínimo local, juntar os tops.
-- HashMap é O(1) esperado, não pior caso; ArrayDeque vence Stack e LinkedList.
+- Um hash map é O(1) esperado, não pior caso; no Java, ArrayDeque vence Stack e LinkedList.
 
 ## ideia.md
 
 ```md
 # A cadeia do two sum
-Não ordenado: HashMap, O(n) de tempo, O(n) de espaço.
+Não ordenado: hash map, O(n) de tempo, O(n) de espaço.
 Ordenado: dois ponteiros, O(n) de tempo, O(1) de espaço.
 200 GB: particionar por FAIXA de valor, ou ordenação externa mais dois ponteiros.
 Milhões de consultas: pré-processe uma vez. Pergunte n e o volume antes de escolher.
@@ -392,7 +392,7 @@ Milhões de consultas: pré-processe uma vez. Pergunte n e o volume antes de esc
 kind = "flow"
 title = "Cadeia de follow-ups"
 steps = [
-  "não ordenado: HashMap O(n)",
+  "não ordenado: hash map O(n)",
   "ordenado: dois ponteiros, O(1) de espaço",
   ["200 GB: partição por faixa", "x e alvo − x se encontram em 1 ou 2 buckets conhecidos"],
   ["milhões de consultas", "ordene uma vez, responda muitas"],

@@ -151,6 +151,7 @@ fn large_caches_are_saved_on_main_only() {
         "llvm",
         "m2",
         "npm-cache",
+        "ruby-gems",
         "rust-examples-cache",
     ];
     assert_eq!(restored, large);

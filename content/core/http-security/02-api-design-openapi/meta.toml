@@ -28,14 +28,19 @@ lang = "java"
 command = "java Paginas.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "paginas.py"
+command = "python3 paginas.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "paginas.go"
 command = "go run paginas.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "paginas.py"
-command = "python3 paginas.py"
+track = "js-ts"
+name = "paginas.ts"
+command = "node paginas.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -65,15 +70,20 @@ command = "java -cp \"libs/*\" CobrancaNaoEncontrada.java"
 deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12"]
 
 [[chapters.files.variants]]
+track = "python"
+name = "cobranca_nao_encontrada.py"
+command = "python3 cobranca_nao_encontrada.py"
+deps = ["fastapi"]
+
+[[chapters.files.variants]]
 track = "go"
 name = "cobranca_nao_encontrada.go"
 command = "go run cobranca_nao_encontrada.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "cobranca_nao_encontrada.py"
-command = "python3 cobranca_nao_encontrada.py"
-deps = ["fastapi"]
+track = "js-ts"
+name = "cobranca-nao-encontrada.ts"
+command = "node cobranca-nao-encontrada.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -97,15 +107,21 @@ command = "java -cp \"libs/*\" EnumNovo.java"
 deps = ["com.fasterxml.jackson.core:jackson-databind:2.19.2", "com.fasterxml.jackson.core:jackson-core:2.19.2", "com.fasterxml.jackson.core:jackson-annotations:2.19.2"]
 
 [[chapters.files.variants]]
+track = "python"
+name = "enum_novo.py"
+command = "python3 enum_novo.py"
+deps = ["pydantic"]
+
+[[chapters.files.variants]]
 track = "go"
 name = "enum_novo.go"
 command = "go run enum_novo.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "enum_novo.py"
-command = "python3 enum_novo.py"
-deps = ["pydantic"]
+track = "js-ts"
+name = "enum-novo.ts"
+command = "node enum-novo.ts"
+deps = ["zod"]
 
 [[chapters.files]]
 name = "incidente-estornada.log"
@@ -161,11 +177,16 @@ command = "java -cp \"libs/*\" Janela.java"
 deps = ["org.springframework.data:spring-data-commons:3.3.11", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "org.slf4j:slf4j-api:2.0.17"]
 
 [[chapters.files.variants]]
+track = "python"
+name = "janela.py"
+command = "python3 janela.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "janela.go"
 command = "go run janela.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "janela.py"
-command = "python3 janela.py"
+track = "js-ts"
+name = "janela.ts"
+command = "node janela.ts"

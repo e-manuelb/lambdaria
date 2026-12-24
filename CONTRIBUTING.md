@@ -266,7 +266,7 @@ cargo run -p lambdaria-content --release -- run-examples content --lang en --onl
 
 Without `--track`, every language with examples in the selection runs, and
 a missing toolchain is an error; `--track java`, `--track rust` or
-`--track kotlin` runs one.
+`--track kotlin` (or another track's id) runs one.
 
 - **Java** examples need a JDK 25 (`JAVA_HOME`) and Maven for their `deps`.
 - **Rust** examples need the pinned toolchain they are recorded with, next
@@ -298,14 +298,19 @@ a missing toolchain is an error; `--track java`, `--track rust` or
   `.node-version` installs it. Their npm packages come from the lock in
   the same folder (the first run needs the network). Examples with the
   `pg` pin also need `psql` and `DATABASE_URL`, as for Rust.
+- **Ruby** examples need the pinned Ruby release of
+  `crates/content/data/ruby-examples/.ruby-version` first on your `PATH`
+  (`rbenv install`, `mise` or `ruby-install`). Their gems come from the
+  lock in the same folder (the first run needs the network). Examples with
+  the `pg` or `rails` pin also need `psql` and `DATABASE_URL`, as for Rust.
 
 The runner's own tests are the `run` module of the content crate's test
 binary: `cargo test -p lambdaria-content --test it -- --ignored run::
 --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_
---skip golang_ --skip csharp_ --skip shell_` for Java, `... -- --ignored
-run::rust_ run::sqlx_
-run::run_examples_on_the_rust_` for Rust, `... -- --ignored run::kotlin_` for Kotlin,
-and `... -- --ignored run::js_ts_` for JavaScript/TypeScript.
+--skip golang_ --skip csharp_ --skip shell_ --skip ruby_` for Java, `... --
+--ignored run::rust_ run::sqlx_ run::run_examples_on_the_rust_` for Rust,
+`... -- --ignored run::kotlin_` for Kotlin, `... -- --ignored run::js_ts_`
+for JavaScript/TypeScript, and `... -- --ignored run::ruby_` for Ruby.
 
 Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are

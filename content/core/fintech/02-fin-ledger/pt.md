@@ -35,12 +35,12 @@ desc = "Livro contra extrato todo dia; cada diferença vira lançamento explicad
 - Convenção daqui: **débito positivo**, **crédito negativo**.
 - Ativo e despesa crescem com débito. Passivo e receita, com crédito.
 - A carteira da Ana é **passivo**: é dinheiro que devemos a ela. O banco é o ativo do outro lado.
-- Valores em **long** de centavos: assim "soma zero" é uma conta exata.
+- Valores em **inteiro de 64 bits** de centavos: assim "soma zero" é uma conta exata.
 ```
 
 ```notes
 6 = "A soma das carteiras é o dinheiro de clientes que seguramos. Na Europa, a lei exige protegê-lo à parte (safeguarding)."
-7 = "Com double, pernas balanceadas podem somar 1e-17. O porquê está em Dinheiro em Java."
+7 = "Com ponto flutuante, pernas balanceadas podem somar 1e-17. O porquê está na aula do Seu Centavo."
 ```
 
 ```panel
@@ -350,7 +350,7 @@ conferir: projeção divergiu em bruno
 
 - Pernas e saldo gravam na mesma transação, e a chave primária do lançamento faz a idempotência valer entre pods.
 - Contra saldo negativo, a checagem vai dentro do UPDATE ou sob SELECT FOR UPDATE, nunca num SELECT solto antes.
-- synchronized não resolve com mais de uma instância: quem serializa é o banco.
+- Um lock no código não resolve com mais de uma instância: quem serializa é o banco.
 
 ## ideia.md
 
@@ -359,7 +359,7 @@ conferir: projeção divergiu em bruno
 - Quatro tabelas: **contas**, **lançamentos**, **pernas** e **saldos**, a projeção.
 - Pernas e saldo gravam na **mesma transação**: ou o lançamento entra inteiro, ou nada entra.
 - A checagem de saldo vai **dentro do UPDATE** ou sob `SELECT FOR UPDATE`. Nunca num SELECT solto antes.
-- `synchronized` só trava as threads de um processo. Com dois pods, cada um tem a sua trava: quem serializa é o banco.
+- Um lock no código (um mutex) só vale dentro de um processo. Com dois pods, cada um tem a sua trava: quem serializa é o banco.
 - A **chave primária** do lançamento faz a idempotência valer entre pods.
 - O `CHECK` é a última defesa. `REVOKE UPDATE, DELETE` protege o diário.
 ```

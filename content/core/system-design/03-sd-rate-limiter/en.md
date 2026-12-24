@@ -161,7 +161,7 @@ minute turn: fixed=20 bucket=10 of 20
 
 # One scoreboard for all instances
 
-- With N pods counting in memory, the quota becomes N × limit. Resilience4j is per instance.
+- With N pods counting in memory, the quota becomes N × limit. An in-process limiter is per instance.
 - The per-client quota lives in Redis, and read, decide and write are one atomic step: a Lua script or INCR with EXPIRE in the same MULTI.
 - Loose INCR and EXPIRE leave the key with no TTL if the pod dies between the two.
 

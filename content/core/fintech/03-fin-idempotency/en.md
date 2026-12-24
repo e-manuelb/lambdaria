@@ -38,7 +38,7 @@ desc = "The payment only moves forward, and repeating the same transition does n
 ```
 
 ```notes
-6 = "Atomic means an INSERT into a table with a unique key, putIfAbsent, or SET NX in Redis: only one succeeds."
+6 = "Atomic means an INSERT into a table with a unique key, an atomic put-if-absent, or SET NX in Redis: only one succeeds."
 ```
 
 ```panel

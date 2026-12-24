@@ -27,14 +27,19 @@ lang = "java"
 command = "java SessaoEmTresInstancias.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "sessao_instancias.py"
+command = "python3 sessao_instancias.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "sessao_instancias.go"
 command = "go run sessao_instancias.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "sessao_instancias.py"
-command = "python3 sessao_instancias.py"
+track = "js-ts"
+name = "sessao-em-tres-instancias.ts"
+command = "node sessao-em-tres-instancias.ts"
 
 [[chapters.files]]
 name = "incidente-escalar.log"
@@ -57,14 +62,19 @@ lang = "java"
 command = "java Jwt.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "jwt_hs256.py"
+command = "python3 jwt_hs256.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "jwt.go"
 command = "go run jwt.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "jwt_hs256.py"
-command = "python3 jwt_hs256.py"
+track = "js-ts"
+name = "jwt.ts"
+command = "node jwt.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -99,14 +109,19 @@ lang = "java"
 command = "java RefreshRotacao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "refresh_rotacao.py"
+command = "python3 refresh_rotacao.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "refresh_rotacao.go"
 command = "go run refresh_rotacao.go"
 
 [[chapters.files.variants]]
-track = "python"
-name = "refresh_rotacao.py"
-command = "python3 refresh_rotacao.py"
+track = "js-ts"
+name = "refresh-rotacao.ts"
+command = "node refresh-rotacao.ts"
 
 [[chapters]]
 index = 4

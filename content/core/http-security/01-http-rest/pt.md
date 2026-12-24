@@ -132,6 +132,70 @@ POST /cobrancas
 20 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
+```python name=repetir.py
+cobrancas: dict[int, str] = {}
+proximo_id = 43
+
+
+def servidor(metodo: str, ident: int,
+             corpo: str) -> tuple[int, str]:
+    global proximo_id
+    if metodo == "PUT":
+        cobrancas[ident] = corpo
+        return 200, corpo
+    if metodo == "DELETE":
+        if cobrancas.pop(ident, None) is not None:
+            return 204, "sem corpo"
+        return 404, "não existe"
+    novo = proximo_id  # POST
+    proximo_id += 1
+    cobrancas[novo] = corpo
+    return 201, f"/cobrancas/{novo}"
+
+
+# as 2 primeiras respostas se perdem na rede
+def com_retry(metodo: str, ident: int,
+              corpo: str) -> None:
+    caminho = "/cobrancas"
+    if ident:
+        caminho += f"/{ident}"
+    print(metodo, caminho)
+    for t in range(1, 4):
+        status, resp = servidor(metodo, ident, corpo)
+        fim = "(perdida)" if t < 3 else "(recebida)"
+        print(f"  {t}: {status} {resp} {fim}")
+    print("  estado:", cobrancas)
+
+
+cobrancas[42] = "R$ 100,00 PENDENTE"
+com_retry("PUT", 42, "R$ 100,00 PAGA")
+com_retry("DELETE", 42, "")
+com_retry("POST", 0, "R$ 250,00")
+```
+
+```output
+PUT /cobrancas/42
+  1: 200 R$ 100,00 PAGA (perdida)
+  2: 200 R$ 100,00 PAGA (perdida)
+  3: 200 R$ 100,00 PAGA (recebida)
+  estado: {42: 'R$ 100,00 PAGA'}
+DELETE /cobrancas/42
+  1: 204 sem corpo (perdida)
+  2: 404 não existe (perdida)
+  3: 404 não existe (recebida)
+  estado: {}
+POST /cobrancas
+  1: 201 /cobrancas/43 (perdida)
+  2: 201 /cobrancas/44 (perdida)
+  3: 201 /cobrancas/45 (recebida)
+  estado: {43: 'R$ 250,00', 44: 'R$ 250,00', 45: 'R$ 250,00'}
+```
+
+```notes
+14 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
+15 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+```
+
 ```go name=repetir.go
 package main
 
@@ -216,45 +280,45 @@ POST /cobrancas
 26 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
-```python name=repetir.py
-cobrancas: dict[int, str] = {}
-proximo_id = 43
+```typescript name=repetir.ts
+type Resp = { status: number; corpo: string };
+const cobrancas = new Map<number, string>();
+let proximoId = 43;
 
+function servidor(metodo: string, id: number,
+    corpo: string): Resp {
+  if (metodo === "PUT") {
+    cobrancas.set(id, corpo);
+    return { status: 200, corpo };
+  }
+  if (metodo === "DELETE") {
+    if (cobrancas.delete(id))
+      return { status: 204, corpo: "sem corpo" };
+    return { status: 404, corpo: "não existe" };
+  }
+  const novo = proximoId++; // POST
+  cobrancas.set(novo, corpo);
+  return { status: 201, corpo: `/cobrancas/${novo}` };
+}
 
-def servidor(metodo: str, ident: int,
-             corpo: str) -> tuple[int, str]:
-    global proximo_id
-    if metodo == "PUT":
-        cobrancas[ident] = corpo
-        return 200, corpo
-    if metodo == "DELETE":
-        if cobrancas.pop(ident, None) is not None:
-            return 204, "sem corpo"
-        return 404, "não existe"
-    novo = proximo_id  # POST
-    proximo_id += 1
-    cobrancas[novo] = corpo
-    return 201, f"/cobrancas/{novo}"
+// as 2 primeiras respostas se perdem na rede
+function comRetry(metodo: string, id: number,
+    corpo: string): void {
+  console.log(`${metodo} /cobrancas`
+    + (id > 0 ? `/${id}` : ""));
+  for (let t = 1; t <= 3; t++) {
+    const r = servidor(metodo, id, corpo);
+    console.log(`  ${t}: ${r.status} ${r.corpo}`
+      + (t < 3 ? " (perdida)" : " (recebida)"));
+  }
+  console.log("  estado:",
+    JSON.stringify(Object.fromEntries(cobrancas)));
+}
 
-
-# as 2 primeiras respostas se perdem na rede
-def com_retry(metodo: str, ident: int,
-              corpo: str) -> None:
-    caminho = "/cobrancas"
-    if ident:
-        caminho += f"/{ident}"
-    print(metodo, caminho)
-    for t in range(1, 4):
-        status, resp = servidor(metodo, ident, corpo)
-        fim = "(perdida)" if t < 3 else "(recebida)"
-        print(f"  {t}: {status} {resp} {fim}")
-    print("  estado:", cobrancas)
-
-
-cobrancas[42] = "R$ 100,00 PENDENTE"
-com_retry("PUT", 42, "R$ 100,00 PAGA")
-com_retry("DELETE", 42, "")
-com_retry("POST", 0, "R$ 250,00")
+cobrancas.set(42, "R$ 100,00 PENDENTE");
+comRetry("PUT", 42, "R$ 100,00 PAGA");
+comRetry("DELETE", 42, "");
+comRetry("POST", 0, "R$ 250,00");
 ```
 
 ```output
@@ -262,7 +326,7 @@ PUT /cobrancas/42
   1: 200 R$ 100,00 PAGA (perdida)
   2: 200 R$ 100,00 PAGA (perdida)
   3: 200 R$ 100,00 PAGA (recebida)
-  estado: {42: 'R$ 100,00 PAGA'}
+  estado: {"42":"R$ 100,00 PAGA"}
 DELETE /cobrancas/42
   1: 204 sem corpo (perdida)
   2: 404 não existe (perdida)
@@ -272,12 +336,12 @@ POST /cobrancas
   1: 201 /cobrancas/43 (perdida)
   2: 201 /cobrancas/44 (perdida)
   3: 201 /cobrancas/45 (recebida)
-  estado: {43: 'R$ 250,00', 44: 'R$ 250,00', 45: 'R$ 250,00'}
+  estado: {"43":"R$ 250,00","44":"R$ 250,00","45":"R$ 250,00"}
 ```
 
 ```notes
 14 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
-15 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+17 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
 ## armadilha.java
@@ -379,6 +443,45 @@ POST /cobrancas
 6 = "Aqui é um mapa. Em produção é uma tabela com chave única; o mapa só protege uma JVM (Java Virtual Machine, Máquina Virtual Java), como o Extra mostra."
 ```
 
+```python name=repetir_com_chave.py
+cobrancas: dict[int, str] = {}
+respostas_por_chave: dict[str, str] = {}
+proximo_id = 43
+
+
+def post(chave: str, corpo: str) -> str:
+    global proximo_id
+    if guardada := respostas_por_chave.get(chave):
+        return guardada
+    ident = proximo_id
+    proximo_id += 1
+    cobrancas[ident] = corpo
+    r = f"201 Location: /cobrancas/{ident}"
+    respostas_por_chave[chave] = r
+    return r
+
+
+chave = "7f3c9a10-pedido-981"
+print("POST /cobrancas")
+print("  Idempotency-Key:", chave)
+for t in range(1, 4):
+    print(f"  {t}: {post(chave, 'R$ 250,00')}")
+print("  estado:", cobrancas)
+```
+
+```output
+POST /cobrancas
+  Idempotency-Key: 7f3c9a10-pedido-981
+  1: 201 Location: /cobrancas/43
+  2: 201 Location: /cobrancas/43
+  3: 201 Location: /cobrancas/43
+  estado: {43: 'R$ 250,00'}
+```
+
+```notes
+2 = "Dict sem trava: um pedido por vez. Em produção, uma tabela com chave única; o dict só cobre um processo, como o Extra mostra."
+```
+
 ```go name=repetir_com_chave.go
 package main
 
@@ -426,30 +529,28 @@ POST /cobrancas
 6 = "Mapa sem trava: um pedido por vez. Em produção, uma tabela com chave única; o mapa só cobre um processo, como o Extra mostra."
 ```
 
-```python name=repetir_com_chave.py
-cobrancas: dict[int, str] = {}
-respostas_por_chave: dict[str, str] = {}
-proximo_id = 43
+```typescript name=repetir-com-chave.ts
+const cobrancas = new Map<number, string>();
+const respostasPorChave = new Map<string, string>();
+let proximoId = 43;
 
+function post(chave: string, corpo: string): string {
+  const guardada = respostasPorChave.get(chave);
+  if (guardada !== undefined) return guardada;
+  const id = proximoId++;
+  cobrancas.set(id, corpo);
+  const r = `201 Location: /cobrancas/${id}`;
+  respostasPorChave.set(chave, r);
+  return r;
+}
 
-def post(chave: str, corpo: str) -> str:
-    global proximo_id
-    if guardada := respostas_por_chave.get(chave):
-        return guardada
-    ident = proximo_id
-    proximo_id += 1
-    cobrancas[ident] = corpo
-    r = f"201 Location: /cobrancas/{ident}"
-    respostas_por_chave[chave] = r
-    return r
-
-
-chave = "7f3c9a10-pedido-981"
-print("POST /cobrancas")
-print("  Idempotency-Key:", chave)
-for t in range(1, 4):
-    print(f"  {t}: {post(chave, 'R$ 250,00')}")
-print("  estado:", cobrancas)
+const chave = "7f3c9a10-pedido-981";
+console.log("POST /cobrancas");
+console.log(`  Idempotency-Key: ${chave}`);
+for (let t = 1; t <= 3; t++)
+  console.log(`  ${t}: ${post(chave, "R$ 250,00")}`);
+console.log("  estado:",
+  JSON.stringify(Object.fromEntries(cobrancas)));
 ```
 
 ```output
@@ -458,11 +559,11 @@ POST /cobrancas
   1: 201 Location: /cobrancas/43
   2: 201 Location: /cobrancas/43
   3: 201 Location: /cobrancas/43
-  estado: {43: 'R$ 250,00'}
+  estado: {"43":"R$ 250,00"}
 ```
 
 ```notes
-2 = "Dict sem trava: um pedido por vez. Em produção, uma tabela com chave única; o dict só cobre um processo, como o Extra mostra."
+2 = "Aqui é um Map. Em produção é uma tabela com chave única; o Map só protege um processo, como o Extra mostra."
 ```
 
 # O número do selo
@@ -673,6 +774,66 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 28 = "putIfAbsent é a UNIQUE de uma JVM só. No banco, é o INSERT que falha."
 ```
 
+```python name=reserva.py
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+chaves: dict[str, list[str]] = {}
+cobrancas: list[str] = []
+checaram = threading.Barrier(2)
+viu = threading.Event()
+
+
+# checar e depois inserir: dois passos
+def ingenua(chave: str) -> str:
+    existe = chave in chaves
+    checaram.wait()  # as 2 já checaram
+    if existe:
+        return "guardada"
+    cobrancas.append("R$ 250,00")
+    chaves[chave] = ["CONCLUIDA"]
+    return "201"
+
+
+# reservar antes de cobrar: um passo só
+def com_reserva(chave: str) -> str:
+    checaram.wait()  # chegam juntas
+    minha = ["EM_ANDAMENTO"]
+    atual = chaves.setdefault(chave, minha)
+    if atual is not minha:
+        viu.set()
+        return f"409 {atual[0]}"
+    viu.wait()  # a outra chega no meio
+    cobrancas.append("R$ 250,00")
+    minha[0] = "CONCLUIDA"
+    return "201"
+
+
+def rodar(nome, rota) -> None:
+    chaves.clear()
+    cobrancas.clear()
+    viu.clear()
+    k = "pedido-981"
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        r = sorted(ex.map(rota, [k, k]))
+    print(f"{nome}: {len(cobrancas)} cobrança(s)",
+          f"[{', '.join(r)}]")
+
+
+rodar("ingênua", ingenua)
+rodar("reserva", com_reserva)
+```
+
+```output
+ingênua: 2 cobrança(s) [201, 201]
+reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
+```
+
+```notes
+13 = "A barreira faz as duas checarem antes de qualquer uma inserir: a corrida acontece em toda execução."
+25 = "setdefault com chave str é a UNIQUE de um processo só. No banco, é o INSERT que falha."
+```
+
 ```go name=reserva.go
 package main
 
@@ -753,54 +914,60 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 35 = "LoadOrStore é a UNIQUE de um processo só. No banco, é o INSERT que falha."
 ```
 
-```python name=reserva.py
-import threading
-from concurrent.futures import ThreadPoolExecutor
+```typescript name=reserva.ts
+const chaves = new Map<string, string>();
+const cobrancas: string[] = [];
 
-chaves: dict[str, list[str]] = {}
-cobrancas: list[str] = []
-checaram = threading.Barrier(2)
-viu = threading.Event()
+// cada chamada espera aqui até chegarem n
+function barreira(n: number): () => Promise<void> {
+  const porta = Promise.withResolvers<void>();
+  return () => {
+    if (--n === 0) porta.resolve();
+    return porta.promise;
+  };
+}
+let chegaram = barreira(2);
+let viu = Promise.withResolvers<void>();
 
+// checar e depois inserir: dois passos
+async function ingenua(chave: string): Promise<string> {
+  const existe = chaves.has(chave);
+  await chegaram(); // as duas já checaram
+  if (existe) return "guardada";
+  cobrancas.push("R$ 250,00");
+  chaves.set(chave, "CONCLUIDA");
+  return "201";
+}
 
-# checar e depois inserir: dois passos
-def ingenua(chave: str) -> str:
-    existe = chave in chaves
-    checaram.wait()  # as 2 já checaram
-    if existe:
-        return "guardada"
-    cobrancas.append("R$ 250,00")
-    chaves[chave] = ["CONCLUIDA"]
-    return "201"
+// reservar antes de cobrar: um passo só
+async function reservar(chave: string): Promise<string> {
+  await chegaram(); // chegam juntas
+  const antes = chaves.get(chave);
+  if (antes !== undefined) {
+    viu.resolve();
+    return `409 ${antes}`;
+  }
+  chaves.set(chave, "EM_ANDAMENTO");
+  await viu.promise; // a outra chega no meio
+  cobrancas.push("R$ 250,00");
+  chaves.set(chave, "CONCLUIDA");
+  return "201";
+}
 
+async function rodar(nome: string,
+    rota: (chave: string) => Promise<string>) {
+  chaves.clear();
+  cobrancas.length = 0;
+  chegaram = barreira(2);
+  viu = Promise.withResolvers<void>();
+  const k = "pedido-981";
+  const r = await Promise.all([rota(k), rota(k)]);
+  console.log(`${nome}: ${cobrancas.length} cobrança(s) `
+    + `[${r.sort().join(", ")}]`);
+}
 
-# reservar antes de cobrar: um passo só
-def com_reserva(chave: str) -> str:
-    checaram.wait()  # chegam juntas
-    minha = ["EM_ANDAMENTO"]
-    atual = chaves.setdefault(chave, minha)
-    if atual is not minha:
-        viu.set()
-        return f"409 {atual[0]}"
-    viu.wait()  # a outra chega no meio
-    cobrancas.append("R$ 250,00")
-    minha[0] = "CONCLUIDA"
-    return "201"
-
-
-def rodar(nome, rota) -> None:
-    chaves.clear()
-    cobrancas.clear()
-    viu.clear()
-    k = "pedido-981"
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        r = sorted(ex.map(rota, [k, k]))
-    print(f"{nome}: {len(cobrancas)} cobrança(s)",
-          f"[{', '.join(r)}]")
-
-
-rodar("ingênua", ingenua)
-rodar("reserva", com_reserva)
+await rodar("ingênua", ingenua);
+await rodar("reserva", reservar);
 ```
 
 ```output
@@ -809,8 +976,8 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 ```
 
 ```notes
-13 = "A barreira faz as duas checarem antes de qualquer uma inserir: a corrida acontece em toda execução."
-25 = "setdefault com chave str é a UNIQUE de um processo só. No banco, é o INSERT que falha."
+18 = "A barreira faz as duas checarem antes de qualquer uma inserir: a corrida acontece em toda execução."
+28 = "Sem `await` entre este get e o set: nenhum outro pedido deste processo entra no meio. É a UNIQUE de um processo só; no banco, é o INSERT que falha."
 ```
 
 ## incidente-presa.log

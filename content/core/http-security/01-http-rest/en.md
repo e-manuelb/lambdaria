@@ -132,6 +132,70 @@ POST /charges
 20 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
+```python name=repeat.py
+charges: dict[int, str] = {}
+next_id = 43
+
+
+def server(method: str, ident: int,
+           body: str) -> tuple[int, str]:
+    global next_id
+    if method == "PUT":
+        charges[ident] = body
+        return 200, body
+    if method == "DELETE":
+        if charges.pop(ident, None) is not None:
+            return 204, "no body"
+        return 404, "does not exist"
+    created = next_id  # POST
+    next_id += 1
+    charges[created] = body
+    return 201, f"/charges/{created}"
+
+
+# the first 2 responses get lost on the network
+def with_retry(method: str, ident: int,
+               body: str) -> None:
+    path = "/charges"
+    if ident:
+        path += f"/{ident}"
+    print(method, path)
+    for t in range(1, 4):
+        status, resp = server(method, ident, body)
+        fate = "(lost)" if t < 3 else "(received)"
+        print(f"  {t}: {status} {resp} {fate}")
+    print("  state:", charges)
+
+
+charges[42] = "R$ 100.00 PENDING"
+with_retry("PUT", 42, "R$ 100.00 PAID")
+with_retry("DELETE", 42, "")
+with_retry("POST", 0, "R$ 250.00")
+```
+
+```output
+PUT /charges/42
+  1: 200 R$ 100.00 PAID (lost)
+  2: 200 R$ 100.00 PAID (lost)
+  3: 200 R$ 100.00 PAID (received)
+  state: {42: 'R$ 100.00 PAID'}
+DELETE /charges/42
+  1: 204 no body (lost)
+  2: 404 does not exist (lost)
+  3: 404 does not exist (received)
+  state: {}
+POST /charges
+  1: 201 /charges/43 (lost)
+  2: 201 /charges/44 (lost)
+  3: 201 /charges/45 (received)
+  state: {43: 'R$ 250.00', 44: 'R$ 250.00', 45: 'R$ 250.00'}
+```
+
+```notes
+14 = "The response changed, the effect didn't: treat that 404 as success."
+15 = "Each POST is born with a new id: 3 attempts, 3 charges."
+```
+
 ```go name=repeat.go
 package main
 
@@ -216,45 +280,45 @@ POST /charges
 26 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
-```python name=repeat.py
-charges: dict[int, str] = {}
-next_id = 43
+```typescript name=repeat.ts
+type Res = { status: number; body: string };
+const charges = new Map<number, string>();
+let nextId = 43;
 
+function server(method: string, id: number,
+    body: string): Res {
+  if (method === "PUT") {
+    charges.set(id, body);
+    return { status: 200, body };
+  }
+  if (method === "DELETE") {
+    if (charges.delete(id))
+      return { status: 204, body: "no body" };
+    return { status: 404, body: "not found" };
+  }
+  const created = nextId++; // POST
+  charges.set(created, body);
+  return { status: 201, body: `/charges/${created}` };
+}
 
-def server(method: str, ident: int,
-           body: str) -> tuple[int, str]:
-    global next_id
-    if method == "PUT":
-        charges[ident] = body
-        return 200, body
-    if method == "DELETE":
-        if charges.pop(ident, None) is not None:
-            return 204, "no body"
-        return 404, "does not exist"
-    created = next_id  # POST
-    next_id += 1
-    charges[created] = body
-    return 201, f"/charges/{created}"
+// the first 2 responses are lost on the network
+function withRetry(method: string, id: number,
+    body: string): void {
+  console.log(`${method} /charges`
+    + (id > 0 ? `/${id}` : ""));
+  for (let t = 1; t <= 3; t++) {
+    const r = server(method, id, body);
+    console.log(`  ${t}: ${r.status} ${r.body}`
+      + (t < 3 ? " (lost)" : " (received)"));
+  }
+  console.log("  state:",
+    JSON.stringify(Object.fromEntries(charges)));
+}
 
-
-# the first 2 responses get lost on the network
-def with_retry(method: str, ident: int,
-               body: str) -> None:
-    path = "/charges"
-    if ident:
-        path += f"/{ident}"
-    print(method, path)
-    for t in range(1, 4):
-        status, resp = server(method, ident, body)
-        fate = "(lost)" if t < 3 else "(received)"
-        print(f"  {t}: {status} {resp} {fate}")
-    print("  state:", charges)
-
-
-charges[42] = "R$ 100.00 PENDING"
-with_retry("PUT", 42, "R$ 100.00 PAID")
-with_retry("DELETE", 42, "")
-with_retry("POST", 0, "R$ 250.00")
+charges.set(42, "R$ 100.00 PENDING");
+withRetry("PUT", 42, "R$ 100.00 PAID");
+withRetry("DELETE", 42, "");
+withRetry("POST", 0, "R$ 250.00");
 ```
 
 ```output
@@ -262,22 +326,22 @@ PUT /charges/42
   1: 200 R$ 100.00 PAID (lost)
   2: 200 R$ 100.00 PAID (lost)
   3: 200 R$ 100.00 PAID (received)
-  state: {42: 'R$ 100.00 PAID'}
+  state: {"42":"R$ 100.00 PAID"}
 DELETE /charges/42
   1: 204 no body (lost)
-  2: 404 does not exist (lost)
-  3: 404 does not exist (received)
+  2: 404 not found (lost)
+  3: 404 not found (received)
   state: {}
 POST /charges
   1: 201 /charges/43 (lost)
   2: 201 /charges/44 (lost)
   3: 201 /charges/45 (received)
-  state: {43: 'R$ 250.00', 44: 'R$ 250.00', 45: 'R$ 250.00'}
+  state: {"43":"R$ 250.00","44":"R$ 250.00","45":"R$ 250.00"}
 ```
 
 ```notes
-14 = "The response changed, the effect didn't: treat that 404 as success."
-15 = "Each POST is born with a new id: 3 attempts, 3 charges."
+14 = "The response changed, the effect did not: treat this 404 as success."
+17 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
 ## armadilha.java
@@ -379,6 +443,45 @@ POST /charges
 6 = "Here it's a map. In production it's a table with a unique key; the map only protects one JVM (Java Virtual Machine), as the Extra shows."
 ```
 
+```python name=repeat_with_key.py
+charges: dict[int, str] = {}
+responses_by_key: dict[str, str] = {}
+next_id = 43
+
+
+def post(key: str, body: str) -> str:
+    global next_id
+    if stored := responses_by_key.get(key):
+        return stored
+    ident = next_id
+    next_id += 1
+    charges[ident] = body
+    r = f"201 Location: /charges/{ident}"
+    responses_by_key[key] = r
+    return r
+
+
+key = "7f3c9a10-order-981"
+print("POST /charges")
+print("  Idempotency-Key:", key)
+for t in range(1, 4):
+    print(f"  {t}: {post(key, 'R$ 250.00')}")
+print("  state:", charges)
+```
+
+```output
+POST /charges
+  Idempotency-Key: 7f3c9a10-order-981
+  1: 201 Location: /charges/43
+  2: 201 Location: /charges/43
+  3: 201 Location: /charges/43
+  state: {43: 'R$ 250.00'}
+```
+
+```notes
+2 = "A dict with no lock: one request at a time. In production, a table with a unique key; a dict covers one process only, as the Extra shows."
+```
+
 ```go name=repeat_with_key.go
 package main
 
@@ -426,30 +529,28 @@ POST /charges
 6 = "A map with no lock: one request at a time. In production, a table with a unique key; a map covers one process only, as the Extra shows."
 ```
 
-```python name=repeat_with_key.py
-charges: dict[int, str] = {}
-responses_by_key: dict[str, str] = {}
-next_id = 43
+```typescript name=repeat-with-key.ts
+const charges = new Map<number, string>();
+const responsesByKey = new Map<string, string>();
+let nextId = 43;
 
+function post(key: string, body: string): string {
+  const saved = responsesByKey.get(key);
+  if (saved !== undefined) return saved;
+  const id = nextId++;
+  charges.set(id, body);
+  const res = `201 Location: /charges/${id}`;
+  responsesByKey.set(key, res);
+  return res;
+}
 
-def post(key: str, body: str) -> str:
-    global next_id
-    if stored := responses_by_key.get(key):
-        return stored
-    ident = next_id
-    next_id += 1
-    charges[ident] = body
-    r = f"201 Location: /charges/{ident}"
-    responses_by_key[key] = r
-    return r
-
-
-key = "7f3c9a10-order-981"
-print("POST /charges")
-print("  Idempotency-Key:", key)
-for t in range(1, 4):
-    print(f"  {t}: {post(key, 'R$ 250.00')}")
-print("  state:", charges)
+const key = "7f3c9a10-order-981";
+console.log("POST /charges");
+console.log(`  Idempotency-Key: ${key}`);
+for (let t = 1; t <= 3; t++)
+  console.log(`  ${t}: ${post(key, "R$ 250.00")}`);
+console.log("  state:",
+  JSON.stringify(Object.fromEntries(charges)));
 ```
 
 ```output
@@ -458,11 +559,11 @@ POST /charges
   1: 201 Location: /charges/43
   2: 201 Location: /charges/43
   3: 201 Location: /charges/43
-  state: {43: 'R$ 250.00'}
+  state: {"43":"R$ 250.00"}
 ```
 
 ```notes
-2 = "A dict with no lock: one request at a time. In production, a table with a unique key; a dict covers one process only, as the Extra shows."
+2 = "Here it is a Map. In production it is a table with a unique key; the Map only protects one process, as the Extra shows."
 ```
 
 # The number on the seal
@@ -673,6 +774,66 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 28 = "putIfAbsent is the UNIQUE of a single JVM. In the database, it's the INSERT that fails."
 ```
 
+```python name=reservation.py
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+keys: dict[str, list[str]] = {}
+charges: list[str] = []
+checked = threading.Barrier(2)
+seen = threading.Event()
+
+
+# check and then insert: two steps
+def naive(key: str) -> str:
+    exists = key in keys
+    checked.wait()  # both have checked
+    if exists:
+        return "stored"
+    charges.append("R$ 250.00")
+    keys[key] = ["COMPLETED"]
+    return "201"
+
+
+# reserve before charging: a single step
+def with_reservation(key: str) -> str:
+    checked.wait()  # they arrive together
+    mine = ["IN_PROGRESS"]
+    current = keys.setdefault(key, mine)
+    if current is not mine:
+        seen.set()
+        return f"409 {current[0]}"
+    seen.wait()  # the other arrives midway
+    charges.append("R$ 250.00")
+    mine[0] = "COMPLETED"
+    return "201"
+
+
+def run(name, route) -> None:
+    keys.clear()
+    charges.clear()
+    seen.clear()
+    k = "order-981"
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        r = sorted(ex.map(route, [k, k]))
+    print(f"{name}: {len(charges)} charge(s)",
+          f"[{', '.join(r)}]")
+
+
+run("naive", naive)
+run("reservation", with_reservation)
+```
+
+```output
+naive: 2 charge(s) [201, 201]
+reservation: 1 charge(s) [201, 409 IN_PROGRESS]
+```
+
+```notes
+13 = "The barrier makes both check before either inserts: the race happens on every run."
+25 = "setdefault on a str key is the UNIQUE of a single process. In the database, it's the INSERT that fails."
+```
+
 ```go name=reservation.go
 package main
 
@@ -753,54 +914,60 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 35 = "LoadOrStore is the UNIQUE of a single process. In the database, it's the INSERT that fails."
 ```
 
-```python name=reservation.py
-import threading
-from concurrent.futures import ThreadPoolExecutor
+```typescript name=reservation.ts
+const keys = new Map<string, string>();
+const charges: string[] = [];
 
-keys: dict[str, list[str]] = {}
-charges: list[str] = []
-checked = threading.Barrier(2)
-seen = threading.Event()
+// every call waits here until n calls arrive
+function barrier(n: number): () => Promise<void> {
+  const gate = Promise.withResolvers<void>();
+  return () => {
+    if (--n === 0) gate.resolve();
+    return gate.promise;
+  };
+}
+let bothArrived = barrier(2);
+let saw = Promise.withResolvers<void>();
 
+// check, then insert: two steps
+async function naive(key: string): Promise<string> {
+  const exists = keys.has(key);
+  await bothArrived(); // both have checked
+  if (exists) return "saved";
+  charges.push("R$ 250.00");
+  keys.set(key, "DONE");
+  return "201";
+}
 
-# check and then insert: two steps
-def naive(key: str) -> str:
-    exists = key in keys
-    checked.wait()  # both have checked
-    if exists:
-        return "stored"
-    charges.append("R$ 250.00")
-    keys[key] = ["COMPLETED"]
-    return "201"
+// reserve before charging: a single step
+async function reserve(key: string): Promise<string> {
+  await bothArrived(); // they arrive together
+  const before = keys.get(key);
+  if (before !== undefined) {
+    saw.resolve();
+    return `409 ${before}`;
+  }
+  keys.set(key, "IN_PROGRESS");
+  await saw.promise; // the other arrives midway
+  charges.push("R$ 250.00");
+  keys.set(key, "DONE");
+  return "201";
+}
 
+async function run(name: string,
+    route: (key: string) => Promise<string>) {
+  keys.clear();
+  charges.length = 0;
+  bothArrived = barrier(2);
+  saw = Promise.withResolvers<void>();
+  const k = "order-981";
+  const res = await Promise.all([route(k), route(k)]);
+  console.log(`${name}: ${charges.length} charge(s) `
+    + `[${res.sort().join(", ")}]`);
+}
 
-# reserve before charging: a single step
-def with_reservation(key: str) -> str:
-    checked.wait()  # they arrive together
-    mine = ["IN_PROGRESS"]
-    current = keys.setdefault(key, mine)
-    if current is not mine:
-        seen.set()
-        return f"409 {current[0]}"
-    seen.wait()  # the other arrives midway
-    charges.append("R$ 250.00")
-    mine[0] = "COMPLETED"
-    return "201"
-
-
-def run(name, route) -> None:
-    keys.clear()
-    charges.clear()
-    seen.clear()
-    k = "order-981"
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        r = sorted(ex.map(route, [k, k]))
-    print(f"{name}: {len(charges)} charge(s)",
-          f"[{', '.join(r)}]")
-
-
-run("naive", naive)
-run("reservation", with_reservation)
+await run("naive", naive);
+await run("reservation", reserve);
 ```
 
 ```output
@@ -809,8 +976,8 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 ```
 
 ```notes
-13 = "The barrier makes both check before either inserts: the race happens on every run."
-25 = "setdefault on a str key is the UNIQUE of a single process. In the database, it's the INSERT that fails."
+18 = "The barrier makes both check before either one inserts: the race happens on every run."
+28 = "No `await` from this get to the set, so no other request gets in: the UNIQUE of a single process. In the database, the INSERT fails."
 ```
 
 ## incidente-presa.log

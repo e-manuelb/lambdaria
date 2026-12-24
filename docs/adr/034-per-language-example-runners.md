@@ -1526,6 +1526,132 @@ Precompiled headers are not needed.
 - **vcpkg or Conan:** a package manager and a registry for three headers; a
   SHA-256 per file pins the same bytes.
 
+## Ruby (C9 Task 1, 2026-12-24)
+
+The runner is `crates/content/src/run/ruby.rs`; what it pins is in
+`crates/content/data/ruby-examples/`. The trait did not change.
+
+### Release
+
+- `.ruby-version` holds the exact release, 4.0.10. `check_toolchain` asks
+  `ruby` for `RUBY_VERSION` and stops on any other one. CI installs it with
+  `ruby/setup-ruby` (pinned by SHA), prebuilt; a reader uses any version
+  manager (`rbenv install 4.0.10`, `mise use ruby@4.0.10`, `ruby-install`).
+- The release and the pins change only in a dedicated `chore(content):` pull
+  request, at most once per content milestone, except a security patch of the
+  same minor release. That pull request reruns every Ruby example and updates
+  the messages that changed. Content pull requests never change
+  `.ruby-version`, `Gemfile`, `Gemfile.lock`, `pins.toml`, `.rubocop.yml` or
+  `.rspec`.
+- Ruby ships a minor release every 25 December (4.1 is due on 2026-12-25).
+  Moving to it is one such pull request, after the track's open island pull
+  request has merged and not before its first patch release.
+
+### Pins
+
+- One `Gemfile`, one Bundler group per pin, every gem at an exact version;
+  `pins.toml` names each pin's group and the features it lets an example
+  `require`. `Gemfile.lock` has a `CHECKSUMS` section and the x86-64 and
+  ARM64 platforms of Linux and macOS. The install is frozen
+  (`BUNDLE_FROZEN=true`), into a cache folder keyed on the release and the
+  lock (`LAMBDARIA_RUBY_EXAMPLES_CACHE`), once, under a file lock.
+- `files.deps` takes pin names; an unknown one stops the run.
+- Undeclared gems are refused **at run time**: every example runs with
+  `RUBYOPT=-rbundler/setup` and `BUNDLE_WITHOUT` naming every group it did
+  not declare, so `require` raises `LoadError`. This was checked on the
+  pinned release, so the plan's static fallback was not needed. Two limits:
+  Ruby's default gems that are not pinned stay loadable (a bundled gem such
+  as `csv` is not one: `require` raises `LoadError`), and a pin brings its own
+  dependencies (`rails` also makes `minitest`, `rack`, `rack-test` and
+  `concurrent-ruby` loadable).
+- `prism` 1.8.2 is pinned outside the groups. Without it `bundler/setup`
+  resolves another Prism, and `error_highlight` stops underlining the failing
+  call.
+- The runner starts `rspec` and `rubocop` by the path of their locked gem.
+
+### Commands and comparison
+
+Each command may start with one `NAME=value` from `RUBY_YJIT_ENABLE`,
+`RUBY_GC_HEAP_GROWTH_FACTOR`, `RUBY_GC_MALLOC_LIMIT`, `RACK_ENV`,
+`RAILS_ENV` and `SEED`. `<file>` must be the heading's.
+
+| `files.command` | Mode | Compared | Exit code |
+|---|---|---|---|
+| `ruby <file>`, with any of `-w`, `-W:deprecated`, `--yjit`, `--disable-frozen-string-literal` | run | stdout; then stderr when the recorded output shows a warning, an exception or `exit status N` | 0; 1 for an exception that reached the top; N for `exit status N`, a last line the runner adds |
+| `ruby -c <file>` | syntax check | stderr, then stdout | 0 for `Syntax OK`, else 1 |
+| `ruby <file>_test.rb` | Minitest | stdout; then stderr for a recorded warning | 1 when the report counts failures or errors |
+| `rspec [--format documentation] <file>_spec.rb` | RSpec | stdout; then stderr for a recorded warning | 1 when the report counts failures |
+| `rubocop [--only Department/Cop] <file>` | lint | stdout | 0 for `no offenses detected`, else 1 |
+
+- Stderr is appended after stdout, not interleaved with it.
+- An exception in a thread that reports on stderr may end with 0 or 1,
+  depending on whether the program joins it.
+- Minitest runs with `SEED=0` unless the command sets `SEED=`. RSpec reads
+  the committed `.rspec` (`--order defined`).
+- Before comparing, both texts lose carriage returns, trailing spaces and
+  blank lines at both ends. The folders of the run (the example's, the
+  installed gems' and Ruby's library) are replaced in the actual output. Then,
+  on both: in the place of a stack or warning line, paths into installed gems
+  become `$GEMS/<gem>-<version>/...` and into Ruby's library `$RUBY_LIB/...`;
+  a 16-digit address inside `#<Name:0x...>` becomes zeros (a hexadecimal
+  number printed by the program itself is compared); and, in the Minitest and
+  RSpec modes only, their durations and rates are replaced by zeros. No other
+  path is rewritten, so a lesson records the example's file by its name alone,
+  as `ruby <file>` shows it.
+
+### Checks
+
+Every file passes `ruby -c`, except a run example whose point is the
+`SyntaxError`: it records Ruby's report, `ruby -c` rejects the file and the
+run ends with 1.
+Run, Minitest and RSpec examples outside `ruby/ruby-fundamentals` also pass
+RuboCop with `.rubocop.yml`, run once over all of them. An example that fails
+a check fails without running.
+
+### Environment
+
+Every Ruby process starts from an empty environment plus the allow-list of
+`child::command` and `HOME`, `LANG=C.UTF-8`, `TZ=UTC`, `NO_COLOR=1` and
+Bundler's own variables, so nothing of the caller's `RUBY*`, `GEM_*`,
+`BUNDLE_*`, `DATABASE_URL` or tokens is inherited. This is not a sandbox: an
+example runs as the same user and can read files and use the network.
+
+Examples with the `pg` or `rails` pin get a fresh database `ex_<index>`, its
+URL in `DATABASE_URL`, dropped afterwards. The limit of a run is the shared
+30 s; the install, the syntax checks and RuboCop have 10 minutes together.
+
+A varies-list entry may say `track = "ruby"`.
+
+### Stability
+
+Outputs of threads, Ractors and fibers are kept only when they are the same
+every time; the fixtures for them run 20 times in CI. Lessons must follow:
+print after joining (or taking the value of) every thread, Ractor or task,
+in a fixed order; for GC counters, print differences after `GC.start`, never
+totals. Ractor's experimental warning is on stderr, so it is part of an
+output that records it.
+
+### CI
+
+The `ruby-examples` job runs the runner's tests (their names start with
+`ruby_`; the other jobs skip them), checks the lock and runs the PT and EN
+examples. `setup-ruby`'s `bundler-cache` is off because it saves from pull
+requests too; the gems are cached with `actions/cache/restore` and `save`,
+saved on `main` only. The lock check is `bundle check` in frozen mode:
+Bundler 4 has no `bundle lock --check`, and no `--frozen` flag.
+
+### Alternatives rejected
+
+- **A generated `Gemfile` per example:** one resolve and install per pin set,
+  and locks that drift apart.
+- **A vendored `vendor/bundle`:** thousands of third-party files, some
+  binary, in the repository; the checksums already pin every byte.
+- **The `rails` umbrella gem:** brings Action Mailer, Action Cable, Active
+  Storage and Action Text, which no lesson teaches.
+- **Sidekiq for job lessons:** LGPL-3.0 and needs Redis; Active Job's test
+  adapter and a PostgreSQL table teach the same ideas.
+- **A container per example:** slower, and one more image to pin.
+
 ## Links
 
 - Spec, section 7.1.
@@ -1551,3 +1677,5 @@ Precompiled headers are not needed.
   (`pins.toml`) and `pins.go`.
 - `crates/content/data/c-cpp-examples/`: the LLVM release, the pin table,
   `.clang-format` and the line buffering shim.
+- `crates/content/data/ruby-examples/`: the Ruby release, the pin table, the
+  lock and the RuboCop and RSpec settings.

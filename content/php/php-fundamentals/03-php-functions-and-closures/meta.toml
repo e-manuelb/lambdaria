@@ -1,0 +1,127 @@
+id = "php-functions-and-closures"
+order = 3
+techniques = ["php-named-arguments-for-flags", "php-arrow-fn-one-expression", "php-first-class-callables"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#f1c9a5"
+hair = "#8a3b1e"
+shirt = "#2f6b6b"
+pants = "#2b2b3a"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-types-and-comparison"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "signature.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "flags.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-archive.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "variadic.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "reference.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-options.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "capture.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "arrow.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "trap_cart.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "callables.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "pipe.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-export.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "defaults.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "bind.php"
+role = "example"
+lang = "php"

@@ -119,6 +119,53 @@ replay:   400 code já usado
 36 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
+```python name=pkce.py
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+
+
+def s256(verificador: str) -> str:
+    h = sha256(verificador.encode("ascii")).digest()
+    return urlsafe_b64encode(h).decode().rstrip("=")
+
+
+# o servidor guarda o challenge de cada code
+codigos: dict[str, str] = {}
+
+
+def trocar(codigo: str, ver: str | None) -> str:
+    ch = codigos.pop(codigo, None)  # uso único
+    if ch is None:
+        return "400 code já usado"
+    if ver is None or s256(ver) != ch:
+        return "400 invalid_grant"
+    return "200 tokens"
+
+
+# verifier da RFC 7636, apêndice B
+v = ("dBjftJeZ4CVP-mB92K27uhbUJU1p1r"
+     "_wW1gFWFOEjXk")
+ch = s256(v)
+print("challenge:", ch)
+codigos["c1"] = ch
+print("atacante:", trocar("c1", None))
+codigos["c2"] = ch
+print("legítimo:", trocar("c2", v))
+print("replay:  ", trocar("c2", v))
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+atacante: 400 invalid_grant
+legítimo: 200 tokens
+replay:   400 code já usado
+```
+
+```notes
+15 = "Uso único: o code some na 1ª troca, certa ou errada."
+28 = "O code chegou pelo redirect; o verifier nunca passou por lá."
+```
+
 ```go name=pkce.go
 package main
 
@@ -174,39 +221,38 @@ replay:   400 code já usado
 38 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
-```python name=pkce.py
-from base64 import urlsafe_b64encode
-from hashlib import sha256
+```typescript name=pkce.ts
+import { createHash } from "node:crypto";
 
+const s256 = (verifier: string): string =>
+  createHash("sha256")
+    .update(verifier, "ascii")
+    .digest("base64url");
 
-def s256(verificador: str) -> str:
-    h = sha256(verificador.encode("ascii")).digest()
-    return urlsafe_b64encode(h).decode().rstrip("=")
+// o servidor guarda o challenge de cada code
+const codes = new Map<string, string>();
 
+function trocar(code: string,
+    verifier?: string): string {
+  const challenge = codes.get(code);
+  codes.delete(code); // uso único
+  if (challenge === undefined)
+    return "400 code já usado";
+  if (!verifier || s256(verifier) !== challenge)
+    return "400 invalid_grant";
+  return "200 tokens";
+}
 
-# o servidor guarda o challenge de cada code
-codigos: dict[str, str] = {}
-
-
-def trocar(codigo: str, ver: str | None) -> str:
-    ch = codigos.pop(codigo, None)  # uso único
-    if ch is None:
-        return "400 code já usado"
-    if ver is None or s256(ver) != ch:
-        return "400 invalid_grant"
-    return "200 tokens"
-
-
-# verifier da RFC 7636, apêndice B
-v = ("dBjftJeZ4CVP-mB92K27uhbUJU1p1r"
-     "_wW1gFWFOEjXk")
-ch = s256(v)
-print("challenge:", ch)
-codigos["c1"] = ch
-print("atacante:", trocar("c1", None))
-codigos["c2"] = ch
-print("legítimo:", trocar("c2", v))
-print("replay:  ", trocar("c2", v))
+// verifier do apêndice B da RFC 7636
+const v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r"
+  + "_wW1gFWFOEjXk";
+const ch = s256(v);
+console.log(`challenge: ${ch}`);
+codes.set("c1", ch);
+console.log(`atacante: ${trocar("c1")}`);
+codes.set("c2", ch);
+console.log(`legítimo: ${trocar("c2", v)}`);
+console.log(`replay:   ${trocar("c2", v)}`);
 ```
 
 ```output
@@ -217,8 +263,8 @@ replay:   400 code já usado
 ```
 
 ```notes
-15 = "Uso único: o code some na 1ª troca, certa ou errada."
-28 = "O code chegou pelo redirect; o verifier nunca passou por lá."
+14 = "Uso único: o code some na 1ª troca, certa ou errada."
+30 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
 ```panel

@@ -1,0 +1,24 @@
+id = "web"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "menu.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "greetings.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails"]
+
+[[chapters.files]]
+name = "books.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
