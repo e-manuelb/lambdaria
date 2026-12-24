@@ -35,12 +35,12 @@ desc = "Ledger against statement every day; each difference becomes an explained
 - Our convention: **debit positive**, **credit negative**.
 - Assets and expenses grow with debits. Liabilities and revenue, with credits.
 - Ana's wallet is a **liability**: it is money we owe her. The bank is the asset on the other side.
-- Amounts as a **long** of cents: that way "sums to zero" is exact arithmetic.
+- Amounts as a **64-bit integer** of cents: that way "sums to zero" is exact arithmetic.
 ```
 
 ```notes
 6 = "The sum of the wallets is customer money we hold. In Europe, the law requires protecting it separately (safeguarding)."
-7 = "With double, balanced legs can sum to 1e-17. The why is in Money in Java."
+7 = "With floating point, balanced legs can sum to 1e-17. The why is in Mr. Centavo's lesson."
 ```
 
 ```panel
@@ -350,7 +350,7 @@ check: projection diverged at bruno
 
 - Legs and balance are written in the same transaction, and the entry's primary key makes idempotency hold across pods.
 - Against a negative balance, the check goes inside the UPDATE or under SELECT FOR UPDATE, never in a loose SELECT before it.
-- synchronized does not solve it with more than one instance: the database is what serializes.
+- A lock in code does not solve it with more than one instance: the database is what serializes.
 
 ## ideia.md
 
@@ -359,7 +359,7 @@ check: projection diverged at bruno
 - Four tables: **accounts**, **entries**, **legs** and **balances**, the projection.
 - Legs and balance are written in the **same transaction**: either the whole entry goes in, or nothing does.
 - The balance check goes **inside the UPDATE** or under `SELECT FOR UPDATE`. Never in a loose SELECT before it.
-- `synchronized` only locks the threads of one process. With two pods, each has its own lock: the database is what serializes.
+- A lock in code (a mutex) only holds inside one process. With two pods, each has its own lock: the database is what serializes.
 - The entry's **primary key** makes idempotency hold across pods.
 - The `CHECK` is the last line of defense. `REVOKE UPDATE, DELETE` protects the journal.
 ```

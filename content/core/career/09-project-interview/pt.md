@@ -125,7 +125,7 @@ kind = "table"
 title = "Padrões que você herda"
 header = ["Peça", "Padrão"]
 rows = [
-  ["HikariCP", "`maximumPoolSize` 10, `connectionTimeout` 30 s"],
+  ["HikariCP (Java)", "`maximumPoolSize` 10, `connectionTimeout` 30 s"],
   ["PostgreSQL", "`max_connections` 100 (confira com `SHOW max_connections`)"],
 ]
 ```
@@ -192,7 +192,7 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 ```
 
 ```notes
-4 = "No RestTemplate: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
+4 = "No RestTemplate do Spring: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
 5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
 ```
 

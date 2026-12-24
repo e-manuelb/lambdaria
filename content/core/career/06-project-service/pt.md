@@ -38,7 +38,7 @@ As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas
 ```
 
 ```notes
-4 = "Campos em ordem e sem espaços. String.hashCode() tem 32 bits e colide."
+4 = "Campos em ordem e sem espaços. Um hash de 32 bits, como o String.hashCode() do Java, colide."
 6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
 ```
 
@@ -129,7 +129,7 @@ charges in DB: 1
 
 - Checar e depois inserir tem janela de corrida; a chave única e o INSERT ... ON CONFLICT DO NOTHING fecham a janela.
 - Uma linha afetada significa que a chave é minha; zero, que eu leio a linha e respondo 409, 422 ou replay.
-- synchronized ou um mapa em memória só protegem uma JVM, não três réplicas.
+- Um lock ou um mapa em memória só protege um processo, não três réplicas.
 
 ## ideia.md
 
@@ -139,7 +139,7 @@ Entre o SELECT e o INSERT em **SQL** (Structured Query Language, Linguagem de Co
 A chave primária é (client_id, key). O `INSERT ... ON CONFLICT DO NOTHING` informa as linhas afetadas.
 1 linha: a chave é minha e eu processo. 0 linhas: leio a linha existente e respondo 409, 422 ou replay.
 Gravar a chave só depois de processar também duplica: as duas processam, e a segunda só falha no fim.
-Um lock ou mapa na aplicação protege uma **JVM** (Java Virtual Machine, Máquina Virtual Java); só o banco enxerga todas as réplicas.
+Um lock ou mapa na aplicação protege um processo; só o banco enxerga todas as réplicas.
 ```
 
 ```notes
@@ -277,8 +277,8 @@ charges: 2
 ```md
 # Prove no banco de verdade
 Testo com PostgreSQL no Testcontainers, não H2: ON CONFLICT, chave única sob concorrência e as migrations são comportamento do PostgreSQL.
-`@ServiceConnection` liga o container ao DataSource com uma anotação.
-O teste: 20 virtual threads, uma chave, soltas por um latch; depois contar as linhas com JdbcClient.
+No Spring Boot, `@ServiceConnection` liga o container ao DataSource com uma anotação.
+O teste: 20 threads concorrentes, uma chave, soltas por um latch; depois contar as linhas no banco.
 Afirmo o invariante (uma linha, um id de cobrança), não quantos 409: isso depende do tempo.
 Depois faço o teste falhar na versão ingênua. Um teste que nunca vi falhar não prova nada.
 O que quebrou, com os números, vai no docs/diario.md: é a história de entrevista.

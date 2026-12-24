@@ -291,7 +291,7 @@ Oferta: agradecer → número com motivo → uma pergunta, não uma exigência.
 kind = "list"
 title = "O pitch modelo da página, em 3 partes"
 items = [
-  "Quem: 5 anos, pagamentos, Java e Spring",
+  "Quem: 5 anos, pagamentos, linguagem e framework principais",
   "Feito: alguns milhões de transações por dia, liderou a emissão de boletos para fora do monolito",
   "Próximo passo: um papel sênior com escopo maior entre times",
 ]

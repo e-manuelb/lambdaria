@@ -38,7 +38,7 @@ Keys are per client and expire after about 24 h; a job deletes them.
 ```
 
 ```notes
-4 = "Fields in order and no spaces. String.hashCode() has 32 bits and collides."
+4 = "Fields in order and no spaces. A 32-bit hash, like Java's String.hashCode(), collides."
 6 = "Two clients can generate the same key by chance. The expiry limits the table size."
 ```
 
@@ -129,7 +129,7 @@ charges in DB: 1
 
 - Check-then-insert has a race window; the unique key and INSERT ... ON CONFLICT DO NOTHING close it.
 - One affected row means I own the key; zero means I read it and answer 409, 422 or replay.
-- synchronized or an in-memory map only protect one JVM, not three replicas.
+- A lock or an in-memory map only protects one process, not three replicas.
 
 ## ideia.md
 
@@ -139,7 +139,7 @@ Between the **SQL** (Structured Query Language) SELECT and the INSERT there is a
 The primary key is (client_id, key). `INSERT ... ON CONFLICT DO NOTHING` reports the affected rows.
 1 row: I own the key and process. 0 rows: I read the existing row and answer 409, 422 or replay.
 Saving the key only after processing duplicates too: both process, and the second only fails at the end.
-A lock or map in the app protects one **JVM** (Java Virtual Machine); only the database sees every replica.
+A lock or map in the app protects one process; only the database sees every replica.
 ```
 
 ```notes
@@ -277,8 +277,8 @@ charges: 2
 ```md
 # Prove it against the real database
 I test with PostgreSQL in Testcontainers, not H2: ON CONFLICT, unique keys under concurrency and the migrations are PostgreSQL behavior.
-`@ServiceConnection` wires the container to the DataSource with one annotation.
-The test: 20 virtual threads, one key, released by a latch; then count the rows with JdbcClient.
+In Spring Boot, `@ServiceConnection` wires the container to the DataSource with one annotation.
+The test: 20 concurrent threads, one key, released by a latch; then count the rows in the database.
 I assert the invariant (one row, one charge id), not how many 409s: that depends on timing.
 Then I make the test fail on the naive version. A test I never saw fail proves nothing.
 What broke, with the numbers, goes in docs/diario.md: that is the interview story.

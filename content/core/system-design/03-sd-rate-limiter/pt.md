@@ -161,7 +161,7 @@ virada do minuto: fixa=20 balde=10 de 20
 
 # Um placar para todas as instâncias
 
-- Com N pods contando em memória, a cota vira N × limite. O Resilience4j é por instância.
+- Com N pods contando em memória, a cota vira N × limite. Um limitador dentro do processo é por instância.
 - A cota por cliente mora no Redis, e ler, decidir e gravar são um passo atômico: script Lua ou INCR com EXPIRE no mesmo MULTI.
 - INCR e EXPIRE soltos deixam a chave sem TTL se o pod cai entre os dois.
 
