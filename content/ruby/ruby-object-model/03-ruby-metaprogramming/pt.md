@@ -158,7 +158,7 @@ true
 - `method_missing(nome, *args)` roda quando a busca não acha nada. Ele pode responder por famílias inteiras de nomes.
 - `super` dentro dele gera o `NoMethodError` de sempre.
 - `respond_to_missing?` declara esses nomes, para que o Ruby os trate como métodos que o objeto tem.
-- Cada chamada dessas primeiro percorre a fila inteira e falha, então custa mais que um método de verdade, e é mais difícil de depurar.
+- Um nome atendido assim custa mais para chamar que um método de verdade, e é mais difícil de depurar.
 - Veja a documentação do Ruby, "BasicObject".
 ```
 

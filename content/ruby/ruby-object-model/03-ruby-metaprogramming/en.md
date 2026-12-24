@@ -158,7 +158,7 @@ true
 - `method_missing(name, *args)` runs when the lookup finds nothing. It can answer for whole families of names.
 - `super` in it raises the usual `NoMethodError`.
 - `respond_to_missing?` declares those names, so that Ruby treats them as methods the object has.
-- Every such call first searches the whole lookup line and fails, so it costs more than a real method, and it is harder to debug.
+- A name answered this way costs more to call than a real method, and it is harder to debug.
 - See the Ruby docs, "BasicObject".
 ```
 
