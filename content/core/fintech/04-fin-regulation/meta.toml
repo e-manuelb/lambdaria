@@ -41,6 +41,11 @@ track = "python"
 name = "cobranca.py"
 command = "python3 cobranca.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "cobranca.go"
+command = "go run cobranca.go"
+
 [[chapters]]
 index = 2
 
@@ -64,6 +69,11 @@ command = "kotlinc checkout.kt -include-runtime -d checkout.jar && java -jar che
 track = "python"
 name = "checkout.py"
 command = "python3 checkout.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "checkout.go"
+command = "go run checkout.go"
 
 [[chapters.files]]
 name = "incidente-conversao.log"
@@ -96,6 +106,11 @@ track = "python"
 name = "vop.py"
 command = "python3 vop.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "vop.go"
+command = "go run vop.go"
+
 [[chapters.files]]
 name = "incidente-madrugada.log"
 role = "incident"
@@ -125,6 +140,11 @@ command = "kotlinc regulacao.kt -include-runtime -d regulacao.jar && java -jar r
 track = "python"
 name = "regulacao.py"
 command = "python3 regulacao.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "regulacao.go"
+command = "go run regulacao.go"
 
 [[chapters.files]]
 name = "incidente-nuvem.log"
@@ -157,6 +177,11 @@ command = "kotlinc iso20022.kt -include-runtime -d iso20022.jar && java -jar iso
 track = "python"
 name = "iso20022.py"
 command = "python3 iso20022.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "iso20022.go"
+command = "go run iso20022.go"
 
 [[chapters.files]]
 name = "pci-v4.md"

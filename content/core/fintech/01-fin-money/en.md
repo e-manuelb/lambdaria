@@ -269,6 +269,80 @@ TypeError
 
 {{quiz:c1-incident-3}}
 
+# Money is not a float64 {track=go}
+
+- A float64 stores fractions in base 2, so 0.1 becomes a repeating fraction, and adding float64 variables holding 0.1 and 0.2 gives 0.30000000000000004.
+- Balance as an int64 of cents; rates and intermediate math in big.Rat, created from a string.
+- A *big.Rat is a pointer: == compares addresses, so I compare values with Cmp.
+
+## ideia.md
+
+```md
+# Money is not a float64
+- **float64** stores fractions in base 2: 0.1 repeats forever, like 1/3 in decimal.
+- Balance and entry: an **int64** of cents. It's exact and fits in a BIGINT.
+- Rate, interest and intermediate math: **big.Rat**, an exact fraction from math/big, created from a string with `SetString`.
+- Compare values with `Cmp`. `==` on two *big.Rat looks at the pointers.
+- A big.Rat method writes into its receiver: `total.Add(total, x)` changes total itself.
+```
+
+```notes
+2 = "The float's ruler marks powers of 2. A tenth doesn't land on any mark."
+3 = "int64 math wraps around silently on overflow. Go has no checked `+`: test the limit before adding."
+```
+
+## money_basics.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func main() {
+	tenth, fifth := 0.1, 0.2
+	fmt.Println(tenth + fifth)
+	fmt.Println(0.1 + 0.2)
+	fromFloat := new(big.Rat).SetFloat64(0.1)
+	fmt.Println(fromFloat.FloatString(55))
+	fromText, _ := new(big.Rat).SetString("0.1")
+	fmt.Println(fromText.FloatString(1))
+
+	a, _ := new(big.Rat).SetString("2.0")
+	b, _ := new(big.Rat).SetString("2.00")
+	fmt.Println(a == b)
+	fmt.Println(a.Cmp(b) == 0)
+	seen := map[*big.Rat]bool{a: true, b: true}
+	fmt.Println(len(seen))
+}
+```
+
+```output
+0.30000000000000004
+0.3
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+false
+true
+2
+```
+
+```notes
+11 = "Literals are untyped constants, added exactly at compile time: this prints 0.3. The drift shows with float64 variables."
+12 = "SetFloat64 keeps exactly what the float64 holds: 55 places of the crooked tenth."
+21 = "A *big.Rat key is compared by pointer, so a and b are two keys."
+```
+
+## armadilha.go
+
+{{quiz:c1-trap-4}}
+
+## incidente-taxa-externa.log
+
+{{quiz:c1-incident-4}}
+
 # Round once, by the contract's rule
 
 - Any math that creates decimal places needs an explicit scale and mode: divide without a scale on a repeating fraction throws ArithmeticException.
@@ -526,6 +600,78 @@ would need rounding
 
 {{quiz:c2-incident-3}}
 
+# Round once, by the contract's rule {track=go}
+
+- Any math that creates decimal places needs a scale and a mode: int64 division drops the remainder in silence.
+- Half-up builds up bias in a sum. Half-even takes the tie to the even digit and the bias disappears.
+- The mode comes from the contract or the regulator, and I round once, at the end.
+
+## ideia.md
+
+```md
+# A new decimal place needs a scale and a mode
+- Division, rates, interest and exchange create decimal places: always state the **scale** and the **mode**.
+- **Half-up** rounds every tie away from zero and creates bias. **Half-even**, the banker's rounding, takes the tie to the even digit: 2.345 becomes 2.34 and 2.355 becomes 2.36.
+- `big.Int.Divide` rounds a quotient with `big.Trunc`, `big.Floor`, `big.Round` (half-even) or `big.Ceil`. It has no half-up mode.
+- The mode comes from the **contract** or the regulator. I make it explicit, in one place, with a test.
+- Round **once, at the end**: rounding at every step makes the error compound.
+```
+
+```notes
+2 = "With int64 money, the scale is the unit you picked: cents mean two places."
+4 = "`big.Trunc` cuts toward zero. `big.Floor` goes down even on negatives."
+```
+
+## rounding.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func cents(c *big.Int) string {
+	return new(big.Rat).SetFrac(c, big.NewInt(100)).FloatString(2)
+}
+
+func main() {
+	for _, milli := range []int64{2345, 2355, -2345} {
+		x := big.NewInt(milli)
+		ten := big.NewInt(10)
+		even, _ := new(big.Int).Divide(x, ten, nil, big.Round)
+		down, _ := new(big.Int).Divide(x, ten, nil, big.Trunc)
+		floor, _ := new(big.Int).Divide(x, ten, nil, big.Floor)
+		value := big.NewRat(milli, 1000)
+		fmt.Println(value.FloatString(3),
+			"UP="+value.FloatString(2),
+			"EVEN="+cents(even),
+			"DOWN="+cents(down),
+			"FLOOR="+cents(floor))
+	}
+	third := big.NewRat(10, 3)
+	fmt.Println(third.RatString(), third.FloatString(2))
+}
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+10/3 3.33
+```
+
+```notes
+18 = "Trunc and Floor part ways only on negatives: -2.345 gives -2.34 with Trunc and -2.35 with Floor."
+21 = "FloatString breaks ties away from zero, which is half-up: formatting is also a rounding."
+27 = "A big.Rat keeps 10/3 exact. It only becomes a decimal in FloatString, which asks for the places."
+```
+
+## incidente-comissao.log
+
+{{quiz:c2-incident-4}}
+
 # The leftover cent
 
 - Rounding each share almost never adds up: 100.00 split in 3 gives 99.99.
@@ -755,6 +901,100 @@ print(f"100 thousand splits: {result}")
 9 = "`sorted` is stable, even with `reverse=True`: on a tie of remainders the lowest index wins. That is the fixed tie-break."
 26 = "The invariant uses only integers: each part is less than 1 cent from the ideal."
 37 = "Property test: draws 100 thousand cases and checks the invariant. It is the test I would take to the project."
+```
+
+```go name=split.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"math/big"
+	"math/rand/v2"
+	"slices"
+)
+
+func split(total int64, weights []int64) []int64 {
+	var sum, given int64
+	for _, w := range weights {
+		sum += w
+	}
+	share := make([]int64, len(weights))
+	rest := make([]int64, len(weights))
+	order := make([]int, len(weights))
+	for i, w := range weights {
+		share[i] = total * w / sum
+		rest[i] = total * w % sum
+		given += share[i]
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Compare(rest[b], rest[a])
+	})
+	for _, i := range order[:total-given] {
+		share[i]++
+	}
+	return share
+}
+
+func show(a []int64) []string {
+	var out []string
+	for _, c := range a {
+		out = append(out, big.NewRat(c, 100).FloatString(2))
+	}
+	return out
+}
+
+func addsUp(total int64, weights []int64) bool {
+	var sum, s int64
+	for _, w := range weights {
+		sum += w
+	}
+	share := split(total, weights)
+	for i, w := range weights {
+		ideal := float64(total) * float64(w) / float64(sum)
+		if math.Abs(float64(share[i])-ideal) >= 1 {
+			return false
+		}
+		s += share[i]
+	}
+	return s == total
+}
+
+func main() {
+	fmt.Println(show(split(10_000, []int64{1, 1, 1})))
+	fmt.Println(show(split(10_000, []int64{50, 30, 20})))
+	fmt.Println(show(split(1_999, []int64{85, 10, 5})))
+
+	rnd := rand.New(rand.NewPCG(3, 3))
+	ok := true
+	for range 100_000 {
+		total := rnd.Int64N(10_000_000)
+		weights := make([]int64, 1+rnd.IntN(12))
+		for i := range weights {
+			weights[i] = 1 + rnd.Int64N(999)
+		}
+		ok = addsUp(total, weights) && ok
+	}
+	res := "ok"
+	if !ok {
+		res = "FAILED"
+	}
+	fmt.Println("100k splits:", res)
+}
+```
+
+```output
+[33.34 33.33 33.33]
+[50.00 30.00 20.00]
+[16.99 2.00 1.00]
+100k splits: ok
+```
+
+```notes
+26 = "SortStableFunc keeps the original order on a remainder tie, so the lowest index wins. That's the fixed tie-break."
+66 = "Property test: draws 100k random cases and checks the invariant. It's the test I'd take to the project."
 ```
 
 # An amount has a currency, and the edge brings the double back
@@ -1109,6 +1349,119 @@ rows = [
 ]
 ```
 
+# An amount has a currency, and the edge brings the float64 back {track=go}
+
+- An amount without a currency is a loose number: Money's Add refuses different currencies.
+- Each currency has its own decimal places (EUR 2, JPY 0, KWD 3): Go's standard library has no currency table, so I keep one, never a fixed × 100.
+- In the API the amount goes as an integer in the minor unit plus the currency, and in the database as NUMERIC or BIGINT, never FLOAT.
+
+## ideia.md
+
+```md
+# An amount has a currency
+- **Money** = amount in the minor unit + currency, together in a struct.
+- Each currency has its own decimal places. Look them up by currency code, never assume 2.
+- Different currencies don't add up: Add returns an error.
+- Too many decimal places too: 10.005 in EUR is refused.
+```
+
+## currencies.go
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"math/big"
+)
+
+var places = map[string]int{
+	"EUR": 2, "BRL": 2, "JPY": 0, "KWD": 3,
+}
+
+type Money struct {
+	Units    int64
+	Currency string
+}
+
+func pow10(n int) int64 {
+	unit := int64(1)
+	for range n {
+		unit *= 10
+	}
+	return unit
+}
+
+func Parse(amount, code string) (Money, error) {
+	n, ok := places[code]
+	if !ok {
+		return Money{}, errors.New("unknown currency")
+	}
+	v, ok := new(big.Rat).SetString(amount)
+	if !ok {
+		return Money{}, errors.New("not a number")
+	}
+	v.Mul(v, big.NewRat(pow10(n), 1))
+	if !v.IsInt() || !v.Num().IsInt64() {
+		return Money{}, fmt.Errorf("more than %d places", n)
+	}
+	return Money{v.Num().Int64(), code}, nil
+}
+
+func (m Money) Add(o Money) (Money, error) {
+	if m.Currency != o.Currency {
+		return Money{}, errors.New("different currencies")
+	}
+	return Money{m.Units + o.Units, m.Currency}, nil
+}
+
+func (m Money) String() string {
+	n := places[m.Currency]
+	value := big.NewRat(m.Units, pow10(n))
+	return value.FloatString(n) + " " + m.Currency
+}
+
+func main() {
+	yen, _ := Parse("1500", "JPY")
+	dinar, _ := Parse("12.345", "KWD")
+	fmt.Println(yen, "·", dinar)
+	if _, err := Parse("10.005", "EUR"); err != nil {
+		fmt.Println("10.005 EUR:", err)
+	}
+	eur, _ := Parse("10", "EUR")
+	brl, _ := Parse("10", "BRL")
+	if _, err := eur.Add(brl); err != nil {
+		fmt.Println("EUR + BRL:", err)
+	}
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: more than 2 places
+EUR + BRL: different currencies
+```
+
+```notes
+27 = "The ok catches a code missing from the table: without it the map would answer with a zero value."
+36 = "IsInt refuses 10.005 in EUR: rounding would be silently losing money."
+```
+
+## incidente-zerado.log
+
+{{quiz:c4-incident-4}}
+
+## bordas.md
+
+```md
+# At the edge, the float64 comes back
+- In the **API** (Application Programming Interface), the amount goes as an integer in the minor unit plus the currency: `{"amount": 1999, "currency": "BRL"}`.
+- **encoding/json** puts a **JSON** (JavaScript Object Notation) number like `19.99` into a float64 when the target is `any`. An int64 field refuses it with an error.
+- If a decimal has to arrive whole, take it as a string, or call `UseNumber` on the decoder and read a `json.Number`.
+- In the database, `NUMERIC` or a `BIGINT` of cents, with the currency in a column next to it. With **pgx**, scan the BIGINT into an int64.
+```
+
 # Deeper: interest, spreadsheet and exchange
 
 - Simple interest is one calculation and a setScale at the end. For compound interest, the MathContext fixes the intermediate precision.
@@ -1297,3 +1650,80 @@ places uncut: 235
 ## incidente-saldo.log
 
 {{quiz:c5-incident-3}}
+
+# Deeper: interest, spreadsheet and exchange {track=go}
+
+- Simple interest is one calculation and one rounding at the end. For compound interest, big.Rat stays exact and its digits keep growing.
+- A difference against the spreadsheet: compare the rule before the code and a sample before the total.
+- An exchange rate is a historical fact: I store the rate, the source and the moment, and never recalculate with today's rate.
+
+## juros.md
+
+```md
+# Interest: one calculation, one rounding
+- **Simple**: principal × daily rate × days, and one rounding at the end.
+- **Compound**: principal × (1 + rate)^n. Rounding every day makes the error compound.
+- A big.Rat is exact: each multiplication makes numerator and denominator longer. There is no precision limit to choose, but size and cost grow with the days.
+- The **scale** is the places after the decimal point, and it only applies to the result.
+- **Exchange** is a historical fact: store source and target currency, rate, rate source and time.
+```
+
+```notes
+2 = "The rate comes in as a string or from the database as NUMERIC, never through a float64."
+6 = "The ledger posts both legs, and the difference goes to an FX gain or loss account."
+```
+
+## interest.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func cents(v *big.Rat) string {
+	x := new(big.Rat).Mul(v, big.NewRat(100, 1))
+	q, _ := new(big.Int).Divide(
+		x.Num(), x.Denom(), nil, big.Round)
+	r := new(big.Rat).SetFrac(q, big.NewInt(100))
+	return r.FloatString(2)
+}
+
+func main() {
+	principal := big.NewRat(123456, 100)
+	rate := big.NewRat(33, 100_000) // per day
+	days := 47
+
+	simple := new(big.Rat).Mul(principal, rate)
+	simple.Mul(simple, big.NewRat(int64(days), 1))
+
+	factor := new(big.Rat).Add(big.NewRat(1, 1), rate)
+	power := big.NewRat(1, 1)
+	for range days {
+		power.Mul(power, factor)
+	}
+	compound := new(big.Rat).Mul(principal, power)
+	compound.Sub(compound, principal)
+
+	fmt.Println("simple:  ", cents(simple))
+	fmt.Println("compound:", cents(compound))
+	fmt.Println("digits in the denominator:",
+		len(power.Denom().String()))
+}
+```
+
+```output
+simple:   19.15
+compound: 19.29
+digits in the denominator: 236
+```
+
+```notes
+10 = "The one rounding, on the result. The mode comes from the contract, not from the engineer."
+```
+
+## incidente-acumulo.txt
+
+{{quiz:c5-incident-4}}

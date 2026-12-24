@@ -212,6 +212,68 @@ cobranças: 1
 27 = "Sem resposta ainda: outra cópia está processando. O cliente espera e repete com a mesma chave."
 ```
 
+```go name=idempotencia.go
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+// resposta vazia = ainda em andamento
+type Reg struct {
+	hashCorpo [32]byte
+	resposta  string
+}
+
+var chaves sync.Map
+var cobrancas atomic.Int64
+
+func pagar(chave, corpo string) string {
+	h := sha256.Sum256([]byte(corpo))
+	// grava a chave ANTES do efeito, de forma atômica
+	v, existe := chaves.LoadOrStore(chave, Reg{hashCorpo: h})
+	if existe {
+		r := v.(Reg)
+		if r.hashCorpo != h {
+			return "422 outro corpo"
+		}
+		if r.resposta == "" {
+			return "409 em andamento"
+		}
+		return "200 " + r.resposta + " (replay)"
+	}
+	// efeito: cobrar
+	resp := fmt.Sprintf("ch_%d", cobrancas.Add(1))
+	chaves.Store(chave, Reg{h, resp})
+	return "201 " + resp
+}
+
+func main() {
+	// a chave nasce uma vez, antes da 1ª tentativa
+	chave := "k-123"
+	fmt.Println(pagar(chave, "valor=4990"))
+	fmt.Println(pagar(chave, "valor=4990"))
+	fmt.Println(pagar(chave, "valor=9990"))
+	fmt.Println("cobranças:", cobrancas.Load())
+}
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 outro corpo
+cobranças: 1
+```
+
+```notes
+20 = "SHA-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo. Na vida real, da forma canônica."
+22 = "Só uma goroutine grava. As outras recebem o registro que já existe."
+28 = "Resposta vazia: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -392,6 +454,69 @@ cobranças no adquirente: 1
 ```notes
 7 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
 16 = "A cópia caiu e a trava já venceu. Antes do prazo, seria 409."
+```
+
+```go name=queda_no_meio.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+)
+
+var adquirente = map[string]string{}
+var resposta sync.Map
+var cobrancas int
+
+var errQueda = errors.New("caiu")
+
+// o adquirente deduplica pela chave
+func cobrar(chave string) string {
+	if ch, ok := adquirente[chave]; ok {
+		return ch
+	}
+	cobrancas++
+	adquirente[chave] = fmt.Sprintf("ch_%d", cobrancas)
+	return adquirente[chave]
+}
+
+func pagar(chave string, cai bool) (string, error) {
+	antes, existe := resposta.LoadOrStore(chave, "")
+	if existe && antes != "" {
+		return fmt.Sprintf("200 %s (replay)", antes), nil
+	}
+	// novo, ou em andamento de uma cópia que caiu
+	ch := cobrar(chave)
+	if cai {
+		return "", errQueda
+	}
+	resposta.Store(chave, ch)
+	return "201 " + ch, nil
+}
+
+func main() {
+	if _, err := pagar("k-1", true); err != nil {
+		fmt.Println("1ª tentativa: caiu depois de cobrar")
+	}
+	r, err := pagar("k-1", false)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("retry:", r)
+	fmt.Println("cobranças no adquirente:", cobrancas)
+}
+```
+
+```output
+1ª tentativa: caiu depois de cobrar
+retry: 201 ch_1
+cobranças no adquirente: 1
+```
+
+```notes
+17 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
+30 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
 ```
 
 ```panel
@@ -631,6 +756,64 @@ AUTORIZADO → ESTORNADO ilegal
 8 = "Estado fora do mapa dá KeyError: teste todos."
 24 = "Em produção, o banco garante: UPDATE condicional."
 26 = "É isto que torna o webhook duplicado inofensivo."
+```
+
+```go name=pagamento.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+)
+
+var proximos = map[string][]string{
+	"CRIADO":     {"AUTORIZADO", "FALHOU"},
+	"AUTORIZADO": {"CAPTURADO", "FALHOU"},
+	"CAPTURADO":  {"ESTORNADO"},
+}
+
+type Pagamento struct {
+	mu     sync.Mutex
+	status string
+	versao int
+}
+
+func (p *Pagamento) mudar(novo string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status == novo {
+		return false, nil
+	}
+	if !slices.Contains(proximos[p.status], novo) {
+		return false, fmt.Errorf("%s → %s ilegal", p.status, novo)
+	}
+	p.status = novo
+	p.versao++
+	return true, nil
+}
+
+func main() {
+	p := &Pagamento{status: "CRIADO"}
+	ok, _ := p.mudar("AUTORIZADO")
+	fmt.Println("CRIADO → AUTORIZADO:", ok)
+	ok, _ = p.mudar("AUTORIZADO")
+	fmt.Printf("de novo: %t, versão %d\n", ok, p.versao)
+	_, err := p.mudar("ESTORNADO")
+	fmt.Println(err)
+}
+```
+
+```output
+CRIADO → AUTORIZADO: true
+de novo: false, versão 1
+AUTORIZADO → ESTORNADO ilegal
+```
+
+```notes
+9 = "Nada sai de FALHOU ou ESTORNADO. O Go não acusa um estado fora deste mapa."
+22 = "Em produção, quem garante é o banco, com o UPDATE condicional."
+25 = "Isso torna o webhook duplicado inofensivo."
 ```
 
 ## incidente-webhook.log

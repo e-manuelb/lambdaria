@@ -35,6 +35,11 @@ track = "python"
 name = "idempotencia.py"
 command = "python3 idempotencia.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "idempotencia.go"
+command = "go run idempotencia.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -71,6 +76,11 @@ track = "python"
 name = "queda_no_meio.py"
 command = "python3 queda_no_meio.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "queda_no_meio.go"
+command = "go run queda_no_meio.go"
+
 [[chapters]]
 index = 3
 
@@ -94,6 +104,11 @@ command = "kotlinc pagamento.kt -include-runtime -d pagamento.jar && java -jar p
 track = "python"
 name = "pagamento.py"
 command = "python3 pagamento.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pagamento.go"
+command = "go run pagamento.go"
 
 [[chapters.files]]
 name = "incidente-webhook.log"

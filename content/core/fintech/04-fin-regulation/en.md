@@ -165,6 +165,52 @@ Clean(pan=411111******1111, cents=4990)
 20 = "Write the `__repr__` of every DTO (Data Transfer Object) that holds sensitive data, or take the field out of it with `field(repr=False)`."
 ```
 
+```go name=charge.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func mask(pan string) string {
+	n := len(pan)
+	return pan[:6] +
+		strings.Repeat("*", n-10) + pan[n-4:]
+}
+
+type Leaky struct {
+	Pan   string
+	Cents int64
+}
+
+type Clean struct {
+	Pan   string
+	Cents int64
+}
+
+func (c Clean) String() string {
+	return fmt.Sprintf("Clean[pan=%s, cents=%d]",
+		mask(c.Pan), c.Cents)
+}
+
+func main() {
+	pan := "4111111111111111"
+	fmt.Println(Leaky{pan, 4_990})
+	fmt.Println(Clean{pan, 4_990})
+}
+```
+
+```output
+{4111111111111111 4990}
+Clean[pan=411111******1111, cents=4990]
+```
+
+```notes
+14 = "Println shows every field of a struct with no String method. Logging the value is enough to leak the PAN."
+24 = "Give every type with sensitive data a String method. %#v and encoding/json do not go through it."
+```
+
 ```panel
 kind = "list"
 title = "Where the card escapes"
@@ -341,6 +387,57 @@ show: insufficient funds
 ```notes
 11 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and from suspicion."
 32 = "`match` allows a missing case; `assert_never` makes mypy report it."
+```
+
+```go name=checkout.go
+package main
+
+import "fmt"
+
+type Result interface{ isResult() }
+
+type Approved struct{ ID string }
+type SoftDecline struct{ Code string }
+type Declined struct{ Reason string }
+
+func (Approved) isResult()    {}
+func (SoftDecline) isResult() {}
+func (Declined) isResult()    {}
+
+func handle(r Result) string {
+	switch x := r.(type) {
+	case Approved:
+		return "confirm " + x.ID
+	case SoftDecline:
+		return "3DS challenge and charge again"
+	case Declined:
+		return "show: " + x.Reason
+	default:
+		panic(fmt.Sprintf("unhandled result %T", x))
+	}
+}
+
+func main() {
+	cases := []Result{
+		Approved{"ch_1"},
+		SoftDecline{"authentication_required"},
+		Declined{"insufficient funds"},
+	}
+	for _, r := range cases {
+		fmt.Println(handle(r))
+	}
+}
+```
+
+```output
+confirm ch_1
+3DS challenge and charge again
+show: insufficient funds
+```
+
+```notes
+8 = "A soft decline has its own code, authentication_required: not funds, not suspicion."
+23 = "Go does not force a type switch to cover every type: the default catches a forgotten one."
 ```
 
 ## incidente-conversao.log
@@ -527,6 +624,70 @@ under 1.2 s: True
 22 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
 ```
 
+```go name=vop.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+type Result string
+
+const (
+	Match       Result = "MATCH"
+	Partial     Result = "PARTIAL"
+	NoMatch     Result = "NO_MATCH"
+	Unavailable Result = "UNAVAILABLE"
+)
+
+type Payment struct {
+	E2E string
+	VoP Result
+}
+
+func check(bank time.Duration) Result {
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 800*time.Millisecond)
+	defer cancel()
+	reply := make(chan Result, 1)
+	go func() {
+		time.Sleep(bank)
+		reply <- Match
+	}()
+	select {
+	case r := <-reply:
+		return r
+	case <-ctx.Done():
+		return Unavailable
+	}
+}
+
+func main() {
+	start := time.Now()
+	a := Payment{"E2E-1", check(50 * time.Millisecond)}
+	b := Payment{"E2E-2", check(3 * time.Second)}
+	spent := time.Since(start)
+	fmt.Println(a.E2E, "vop="+string(a.VoP))
+	fmt.Println(b.E2E, "vop="+string(b.VoP))
+	fast := spent < 1200*time.Millisecond
+	fmt.Println("under 1.2 s:", fast)
+}
+```
+
+```output
+E2E-1 vop=MATCH
+E2E-2 vop=UNAVAILABLE
+under 1.2 s: true
+```
+
+```notes
+20 = "The vop stored in the struct is proof of what the customer saw."
+24 = "Short timeout: VoP spends the user's budget, not the 10 s one."
+36 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -682,6 +843,54 @@ classified 29/10 23:10 -> notify by 30/10 02:10
 
 ```notes
 18 = "Adding hours to a `ZoneInfo` datetime moves the wall clock: across a clock change, the deadline is off by 1 h. I count in UTC and convert only to display."
+```
+
+```go name=regulation.go
+package main
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata"
+)
+
+// DORA: 4 h from classification, max 24 h from detection
+func initialDeadline(detected, classified time.Time) time.Time {
+	byClassification := classified.Add(4 * time.Hour)
+	byDetection := detected.Add(24 * time.Hour)
+	if byClassification.Before(byDetection) {
+		return byClassification
+	}
+	return byDetection
+}
+
+func main() {
+	lisbon, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		panic(err)
+	}
+	const f = "02/01 15:04"
+	det := time.Date(2026, 10, 29, 2, 10, 0, 0, lisbon)
+	fmt.Println("detected", det.Format(f))
+	for _, hours := range []time.Duration{2, 21} {
+		cls := det.Add(hours * time.Hour)
+		end := initialDeadline(det, cls)
+		fmt.Println("classified",
+			cls.Format(f), "-> notify by",
+			end.Format(f))
+	}
+}
+```
+
+```output
+detected 29/10 02:10
+classified 29/10 04:10 -> notify by 29/10 08:10
+classified 29/10 23:10 -> notify by 30/10 02:10
+```
+
+```notes
+6 = "time/tzdata embeds the time zone database in the binary, for containers that ship without it."
+12 = "time.Time marks an instant, and Add counts real hours. AddDate adds calendar days, which can last 23 h or 25 h."
 ```
 
 ## incidente-nuvem.log
@@ -876,6 +1085,69 @@ rejected: wrong fields: ['Amt']
 ```notes
 17 = "The standard library does not validate XSD (XML Schema Definition): I only check names and order. In production, validate with `xmlschema` or `lxml`."
 19 = "Only the dataclass leaves the boundary: the rest of the service sees no XML."
+```
+
+```go name=iso20022.go
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+)
+
+type Received struct {
+	E2E    string `xml:"EndToEndId"`
+	Amount string `xml:"Amt"`
+	IBAN   string `xml:"CdtrIBAN"`
+}
+
+func read(doc string) (Received, error) {
+	var msg struct {
+		XMLName xml.Name `xml:"pacs"`
+		Received
+	}
+	err := xml.Unmarshal([]byte(doc), &msg)
+	if err != nil {
+		return Received{}, err
+	}
+	required := []struct{ tag, value string }{
+		{"EndToEndId", msg.E2E},
+		{"Amt", msg.Amount},
+		{"CdtrIBAN", msg.IBAN},
+	}
+	for _, f := range required {
+		if f.value == "" {
+			return Received{}, fmt.Errorf("missing %s", f.tag)
+		}
+	}
+	return msg.Received, nil
+}
+
+func main() {
+	ok := "<pacs><EndToEndId>E2E-9</EndToEndId>" +
+		"<Amt>8000.00</Amt>" +
+		"<CdtrIBAN>PT50000201231234567890154" +
+		"</CdtrIBAN></pacs>"
+	missing := "<pacs><Amt>8000.00</Amt></pacs>"
+	for _, doc := range []string{ok, missing} {
+		r, err := read(doc)
+		if err != nil {
+			fmt.Println("rejected:", err)
+			continue
+		}
+		fmt.Printf("%+v\n", r)
+	}
+}
+```
+
+```output
+{E2E:E2E-9 Amount:8000.00 IBAN:PT50000201231234567890154}
+rejected: missing EndToEndId
+```
+
+```notes
+14 = "The standard library has no XSD validation: encoding/xml only maps. This checks presence only; type and format need further checks."
+33 = "The XML shape doesn't leave the boundary: the rest of the service sees your struct."
 ```
 
 ## pci-v4.md

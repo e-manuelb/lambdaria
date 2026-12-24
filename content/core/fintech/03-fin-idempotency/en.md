@@ -212,6 +212,68 @@ charges: 1
 27 = "No response yet: another copy is processing. The client waits and retries with the same key."
 ```
 
+```go name=idempotency.go
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
+
+// empty response = still in progress
+type Rec struct {
+	bodyHash [32]byte
+	response string
+}
+
+var keys sync.Map
+var charges atomic.Int64
+
+func pay(key, body string) string {
+	h := sha256.Sum256([]byte(body))
+	// store the key BEFORE the effect, atomically
+	v, loaded := keys.LoadOrStore(key, Rec{bodyHash: h})
+	if loaded {
+		r := v.(Rec)
+		if r.bodyHash != h {
+			return "422 different body"
+		}
+		if r.response == "" {
+			return "409 in progress"
+		}
+		return "200 " + r.response + " (replay)"
+	}
+	// effect: charge
+	resp := fmt.Sprintf("ch_%d", charges.Add(1))
+	keys.Store(key, Rec{h, resp})
+	return "201 " + resp
+}
+
+func main() {
+	// the key is born once, before the 1st attempt
+	key := "k-123"
+	fmt.Println(pay(key, "amount=4990"))
+	fmt.Println(pay(key, "amount=4990"))
+	fmt.Println(pay(key, "amount=9990"))
+	fmt.Println("charges:", charges.Load())
+}
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 different body
+charges: 1
+```
+
+```notes
+20 = "SHA-256 (Secure Hash Algorithm) of the body. In real life, of its canonical form."
+22 = "Only one goroutine writes. The others get the record that already exists."
+28 = "Empty response: another copy is still processing. The client waits and repeats with the same key."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -392,6 +454,69 @@ charges at the acquirer: 1
 ```notes
 7 = "Without the key, the acquirer would charge twice."
 16 = "The copy crashed and the lock expired. Before the deadline, 409."
+```
+
+```go name=crash_midway.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+)
+
+var acquirer = map[string]string{}
+var response sync.Map
+var charges int
+
+var errCrash = errors.New("crashed")
+
+// the acquirer dedupes by the key
+func charge(key string) string {
+	if ch, ok := acquirer[key]; ok {
+		return ch
+	}
+	charges++
+	acquirer[key] = fmt.Sprintf("ch_%d", charges)
+	return acquirer[key]
+}
+
+func pay(key string, crash bool) (string, error) {
+	before, loaded := response.LoadOrStore(key, "")
+	if loaded && before != "" {
+		return fmt.Sprintf("200 %s (replay)", before), nil
+	}
+	// new, or in progress from a copy that crashed
+	ch := charge(key)
+	if crash {
+		return "", errCrash
+	}
+	response.Store(key, ch)
+	return "201 " + ch, nil
+}
+
+func main() {
+	if _, err := pay("k-1", true); err != nil {
+		fmt.Println("1st attempt: crashed after charging")
+	}
+	r, err := pay("k-1", false)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("retry:", r)
+	fmt.Println("charges at the acquirer:", charges)
+}
+```
+
+```output
+1st attempt: crashed after charging
+retry: 201 ch_1
+charges at the acquirer: 1
+```
+
+```notes
+17 = "Without passing the key, the acquirer charges again and the total is 2."
+30 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
 ```
 
 ```panel
@@ -631,6 +756,64 @@ AUTHORIZED → REVERSED illegal
 8 = "A state missing from the map raises KeyError: test all."
 24 = "In production, the database does it: conditional UPDATE."
 26 = "This is what makes a duplicate webhook harmless."
+```
+
+```go name=payment.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+)
+
+var next = map[string][]string{
+	"CREATED":    {"AUTHORIZED", "FAILED"},
+	"AUTHORIZED": {"CAPTURED", "FAILED"},
+	"CAPTURED":   {"REVERSED"},
+}
+
+type Payment struct {
+	mu      sync.Mutex
+	status  string
+	version int
+}
+
+func (p *Payment) moveTo(to string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status == to {
+		return false, nil
+	}
+	if !slices.Contains(next[p.status], to) {
+		return false, fmt.Errorf("%s → %s illegal", p.status, to)
+	}
+	p.status = to
+	p.version++
+	return true, nil
+}
+
+func main() {
+	p := &Payment{status: "CREATED"}
+	ok, _ := p.moveTo("AUTHORIZED")
+	fmt.Println("CREATED → AUTHORIZED:", ok)
+	ok, _ = p.moveTo("AUTHORIZED")
+	fmt.Printf("again: %t, version %d\n", ok, p.version)
+	_, err := p.moveTo("REVERSED")
+	fmt.Println(err)
+}
+```
+
+```output
+CREATED → AUTHORIZED: true
+again: false, version 1
+AUTHORIZED → REVERSED illegal
+```
+
+```notes
+9 = "Nothing leaves FAILED or REVERSED. Go won't flag a state missing from this map."
+22 = "The database guarantees this in production, with the conditional UPDATE."
+25 = "This makes a duplicated webhook harmless."
 ```
 
 ## incidente-webhook.log
