@@ -1,7 +1,8 @@
 /* The minimap (M4.6 Task 8, src/ui/minimap.rs): its panel in the top right
-   corner, and the button that hides it and brings it back. Colours and sizes
-   are in styles/tokens.css. `.mini` has no box of its own: the scene keeps
-   the names clear of `.mini-btn` and `.mini-map`. */
+   corner, and the button that hides it and brings it back; then the whole
+   map (Task 9, src/ui/place_map.rs). Colours and sizes are in
+   styles/tokens.css. `.mini` has no box of its own: the scene keeps the
+   names clear of `.mini-btn` and `.mini-map`. */
 .mini-btn,
 .mini-map {
   position: fixed;
@@ -25,22 +26,28 @@
 .mini-foot {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s1);
   margin-top: 6px;
 }
-/* Two lines for a long name ("Arena · Ilha Fundamentos"), then an ellipsis,
-   so the panel never grows. */
+/* Three lines for a long name ("Arena · Ilha Fundamentos"), about as tall as
+   the buttons beside it, then an ellipsis: the whole map has all of it. */
 .mini-foot > span:first-child {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   color: var(--title);
   font: 600 var(--fs-small) / 1.2 var(--font-title);
+  hyphens: auto;
   overflow-wrap: anywhere;
+}
+/* Small letters, as large as any button for a finger. */
+.mini-grow button {
+  padding: var(--s1) var(--s2);
+  font-size: var(--fs-label);
 }
 /* At the window's side: the tooltip ends where the button does. The attribute
    gives this rule the weight to win over the tooltip's own place
@@ -68,8 +75,9 @@
     display: none;
   }
   /* The band that names the island you land on stands there for a moment
-     (styles/crossing.css). */
-  main.landing .mini-map {
+     (styles/crossing.css). The button waits with the map: alone, it would
+     say "open" with no map on screen. */
+  main.landing .mini {
     visibility: hidden;
   }
 }
@@ -91,4 +99,62 @@
   main.sheet .mini {
     display: none;
   }
+}
+
+/* ---- The whole map ----
+   As the report dialog: a veil, and a frame that scrolls when the dialog is
+   larger than the screen. A tap beside the dialog goes through to the veil. */
+.pmap-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
+}
+.pmap {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  overflow: auto;
+  padding: max(6px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px))
+    max(6px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+/* As wide as its map, title and legend ask for, up to the screen: src/ui/
+   place_map.rs measures what they leave and picks the map's scale. Only a map
+   that has no smaller size goes past the screen. */
+.pmap-box {
+  flex: none;
+  width: max-content;
+  min-width: min-content;
+  max-width: 100%;
+  margin: auto;
+  pointer-events: auto;
+}
+.pmap-box:focus {
+  outline: none;
+}
+.pmap canvas {
+  display: block;
+  margin: var(--s3) auto 0;
+  border: var(--bw) solid var(--edge);
+  image-rendering: pixelated;
+}
+.pmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+.pmap-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pmap-legend svg {
+  display: block;
 }
