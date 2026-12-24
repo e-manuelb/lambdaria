@@ -44,6 +44,21 @@ desc = "The outbox relay reads WHERE published_at IS NULL, not id > last: commit
 5 = "Duplicates don't come only from a crash: a Kafka rebalance, an ack timeout, a producer retry and a manual replay also redeliver."
 ```
 
+```python name=ideia.md
+# Ack before or after
+- The consumer performs the **effect** (writes the charge) and **acknowledges**: an ack in RabbitMQ, an offset commit in Kafka.
+- Two systems: no way to do both atomically.
+- **Ack before** is **at-most-once**: it crashed halfway, the message is lost.
+- **Ack after** is **at-least-once**: it crashed between the effect and the ack, the message comes back.
+- Losing is worse than repeating: for business events, the default is at-least-once.
+**Repeating is fine, spoiling is not.**
+```
+
+```notes
+2 = "In aiokafka auto commit runs in a background task, not in `poll()`: it can commit unprocessed records. Turn it off and `commit()` after the effect."
+5 = "A rebalance, an ack timeout, a retry or a replay also redeliver."
+```
+
 ```panel
 kind = "flow"
 title = "Where a crash hurts"
@@ -697,6 +712,18 @@ database: ['charge 1001', 'charge 1001'] → repeated
 
 ```notes
 3 = "Zombie fencing: the new instance raises the epoch, and the old one gets ProducerFencedException. A random id on every startup turns the fence off."
+```
+
+```python name=ideia.md
+# The Kafka transaction inside
+- The `transactional.id` points to a **coordinator**: the leader of a partition of `__transaction_state`.
+- `await producer.start()` gets a producer id and an **epoch**, the producer's generation.
+- Each partition written is registered; `send_offsets_to_transaction` adds the offsets.
+- On commit: prepare, write **markers** to each partition and complete.
+```
+
+```notes
+3 = "Zombie fencing: the new instance raises the epoch, and the old one gets ProducerFenced. A random id on every startup turns the fence off."
 ```
 
 ```panel

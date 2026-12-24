@@ -44,6 +44,21 @@ desc = "O relay da outbox lê WHERE publicado_em IS NULL, não id > último: a o
 5 = "A duplicata não vem só de queda: rebalance do Kafka, timeout de ack, retry do produtor e replay manual também reentregam."
 ```
 
+```python name=ideia.md
+# Confirmar antes ou depois
+- O consumidor faz o **efeito** (grava a cobrança) e **confirma**: ack no RabbitMQ, commit do offset no Kafka.
+- São dois sistemas: não dá para fazer os dois de forma atômica.
+- **Ack antes** é **at-most-once**: caiu no meio, a mensagem se perde.
+- **Ack depois** é **at-least-once**: caiu entre o efeito e o ack, ela volta.
+- Perder é pior que repetir: em evento de negócio, o padrão é at-least-once.
+**Repetir pode, estragar não.**
+```
+
+```notes
+2 = "No aiokafka o auto commit roda em segundo plano, não no `poll()`: pode confirmar registros não processados. Desligue-o e faça `commit()` depois do efeito."
+5 = "Rebalance, timeout de ack, retry ou replay também reentregam."
+```
+
 ```panel
 kind = "flow"
 title = "Onde a queda dói"
@@ -697,6 +712,18 @@ banco: ['cobrança 1001', 'cobrança 1001'] → repetido
 
 ```notes
 3 = "Zombie fencing: a instância nova sobe o epoch, e a velha leva ProducerFencedException. Um id aleatório a cada subida desliga a cerca."
+```
+
+```python name=ideia.md
+# A transação Kafka por dentro
+- O `transactional.id` aponta para um **coordenador**: o líder de uma partição do `__transaction_state`.
+- `await producer.start()` recebe um producer id e um **epoch**, a geração do produtor.
+- Cada partição escrita é registrada; `send_offsets_to_transaction` junta os offsets.
+- No commit: prepara, grava **marcadores** em cada partição e conclui.
+```
+
+```notes
+3 = "Zombie fencing: a instância nova sobe o epoch, e a velha leva ProducerFenced. Um id aleatório a cada subida desliga a cerca."
 ```
 
 ```panel

@@ -73,6 +73,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Particoes.java"
 role = "example"
@@ -127,6 +131,10 @@ extra = true
 name = "rebalance.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rebalance.md"
 
 [[chapters.files]]
 name = "incidente-retencao.log"

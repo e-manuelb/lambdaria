@@ -331,6 +331,16 @@ In a restaurant, table 12 always goes through the same register, and each ticket
 - More partitions later **change the divisor**: some keys switch partitions.
 ```
 
+```python name=ideia.md
+# The key gives the order, the partition gives the ceiling
+In a restaurant, table 12 always goes through the same register, and each ticket reel has just one cook.
+- A topic has **partitions**, each one a separate log. Order holds only **inside** the partition.
+- With a key: partition = murmur2(key) % N. Same key, same partition, same order.
+- With no key: aiokafka draws a random partition for each record, with no order among them.
+- In the group, each partition has **only one consumer**. Someone joined or left, the **rebalance** redistributes.
+- More partitions later **change the divisor**: some keys switch partitions.
+```
+
 ```panel
 kind = "flow"
 title = "The path of an event"
@@ -511,7 +521,7 @@ lines = [
 - Each partition has a **leader** and followers. Those that are up to date form the **ISR** (In-Sync Replicas).
 - **acks=all**: the leader confirms only when the ISR has written. **min.insync.replicas** is the minimum to accept the write.
 - In aiokafka the producer starts with acks=1 and idempotence off (the Java client turns both on): set `enable_idempotence=True`.
-- A dead process stops the **heartbeat** and leaves at session.timeout.ms (45 s). A live, slow one leaves at **max.poll.interval.ms** (5 min between two poll() calls).
+- A dead process stops the **heartbeat** and leaves at session_timeout_ms (10 s in aiokafka). A live, slow one leaves at **max.poll.interval.ms** (5 min between two poll() calls).
 - **Lag** = log end offset minus the offset the group committed, per partition.
 ```
 
@@ -530,6 +540,18 @@ rows = [
   ["`max.poll.records`", "500", "lower, if the handler calls the network"],
   ["`max.poll.interval.ms`", "5 min", "keep"],
   ["`auto.offset.reset`", "latest", "earliest on a new group that needs the past"],
+]
+```
+
+```panel
+kind = "table"
+track = "python"
+title = "In aiokafka"
+header = ["config", "default"]
+rows = [
+  ["`acks`", "1"],
+  ["`max_poll_records`", "None"],
+  ["`enable_auto_commit`", "True"],
 ]
 ```
 
@@ -620,6 +642,15 @@ timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
 
 ```notes
 6 = "It migrates without stopping the group, in a rolling restart with the new config. max.poll.interval.ms stays on the client."
+```
+
+```python name=rebalance.md
+# What stops on deploy
+- Classic protocol, eager: everyone drops their partitions and waits for the new split. aiokafka's default assignor is **RoundRobin** (Java's starts with Range).
+- aiokafka has no **CooperativeStickyAssignor**: its `StickyPartitionAssignor` keeps the split similar, but everyone still drops everything first.
+- **Static membership**: a fixed `group_instance_id`, like the pod name in a StatefulSet. Back before session_timeout_ms, it gets the same partitions, with no rebalance.
+- **KIP-848** (KIP: Kafka Improvement Proposal), ready in Kafka 4.0: the broker computes the split, and each member only drops or gains what changed.
+- aiokafka speaks only the classic protocol: it has no `group.protocol=consumer` (confluent-kafka does) and no share groups.
 ```
 
 ```panel
