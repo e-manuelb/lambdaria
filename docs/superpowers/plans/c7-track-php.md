@@ -744,7 +744,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. implicit nullable parameters deprecated in PHP 8.4 (the deprecation shown), and `#[\NoDiscard]` (PHP 8.5) with the warning when a result is ignored;
   5. extra: how PHP checks types at run time, and what PHPStan adds before it runs (island 3).
 - **Traps:** a file without `strict_types` that silently turned `"12abc"` into a number. **Incidents:** a price saved as `0` after a float was coerced to an `int` parameter; a function typed `: array` that returned `null` on one path and crashed later.
-- **See it in:** no Lambdaria link. Compare: compile-time types in Rust (`crates/shared/src/content.rs`), where every check happens before running.
+- **See it in:** no Lambdaria link. Compare: the id types in Rust (`crates/shared/src/content.rs`): a `QuestionId` passed where a `MasterId` is expected does not compile, while the text inside is checked at run time (`MasterId::new`).
 - **Reference:** PHP manual "Type declarations", "Type System", "Union Types", "never"; the RFCs "Deprecate implicitly nullable parameter types", "Marking return values as important (#[\NoDiscard])".
 - **Prerequisite:** Task 5.
 
@@ -756,7 +756,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. property hooks (`get`/`set`) and asymmetric visibility (`public private(set)`) in PHP 8.4, instead of getter/setter pairs; `new Classe()->metodo()` without extra parentheses;
   5. extra: traits as horizontal reuse (and their limits), abstract classes vs interfaces.
 - **Traps:** a `readonly` object holding a mutable array of objects. **Incidents:** an order status stored as a free string that held `"pago"`, `"Pago"` and `"PAID"`; a value object changed by a setter in one place and seen changed everywhere.
-- **See it in:** no Lambdaria link. Compare: Rust enums with data in `crates/shared/src/protocol.rs`, and immutable-by-default fields.
+- **See it in:** no Lambdaria link. Compare: Rust enums with data in `crates/shared/src/protocol.rs`, and values that cannot change unless the variable is `mut`.
 - **Reference:** PHP manual "Classes and Objects", "Constructor Promotion", "Readonly properties", "Enumerations", "Property Hooks", "Asymmetric Property Visibility"; the RFC "Clone with v2".
 - **Prerequisite:** Task 8.
 
@@ -780,7 +780,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. string functions: `str_contains`, `str_starts_with`, `explode` with a limit, `trim` vs `mb_trim`, `strcmp` vs `===`, `Stringable` and `__toString`;
   5. extra: locale-aware formatting with `intl` (`NumberFormatter` for money in pt-BR and en-US).
 - **Traps:** `substr` cutting a name in the middle of a character. **Incidents:** user names shown as broken characters in a report; a slug that lost every accented letter.
-- **See it in:** no Lambdaria link. Compare: text limits counted in characters in `crates/shared/src/protocol.rs`.
+- **See it in:** no Lambdaria link. Compare: a text limit counted in characters, not bytes, in `crates/shared/src/chat.rs` (`ChatText::parse`).
 - **Reference:** PHP manual "Strings", "Multibyte String", "Details of the String Type", "Heredoc", "Stringable", "NumberFormatter".
 - **Prerequisite:** Task 4.
 
@@ -875,7 +875,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. logging with context through PSR-3 (`$logger->error('...', ['pedido' => 42, 'exception' => $e])`), with a tiny in-memory logger, logging once;
   5. extra: retries only for safe, idempotent operations (link to the core `fin-idempotency`).
 - **Traps:** an error message with internal SQL returned to the client. **Incidents:** the same failure logged at every layer; a retried payment that charged twice.
-- **See it in:** no Lambdaria link. Compare: `crates/content/src/error.rs` (typed errors with sources) and the C1 master `rust-error-types`.
+- **See it in:** no Lambdaria link. Compare: `DbError` in `crates/server/src/db.rs` (a typed error with its source) and the C1 master `rust-error-types`.
 - **Reference:** PSR-3, Logger Interface; PHP manual "Extending Exceptions".
 - **Prerequisites:** Tasks 18 and 19.
 
@@ -917,7 +917,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. one blocking call (`sleep`, a blocking query) stalls every fiber; non-blocking I/O as the condition for async PHP;
   5. extra: async libraries built on fibers (AMPHP, ReactPHP) as ideas, and the "True Async" proposals as an idea.
 - **Traps:** a `sleep()` inside a fiber-based server. **Incidents:** a websocket server in PHP that froze for every client during one slow query; a fiber that was never resumed and leaked.
-- **See it in:** no Lambdaria link. Compare: `async`/`.await` on Tokio in the C1 master `rust-async-tokio` and `crates/server/src/ws.rs`.
+- **See it in:** no Lambdaria link. Compare: `async`/`.await` on Tokio in the C1 master `rust-async-await` and `crates/server/src/ws.rs`.
 - **Reference:** PHP manual "Fibers"; the RFC "Fibers"; Revolt docs "Event Loop".
 - **Prerequisite:** Task 23.
 
@@ -947,7 +947,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. JSON in and out: `json_decode` with `JSON_THROW_ON_ERROR`, validating the decoded shape, `json_encode` with `JSON_UNESCAPED_UNICODE`, status codes and `Content-Type`;
   5. extra: what frameworks add on top (routing tables, DI, error pages), and PSR-11 containers as an idea.
 - **Traps:** a middleware that changed a request and forgot to pass the new object on. **Incidents:** `json_decode` returning `null` on bad input and a "successful" empty update; a 200 returned for a validation error.
-- **See it in:** no Lambdaria link. Compare: Axum handlers and layers in `crates/server/src/main.rs` (ADR 001), the same handler-and-middleware shape.
+- **See it in:** no Lambdaria link. Compare: Axum handlers and layers in `crates/server/src/lib.rs`, the same handler-and-middleware shape.
 - **Reference:** PSR-7, HTTP message interfaces; PSR-15, HTTP Server Request Handlers; PSR-17, HTTP Factories; PHP manual "json_decode", "JsonException".
 - **Prerequisites:** Tasks 9 and 20; core `http-rest`.
 
@@ -959,7 +959,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. N+1: a query per row vs one query with `= ANY(?)` (an array parameter) or a join; counting queries;
   5. extra: SQLite in memory for tests (`new PDO('sqlite::memory:')`), and query builders and ORMs as ideas (Task 30).
 - **Traps:** a transaction left open after an exception without `rollBack`. **Incidents:** a page that ran 301 queries; a half-saved order after a failure between two `INSERT`s.
-- **See it in:** no Lambdaria link. Compare: `sqlx` queries and transactions in `crates/server/src/db.rs` (or the server's database module on `main`), checked at compile time.
+- **See it in:** no Lambdaria link. Compare: `sqlx` queries with bound parameters in `crates/server/src/auth/session.rs`, and a transaction in `crates/server/src/db.rs` (`limited_to`).
 - **Reference:** PHP manual "PDO", "Prepared statements and stored procedures", "Transactions and auto-commit", "Pdo\Pgsql"; the RFC "PDO driver specific subclasses".
 - **Prerequisites:** Tasks 25 and 27; core `relational-sql`, `orm-jpa-n1`.
 
@@ -971,7 +971,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. passwords: `password_hash` with `PASSWORD_ARGON2ID` or the default bcrypt (cost 12 since PHP 8.4), `password_verify`, `password_needs_rehash` on login (hashes never printed);
   5. extra: `unserialize` on user input and object injection, `allowed_classes`, and file upload checks.
 - **Traps:** a `==` comparison of tokens (`nature = "security"`). **Incidents:** a leaked database of `md5` passwords; an account takeover through session fixation.
-- **See it in:** no Lambdaria link. Compare: Lambdaria's session cookies and login in `crates/server/src/auth.rs` (or the server's auth module on `main`).
+- **See it in:** no Lambdaria link. Compare: Lambdaria's session cookie in `crates/server/src/auth/session.rs` and login in `crates/server/src/auth/routes.rs`.
 - **Reference:** PHP manual "SQL Injection", "Password Hashing", "Session Security", "htmlspecialchars", "hash_equals", "random_bytes"; OWASP cheat sheets by title ("Cross Site Scripting Prevention", "Cross-Site Request Forgery Prevention").
 - **Prerequisites:** Task 28; core `password-hashing`, `owasp`, `session-token-jwt`.
 
@@ -984,7 +984,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: queues, jobs and the scheduler, and Laravel's testing helpers, as ideas linked to island 8.
 - Route and controller code is shown without an output (it needs a full app); everything with an output runs on the standalone components (Decision 1).
 - **Traps:** `Model::create($request->all())` with an unguarded model (`nature = "security"`). **Incidents:** an admin flag set through mass assignment; a list page with one query per row from a lazy relationship.
-- **See it in:** no Lambdaria link. Compare: the C1 master on Axum (`rust-axum-handlers`, if it exists by then) for the same request path in Rust.
+- **See it in:** no Lambdaria link. Compare: the C1 master on Axum (`rust-axum-routing`) for the same request path in Rust.
 - **Reference:** Laravel docs "Service Container", "Eloquent: Getting Started", "Eloquent: Relationships" (eager loading), "Validation", "Request Lifecycle".
 - **Prerequisites:** Tasks 27 and 28.
 
@@ -1003,7 +1003,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: libraries vs applications (do not commit the lock in a library), and private repositories as an idea.
 - All Composer commands are shown without an output (Global Constraints); the examples with an output use the installed autoloader.
 - **Traps:** a `*` constraint in production. **Incidents:** a deploy that pulled a new major version because the lock was not committed; a malicious package script run on `composer install`.
-- **See it in:** no Lambdaria link. Compare: `Cargo.toml` and `Cargo.lock` in the repository root, and the C1 master on Cargo.
+- **See it in:** no Lambdaria link. Compare: `Cargo.toml` and `Cargo.lock` in the repository root, and the C1 master `rust-cargo-workspaces`.
 - **Reference:** Composer docs "Basic usage", "Versions and constraints", "The composer.json schema", "Autoloader optimization", "Command-line interface" (`audit`).
 - **Prerequisite:** Task 6.
 
@@ -1027,7 +1027,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. testing a PSR-15 handler in-process, and a repository against SQLite in memory with the real SQL;
   5. extra: contract tests that run the fake and the real implementation through the same test.
 - **Traps:** a mock that asserts on every internal call. **Incidents:** a test suite that broke on every refactor because of mocks; a test that failed only around midnight.
-- **See it in:** no Lambdaria link. Compare: the fakes and test helpers in `crates/server/tests/it/ws.rs`.
+- **See it in:** no Lambdaria link. Compare: the fake `FakeGitHub` in `crates/server/tests/support/github.rs`, and the test helpers in `crates/server/tests/it/ws.rs`.
 - **Reference:** PHPUnit manual "Test Doubles"; PSR-20, Clock.
 - **Prerequisites:** Tasks 27 and 33.
 
@@ -1039,7 +1039,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. a CI pipeline (YAML shown): `composer validate`, `composer audit`, `php -l`, PHPStan, PHPUnit; formatting with PER Coding Style and a formatter as an idea;
   5. extra: Psalm and Rector as ideas (upgrades by automated refactoring).
 - **Traps:** an `@var` that lies to the analyser. **Incidents:** a null crash in production that level 8 would have found; a baseline that grew to 4,000 entries.
-- **See it in:** no Lambdaria link. Compare: `cargo clippy -- -D warnings` in `.github/workflows/ci.yml`.
+- **See it in:** no Lambdaria link. Compare: `cargo clippy --all-targets -- -D warnings` in `.github/workflows/ci.yml`.
 - **Reference:** PHPStan docs "Rule Levels", "The Baseline", "Narrowing Types", "Command Line Usage"; PER Coding Style.
 - **Prerequisites:** Tasks 16 and 33.
 
@@ -1057,7 +1057,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   4. preloading (`opcache.preload`, shown) and the JIT (`opcache.jit=tracing`, shown): what they speed up and what they do not (I/O-bound web requests);
   5. extra: the Zend engine's values (zvals) and why PHP 7 doubled speed, as an idea.
 - **Traps:** a deploy with `validate_timestamps=0` and no reload. **Incidents:** half the servers serving old code after a deploy; a JIT turned on that changed nothing for a database-bound app.
-- **See it in:** no Lambdaria link. Compare: ahead-of-time compilation of the Rust server (`cargo build --release` in `docs/deploy.md`).
+- **See it in:** no Lambdaria link. Compare: ahead-of-time compilation of the Rust server (`cargo build --release` in `crates/server/Dockerfile`).
 - **Reference:** PHP manual "OPcache", "Runtime Configuration" (OPcache), "Preloading", "PhpToken"; the RFC "Make OPcache a non-optional part of PHP".
 - **Prerequisite:** Task 22.
 
@@ -1279,7 +1279,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 14. **Merge order: the quiz PR first, then the public PR**, as in C1–C5.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Tasks 1 and 70 after their reviewers approve.
 16. **Lessons cite the PHP manual by page title, RFCs by title, PSRs by number, and package docs by page title**, without quotes and without version-bound links.
-17. **"See it in" never points at a Lambdaria file as PHP.** Lambdaria has no PHP code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (paths marked "or the module on `main`" and C1 master ids marked "if it exists by then" are checked by the author when writing); otherwise the task says "no Lambdaria link".
+17. **"See it in" never points at a Lambdaria file as PHP.** Lambdaria has no PHP code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every `crates/` path named as a comparison exists on `main` as of 2026-12-24); otherwise the task says "no Lambdaria link".
 18. **No island map work.** PHP islands use the generic island and arena of M4 Task 17, in the PHP biome (the dark-green village, spec 6.1). An own PHP island map would be a Designer and Dev task added later only if the owner asks.
 19. **One file per example.** Test-mode examples keep the code under test in the same `*Test.php` file; multi-file layouts and full Laravel apps are shown, not run.
 20. **Normalization is applied to both sides** (actual and recorded output) for paths, object handles, PHPUnit time and memory, and the memory-exhausted size, so a lesson can paste the real captured text.
