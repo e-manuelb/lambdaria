@@ -32,7 +32,7 @@ desc = "One sentence true on every loop turn is your proof of correctness."
 # Ask before you prescribe
 A good doctor asks before prescribing.
 Order: clarify, small example, brute force with Big-O, bottleneck and pattern, "Can I go ahead and code this?", code aloud, trace by hand, time and space.
-Each answer changes the algorithm: unsorted means a hash map, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
+Each answer changes the algorithm: unsorted means Java's HashMap, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
 Stuck at minute 12? Say you will code the brute force well and point where you would optimize.
 Silence leaves nothing to write.
 ```
@@ -272,7 +272,7 @@ kind = "list"
 title = "The structure comes along"
 items = [
   "\"Seen it already?\": hash map",
-  "BFS queue: deque",
+  "BFS queue: Java's ArrayDeque",
   "\"The smallest right now\": heap",
 ]
 ```

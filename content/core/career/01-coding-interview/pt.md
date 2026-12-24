@@ -24,7 +24,7 @@ desc = "Uma frase verdadeira a cada volta do laço é a prova de correção."
 
 - O entrevistador preenche uma ficha de sinais: entendeu, comunicou, foi eficiente, código limpo, testou. Silêncio não deixa nada para pontuar.
 - A ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, pedir para codar, narrar, rodar à mão, dizer tempo e espaço.
-- Cada pergunta de esclarecimento pode mudar o algoritmo.
+- Cada esclarecimento pode mudar o algoritmo.
 
 ## ideia.md
 
@@ -32,8 +32,8 @@ desc = "Uma frase verdadeira a cada volta do laço é a prova de correção."
 # Pergunte antes de receitar
 Um bom médico pergunta antes de receitar.
 Ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, "Can I go ahead and code this?", codar em voz alta, rodar à mão, tempo e espaço.
-Cada resposta muda o algoritmo: não ordenado pede um hash map, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
-Travou aos 12 minutos? Diga que vai codar bem a força bruta e aponte onde otimizaria.
+Cada resposta muda o algoritmo: não ordenado pede o HashMap do Java, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
+Travou aos 12 minutos? Diga que vai codar a força bruta e aponte onde otimizaria.
 Silêncio não deixa nada para anotar.
 ```
 
@@ -272,7 +272,7 @@ kind = "list"
 title = "A estrutura vem junto"
 items = [
   "\"Já vi isso?\": hash map",
-  "Fila da BFS: deque",
+  "Fila da BFS: ArrayDeque do Java",
   "\"O menor agora\": heap",
 ]
 ```

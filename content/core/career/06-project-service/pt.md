@@ -38,7 +38,7 @@ As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas
 ```
 
 ```notes
-4 = "Campos em ordem e sem espaços. Um hash de 32 bits, como o String.hashCode() do Java, colide."
+4 = "Campos em ordem e sem espaços. String.hashCode() do Java (32 bits) colide."
 6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
 ```
 

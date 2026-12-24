@@ -73,7 +73,7 @@ rows = [
 - Europa: semanas a meses de aviso definem o início. EUA: at-will.
 - Visto: a verdade e um caminho (escritório europeu e depois L-1, ou employer of record).
 - No salário peço a faixa da vaga; nunca ancoro no meu salário atual convertido.
-- Fuso se calcula com o nome da zona (como Europe/Berlin), nunca com offset fixo.
+- Fuso usa zona (Europe/Berlin), nunca offset fixo.
 
 ## ideia.md
 

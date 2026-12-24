@@ -38,7 +38,7 @@ Keys are per client and expire after about 24 h; a job deletes them.
 ```
 
 ```notes
-4 = "Fields in order and no spaces. A 32-bit hash, like Java's String.hashCode(), collides."
+4 = "Fields in order and no spaces. Java's 32-bit String.hashCode() collides."
 6 = "Two clients can generate the same key by chance. The expiry limits the table size."
 ```
 

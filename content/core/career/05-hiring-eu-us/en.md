@@ -73,7 +73,7 @@ rows = [
 - Europe: weeks to months of notice set your start date. US: at-will.
 - Visa: the truth plus a path (European office then L-1, or an employer of record).
 - On salary I ask for the role's range; I never anchor on my current pay converted.
-- Time zones use a zone name (like Europe/Berlin), never a fixed offset.
+- Time zones use zone names (Europe/Berlin), never fixed offsets.
 
 ## ideia.md
 
