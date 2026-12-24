@@ -130,6 +130,90 @@ FULL: 5 rows
 27 = "The leftover enters once, with NULL on the other side."
 ```
 
+```go name=hand_join.go
+package main
+
+import "fmt"
+
+type Customer struct {
+	ID   int
+	Name string
+}
+
+type Order struct {
+	ID         int
+	CustomerID *int // nil is the NULL
+}
+
+var customers = []Customer{{1, "Ana"}, {2, "Bruno"}, {3, "Carla"}}
+
+func ref(id int) *int { return &id }
+
+var orders = []Order{
+	{10, ref(1)}, {11, ref(1)},
+	{12, ref(2)}, {13, nil},
+}
+
+func nestedLoop(kind string) []string {
+	var output []string
+	matchedIDs := map[int]bool{}
+	for _, c := range customers {
+		found := false
+		for _, o := range orders {
+			if o.CustomerID != nil && *o.CustomerID == c.ID {
+				output = append(output, fmt.Sprintf("%s | %d", c.Name, o.ID))
+				found = true
+				matchedIDs[o.ID] = true
+			}
+		}
+		if !found && kind != "INNER" {
+			output = append(output, c.Name+" | NULL")
+		}
+	}
+	if kind == "FULL" {
+		for _, o := range orders {
+			if !matchedIDs[o.ID] {
+				output = append(output, fmt.Sprintf("NULL | %d", o.ID))
+			}
+		}
+	}
+	return output
+}
+
+func main() {
+	for _, kind := range []string{"INNER", "LEFT", "FULL"} {
+		rows := nestedLoop(kind)
+		fmt.Printf("%s: %d rows\n", kind, len(rows))
+		for _, row := range rows {
+			fmt.Println("  " + row)
+		}
+	}
+}
+```
+
+```output
+INNER: 3 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+30 = "NULL equals nothing, not even another NULL: order 13 never matches."
+36 = "The leftover enters once, with NULL on the other side."
+```
+
 ```panel
 kind = "table"
 title = "Who shows up"
@@ -227,6 +311,88 @@ WHERE amount > 50:
 
 ```notes
 37 = "The WHERE runs after the join: for Carla, `NULL > 50` is unknown and the row drops."
+```
+
+```go name=card_join.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type Order struct {
+	ID, Amount int
+	Customer   *int
+}
+
+type Row struct {
+	Name  string
+	Order *Order // nil is the NULL side
+}
+
+func (r Row) String() string {
+	if r.Order == nil {
+		return r.Name + " | NULL"
+	}
+	return fmt.Sprintf("%s | %d", r.Name, r.Order.ID)
+}
+
+var names = []string{"Ana", "Bruno", "Carla"} // ids 1, 2, 3
+
+func ref(id int) *int { return &id }
+
+var orders = []Order{
+	{10, 120, ref(1)}, {11, 35, ref(1)},
+	{12, 80, ref(2)}, {13, 42, nil},
+}
+
+func leftJoin(on func(Order) bool) []Row {
+	var result []Row
+	for i, name := range names {
+		before := len(result)
+		for _, o := range orders { // NULL never matches
+			if o.Customer != nil && *o.Customer == i+1 && on(o) {
+				result = append(result, Row{name, &o})
+			}
+		}
+		if len(result) == before { // leftover with NULL
+			result = append(result, Row{name, nil})
+		}
+	}
+	return result
+}
+
+func show(rows []Row) string {
+	parts := make([]string, len(rows))
+	for i, r := range rows {
+		parts[i] = r.String()
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func main() {
+	fmt.Println("ON amount > 50:\n  " +
+		show(leftJoin(func(o Order) bool { return o.Amount > 50 })))
+	// WHERE runs later: NULL > 50 is unknown
+	all := leftJoin(func(Order) bool { return true })
+	kept := slices.DeleteFunc(all, func(r Row) bool {
+		return r.Order == nil || r.Order.Amount <= 50
+	})
+	fmt.Println("WHERE amount > 50:\n  " + show(kept))
+}
+```
+
+```output
+ON amount > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE amount > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+65 = "The WHERE runs after the join: for Carla, `NULL > 50` is unknown and the row drops."
 ```
 
 ## armadilha.sql
@@ -360,6 +526,70 @@ Hash join: 21,000 operations, 20,000 pairs
 10 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
 ```
 
+```go name=join_cost.go
+package main
+
+import "fmt"
+
+// thousands writes n with a separator every 3 digits.
+func thousands(n int) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func main() {
+	nCustomers, nOrders := 1_000, 20_000
+	customerOfOrder := make([]int, nOrders)
+	for i := range customerOfOrder {
+		customerOfOrder[i] = 1 + i%nCustomers
+	}
+
+	// nested loop without index: each customer
+	// walks all the orders
+	comparisons, pairs := 0, 0
+	for c := 1; c <= nCustomers; c++ {
+		for _, owner := range customerOfOrder {
+			comparisons++
+			if owner == c {
+				pairs++
+			}
+		}
+	}
+
+	// hash join: build with the smaller,
+	// probe with the larger
+	hash := map[int]bool{}
+	ops, hashPairs := 0, 0
+	for c := 1; c <= nCustomers; c++ {
+		hash[c] = true
+		ops++
+	}
+	for _, owner := range customerOfOrder {
+		ops++
+		if hash[owner] {
+			hashPairs++
+		}
+	}
+
+	fmt.Printf("Nested loop: %s comparisons, %s pairs\n",
+		thousands(comparisons), thousands(pairs))
+	fmt.Printf("Hash join: %s operations, %s pairs\n",
+		thousands(ops), thousands(hashPairs))
+}
+```
+
+```output
+Nested loop: 20,000,000 comparisons, 20,000 pairs
+Hash join: 21,000 operations, 20,000 pairs
+```
+
+```notes
+21 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -411,6 +641,50 @@ Caio  7000   3    3     2
 
 ```notes
 7 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
+```
+
+```go name=top_n.go
+package main
+
+import "fmt"
+
+type Emp struct {
+	ID     int
+	Name   string
+	Salary int
+}
+
+func main() {
+	// already in order by salary desc, id
+	dept := []Emp{
+		{1, "Ana", 9000},
+		{2, "Bia", 9000},
+		{3, "Caio", 7000},
+	}
+	rank, dense, previous := 0, 0, -1
+	fmt.Println("name  sal  row rank dense")
+	for i, e := range dept {
+		row := i + 1
+		if e.Salary != previous {
+			rank = row // skips the tied
+			dense++    // doesn't skip
+			previous = e.Salary
+		}
+		fmt.Printf("%-4s %5d %3d %4d %5d\n",
+			e.Name, e.Salary, row, rank, dense)
+	}
+}
+```
+
+```output
+name  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+12 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
 ```
 
 ```panel

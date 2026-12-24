@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java JoinNaMao.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "join_na_mao.go"
+command = "go run join_na_mao.go"
+
 [[chapters]]
 index = 2
 
@@ -40,6 +45,11 @@ name = "JoinFichas.java"
 role = "example"
 lang = "java"
 command = "java JoinFichas.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "join_fichas.go"
+command = "go run join_fichas.go"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -81,6 +91,11 @@ role = "example"
 lang = "java"
 command = "java CustoDoJoin.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "custo_do_join.go"
+command = "go run custo_do_join.go"
+
 [[chapters.files]]
 name = "incidente-fk.log"
 role = "incident"
@@ -96,6 +111,11 @@ name = "TopN.java"
 role = "example"
 lang = "java"
 command = "java TopN.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "top_n.go"
+command = "go run top_n.go"
 
 [[chapters.files]]
 name = "armadilha.sql"

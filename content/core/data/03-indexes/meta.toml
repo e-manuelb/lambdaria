@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java BuscaComIndice.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "busca_com_indice.go"
+command = "go run busca_com_indice.go"
+
 [[chapters.files]]
 name = "incidente-carga.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "IndiceComposto.java"
 role = "example"
 lang = "java"
 command = "java IndiceComposto.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "indice_composto.go"
+command = "go run indice_composto.go"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"

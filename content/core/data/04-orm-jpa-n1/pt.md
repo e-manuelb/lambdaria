@@ -18,6 +18,9 @@ desc = "JOIN FETCH de coleção com Pageable pagina em memória e conta errado; 
 [techniques.open-in-view-off]
 name = "Desligar o open-in-view"
 desc = "Com spring.jpa.open-in-view=false, o lazy loading não escapa para o JSON nem prende a conexão; cada caso vira fetch explícito ou DTO."
+
+[track_titles]
+go = "N+1 com consultas diretas"
 +++
 
 # Uma ida ao banco por pedido
@@ -121,6 +124,129 @@ join fetch: 150 itens em 1 consulta
 
 {{quiz:c1-trap-1}}
 
+# Cada consulta no loop é uma viagem {track=go}
+
+- O pgx roda exatamente o SQL que escrevo: não há ORM nem coleção lazy.
+- Uma consulta dentro de um loop sobre uma lista faz 1 + N consultas.
+- Um mapa do que já foi lido baixa o N para os valores distintos; um JOIN baixa para uma.
+- O custo é consultas × RTT (Round-Trip Time): conto as consultas num teste.
+
+## ideia.md
+
+```md
+# Cada consulta no loop é uma viagem
+- Aqui não há **ORM** (Object-Relational Mapping): o **pgx** envia o **SQL** (Structured Query Language) que escrevo, quando chamo.
+- `Query` ou `QueryRow` num loop: 1 consulta para a lista + **N**, uma por elemento.
+- Um `map` dos clientes já lidos faz o N ser o número de **distintos**.
+- Cada consulta custa um **RTT** (Round-Trip Time), mesmo quando o banco responde na hora.
+- Um `pgx.QueryTracer` vê cada consulta: num teste, ele as conta.
+```
+
+```notes
+3 = "`QueryRow` parece barato no código, mas cada chamada atravessa a rede."
+```
+
+## conta_consultas.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// viagens conta cada comando enviado
+type viagens struct{ n int }
+
+func (v *viagens) TraceQueryStart(ctx context.Context, _ *pgx.Conn,
+	_ pgx.TraceQueryStartData) context.Context {
+	v.n++
+	return ctx
+}
+func (v *viagens) TraceQueryEnd(context.Context, *pgx.Conn,
+	pgx.TraceQueryEndData) {
+}
+
+const esquema = `
+CREATE TABLE cliente (id int PRIMARY KEY, nome text);
+INSERT INTO cliente SELECT g, 'c' || g FROM generate_series(1, 5) g;
+CREATE TABLE pedido (id int PRIMARY KEY, cliente_id int);
+INSERT INTO pedido SELECT g, g % 5 + 1 FROM generate_series(1, 50) g;
+CREATE TABLE item (pedido_id int, nome text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 50) g,
+  unnest(ARRAY['Livro', 'Caneca', 'Camiseta']) n`
+
+func main() {
+	ctx := context.Background()
+	cfg, _ := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
+	conta := &viagens{}
+	cfg.Tracer = conta
+	banco, err := pgx.ConnectConfig(ctx, cfg)
+	checar(err)
+	defer banco.Close(ctx)
+	_, err = banco.Exec(ctx, esquema)
+	checar(err)
+
+	conta.n = 0
+	total := 0
+	for _, id := range inteiros(ctx, banco, "SELECT id FROM pedido") {
+		total += len(inteiros(ctx, banco,
+			"SELECT pedido_id FROM item WHERE pedido_id = $1", id))
+	}
+	fmt.Println("no loop:", total, "itens em", conta.n, "consultas")
+
+	conta.n = 0
+	nomes := map[int]string{} // clientes já lidos
+	for _, c := range inteiros(ctx, banco, "SELECT cliente_id FROM pedido") {
+		if _, ok := nomes[c]; !ok {
+			var nome string
+			checar(banco.QueryRow(ctx,
+				"SELECT nome FROM cliente WHERE id = $1", c).Scan(&nome))
+			nomes[c] = nome
+		}
+	}
+	fmt.Println("com um mapa:", conta.n, "consultas (1 + 5 distintos)")
+
+	conta.n = 0
+	total = len(inteiros(ctx, banco, `SELECT p.id FROM pedido p
+		JOIN item i ON i.pedido_id = p.id`))
+	fmt.Println("JOIN:", total, "itens em", conta.n, "consulta")
+}
+
+func inteiros(ctx context.Context, banco *pgx.Conn, sql string, args ...any) []int {
+	linhas, err := banco.Query(ctx, sql, args...)
+	checar(err)
+	lista, err := pgx.CollectRows(linhas, pgx.RowTo[int])
+	checar(err)
+	return lista
+}
+
+func checar(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+no loop: 150 itens em 51 consultas
+com um mapa: 6 consultas (1 + 5 distintos)
+JOIN: 150 itens em 1 consulta
+```
+
+```notes
+14 = "O pgx chama isto uma vez para cada consulta enviada."
+52 = "O mapa vive só nesta requisição: 5 leituras no lugar de 50."
+```
+
+## armadilha.go
+
+{{quiz:c1-trap-2}}
+
 # Buscar junto, sem pagar outra conta
 
 - Tudo LAZY no mapeamento, e cada caso de uso diz o que buscar: EAGER não se desliga por consulta.
@@ -205,6 +331,105 @@ N = 1000  lazy: 1001 | join fetch: 1 | batch de 50: 21
 ## incidente-pagina.log
 
 {{quiz:c2-incident-1}}
+
+# Buscar junto em SQL puro {track=go}
+
+- Um JOIN traz pais e filhos numa consulta, uma linha por filho.
+- Duas consultas mantêm os pais inteiros: a página, depois os filhos com = ANY($1), agrupados num mapa.
+- LIMIT sobre um JOIN conta linhas, não pais: pagino os ids primeiro.
+- Uma segunda lista no mesmo JOIN multiplica linhas: cada lista tem a sua consulta.
+
+## ideia.md
+
+```md
+# Buscar junto em SQL puro
+- **JOIN**: pai e filho numa consulta; o pai se repete em cada linha.
+- **Duas consultas**: os pais, depois `WHERE pedido_id = ANY($1)` com os ids deles.
+- O pgx envia a slice como um único parâmetro de array: um comando para 10 ou 1000 ids.
+- Agrupo os filhos num `map[int][]string` pelo id do pai, para juntar tudo no Go.
+- Para uma tela, seleciono só as colunas que ela mostra.
+```
+
+```notes
+4 = "Sem montar uma string de `$1, $2, $3`."
+```
+
+## duas_consultas.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const esquema = `
+CREATE TABLE pedido (id int PRIMARY KEY);
+INSERT INTO pedido SELECT generate_series(1, 1000);
+CREATE TABLE item (pedido_id int, nome text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 1000) g,
+  unnest(ARRAY['Livro', 'Caneca', 'Camiseta']) n`
+
+type item struct {
+	PedidoID int
+	Nome     string
+}
+
+func main() {
+	ctx := context.Background()
+	banco, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	checar(err)
+	defer banco.Close(ctx)
+	_, err = banco.Exec(ctx, esquema)
+	checar(err)
+
+	for _, n := range []int{10, 100, 1000} {
+		linhas, err := banco.Query(ctx,
+			"SELECT id FROM pedido ORDER BY id LIMIT $1", n)
+		checar(err)
+		pagina, err := pgx.CollectRows(linhas, pgx.RowTo[int])
+		checar(err)
+		linhas, err = banco.Query(ctx, `SELECT pedido_id, nome FROM item
+			WHERE pedido_id = ANY($1)`, pagina)
+		checar(err)
+		itens, err := pgx.CollectRows(linhas, pgx.RowToStructByPos[item])
+		checar(err)
+
+		porPedido := map[int][]string{}
+		for _, it := range itens {
+			porPedido[it.PedidoID] = append(porPedido[it.PedidoID], it.Nome)
+		}
+		fmt.Printf("N = %4d  loop: %4d consultas | ANY: 2 consultas,"+
+			" %4d linhas de item, %4d grupos\n",
+			n, 1+n, len(itens), len(porPedido))
+	}
+}
+
+func checar(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+N =   10  loop:   11 consultas | ANY: 2 consultas,   30 linhas de item,   10 grupos
+N =  100  loop:  101 consultas | ANY: 2 consultas,  300 linhas de item,  100 grupos
+N = 1000  loop: 1001 consultas | ANY: 2 consultas, 3000 linhas de item, 1000 grupos
+```
+
+```notes
+38 = "A página inteira vai num parâmetro."
+45 = "Uma passada nas linhas monta os grupos."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-2}}
 
 # O contexto lembra de tudo
 
@@ -345,6 +570,101 @@ public class ContextoDePersistencia {
 
 {{quiz:c3-trap-1}}
 
+# Linhas viram cópias {track=go}
+
+- O pgx não guarda contexto nem snapshot: cada leitura cria valores novos.
+- Mudar um campo muda só a minha struct; o banco muda quando envio o UPDATE.
+- Atribuir uma struct a copia, e o range me entrega uma cópia de cada elemento.
+- RowsAffected diz quantas linhas uma escrita alterou.
+
+## ideia.md
+
+```md
+# Linhas viram cópias
+- Ler o mesmo id duas vezes envia duas consultas e cria **duas structs**.
+- Não há dirty checking: mudar um campo não envia SQL.
+- A escrita é explícita: `Exec` com `UPDATE`, conferindo `RowsAffected`.
+- Em `for _, p := range lista`, `p` é uma **cópia**: para mudar o elemento, uso `lista[i]`.
+- Ter uma instância por id é trabalho meu: um `map[int]*Cliente` no escopo da requisição.
+```
+
+```notes
+3 = "Dirty checking é o que um ORM faz no commit. O pgx não tem."
+```
+
+## copias.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type cliente struct {
+	ID   int
+	Nome string
+}
+
+func buscar(ctx context.Context, banco *pgx.Conn, id int) *cliente {
+	linhas, _ := banco.Query(ctx,
+		"SELECT id, nome FROM cliente WHERE id = $1", id)
+	c, err := pgx.CollectExactlyOneRow(linhas,
+		pgx.RowToAddrOfStructByPos[cliente])
+	checar(err)
+	return c
+}
+
+func main() {
+	ctx := context.Background()
+	banco, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	checar(err)
+	defer banco.Close(ctx)
+	_, err = banco.Exec(ctx, `CREATE TABLE cliente (id int, nome text);
+		INSERT INTO cliente VALUES (1, 'Ana')`)
+	checar(err)
+
+	a, b := buscar(ctx, banco, 1), buscar(ctx, banco, 1)
+	fmt.Println("mesmo ponteiro?", a == b)
+
+	a.Nome = "Ana Souza"
+	fmt.Println("depois de mudar o campo:", buscar(ctx, banco, 1).Nome)
+
+	tag, err := banco.Exec(ctx,
+		"UPDATE cliente SET nome = $1 WHERE id = $2", a.Nome, a.ID)
+	checar(err)
+	fmt.Println("depois do UPDATE:", buscar(ctx, banco, 1).Nome,
+		"| linhas:", tag.RowsAffected())
+	fmt.Println("a outra cópia:", b.Nome)
+}
+
+func checar(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+mesmo ponteiro? false
+depois de mudar o campo: Ana
+depois do UPDATE: Ana Souza | linhas: 1
+a outra cópia: Ana
+```
+
+```notes
+34 = "Duas leituras, duas structs."
+40 = "Só esta linha muda o banco."
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-2}}
+
 # Quando o contexto fecha
 
 - LazyInitializationException é lazy tocado com o contexto fechado, em geral no controller ou no JSON.
@@ -385,6 +705,35 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-2}}
+
+# Linhas abertas seguram a conexão {track=go}
+
+- Um Query no pool fica com uma conexão até as Rows fecharem.
+- Um return antecipado não as fecha.
+- Uma consulta dentro do loop pega uma segunda conexão.
+- rows.Err() diz se a lista está completa.
+
+## ideia.md
+
+```md
+# Linhas abertas seguram a conexão
+- `pool.Query` pega uma conexão e só a devolve quando as **Rows** fecham.
+- `defer rows.Close()` logo depois de conferir o erro cobre todo `return`.
+- `pgx.CollectRows` lê tudo e fecha: aí posso consultar de novo.
+- `rows.Next()` retorna false no fim **e** na falha: `rows.Err()` diz qual foi.
+```
+
+```notes
+2 = "`QueryRow` a devolve dentro do `Scan`."
+```
+
+## incidente-aninhado.log
+
+{{quiz:c4-incident-3}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-4}}
 
 # Mais fundo: o contexto é um cache
 
@@ -471,3 +820,85 @@ hash da classe: contains = true
 21 = "Pelo getter: no proxy, o campo id fica null até ele inicializar."
 24 = "Parece estranho, mas não muda no persist. Custa só em Sets enormes da mesma entidade."
 ```
+
+# Grandes volumes e structs velhas {track=go}
+
+- Um UPDATE em massa muda linhas, não as structs que já li.
+- Gravar uma struct velha inteira devolve valores antigos: atualizo só o que mudei.
+- CollectRows guarda todas as linhas; ForEachRow ou Next tratam uma por vez.
+- Um pgx.Batch envia muitos comandos numa ida e volta.
+
+## ideia.md
+
+```md
+# Grandes volumes e structs velhas
+- Uma slice de structs é uma foto do momento da consulta: escritas posteriores não chegam nela.
+- `UPDATE ... WHERE` trata um milhão de linhas sem trazer nenhuma.
+- **CollectRows** monta a slice inteira: milhões de linhas podem terminar em **OOM** (Out Of Memory).
+- `pgx.ForEachRow` lê cada linha nas mesmas variáveis e chama a minha função.
+- Um **pgx.Batch** enfileira comandos e os envia juntos: uma ida e volta.
+```
+
+```notes
+3 = "A contagem volta no command tag."
+```
+
+## fluxo.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const consulta = "SELECT g::int FROM generate_series(1, 100000) g"
+
+func main() {
+	ctx := context.Background()
+	banco, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	checar(err)
+	defer banco.Close(ctx)
+
+	linhas, err := banco.Query(ctx, consulta)
+	checar(err)
+	todas, err := pgx.CollectRows(linhas, pgx.RowTo[int])
+	checar(err)
+	fmt.Println("CollectRows: valores na memória de uma vez:", len(todas))
+
+	linhas, err = banco.Query(ctx, consulta)
+	checar(err)
+	var v, soma int
+	tag, err := pgx.ForEachRow(linhas, []any{&v}, func() error {
+		soma += v // uma linha por vez
+		return nil
+	})
+	checar(err)
+	fmt.Println("ForEachRow: linhas vistas:", tag.RowsAffected(),
+		"| soma:", soma)
+}
+
+func checar(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+CollectRows: valores na memória de uma vez: 100000
+ForEachRow: linhas vistas: 100000 | soma: 5000050000
+```
+
+```notes
+21 = "Os 100000 valores ficam na slice."
+29 = "`v` é sobrescrito a cada linha."
+```
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-2}}

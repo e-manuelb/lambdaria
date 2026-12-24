@@ -126,6 +126,97 @@ Index Scan: 3 + 1 = 4 pages
 39 = "In each page, binary search picks the right child: one page read per level."
 ```
 
+```go name=index_search.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+const (
+	rowsPerPage = 81
+	keysPerPage = 366
+)
+
+type Page struct {
+	keys     []int
+	children []*Page // nil in a leaf
+}
+
+// bottom up: leaves, then internal nodes
+func build(sorted []int) *Page {
+	var level []*Page
+	for chunk := range slices.Chunk(sorted, keysPerPage) {
+		level = append(level, &Page{keys: chunk})
+	}
+	for len(level) > 1 {
+		var above []*Page
+		for group := range slices.Chunk(level, keysPerPage) {
+			sep := make([]int, len(group))
+			for i, p := range group {
+				sep[i] = p.keys[0]
+			}
+			above = append(above, &Page{sep, group})
+		}
+		level = above
+	}
+	return level[0]
+}
+
+func pagesToFind(p *Page, k int) int {
+	reads := 0
+	for {
+		reads++
+		pos, found := slices.BinarySearch(p.keys, k)
+		if p.children == nil {
+			if found {
+				return reads
+			}
+			return -1
+		}
+		if !found {
+			pos--
+		}
+		p = p.children[max(pos, 0)]
+	}
+}
+
+// thousands writes n with a separator every 3 digits.
+func thousands(n int) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func main() {
+	n := 1_000_000
+	ids := make([]int, n)
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	pages := (n + rowsPerPage - 1) / rowsPerPage
+	fmt.Printf("Table: %s rows in %s pages\n",
+		thousands(n), thousands(pages))
+	h := pagesToFind(build(ids), 500_000)
+	fmt.Printf("B-tree: %d levels\n", h)
+	fmt.Printf("Index Scan: %d + 1 = %d pages\n", h, h+1)
+}
+```
+
+```output
+Table: 1,000,000 rows in 12,346 pages
+B-tree: 3 levels
+Index Scan: 3 + 1 = 4 pages
+```
+
+```notes
+10 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
+42 = "In each page, binary search picks the right child: one page read per level."
+```
+
 ```panel
 kind = "table"
 title = "The height grows as a log of base ~366"
@@ -226,6 +317,65 @@ Seq Scan: 1235 pages, 100000 rows read
 ```notes
 18 = "Descend and read a contiguous stretch: that's what an Index Scan does."
 24 = "Without the 1st column, there's no stretch: it reads everything."
+```
+
+```go name=composite_index.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+const m = 1_000_000 // room for the id
+
+// stretch returns the keys in [from, to) of a sorted index.
+func stretch(index []int, from, to int) []int {
+	lo, _ := slices.BinarySearch(index, from)
+	hi, _ := slices.BinarySearch(index, to)
+	return index[lo:hi]
+}
+
+func main() {
+	n := 100_000
+	var custHour, hourCust []int // sorted, like a B-tree's leaves
+	for id := range n {
+		cust, hour := id%1000, id%24
+		custHour = append(custHour, (cust*100+hour)*m+id)
+		hourCust = append(hourCust, (hour*10_000+cust)*m+id)
+	}
+	slices.Sort(custHour)
+	slices.Sort(hourCust)
+	fmt.Println("Seq Scan:", (n+80)/81, "pages,", n, "rows read")
+	// (customer_id, hour) WHERE customer_id = 42
+	a := stretch(custHour, 4200*m, 4300*m)
+	fmt.Println("(customer, hour) customer=42:", len(a), "entries read")
+	// (customer_id, hour) WHERE hour = 10:
+	// the 10s are scattered, reads everything
+	reads, found := 0, 0
+	for _, k := range custHour {
+		reads++
+		if k/m%100 == 10 {
+			found++
+		}
+	}
+	fmt.Println("(customer, hour) hour=10:", reads, "read,", found, "found")
+	// (hour, customer_id) WHERE hour = 10
+	c := stretch(hourCust, 100_000*m, 110_000*m)
+	fmt.Println("(hour, customer) hour=10:", len(c), "read")
+}
+```
+
+```output
+Seq Scan: 1235 pages, 100000 rows read
+(customer, hour) customer=42: 100 entries read
+(customer, hour) hour=10: 100000 read, 4167 found
+(hour, customer) hour=10: 4167 read
+```
+
+```notes
+29 = "Descend and read a contiguous stretch: that's what an Index Scan does."
+34 = "Without the 1st column, there's no stretch: it reads everything."
 ```
 
 ## incidente-relatorio.log
