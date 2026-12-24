@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Adrs.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "adrs.ts"
+command = "node adrs.ts"
+
 [[chapters.files]]
 name = "incidente-pr.txt"
 role = "incident"
@@ -73,6 +78,11 @@ role = "example"
 lang = "java"
 command = "java Estimativa.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "estimativa.ts"
+command = "node estimativa.ts"
+
 [[chapters.files]]
 name = "incidente-data.txt"
 role = "incident"
@@ -92,6 +102,11 @@ name = "Riscos.java"
 role = "example"
 lang = "java"
 command = "java Riscos.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "riscos.ts"
+command = "node riscos.ts"
 
 [[chapters.files]]
 name = "incidente-sessao-risco.log"

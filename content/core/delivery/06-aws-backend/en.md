@@ -295,6 +295,53 @@ processing takes 45 s, visibility 90 s:
 35 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
+```typescript name=message-queue.ts
+// SQS: whoever receives leaves the message invisible
+// for "vis" seconds; if it isn't deleted, it comes back.
+function deliveries(duration: number, vis: number): number {
+  let count = 0;
+  let visibleAt = 0;
+  let deleteAt = Infinity;
+  for (let t = 0; t <= 120 && t < deleteAt; t++) {
+    if (t < visibleAt) continue;
+    count++; // a consumer receives
+    visibleAt = t + vis;
+    deleteAt = Math.min(deleteAt, t + duration);
+    console.log(`  t=${t}s delivery ${count}`);
+  }
+  return count;
+}
+
+function scenario(duration: number, vis: number): void {
+  console.log(`processing takes ${duration} s, ` +
+    `visibility ${vis} s:`);
+  const count = deliveries(duration, vis);
+  console.log(`  invoices issued: ${count}`);
+}
+
+scenario(12, 30);
+scenario(45, 30); // went past the timeout
+scenario(45, 90); // timeout > worst case
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+9 = "Receiving hides the message and does not delete it: the queue has no idea the consumer is still busy."
+21 = "A second delivery shows up in ApproximateReceiveCount: an early sign that processing is slow."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

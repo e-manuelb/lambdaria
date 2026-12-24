@@ -35,6 +35,11 @@ track = "go"
 name = "rollout.go"
 command = "go run rollout.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rollout.ts"
+command = "node rollout.ts"
+
 [[chapters.files]]
 name = "incidente-liveness.log"
 role = "incident"
@@ -66,6 +71,12 @@ track = "python"
 name = "servidor.py"
 command = "python3 servidor.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "servidor.ts"
+command = "node servidor.ts"
+deps = ["fastify"]
+
 [[chapters]]
 index = 3
 
@@ -89,6 +100,11 @@ command = "python3 cota_de_cpu.py"
 track = "go"
 name = "cota_de_cpu.go"
 command = "go run cota_de_cpu.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cota-de-cpu.ts"
+command = "node cota-de-cpu.ts"
 
 [[chapters.files]]
 name = "incidente-crashloop.log"
@@ -125,6 +141,11 @@ command = "python3 hpa_calculo.py"
 track = "go"
 name = "hpa_calculo.go"
 command = "go run hpa_calculo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "hpa-calculo.ts"
+command = "node hpa-calculo.ts"
 
 [[chapters]]
 index = 5

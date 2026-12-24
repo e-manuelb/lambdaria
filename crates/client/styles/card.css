@@ -96,6 +96,34 @@
   margin-bottom: 0;
   padding-top: var(--s3);
   padding-bottom: 0;
+  /* A link reached with Tab stops above the fade. */
+  scroll-padding-bottom: 28px;
+}
+/* Its last line fades while there is more to scroll. The fade follows the
+   scroll position, as in a code answer (styles/battle.css): when everything
+   fits, the timeline is inactive and nothing fades. A mask takes no clicks and
+   needs no colour of the theme. */
+@property --cfade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes cfade {
+  0%,
+  80% {
+    --cfade: 28px;
+  }
+  100% {
+    --cfade: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .pcard-body {
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 var(--cfade));
+    mask-image: linear-gradient(to top, transparent, #000 var(--cfade));
+    animation: cfade linear both;
+    animation-timeline: scroll(self block);
+  }
 }
 .pcard-body:empty {
   display: none;

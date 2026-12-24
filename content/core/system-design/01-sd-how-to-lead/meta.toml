@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Noves.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "noves.kt"
+command = "kotlinc noves.kt -include-runtime -d noves.jar && java -jar noves.jar"
+
 [[chapters.files]]
 name = "incidente-entrevista.txt"
 role = "incident"
@@ -47,6 +52,11 @@ role = "example"
 lang = "java"
 command = "java Estimativa.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "estimativa.kt"
+command = "kotlinc estimativa.kt -include-runtime -d estimativa.jar && java -jar estimativa.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -66,6 +76,11 @@ name = "Gargalo.java"
 role = "example"
 lang = "java"
 command = "java Gargalo.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "gargalo.kt"
+command = "kotlinc gargalo.kt -include-runtime -d gargalo.jar && java -jar gargalo.jar"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -107,3 +122,8 @@ name = "Quorum.java"
 role = "example"
 lang = "java"
 command = "java Quorum.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "quorum.kt"
+command = "kotlinc quorum.kt -include-runtime -d quorum.jar && java -jar quorum.jar"

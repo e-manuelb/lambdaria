@@ -762,3 +762,17 @@ const HEADER: &str = "\
 #
 # Written by `lambdaria-content check-quiz --write-copy-baseline`.
 ";
+
+// Book ch. 11 (unit tests): a test module inside the file can call the
+// private function directly.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_view_without_a_track_reads_the_language_of_the_folder() {
+        let python = default_lang("python/python-basics/01-hello", Track::Core);
+        assert_eq!(python, "python");
+        assert_eq!(default_lang("core/money/01-cents", Track::Core), "java");
+    }
+}

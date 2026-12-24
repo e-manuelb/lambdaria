@@ -136,17 +136,17 @@ chat-not-sent = Your message was not sent. Try again.
 # 24-hour. `-date` is for a day that is neither today nor tomorrow (a wrong
 # clock), with `$date` as in `legal-date`.
 chat-new-account-study = Study
-chat-new-account-today = You can write here today { chat-new-account-at }.
-chat-new-account-tomorrow = You can write here tomorrow { chat-new-account-at }.
-chat-new-account-date = You can write here on { $date } { chat-new-account-at }.
+chat-new-account-today = You can write here today { at-time }.
+chat-new-account-tomorrow = You can write here tomorrow { at-time }.
+chat-new-account-date = You can write here on { $date } { at-time }.
 chat-new-account-lesson = You can write here after your 1st chapter.
 chat-new-account-both = { $day ->
-    [today] You can write here today { chat-new-account-at }, after your 1st chapter.
-    [tomorrow] You can write here tomorrow { chat-new-account-at }, after your 1st chapter.
-   *[date] You can write here on { $date } { chat-new-account-at }, after your 1st chapter.
+    [today] You can write here today { at-time }, after your 1st chapter.
+    [tomorrow] You can write here tomorrow { at-time }, after your 1st chapter.
+   *[date] You can write here on { $date } { at-time }, after your 1st chapter.
 }
-# A text of its own because of the Portuguese article.
-chat-new-account-at = at { $time }
+# Every text with an hour uses this one, because of the Portuguese article.
+at-time = at { $time }
 
 # Mute, block and report (M2 Task 17): the player card, the menu of a chat
 # line, the report dialog and the notices. The texts never say the other
@@ -668,10 +668,10 @@ build-next-title = Next stage
 build-open-guide = Open the guide ({ $path })
 build-check-button = Check my CI
 build-checking = Checking…
-build-last-check = Last check: today at { $time }
+build-last-check = Last check: today { at-time }
 build-xp = Project XP: { $xp } · off rankings
-build-too-soon = You checked a moment ago. Try again at { $time }.
-build-busy = GitHub is busy right now. Try again at { $time }.
+build-too-soon = You checked a moment ago. Try again { at-time }.
+build-busy = GitHub is busy right now. Try again { at-time }.
 build-relink = We could not find the { $branch } branch. Link it again.
 build-relink-button = Link again
 build-show-repo = Show the repository link on my profile
