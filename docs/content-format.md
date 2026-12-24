@@ -274,7 +274,7 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
 | `hello` | The NPC's greeting lines, in order. |
 | `after` | The NPC's line once the lesson is done. |
 | `[techniques.<id>]` | `name` and `desc` of each technique listed in `meta.toml`. |
-| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound, or whose chapter 1 is neutral and every other required chapter is bound to one language. Fill it only for tracks the master has variants for. Both languages list the same tracks. The views do not carry it yet, so the game still shows `title` to every track ([ADR 035](adr/035-track-variants-in-the-core.md)). |
+| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound, or whose chapter 1 is neutral and every other required chapter is bound to one language. `check` refuses a blank title and a track with no chapter or file variant in the lesson. Both languages list the same tracks. The views do not carry it yet, so the game still shows `title` to every track ([ADR 035](adr/035-track-variants-in-the-core.md)). |
 | `[[further_reading]]` | Optional: books to read after the lesson, shown at its end. See **Further reading** below. |
 
 **Further reading.** A lesson may end with a list of books, one
@@ -354,6 +354,8 @@ player sees their track's variant, else one shown to every track, else the
 file's own code with the notice "shown in X" (spec 7.1); a guest sees the
 file's own code.
 
+- **Track marks.** `{track=<id>}` goes only on a `#` chapter heading;
+  `check` refuses it on a `##` file heading.
 - **A file's variant.** The first block of a section is the file's own
   code, named by the `##` heading. Every later block must have a track
   language. Another track's variant is a later block
@@ -1256,8 +1258,8 @@ boss phase 2 items follow the same rule. A guest gets the originals.
 checks once for Java, on the originals, and once more for each other
 track that one of the master's variants is for (in the lesson or in the
 assessment). That track's pass reads what its players read: the chapter
-variant, the code blocks shown to every track and the track's own (the
-original standing in where it has none), and the track's question, trap
+variant, one code block per file (the track's own, else one shown to
+every track, else the original), and the track's question, trap
 and incident variants. A finding that the Java pass also makes is reported
 once, as Java's; a finding of another pass names its track. `stats
 --by-tag` counts each variant by its own tag.

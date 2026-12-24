@@ -411,6 +411,63 @@ fn a_block_without_a_track_after_a_tagged_one_is_refused() {
     assert!(has_error(&report, "needs a track"), "{report}");
 }
 
+#[test]
+fn track_title_needs_a_variant_of_its_track() {
+    let root = fresh_copy("track_title_needs_a_variant");
+    for lang in ["pt.md", "en.md"] {
+        edit(
+            &root.join(CENTS).join(lang),
+            "+++\n\n#",
+            "\n[track_titles]\ngo = \"x\"\n+++\n\n#",
+        );
+    }
+    let report = check_tree(&root);
+    assert!(has_error(&report, "has no go variant"), "{report}");
+}
+
+#[test]
+fn track_title_must_not_be_blank() {
+    for (name, title) in [("track_title_empty", ""), ("track_title_blank", "  ")] {
+        let root = fresh_copy(name);
+        for lang in ["pt.md", "en.md"] {
+            edit(
+                &root.join(CENTS).join(lang),
+                "+++\n\n#",
+                &format!("\n[track_titles]\nrust = \"{title}\"\n+++\n\n#"),
+            );
+        }
+        let report = check_tree(&root);
+        assert!(has_error(&report, "is empty"), "{report}");
+    }
+}
+
+#[test]
+fn track_mark_on_a_file_heading_is_refused() {
+    let marks = [
+        "{track=rust}",
+        "{ track=rust}",
+        "{Track=rust}",
+        "{track =rust}",
+    ];
+    for (i, mark) in marks.iter().enumerate() {
+        let root = fresh_copy(&format!("track_mark_on_a_file_heading_{i}"));
+        for lang in ["pt.md", "en.md"] {
+            edit(
+                &root.join(CENTS).join(lang),
+                "## Total.java",
+                &format!("## Total.java {mark}"),
+            );
+        }
+        let errors = lesson::load_tree(&root).expect_err("the heading is refused");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.to_string().contains("only on a `#` chapter heading")),
+            "{mark}: {errors:#?}"
+        );
+    }
+}
+
 /// `count` invented words on one line.
 fn words(count: usize) -> String {
     vec!["lorem"; count].join(" ")
