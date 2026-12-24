@@ -28,9 +28,19 @@ lang = "java"
 command = "java Disponibilidade.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "disponibilidade.py"
+command = "python3 disponibilidade.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "disponibilidade.ts"
 command = "node disponibilidade.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "disponibilidade.go"
+command = "go run disponibilidade.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -59,9 +69,19 @@ lang = "java"
 command = "java Fronteiras.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fronteiras.py"
+command = "python3 fronteiras.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "fronteiras.ts"
 command = "node fronteiras.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fronteiras.go"
+command = "go run fronteiras.go"
 
 [[chapters.files]]
 name = "incidente-ordem-de-deploy.log"
@@ -84,9 +104,19 @@ lang = "java"
 command = "java Fachada.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fachada.py"
+command = "python3 fachada.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "fachada.ts"
 command = "node fachada.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fachada.go"
+command = "go run fachada.go"
 
 [[chapters.files]]
 name = "incidente-duas-verdades.log"
@@ -110,9 +140,19 @@ lang = "java"
 command = "java ParallelRun.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "execucao_paralela.py"
+command = "python3 execucao_paralela.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "execucao-paralela.ts"
 command = "node execucao-paralela.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "execucao_paralela.go"
+command = "go run execucao_paralela.go"
 
 [[chapters.files]]
 name = "incidente-p99.log"

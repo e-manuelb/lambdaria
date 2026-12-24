@@ -198,6 +198,53 @@ a tela mostra 5 e lê 3906 KB
 23 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
 ```
 
+```typescript name=avaliacoes.ts
+const kb = 1024, mb = kb * kb;
+const porAval = 200;  // bytes (suposição)
+let doc = 500;        // produto sem avaliações
+let embutido = 0, separado = 0;
+const inteiro = (bytes: number, unidade: number) =>
+  Math.floor(bytes / unidade);
+
+for (let n = 1; n <= 20_000; n++) {
+  doc += porAval;
+  embutido += doc;       // regrava tudo
+  separado += porAval;   // 1 doc novo
+  if (n === 1_000 || n === 20_000) {
+    console.log(`${n} avaliações:`);
+    console.log(`  documento: ${inteiro(doc, kb)} KB`);
+    console.log(
+      `  embutido gravou ${inteiro(embutido, mb)} MB`);
+    console.log(
+      `  separado gravou ${inteiro(separado, kb)} KB`);
+  }
+}
+const teto = 16 * mb; // 16 MiB por documento
+console.log(
+  `teto: ${inteiro(teto - 500, porAval)} avaliações`);
+console.log(
+  `a tela mostra 5 e lê ${inteiro(doc, kb)} KB`);
+```
+
+```output
+1000 avaliações:
+  documento: 195 KB
+  embutido gravou 95 MB
+  separado gravou 195 KB
+20000 avaliações:
+  documento: 3906 KB
+  embutido gravou 38158 MB
+  separado gravou 3906 KB
+teto: 83883 avaliações
+a tela mostra 5 e lê 3906 KB
+```
+
+```notes
+10 = "Cada `$push` regrava o documento inteiro: o custo de uma avaliação nova cresce com o tamanho do produto."
+21 = "16 MiB é o limite do BSON (Binary JSON, JSON Binário), o formato do documento. A lentidão chega muito antes."
+25 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
+```
+
 # Um documento, uma operação
 
 - Uma operação num documento só é atômica: $push e $inc na mesma updateOne vão juntos, sem transação.
@@ -353,6 +400,55 @@ push+inc no banco: 5 itens, R$ 207.30
 20 = "Garantido por documento, sem lock."
 ```
 
+```typescript name=item-perdido.ts
+type Pedido = { itens: string[]; total: number };
+
+const com = (p: Pedido, item: string, v: number): Pedido =>
+  ({ itens: [...p.itens, item], total: p.total + v });
+
+const novo = (): Pedido => ({
+  itens: ["CAF-500 x2", "FIL-103", "CAN-01"],
+  total: 11730,
+});
+
+let banco = novo(); // o documento 981
+
+// updateOne com $push e $inc: o servidor
+// aplica a mudança na versão atual
+function pushInc(item: string, v: number) {
+  banco = com(banco, item, v);
+}
+
+function mostrar(s: string, p: Pedido) {
+  const centavos = String(p.total % 100).padStart(2, "0");
+  console.log(`${s}: ${p.itens.length} itens, R$ `
+    + `${Math.floor(p.total / 100)},${centavos}`);
+}
+
+const caneca = 4500; // centavos
+// dois cliques em "Adicionar caneca"
+const r1 = banco; // findById do 1º clique
+const r2 = banco; // findById do 2º clique
+banco = com(r1, "CAN-01", caneca); // save
+banco = com(r2, "CAN-01", caneca); // save
+mostrar("save inteiro", banco);
+
+banco = novo();
+pushInc("CAN-01", caneca);
+pushInc("CAN-01", caneca);
+mostrar("push+inc no banco", banco);
+```
+
+```output
+save inteiro: 4 itens, R$ 162,30
+push+inc no banco: 5 itens, R$ 207,30
+```
+
+```notes
+30 = "A armadilha de novo: o 2º save grava cópia velha."
+16 = "Por documento, sem lock seu."
+```
+
 ## incidente-indice.log
 
 {{quiz:c3-incident-1}}
@@ -502,6 +598,62 @@ cenario(majority=True)
 25 = "O MongoDB guarda o desfeito num arquivo .bson separado. Ninguém avisa o cliente."
 ```
 
+```typescript name=write-concern-replica-set.ts
+type No = { nome: string; oplog: string[] };
+
+const no = (nome: string): No =>
+  ({ nome, oplog: ["980"] });
+const mostra = (...ns: No[]) =>
+  "[" + ns.map(n => `${n.nome}[${n.oplog.join(", ")}]`)
+    .join(", ") + "]";
+
+function cenario(majority: boolean) {
+  console.log(majority ? "== w: majority" : "== w: 1");
+  const a = no("A"), b = no("B"), c = no("C");
+  a.oplog.push("990"); // grava no primário
+  if (majority) b.oplog.push("990");
+  console.log(`1. OK ao cliente: ${mostra(a, b, c)}`);
+  // 2. A cai antes de replicar mais
+  // 3. eleição entre B e C
+  const eleito =
+    b.oplog.length >= c.oplog.length ? b : c;
+  console.log(`3. eleito: ${eleito.nome}`
+    + `[${eleito.oplog.join(", ")}]`);
+  // 4. o pedido 991 entra no novo primário
+  eleito.oplog.push("991");
+  // 5. A volta e compara com o primário
+  const desfeito = a.oplog.filter(
+    id => !eleito.oplog.includes(id));
+  console.log("5. rollback em A: "
+    + (desfeito.length === 0
+      ? "nada" : `[${desfeito.join(", ")}]`));
+  console.log("6. pedido 990 existe? "
+    + eleito.oplog.includes("990"));
+}
+
+cenario(false);
+cenario(true);
+```
+
+```output
+== w: 1
+1. OK ao cliente: [A[980, 990], B[980], C[980]]
+3. eleito: B[980]
+5. rollback em A: [990]
+6. pedido 990 existe? false
+== w: majority
+1. OK ao cliente: [A[980, 990], B[980, 990], C[980]]
+3. eleito: B[980, 990]
+5. rollback em A: nada
+6. pedido 990 existe? true
+```
+
+```notes
+13 = "Majority: o OK espera o B."
+18 = "Os nós recusam voto a quem está atrás."
+26 = "O desfeito vai para um arquivo .bson."
+```
+
 ```panel
 kind = "flow"
 title = "Com w: 1"
@@ -638,6 +790,44 @@ for n in (500, 50_000, 150_000):
 ```notes
 9 = "O DELETE não remove a linha: grava um marcador. Só a compaction o descarta."
 16 = "Padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
+```
+
+```typescript name=fila.ts
+const MORTO = "tombstone";
+
+// n jobs inseridos, processados e apagados;
+// 1 job novo espera na cabeça da fila
+function ler(n: number) {
+  const particao = new Map<number, string>();
+  for (let id = 0; id < n; id++) {
+    particao.set(id, "job"); // INSERT
+    particao.set(id, MORTO); // DELETE
+  }
+  particao.set(n, "job");
+  let mortos = 0;
+  for (const v of particao.values()) {
+    if (v !== MORTO) break;
+    if (++mortos > 100_000) {
+      console.log(`${n}: ERROR consulta abortada`);
+      return;
+    }
+  }
+  console.log(`${n}: ${mortos > 1_000 ? "WARN " : "ok "}`
+    + `1 vivo, ${mortos} tombstones`);
+}
+
+for (const n of [500, 50_000, 150_000]) ler(n);
+```
+
+```output
+500: ok 1 vivo, 500 tombstones
+50000: WARN 1 vivo, 50000 tombstones
+150000: ERROR consulta abortada
+```
+
+```notes
+9 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
+15 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
 ```
 
 ## incidente-zumbi.log

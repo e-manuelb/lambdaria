@@ -2858,6 +2858,121 @@ fn ruby_printed_syntax_error_text_is_still_linted() {
     assert!(actual.contains("Layout/SpaceAroundOperators"), "{actual}");
 }
 
+/// Every way RuboCop accepts to switch all cops off, each in a file whose
+/// output is right: the example fails anyway.
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_example_that_disables_every_cop_fails() {
+    let directives = [
+        "# rubocop:disable all",
+        "# rubocop:todo all",
+        "#rubocop : disable all",
+        "#  rubocop  :  disable\tall",
+        "# rubocop:disable all -- generated file",
+        "# rubocop:disable all # kept short",
+        "# rubocop:disable all, Style/GlobalVars",
+        "# rubocop:disable Style/GlobalVars, all",
+        "# rubocop:disable allthings",
+        "# rubocop:disable-next all",
+        "# rubocop:todo-next all",
+        "=begin\n# rubocop:disable all\n=end",
+    ];
+    let mut examples: Vec<Example> = directives
+        .iter()
+        .map(|directive| {
+            let code = format!("{directive}\nputs 1\n");
+            ruby_example_with("threads.rb", &code, "1")
+        })
+        .collect();
+    examples.push(ruby_example_with(
+        "threads.rb",
+        "puts 1 # rubocop:disable all\n",
+        "1",
+    ));
+    // Neither an island without lint nor lint mode is a way around it.
+    examples.push(ruby_example_with(
+        "hello.rb",
+        "# rubocop:disable all\nputs 1\n",
+        "1",
+    ));
+    let mut linted = ruby_example("unused.rb");
+    linted.code = format!("# rubocop:disable all\n{}", linted.code);
+    linted.expected = "1 file inspected, no offenses detected".to_string();
+    examples.push(linted);
+
+    let verdicts = run_ruby(&examples, "ruby-disable-all");
+    for (example, verdict) in examples.iter().zip(verdicts) {
+        let Verdict::Mismatch {
+            code,
+            stderr,
+            actual,
+            ..
+        } = verdict
+        else {
+            panic!("{:?} passed: {verdict:?}", example.code);
+        };
+        assert_eq!(code, Some(1), "{:?}", example.code);
+        assert!(stderr.contains("every cop"), "{stderr}");
+        assert!(actual.contains(&example.file_name), "{actual}");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_naming_the_cops_to_disable_is_allowed() {
+    let examples = [
+        ruby_example_with(
+            "threads.rb",
+            "$total = 2 # rubocop:disable Style/GlobalVars\nputs 2\n",
+            "2",
+        ),
+        ruby_example_with(
+            "threads.rb",
+            "# rubocop:disable Style/GlobalVars, Style/Semicolon\n\
+             $total = 2; puts $total\n\
+             puts $total\n\
+             # rubocop:enable Style/GlobalVars, Style/Semicolon\n",
+            "2\n2",
+        ),
+        // Text in a string is not a comment, so it is not a directive.
+        ruby_example_with(
+            "threads.rb",
+            "puts \"# rubocop:disable all\"\n",
+            "# rubocop:disable all",
+        ),
+        // RuboCop ignores a directive that is itself commented out.
+        ruby_example_with("threads.rb", "# # rubocop:disable all\nputs 1\n", "1"),
+    ];
+    assert_eq!(
+        run_ruby(&examples, "ruby-disable-some"),
+        vec![Verdict::Match; examples.len()]
+    );
+}
+
+/// A file a check rejects reports the exit code of that check, not a signal.
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_rejected_check_reports_its_exit_code() {
+    let examples = [
+        ruby_example_with("hello.rb", "def a\n", "1"),
+        ruby_example_with("threads.rb", "total = 1\nputs 2\n", "2"),
+    ];
+    for verdict in run_ruby(&examples, "ruby-check-exit-code") {
+        let Verdict::Mismatch {
+            code,
+            expected_exit,
+            ..
+        } = verdict
+        else {
+            panic!("expected a mismatch, got {verdict:?}");
+        };
+        assert_eq!(
+            expected_exit.against(code),
+            "the output differs (exit code 1)"
+        );
+    }
+}
+
 /// A plain run prints `printed` while the lesson records `recorded`: the
 /// difference must show.
 fn ruby_compares_as_printed(printed: &str, recorded: &str, name: &str) {

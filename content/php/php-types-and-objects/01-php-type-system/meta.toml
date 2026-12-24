@@ -1,0 +1,123 @@
+id = "php-type-system"
+order = 1
+techniques = ["php-caller-decides-strictness", "php-union-over-mixed", "php-never-for-always-throws"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#d9a577"
+hair = "#2d1f16"
+shirt = "#3f5f8a"
+pants = "#2f2f3a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-functions-and-closures"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "coercive.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "strict.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-price.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "trap_export.php"
+role = "trap"
+lang = "php"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "union.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "both.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "never.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "fluent.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-stock.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "note.php"
+role = "example"
+lang = "php"
+command = "php -l note.php"
+
+[[chapters.files]]
+name = "discard.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-coupon.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "runtime.php"
+role = "example"
+lang = "php"

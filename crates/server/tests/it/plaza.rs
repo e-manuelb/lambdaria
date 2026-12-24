@@ -23,10 +23,9 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+use crate::support::chat::{FRAME_WAIT, hold_the_clock, real_pause, within_virtual};
 
-/// How long a test waits for a message that must come.
-const WAIT: Duration = Duration::from_secs(2);
+type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 fn pos(x: u16, y: u16) -> TilePos {
     TilePos { x, y }
@@ -104,10 +103,10 @@ async fn join_at(addr: SocketAddr, path: &str) -> Guest {
 }
 
 /// The next message for a current client, skipping frames written for
-/// older clients (the reload notice for M0 tabs). Fails after `WAIT`.
+/// older clients (the reload notice for M0 tabs). Fails after `FRAME_WAIT`.
 async fn next_msg(client: &mut Client) -> ServerMsg {
     loop {
-        let frame = tokio::time::timeout(WAIT, client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
             .await
             .expect("a message within the wait");
         match frame {
@@ -400,16 +399,19 @@ async fn rate_limit_drops_then_closes() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn leave_is_broadcast() {
+    let clock = hold_the_clock();
     let addr = spawn_server(Settings::default()).await;
     let mut a = join(addr).await;
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
     b.client.close(None).await.unwrap();
-    // `next_msg` fails after 2 s, the limit the plan sets.
-    assert_eq!(next_msg(&mut a.client).await, ServerMsg::Left { id: b.id });
+    // 2 s is the limit the plan sets, counted on Tokio's clock.
+    let left = within_virtual(Duration::from_secs(2), next_msg(&mut a.client)).await;
+    assert_eq!(left, ServerMsg::Left { id: b.id });
+    drop(clock);
 }
 
 #[tokio::test]
@@ -560,6 +562,11 @@ async fn slow_client_is_dropped_not_blocking() {
                     "walk {walks} came only after a timer fired: the room blocked"
                 );
                 walks += 1;
+                // A sign of life for `hold_the_clock`: a busy machine can
+                // need minutes for all the walks, but not for one. The
+                // result is ignored: if the hold had given up, the assert
+                // above would report it.
+                let _ = clock.send(());
             }
             ServerMsg::Left { id } if id == slow.id => break,
             other => panic!("unexpected {other:?}"),
@@ -570,8 +577,12 @@ async fn slow_client_is_dropped_not_blocking() {
     drop(clock);
 }
 
-#[tokio::test]
+// The clock is paused and held, so it moves only by the `advance` below:
+// the 2 s for `b` to leave is time the server's timers see, not the time a
+// busy machine needs.
+#[tokio::test(start_paused = true)]
 async fn idle_connection_is_closed() {
+    let clock = hold_the_clock();
     let settings = Settings {
         idle_timeout: Duration::from_millis(200),
         // `a` walks faster than the real limit; a dropped move would leave
@@ -587,7 +598,7 @@ async fn idle_connection_is_closed() {
     // `b` reads but says nothing. `a` keeps walking, so `b` keeps getting
     // room messages: those must not count as `b` being active.
     let ends = [pos(27, 21), pos(13, 21)];
-    let started = Instant::now();
+    let started = tokio::time::Instant::now();
     let mut walks = 0;
     loop {
         assert!(started.elapsed() < Duration::from_secs(2), "b never left");
@@ -601,7 +612,12 @@ async fn idle_connection_is_closed() {
         match next_msg(&mut a.client).await {
             ServerMsg::Walk { .. } => {
                 walks += 1;
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                // Once `b` is due, give its `Left` real time to arrive
+                // before the clock moves on.
+                if started.elapsed() >= Duration::from_millis(200) {
+                    real_pause(Duration::from_secs(1)).await;
+                }
+                tokio::time::advance(Duration::from_millis(50)).await;
             }
             ServerMsg::Left { id } => {
                 assert_eq!(id, b.id);
@@ -612,7 +628,7 @@ async fn idle_connection_is_closed() {
     }
     // `b` saw `a`'s walks, then the server closed it with 1001 (going away).
     loop {
-        match tokio::time::timeout(WAIT, b.client.next()).await {
+        match tokio::time::timeout(FRAME_WAIT, b.client.next()).await {
             Ok(Some(Ok(Message::Text(_)))) => continue,
             Ok(Some(Ok(Message::Close(Some(frame))))) => {
                 assert_eq!(frame.code, CloseCode::Away);
@@ -621,6 +637,7 @@ async fn idle_connection_is_closed() {
             other => panic!("expected b's close frame, got {other:?}"),
         }
     }
+    drop(clock);
 }
 
 /// Whether two tiles are side by side (or the same tile).
@@ -669,25 +686,6 @@ async fn reroute_mid_walk_starts_from_current_tile() {
         "not from the old destination"
     );
     assert_eq!(second.last(), Some(&pos(19, 26)));
-}
-
-/// Keeps Tokio's paused clock from moving on its own until the returned
-/// sender is dropped, so only `tokio::time::advance` moves it.
-///
-/// A paused clock normally jumps to the next timer whenever every task is
-/// waiting, including while one waits for bytes on a socket; a test with
-/// real connections would then skip ahead by whatever timer is next (the
-/// 2 s of `next_msg`, a connection's idle timeout). A blocking task holds
-/// that off for as long as it runs (see `tokio::time::pause`). It also
-/// gives up after 10 real seconds, so a message that never comes still
-/// fails the test by `next_msg`'s timeout instead of hanging it.
-fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    tokio::task::spawn_blocking(move || {
-        // Returns as soon as `release` is dropped, or after 10 s.
-        let _ = held.recv_timeout(Duration::from_secs(10));
-    });
-    release
 }
 
 // Book ch. 17 (async and Tokio): `start_paused` starts the test with

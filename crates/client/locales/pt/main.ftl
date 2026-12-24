@@ -283,22 +283,19 @@ dev-login = Entrar com login de teste
 # catalog of tracks, islands, masters and bosses, and the master dialogue.
 # Boss, island, master, NPC and chapter names come from the content.
 hud-lessons = Lições
-catalog-title = Lições
+catalog-title = Trilha { $track }
 catalog-tracks = Trilhas
 catalog-your-track = Sua trilha
 catalog-guest-note = Como convidado, você joga a primeira ilha de cada trilha. Seu progresso fica neste navegador e passa para a conta quando você entrar.
-island-number = Ilha { $n }
 island-open = Aberta
 island-locked = Bloqueada
-island-cleared = Concluída
+island-cleared = feita
 island-locked-by-boss = Derrote o chefe { $boss } para abrir.
 island-locked-by-bosses = Derrote os { $count } chefes de { $island } para abrir.
 island-guest-sign-in = Entre para jogar esta ilha.
-catalog-masters = Mestres
-catalog-bosses = Chefes
 master-with = com { $npc }
 master-progress = { $done } de { $total } capítulos
-master-done = Concluído
+master-done = vencido
 master-review-due = Revisão pendente
 master-extra-available = Extra disponível
 master-extra-done = Extra feito
@@ -312,6 +309,25 @@ boss-missing-masters =
        *[other] Faltam { $count } mestres
     }
 boss-missing-boss = Antes, vença o chefe { $boss }
+# The catalog as islands and cards (M4.6 Task 11). `catalog-title` is not used
+# for the core, which has a name of its own.
+catalog-tab-core = Núcleo
+catalog-count = { $a } de { $b } ilhas
+catalog-now =
+    { $n ->
+        [one] Ilha atual: { $name }. Vença o mestre que falta para enfrentar o chefe.
+       *[other] Ilha atual: { $name }. Vença os { $n } mestres que faltam para enfrentar o chefe.
+    }
+catalog-now-boss = Ilha atual: { $name }. Você já pode enfrentar o chefe.
+catalog-now-island = Ilha atual: { $name }.
+catalog-now-done = Você terminou todas as ilhas desta trilha.
+catalog-islands = Ilhas
+catalog-change-island = Trocar de ilha
+catalog-empty = Ainda não há lições aqui.
+catalog-boss = Chefe: { $name }
+island-current = atual
+master-continue = Continuar lição
+master-open = Abrir lição
 dialogue-next = Próximo
 dialogue-chapters =
     { $count ->

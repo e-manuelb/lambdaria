@@ -29,6 +29,11 @@ lang = "java"
 command = "java Pseudonimo.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "pseudonimo.py"
+command = "python3 pseudonimo.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "pseudonimo.go"
 command = "go run pseudonimo.go"
@@ -57,6 +62,11 @@ name = "Retencao.java"
 role = "example"
 lang = "java"
 command = "java Retencao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "retencao.py"
+command = "python3 retencao.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -95,6 +105,11 @@ lang = "java"
 command = "java ApagamentoComChave.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "apagamento_com_chave.py"
+command = "python3 apagamento_com_chave.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "apagamento_com_chave.go"
 command = "go run apagamento_com_chave.go"
@@ -123,6 +138,11 @@ name = "Prazo.java"
 role = "example"
 lang = "java"
 command = "java Prazo.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "prazo.py"
+command = "python3 prazo.py"
 
 [[chapters.files.variants]]
 track = "go"

@@ -128,6 +128,52 @@ hmac: usr_aa94d3de92 (same token)
 41 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
+```python name=pseudonym.py
+import hmac
+from hashlib import sha256
+
+
+def digest(email: str) -> str:
+    return sha256(email.encode()).hexdigest()[:10]
+
+
+# same email, same token; without the secret,
+# you can't get back to the email. Still personal.
+def pseudonym(email: str, secret: str) -> str:
+    mac = hmac.new(secret.encode(),
+                   email.lower().encode(), sha256)
+    return "usr_" + mac.hexdigest()[:10]
+
+
+known = ["bia@example.com", "ana@example.com",
+         "caio@example.com"]
+vault = "secret-in-vault"
+
+h = digest("ana@example.com")
+for e in known:
+    if digest(e) == h:
+        print("sha256: re-identified", e)
+
+t = pseudonym("ana@example.com", vault)
+found = next((e for e in known
+              if pseudonym(e, "guess") == t), "none")
+print("hmac without secret:", found)
+same = t == pseudonym("ANA@example.com", vault)
+print("hmac:", t + (" (same token)" if same else ""))
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+6 = "Without a secret, anyone with a list of emails recomputes each hash and finds the person."
+12 = "HMAC reduces the risk, it doesn't take you out of the GDPR: the data controller has the secret and links the token to the data subject."
+30 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
 ```go name=pseudonym.go
 package main
 
@@ -337,6 +383,67 @@ order 2 stays: R$ 55, anon-42@invalid
 ```notes
 28 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
 38 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
+```
+
+```python name=retention.py
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+
+
+@dataclass(frozen=True)
+class Order:
+    id: int
+    customer_id: int
+    amount: int
+    address: str | None
+    phone: str | None
+    delivery: date
+
+
+@dataclass(frozen=True)
+class Customer:
+    id: int
+    email: str
+    last_access: date
+
+
+today = date(2026, 11, 12)
+orders = [
+    Order(1, 41, 80, "A Street, 10", "1199-0001",
+          date(2026, 11, 1)),
+    Order(2, 42, 55, "B Street, 20", "1199-0002",
+          date(2024, 3, 9)),
+]
+customers = [
+    Customer(41, "ana@example.com", date(2026, 10, 1)),
+    Customer(42, "bia@example.com", date(2024, 3, 9)),
+]
+
+addresses = accounts = 0
+for i, o in enumerate(orders):
+    if o.address and o.delivery < today - timedelta(days=90):
+        orders[i] = replace(o, address=None, phone=None)
+        addresses += 1
+# a Feb 29 "today" would need its own rule here
+limit = today.replace(year=today.year - 2)
+for i, c in enumerate(customers):
+    if c.last_access < limit:
+        customers[i] = replace(c, email=f"anon-{c.id}@invalid")
+        accounts += 1
+
+print(f"retention: {addresses} address, {accounts} account")
+print(f"order 2 stays: R$ {orders[1].amount}, "
+      f"{customers[1].email}")
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+36 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
+43 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
 ```
 
 ```go name=retention.go
@@ -617,6 +724,64 @@ bytes in backup: 41
 61 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
+```python name=key_erasure.py
+import hmac
+import secrets
+from hashlib import sha256, shake_256
+
+# one key per data subject; in production, in the KMS,
+# away from the database and the backups
+keys: dict[str, bytes] = {}
+
+
+# toy cipher, since the standard library has no AES
+def xor(key: bytes, nonce: bytes, data: bytes) -> bytes:
+    stream = shake_256(key + nonce).digest(len(data))
+    return bytes(a ^ b for a, b in zip(data, stream))
+
+
+def encrypt(who: str, text: str) -> tuple[bytes, bytes]:
+    key = keys.setdefault(who, secrets.token_bytes(32))
+    nonce = secrets.token_bytes(12)  # fresh each time
+    body = xor(key, nonce, text.encode())
+    tag = hmac.digest(key, nonce + body, sha256)[:16]
+    return nonce, body + tag
+
+
+def decrypt(who: str, box: tuple[bytes, bytes]) -> str:
+    key = keys.get(who)
+    if key is None:
+        return "(unreadable: no key)"
+    nonce, data = box
+    body, tag = data[:-16], data[-16:]
+    expected = hmac.digest(key, nonce + body, sha256)[:16]
+    if not hmac.compare_digest(tag, expected):
+        raise ValueError("data was changed")
+    return xor(key, nonce, body).decode()
+
+
+db = encrypt("customer-42", "Ana Souza, 123.456.789-09")
+backup = tuple(db)
+print("before, backup:", decrypt("customer-42", backup))
+del keys["customer-42"]
+print("after, database:", decrypt("customer-42", db))
+print("after, backup:", decrypt("customer-42", backup))
+print("bytes in backup:", len(backup[1]))
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+7 = "The key stays in the KMS, apart from database and backups."
+11 = "A toy cipher because the standard library has no AES. In real code, use `AESGCM` from the `cryptography` package and never invent a cipher."
+39 = "Only the key goes: the copies become noise."
+```
+
 ```go name=key_erasure.go
 package main
 
@@ -835,6 +1000,51 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 ```notes
 20 = "When possible: if late, you notify with the reasons for the delay."
 35 = "This count decides whether the risk is high and whether the data subjects are notified too."
+```
+
+```python name=deadline.py
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+SATURDAY = 5
+
+
+def business_days(t: datetime, n: int) -> datetime:
+    while n > 0:
+        t += timedelta(days=1)
+        if t.weekday() < SATURDAY:
+            n -= 1
+    return t
+
+
+zone = ZoneInfo("Europe/Lisbon")
+awareness = datetime(2026, 11, 13, 22, 0, tzinfo=zone)
+# 72 real hours: add in UTC, then show in local time
+due = awareness.astimezone(UTC) + timedelta(hours=72)
+local = due.astimezone(zone)
+print("GDPR 72 h:", f"{local:%Y-%m-%dT%H:%M}")
+anpd = business_days(awareness, 3)
+print("ANPD 3 business days:", f"{anpd:%Y-%m-%dT%H:%M}")
+
+# external IP and data subject of each GET in the bucket
+log = ["203.0.113.9 cust-7", "10.0.0.5 cust-7",
+       "203.0.113.9 cust-9", "198.51.100.2 cust-7",
+       "198.51.100.2 cust-12"]
+subjects = sorted({who for ip, who in map(str.split, log)
+                   if not ip.startswith("10.")})
+print("exposed data subjects:", len(subjects),
+      f"[{', '.join(subjects)}]")
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+18 = "Adding in local time is off by 1 h across daylight saving; UTC isn't."
+29 = "This count decides whether the risk is high and whether the data subjects are notified too."
 ```
 
 ```go name=deadline.go

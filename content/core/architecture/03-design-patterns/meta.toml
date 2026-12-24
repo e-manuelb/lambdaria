@@ -32,9 +32,19 @@ lang = "java"
 command = "java Estrategia.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "estrategia.py"
+command = "python3 estrategia.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "estrategia.ts"
 command = "node estrategia.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "estrategia.go"
+command = "go run estrategia.go"
 
 [[chapters]]
 index = 2
@@ -51,9 +61,19 @@ lang = "java"
 command = "java Impostos.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "impostos.py"
+command = "python3 impostos.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "impostos.ts"
 command = "node impostos.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "impostos.go"
+command = "go run impostos.go"
 
 [[chapters]]
 index = 3
@@ -70,9 +90,19 @@ lang = "java"
 command = "java Cobranca.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "cobranca.py"
+command = "python3 cobranca.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "cobranca.ts"
 command = "node cobranca.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cobranca.go"
+command = "go run cobranca.go"
 
 [[chapters.files]]
 name = "incidente-builder.log"
@@ -95,9 +125,19 @@ lang = "java"
 command = "java Embrulho.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "embrulho.py"
+command = "python3 embrulho.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "embrulho.ts"
 command = "node embrulho.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "embrulho.go"
+command = "go run embrulho.go"
 
 [[chapters.files]]
 name = "incidente-email.log"
@@ -120,9 +160,19 @@ lang = "java"
 command = "java Criacao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "criacao.py"
+command = "python3 criacao.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "criacao.ts"
 command = "node criacao.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "criacao.go"
+command = "go run criacao.go"
 
 [[chapters.files]]
 name = "armadilha-familia.java"
@@ -145,9 +195,19 @@ lang = "java"
 command = "java Cadeia.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "cadeia.py"
+command = "python3 cadeia.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "cadeia.ts"
 command = "node cadeia.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cadeia.go"
+command = "go run cadeia.go"
 
 [[chapters.files]]
 name = "FluxoPedido.java"
@@ -156,9 +216,19 @@ lang = "java"
 command = "java FluxoPedido.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fluxo_pedido.py"
+command = "python3 fluxo_pedido.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "fluxo-pedido.ts"
 command = "node fluxo-pedido.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fluxo_pedido.go"
+command = "go run fluxo_pedido.go"
 
 [[chapters.files]]
 name = "incidente-cota.log"
@@ -181,9 +251,19 @@ lang = "java"
 command = "java Regras.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "regras.py"
+command = "python3 regras.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "regras.ts"
 command = "node regras.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "regras.go"
+command = "go run regras.go"
 
 [[chapters.files]]
 name = "TelaInicial.java"
@@ -192,9 +272,19 @@ lang = "java"
 command = "java TelaInicial.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "tela_inicial.py"
+command = "python3 tela_inicial.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "tela-inicial.ts"
 command = "node tela-inicial.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "tela_inicial.go"
+command = "go run tela_inicial.go"
 
 [[chapters.files]]
 name = "armadilha-fachada.java"

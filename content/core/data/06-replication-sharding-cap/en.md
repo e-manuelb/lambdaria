@@ -152,6 +152,53 @@ after lag -> replica: 10 New Street
 31 = "Up to here, whoever reads the replica sees Old Street."
 ```
 
+```typescript name=read-your-writes.ts
+let primary = "5 Old Street";
+let replica = "5 Old Street";
+let primaryPos = 0;
+let replicaPos = 0;
+const wal: string[] = [];
+
+// the COMMIT confirms without waiting for the replica
+function write(address: string): number {
+  primary = address;
+  wal.push(address);
+  return ++primaryPos;
+}
+
+function replicate() {
+  replica = wal.shift()!;
+  replicaPos++;
+}
+
+// read-your-writes: the replica only serves
+// if it already applied my write's position
+function read(myPos: number): string {
+  if (replicaPos >= myPos)
+    return `replica: ${replica}`;
+  return `primary: ${primary}`;
+}
+
+const pos = write("10 New Street");
+console.log(`COMMIT ok, position ${pos}`);
+console.log(`replica only: ${replica}`);
+console.log(`with RYW -> ${read(pos)}`);
+replicate();
+console.log(`after lag -> ${read(pos)}`);
+```
+
+```output
+COMMIT ok, position 1
+replica only: 5 Old Street
+with RYW -> primary: 10 New Street
+after lag -> replica: 10 New Street
+```
+
+```notes
+22 = "In PostgreSQL, this means comparing LSNs (Log Sequence Number): the position in the WAL."
+29 = "Up to here, whoever reads the replica sees 5 Old Street."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -331,6 +378,83 @@ items = [
 ## incidente-total.log
 
 {{quiz:c2-incident-2}}
+
+# Replica in Node: who picks the pool {track=js-ts}
+
+- With pg, each server has its own Pool: the code chooses, for each query, the primary or the replica.
+- AsyncLocalStorage carries a "read only" mark through the async calls of one request, with no extra argument.
+- With default_transaction_read_only on the replica pool, a write that lands there is refused.
+- A long query on the replica may be cancelled by WAL replay: heavy reports go to their own replica.
+
+## ideia.md
+
+```md
+# Two pools, one choice
+- Two **pools**, one per server, each with its own open connections.
+- **AsyncLocalStorage** keeps a value for a chain of async calls: `run(value, fn)` sets it, `getStore()` reads it.
+- The "read only" mark is that value: whoever picks the pool reads it.
+- A read that needs what was just written does not go to the replica.
+```
+
+## routing.ts
+
+```typescript
+import { AsyncLocalStorage } from "node:async_hooks";
+import { DatabaseSync } from "node:sqlite";
+
+// an in-memory SQLite playing each database
+function database(name: string) {
+  const db = new DatabaseSync(":memory:");
+  db.exec("create table source (name text)");
+  db.prepare("insert into source values (?)").run(name);
+  return db;
+}
+
+const primary = database("primary");
+const replica = database("replica");
+const readOnly = new AsyncLocalStorage<boolean>();
+
+// the mark decides which database
+const pick = () =>
+  readOnly.getStore() ? replica : primary;
+
+function whoAnswers() {
+  const sql = "select name from source";
+  return pick().prepare(sql).get()!.name;
+}
+
+console.log("no mark:  ", whoAnswers());
+readOnly.run(true, () =>
+  console.log("read only:", whoAnswers()));
+```
+
+```output
+no mark:   primary
+read only: replica
+```
+
+```notes
+14 = "Each chain of async calls sees its own value: two requests do not mix."
+18 = "With no mark, `getStore()` is undefined."
+```
+
+```panel
+kind = "list"
+title = "On the pools"
+items = [
+  "`new Pool({ options: \"-c default_transaction_read_only=on\" })` on the replica: the database refuses a write by mistake.",
+  "A larger `max` on the replica pool than on the primary: it takes the reads.",
+  "If the WAL carries VACUUM's cleanup of rows a long query is reading, the replica waits `max_standby_streaming_delay` (30 s by default) and cancels it.",
+]
+```
+
+## armadilha.ts
+
+{{quiz:c2-trap-4}}
+
+## incidente-ranking.log
+
+{{quiz:c2-incident-4}}
 
 # Who confirms the COMMIT
 
@@ -633,6 +757,119 @@ sold: ['Ana', 'Bruno'] for 1 unit
 67 = "After reconnecting, the replicas agree, and the damage is done: 2 confirmed sales."
 ```
 
+```typescript name=partitioned-network.ts
+type Side = "A" | "B";
+
+class Replica {
+  stock = 1;
+  version = 0;
+  orders: string[] = [];
+  name: string;
+  side: Side;
+  constructor(name: string, side: Side) {
+    this.name = name;
+    this.side = side;
+  }
+}
+
+class Cluster {
+  n1 = new Replica("n1", "A");
+  n2 = new Replica("n2", "A");
+  n3 = new Replica("n3", "B");
+  nodes = [this.n1, this.n2, this.n3];
+  split = true;
+  clock = 0;
+
+  reach(side: Side) {
+    return this.nodes.filter(
+      n => !this.split || n.side === side);
+  }
+
+  // CP: every write goes through the leader (n1)
+  buyCP(who: string, side: Side): string {
+    if (this.split && this.n1.side !== side)
+      return `${who}: ERROR, no leader`;
+    const votes = this.reach(this.n1.side);
+    if (votes.length < 2)
+      return `${who}: ERROR, no majority`;
+    if (this.n1.stock === 0)
+      return `${who}: refused, out of stock`;
+    this.clock++;
+    for (const n of votes) {
+      n.stock--;
+      n.version = this.clock;
+      n.orders.push(who);
+    }
+    return `${who}: OK, ${votes.length} of 3 replicas`;
+  }
+
+  // AP: the local replica accepts alone
+  buyAP(who: string, side: Side): string {
+    const local = this.reach(side)[0];
+    if (local.stock === 0)
+      return `${who}: refused, out of stock`;
+    const left = local.stock - 1;
+    this.clock++;
+    for (const n of this.reach(side)) {
+      n.stock = left;
+      n.version = this.clock;
+      n.orders.push(who);
+    }
+    return `${who}: OK, only ${local.name}`;
+  }
+
+  // reconnect: last-write-wins on the value,
+  // union of the orders
+  healAP() {
+    this.split = false;
+    const newest = this.nodes.reduce(
+      (a, b) => (b.version > a.version ? b : a));
+    const all = new Set(
+      this.nodes.flatMap(n => n.orders));
+    for (const n of this.nodes) {
+      n.stock = newest.stock;
+      n.version = newest.version;
+      n.orders = [...all];
+    }
+  }
+}
+
+console.log("== CP, partitioned network");
+const cp = new Cluster();
+console.log(cp.buyCP("Ana", "A"));
+console.log(cp.buyCP("Bruno", "B"));
+
+console.log("== AP, partitioned network");
+const ap = new Cluster();
+console.log(ap.buyAP("Ana", "A"));
+console.log(ap.buyAP("Bruno", "B"));
+ap.healAP();
+for (const n of ap.nodes)
+  console.log(
+    `${n.name}: stock=${n.stock} v${n.version}`);
+console.log(
+  `sold: [${ap.n1.orders.join(", ")}] for 1 unit`);
+```
+
+```output
+== CP, partitioned network
+Ana: OK, 2 of 3 replicas
+Bruno: ERROR, no leader
+== AP, partitioned network
+Ana: OK, only n1
+Bruno: OK, only n3
+n1: stock=0 v2
+n2: stock=0 v2
+n3: stock=0 v2
+sold: [Ana, Bruno] for 1 unit
+```
+
+```notes
+33 = "Majority: 2 of 3. Alone, n3 would never have it."
+65 = "Last-write-wins picks a number; it does not know the stock rule."
+91 = "The replicas agree, and the damage is done: 2 confirmed sales."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -826,6 +1063,84 @@ hash % N (3 -> 4): 75143 changed (75.1%)
 ```notes
 16 = "Clockwise: the first point greater than or equal to the hash."
 47 = "Only keys with h % 3 == h % 4 stay: ~1 in 4."
+```
+
+```typescript name=hash-ring.ts
+import { createHash } from "node:crypto";
+
+// first 8 bytes of the MD5, as an unsigned integer
+function hash(s: string): bigint {
+  return createHash("md5").update(s).digest()
+    .readBigUInt64BE(0);
+}
+
+class HashRing {
+  // points sorted by hash
+  ring: [bigint, string][] = [];
+  virtual: number;
+  constructor(virtual: number) {
+    this.virtual = virtual;
+  }
+
+  add(node: string) {
+    for (let i = 0; i < this.virtual; i++)
+      this.ring.push([hash(`${node}#${i}`), node]);
+    this.ring.sort(([a], [b]) => (a < b ? -1 : 1));
+  }
+
+  nodeOf(key: string): string {
+    const h = hash(key);
+    let lo = 0, hi = this.ring.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.ring[mid][0] < h) lo = mid + 1;
+      else hi = mid;
+    }
+    return this.ring[lo % this.ring.length][1];
+  }
+}
+
+// realistic keys: base62 of a counter
+const A = "0123456789abcdefghij"
+  + "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function code(n: number): string {
+  let out = "";
+  for (n += 1_000_000; n > 0; n = Math.floor(n / 62))
+    out = A[n % 62] + out;
+  return out;
+}
+
+const keys = Array.from(
+  { length: 100_000 }, (_, i) => code(i));
+const r = new HashRing(200);
+for (const n of ["shard-a", "shard-b", "shard-c"])
+  r.add(n);
+const before = keys.map(k => r.nodeOf(k));
+
+r.add("shard-d");
+const moved = keys.filter(
+  (k, i) => r.nodeOf(k) !== before[i]).length;
+const pct = (n: number) =>
+  (100 * n / keys.length).toFixed(1);
+console.log(
+  `ring (3 -> 4): ${moved} changed (${pct(moved)}%)`);
+
+const mod = keys.filter(
+  k => hash(k) % 3n !== hash(k) % 4n).length;
+console.log(
+  `hash % N (3 -> 4): ${mod} changed (${pct(mod)}%)`);
+```
+
+```output
+ring (3 -> 4): 21982 changed (22.0%)
+hash % N (3 -> 4): 75143 changed (75.1%)
+```
+
+```notes
+19 = "Each node takes several points: the load evens out."
+28 = "Binary search for the first point with a hash at or after h, clockwise."
+5 = "MD5 here only spreads, it is not security."
+61 = "Only those with h % 3 == h % 4 stay: about 1 in 4."
 ```
 
 # Going deeper: what the interviewer digs into

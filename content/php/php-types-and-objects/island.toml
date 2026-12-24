@@ -1,4 +1,4 @@
 id = "php-types-and-objects"
 order = 2
 atlas_regions = []
-bosses = []
+bosses = ["php-dangling-reference"]

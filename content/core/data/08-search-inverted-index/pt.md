@@ -193,6 +193,72 @@ coado: LIKE lê 7 docs; o índice, 2 postings
 24 = "Cada lista é lida uma vez: O(n + m)."
 ```
 
+```typescript name=indice-invertido.ts
+const STOP = new Set(["de", "da", "do", "e", "em",
+  "para", "com", "o", "a"]);
+// termo -> ids dos documentos, em ordem
+const indice = new Map<string, number[]>();
+
+// analyzer mínimo: só minúsculas (cap. 2)
+const analisar = (txt: string) =>
+  txt.toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(t => t && !STOP.has(t));
+
+function indexar(id: number, texto: string) {
+  for (const t of new Set(analisar(texto))) {
+    const lista = indice.get(t) ?? [];
+    lista.push(id);
+    indice.set(t, lista);
+  }
+}
+
+function intersecao(a: number[], b: number[]) {
+  const out: number[] = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) {
+    const da = a[i], db = b[j];
+    if (da === db) { out.push(da); i++; j++; }
+    else if (da < db) i++;
+    else j++;
+  }
+  return out;
+}
+
+const docs = [
+  "Café torrado em grãos 1kg",
+  "Cafeteira elétrica para café coado",
+  "Café solúvel tradicional",
+  "Filtro de papel para café coado",
+  "Chá verde orgânico",
+  "Caneca térmica para café e chá",
+  "Café café café: kit degustação"
+    + " com três cafés especiais",
+];
+docs.forEach((d, i) => indexar(i + 1, d));
+const cafe = indice.get("café")!;
+const coado = indice.get("coado")!;
+const lista = (ids: number[]) => `[${ids.join(", ")}]`;
+console.log(`café → ${lista(cafe)}`);
+console.log(`coado → ${lista(coado)}`);
+console.log(
+  `café AND coado → ${lista(intersecao(cafe, coado))}`);
+console.log(`coado: LIKE lê ${docs.length} docs; `
+  + `o índice, ${coado.length} postings`);
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE lê 7 docs; o índice, 2 postings
+```
+
+```notes
+15 = "Os ids chegam em ordem crescente: acrescentar no fim mantém a lista ordenada."
+26 = "Avança quem está atrás: cada lista é lida uma vez, O(n + m)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c1-incident-1}}
@@ -317,6 +383,42 @@ cafeteira → ['cafeteira'] não casa
 ```notes
 7 = "NFD (Normalization Form Decomposed, forma decomposta) separa \"é\" em \"e\" + acento."
 9 = "`combining` é diferente de zero nas marcas: tira só o acento que ficou solto."
+18 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
+```
+
+```typescript name=analisador.ts
+const STOP = new Set(["de", "para"]);
+
+const analisar = (txt: string) =>
+  txt
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(t => t && !STOP.has(t));
+
+const q = analisar("Café")[0];
+console.log(`Café → ${q}`);
+for (const txt of [
+  "Filtro de Papel para CAFÉ",
+  "cafés", "cafeteira",
+]) {
+  const t = analisar(txt);
+  const casa = t.includes(q) ? "casa" : "não casa";
+  console.log(`${txt} → [${t.join(", ")}] ${casa}`);
+}
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro, papel, cafe] casa
+cafés → [cafes] não casa
+cafeteira → [cafeteira] não casa
+```
+
+```notes
+5 = "NFD (Normalization Form Decomposed, Forma de Normalização Decomposta) separa \"é\" em \"e\" + acento."
+6 = "Remove só as marcas: o acento que ficou solto."
 18 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
 ```
 
@@ -465,6 +567,49 @@ doc 3 tf=3 dl=6 bm25=0.287
 31 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
 ```
 
+```typescript name=busca.ts
+const STOP = new Set(["de", "com"]);
+
+// o MESMO analyzer indexa e consulta
+const analisar = (txt: string) =>
+  txt
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(t => t && !STOP.has(t));
+
+const docs = ["Café coado", "Chá verde",
+  "Café café café: kit com três cafés"];
+const q = analisar("CAFÉ")[0];
+console.log(`"CAFÉ" vira ${q}`);
+const ts = docs.map(analisar);
+const N = docs.length;
+const n = ts.filter(t => t.includes(q)).length;
+const avg = ts.reduce((s, t) => s + t.length, 0) / N;
+const k1 = 1.2, b = 0.75;
+const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
+ts.forEach((t, i) => {
+  const f = t.filter(termo => termo === q).length;
+  const s = idf * f / (f + k1
+    * (1 - b + b * t.length / avg));
+  console.log(`doc ${i + 1} tf=${f} dl=${t.length} `
+    + `bm25=${s.toFixed(3)}`);
+});
+```
+
+```output
+"CAFÉ" vira cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+21 = "Termo em quase todo documento tem idf perto de zero: não separa ninguém."
+25 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
+```
+
 ## incidente-ranking.txt
 
 {{quiz:c3-incident-1}}
@@ -583,6 +728,40 @@ réplicas: não entram na conta
 ```notes
 4 = "O Elasticsearch usa murmur3; o `hash()` do Python muda a cada execução."
 13 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
+```
+
+```typescript name=roteamento.ts
+import { crc32 } from "node:zlib";
+
+// shard = hash(_id) % primários
+const shard = (id: string, primarios: number) =>
+  crc32(id) % primarios;
+
+const n = 1000;
+let para5 = 0, fora6 = 0;
+for (let i = 1; i <= n; i++) {
+  const id = `pedido-${i}`;
+  const s3 = shard(id, 3);
+  if (shard(id, 5) !== s3) para5++;
+  const s6 = shard(id, 6);
+  if (s6 !== s3 && s6 !== s3 + 3) fora6++;
+}
+console.log(`3 → 5 primários: ${para5} `
+  + `de ${n} mudam de shard`);
+console.log(`3 → 6 primários: ${fora6} `
+  + "fora de s ou s + 3");
+console.log("réplicas: não entram na conta");
+```
+
+```output
+3 → 5 primários: 799 de 1000 mudam de shard
+3 → 6 primários: 0 fora de s ou s + 3
+réplicas: não entram na conta
+```
+
+```notes
+5 = "O Elasticsearch usa murmur3 sobre o `_routing` (por padrão, o `_id`)."
+14 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
 ```
 
 ## incidente-teste.log

@@ -1,0 +1,117 @@
+id = "c-strings-and-buffers"
+order = 2
+techniques = ["c-snprintf-and-check-truncation", "c-never-a-user-string-as-format", "c-memmove-for-overlapping-regions"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#6b3f1d"
+shirt = "#8c3f5d"
+pants = "#2f4156"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+prerequisites = ["c-pointers-and-arrays"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "medida.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-pointers-and-arrays"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apertado.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "sem_fim.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_usuario.c"
+role = "trap"
+lang = "c"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_cabecalho.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-pointers-and-arrays"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotulo.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_limpeza.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-pointers-and-arrays"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "deslocar.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "aviso_formato.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app aviso_formato.c"
+
+[[chapters.files]]
+name = "incidente_apelido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-pointers-and-arrays"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "letras.c"
+role = "example"
+lang = "c"

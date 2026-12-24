@@ -26,9 +26,19 @@ lang = "java"
 command = "java Separar.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "separar.py"
+command = "python3 separar.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "separar.ts"
 command = "node separar.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "separar.go"
+command = "go run separar.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -51,9 +61,19 @@ lang = "java"
 command = "java Agregador.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "agregador.py"
+command = "python3 agregador.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "agregador.ts"
 command = "node agregador.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agregador.go"
+command = "go run agregador.go"
 
 [[chapters.files]]
 name = "incidente-replicas.log"
@@ -76,9 +96,19 @@ lang = "java"
 command = "java Fronteira.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "fronteira.py"
+command = "python3 fronteira.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "fronteira.ts"
 command = "node fronteira.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fronteira.go"
+command = "go run fronteira.go"
 
 [[chapters]]
 index = 4
@@ -96,9 +126,19 @@ lang = "java"
 command = "java RequestReply.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "pedido_resposta.py"
+command = "python3 pedido_resposta.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "pedido-resposta.ts"
 command = "node pedido-resposta.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pedido_resposta.go"
+command = "go run pedido_resposta.go"
 
 [[chapters.files]]
 name = "incidente-reply.log"

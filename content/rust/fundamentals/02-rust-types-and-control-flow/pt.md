@@ -36,7 +36,7 @@ desc = "`if`, um bloco e o `loop` dão um valor. Ligue o resultado com `let` em 
 - `usize` é o tamanho de um endereço. Tamanhos, índices e contagens usam esse tipo.
 - `x as u8` converte sem perguntar. Um cast para um inteiro menor guarda só os bits mais baixos.
 - Um cast de float para inteiro descarta as casas decimais, e um cast de `char` para número dá o código dele.
-- Veja no Lambdaria: `gap` e `twice_to_diagonal`, em `crates/shared/src/path.rs`, convertem as coordenadas das casas antes de fazer conta com elas. Veja o Rust Book, cap. 3.
+- Veja no Lambdaria: `octile`, em `crates/shared/src/path.rs`, converte as diferenças de coordenadas das casas para `usize` antes de fazer conta com elas. Veja o Rust Book, cap. 3.
 ```
 
 ```notes

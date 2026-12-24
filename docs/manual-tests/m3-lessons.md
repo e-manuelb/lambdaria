@@ -164,7 +164,8 @@ The review clock is shortened for QA with `LAMBDARIA_REVIEW_DAY_SECS`
 3, 7, 30 and 90 days.
 - [x] A5.1 Start the server with `LAMBDARIA_REVIEW_DAY_SECS=10`. A master
   finished by Alice becomes due after 3 days (30 s): the "review due" blue "?"
-  shows in the catalog. A clean review moves it to the 7-day step
+  shows in the master's dialogue, and "Review" ("Revisar") on its card in the
+  catalog. A clean review moves it to the 7-day step
   (`select * from reviews;`).
 - [x] A5.2 A review with any error steps down one rung and is due the next
   day.
@@ -247,9 +248,9 @@ Client `https://staging.lambdaria.dev`, server
    - [x] B1  Deployed SHA: 507cf9c1f1a4 (run 47946070227) / version: 0.1.0 (content ok, content_version 18, protocol 2)
 2. **Guest in PT and EN.** Open `https://staging.lambdaria.dev/?lang=pt` and
    `?lang=en` in two browsers, tick the 16+ box, "Play as guest", open Lessons
-   (the catalog). **Expected:** the catalog lists the islands guests may play
-   and shows "Sign in to play this island" for the others; every text is in
-   the chosen language.
+   (the catalog). **Expected:** the catalog opens on Networking, the one core
+   island a guest may play; the others have a padlock, and choosing one says
+   "Sign in to play this island"; every text is in the chosen language.
    - [x] B2
 3. **A Networking chapter.** In each language, play a chapter of the
    Networking island that has a trap, an incident and every question type
@@ -266,7 +267,8 @@ Client `https://staging.lambdaria.dev`, server
    languages, on desktop and phone. There is no countdown in the battle, so
    the screenshots are: intro, attack, question and end.
    - [x] B5
-6. **Java track.** Pick the Java track. **Expected:** the JVM island is
+6. **Java track.** Open the tab "Tracks" ("Trilhas") and pick Java.
+   **Expected:** the JVM island is
    playable as a guest; the Spring island is locked ("beat <boss> to open"
    or "Sign in to play this island").
    - [x] B6
