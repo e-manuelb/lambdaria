@@ -774,14 +774,18 @@ echo 'D done'
   and compare it with the day of the dump (the one in the `fetch` line):
   - **The dump is of a later day:** its list is good, so no `restore.no-list`.
     Run `rm /opt/lambdaria/restore.new-volume`, then paste the same block
-    again.
+    again. From then on use only dumps of a later day than that one, also in
+    "Fetch the dump again": with an older one, C would delete the accounts of
+    other people. If only an older one is left, stop: a person has to decide.
   - **The same day, an earlier one, or not sure:** keep the mark. Who left
     between the dump and the new volume is not in this list, and would come
     back without a notice. Go on with point 2 of "If the old database does not
     open", also when the game has been open on this database since. A
     `deletions*.csv` written **before** the new volume was made (`ls -l`) is
-    still worth replaying (point 4), but the notice is needed all the same.
-    Never replay one written after it here: its numbers are of other accounts.
+    still worth replaying, but only after C, and once the notice of point 3
+    is on the site: then do point 4. Before that it would be lost, or the game
+    would open without the notice. Never replay one written after the volume
+    was made: its numbers are of other accounts.
 - The game was opened on the empty database of a new volume, between A and B:
   do not give up, even if somebody signed up there. Run
   `cd /opt/lambdaria && docker compose stop server backup`, then paste B.
@@ -847,7 +851,8 @@ echo 'gave up: the game is open'
 
 **Fetch the dump again**, after A and before C, also when B already ran or
 failed. Put the day in the `fetch` line (at most 29 days old); then paste B.
-The list and the copy of block A stay.
+The list and the copy of block A stay. If you removed `restore.new-volume` in
+this restore, the day must be later than the one that note printed.
 
 ```sh
 (
