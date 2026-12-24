@@ -119,6 +119,61 @@ replay:     400 code already used
 36 = "The code arrived through the redirect; the verifier never went through there."
 ```
 
+```go name=pkce.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+)
+
+func s256(verifier string) string {
+	h := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
+// the server keeps each code's challenge
+var codes = map[string]string{}
+
+func exchange(code, ver string) string {
+	ch, ok := codes[code]
+	delete(codes, code) // single use
+	if !ok {
+		return "400 code already used"
+	}
+	if ver == "" || s256(ver) != ch {
+		return "400 invalid_grant"
+	}
+	return "200 tokens"
+}
+
+func main() {
+	// verifier from RFC 7636, appendix B
+	v := "dBjftJeZ4CVP-mB92K27uhbUJU1p1r" +
+		"_wW1gFWFOEjXk"
+	ch := s256(v)
+	fmt.Println("challenge: " + ch)
+	codes["c1"] = ch
+	fmt.Println("attacker:   " + exchange("c1", ""))
+	codes["c2"] = ch
+	fmt.Println("legitimate: " + exchange("c2", v))
+	fmt.Println("replay:     " + exchange("c2", v))
+}
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+attacker:   400 invalid_grant
+legitimate: 200 tokens
+replay:     400 code already used
+```
+
+```notes
+19 = "Single use: the code vanishes on the 1st exchange, right or wrong."
+38 = "The code arrived through the redirect; the verifier never went through there."
+```
+
 ```panel
 kind = "table"
 title = "What travels where"
