@@ -99,6 +99,40 @@ cursor id < 9: [8, 7, 6, 5]
 23 = "As novas empurram tudo duas posições."
 ```
 
+```python name=paginas.py
+# ids crescem com o tempo: mais novas primeiro
+tabela: list[int] = list(range(12, 0, -1))
+
+
+def por_offset(pular: int) -> list[int]:
+    return tabela[pular:pular + 4]
+
+
+def por_cursor(ultimo: int) -> list[int]:
+    menores = (i for i in tabela if i < ultimo)
+    return list(menores)[:4]
+
+
+p1 = por_offset(0)
+print("página 1:      ", p1)
+tabela[:0] = [14, 13]  # 2 novas
+print("offset 4:      ",
+      por_offset(4), " repete 10 e 9")
+ultimo = p1[-1]
+print("cursor id <", ultimo, por_cursor(ultimo))
+```
+
+```output
+página 1:       [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repete 10 e 9
+cursor id < 9 [8, 7, 6, 5]
+```
+
+```notes
+6 = "Apagar também desloca: sem 12 e 11 depois da página 1, o offset 4 pularia 8 e 7."
+16 = "As novas empurram tudo duas posições."
+```
+
 ```go name=paginas.go
 package main
 
@@ -282,6 +316,67 @@ A cobrança 999 não existe.
 ```notes
 16 = "Estável e documentada: o cliente faz switch nela, nunca no detail."
 19 = "Extensão permitida pela RFC. No Spring Boot sai no nível de cima do JSON."
+```
+
+```python name=cobranca_nao_encontrada.py
+import json
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+
+BASE = "https://api.loja.com.br/problemas/"
+
+
+class CobrancaNaoEncontrada(Exception):
+    def __init__(self, ident: int) -> None:
+        self.ident = ident
+
+
+app = FastAPI()
+
+
+@app.exception_handler(CobrancaNaoEncontrada)
+def problema(req: Request,
+             e: CobrancaNaoEncontrada) -> JSONResponse:
+    corpo = {
+        "type": BASE + "cobranca-nao-encontrada",
+        "title": "Cobrança não encontrada",
+        "status": 404,
+        "detail": f"A cobrança {e.ident} não existe.",
+        "cobrancaId": e.ident,
+    }
+    return JSONResponse(
+        corpo, status_code=404,
+        media_type="application/problem+json")
+
+
+@app.get("/v1/cobrancas/{ident}")
+def buscar(ident: int):
+    raise CobrancaNaoEncontrada(ident)
+
+
+r = TestClient(app).get("/v1/cobrancas/999")
+print(r.status_code, r.headers["content-type"])
+print(json.dumps(r.json(), indent=2,
+                 ensure_ascii=False))
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.loja.com.br/problemas/cobranca-nao-encontrada",
+  "title": "Cobrança não encontrada",
+  "status": 404,
+  "detail": "A cobrança 999 não existe.",
+  "cobrancaId": 999
+}
+```
+
+```notes
+22 = "Estável e documentado: o cliente decide por ele, nunca pelo detail."
+26 = "Uma extensão que a RFC permite: mais um campo no topo do JSON."
+30 = "O HTTPException do FastAPI responde {\"detail\": ...} como application/json: Problem Details pede seu próprio handler."
 ```
 
 ```go name=cobranca_nao_encontrada.go
@@ -490,6 +585,43 @@ not one of the values accepted for Enum class: [PAGA, PENDENTE]
 ```notes
 12 = "Um new ObjectMapper() puro falharia já no campo novo."
 22 = "Para o backend era só um valor a mais."
+```
+
+```python name=enum_novo.py
+from enum import StrEnum
+
+from pydantic import BaseModel, ValidationError
+
+
+class Status(StrEnum):
+    PENDENTE = "PENDENTE"
+    PAGA = "PAGA"
+
+
+class Cobranca(BaseModel):
+    id: int
+    status: Status
+
+
+corpo = '{"id":1,"status":"PAGA","campoNovo":"x"}'
+c = Cobranca.model_validate_json(corpo)
+print(c.id, c.status)
+try:
+    corpo = '{"id":1,"status":"ESTORNADA"}'
+    Cobranca.model_validate_json(corpo)
+except ValidationError as e:
+    print(e.errors()[0]["msg"])
+```
+
+```output
+1 PAGA
+Input should be 'PENDENTE' or 'PAGA'
+```
+
+```notes
+13 = "Um str aceitaria ESTORNADA calado; o enum não."
+17 = "O Pydantic ignora campo desconhecido por padrão; extra=\"forbid\" no model_config recusaria campoNovo."
+20 = "Para o backend era só mais um valor."
 ```
 
 ```go name=enum_novo.go
@@ -742,6 +874,59 @@ cobrança 5
 17 = "No Spring Data, o findFirst4 do nome do método dá o limite da janela."
 26 = "Coluna de ordenação nula quebra a comparação de linha."
 29 = "O Spring acrescenta a chave primária ao fim da ordenação: o desempate do cap. 1."
+```
+
+```python name=janela.py
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from itertools import islice
+
+
+@dataclass(frozen=True)
+class Cobranca:
+    id: int
+    status: str
+
+
+TABELA = [Cobranca(i, "PAID") for i in range(10, 4, -1)]
+
+
+# repositório de mentira: keyset pelo id
+def pagina_apos(status: str, antes: float
+                ) -> tuple[list[Cobranca], bool]:
+    achadas = (c for c in TABELA
+               if c.status == status and c.id < antes)
+    linhas = list(islice(achadas, 5))
+    return linhas[:4], len(linhas) > 4
+
+
+def percorrer(status: str) -> Iterator[Cobranca]:
+    antes, mais = math.inf, True
+    while mais:
+        pagina, mais = pagina_apos(status, antes)
+        for c in pagina:
+            yield c
+            antes = c.id
+
+
+for c in percorrer("PAID"):
+    print("cobrança", c.id)
+```
+
+```output
+cobrança 10
+cobrança 9
+cobrança 8
+cobrança 7
+cobrança 6
+cobrança 5
+```
+
+```notes
+20 = "Com outra coluna de ordenação, o id vai no fim: o desempate do cap. 1."
+21 = "Ler uma linha além da página diz se há mais: em SQL, LIMIT 5."
+31 = "O cursor é o último id visto. Uma coluna de ordenação nula quebraria a comparação."
 ```
 
 ```go name=janela.go
