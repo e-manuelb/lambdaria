@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Paginas.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "paginas.go"
+command = "go run paginas.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -54,6 +59,11 @@ lang = "java"
 command = "java -cp \"libs/*\" CobrancaNaoEncontrada.java"
 deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12"]
 
+[[chapters.files.variants]]
+track = "go"
+name = "cobranca_nao_encontrada.go"
+command = "go run cobranca_nao_encontrada.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -74,6 +84,11 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" EnumNovo.java"
 deps = ["com.fasterxml.jackson.core:jackson-databind:2.19.2", "com.fasterxml.jackson.core:jackson-core:2.19.2", "com.fasterxml.jackson.core:jackson-annotations:2.19.2"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "enum_novo.go"
+command = "go run enum_novo.go"
 
 [[chapters.files]]
 name = "incidente-estornada.log"
@@ -127,3 +142,8 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" Janela.java"
 deps = ["org.springframework.data:spring-data-commons:3.3.11", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "org.slf4j:slf4j-api:2.0.17"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "janela.go"
+command = "go run janela.go"
