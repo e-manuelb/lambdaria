@@ -1,7 +1,7 @@
 //! The first-login card: the name in the game (suggested from the saved
 //! name, else the GitHub login, and checked as it is typed), the language,
-//! the track, the terms box and "Start". On a short phone the fields scroll
-//! and "Start" stays at the foot of the card.
+//! the track, the terms box and "Start". On a short phone the fields scroll;
+//! "Start", and why the server refused, stay at the foot of the card.
 //!
 //! The checks here only help the player: the server checks every rule
 //! again when the profile is sent (`POST /me/profile`).
@@ -224,9 +224,10 @@ pub fn FirstLogin(
                         <Glyph icon=Icon::Check />
                         <span>{move || t(lang.get(), "first-age-done")}</span>
                     </p>
-                    {banner}
                 </div>
                 <div class="entry-start">
+                    // Beside the button just pressed, never below the scroll.
+                    {banner}
                     // Not the `Button` part, whose type is "button": Enter in
                     // the name field sends the form through this one.
                     <button type="submit" class="ui-btn ui-main"

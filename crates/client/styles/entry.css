@@ -206,6 +206,9 @@ main.front .chat-btn {
 .entry-start > button {
   width: 100%;
 }
+.entry-start > .entry-notice {
+  margin: 0 0 var(--s2);
+}
 
 /* On a phone the card starts at the top, where the keyboard does not reach. */
 @media (max-width: 699px) {
