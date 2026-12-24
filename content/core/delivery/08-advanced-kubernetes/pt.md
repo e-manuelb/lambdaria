@@ -330,7 +330,7 @@ relat. 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 
 ```notes
 17 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
-29 = "4 threads gastam a cota em 25 ms e esperam 75. Go 1.25+ baixa o `GOMAXPROCS` padrão, nunca abaixo de 2."
+29 = "4 threads gastam a cota de 1 CPU em 25 ms e esperam 75. Go 1.25+ baixa o `GOMAXPROCS` padrão, nunca abaixo de 2."
 ```
 
 ## incidente-crashloop.log
