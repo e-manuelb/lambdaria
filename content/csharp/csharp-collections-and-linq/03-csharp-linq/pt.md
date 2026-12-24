@@ -38,7 +38,7 @@ desc = "`IQueryable` entrega a consulta a um provedor; `IEnumerable` roda no seu
 ```
 
 ```notes
-2 = "Cada linha acima é um método; a lambda diz o critério."
+2 = "Cada operador é um método; a lambda diz o critério."
 ```
 
 ## Filtro.cs
@@ -279,7 +279,7 @@ System.Int32[].Where(n => (n > 5))
 
 - Existe uma forma com `from` e `select`.
 - Ela vira chamadas de método.
-- Os operadores puxam um item por vez.
+- A maioria dos operadores puxa um item por vez.
 
 ## ideia.md
 
@@ -288,7 +288,7 @@ System.Int32[].Where(n => (n > 5))
 - `from x in xs where ... orderby ... select ...` é outra escrita para `Where`, `OrderBy` e `Select`.
 - O compilador a traduz para chamadas de método, na mesma ordem das cláusulas.
 - Nem todo operador tem palavra própria: `Count` e `First` continuam como métodos.
-- No LINQ to Objects, cada operador é um iterador que puxa do anterior quando pedem o próximo. O mestre seguinte mostra como escrever um e o que uma lambda captura.
+- No LINQ to Objects, operadores como `Where` e `Select` só puxam do anterior quando pedem o próximo item; `OrderBy` precisa ler todos antes. O mestre seguinte mostra como escrever um iterador.
 ```
 
 ```notes

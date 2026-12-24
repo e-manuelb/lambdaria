@@ -279,7 +279,7 @@ System.Int32[].Where(n => (n > 5))
 
 - There is a form with `from` and `select`.
 - It turns into method calls.
-- Operators pull one item at a time.
+- Most operators pull one item at a time.
 
 ## ideia.md
 
@@ -288,7 +288,7 @@ System.Int32[].Where(n => (n > 5))
 - `from x in xs where ... orderby ... select ...` is another way to write `Where`, `OrderBy` and `Select`.
 - The compiler translates it into method calls, in the order of the clauses.
 - Not every operator has a keyword: `Count` and `First` stay as methods.
-- In LINQ to Objects, each operator is an iterator that pulls from the previous one when asked for the next. The next master shows how to write one and what a lambda captures.
+- In LINQ to Objects, operators such as `Where` and `Select` pull from the previous one only when asked for the next item; `OrderBy` has to read them all first. The next master shows how to write an iterator.
 ```
 
 ```notes

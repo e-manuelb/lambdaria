@@ -160,9 +160,9 @@ Console.WriteLine(string.Join(" ", doForeach.Select(f => f())));
 
 ```md
 # Eventos
-- `event` deixa de fora só assinar (`+=`) e cancelar (`-=`). Apenas a classe que declara dispara.
+- Com `event`, quem está de fora só pode assinar (`+=`) e cancelar (`-=`). Apenas a classe que declara dispara.
 - O padrão é `event EventHandler<T>`, com o remetente e um dado.
-- `Opened?.Invoke(...)` não faz nada se ninguém assinou.
+- `Aberta?.Invoke(...)` não faz nada se ninguém assinou.
 - Enquanto a assinatura existe, quem publica referencia o assinante, e o coletor não o libera.
 - Para cancelar, use o mesmo método ou a mesma variável de delegate usada ao assinar.
 - Veja a documentação do .NET, \"Events\".
