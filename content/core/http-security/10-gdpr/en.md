@@ -367,7 +367,6 @@ order 2 stays: R$ 55, anon-42@invalid
 
 ```panel
 kind = "list"
-track = "java"
 title = "In Spring Boot"
 items = [
   "`@Scheduled(cron = \"0 0 3 * * *\")` on a method of a `@Component`, and `@EnableScheduling` on a `@Configuration`.",

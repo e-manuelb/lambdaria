@@ -367,7 +367,6 @@ pedido 2 segue: 55 reais, anon-42@invalid
 
 ```panel
 kind = "list"
-track = "java"
 title = "No Spring Boot"
 items = [
   "`@Scheduled(cron = \"0 0 3 * * *\")` num método de um `@Component`, e `@EnableScheduling` numa `@Configuration`.",
