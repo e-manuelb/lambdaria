@@ -1,5 +1,5 @@
 +++
-title = "AWS in practice with Java"
+title = "AWS in practice"
 npc = "Mr. Abílio Conferente"
 hello = [
   "Every container that comes in gets a label, and the label says which stack it goes on.",

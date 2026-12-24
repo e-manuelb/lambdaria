@@ -1,5 +1,5 @@
 +++
-title = "AWS na prática com Java"
+title = "AWS na prática"
 npc = "Seu Abílio Conferente"
 hello = [
   "Todo contêiner que entra leva etiqueta, e a etiqueta diz em que pilha ele fica.",
