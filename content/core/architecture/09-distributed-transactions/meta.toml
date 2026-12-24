@@ -24,6 +24,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-email.log"
 role = "incident"
@@ -41,6 +45,11 @@ track = "python"
 name = "escrita_dupla.py"
 command = "python3 escrita_dupla.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "escrita_dupla.go"
+command = "go run escrita_dupla.go"
+
 [[chapters]]
 index = 2
 
@@ -53,6 +62,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "DoisPCBloqueado.java"
 role = "example"
@@ -63,6 +76,11 @@ command = "java DoisPCBloqueado.java"
 track = "python"
 name = "dois_pc_bloqueado.py"
 command = "python3 dois_pc_bloqueado.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "dois_pc_bloqueado.go"
+command = "go run dois_pc_bloqueado.go"
 
 [[chapters]]
 index = 3
@@ -82,6 +100,11 @@ command = "java Saga.java"
 track = "python"
 name = "saga.py"
 command = "python3 saga.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "saga.go"
+command = "go run saga.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -115,6 +138,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "EventSourcingConta.java"
 role = "example"
@@ -125,6 +152,11 @@ command = "java EventSourcingConta.java"
 track = "python"
 name = "event_sourcing_conta.py"
 command = "python3 event_sourcing_conta.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "event_sourcing_conta.go"
+command = "go run event_sourcing_conta.go"
 
 [[chapters.files]]
 name = "incidente-review.txt"
@@ -151,6 +183,11 @@ track = "python"
 name = "formas_da_saga.py"
 command = "python3 formas_da_saga.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "formas_da_saga.go"
+command = "go run formas_da_saga.go"
+
 [[chapters]]
 index = 7
 extra = true
@@ -165,6 +202,11 @@ command = "java AppendOtimista.java"
 track = "python"
 name = "append_otimista.py"
 command = "python3 append_otimista.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "append_otimista.go"
+command = "go run append_otimista.go"
 
 [[chapters.files]]
 name = "com-o-tempo.md"
