@@ -204,6 +204,59 @@ status = PAID' OR '1'='1
 36 = "The statement is fixed, the value travels separately."
 ```
 
+```typescript name=injection.ts
+type Order = { id: number; owner: string; status: string };
+const table: Order[] = [
+  { id: 1, owner: "ana", status: "PAID" },
+  { id: 2, owner: "bia", status: "PAID" },
+];
+
+const concatenated = (status: string): string =>
+  "owner = 'ana' AND status = '" + status + "'";
+
+// OR outside the quotes is code, not data
+function orsInCode(sql: string): number {
+  let text = false;
+  let n = 0;
+  for (let i = 0; i < sql.length; i++) {
+    if (sql[i] === "'") text = !text;
+    else if (!text && sql.startsWith(" OR ", i)) n++;
+  }
+  return n;
+}
+
+// bind: the statement is fixed, the value comes separately
+const bind = (owner: string, status: string): number[] =>
+  table
+    .filter((p) => p.owner === owner && p.status === status)
+    .map((p) => p.id);
+
+for (const status of ["PAID", "PAID' OR '1'='1"]) {
+  const sql = concatenated(status);
+  console.log("status =", status);
+  console.log("  concat:", sql);
+  console.log("    OR became code:", orsInCode(sql));
+  console.log("  bind:   owner = ? AND status = ? → rows",
+    JSON.stringify(bind("ana", status)));
+}
+```
+
+```output
+status = PAID
+  concat: owner = 'ana' AND status = 'PAID'
+    OR became code: 0
+  bind:   owner = ? AND status = ? → rows [1]
+status = PAID' OR '1'='1
+  concat: owner = 'ana' AND status = 'PAID' OR '1'='1'
+    OR became code: 1
+  bind:   owner = ? AND status = ? → rows []
+```
+
+```notes
+8 = "The user's text goes into the middle of the statement."
+22 = "The statement is fixed, the value travels separately."
+```
+
 ```panel
 kind = "text"
 title = "The first sign"
@@ -354,6 +407,44 @@ id 9999 | without: 404 | owner: 404
 
 ```notes
 24 = "With database/sql, this is WHERE id = $1 AND customer_id = $2: the database doesn't even return the row."
+```
+
+```typescript name=owner-in-where.ts
+type Order = { id: number; owner: string; amount: string };
+
+const database = new Map<number, Order>([
+  [1001, { id: 1001, owner: "ana", amount: "120.00" }],
+  [1002, { id: 1002, owner: "bia", amount: "980.00" }],
+]);
+
+// authenticated, so reads any id: IDOR
+const unchecked = (user: string, id: number) =>
+  database.get(id);
+
+// the owner is part of the query
+function ofOwner(user: string, id: number) {
+  const p = database.get(id);
+  return p?.owner === user ? p : undefined;
+}
+
+const answer = (p: Order | undefined): string =>
+  p ? `200 ${p.owner}` : "404";
+
+for (const id of [1001, 1002, 9999]) {
+  const without = answer(unchecked("ana", id));
+  const withOwner = answer(ofOwner("ana", id));
+  console.log("id", id, "| without:", without, "| owner:", withOwner);
+}
+```
+
+```output
+id 1001 | without: 200 ana | owner: 200 ana
+id 1002 | without: 200 bia | owner: 404
+id 9999 | without: 404 | owner: 404
+```
+
+```notes
+15 = "With `pg`, this is `WHERE id = $1 AND customer_id = $2`: the database doesn't even return the row."
 ```
 
 ```panel
@@ -545,6 +636,72 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 ```notes
 24 = "It resolves before deciding: the rule applies to the IP, not the text."
 62 = "Go's resolver rejects a digits-only name; the system's getaddrinfo reads 127.0.0.1. This code only validates: a client that resolves again may get another IP."
+```
+
+```typescript name=webhook.ts
+import { lookup } from "node:dns/promises";
+import { BlockList } from "node:net";
+
+const rules: [string, BlockList][] = [];
+
+function rule(name: string, ...networks: string[]): void {
+  const list = new BlockList();
+  for (const network of networks) {
+    const [ip, prefix] = network.split("/");
+    list.addSubnet(ip, Number(prefix),
+      ip.includes(":") ? "ipv6" : "ipv4");
+  }
+  rules.push([name, list]);
+}
+
+rule("loopback", "127.0.0.0/8", "::1/128");
+rule("0.0.0.0", "0.0.0.0/8", "::/128");
+rule("link-local, cloud metadata",
+  "169.254.0.0/16", "fe80::/10");
+rule("private network", "10.0.0.0/8", "172.16.0.0/12",
+  "192.168.0.0/16", "fc00::/7");
+
+async function validate(input: string): Promise<string> {
+  const u = URL.parse(input);
+  if (u?.protocol !== "https:") return "REJECTED: https only";
+  // IPv6 comes inside brackets
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const ips = await lookup(host,
+    { all: true, order: "ipv4first" }).catch(() => []);
+  if (ips.length === 0) return "REJECTED: host does not resolve";
+  for (const { address, family } of ips) {
+    const type = family === 6 ? "ipv6" : "ipv4";
+    for (const [name, list] of rules)
+      if (list.check(address, type))
+        return `REJECTED: ${host} resolves to `
+          + `${address} (${name})`;
+  }
+  return "accepted";
+}
+
+for (const u of [
+  "https://203.0.113.10/webhook/pix", // Pix: Brazil's instant payment system
+  "http://169.254.169.254/latest/meta-data",
+  "https://169.254.169.254/latest/meta-data",
+  "https://localhost:8080/actuator/env",
+  "https://2130706433/admin",
+  "https://10.0.0.5/internal",
+])
+  console.log(u, "→", await validate(u));
+```
+
+```output
+https://203.0.113.10/webhook/pix → accepted
+http://169.254.169.254/latest/meta-data → REJECTED: https only
+https://169.254.169.254/latest/meta-data → REJECTED: 169.254.169.254 resolves to 169.254.169.254 (link-local, cloud metadata)
+https://localhost:8080/actuator/env → REJECTED: localhost resolves to 127.0.0.1 (loopback)
+https://2130706433/admin → REJECTED: 127.0.0.1 resolves to 127.0.0.1 (loopback)
+https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private network)
+```
+
+```notes
+28 = "Resolve before deciding. This code only validates: a client that resolves again may get another IP."
+46 = "`new URL` already turns the 32-bit number into 127.0.0.1, before any lookup."
 ```
 
 ```panel

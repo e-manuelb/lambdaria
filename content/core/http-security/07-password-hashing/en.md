@@ -215,6 +215,69 @@ diego 13c6f0a4 f59b09b53c… ok
 53 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
 ```
 
+```typescript name=salt-vs-table.ts
+import { createHash } from "node:crypto";
+
+const sha = (s: string): string =>
+  createHash("sha256").update(s).digest("hex");
+
+function show(u: string, extra: string, h: string,
+    table: Map<string, string>): void {
+  const found = table.get(h);
+  const res = found ? `CRACKED: ${found}` : "ok";
+  console.log(`${u} ${extra}${h.slice(0, 10)}… ${res}`);
+}
+
+// the attacker computes ahead, only once
+const common = ["123456", "123456789", "secret", "qwerty",
+  "password", "111111", "brazil", "abc123"];
+const table = new Map(common.map((s) => [sha(s), s]));
+console.log("table:", table.size, "precomputed hashes");
+
+const users = [
+  { name: "ana", password: "123456" },
+  { name: "bruno", password: "brazil" },
+  { name: "carla", password: "123456" },
+  { name: "diego", password: "T3rra-Vermelha!42" },
+];
+
+console.log("\n-- without salt --");
+for (const u of users)
+  show(u.name, "", sha(u.password), table);
+
+console.log("\n-- with salt --");
+// fixed so it repeats; in production: randomBytes
+const salts: Record<string, string> = {
+  ana: "9f2c71e0", bruno: "4ab8d311",
+  carla: "e07d5c92", diego: "13c6f0a4",
+};
+for (const u of users) {
+  const salt = salts[u.name];
+  show(u.name, `${salt} `, sha(salt + u.password), table);
+}
+```
+
+```output
+table: 8 precomputed hashes
+
+-- without salt --
+ana 8d969eef6e… CRACKED: 123456
+bruno 5c8f52ca28… CRACKED: brazil
+carla 8d969eef6e… CRACKED: 123456
+diego 83eaeb0a78… ok
+
+-- with salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 7d00ccfab4… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+28 = "Ana and carla get the same hash: whoever reads the database already knows both use the same password."
+38 = "Salt doesn't make SHA-256 slow: the table dies, the per-user guess stays in the billions."
+```
+
 ## incidente-code-review.txt
 
 {{quiz:c1-incident-1}}
@@ -386,6 +449,53 @@ matches pix#2026? false
 ```notes
 22 = "You can raise the iterations without breaking the old hashes."
 33 = "The time depends on the length, not on where the bytes differ."
+```
+
+```typescript name=pbkdf2-by-hand.ts
+import {
+  pbkdf2Sync, randomBytes, timingSafeEqual,
+} from "node:crypto";
+
+const iter = 600_000; // OWASP
+
+const derive = (s: string, salt: Buffer, n: number): Buffer =>
+  pbkdf2Sync(s, salt, n, 32, "sha256");
+
+// algorithm, iterations, salt and hash together
+function generate(password: string): string {
+  const salt = randomBytes(16);
+  const hash = derive(password, salt, iter);
+  return ["pbkdf2-sha256", iter, salt.toString("base64"),
+    hash.toString("base64")].join("$");
+}
+
+function verify(password: string, g: string): boolean {
+  const [, n, salt, hash] = g.split("$");
+  const expected = Buffer.from(hash, "base64");
+  const calc = derive(password,
+    Buffer.from(salt, "base64"), Number(n));
+  return timingSafeEqual(expected, calc);
+}
+
+const password = "Pix#2026"; // Pix: Brazil's instant payment system
+const g1 = generate(password);
+const g2 = generate(password);
+console.log(g1.slice(0, 21));
+console.log("same password, equal values?", g1 === g2);
+console.log("matches the right one?", verify(password, g1));
+console.log("matches pix#2026?", verify("pix#2026", g1));
+```
+
+```output
+pbkdf2-sha256$600000$
+same password, equal values? false
+matches the right one? true
+matches pix#2026? false
+```
+
+```notes
+14 = "You can raise the iterations without breaking the old hashes."
+23 = "The time doesn't reveal where the bytes differ; different lengths throw."
 ```
 
 ## armadilha.java
@@ -572,6 +682,57 @@ after:  600000$94998fc73e91…
 38 = "Only here does the password exist in the clear."
 ```
 
+```typescript name=vault.ts
+import { pbkdf2Sync, timingSafeEqual } from "node:crypto";
+
+const current = 600_000;
+
+// fixed salt only so the output repeats; in production
+// it is 16 bytes of randomBytes per user
+const salt = Buffer.from("salt-of-ana-2026");
+
+const derive = (s: string, n: number): Buffer =>
+  pbkdf2Sync(s, salt, n, 32, "sha256");
+
+let storedIter = 310_000;
+let storedHash = derive("Pix#2026", storedIter);
+
+function login(password: string): string {
+  const h = derive(password, storedIter);
+  // walks everything: doesn't leak where it stopped
+  if (!timingSafeEqual(h, storedHash))
+    return "rejected";
+  if (storedIter < current) {
+    // only here does the password exist in the clear
+    storedHash = derive(password, current);
+    storedIter = current;
+    return `accepted, rehash to ${current}`;
+  }
+  return "accepted, hash already current";
+}
+
+const stored = (): string =>
+  `${storedIter}$${storedHash.toString("hex", 0, 6)}…`;
+
+console.log("before:", stored());
+for (const s of ["pix#2026", "Pix#2026", "Pix#2026"])
+  console.log(s, "→", login(s));
+console.log("after: ", stored());
+```
+
+```output
+before: 310000$91bcef1b3a8d…
+pix#2026 → rejected
+Pix#2026 → accepted, rehash to 600000
+Pix#2026 → accepted, hash already current
+after:  600000$94998fc73e91…
+```
+
+```notes
+20 = "This is the role of Spring's upgradeEncoding, written by hand."
+21 = "Only here does the password exist in the clear."
+```
+
 ## PasswordConfig.java
 
 ```java
@@ -697,6 +858,68 @@ upgradeEncoding: true
 ```notes
 21 = "Go's standard library has no Argon2id or bcrypt (they live in golang.org/x/crypto). The prefix works the same with PBKDF2."
 61 = "Old algorithm or fewer iterations: the old hash still checks and is redone at the next login."
+```
+
+```typescript name=password-config.ts
+import {
+  argon2Sync, randomBytes, scryptSync, timingSafeEqual,
+} from "node:crypto";
+
+type Kdf = (password: string, salt: Buffer) => Buffer;
+
+const encoders: Record<string, { kdf: Kdf; params: string }> = {
+  scrypt: {
+    kdf: (s, salt) => scryptSync(s, salt, 32),
+    params: "n=16384,r=8,p=1",
+  },
+  argon2: {
+    kdf: (s, salt) => argon2Sync("argon2id", {
+      message: s, nonce: salt, tagLength: 32,
+      memory: 19456, passes: 2, parallelism: 1,
+    }),
+    params: "$argon2id$v=19$m=19456,t=2,p=1",
+  },
+};
+
+const current = "argon2";
+
+// {id}params$salt$hash
+function encode(id: string, password: string): string {
+  const { kdf, params } = encoders[id];
+  const salt = randomBytes(16);
+  const hash = kdf(password, salt);
+  return `{${id}}${params}$${salt.toString("base64")}`
+    + `$${hash.toString("base64")}`;
+}
+
+function matches(password: string, stored: string): boolean {
+  const id = stored.slice(1, stored.indexOf("}"));
+  const [salt, hash] = stored.split("$").slice(-2);
+  const computed = encoders[id].kdf(password,
+    Buffer.from(salt, "base64"));
+  return timingSafeEqual(Buffer.from(hash, "base64"), computed);
+}
+
+const needsRehash = (stored: string): boolean =>
+  !stored.startsWith(`{${current}}${encoders[current].params}$`);
+
+const fresh = encode(current, "Pix#2026");
+console.log(fresh.split("$").slice(0, 4).join("$") + "$");
+
+const old = encode("scrypt", "Pix#2026");
+console.log("matches {scrypt}:", matches("Pix#2026", old));
+console.log("needs rehash:", needsRehash(old));
+```
+
+```output
+{argon2}$argon2id$v=19$m=19456,t=2,p=1$
+matches {scrypt}: true
+needs rehash: true
+```
+
+```notes
+12 = "Node 26's `node:crypto` ships Argon2id and scrypt, but no bcrypt."
+40 = "Old algorithm or parameters: the old hash still matches and is redone at the next login."
 ```
 
 ```panel
