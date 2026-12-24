@@ -363,6 +363,7 @@ pub mod tests {
             "also when lifted early"
         );
     }
+
     #[test]
     fn a_ban_is_asked_about_again_at_its_end() {
         assert_eq!(ask_again_ms(100, 40), 61_000, "a second past the end");

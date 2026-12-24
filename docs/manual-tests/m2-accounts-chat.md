@@ -591,15 +591,17 @@ FROM auth_identities WHERE login = 'alice';
   server: Alice joins as Alice, not as a guest. With Alice banned, the ban
   screen comes first, though she pressed "Play as guest".
 - [ ] A11.10 **A server that hangs.** Stop the server with `kill -STOP <pid>`
-  and reload. Expected: the entry screen after 8 s; "Play as guest" says
-  "Connecting…", and from 15 s on that the server did not answer. `kill -CONT
-  <pid>`: the page goes on by itself.
+  and reload. Expected: the entry screen after 8 s; "Play as guest" is busy and
+  says that the server did not answer. On the ban screen (reload with Alice
+  banned), "Play as a guest" says "Connecting…", and from 15 s on that the
+  server did not answer. `kill -CONT <pid>`: the page goes on by itself.
 - [ ] A11.11 **A clock wrong by an hour.** Set this computer's clock an hour
   ahead and repeat A11.1 with `interval '2 minutes'`, then an hour behind.
   Expected: ahead, the closed field says "in a moment" and stays closed until
   the server opens it, 2 minutes later; behind, it shows the end by the wrong
-  clock and opens on the server's word too. A ban is the same: the game opens
-  when the server says that it is over, never before.
+  clock and opens on the server's word too. A ban also ends when the server
+  says so, never before: at its end with the clock ahead, and up to 5 minutes
+  later with the clock behind.
 - [ ] A11.12 **A ban whose `/me` fails.** In the devtools, block the request
   URL `*/me` and ban Alice while she plays. Expected: the ban screen without a
   reason, which says that it could not be loaded; "Play as a guest" waits, busy.
