@@ -71,7 +71,7 @@ lang = "log"
 slot = "c3-incident-1"
 
 [[chapters.files]]
-name = "armadilha_registro.cpp"
+name = "armadilha_etiqueta.cpp"
 role = "trap"
 lang = "cpp"
 slot = "c3-trap-1"

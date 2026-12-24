@@ -158,7 +158,7 @@ close gate
 
 class File {
   public:
-    File(const char* path, const char* mode) : handle_(std::fopen(path, mode)) {}
+    File(const char* path) : handle_(std::fopen(path, "r")) {}
     ~File() {
         if (handle_ != nullptr) {
             std::fclose(handle_);
@@ -169,34 +169,52 @@ class File {
     File& operator=(const File&) = delete;
 
     bool is_open() const { return handle_ != nullptr; }
-    bool write(const char* text) { return std::fputs(text, handle_) != EOF; }
+    bool read_line(char* into, int n) { return std::fgets(into, n, handle_) != nullptr; }
 
   private:
     std::FILE* handle_;
 };
 
-static bool save(const char* text) {
-    File out("notes.txt", "w");
-    if (!out.is_open()) {
+static bool seed() {
+    std::FILE* out = std::fopen("notes.txt", "w");
+    if (out == nullptr) {
         return false;
     }
-    return out.write(text);
+    bool written = std::fputs("oak\n", out) != EOF;
+    return std::fclose(out) == 0 && written;
+}
+
+static bool show() {
+    File in("notes.txt");
+    if (!in.is_open()) {
+        return false;
+    }
+    char line[16];
+    if (!in.read_line(line, sizeof line)) {
+        return false;
+    }
+    std::print("{}", line);
+    return true;
 }
 
 int main() {
-    bool saved = save("oak\n");
-    std::println("saved: {}", saved);
+    if (!seed()) {
+        return 1;
+    }
+    bool shown = show();
+    std::println("shown: {}", shown);
     return 0;
 }
 ```
 
 ```output
+oak
 closed
-saved: true
+shown: true
 ```
 
 ```notes
-29 = "No `fclose` in sight: leaving `save` runs the destructor."
+33 = "No `fclose` in sight in `show`: leaving it runs the destructor."
 ```
 
 ## copy_file.cpp
@@ -244,7 +262,7 @@ copy_file.cpp:11:5: note: 'File' has been explicitly marked deleted here
 
 {{quiz:c3-incident-1}}
 
-## trap_log.cpp
+## trap_label.cpp
 
 {{quiz:c3-trap-1}}
 

@@ -48,14 +48,14 @@ int main() {
     std::string nome = "Ada";
     std::string cracha = nome + " #" + std::to_string(7);
     nome += " L.";
-    std::println("{} tem {} letras", cracha, cracha.size());
+    std::println("{} tem {} caracteres", cracha, cracha.size());
     std::println("nome agora: {}", nome);
     return 0;
 }
 ```
 
 ```output
-Ada #7 tem 6 letras
+Ada #7 tem 6 caracteres
 nome agora: Ada L.
 ```
 
@@ -158,7 +158,7 @@ fecha portao
 
 class Arquivo {
   public:
-    Arquivo(const char* caminho, const char* modo) : handle_(std::fopen(caminho, modo)) {}
+    Arquivo(const char* caminho) : handle_(std::fopen(caminho, "r")) {}
     ~Arquivo() {
         if (handle_ != nullptr) {
             std::fclose(handle_);
@@ -169,34 +169,52 @@ class Arquivo {
     Arquivo& operator=(const Arquivo&) = delete;
 
     bool aberto() const { return handle_ != nullptr; }
-    bool gravar(const char* texto) { return std::fputs(texto, handle_) != EOF; }
+    bool ler_linha(char* destino, int n) { return std::fgets(destino, n, handle_) != nullptr; }
 
   private:
     std::FILE* handle_;
 };
 
-static bool salvar(const char* texto) {
-    Arquivo saida("notas.txt", "w");
-    if (!saida.aberto()) {
+static bool preparar() {
+    std::FILE* saida = std::fopen("notas.txt", "w");
+    if (saida == nullptr) {
         return false;
     }
-    return saida.gravar(texto);
+    bool gravado = std::fputs("oak\n", saida) != EOF;
+    return std::fclose(saida) == 0 && gravado;
+}
+
+static bool mostrar() {
+    Arquivo entrada("notas.txt");
+    if (!entrada.aberto()) {
+        return false;
+    }
+    char linha[16];
+    if (!entrada.ler_linha(linha, sizeof linha)) {
+        return false;
+    }
+    std::print("{}", linha);
+    return true;
 }
 
 int main() {
-    bool salvo = salvar("oak\n");
-    std::println("salvo: {}", salvo);
+    if (!preparar()) {
+        return 1;
+    }
+    bool mostrado = mostrar();
+    std::println("mostrado: {}", mostrado);
     return 0;
 }
 ```
 
 ```output
+oak
 fechado
-salvo: true
+mostrado: true
 ```
 
 ```notes
-29 = "Nenhum `fclose` à vista: sair de `salvar` roda o destrutor."
+33 = "Nenhum `fclose` à vista em `mostrar`: sair dela roda o destrutor."
 ```
 
 ## copiar_arquivo.cpp
@@ -244,7 +262,7 @@ copiar_arquivo.cpp:11:5: note: 'Arquivo' has been explicitly marked deleted here
 
 {{quiz:c3-incident-1}}
 
-## armadilha_registro.cpp
+## armadilha_etiqueta.cpp
 
 {{quiz:c3-trap-1}}
 
