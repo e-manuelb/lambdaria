@@ -172,6 +172,9 @@ jobs:
       # "group:artifact:version" strings of the meta.toml files (other
       # languages' pins have no colons), so it changes only when that set
       # does, not when an edit repeats or reorders dependencies.
+      # Main has no `restore-keys` (nor do the other download caches below):
+      # what it saves under a new key would carry the old key's files along,
+      # so it downloads again instead.
       - name: Key the Maven cache
         id: m2-key
         run: |
@@ -184,7 +187,7 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.m2-key.outputs.key }}
-          restore-keys: m2-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'm2-' || '' }}
 
       - name: Install Rust toolchain
         run: |
@@ -391,7 +394,7 @@ jobs:
         with:
           path: ~/.m2/repository
           key: kotlin-m2-${{ hashFiles('crates/content/data/kotlin-examples/kotlin-version.toml', 'crates/content/data/kotlin-examples/pins.toml', 'crates/content/data/kotlin-examples/lock.txt') }}
-          restore-keys: kotlin-m2-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'kotlin-m2-' || '' }}
 
       # The compile cache: an example whose code, pins and command did not
       # change is not compiled again. Its entries are keyed on the code, so
@@ -507,7 +510,7 @@ jobs:
         with:
           path: ~/python-examples-cache
           key: python-envs-${{ hashFiles('crates/content/data/python-examples/pyproject.toml', 'crates/content/data/python-examples/uv.lock', 'crates/content/data/python-examples/.python-version') }}
-          restore-keys: python-envs-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'python-envs-' || '' }}
 
       - name: uv, Python and psql versions
         working-directory: crates/content/data/python-examples
@@ -657,7 +660,7 @@ jobs:
       # The Go release of the `toolchain` line of go.mod, first on PATH.
       # `go-version-file` would read the `go` line (the minimum language
       # version), not `toolchain`, so the version is read here and passed
-      # explicitly. Its own module cache is keyed on go.sum.
+      # explicitly.
       - name: Read the pinned Go toolchain
         id: go-toolchain
         working-directory: crates/content/data/go-examples
@@ -665,21 +668,19 @@ jobs:
           version="$(sed -n 's/^toolchain go//p' go.mod)"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The runner image's operating system (`ubuntu24`, ...), which
+          # decides the C compiler of cgo and `-race`, for the cache key.
+          # `ImageVersion` would be exact, but it changes about weekly and
+          # would save this large cache again each time.
+          test -n "$ImageOS"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.go-toolchain.outputs.version }}
-          cache-dependency-path: crates/content/data/go-examples/go.sum
-
-      # The installed release is the pinned one, every module matches the
-      # committed go.sum, and go.mod and go.sum are what `go mod tidy`
-      # writes (the build constraint of pins.go keeps every pin).
-      - name: Check the toolchain and the pins
-        working-directory: crates/content/data/go-examples
-        run: |
-          test "$(go env GOVERSION)" = "$(sed -n 's/^toolchain //p' go.mod)"
-          go mod verify
-          go mod tidy -diff
+          # Its built-in cache would also save from pull requests; the
+          # `go-cache` steps below restore and save on main only.
+          cache: false
 
       - name: Install Rust toolchain
         run: |
@@ -698,12 +699,25 @@ jobs:
       - name: Name the build cache
         run: echo "LAMBDARIA_GO_EXAMPLES_CACHE=$HOME/go-examples-cache" >> "$GITHUB_ENV"
 
-      # `v2`: change it when the build commands below change.
+      # `v3`: change it when the commands that fill the folder change.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: go-cache
         with:
           path: ~/go-examples-cache
-          key: go-examples-v2-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+          key: go-examples-v3-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles('crates/content/data/go-examples/go.mod', 'crates/content/data/go-examples/go.sum') }}
+
+      # The installed release is the pinned one, every module matches the
+      # committed go.sum, and go.mod and go.sum are what `go mod tidy`
+      # writes (the build constraint of pins.go keeps every pin). It fills
+      # the cached module folder, because `tidy` also reads modules that
+      # `go mod download` leaves out (tests of the pins' packages).
+      - name: Check the toolchain and the pins
+        working-directory: crates/content/data/go-examples
+        run: |
+          export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod"
+          test "$(go env GOVERSION)" = "$(sed -n 's/^toolchain //p' go.mod)"
+          go mod verify
+          go mod tidy -diff
 
       # The same settings as the runner (cgo only for `-race`). `-tags pins`
       # selects pins.go, which imports every pinned module.
@@ -937,7 +951,7 @@ jobs:
         with:
           path: ~/php-examples-cache/composer
           key: php-examples-${{ hashFiles('crates/content/data/php-examples/composer.lock', 'crates/content/data/php-examples/php-version.toml') }}
-          restore-keys: php-examples-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'php-examples-' || '' }}
 
       - name: PHP, Composer and psql versions
         run: |

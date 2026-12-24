@@ -213,8 +213,10 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-/* Three classes' weight, to win over hover, press and kind. */
-.ui-btn:disabled:disabled:disabled {
+/* Three classes' weight, to win over hover, press and kind. The second is a
+   button that is `off` (src/ui/parts.rs); a busy one keeps its colours. */
+.ui-btn:disabled:disabled:disabled,
+.ui-btn.ui-btn[aria-disabled="true"]:not([aria-busy="true"]) {
   top: 0;
   --ui-edge: var(--off-edge);
   --ui-face: var(--off-bg);

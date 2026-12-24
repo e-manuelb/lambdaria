@@ -270,6 +270,42 @@ djb2    : maior listinha = 1
 7 = "`>>> 0` corta em 32 bits, sempre do mesmo jeito: a máquina segue consistente."
 ```
 
+```kotlin name=tabela_hash.kt
+fun primeiraLetra(s: String, n: Int) = s[0].code % n
+
+fun djb2(s: String, n: Int): Int {
+    var h = 5381L
+    for (c in s) h = (h * 33 + c.code) and 0xFFFFFFFFL
+    return (h % n).toInt()
+}
+
+fun encher(nome: String, hash: (String, Int) -> Int) {
+    val itens = listOf("abacate", "abacaxi", "alface",
+        "alho", "amora", "arroz",
+        "azeite", "aveia")
+    val gavetas = IntArray(16)
+    for (item in itens) gavetas[hash(item, gavetas.size)]++
+    println("$nome: maior listinha = ${gavetas.max()}")
+}
+
+fun main() {
+    println("8 itens em 16 gavetas: fator ${8 / 16.0}")
+    encher("1ª letra", ::primeiraLetra)
+    encher("djb2    ", ::djb2)
+}
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1ª letra: maior listinha = 8
+djb2    : maior listinha = 1
+```
+
+```notes
+1 = "Todos começam com \"a\": 97 % 16 = 1. Tudo na gaveta 1."
+5 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -608,6 +644,58 @@ TypeError
 ## armadilha.ts
 
 {{quiz:c2-trap-5}}
+
+# Cheio demais: o mapa cresce sozinho {track=kotlin}
+
+- `hashMapOf` e `HashMap()` começam com 16 gavetas e dobram quando passam de 12 entradas (16 × 0,75).
+- Ao dobrar, cada entrada é reposicionada, então a ordem em que um HashMap é percorrido pode mudar. `mutableMapOf` cria um LinkedHashMap, que mantém a ordem de inserção.
+- Redimensionar é O(n), mas dobrar torna isso raro: cada inserção é O(1) amortizado.
+- O(1) é o caso médio. Tudo numa gaveta dá O(n), ou O(log n) com a gaveta em árvore da JVM.
+
+## ideia.md
+
+```md
+# O mapa cresce sozinho
+- **Fator de carga** = entradas ÷ gavetas. O `HashMap` da JVM dobra quando passa de **0,75**: partindo de 16 gavetas, na 13ª entrada.
+- Ao dobrar, cada entrada ganha sua gaveta na tabela nova: a ordem de iteração do `HashMap` pode mudar.
+- `mutableMapOf` devolve um `LinkedHashMap`: ele lembra a ordem de inserção em qualquer redimensionamento.
+- Redimensionar custa O(n), mas é raro: n + n/2 + n/4... < 2n, então cada inserção sai **O(1) amortizado**.
+- `HashMap<K, V>(n)` pede uma tabela de n gavetas, arredondada para uma potência de dois. O limite de 0,75 continua valendo sobre ela.
+- O(1) é o **caso médio**: um hash que espalha e uma carga limitada.
+```
+
+```notes
+2 = "Por que não encher antes? Quase cheia, cada entrada nova cai quase sempre em gaveta ocupada."
+4 = "Duas tabelas com os mesmos dados: uma lembra quem chegou primeiro, a outra não."
+```
+
+## capacidade.kt
+
+```kotlin
+fun main() {
+    val pedidos = HashMap<Int, String>()
+    pedidos[17] = "pizza"
+    pedidos[2] = "sushi"
+    for (id in 3..12) pedidos[id] = "sopa"
+    println("${pedidos.size} itens: ${pedidos.keys}")
+    pedidos[13] = "bolo"
+    println("${pedidos.size} itens: ${pedidos.keys}")
+}
+```
+
+```output
+12 itens: [17, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+13 itens: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17]
+```
+
+```notes
+5 = "12 entradas: ainda 16 gavetas, e o 17 fica na gaveta 1 (17 % 16)."
+7 = "A 13ª entrada passa de 12: a tabela vai a 32 gavetas, e o 17 muda para a gaveta 17."
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -1042,6 +1130,71 @@ NaN: true
 
 {{quiz:c3-incident-5}}
 
+# hashCode escolhe a gaveta, equals decide {track=kotlin}
+
+- hashCode() escolhe a gaveta; equals(), que o `==` chama, decide qual entrada da gaveta é a chave.
+- Objetos iguais precisam ter o mesmo hashCode. O contrário não vale: hash igual é só uma colisão.
+- Um `data class` gera os dois a partir das propriedades do construtor.
+- Uma chave que muda de hash depois de inserida se perde no mapa.
+
+## ideia.md
+
+```md
+# Dois métodos, um contrato
+- `map[k]` chama `k.hashCode()` para escolher a gaveta, depois `equals` no que está nela.
+- **Contrato**: `a == b` implica `a.hashCode() == b.hashCode()`. Sobrescreveu um, sobrescreva o outro.
+- Um `data class` escreve os dois a partir das propriedades do **construtor**.
+- Ele vale o que vale o `equals` de cada propriedade.
+- Uma `class` comum que não sobrescreve nenhum usa identidade: dois objetos com os mesmos campos são duas chaves.
+- Uma chave não deve mudar enquanto está no mapa: prefira `val` e tipos somente leitura.
+```
+
+```notes
+3 = "Por que os dois juntos? O equals sozinho nem roda se os dois objetos caem em gavetas diferentes."
+5 = "`data class` compara o que você listou entre os parênteses, um a um."
+```
+
+## contrato.kt
+
+```kotlin
+class CpfSemHash(val n: String) {
+    override fun equals(other: Any?) =
+        other is CpfSemHash && other.n == n
+}
+
+data class Cpf(val n: String)
+
+fun main() {
+    val simples = hashSetOf(CpfSemHash("123"))
+    println("sem hashCode: ${CpfSemHash("123") in simples}")
+
+    val dados = hashSetOf(Cpf("123"))
+    println("data class: ${Cpf("123") in dados}")
+
+    val chave = mutableListOf("a")
+    val mapa = HashMap<List<String>, Int>()
+    mapa[chave] = 1
+    chave.add("b")
+    println("chave mudou: ${mapa[chave]} (size ${mapa.size})")
+}
+```
+
+```output
+sem hashCode: false
+data class: true
+chave mudou: null (size 1)
+```
+
+```notes
+6 = "O data class gera equals e hashCode a partir das propriedades do construtor: mesmo n, mesma gaveta."
+10 = "Sem hashCode, vale o de identidade: as duas instâncias caem em gavetas diferentes, e o equals nem roda."
+18 = "O hash da lista mudou, mas o item ficou na gaveta do hash antigo."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-6}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -1258,6 +1411,34 @@ duplicada: m2
 ```notes
 3 = "Soma 1 na letra, ou começa em 1. Um `Map` é percorrido na ordem de inserção."
 4 = "A string dá o índice que você precisa devolver."
+```
+
+```kotlin name=usos.kt
+fun primeiroUnico(s: String): Int {
+    val conta = s.groupingBy { it }.eachCount()
+    return s.indexOfFirst { conta[it] == 1 }
+}
+
+fun main() {
+    val vistos = mutableSetOf<String>()
+    for (id in listOf("m1", "m2", "m3", "m2"))
+        if (!vistos.add(id)) println("duplicada: $id")
+
+    val s = "aabbcdc"
+    val i = primeiroUnico(s)
+    println("1º único: '${s[i]}' no índice $i")
+}
+```
+
+```output
+duplicada: m2
+1º único: 'd' no índice 5
+```
+
+```notes
+1 = "Só minúsculas? IntArray(26) indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
+2 = "Soma 1 na gaveta da chave, ou cria com 1."
+3 = "Percorre a String, não o mapa: quem dá a ordem é o texto."
 ```
 
 ## armadilha.java
@@ -1600,6 +1781,54 @@ anel: 2164 mudam de no
 ```notes
 4 = "`Math.imul` multiplica como inteiro de 32 bits, e `| 0` mantém o resultado em 32 bits."
 23 = "Pesquisa binária pelo \"próximo no sentido horário\". No fim, o `%` volta ao começo."
+```
+
+```kotlin name=mod_vs_anel.kt
+import java.util.TreeMap
+
+// espalha os bits (MurmurHash3)
+fun mix(s: String): Int {
+    var h = s.hashCode()
+    h = h xor (h ushr 16)
+    h *= 0x85ebca6b.toInt()
+    h = h xor (h ushr 13)
+    h *= 0xc2b2ae35.toInt()
+    return h xor (h ushr 16)
+}
+
+fun mod(chave: String, n: Int) = mix(chave).mod(n)
+
+// 100 pontos por servidor no anel
+fun anel(n: Int) = TreeMap<Int, Int>().apply {
+    for (no in 0..<n)
+        for (v in 0..<100) put(mix("$no#$v"), no)
+}
+
+fun noAnel(anel: TreeMap<Int, Int>, chave: String): Int {
+    val e = anel.ceilingEntry(mix(chave)) ?: anel.firstEntry()
+    return e.value
+}
+
+fun main() {
+    val a4 = anel(4)
+    val a5 = anel(5)
+    val chaves = List(10_000) { "pedido:$it" }
+    val porMod = chaves.count { mod(it, 4) != mod(it, 5) }
+    val porAnel = chaves.count { noAnel(a4, it) != noAnel(a5, it) }
+    println("4 -> 5 nós, ${chaves.size} chaves")
+    println("% n : $porMod mudam de nó")
+    println("anel: $porAnel mudam de nó")
+}
+```
+
+```output
+4 -> 5 nós, 10000 chaves
+% n : 8006 mudam de nó
+anel: 2164 mudam de nó
+```
+
+```notes
+22 = "ceilingEntry é o \"próximo no sentido horário\": o mesmo TreeMap do cap. 1. Passou do fim, volta ao começo."
 ```
 
 ```panel

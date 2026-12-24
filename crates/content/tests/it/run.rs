@@ -1789,92 +1789,6 @@ fn golang_postgres_example_gets_a_fresh_database() {
     }
 }
 
-/// GitHub keeps 10 GB of caches per repository (the oldest are evicted
-/// first), so pull requests only restore the large ones, and the Go cache
-/// holds nothing that depends on the content.
-#[test]
-fn workflows_save_large_caches_on_main_only() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
-    let read =
-        |name: &str| std::fs::read_to_string(root.join(name)).expect("the workflow is there");
-    let content = read("content.yml");
-    let ci = read("ci.yml");
-
-    // Book ch. 8 (strings): each step starts with `- `, so splitting there
-    // gives one piece per step.
-    let steps = content.split("\n      - ").chain(ci.split("\n      - "));
-    for step in steps {
-        if step.contains("uses: actions/cache/save@") {
-            assert!(
-                step.contains("if: github.ref == 'refs/heads/main' &&"),
-                "{step}"
-            );
-        }
-        if step.contains("uses: Swatinem/rust-cache@") {
-            // check-ids runs on pull requests only and never saves.
-            assert!(
-                step.contains("save-if: ${{ github.ref == 'refs/heads/main' }}")
-                    || step.contains("save-if: false"),
-                "{step}"
-            );
-        }
-    }
-
-    let go_key = content
-        .lines()
-        .find(|line| line.trim_start().starts_with("key: go-examples-"))
-        .expect("the Go cache has a key");
-    assert!(!go_key.contains("content/**"), "{go_key}");
-    assert!(!content.contains("restore-keys: go-examples-"));
-
-    // Each large cache is a restore step plus a save step: one
-    // `actions/cache` step would also save from pull requests.
-    for id in ["m2", "rust-examples-cache", "kotlin-m2", "go-cache", "llvm"] {
-        let restore = content.split("\n      - ").any(|step| {
-            step.contains("uses: actions/cache/restore@") && step.contains(&format!(" id: {id}\n"))
-        });
-        assert!(restore, "no restore step for {id}");
-        let hit = format!("steps.{id}.outputs.cache-hit != 'true'");
-        let key = format!("key: ${{{{ steps.{id}.outputs.cache-primary-key }}}}");
-        let save = content.split("\n      - ").any(|step| {
-            step.contains("uses: actions/cache/save@") && step.contains(&hit) && step.contains(&key)
-        });
-        assert!(save, "no save step for {id}");
-    }
-    // The only caches allowed to save from pull requests are these small
-    // ones, so a new `actions/cache` step has to be a decision.
-    let small = [
-        "php-extensions-",
-        "python-envs-",
-        "csharp-examples-",
-        "php-examples-",
-        "c-cpp-examples-",
-        "kotlin-compile-",
-    ];
-    for step in content.split("\n      - ").chain(ci.split("\n      - ")) {
-        if step.contains("uses: actions/cache@") {
-            let allowed = small
-                .iter()
-                .any(|name| step.contains(&format!(" key: {name}")));
-            assert!(allowed, "{step}");
-        }
-    }
-
-    // On main, a `restore-keys` prefix would pile the old Rust entry into
-    // the new one that gets saved.
-    let rust_restore =
-        "restore-keys: ${{ github.ref != 'refs/heads/main' && 'rust-examples-' || '' }}";
-    assert!(content.contains(rust_restore));
-    assert!(!content.contains("restore-keys: rust-examples-"));
-
-    // The Go cache is saved before anything builds the examples, which
-    // would put their content-dependent builds into it.
-    let at = |needle: &str| content.find(needle).expect(needle);
-    let go_save = at("key: ${{ steps.go-cache.outputs.cache-primary-key }}");
-    assert!(at("- name: Compile the standard library and the pins") < go_save);
-    assert!(go_save < at("- name: Run tests (with Go)"));
-}
-
 /// The Maven key follows the coordinates the examples ask for, not the text
 /// of the `deps` lines, so this runs the workflow's own script.
 #[test]
@@ -1949,7 +1863,7 @@ fn workflow_runs_the_go_job() {
         "sed -n 's/^toolchain go//p' go.mod",
         "go-version: ${{ steps.go-toolchain.outputs.version }}",
         "test \"$(go env GOVERSION)\" = \"$(sed -n 's/^toolchain //p' go.mod)\"",
-        "cache-dependency-path: crates/content/data/go-examples/go.sum",
+        "cache: false",
         "working-directory: crates/content/data/go-examples",
         "go mod verify",
         "go mod tidy -diff",

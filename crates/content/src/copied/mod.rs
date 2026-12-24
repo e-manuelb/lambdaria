@@ -128,7 +128,7 @@ impl Corpus {
             self.text(path, chapter.line, bullet);
         }
         for file in &chapter.files {
-            for block in file.blocks_for(track) {
+            if let Some(block) = file.block_for(Some(track)) {
                 // The code starts on the line after the opening fence.
                 let first = block.line + 1;
                 if block.lang == "md" {
@@ -353,7 +353,8 @@ impl Pass<'_> {
 /// the item's folder: `python/...` is written in Python, `core` in Java.
 // Book ch. 4 (slices): `split` hands back pieces borrowed from `folder`.
 fn default_lang(folder: &str, view: Track) -> &str {
-    if view != Track::Java {
+    // `Core` is the view without a track (`checked_tracks`): the originals too.
+    if !matches!(view, Track::Java | Track::Core) {
         return view.id();
     }
     match folder.split('/').next() {

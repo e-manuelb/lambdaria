@@ -1164,7 +1164,7 @@ fn check_lengths(master: &Master, quiz: &QuizMaster, lengths: &mut Lengths, repo
                 let mut notes: Vec<(&str, &Path)> = chapter
                     .files
                     .iter()
-                    .flat_map(|file| file.blocks_for(track))
+                    .flat_map(|file| file.block_for(Some(track)))
                     .flat_map(|block| block.notes.values())
                     .map(|note| (note.as_str(), lesson.path.as_path()))
                     .collect();
@@ -1236,10 +1236,12 @@ fn check_lengths(master: &Master, quiz: &QuizMaster, lengths: &mut Lengths, repo
 /// `" (rust track)"` for a track's own pass of a check; nothing for Java's,
 /// which sees the originals.
 pub(crate) fn track_suffix(track: Track) -> String {
-    if track == Track::Java {
-        String::new()
-    } else {
-        format!(" ({track} track)")
+    // Book ch. 6 (`match`): `Core` stands for a reader without a variant
+    // (`quiz::checked_tracks`).
+    match track {
+        Track::Java => String::new(),
+        Track::Core => " (no track)".to_string(),
+        _ => format!(" ({track} track)"),
     }
 }
 
@@ -1253,7 +1255,7 @@ fn lesson_words(chapter: &Chapter, track: Track) -> usize {
         .map(|file| {
             let idea = match file.role {
                 FileRole::Idea => words_of(
-                    file.blocks_for(track)
+                    file.block_for(Some(track))
                         .into_iter()
                         .map(|block| block.code.as_str()),
                 ),

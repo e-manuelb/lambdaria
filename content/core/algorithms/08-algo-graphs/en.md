@@ -290,6 +290,47 @@ stack (DFS): thom
 15 = "Marks on removal: peggy enters the queue twice."
 ```
 
+```kotlin name=seller.kt
+val graph = mapOf(
+    "you" to listOf("alice", "bob", "claire"),
+    "alice" to listOf("peggy"),
+    "bob" to listOf("anuj", "peggy"),
+    "claire" to listOf("thom", "jonny"),
+    "anuj" to listOf(), "peggy" to listOf(),
+    "thom" to listOf(), "jonny" to listOf(),
+)
+// alice is a direct friend; thom, 2nd degree
+val sells = setOf("alice", "thom")
+
+fun search(queue: Boolean): String {
+    val waiting = ArrayDeque(graph.getValue("you"))
+    val seen = mutableSetOf<String>()
+    while (waiting.isNotEmpty()) {
+        val p = if (queue) waiting.removeFirst()
+                else waiting.removeLast()
+        if (!seen.add(p)) continue // already seen
+        if (p in sells) return p
+        waiting.addAll(graph.getValue(p))
+    }
+    return "nobody"
+}
+
+fun main() {
+    println("queue (BFS): ${search(true)}")
+    println("stack (DFS): ${search(false)}")
+}
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+16 = "The only difference between BFS and DFS: take from the front (queue) or from the end (stack)."
+18 = "Marks on removal: peggy, friend of alice and bob, is queued twice. Marking on enqueue avoids it."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -638,6 +679,53 @@ piano: 35 via book → lp → drums → piano
 ```notes
 48 = "Stale entry: this heap does not update prices, so I add the node again and ignore the repeat."
 49 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
+```
+
+```kotlin name=dijkstra.kt
+import java.util.PriorityQueue
+
+data class Node(val id: String, val cost: Int)
+
+val g = mapOf(
+    "book" to mapOf("poster" to 0, "lp" to 5),
+    "poster" to mapOf("bass" to 30, "drums" to 35),
+    "lp" to mapOf("bass" to 15, "drums" to 20),
+    "bass" to mapOf("piano" to 20),
+    "drums" to mapOf("piano" to 10),
+    "piano" to mapOf(),
+)
+
+fun main() {
+    val costs = mutableMapOf("book" to 0)
+    val parents = mutableMapOf<String, String>()
+    val closed = mutableSetOf<String>()
+    val queue = PriorityQueue<Node>(compareBy { it.cost })
+    queue.add(Node("book", 0))
+    while (queue.isNotEmpty()) {
+        val u = queue.remove()
+        if (!closed.add(u.id)) continue
+        for ((v, weight) in g.getValue(u.id)) {
+            val newCost = u.cost + weight
+            if (newCost < (costs[v] ?: Int.MAX_VALUE)) {
+                costs[v] = newCost
+                parents[v] = u.id
+                queue.add(Node(v, newCost))
+            }
+        }
+    }
+    val route = generateSequence("piano") { parents[it] }
+        .toList().asReversed()
+    println("piano: ${costs["piano"]} via ${route.joinToString(" → ")}")
+}
+```
+
+```output
+piano: 35 via book → lp → drums → piano
+```
+
+```notes
+22 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
+28 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
 ```
 
 ## armadilha.java
@@ -1005,6 +1093,51 @@ cycle: left over [app, api, infra, domain]
 39 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
 ```
 
+```kotlin name=kahn.kt
+fun order(deps: Map<String, List<String>>): List<String> {
+    val pending = deps.mapValues { it.value.size }.toMutableMap()
+    val unlocks = deps.keys.associateWith { mutableListOf<String>() }
+    for ((m, needs) in deps)
+        for (d in needs) unlocks.getValue(d).add(m)
+    val ready = ArrayDeque(deps.keys.filter { pending[it] == 0 })
+    val order = mutableListOf<String>()
+    while (ready.isNotEmpty()) {
+        val m = ready.removeFirst()
+        order.add(m)
+        for (x in unlocks.getValue(m)) {
+            val left = pending.getValue(x) - 1
+            pending[x] = left
+            if (left == 0) ready.addLast(x)
+        }
+    }
+    return order
+}
+
+fun build(deps: Map<String, List<String>>) {
+    val o = order(deps)
+    if (o.size == deps.size) println("build: $o")
+    else println("cycle: left over ${deps.keys - o.toSet()}")
+}
+
+fun main() {
+    // module -> what it depends on
+    val deps = mutableMapOf(
+        "app" to listOf("api", "infra"),
+        "api" to listOf("domain"),
+        "infra" to listOf("domain"),
+        "domain" to listOf(),
+    )
+    build(deps)
+    deps["domain"] = listOf("app")
+    build(deps)
+}
+```
+
+```output
+build: [domain, api, infra, app]
+cycle: left over [app, api, infra, domain]
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1315,6 +1448,63 @@ order → payment → order
 ```notes
 13 = "Gray = still on the current path: a back edge, and that's a cycle."
 20 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```kotlin name=cycle.kt
+enum class Color { WHITE, GRAY, BLACK }
+
+fun findCycle(
+    names: List<String>,
+    arrows: List<Pair<Int, Int>>,
+): List<String>? {
+    val next = List(names.size) { mutableListOf<Int>() }
+    for ((from, to) in arrows) next[from].add(to)
+    val color = MutableList(names.size) { Color.WHITE }
+    val trail = mutableListOf<Int>()
+
+    fun visit(u: Int): Boolean {
+        color[u] = Color.GRAY
+        trail.add(u)
+        for (v in next[u]) {
+            if (color[v] == Color.GRAY) {
+                trail.add(v)
+                return true
+            }
+            if (color[v] == Color.WHITE && visit(v)) return true
+        }
+        trail.removeLast()
+        color[u] = Color.BLACK
+        return false
+    }
+
+    for (u in names.indices)
+        if (color[u] == Color.WHITE && visit(u))
+            return trail.dropWhile { it != trail.last() }
+                .map { names[it] }
+    return null
+}
+
+fun main() {
+    val beans = listOf("controller", "order", "payment")
+    // controller uses both; order uses payment
+    val before = listOf(0 to 1, 0 to 2, 1 to 2)
+    // and now payment uses order back
+    val after = listOf(0 to 1, 1 to 2, 2 to 1)
+    for (arrows in listOf(before, after)) {
+        val cycle = findCycle(beans, arrows)
+        println(cycle?.joinToString(" → ") ?: "no cycle")
+    }
+}
+```
+
+```output
+no cycle
+order → payment → order
+```
+
+```notes
+16 = "Gray = still on the current path: a back edge, and that's a cycle. It's Spring's bean \"currently in creation\"."
+23 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
 ```
 
 ```panel

@@ -204,6 +204,34 @@ pop  fact(3) = 6
 5 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
 ```
 
+```kotlin name=call_stack.kt
+fun fact(x: Int, indent: String): Int {
+    println("${indent}push fact($x)")
+    val r = if (x == 1) 1
+    else x * fact(x - 1, "$indent  ")
+    println("${indent}pop  fact($x) = $r")
+    return r
+}
+
+fun main() {
+    fact(3, "")
+}
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+3 = "Base case: answers without calling anyone."
+4 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -642,6 +670,92 @@ explicit stack: 100000
 25 = "Demo only: catching fixes nothing."
 ```
 
+# A stack with a ceiling {track=kotlin}
+
+- Kotlin on the JVM uses the thread's stack, of fixed size (-Xss). Too many frames give StackOverflowError, an Error, not an Exception.
+- An ordinary function is not turned into a loop, even when the recursive call is the last thing; that takes `tailrec`. Use recursion only with small, bounded depth; a long list or a degenerate tree calls for a loop.
+- With `ArrayDeque`, I look after the stack myself, on the heap, which is much bigger.
+
+## ideia.md
+
+```md
+# The stack has a ceiling
+- Each JVM thread has its own stack, of fixed size: `-Xss` sets it.
+- Filled up: **StackOverflowError**. It's an `Error`, not an `Exception`.
+- An infinite loop doesn't fill the stack: it always uses the same frame.
+- Without `tailrec`, each recursive call is a new frame.
+- The **stack trace** is the stack printed out, top first.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with `ArrayDeque`"],
+  ["nested JSON (JavaScript Object Notation) from a third party", "unbounded", "loop"],
+]
+```
+
+## incidente-cadastro.log
+
+{{quiz:c2-incident-6}}
+
+## nested_sum.kt
+
+```kotlin
+fun recursive(list: List<*>): Long {
+    var total = 0L
+    for (e in list) {
+        if (e is Int) total += e
+        else total += recursive(e as List<*>)
+    }
+    return total
+}
+
+fun explicit(root: List<*>): Long {
+    val pending = ArrayDeque<Any?>()
+    pending.addLast(root)
+    var total = 0L
+    while (pending.isNotEmpty()) {
+        val e = pending.removeLast()
+        if (e is Int) total += e
+        else pending.addAll(e as List<*>)
+    }
+    return total
+}
+
+fun main() {
+    // [1, [1, [1, ...]]] with 100,000 levels
+    val root = mutableListOf<Any>()
+    var current = root
+    repeat(100_000) {
+        val child = mutableListOf<Any>()
+        current.add(1)
+        current.add(child)
+        current = child
+    }
+    try {
+        println("recursive: ${recursive(root)}")
+    } catch (e: StackOverflowError) {
+        println("recursive: StackOverflowError")
+    }
+    println("explicit stack: ${explicit(root)}")
+}
+```
+
+```output
+recursive: StackOverflowError
+explicit stack: 100000
+```
+
+```notes
+15 = "The same role as the call stack's pop, only on the heap."
+24 = "Don't print the list: its toString is recursive too."
+34 = "Only for the demo: in production you don't catch an Error."
+```
+
 # Fibonacci: the cost is time, not stack
 
 - fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
@@ -976,6 +1090,66 @@ fibWithLoop(90) = 2880067194370816120
 9 = "`bigint`: fib(90) no longer fits exactly in a `number`."
 6 = "Two calls: the tree doubles at each level."
 19 = "Already computed? Just read it: each fib(k) is computed once."
+```
+
+```kotlin name=fibonacci.kt
+var calls = 0L
+
+fun fib(n: Int): Long {
+    calls++
+    if (n < 2) return n.toLong() // base case
+    return fib(n - 1) + fib(n - 2)
+}
+
+fun fibWithLoop(n: Int): Long {
+    var a = 0L
+    var b = 1L
+    repeat(n) {
+        val next = a + b
+        a = b
+        b = next
+    }
+    return a
+}
+
+val notebook = HashMap<Int, Long>()
+
+fun fibMemo(n: Int): Long {
+    calls++
+    if (n < 2) return n.toLong()
+    notebook[n]?.let { return it }
+    val answer = fibMemo(n - 1) + fibMemo(n - 2)
+    notebook[n] = answer
+    return answer
+}
+
+fun main() {
+    println(" n |   answer |   plain | memo | loop")
+    for (n in listOf(10, 20, 30)) {
+        calls = 0
+        val r = fib(n)
+        val plain = calls
+        calls = 0
+        notebook.clear()
+        fibMemo(n)
+        println("%2d | %8d | %7d | %4d | %d".format(n, r, plain, calls, n))
+    }
+    println("fibWithLoop(90) = ${fibWithLoop(90)}")
+}
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibWithLoop(90) = 2880067194370816120
+```
+
+```notes
+3 = "`Long`: fib(47) no longer fits in an `Int`."
+6 = "Two calls: the tree doubles at each level."
+25 = "Already computed? `?.let` hands it back: each fib(k) is computed once."
 ```
 
 # Deeper: what the interviewer digs into
