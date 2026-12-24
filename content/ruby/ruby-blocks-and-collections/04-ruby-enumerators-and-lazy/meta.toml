@@ -1,0 +1,123 @@
+id = "ruby-enumerators-and-lazy"
+order = 4
+techniques = ["next-to-walk-by-hand", "enum-for-when-there-is-no-block", "lazy-for-endless-sequences"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#6b4226"
+hair = "#d8d8d8"
+shirt = "#8a3a3a"
+pants = "#34405a"
+glasses = true
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-enumerable"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mares.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "caixotes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-vagas.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comboio.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "numeros.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sinos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "metades.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-senhas.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "procurando.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "tipos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-vigia.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotas.rb"
+role = "example"
+lang = "ruby"
