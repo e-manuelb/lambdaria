@@ -15,9 +15,9 @@ use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
-    Mark, ProjectTab, check_refusal_key, check_retry_at, failure_key, generate_url, guide_file,
-    guide_url, is_complete, link_refusal_key, local_hhmm, local_time, next_stage, only, pick_track,
-    project_tab, project_xp, repo_url, retry_hhmm, stages_done, template, tracks, unix_seconds,
+    Mark, ProjectTab, check_retry_at, failure_key, generate_url, guide_file, guide_url,
+    is_complete, last_check_text, link_refusal_key, local_time, next_stage, only, pick_track,
+    project_tab, project_xp, repo_url, retry_text, stages_done, template, tracks, unix_seconds,
     with_checked, with_linked, with_shown, with_unlinked,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
@@ -391,11 +391,7 @@ fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
 
 /// The "try again at" banner (too soon: blue; GitHub busy: amber).
 fn later_banner(ctx: Ctx, refused: &CheckRefused) -> AnyView {
-    let l = ctx.lang;
-    let time = check_retry_at(refused)
-        .and_then(|at| retry_hhmm(at, ctx.offset))
-        .unwrap_or_default();
-    let text = t_args(l, check_refusal_key(refused), &[("time", Arg::Text(&time))]);
+    let text = retry_text(ctx.lang, refused, ctx.offset);
     match refused {
         CheckRefused::TooSoon { .. } => view! {
             <div class="banner info" role="status">
@@ -766,12 +762,12 @@ fn check_view(ctx: Ctx, project: &ProjectView) -> impl IntoView {
     let last = project
         .last_check
         .as_deref()
-        .and_then(|at| local_hhmm(at, ctx.offset))
-        .map(|time| {
+        .and_then(|at| last_check_text(l, at, ctx.offset))
+        .map(|text| {
             view! {
                 <p class="meta">
                     <Icon paths=CLOCK_ICON />
-                    <span>{t_args(l, "build-last-check", &[("time", Arg::Text(&time))])}</span>
+                    <span>{text}</span>
                 </p>
             }
         });

@@ -55,9 +55,9 @@ defaults:
 
 # Caches: GitHub keeps 10 GB per repository, and a cache saved by a pull
 # request is visible to that pull request only. So the large ones (rust-cache,
-# the Go, Rust, Maven and LLVM folders) are saved by runs on main and only
-# restored by pull requests. A missing cache only makes a job slower: every
-# example still runs.
+# the Go, Rust, Maven, LLVM, uv and npm folders) are saved by runs on main and
+# only restored by pull requests. A missing cache only makes a job slower:
+# every example still runs.
 env:
   CARGO_TERM_COLOR: always
 
@@ -477,6 +477,8 @@ jobs:
         with:
           version-file: crates/content/data/python-examples/pyproject.toml
           enable-cache: true
+          # A pull request only restores; only a run on main writes.
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           cache-dependency-glob: |
             crates/content/data/python-examples/uv.lock
             crates/content/data/python-examples/.python-version
@@ -566,14 +568,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The Node.js release of .node-version, first on PATH. npm's download
-      # cache is keyed on the lock, so `npm ci` reads the packages from it
-      # (the runner still checks every package against the lock's hashes).
+      # The Node.js release of .node-version, first on PATH.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: crates/content/data/js-ts-examples/.node-version
-          cache: npm
-          cache-dependency-path: crates/content/data/js-ts-examples/package-lock.json
+          # Its built-in cache would also save from pull requests; the
+          # `npm-cache` steps below restore and save on main only.
+          package-manager-cache: false
+
+      # npm's download cache, keyed on the lock, so `npm ci` reads the
+      # packages from it (the runner still checks every package against the
+      # lock's hashes).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm-cache
+        with:
+          path: ~/.npm
+          key: js-ts-npm-${{ runner.os }}-${{ hashFiles('crates/content/data/js-ts-examples/package-lock.json') }}
 
       # node-version.toml must name the same Node and npm releases as the
       # one installed (the runner checks it too, before it installs).
@@ -606,6 +616,13 @@ jobs:
           npx --no-install tsc --version
           rm -rf node_modules
           psql --version
+
+      # Saved here, right after `npm ci` downloaded every locked package.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
@@ -710,7 +727,9 @@ jobs:
       # committed go.sum, and go.mod and go.sum are what `go mod tidy`
       # writes (the build constraint of pins.go keeps every pin). It fills
       # the cached module folder, because `tidy` also reads modules that
-      # `go mod download` leaves out (tests of the pins' packages).
+      # `go mod download` leaves out (tests of the pins' packages). On a
+      # cache miss that folder is still empty, so `go mod verify` checks
+      # nothing; Go checks what `tidy` downloads against go.sum.
       - name: Check the toolchain and the pins
         working-directory: crates/content/data/go-examples
         run: |
