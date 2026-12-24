@@ -38,3 +38,9 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 # process groups it started. Only the `iterator` part is built; the crate
 # under it (`signal-hook-registry`) is already in Cargo.lock through tokio.
 signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
+
+[dev-dependencies]
+# YAML parser, for the tests of the GitHub workflows' cache rules: they read
+# the values GitHub reads, however they are written. Maintained, unlike
+# `serde_yaml`. Only deserializing is built, and only for tests.
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
