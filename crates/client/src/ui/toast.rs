@@ -28,6 +28,8 @@ pub enum Toast {
     ReportFailed,
     /// The report was stored, but the mute that came with it was not.
     ReportedNotMuted(String),
+    /// A moderator lifted your mute before its end (M9).
+    SanctionLifted,
 }
 
 /// How long a notice stays, as in the reference.
@@ -45,6 +47,7 @@ impl Toast {
             Toast::Reported => "toast-reported",
             Toast::ReportFailed => "toast-report-failed",
             Toast::ReportedNotMuted(_) => "toast-reported-not-muted",
+            Toast::SanctionLifted => "sanction-lifted",
         }
     }
 
@@ -53,7 +56,7 @@ impl Toast {
             Toast::Muted(_) | Toast::MutedVisit(_) => Icon::Mute,
             Toast::Unmuted(_) => Icon::Sound,
             Toast::Blocked(_) => Icon::Block,
-            Toast::Unblocked(_) | Toast::Reported => Icon::Check,
+            Toast::Unblocked(_) | Toast::Reported | Toast::SanctionLifted => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
         }
     }
@@ -69,7 +72,7 @@ impl Toast {
             | Toast::Blocked(name)
             | Toast::Unblocked(name)
             | Toast::ReportedNotMuted(name) => t_text(lang, self.key(), &[("name", name)]),
-            Toast::Reported | Toast::ReportFailed => t(lang, self.key()),
+            Toast::Reported | Toast::ReportFailed | Toast::SanctionLifted => t(lang, self.key()),
         }
     }
 }

@@ -1,0 +1,141 @@
+/* The ban screen, the "Chat paused" window and the account window of a
+   banned guest (src/ui/sanction.rs, M9 Task 10). */
+
+/* The ban screen: the page's plain background, no world behind it. */
+.ban {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  box-sizing: border-box;
+  padding: calc(var(--s2) + env(safe-area-inset-top, 0px))
+    calc(var(--s2) + env(safe-area-inset-right, 0px))
+    calc(var(--s2) + env(safe-area-inset-bottom, 0px))
+    calc(var(--s2) + env(safe-area-inset-left, 0px));
+  overflow-y: auto;
+  background: var(--bg-code);
+}
+.ban-box {
+  width: 420px;
+  max-width: 100%;
+  margin: auto;
+}
+.ban-box h1 {
+  margin: 0;
+  font-size: var(--fs-h1);
+}
+/* They take the focus only to hand it on to the first Tab, or to be read
+   aloud. */
+.ban-box:focus,
+.ban-box h1:focus,
+.sanc:focus {
+  outline: none;
+}
+
+/* The windows over the game. */
+.sanc-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
+}
+.sanc {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 460px;
+  max-width: calc(100vw - 16px);
+  height: fit-content;
+  margin: auto;
+}
+.sanc > div {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  max-height: calc(100vh - 16px);
+  max-height: calc(
+    100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+}
+.sanc-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.sanc-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--s3);
+}
+
+/* Reason, end and message. */
+.sanc-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s1) var(--s3);
+  margin: var(--s3) 0;
+}
+.sanc-facts dt,
+.sanc-label {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.sanc-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+.sanc-facts small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.sanc-said {
+  margin: var(--s1) 0 var(--s2);
+}
+/* A panel inside the panel: a thin outline, and no shadow of its own. */
+.sanc-said > div {
+  padding: var(--s3);
+  filter: none;
+}
+.sanc-said > div::before {
+  background: var(--line);
+}
+/* The moderator's own line breaks, and a long word never widens the page. */
+.sanc-said p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sanc-person {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.sanc-person a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  color: var(--link);
+  text-underline-offset: 2px;
+}
+.sanc-person a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sanc-news {
+  margin: var(--s2) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.sanc-news:empty {
+  margin: 0;
+}
+
+/* One full button under the other. */
+.sanc-acts {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.sanc-acts a {
+  text-decoration: none;
+}

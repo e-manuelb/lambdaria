@@ -764,3 +764,20 @@ sanction-date = { $year ->
 sanction-muted = Sua conversa está pausada até { sanction-end }.
 # The mute is over by this clock, and the server opens the chat.
 sanction-muted-ending = Sua conversa volta daqui a pouco.
+sanction-why = Ver por quê
+sanction-mute-title = Conversa pausada
+sanction-ban-title = Sua conta está banida
+sanction-ban-lead = Por enquanto você não entra com esta conta.
+sanction-rule = Motivo
+sanction-message = Mensagem da moderação
+sanction-ends = Termina
+sanction-local-time = No horário do seu aparelho.
+sanction-person = Uma pessoa tomou esta decisão.
+sanction-terms = Ler os termos
+sanction-guest = Jogar como convidado
+sanction-back-to-ban = Ver meu banimento
+sanction-lifted = Sua punição foi retirada.
+# The ban is known, but not yet why (`GET /me` failed).
+sanction-no-reason = Não deu para carregar o motivo. Tentando de novo…
+# After "Play as guest", while the server has not said who this browser is.
+entry-no-answer = O servidor não respondeu. Tentando de novo…

@@ -42,6 +42,7 @@ pub mod profile;
 pub mod replaced;
 pub mod report;
 pub mod review;
+pub mod sanction;
 pub mod toast;
 pub mod workshop;
 
@@ -56,13 +57,16 @@ use crate::ui::report::Quoted;
 /// What the page shows over the canvas.
 // Book ch. 6 (enums): each screen is one variant; only the first-login
 // card carries data, the account it is for. A `match` on a `Screen` must
-// handle all four, so a new screen cannot be forgotten in the view.
+// handle all five, so a new screen cannot be forgotten in the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
     /// Waiting for `GET /me`: the darkened plaza, nothing else.
     Loading,
     /// Signed out: sign in with GitHub or play as a guest.
     Entry,
+    /// This browser's account is banned (M9): why, until when, and what
+    /// the player can still do.
+    Ban,
     /// Signed in, but the profile (name, language, track, terms) is not
     /// done yet.
     FirstLogin(Me),
@@ -71,10 +75,11 @@ pub enum Screen {
 }
 
 /// The screen for the answer of `GET /me`. A failed request shows the
-/// entry screen, as for a signed-out player: playing as a guest still
-/// works when the account API does not.
+/// entry screen, as for a signed-out player, while `start.rs` asks again.
+/// A ban goes before the first login: a banned account cannot do that.
 pub fn screen_for(answer: &Result<MeAnswer, ApiError>) -> Screen {
     match answer {
+        Ok(MeAnswer::SignedIn(me)) if me.ban.is_some() => Screen::Ban,
         Ok(MeAnswer::SignedIn(me)) if me.needs_profile => Screen::FirstLogin(me.clone()),
         Ok(MeAnswer::SignedIn(_)) => Screen::Plaza,
         Ok(MeAnswer::SignedOut { .. }) | Err(_) => Screen::Entry,
@@ -470,6 +475,8 @@ mod tests {
             lang: None,
             track: None,
             needs_profile,
+            ban: None,
+            mute: None,
         }
     }
 
@@ -483,7 +490,7 @@ mod tests {
         assert_eq!(screen_for(&no_profile), Screen::FirstLogin(me(true)));
         let profile = Ok(MeAnswer::SignedIn(me(false)));
         assert_eq!(screen_for(&profile), Screen::Plaza);
-        // The account API failing still lets the player in as a guest.
+        // The account API failing shows the entry screen all the same.
         assert_eq!(screen_for(&Err(ApiError::Network)), Screen::Entry);
         assert_eq!(screen_for(&Err(ApiError::Status(500))), Screen::Entry);
     }

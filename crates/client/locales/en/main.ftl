@@ -776,3 +776,20 @@ sanction-date = { $month ->
 sanction-muted = Your chat is paused until { sanction-end }.
 # The mute is over by this clock, and the server opens the chat.
 sanction-muted-ending = Your chat is back in a moment.
+sanction-why = See why
+sanction-mute-title = Chat paused
+sanction-ban-title = Your account is banned
+sanction-ban-lead = For now you can’t play with this account.
+sanction-rule = Reason
+sanction-message = Message from moderation
+sanction-ends = Ends
+sanction-local-time = In your device’s time.
+sanction-person = A person made this decision.
+sanction-terms = Read the terms
+sanction-guest = Play as a guest
+sanction-back-to-ban = See my ban
+sanction-lifted = Your sanction was lifted.
+# The ban is known, but not yet why (`GET /me` failed).
+sanction-no-reason = Could not load the reason. Trying again…
+# After "Play as guest", while the server has not said who this browser is.
+entry-no-answer = The server did not answer. Trying again…

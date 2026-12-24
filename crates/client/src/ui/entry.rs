@@ -62,6 +62,9 @@ pub enum Notice {
     SignedOut,
     /// "Delete my account" went through (M2 Task 18).
     Deleted,
+    /// The account was banned (M9). Not a banner: the page opens on the ban
+    /// screen (`ui/sanction.rs`).
+    Banned,
 }
 
 /// The URL parameters the page reads once and then removes: the server's
@@ -81,6 +84,7 @@ impl Notice {
             "signed_out" => Some(Notice::SignedOut),
             "deleted" => Some(Notice::Deleted),
             "expired" => Some(Notice::Expired),
+            "banned" => Some(Notice::Banned),
             _ => None,
         }
     }
@@ -93,6 +97,7 @@ impl Notice {
             Notice::Expired => Some("expired"),
             Notice::SignedOut => Some("signed_out"),
             Notice::Deleted => Some("deleted"),
+            Notice::Banned => Some("banned"),
         }
     }
 
@@ -102,6 +107,7 @@ impl Notice {
             Notice::Expired => "signed-out-expired",
             Notice::SignedOut => "signed-out-by-you",
             Notice::Deleted => "signed-out-deleted",
+            Notice::Banned => "sanction-ban-title",
         }
     }
 
@@ -158,15 +164,21 @@ pub fn buttons_disabled(age_confirmed: bool) -> bool {
 #[component]
 pub fn Entry(
     lang: RwSignal<Lang>,
-    login_available: bool,
+    login_available: Signal<bool>,
     notice: RwSignal<Option<Notice>>,
+    /// "Play as guest" waits for the server to say who this browser is.
+    #[prop(into)]
+    waiting: Signal<bool>,
+    /// The server did not answer the last time it was asked.
+    #[prop(into)]
+    silent: Signal<bool>,
     on_guest: Callback<()>,
 ) -> impl IntoView {
     let (age, set_age) = signal(false);
     let base = api_base(SERVER_URL);
     let github_url = base.clone();
     let github = move |_| {
-        if !login_available {
+        if !login_available.get_untracked() {
             notice.set(Some(Notice::Login(LoginError::Unavailable)));
             return;
         }
@@ -216,7 +228,8 @@ pub fn Entry(
                 <button
                     type="button"
                     class="btn ghost"
-                    disabled=move || buttons_disabled(age.get())
+                    disabled=move || buttons_disabled(age.get()) || waiting.get()
+                    aria-busy=move || waiting.get().then_some("true")
                     on:click=guest
                 >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -226,7 +239,18 @@ pub fn Entry(
                     </svg>
                     <span>{move || t(lang.get(), "entry-guest")}</span>
                 </button>
-                <p class="fine center">{move || t(lang.get(), "entry-guest-note")}</p>
+                // The region stays on the page, so its text is read aloud
+                // when it comes.
+                <p class="fine center" role="status">
+                    {move || {
+                        let key = if waiting.get() && silent.get() {
+                            "entry-no-answer"
+                        } else {
+                            "entry-guest-note"
+                        };
+                        t(lang.get(), key)
+                    }}
+                </p>
                 {dev::sign_in(lang, age, base)}
                 <footer class="efoot">
                     <LangChoice lang=lang />

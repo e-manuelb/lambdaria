@@ -5,10 +5,63 @@
 //! The server is the judge. It closes the chat or the connection, and it
 //! says when each opens again: nothing here opens by the browser's clock.
 
+use lambdaria_shared::chat::ChatAccess;
+use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::protocol::Lang;
 
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Arg, t, t_args};
+
+/// What the page knows of a ban on this browser's account.
+// Book ch. 6 (enums): "banned, reason not here yet" is a state of its own,
+// so no view can show an empty reason by mistake.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Ban {
+    #[default]
+    None,
+    /// The connection closed with a ban, and `/me` has not answered yet.
+    Untold,
+    /// What `/me` said.
+    Told(OwnSanction),
+}
+
+impl Ban {
+    pub fn is_banned(&self) -> bool {
+        *self != Ban::None
+    }
+
+    /// The rule, the message and the end, once known.
+    pub fn told(&self) -> Option<&OwnSanction> {
+        match self {
+            Ban::Told(ban) => Some(ban),
+            Ban::None | Ban::Untold => None,
+        }
+    }
+}
+
+/// How long the ban screen waits, at `now` (unix seconds), before it asks
+/// `/me` again: until the ban ends, but no longer than five minutes, since a
+/// moderator may lift it early. A clock that runs ahead asks every five
+/// seconds, not in a tight loop.
+pub fn ask_again_ms(ends_at: u64, now: u64) -> u32 {
+    let seconds = ends_at.saturating_sub(now).saturating_add(1).clamp(5, 300);
+    u32::try_from(seconds * 1000).unwrap_or(u32::MAX)
+}
+
+/// A mute that ended at `now` was lifted by a moderator, rather than run
+/// out: there was more than a minute of it left. The two clocks may differ
+/// by some seconds.
+pub fn lifted_early(until: u64, now: u64) -> bool {
+    until > now.saturating_add(60)
+}
+
+/// Whether the room took the player for somebody else than the page did: a
+/// guest on an account's page, or an account on a guest's. It happens when a
+/// reconnection falls after a ban began or ended, or after a sign-in in
+/// another tab. `app.rs` then asks `/me` who is right.
+pub fn is_someone_else(signed_in: bool, access: ChatAccess) -> bool {
+    signed_in == (access == ChatAccess::Guest)
+}
 
 /// When a sanction ends, by the player's own clock: "29/12 às 14:30", with
 /// the year when it is not this one.
@@ -58,11 +111,23 @@ fn date_line(lang: Lang, key: &str, at: u64, now: u64, clock: impl Fn(u64) -> Lo
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::chat_log::{Field, Gate};
     use crate::chat_wait::tests::clock_from;
-    use lambdaria_shared::chat::ChatAccess;
+    use lambdaria_shared::moderation::SanctionKind;
+    use lambdaria_shared::protocol::ReportCategory;
+
+    /// A ban of an invented player that ends at `ends_at`.
+    pub fn ban(ends_at: u64) -> OwnSanction {
+        OwnSanction {
+            id: 3,
+            kind: SanctionKind::Ban,
+            rule: ReportCategory::Spam,
+            message: "Pare com os anúncios.".to_string(),
+            ends_at,
+        }
+    }
 
     const MIN: u64 = 60;
     const HOUR: u64 = 60 * MIN;
@@ -115,5 +180,43 @@ mod tests {
             Field::Write,
             "also when lifted early"
         );
+    }
+    #[test]
+    fn a_ban_is_asked_about_again_at_its_end() {
+        assert_eq!(ask_again_ms(100, 40), 61_000, "a second past the end");
+        assert_eq!(ask_again_ms(7 * DAY, 0), 300_000, "it may be lifted");
+        // Over by this clock, not by the server's: no tight loop.
+        assert_eq!(ask_again_ms(100, 100), 5_000);
+        assert_eq!(ask_again_ms(100, 9_000), 5_000);
+        assert_eq!(ask_again_ms(u64::MAX, 0), 300_000);
+    }
+
+    #[test]
+    fn a_ban_without_its_reason_is_still_a_ban() {
+        assert!(!Ban::default().is_banned());
+        assert!(Ban::Untold.is_banned());
+        assert_eq!(Ban::Untold.told(), None);
+        assert_eq!(Ban::Told(ban(90)).told(), Some(&ban(90)));
+    }
+
+    #[test]
+    fn a_mute_is_lifted_only_before_its_end() {
+        assert!(lifted_early(HOUR, 0));
+        assert!(!lifted_early(HOUR, HOUR));
+        assert!(!lifted_early(HOUR, HOUR - 30), "clocks differ");
+        assert!(!lifted_early(HOUR, 2 * HOUR));
+    }
+
+    /// The page and the room disagree on who plays (board row 949, and a
+    /// ban that begins or ends between two connections).
+    #[test]
+    fn the_room_may_take_the_player_for_someone_else() {
+        let muted = ChatAccess::Muted { until: 9 };
+        assert!(is_someone_else(true, ChatAccess::Guest));
+        assert!(!is_someone_else(false, ChatAccess::Guest));
+        for access in [ChatAccess::Open, muted] {
+            assert!(is_someone_else(false, access));
+            assert!(!is_someone_else(true, access));
+        }
     }
 }

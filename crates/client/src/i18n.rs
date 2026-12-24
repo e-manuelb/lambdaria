@@ -478,6 +478,21 @@ const KEYS: &[&str] = &[
     "sanction-date",
     "sanction-muted",
     "sanction-muted-ending",
+    "sanction-why",
+    "sanction-mute-title",
+    "sanction-ban-title",
+    "sanction-ban-lead",
+    "sanction-rule",
+    "sanction-message",
+    "sanction-ends",
+    "sanction-local-time",
+    "sanction-person",
+    "sanction-terms",
+    "sanction-guest",
+    "sanction-back-to-ban",
+    "sanction-lifted",
+    "sanction-no-reason",
+    "entry-no-answer",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's

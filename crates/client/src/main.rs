@@ -25,6 +25,7 @@ mod render;
 mod safety;
 mod sanction;
 mod scene;
+mod start;
 mod storage;
 mod study;
 mod theme;

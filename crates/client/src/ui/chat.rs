@@ -234,6 +234,12 @@ pub fn ChatPanel(
     /// Whether you stand in front of a master (M4 Task 13): Enter then
     /// opens the master's dialogue (`scene.rs`), not the chat.
     master_near: Callback<(), bool>,
+    /// "Sign in" in a guest's lock row.
+    on_sign_in: Callback<()>,
+    /// The reason of your mute is known: the lock row has "See why".
+    #[prop(into)]
+    why: Signal<bool>,
+    on_why: Callback<()>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
     let list = NodeRef::<Ol>::new();
@@ -463,7 +469,6 @@ pub fn ChatPanel(
             focus_field();
         }
     };
-    let sign_in = Callback::new(move |()| go_sign_in(lang.get_untracked()));
 
     let lines = move || log.with(|l| l.lines().cloned().collect::<Vec<_>>());
     let unread = Memo::new(move |_| log.with(ChatLog::unread));
@@ -571,7 +576,13 @@ pub fn ChatPanel(
                         {move || {
                             (field.get() == Field::Guest).then(|| view! {
                                 <Button label=tr("chat-guest-sign-in") kind=ButtonKind::Main
-                                    on_press=sign_in />
+                                    on_press=on_sign_in />
+                            })
+                        }}
+                        {move || {
+                            let muted = matches!(field.get(), Field::Muted { .. });
+                            (muted && why.get()).then(|| view! {
+                                <Button label=tr("sanction-why") on_press=on_why />
                             })
                         }}
                         {move || {

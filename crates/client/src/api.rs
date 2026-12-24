@@ -22,6 +22,7 @@ use lambdaria_shared::build::{
     BuildProfile, BuildScreen, CheckRefused, IncidentOffer, LinkRefused, OfferRefused, ProjectView,
 };
 use lambdaria_shared::content::Track as ContentTrack;
+use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
 use lambdaria_shared::world::{Place, track_set_by};
@@ -68,6 +69,12 @@ pub struct Me {
     pub track: Option<String>,
     /// The first-login profile is still to do.
     pub needs_profile: bool,
+    /// The ban and the mute in force (M9). A banned account is answered
+    /// too, so the player learns why. An older server sends neither.
+    #[serde(default)]
+    pub ban: Option<OwnSanction>,
+    #[serde(default)]
+    pub mute: Option<OwnSanction>,
 }
 
 impl Me {
@@ -662,8 +669,19 @@ mod tests {
                 lang: None,
                 track: None,
                 needs_profile: true,
+                ban: None,
+                mute: None,
             }))
         );
+        // A banned account is answered as well, with why.
+        let banned = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
+            "ban":{"id":3,"kind":"ban","rule":"spam","message":"Pare.","ends_at":90},
+            "mute":null,"appeals":[]}"#;
+        let Ok(MeAnswer::SignedIn(me)) = me_answer(200, banned) else {
+            panic!("a signed-in answer");
+        };
+        assert_eq!(me.ban.map(|ban| ban.ends_at), Some(90));
+        assert_eq!(me.mute, None);
         // A done profile carries the track, which the catalog reads.
         let done = r#"{"id":7,"login":"lia-dev","name":"Lia","lang":"en",
             "track":"js-ts","needs_profile":false,"login_available":true}"#;
