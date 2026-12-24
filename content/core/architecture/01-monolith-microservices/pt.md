@@ -105,6 +105,46 @@ paralelo: 37 ms
 24 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
 ```
 
+```typescript name=disponibilidade.ts
+const MIN_MES = 30 * 24 * 60;
+
+// em série: só funciona se TODAS funcionarem
+function serie(...partes: number[]): number {
+  return partes.reduce((total, p) => total * p, 1);
+}
+
+function mostrar(nome: string, a: number) {
+  const noAr = (a * 100).toFixed(4).padStart(8);
+  const fora = ((1 - a) * MIN_MES).toFixed(1).padStart(6);
+  console.log(`${nome.padEnd(13)} ${noAr}% ${fora} min/mês fora`);
+}
+
+const s = 0.999;
+mostrar("monólito", s);
+mostrar("3 em série", serie(s, s, s));
+mostrar("6 em série", serie(s, s, s, s, s, s));
+const par = 1 - (1 - s) ** 2;
+mostrar("3 c/ réplica", serie(par, par, par));
+
+// latência: série soma, paralelo vale a pior
+const ped = 12, est = 18, pag = 25;
+console.log(`série:    ${ped + est + pag} ms`);
+console.log(`paralelo: ${ped + Math.max(est, pag)} ms`);
+```
+
+```output
+monólito       99.9000%   43.2 min/mês fora
+3 em série     99.7003%  129.5 min/mês fora
+6 em série     99.4015%  258.6 min/mês fora
+3 c/ réplica   99.9997%    0.1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+18 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
+```
+
 ```panel
 kind = "bars"
 title = "Minutos fora do ar por mês"
@@ -240,6 +280,67 @@ errado         6      3       3
 57 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
 ```
 
+```typescript name=fronteiras.ts
+const MOD = ["pedidos", "pagamento", "estoque", "frete",
+  "catalogo", "clientes", "nota"];
+const TIME = ["Checkout", "Checkout", "Logistica", "Logistica",
+  "Catalogo", "Cadastro", "Cadastro"];
+// chamadas síncronas do checkout
+const CHECKOUT = [
+  "pedidos clientes", "pedidos catalogo", "pedidos estoque",
+  "pedidos frete", "pedidos pagamento", "frete estoque",
+  "pagamento clientes"];
+// módulos que cada funcionalidade muda
+const FUNCS = [
+  "pedidos pagamento catalogo", // cupom
+  "frete",            // nova transportadora
+  "pagamento",        // Pix parcelado
+  "estoque pedidos",  // reserva por 15 min
+  "nota clientes",    // nota fiscal nova
+  "frete pedidos"];   // frete grátis
+
+// em quantos serviços caem esses módulos
+function servicos(mapa: string, mods: string): number {
+  const alvos = mods.split(" ").map((m) => mapa[MOD.indexOf(m)]);
+  return new Set(alvos).size;
+}
+
+function corte(nome: string, mapa: string) {
+  const divididos = (lista: string[]) =>
+    lista.filter((mods) => servicos(mapa, mods) > 1).length;
+  const times = new Map<string, Set<string | undefined>>();
+  [...mapa].forEach((servico, i) => {
+    const donos = times.get(servico) ?? new Set();
+    times.set(servico, donos.add(TIME[i]));
+  });
+  const mistos = [...times.values()].filter((t) => t.size > 1).length;
+  const linha = [divididos(CHECKOUT), divididos(FUNCS), mistos];
+  console.log(nome.padEnd(11), String(linha[0]).padStart(4),
+    String(linha[1]).padStart(6), String(linha[2]).padStart(7));
+}
+
+console.log("corte       rede  coord  2 times");
+// dígito i = serviço do módulo i
+corte("monólito", "1111111");
+corte("entidade", "1234567");
+corte("capacidade", "1122344");
+corte("errado", "1221334");
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+27 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
+33 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
+42 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
 ## incidente-ordem-de-deploy.log
 
 {{quiz:c2-incident-1}}
@@ -324,6 +425,45 @@ public class Fachada {
 ```notes
 13 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
 31 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
+```
+
+```typescript name=fachada.ts
+const ROTAS = new Map([
+  ["/", "monolito"],
+  ["/api/pagamentos/", "pagamentos"],
+]);
+let pagamentosNoNovo = true;
+
+function destino(caminho: string): string {
+  let melhor = "/";
+  for (const p of ROTAS.keys())
+    if (caminho.startsWith(p) && p.length > melhor.length) melhor = p;
+  const alvo = ROTAS.get(melhor)!;
+  if (alvo === "pagamentos" && !pagamentosNoNovo) return "monolito";
+  return alvo;
+}
+
+function rotear(caminho: string) {
+  console.log(`${caminho.padEnd(20)} -> ${destino(caminho)}`);
+}
+
+rotear("/api/pagamentos/42");
+rotear("/api/pedidos/7");
+rotear("/home");
+pagamentosNoNovo = false; // deu ruim
+rotear("/api/pagamentos/42");
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+10 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
+23 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
 ```
 
 ## incidente-duas-verdades.log
@@ -414,6 +554,46 @@ divergências: 1 de 5
 3 = "O GitHub publicou esse padrão como a biblioteca Scientist."
 20 = "Na fachada real, a comparação roda em segundo plano."
 24 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
+```typescript name=execucao-paralela.ts
+// 1ª parcela em centavos: o resto vai nela
+function monolito(total: number, n: number): number {
+  return Math.floor(total / n) + (total % n);
+}
+
+// serviço novo: o resto ficou na última
+function novo(total: number, n: number): number {
+  return Math.floor(total / n);
+}
+
+const divergencias: string[] = [];
+
+function fachada(total: number, n: number): number {
+  const resposta = monolito(total, n);
+  const sombra = novo(total, n);
+  if (resposta !== sombra)
+    divergencias.push(`${total} em ${n}x: monólito ${resposta}, `
+      + `novo ${sombra}`);
+  return resposta;
+}
+
+const pedidos: [number, number][] = [[9000, 3], [12000, 4],
+  [10000, 3], [5990, 1], [25000, 5]];
+for (const [total, n] of pedidos) fachada(total, n);
+console.log(`divergências: ${divergencias.length} de ${pedidos.length}`);
+for (const d of divergencias) console.log(d);
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+13 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+16 = "Na fachada real, a comparação roda em segundo plano."
+19 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
 ```
 
 ```panel

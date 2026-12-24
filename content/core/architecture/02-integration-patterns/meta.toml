@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Separar.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "separar.ts"
+command = "node separar.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -44,6 +49,11 @@ name = "Agregador.java"
 role = "example"
 lang = "java"
 command = "java Agregador.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "agregador.ts"
+command = "node agregador.ts"
 
 [[chapters.files]]
 name = "incidente-replicas.log"
@@ -65,6 +75,11 @@ role = "example"
 lang = "java"
 command = "java Fronteira.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fronteira.ts"
+command = "node fronteira.ts"
+
 [[chapters]]
 index = 4
 extra = true
@@ -79,6 +94,11 @@ name = "RequestReply.java"
 role = "example"
 lang = "java"
 command = "java RequestReply.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pedido-resposta.ts"
+command = "node pedido-resposta.ts"
 
 [[chapters.files]]
 name = "incidente-reply.log"

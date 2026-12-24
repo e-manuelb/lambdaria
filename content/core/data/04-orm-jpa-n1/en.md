@@ -9,6 +9,7 @@ after = "One single trip, with JOIN FETCH, and my legs thank you."
 
 [track_titles]
 python = "ORM, SQLAlchemy and the N+1 problem"
+go = "N+1 with plain queries"
 
 [techniques.join-fetch]
 name = "JOIN FETCH in the use case"
@@ -246,6 +247,129 @@ joinedload: 150 items in 1 query
 
 {{quiz:c1-trap-2}}
 
+# Every query in the loop is a trip {track=go}
+
+- pgx runs exactly the SQL I write: there is no ORM and no lazy collection.
+- A query inside a loop over a list makes 1 + N queries.
+- A map of what was already read brings N down to the distinct values; a JOIN brings it to one.
+- The cost is queries × RTT (Round-Trip Time): I count the queries in a test.
+
+## ideia.md
+
+```md
+# Every query in the loop is a trip
+- No **ORM** (Object-Relational Mapping) here: **pgx** sends the **SQL** (Structured Query Language) I write, when I call it.
+- `Query` or `QueryRow` in a loop: 1 query for the list + **N**, one per element.
+- A `map` of customers already read makes N the number of **distinct** ones.
+- Each query costs an **RTT** (Round-Trip Time), even when the database answers at once.
+- A `pgx.QueryTracer` sees every query: in a test, it counts them.
+```
+
+```notes
+3 = "`QueryRow` looks cheap in the code, but each call crosses the network."
+```
+
+## query_count.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// trips counts every statement sent
+type trips struct{ n int }
+
+func (t *trips) TraceQueryStart(ctx context.Context, _ *pgx.Conn,
+	_ pgx.TraceQueryStartData) context.Context {
+	t.n++
+	return ctx
+}
+func (t *trips) TraceQueryEnd(context.Context, *pgx.Conn,
+	pgx.TraceQueryEndData) {
+}
+
+const schema = `
+CREATE TABLE customer (id int PRIMARY KEY, name text);
+INSERT INTO customer SELECT g, 'c' || g FROM generate_series(1, 5) g;
+CREATE TABLE orders (id int PRIMARY KEY, customer_id int);
+INSERT INTO orders SELECT g, g % 5 + 1 FROM generate_series(1, 50) g;
+CREATE TABLE item (order_id int, name text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 50) g,
+  unnest(ARRAY['Book', 'Mug', 'T-shirt']) n`
+
+func main() {
+	ctx := context.Background()
+	cfg, _ := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
+	count := &trips{}
+	cfg.Tracer = count
+	db, err := pgx.ConnectConfig(ctx, cfg)
+	check(err)
+	defer db.Close(ctx)
+	_, err = db.Exec(ctx, schema)
+	check(err)
+
+	count.n = 0
+	total := 0
+	for _, id := range ints(ctx, db, "SELECT id FROM orders") {
+		total += len(ints(ctx, db,
+			"SELECT order_id FROM item WHERE order_id = $1", id))
+	}
+	fmt.Println("in a loop:", total, "items in", count.n, "queries")
+
+	count.n = 0
+	names := map[int]string{} // customers already read
+	for _, c := range ints(ctx, db, "SELECT customer_id FROM orders") {
+		if _, ok := names[c]; !ok {
+			var name string
+			check(db.QueryRow(ctx,
+				"SELECT name FROM customer WHERE id = $1", c).Scan(&name))
+			names[c] = name
+		}
+	}
+	fmt.Println("with a map:", count.n, "queries (1 + 5 distinct)")
+
+	count.n = 0
+	total = len(ints(ctx, db, `SELECT o.id FROM orders o
+		JOIN item i ON i.order_id = o.id`))
+	fmt.Println("JOIN:", total, "items in", count.n, "query")
+}
+
+func ints(ctx context.Context, db *pgx.Conn, sql string, args ...any) []int {
+	rows, err := db.Query(ctx, sql, args...)
+	check(err)
+	list, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	check(err)
+	return list
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+in a loop: 150 items in 51 queries
+with a map: 6 queries (1 + 5 distinct)
+JOIN: 150 items in 1 query
+```
+
+```notes
+14 = "pgx calls this once for each query sent."
+52 = "The map lives for this request only: 5 reads instead of 50."
+```
+
+## armadilha.go
+
+{{quiz:c1-trap-3}}
+
 # Fetch together, without paying another bill
 
 - Everything LAZY in the mapping, and each use case says what to fetch: EAGER can't be turned off per query.
@@ -436,6 +560,105 @@ joinedload   queries=1    rows=3000
 ## incidente-pagina.log
 
 {{quiz:c2-incident-2}}
+
+# Fetching together in plain SQL {track=go}
+
+- A JOIN brings parents and children in one query, one row per child.
+- Two queries keep the parents whole: the page, then the children with = ANY($1), grouped in a map.
+- LIMIT over a JOIN counts rows, not parents: I paginate the ids first.
+- A second list in the same JOIN multiplies rows: each list gets its own query.
+
+## ideia.md
+
+```md
+# Fetching together in plain SQL
+- **JOIN**: parent and child in one query; the parent repeats on every row.
+- **Two queries**: the parents, then `WHERE order_id = ANY($1)` with their ids.
+- pgx sends the slice as one array parameter: one statement for 10 or 1000 ids.
+- I group the children in a `map[int][]string` by parent id, to join them in Go.
+- For a screen, I select only the columns it shows.
+```
+
+```notes
+4 = "No string of `$1, $2, $3` to build."
+```
+
+## two_queries.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const schema = `
+CREATE TABLE orders (id int PRIMARY KEY);
+INSERT INTO orders SELECT generate_series(1, 1000);
+CREATE TABLE item (order_id int, name text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 1000) g,
+  unnest(ARRAY['Book', 'Mug', 'T-shirt']) n`
+
+type item struct {
+	OrderID int
+	Name    string
+}
+
+func main() {
+	ctx := context.Background()
+	db, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	check(err)
+	defer db.Close(ctx)
+	_, err = db.Exec(ctx, schema)
+	check(err)
+
+	for _, n := range []int{10, 100, 1000} {
+		rows, err := db.Query(ctx,
+			"SELECT id FROM orders ORDER BY id LIMIT $1", n)
+		check(err)
+		page, err := pgx.CollectRows(rows, pgx.RowTo[int])
+		check(err)
+		rows, err = db.Query(ctx, `SELECT order_id, name FROM item
+			WHERE order_id = ANY($1)`, page)
+		check(err)
+		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+		check(err)
+
+		byOrder := map[int][]string{}
+		for _, it := range items {
+			byOrder[it.OrderID] = append(byOrder[it.OrderID], it.Name)
+		}
+		fmt.Printf("N = %4d  loop: %4d queries | ANY: 2 queries,"+
+			" %4d item rows, %4d groups\n",
+			n, 1+n, len(items), len(byOrder))
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+N =   10  loop:   11 queries | ANY: 2 queries,   30 item rows,   10 groups
+N =  100  loop:  101 queries | ANY: 2 queries,  300 item rows,  100 groups
+N = 1000  loop: 1001 queries | ANY: 2 queries, 3000 item rows, 1000 groups
+```
+
+```notes
+38 = "The whole page goes in one parameter."
+45 = "One pass over the rows builds the groups."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-3}}
 
 # The context remembers everything
 
@@ -694,6 +917,101 @@ with Session(engine) as session, session.begin():
 
 {{quiz:c3-trap-2}}
 
+# Rows become copies {track=go}
+
+- pgx keeps no context and no snapshot: each read builds new values.
+- Changing a field changes only my struct; the database changes when I send the UPDATE.
+- Assigning a struct copies it, and range hands me a copy of each element.
+- RowsAffected tells me how many rows a write touched.
+
+## ideia.md
+
+```md
+# Rows become copies
+- Reading the same id twice sends two queries and builds **two structs**.
+- There is no dirty checking: setting a field sends no SQL.
+- The write is explicit: `Exec` with `UPDATE`, checking `RowsAffected`.
+- In `for _, p := range list`, `p` is a **copy**: to change the element, I use `list[i]`.
+- One instance per id is my job: a `map[int]*Customer` scoped to the request.
+```
+
+```notes
+3 = "Dirty checking is what an ORM does at commit. pgx does not have it."
+```
+
+## copies.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type customer struct {
+	ID   int
+	Name string
+}
+
+func find(ctx context.Context, db *pgx.Conn, id int) *customer {
+	rows, _ := db.Query(ctx,
+		"SELECT id, name FROM customer WHERE id = $1", id)
+	c, err := pgx.CollectExactlyOneRow(rows,
+		pgx.RowToAddrOfStructByPos[customer])
+	check(err)
+	return c
+}
+
+func main() {
+	ctx := context.Background()
+	db, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	check(err)
+	defer db.Close(ctx)
+	_, err = db.Exec(ctx, `CREATE TABLE customer (id int, name text);
+		INSERT INTO customer VALUES (1, 'Ana')`)
+	check(err)
+
+	a, b := find(ctx, db, 1), find(ctx, db, 1)
+	fmt.Println("same pointer?", a == b)
+
+	a.Name = "Ana Souza"
+	fmt.Println("after setting the field:", find(ctx, db, 1).Name)
+
+	tag, err := db.Exec(ctx,
+		"UPDATE customer SET name = $1 WHERE id = $2", a.Name, a.ID)
+	check(err)
+	fmt.Println("after UPDATE:", find(ctx, db, 1).Name,
+		"| rows:", tag.RowsAffected())
+	fmt.Println("the other copy:", b.Name)
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+same pointer? false
+after setting the field: Ana
+after UPDATE: Ana Souza | rows: 1
+the other copy: Ana
+```
+
+```notes
+34 = "Two reads, two structs."
+40 = "Only this line changes the database."
+```
+
+## armadilha.go
+
+{{quiz:c3-trap-3}}
+
 # When the context closes
 
 - LazyInitializationException: a lazy association touched with the context closed, usually in the controller or JSON.
@@ -775,6 +1093,35 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-4}}
+
+# Rows hold a connection {track=go}
+
+- A pool Query keeps one connection until its Rows close.
+- An early return does not close them.
+- A query inside the loop takes a second connection.
+- rows.Err() says whether the list is complete.
+
+## ideia.md
+
+```md
+# Rows hold a connection
+- `pool.Query` takes a connection and gives it back only when the **Rows** close.
+- `defer rows.Close()` right after checking the error covers every `return`.
+- `pgx.CollectRows` reads everything and closes: then I can query again.
+- `rows.Next()` returns false at the end **and** on failure: `rows.Err()` tells which.
+```
+
+```notes
+2 = "`QueryRow` gives it back inside `Scan`."
+```
+
+## incidente-aninhado.log
+
+{{quiz:c4-incident-5}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-6}}
 
 # Going deeper: the context is a cache
 
@@ -939,3 +1286,85 @@ default hash: id=1 in the set? True
 30 = "Each set files the object under the hash it has now."
 32 = "The id is assigned here, and the object stays in the old bucket."
 ```
+
+# Large volumes and stale structs {track=go}
+
+- A set-based UPDATE changes rows, not the structs I already read.
+- Saving a whole stale struct writes old values back: I update only what I changed.
+- CollectRows holds every row; ForEachRow or Next handle one at a time.
+- A pgx.Batch sends many statements in one round trip.
+
+## ideia.md
+
+```md
+# Large volumes and stale structs
+- A slice of structs is a photo of the moment of the query: later writes do not reach it.
+- `UPDATE ... WHERE` handles a million rows without bringing any of them.
+- **CollectRows** builds the whole slice: millions of rows can end in **OOM** (Out Of Memory).
+- `pgx.ForEachRow` scans each row into the same variables and calls my function.
+- A **pgx.Batch** queues statements and sends them together: one round trip.
+```
+
+```notes
+3 = "The count comes back in the command tag."
+```
+
+## stream.go
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const query = "SELECT g::int FROM generate_series(1, 100000) g"
+
+func main() {
+	ctx := context.Background()
+	db, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
+	check(err)
+	defer db.Close(ctx)
+
+	rows, err := db.Query(ctx, query)
+	check(err)
+	all, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	check(err)
+	fmt.Println("CollectRows: values held at once:", len(all))
+
+	rows, err = db.Query(ctx, query)
+	check(err)
+	var v, sum int
+	tag, err := pgx.ForEachRow(rows, []any{&v}, func() error {
+		sum += v // one row at a time
+		return nil
+	})
+	check(err)
+	fmt.Println("ForEachRow: rows seen:", tag.RowsAffected(),
+		"| sum:", sum)
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+CollectRows: values held at once: 100000
+ForEachRow: rows seen: 100000 | sum: 5000050000
+```
+
+```notes
+21 = "All 100000 values live in the slice."
+29 = "`v` is overwritten on each row."
+```
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-3}}

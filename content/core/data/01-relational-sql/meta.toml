@@ -32,6 +32,11 @@ track = "python"
 name = "join_na_mao.py"
 command = "python3 join_na_mao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "join_na_mao.go"
+command = "go run join_na_mao.go"
+
 [[chapters]]
 index = 2
 
@@ -50,6 +55,11 @@ command = "java JoinFichas.java"
 track = "python"
 name = "join_fichas.py"
 command = "python3 join_fichas.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "join_fichas.go"
+command = "go run join_fichas.go"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -96,6 +106,11 @@ track = "python"
 name = "custo_do_join.py"
 command = "python3 custo_do_join.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "custo_do_join.go"
+command = "go run custo_do_join.go"
+
 [[chapters.files]]
 name = "incidente-fk.log"
 role = "incident"
@@ -116,6 +131,11 @@ command = "java TopN.java"
 track = "python"
 name = "top_n.py"
 command = "python3 top_n.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "top_n.go"
+command = "go run top_n.go"
 
 [[chapters.files]]
 name = "armadilha.sql"

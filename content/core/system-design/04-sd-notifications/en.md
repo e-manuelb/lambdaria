@@ -101,6 +101,42 @@ and the campaign goes on in its own topic
 5 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
+```kotlin name=priority.kt
+data class Batch(val kind: String, val count: Long)
+
+const val SENDS_PER_SEC = 3_333L
+
+// seconds until the worker reaches the OTP
+fun otpWait(queue: List<Batch>): Long {
+    val before = queue.takeWhile { it.kind != "otp" }
+        .sumOf { it.count }
+    return before / SENDS_PER_SEC
+}
+
+fun main() {
+    val single = listOf(
+        Batch("campaign", 8_000_000),
+        Batch("otp", 1),
+    )
+    val s = otpWait(single)
+    println("single topic: OTP waits $s s (${s / 60} min)")
+
+    val transactional = listOf(Batch("otp", 1))
+    println("own topic: waits ${otpWait(transactional)} s")
+    println("and the campaign goes on in its own topic")
+}
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+3 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
 ```panel
 kind = "bars"
 title = "OTP wait"
@@ -199,6 +235,52 @@ t=200 redelivery: ALREADY_SENT
 28 = "SENT only after the provider's 200."
 ```
 
+```kotlin name=claim.kt
+enum class R { CLAIMED, IN_FLIGHT, ALREADY_SENT }
+enum class S { PENDING, SENDING, SENT }
+
+class Delivery {
+    var status = S.PENDING
+    private var leaseUntil = 0L
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < now)
+    fun claim(now: Long): R = when {
+        status == S.SENT -> R.ALREADY_SENT
+        status == S.SENDING && leaseUntil >= now -> R.IN_FLIGHT
+        else -> {
+            status = S.SENDING
+            leaseUntil = now + 120 // 2 minutes
+            R.CLAIMED
+        }
+    }
+}
+
+fun main() {
+    val delivery = Delivery()
+    fun show(who: String, t: Long) =
+        println("t=$t $who: ${delivery.claim(t)}")
+
+    show("worker A", 0) // A dies
+    show("redelivery", 30)
+    show("worker B", 121)
+    delivery.status = S.SENT // SENT only after the 200
+    show("redelivery", 200)
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+14 = "The conditional UPDATE is atomic in the database: only one worker wins."
+29 = "SENT only after the provider's 200."
+```
+
 ```panel
 kind = "text"
 title = "The claim UPDATE"
@@ -273,6 +355,54 @@ email-D exhausts: DLT at t=15
 
 ```notes
 12 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```kotlin name=retry.kt
+data class Msg(val id: String, val failures: Int)
+data class Outcome(val sent: Boolean, val t: Int)
+
+// up to 5 attempts; waits 1, 2, 4 and 8 s
+fun attempt(m: Msg, start: Int = 0): Outcome {
+    var t = start
+    for (i in 0..<5) {
+        if (i >= m.failures) return Outcome(true, t)
+        if (i < 4) t += 1 shl i
+    }
+    return Outcome(false, t)
+}
+
+fun main() {
+    val queue = listOf(Msg("email-A", 3), Msg("otp-B", 0), Msg("otp-C", 0))
+
+    println("-- retries on the partition")
+    var t = 0
+    for (m in queue) {
+        t = attempt(m, t).t // the partition waits
+        println("${m.id} leaves at t=$t")
+    }
+    println("-- retry topics")
+    for (m in queue) // each in its own
+        println("${m.id} leaves at t=${attempt(m).t}")
+    val d = attempt(Msg("email-D", 9))
+    val fate = if (d.sent) "sent" else "DLT"
+    println("email-D exhausts: $fate at t=${d.t}")
+}
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+9 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
 ```panel
@@ -361,6 +491,59 @@ public class Campaign {
         scenario("from checkpoint", false);
         scenario("from zero", true);
     }
+}
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+10 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+22 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+```kotlin name=campaign.kt
+const val TOTAL = 100
+const val PAGE = 10
+
+class Blast {
+    val uniques = mutableSetOf<String>()
+    var duplicates = 0
+
+    // unique key: campaign + user + channel
+    fun publish(user: Int) {
+        if (!uniques.add("c7:$user:push"))
+            duplicates++ // becomes a no-op
+    }
+
+    // runs pages from start; crashes at user "crash"
+    fun run(start: Int, crash: Int = -1): Int {
+        var checkpoint = start
+        for (p in start until TOTAL step PAGE) {
+            for (u in p until p + PAGE) {
+                if (u == crash) return checkpoint
+                publish(u)
+            }
+            checkpoint = p + PAGE // after each page
+        }
+        return checkpoint
+    }
+}
+
+fun scenario(name: String, fromZero: Boolean) {
+    val d = Blast()
+    val cp = d.run(0, crash = 65)
+    d.run(if (fromZero) 0 else cp)
+    val n = d.uniques.size
+    println("$name: duplicates=${d.duplicates} " +
+        "received=$n skipped=${TOTAL - n}")
+}
+
+fun main() {
+    scenario("from checkpoint", fromZero = false)
+    scenario("from zero", fromZero = true)
 }
 ```
 
