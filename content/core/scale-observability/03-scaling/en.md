@@ -127,6 +127,44 @@ the instance delivers: 100 req/s (limit: CPU)
 9 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
 ```
 
+```go name=little.go
+package main
+
+import "fmt"
+
+func main() {
+	lambda := 800.0 // req/s
+	w := 0.050      // s holding the connection
+	fmt.Printf("connections in use: %.0f\n", lambda*w)
+
+	cores := 2.0
+	cpuPerReq := 0.020 // 20 ms of CPU
+	pool := 10.0
+	cpu := cores / cpuPerReq
+	connections := pool / w
+	limit := "pool"
+	if cpu < connections {
+		limit = "CPU"
+	}
+	fmt.Printf("instance CPU: %.0f req/s\n", cpu)
+	fmt.Printf("instance pool: %.0f req/s\n", connections)
+	fmt.Printf("the instance delivers: %.0f req/s (limit: %s)\n",
+		min(cpu, connections), limit)
+}
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+8 = "L = λ × W: items in progress = arrival rate × time each one takes."
+14 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -222,6 +260,44 @@ check(10, 5 + 0)  # max_overflow=0
 ```notes
 12 = "Defaults: pool_size 5 plus max_overflow 10, per process."
 13 = "The 7th process no longer fits: 105 against 97."
+```
+
+```go name=pods_vs_database.go
+package main
+
+import "fmt"
+
+func check(n, pool int) {
+	free := 100 - 3 // 3 belong to the superuser
+	requested := n * pool
+	missing := max(0, requested-free)
+	fmt.Printf("%d inst. x pool %d ask for %d, missing %d\n",
+		n, pool, requested, missing)
+}
+
+// pgxpool without pool_max_conns: the greater of 4 and the CPUs
+func defaultPool(cpus int) int {
+	return max(4, cpus)
+}
+
+func main() {
+	for _, cpus := range []int{2, 8, 16} {
+		check(12, defaultPool(cpus))
+	}
+	check(12, 5) // pool_max_conns=5
+}
+```
+
+```output
+12 inst. x pool 4 ask for 48, missing 0
+12 inst. x pool 8 ask for 96, missing 0
+12 inst. x pool 16 ask for 192, missing 95
+12 inst. x pool 5 ask for 60, missing 0
+```
+
+```notes
+15 = "The default pgxpool size grows with the node. database/sql: SetMaxOpenConns and SetMaxIdleConns are different limits."
+20 = "The same deploy fits or not by node."
 ```
 
 ## armadilha.java
@@ -424,6 +500,91 @@ POST grinder -> app-2  cart: ['coffee', 'filter', 'mug', 'grinder']
 27 = "In Redis mode they all read the same place: the cart survives the failure."
 ```
 
+```go name=cart.go
+package main
+
+import "fmt"
+
+type cluster struct {
+	mode   string // "memory", "sticky" or "redis"
+	up     [3]bool
+	local  [3][]string // one cart per instance
+	redis  []string    // one cart for all
+	next   int
+	pinned int
+}
+
+func (c *cluster) pick() int {
+	if c.pinned >= 0 && c.up[c.pinned] {
+		return c.pinned // only picks the destination
+	}
+	for {
+		i := c.next
+		c.next = (c.next + 1) % 3
+		if c.up[i] {
+			if c.mode == "sticky" {
+				c.pinned = i
+			}
+			return i
+		}
+	}
+}
+
+func (c *cluster) add(item string) {
+	i := c.pick()
+	store := &c.local[i]
+	if c.mode == "redis" {
+		store = &c.redis
+	}
+	*store = append(*store, item)
+	fmt.Printf("POST %s -> app-%d  cart: %v\n", item, i+1, *store)
+}
+
+func main() {
+	modes := [][2]string{
+		{"memory", "in memory, round robin"},
+		{"sticky", "in memory, sticky session"},
+		{"redis", "external (Redis), round robin"},
+	}
+	for _, m := range modes {
+		c := &cluster{mode: m[0], up: [3]bool{true, true, true}, pinned: -1}
+		fmt.Println("== session", m[1])
+		for _, item := range []string{"coffee", "filter", "mug"} {
+			c.add(item)
+		}
+		c.up[0] = false
+		fmt.Println("   app-1 went down")
+		c.add("grinder")
+	}
+}
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [filter]
+POST mug -> app-3  cart: [mug]
+   app-1 went down
+POST grinder -> app-2  cart: [filter grinder]
+== session in memory, sticky session
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-1  cart: [coffee filter]
+POST mug -> app-1  cart: [coffee filter mug]
+   app-1 went down
+POST grinder -> app-2  cart: [grinder]
+== session external (Redis), round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [coffee filter]
+POST mug -> app-3  cart: [coffee filter mug]
+   app-1 went down
+POST grinder -> app-2  cart: [coffee filter mug grinder]
+```
+
+```notes
+16 = "Sticky only picks the destination, it doesn't copy the session."
+34 = "In Redis mode they all read the same place: the cart survives the failure."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -512,6 +673,31 @@ ceiling: 20x
 
 ```notes
 2 = "64 times more machines than 16 yield only double: the serial part rules."
+```
+
+```go name=amdahl.go
+package main
+
+import "fmt"
+
+func main() {
+	p := 0.95 // 95% parallelizes, 5% is serial
+	for _, n := range []float64{16, 1024} {
+		gain := 1 / ((1 - p) + p/n)
+		fmt.Printf("N=%.0f: %.2fx\n", n, gain)
+	}
+	fmt.Printf("ceiling: %.0fx\n", 1/(1-p))
+}
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+8 = "64 times more machines than 16 yield only double: the serial part rules."
 ```
 
 ## incidente-linha-quente.log
