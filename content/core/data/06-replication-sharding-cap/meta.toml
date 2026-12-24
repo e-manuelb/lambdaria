@@ -35,6 +35,11 @@ track = "js-ts"
 name = "ler-o-que-escreveu.ts"
 command = "node ler-o-que-escreveu.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ler_o_que_escreveu.go"
+command = "go run ler_o_que_escreveu.go"
+
 [[chapters.files]]
 name = "incidente-pedido-404.log"
 role = "incident"
@@ -118,6 +123,33 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-4"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "roteamento.go"
+role = "example"
+lang = "go"
+command = "go run roteamento.go"
+deps = ["pgx"]
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-3"
+
+[[chapters.variants.files]]
+name = "incidente-cadastro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-3"
+
 [[chapters]]
 index = 3
 
@@ -161,6 +193,11 @@ track = "js-ts"
 name = "rede-partida.ts"
 command = "node rede-partida.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "rede_partida.go"
+command = "go run rede_partida.go"
+
 [[chapters.files]]
 name = "incidente-estoque.log"
 role = "incident"
@@ -196,6 +233,11 @@ command = "python3 hash_ring.py"
 track = "js-ts"
 name = "hash-ring.ts"
 command = "node hash-ring.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "anel_hash.go"
+command = "go run anel_hash.go"
 
 [[chapters]]
 index = 6

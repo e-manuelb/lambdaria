@@ -224,6 +224,50 @@ t=70s  18.90 (database)  <- invalidated
 36 = "Invalidation: the next reader misses and fetches the new value."
 ```
 
+```typescript name=cache-aside.ts
+type Entry = { value: string; expiresAt: number };
+
+const cache = new Map<string, Entry>();
+let database = "19.90";
+let now = 0; // "pretend" seconds
+
+function read(id: string, ttl = 60): string {
+  const entry = cache.get(id);
+  if (entry && now < entry.expiresAt) {
+    return `${entry.value} (cache)`;
+  }
+  cache.set(id, { value: database, expiresAt: now + ttl });
+  return `${database} (database)`;
+}
+
+function step(t: number, note = ""): void {
+  now = t;
+  console.log(`t=${t}s  ${read("42")}${note}`);
+}
+
+step(0);
+step(10);
+database = "21.90"; // nobody deleted the key
+step(30, "  <- stale data");
+step(61);
+database = "18.90";
+cache.delete("42"); // the write deletes the key
+step(70, "  <- invalidated");
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+23 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+27 = "Invalidation: the next reader misses and fetches the new value."
+```
+
 ```panel
 kind = "table"
 title = "Where the cache lives"
@@ -436,6 +480,49 @@ single-flight: database trips = 1
 ```notes
 24 = "Each request queries on its own."
 35 = "DoChan registers before returning; later calls share. One process only."
+```
+
+```typescript name=stampede.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+let queries = 0;
+const inFlight = new Map<string, Promise<string>>();
+
+async function loadPrice(): Promise<string> {
+  queries++;
+  await sleep(100); // the database takes 100 ms
+  return "9.90";
+}
+
+function read(key: string, singleFlight: boolean): Promise<string> {
+  if (!singleFlight) return loadPrice();
+  let pending = inFlight.get(key);
+  if (!pending) { // first to arrive: reloads
+    pending = loadPrice().finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
+  }
+  return pending;
+}
+
+for (const singleFlight of [false, true]) {
+  queries = 0;
+  // the hot key expired: 100 requests before the reload
+  await Promise.all(
+    Array.from({ length: 100 }, () => read("storefront", singleFlight)),
+  );
+  const mode = singleFlight ? "single-flight" : "unprotected";
+  console.log(`${mode}: database trips = ${queries}`);
+}
+```
+
+```output
+unprotected: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+15 = "There is no await between the get and the set: on a single thread, nobody gets in between."
+19 = "Later callers get the same promise. It covers one process; across instances, SET NX PX in Redis."
 ```
 
 ## incidente-jitter.log
@@ -709,6 +796,60 @@ items = [
 
 {{quiz:c4-incident-3}}
 
+# Inside memoize {track=js-ts}
+
+- JS has no built-in cache annotation: memoize is a function that takes a function and returns another, with a Map in a closure, one per process. Only callers of the returned function go through the cache.
+- A Map compares keys that are objects by reference, not by content.
+- The Map stores exactly what the function returned; the wrapper does not look inside it.
+- No TTL and no limit: whoever wants them writes them into the wrapper.
+
+## memoize.ts
+
+```typescript
+function memoize<V>(fn: (id: number) => V): (id: number) => V {
+  const stored = new Map<number, V>(); // one Map per wrapper
+  return (id) => {
+    if (!stored.has(id)) stored.set(id, fn(id));
+    return stored.get(id)!;
+  };
+}
+
+let trips = 0;
+
+function price(id: number): string {
+  trips++; // the expensive part: SELECT in the database
+  return `R$ ${10 + id},90`;
+}
+
+const cachedPrice = memoize(price);
+
+function cart(...ids: number[]): string[] {
+  return ids.map((id) => price(id));
+}
+
+cachedPrice(1);
+cachedPrice(1);
+cachedPrice(1);
+console.log(`3 calls from outside: trips = ${trips}`);
+trips = 0;
+cart(1, 1, 1);
+console.log(`cart(1, 1, 1): trips = ${trips}  <- calls price`);
+```
+
+```output
+3 calls from outside: trips = 1
+cart(1, 1, 1): trips = 3  <- calls price
+```
+
+```notes
+16 = "cachedPrice is another function: price stays the same."
+19 = "This call goes straight to price, bypassing the wrapper."
+```
+
+## incident-fee.log
+
+{{quiz:c4-incident-4}}
+
 # Full memory and the single thread
 
 - Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
@@ -935,6 +1076,65 @@ LFU: 6 hits; evicted [C D]
 ```notes
 20 = "The key just used goes to the front; the back of the list is what LRU removes."
 46 = "MinFunc walks every key, O(n). Fine for a lesson, not for a big cache."
+```
+
+```typescript name=lru-lfu-eviction.ts
+class Lru { // a Map keeps insertion order
+  readonly data = new Map<string, true>();
+  readonly evicted: string[] = [];
+  readonly capacity: number;
+  constructor(capacity: number) { this.capacity = capacity; }
+
+  access(key: string): boolean {
+    const found = this.data.delete(key);
+    this.data.set(key, true); // back to the end
+    if (this.data.size > this.capacity) {
+      const [oldest] = this.data.keys();
+      this.data.delete(oldest!);
+      this.evicted.push(oldest!);
+    }
+    return found;
+  }
+}
+
+class Lfu { // naive: removes the least used
+  readonly uses = new Map<string, number>();
+  readonly evicted: string[] = [];
+  readonly capacity: number;
+  constructor(capacity: number) { this.capacity = capacity; }
+
+  access(key: string): boolean {
+    const uses = this.uses.get(key);
+    if (uses !== undefined) {
+      this.uses.set(key, uses + 1);
+      return true;
+    }
+    if (this.uses.size === this.capacity) {
+      const [victim] = [...this.uses].sort((a, b) => a[1] - b[1])[0]!;
+      this.uses.delete(victim);
+      this.evicted.push(victim);
+    }
+    this.uses.set(key, 1);
+    return false;
+  }
+}
+
+// A and B sell more; a report reads C, D, E, F
+const seq = "A B A B A B C D E F A B".split(" ");
+for (const [name, cache] of [["LRU", new Lru(4)], ["LFU", new Lfu(4)]] as const) {
+  const hits = seq.filter((key) => cache.access(key)).length;
+  console.log(`${name}: ${hits} hits; evicted [${cache.evicted.join(", ")}]`);
+}
+```
+
+```output
+LRU: 4 hits; evicted [A, B, C, D]
+LFU: 6 hits; evicted [C, D]
+```
+
+```notes
+9 = "Deleting and setting again moves the key to the end: a Map keeps insertion order."
+32 = "The sort copies and orders every key. Fine for the lesson, not for a large cache."
 ```
 
 ```panel

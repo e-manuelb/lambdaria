@@ -245,6 +245,60 @@ a tela mostra 5 e lê 3906 KB
 25 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
 ```
 
+```go name=avaliacoes.go
+package main
+
+import "fmt"
+
+const (
+	KB           = 1024
+	MB           = KB * KB
+	porAvaliacao = 200 // bytes (suposição)
+	base         = 500 // produto sem avaliações
+)
+
+func main() {
+	doc, embutido, separado := base, 0, 0
+	for n := 1; n <= 20_000; n++ {
+		doc += porAvaliacao
+		embutido += doc          // reescreve tudo
+		separado += porAvaliacao // 1 doc novo
+		if n == 1_000 || n == 20_000 {
+			fmt.Printf("%d avaliações:\n", n)
+			fmt.Printf("  documento: %d KB\n", doc/KB)
+			fmt.Printf("  embutido gravou %d MB\n",
+				embutido/MB)
+			fmt.Printf("  separado gravou %d KB\n",
+				separado/KB)
+		}
+	}
+	const teto = 16 * MB // 16 MiB por documento
+	fmt.Printf("teto: %d avaliações\n",
+		(teto-base)/porAvaliacao)
+	fmt.Printf("a tela mostra 5 e lê %d KB\n",
+		doc/KB)
+}
+```
+
+```output
+1000 avaliações:
+  documento: 195 KB
+  embutido gravou 95 MB
+  separado gravou 195 KB
+20000 avaliações:
+  documento: 3906 KB
+  embutido gravou 38158 MB
+  separado gravou 3906 KB
+teto: 83883 avaliações
+a tela mostra 5 e lê 3906 KB
+```
+
+```notes
+15 = "Cada `$push` reescreve o documento inteiro: o custo da avaliação nova cresce com o tamanho do produto."
+27 = "16 MiB é o limite do BSON (Binary JSON), o formato do documento. A lentidão vem muito antes."
+30 = "A saída: coleção `avaliacoes` com `produtoId` indexado, e um resumo no produto."
+```
+
 # Um documento, uma operação
 
 - Uma operação num documento só é atômica: $push e $inc na mesma updateOne vão juntos, sem transação.
@@ -447,6 +501,69 @@ push+inc no banco: 5 itens, R$ 207,30
 ```notes
 30 = "A armadilha de novo: o 2º save grava cópia velha."
 16 = "Por documento, sem lock seu."
+```
+
+```go name=item_perdido.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Pedido struct {
+	itens []string
+	total int64 // centavos
+}
+
+func (p Pedido) com(item string, valor int64) Pedido {
+	itens := append(slices.Clone(p.itens), item)
+	return Pedido{itens, p.total + valor}
+}
+
+var banco Pedido // documento 981
+
+// updateOne com $push e $inc: o servidor
+// aplica a mudança sobre a versão atual
+func pushInc(item string, valor int64) {
+	banco = banco.com(item, valor)
+}
+
+func inicial() Pedido {
+	return Pedido{[]string{
+		"CAF-500 x2", "FIL-103", "CAN-01"}, 11730}
+}
+
+func mostrar(rotulo string) {
+	fmt.Printf("%s: %d itens, R$ %d,%02d\n", rotulo,
+		len(banco.itens), banco.total/100, banco.total%100)
+}
+
+func main() {
+	const caneca int64 = 4500 // centavos
+	// dois cliques em "Adicionar caneca"
+	banco = inicial()
+	r1 := banco                      // FindOne do 1º clique
+	r2 := banco                      // FindOne do 2º clique
+	banco = r1.com("CAN-01", caneca) // ReplaceOne
+	banco = r2.com("CAN-01", caneca) // ReplaceOne
+	mostrar("save inteiro")
+
+	banco = inicial()
+	pushInc("CAN-01", caneca)
+	pushInc("CAN-01", caneca)
+	mostrar("push+inc no banco")
+}
+```
+
+```output
+save inteiro: 4 itens, R$ 162,30
+push+inc no banco: 5 itens, R$ 207,30
+```
+
+```notes
+22 = "Um só `UpdateOne` leva as duas mudanças: o item e o total não se separam."
+43 = "`FindOne` + `ReplaceOne`: o 2º grava cópia velha. Esperado: 5 itens."
 ```
 
 ## incidente-indice.log
@@ -654,6 +771,89 @@ cenario(true);
 26 = "O desfeito vai para um arquivo .bson."
 ```
 
+```go name=write_concern_replica_set.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type No struct {
+	nome  string
+	oplog []int
+}
+
+func (n *No) String() string {
+	return fmt.Sprintf("%s%v", n.nome, n.oplog)
+}
+
+func cenario(majority bool) {
+	if majority {
+		fmt.Println("== w: majority")
+	} else {
+		fmt.Println("== w: 1")
+	}
+	a, b, c := no("A"), no("B"), no("C")
+	a.oplog = append(a.oplog, 990) // no primário
+	if majority {
+		b.oplog = append(b.oplog, 990)
+	}
+	fmt.Println("1. OK ao cliente:", []*No{a, b, c})
+	// 2. A cai antes de replicar mais
+	// 3. eleição entre B e C
+	eleito := b
+	if len(c.oplog) > len(b.oplog) {
+		eleito = c
+	}
+	fmt.Println("3. eleito:", eleito)
+	// 4. o pedido 991 entra no novo primário
+	eleito.oplog = append(eleito.oplog, 991)
+	// 5. A volta e compara com o primário
+	var desfeito []int
+	for _, op := range a.oplog {
+		if !slices.Contains(eleito.oplog, op) {
+			desfeito = append(desfeito, op)
+		}
+	}
+	if len(desfeito) == 0 {
+		fmt.Println("5. rollback em A:", "nada")
+	} else {
+		fmt.Println("5. rollback em A:", desfeito)
+	}
+	fmt.Println("6. pedido 990 existe?",
+		slices.Contains(eleito.oplog, 990))
+}
+
+func no(nome string) *No {
+	return &No{nome, []int{980}}
+}
+
+func main() {
+	cenario(false)
+	cenario(true)
+}
+```
+
+```output
+== w: 1
+1. OK ao cliente: [A[980 990] B[980] C[980]]
+3. eleito: B[980]
+5. rollback em A: [990]
+6. pedido 990 existe? false
+== w: majority
+1. OK ao cliente: [A[980 990] B[980 990] C[980]]
+3. eleito: B[980 990]
+5. rollback em A: nada
+6. pedido 990 existe? true
+```
+
+```notes
+26 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
+32 = "Na vida real, quem tem o oplog mais novo vence porque os outros recusam o voto a quem está atrás."
+46 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
+```
+
 ```panel
 kind = "flow"
 title = "Com w: 1"
@@ -828,6 +1028,68 @@ for (const n of [500, 50_000, 150_000]) ler(n);
 ```notes
 9 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
 15 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
+```
+
+```go name=fila.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Estado int
+
+const (
+	Job Estado = iota
+	Tombstone
+)
+
+// n jobs inseridos, processados e apagados;
+// 1 job novo espera na cabeça da fila
+func ler(n int) {
+	particao := map[int]Estado{}
+	for id := range n {
+		particao[id] = Job       // INSERT
+		particao[id] = Tombstone // DELETE
+	}
+	particao[n] = Job
+	mortos := 0
+	for _, id := range slices.Sorted(maps.Keys(particao)) {
+		if particao[id] != Tombstone {
+			break
+		}
+		mortos++
+		if mortos > 100_000 {
+			fmt.Printf("%d: ERROR consulta abortada\n", n)
+			return
+		}
+	}
+	nivel := "ok "
+	if mortos > 1_000 {
+		nivel = "WARN "
+	}
+	fmt.Printf("%d: %s1 vivo, %d tombstones\n",
+		n, nivel, mortos)
+}
+
+func main() {
+	for _, n := range []int{500, 50_000, 150_000} {
+		ler(n)
+	}
+}
+```
+
+```output
+500: ok 1 vivo, 500 tombstones
+50000: WARN 1 vivo, 50000 tombstones
+150000: ERROR consulta abortada
+```
+
+```notes
+22 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
+31 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
 ```
 
 ## incidente-zumbi.log

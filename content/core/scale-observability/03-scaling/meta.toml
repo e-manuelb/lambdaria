@@ -37,6 +37,11 @@ track = "go"
 name = "little.go"
 command = "go run little.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "little.ts"
+command = "node little.ts"
+
 [[chapters.files]]
 name = "incidente-black-friday.log"
 role = "incident"
@@ -66,6 +71,11 @@ command = "python3 pods_no_banco.py"
 track = "go"
 name = "pods_no_banco.go"
 command = "go run pods_no_banco.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pods-no-banco.ts"
+command = "node pods-no-banco.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -103,6 +113,11 @@ track = "go"
 name = "carrinho.go"
 command = "go run carrinho.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "carrinho.ts"
+command = "node carrinho.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -138,6 +153,11 @@ command = "python3 amdahl.py"
 track = "go"
 name = "amdahl.go"
 command = "go run amdahl.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "amdahl.ts"
+command = "node amdahl.ts"
 
 [[chapters.files]]
 name = "incidente-linha-quente.log"

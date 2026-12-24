@@ -214,6 +214,51 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 39 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
 ```
 
+```typescript name=revalidate.ts
+let version = 7; // the row's version column
+let storedEtag: string | undefined; // in the browser
+let freshUntil = -1; // max-age=60
+
+function origin(ifNoneMatch?: string): { status: number; etag: string } {
+  const etag = `"42-v${version}"`;
+  if (etag === ifNoneMatch) return { status: 304, etag }; // no body
+  return { status: 200, etag }; // whole body
+}
+
+function fetchIt(t: number): void {
+  const time = `t=${String(t).padStart(3)}s  `;
+  if (t < freshUntil) {
+    console.log(`${time}fresh, uses ${storedEtag}`);
+    return;
+  }
+  const request = storedEtag ? `If-None-Match: ${storedEtag}` : "GET";
+  const { status, etag } = origin(storedEtag);
+  storedEtag = etag;
+  freshUntil = t + 60; // 200 and 304 renew it
+  console.log(`${time}${request} -> ${status} ${etag}`);
+}
+
+fetchIt(0);
+fetchIt(30);
+fetchIt(90);
+version = 8; // price changes at the origin
+fetchIt(120); // still fresh: old price
+fetchIt(160);
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+20 = "The 304 also renews the deadline: the copy gets 60 more seconds without downloading anything."
+28 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -392,6 +437,42 @@ func main() {
 ```notes
 19 = "stale-while-revalidate: it may serve the stale copy for another 30 s while revalidating in the background (RFC 5861)."
 23 = "Only with a hash in the file name: the browser doesn't even revalidate."
+```
+
+```typescript name=policies.ts
+import Fastify from "fastify";
+
+const app = Fastify();
+
+// each route declares its own policy
+function route(path: string, policy: string): void {
+  app.get(path, async (_request, reply) => {
+    reply.header("cache-control", policy);
+    return "ok";
+  });
+}
+
+route("/catalog", "public, max-age=60, s-maxage=300, stale-while-revalidate=30");
+route("/orders", "private, no-cache");
+route("/statement", "no-store");
+route("/app.3f9a1c.js", "public, max-age=31536000, immutable");
+
+for (const path of ["/catalog", "/orders", "/statement", "/app.3f9a1c.js"]) {
+  const response = await app.inject({ url: path });
+  console.log(path.padEnd(16) + response.headers["cache-control"]);
+}
+```
+
+```output
+/catalog        public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/orders         private, no-cache
+/statement      no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+13 = "stale-while-revalidate: it may serve the stale copy for 30 more seconds while revalidating in the background (RFC 5861)."
+16 = "Only with a hash in the file name: the browser does not even revalidate."
 ```
 
 ## incidente-cdn.log
@@ -627,6 +708,79 @@ func main() {
 ## incident-stock-csv.log
 
 {{quiz:c3-incident-3}}
+
+# ETag in Fastify without fooling anyone {track=js-ts}
+
+- The cheap ETag comes from the row's version column: compare If-None-Match and answer 304 before loading and serializing the body.
+- A hook that hashes the finished body saves bandwidth, not database or CPU.
+- The ETag must come out the same in every process and instance: it comes from stored data.
+- Fastify does not set Cache-Control on its own: each route declares its policy.
+
+## idea.md
+
+```md
+# Two ways to generate the ETag
+- **Version column**: read only the version, compare it with If-None-Match and answer **304**.
+- **Body hash** in an onSend hook: the whole handler runs, then the hash decides. It saves only bandwidth.
+- The ETag goes in quotes, and the client sends it back exactly as received.
+```
+
+```notes
+2 = "The 304 should repeat the 200's Cache-Control (RFC 9110, 15.4.5)."
+```
+
+## etag-route.ts
+
+```typescript
+import Fastify from "fastify";
+
+const app = Fastify();
+const product = { name: "coffee maker", price: "89.90", version: 7 };
+
+app.get("/products/42", async (request, reply) => {
+  const etag = `"42-v${product.version}"`;
+  reply.header("cache-control", "no-cache").header("etag", etag);
+  if (request.headers["if-none-match"] === etag) {
+    return reply.code(304).send(); // never builds the body
+  }
+  return { name: product.name, price: product.price };
+});
+
+async function get(etag?: string): Promise<string> {
+  const response = await app.inject({
+    url: "/products/42",
+    headers: etag ? { "if-none-match": etag } : {},
+  });
+  const received = String(response.headers.etag);
+  console.log(`${response.statusCode} ${received} body=${response.body.length}`);
+  return received;
+}
+
+const first = await get();
+await get(first);
+product.price = "94.90";
+product.version++; // the price changed: so does the version
+await get(first);
+```
+
+```output
+200 "42-v7" body=39
+304 "42-v7" body=0
+200 "42-v8" body=39
+```
+
+```notes
+9 = "The comparison comes before building the body: that is where work is saved."
+10 = "The 304 carries the ETag and Cache-Control set above, with no body."
+```
+
+## trap.ts
+
+{{quiz:c3-trap-4}}
+
+## incident-old-price.log
+
+{{quiz:c3-incident-4}}
 
 # Going deeper: what the interviewer digs into
 

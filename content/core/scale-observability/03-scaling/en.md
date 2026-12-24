@@ -165,6 +165,36 @@ the instance delivers: 100 req/s (limit: CPU)
 14 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
 ```
 
+```typescript name=little.ts
+const lambda = 800; // req/s
+const w = 0.050; // s holding the connection
+console.log(`connections in use: ${(lambda * w).toFixed(0)}`);
+
+const cores = 2;
+const cpuPerReq = 0.020; // 20 ms of CPU
+const pool = 10;
+const cpu = cores / cpuPerReq;
+const connections = pool / w;
+console.log(`instance CPU: ${cpu.toFixed(0)} req/s`);
+console.log(`instance pool: ${connections.toFixed(0)} req/s`);
+const limit = cpu < connections ? "CPU" : "pool";
+console.log(
+  `the instance delivers: ${Math.min(cpu, connections).toFixed(0)} req/s (limit: ${limit})`,
+);
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+3 = "L = λ × W: items in progress = arrival rate × time of each one."
+9 = "L ÷ W: a pool of 10 at 50 ms serves at most 200 req/s. The instance delivers the smaller number."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -298,6 +328,31 @@ func main() {
 ```notes
 15 = "The default pgxpool size grows with the node. database/sql: SetMaxOpenConns and SetMaxIdleConns are different limits."
 20 = "The same deploy fits or not by node."
+```
+
+```typescript name=pods-vs-database.ts
+const FREE = 100 - 3; // 3 belong to the superuser
+
+function check(n: number, max = 10): void { // 10: pg's default
+  const requested = n * max;
+  const missing = Math.max(0, requested - FREE);
+  console.log(`${n} inst. x pool ${max} ask for ${requested}, missing ${missing}`);
+}
+
+for (const n of [8, 10, 12]) check(n);
+check(12, 5); // smaller pool: new Pool({ max: 5 })
+```
+
+```output
+8 inst. x pool 10 ask for 80, missing 0
+10 inst. x pool 10 ask for 100, missing 3
+12 inst. x pool 10 ask for 120, missing 23
+12 inst. x pool 5 ask for 60, missing 0
+```
+
+```notes
+3 = "The pg pool uses max 10 when nobody sets it."
+9 = "The 10th instance gets 7 of its pool's 10 connections (3 missing); from the 11th on, none at all."
 ```
 
 ## armadilha.java
@@ -585,6 +640,83 @@ POST grinder -> app-2  cart: [coffee filter mug grinder]
 34 = "In Redis mode they all read the same place: the cart survives the failure."
 ```
 
+```typescript name=cart.ts
+type Carts = Map<string, string[]>;
+
+const app = ["app-1", "app-2", "app-3"];
+const local: Carts[] = app.map(() => new Map());
+const redis: Carts = new Map();
+let up = [true, true, true];
+let next = 0;
+let pinned = -1;
+
+// mode: 0 = memory, 1 = sticky, 2 = Redis
+function pick(mode: number): number {
+  if (mode === 1 && pinned >= 0 && up[pinned]) return pinned; // only the target
+  let i: number;
+  do {
+    i = next;
+    next = (next + 1) % 3;
+  } while (!up[i]);
+  if (mode === 1) pinned = i;
+  return i;
+}
+
+function add(mode: number, item: string): void {
+  const i = pick(mode);
+  const where = mode === 2 ? redis : local[i]!;
+  const cart = where.get("SESSION=8f3a") ?? [];
+  cart.push(item);
+  where.set("SESSION=8f3a", cart);
+  console.log(`POST ${item} -> ${app[i]}  cart: [${cart.join(", ")}]`);
+}
+
+const names = [
+  "in memory, round robin",
+  "in memory, sticky session",
+  "external (Redis), round robin",
+];
+for (const [mode, name] of names.entries()) {
+  for (const carts of [...local, redis]) carts.clear();
+  up = [true, true, true];
+  next = 0;
+  pinned = -1;
+  console.log(`== session ${name}`);
+  add(mode, "coffee");
+  add(mode, "filter");
+  add(mode, "mug");
+  up[0] = false;
+  console.log("   app-1 went down");
+  add(mode, "grinder");
+}
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [filter]
+POST mug -> app-3  cart: [mug]
+   app-1 went down
+POST grinder -> app-2  cart: [filter, grinder]
+== session in memory, sticky session
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-1  cart: [coffee, filter]
+POST mug -> app-1  cart: [coffee, filter, mug]
+   app-1 went down
+POST grinder -> app-2  cart: [grinder]
+== session external (Redis), round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [coffee, filter]
+POST mug -> app-3  cart: [coffee, filter, mug]
+   app-1 went down
+POST grinder -> app-2  cart: [coffee, filter, mug, grinder]
+```
+
+```notes
+12 = "Sticky only picks the target; it does not copy the session."
+24 = "In Redis mode every instance reads the same place: the cart survives the crash."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -698,6 +830,26 @@ ceiling: 20x
 
 ```notes
 8 = "64 times more machines than 16 yield only double: the serial part rules."
+```
+
+```typescript name=amdahl.ts
+const p = 0.95; // 95% parallelizes, 5% is serial
+
+for (const n of [16, 1024]) {
+  const gain = 1 / ((1 - p) + p / n);
+  console.log(`N=${n}: ${gain.toFixed(2)}x`);
+}
+console.log(`ceiling: ${(1 / (1 - p)).toFixed(0)}x`);
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+3 = "64 times more machines than 16 yield only about double: the serial part rules."
 ```
 
 ## incidente-linha-quente.log

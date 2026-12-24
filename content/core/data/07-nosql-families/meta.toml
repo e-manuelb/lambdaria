@@ -55,6 +55,11 @@ track = "js-ts"
 name = "avaliacoes.ts"
 command = "node avaliacoes.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "avaliacoes.go"
+command = "go run avaliacoes.go"
+
 [[chapters]]
 index = 3
 
@@ -84,6 +89,11 @@ command = "python3 item_perdido.py"
 track = "js-ts"
 name = "item-perdido.ts"
 command = "node item-perdido.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "item_perdido.go"
+command = "go run item_perdido.go"
 
 [[chapters.files]]
 name = "incidente-indice.log"
@@ -115,6 +125,11 @@ track = "js-ts"
 name = "write-concern-replica-set.ts"
 command = "node write-concern-replica-set.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "write_concern_replica_set.go"
+command = "go run write_concern_replica_set.go"
+
 [[chapters.files]]
 name = "incidente-rollback.log"
 role = "incident"
@@ -145,6 +160,11 @@ command = "python3 fila.py"
 track = "js-ts"
 name = "fila.ts"
 command = "node fila.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fila.go"
+command = "go run fila.go"
 
 [[chapters.files]]
 name = "incidente-zumbi.log"
