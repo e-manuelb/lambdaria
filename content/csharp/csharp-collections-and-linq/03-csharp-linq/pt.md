@@ -288,7 +288,7 @@ System.Int32[].Where(n => (n > 5))
 - `from x in xs where ... orderby ... select ...` é outra escrita para `Where`, `OrderBy` e `Select`.
 - O compilador a traduz para chamadas de método, na mesma ordem das cláusulas.
 - Nem todo operador tem palavra própria: `Count` e `First` continuam como métodos.
-- No LINQ to Objects, operadores como `Where` e `Select` só puxam do anterior quando pedem o próximo item; `OrderBy` precisa ler todos antes. O mestre seguinte mostra como escrever um iterador.
+- No LINQ to Objects, operadores como `Where` e `Select` só puxam do anterior quando pedem o próximo item; `OrderBy` precisa ler todos antes. O mestre seguinte mostra como escrever um iterador, e o capítulo "Closures" dele mostra o que uma lambda guarda.
 ```
 
 ```notes

@@ -146,7 +146,7 @@ Console.WriteLine(string.Join(" ", fromEach.Select(f => f())));
 2 = "Three lambdas, one variable `i`."
 ```
 
-## trap-rooms.cs
+## trap-cards.cs
 
 {{quiz:c2-trap-1}}
 
@@ -160,7 +160,7 @@ Console.WriteLine(string.Join(" ", fromEach.Select(f => f())));
 
 ```md
 # Events
-- `event` leaves outsiders only subscribe (`+=`) and unsubscribe (`-=`). Only the declaring class raises it.
+- `event` lets outsiders only subscribe (`+=`) and unsubscribe (`-=`). Only the declaring class raises it.
 - The usual shape is `event EventHandler<T>`, with the sender and some data.
 - `Opened?.Invoke(...)` does nothing if nobody subscribed.
 - While the subscription exists, the publisher references the subscriber, and the collector cannot free it.
@@ -169,7 +169,7 @@ Console.WriteLine(string.Join(" ", fromEach.Select(f => f())));
 ```
 
 ```notes
-4 = "One more reference keeps the object."
+5 = "One more reference keeps the object."
 ```
 
 ## Door.cs

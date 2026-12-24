@@ -146,7 +146,7 @@ Console.WriteLine(string.Join(" ", doForeach.Select(f => f())));
 2 = "Três lambdas, uma variável `i`."
 ```
 
-## armadilha-salas.cs
+## armadilha-fichas.cs
 
 {{quiz:c2-trap-1}}
 
@@ -169,7 +169,7 @@ Console.WriteLine(string.Join(" ", doForeach.Select(f => f())));
 ```
 
 ```notes
-4 = "Uma referência a mais prende o objeto."
+5 = "Uma referência a mais prende o objeto."
 ```
 
 ## Porta.cs

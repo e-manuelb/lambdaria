@@ -54,7 +54,7 @@ role = "example"
 lang = "csharp"
 
 [[chapters.files]]
-name = "armadilha-salas.cs"
+name = "armadilha-fichas.cs"
 role = "trap"
 lang = "csharp"
 slot = "c2-trap-1"
