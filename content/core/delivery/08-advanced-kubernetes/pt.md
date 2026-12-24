@@ -197,7 +197,7 @@ spring:
 # pod: grace 30 s, preStop sleep 5 s
 import uvicorn
 
-uvicorn.run("pedidos:app", port=8000,
+uvicorn.run("pedidos:app", host="0.0.0.0", port=8000,
             timeout_graceful_shutdown=20)
 ```
 
