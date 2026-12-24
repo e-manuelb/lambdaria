@@ -171,7 +171,7 @@ maçã
 8 = "Name the source encoding to convert."
 ```
 
-## trap_mirror.php
+## trap_half.php
 
 {{quiz:c2-trap-1}}
 

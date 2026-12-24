@@ -55,7 +55,7 @@ role = "example"
 lang = "php"
 
 [[chapters.files]]
-name = "trap_mirror.php"
+name = "trap_half.php"
 role = "trap"
 lang = "php"
 slot = "c2-trap-1"

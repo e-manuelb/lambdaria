@@ -171,7 +171,7 @@ maçã
 8 = "Diga a codificação de origem para converter."
 ```
 
-## armadilha_iniciais.php
+## armadilha_metade.php
 
 {{quiz:c2-trap-1}}
 
@@ -350,7 +350,7 @@ ABC 0042
 19 = "Converta quando a função quer uma `string`."
 ```
 
-## incidente-slug.log
+## incidente-busca.log
 
 {{quiz:c4-incident-1}}
 

@@ -103,7 +103,7 @@ echo array_sum($rodada), " ", array_sum($total), "\n";
 16 = "O resultado precisa ser guardado."
 ```
 
-## incidente-cesta.log
+## incidente-nota.log
 
 {{quiz:c1-incident-1}}
 
@@ -206,7 +206,7 @@ bool(false)
 26 = "`===` em objetos pergunta: é o mesmo?"
 ```
 
-## incidente-rascunho.log
+## incidente-historico.log
 
 {{quiz:c2-incident-1}}
 
