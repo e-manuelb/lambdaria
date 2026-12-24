@@ -128,6 +128,70 @@ hmac: usr_aa94d3de92 (same token)
 41 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
+```go name=pseudonym.go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+func sha(email string) string {
+	h := sha256.Sum256([]byte(email))
+	return hex.EncodeToString(h[:5])
+}
+
+// same email, same token; without the secret,
+// you can't get back to the email. Still personal.
+func pseudonym(email, s string) string {
+	mac := hmac.New(sha256.New, []byte(s))
+	mac.Write([]byte(strings.ToLower(email)))
+	return "usr_" + hex.EncodeToString(mac.Sum(nil)[:5])
+}
+
+func main() {
+	known := []string{"bia@example.com",
+		"ana@example.com", "caio@example.com"}
+	vault := "secret-in-vault"
+
+	h := sha("ana@example.com")
+	for _, e := range known {
+		if sha(e) == h {
+			fmt.Println("sha256: re-identified", e)
+		}
+	}
+
+	t := pseudonym("ana@example.com", vault)
+	found := "none"
+	for _, e := range known {
+		if pseudonym(e, "guess") == t {
+			found = e
+		}
+	}
+	fmt.Println("hmac without secret:", found)
+	same := ""
+	if pseudonym("ANA@example.com", vault) == t {
+		same = " (same token)"
+	}
+	fmt.Println("hmac: " + t + same)
+}
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+12 = "Without a secret, anyone with a list of emails recomputes each hash and finds the person."
+19 = "HMAC reduces the risk, it doesn't take you out of the GDPR: the data controller has the secret and links the token to the data subject."
+45 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -231,6 +295,74 @@ order 2 stays: R$ 55, anon-42@invalid
 ```notes
 28 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
 38 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
+```
+
+```go name=retention.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Order struct {
+	id, customerID, amount int
+	address, phone         string
+	delivery               time.Time
+}
+
+type Customer struct {
+	id         int
+	email      string
+	lastAccess time.Time
+}
+
+func day(a int, m time.Month, d int) time.Time {
+	return time.Date(a, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func main() {
+	today := day(2026, 11, 12)
+	orders := []Order{
+		{1, 41, 80, "A Street, 10", "1199-0001", day(2026, 11, 1)},
+		{2, 42, 55, "B Street, 20", "1199-0002", day(2024, 3, 9)},
+	}
+	customers := []Customer{
+		{41, "ana@example.com", day(2026, 10, 1)},
+		{42, "bia@example.com", day(2024, 3, 9)},
+	}
+
+	addresses, accounts := 0, 0
+	for i := range orders {
+		p := &orders[i]
+		if p.address != "" &&
+			p.delivery.Before(today.AddDate(0, 0, -90)) {
+			p.address, p.phone = "", ""
+			addresses++
+		}
+	}
+	for i := range customers {
+		c := &customers[i]
+		if c.lastAccess.Before(today.AddDate(-2, 0, 0)) {
+			c.email = fmt.Sprintf("anon-%d@invalid", c.id)
+			accounts++
+		}
+	}
+	fmt.Printf("retention: %d address, %d account\n",
+		addresses, accounts)
+	fmt.Printf("order 2 stays: R$ %d, %s\n",
+		orders[1].amount, customers[1].email)
+}
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+39 = "The retention policy sets the deadline: 90 days."
+47 = "After 2 idle years: anon-42@invalid. The order stays."
 ```
 
 ```panel
@@ -386,6 +518,83 @@ bytes in backup: 41
 61 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
+```go name=key_erasure.go
+package main
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"fmt"
+)
+
+// one key per data subject; in production, in the KMS,
+// away from the database and the backups
+var keys = map[string][]byte{}
+
+type Encrypted struct{ iv, data []byte }
+
+func newCipher(k []byte) cipher.AEAD {
+	bloco, err := aes.NewCipher(k)
+	if err != nil {
+		panic(err)
+	}
+	gcm, err := cipher.NewGCM(bloco)
+	if err != nil {
+		panic(err)
+	}
+	return gcm
+}
+
+func encrypt(id, text string) Encrypted {
+	k, ok := keys[id]
+	if !ok {
+		k = make([]byte, 32)
+		rand.Read(k)
+		keys[id] = k
+	}
+	iv := make([]byte, 12)
+	rand.Read(iv) // fresh IV for each encryption
+	return Encrypted{iv, newCipher(k).Seal(nil, iv, []byte(text), nil)}
+}
+
+func decrypt(id string, x Encrypted) string {
+	k, ok := keys[id]
+	if !ok {
+		return "(unreadable: no key)"
+	}
+	plain, err := newCipher(k).Open(nil, x.iv, x.data, nil)
+	if err != nil {
+		panic(err)
+	}
+	return string(plain)
+}
+
+func main() {
+	db := encrypt("customer-42", "Ana Souza, 123.456.789-09")
+	backup := Encrypted{bytes.Clone(db.iv), bytes.Clone(db.data)}
+	fmt.Println("before, backup:", decrypt("customer-42", backup))
+	delete(keys, "customer-42")
+	fmt.Println("after, database:", decrypt("customer-42", db))
+	fmt.Println("after, backup:", decrypt("customer-42", backup))
+	fmt.Println("bytes in backup:", len(backup.data))
+}
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+13 = "The data subject's key stays in the KMS, apart from the database and backups."
+37 = "Fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
+57 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
+```
+
 # It leaked: the clock and the border
 
 - A leak with risk: notify the authority within 72 h of awareness, weekends included.
@@ -471,6 +680,70 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 ```notes
 20 = "When possible: if late, you notify with the reasons for the delay."
 35 = "This count decides whether the risk is high and whether the data subjects are notified too."
+```
+
+```go name=deadline.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata"
+)
+
+func businessDays(t time.Time, n int) time.Time {
+	for n > 0 {
+		t = t.AddDate(0, 0, 1)
+		d := t.Weekday()
+		if d != time.Saturday && d != time.Sunday {
+			n--
+		}
+	}
+	return t
+}
+
+func main() {
+	lisbon, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		panic(err)
+	}
+	awareness := time.Date(2026, 11, 13, 22, 0, 0, 0, lisbon)
+	const layout = "2006-01-02T15:04"
+	fmt.Println("GDPR 72 h:",
+		awareness.Add(72*time.Hour).Format(layout))
+	fmt.Println("ANPD 3 business days:",
+		businessDays(awareness, 3).Format(layout))
+
+	// external IP and data subject of each GET in the bucket
+	log := []string{"203.0.113.9 cust-7",
+		"10.0.0.5 cust-7", "203.0.113.9 cust-9",
+		"198.51.100.2 cust-7", "198.51.100.2 cust-12"}
+	subjects := map[string]bool{}
+	for _, l := range log {
+		ip, subject, _ := strings.Cut(l, " ")
+		if !strings.HasPrefix(ip, "10.") {
+			subjects[subject] = true
+		}
+	}
+	list := slices.Sorted(maps.Keys(subjects))
+	fmt.Printf("exposed data subjects: %d [%s]\n",
+		len(list), strings.Join(list, ", "))
+}
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+9 = "Embeds the time zones, so LoadLocation always works."
+30 = "Late? Notify with the reasons."
+47 = "The count sets the risk and who is told."
 ```
 
 # Going deeper: what the interviewer digs into
