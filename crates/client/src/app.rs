@@ -2755,7 +2755,7 @@ pub fn App() -> impl IntoView {
     // open (on a desktop, the notices move right of the panel); `crossing`
     // at sea and `landing` just after, when a band names the place; `aside`
     // while the notices step aside for the open card; `carded` with a
-    // player's card open (on a phone, the gesture buttons hide under it).
+    // player's card open (on a phone, what it would half cover hides).
     let plan = Memo::new(move |_| {
         let l = layout.get();
         let room = NoticeRoom {

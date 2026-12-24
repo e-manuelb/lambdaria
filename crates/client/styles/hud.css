@@ -233,6 +233,15 @@ main.landing .place:not(.trouble) {
     display: none;
   }
 }
+/* On its side there is no room beside the card either: it would cut the
+   chat's lines, and leave a strip of the minimap over it. `visibility` and not
+   `display`, which would lose the chat's scroll position. */
+@media (max-height: 479px) {
+  main.carded .mini,
+  main.carded .chat {
+    visibility: hidden;
+  }
+}
 /* A phone on its side (`max_notices` in src/ui/notices.rs has the same
    numbers): one notice at a time, lower and with less padding, so the
    tallest one fits between the minimap and the gestures. */
