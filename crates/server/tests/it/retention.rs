@@ -304,12 +304,6 @@ async fn deletion_list_goes_after_30_days(pool: PgPool) {
     assert_eq!(ids(&pool, left).await, [1]);
 }
 
-// ---------------------------------------------------------------------------
-// The job itself
-// ---------------------------------------------------------------------------
-
-/// More old rows than one batch takes, as on the first run after an update,
-/// and two jobs at once: together they delete each row once.
 /// An open question report counts from the day it was sent, a closed one from
 /// the day it was closed and from nothing else.
 #[sqlx::test]
@@ -350,6 +344,12 @@ async fn question_report_goes_by_its_closing_or_after_a_year(pool: PgPool) {
     assert_eq!(ids(&pool, left).await, kept);
 }
 
+// ---------------------------------------------------------------------------
+// The job itself
+// ---------------------------------------------------------------------------
+
+/// More old rows than one batch takes, as on the first run after an update,
+/// and two jobs at once: together they delete each row once.
 #[sqlx::test]
 async fn first_run_and_two_at_once(pool: PgPool) {
     let (ana, _) = account(&pool, "Ana", Lang::Pt, 0).await;
