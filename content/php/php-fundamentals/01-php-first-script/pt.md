@@ -30,7 +30,7 @@ desc = "`php -l arquivo.php` lê o arquivo e aponta erros de sintaxe sem execut�
 
 ```md
 # Um primeiro script
-- O PHP lê um arquivo e o executa de cima para baixo: sem função `main` e sem compilação. `php ola.php` basta.
+- O PHP lê um arquivo e o executa de cima para baixo: sem função `main` e sem etapa de build. `php ola.php` basta.
 - O código começa depois de `<?php`. Texto fora das tags PHP vai para a saída como está, por isso um arquivo só de PHP não tem `?>`.
 - O script termina quando a última linha roda.
 - `declare(strict_types=1);` precisa ser a primeira instrução do arquivo. Com ela, uma chamada escrita neste arquivo não converte um escalar para o tipo do parâmetro: lança um `TypeError`. A única ampliação aceita é de `int` para `float`.
