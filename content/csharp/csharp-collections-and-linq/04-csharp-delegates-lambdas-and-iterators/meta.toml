@@ -1,0 +1,117 @@
+id = "csharp-delegates-lambdas-and-iterators"
+order = 4
+techniques = ["csharp-closures-capture-variables", "csharp-unsubscribe-what-you-subscribe", "csharp-yield-to-produce-on-demand"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#d9d9d9"
+shirt = "#3d6b35"
+pants = "#3b2f2f"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-methods-and-classes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Funcoes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Metodo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-regras.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contador.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Lacos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-salas.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Porta.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-painel.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Passos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Arvore.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Limpeza.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-arquivos.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
