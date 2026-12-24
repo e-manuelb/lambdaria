@@ -36,6 +36,7 @@ desc = "Mark move operations `noexcept`, so that containers move instead of copy
 - `std::string` and `std::vector` already move: they hand over the memory block without copying the elements.
 - A class that declares its own destructor or copy gets no generated move, and a "move" silently copies.
 - See C++ Core Guidelines, `C.66`.
+- Compare with Rust: its moves are checked, and the compiler rejects a later read of the moved variable.
 ```
 
 ## crates.cpp

@@ -36,6 +36,7 @@ desc = "Use ponteiros crus e referências só para observar, e nunca chame `dele
 - Ele não pode ser copiado; a posse passa com `std::move`, e a origem fica vazia. `release()` abre mão da posse sem destruir e devolve o ponteiro.
 - A assinatura diz a intenção: `unique_ptr<T>` por valor recebe a posse; `T&` ou `T*` só usa.
 - Veja C++ Core Guidelines, `R.20` e `R.32`.
+- Compare com Rust: `Box`, `Rc` e `Weak` têm papéis parecidos.
 ```
 
 ## ingresso.cpp

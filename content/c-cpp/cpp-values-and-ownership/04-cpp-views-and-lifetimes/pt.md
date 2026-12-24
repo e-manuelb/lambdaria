@@ -37,6 +37,7 @@ desc = "Devolva locais por valor, nunca por referência, ponteiro ou view."
 - Eles não mantêm os dados vivos: o dono precisa durar mais que a view.
 - Use `std::span<const T>` quando a função só lê.
 - Veja C++ Core Guidelines, `SL.str.2` e `R.14`.
+- Compare com Rust: o borrow checker verifica os tempos de vida na compilação.
 ```
 
 ## medias.cpp

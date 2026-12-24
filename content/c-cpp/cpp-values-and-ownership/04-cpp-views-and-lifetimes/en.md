@@ -37,6 +37,7 @@ desc = "Return locals by value, never by reference, pointer or view."
 - They do not keep the data alive: the owner must outlast the view.
 - Use `std::span<const T>` when the function only reads.
 - See C++ Core Guidelines, `SL.str.2` and `R.14`.
+- Compare with Rust: its borrow checker verifies lifetimes when the program is compiled.
 ```
 
 ## averages.cpp

@@ -36,6 +36,7 @@ desc = "Passe e guarde objetos polimórficos por referência ou ponteiro, para n
 - Um parâmetro `const T&` lê o objeto de quem chamou sem copiar e não pode alterá-lo.
 - Passe valores pequenos, como `int` e `double`, por valor; o que é grande e só será lido, por `const&`.
 - Veja C++ Core Guidelines, `F.16`.
+- Compare com Rust: lá, atribuir uma `String` a move, e a cópia é escrita como `clone()`.
 ```
 
 ## copias.cpp

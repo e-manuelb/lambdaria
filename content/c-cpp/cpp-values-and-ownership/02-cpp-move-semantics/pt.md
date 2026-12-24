@@ -36,6 +36,7 @@ desc = "Marque as operações de movimento como `noexcept`, para os contêineres
 - `std::string` e `std::vector` já têm movimento: trocam o dono do bloco de memória, sem copiar os elementos.
 - Se a classe declara destrutor ou cópia própria, o compilador não gera o movimento, e um "mover" copia sem avisar.
 - Veja C++ Core Guidelines, `C.66`.
+- Compare com Rust: lá os movimentos são verificados, e o compilador recusa uma leitura posterior da variável movida.
 ```
 
 ## caixas.cpp

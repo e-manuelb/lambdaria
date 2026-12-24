@@ -36,6 +36,7 @@ desc = "Use raw pointers and references only to observe, and never call `delete`
 - It cannot be copied; ownership passes with `std::move`, and the source becomes empty. `release()` gives up ownership without destroying and returns the pointer.
 - The signature states the intent: `unique_ptr<T>` by value takes ownership; `T&` or `T*` only uses.
 - See C++ Core Guidelines, `R.20` and `R.32`.
+- Compare with Rust: `Box`, `Rc` and `Weak` play similar roles.
 ```
 
 ## ticket.cpp
