@@ -282,9 +282,9 @@ timer: due after 1 ms
 ```md
 # Above the loop
 - AMPHP builds on Revolt: clients for HTTP and databases that suspend while they wait.
-- ReactPHP has its own event loop and works with promises, not fibers.
+- ReactPHP has its own event loop and is built on promises.
 - A library helps only if the I/O goes through it.
-- Proposals for built-in async in PHP, such as "True Async", are under discussion.
+- Proposals for built-in async in PHP are under discussion.
 ```
 
 ## together.php

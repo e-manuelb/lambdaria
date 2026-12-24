@@ -282,9 +282,9 @@ timer: vence em 1 ms
 ```md
 # Acima do loop
 - O AMPHP se apoia no Revolt: clientes HTTP e de banco que suspendem enquanto esperam.
-- O ReactPHP tem um event loop próprio e trabalha com promises, não com fibers.
+- O ReactPHP tem um event loop próprio e é baseado em promises.
 - Uma biblioteca só ajuda se o I/O passar por ela.
-- Propostas de async nativo no PHP, como a "True Async", estão em discussão.
+- Propostas de async nativo no PHP estão em discussão.
 ```
 
 ## juntos.php
