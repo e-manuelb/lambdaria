@@ -30,7 +30,7 @@ desc = "Carregue com `require` ou `require_once` um arquivo sem o qual o script 
 ```md
 # Namespaces
 - `namespace Loja\Pedidos;` vem logo depois do `declare`. Tudo o que for declarado abaixo pertence a ele.
-- Um nome de classe sem `\` na frente é lido em relação ao namespace atual.
+- Um nome de classe sem `\` na frente é lido em relação ao namespace atual, onde quer que apareça: depois de `new`, num tipo ou num `catch`.
 - `use Loja\Cobranca\Fatura;` permite escrever `Fatura`. `as` dá outro nome.
 - Um `\` na frente é o nome completo a partir da raiz, como em `\ArrayObject`.
 - Em funções e constantes, o PHP procura no namespace atual e depois no global. Classes não têm esse segundo passo.
@@ -136,7 +136,7 @@ caixa 7
 - `require` e `include` leem outro arquivo e o executam naquele ponto. O arquivo pode dar `return` num valor, que a instrução devolve.
 - Se o arquivo falta, `include` gera warnings e devolve `false`, e o script segue. `require` para tudo com um erro fatal.
 - `require_once` e `include_once` pulam um arquivo que já foi carregado.
-- `__DIR__` é a pasta do arquivo atual. Já um caminho que começa com `./` é lido a partir do diretório de trabalho do processo.
+- `__DIR__` é a pasta do arquivo atual. Já um caminho que começa com `./` é lido a partir do diretório de trabalho do processo, o que `getcwd()` devolve.
 - Veja o manual do PHP, "require" e "include".
 ```
 

@@ -113,7 +113,7 @@ vendas.csv cabecalho=true comprimir=true
 # Variádicos, spread e referências
 - `int ...$valores` como último parâmetro junta os argumentos restantes num array de `int`.
 - Na chamada, `...$array` passa os itens como argumentos separados.
-- Quando o array tem chaves de texto, cada chave vale como nome de argumento.
+- Quando o array tem chaves de texto, cada chave vale como nome de argumento. O `array_values` devolve os valores de um array sem as chaves.
 - `&$valor` na lista de parâmetros passa a própria variável, então a mudança feita dentro da função aparece fora.
 - Nada na chamada mostra isso. Prefira devolver o valor novo.
 - Veja o manual do PHP, "Function arguments".

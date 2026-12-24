@@ -113,7 +113,7 @@ sales.csv header=true compress=true
 # Variadics, spread and references
 - `int ...$values` as the last parameter gathers the remaining arguments into an array of `int`s.
 - At the call, `...$array` passes the items as separate arguments.
-- When the array has string keys, each key is used as the name of an argument.
+- When the array has string keys, each key is used as the name of an argument. `array_values` returns the values of an array without its keys.
 - `&$value` in the parameter list passes the variable itself, so a change inside the function is seen outside.
 - Nothing at the call shows that. Prefer returning the new value.
 - See the PHP manual, "Function arguments".

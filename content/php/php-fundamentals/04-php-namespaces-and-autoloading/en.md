@@ -30,7 +30,7 @@ desc = "Load a file the script cannot run without with `require` or `require_onc
 ```md
 # Namespaces
 - `namespace Shop\Orders;` comes right after `declare`. Everything declared below belongs to it.
-- A class name written without a leading `\` is read relative to the current namespace.
+- A class name written without a leading `\` is read relative to the current namespace, wherever it appears: after `new`, in a type or in `catch`.
 - `use Shop\Billing\Invoice;` lets you write `Invoice`. `as` gives it another name.
 - A leading `\` means the full name from the root, as in `\ArrayObject`.
 - For functions and constants, PHP looks in the current namespace first and then in the global one. Classes have no such second step.
@@ -136,7 +136,7 @@ box 7
 - `require` and `include` read another file and run it at that point. The file may `return` a value, which the statement gives back.
 - If the file is missing, `include` raises warnings and gives `false`, and the script goes on. `require` stops it with a fatal error.
 - `require_once` and `include_once` skip a file that has already been loaded.
-- `__DIR__` is the folder of the current file. A path that starts with `./` is read from the working directory of the process instead.
+- `__DIR__` is the folder of the current file. A path that starts with `./` is read from the working directory of the process instead, the one `getcwd()` returns.
 - See the PHP manual, "require" and "include".
 ```
 
