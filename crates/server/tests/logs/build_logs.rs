@@ -5,11 +5,11 @@ use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
 
-use crate::capture::capture;
 use crate::support::build::{
     LAMBDARIA_WORKFLOW, RUST_TEMPLATE, Run, account_with_id, link_rust, post, serve_ci, serve_repo,
     server,
 };
+use crate::support::capture::capture;
 
 /// Distinctive values, so a match in the logs can only be a leak: with
 /// twelve digits, no id is part of a time that sqlx logs.

@@ -45,6 +45,11 @@ track = "go"
 name = "temperaturas.go"
 command = "go run temperaturas.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "temperaturas.kt"
+command = "kotlinc temperaturas.kt -include-runtime -d temperaturas.jar && java -jar temperaturas.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +89,11 @@ command = "node histograma.ts"
 track = "go"
 name = "histograma.go"
 command = "go run histograma.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "histograma.kt"
+command = "kotlinc histograma.kt -include-runtime -d histograma.jar && java -jar histograma.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -131,6 +141,11 @@ track = "go"
 name = "manutencao.go"
 command = "go run manutencao.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "manutencao.kt"
+command = "kotlinc manutencao.kt -include-runtime -d manutencao.jar && java -jar manutencao.jar"
+
 [[chapters]]
 index = 4
 
@@ -164,6 +179,11 @@ command = "node tatames.ts"
 track = "go"
 name = "tatames.go"
 command = "go run tatames.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tatames.kt"
+command = "kotlinc tatames.kt -include-runtime -d tatames.jar && java -jar tatames.jar"
 
 [[chapters.files]]
 name = "incidente-reserva.log"
@@ -201,6 +221,11 @@ track = "go"
 name = "span.go"
 command = "go run span.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "span.kt"
+command = "kotlinc span.kt -include-runtime -d span.jar && java -jar span.jar"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -231,3 +256,8 @@ command = "node agenda.ts"
 track = "go"
 name = "agenda.go"
 command = "go run agenda.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "agenda.kt"
+command = "kotlinc agenda.kt -include-runtime -d agenda.jar && java -jar agenda.jar"

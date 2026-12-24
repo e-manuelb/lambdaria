@@ -42,6 +42,11 @@ track = "js-ts"
 name = "join-na-mao.ts"
 command = "node join-na-mao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "join_na_mao.kt"
+command = "kotlinc join_na_mao.kt -include-runtime -d join_na_mao.jar && java -jar join_na_mao.jar"
+
 [[chapters]]
 index = 2
 
@@ -70,6 +75,11 @@ command = "go run join_fichas.go"
 track = "js-ts"
 name = "join-fichas.ts"
 command = "node join-fichas.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "join_fichas.kt"
+command = "kotlinc join_fichas.kt -include-runtime -d join_fichas.jar && java -jar join_fichas.jar"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -126,6 +136,11 @@ track = "js-ts"
 name = "custo-do-join.ts"
 command = "node custo-do-join.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "custo_do_join.kt"
+command = "kotlinc custo_do_join.kt -include-runtime -d custo_do_join.jar && java -jar custo_do_join.jar"
+
 [[chapters.files]]
 name = "incidente-fk.log"
 role = "incident"
@@ -156,6 +171,11 @@ command = "go run top_n.go"
 track = "js-ts"
 name = "top-n.ts"
 command = "node top-n.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "top_n.kt"
+command = "kotlinc top_n.kt -include-runtime -d top_n.jar && java -jar top_n.jar"
 
 [[chapters.files]]
 name = "armadilha.sql"

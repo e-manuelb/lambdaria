@@ -199,6 +199,62 @@ after lag -> replica: 10 New Street
 29 = "Up to here, whoever reads the replica sees 5 Old Street."
 ```
 
+```go name=read_your_writes.go
+package main
+
+import "fmt"
+
+var (
+	primary          = "5 Old Street"
+	replica          = "5 Old Street"
+	primPos, replPos uint64
+	wal              []string
+)
+
+// the COMMIT confirms without waiting for the replica
+func write(address string) uint64 {
+	primary = address
+	wal = append(wal, address)
+	primPos++
+	return primPos
+}
+
+func replicate() {
+	replica, wal = wal[0], wal[1:]
+	replPos++
+}
+
+// read-your-writes: the replica only serves
+// if it already applied my write's position
+func read(myPos uint64) string {
+	if replPos >= myPos {
+		return "replica:  " + replica
+	}
+	return "primary: " + primary
+}
+
+func main() {
+	pos := write("10 New Street")
+	fmt.Println("COMMIT ok, position", pos)
+	fmt.Println("replica only:", replica)
+	fmt.Println("with RYW ->", read(pos))
+	replicate()
+	fmt.Println("after lag ->", read(pos))
+}
+```
+
+```output
+COMMIT ok, position 1
+replica only: 5 Old Street
+with RYW -> primary: 10 New Street
+after lag -> replica:  10 New Street
+```
+
+```notes
+28 = "In PostgreSQL, compare LSNs (Log Sequence Number): the position in the WAL."
+39 = "Here, whoever reads the replica sees Old Street."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -455,6 +511,126 @@ items = [
 ## incidente-ranking.log
 
 {{quiz:c2-incident-4}}
+
+# Replica in Go: the choice travels in the context {track=go}
+
+- pgx does not choose between primary and replica per statement: I keep a pool for each and choose in one place.
+- The read mark travels in context.Context, and whoever picks the connection checks it.
+- With default_transaction_read_only on the replica connection, the server refuses a write that lands there.
+- A long query on the replica may be cancelled by WAL replay: heavy reports go to their own replica.
+
+## ideia.md
+
+```md
+# My code picks the database
+- With no proxy in between, **pgx** sends the SQL through the connection I use. In production, one `pgxpool.Pool` per database.
+- The "read only" mark goes in the **context.Context**, with `context.WithValue` and a key of its own type.
+- `WithValue` returns a **new** context, derived from the first one.
+- Whoever did not mark goes to the primary: erring that way only costs load.
+```
+
+## routing.go
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type readKey struct{}
+
+// ReadOnly derives a marked context
+func ReadOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readKey{}, true)
+}
+
+type Node struct {
+	name string
+	*pgx.Conn
+}
+
+type Cluster struct{ primary, replica Node }
+
+func (b Cluster) pick(ctx context.Context) Node {
+	if ro, _ := ctx.Value(readKey{}).(bool); ro {
+		return b.replica
+	}
+	return b.primary
+}
+
+// two connections to one database play both roles
+func connect(ctx context.Context, name, ro string) Node {
+	cfg, err := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
+	check(err)
+	cfg.RuntimeParams["default_transaction_read_only"] = ro
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	check(err)
+	return Node{name, conn}
+}
+
+func main() {
+	ctx := context.Background()
+	b := Cluster{
+		primary: connect(ctx, "primary", "off"),
+		replica: connect(ctx, "replica", "on"),
+	}
+	_, err := b.primary.Exec(ctx, "CREATE TABLE paid (id int)")
+	check(err)
+
+	readCtx := ReadOnly(ctx)
+	fmt.Println("no mark:  ", b.pick(ctx).name)
+	fmt.Println("read only:", b.pick(readCtx).name)
+
+	_, err = b.pick(readCtx).Exec(readCtx,
+		"UPDATE paid SET id = 1")
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) {
+		fmt.Println("UPDATE on the replica:", refused.Message)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+```
+
+```output
+no mark:   primary
+read only: replica
+UPDATE on the replica: cannot execute UPDATE in a read-only transaction
+```
+
+```notes
+28 = "The key has its own unexported type: no other package can use the same one."
+38 = "Every transaction of this connection starts read only: the server refuses writes."
+```
+
+```panel
+kind = "list"
+title = "On the pools"
+items = [
+  "`default_transaction_read_only=on` in the replica pool's parameters: the database refuses a write by mistake.",
+  "A larger `MaxConns` on the replica than on the primary (20 against 10): it takes the reads.",
+  "If the WAL carries VACUUM's cleanup of rows a long query is reading, the replica waits `max_standby_streaming_delay` (30 s by default) and cancels it.",
+]
+```
+
+## armadilha.go
+
+{{quiz:c2-trap-3}}
+
+## incidente-cadastro.log
+
+{{quiz:c2-incident-3}}
 
 # Who confirms the COMMIT
 
@@ -870,6 +1046,148 @@ sold: [Ana, Bruno] for 1 unit
 91 = "The replicas agree, and the damage is done: 2 confirmed sales."
 ```
 
+```go name=partitioned_network.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type Node struct {
+	name    string
+	side    byte
+	stock   int
+	version int
+	orders  []string
+}
+
+type Network struct {
+	nodes       []*Node
+	partitioned bool
+	clock       int
+}
+
+func newNetwork() *Network {
+	r := &Network{partitioned: true}
+	for i, side := range []byte("AAB") {
+		r.nodes = append(r.nodes, &Node{
+			name: fmt.Sprintf("n%d", i+1),
+			side: side, stock: 1,
+		})
+	}
+	return r
+}
+
+func (r *Network) reachable(side byte) []*Node {
+	var seen []*Node
+	for _, n := range r.nodes {
+		if !r.partitioned || n.side == side {
+			seen = append(seen, n)
+		}
+	}
+	return seen
+}
+
+// CP: every write goes through the leader (n1)
+func (r *Network) buyCP(cust string, side byte) string {
+	leader := r.nodes[0]
+	if r.partitioned && leader.side != side {
+		return cust + ": ERROR, no leader"
+	}
+	votes := r.reachable(leader.side)
+	if len(votes) < 2 {
+		return cust + ": ERROR, no majority"
+	}
+	if leader.stock == 0 {
+		return cust + ": refused, out of stock"
+	}
+	r.clock++
+	for _, n := range votes {
+		n.stock--
+		n.version = r.clock
+		n.orders = append(n.orders, cust)
+	}
+	return fmt.Sprintf("%s: OK, %d of 3 replicas",
+		cust, len(votes))
+}
+
+// AP: the local replica accepts on its own
+func (r *Network) buyAP(cust string, side byte) string {
+	local := r.reachable(side)[0]
+	if local.stock == 0 {
+		return cust + ": refused, out of stock"
+	}
+	updated := local.stock - 1
+	r.clock++
+	for _, n := range r.reachable(side) {
+		n.stock, n.version = updated, r.clock
+		n.orders = append(n.orders, cust)
+	}
+	return cust + ": OK, only " + local.name
+}
+
+// reconnect: last-write-wins on the value,
+// union on the orders
+func (r *Network) reconnectAP() {
+	r.partitioned = false
+	newest := *slices.MaxFunc(r.nodes, func(a, b *Node) int {
+		return cmp.Compare(a.version, b.version)
+	})
+	var everyone []string
+	for _, n := range r.nodes {
+		for _, p := range n.orders {
+			if !slices.Contains(everyone, p) {
+				everyone = append(everyone, p)
+			}
+		}
+	}
+	for _, n := range r.nodes {
+		n.stock, n.version = newest.stock, newest.version
+		n.orders = slices.Clone(everyone)
+	}
+}
+
+func main() {
+	fmt.Println("== CP, network partitioned")
+	cp := newNetwork()
+	fmt.Println(cp.buyCP("Ana", 'A'))
+	fmt.Println(cp.buyCP("Bruno", 'B'))
+
+	fmt.Println("== AP, network partitioned")
+	ap := newNetwork()
+	fmt.Println(ap.buyAP("Ana", 'A'))
+	fmt.Println(ap.buyAP("Bruno", 'B'))
+	ap.reconnectAP()
+	for _, n := range ap.nodes {
+		fmt.Printf("%s: stock=%d v%d\n",
+			n.name, n.stock, n.version)
+	}
+	fmt.Println("sold:", ap.nodes[0].orders,
+		"for 1 unit")
+}
+```
+
+```output
+== CP, network partitioned
+Ana: OK, 2 of 3 replicas
+Bruno: ERROR, no leader
+== AP, network partitioned
+Ana: OK, only n1
+Bruno: OK, only n3
+n1: stock=0 v2
+n2: stock=0 v2
+n3: stock=0 v2
+sold: [Ana Bruno] for 1 unit
+```
+
+```notes
+51 = "Majority: 2 of 3. Alone, n3 would never have it."
+86 = "Last-write-wins picks a number; it doesn't know the stock rule."
+118 = "The replicas agree, and the damage is done: 2 confirmed sales."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -1141,6 +1459,105 @@ hash % N (3 -> 4): 75143 changed (75.1%)
 28 = "Binary search for the first point with a hash at or after h, clockwise."
 5 = "MD5 here only spreads, it is not security."
 61 = "Only those with h % 3 == h % 4 stay: about 1 in 4."
+```
+
+```go name=hash_ring.go
+package main
+
+import (
+	"crypto/md5"
+	"encoding/binary"
+	"fmt"
+	"math"
+	"slices"
+)
+
+type Ring struct {
+	virtual int
+	points  []uint64
+	owners  map[uint64]string
+}
+
+func (r *Ring) add(node string) {
+	for i := range r.virtual {
+		h := hash(fmt.Sprintf("%s#%d", node, i))
+		r.points = append(r.points, h)
+		r.owners[h] = node
+	}
+	slices.Sort(r.points)
+}
+
+func (r *Ring) nodeFor(key string) string {
+	i, _ := slices.BinarySearch(r.points, hash(key))
+	return r.owners[r.points[i%len(r.points)]]
+}
+
+func hash(s string) uint64 {
+	d := md5.Sum([]byte(s))
+	return binary.BigEndian.Uint64(d[:8])
+}
+
+func main() {
+	const total = 100_000
+	keys := make([]string, total)
+	for i := range keys {
+		keys[i] = code(i)
+	}
+	r := &Ring{virtual: 200, owners: map[uint64]string{}}
+	for _, node := range []string{"shard-a",
+		"shard-b", "shard-c"} {
+		r.add(node)
+	}
+	before := make([]string, total)
+	for i, c := range keys {
+		before[i] = r.nodeFor(c)
+	}
+
+	r.add("shard-d")
+	moved := 0
+	for i, c := range keys {
+		if r.nodeFor(c) != before[i] {
+			moved++
+		}
+	}
+	fmt.Printf("ring (3 -> 4): %d changed (%.1f%%)\n",
+		moved, 100*float64(moved)/total)
+
+	mod := 0
+	for _, c := range keys {
+		h := hash(c) & math.MaxInt64
+		if h%3 != h%4 {
+			mod++
+		}
+	}
+	fmt.Printf("hash %% N (3 -> 4): %d changed (%.1f%%)\n",
+		mod, 100*float64(mod)/total)
+}
+
+// realistic keys: base62 of a counter
+const alphabet = "0123456789abcdefghij" +
+	"klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func code(n int) string {
+	var b []byte
+	for n += 1_000_000; n > 0; n /= 62 {
+		b = append(b, alphabet[n%62])
+	}
+	slices.Reverse(b)
+	return string(b)
+}
+```
+
+```output
+ring (3 -> 4): 21982 changed (22.0%)
+hash % N (3 -> 4): 74768 changed (74.8%)
+```
+
+```notes
+18 = "Each node takes several points: the load balances out."
+27 = "Clockwise: the 1st point ≥ h. Past the last one, `%` wraps to the first."
+32 = "MD5 here only spreads, it isn't security."
+65 = "Only h % 3 == h % 4 stays: ~1 in 4."
 ```
 
 # Going deeper: what the interviewer digs into

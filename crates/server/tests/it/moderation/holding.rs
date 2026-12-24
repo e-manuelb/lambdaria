@@ -10,6 +10,9 @@ use lambdaria_server::config::HoldKeys;
 use lambdaria_server::retention::Rule;
 use lambdaria_shared::moderation::HeldSummary;
 
+use crate::support::capture::capture_errors;
+use crate::support::locks::waits_with;
+
 const HELD: &str = "/mod/reports/held";
 const REPORT_ROW: &str = "SELECT 1 FROM reports WHERE id = $1 FOR NO KEY UPDATE";
 const SANCTION_ROW: &str = "SELECT 1 FROM sanctions WHERE id = $1 FOR UPDATE";
@@ -836,40 +839,56 @@ async fn two_holds_or_two_releases_at_once(pool: PgPool) {
 }
 
 /// A moderator's decision or reading that waited for a hold finds no report,
-/// and the owner's decision that it is held.
+/// and the owner's decision that it is held. The owner's own reading opens it,
+/// sealed.
 #[sqlx::test]
 async fn hold_racing_the_panel(pool: PgPool) {
     let c = cast(&pool).await;
-    for (who, reads, answer) in [
-        (&c.moderator, false, refused(404, "not_found")),
-        (&c.moderator, true, refused(404, "not_found")),
-        (&c.owner, false, refused(409, "held")),
+    for (who, reads, refusal) in [
+        (&c.moderator, false, Some(refused(404, "not_found"))),
+        (&c.moderator, true, Some(refused(404, "not_found"))),
+        (&c.owner, false, Some(refused(409, "held"))),
+        (&c.owner, true, None),
     ] {
-        let id = serious(&pool, &c).await;
-        let taken = take(&pool, REPORT_ROW, id).await;
-        let hold = start(&c.app, "POST", uri(id, "/hold"), &c.owner);
-        until_waiting(&pool, 1).await;
-        let other = if reads {
-            start(&c.app, "GET", uri(id, ""), who)
-        } else {
-            start_decide(&c.app, who, id, dismiss())
+        let mut tries = 0;
+        // Each request gives up after 2 seconds of waiting, so on a slow
+        // machine one may be over before the two meet. Then they do it again,
+        // with a new report. Nothing else is a reason to: the log of the try
+        // must say it.
+        let (id, answer) = loop {
+            tries += 1;
+            assert!(tries <= 10, "the two never meet");
+            let (_listening, log) = capture_errors();
+            let id = serious(&pool, &c).await;
+            let taken = take(&pool, REPORT_ROW, id).await;
+            let hold = start(&c.app, "POST", uri(id, "/hold"), &c.owner);
+            let mut met = waits_with(&pool, 1, &[&hold]).await;
+            let other = if reads {
+                start(&c.app, "GET", uri(id, ""), who)
+            } else {
+                start_decide(&c.app, who, id, dismiss())
+            };
+            met = met && waits_with(&pool, 2, &[&hold, &other]).await;
+            taken.rollback().await.unwrap();
+            let (hold, other) = (finish(hold).await, finish(other).await);
+            let failed = [&hold, &other].into_iter().filter(|a| **a == FAILED);
+            let failed = failed.count();
+            assert_eq!(log.out_of_time(), failed, "{}", log.text());
+            if hold != FAILED {
+                assert_eq!(hold, DONE);
+            }
+            if failed == 0 {
+                assert!(met, "{other:?}");
+                break (id, other);
+            }
         };
-        until_waiting(&pool, 2).await;
-        taken.rollback().await.unwrap();
-        assert_eq!(finish(hold).await, DONE);
-        assert_eq!(finish(other).await, answer);
-        assert_eq!(status_of(&pool, id).await, ("open".to_string(), false));
+        if let Some(refusal) = refusal {
+            assert_eq!(answer, refusal);
+            assert_eq!(status_of(&pool, id).await, ("open".to_string(), false));
+        } else {
+            let (status, body) = answer;
+            assert_eq!((status, &body["held"]), (StatusCode::OK, &json!(true)));
+            assert_eq!(body["details"], DETAILS);
+        }
     }
-    // The owner's own reading opens it, sealed.
-    let id = serious(&pool, &c).await;
-    let taken = take(&pool, REPORT_ROW, id).await;
-    let hold = start(&c.app, "POST", uri(id, "/hold"), &c.owner);
-    until_waiting(&pool, 1).await;
-    let reading = start(&c.app, "GET", uri(id, ""), &c.owner);
-    until_waiting(&pool, 2).await;
-    taken.rollback().await.unwrap();
-    assert_eq!(finish(hold).await, DONE);
-    let (status, body) = finish(reading).await;
-    assert_eq!((status, &body["held"]), (StatusCode::OK, &json!(true)));
-    assert_eq!(body["details"], DETAILS);
 }

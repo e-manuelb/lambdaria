@@ -245,6 +245,60 @@ the screen shows 5 and reads 3906 KB
 25 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
 ```
 
+```go name=reviews.go
+package main
+
+import "fmt"
+
+const (
+	KB        = 1024
+	MB        = KB * KB
+	perReview = 200 // bytes (assumption)
+	base      = 500 // product without reviews
+)
+
+func main() {
+	doc, embedded, separate := base, 0, 0
+	for n := 1; n <= 20_000; n++ {
+		doc += perReview
+		embedded += doc       // rewrites everything
+		separate += perReview // 1 new doc
+		if n == 1_000 || n == 20_000 {
+			fmt.Printf("%d reviews:\n", n)
+			fmt.Printf("  document: %d KB\n", doc/KB)
+			fmt.Printf("  embedded wrote %d MB\n",
+				embedded/MB)
+			fmt.Printf("  separate wrote %d KB\n",
+				separate/KB)
+		}
+	}
+	const ceiling = 16 * MB // 16 MiB per document
+	fmt.Printf("ceiling: %d reviews\n",
+		(ceiling-base)/perReview)
+	fmt.Printf("the screen shows 5 and reads %d KB\n",
+		doc/KB)
+}
+```
+
+```output
+1000 reviews:
+  document: 195 KB
+  embedded wrote 95 MB
+  separate wrote 195 KB
+20000 reviews:
+  document: 3906 KB
+  embedded wrote 38158 MB
+  separate wrote 3906 KB
+ceiling: 83883 reviews
+the screen shows 5 and reads 3906 KB
+```
+
+```notes
+15 = "Each `$push` rewrites the whole document: the cost of a new review grows with the size of the product."
+27 = "16 MiB is the limit of BSON (Binary JSON), the document format. The slowdown comes much earlier."
+30 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
+```
+
 # One document, one operation
 
 - An operation on a single document is atomic: $push and $inc in the same updateOne go together, no transaction.
@@ -447,6 +501,69 @@ push+inc in the db: 5 items, R$ 207.30
 ```notes
 30 = "The trap again: the 2nd save writes a stale copy."
 16 = "Per document, no lock of yours."
+```
+
+```go name=lost_item.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Order struct {
+	items []string
+	total int64 // cents
+}
+
+func (o Order) with(item string, value int64) Order {
+	items := append(slices.Clone(o.items), item)
+	return Order{items, o.total + value}
+}
+
+var db Order // document 981
+
+// updateOne with $push and $inc: the server
+// applies the change to the current version
+func pushInc(item string, value int64) {
+	db = db.with(item, value)
+}
+
+func fresh() Order {
+	return Order{[]string{
+		"COF-500 x2", "FLT-103", "MUG-01"}, 11730}
+}
+
+func show(label string) {
+	fmt.Printf("%s: %d items, R$ %d.%02d\n", label,
+		len(db.items), db.total/100, db.total%100)
+}
+
+func main() {
+	const mug int64 = 4500 // cents
+	// two clicks on "Add mug"
+	db = fresh()
+	r1 := db                    // FindOne of the 1st click
+	r2 := db                    // FindOne of the 2nd click
+	db = r1.with("MUG-01", mug) // ReplaceOne
+	db = r2.with("MUG-01", mug) // ReplaceOne
+	show("whole save")
+
+	db = fresh()
+	pushInc("MUG-01", mug)
+	pushInc("MUG-01", mug)
+	show("push+inc in the db")
+}
+```
+
+```output
+whole save: 4 items, R$ 162.30
+push+inc in the db: 5 items, R$ 207.30
+```
+
+```notes
+22 = "One `UpdateOne` carries both changes: the item and the total never come apart."
+43 = "`FindOne` + `ReplaceOne`: the 2nd writes a stale copy. Expected: 5 items."
 ```
 
 ## incidente-indice.log
@@ -654,6 +771,89 @@ scenario(true);
 26 = "The undone goes to a .bson file."
 ```
 
+```go name=write_concern_replica_set.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Node struct {
+	name  string
+	oplog []int
+}
+
+func (n *Node) String() string {
+	return fmt.Sprintf("%s%v", n.name, n.oplog)
+}
+
+func scenario(majority bool) {
+	if majority {
+		fmt.Println("== w: majority")
+	} else {
+		fmt.Println("== w: 1")
+	}
+	a, b, c := node("A"), node("B"), node("C")
+	a.oplog = append(a.oplog, 990) // on the primary
+	if majority {
+		b.oplog = append(b.oplog, 990)
+	}
+	fmt.Println("1. OK to the client:", []*Node{a, b, c})
+	// 2. A goes down before replicating more
+	// 3. election between B and C
+	elected := b
+	if len(c.oplog) > len(b.oplog) {
+		elected = c
+	}
+	fmt.Println("3. elected:", elected)
+	// 4. order 991 enters the new primary
+	elected.oplog = append(elected.oplog, 991)
+	// 5. A returns and compares with the primary
+	var undone []int
+	for _, op := range a.oplog {
+		if !slices.Contains(elected.oplog, op) {
+			undone = append(undone, op)
+		}
+	}
+	if len(undone) == 0 {
+		fmt.Println("5. rollback on A:", "nothing")
+	} else {
+		fmt.Println("5. rollback on A:", undone)
+	}
+	fmt.Println("6. does order 990 exist?",
+		slices.Contains(elected.oplog, 990))
+}
+
+func node(name string) *Node {
+	return &Node{name, []int{980}}
+}
+
+func main() {
+	scenario(false)
+	scenario(true)
+}
+```
+
+```output
+== w: 1
+1. OK to the client: [A[980 990] B[980] C[980]]
+3. elected: B[980]
+5. rollback on A: [990]
+6. does order 990 exist? false
+== w: majority
+1. OK to the client: [A[980 990] B[980 990] C[980]]
+3. elected: B[980 990]
+5. rollback on A: nothing
+6. does order 990 exist? true
+```
+
+```notes
+26 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
+32 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
+46 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
+```
+
 ```panel
 kind = "flow"
 title = "With w: 1"
@@ -828,6 +1028,68 @@ for (const n of [500, 50_000, 150_000]) read(n);
 ```notes
 9 = "DELETE does not remove the row: it writes a marker. Only compaction discards it."
 15 = "Cassandra defaults: tombstone_warn_threshold 1,000 (warns only) and tombstone_failure_threshold 100,000 (aborts)."
+```
+
+```go name=job_queue.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type State int
+
+const (
+	Job State = iota
+	Tombstone
+)
+
+// n jobs inserted, processed and deleted;
+// 1 new job waits at the head of the queue
+func read(n int) {
+	partition := map[int]State{}
+	for id := range n {
+		partition[id] = Job       // INSERT
+		partition[id] = Tombstone // DELETE
+	}
+	partition[n] = Job
+	dead := 0
+	for _, id := range slices.Sorted(maps.Keys(partition)) {
+		if partition[id] != Tombstone {
+			break
+		}
+		dead++
+		if dead > 100_000 {
+			fmt.Printf("%d: ERROR query aborted\n", n)
+			return
+		}
+	}
+	level := "ok "
+	if dead > 1_000 {
+		level = "WARN "
+	}
+	fmt.Printf("%d: %s1 live, %d tombstones\n",
+		n, level, dead)
+}
+
+func main() {
+	for _, n := range []int{500, 50_000, 150_000} {
+		read(n)
+	}
+}
+```
+
+```output
+500: ok 1 live, 500 tombstones
+50000: WARN 1 live, 50000 tombstones
+150000: ERROR query aborted
+```
+
+```notes
+22 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
+31 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
 ```
 
 ## incidente-zumbi.log

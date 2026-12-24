@@ -382,6 +382,84 @@ autocommit: {"ana":70,"bia":100} total 170
 29 = "Atomicidade: só reaplica transação com COMMIT no log. O resto some inteiro."
 ```
 
+```kotlin name=wal_atomicidade.kt
+sealed interface Registro {
+    val tx: Int
+}
+data class Atualizacao(
+    override val tx: Int, val conta: String, val valor: Int,
+) : Registro
+data class Confirmacao(override val tx: Int) : Registro
+
+class Banco {
+    val disco = sortedMapOf("ana" to 100, "bia" to 100)
+    val memoria = disco.toSortedMap()
+    private val logMemoria = mutableListOf<Registro>()
+    private val logDisco = mutableListOf<Registro>()
+
+    fun update(tx: Int, conta: String, valor: Int) {
+        logMemoria += Atualizacao(tx, conta, valor)
+        memoria[conta] = valor // a página vem depois
+    }
+
+    fun commit(tx: Int) {
+        logMemoria += Confirmacao(tx)
+        logDisco += logMemoria // fsync do log
+        logMemoria.clear()
+    }
+
+    fun cair() {
+        memoria.clear()
+        logMemoria.clear()
+    }
+
+    fun recuperar() {
+        val confirmadas = logDisco.filterIsInstance<Confirmacao>()
+            .map { it.tx }.toSet()
+        memoria.putAll(disco)
+        logDisco.filterIsInstance<Atualizacao>()
+            .filter { it.tx in confirmadas }
+            .forEach { memoria[it.conta] = it.valor }
+    }
+}
+
+fun main() {
+    val primeiro = Banco()
+    primeiro.update(1, "ana", 70)
+    primeiro.cair()
+    primeiro.recuperar()
+    println("antes do COMMIT: ${primeiro.memoria}")
+
+    val segundo = Banco()
+    segundo.update(2, "ana", 70)
+    segundo.update(2, "bia", 130)
+    segundo.commit(2)
+    println("disco na queda: ${segundo.disco}")
+    segundo.cair()
+    segundo.recuperar()
+    println("depois do COMMIT: ${segundo.memoria}")
+
+    val terceiro = Banco() // autocommit
+    terceiro.update(3, "ana", 70)
+    terceiro.commit(3)
+    terceiro.cair()
+    terceiro.recuperar() // bia nunca rodou
+    val total = terceiro.memoria.values.sum()
+    println("autocommit: ${terceiro.memoria} total $total")
+}
+```
+
+```output
+antes do COMMIT: {ana=100, bia=100}
+disco na queda: {ana=100, bia=100}
+depois do COMMIT: {ana=70, bia=130}
+autocommit: {ana=70, bia=100} total 170
+```
+
+```notes
+22 = "O `COMMIT` só volta depois que o log está no disco; a página de dados pode esperar."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -635,6 +713,60 @@ RR saldo: 130 (B repete a transação inteira)
 ```notes
 22 = "B calculou com o 100 velho: o lock da linha só fez B esperar. O depósito de 30 some sem erro."
 27 = "Em READ COMMITTED o banco reavalia sobre a versão nova. Em REPEATABLE READ, esta mesma linha também daria 40001."
+```
+
+```kotlin name=dois_depositos.kt
+class Conta {
+    var saldo = 100
+    var versao = 1
+        private set
+
+    // REPEATABLE READ: a linha mudou depois
+    // da minha foto? O banco aborta com 40001.
+    fun gravarRR(foto: Int, novoSaldo: Int): String {
+        if (versao != foto) return "ERROR 40001"
+        saldo = novoSaldo
+        versao++
+        return "UPDATE 1"
+    }
+}
+
+fun main() {
+    var conta = Conta() // READ COMMITTED, ler e gravar
+    var a = conta.saldo
+    var b = conta.saldo // os dois leem 100
+    conta.saldo = a + 30 // depósito de A
+    conta.saldo = b + 50 // B grava sobre o 100
+    println("RC ler e gravar: ${conta.saldo}")
+
+    conta = Conta() // UPDATE ... SET saldo = saldo + x
+    conta.saldo += 30
+    conta.saldo += 50 // reavalia a versão nova
+    println("RC saldo + x:    ${conta.saldo}")
+
+    conta = Conta() // REPEATABLE READ, ler e gravar
+    val fotoA = conta.versao
+    val fotoB = conta.versao
+    a = conta.saldo
+    b = conta.saldo
+    val resultadoA = conta.gravarRR(fotoA, a + 30)
+    val resultadoB = conta.gravarRR(fotoB, b + 50)
+    println("RR A: $resultadoA, B: $resultadoB")
+    println("RR saldo: ${conta.saldo}" +
+        " (B repete a transação inteira)")
+}
+```
+
+```output
+RC ler e gravar: 150
+RC saldo + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR saldo: 130 (B repete a transação inteira)
+```
+
+```notes
+9 = "REPEATABLE READ se recusa a gravar por cima de uma mudança que a foto não viu."
+21 = "B grava um valor calculado de uma leitura velha: o depósito de A some."
 ```
 
 ## armadilha.sql
@@ -1048,6 +1180,94 @@ otimista: B relê 0, saque negado
 67 = "0 linhas: a aplicação precisa conferir a contagem, reler e decidir. Ninguém esperou."
 ```
 
+```kotlin name=saques.kt
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+
+class Conta {
+    var saldo = 100
+    var versao = 1
+        private set
+    // o lock da linha, que o FOR UPDATE pega
+    val linha = ReentrantLock()
+
+    @Synchronized
+    fun gravar(novoSaldo: Int, lida: Int): Int {
+        if (versao != lida) return 0
+        saldo = novoSaldo
+        versao++
+        return 1
+    }
+}
+
+fun veredito(saldo: Int) = if (saldo >= 100) "ok" else "negado"
+
+fun main() {
+    // 1) sem proteção: os dois leem, depois gravam
+    val simples = Conta()
+    val lidoA = simples.saldo
+    val lidoB = simples.saldo
+    if (lidoA >= 100) simples.saldo = lidoA - 100
+    if (lidoB >= 100) simples.saldo = lidoB - 100
+    println("sem proteção: saldo ${simples.saldo}, saíram R$ 200")
+
+    // 2) pessimista: SELECT ... FOR UPDATE
+    val travada = Conta()
+    val aTravou = CountDownLatch(1)
+    val a = thread {
+        travada.linha.withLock {
+            aTravou.countDown()
+            while (!travada.linha.hasQueuedThreads())
+                Thread.onSpinWait() // B na fila
+            if (travada.saldo >= 100) travada.saldo -= 100
+            println("pessimista: A sacou," +
+                " COMMIT solta o lock")
+        }
+    }
+    val b = thread {
+        aTravou.await()
+        println("pessimista: B espera")
+        travada.linha.withLock {
+            println("pessimista: B lê ${travada.saldo}," +
+                " saque ${veredito(travada.saldo)}")
+        }
+    }
+    a.join()
+    b.join()
+
+    // 3) otimista: os dois leem versao 1
+    val versionada = Conta()
+    val saldoA = versionada.saldo
+    val versaoA = versionada.versao
+    val saldoB = versionada.saldo
+    val versaoB = versionada.versao
+    val primeira = versionada.gravar(saldoA - 100, versaoA)
+    println("otimista: A grava versao=$versaoA → $primeira linha")
+    val segunda = versionada.gravar(saldoB - 100, versaoB)
+    println("otimista: B grava versao=$versaoB → $segunda linhas")
+    if (segunda == 0) println(
+        "otimista: B relê ${versionada.saldo}," +
+            " saque ${veredito(versionada.saldo)}")
+}
+```
+
+```output
+sem proteção: saldo 0, saíram R$ 200
+pessimista: B espera
+pessimista: A sacou, COMMIT solta o lock
+pessimista: B lê 0, saque negado
+otimista: A grava versao=1 → 1 linha
+otimista: B grava versao=1 → 0 linhas
+otimista: B relê 0, saque negado
+```
+
+```notes
+15 = "Zero linhas: alguém mudou antes."
+30 = "Mesmo saldo antigo: a primeira gravação se perde."
+```
+
 # @Transactional sem surpresas
 
 - @Transactional é um proxy: pega conexão, desliga o autocommit, chama o método e faz COMMIT ou ROLLBACK.
@@ -1209,6 +1429,50 @@ rows = [
 ## armadilha.ts
 
 {{quiz:c4-trap-4}}
+
+# Transações no Exposed sem surpresa {track=kotlin}
+
+- `transaction { }` faz COMMIT quando o bloco termina normalmente e ROLLBACK se uma exceção sair dele. Kotlin não tem exceção checada: nada obriga a um `catch`.
+- Uma `transaction` dentro de outra entra na de fora por padrão; `inTopLevelTransaction` abre uma separada, que faz commit sozinha.
+- Uma falha do banco (`SQLException`) faz o Exposed rodar o bloco inteiro de novo, até 3 tentativas por padrão.
+- Transação curta: nada de HTTP, e-mail ou fila dentro.
+
+## ideia.md
+
+```md
+# Transações no Exposed sem surpresa
+No Exposed 1.6 a transação é o **bloco**: não há anotação nem proxy.
+O bloco é BEGIN e o fim normal dele é COMMIT; uma exceção que sai dele é ROLLBACK.
+Uma `transaction { }` aninhada usa a conexão da de fora: o COMMIT só vem no fim do bloco de fora.
+Com `useNestedTransactions = true`, o bloco aninhado vira um **SAVEPOINT** e pode ser desfeito sozinho.
+`inTopLevelTransaction { }` pega outra conexão: o que ela grava fica mesmo se o bloco de fora falhar.
+`maxAttempts` define quantas vezes o bloco pode rodar; 1 desliga a repetição.
+A transação segura a conexão e os locks de linha até terminar: mantenha curta.
+```
+
+```notes
+4 = "Você define em `DatabaseConfig`, ao chamar `Database.connect`."
+6 = "O padrão para o banco todo é `defaultMaxAttempts`, em `DatabaseConfig`."
+```
+
+```panel
+kind = "table"
+title = "Três jeitos de escrever um passo"
+header = ["Chamada", "Onde roda"]
+rows = [
+  ["`transaction { }` dentro de outra", "na mesma transação"],
+  ["o mesmo, com `useNestedTransactions`", "num savepoint dentro dela"],
+  ["`inTopLevelTransaction { }`", "em outra conexão e transação"],
+]
+```
+
+## incidente-fatura.log
+
+{{quiz:c4-incident-5}}
+
+## armadilha.kt
+
+{{quiz:c4-trap-5}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1491,6 +1755,69 @@ e-mail depois do commit:
 ```notes
 16 = "Envie só depois que o COMMIT voltar. Outbox é a versão robusta: veja entrega garantida."
 21 = "A unidade de retry é a transação inteira, com o BEGIN. Depois do erro, o PostgreSQL só aceita ROLLBACK."
+```
+
+```kotlin name=retentativa.kt
+class Erro40001 : RuntimeException() // SQLSTATE 40001
+
+var commits = 0
+var emails = 0
+
+// o "banco": os 2 primeiros COMMITs dão 40001
+fun commit() {
+    if (++commits <= 2) throw Erro40001()
+}
+
+// a transação inteira: grava, avisa, confirma
+fun reservar(noCommit: Boolean): String {
+    // ... insert into reserva ...
+    if (!noCommit) emails++ // já saiu
+    commit()
+    if (noCommit) emails++ // só se confirmou
+    return "  tentativa $commits: COMMIT"
+}
+
+fun <T> executar(transacao: () -> T): T {
+    var tentativa = 1
+    while (true) {
+        try {
+            return transacao()
+        } catch (e: Erro40001) {
+            println("  tentativa $tentativa: 40001, ROLLBACK")
+            if (tentativa++ == 3) throw e
+        }
+    }
+}
+
+fun main() {
+    for (noCommit in listOf(false, true)) {
+        commits = 0
+        emails = 0
+        println(
+            if (noCommit) "e-mail depois do commit:"
+            else "e-mail dentro da transação:")
+        println(executar { reservar(noCommit) })
+        println("  e-mails: $emails")
+    }
+}
+```
+
+```output
+e-mail dentro da transação:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 3
+e-mail depois do commit:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 1
+```
+
+```notes
+14 = "O rollback não traz o e-mail de volta."
+24 = "O que roda de novo é a transação inteira, nunca só o `COMMIT`."
 ```
 
 ```panel

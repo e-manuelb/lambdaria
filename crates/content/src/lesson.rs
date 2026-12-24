@@ -565,6 +565,9 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
             incidents,
         })
     } else {
+        // The incidents that did load are checked here, so a problem in any
+        // other folder does not hide theirs.
+        errors.extend(incident::problems(&incidents));
         Err(errors)
     }
 }
@@ -576,20 +579,49 @@ pub(crate) fn folder_name(path: &Path) -> String {
 }
 
 /// The subfolders of `dir`, sorted by name, without hidden ones.
+///
+/// A folder that cannot be listed or searched is one error, and so is each
+/// entry that cannot be looked up, such as a broken symlink: nothing is
+/// left out without a word.
 pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
-    let entries = match fs::read_dir(dir) {
+    let io_error = |path: &Path, err: std::io::Error| {
+        ContentError::new(path, None, ErrorKind::Io(err.to_string()))
+    };
+    // Book ch. 9 (recoverable errors): listing a folder needs read
+    // permission, and looking a name up in it (here `.`) needs search
+    // permission.
+    let entries = fs::read_dir(dir).and_then(|entries| {
+        dir.join(".").try_exists()?;
+        Ok(entries)
+    });
+    let entries = match entries {
         Ok(entries) => entries,
         Err(err) => {
-            errors.push(ContentError::new(dir, None, ErrorKind::Io(err.to_string())));
+            errors.push(io_error(dir, err));
             return Vec::new();
         }
     };
-    let mut dirs: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir() && !folder_name(path).starts_with('.'))
-        .collect();
-    dirs.sort();
+    let mut paths = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => paths.push(entry.path()),
+            Err(err) => errors.push(io_error(dir, err)),
+        }
+    }
+    paths.sort();
+    let mut dirs = Vec::new();
+    for path in paths {
+        if folder_name(&path).starts_with('.') {
+            continue;
+        }
+        // `Path::is_dir` answers `false` when the lookup fails; `metadata`,
+        // which also follows symlinks, returns the error instead.
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => dirs.push(path),
+            Ok(_) => {}
+            Err(err) => errors.push(io_error(&path, err)),
+        }
+    }
     dirs
 }
 

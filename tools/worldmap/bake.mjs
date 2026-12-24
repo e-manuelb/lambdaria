@@ -128,8 +128,10 @@ function rings(mask, w, h) {
   }
   return res;
 }
-// one shape: its rings, each prefixed by its pair count
-const shape = mask => { const out = []; for (const r of rings(mask, 480, 320)) { out.push(r.length / 2, ...r); } return out; };
+// one shape: its rings, each prefixed by its pair count. A ring's first pair is
+// its corner on the grid, each next one the distance from the pair before.
+const encode = rs => rs.flatMap(r => [r.length / 2, ...r.map((v, i) => i < 2 ? v : v - r[i - 2])]);
+const shape = mask => encode(rings(mask, 480, 320));
 const N = 480 * 320;
 const by = (arr, v) => { const m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = arr[i] === v ? 1 : 0; return m; };
 
@@ -138,6 +140,7 @@ function fill(enc, w, h) {
   const m = new Uint8Array(w * h); let i = 0;
   while (i < enc.length) {
     const n = enc[i++], r = enc.slice(i, i + 2 * n); i += 2 * n;
+    for (let k = 2; k < 2 * n; k++) r[k] += r[k - 2];
     // pair j = corner 2j = (x_j, y_j); the vertical edge before it runs at x_j from y_{j-1} to y_j
     for (let j = 0; j < n; j++) {
       const x = r[2 * j], y0 = r[2 * ((j + n - 1) % n) + 1], y1 = r[2 * j + 1];
@@ -152,7 +155,7 @@ const islands = raw.isl.map((I, k) => { const m = by(raw.own, k), e = shape(m); 
 const decoG = raw.groups.map((g, k) => { const m = by(raw.deco, k), e = shape(m); check('deco ' + g, m, e); return e; });
 const shalG = raw.groups.map((g, k) => { const m = by(raw.gid, k), e = shape(m); check('shallows ' + g, m, e); return e; });
 const zones = [1, 2, 3, 4, 5].map(z => { const m = by(raw.zone, z), e = shape(m); check('zone ' + z, m, e); return e; });
-const legendMask = Uint8Array.from(raw.legend), legend = []; for (const r of rings(legendMask, 24, 18)) legend.push(r.length / 2, ...r);
+const legendMask = Uint8Array.from(raw.legend), legend = encode(rings(legendMask, 24, 18));
 check('legend', legendMask, legend, 24, 18);
 
 // --- 3. the Rust module ---
@@ -163,7 +166,7 @@ const TRACK = { core: 'Core', java: 'Java', kotlin: 'Kotlin', python: 'Python', 
 const RELIEF = { plaza: 'Plaza', rim: 'Rim', shield: 'Shield', rock: 'Rock', low: 'Low', drumlin: 'Drumlin', flat: 'Flat', strip: 'Strip', islet: 'Islet', cone: 'Cone', block: 'Block', round: 'Round' };
 const KIND = { bridge: 'Bridge', sand: 'Sand', tombolo: 'Tombolo' };
 const f1 = v => { const s = (Math.round(v * 100) / 100).toString(); return s.includes('.') ? s : s + '.0'; };
-const u16s = a => { const lines = []; for (let i = 0; i < a.length; i += 24) lines.push('        ' + a.slice(i, i + 24).join(', ') + ','); return lines.join('\n'); };
+const nums = a => { const lines = []; for (let i = 0; i < a.length; i += 24) lines.push('        ' + a.slice(i, i + 24).join(', ') + ','); return lines.join('\n'); };
 for (const I of raw.isl) if (!RELIEF[I.relief]) throw new Error('unknown relief ' + I.relief);
 // the rim's pieces follow the plaza, so the game finds a track's islands by
 // counting: the plaza, the core's pieces, then 8 per language track
@@ -192,23 +195,23 @@ pub const ISLANDS: &[BakedIsland] = &[
 raw.isl.forEach((I, k) => {
   rs += `    BakedIsland {\n        track: Track::${TRACK[I.track]},\n        plaza: ${I.plaza},\n        relief: Relief::${RELIEF[I.relief]},\n        pole: (${Math.round(I.x)}, ${Math.round(I.y)}),\n`;
   rs += `        spots: &[${I.spots.map(([x, y]) => `(${x}, ${y})`).join(', ')}],\n`;
-  rs += `        shape: &[\n${u16s(islands[k])}\n        ],\n    },\n`;
+  rs += `        shape: &[\n${nums(islands[k])}\n        ],\n    },\n`;
 });
-rs += `];\n\n/// The small real islets of each track (not linked), by \`Track::ALL\`'s order.\npub const ISLETS: &[&[u16]] = &[\n`;
-for (const e of decoG) rs += `    &[\n${u16s(e)}\n    ],\n`;
-rs += `];\n\n/// Each track's shallow water, by \`Track::ALL\`'s order.\npub const SHALLOWS: &[&[u16]] = &[\n`;
-for (const e of shalG) rs += `    &[\n${u16s(e)}\n    ],\n`;
-rs += `];\n\n/// The water zones inside the shallows: lagoon, reef, sound, channel and\n/// river plume, in \`Zone::ALL\`'s order.\npub const ZONES: &[&[u16]] = &[\n`;
-for (const e of zones) rs += `    &[\n${u16s(e)}\n    ],\n`;
+rs += `];\n\n/// The small real islets of each track (not linked), by \`Track::ALL\`'s order.\npub const ISLETS: &[&[i16]] = &[\n`;
+for (const e of decoG) rs += `    &[\n${nums(e)}\n    ],\n`;
+rs += `];\n\n/// Each track's shallow water, by \`Track::ALL\`'s order.\npub const SHALLOWS: &[&[i16]] = &[\n`;
+for (const e of shalG) rs += `    &[\n${nums(e)}\n    ],\n`;
+rs += `];\n\n/// The water zones inside the shallows: lagoon, reef, sound, channel and\n/// river plume, in \`Zone::ALL\`'s order.\npub const ZONES: &[&[i16]] = &[\n`;
+for (const e of zones) rs += `    &[\n${nums(e)}\n    ],\n`;
 rs += `];\n\n/// The links between island k and k+1 of each track (indexes into\n/// \`ISLANDS\`), as quadratic curves.\npub const LINKS: &[BakedLink] = &[\n`;
 for (const L of raw.links) rs += `    BakedLink { from: ${L.from}, to: ${L.to}, kind: LinkKind::${KIND[L.kind]}, a: (${f1(L.a[0])}, ${f1(L.a[1])}), c: (${f1(L.c[0])}, ${f1(L.c[1])}), b: (${f1(L.b[0])}, ${f1(L.b[1])}), steps: ${L.n} },\n`;
 rs += `];\n\n/// The boat route of each language track, from the plaza's shore to its\n/// island 1: (x0, y0, x1, y1), by \`Track::ALL\`'s order (none for the core).\npub const ROUTES: &[Option<(f32, f32, f32, f32)>] = &[\n`;
 for (const r of raw.routes) rs += r ? `    Some((${r.map(f1).join(', ')})),\n` : '    None,\n';
 rs += `];\n\n/// Where each track prefers its banner, by \`Track::ALL\`'s order.\npub const BANNER_AT: &[(i32, i32)] = &[${raw.labs.map(([x, y]) => `(${x}, ${y})`).join(', ')}];\n\n`;
 rs += `/// Two small cones off the main Java island (Dois Irmãos), drawn on its islets.\npub const CONES: &[(f32, f32)] = &[${raw.cones.map(([x, y]) => `(${f1(x)}, ${f1(y)})`).join(', ')}];\n\n`;
-rs += `/// The caldera's inner shore around the plaza, in half pixels, one per degree\n/// from -180°: inside it the core's water is deep.\npub const CALDERA: &[u8] = &[\n${u16s(raw.rr.map(v => Math.min(255, Math.round(v * 2))))}\n];\n\n`;
+rs += `/// The caldera's inner shore around the plaza, in half pixels, one per degree\n/// from -180°: inside it the core's water is deep.\npub const CALDERA: &[u8] = &[\n${nums(raw.rr.map(v => Math.min(255, Math.round(v * 2))))}\n];\n\n`;
 rs += `/// The plaza's pier (x, y, length) and the boat moored at its end.\npub const PIER: (i32, i32, i32) = (${raw.isl[0].pier.join(', ')});\npub const DOCK: (i32, i32) = (${raw.isl[0].dock.join(', ')});\n\n`;
-rs += `/// The legend's generic island on its 24 × 18 tile.\npub const LEGEND: &[u16] = &[\n${u16s(legend)}\n];\n`;
+rs += `/// The legend's generic island on its 24 × 18 tile.\npub const LEGEND: &[i16] = &[\n${nums(legend)}\n];\n`;
 fs.writeFileSync(OUT, rs);
 execFileSync('rustfmt', ['--edition', '2024', OUT]); // the repository's formatting, so `cargo fmt --check` passes
 const total = [...islands, ...decoG, ...shalG, ...zones].reduce((s, e) => s + e.length, 0);

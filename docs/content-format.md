@@ -1100,7 +1100,15 @@ It tells only the **symptom**, what people see going wrong. It never gives
 the cause, the fix or a hint of either: finding them is the exercise.
 
 `pt.md` and `en.md` are both required. The first line is `# Title`; the rest
-is the story in Markdown, at most 400 words. The stories are public.
+is the story in Markdown, at most 400 words. The stories are public. The title
+is one line: like the summary, it has no line break of any kind, including the
+Unicode ones such as U+2028, not even at its start or end. The file may use LF
+or CRLF line endings.
+
+An incident folder that cannot be read is reported once, with the system's
+error, and so are `project/` and `incidents/` when they cannot be listed or
+searched. A broken symlink where a folder should be is an error too. The other incidents are checked even when some part of the tree does
+not load.
 
 The title and the story travel inside a link to GitHub's new-issue page, so
 the whole link has a limit too: 8,000 bytes, checked in each language on its
@@ -1499,6 +1507,22 @@ Words are compared without case or punctuation:
 - so does a run of 6 to 9 words that is at least 90% of the field. Not in a
   `log` line, which needs the 10 words: a standard runtime error line is the
   same everywhere.
+
+**Compiler lines.** rustc words some lines the same way in every report, so
+sharing them with a lesson proves no copy. A finding that is not in the
+baseline must also hold when the logs, and the lesson code blocks and outputs
+they are compared with as a whole, are read without these lines:
+
+- a line that is only a `|` gutter, an underline and one of the borrow labels
+  `borrow later used here`, `first borrow later used here`, `immutable borrow
+  later used here` or `mutable borrow later used here`;
+- the footer `Some errors have detailed explanations: E0382, E0502.`;
+- the footer ``For more information about this error, try `rustc --explain
+  E0502`.``, or the same with `an error`.
+
+Only a whole line counts: the same words in a sentence, or after code, are
+still compared. A finding that is in the baseline is measured on the whole
+text. Boss items have no logs, so nothing changes for them.
 
 The output names the quiz file, the item id, the measure, the percentage (how
 alike the code is, or the share of the field that is copied) and the lesson
