@@ -1429,6 +1429,13 @@ mod tests {
         // ask for an account.
         assert_eq!(opens(&["lag"], true), at("core/networking"));
         assert_eq!(opens_on::<IslandRef>(&[]), None);
+        // Two open at once: the first of them.
+        let states = [
+            ("one", IslandState::Cleared),
+            ("two", IslandState::Open),
+            ("three", IslandState::Open),
+        ];
+        assert_eq!(opens_on(&states), Some(&"two"));
     }
 
     #[test]
@@ -1494,6 +1501,18 @@ mod tests {
             Some(Now::Masters {
                 island: island.clone(),
                 count: 2
+            })
+        );
+        // Of two bosses that wait for masters, the nearest one counts.
+        let mut two = outline.clone();
+        let bosses = &mut two.tracks[2].islands[0].bosses;
+        bosses.push(boss("jitter", &["dns"], &[]));
+        let states = island_states(&two, &two.tracks[2], &progress, false);
+        assert_eq!(
+            now(&two, &states, &progress),
+            Some(Now::Masters {
+                island: island.clone(),
+                count: 1
             })
         );
         done(&mut progress, "rtt", 2);
