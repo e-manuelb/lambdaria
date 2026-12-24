@@ -144,6 +144,7 @@ rows = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "In Spring"
 items = [
   "`@KafkaListener` + `@Transactional` on the same method.",

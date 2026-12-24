@@ -38,7 +38,7 @@ desc = "O pagamento só anda para a frente, e repetir a mesma transição não f
 ```
 
 ```notes
-6 = "Atômico é INSERT numa tabela com chave única, putIfAbsent ou SET NX no Redis: só um consegue."
+6 = "Atômico é INSERT numa tabela com chave única, um put-if-absent atômico ou SET NX no Redis: só um consegue."
 ```
 
 ```panel
@@ -298,6 +298,7 @@ cobranças no adquirente: 1
 
 ```panel
 kind = "list"
+track = "java"
 title = "No Spring"
 items = [
   "Um filtro (`OncePerRequestFilter`) ou aspecto lê o cabeçalho. Sem chave num POST, 400.",

@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
 
 use super::AuthError;
+use crate::db;
 
 /// The cookie's name. The `__Host-` prefix makes browsers accept it only
 /// with `Secure`, `Path=/` and no `Domain`, so it stays on the API host and
@@ -71,15 +72,25 @@ impl Token {
     }
 }
 
+/// [`create_in`], in a transaction of its own.
+pub async fn create(pool: &PgPool, account_id: i64, ttl: Duration) -> Result<Token, AuthError> {
+    db::limited(pool, async |tx| create_in(tx, account_id, ttl).await).await
+}
+
 /// Starts a session for `account_id`, lasting `ttl`, and returns its token.
-/// The account's expired sessions are removed on the way.
+/// The account's expired sessions are removed on the way. The token is good
+/// once the caller's transaction is committed.
 // Book ch. 17 (async): each query waits on the database; `.await` lets
 // Tokio serve other connections meanwhile.
-pub async fn create(pool: &PgPool, account_id: i64, ttl: Duration) -> Result<Token, AuthError> {
+pub(crate) async fn create_in(
+    conn: &mut PgConnection,
+    account_id: i64,
+    ttl: Duration,
+) -> Result<Token, AuthError> {
     let token = Token::generate()?;
     sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND expires_at <= now()")
         .bind(account_id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     sqlx::query(
         "INSERT INTO sessions (token_hash, account_id, expires_at)
@@ -88,7 +99,7 @@ pub async fn create(pool: &PgPool, account_id: i64, ttl: Duration) -> Result<Tok
     .bind(token.hash().as_slice())
     .bind(account_id)
     .bind(ttl.as_secs_f64())
-    .execute(pool)
+    .execute(conn)
     .await?;
     Ok(token)
 }
@@ -113,11 +124,14 @@ pub async fn account_of(conn: &mut PgConnection, token: &Token) -> Result<Option
 
 /// Ends a session (signing out). Nothing happens if it does not exist.
 pub async fn delete(pool: &PgPool, token: &Token) -> Result<(), AuthError> {
-    sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
-        .bind(token.hash().as_slice())
-        .execute(pool)
-        .await?;
-    Ok(())
+    db::limited(pool, async |tx| {
+        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+            .bind(token.hash().as_slice())
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    })
+    .await
 }
 
 /// The `Set-Cookie` value that stores `token` in the browser for `max_age`.

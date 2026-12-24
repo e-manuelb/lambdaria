@@ -1,0 +1,22 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "nil_error.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "broken.rb"
+role = "example"
+lang = "ruby"
+command = "ruby -c broken.rb"

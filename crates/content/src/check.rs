@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::{Lang, Track, is_kebab_case};
+use lambdaria_shared::lesson::asked_in_version;
 use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
@@ -271,6 +272,7 @@ fn check_island(
         for lesson in master.lessons.values() {
             check_lesson_against_meta(master, lesson, report);
             check_notes_and_lengths(master, lesson, report);
+            check_panel_tracks(island.track, lesson, report);
             reading::check_lesson(master, lesson, allowlist, report);
         }
         match (master.lessons.get(&Lang::Pt), master.lessons.get(&Lang::En)) {
@@ -819,12 +821,17 @@ fn chapter_notes_and_length(
     // Each view is measured on its own: a player reads one version of a
     // file, never the original and another track's together.
     let original = chapter_words(chapter, None);
-    let tracks: BTreeSet<Track> = chapter
+    let block_tracks = chapter
         .files
         .iter()
         .flat_map(|file| &file.body)
-        .filter_map(|block| block.track)
-        .collect();
+        .filter_map(|block| block.track);
+    let panel_tracks = chapter
+        .files
+        .iter()
+        .flat_map(|file| &file.panels)
+        .filter_map(|panel| panel.track);
+    let tracks: BTreeSet<Track> = block_tracks.chain(panel_tracks).collect();
     let mut views = vec![(None, original)];
     // Book ch. 13 (iterators): a track that reads as many words as the
     // original would only repeat its warning, so `filter` leaves it out.
@@ -853,7 +860,7 @@ fn chapter_notes_and_length(
 
 /// The prose words of a chapter as a player on `track` reads it: summary,
 /// idea files, notes and panels. Example code and outputs are not prose and
-/// do not count.
+/// do not count. A panel of one track counts only for that track.
 fn chapter_words(chapter: &Chapter, track: Option<Track>) -> usize {
     let count = |text: &str| text.split_whitespace().count();
     let summary: usize = chapter.summary.iter().map(|line| count(line)).sum();
@@ -874,6 +881,7 @@ fn chapter_words(chapter: &Chapter, track: Option<Track>) -> usize {
             let panels: usize = file
                 .panels
                 .iter()
+                .filter(|panel| panel.track.is_none() || panel.track == track)
                 .flat_map(|panel| panel_texts(&panel.content))
                 .map(count)
                 .sum();
@@ -904,6 +912,40 @@ fn panel_texts(content: &PanelContent) -> Vec<&str> {
             .iter()
             .flat_map(|bar| std::iter::once(bar.label.as_str()).chain(bar.text.as_deref()))
             .collect(),
+    }
+}
+
+/// A panel's `track` is for a core lesson, names a language, and names one
+/// that can see the chapter it is in; anything else would never be shown,
+/// or would hide the panel from a player the folder is written for.
+fn check_panel_tracks(folder: Track, lesson: &Lesson, report: &mut Report) {
+    for chapter in &lesson.chapters {
+        let variants: Vec<Track> = chapter.variants.iter().map(|v| v.track).collect();
+        // Book ch. 13 (iterators): the chapter as written (no variant track)
+        // first, then each track's version of it.
+        let versions = std::iter::once((None, chapter))
+            .chain(chapter.variants.iter().map(|v| (Some(v.track), &v.chapter)));
+        for (shown, version) in versions {
+            for panel in version.files.iter().flat_map(|file| &file.panels) {
+                // Book ch. 6 (`let else`): most panels have no track.
+                let Some(tag) = panel.track else { continue };
+                let problem = if folder != Track::Core {
+                    "only a core lesson's panel has a `track`; this folder is already one track's"
+                } else if tag == Track::Core {
+                    "`track` must name a language track, not `core`"
+                } else if !asked_in_version(Some(tag), &variants, shown) {
+                    // The same rule that picks a version's questions.
+                    "no player of this track reads this version of the chapter"
+                } else {
+                    continue;
+                };
+                report.error(
+                    &lesson.path,
+                    Some(panel.line),
+                    ErrorKind::Structure(format!("panel `track = \"{tag}\"`: {problem}")),
+                );
+            }
+        }
     }
 }
 
@@ -1024,6 +1066,25 @@ fn chapter_parity(
                     format!("`{}`: {message}", en_file.name),
                 );
             }
+        }
+        let pt_tags: Vec<Option<Track>> = pt_file.panels.iter().map(|p| p.track).collect();
+        let en_tags: Vec<Option<Track>> = en_file.panels.iter().map(|p| p.track).collect();
+        // With another number of panels the message below already says so.
+        if pt_tags.len() == en_tags.len() && pt_tags != en_tags {
+            let ids = |tags: &[Option<Track>]| -> Vec<&str> {
+                tags.iter()
+                    .map(|tag| tag.map_or("none", Track::id))
+                    .collect()
+            };
+            differ(
+                line,
+                format!(
+                    "`{}`: panel tracks differ: PT {:?}, EN {:?}",
+                    en_file.name,
+                    ids(&pt_tags),
+                    ids(&en_tags)
+                ),
+            );
         }
         let pt_panels: Vec<String> = pt_file.panels.iter().map(|p| neutral(&p.content)).collect();
         let en_panels: Vec<String> = en_file.panels.iter().map(|p| neutral(&p.content)).collect();

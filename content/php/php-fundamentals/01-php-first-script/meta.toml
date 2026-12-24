@@ -1,0 +1,138 @@
+id = "php-first-script"
+order = 1
+techniques = ["php-strict-types-everywhere", "php-errors-to-stderr", "php-lint-before-running"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e0ac82"
+hair = "#3b2a1e"
+shirt = "#4f6b3a"
+pants = "#2f3a4a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "hello.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "coercive.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "strict.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-headers.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "formats.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "streams.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-price.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "exit_code.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "broken.php"
+role = "example"
+lang = "php"
+command = "php -l broken.php"
+
+[[chapters.files]]
+name = "lint_passes.php"
+role = "example"
+lang = "php"
+command = "php -l lint_passes.php"
+
+[[chapters.files]]
+name = "trap_export.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-cron.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sapi.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "arguments.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "try_it.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "version.php"
+role = "example"
+lang = "php"

@@ -149,8 +149,67 @@ catálogo: atendido
 17 = "O release vai no finally, ou uma exceção vaza a vaga para sempre."
 ```
 
+```go name=bulkhead.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+var (
+	vagas  = make(chan struct{}, 2)
+	dentro sync.WaitGroup
+	solta  = make(chan struct{})
+)
+
+func antifraude(n int) string {
+	select {
+	case vagas <- struct{}{}:
+	default:
+		return fmt.Sprintf("%d: recusado, fallback", n)
+	}
+	defer func() { <-vagas }()
+	dentro.Done()
+	<-solta // antifraude lento
+	return fmt.Sprintf("%d: ok", n)
+}
+
+func main() {
+	var presas sync.WaitGroup
+	respostas := make([]string, 2)
+	dentro.Add(2)
+	for i := range respostas {
+		presas.Go(func() { respostas[i] = antifraude(i + 1) })
+	}
+	dentro.Wait() // 1 e 2 ocupam as vagas
+	fmt.Println(antifraude(3))
+	fmt.Println(antifraude(4))
+	fmt.Println("catálogo: atendido")
+	close(solta)
+	presas.Wait()
+	for _, resposta := range respostas {
+		fmt.Println(resposta)
+	}
+}
+```
+
+```output
+3: recusado, fallback
+4: recusado, fallback
+catálogo: atendido
+1: ok
+2: ok
+```
+
+```notes
+16 = "Com as duas vagas ocupadas, o `select` cai no `default`: a 3ª chamada é recusada."
+20 = "Liberada num `defer`, ou um retorno antecipado vaza a vaga."
+```
+
 ```panel
 kind = "list"
+track = "java"
 title = "O mesmo no Resilience4j (application.yml)"
 items = [
   "`maxConcurrentCalls: 10`: no máximo 10 chamadas ao antifraude ao mesmo tempo.",
@@ -196,6 +255,7 @@ steps = [
 
 ```panel
 kind = "table"
+track = "java"
 title = "Resilience4j: padrão × exemplo"
 caption = "Os padrões pensam em tráfego alto."
 header = ["Parâmetro", "Padrão", "Aqui"]
@@ -357,6 +417,98 @@ t=16s ok                   FECHADO
 30 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
 ```
 
+```go name=disjuntor.go
+package main
+
+import "fmt"
+
+type Estado string
+
+const (
+	Fechado    Estado = "FECHADO"
+	Aberto     Estado = "ABERTO"
+	MeioAberto Estado = "MEIO_ABERTO"
+)
+
+const (
+	tamanhoJanela, testes = 4, 2
+	taxa                  = 0.5
+	espera                = 5 // segundos aberto
+)
+
+type Disjuntor struct {
+	estado  Estado
+	falhas  []bool
+	abriuEm int
+}
+
+func (d *Disjuntor) Chamar(t int, turbinaOk bool) string {
+	if d.estado == Aberto {
+		if t-d.abriuEm < espera {
+			return "fallback, nem chamou"
+		}
+		d.estado = MeioAberto // testes
+	}
+	d.falhas = append(d.falhas, !turbinaOk)
+	tamanho := tamanhoJanela
+	if d.estado == MeioAberto {
+		tamanho = testes
+	}
+	if len(d.falhas) == tamanho {
+		ruins := 0
+		for _, falhou := range d.falhas {
+			if falhou {
+				ruins++
+			}
+		}
+		if float64(ruins) >= taxa*float64(tamanho) {
+			d.estado, d.abriuEm = Aberto, t
+		} else {
+			d.estado = Fechado
+		}
+		d.falhas = nil
+	}
+	if turbinaOk {
+		return "ok"
+	}
+	return "falhou (timeout)"
+}
+
+func main() {
+	disjuntor := &Disjuntor{estado: Fechado}
+	// ok nos 2 primeiros segundos, cai, volta no 11
+	for t := range 17 {
+		resultado := disjuntor.Chamar(t, t < 2 || t >= 11)
+		fmt.Printf("t=%2ds %-20s %s\n", t, resultado, disjuntor.estado)
+	}
+}
+```
+
+```output
+t= 0s ok                   FECHADO
+t= 1s ok                   FECHADO
+t= 2s falhou (timeout)     FECHADO
+t= 3s falhou (timeout)     ABERTO
+t= 4s fallback, nem chamou ABERTO
+t= 5s fallback, nem chamou ABERTO
+t= 6s fallback, nem chamou ABERTO
+t= 7s fallback, nem chamou ABERTO
+t= 8s falhou (timeout)     MEIO_ABERTO
+t= 9s falhou (timeout)     ABERTO
+t=10s fallback, nem chamou ABERTO
+t=11s fallback, nem chamou ABERTO
+t=12s fallback, nem chamou ABERTO
+t=13s fallback, nem chamou ABERTO
+t=14s ok                   MEIO_ABERTO
+t=15s ok                   FECHADO
+t=16s ok                   FECHADO
+```
+
+```notes
+28 = "A turbina nem é chamada: quem pediu recebe o fallback na hora. No Resilience4j, isto é uma `CallNotPermittedException`."
+44 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
+```
+
 ## incidente-breaker.log
 
 {{quiz:c2-incident-1}}
@@ -383,6 +535,7 @@ t=16s ok                   FECHADO
 
 ```panel
 kind = "table"
+track = "java"
 title = "O bloco retry do application.yml"
 caption = "Ordem dos aspectos: Retry por fora, CircuitBreaker por dentro."
 header = ["Chave", "Valor", "O que faz"]
@@ -547,6 +700,71 @@ tarefa 2 rodou em pool_0
 28 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
 ```
 
+```go name=senhas.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	fila := make(chan int, 3)
+	for pedido := 1; pedido <= 5; pedido++ {
+		select {
+		case fila <- pedido:
+			fmt.Printf("pedido %d: aceito\n", pedido)
+		default:
+			fmt.Printf("pedido %d: recusado, 503\n", pedido)
+		}
+	}
+
+	ocupado, solta := make(chan struct{}), make(chan struct{})
+	tarefas := make(chan int, 1) // 1 esperando
+	var operario sync.WaitGroup
+	operario.Go(func() {
+		for n := range tarefas {
+			if n == 1 {
+				close(ocupado)
+				<-solta
+			}
+			fmt.Printf("tarefa %d rodou no operário\n", n)
+		}
+	})
+	enviar := func(n int) {
+		select {
+		case tarefas <- n:
+		default: // sem lugar: quem enviou executa
+			fmt.Printf("tarefa %d rodou em quem enviou\n", n)
+		}
+	}
+	enviar(1)
+	<-ocupado // o operário pegou a tarefa 1
+	enviar(2)
+	enviar(3)
+	close(solta)
+	close(tarefas)
+	operario.Wait()
+}
+```
+
+```output
+pedido 1: aceito
+pedido 2: aceito
+pedido 3: aceito
+pedido 4: recusado, 503
+pedido 5: recusado, 503
+tarefa 3 rodou em quem enviou
+tarefa 1 rodou no operário
+tarefa 2 rodou no operário
+```
+
+```notes
+15 = "Com o buffer cheio o envio bloquearia, então o `select` cai no `default`: o pedido é recusado na hora. É o descarte."
+20 = "Um canal tem capacidade fixa: nunca cresce, então você escolhe o tamanho e o que acontece quando ele está cheio."
+35 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
+```
+
 ## incidente-fila.log
 
 {{quiz:c4-incident-1}}
@@ -658,6 +876,58 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```notes
 10 = "Um soluço: no segundo 3 nada é atendido."
 13 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
+```
+
+```go name=metaestavel.go
+package main
+
+import "fmt"
+
+type pedido struct{ envio, tentativa int }
+
+func rodar(maxTentativas int) {
+	var fila []pedido
+	fmt.Printf("repetições %d:", maxTentativas)
+	for segundo := 1; segundo <= 12; segundo++ {
+		for range 80 {
+			fila = append(fila, pedido{envio: segundo})
+		}
+		capacidade := 100
+		if segundo == 3 {
+			capacidade = 0 // soluço
+		}
+		n := min(capacidade, len(fila))
+		atendidos := fila[:n]
+		fila = fila[n:]
+		uteis := 0
+		for _, p := range atendidos {
+			switch {
+			case p.envio == segundo:
+				uteis++
+			case p.tentativa < maxTentativas: // desistiu, tenta de novo
+				fila = append(fila,
+					pedido{segundo, p.tentativa + 1})
+			}
+		}
+		fmt.Printf(" %d", uteis)
+	}
+	fmt.Println()
+}
+
+func main() {
+	rodar(5)
+	rodar(0)
+}
+```
+
+```output
+repetições 5: 80 80 0 20 0 0 0 0 0 0 0 0
+repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+16 = "Um soluço: no segundo 3 nada é atendido."
+24 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora (em Go, o `context.WithTimeout` dele venceu)."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -265,6 +265,7 @@ mod tests {
         panel_html(
             &mut out,
             &PanelView {
+                track: None,
                 content: PanelKindView::Flow { steps },
                 ..panel
             },

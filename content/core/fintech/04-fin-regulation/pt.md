@@ -24,7 +24,7 @@ desc = "Fornecedor de TIC com estratégia de saída e continuidade testada, para
 
 - Quanto menos o backend toca no cartão, menor o escopo PCI: o PAN vai direto ao provedor e eu guardo só o token.
 - O CVV nunca é guardado depois da autorização, nem criptografado. Tela e log mostram no máximo os 6 primeiros e os 4 últimos dígitos.
-- O vazamento mais comum vem do log: um toString gerado ou o log do corpo da requisição.
+- O vazamento mais comum vem do log: um objeto impresso com todos os campos ou o log do corpo da requisição.
 
 ## ideia.md
 
@@ -508,7 +508,7 @@ classificado 29/10 23:10 -> avisar até 30/10 02:10
 # Mais fundo: o que o entrevistador cava
 
 - Com a PSD3 e o PSR, o prestador responde pela fraude de personificação: controle técnico passa a ter peso financeiro.
-- ISO 20022 em Java: valido contra o XSD e converto para o domínio na fronteira, sem perder o EndToEndId.
+- ISO 20022 no código: valido contra o XSD e converto para o domínio na fronteira, sem perder o EndToEndId.
 - Campo hospedado não zera o escopo PCI: a página que carrega o campo ainda pede controle de scripts.
 
 ## ticket-golpe.txt

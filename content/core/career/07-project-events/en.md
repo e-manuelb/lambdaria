@@ -12,8 +12,8 @@ name = "Polling relay before CDC"
 desc = "At this size a polling relay is simpler; Debezium pays off with high volume, at the cost of Kafka Connect and a replication slot to watch."
 
 [techniques.in-memory-gauge]
-name = "Gauge on an AtomicLong"
-desc = "The outbox gauge reads an AtomicLong the relay updates each round, so an export never runs a count(*)."
+name = "Gauge on an in-memory counter"
+desc = "The outbox gauge reads an in-memory number the relay updates each round, so an export never runs a count(*)."
 
 [techniques.failure-criteria]
 name = "Failures as acceptance"
@@ -177,7 +177,7 @@ notifications sent=2
 # The message that never gets better
 
 - A transient error (DB down) gets better with retry and backoff. A permanent one (invalid JSON, unknown event version) goes straight to the DLT.
-- Unconfigured, the DefaultErrorHandler tries 10 times with no pause, logs and moves on: the message vanishes silently.
+- Unconfigured, Spring Kafka's DefaultErrorHandler tries 10 times with no pause, logs and moves on: the message vanishes silently.
 - Hand-made infinite retry is the opposite: the partition stops.
 - Done means the failures pass: Kafka down, repeated event, invalid event.
 
@@ -186,7 +186,7 @@ notifications sent=2
 ```md
 # The message that never gets better
 Transient errors improve by waiting. Permanent ones do not.
-By default the DefaultErrorHandler retries 10 times with no pause, logs and moves on. The message is gone.
+By default Spring Kafka's DefaultErrorHandler retries 10 times with no pause, logs and moves on. The message is gone.
 Set a backoff and a DeadLetterPublishingRecoverer: the DLT (Dead Letter Topic, Tópico de Mensagens Mortas) keeps headers and exception, to inspect and replay. Alert on the DLT and on lag.
 addNotRetryableExceptions sends errors that will never pass straight to the DLT.
 Deserialization fails before the listener: wrap the real deserializer in an ErrorHandlingDeserializer.
@@ -233,7 +233,7 @@ The trace travels in the traceparent header (W3C Trace Context).
 In Spring Kafka, observation-enabled is off by default on both template and listener. Without it, the consumer starts a new trace.
 The outbox adds a hop: save the traceparent in the row, restore it in the relay before the send. Otherwise the trace breaks in @Scheduled.
 Default sampling is 10% (local: 1.0).
-Metrics: pending outbox (a gauge on an AtomicLong, never count(*)), events on the DLT, consumer lag. Ids never go in a tag.
+Metrics: pending outbox (a gauge on an in-memory number, never count(*)), events on the DLT, consumer lag. Ids never go in a tag.
 JSON logs with traceId and spanId, no personal data: log the debtor id, not the tax ID or e-mail (LGPD, Lei Geral de Proteção de Dados, Brazil's data protection law).
 ```
 
@@ -309,6 +309,7 @@ restored: same trace = true
 
 ```panel
 kind = "list"
+track = "java"
 title = "In Spring"
 items = [
   "`spring.kafka.template.observation-enabled: true`",
@@ -355,7 +356,7 @@ rows = [
   ["Latency", "up to one polling interval", "almost immediate"],
   ["DB load", "one SELECT per round", "no query; reads the log"],
   ["Order", "depends on how replicas split rows", "commit order"],
-  ["Operation", "a @Scheduled in the service", "Kafka Connect, connector, slot"],
+  ["Operation", "a scheduled job in the service", "Kafka Connect, connector, slot"],
 ]
 ```
 

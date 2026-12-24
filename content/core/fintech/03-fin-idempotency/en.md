@@ -38,7 +38,7 @@ desc = "The payment only moves forward, and repeating the same transition does n
 ```
 
 ```notes
-6 = "Atomic means an INSERT into a table with a unique key, putIfAbsent, or SET NX in Redis: only one succeeds."
+6 = "Atomic means an INSERT into a table with a unique key, an atomic put-if-absent, or SET NX in Redis: only one succeeds."
 ```
 
 ```panel
@@ -298,6 +298,7 @@ charges at the acquirer: 1
 
 ```panel
 kind = "list"
+track = "java"
 title = "In Spring"
 items = [
   "A filter (`OncePerRequestFilter`) or aspect reads the header. No key on a POST: 400.",

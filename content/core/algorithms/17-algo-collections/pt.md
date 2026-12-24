@@ -23,6 +23,7 @@ rust = "Rust para coleções"
 python = "Custo das coleções do Python"
 go = "Custo das coleções do Go"
 js-ts = "Custo das coleções do JavaScript"
+kotlin = "Custo das coleções do Kotlin"
 +++
 
 # Escolher pela operação que se repete
@@ -506,6 +507,103 @@ n=4000 shift=4000 find=4000
 
 {{quiz:c1-incident-5}}
 
+# Escolha a coleção pela operação que repete {track=kotlin}
+
+- Escolho pela operação que mais repito: ArrayList por índice, ArrayDeque nas pontas, set ou map por chave, PriorityQueue para o menor, TreeMap para vizinhos em ordem.
+- O(1) amortizado: o ArrayList cresce 50% quando enche; essa inserção custa O(n), mas a média segue O(1).
+- O get de um map é O(1) em média. Com hash ruim, as chaves caem na mesma gaveta; na JVM, a gaveta com 8 ou mais vira árvore: pior caso O(log n) para chaves Comparable.
+- Fila é ArrayDeque, não lista: um array circular, O(1) nas duas pontas.
+
+## ideia.md
+
+```md
+# Escolha pela operação que repete
+- `mutableListOf`: um ArrayList, acesso por índice e `add` no fim.
+- `ArrayDeque` (de `kotlin.collections`): fila e pilha, entra e sai pelas pontas.
+- `mutableMapOf` / `mutableSetOf`: busca por chave, na ordem de inserção.
+- `PriorityQueue` (de `java.util`): o menor primeiro.
+- `TreeMap` (de `java.util`): chaves em ordem e "o próximo depois de X".
+`associateBy` monta um mapa de uma lista; veja o que faz com chave repetida.
+`asSequence()` dá uma **Sequence**, de `map` e `filter` preguiçosos.
+```
+
+```notes
+2 = "O `add` é O(1) **amortizado**: quando enche, o array cresce 50% e copia tudo."
+3 = "Array circular: cabeça e cauda dão a volta, então nada se desloca quando o primeiro sai."
+```
+
+```panel
+kind = "table"
+title = "Onde é rápido, onde engana"
+header = ["Coleção", "Rápido", "Engana"]
+rows = [
+  ["ArrayList", "`list[i]` O(1)", "`add(0, x)`, `removeAt(0)`, `in` O(n)"],
+  ["ArrayDeque", "pontas O(1)", "meio O(n)"],
+  ["HashMap, HashSet", "`get` O(1) médio", "`containsValue` O(n)"],
+  ["PriorityQueue", "`peek` O(1), `poll` O(log n)", "`remove(o)` O(n)"],
+  ["TreeMap", "`get`, `ceilingKey` O(log n)", "nada é O(1)"],
+]
+```
+
+## contagem.kt
+
+```kotlin
+var passos = 0L // equals + compareTo
+
+data class Id(val v: Long, val bad: Boolean) : Comparable<Id> {
+    override fun hashCode() = if (bad) 42 else v.hashCode()
+
+    override fun equals(other: Any?): Boolean {
+        passos++
+        return other is Id && other.v == v
+    }
+
+    override fun compareTo(other: Id): Int {
+        passos++
+        return v.compareTo(other.v)
+    }
+}
+
+fun procurar(c: Collection<Id>, x: Id): Long {
+    passos = 0
+    c.contains(x)
+    return passos
+}
+
+fun main() {
+    for (n in listOf(1_000, 4_000)) {
+        val lista = mutableListOf<Id>()
+        val bom = mutableSetOf<Id>()
+        val ruim = mutableSetOf<Id>()
+        for (i in 0L until n) {
+            lista.add(Id(i, false))
+            bom.add(Id(i, false))
+            ruim.add(Id(i, true))
+        }
+        val x = Id(n - 1L, false)
+        val y = Id(n - 1L, true)
+        println("n=$n lista=${procurar(lista, x)}" +
+            " set=${procurar(bom, x)}" +
+            " set ruim=${procurar(ruim, y)}")
+    }
+}
+```
+
+```output
+n=1000 lista=1000 set=1 set ruim=33
+n=4000 lista=4000 set=1 set ruim=41
+```
+
+```notes
+1 = "Big O conta passos, não tempo. Sem cronômetro, qualquer máquina imprime o mesmo."
+4 = "Com 42 fixo, todas caem na mesma gaveta. Sem a árvore, achar a última custaria n comparações."
+19 = "A lista compara um a um: o último custa n. Com 4x os itens, 4x os passos."
+```
+
+## incidente-filtro.log
+
+{{quiz:c1-incident-6}}
+
 # Ordem tem preço
 
 - HashMap não promete ordem; LinkedHashMap lembra a ordem de inserção; TreeMap mantém as chaves ordenadas e paga O(log n) por operação.
@@ -945,6 +1043,86 @@ retirados: [ 1, 2, 3, 4, 5 ]
 ## armadilha.ts
 
 {{quiz:c2-trap-5}}
+
+# Toda ordem tem um preço {track=kotlin}
+
+- hashMapOf não promete ordem; mutableMapOf lembra a ordem de inserção; TreeMap mantém as chaves ordenadas e paga O(log n) por operação.
+- Um TreeMap responde vizinhança em O(log n): floor, lower, ceiling e higher. Num HashMap, seria varrer todas as chaves.
+- PriorityQueue é um heap: só garante o menor no topo. Em ordem, só com poll em sequência.
+- TreeMap usa o Comparator como igualdade: duas chaves que comparam 0 viram uma só.
+
+## ideia.md
+
+```md
+# Toda ordem tem um preço
+- **Nenhuma**: `hashMapOf`, `hashSetOf`. O(1) em média.
+- **Inserção**: `mutableMapOf`, `mutableSetOf`, `linkedMapOf`.
+- **Ordenada**: `TreeMap`, `TreeSet`, de `java.util`. O(log n) e navegação.
+- **Prioridade**: `PriorityQueue`. Só o topo está em ordem.
+- **Comparator**: `compareBy`, `compareByDescending`, `thenBy`.
+`toSortedMap()` transforma um mapa em outro, ordenado pelas chaves.
+```
+
+```notes
+3 = "O `mutableMapOf` padrão é um LinkedHashMap: a ordem custa um elo a mais por entrada."
+4 = "Set ou map ordenado trata \"compara 0\" como a mesma chave, diga o `equals` o que disser."
+```
+
+```panel
+kind = "table"
+title = "Navegando no TreeMap"
+caption = "Todos devolvem null se não houver."
+header = ["Método", "Devolve"]
+rows = [
+  ["`floorKey(x)`", "maior chave ≤ x"],
+  ["`lowerKey(x)`", "maior chave < x"],
+  ["`ceilingKey(x)`", "menor chave ≥ x"],
+  ["`higherKey(x)`", "menor chave > x"],
+]
+```
+
+## agenda.kt
+
+```kotlin
+import java.util.PriorityQueue
+import java.util.TreeMap
+
+fun main() {
+    // TreeMap: vizinhos em ordem, O(log n)
+    // sortedMapOf devolve SortedMap: lá não há ceiling
+    val agenda = TreeMap<Int, String>()
+    agenda[9] = "backup"
+    agenda[13] = "relatorio"
+    agenda[18] = "limpeza"
+    println("depois de 10: ${agenda.ceilingEntry(10)}")
+    println("antes de 10: ${agenda.floorEntry(10)}")
+    println("depois de 13: ${agenda.higherEntry(13)}")
+
+    // PriorityQueue: percorrer não é ordenar
+    val pq = PriorityQueue(listOf(5, 1, 4, 2, 3))
+    println("for: $pq")
+    val ordem = mutableListOf<Int>()
+    while (pq.isNotEmpty()) ordem.add(pq.poll())
+    println("poll: $ordem")
+}
+```
+
+```output
+depois de 10: 13=relatorio
+antes de 10: 9=backup
+depois de 13: 18=limpeza
+for: [1, 2, 4, 5, 3]
+poll: [1, 2, 3, 4, 5]
+```
+
+```notes
+13 = "13 existe, mas `higher` quer estritamente maior. `ceilingEntry(13)` devolveria o próprio 13."
+17 = "O heap só garante pai ≤ filhos; irmãos ficam em qualquer ordem. O `toString` mostra o array do heap."
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-6}}
 
 # A API que morde
 
@@ -1461,6 +1639,95 @@ original: [ 'leite', 'pão' ]
 
 {{quiz:c3-incident-5}}
 
+# O que os tipos deixam passar {track=kotlin}
+
+- Numa MutableList<Int>, remove(1) tira o valor e removeAt(1) tira a posição.
+- List é só leitura, não imutável: quem tem a MutableList ainda a altera. toList() tira uma cópia.
+- Remover dentro de um for na mesma lista lança ConcurrentModificationException; uso removeAll com uma lambda.
+- HashMap(n) ainda redimensiona: n é a capacidade e o limite é 75% dela.
+
+## ideia.md
+
+```md
+# Cinco mordidas da API (Application Programming Interface)
+- `remove(1)` tira o **valor** 1; `removeAt(1)` tira a **posição** 1.
+- Uma `List` é uma **visão só de leitura** do que aponta, não a promessa de que nunca muda.
+- `listOf` não tem `add` no tipo, e um cast não faz a lista crescer.
+- Remover num **for** lança `ConcurrentModificationException`: use `removeAll { }`.
+- **Chave mutável**: mude um campo usado no `hashCode` depois do `put`, e a entrada some.
+```
+
+```notes
+6 = "Ela fica na gaveta do hash antigo, e o `get` procura na nova. Chave é objeto imutável."
+```
+
+```panel
+kind = "table"
+title = "Pode adicionar?"
+header = ["Como nasceu", "add?"]
+rows = [
+  ["`listOf`", "não"],
+  ["`toList()`", "não no tipo; é cópia"],
+  ["`mutableListOf`, `toMutableList()`", "sim"],
+  ["uma `MutableList` vista como `List`", "só quem tem a `MutableList`"],
+]
+```
+
+## mordidas.kt
+
+```kotlin
+fun main() {
+    // removeAt tira a posição, remove tira o valor
+    val ids = mutableListOf(1, 2, 3)
+    ids.removeAt(1)
+    println("removeAt(1): $ids")
+    val outros = mutableListOf(1, 2, 3)
+    outros.remove(1)
+    println("remove(1): $outros")
+
+    // só leitura não é imutável
+    val carrinho = mutableListOf("ana")
+    val visao: List<String> = carrinho
+    val copia = carrinho.toList()
+    carrinho.add("bia")
+    println("visão: $visao, cópia: $copia")
+
+    val nomes = listOf("ana", "bia")
+    try {
+        (nomes as MutableList<String>).add("caio")
+    } catch (e: UnsupportedOperationException) {
+        println("listOf: add não")
+    }
+
+    val nums = mutableListOf(1, 2, 3)
+    try {
+        for (n in nums) if (n == 1) nums.remove(n)
+    } catch (e: ConcurrentModificationException) {
+        println("for: ${e.javaClass.simpleName}")
+    }
+    nums.removeAll { it == 2 }
+    println("removeAll: $nums")
+}
+```
+
+```output
+removeAt(1): [1, 3]
+remove(1): [2, 3]
+visão: [ana, bia], cópia: [ana]
+listOf: add não
+for: ConcurrentModificationException
+removeAll: [3]
+```
+
+```notes
+12 = "O mesmo objeto, visto por um tipo mais estreito: o `add` posterior aparece nela."
+28 = "O 1 saiu, mas o iterador percebe a mudança no passo seguinte e lança a exceção."
+```
+
+## incidente-indice.log
+
+{{quiz:c3-incident-6}}
+
 # Coleção dividida entre threads
 
 - Bean do Spring é singleton: uma coleção num campo é dividida por todas as threads de requisição.
@@ -1952,6 +2219,89 @@ esperar, ler, gravar: 100
 14 = "Ler e gravar ficam juntos: nenhuma outra chamada entra no meio."
 ```
 
+# Coleção compartilhada entre corrotinas {track=kotlin}
+
+- Um bean do Spring ou um object é singleton: a coleção num campo é de todos os pedidos, e corrotinas em Dispatchers.Default rodam em várias threads.
+- HashMap, ArrayList e ArrayDeque corrompem calados. Troco por ConcurrentHashMap ou CopyOnWriteArrayList (muita leitura, pouca mudança).
+- Crio sob demanda com computeIfAbsent, numa chamada atômica, e tranco o menor pedaço: por usuário, não o serviço inteiro.
+- Antes de escolher, faço a conta da memória: usuários × itens × bytes por item.
+
+## ideia.md
+
+```md
+# Compartilhou? Troque a coleção
+- O campo de um singleton é **um só** para todas as corrotinas.
+- Várias threads? **Troque a coleção**, não tranque tudo.
+- `ConcurrentHashMap` recusa `null` como chave e como valor.
+- Para percorrer uma `Collections.synchronizedList`, é preciso `synchronized(lista) { }`.
+- Entre corrotinas, um `Mutex` protege um trecho: `mutex.withLock { }`.
+```
+
+```notes
+2 = "HashMap, ArrayList e TreeMap não têm proteção: escritas simultâneas corrompem a estrutura caladas."
+```
+
+```panel
+kind = "table"
+title = "Compartilhou? Troque por"
+header = ["Hoje", "Troque por"]
+rows = [
+  ["`HashMap`", "`ConcurrentHashMap`"],
+  ["lista de ouvintes", "`CopyOnWriteArrayList`"],
+  ["fila entre corrotinas", "um `Channel` com capacidade"],
+  ["`TreeMap`", "`ConcurrentSkipListMap`"],
+  ["cache com limite e validade", "Caffeine"],
+]
+```
+
+## incidente-contagem.log
+
+{{quiz:c4-incident-6}}
+
+## eventos_recentes.kt
+
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.*
+
+data class Evento(val usuario: Long, val n: Int)
+
+val porUsuario = ConcurrentHashMap<Long, ArrayDeque<Evento>>()
+
+fun registrar(id: Long, e: Evento) {
+    val d = porUsuario.computeIfAbsent(id) { ArrayDeque() }
+    synchronized(d) { // trava por usuário
+        d.addFirst(e)
+        if (d.size > 1_000) d.removeLast()
+    }
+}
+
+fun main() = runBlocking {
+    coroutineScope {
+        repeat(10_000) { i ->
+            launch(Dispatchers.Default) {
+                val u = (i % 3).toLong()
+                registrar(u, Evento(u, i))
+            }
+        }
+    } // o escopo espera todas as filhas
+    for ((u, d) in porUsuario) println("usuário $u: ${d.size}")
+    println("deques: ${porUsuario.size}")
+}
+```
+
+```output
+usuário 0: 1000
+usuário 1: 1000
+usuário 2: 1000
+deques: 3
+```
+
+```notes
+9 = "Atômico: duas corrotinas não criam duas deques para o mesmo usuário."
+10 = "A disputa é entre pedidos do mesmo usuário, não do serviço inteiro."
+```
+
 # Mais fundo: Big O contra a máquina
 
 - Big O conta passos, não o preço de cada acesso: o ArrayList anda em memória contígua e a CPU busca adiantado; a LinkedList salta de nó em nó.
@@ -2420,5 +2770,93 @@ items = [
   "Um typed array por campo, para números.",
   "Um array indexado por um id pequeno e denso, em vez de `Map`.",
   "Array ordenado e busca binária, para dados que quase não mudam.",
+]
+```
+
+# Mais fundo: Big O contra a máquina, em Kotlin {track=kotlin}
+
+- Big O conta passos, não o preço de cada acesso: o ArrayList anda em memória contígua e a CPU adianta; a LinkedList pula de nó em nó.
+- Com o mesmo O(1), um HashSet grande é mais lento que um pequeno: cai fora do cache. Medida séria usa JMH, não measureNanoTime num laço.
+- Boxing custa: o IntArray guarda os valores lado a lado; a List<Int> guarda referências para objetos Integer.
+- A árvore da gaveta só corta para O(log n) se a chave for Comparable, como String.
+
+## ideia.md
+
+```md
+# O(1) não quer dizer tempo fixo
+- A CPU lê a memória em **linhas de cache** de 64 bytes.
+- Viu acesso em sequência? Ela busca as próximas antes (**prefetch**).
+- **ArrayList**: array contíguo, o próximo já está no cache.
+- **LinkedList**: cada nó num canto; cada passo, uma falta no cache.
+- Um **HashSet** que cresce: os mesmos passos, mas a tabela cai fora do cache.
+- **Boxing**: o `IntArray` guarda 4 bytes por valor; a `List<Int>` guarda referências a objetos.
+```
+
+```notes
+5 = "Uma falta no cache custa centenas de vezes um acerto."
+6 = "Meça com JMH (Java Microbenchmark Harness): ele aquece o JIT (Just-In-Time) e impede que apague código morto."
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-6}}
+
+## colisao.kt
+
+```kotlin
+var comparacoes = 0L // quantas vezes equals rodou
+
+// as duas com o mesmo hashCode: uma gaveta só
+data class Solta(val v: Int) {
+    override fun hashCode() = 7
+    override fun equals(other: Any?): Boolean {
+        comparacoes++
+        return other is Solta && other.v == v
+    }
+}
+
+data class Ordenavel(val v: Int) : Comparable<Ordenavel> {
+    override fun hashCode() = 7
+    override fun equals(other: Any?): Boolean {
+        comparacoes++
+        return other is Ordenavel && other.v == v
+    }
+    override fun compareTo(other: Ordenavel) = v.compareTo(other.v)
+}
+
+fun main() {
+    val n = 4_096
+    val soltas = HashSet<Solta>()
+    val ordenadas = HashSet<Ordenavel>()
+    for (i in 0 until n) {
+        soltas.add(Solta(i))
+        ordenadas.add(Ordenavel(i))
+    }
+    comparacoes = 0
+    soltas.contains(Solta(n)) // uma chave que não está lá
+    println("sem compareTo: $comparacoes equals")
+    comparacoes = 0
+    ordenadas.contains(Ordenavel(n))
+    println("com compareTo: $comparacoes equals")
+}
+```
+
+```output
+sem compareTo: 4097 equals
+com compareTo: 23 equals
+```
+
+```notes
+5 = "É por isso que a JVM monta a árvore: String é Comparable, então colisões fabricadas custam O(log n)."
+18 = "Sem compareTo, a árvore não sabe para que lado ir e procura nos dois."
+```
+
+```panel
+kind = "list"
+title = "Quando nem o HashMap é o melhor"
+items = [
+  "`EnumMap`, `EnumSet`: array e bits pela ordem do enum.",
+  "`BitSet`: um bit por id possível, para ids densos.",
+  "`IntArray` indexado por um id denso: sem hash, sem boxing.",
 ]
 ```

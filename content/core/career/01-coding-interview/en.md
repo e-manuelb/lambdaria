@@ -32,7 +32,7 @@ desc = "One sentence true on every loop turn is your proof of correctness."
 # Ask before you prescribe
 A good doctor asks before prescribing.
 Order: clarify, small example, brute force with Big-O, bottleneck and pattern, "Can I go ahead and code this?", code aloud, trace by hand, time and space.
-Each answer changes the algorithm: unsorted means HashMap, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
+Each answer changes the algorithm: unsorted means Java's HashMap, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
 Stuck at minute 12? Say you will code the brute force well and point where you would optimize.
 Silence leaves nothing to write.
 ```
@@ -166,7 +166,7 @@ items = [
 - One word in the prompt names the pattern: contiguous run, sorted pair, fewest steps, k largest, "smallest capacity that...".
 - Top k is a min-heap capped at k: O(m log k), the top is the worst of the best.
 - Binary search on the answer needs a monotonic condition, not sorted input.
-- A comparator is never (a, b) -> a - b: it overflows.
+- A comparator never returns a - b: it can overflow.
 
 ## TopK.java
 
@@ -271,9 +271,9 @@ rows = [
 kind = "list"
 title = "The structure comes along"
 items = [
-  "\"Seen it already?\": HashMap",
-  "BFS queue: ArrayDeque",
-  "\"The smallest right now\": PriorityQueue",
+  "\"Seen it already?\": hash map",
+  "BFS queue: Java's ArrayDeque",
+  "\"The smallest right now\": heap",
 ]
 ```
 
@@ -370,15 +370,15 @@ items = [
 
 # Deeper: what the interviewer digs into
 
-- The two sum chain: HashMap, then two pointers, then range partition for 200 GB, then preprocessing for many queries.
+- The two sum chain: hash map, then two pointers, then range partition for 200 GB, then preprocessing for many queries.
 - Top k over 1 TB: partition by product hash, count, local min-heap, merge the tops.
-- HashMap is O(1) expected, not worst case; ArrayDeque beats Stack and LinkedList.
+- A hash map is O(1) expected, not worst case; in Java, ArrayDeque beats Stack and LinkedList.
 
 ## ideia.md
 
 ```md
 # The two sum chain
-Unsorted: HashMap, O(n) time, O(n) space.
+Unsorted: hash map, O(n) time, O(n) space.
 Sorted: two pointers, O(n) time, O(1) space.
 200 GB: partition by value RANGE, or external sort plus two pointers.
 Millions of queries: preprocess once. Ask n and the query volume before choosing.
@@ -392,7 +392,7 @@ Millions of queries: preprocess once. Ask n and the query volume before choosing
 kind = "flow"
 title = "Follow-up chain"
 steps = [
-  "unsorted: HashMap O(n)",
+  "unsorted: hash map O(n)",
   "sorted: two pointers, O(1) space",
   ["200 GB: range partition", "x and target − x meet in 1 or 2 known buckets"],
   ["millions of queries", "sort once, answer many"],

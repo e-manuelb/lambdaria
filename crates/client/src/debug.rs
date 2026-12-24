@@ -46,12 +46,17 @@
 //!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
 //!   `blocked=<name>` act as if the server had confirmed a mute or block,
 //!   `hidden=<name>` as if it hid them for a reason this tab never saw,
-//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed` shows
-//!   that notice (for a minute), `longname` names a 16-character player
+//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed|not-muted`
+//!   shows that notice (for a minute), `longname` names a 16-character player
 //!   in it and on the card, and `chat=closed` collapses the chat first
 //!   (`chat=open` and `menu=` open it, on a phone too). Client-side only:
 //!   the server never hears of these guests, so acting on them goes
 //!   nowhere.
+//! - `?sanction=ban|ban-long|ban-silent` (M9 Task 10): the ban screen with a
+//!   made-up ban, with the longest message, or before `/me` said why. No
+//!   server needed. `?sanction=mute|why|back|back-open`: in the plaza, the
+//!   closed chat field, its "See why" window, and a banned guest's account
+//!   button and window.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
@@ -107,7 +112,7 @@
 //!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
 //!   island).
 //!   `&others=x,y;x,y` (M4 Task 16) adds other players standing on those
-//!   tiles, so the minimap shows their white dots. On `island_generic`
+//!   tiles, so the minimap shows their teal dots. On `island_generic`
 //!   and `arena_generic` (M4 Task 17), `&isl=<track>/<island>` picks the
 //!   island shown (default `core/networking`): its masters and its tint.
 //! - `?masters=new,done,review,none` (M4 Task 13): the island masters
@@ -160,10 +165,11 @@ pub mod ui_sheet;
 use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
+use lambdaria_shared::moderation::{OwnSanction, SanctionKind};
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName, ServerMsg,
-    TilePos,
+    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ReportCategory, RoomKind, RoomName,
+    ServerMsg, TilePos,
 };
 use lambdaria_shared::walk::walk_path;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
@@ -181,6 +187,7 @@ use crate::render::topdown::objects::{self, Look as ArtLook};
 use crate::render::topdown::palette::{GRASS, NIGHT_PLAZA, VOID, WATER, island};
 use crate::render::topdown::sprite::{self as top, Act, Heading, Pose};
 use crate::render::topdown::{TILE, night};
+use crate::sanction::Ban;
 use crate::typing::SEND_EVERY_MS;
 use crate::ui::profile::ProfileTab;
 use crate::world::World;
@@ -294,6 +301,55 @@ impl Debug {
 /// `?artSheet`): the app then skips the entry screen and never connects.
 pub fn needs_no_server(query: &str) -> bool {
     crate::scene::parse_map(query).is_some() || Debug::from_query(query).art_sheet
+}
+
+/// A made-up sanction for `?sanction=`, five days long.
+fn made_up_sanction(kind: SanctionKind, message: &str, now: u64) -> OwnSanction {
+    OwnSanction {
+        id: 1,
+        kind,
+        rule: ReportCategory::Harassment,
+        message: message.to_string(),
+        ends_at: now + 5 * 24 * 60 * 60,
+    }
+}
+
+const SANCTION_TEXT: &str =
+    "Ofender outras pessoas na conversa não é permitido. Leia as regras de novo antes de voltar.";
+
+/// The ban of `?sanction=ban|ban-long|ban-silent`.
+pub fn ban_demo(query: &str, now: u64) -> Option<Ban> {
+    let ban = |text: &str| Some(Ban::Told(made_up_sanction(SanctionKind::Ban, text, now)));
+    match param(query, "sanction")? {
+        "ban" => ban(SANCTION_TEXT),
+        "ban-long" => ban(&"Leia as regras de novo. ".repeat(20)),
+        "ban-silent" => Some(Ban::Untold),
+        _ => None,
+    }
+}
+
+/// What `?sanction=` shows over the plaza.
+pub enum SanctionDemo {
+    /// The closed chat field, and its window with `why`.
+    Mute { sanction: OwnSanction, why: bool },
+    /// A banned guest's account button, and its window with `open`.
+    Account { sanction: OwnSanction, open: bool },
+}
+
+pub fn sanction_demo(query: &str, now: u64) -> Option<SanctionDemo> {
+    let made_up = |kind| made_up_sanction(kind, SANCTION_TEXT, now);
+    let word = param(query, "sanction")?;
+    match word {
+        "mute" | "why" => Some(SanctionDemo::Mute {
+            sanction: made_up(SanctionKind::ChatMute),
+            why: word == "why",
+        }),
+        "back" | "back-open" => Some(SanctionDemo::Account {
+            sanction: made_up(SanctionKind::Ban),
+            open: word == "back-open",
+        }),
+        _ => None,
+    }
 }
 
 /// The value of `name=` in a URL query, if any.
@@ -423,7 +479,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
         .unwrap_or_else(|| spawn_of(map));
     let you = PlayerId(FIRST_ID);
     // `&others=x,y;x,y` (M4 Task 16): other players standing on those
-    // tiles, for the minimap's white dots.
+    // tiles, for the minimap's teal dots.
     let names = ["Ana", "Caio", "Duda", "Enzo", "Gabi", "Kai"];
     let others = param(query, "others")
         .into_iter()

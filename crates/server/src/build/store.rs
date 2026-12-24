@@ -2,7 +2,8 @@
 //! the last CI result of each stage and incident.
 //!
 //! Every query is a runtime `sqlx::query`/`query_as` (ADR 022): no
-//! compile-time macros, so building the server needs no database.
+//! compile-time macros, so building the server needs no database. Every
+//! function that takes the pool has the time limit of [`db::limited`].
 //! Times come back as text in the export's format (ADR 028), the same text
 //! the routes send to the client.
 
@@ -10,8 +11,9 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use lambdaria_shared::content::Track;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
+use crate::db;
 use crate::privacy::TIME_FORMAT;
 
 /// The status of a stage whose check run passed.
@@ -204,19 +206,22 @@ pub async fn link(
     project: &NewProject,
 ) -> Result<Project, StoreError> {
     // `$1` is the time format in every query that returns a `ProjectRow`.
-    let inserted = sqlx::query_as::<_, ProjectRow>(
-        "INSERT INTO build_projects (account_id, track, repo_id, full_name, default_branch)
+    let inserted = db::limited(pool, async |tx| {
+        sqlx::query_as::<_, ProjectRow>(
+            "INSERT INTO build_projects (account_id, track, repo_id, full_name, default_branch)
          VALUES ($2, $3, $4, $5, $6)
          RETURNING id, track, repo_id, full_name, default_branch, show_on_profile,
                    to_char(linked_at AT TIME ZONE 'UTC', $1) AS linked_at",
-    )
-    .bind(TIME_FORMAT)
-    .bind(account)
-    .bind(project.track.id())
-    .bind(project.repo_id)
-    .bind(&project.full_name)
-    .bind(&project.default_branch)
-    .fetch_one(pool)
+        )
+        .bind(TIME_FORMAT)
+        .bind(account)
+        .bind(project.track.id())
+        .bind(project.repo_id)
+        .bind(&project.full_name)
+        .bind(&project.default_branch)
+        .fetch_one(&mut **tx)
+        .await
+    })
     .await;
     // Book ch. 6 (match guards): only a unique violation on
     // `(account_id, track)` means "already linked"; any other error stays a
@@ -236,11 +241,14 @@ pub async fn link(
 /// Unlinks `account`'s project for `track`; its results go with it (the
 /// foreign key cascades). Returns whether there was one.
 pub async fn unlink(pool: &PgPool, account: i64, track: Track) -> Result<bool, sqlx::Error> {
-    let deleted = sqlx::query("DELETE FROM build_projects WHERE account_id = $1 AND track = $2")
-        .bind(account)
-        .bind(track.id())
-        .execute(pool)
-        .await?;
+    let deleted = db::limited(pool, async |tx| {
+        sqlx::query("DELETE FROM build_projects WHERE account_id = $1 AND track = $2")
+            .bind(account)
+            .bind(track.id())
+            .execute(&mut **tx)
+            .await
+    })
+    .await?;
     Ok(deleted.rows_affected() == 1)
 }
 
@@ -252,21 +260,29 @@ pub async fn project(
 ) -> Result<Option<Project>, sqlx::Error> {
     // Book ch. 9 (`?`): a database error returns early; otherwise the
     // optional row becomes an optional project.
-    let row = sqlx::query_as::<_, ProjectRow>(
-        "SELECT id, track, repo_id, full_name, default_branch, show_on_profile,
+    let row = db::limited(pool, async |tx| {
+        sqlx::query_as::<_, ProjectRow>(
+            "SELECT id, track, repo_id, full_name, default_branch, show_on_profile,
                     to_char(linked_at AT TIME ZONE 'UTC', $1) AS linked_at
          FROM build_projects WHERE account_id = $2 AND track = $3",
-    )
-    .bind(TIME_FORMAT)
-    .bind(account)
-    .bind(track.id())
-    .fetch_optional(pool)
+        )
+        .bind(TIME_FORMAT)
+        .bind(account)
+        .bind(track.id())
+        .fetch_optional(&mut **tx)
+        .await
+    })
     .await?;
     Ok(row.and_then(ProjectRow::into_project))
 }
 
 /// Every project `account` linked, by track.
 pub async fn projects_of(pool: &PgPool, account: i64) -> Result<Vec<Project>, sqlx::Error> {
+    db::limited(pool, async |tx| projects_on(tx, account).await).await
+}
+
+/// [`projects_of`] on a connection the caller has.
+async fn projects_on(conn: &mut PgConnection, account: i64) -> Result<Vec<Project>, sqlx::Error> {
     let rows = sqlx::query_as::<_, ProjectRow>(
         "SELECT id, track, repo_id, full_name, default_branch, show_on_profile,
                     to_char(linked_at AT TIME ZONE 'UTC', $1) AS linked_at
@@ -274,7 +290,7 @@ pub async fn projects_of(pool: &PgPool, account: i64) -> Result<Vec<Project>, sq
     )
     .bind(TIME_FORMAT)
     .bind(account)
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await?;
     Ok(rows
         .into_iter()
@@ -290,13 +306,16 @@ pub async fn set_visibility(
     track: Track,
     show: bool,
 ) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query(
-        "UPDATE build_projects SET show_on_profile = $3 WHERE account_id = $1 AND track = $2",
-    )
-    .bind(account)
-    .bind(track.id())
-    .bind(show)
-    .execute(pool)
+    let updated = db::limited(pool, async |tx| {
+        sqlx::query(
+            "UPDATE build_projects SET show_on_profile = $3 WHERE account_id = $1 AND track = $2",
+        )
+        .bind(account)
+        .bind(track.id())
+        .bind(show)
+        .execute(&mut **tx)
+        .await
+    })
     .await?;
     Ok(updated.rows_affected() == 1)
 }
@@ -310,12 +329,12 @@ pub async fn save_results(
     project: i64,
     results: &[NewResult],
 ) -> Result<(), sqlx::Error> {
-    // Book ch. 9 (`?` in a transaction): if one write fails, `?` returns
-    // and `tx` is dropped without `commit`, so none of them stays.
-    let mut tx = pool.begin().await?;
-    for result in results {
-        sqlx::query(
-            "INSERT INTO build_results
+    // Book ch. 9 (`?` in a closure): if one write fails, `?` ends the closure
+    // with its error, and `limited` rolls the others back.
+    db::limited(pool, async |tx| {
+        for result in results {
+            sqlx::query(
+                "INSERT INTO build_results
                  (project_id, kind, item, status, commit_sha, issue_number, offered_at)
              VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN now() END)
              ON CONFLICT (project_id, kind, item) DO UPDATE SET
@@ -325,40 +344,53 @@ pub async fn save_results(
                  offered_at = COALESCE(build_results.offered_at, excluded.offered_at),
                  checked_at = now()
              WHERE build_results.kind <> 'incident' OR build_results.status <> $8",
-        )
-        .bind(project)
-        .bind(result.kind.as_str())
-        .bind(&result.item)
-        .bind(&result.status)
-        .bind(&result.commit_sha)
-        .bind(result.issue_number)
-        .bind(result.offered_at_now)
-        .bind(STATUS_FIXED)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await
+            )
+            .bind(project)
+            .bind(result.kind.as_str())
+            .bind(&result.item)
+            .bind(&result.status)
+            .bind(&result.commit_sha)
+            .bind(result.issue_number)
+            .bind(result.offered_at_now)
+            .bind(STATUS_FIXED)
+            .execute(&mut **tx)
+            .await?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Records incident `id` as offered now. A row that is already there, in
 /// any state, is left exactly as it is.
 pub async fn offer_incident(pool: &PgPool, project: i64, id: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO build_results (project_id, kind, item, status, offered_at)
+    db::limited(pool, async |tx| {
+        sqlx::query(
+            "INSERT INTO build_results (project_id, kind, item, status, offered_at)
          VALUES ($1, $2, $3, $4, now())
          ON CONFLICT (project_id, kind, item) DO NOTHING",
-    )
-    .bind(project)
-    .bind(ResultKind::Incident.as_str())
-    .bind(id)
-    .bind(STATUS_OFFERED)
-    .execute(pool)
-    .await?;
-    Ok(())
+        )
+        .bind(project)
+        .bind(ResultKind::Incident.as_str())
+        .bind(id)
+        .bind(STATUS_OFFERED)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    })
+    .await
 }
 
 /// Every stored result of `project`, by kind and item.
 pub async fn results(pool: &PgPool, project: i64) -> Result<Vec<StoredResult>, sqlx::Error> {
+    db::limited(pool, async |tx| results_on(tx, project).await).await
+}
+
+/// [`results`] on a connection the caller has.
+async fn results_on(
+    conn: &mut PgConnection,
+    project: i64,
+) -> Result<Vec<StoredResult>, sqlx::Error> {
     let rows = sqlx::query_as::<_, ResultRow>(
         "SELECT kind, item, status, commit_sha, issue_number,
                 to_char(offered_at AT TIME ZONE 'UTC', $2) AS offered_at,
@@ -367,7 +399,7 @@ pub async fn results(pool: &PgPool, project: i64) -> Result<Vec<StoredResult>, s
     )
     .bind(project)
     .bind(TIME_FORMAT)
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await?;
     // Book ch. 13 (iterators): `filter_map` skips a row whose kind this
     // server does not know; the table's CHECK allows only the two, so
@@ -393,31 +425,34 @@ pub async fn public_profile(
     pool: &PgPool,
     account: i64,
 ) -> Result<Vec<ProfileProject>, sqlx::Error> {
-    let mut profile = Vec::new();
-    for project in projects_of(pool, account).await? {
-        let mut stages_passed = BTreeSet::new();
-        let mut incidents_fixed = Vec::new();
-        for result in results(pool, project.id).await? {
-            match result.kind {
-                ResultKind::Stage if result.status == STATUS_PASSED => {
-                    // A stage item that is not a number is not a stage.
-                    if let Ok(n) = result.item.parse::<u8>() {
-                        stages_passed.insert(n);
+    db::limited(pool, async |tx| {
+        let mut profile = Vec::new();
+        for project in projects_on(tx, account).await? {
+            let mut stages_passed = BTreeSet::new();
+            let mut incidents_fixed = Vec::new();
+            for result in results_on(tx, project.id).await? {
+                match result.kind {
+                    ResultKind::Stage if result.status == STATUS_PASSED => {
+                        // A stage item that is not a number is not a stage.
+                        if let Ok(n) = result.item.parse::<u8>() {
+                            stages_passed.insert(n);
+                        }
                     }
+                    ResultKind::Incident if result.status == STATUS_FIXED => {
+                        incidents_fixed.push(result.item);
+                    }
+                    _ => {}
                 }
-                ResultKind::Incident if result.status == STATUS_FIXED => {
-                    incidents_fixed.push(result.item);
-                }
-                _ => {}
             }
+            profile.push(ProfileProject {
+                track: project.track,
+                // `bool::then_some` gives `Some(name)` only when the link is on.
+                repo: project.show_on_profile.then_some(project.full_name),
+                stages_passed,
+                incidents_fixed,
+            });
         }
-        profile.push(ProfileProject {
-            track: project.track,
-            // `bool::then_some` gives `Some(name)` only when the link is on.
-            repo: project.show_on_profile.then_some(project.full_name),
-            stages_passed,
-            incidents_fixed,
-        });
-    }
-    Ok(profile)
+        Ok(profile)
+    })
+    .await
 }

@@ -1,0 +1,128 @@
+id = "c-functions-and-linkage"
+order = 3
+techniques = ["c-unsigned-only-for-bits-and-sizes", "c-declare-once-in-a-header", "c-static-for-file-private"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e0ac7e"
+hair = "#4a2c17"
+shirt = "#a8433a"
+pants = "#2f3b52"
+hat = "#6d8f4e"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["c-types-and-integers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "por_valor.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "conversao.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-types-and-integers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ingresso.h"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "ingresso.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_prototipo.c"
+role = "trap"
+lang = "c"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-types-and-integers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "visitas.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "sem_definicao.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app sem_definicao.c"
+
+[[chapters.files]]
+name = "incidente_config.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente_auxiliar.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-types-and-integers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "serie.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "fatorial.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_total.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-types-and-integers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedido.c"
+role = "example"
+lang = "c"

@@ -1,0 +1,54 @@
+# The pins an example may list in `files.deps`. `group` is the Gemfile group
+# the runner lets Bundler load for that example; every other group is named in
+# BUNDLE_WITHOUT, so `require` of its gems fails with LoadError. `features`
+# are what the pin is for: the tests require each of them with that pin alone.
+# A group's own dependencies load with it (`rails` brings minitest, rack and
+# concurrent-ruby, for example).
+
+[rack]
+group = "rack"
+features = ["rack", "rack/test"]
+
+[rails]
+group = "rails"
+features = [
+    "rails",
+    "action_controller/railtie",
+    "active_record",
+    "active_job",
+    "active_model",
+    "active_support",
+]
+
+[pg]
+group = "pg"
+features = ["pg"]
+
+[minitest]
+group = "minitest"
+features = ["minitest/autorun"]
+
+[rspec]
+group = "rspec"
+features = ["rspec"]
+
+[async]
+group = "async"
+features = ["async", "async/websocket"]
+
+[concurrent]
+group = "concurrent"
+features = ["concurrent"]
+
+[memory-profiler]
+group = "memory-profiler"
+features = ["memory_profiler"]
+
+[bigdecimal]
+group = "bigdecimal"
+features = ["bigdecimal"]
+
+# Used by lint mode and by the lint check; lessons never require it.
+[rubocop]
+group = "rubocop"
+features = ["rubocop"]

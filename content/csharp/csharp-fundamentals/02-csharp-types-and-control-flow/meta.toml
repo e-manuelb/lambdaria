@@ -1,0 +1,138 @@
+id = "csharp-types-and-control-flow"
+order = 2
+techniques = ["checked-where-wrapping-is-a-bug", "csharp-money-in-decimal", "tryparse-for-outside-input", "switch-expression-covers-every-case"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2b2b2b"
+shirt = "#1f8a70"
+pants = "#333a4d"
+hat = "#c9d1d9"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Tipos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Dividir.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Transbordo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Conferido.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-estoque.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Dinheiro.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Converter.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "ArmadilhaBlocos.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-nota.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lacos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Nivel.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Rotulos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-status.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Grande.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Ligado.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "projeto.xml"
+role = "example"
+lang = "xml"

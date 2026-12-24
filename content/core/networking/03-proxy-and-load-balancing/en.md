@@ -1450,6 +1450,7 @@ steps = [
 
 ```panel
 kind = "list"
+track = "java"
 title = "The YAML essentials (YAML Ain't Markup Language)"
 caption = "The exact race between endpoints and SIGTERM is in Kubernetes beyond the basics."
 items = [

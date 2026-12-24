@@ -701,6 +701,7 @@ upgradeEncoding: true
 
 ```panel
 kind = "list"
+track = "java"
 title = "The bean that writes the new hash"
 caption = "DaoAuthenticationProvider calls this service after upgradeEncoding."
 items = [

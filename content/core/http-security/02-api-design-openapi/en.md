@@ -99,6 +99,40 @@ cursor id < 9: [8, 7, 6, 5]
 23 = "The new ones push everything two positions."
 ```
 
+```python name=pages.py
+# ids grow over time: newest first
+table: list[int] = list(range(12, 0, -1))
+
+
+def by_offset(skip: int) -> list[int]:
+    return table[skip:skip + 4]
+
+
+def by_cursor(last: int) -> list[int]:
+    smaller = (i for i in table if i < last)
+    return list(smaller)[:4]
+
+
+p1 = by_offset(0)
+print("page 1:        ", p1)
+table[:0] = [14, 13]  # 2 new
+print("offset 4:      ",
+      by_offset(4), " repeats 10 and 9")
+last = p1[-1]
+print("cursor id <", last, by_cursor(last))
+```
+
+```output
+page 1:         [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repeats 10 and 9
+cursor id < 9 [8, 7, 6, 5]
+```
+
+```notes
+6 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+16 = "The new ones push everything two positions."
+```
+
 ```go name=pages.go
 package main
 
@@ -148,6 +182,44 @@ cursor id < 9 [8 7 6 5]
 ```notes
 12 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
 32 = "The new ones push everything two positions."
+```
+
+```typescript name=pages.ts
+// ids grow over time: newest first
+let table: number[] = [];
+
+function insert(...ids: number[]) {
+  table = [...table, ...ids].sort((a, b) => b - a);
+}
+
+function byOffset(skip: number): number[] {
+  return table.slice(skip, skip + 4);
+}
+
+function byCursor(last: number): number[] {
+  return table.filter((id) => id < last).slice(0, 4);
+}
+
+for (let i = 1; i <= 12; i++) insert(i);
+const p1 = byOffset(0);
+console.log("page 1:        ", p1.join(", "));
+insert(13, 14); // 2 new ones
+console.log("offset 4:      ",
+  byOffset(4).join(", "), " repeats 10 and 9");
+const last = p1[p1.length - 1];
+console.log(`cursor id < ${last}:`,
+  byCursor(last).join(", "));
+```
+
+```output
+page 1:         12, 11, 10, 9
+offset 4:       10, 9, 8, 7  repeats 10 and 9
+cursor id < 9: 8, 7, 6, 5
+```
+
+```notes
+9 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+19 = "The new ones push everything two positions."
 ```
 
 ## armadilha.java
@@ -246,6 +318,67 @@ Charge 999 does not exist.
 19 = "An extension allowed by the RFC. In Spring Boot it comes out at the top level of the JSON."
 ```
 
+```python name=charge_not_found.py
+import json
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+
+BASE = "https://api.example.com/problems/"
+
+
+class ChargeNotFound(Exception):
+    def __init__(self, ident: int) -> None:
+        self.ident = ident
+
+
+app = FastAPI()
+
+
+@app.exception_handler(ChargeNotFound)
+def problem(req: Request,
+            e: ChargeNotFound) -> JSONResponse:
+    body = {
+        "type": BASE + "charge-not-found",
+        "title": "Charge not found",
+        "status": 404,
+        "detail": f"Charge {e.ident} does not exist.",
+        "chargeId": e.ident,
+    }
+    return JSONResponse(
+        body, status_code=404,
+        media_type="application/problem+json")
+
+
+@app.get("/v1/charges/{ident}")
+def find(ident: int):
+    raise ChargeNotFound(ident)
+
+
+r = TestClient(app).get("/v1/charges/999")
+print(r.status_code, r.headers["content-type"])
+print(json.dumps(r.json(), indent=2,
+                 ensure_ascii=False))
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.example.com/problems/charge-not-found",
+  "title": "Charge not found",
+  "status": 404,
+  "detail": "Charge 999 does not exist.",
+  "chargeId": 999
+}
+```
+
+```notes
+22 = "Stable and documented: the client switches on it, never on the detail."
+26 = "An extension allowed by the RFC: one more field at the top level of the JSON."
+30 = "FastAPI's HTTPException answers {\"detail\": ...} as application/json: Problem Details takes your own handler."
+```
+
 ```go name=charge_not_found.go
 package main
 
@@ -310,6 +443,57 @@ func main() {
 21 = "Stable and documented: the client switches on it, never on the detail."
 15 = "An extension allowed by the RFC: one more field at the top level of the JSON."
 33 = "Headers go before WriteHeader, which sends them; later changes are ignored."
+```
+
+```typescript name=charge-not-found.ts
+type Problem = {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  [extension: string]: unknown;
+};
+
+class ChargeNotFound extends Error {
+  readonly problem: Problem;
+  constructor(id: number) {
+    super(`charge ${id} not found`);
+    this.problem = {
+      type: "https://api.example.com"
+        + "/problems/charge-not-found",
+      title: "Charge not found",
+      status: 404,
+      detail: `Charge ${id} does not exist.`,
+      chargeId: id,
+    };
+  }
+}
+
+try {
+  throw new ChargeNotFound(999);
+} catch (e) {
+  if (!(e instanceof ChargeNotFound)) throw e;
+  const { type, title, status, detail, ...extensions }
+    = e.problem;
+  console.log(type);
+  console.log(title);
+  console.log(status);
+  console.log(detail);
+  console.log(extensions);
+}
+```
+
+```output
+https://api.example.com/problems/charge-not-found
+Charge not found
+404
+Charge 999 does not exist.
+{ chargeId: 999 }
+```
+
+```notes
+14 = "Stable and documented: the client switches on it, never on detail."
+19 = "An extension member, allowed by the RFC: it goes at the top level of the JSON."
 ```
 
 ```panel
@@ -403,6 +587,43 @@ not one of the values accepted for Enum class: [PAID, PENDING]
 22 = "For the backend it was just one more value."
 ```
 
+```python name=new_enum.py
+from enum import StrEnum
+
+from pydantic import BaseModel, ValidationError
+
+
+class Status(StrEnum):
+    PENDING = "PENDING"
+    PAID = "PAID"
+
+
+class Charge(BaseModel):
+    id: int
+    status: Status
+
+
+body = '{"id":1,"status":"PAID","newField":"x"}'
+c = Charge.model_validate_json(body)
+print(c.id, c.status)
+try:
+    body = '{"id":1,"status":"REVERSED"}'
+    Charge.model_validate_json(body)
+except ValidationError as e:
+    print(e.errors()[0]["msg"])
+```
+
+```output
+1 PAID
+Input should be 'PENDING' or 'PAID'
+```
+
+```notes
+13 = "A str would accept REVERSED silently; the enum does not."
+17 = "Pydantic ignores unknown fields by default; extra=\"forbid\" in model_config would reject newField."
+20 = "For the backend it was just one more value."
+```
+
 ```go name=new_enum.go
 package main
 
@@ -446,6 +667,33 @@ unknown status "REVERSED"
 10 = "A plain string type would take REVERSED in silence: this method makes the reader strict."
 26 = "An unknown field is ignored unless the decoder calls DisallowUnknownFields."
 30 = "For the backend it was just one more value."
+```
+
+```typescript name=new-enum.ts
+import { z } from "zod";
+
+const Charge = z.object({
+  id: z.number(),
+  status: z.enum(["PENDING", "PAID"]),
+});
+
+console.log(Charge.parse(JSON.parse(
+  '{"id":1,"status":"PAID","newField":"x"}')));
+
+const result = Charge.safeParse(JSON.parse(
+  '{"id":1,"status":"REVERSED"}'));
+if (!result.success)
+  console.log(result.error.issues[0]?.message);
+```
+
+```output
+{ id: 1, status: 'PAID' }
+Invalid option: expected one of "PENDING"|"PAID"
+```
+
+```notes
+3 = "`z.object` drops unknown fields; a `z.strictObject` would fail already on the new field."
+13 = "For the backend it was just one more value."
 ```
 
 ## incidente-estornada.log
@@ -628,6 +876,59 @@ charge 5
 29 = "Spring appends the primary key to the end of the ordering: the tiebreaker from ch. 1."
 ```
 
+```python name=window_scroll.py
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from itertools import islice
+
+
+@dataclass(frozen=True)
+class Charge:
+    id: int
+    status: str
+
+
+TABLE = [Charge(i, "PAID") for i in range(10, 4, -1)]
+
+
+# fake repository: keyset by id
+def page_after(status: str, before: float
+               ) -> tuple[list[Charge], bool]:
+    found = (c for c in TABLE
+             if c.status == status and c.id < before)
+    rows = list(islice(found, 5))
+    return rows[:4], len(rows) > 4
+
+
+def scroll(status: str) -> Iterator[Charge]:
+    before, more = math.inf, True
+    while more:
+        page, more = page_after(status, before)
+        for c in page:
+            yield c
+            before = c.id
+
+
+for c in scroll("PAID"):
+    print("charge", c.id)
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+20 = "With another sort column, id still goes at the end: the tiebreaker from ch. 1."
+21 = "Reading one row past the page tells whether there is more: in SQL, LIMIT 5."
+31 = "The cursor is the last id seen. A null sort column would break the comparison."
+```
+
 ```go name=window_scroll.go
 package main
 
@@ -697,6 +998,56 @@ charge 5
 26 = "The limit of 4 is the page size: in SQL it would be LIMIT 4."
 43 = "The cursor is the last id seen. A null sort column would break the comparison."
 23 = "With another sort column, id still goes at the end: the tiebreaker from ch. 1."
+```
+
+```typescript name=window-scroll.ts
+type Charge = { id: number; status: string };
+type Slice = { items: Charge[]; hasNext: boolean };
+
+const TABLE: Charge[] = [10, 9, 8, 7, 6, 5]
+  .map((id) => ({ id, status: "PAID" }));
+const PAGE_SIZE = 4;
+
+// fake repository: keyset on id, newest first
+async function findByStatus(status: string,
+    before: number): Promise<Slice> {
+  const rows = TABLE
+    .filter((c) => c.status === status)
+    .filter((c) => c.id < before);
+  return {
+    items: rows.slice(0, PAGE_SIZE),
+    hasNext: rows.length > PAGE_SIZE,
+  };
+}
+
+async function* scroll(status: string) {
+  let before = Number.MAX_SAFE_INTEGER;
+  while (true) {
+    const { items, hasNext } =
+      await findByStatus(status, before);
+    yield* items;
+    if (!hasNext) return;
+    before = items[items.length - 1].id;
+  }
+}
+
+for await (const c of scroll("PAID"))
+  console.log(`charge ${c.id}`);
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+6 = "The size of each window is a fixed limit, decided by the server."
+13 = "A null sort column breaks the row comparison."
+27 = "The id is unique, so it works alone. Sorting by another column, add the primary key at the end: the tiebreaker of ch. 1."
 ```
 
 ```panel

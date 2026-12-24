@@ -27,9 +27,19 @@ lang = "java"
 command = "java Pkce.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "pkce.py"
+command = "python3 pkce.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "pkce.go"
 command = "go run pkce.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pkce.ts"
+command = "node pkce.ts"
 
 [[chapters]]
 index = 2

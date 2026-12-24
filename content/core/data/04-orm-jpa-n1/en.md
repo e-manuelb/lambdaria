@@ -10,6 +10,7 @@ after = "One single trip, with JOIN FETCH, and my legs thank you."
 [track_titles]
 python = "ORM, SQLAlchemy and the N+1 problem"
 go = "N+1 with plain queries"
+js-ts = "N+1 with node-postgres"
 
 [techniques.join-fetch]
 name = "JOIN FETCH in the use case"
@@ -370,6 +371,97 @@ JOIN: 150 items in 1 query
 
 {{quiz:c1-trap-3}}
 
+# Every await in the loop is a trip {track=js-ts}
+
+- pg sends exactly the SQL I write: there is no ORM and no lazy collection.
+- A query inside a loop over a list makes 1 + N queries.
+- Promise.all doesn't lower the count: it only overlaps the trips.
+- A Map of what was already read, or a JOIN, lowers the number: I count the queries in a test.
+
+## ideia.md
+
+```md
+# Every query in the loop is a trip
+No **ORM** (Object-Relational Mapping) here: `pg` sends the **SQL** (Structured Query Language) I write.
+`await db.query` in a `for`: 1 query for the list + **N**, one per element.
+`Promise.all` sends the same N queries: they just wait together.
+A `Map` of customers already read makes N the number of **distinct** ones.
+Each query costs an **RTT** (Round-Trip Time), even when the database answers at once.
+To count them, I wrap `query` in a function of my own.
+```
+
+```notes
+4 = "On a single `pg.Client`, the queries still line up, one at a time."
+```
+
+## count-queries.ts
+
+```typescript
+import pg from "pg";
+
+const schema = `
+CREATE TABLE customer (id int PRIMARY KEY, name text);
+INSERT INTO customer SELECT g, 'c' || g FROM generate_series(1, 5) g;
+CREATE TABLE orders (id int PRIMARY KEY, customer_id int);
+INSERT INTO orders SELECT g, g % 5 + 1 FROM generate_series(1, 50) g;
+CREATE TABLE item (order_id int, name text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 50) g,
+  unnest(ARRAY['Book', 'Mug', 'T-shirt']) n`;
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(schema);
+
+// counts every query sent
+let trips = 0;
+async function run(sql: string, params: unknown[] = []) {
+  trips++;
+  return (await db.query(sql, params)).rows;
+}
+
+trips = 0;
+let total = 0;
+for (const order of await run("SELECT id FROM orders")) {
+  const items = await run(
+    "SELECT * FROM item WHERE order_id = $1", [order.id]);
+  total += items.length;
+}
+console.log(`in a loop: ${total} items in ${trips} queries`);
+
+trips = 0;
+const names = new Map<number, string>(); // customers already read
+for (const order of await run("SELECT customer_id FROM orders")) {
+  const id: number = order.customer_id;
+  if (!names.has(id)) {
+    const [c] = await run(
+      "SELECT name FROM customer WHERE id = $1", [id]);
+    names.set(id, c.name);
+  }
+}
+console.log(`with a Map: ${trips} queries (1 + 5 distinct)`);
+
+trips = 0;
+total = (await run(`SELECT o.id FROM orders o
+  JOIN item i ON i.order_id = o.id`)).length;
+console.log(`JOIN: ${total} items in ${trips} query`);
+await db.end();
+```
+
+```output
+in a loop: 150 items in 51 queries
+with a Map: 6 queries (1 + 5 distinct)
+JOIN: 150 items in 1 query
+```
+
+```notes
+18 = "Every query goes through here: the counter misses none."
+36 = "The Map lives for this request only: 5 reads instead of 50."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-4}}
+
 # Fetch together, without paying another bill
 
 - Everything LAZY in the mapping, and each use case says what to fetch: EAGER can't be turned off per query.
@@ -659,6 +751,83 @@ N = 1000  loop: 1001 queries | ANY: 2 queries, 3000 item rows, 1000 groups
 ## incidente-pagina.log
 
 {{quiz:c2-incident-3}}
+
+# Fetching together with SQL and a Map {track=js-ts}
+
+- A JOIN brings parents and children in one query, one row per child.
+- Two queries keep the parents whole: the page, then the children with = ANY($1), grouped in a Map.
+- LIMIT over a JOIN counts rows, not parents: I paginate the ids first.
+- A second list in the same JOIN multiplies rows: each list gets its own query.
+
+## ideia.md
+
+```md
+# Fetching together with SQL and a Map
+**JOIN**: parent and child in one query; the parent repeats on every row.
+**Two queries**: the parents, then `WHERE order_id = ANY($1)` with their ids.
+`pg` sends the array as one parameter: `[ids]` in the list of values.
+I group the children in a `Map` by parent id.
+`pg` hands `int8` back as a string: the keys of my `Map` have one type.
+```
+
+```notes
+4 = "No string of `$1, $2, $3` to build."
+```
+
+## two-queries.ts
+
+```typescript
+import pg from "pg";
+
+const schema = `
+CREATE TABLE orders (id int PRIMARY KEY);
+INSERT INTO orders SELECT generate_series(1, 1000);
+CREATE TABLE item (order_id int, name text);
+INSERT INTO item SELECT g, n FROM generate_series(1, 1000) g,
+  unnest(ARRAY['Book', 'Mug', 'T-shirt']) n`;
+
+type Item = { order_id: number; name: string };
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(schema);
+
+for (const n of [10, 100, 1000]) {
+  const page = await db.query<{ id: number }>(
+    "SELECT id FROM orders ORDER BY id LIMIT $1", [n]);
+  const ids = page.rows.map((r) => r.id);
+  const items = await db.query<Item>(
+    `SELECT order_id, name FROM item
+     WHERE order_id = ANY($1)`, [ids]);
+
+  const byOrder = new Map<number, string[]>();
+  for (const it of items.rows) {
+    const list = byOrder.get(it.order_id) ?? [];
+    list.push(it.name);
+    byOrder.set(it.order_id, list);
+  }
+  console.log(`N = ${String(n).padStart(4)}  loop: `
+    + `${String(1 + n).padStart(4)} queries | ANY: 2 queries, `
+    + `${String(items.rows.length).padStart(4)} item rows, `
+    + `${String(byOrder.size).padStart(4)} groups`);
+}
+await db.end();
+```
+
+```output
+N =   10  loop:   11 queries | ANY: 2 queries,   30 item rows,   10 groups
+N =  100  loop:  101 queries | ANY: 2 queries,  300 item rows,  100 groups
+N = 1000  loop: 1001 queries | ANY: 2 queries, 3000 item rows, 1000 groups
+```
+
+```notes
+22 = "The whole page goes in one parameter."
+25 = "One pass over the rows builds the groups."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-4}}
 
 # The context remembers everything
 
@@ -1012,6 +1181,79 @@ the other copy: Ana
 
 {{quiz:c3-trap-3}}
 
+# pg rows are plain objects {track=js-ts}
+
+- pg keeps no context and no snapshot: each read builds new objects.
+- Changing a property changes only my object; the database changes when I send the UPDATE.
+- Assigning, or copying an array, doesn't duplicate the objects inside it.
+- rowCount says how many rows a write touched, and RETURNING hands back the new values.
+
+## ideia.md
+
+```md
+# Rows are plain objects
+Reading the same id twice sends two queries and builds **two objects**.
+There is no dirty checking: setting a property sends no SQL.
+The write is explicit: `UPDATE`, checking `rowCount`.
+`const b = a` and `[...rows]` share the objects; `{ ...a }` copies only the first level.
+`sort` reorders the array itself; `toSorted` returns another one.
+One instance per id is my job: a `Map` inside the request.
+```
+
+```notes
+3 = "Dirty checking is what an ORM does at commit; `pg` doesn't have it."
+```
+
+## copies.ts
+
+```typescript
+import pg from "pg";
+
+type Customer = { id: number; name: string };
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(`
+CREATE TABLE customer (id int, name text);
+INSERT INTO customer VALUES (1, 'Ana')`);
+
+async function find(id: number): Promise<Customer> {
+  const r = await db.query<Customer>(
+    "SELECT id, name FROM customer WHERE id = $1", [id]);
+  return r.rows[0]!;
+}
+
+const a = await find(1);
+const b = await find(1);
+console.log("same object?", a === b);
+
+a.name = "Ana Souza";
+console.log("after setting the property:", (await find(1)).name);
+
+const r = await db.query(
+  "UPDATE customer SET name = $1 WHERE id = $2", [a.name, a.id]);
+console.log("after UPDATE:", (await find(1)).name,
+  "| rows:", r.rowCount);
+console.log("the other copy:", b.name);
+await db.end();
+```
+
+```output
+same object? false
+after setting the property: Ana
+after UPDATE: Ana Souza | rows: 1
+the other copy: Ana
+```
+
+```notes
+19 = "Two reads, two objects."
+24 = "Only this call changes the database."
+```
+
+## armadilha.ts
+
+{{quiz:c3-trap-4}}
+
 # When the context closes
 
 - LazyInitializationException: a lazy association touched with the context closed, usually in the controller or JSON.
@@ -1122,6 +1364,47 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-6}}
+
+# Pool connections are borrowed {track=js-ts}
+
+- pool.query takes a connection, runs and gives it back by itself.
+- With pool.connect() the client is mine until release(), which goes in finally.
+- Past max, a request waits in line; connectionTimeoutMillis limits that wait.
+- An idle connection that drops emits error on the pool: I need a listener.
+
+## ideia.md
+
+```md
+# Connections are borrowed
+pool.query: borrows, runs, returns
+pool.connect: mine until client.release()
+release lives in finally, just once
+max: 10 connections by default
+connectionTimeoutMillis: 0 = wait forever
+pool.on("error", ...): error from an idle connection
+```
+
+```notes
+7 = "With no listener, an emitted `error` takes the Node process down."
+```
+
+```panel
+kind = "table"
+title = "Two ways to query"
+header = ["Way", "Who returns the connection"]
+rows = [
+  ["`pool.query`", "the pool, when the query ends"],
+  ["`pool.connect` + `client.query`", "me, with `client.release()`"],
+]
+```
+
+## incidente-vazamento.log
+
+{{quiz:c4-incident-7}}
+
+## incidente-fila.log
+
+{{quiz:c4-incident-8}}
 
 # Going deeper: the context is a cache
 
@@ -1368,3 +1651,72 @@ ForEachRow: rows seen: 100000 | sum: 5000050000
 ## incidente-bulk.log
 
 {{quiz:c5-incident-3}}
+
+# Large volumes and stale objects {track=js-ts}
+
+- A set-based UPDATE changes rows, not the objects I already read.
+- Saving a whole stale object writes old values back: I update only what I changed.
+- result.rows holds every row: I read large tables in batches, by the last id.
+- Many rows go in one statement, with arrays and unnest.
+
+## ideia.md
+
+```md
+# Large volumes and stale objects
+An object I read is a photo of that moment: later writes don't reach it.
+`UPDATE ... WHERE` handles a million rows without bringing any of them.
+`db.query` builds the whole `rows`: millions of them can end in **OOM** (Out Of Memory).
+In batches: `WHERE id > $1 ORDER BY id LIMIT 1000`, with the last id read.
+`INSERT ... SELECT * FROM unnest($1::int[], $2::text[])` takes one array per column.
+```
+
+```notes
+3 = "`rowCount` says how many rows changed."
+```
+
+## keyset-batches.ts
+
+```typescript
+import pg from "pg";
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+await db.query(`
+CREATE TABLE sale (id int PRIMARY KEY);
+INSERT INTO sale SELECT generate_series(1, 100000)`);
+
+const all = await db.query("SELECT id FROM sale");
+console.log("all at once: rows in memory:", all.rows.length);
+
+let last = 0;
+let queries = 0;
+let most = 0;
+let sum = 0;
+while (true) {
+  const { rows } = await db.query<{ id: number }>(
+    "SELECT id FROM sale WHERE id > $1 ORDER BY id LIMIT 1000",
+    [last]);
+  queries++;
+  if (rows.length === 0) break;
+  most = Math.max(most, rows.length);
+  for (const r of rows) sum += r.id; // one batch at a time
+  last = rows.at(-1)!.id;
+}
+console.log(`in batches: ${queries} queries, `
+  + `at most ${most} rows, sum ${sum}`);
+await db.end();
+```
+
+```output
+all at once: rows in memory: 100000
+in batches: 101 queries, at most 1000 rows, sum 5000050000
+```
+
+```notes
+9 = "All 100000 objects exist at once."
+22 = "Never more than one batch in hand."
+```
+
+## incidente-envio.log
+
+{{quiz:c5-incident-4}}

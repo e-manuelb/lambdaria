@@ -26,6 +26,8 @@ pub enum Toast {
     Reported,
     /// The report got no answer, or was refused: "try again".
     ReportFailed,
+    /// The report was stored, but the mute that came with it was not.
+    ReportedNotMuted(String),
 }
 
 /// How long a notice stays, as in the reference.
@@ -42,6 +44,7 @@ impl Toast {
             Toast::Unblocked(_) => "toast-unblocked",
             Toast::Reported => "toast-reported",
             Toast::ReportFailed => "toast-report-failed",
+            Toast::ReportedNotMuted(_) => "toast-reported-not-muted",
         }
     }
 
@@ -51,7 +54,7 @@ impl Toast {
             Toast::Unmuted(_) => Icon::Sound,
             Toast::Blocked(_) => Icon::Block,
             Toast::Unblocked(_) | Toast::Reported => Icon::Check,
-            Toast::ReportFailed => Icon::Warn,
+            Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
         }
     }
 
@@ -64,7 +67,8 @@ impl Toast {
             | Toast::MutedVisit(name)
             | Toast::Unmuted(name)
             | Toast::Blocked(name)
-            | Toast::Unblocked(name) => t_text(lang, self.key(), &[("name", name)]),
+            | Toast::Unblocked(name)
+            | Toast::ReportedNotMuted(name) => t_text(lang, self.key(), &[("name", name)]),
             Toast::Reported | Toast::ReportFailed => t(lang, self.key()),
         }
     }
@@ -204,6 +208,14 @@ mod tests {
         assert_eq!(
             Toast::ReportFailed.text(Lang::Pt),
             "Não deu para enviar a denúncia. Tente de novo."
+        );
+        assert_eq!(
+            Toast::ReportedNotMuted(gabi()).text(Lang::Pt),
+            "Denúncia enviada, mas não deu para silenciar Gabi."
+        );
+        assert_eq!(
+            Toast::ReportedNotMuted(gabi()).text(Lang::En),
+            "Report sent, but Gabi could not be muted."
         );
     }
 }

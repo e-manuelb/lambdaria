@@ -115,6 +115,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contagem.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc contagem.kt -include-runtime -d contagem.jar && java -jar contagem.jar"
+
+[[chapters.variants.files]]
+name = "incidente-filtro.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-6"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -215,6 +235,26 @@ name = "armadilha.ts"
 role = "trap"
 lang = "typescript"
 slot = "c2-trap-5"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "agenda.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc agenda.kt -include-runtime -d agenda.jar && java -jar agenda.jar"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-6"
 
 [[chapters]]
 index = 3
@@ -329,6 +369,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-5"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "mordidas.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc mordidas.kt -include-runtime -d mordidas.jar && java -jar mordidas.jar"
+
+[[chapters.variants.files]]
+name = "incidente-indice.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-6"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -436,6 +496,27 @@ role = "example"
 lang = "typescript"
 command = "node eventos_recentes.ts"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-contagem.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-6"
+
+[[chapters.variants.files]]
+name = "eventos_recentes.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc eventos_recentes.kt -include-runtime -d eventos_recentes.jar && java -jar eventos_recentes.jar"
+deps = ["coroutines"]
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -537,3 +618,23 @@ name = "memoria.ts"
 role = "example"
 lang = "typescript"
 command = "node memoria.ts"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-benchmark.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-6"
+
+[[chapters.variants.files]]
+name = "colisao.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc colisao.kt -include-runtime -d colisao.jar && java -jar colisao.jar"
