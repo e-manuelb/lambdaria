@@ -8,7 +8,7 @@ hello = [
 after = "Bem arrumado. Dê a cada chave a sua lista, exija o que precisa existir e use `Set` quando a pergunta for de pertencimento."
 
 [techniques.block-for-mutable-hash-defaults]
-name = "Um bloco para o padrão mutável de um hash"
+name = "Um block para o padrão mutável de um hash"
 desc = "Quando cada chave ausente precisa da sua própria lista ou hash, monte-a num block e guarde-a ali."
 
 [techniques.fetch-and-dig-to-read-hashes]
