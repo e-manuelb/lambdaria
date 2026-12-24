@@ -403,43 +403,43 @@ BST valida: false
 ```
 
 ```kotlin name=arvore.kt
-data class Node(
-    val v: Int, val left: Node? = null, val right: Node? = null,
+data class No(
+    val v: Int, val esq: No? = null, val dir: No? = null,
 )
 
-fun altura(r: Node?): Int =
+fun altura(r: No?): Int =
     if (r == null) 0
-    else 1 + maxOf(altura(r.left), altura(r.right))
+    else 1 + maxOf(altura(r.esq), altura(r.dir))
 
-fun porNivel(raiz: Node?): List<List<Int>> {
+fun porNivel(raiz: No?): List<List<Int>> {
     val out = mutableListOf<List<Int>>()
-    val fila = ArrayDeque<Node>()
+    val fila = ArrayDeque<No>()
     raiz?.let { fila.add(it) }
     while (fila.isNotEmpty()) {
         out.add(List(fila.size) {
             val x = fila.removeFirst()
-            x.left?.let { fila.add(it) }
-            x.right?.let { fila.add(it) }
+            x.esq?.let { fila.add(it) }
+            x.dir?.let { fila.add(it) }
             x.v
         })
     }
     return out
 }
 
-fun valida(r: Node?, min: Long, max: Long): Boolean {
+fun valida(r: No?, min: Long, max: Long): Boolean {
     if (r == null) return true
     if (r.v <= min || r.v >= max) return false
-    return valida(r.left, min, r.v.toLong()) &&
-        valida(r.right, r.v.toLong(), max)
+    return valida(r.esq, min, r.v.toLong()) &&
+        valida(r.dir, r.v.toLong(), max)
 }
 
 fun main() {
-    val t = Node(3,
-        Node(5, Node(6), Node(2, Node(7), Node(4))),
-        Node(1, Node(0), Node(8)))
+    val t = No(3,
+        No(5, No(6), No(2, No(7), No(4))),
+        No(1, No(0), No(8)))
     println(porNivel(t))
     println("altura: ${altura(t)}")
-    val bst = Node(5, Node(3, right = Node(6)))
+    val bst = No(5, No(3, dir = No(6)))
     val ok = valida(bst, Long.MIN_VALUE, Long.MAX_VALUE)
     println("BST válida: $ok")
 }
@@ -834,14 +834,14 @@ ao tirar: dist 58, add 1741
 ```kotlin name=grade.kt
 var adds = 0
 
-data class Cell(val r: Int, val c: Int, val d: Int)
+data class Celula(val r: Int, val c: Int, val d: Int)
 
 fun passos(g: List<String>, cedo: Boolean): Int {
     val linhas = g.size
     val colunas = g[0].length
     val dist = Array(linhas) { IntArray(colunas) { -1 } }
-    val fila = ArrayDeque<Cell>()
-    fila.add(Cell(0, 0, 0))
+    val fila = ArrayDeque<Celula>()
+    fila.add(Celula(0, 0, 0))
     adds = 1
     if (cedo) dist[0][0] = 0
     val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
@@ -858,7 +858,7 @@ fun passos(g: List<String>, cedo: Boolean): Int {
             if (y !in 0 until linhas || x !in 0 until colunas ||
                 g[y][x] == '#' || dist[y][x] >= 0) continue
             if (cedo) dist[y][x] = d + 1
-            fila.add(Cell(y, x, d + 1))
+            fila.add(Celula(y, x, d + 1))
             adds++
         }
     }
@@ -1907,16 +1907,16 @@ par (5, 3): ja eram iguais
 
 ```kotlin name=cadastros.kt
 class UnionFind(n: Int) {
-    private val parent = IntArray(n) { it }
-    private val size = IntArray(n) { 1 }
+    private val pai = IntArray(n) { it }
+    private val tam = IntArray(n) { 1 }
     var grupos = n
         private set
 
     fun find(start: Int): Int {
         var x = start
-        while (parent[x] != x) {
-            parent[x] = parent[parent[x]]
-            x = parent[x]
+        while (pai[x] != x) {
+            pai[x] = pai[pai[x]]
+            x = pai[x]
         }
         return x
     }
@@ -1925,9 +1925,9 @@ class UnionFind(n: Int) {
         var ra = find(a)
         var rb = find(b)
         if (ra == rb) return false
-        if (size[ra] < size[rb]) ra = rb.also { rb = ra }
-        parent[rb] = ra
-        size[ra] += size[rb]
+        if (tam[ra] < tam[rb]) ra = rb.also { rb = ra }
+        pai[rb] = ra
+        tam[ra] += tam[rb]
         grupos--
         return true
     }

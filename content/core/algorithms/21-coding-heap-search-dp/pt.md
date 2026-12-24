@@ -661,18 +661,18 @@ medianas: 5.0 10.0 5.0 4.0
 import java.util.PriorityQueue
 
 class MedianFinder {
-    private val low = PriorityQueue<Int>(reverseOrder())
-    private val high = PriorityQueue<Int>()
+    private val baixo = PriorityQueue<Int>(reverseOrder())
+    private val alto = PriorityQueue<Int>()
 
     fun addNum(x: Int) {
-        low.offer(x)
-        high.offer(low.poll())
-        if (high.size > low.size) low.offer(high.poll())
+        baixo.offer(x)
+        alto.offer(baixo.poll())
+        if (alto.size > baixo.size) baixo.offer(alto.poll())
     }
 
     fun findMedian(): Double {
-        if (low.size > high.size) return low.peek().toDouble()
-        return (low.peek().toLong() + high.peek()) / 2.0
+        if (baixo.size > alto.size) return baixo.peek().toDouble()
+        return (baixo.peek().toLong() + alto.peek()) / 2.0
     }
 }
 
