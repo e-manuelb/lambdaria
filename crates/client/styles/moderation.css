@@ -12,8 +12,16 @@
   .mod-small {
     width: 440px;
   }
+  /* To hold or release a report: a few lines more than the others say. */
+  .mod-keep {
+    width: 460px;
+  }
   .mod-small h2 {
     font-size: var(--fs-h1);
+  }
+  /* Also alone in its line, over an empty queue. */
+  .mod-acts {
+    margin-left: auto;
   }
 }
 .mod-wide p,
@@ -55,6 +63,26 @@
   gap: var(--s2);
   margin: var(--s2) 0;
 }
+.mod-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+/* A report's number and, beside it, how it stands. */
+.mod-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+/* The held reports, under the queue's tab. */
+.mod-wide .mod-held-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-h2);
+}
 .mod-again {
   display: flex;
   justify-content: center;
@@ -75,7 +103,15 @@
   margin-top: var(--s2);
 }
 
-/* ---- The lists: the queue, the history and the team ---- */
+.mod-wide [role="tabpanel"] .mod-bar {
+  margin-top: 0;
+}
+/* What went wrong, over the held reports. */
+.mod-wide [role="tabpanel"] .mod-bar + .mod-news {
+  margin-bottom: var(--s2);
+}
+
+/* ---- The lists: the queue, the held ones, the history and the team ---- */
 .mod-rows {
   display: grid;
   gap: var(--s2);
@@ -107,6 +143,10 @@
 .mod-more {
   display: grid;
   margin-top: var(--s2);
+}
+/* The mark of "Try again" is drawn after its text, and stands before it. */
+.mod-more [aria-hidden="true"] {
+  order: -1;
 }
 .mod-stale {
   display: flex;
@@ -179,6 +219,11 @@
 .mod-facts dd {
   min-width: 0;
   margin: 0;
+}
+/* Why there is nothing to decide, before the owner's button. */
+.mod-closed {
+  flex: 1 1 160px;
+  align-self: center;
 }
 .mod-said {
   margin: var(--s2) 0 0;
@@ -328,6 +373,10 @@
   }
   .mod-wide [role="tabpanel"] {
     flex: 1;
+  }
+  /* The owner's button has a long text: as wide as it needs, not half. */
+  .mod-wide .report-foot > button {
+    flex: 1 1 auto;
   }
   /* The small windows stand at the bottom, by the thumb. */
   .mod-small {

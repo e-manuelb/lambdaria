@@ -24,8 +24,8 @@ use lambdaria_shared::build::{
 };
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::moderation::{
-    AppointRequest, Appointment, Decision, HistoryEntry, ModeratorView, OwnSanction, ReportDetail,
-    ReportSummary, Role,
+    AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry, ModeratorView, OwnSanction,
+    ReportDetail, ReportSummary, Role,
 };
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -455,9 +455,9 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 
 pub use browser::{
     appoint_moderator, build_post, build_project, claim_progress, decide_report, delete_account,
-    get_blocks, get_build, get_build_profile, get_history, get_me, get_moderators, get_public,
-    get_report, get_reports, lift_sanction, offer_incident, remove_block, remove_moderator,
-    save_profile, sign_out,
+    get_blocks, get_build, get_build_profile, get_held, get_history, get_me, get_moderators,
+    get_public, get_report, get_reports, hold_report, lift_sanction, offer_incident, remove_block,
+    remove_moderator, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -470,12 +470,12 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
-    use crate::moderation::{Cursor, ModError, Page, read, read_done};
+    use crate::moderation::{Cursor, HeldAfter, ModError, Page, read, read_done};
 
     use super::{
         ApiError, AppointRequest, Appointment, BuildProfile, BuildRefusal, BuildScreen,
-        ClaimResult, DELETE_BODY, Decision, HiddenRow, HistoryEntry, IncidentOffer, Lang, Me,
-        MeAnswer, ModeratorView, OfferFailure, ProfileRefusal, ProjectView, ReportDetail,
+        ClaimResult, DELETE_BODY, Decision, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer,
+        Lang, Me, MeAnswer, ModeratorView, OfferFailure, ProfileRefusal, ProjectView, ReportDetail,
         ReportSummary, blocks_answer, build_answer, build_profile_answer, claim_answer, done,
         me_answer, offer_answer, profile_refusal, project_answer,
     };
@@ -619,6 +619,22 @@ mod browser {
     pub async fn get_history(base: &str, page: Page<i64>) -> Result<Vec<HistoryEntry>, ModError> {
         let (status, body) = moderate("GET", &page.url(base), None).await?;
         read(status, &body)
+    }
+
+    /// One page of the held reports, for an owner.
+    pub async fn get_held(base: &str, page: Page<HeldAfter>) -> Result<Vec<HeldSummary>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// Sets report `id` aside for an authority: `POST
+    /// {base}/mod/reports/{id}/hold`. Without `hold` it is `release`, which
+    /// gives it back to the usual deletion period.
+    pub async fn hold_report(base: &str, id: i64, hold: bool) -> Result<(), ModError> {
+        let what = if hold { "hold" } else { "release" };
+        let url = format!("{base}/mod/reports/{id}/{what}");
+        let (status, body) = moderate("POST", &url, None).await?;
+        read_done(status, &body)
     }
 
     /// `POST {base}/mod/sanctions/{id}/lift`: ends the sanction now.

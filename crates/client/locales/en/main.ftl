@@ -861,7 +861,6 @@ mod-error-own-account = This report is about you. You can only dismiss it.
 mod-error-target-owner = This report is about an owner of the game. You can only dismiss it.
 mod-error-target-moderator = This report is about a moderator. Only an owner of the game can decide it.
 mod-error-not-found = This report no longer exists, or is not for your account.
-mod-error-held = This report is held. Nobody can decide it now.
 mod-error-longer-active = This player already has a sanction that ends later. Dismiss, or pick a longer one if your role has it.
 mod-error-busy = The server is busy. Try again in a moment.
 mod-error-refused = The server did not accept the request. Reload the page.
@@ -909,9 +908,51 @@ mod-error-not-yours = You did not give this sanction. Only an owner of the game 
 mod-error-not-active = This sanction is already over or was already lifted.
 # Read aloud while the button of a confirmation shows the blocks.
 mod-saving = Saving…
-# A lift or a change of the team that got no clear answer.
+# A hold, a release, a lift or a change of the team that got no clear answer.
 mod-unsure-offline = No connection. The change may have been saved. Try again to find out.
 mod-unsure-broken = The server failed, and the change may have been saved. Try again to find out.
+# The held reports, for the owner. The first two are on an open report.
+mod-hold = Keep for authorities
+mod-release = Release for erasing
+mod-held-open = Held reports
+mod-held-title = Held reports
+mod-held-intro = Only you see these. Opening one is recorded in the history.
+mod-held-empty = No held reports.
+mod-held-load-failed = Couldn’t load the list.
+mod-held-stale = Could not refresh. The list may be out of date.
+mod-held-dates = Made { $made } · Held { $held }
+mod-held-status = Status
+mod-held-status-open = not decided
+mod-held-status-dismissed = dismissed
+mod-held-status-acted = action taken
+mod-held-back = Back to held reports
+mod-held-name = Name when it was held: { $name }
+# To hold a report, and what it does.
+mod-hold-title = Hold report { $n }?
+mod-hold-lead = It won’t be erased until you release it, even if an account is deleted.
+mod-hold-effect = Its content is encrypted, it leaves the queue and only you see it.
+mod-hold-gone = The reported account is already deleted. There is no name left to keep.
+mod-hold-confirm = Hold
+# To release one. The two "deletes" are for a report that a release erases.
+mod-release-title = Release report { $n }?
+mod-release-lead = It goes back to the usual deletion period and moderators can see it.
+mod-release-deletes = Releasing it erases this report, at once or at the next cleanup.
+mod-release-deletes-open = While it is not decided, releasing it erases this report, at once or at the next cleanup. Decide it first.
+mod-release-now = If the period is over, it goes at the next cleanup (hourly). If the reporter deleted their account, it is erased now.
+mod-release-gone = The reported account is deleted: the name { $name } will be lost.
+mod-release-final = What is erased can’t be recovered.
+mod-release-confirm = Release
+# How it went.
+mod-held-done = Report { $n } is held.
+mod-released-done = Report { $n } was released.
+mod-held-already-decided = Someone else already decided this report. The list was updated.
+mod-hold-no-key = Can’t hold it: the server has no key set up yet. Nothing changed, and the deletion period keeps running.
+mod-hold-cannot-seal = Couldn’t hold it. Nothing changed. Try again.
+mod-held-no-key = The server is missing the key to open or release this report. It stays held.
+mod-held-cannot-open = This report’s content won’t open. Nothing was erased.
+mod-already-held = This report was already held.
+mod-already-released = This report was already released. The list was updated.
+mod-held-not-found = This report no longer exists. The list was updated.
 # The moderators, for the owner.
 mod-team-intro = Only add adults you know.
 mod-team-login = GitHub username

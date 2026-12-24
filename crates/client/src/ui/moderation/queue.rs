@@ -1,13 +1,13 @@
 //! The queue: the open reports in the server's order, 30 at a time.
 
 use lambdaria_shared::content::IslandRef;
-use lambdaria_shared::moderation::ReportSummary;
+use lambdaria_shared::moderation::{ReportSummary, Role};
 use leptos::prelude::*;
 
 use super::ModState;
 use super::list::{Listing, Texts};
 use crate::i18n::{Lang, t, t_with};
-use crate::moderation::{Desk, Pages, day_text, is_urgent, place_text};
+use crate::moderation::{Desk, Pages, Shown, day_text, is_urgent, place_text};
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, Chip, Panel};
@@ -15,7 +15,9 @@ use crate::ui::report::category_key;
 
 const TEXTS: Texts = Texts {
     empty: "mod-queue-empty",
+    empty_icon: Icon::Check,
     failed: "mod-queue-failed",
+    failed_icon: Icon::Warn,
     stale: "mod-queue-stale",
 };
 
@@ -23,6 +25,9 @@ const TEXTS: Texts = Texts {
 pub fn open_id(id: i64) -> String {
     format!("mod-open-{id}")
 }
+
+/// The id of the button that opens the held reports.
+pub const HELD_ID: &str = "mod-open-held";
 
 fn pages(desk: &Desk) -> &Pages<ReportSummary> {
     &desk.queue
@@ -35,24 +40,54 @@ pub fn QueueView(
     island_name: Callback<IslandRef, Option<String>>,
 ) -> impl IntoView {
     let desk = state.desk;
-    let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
     let rows = Memo::new(move |_| desk.with(|desk| desk.queue.rows().to_vec()));
-    let refreshing = Signal::derive(move || desk.with(|desk| desk.queue.refreshing()));
     let refresh = Callback::new(move |()| state.ask(Desk::refresh));
     view! {
         <Listing lang=lang state=state pages=pages texts=TEXTS refresh=refresh
-            more=Callback::new(move |()| state.ask(Desk::more))>
-            <div class="mod-bar">
-                <p class="report-small">{label("mod-queue-intro")}</p>
-                <Button label=label("mod-refresh") icon=Icon::Again busy=refreshing
-                    on_press=refresh />
-            </div>
+            more=Callback::new(move |()| state.ask(Desk::more))
+            top=view! { <Bar lang=lang state=state refresh=refresh /> }.into_any()>
             <ul class="mod-rows">
                 <For each=move || rows.get() key=|report| report.id let(report)>
                     <Row lang=lang state=state report=report island_name=island_name />
                 </For>
             </ul>
         </Listing>
+    }
+}
+
+/// Over the queue: its order and "Refresh" when there are reports, and for an
+/// owner, always, the way to the held ones.
+#[component]
+fn Bar(lang: RwSignal<Lang>, state: ModState, refresh: Callback<()>) -> impl IntoView {
+    let desk = state.desk;
+    let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    let owner = state.role.get_untracked() == Some(Role::Owner);
+    let refreshing = Signal::derive(move || desk.with(|desk| desk.queue.refreshing()));
+    let has_rows = Memo::new(move |_| desk.with(|desk| desk.queue.shown()) == Shown::Rows);
+    // Each part follows `has_rows` by itself: the owner's button is drawn once
+    // and keeps the focus while the queue comes and goes.
+    let any = Memo::new(move |_| owner || has_rows.get());
+    move || {
+        any.get().then(|| {
+            view! {
+                <div class="mod-bar">
+                    {move || has_rows.get().then(|| view! {
+                        <p class="report-small">{label("mod-queue-intro")}</p>
+                    })}
+                    <div class="mod-acts">
+                        {owner.then(|| view! {
+                            <Button label=label("mod-held-open") icon=Icon::Lock
+                                on_press=Callback::new(move |()| state.open_held())
+                                attr:id=HELD_ID />
+                        })}
+                        {move || has_rows.get().then(|| view! {
+                            <Button label=label("mod-refresh") icon=Icon::Again busy=refreshing
+                                on_press=refresh />
+                        })}
+                    </div>
+                </div>
+            }
+        })
     }
 }
 

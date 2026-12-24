@@ -1,7 +1,7 @@
 //! A list the panel reads from the server page by page: the queue, the
-//! history and the team. Which request counts, what stays on the screen while
-//! another is on its way, and what is shown when there is nothing to show is
-//! the same for the three.
+//! held reports, the history and the team. Which request counts, what stays on
+//! the screen while another is on its way, and what is shown when there is
+//! nothing to show is the same for all of them.
 
 use super::ModError;
 
@@ -55,6 +55,8 @@ pub struct Pages<T> {
     loaded: bool,
     /// Why the last request failed, if it did.
     failed: Option<ModError>,
+    /// Somebody waited for "Show 30 more" when it failed.
+    more_failed: bool,
     asked: u32,
     waiting: Option<(u32, Asking<T>)>,
     /// Somebody pressed "Refresh", and waits for it.
@@ -72,6 +74,7 @@ impl<T> Default for Pages<T> {
             more: false,
             loaded: false,
             failed: None,
+            more_failed: false,
             asked: 0,
             waiting: None,
             wants_refresh: false,
@@ -111,6 +114,12 @@ impl<T: Row> Pages<T> {
     /// Why the last request failed, if it did.
     pub fn why(&self) -> Option<ModError> {
         self.failed
+    }
+
+    /// Whether that was a press of "Show 30 more": the rows shown are as good
+    /// as before it, and only the next ones are missing.
+    pub fn more_failed(&self) -> bool {
+        self.more_failed
     }
 
     /// Whether to offer "Show 30 more".
@@ -191,6 +200,13 @@ impl<T: Row> Pages<T> {
         self.loaded &= !self.rows.is_empty();
     }
 
+    /// Changes a row at once, as [`Pages::remove`] takes one out.
+    pub(super) fn change(&mut self, id: T::Id, change: impl FnOnce(&mut T)) {
+        if let Some(row) = self.rows.iter_mut().find(|row| row.id() == id) {
+            change(row);
+        }
+    }
+
     /// The answer to request `n`. Returns the next page to ask for, if the
     /// refresh is not over or a button was pressed meanwhile.
     pub(super) fn came(
@@ -205,6 +221,7 @@ impl<T: Row> Pages<T> {
             Ok(page) => page,
             Err(why) => {
                 self.failed = Some(why);
+                self.more_failed = self.wants_more;
                 // The press ends with the failure, or its button would never
                 // rest.
                 self.wants_refresh = false;
@@ -232,6 +249,7 @@ impl<T: Row> Pages<T> {
         self.more = full;
         self.loaded = true;
         self.failed = None;
+        self.more_failed = false;
         // At most one of the two presses is still waiting here.
         if self.wants_refresh {
             Some(self.restart())

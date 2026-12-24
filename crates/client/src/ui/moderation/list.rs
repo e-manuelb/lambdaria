@@ -1,10 +1,10 @@
 //! A list of the panel, with what stands in its place while it loads, when
-//! it failed and when it is empty: the same for the queue, the history and
-//! the team.
+//! it failed and when it is empty: the same for the queue, the held reports,
+//! the history and the team.
 
 use leptos::prelude::*;
 
-use super::ModState;
+use super::{ModState, News};
 use crate::i18n::{Lang, t};
 use crate::moderation::{Desk, ModError, Pages, Row, Shown};
 use crate::ui::icon::{Glyph, Icon};
@@ -14,7 +14,9 @@ use crate::ui::parts::{Button, EmptyState, Mark};
 #[derive(Clone, Copy)]
 pub struct Texts {
     pub empty: &'static str,
+    pub empty_icon: Icon,
     pub failed: &'static str,
+    pub failed_icon: Icon,
     /// A refresh failed, and the rows shown may be old.
     pub stale: &'static str,
 }
@@ -37,6 +39,10 @@ pub fn Listing<T>(
     /// Offers "Try again" beside the old rows, where no "Refresh" does.
     #[prop(optional)]
     again: bool,
+    /// Says under the rows that the next ones did not come, and offers "Try
+    /// again" there.
+    #[prop(optional)]
+    more_again: bool,
     /// What stands over the list, whatever it shows.
     #[prop(optional)]
     top: Option<AnyView>,
@@ -52,10 +58,20 @@ where
     // refresh with the same rows draws nothing, and the page keeps its place.
     let shown = Memo::new(move |_| desk.with(|desk| pages(desk).shown()));
     let has_more = Memo::new(move |_| desk.with(|desk| pages(desk).has_more()));
-    let stale = Memo::new(move |_| desk.with(|desk| pages(desk).stale()));
+    let more_failed = Memo::new(move |_| more_again && desk.with(|desk| pages(desk).more_failed()));
+    // The rows are not old when only the next ones are missing.
+    let stale = Memo::new(move |_| desk.with(|desk| pages(desk).stale()) && !more_failed.get());
     let why = Memo::new(move |_| desk.with(|desk| pages(desk).why()));
     let refreshing = Signal::derive(move || desk.with(|desk| pages(desk).refreshing()));
     let loading_more = Signal::derive(move || desk.with(|desk| pages(desk).loading_more()));
+    let more_label = Signal::derive(move || {
+        let key = if more_failed.get() {
+            "lessons-retry"
+        } else {
+            "mod-queue-more"
+        };
+        t(lang.get(), key)
+    });
     // Not a failure that another try could mend.
     let refused = move || why.get() == Some(ModError::OwnerOnly);
 
@@ -63,8 +79,8 @@ where
         let (mark, key) = match shown.get() {
             Shown::Loading => (Mark::Loading, "account-hidden-loading"),
             Shown::Failed if refused() => (Mark::Icon(Icon::Warn), ModError::OwnerOnly.key()),
-            Shown::Failed => (Mark::Icon(Icon::Warn), texts.failed),
-            Shown::Empty => (Mark::Icon(Icon::Check), texts.empty),
+            Shown::Failed => (Mark::Icon(texts.failed_icon), texts.failed),
+            Shown::Empty => (Mark::Icon(texts.empty_icon), texts.empty),
             Shown::Rows => return None,
         };
         Some(view! { <EmptyState mark=mark>{t(lang.get(), key)}</EmptyState> })
@@ -89,9 +105,18 @@ where
         .into_any(),
         Shown::Rows => view! {
             {children()}
+            <div role="status">
+                {move || more_failed.get().then(|| view! {
+                    <News icon=Icon::Offline bad=true id=None text=t(lang.get(), texts.failed) />
+                })}
+            </div>
             {move || more.filter(|_| has_more.get()).map(|more| view! {
                 <div class="mod-more">
-                    <Button label=label("mod-queue-more") busy=loading_more on_press=more />
+                    // One button for both, so it keeps the focus when a try
+                    // fails.
+                    <Button label=more_label busy=loading_more on_press=more>
+                        {move || more_failed.get().then(|| view! { <Glyph icon=Icon::Again /> })}
+                    </Button>
                 </div>
             })}
         }

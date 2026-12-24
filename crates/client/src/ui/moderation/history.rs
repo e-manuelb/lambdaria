@@ -14,11 +14,14 @@ use crate::moderation::history::{
 };
 use crate::moderation::{Desk, Pages};
 use crate::ui::chat::{local_time, unix_now};
+use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, ButtonKind, Panel};
 
 const TEXTS: Texts = Texts {
     empty: "mod-history-empty",
+    empty_icon: Icon::Check,
     failed: "mod-history-failed",
+    failed_icon: Icon::Warn,
     stale: "mod-history-stale",
 };
 

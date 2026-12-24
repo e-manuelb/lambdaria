@@ -6,7 +6,7 @@
 
 use leptos::prelude::*;
 
-use crate::i18n::{Lang, t, t_text};
+use crate::i18n::{Lang, t, t_text, t_with};
 use crate::moderation::Outcome;
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Mark, Notice};
@@ -63,7 +63,8 @@ impl Toast {
             Toast::Unblocked(_) | Toast::Reported => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
             Toast::Moderation(outcome) => match outcome.key {
-                "mod-decided" | "mod-lifted" | "mod-team-added" | "mod-team-removed" => Icon::Check,
+                "mod-decided" | "mod-held-done" | "mod-lifted" | "mod-team-added"
+                | "mod-team-removed" => Icon::Check,
                 _ => Icon::Info,
             },
         }
@@ -77,7 +78,8 @@ impl Toast {
         }
     }
 
-    /// The text in `lang`, with the player's name where there is one.
+    /// The text in `lang`, with the player's name or the report's
+    /// number where there is one.
     pub fn text(&self, lang: Lang) -> String {
         // Book ch. 6 (match with bindings): `|` joins the variants that
         // carry a name, and binds it once for all of them.
@@ -91,6 +93,9 @@ impl Toast {
             | Toast::Moderation(Outcome {
                 name: Some(name), ..
             }) => t_text(lang, self.key(), &[("name", name)]),
+            Toast::Moderation(Outcome {
+                report: Some(id), ..
+            }) => t_with(lang, self.key(), &[("n", *id)]),
             Toast::Reported | Toast::ReportFailed | Toast::Moderation(_) => t(lang, self.key()),
         }
     }
@@ -230,11 +235,23 @@ mod tests {
         assert_eq!(decided.icon(), Icon::Info);
         // One about the team says the name.
         let added = Toast::Moderation(Outcome {
-            key: "mod-team-added",
             name: Some("Ana".to_string()),
+            ..Outcome::from("mod-team-added")
         });
         assert_eq!(added.text(Lang::En), "Ana is now a moderator.");
         assert_eq!(added.icon(), Icon::Check);
+        // One about a held report says its number.
+        for (key, text, icon) in [
+            ("mod-held-done", "Report 37 is held.", Icon::Check),
+            ("mod-released-done", "Report 37 was released.", Icon::Info),
+        ] {
+            let toast = Toast::Moderation(Outcome {
+                report: Some(37),
+                ..Outcome::from(key)
+            });
+            assert_eq!(toast.text(Lang::En), text);
+            assert_eq!(toast.icon(), icon, "{key}");
+        }
     }
 
     #[test]

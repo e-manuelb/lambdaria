@@ -11,11 +11,14 @@ use super::sure::Sure;
 use crate::i18n::{Lang, t, t_text};
 use crate::moderation::{Desk, Pages, day_text};
 use crate::ui::chat::{local_time, unix_now};
+use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, ButtonKind, Field, Panel};
 
 const TEXTS: Texts = Texts {
     empty: "mod-team-empty",
+    empty_icon: Icon::Check,
     failed: "mod-team-failed",
+    failed_icon: Icon::Warn,
     stale: "mod-team-stale",
 };
 

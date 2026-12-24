@@ -1,5 +1,5 @@
 //! The small window that asks once more before anything is changed: for a
-//! decision, a lift, and a change of the team.
+//! decision, a hold, a release, a lift, and a change of the team.
 
 use leptos::prelude::*;
 
@@ -15,6 +15,7 @@ pub fn Sure(
     lang: RwSignal<Lang>,
     state: ModState,
     #[prop(into)] title: Signal<String>,
+    #[prop(default = Icon::Warn)] icon: Icon,
     /// The Fluent key of the button that does it.
     yes: &'static str,
     kind: ButtonKind,
@@ -29,7 +30,7 @@ pub fn Sure(
     let sending = Signal::derive(move || desk.with(Desk::sending));
     let problem = Memo::new(move |_| desk.with(Desk::problem));
     view! {
-        <TitleBar title=title icon=Icon::Warn id=TITLE_ID
+        <TitleBar title=title icon=icon id=TITLE_ID
             close_label=label("dialog-close") on_close=on_close />
         <div class="ui-scroll mod-line" id=NEWS_ID>{children()}</div>
         // The blocks on the button are only for the eye. Always on the page:

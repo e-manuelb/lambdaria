@@ -1,6 +1,6 @@
 //! The rules of the moderation panel (M9 Tasks 11 and 12): the queue, the
-//! report on the screen, the decision being written, the history and the
-//! team, and what the player who moderates is told for each answer of the
+//! report on the screen, the decision being written, the held reports, the
+//! history and the team, and what the player who moderates is told for each answer of the
 //! server. Plain Rust, tested on the host; `ui/moderation/` draws it and
 //! sends the requests.
 //!
@@ -10,10 +10,11 @@
 //!
 //! Nothing here decides who may do what. The server checks every request
 //! again; this only keeps the panel from offering what it would refuse.
-// Book ch. 7 (modules): `pages` is the list all three tabs are made of;
-// `history` and `team` have what only those tabs need. The desk, which holds
+// Book ch. 7 (modules): `pages` is the list every tab is made of; `held`,
+// `history` and `team` have what only those lists need. The desk, which holds
 // them all together, stays here.
 
+pub mod held;
 pub mod history;
 pub mod pages;
 pub mod team;
@@ -22,7 +23,7 @@ use std::collections::BTreeMap;
 
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
-    AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HistoryEntry,
+    AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HeldSummary, HistoryEntry,
     MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError, ModeratorView, REPORTS_PAGE, ReportDetail,
     ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength, lengths,
 };
@@ -37,6 +38,7 @@ use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
 use crate::sanction::date_line;
 use crate::ui::dock::island_place;
 
+pub use held::HeldAfter;
 pub use pages::{Page, Pages, Row, Shown};
 use team::Team;
 
@@ -82,8 +84,6 @@ pub enum ModError {
     /// The report is gone, or not for this account to see.
     NotFound,
     AlreadyDecided,
-    /// An owner set the report aside.
-    Held,
     /// The reported account was deleted.
     AccountGone,
     /// Someone else gave a sanction that ends later.
@@ -101,6 +101,16 @@ pub enum ModError {
     /// The account to appoint is banned.
     TargetBanned,
     AlreadyModerator,
+    /// The server has no key to encrypt or open held reports.
+    NoHoldKey,
+    /// The held report does not open: the wrong key, or damaged content.
+    CannotOpen,
+    /// The report could not be encrypted.
+    CannotSeal,
+    /// The report to hold is already held.
+    AlreadyHeld,
+    /// The report to release is no longer held.
+    NotHeld,
     /// The server is up but cannot do this now.
     Busy,
     /// The server did not take the request: this page is older than it, or
@@ -119,7 +129,7 @@ struct RefusalBody {
 impl ModError {
     /// Every error, for the tests.
     #[cfg(test)]
-    pub const ALL: [ModError; 24] = [
+    pub const ALL: [ModError; 28] = [
         ModError::Offline,
         ModError::SignedOut,
         ModError::NoRole,
@@ -131,7 +141,6 @@ impl ModError {
         ModError::TargetIsModerator,
         ModError::NotFound,
         ModError::AlreadyDecided,
-        ModError::Held,
         ModError::AccountGone,
         ModError::LongerActive,
         ModError::NotYours,
@@ -141,6 +150,11 @@ impl ModError {
         ModError::ProfileUnfinished,
         ModError::TargetBanned,
         ModError::AlreadyModerator,
+        ModError::NoHoldKey,
+        ModError::CannotOpen,
+        ModError::CannotSeal,
+        ModError::AlreadyHeld,
+        ModError::NotHeld,
         ModError::Busy,
         ModError::Refused,
         ModError::Broken,
@@ -163,7 +177,6 @@ impl ModError {
             "target_is_moderator" => ModError::TargetIsModerator,
             "not_found" => ModError::NotFound,
             "already_decided" => ModError::AlreadyDecided,
-            "held" => ModError::Held,
             "account_gone" => ModError::AccountGone,
             "longer_active" => ModError::LongerActive,
             "not_yours" => ModError::NotYours,
@@ -173,6 +186,11 @@ impl ModError {
             "profile_unfinished" => ModError::ProfileUnfinished,
             "target_banned" => ModError::TargetBanned,
             "already_moderator" => ModError::AlreadyModerator,
+            "no_hold_key" => ModError::NoHoldKey,
+            "cannot_open" => ModError::CannotOpen,
+            "cannot_seal" => ModError::CannotSeal,
+            "already_held" => ModError::AlreadyHeld,
+            "not_held" => ModError::NotHeld,
             _ => match status {
                 401 => ModError::SignedOut,
                 429 | 503 => ModError::Busy,
@@ -197,7 +215,6 @@ impl ModError {
             ModError::TargetIsModerator => "mod-error-target-moderator",
             ModError::NotFound => "mod-error-not-found",
             ModError::AlreadyDecided => "mod-already-decided",
-            ModError::Held => "mod-error-held",
             ModError::AccountGone => "mod-account-gone",
             ModError::LongerActive => "mod-error-longer-active",
             ModError::NotYours => "mod-error-not-yours",
@@ -207,6 +224,11 @@ impl ModError {
             ModError::ProfileUnfinished => "mod-team-unfinished",
             ModError::TargetBanned => "mod-team-banned",
             ModError::AlreadyModerator => "mod-team-already",
+            ModError::NoHoldKey => "mod-held-no-key",
+            ModError::CannotOpen => "mod-held-cannot-open",
+            ModError::CannotSeal => "mod-hold-cannot-seal",
+            ModError::AlreadyHeld => "mod-already-held",
+            ModError::NotHeld => "mod-already-released",
             ModError::Busy => "mod-error-busy",
             ModError::Refused => "mod-error-refused",
             ModError::Broken => "mod-error-broken",
@@ -260,7 +282,7 @@ pub fn read<T: DeserializeOwned>(status: u16, body: &str) -> Result<T, ModError>
     }
 }
 
-/// Reads the answer of a decision, a lift or a removal: any success is one,
+/// Reads the answer of a decision, a hold, a lift or a removal: any success is one,
 /// without a body.
 pub fn read_done(status: u16, body: &str) -> Result<(), ModError> {
     match status {
@@ -525,7 +547,7 @@ pub fn counter(count: usize) -> String {
 /// What comes after the server answered a decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum After {
-    /// Back to the queue, with this line, and the queue is asked for again.
+    /// Back to the list, with this line, and the list is asked for again.
     Queue(&'static str),
     /// The form again, as it was, with this error.
     Form(&'static str),
@@ -544,10 +566,7 @@ fn after(answer: Result<(), ModError>, unsure: bool) -> After {
         Err(error) if error.ends_it() => After::End(error),
         Err(ModError::AlreadyDecided) if unsure => After::Queue("mod-already-decided-maybe-you"),
         Err(
-            error @ (ModError::AlreadyDecided
-            | ModError::Held
-            | ModError::NotFound
-            | ModError::TargetIsModerator),
+            error @ (ModError::AlreadyDecided | ModError::NotFound | ModError::TargetIsModerator),
         ) => After::Queue(error.key()),
         Err(ModError::Offline) => After::Form("mod-send-failed"),
         Err(ModError::Broken) => After::Form("mod-send-unsure"),
@@ -566,6 +585,12 @@ pub enum Step {
     Report,
     Decide,
     Confirm,
+    /// The held reports, for an owner.
+    Held,
+    /// Whether to hold the report.
+    Hold,
+    /// Whether to release it.
+    Release,
     History,
     /// Whether to lift the sanction of an entry.
     Lift,
@@ -579,10 +604,11 @@ pub enum Step {
 }
 
 impl Step {
-    /// The tab that is open, on the windows that have tabs.
+    /// The tab that is open, on the windows that have tabs. The held reports
+    /// have none of their own: a button of the queue opens them.
     pub fn tab(self) -> Option<Tab> {
         match self {
-            Step::Queue => Some(Tab::Queue),
+            Step::Queue | Step::Held => Some(Tab::Queue),
             Step::History => Some(Tab::History),
             Step::Team => Some(Tab::Team),
             _ => None,
@@ -632,29 +658,60 @@ pub struct Outcome {
     pub key: &'static str,
     /// The player it is about, where the text says the name.
     pub name: Option<String>,
+    /// The number of the report, where the text says it.
+    pub report: Option<i64>,
+}
+
+impl Outcome {
+    /// One that says the number of the report.
+    fn of_report(key: &'static str, id: i64) -> Outcome {
+        Outcome {
+            report: Some(id),
+            // Book ch. 5 (struct update syntax): the rest as `From` makes it.
+            ..Outcome::from(key)
+        }
+    }
 }
 
 // Book ch. 10 (traits): most outcomes are only a text, and with `From` a key
 // alone turns into one.
 impl From<&'static str> for Outcome {
     fn from(key: &'static str) -> Outcome {
-        Outcome { key, name: None }
+        Outcome {
+            key,
+            name: None,
+            report: None,
+        }
     }
 }
 
-/// A page to ask the server for, as a tab opens: each has its own list.
+/// What to ask the server for next: a page of a list, or a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
     Queue(Page<Cursor>),
+    Held(Page<HeldAfter>),
     History(Page<i64>),
     Team(Page<()>),
+    Report(AskReport),
 }
 
 // Book ch. 10 (traits): with these the caller hands over the page of any
-// list as it is.
+// list, or a report, as it is.
 impl From<Page<Cursor>> for Ask {
     fn from(page: Page<Cursor>) -> Ask {
         Ask::Queue(page)
+    }
+}
+
+impl From<Page<HeldAfter>> for Ask {
+    fn from(page: Page<HeldAfter>) -> Ask {
+        Ask::Held(page)
+    }
+}
+
+impl From<AskReport> for Ask {
+    fn from(report: AskReport) -> Ask {
+        Ask::Report(report)
     }
 }
 
@@ -695,6 +752,14 @@ pub struct SendDecision {
     pub decision: Decision,
 }
 
+/// A report to hold or, without `hold`, to release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendHold {
+    pub n: u32,
+    pub id: i64,
+    pub hold: bool,
+}
+
 /// A sanction to lift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendLift {
@@ -722,18 +787,25 @@ pub struct SendRemoval {
 pub struct Desk {
     step: Step,
     pub queue: Queue,
+    /// The held reports. They stay empty for a moderator.
+    pub held: Pages<HeldSummary>,
     pub history: Pages<HistoryEntry>,
     pub team: Team,
     /// The entry whose sanction may be lifted. It stays after going back to
     /// the history, so the focus finds its row.
     lifting: Option<HistoryEntry>,
-    /// The Fluent key of what went wrong with the last request of the history
-    /// or the team, on the window it belongs to. A decision has its own, in
-    /// its form.
+    /// The Fluent key of what went wrong with the last request, on the window
+    /// it belongs to: a hold, a release, or one of the history or the team. A
+    /// decision has its own, in its form.
     problem: Option<&'static str>,
     /// The report opened last. It stays after going back to the queue, so
     /// the focus finds its row.
     at: Option<i64>,
+    /// That report was opened from the held ones, so the way back goes there.
+    opened_from_held: bool,
+    /// The held reports were just left for the queue, so the focus finds the
+    /// button that opens them.
+    left_held: bool,
     report: Option<Opened>,
     form: Option<Form>,
     /// What was written about a report that then left the screen by no wish of
@@ -748,7 +820,7 @@ pub struct Desk {
     /// How the last thing went, until the page shows it in a notice.
     notice: Option<Outcome>,
     /// The number of the last request that is not for a list (a report, a
-    /// decision, a lift, a change of the team), and whether its answer is
+    /// decision, a hold, a lift, a change of the team), and whether its answer is
     /// still to come.
     asked: u32,
     waiting: bool,
@@ -772,6 +844,16 @@ impl Desk {
         self.report.as_ref()
     }
 
+    /// Whether the report was opened from the held ones.
+    pub fn opened_from_held(&self) -> bool {
+        self.opened_from_held
+    }
+
+    /// Whether the queue was reached by leaving the held reports.
+    pub fn left_held(&self) -> bool {
+        self.left_held
+    }
+
     pub fn form(&self) -> Option<&Form> {
         self.form.as_ref()
     }
@@ -781,8 +863,8 @@ impl Desk {
         self.lifting.as_ref()
     }
 
-    /// The Fluent key of what went wrong on this window, in the history or
-    /// the team.
+    /// The Fluent key of what went wrong on this window. A decision keeps its
+    /// own in the form.
     pub fn problem(&self) -> Option<&'static str> {
         self.problem
     }
@@ -794,10 +876,13 @@ impl Desk {
         self.notice.take()
     }
 
-    /// What a confirmation confirmed is on its way: a decision, a lift, or a
-    /// change of the team.
+    /// What a confirmation confirmed is on its way: a decision, a hold, a
+    /// release, a lift, or a change of the team.
     pub fn sending(&self) -> bool {
-        let confirming = matches!(self.step, Step::Lift | Step::Appoint | Step::Remove);
+        let confirming = matches!(
+            self.step,
+            Step::Hold | Step::Release | Step::Lift | Step::Appoint | Step::Remove
+        );
         self.form.as_ref().is_some_and(|form| form.sending) || (confirming && self.waiting)
     }
 
@@ -851,11 +936,14 @@ impl Desk {
     /// it keeps for later.
     fn clear(&mut self) {
         self.queue.clear();
+        self.held.clear();
         self.history.clear();
         self.team.clear();
         self.lifting = None;
         self.problem = None;
         self.at = None;
+        self.opened_from_held = false;
+        self.left_held = false;
         self.report = None;
         self.form = None;
         self.notice = None;
@@ -891,8 +979,9 @@ impl Desk {
     /// lists, so no written decision is ever lost here; a login that was typed
     /// stays.
     pub fn open_tab(&mut self, tab: Tab, role: Option<Role>) -> Option<Ask> {
-        let now = self.step.tab()?;
-        if now == tab || !tabs(role).contains(&tab) {
+        self.step.tab()?;
+        // The held reports are under the queue's tab, which leads out of them.
+        if self.step == tab.step() || !tabs(role).contains(&tab) {
             return None;
         }
         self.show(tab.step());
@@ -914,16 +1003,25 @@ impl Desk {
     }
 
     /// "Cancel" and "Back": one step back. What was confirmed is waited for.
-    /// From the report to the queue, what was written about it goes.
-    pub fn back(&mut self) {
+    /// From the report to its list, what was written about it goes. Returns
+    /// the queue to ask for, when the held reports are left: it was not
+    /// refreshed behind them.
+    pub fn back(&mut self) -> Option<Ask> {
         if self.sending() {
-            return;
+            return None;
         }
         match self.step {
             Step::Closed | Step::Queue | Step::History | Step::Team | Step::Ended(_) => {
                 self.close();
             }
-            Step::Report => self.show_queue(None),
+            Step::Held => {
+                self.show_reports(false, None);
+                self.at = None;
+                self.left_held = true;
+                return self.queue.poll().map(Ask::Queue);
+            }
+            Step::Report => self.show_reports(self.opened_from_held, None),
+            Step::Hold | Step::Release => self.show(Step::Report),
             Step::Decide => self.step = Step::Report,
             Step::Confirm => self.step = Step::Decide,
             Step::Lift => self.show(Step::History),
@@ -933,22 +1031,32 @@ impl Desk {
             }
             Step::Remove => self.show(Step::Team),
         }
+        None
     }
 
     /// Escape: one step back too, but it stays on a report with something
     /// written. As with [`Desk::tap_outside`], a key pressed once too often
     /// must not throw that away.
-    pub fn escape(&mut self) {
-        if self.step != Step::Report || !self.has_draft() {
-            self.back();
+    pub fn escape(&mut self) -> Option<Ask> {
+        if self.step == Step::Report && self.has_draft() {
+            return None;
         }
+        self.back()
     }
 
     /// The close button. While a decision is written it is a step back, which
     /// keeps it, and so it is on every confirmation.
     pub fn dismiss(&mut self) {
         match self.step {
-            Step::Decide | Step::Confirm | Step::Lift | Step::Appoint | Step::Remove => self.back(),
+            Step::Decide
+            | Step::Confirm
+            | Step::Hold
+            | Step::Release
+            | Step::Lift
+            | Step::Appoint
+            | Step::Remove => {
+                self.back();
+            }
             _ => self.close(),
         }
     }
@@ -970,12 +1078,12 @@ impl Desk {
         self.form.as_ref().is_some_and(Form::is_written)
     }
 
-    fn show_queue(&mut self, notice: Option<&'static str>) {
-        self.step = Step::Queue;
+    /// Leaves the report for a list: the held ones, or the queue.
+    fn show_reports(&mut self, held: bool, notice: Option<Outcome>) {
+        self.show(if held { Step::Held } else { Step::Queue });
         self.report = None;
         self.form = None;
-        self.notice = notice.map(Outcome::from);
-        self.waiting = false;
+        self.notice = notice;
     }
 
     /// "Refresh", or "Try again" where the queue should be.
@@ -988,12 +1096,16 @@ impl Desk {
     }
 
     /// The minute is over. Only the queue is asked for again, and only while
-    /// it or one of its reports is open.
+    /// it or one of its reports is open. The held reports change by an
+    /// owner's hand alone.
     pub fn poll(&mut self, page_hidden: bool) -> Option<Page<Cursor>> {
-        let open = matches!(
-            self.step,
-            Step::Queue | Step::Report | Step::Decide | Step::Confirm
-        );
+        let open = match self.step {
+            Step::Queue => true,
+            Step::Report | Step::Decide | Step::Confirm | Step::Hold | Step::Release => {
+                !self.opened_from_held
+            }
+            _ => false,
+        };
         if should_poll(open, page_hidden) {
             self.queue.poll()
         } else {
@@ -1008,6 +1120,15 @@ impl Desk {
         answer: Result<Vec<ReportSummary>, ModError>,
     ) -> Option<Page<Cursor>> {
         self.list_came(|desk| &mut desk.queue, n, answer)
+    }
+
+    /// The answer to a request for a page of the held reports.
+    pub fn held_came(
+        &mut self,
+        n: u32,
+        answer: Result<Vec<HeldSummary>, ModError>,
+    ) -> Option<Page<HeldAfter>> {
+        self.list_came(|desk| &mut desk.held, n, answer)
     }
 
     /// The answer to a request for a page of the history.
@@ -1048,33 +1169,67 @@ impl Desk {
         }
     }
 
-    /// Opens report `id`, or asks for it again.
+    /// Opens report `id` of the queue.
     pub fn open_report(&mut self, id: i64) -> AskReport {
-        self.step = Step::Report;
+        self.opened_from_held = false;
+        self.ask_report(id)
+    }
+
+    /// Opens the held report `id`.
+    pub fn open_held_report(&mut self, id: i64) -> AskReport {
+        self.opened_from_held = true;
+        self.ask_report(id)
+    }
+
+    /// "Try again" on a report that did not come.
+    pub fn reopen(&mut self) -> Option<AskReport> {
+        let id = self.at.filter(|_| self.step == Step::Report)?;
+        Some(self.ask_report(id))
+    }
+
+    fn ask_report(&mut self, id: i64) -> AskReport {
+        self.show(Step::Report);
         self.at = Some(id);
+        self.left_held = false;
         self.report = Some(Opened::Loading);
         self.form = None;
         AskReport { n: self.next(), id }
     }
 
-    /// The answer to a request for a report. Returns the queue to ask for
+    /// The answer to a request for a report. Returns the list to ask for
     /// again, when the report is no longer in it.
-    pub fn report_came(
-        &mut self,
-        n: u32,
-        answer: Result<ReportDetail, ModError>,
-    ) -> Option<Page<Cursor>> {
+    pub fn report_came(&mut self, n: u32, answer: Result<ReportDetail, ModError>) -> Option<Ask> {
         if !self.is_awaited(n) {
             return None;
         }
+        let id = self.at?;
         match answer {
-            Ok(report) => self.report = Some(Opened::Ready(Box::new(report))),
+            Ok(report) => {
+                // Another owner released it meanwhile.
+                let released = self.opened_from_held && !report.held;
+                self.report = Some(Opened::Ready(Box::new(report)));
+                if released {
+                    self.held.remove(id);
+                    return Some(self.held.restart().into());
+                }
+            }
             Err(why) if why.ends_it() => self.end(why),
+            Err(ModError::NotFound) if self.opened_from_held => {
+                self.held.remove(id);
+                self.show_reports(true, Some("mod-held-not-found".into()));
+                return Some(self.held.restart().into());
+            }
+            // Nothing to look at, and nothing to try again: the list says
+            // why.
+            Err(why @ (ModError::NoHoldKey | ModError::CannotOpen)) if self.opened_from_held => {
+                self.show_reports(true, None);
+                self.problem = Some(why.key());
+            }
             Err(why) => {
                 self.report = Some(Opened::Failed(why));
-                if let (ModError::NotFound, Some(id)) = (why, self.at) {
+                if why == ModError::NotFound {
                     self.queue.remove(id);
-                    return Some(self.queue.restart());
+                    return Some(self.queue.restart().into());
                 }
             }
         }
@@ -1100,7 +1255,7 @@ impl Desk {
                 None => Form::new(role, gone),
             });
         }
-        self.step = Step::Decide;
+        self.show(Step::Decide);
     }
 
     /// Changes the form with `edit`, unless it is being sent.
@@ -1141,9 +1296,9 @@ impl Desk {
         })
     }
 
-    /// The answer to a decision. Returns the queue to ask for again, when the
-    /// report is no longer in it.
-    pub fn decided(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Page<Cursor>> {
+    /// The answer to a decision. Returns the list to ask for again: the
+    /// report left the queue, or has another status among the held ones.
+    pub fn decided(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Ask> {
         if !self.is_awaited(n) {
             return None;
         }
@@ -1151,17 +1306,35 @@ impl Desk {
         form.sending = false;
         match after(answer, form.unsure) {
             After::Queue(notice) => {
+                let status = match form.review {
+                    Some(Decision::Dismiss) => ReportStatus::Dismissed,
+                    _ => ReportStatus::Acted,
+                };
                 // The report may come back: held, and then released.
                 if answer.is_err() {
                     self.keep_draft();
                 }
+                let id = self.at?;
+                if self.opened_from_held {
+                    match answer {
+                        // It stays held: only its status is another.
+                        Ok(()) => self.held.change(id, |row| {
+                            row.status = status;
+                            // A decision starts a new period; the refresh
+                            // tells the rest.
+                            row.release_deletes = false;
+                        }),
+                        Err(ModError::NotFound) => self.held.remove(id),
+                        Err(_) => {}
+                    }
+                    self.show_reports(true, Some(held::decided_key(notice).into()));
+                    return Some(self.held.restart().into());
+                }
                 // One that waits for an owner is still open; the refresh
                 // brings it back.
-                if let Some(id) = self.at {
-                    self.queue.remove(id);
-                }
-                self.show_queue(Some(notice));
-                Some(self.queue.restart())
+                self.queue.remove(id);
+                self.show_reports(false, Some(notice.into()));
+                Some(self.queue.restart().into())
             }
             After::Form(error) => {
                 form.unsure |= matches!(answer, Err(ModError::Offline | ModError::Broken));
@@ -1182,6 +1355,126 @@ impl Desk {
                 None
             }
         }
+    }
+
+    // ---- The held reports ----
+
+    /// "Held reports" beside the queue. Only an owner has them.
+    pub fn open_held(&mut self, role: Option<Role>) -> Option<Page<HeldAfter>> {
+        if self.step != Step::Queue || role != Some(Role::Owner) {
+            return None;
+        }
+        self.show_reports(true, None);
+        self.at = None;
+        self.left_held = false;
+        self.held.poll()
+    }
+
+    /// "Try again" where the held reports are, or should be.
+    pub fn refresh_held(&mut self) -> Option<Page<HeldAfter>> {
+        self.held.refresh()
+    }
+
+    pub fn more_held(&mut self) -> Option<Page<HeldAfter>> {
+        self.held.more()
+    }
+
+    /// "Hold" on a report, or "Release" on a held one. Only for an owner.
+    pub fn ask_hold(&mut self, role: Option<Role>) {
+        let Some(Opened::Ready(report)) = &self.report else {
+            return;
+        };
+        if self.step == Step::Report && role == Some(Role::Owner) {
+            self.show(if report.held {
+                Step::Release
+            } else {
+                Step::Hold
+            });
+        }
+    }
+
+    /// What the confirmation of a release has to say about this report beyond
+    /// the general rule, as a Fluent key.
+    pub fn release_warning(&self) -> Option<&'static str> {
+        let Some(Opened::Ready(report)) = &self.report else {
+            return None;
+        };
+        let row = self.held.rows().iter().find(|row| row.id == report.id);
+        held::release_warning(row, report.status)
+    }
+
+    /// "Hold" or "Release" on its confirmation: what to send, once.
+    pub fn hold(&mut self) -> Option<SendHold> {
+        let hold = match self.step {
+            Step::Hold => true,
+            Step::Release => false,
+            _ => return None,
+        };
+        let id = self.at.filter(|_| !self.waiting)?;
+        Some(SendHold {
+            n: self.next(),
+            id,
+            hold,
+        })
+    }
+
+    /// The answer to a hold or a release. Returns what to ask for again: also
+    /// a failure may have changed something.
+    pub fn held_changed(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Ask> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        let id = self.at?;
+        match (self.step, answer) {
+            (_, Err(why)) if why.ends_it() => {
+                self.end(why);
+                None
+            }
+            (Step::Hold, answer) => Some(self.hold_came(id, answer)),
+            (_, answer) => Some(self.release_came(id, answer)),
+        }
+    }
+
+    fn hold_came(&mut self, id: i64, answer: Result<(), ModError>) -> Ask {
+        let notice = match answer {
+            Ok(()) => Outcome::of_report("mod-held-done", id),
+            Err(why @ ModError::NotFound) => why.key().into(),
+            // It is shown again as what it is: held.
+            Err(why @ ModError::AlreadyHeld) => {
+                self.keep_draft();
+                let ask = self.ask_report(id);
+                self.problem = Some(why.key());
+                return ask.into();
+            }
+            Err(why) => {
+                self.show(Step::Report);
+                self.problem = Some(held::hold_error(why));
+                return self.queue.restart().into();
+            }
+        };
+        // What was written waits for the report among the held ones.
+        self.keep_draft();
+        self.queue.remove(id);
+        self.show_reports(false, Some(notice));
+        self.queue.restart().into()
+    }
+
+    fn release_came(&mut self, id: i64, answer: Result<(), ModError>) -> Ask {
+        let notice = match answer {
+            Ok(()) => Outcome::of_report("mod-released-done", id),
+            // There is nothing left to release.
+            Err(why @ (ModError::NotHeld | ModError::NotFound)) => held::release_error(why).into(),
+            Err(why) => {
+                self.show(Step::Report);
+                self.problem = Some(held::release_error(why));
+                return self.held.restart().into();
+            }
+        };
+        // What was written waits for the report in the queue.
+        self.keep_draft();
+        self.held.remove(id);
+        self.show_reports(true, Some(notice));
+        self.held.restart().into()
     }
 
     // ---- The history ----
@@ -1312,8 +1605,8 @@ impl Desk {
                 self.team.found = None;
                 self.show(Step::Team);
                 self.notice = Some(Outcome {
-                    key: "mod-team-added",
                     name: Some(name),
+                    ..Outcome::from("mod-team-added")
                 });
                 return Some(self.team.list.restart());
             }
@@ -1370,8 +1663,8 @@ impl Desk {
         }
         let notice = match answer {
             Ok(()) => Outcome {
-                key: "mod-team-removed",
                 name: self.team.leaving.as_ref().map(|row| row.name.clone()),
+                ..Outcome::from("mod-team-removed")
             },
             Err(why) if why.ends_it() => {
                 self.end(why);
@@ -1394,15 +1687,9 @@ impl Desk {
 }
 
 /// The Fluent key of why there is nothing to decide about `report`, or `None`
-/// for an open one.
+/// for an open one, held or not.
 pub fn closed_reason(report: &ReportDetail) -> Option<&'static str> {
-    if report.held {
-        Some("mod-error-held")
-    } else if report.status != ReportStatus::Open {
-        Some("mod-report-closed")
-    } else {
-        None
-    }
+    (report.status != ReportStatus::Open).then_some("mod-report-closed")
 }
 
 // ---- The texts ----
@@ -1597,6 +1884,16 @@ pub mod tests {
         desk
     }
 
+    /// Whether `ask` is for the queue from its start.
+    fn restarts_queue(ask: Option<Ask>) -> bool {
+        matches!(ask, Some(Ask::Queue(page)) if page.after.is_none())
+    }
+
+    /// The same for the held reports.
+    fn restarts_held(ask: Option<Ask>) -> bool {
+        matches!(ask, Some(Ask::Held(page)) if page.after.is_none())
+    }
+
     /// A panel about to confirm a ban of 7 days for report 2.
     fn to_confirm() -> Desk {
         let mut desk = with_queue();
@@ -1736,7 +2033,9 @@ pub mod tests {
         let mut desk = to_confirm();
         let old = desk.poll(false).unwrap();
         let sent = desk.confirm().unwrap();
-        let new = desk.decided(sent.n, Ok(())).unwrap();
+        let Some(Ask::Queue(new)) = desk.decided(sent.n, Ok(())) else {
+            panic!("the queue is asked for again");
+        };
         // The older request still has the report just decided.
         assert_eq!(desk.page_came(old.n, Ok(rows(1..=3))), None);
         assert_eq!(ids(&desk.queue), [1, 3]);
@@ -1922,8 +2221,9 @@ pub mod tests {
     fn a_report_that_is_gone_leaves_the_queue() {
         let mut desk = with_queue();
         let ask = desk.open_report(2);
-        let page = desk.report_came(ask.n, Err(ModError::NotFound));
-        assert!(page.is_some_and(|page| page.after.is_none()));
+        assert!(restarts_queue(
+            desk.report_came(ask.n, Err(ModError::NotFound))
+        ));
         // The window says why, until the player goes back.
         assert_eq!(desk.step(), Step::Report);
         assert_eq!(desk.report(), Some(&Opened::Failed(ModError::NotFound)));
@@ -1938,24 +2238,18 @@ pub mod tests {
     }
 
     #[test]
-    fn a_closed_or_held_report_cannot_be_decided() {
-        let held = ReportDetail {
-            held: true,
-            ..report(2)
-        };
+    fn only_an_open_report_can_be_decided() {
         let closed = ReportDetail {
             status: ReportStatus::Acted,
             ..report(2)
         };
         assert_eq!(closed_reason(&report(2)), None);
-        for (report, why) in [(held, "mod-error-held"), (closed, "mod-report-closed")] {
-            assert_eq!(closed_reason(&report), Some(why));
-            let mut desk = with_queue();
-            let ask = desk.open_report(2);
-            desk.report_came(ask.n, Ok(report));
-            desk.decide(Role::Owner);
-            assert_eq!(desk.step(), Step::Report);
-        }
+        assert_eq!(closed_reason(&closed), Some("mod-report-closed"));
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(closed));
+        desk.decide(Role::Owner);
+        assert_eq!(desk.step(), Step::Report);
     }
 
     #[test]
@@ -2023,8 +2317,7 @@ pub mod tests {
     fn a_decision_goes_back_to_the_queue_without_its_report() {
         let mut desk = to_confirm();
         let sent = desk.confirm().unwrap();
-        let page = desk.decided(sent.n, Ok(()));
-        assert!(page.is_some_and(|page| page.after.is_none()));
+        assert!(restarts_queue(desk.decided(sent.n, Ok(()))));
         assert_eq!(desk.step(), Step::Queue);
         assert_eq!(desk.take_notice(), Some("mod-decided".into()));
         assert_eq!(ids(&desk.queue), [1, 3]);
@@ -2048,14 +2341,13 @@ pub mod tests {
     fn conflict_refreshes_the_queue() {
         for (error, notice) in [
             (ModError::AlreadyDecided, "mod-already-decided"),
-            (ModError::Held, "mod-error-held"),
             (ModError::NotFound, "mod-error-not-found"),
             (ModError::TargetIsModerator, "mod-error-target-moderator"),
         ] {
             let mut desk = to_confirm();
             let sent = desk.confirm().unwrap();
             let page = desk.decided(sent.n, Err(error));
-            assert!(page.is_some_and(|page| page.after.is_none()), "{error:?}");
+            assert!(restarts_queue(page), "{error:?}");
             assert_eq!(desk.step(), Step::Queue);
             assert_eq!(desk.take_notice(), Some(notice.into()));
         }
@@ -2199,11 +2491,7 @@ pub mod tests {
 
     #[test]
     fn the_draft_survives_a_conflict() {
-        for why in [
-            ModError::AlreadyDecided,
-            ModError::Held,
-            ModError::TargetIsModerator,
-        ] {
+        for why in [ModError::AlreadyDecided, ModError::TargetIsModerator] {
             let mut desk = to_confirm();
             let sent = desk.confirm().unwrap();
             desk.decided(sent.n, Err(why));
@@ -2796,7 +3084,10 @@ pub mod tests {
             desk.ask_removal("a1");
             desk
         };
-        for leave in [Desk::back, Desk::dismiss] {
+        let by_button: fn(&mut Desk) = |desk| {
+            desk.back();
+        };
+        for leave in [by_button, Desk::dismiss] {
             for (mut desk, to) in [
                 (history(), Step::History),
                 (to_appoint(), Step::Team),
@@ -2847,6 +3138,449 @@ pub mod tests {
         }
     }
 
+    // ---- The held reports ----
+
+    const OWNER: Option<Role> = Some(Role::Owner);
+
+    fn kept(id: i64) -> HeldSummary {
+        HeldSummary {
+            id,
+            reported_at: 0,
+            held_at: 0,
+            status: ReportStatus::Open,
+            release_deletes: false,
+        }
+    }
+
+    fn held_report(id: i64) -> ReportDetail {
+        ReportDetail {
+            held: true,
+            held_name: Some("Ana".to_string()),
+            ..report(id)
+        }
+    }
+
+    fn held_ids(desk: &Desk) -> Vec<i64> {
+        desk.held.rows().iter().map(|row| row.id).collect()
+    }
+
+    /// An owner's panel on the held reports 1 to 3.
+    fn on_held() -> Desk {
+        let mut desk = with_queue();
+        let page = desk.open_held(OWNER).unwrap();
+        assert_eq!(
+            desk.held_came(page.n, Ok((1..=3).map(kept).collect())),
+            None
+        );
+        desk
+    }
+
+    /// ...with report 2 open.
+    fn on_held_report() -> Desk {
+        let mut desk = on_held();
+        let ask = desk.open_held_report(2);
+        assert_eq!(desk.report_came(ask.n, Ok(held_report(2))), None);
+        desk
+    }
+
+    /// Report 2 of the queue, with its hold about to be confirmed.
+    fn to_hold() -> Desk {
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(report(2)));
+        desk.ask_hold(OWNER);
+        assert_eq!(desk.step(), Step::Hold);
+        desk
+    }
+
+    fn to_release() -> Desk {
+        let mut desk = on_held_report();
+        desk.ask_hold(OWNER);
+        assert_eq!(desk.step(), Step::Release);
+        desk
+    }
+
+    /// Writes a whole ban of 7 days for the report on the screen.
+    fn write_ban(desk: &mut Desk) {
+        desk.decide(Role::Owner);
+        desk.edit(|form| {
+            form.choose(Action::Ban);
+            form.choose_length(SanctionLength::Days7);
+            form.rule = Some(ReportCategory::Harassment);
+            form.message = "Read the rules.".to_string();
+        });
+    }
+
+    #[test]
+    fn only_an_owner_opens_the_held_reports() {
+        for role in [Some(Role::Moderator), None] {
+            let mut desk = with_queue();
+            assert_eq!(desk.open_held(role), None);
+            assert_eq!(desk.step(), Step::Queue, "{role:?}");
+        }
+        let mut desk = with_queue();
+        let page = desk.open_held(OWNER).unwrap();
+        assert_eq!(page.url("http://h"), "http://h/mod/reports/held");
+        assert_eq!(desk.step(), Step::Held);
+        assert_eq!(desk.step().tab(), Some(Tab::Queue), "no tab of its own");
+        assert_eq!(desk.held.shown(), Shown::Loading);
+        assert_eq!(tabs(OWNER).len(), 3);
+    }
+
+    #[test]
+    fn only_an_owner_holds_or_releases() {
+        for role in [Some(Role::Moderator), None] {
+            let mut desk = with_queue();
+            let ask = desk.open_report(2);
+            desk.report_came(ask.n, Ok(report(2)));
+            desk.ask_hold(role);
+            assert_eq!(desk.step(), Step::Report);
+            assert_eq!(desk.hold(), None);
+            let mut desk = on_held_report();
+            desk.ask_hold(role);
+            assert_eq!(desk.step(), Step::Report);
+            assert_eq!(desk.hold(), None);
+        }
+    }
+
+    #[test]
+    fn held_pages_go_on_after_the_last_id_and_show_nothing_twice() {
+        let mut desk = with_queue();
+        let page = desk.open_held(OWNER).unwrap();
+        desk.held_came(page.n, Ok((1..=30).map(kept).collect()));
+        let page = desk.more_held().unwrap();
+        assert_eq!(page.url("http://h"), "http://h/mod/reports/held?after=30");
+        assert!(desk.held.loading_more());
+        // A late answer to the first page is not the second one.
+        assert_eq!(desk.held_came(page.n - 1, Ok(vec![kept(99)])), None);
+        desk.held_came(page.n, Ok((30..=32).map(kept).collect()));
+        assert_eq!(held_ids(&desk), Vec::from_iter(1..=32));
+        assert!(!desk.held.has_more());
+    }
+
+    /// "Show 30 more" has its own failure, and the rows are not called old.
+    #[test]
+    fn a_failed_page_of_held_reports_can_be_asked_for_again() {
+        let mut desk = with_queue();
+        let page = desk.open_held(OWNER).unwrap();
+        desk.held_came(page.n, Ok((1..=30).map(kept).collect()));
+        let page = desk.more_held().unwrap();
+        desk.held_came(page.n, Err(ModError::Offline));
+        assert!(desk.held.more_failed() && !desk.held.loading_more());
+        assert_eq!(held_ids(&desk).len(), 30);
+        let again = desk.more_held().unwrap();
+        assert_eq!(again.after, page.after);
+        desk.held_came(again.n, Ok(vec![kept(31)]));
+        assert!(!desk.held.more_failed());
+        assert_eq!(held_ids(&desk).len(), 31);
+        // A failed refresh is the other kind.
+        let page = desk.refresh_held().unwrap();
+        desk.held_came(page.n, Err(ModError::Offline));
+        assert!(desk.held.stale() && !desk.held.more_failed());
+    }
+
+    /// From a held report back to the held ones, and from there to the queue,
+    /// which is asked for again. The minute's refresh leaves them alone.
+    #[test]
+    fn back_goes_through_the_held_reports_to_the_queue() {
+        let mut desk = on_held_report();
+        assert_eq!(desk.poll(false), None);
+        assert!(desk.opened_from_held());
+        assert_eq!(desk.back(), None);
+        assert_eq!((desk.step(), desk.at()), (Step::Held, Some(2)));
+        assert_eq!(desk.poll(false), None);
+        assert!(restarts_queue(desk.back()));
+        assert_eq!(desk.step(), Step::Queue);
+        assert!(desk.left_held());
+        desk.open_report(1);
+        assert!(!desk.left_held() && !desk.opened_from_held());
+        // The queue's own tab leads out too.
+        let mut desk = on_held();
+        assert!(desk.open_tab(Tab::Queue, OWNER).is_some());
+        assert_eq!(desk.step(), Step::Queue);
+    }
+
+    #[test]
+    fn a_hold_goes_back_to_the_queue_with_its_notice() {
+        let mut desk = to_hold();
+        let sent = desk.hold().unwrap();
+        assert_eq!((sent.id, sent.hold), (2, true));
+        assert_eq!(desk.hold(), None, "a second press");
+        desk.back();
+        assert_eq!(desk.step(), Step::Hold, "what is on its way is waited for");
+        assert_eq!(
+            desk.held_changed(sent.n + 1, Ok(())),
+            None,
+            "not its answer"
+        );
+        assert!(restarts_queue(desk.held_changed(sent.n, Ok(()))));
+        assert_eq!((desk.step(), desk.report()), (Step::Queue, None));
+        assert_eq!(ids(&desk.queue), [1, 3]);
+        let notice = desk.take_notice().unwrap();
+        assert_eq!((notice.key, notice.report), ("mod-held-done", Some(2)));
+        assert_eq!(desk.held_changed(sent.n, Ok(())), None, "once");
+    }
+
+    #[test]
+    fn a_release_goes_back_to_the_held_ones_with_its_notice() {
+        let mut desk = to_release();
+        let sent = desk.hold().unwrap();
+        assert_eq!((sent.id, sent.hold), (2, false));
+        assert_eq!(desk.hold(), None, "a second press");
+        assert!(restarts_held(desk.held_changed(sent.n, Ok(()))));
+        assert_eq!((desk.step(), desk.report()), (Step::Held, None));
+        assert_eq!(held_ids(&desk), [1, 3]);
+        let notice = desk.take_notice().unwrap();
+        assert_eq!((notice.key, notice.report), ("mod-released-done", Some(2)));
+    }
+
+    /// Nothing claims that it worked, the report stays, and the list is asked
+    /// for again: an answer may have been lost after the change.
+    #[test]
+    fn a_refused_hold_says_why_on_the_report() {
+        for (why, key) in [
+            (ModError::NoHoldKey, "mod-hold-no-key"),
+            (ModError::CannotSeal, "mod-hold-cannot-seal"),
+            (ModError::Offline, "mod-unsure-offline"),
+            (ModError::Broken, "mod-unsure-broken"),
+            (ModError::Busy, "mod-error-busy"),
+        ] {
+            let mut desk = to_hold();
+            let sent = desk.hold().unwrap();
+            assert!(
+                restarts_queue(desk.held_changed(sent.n, Err(why))),
+                "{why:?}"
+            );
+            assert_eq!(desk.step(), Step::Report);
+            assert_eq!(desk.problem(), Some(key));
+            assert_eq!(desk.take_notice(), None);
+            // The next try starts without it.
+            desk.ask_hold(OWNER);
+            assert_eq!(desk.problem(), None);
+            assert!(desk.hold().is_some());
+        }
+    }
+
+    #[test]
+    fn a_refused_release_says_why_on_the_report() {
+        for (why, key) in [
+            (ModError::NoHoldKey, "mod-held-no-key"),
+            (ModError::CannotOpen, "mod-held-cannot-open"),
+            (ModError::Offline, "mod-unsure-offline"),
+            (ModError::Broken, "mod-unsure-broken"),
+        ] {
+            let mut desk = to_release();
+            let sent = desk.hold().unwrap();
+            assert!(
+                restarts_held(desk.held_changed(sent.n, Err(why))),
+                "{why:?}"
+            );
+            assert_eq!((desk.step(), desk.problem()), (Step::Report, Some(key)));
+            assert_eq!(desk.take_notice(), None);
+        }
+    }
+
+    /// Another owner held it first: the report is asked for again and shows
+    /// as held.
+    #[test]
+    fn a_report_already_held_is_shown_again() {
+        let mut desk = to_hold();
+        let sent = desk.hold().unwrap();
+        let Some(Ask::Report(ask)) = desk.held_changed(sent.n, Err(ModError::AlreadyHeld)) else {
+            panic!("the report is asked for again");
+        };
+        assert_eq!(ask.id, 2);
+        desk.report_came(ask.n, Ok(held_report(2)));
+        assert_eq!(desk.problem(), Some("mod-already-held"));
+        desk.ask_hold(OWNER);
+        assert_eq!(desk.step(), Step::Release);
+    }
+
+    #[test]
+    fn a_report_that_vanished_leaves_its_list() {
+        let mut desk = to_hold();
+        let sent = desk.hold().unwrap();
+        assert!(restarts_queue(
+            desk.held_changed(sent.n, Err(ModError::NotFound))
+        ));
+        assert_eq!(ids(&desk.queue), [1, 3]);
+        assert_eq!(desk.take_notice(), Some("mod-error-not-found".into()));
+        for (why, key) in [
+            (ModError::NotFound, "mod-held-not-found"),
+            (ModError::NotHeld, "mod-already-released"),
+        ] {
+            let mut desk = to_release();
+            let sent = desk.hold().unwrap();
+            assert!(restarts_held(desk.held_changed(sent.n, Err(why))));
+            assert_eq!(desk.step(), Step::Held);
+            assert_eq!(held_ids(&desk), [1, 3]);
+            assert_eq!(desk.take_notice(), Some(key.into()));
+        }
+    }
+
+    #[test]
+    fn a_held_report_that_does_not_open_says_why() {
+        for (why, key) in [
+            (ModError::NoHoldKey, "mod-held-no-key"),
+            (ModError::CannotOpen, "mod-held-cannot-open"),
+        ] {
+            let mut desk = on_held();
+            let ask = desk.open_held_report(2);
+            assert_eq!(desk.report_came(ask.n, Err(why)), None);
+            assert_eq!((desk.step(), desk.problem()), (Step::Held, Some(key)));
+            assert_eq!(held_ids(&desk), [1, 2, 3], "it stays held");
+        }
+        let mut desk = on_held();
+        let ask = desk.open_held_report(2);
+        assert!(restarts_held(
+            desk.report_came(ask.n, Err(ModError::NotFound))
+        ));
+        assert_eq!((desk.step(), held_ids(&desk)), (Step::Held, vec![1, 3]));
+        assert_eq!(desk.take_notice(), Some("mod-held-not-found".into()));
+        // Without a connection it can be tried again.
+        let mut desk = on_held();
+        let ask = desk.open_held_report(2);
+        desk.report_came(ask.n, Err(ModError::Offline));
+        assert_eq!(desk.report(), Some(&Opened::Failed(ModError::Offline)));
+        assert_eq!(desk.reopen().map(|ask| ask.id), Some(2));
+        assert!(desk.opened_from_held());
+    }
+
+    /// The owner decides without releasing: the report stays held, and the
+    /// list has its new status at once.
+    #[test]
+    fn a_held_report_is_decided_where_it_is() {
+        for (action, status) in [
+            (Action::Ban, ReportStatus::Acted),
+            (Action::Dismiss, ReportStatus::Dismissed),
+        ] {
+            let mut desk = on_held_report();
+            write_ban(&mut desk);
+            desk.edit(|form| form.choose(action));
+            desk.edit(|form| form.choose_length(SanctionLength::Days7));
+            desk.review();
+            let sent = desk.confirm().unwrap();
+            assert!(restarts_held(desk.decided(sent.n, Ok(()))));
+            assert_eq!((desk.step(), desk.at()), (Step::Held, Some(2)));
+            assert_eq!(held_ids(&desk), [1, 2, 3]);
+            assert_eq!(desk.held.rows()[1].status, status);
+            assert_eq!(ids(&desk.queue), [1, 2, 3], "not a matter of the queue");
+            assert_eq!(desk.take_notice(), Some("mod-decided".into()));
+        }
+        // One already decided has nothing to decide.
+        let mut desk = on_held();
+        let ask = desk.open_held_report(2);
+        let decided = ReportDetail {
+            status: ReportStatus::Dismissed,
+            ..held_report(2)
+        };
+        desk.report_came(ask.n, Ok(decided));
+        desk.decide(Role::Owner);
+        assert_eq!(desk.step(), Step::Report);
+    }
+
+    #[test]
+    fn a_refused_decision_of_a_held_report_goes_back_to_the_held_ones() {
+        for (why, key, left) in [
+            (
+                ModError::AlreadyDecided,
+                "mod-held-already-decided",
+                vec![1, 2, 3],
+            ),
+            (ModError::NotFound, "mod-held-not-found", vec![1, 3]),
+        ] {
+            let mut desk = on_held_report();
+            write_ban(&mut desk);
+            desk.review();
+            let sent = desk.confirm().unwrap();
+            assert!(restarts_held(desk.decided(sent.n, Err(why))));
+            assert_eq!((desk.step(), held_ids(&desk)), (Step::Held, left));
+            assert_eq!(desk.take_notice(), Some(key.into()));
+        }
+        // The account is gone: only a dismissal is left, and the form says so.
+        let mut desk = on_held_report();
+        write_ban(&mut desk);
+        desk.review();
+        let sent = desk.confirm().unwrap();
+        assert_eq!(desk.decided(sent.n, Err(ModError::AccountGone)), None);
+        let form = desk.form().unwrap();
+        assert_eq!(form.error, Some("mod-account-gone"));
+        assert_eq!(form.actions(), [Action::Dismiss]);
+    }
+
+    /// What was written about a held report shows for no other, and waits for
+    /// it in whichever list it is.
+    #[test]
+    fn a_held_draft_never_shows_for_another_report() {
+        let mut desk = on_held_report();
+        write_ban(&mut desk);
+        desk.back();
+        desk.ask_hold(OWNER);
+        let sent = desk.hold().unwrap();
+        desk.held_changed(sent.n, Ok(()));
+        let ask = desk.open_held_report(3);
+        desk.report_came(ask.n, Ok(held_report(3)));
+        desk.decide(Role::Owner);
+        assert_eq!(desk.form(), Some(&Form::new(Role::Owner, false)));
+        desk.back();
+        desk.back();
+        // Released, it is in the queue again.
+        desk.back();
+        decide_again(&mut desk, Role::Owner, 2);
+        assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+
+        // The same from the queue to the held ones.
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(report(2)));
+        write_ban(&mut desk);
+        desk.back();
+        desk.ask_hold(OWNER);
+        let sent = desk.hold().unwrap();
+        desk.held_changed(sent.n, Ok(()));
+        let page = desk.open_held(OWNER).unwrap();
+        desk.held_came(page.n, Ok(vec![kept(2)]));
+        let ask = desk.open_held_report(2);
+        desk.report_came(ask.n, Ok(held_report(2)));
+        desk.decide(Role::Owner);
+        assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+    }
+
+    /// The warning is that of the row in the list, and not of an old one: a
+    /// decision that came after it starts a new period.
+    #[test]
+    fn a_release_that_deletes_says_so() {
+        let mut desk = on_held_report();
+        assert_eq!(desk.release_warning(), None);
+        desk.held.change(2, |row| row.release_deletes = true);
+        assert_eq!(desk.release_warning(), Some("mod-release-deletes-open"));
+        // The report on the screen is already decided: the row is old.
+        let ask = desk.open_held_report(2);
+        let decided = ReportDetail {
+            status: ReportStatus::Acted,
+            ..held_report(2)
+        };
+        desk.report_came(ask.n, Ok(decided));
+        assert_eq!(desk.release_warning(), None);
+        desk.held.change(2, |row| row.status = ReportStatus::Acted);
+        assert_eq!(desk.release_warning(), Some("mod-release-deletes"));
+        // A report that is not in the list yet.
+        desk.held.remove(2);
+        assert_eq!(desk.release_warning(), None);
+    }
+
+    /// The role is gone while a held report is open: nothing of it stays.
+    #[test]
+    fn a_lost_role_empties_the_held_reports() {
+        for why in [ModError::NoRole, ModError::SignedOut] {
+            let mut desk = to_release();
+            let sent = desk.hold().unwrap();
+            assert_eq!(desk.held_changed(sent.n, Err(why)), None);
+            assert_eq!(desk.step(), Step::Ended(why));
+            assert_eq!((desk.held.rows().len(), desk.report()), (0, None));
+        }
+    }
+
     // ---- The answers ----
 
     #[test]
@@ -2864,7 +3598,6 @@ pub mod tests {
             (403, "target_is_moderator", ModError::TargetIsModerator),
             (404, "not_found", ModError::NotFound),
             (409, "already_decided", ModError::AlreadyDecided),
-            (409, "held", ModError::Held),
             (409, "account_gone", ModError::AccountGone),
             (409, "longer_active", ModError::LongerActive),
             (403, "not_yours", ModError::NotYours),
@@ -2878,8 +3611,11 @@ pub mod tests {
             (400, "bad_request", ModError::Refused),
             (400, "not_available", ModError::Refused),
             (409, "something_new", ModError::Refused),
-            (500, "cannot_open", ModError::Broken),
-            (503, "no_hold_key", ModError::Busy),
+            (503, "no_hold_key", ModError::NoHoldKey),
+            (500, "cannot_open", ModError::CannotOpen),
+            (500, "cannot_seal", ModError::CannotSeal),
+            (409, "already_held", ModError::AlreadyHeld),
+            (409, "not_held", ModError::NotHeld),
         ] {
             assert_eq!(refused(status, reason), error, "{status} {reason}");
         }
