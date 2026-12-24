@@ -118,7 +118,10 @@ chat-lang-en = EN
 chat-collapse = Recolher conversa
 chat-button = Conversa
 chat-open = Abrir conversa
-chat-open-unread = Abrir conversa, { $count } novas
+chat-open-unread = Abrir conversa, { $count ->
+    [one] { $count } nova
+   *[other] { $count } novas
+}
 chat-input = Mensagem para a praça
 chat-input-room = Mensagem para a sala
 chat-placeholder = Escreva uma mensagem

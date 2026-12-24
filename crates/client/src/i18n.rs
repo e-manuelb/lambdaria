@@ -782,6 +782,19 @@ mod tests {
         );
     }
 
+    /// The closed chat button's name counts the unread messages: one is
+    /// "nova", more are "novas". The badge stops at "9+", the name does not.
+    #[test]
+    fn unread_messages_agree_with_their_number() {
+        let unread = |lang, count| t_with(lang, "chat-open-unread", &[("count", count)]);
+        assert_eq!(unread(Lang::Pt, 1), "Abrir conversa, 1 nova");
+        assert_eq!(unread(Lang::Pt, 2), "Abrir conversa, 2 novas");
+        assert_eq!(unread(Lang::Pt, 12), "Abrir conversa, 12 novas");
+        assert_eq!(unread(Lang::En, 1), "Open chat, 1 new");
+        assert_eq!(unread(Lang::En, 2), "Open chat, 2 new");
+        assert_eq!(unread(Lang::En, 12), "Open chat, 12 new");
+    }
+
     #[test]
     fn locales_have_same_keys() {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
