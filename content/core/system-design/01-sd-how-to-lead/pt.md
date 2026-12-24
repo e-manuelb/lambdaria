@@ -727,7 +727,7 @@ pico 10x: 34720
 ```
 
 ```notes
-16 = "Vem de teste de carga ou da lei de Little (Usina): 200 threads ÷ 0,1 s."
+16 = "Vem de teste de carga ou da lei de Little (Usina): 200 requisições ao mesmo tempo ÷ 0,1 s."
 18 = "O banco só vê as faltas."
 ```
 

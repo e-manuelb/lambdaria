@@ -727,7 +727,7 @@ peak 10x: 34720
 ```
 
 ```notes
-16 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
+16 = "It comes from load testing or from Little's law (Plant): 200 requests at once ÷ 0.1 s."
 18 = "The database only sees the misses."
 ```
 
