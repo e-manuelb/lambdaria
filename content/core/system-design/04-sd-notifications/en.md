@@ -407,6 +407,7 @@ email-D exhausts: DLT at t=15
 
 ```panel
 kind = "text"
+track = "java"
 title = "In Spring Kafka"
 lines = [
   "`@RetryableTopic(attempts = \"5\", backoff = @Backoff(delay = 1000, multiplier = 2, maxDelay = 60000, random = true))`",

@@ -149,8 +149,67 @@ catalog: served
 17 = "The release goes in the finally, or an exception leaks the slot forever."
 ```
 
+```go name=bulkhead.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+var (
+	slots   = make(chan struct{}, 2)
+	inside  sync.WaitGroup
+	release = make(chan struct{})
+)
+
+func antiFraud(n int) string {
+	select {
+	case slots <- struct{}{}:
+	default:
+		return fmt.Sprintf("%d: refused, fallback", n)
+	}
+	defer func() { <-slots }()
+	inside.Done()
+	<-release // slow anti-fraud
+	return fmt.Sprintf("%d: ok", n)
+}
+
+func main() {
+	var held sync.WaitGroup
+	answers := make([]string, 2)
+	inside.Add(2)
+	for i := range answers {
+		held.Go(func() { answers[i] = antiFraud(i + 1) })
+	}
+	inside.Wait() // 1 and 2 hold the slots
+	fmt.Println(antiFraud(3))
+	fmt.Println(antiFraud(4))
+	fmt.Println("catalog: served")
+	close(release)
+	held.Wait()
+	for _, answer := range answers {
+		fmt.Println(answer)
+	}
+}
+```
+
+```output
+3: refused, fallback
+4: refused, fallback
+catalog: served
+1: ok
+2: ok
+```
+
+```notes
+16 = "With both slots taken, `select` takes the `default`: the 3rd call is refused."
+20 = "Freed in a `defer`, or an early return leaks the slot."
+```
+
 ```panel
 kind = "list"
+track = "java"
 title = "The same in Resilience4j (application.yml)"
 items = [
   "`maxConcurrentCalls: 10`: at most 10 calls to anti-fraud at the same time.",
@@ -196,6 +255,7 @@ steps = [
 
 ```panel
 kind = "table"
+track = "java"
 title = "Resilience4j: default × example"
 caption = "The defaults assume high traffic."
 header = ["Parameter", "Default", "Here"]
@@ -357,6 +417,98 @@ t=16s ok                   CLOSED
 30 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
 ```
 
+```go name=circuit_breaker.go
+package main
+
+import "fmt"
+
+type State string
+
+const (
+	Closed   State = "CLOSED"
+	Open     State = "OPEN"
+	HalfOpen State = "HALF_OPEN"
+)
+
+const (
+	windowSize, testCalls = 4, 2
+	rate                  = 0.5
+	wait                  = 5 // seconds open
+)
+
+type Breaker struct {
+	state    State
+	failures []bool
+	openedAt int
+}
+
+func (b *Breaker) Call(t int, turbineOK bool) string {
+	if b.state == Open {
+		if t-b.openedAt < wait {
+			return "fallback, not called"
+		}
+		b.state = HalfOpen // tests
+	}
+	b.failures = append(b.failures, !turbineOK)
+	size := windowSize
+	if b.state == HalfOpen {
+		size = testCalls
+	}
+	if len(b.failures) == size {
+		bad := 0
+		for _, failed := range b.failures {
+			if failed {
+				bad++
+			}
+		}
+		if float64(bad) >= rate*float64(size) {
+			b.state, b.openedAt = Open, t
+		} else {
+			b.state = Closed
+		}
+		b.failures = nil
+	}
+	if turbineOK {
+		return "ok"
+	}
+	return "failed (timeout)"
+}
+
+func main() {
+	breaker := &Breaker{state: Closed}
+	// ok for the first 2 seconds, drops, back at 11
+	for t := range 17 {
+		result := breaker.Call(t, t < 2 || t >= 11)
+		fmt.Printf("t=%2ds %-20s %s\n", t, result, breaker.state)
+	}
+}
+```
+
+```output
+t= 0s ok                   CLOSED
+t= 1s ok                   CLOSED
+t= 2s failed (timeout)     CLOSED
+t= 3s failed (timeout)     OPEN
+t= 4s fallback, not called OPEN
+t= 5s fallback, not called OPEN
+t= 6s fallback, not called OPEN
+t= 7s fallback, not called OPEN
+t= 8s failed (timeout)     HALF_OPEN
+t= 9s failed (timeout)     OPEN
+t=10s fallback, not called OPEN
+t=11s fallback, not called OPEN
+t=12s fallback, not called OPEN
+t=13s fallback, not called OPEN
+t=14s ok                   HALF_OPEN
+t=15s ok                   CLOSED
+t=16s ok                   CLOSED
+```
+
+```notes
+28 = "The turbine is not even called: the caller gets the fallback at once. In Resilience4j, this is a `CallNotPermittedException`."
+44 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
+```
+
 ## incidente-breaker.log
 
 {{quiz:c2-incident-1}}
@@ -383,6 +535,7 @@ t=16s ok                   CLOSED
 
 ```panel
 kind = "table"
+track = "java"
 title = "The retry block of application.yml"
 caption = "Aspect order: Retry outside, CircuitBreaker inside."
 header = ["Key", "Value", "What it does"]
@@ -547,6 +700,71 @@ task 2 ran on pool_0
 28 = "The sender runs the task: backpressure without losing a task."
 ```
 
+```go name=tickets.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	backlog := make(chan int, 3)
+	for request := 1; request <= 5; request++ {
+		select {
+		case backlog <- request:
+			fmt.Printf("request %d: accepted\n", request)
+		default:
+			fmt.Printf("request %d: refused, 503\n", request)
+		}
+	}
+
+	busy, release := make(chan struct{}), make(chan struct{})
+	tasks := make(chan int, 1) // 1 waiting
+	var worker sync.WaitGroup
+	worker.Go(func() {
+		for n := range tasks {
+			if n == 1 {
+				close(busy)
+				<-release
+			}
+			fmt.Printf("task %d ran in the worker\n", n)
+		}
+	})
+	submit := func(n int) {
+		select {
+		case tasks <- n:
+		default: // no room: the caller runs it
+			fmt.Printf("task %d ran in the caller\n", n)
+		}
+	}
+	submit(1)
+	<-busy // the worker took task 1
+	submit(2)
+	submit(3)
+	close(release)
+	close(tasks)
+	worker.Wait()
+}
+```
+
+```output
+request 1: accepted
+request 2: accepted
+request 3: accepted
+request 4: refused, 503
+request 5: refused, 503
+task 3 ran in the caller
+task 1 ran in the worker
+task 2 ran in the worker
+```
+
+```notes
+15 = "With the buffer full the send would block, so `select` takes the `default`: the request is refused right away. That's shedding."
+20 = "A channel has a fixed capacity: it never grows, so you choose the size and what happens when it is full."
+35 = "The sender runs the task: backpressure without losing a task."
+```
+
 ## incidente-fila.log
 
 {{quiz:c4-incident-1}}
@@ -658,6 +876,58 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```notes
 10 = "A blip: during second 3 nothing is served."
 13 = "An answer for a request older than this second is wasted: the caller left."
+```
+
+```go name=metastable.go
+package main
+
+import "fmt"
+
+type request struct{ sent, attempt int }
+
+func run(maxRetries int) {
+	var waiting []request
+	fmt.Printf("retries %d:", maxRetries)
+	for second := 1; second <= 12; second++ {
+		for range 80 {
+			waiting = append(waiting, request{sent: second})
+		}
+		capacity := 100
+		if second == 3 {
+			capacity = 0 // a blip
+		}
+		n := min(capacity, len(waiting))
+		served := waiting[:n]
+		waiting = waiting[n:]
+		useful := 0
+		for _, r := range served {
+			switch {
+			case r.sent == second:
+				useful++
+			case r.attempt < maxRetries: // gave up, tries again
+				waiting = append(waiting,
+					request{second, r.attempt + 1})
+			}
+		}
+		fmt.Printf(" %d", useful)
+	}
+	fmt.Println()
+}
+
+func main() {
+	run(5)
+	run(0)
+}
+```
+
+```output
+retries 5: 80 80 0 20 0 0 0 0 0 0 0 0
+retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+16 = "A blip: during second 3 nothing is served."
+24 = "An answer for a request older than this second is wasted: the caller left (in Go, its `context.WithTimeout` expired)."
 ```
 
 # Going deeper: what the interviewer digs into

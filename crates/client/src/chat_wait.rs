@@ -81,6 +81,7 @@ pub fn wait_key(missing: Missing, day: Day) -> &'static str {
 }
 
 /// What a new account reads in place of the field at `now` (unix seconds).
+/// Past the wait by this clock, but not yet by the server's: "in a moment".
 /// `clock` tells what the player's clock shows at an instant.
 // Book ch. 13 (closures as arguments): `impl Fn` takes the browser's clock in
 // the game and a made-up one in the tests.
@@ -92,6 +93,9 @@ pub fn wait_text(
 ) -> String {
     let opens_at = match missing {
         Missing::Lesson => return t(lang, wait_key(missing, Day::Today)),
+        Missing::Time { opens_at } if opens_at < now => {
+            return t(lang, "chat-new-account-soon");
+        }
         Missing::Time { opens_at } | Missing::Both { opens_at } => opens_at,
     };
     // Rounded up to the minute, so the chat is open when the clock shows it.
@@ -118,7 +122,7 @@ pub fn wait_text(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     const MIN: u64 = 60;
@@ -126,7 +130,7 @@ mod tests {
     const DAY: u64 = 24 * HOUR;
 
     /// A clock whose instant 0 is midnight, as `start` begins.
-    fn clock_from(start: Date) -> impl Fn(u64) -> LocalTime {
+    pub fn clock_from(start: Date) -> impl Fn(u64) -> LocalTime {
         move |at| {
             let date = (0..at / DAY).fold(start, |date, _| next_day(date));
             LocalTime {
@@ -167,6 +171,27 @@ mod tests {
         assert_eq!(
             text(Lang::En, tomorrow, now),
             "You can write here tomorrow at 9:15."
+        );
+    }
+
+    /// The clock passed the end of the wait and the server has not opened
+    /// the chat yet: no hour that is already gone.
+    #[test]
+    fn a_wait_already_over_says_in_a_moment() {
+        let missing = Missing::Time { opens_at: 100 };
+        for now in [101, 100 + DAY] {
+            assert_eq!(
+                text(Lang::Pt, missing, now),
+                "Você poderá escrever aqui daqui a pouco."
+            );
+            assert_eq!(
+                text(Lang::En, missing, now),
+                "You can write here in a moment."
+            );
+        }
+        assert_eq!(
+            text(Lang::En, missing, 100),
+            "You can write here today at 0:02."
         );
     }
 

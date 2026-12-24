@@ -1,0 +1,124 @@
+id = "c-structs-enums-and-macros"
+order = 4
+techniques = ["c-designated-initializers", "c-switch-on-enum-without-default", "c-static-inline-over-macros"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#6f4a32"
+hair = "#c9c9c9"
+shirt = "#c2802f"
+pants = "#38352f"
+hat = "#4f6d8a"
+beard = true
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["c-functions-and-linkage"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sala.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_tempo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-functions-and-linkage"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "porta.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "caso_faltando.c"
+role = "example"
+lang = "c"
+command = "clang -std=c23 -Wall -Wextra -o app caso_faltando.c"
+
+[[chapters.files]]
+name = "evento.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_status.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-functions-and-linkage"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dobro.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "dados.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_ladrilhos.c"
+role = "trap"
+lang = "c"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_dano.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-functions-and-linkage"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "formato.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-functions-and-linkage"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cores.c"
+role = "example"
+lang = "c"

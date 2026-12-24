@@ -366,6 +366,7 @@ No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) det
 
 ```panel
 kind = "list"
+track = "java"
 title = "Comandos (Java)"
 items = [
   "`-XX:NativeMemoryTracking=summary`",

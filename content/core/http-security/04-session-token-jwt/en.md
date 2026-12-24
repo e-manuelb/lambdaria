@@ -172,6 +172,112 @@ GET    A  200 ana
 55 = "Nothing to delete: ch. 3 solves that."
 ```
 
+```python name=session_instances.py
+from dataclasses import dataclass, field
+from hashlib import sha256
+
+
+@dataclass
+class Inst:
+    name: str
+    mem: dict[str, str] = field(default_factory=dict)
+
+
+# in memory: only the login's replica knows it
+class InMemory:
+    def login(self, i: Inst, u: str) -> str:
+        i.mem["session=s1"] = u
+        return "session=s1"
+
+    def who_is(self, i: Inst, c: str) -> str | None:
+        return i.mem.get(c)
+
+    def logout(self, i: Inst, c: str) -> None:
+        i.mem.pop(c, None)
+
+
+# one store for all replicas, like Redis
+class Shared:
+    def __init__(self) -> None:
+        self.redis: dict[str, str] = {}
+
+    def login(self, i: Inst, u: str) -> str:
+        self.redis["session=r1"] = u
+        return "session=r1"
+
+    def who_is(self, i: Inst, c: str) -> str | None:
+        return self.redis.get(c)
+
+    def logout(self, i: Inst, c: str) -> None:
+        self.redis.pop(c, None)
+
+
+# token: nobody stores anything, all have the key
+class SignedToken:
+    def seal(self, u: str) -> str:
+        data = (u + "key").encode()
+        return sha256(data).hexdigest()[:8]
+
+    def login(self, i: Inst, u: str) -> str:
+        return f"{u}.{self.seal(u)}"
+
+    def who_is(self, i: Inst, c: str) -> str | None:
+        u, _, s = c.partition(".")
+        return u if s == self.seal(u) else None
+
+    def logout(self, i: Inst, c: str) -> None:
+        pass
+
+
+def run(title: str, s) -> None:
+    pool = {n: Inst(n) for n in "ABC"}
+    order = "ABCBA"  # the load balancer
+    print("==", title)
+    c = s.login(pool["A"], "ana")
+    print("login  A ", c)
+    for k in range(1, 5):
+        i = pool[order[k]]
+        if k == 3:
+            s.logout(i, c)
+            print("logout", i.name)
+            continue
+        u = s.who_is(i, c)
+        r = f"200 {u}" if u else "401"
+        print("GET   ", i.name, "", r)
+
+
+run("memory", InMemory())
+run("Redis", Shared())
+run("token", SignedToken())
+```
+
+```output
+== memory
+login  A  session=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  session=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.1fda8e3e
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+14 = "A dict in this process is the usual start: it lives in the replica's memory. Restart the replica and the session vanishes with it."
+44 = "A truncated SHA-256 in place of a signature just to fit; ch. 2 signs for real. hash() of a str would change with each process."
+54 = "Nothing to delete: ch. 3 solves that."
+```
+
 ```go name=session_instances.go
 package main
 
@@ -511,6 +617,55 @@ became admin: false
 51 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
 ```
 
+```python name=jwt_hs256.py
+import hashlib
+import hmac
+from base64 import urlsafe_b64encode
+
+KEY = b"example-secret-with-32-bytes-ok!"  # 256 bits
+
+
+def b64(data: bytes) -> str:
+    return urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def sign(data: str) -> str:
+    mac = hmac.new(KEY, data.encode(),
+                   hashlib.sha256)
+    return b64(mac.digest())
+
+
+def verify(jwt: str) -> bool:
+    data, _, signature = jwt.rpartition(".")
+    expected = sign(data)
+    return hmac.compare_digest(expected, signature)
+
+
+h = b64(b'{"alg":"HS256"}')
+p = b64(b'{"sub":"ana","role":"customer"}')
+jwt = f"{h}.{p}.{sign(f'{h}.{p}')}"
+for part in jwt.split("."):
+    print(part)
+print("original:", verify(jwt))
+
+admin = b64(b'{"sub":"ana","role":"admin"}')
+print("became admin:", verify(jwt.replace(p, admin)))
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJyb2xlIjoiY3VzdG9tZXIifQ
+WcJA6ukJkpf1UfLujSktCVdP-KLzIXw4l3k4VLUw4xA
+original: True
+became admin: False
+```
+
+```notes
+20 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
+21 = "Compares in constant time: it doesn't leak how many bytes matched."
+31 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
+```
+
 ```go name=jwt.go
 package main
 
@@ -739,6 +894,65 @@ denied: session revoked
 ```notes
 20 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
 40 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
+```
+
+```python name=refresh_rotation.py
+import secrets
+from dataclasses import dataclass
+from hashlib import sha256
+
+
+@dataclass
+class Reg:
+    family: str
+    used: bool = False
+
+
+bank: dict[str, Reg] = {}
+revoked: set[str] = set()
+
+
+def hash_of(s: str) -> str:
+    return sha256(s.encode()).hexdigest()
+
+
+def issue(fam: str) -> str:
+    refresh = secrets.token_hex(32)  # 256 bits
+    bank[hash_of(refresh)] = Reg(fam)
+    return refresh
+
+
+def renew(refresh: str) -> str | None:
+    r = bank[hash_of(refresh)]
+    if r.family in revoked:
+        print("denied: session revoked")
+        return None
+    if r.used:
+        revoked.add(r.family)
+        print("reuse: family revoked")
+        return None
+    r.used = True
+    print("renewed: new refresh")
+    return issue(r.family)
+
+
+r1 = issue("family-1")
+print("login: issues r1")
+r2 = renew(r1)  # the user
+renew(r1)  # attacker, with the copy
+renew(r2)  # the user, again
+```
+
+```output
+login: issues r1
+renewed: new refresh
+reuse: family revoked
+denied: session revoked
+```
+
+```notes
+22 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
+35 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
 ```
 
 ```go name=refresh_rotation.go

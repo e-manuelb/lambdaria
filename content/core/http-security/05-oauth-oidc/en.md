@@ -119,6 +119,53 @@ replay:     400 code already used
 36 = "The code arrived through the redirect; the verifier never went through there."
 ```
 
+```python name=pkce.py
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+
+
+def s256(verifier: str) -> str:
+    h = sha256(verifier.encode("ascii")).digest()
+    return urlsafe_b64encode(h).decode().rstrip("=")
+
+
+# the server keeps each code's challenge
+codes: dict[str, str] = {}
+
+
+def exchange(code: str, ver: str | None) -> str:
+    ch = codes.pop(code, None)  # single use
+    if ch is None:
+        return "400 code already used"
+    if ver is None or s256(ver) != ch:
+        return "400 invalid_grant"
+    return "200 tokens"
+
+
+# verifier from RFC 7636, appendix B
+v = ("dBjftJeZ4CVP-mB92K27uhbUJU1p1r"
+     "_wW1gFWFOEjXk")
+ch = s256(v)
+print("challenge:", ch)
+codes["c1"] = ch
+print("attacker:  ", exchange("c1", None))
+codes["c2"] = ch
+print("legitimate:", exchange("c2", v))
+print("replay:    ", exchange("c2", v))
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+attacker:   400 invalid_grant
+legitimate: 200 tokens
+replay:     400 code already used
+```
+
+```notes
+15 = "Single use: the code vanishes on the 1st exchange, right or wrong."
+28 = "The code arrived through the redirect; the verifier never went through there."
+```
+
 ```go name=pkce.go
 package main
 

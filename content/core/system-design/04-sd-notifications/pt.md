@@ -407,6 +407,7 @@ email-D esgota: DLT em t=15
 
 ```panel
 kind = "text"
+track = "java"
 title = "No Spring Kafka"
 lines = [
   "`@RetryableTopic(attempts = \"5\", backoff = @Backoff(delay = 1000, multiplier = 2, maxDelay = 60000, random = true))`",

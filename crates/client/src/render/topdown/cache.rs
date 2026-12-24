@@ -23,14 +23,14 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
 use super::art::Pixels;
 use super::floors;
-use super::minimap::TopMinimap;
+use super::minimap::{StillKey, still};
 use super::palette::Tint;
 use super::scene::{self, Anim, Stage};
 use super::sprite::{self, SpriteKey};
 use crate::render::cache::{Capped, Freshness, SPRITE_CAP, offscreen};
 use crate::render::life::top::{Fade, TopLife};
 use crate::render::order::DepthKey;
-use crate::render::palette::CHARACTERS;
+use crate::render::palette::{CHARACTERS, Palette};
 use crate::render::rect::Rect;
 use lambdaria_shared::map::Map;
 
@@ -147,9 +147,9 @@ pub struct TopDownState {
     pub life: Option<(&'static str, TopLife)>,
     /// A sprite-sized canvas to darken a character at night.
     pub scratch: Option<(HtmlCanvasElement, CanvasRenderingContext2d)>,
-    /// The minimap's still picture, for one map, panel size, hour and
-    /// biome.
-    pub mini: Option<MiniArt>,
+    /// The minimap's still picture, for one map, hour and biome: a new one
+    /// takes its place.
+    pub mini: MiniStill,
     /// The character pictures drawn so far.
     pub sprites: Sprites,
 }
@@ -179,11 +179,36 @@ impl Sprites {
     }
 }
 
-/// The top-down minimap's still picture.
-pub struct MiniArt {
-    pub key: (&'static str, bool, bool, Option<Tint>),
-    pub layout: TopMinimap,
-    pub canvas: HtmlCanvasElement,
+/// The minimap's still picture as a canvas: only the last one, so it takes
+/// the same memory after an evening of sailing.
+// Book ch. 10 (generics): `T` is what is kept of the picture. The game keeps
+// a canvas, which is why it is the default, and the tests keep the pixels.
+pub struct MiniStill<T = HtmlCanvasElement> {
+    kept: Capped<StillKey, T>,
+}
+
+impl<T> Default for MiniStill<T> {
+    fn default() -> MiniStill<T> {
+        MiniStill {
+            kept: Capped::new(1),
+        }
+    }
+}
+
+impl<T> MiniStill<T> {
+    /// The picture for `key`, whose map is `map`: drawn, and turned by `keep`
+    /// into what is kept, only on the first request.
+    pub fn get(
+        &mut self,
+        key: StillKey,
+        map: &Map,
+        pal: &Palette,
+        keep: impl FnOnce(Pixels) -> Option<T>,
+    ) -> Option<&T> {
+        let (_, night, biome) = key;
+        self.kept
+            .get_or_make(key, || keep(still::picture(map, pal, night, biome)))
+    }
 }
 
 impl TopDownState {

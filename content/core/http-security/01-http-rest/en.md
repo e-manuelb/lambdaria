@@ -132,6 +132,70 @@ POST /charges
 20 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
+```python name=repeat.py
+charges: dict[int, str] = {}
+next_id = 43
+
+
+def server(method: str, ident: int,
+           body: str) -> tuple[int, str]:
+    global next_id
+    if method == "PUT":
+        charges[ident] = body
+        return 200, body
+    if method == "DELETE":
+        if charges.pop(ident, None) is not None:
+            return 204, "no body"
+        return 404, "does not exist"
+    created = next_id  # POST
+    next_id += 1
+    charges[created] = body
+    return 201, f"/charges/{created}"
+
+
+# the first 2 responses get lost on the network
+def with_retry(method: str, ident: int,
+               body: str) -> None:
+    path = "/charges"
+    if ident:
+        path += f"/{ident}"
+    print(method, path)
+    for t in range(1, 4):
+        status, resp = server(method, ident, body)
+        fate = "(lost)" if t < 3 else "(received)"
+        print(f"  {t}: {status} {resp} {fate}")
+    print("  state:", charges)
+
+
+charges[42] = "R$ 100.00 PENDING"
+with_retry("PUT", 42, "R$ 100.00 PAID")
+with_retry("DELETE", 42, "")
+with_retry("POST", 0, "R$ 250.00")
+```
+
+```output
+PUT /charges/42
+  1: 200 R$ 100.00 PAID (lost)
+  2: 200 R$ 100.00 PAID (lost)
+  3: 200 R$ 100.00 PAID (received)
+  state: {42: 'R$ 100.00 PAID'}
+DELETE /charges/42
+  1: 204 no body (lost)
+  2: 404 does not exist (lost)
+  3: 404 does not exist (received)
+  state: {}
+POST /charges
+  1: 201 /charges/43 (lost)
+  2: 201 /charges/44 (lost)
+  3: 201 /charges/45 (received)
+  state: {43: 'R$ 250.00', 44: 'R$ 250.00', 45: 'R$ 250.00'}
+```
+
+```notes
+14 = "The response changed, the effect didn't: treat that 404 as success."
+15 = "Each POST is born with a new id: 3 attempts, 3 charges."
+```
+
 ```go name=repeat.go
 package main
 
@@ -319,6 +383,7 @@ steps = [
 
 ```panel
 kind = "text"
+track = "java"
 title = "Where it lives in Spring"
 lines = [
   "`@PostMapping`",
@@ -377,6 +442,45 @@ POST /charges
 
 ```notes
 6 = "Here it's a map. In production it's a table with a unique key; the map only protects one JVM (Java Virtual Machine), as the Extra shows."
+```
+
+```python name=repeat_with_key.py
+charges: dict[int, str] = {}
+responses_by_key: dict[str, str] = {}
+next_id = 43
+
+
+def post(key: str, body: str) -> str:
+    global next_id
+    if stored := responses_by_key.get(key):
+        return stored
+    ident = next_id
+    next_id += 1
+    charges[ident] = body
+    r = f"201 Location: /charges/{ident}"
+    responses_by_key[key] = r
+    return r
+
+
+key = "7f3c9a10-order-981"
+print("POST /charges")
+print("  Idempotency-Key:", key)
+for t in range(1, 4):
+    print(f"  {t}: {post(key, 'R$ 250.00')}")
+print("  state:", charges)
+```
+
+```output
+POST /charges
+  Idempotency-Key: 7f3c9a10-order-981
+  1: 201 Location: /charges/43
+  2: 201 Location: /charges/43
+  3: 201 Location: /charges/43
+  state: {43: 'R$ 250.00'}
+```
+
+```notes
+2 = "A dict with no lock: one request at a time. In production, a table with a unique key; a dict covers one process only, as the Extra shows."
 ```
 
 ```go name=repeat_with_key.go
@@ -669,6 +773,66 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 ```notes
 16 = "The latch forces both to check before either inserts: the race happens on every run."
 28 = "putIfAbsent is the UNIQUE of a single JVM. In the database, it's the INSERT that fails."
+```
+
+```python name=reservation.py
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+keys: dict[str, list[str]] = {}
+charges: list[str] = []
+checked = threading.Barrier(2)
+seen = threading.Event()
+
+
+# check and then insert: two steps
+def naive(key: str) -> str:
+    exists = key in keys
+    checked.wait()  # both have checked
+    if exists:
+        return "stored"
+    charges.append("R$ 250.00")
+    keys[key] = ["COMPLETED"]
+    return "201"
+
+
+# reserve before charging: a single step
+def with_reservation(key: str) -> str:
+    checked.wait()  # they arrive together
+    mine = ["IN_PROGRESS"]
+    current = keys.setdefault(key, mine)
+    if current is not mine:
+        seen.set()
+        return f"409 {current[0]}"
+    seen.wait()  # the other arrives midway
+    charges.append("R$ 250.00")
+    mine[0] = "COMPLETED"
+    return "201"
+
+
+def run(name, route) -> None:
+    keys.clear()
+    charges.clear()
+    seen.clear()
+    k = "order-981"
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        r = sorted(ex.map(route, [k, k]))
+    print(f"{name}: {len(charges)} charge(s)",
+          f"[{', '.join(r)}]")
+
+
+run("naive", naive)
+run("reservation", with_reservation)
+```
+
+```output
+naive: 2 charge(s) [201, 201]
+reservation: 1 charge(s) [201, 409 IN_PROGRESS]
+```
+
+```notes
+13 = "The barrier makes both check before either inserts: the race happens on every run."
+25 = "setdefault on a str key is the UNIQUE of a single process. In the database, it's the INSERT that fails."
 ```
 
 ```go name=reservation.go

@@ -31,6 +31,11 @@ track = "go"
 name = "injecao.go"
 command = "go run injecao.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "injecao.ts"
+command = "node injecao.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -62,6 +67,11 @@ track = "go"
 name = "dono_no_where.go"
 command = "go run dono_no_where.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dono-no-where.ts"
+command = "node dono-no-where.ts"
+
 [[chapters.files]]
 name = "incidente-extrato.log"
 role = "incident"
@@ -86,6 +96,11 @@ command = "java Webhook.java"
 track = "go"
 name = "webhook.go"
 command = "go run webhook.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "webhook.ts"
+command = "node webhook.ts"
 
 [[chapters.files]]
 name = "incidente-webhook.log"

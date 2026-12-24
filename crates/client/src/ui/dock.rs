@@ -32,6 +32,7 @@ use crate::render::worldmap::MapView;
 use crate::study::Study;
 use crate::ui::catalog::{LOCK_ICON, Load, load_message};
 use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::sanction::guest_text;
 use crate::visited::Visited;
 
 mod map;
@@ -339,7 +340,7 @@ pub fn refusal_text(lang: Lang, outline: Option<&Outline>, reason: &SailRefusal)
         SailRefusal::Locked(Missing::IslandLocked(before)) => island_name(&|i| &i.island == before)
             .map_or_else(|| t(lang, "dock-refused-locked"), beat),
         SailRefusal::Locked(_) => t(lang, "dock-refused-locked"),
-        SailRefusal::SignInToPlay => t(lang, "dock-guest-locked"),
+        SailRefusal::SignInToPlay => guest_text(lang, "dock-guest-locked"),
         SailRefusal::NoMap => t(lang, "dock-refused-no-map"),
         SailRefusal::UnknownIsland => t(lang, "dock-refused-unknown"),
         SailRefusal::NotAtDock => t(lang, "dock-refused-not-at-dock"),
@@ -890,10 +891,10 @@ fn island_row(
                     {num}
                     <span class="dk-it">
                         <b>{name}</b>
-                        <i><Icon paths=LOCK_ICON />{t(lang, "dock-guest-locked")}</i>
+                        <i><Icon paths=LOCK_ICON />{guest_text(lang, "dock-guest-locked")}</i>
                     </span>
                     <button class="btn primary small" type="button" on:click=move |_| sign_in.run(())>
-                        {t(lang, "chat-guest-sign-in")}
+                        {guest_text(lang, "chat-guest-sign-in")}
                     </button>
                 </div>
             }

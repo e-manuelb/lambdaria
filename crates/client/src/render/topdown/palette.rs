@@ -10,7 +10,6 @@ use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::map::{ARENA_GENERIC, ISLAND_GENERIC, ObjectKind};
 
 use crate::render::color::Rgba;
-use crate::render::palette::minimap_object;
 
 const fn c(rgb: u32) -> Rgba {
     Rgba::hex(rgb)
@@ -271,6 +270,76 @@ pub const NIGHT_ROOM: Rgba = c(0xb0a8b8);
 /// The warm glow added around each light at night.
 pub const GLOW: Rgba = c(0xffb050);
 
+/// The minimap's own drawing (`minimap/still.rs`): the M4.6 reference's
+/// colours (`minimapa.js`), and for the kinds it does not show, colours of
+/// the same family.
+pub mod mini {
+    use super::{Rgba, c};
+
+    // Marks on the floors.
+    pub const COBBLE_D: Rgba = c(0xc2b9a8);
+    pub const SLAB_D: Rgba = c(0x6e6680);
+    pub const TUFT: Rgba = c(0x5a9a44);
+    pub const WAVE: Rgba = c(0x86c2e4);
+    pub const FOAM: Rgba = c(0xe9f4fa);
+    pub const PLANK_LINE: Rgba = c(0x7c5636);
+    pub const FURROW: Rgba = c(0x744a2e);
+
+    // Buildings.
+    pub const OUTLINE: Rgba = c(0x2a211c);
+    pub const FRONT: Rgba = c(0xf1e6cf);
+    pub const GLASS: Rgba = c(0x5f9fc4);
+    pub const DOOR: Rgba = c(0x7a4526);
+    /// A lit window or lamp, never darkened by the night.
+    pub const LIGHT: Rgba = c(0xffd35a);
+
+    // Leaves and flowers.
+    pub const TRUNK: Rgba = c(0x6f4a2a);
+    pub const PINE: Rgba = c(0x2f6b34);
+    pub const LEAF: Rgba = c(0x3f7d3a);
+    pub const LEAF_L: Rgba = c(0x57984a);
+    pub const PETAL: Rgba = c(0xe86a92);
+    pub const POLLEN: Rgba = c(0xf5d04a);
+    pub const COFFEE: Rgba = c(0x3a6a2a);
+    pub const CHERRY: Rgba = c(0xc8483a);
+
+    // Wood, cloth, metal and stone.
+    pub const WOOD: Rgba = c(0x8a5426);
+    pub const WOOD_D: Rgba = c(0x4d2e18);
+    pub const BOARD: Rgba = c(0x7a5235);
+    pub const PAPER: Rgba = c(0xe9d9ae);
+    pub const CASK: Rgba = c(0x8a5a34);
+    pub const SHELF: Rgba = c(0x4a2f1e);
+    pub const FENCE: Rgba = c(0xefe6d2);
+    pub const JUTE: Rgba = c(0xc9a878);
+    pub const JUTE_D: Rgba = c(0x9a7a4e);
+    pub const BEANS: Rgba = c(0x7a4a2c);
+    pub const BEANS_L: Rgba = c(0x96623e);
+    pub const CUSHION: Rgba = c(0xd9645a);
+    pub const SOFA: Rgba = c(0x6f9fd6);
+    pub const SOFA_D: Rgba = c(0x4a78ac);
+    pub const RUG: Rgba = c(0xb0434f);
+    pub const RUG_D: Rgba = c(0x86303c);
+    pub const CHALKBOARD: Rgba = c(0x2f5a48);
+    pub const IRON: Rgba = c(0x3a3040);
+    pub const METAL: Rgba = c(0x5a5068);
+    pub const SHADE: Rgba = c(0xf6dfa8);
+    pub const STONE_D: Rgba = c(0x8d857a);
+    pub const STONE_L: Rgba = c(0xd8d2c6);
+
+    // The dock's boat.
+    pub const HULL: Rgba = c(0xe8e0d0);
+    pub const SAIL: Rgba = c(0xf4efe4);
+
+    // The arena.
+    pub const DAIS: Rgba = c(0xb8b0c4);
+    pub const DAIS_L: Rgba = c(0xd8d2e2);
+    pub const DAIS_D: Rgba = c(0x8f869e);
+    pub const RING: Rgba = c(0xe8c25a);
+    pub const FLAME: Rgba = c(0xf08a3c);
+    pub const LIGHT_CORE: Rgba = c(0xffe08a);
+}
+
 /// The colours of one track's generic island (M4 Task 17, `TINT` of the
 /// `m4-world-islands` reference): its four grass tones, the roof of its
 /// `variant=biome` buildings, its banners and its accent (the gold of the
@@ -402,7 +471,7 @@ impl Tint {
     }
 }
 
-/// The roof colour of each building look, also its colour on the minimap.
+/// The roof colour of each building look, on the scene and on the minimap.
 pub fn roof(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
     // The island variants (M4) come first: a more general arm below would
     // otherwise match them.
@@ -422,13 +491,6 @@ pub fn roof(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
         _ => return None,
     };
     Some(found)
-}
-
-/// An object's flat colour on the top-down minimap: the roof for a
-/// building, the shared minimap colour (`palette::minimap_object`) for the
-/// rest, and `None` for what lies flat on a wall or the floor.
-pub fn minimap_color(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
-    roof(kind, variant).or_else(|| minimap_object(kind))
 }
 
 #[cfg(test)]

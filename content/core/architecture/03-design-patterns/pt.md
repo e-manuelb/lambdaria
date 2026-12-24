@@ -341,6 +341,7 @@ Cartao imposto 500 dias 30
 
 ```panel
 kind = "list"
+track = "java"
 title = "Experimente"
 items = [
   "Apague `case Cartao c -> 30;` e rode: `Impostos.java:21: error: the switch expression does not cover all possible input values`.",
@@ -508,6 +509,7 @@ O presente ganha caixa, papel e laço: cada camada acrescenta, e a ordem importa
 
 ```panel
 kind = "table"
+track = "java"
 title = "Onde o Spring e o Java já usam"
 header = ["Padrão", "Onde"]
 rows = [
