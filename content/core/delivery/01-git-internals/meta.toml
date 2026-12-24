@@ -37,6 +37,11 @@ track = "go"
 name = "objetos_do_git.go"
 command = "go run objetos_do_git.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "objetos-do-git.ts"
+command = "node objetos-do-git.ts"
+
 [[chapters]]
 index = 2
 
@@ -118,6 +123,11 @@ command = "python3 tres_vias.py"
 track = "go"
 name = "tres_vias.go"
 command = "go run tres_vias.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tres-vias.ts"
+command = "node tres-vias.ts"
 
 [[chapters.files]]
 name = "incidente-squash.log"
