@@ -47,7 +47,7 @@ use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
 use crate::ui::build::{Build, Start as BuildStart};
 use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
-use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
+use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
@@ -68,8 +68,8 @@ use crate::ui::review::Review;
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{
-    Anchor, Insets, NoticeRoom, Pop, Screen, notice_plan, px_length, query_param, query_without,
-    screen_for,
+    Anchor, Insets, NoticeRoom, Pop, Screen, card_alone, notice_plan, px_length, query_param,
+    query_without, screen_for,
 };
 use crate::visited;
 
@@ -2329,7 +2329,26 @@ pub fn App() -> impl IntoView {
     };
     let (wave_off, on_wave) = card_wave(hud, gesture_now);
     let size = RwSignal::new(window_size());
-    let on_resize = window_event_listener(leptos::ev::resize, move |_| size.set(window_size()));
+    // The card has a low window for itself, over the chat.
+    let covered = Memo::new(move |_| pop.with(|p| card_alone(p.as_ref(), size.get().1)));
+    Effect::new(move |_| {
+        let covered = covered.get();
+        chat_log.update(|log| log.set_covered(covered));
+    });
+    // The chat asked for wins over the card that hides it.
+    let on_ask_chat = Callback::new(move |()| {
+        if covered.get_untracked() {
+            pop.set(None);
+        }
+    });
+    let on_resize = window_event_listener(leptos::ev::resize, move |_| {
+        size.set(window_size());
+        // The keyboard of a phone may be what made the window low: the
+        // field being written in stays, and the card beside it goes.
+        if has_focus() {
+            on_ask_chat.run(());
+        }
+    });
     on_cleanup(move || on_resize.remove());
     // Where the card lies, once drawn: the notices keep out of it.
     let card_box = RwSignal::new(None::<Anchor>);
@@ -2774,7 +2793,7 @@ pub fn App() -> impl IntoView {
         .into_any(),
         Screen::Plaza => view! {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
-                layout=layout on_menu=on_menu selected=selected
+                on_ask=on_ask_chat layout=layout on_menu=on_menu selected=selected
                 on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken
                 master_near=master_near />
         }
@@ -2787,7 +2806,8 @@ pub fn App() -> impl IntoView {
     // open (on a desktop, the notices move right of the panel); `crossing`
     // at sea and `landing` just after, when a band names the place; `aside`
     // while the notices step aside for the open card; `carded` with a
-    // player's card open (on a phone, what it would half cover hides).
+    // player's card open (on a phone, what it would half cover hides);
+    // `card-alone` when that is on a low window (`ui::card_alone`).
     let plan = Memo::new(move |_| {
         let l = layout.get();
         let room = NoticeRoom {
@@ -2812,6 +2832,7 @@ pub fn App() -> impl IntoView {
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
             (pop.with(|p| matches!(p, Some(Pop::Card(_)))), "carded"),
+            (covered.get(), "card-alone"),
         ];
         // Book ch. 13 (iterators): keep the classes that apply, then join
         // their names.

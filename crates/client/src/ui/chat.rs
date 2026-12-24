@@ -206,6 +206,16 @@ pub struct SheetLayout {
     pub typing: bool,
 }
 
+/// The chat field's `id`.
+const FIELD_ID: &str = "chat-in";
+
+/// Whether the player is writing in the chat: its field has the focus.
+pub fn has_focus() -> bool {
+    document()
+        .active_element()
+        .is_some_and(|el| el.id() == FIELD_ID)
+}
+
 /// The chat panel and its collapsed button.
 #[component]
 pub fn ChatPanel(
@@ -217,6 +227,8 @@ pub fn ChatPanel(
     /// Your own typing dots: `true` when a `ChatTyping` went out, `false`
     /// when you cleared the field.
     on_typing: Callback<bool>,
+    /// The player asked for the chat: what would hide it goes away.
+    on_ask: Callback<()>,
     layout: RwSignal<SheetLayout>,
     /// A line's "⋯" was pressed: open its menu (M2 Task 17).
     on_menu: Callback<MenuLine>,
@@ -307,6 +319,11 @@ pub fn ChatPanel(
 
     let is_open = move || log.with(ChatLog::is_open);
     let set_open = move |open: bool| log.update(|l| l.set_open(open));
+    // Every way in: a chat the player asks for is always seen.
+    let ask = move || {
+        on_ask.run(());
+        set_open(true);
+    };
 
     // Enter opens the chat and puts the cursor in the field; Esc leaves
     // the field, back to walking (`input::world_key_intent`).
@@ -327,7 +344,7 @@ pub fn ChatPanel(
                     return;
                 }
                 e.prevent_default();
-                set_open(true);
+                ask();
                 focus_field();
             }
             KeyIntent::LeaveField => {
@@ -524,7 +541,7 @@ pub fn ChatPanel(
                         on:submit=submit>
                         <div class="ui-input" on:mousedown=to_field>
                             <input
-                                id="chat-in"
+                                id=FIELD_ID
                                 node_ref=input
                                 // The browser counts UTF-16 units, the server counts chars; a
                                 // char is at most 2 units, so every accepted message fits.
@@ -584,14 +601,15 @@ pub fn ChatPanel(
                 </div>
             </Panel>
         </section>
-        <div class="chat-btn" hidden=is_open>
+        // There too while a card hides the open panel, with what is unread.
+        <div class="chat-btn" hidden=move || log.with(ChatLog::is_seen)>
             <Button label=tr("chat-button") icon=Icon::Chat shortcut="Enter"
                 name=Signal::derive(move || Some(match unread.get() {
                     0 => t(lang.get(), "chat-open"),
                     n => t_with(lang.get(), "chat-open-unread", &[("count", i64::from(n))]),
                 }))
                 on_press=Callback::new(move |()| {
-                    set_open(true);
+                    ask();
                     if wide.get_untracked() {
                         focus_field();
                     }

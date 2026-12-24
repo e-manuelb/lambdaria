@@ -233,7 +233,7 @@ pub fn notice_spot(card: Anchor, room: NoticeRoom) -> Option<NoticeSpot> {
     // Where a notice may go instead: never over a strip of the phone's.
     let (edge, right) = (safe.left + POP_MARGIN, end - safe.right);
     let left = start.max(edge);
-    let low = safe.bottom + if vh < 480.0 { 72.0 } else { 80.0 };
+    let low = safe.bottom + if notices::is_low(vh) { 72.0 } else { 80.0 };
     // Over a phone's chat sheet, when that leaves the notice its height.
     let bottom = if room.sheet > 0.0 && vh - room.sheet - POP_GAP >= NOTICE_H {
         room.sheet + POP_GAP
@@ -335,6 +335,14 @@ pub fn notice_plan(pop: Option<&Pop>, card_box: Option<Anchor>, room: NoticeRoom
             max: notices::max_notices(room.view.0, room.view.1),
         },
     }
+}
+
+/// Whether a player's card has the window, `h` CSS pixels high, for itself:
+/// on a low one there is no room beside it, so the chat and the minimap hide
+/// under it (`main.card-alone` in `styles/hud.css`) and a chat asked for
+/// closes it.
+pub fn card_alone(pop: Option<&Pop>, h: f64) -> bool {
+    matches!(pop, Some(Pop::Card(_))) && notices::is_low(h)
 }
 
 /// The value of `name` in a URL query such as `?a=1&login=failed`, or
@@ -703,8 +711,8 @@ mod tests {
         assert_eq!(px_length("env(safe-area-inset-left)"), 0.0);
     }
 
-    #[test]
-    fn only_a_card_moves_the_notices_and_leaves_room_for_one() {
+    /// A player's card, and a line's menu.
+    fn pops() -> (Pop, Pop) {
         let card = Pop::Card(Picked {
             id: PlayerId(5),
             name: "Enzo".to_string(),
@@ -730,6 +738,22 @@ mod tests {
             },
             anchor: Anchor::default(),
         });
+        (card, menu)
+    }
+
+    #[test]
+    fn a_card_has_only_a_low_window_for_itself() {
+        let (card, menu) = pops();
+        for (h, low) in [(320.0, true), (479.0, true), (480.0, false), (800.0, false)] {
+            assert_eq!(card_alone(Some(&card), h), low, "{h}");
+            assert!(!card_alone(Some(&menu), h), "{h}");
+            assert!(!card_alone(None, h), "{h}");
+        }
+    }
+
+    #[test]
+    fn only_a_card_moves_the_notices_and_leaves_room_for_one() {
+        let (card, menu) = pops();
         let room = alone(1000.0, 800.0);
         let usual = notices::max_notices(1000.0, 800.0);
         assert!(usual > 1);

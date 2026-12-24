@@ -61,8 +61,10 @@ pub struct ChatLog {
     you: Option<PlayerId>,
     room: Option<RoomName>,
     open: bool,
+    /// The open panel is under a player's card (`ui::card_alone`).
+    covered: bool,
     /// The key of the last line read: lines after it, while the panel is
-    /// collapsed, are new. The counter is worked out from the lines, so a
+    /// not seen, are new. The counter is worked out from the lines, so a
     /// later `Hidden` takes that player's lines out of it too.
     read_upto: u64,
     next_key: u64,
@@ -159,7 +161,18 @@ impl ChatLog {
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();
         }
-        if self.open {
+        self.read();
+    }
+
+    /// Whether the player sees the lines: the panel is open, with no card
+    /// over it.
+    pub fn is_seen(&self) -> bool {
+        self.open && !self.covered
+    }
+
+    /// Every line so far is read, when the player sees them.
+    fn read(&mut self) {
+        if self.is_seen() {
             self.read_upto = self.next_key;
         }
     }
@@ -186,20 +199,24 @@ impl ChatLog {
     /// Opens or collapses the panel; opening reads every new line.
     pub fn set_open(&mut self, open: bool) {
         self.open = open;
-        if open {
-            self.read_upto = self.next_key;
-        }
+        self.read();
+    }
+
+    /// A card hides the panel, or no longer does: then an open one is read.
+    pub fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+        self.read();
     }
 
     pub fn is_open(&self) -> bool {
         self.open
     }
 
-    /// Lines from other players that came while the panel was collapsed.
+    /// Lines from other players that came while the panel was not seen.
     /// Your own lines, "arrived" lines and lines of players you do not
     /// hear are not counted.
     pub fn unread(&self) -> u32 {
-        if self.open {
+        if self.is_seen() {
             return 0;
         }
         let new = self
@@ -742,6 +759,31 @@ mod tests {
         assert_eq!(log.unread(), 0);
         assert_eq!(badge(0), None);
         assert_eq!(badge(12).as_deref(), Some("9+"));
+    }
+
+    /// A card over the open panel, on a low window: what comes meanwhile was
+    /// not read, until the panel is seen again.
+    #[test]
+    fn lines_under_a_card_are_unread() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&said(2, 1, "oi"));
+        log.set_covered(true);
+        assert!(log.is_open() && !log.is_seen());
+        assert_eq!(log.unread(), 0, "read before the card came");
+        log.apply(&said(2, 2, "tudo bem?"));
+        assert_eq!(log.unread(), 1);
+        // Opened while the card is still there: not seen yet.
+        log.set_open(true);
+        assert_eq!(log.unread(), 1);
+        log.set_covered(false);
+        assert_eq!(log.unread(), 0);
+        // Collapsed, the card changes nothing.
+        log.set_open(false);
+        log.apply(&said(2, 3, "bora"));
+        log.set_covered(true);
+        log.set_covered(false);
+        assert_eq!(log.unread(), 1);
     }
 
     #[test]

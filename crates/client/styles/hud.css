@@ -234,13 +234,13 @@ main.landing .place:not(.trouble) {
   }
 }
 /* On its side there is no room beside the card either: it would cut the
-   chat's lines, and leave a strip of the minimap over it. `visibility` and not
-   `display`, which would lose the chat's scroll position. */
-@media (max-height: 479px) {
-  main.carded .mini,
-  main.carded .chat {
-    visibility: hidden;
-  }
+   chat's lines, and leave a strip of the minimap over it. When that is so is
+   decided by `card_alone` in src/ui/mod.rs, as a chat asked for then closes
+   the card. `visibility` and not `display`, which would lose the chat's scroll
+   position. */
+main.card-alone .mini,
+main.card-alone .chat {
+  visibility: hidden;
 }
 /* A phone on its side (`max_notices` in src/ui/notices.rs has the same
    numbers): one notice at a time, lower and with less padding, so the
