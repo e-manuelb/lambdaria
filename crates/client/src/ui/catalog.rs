@@ -20,6 +20,7 @@ use leptos::prelude::*;
 // `Track` above is a language's track; this is the trait with that name,
 // for `.track()` on a signal.
 use leptos::prelude::Track as _;
+use web_sys::{ScrollIntoViewOptions, ScrollLogicalPosition};
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
@@ -424,17 +425,22 @@ pub fn Catalog(
     let l = lang.get_untracked();
     let close = actions.close;
     let window = NodeRef::<Div>::new();
-    // As it opens, and when "Try again" goes away with the error: the focus
-    // stays in the window.
-    Effect::new(move |_| {
+    // As it opens, and when the button that had the focus goes away ("Try
+    // again" with the error, a master's with new progress): the focus stays
+    // in the window. A lost focus lands on the page's body.
+    Effect::new(move |opened: Option<bool>| {
         outline.track();
-        let Some(window) = window.get() else { return };
-        let inside = document()
+        study.track();
+        let Some(window) = window.get() else {
+            return false;
+        };
+        let lost = document()
             .active_element()
-            .is_some_and(|focused| window.contains(Some(&focused)));
-        if !inside {
+            .is_none_or(|focused| focused.tag_name() == "BODY");
+        if lost || opened != Some(true) {
             let _ = window.focus();
         }
+        true
     });
     let body = move || match outline.get() {
         Load::Loading => message(l, close, Mark::Loading, "status", "lessons-loading", None),
@@ -526,7 +532,7 @@ fn Tracks(
 
     // What the player chose: a tab, one of the other tracks, an island.
     let tab = RwSignal::new(open_tabs.first().copied().unwrap_or(CatalogTab::Core));
-    let other = RwSignal::new(others.first().map(|(track, _)| *track));
+    let other = RwSignal::new(first_with_masters(&outline, &others));
     let picked = RwSignal::new(None::<IslandRef>);
     let track = Memo::new(move |_| match tab.get() {
         CatalogTab::Core => Some(Track::Core),
@@ -673,6 +679,20 @@ fn Tracks(
     }
 }
 
+/// The track the last tab opens on: the first of `others` with a master to
+/// talk to, else the first one.
+fn first_with_masters(outline: &Outline, others: &[(Track, String)]) -> Option<Track> {
+    let taught = |track: Track| {
+        let found = outline.tracks.iter().find(|t| t.track == track);
+        found.is_some_and(|t| t.islands.iter().any(|i| !i.masters.is_empty()))
+    };
+    others
+        .iter()
+        .find(|(track, _)| taught(*track))
+        .or(others.first())
+        .map(|(track, _)| *track)
+}
+
 /// Runs `read` on the outline and one of its tracks, or gives the empty
 /// value of its answer when the outline lacks that track.
 fn in_track<T: Default>(
@@ -762,6 +782,23 @@ fn Trail(
             }
         }
     };
+    // The chosen island's row may be below the ones that fit, as when every
+    // island is done and the last one is on the screen. On the next frame,
+    // when the rows show the new choice.
+    let list = NodeRef::<Div>::new();
+    Effect::new(move |_| {
+        shows.track();
+        request_animation_frame(move || {
+            let row = list
+                .get_untracked()
+                .and_then(|list| list.query_selector("[aria-pressed=true]").ok()?);
+            if let Some(row) = row {
+                let nearest = ScrollIntoViewOptions::new();
+                nearest.set_block(ScrollLogicalPosition::Nearest);
+                row.scroll_into_view_with_scroll_into_view_options(&nearest);
+            }
+        });
+    });
     let face = move || {
         let shows = shows.get();
         names.with(|names| {
@@ -819,7 +856,7 @@ fn Trail(
                 <span class="les-said">{t(lang, "catalog-change-island")}</span>
                 <Glyph icon=Icon::Down />
             </button>
-            <div class="les-islands" id="les-islands" role="group"
+            <div class="les-islands" id="les-islands" role="group" node_ref=list
                 aria-label=t(lang, "catalog-islands")>
                 {rows}
             </div>
@@ -917,7 +954,14 @@ fn island_view(
                 .enumerate()
                 .map(|(i, (boss, state))| boss_view(lang, boss, state, Some(i) == ready, actions))
                 .collect_view();
-            view! { {masters}{bosses} }.into_any()
+            // An island of a track still being written.
+            let empty = island.masters.is_empty() && island.bosses.is_empty();
+            let empty = empty.then(|| {
+                view! {
+                    <EmptyState mark=Mark::Icon(Icon::Book)>{t(lang, "catalog-empty")}</EmptyState>
+                }
+            });
+            view! { {masters}{bosses}{empty} }.into_any()
         }
     };
     let intro = (!island.intro.is_empty())
@@ -1474,6 +1518,21 @@ mod tests {
             .collect();
         assert_eq!(now(&outline, &all, &progress), Some(Now::AllDone));
         assert_eq!(now(&outline, &[], &progress), None);
+    }
+
+    #[test]
+    fn the_other_tracks_open_on_one_with_masters() {
+        // Go is still being written: no master to talk to yet.
+        let others = [
+            (Track::Go, "Go".to_string()),
+            (Track::Java, "Java".to_string()),
+        ];
+        assert_eq!(first_with_masters(&outline(), &others), Some(Track::Java));
+        assert_eq!(
+            first_with_masters(&outline(), &others[..1]),
+            Some(Track::Go)
+        );
+        assert_eq!(first_with_masters(&outline(), &[]), None);
     }
 
     #[test]

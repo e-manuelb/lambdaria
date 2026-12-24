@@ -73,8 +73,8 @@ web-sys = { version = "0.3", features = [
   "ResizeObserver",
   "Response",
   "Headers",
-  # The caret's line in the workshop's code field, kept in view
-  # (src/ui/ide/workshop.rs).
+  # The caret's line in the workshop's code field (src/ui/ide/workshop.rs) and
+  # the chosen island in the lessons (src/ui/catalog.rs), kept in view.
   "ScrollIntoViewOptions",
   "ScrollLogicalPosition",
   # The first-login form's submit event (src/ui/first_login.rs).
