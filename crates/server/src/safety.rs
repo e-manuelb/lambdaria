@@ -728,6 +728,8 @@ mod tests {
         let before = tasks();
         for of in 0..100 {
             look_later(&pool, &watchers, Change::Block, 1, of);
+            // The task gets to run, up to the pause before its first look.
+            tokio::task::yield_now().await;
         }
         assert_eq!(tasks() - before, MOST_LOOKING);
         assert_eq!(watchers.looking.available_permits(), 0);
