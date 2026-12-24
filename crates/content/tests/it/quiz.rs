@@ -21,7 +21,7 @@ use lambdaria_content::pair;
 use lambdaria_content::quiz::{
     self, IncidentVariant, QuestionKind, QuestionVariant, QuizMaster, QuizTree, Tag, TrapVariant,
 };
-use lambdaria_content::stats::TagStats;
+use lambdaria_content::stats::{self, TagStats};
 use lambdaria_shared::content::{Lang, Track};
 
 const RTT: &str = "core/networking/01-round-trip-time";
@@ -351,6 +351,21 @@ fn stats_by_tag_totals_equal_questions() {
     let lines = stats.chapter_lines();
     assert_eq!(lines[0], format!("{RTT}#1: java=2 neutral=1"));
     assert_eq!(lines, TagStats::of(&quiz).chapter_lines(), "deterministic");
+}
+
+#[test]
+fn stats_count_duel_ready_questions_per_master() {
+    let trees = good_trees();
+    let content = lesson::load_tree(&trees.content).expect("content loads");
+    // Round trip time: a choice and a "complete" in chapter 1; its "click
+    // the line" and the extra chapter's choice stay out.
+    assert_eq!(
+        stats::duel_ready_rows(&content, &load_quiz(&trees.quiz)),
+        [
+            ("duel_ready_round-trip-time".to_string(), 2),
+            ("duel_ready_packet-loss".to_string(), 2),
+        ]
+    );
 }
 
 #[test]
