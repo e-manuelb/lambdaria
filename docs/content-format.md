@@ -1114,6 +1114,10 @@ is a file there: `project/` and `incidents/` hold folders only, apart from
 hidden entries such as `.DS_Store`. The other incidents are checked even when
 some part of the tree does not load.
 
+A broken symlink in place of a content file (a lesson, a text, a baseline,
+the ledger or the allowlist) is an error that names it, even when the file is
+optional. A symlink to a real file is followed.
+
 The title and the story travel inside a link to GitHub's new-issue page, so
 the whole link has a limit too: 8,000 bytes, checked in each language on its
 own, for a repository with the longest owner and name GitHub allows. The
