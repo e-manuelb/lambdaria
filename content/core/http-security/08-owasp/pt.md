@@ -471,6 +471,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 )
 
 // o resolvedor do próprio Go, igual em todo sistema
@@ -486,10 +487,13 @@ func validar(endereco string) string {
 		return "RECUSADA: sem host"
 	}
 	ips, err := resolver.LookupNetIP(
-		context.Background(), "ip4", host)
+		context.Background(), "ip", host)
 	if err != nil {
 		return "RECUSADA: host não resolve"
 	}
+	slices.SortFunc(ips, func(a, b netip.Addr) int {
+		return a.Unmap().Compare(b.Unmap()) // IPv4 primeiro
+	})
 	for _, ip := range ips {
 		ip = ip.Unmap()
 		if m := interno(ip); m != "" {
@@ -538,8 +542,8 @@ https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede priv
 ```
 
 ```notes
-23 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
-58 = "O resolvedor do Go recusa nome só de dígitos; o getaddrinfo do sistema lê 127.0.0.1. Julgue o mesmo IP que o cliente vai discar."
+24 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
+62 = "O resolvedor do Go recusa nome só de dígitos; o getaddrinfo do sistema lê 127.0.0.1. Este código só valida: um cliente que resolve de novo pode receber outro IP."
 ```
 
 ```panel

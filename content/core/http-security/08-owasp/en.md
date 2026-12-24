@@ -471,6 +471,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 )
 
 // Go's own resolver, the same on every system
@@ -486,10 +487,13 @@ func validate(address string) string {
 		return "REJECTED: no host"
 	}
 	ips, err := resolver.LookupNetIP(
-		context.Background(), "ip4", host)
+		context.Background(), "ip", host)
 	if err != nil {
 		return "REJECTED: host does not resolve"
 	}
+	slices.SortFunc(ips, func(a, b netip.Addr) int {
+		return a.Unmap().Compare(b.Unmap()) // IPv4 first
+	})
 	for _, ip := range ips {
 		ip = ip.Unmap()
 		if m := internal(ip); m != "" {
@@ -538,8 +542,8 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 ```
 
 ```notes
-23 = "It resolves before deciding: the rule applies to the IP, not the text."
-58 = "Go's resolver rejects a digits-only name; the system's getaddrinfo reads 127.0.0.1. Judge the same IP the client will dial."
+24 = "It resolves before deciding: the rule applies to the IP, not the text."
+62 = "Go's resolver rejects a digits-only name; the system's getaddrinfo reads 127.0.0.1. This code only validates: a client that resolves again may get another IP."
 ```
 
 ```panel
