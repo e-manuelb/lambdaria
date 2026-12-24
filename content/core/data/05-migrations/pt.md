@@ -164,6 +164,49 @@ alembic_version: c3a8
 19 = "O Alembic guarda só o id da revisão atual, sem checksum."
 ```
 
+```typescript name=migracoes.ts
+import { crc32 } from "node:zlib";
+
+// pasta: versão -> SQL; a ordem de inserção não importa
+const pasta = new Map<number, string>([
+  [10, "create index ix on t(c);"],
+  [9, "alter table t add c int;"],
+  [1, "create table t(id int);"],
+]);
+// em ordem de versão, como números
+const versoes = () =>
+  [...pasta.keys()].sort((a, b) => a - b);
+
+// histórico no banco: versão -> checksum
+const hist = new Map<number, number>();
+for (const v of versoes()) {
+  hist.set(v, crc32(pasta.get(v)!));
+  console.log(`aplicou V${v}`);
+}
+// alguém "corrige" a V1, que já rodou
+pasta.set(1, "create table t(id bigint);");
+for (const v of versoes()) {
+  if (hist.get(v) !== crc32(pasta.get(v)!))
+    console.log(`RECUSADO: V${v} mudou depois`
+      + " de aplicada");
+}
+console.log("correção: um V11 novo");
+```
+
+```output
+aplicou V1
+aplicou V9
+aplicou V10
+RECUSADO: V1 mudou depois de aplicada
+correção: um V11 novo
+```
+
+```notes
+11 = "Sem comparador, `sort()` dá 1, 10, 9."
+16 = "CRC32: todo byte trocado aparece."
+23 = "Flyway: `Migration checksum mismatch`."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -378,6 +421,89 @@ esperando: 0 de 5
 48 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE que pediu antes."
 53 = "A migration falhou, a API não."
 47 = "Por padrão, um `upgrade head` no PostgreSQL é uma transação só."
+```
+
+```typescript name=fila-de-locks.ts
+const MODOS = ["ACCESS_SHARE", "ROW_EXCLUSIVE",
+  "SHARE_UPDATE_EXCLUSIVE", "SHARE",
+  "ACCESS_EXCLUSIVE"] as const;
+type Modo = typeof MODOS[number];
+
+// com quem cada modo conflita (doc. do Postgres)
+const CONFLITOS: Record<Modo, readonly Modo[]> = {
+  ACCESS_SHARE: ["ACCESS_EXCLUSIVE"],
+  ROW_EXCLUSIVE: ["SHARE", "ACCESS_EXCLUSIVE"],
+  SHARE_UPDATE_EXCLUSIVE: [
+    "SHARE_UPDATE_EXCLUSIVE",
+    "SHARE", "ACCESS_EXCLUSIVE"],
+  SHARE: ["ROW_EXCLUSIVE",
+    "SHARE_UPDATE_EXCLUSIVE", "ACCESS_EXCLUSIVE"],
+  ACCESS_EXCLUSIVE: MODOS,
+};
+
+type Pedido = { quem: string; modo: Modo };
+const tem: Pedido[] = [];
+let fila: Pedido[] = [];
+
+// devolve quem bloqueia, ou null se roda
+function bloqueio(modo: Modo): string | null {
+  const c = CONFLITOS[modo];
+  for (const t of tem)
+    if (c.includes(t.modo)) return t.quem;
+  for (const f of fila)
+    if (c.includes(f.modo))
+      return `${f.quem}, na fila`;
+  return null;
+}
+
+function chegam(pedidos: Pedido[]) {
+  for (const p of pedidos) {
+    const b = bloqueio(p.modo);
+    (b === null ? tem : fila).push(p);
+    const estado = b === null ? "roda" : `espera ${b}`;
+    console.log(
+      `${p.quem.padEnd(9)} ${p.modo.padEnd(16)} ${estado}`);
+  }
+  console.log(`esperando: ${fila.length} de 5`);
+}
+
+console.log("== ADD COLUMN");
+chegam([
+  { quem: "relatório", modo: "ACCESS_SHARE" },
+  { quem: "migration", modo: "ACCESS_EXCLUSIVE" },
+  { quem: "api-1", modo: "ACCESS_SHARE" },
+  { quem: "api-2", modo: "ROW_EXCLUSIVE" },
+  { quem: "api-3", modo: "ACCESS_SHARE" },
+]);
+
+console.log("== 3 s depois: lock_timeout");
+const migracao = fila.shift()!;
+console.log(`${migracao.quem}    canceling`
+  + " statement due to lock timeout");
+const resto = fila;
+fila = [];
+chegam(resto);
+```
+
+```output
+== ADD COLUMN
+relatório ACCESS_SHARE     roda
+migration ACCESS_EXCLUSIVE espera relatório
+api-1     ACCESS_SHARE     espera migration, na fila
+api-2     ROW_EXCLUSIVE    espera migration, na fila
+api-3     ACCESS_SHARE     espera migration, na fila
+esperando: 4 de 5
+== 3 s depois: lock_timeout
+migration    canceling statement due to lock timeout
+api-1     ACCESS_SHARE     roda
+api-2     ROW_EXCLUSIVE    roda
+api-3     ACCESS_SHARE     roda
+esperando: 0 de 5
+```
+
+```notes
+27 = "O SELECT entra na fila atrás do ALTER."
+55 = "A migration falhou, a API não."
 ```
 
 ## incidente-pg-locks.log
@@ -610,6 +736,69 @@ V23 contract    v4 ok
 21 = "NOT NULL que a versão não grava quebra o INSERT: por isso o V22 vem antes da v4."
 11 = "A v1 roda nos pods antigos e é o alvo do rollback."
 13 = "A v3 ainda grava valor: o contract espera ela sair do rollback."
+```
+
+```typescript name=expand-contract.ts
+type Versao = {
+  nome: string;
+  usa: string[];
+  grava: string[];
+};
+
+const V = "valor", C = "valor_centavos";
+// v2 lê valor, v3 lê valor_centavos
+const versao = (nome: string, ...cols: string[]) =>
+  ({ nome, usa: cols, grava: cols });
+const v1 = versao("v1", V), v2 = versao("v2", V, C),
+  v3 = versao("v3", V, C), v4 = versao("v4", C);
+
+// null se a versão funciona com o esquema
+function erro(v: Versao, cols: Set<string>,
+    notNull: Set<string>): string | null {
+  for (const c of v.usa)
+    if (!cols.has(c)) return `falta ${c}`;
+  for (const c of notNull)
+    if (!v.grava.includes(c))
+      return `INSERT sem ${c}`;
+  return null;
+}
+
+function passo(nome: string, cols: Set<string>,
+    notNull: Set<string>, ...noAr: Versao[]) {
+  let s = nome.padEnd(15);
+  for (const v of noAr) {
+    const e = erro(v, cols, notNull);
+    s += ` ${v.nome}`
+      + (e === null ? " ok" : ` QUEBRA: ${e}`);
+  }
+  console.log(s);
+}
+
+const vc = new Set([V, C]);
+const so = (c: string) => new Set([c]);
+console.log("== uma migration só");
+passo("V20 converte", so(C), so(C), v1, v4);
+console.log("== expand/contract");
+passo("V20 expand", vc, so(V), v1, v2);
+passo("V21 not null", vc, vc, v2, v3);
+passo("V22 valor nulo", vc, so(C), v3, v4);
+passo("V23 contract", so(C), so(C), v4);
+```
+
+```output
+== uma migration só
+V20 converte    v1 QUEBRA: falta valor v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 valor nulo  v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+19 = "NOT NULL sem gravar quebra o INSERT: V22 antes."
+11 = "v1: pods antigos, alvo do rollback."
+12 = "A v3 ainda grava valor."
 ```
 
 # Mais fundo: o que o entrevistador cava

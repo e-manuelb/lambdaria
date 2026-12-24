@@ -30,6 +30,11 @@ track = "python"
 name = "ler_o_que_escreveu.py"
 command = "python3 ler_o_que_escreveu.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ler-o-que-escreveu.ts"
+command = "node ler-o-que-escreveu.ts"
+
 [[chapters.files]]
 name = "incidente-pedido-404.log"
 role = "incident"
@@ -86,6 +91,33 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-2"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "roteamento.ts"
+role = "example"
+lang = "typescript"
+command = "node roteamento.ts"
+deps = []
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-ranking.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
+
 [[chapters]]
 index = 3
 
@@ -124,6 +156,11 @@ track = "python"
 name = "rede_partida.py"
 command = "python3 rede_partida.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rede-partida.ts"
+command = "node rede-partida.ts"
+
 [[chapters.files]]
 name = "incidente-estoque.log"
 role = "incident"
@@ -154,6 +191,11 @@ command = "java HashRing.java"
 track = "python"
 name = "hash_ring.py"
 command = "python3 hash_ring.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "hash-ring.ts"
+command = "node hash-ring.ts"
 
 [[chapters]]
 index = 6
