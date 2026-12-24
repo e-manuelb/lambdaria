@@ -2620,7 +2620,7 @@ pub fn App() -> impl IntoView {
             return;
         }
         if mod_state.desk.with_untracked(Desk::is_open) {
-            mod_state.back();
+            mod_state.escape();
             if !mod_state.desk.with_untracked(Desk::is_open) {
                 on_moderation_closed.run(());
             }

@@ -685,7 +685,9 @@ pub enum Step {
 pub enum Opened {
     Loading,
     Failed(ModError),
-    Ready(ReportDetail),
+    // Book ch. 15 (`Box`): an enum is as big as its largest variant. The box
+    // keeps the report on the heap, so "loading" does not take its room.
+    Ready(Box<ReportDetail>),
 }
 
 /// A report to ask the server for.
@@ -806,16 +808,26 @@ impl Desk {
         matches!(self.step, Step::Ended(_))
     }
 
-    /// Escape: one step back. A decision on its way is waited for.
+    /// "Cancel" and "Back": one step back. A decision on its way is waited
+    /// for. From the report to the queue, what was written about it goes.
     pub fn back(&mut self) {
         if self.sending() {
             return;
         }
         match self.step {
             Step::Closed | Step::Queue | Step::Ended(_) => self.close(),
-            Step::Report => self.to_queue(None),
+            Step::Report => self.show_queue(None),
             Step::Decide => self.step = Step::Report,
             Step::Confirm => self.step = Step::Decide,
+        }
+    }
+
+    /// Escape: one step back too, but it stays on a report with something
+    /// written. As with [`Desk::tap_outside`], a key pressed once too often
+    /// must not throw that away.
+    pub fn escape(&mut self) {
+        if self.step != Step::Report || !self.has_draft() {
+            self.back();
         }
     }
 
@@ -831,12 +843,17 @@ impl Desk {
     /// A tap beside the panel. It closes as the button does, but not over
     /// something written: a stray tap must not throw that away.
     pub fn tap_outside(&mut self) {
-        if !self.form.as_ref().is_some_and(Form::is_written) {
+        if !self.has_draft() {
             self.dismiss();
         }
     }
 
-    fn to_queue(&mut self, notice: Option<&'static str>) {
+    /// A decision is written that only its form shows.
+    fn has_draft(&self) -> bool {
+        self.form.as_ref().is_some_and(Form::is_written)
+    }
+
+    fn show_queue(&mut self, notice: Option<&'static str>) {
         self.step = Step::Queue;
         self.report = None;
         self.form = None;
@@ -899,7 +916,7 @@ impl Desk {
             return None;
         }
         match answer {
-            Ok(report) => self.report = Some(Opened::Ready(report)),
+            Ok(report) => self.report = Some(Opened::Ready(Box::new(report))),
             Err(why) if why.ends_it() => self.end(why),
             Err(why) => {
                 self.report = Some(Opened::Failed(why));
@@ -980,7 +997,7 @@ impl Desk {
                 if let Some(id) = self.at {
                     self.queue.remove(id);
                 }
-                self.to_queue(Some(notice));
+                self.show_queue(Some(notice));
                 Some(self.queue.restart())
             }
             After::Form(error) => {
@@ -1308,9 +1325,12 @@ pub mod tests {
         let second = desk.page_came(page.n, Ok(rows(3..=32))).unwrap();
         assert_eq!(second.after, Some(Cursor::of(&row(32))));
         assert_eq!(desk.queue.rows().len(), 60, "not in the middle");
-        // Report 32 again: something changed between the two pages.
-        assert_eq!(desk.page_came(second.n, Ok(rows(32..=61))), None);
-        assert_eq!(ids(&desk.queue), Vec::from_iter(3..=61));
+        // Report 32 again: it counts once, so one is missing for the 60 and
+        // a third page brings it.
+        let third = desk.page_came(second.n, Ok(rows(32..=61))).unwrap();
+        assert_eq!(third.after, Some(Cursor::of(&row(61))));
+        assert_eq!(desk.page_came(third.n, Ok(rows(62..=91))), None);
+        assert_eq!(ids(&desk.queue), Vec::from_iter(3..=91));
         assert!(desk.queue.has_more());
         assert!(!desk.queue.refreshing());
 
@@ -1318,7 +1338,7 @@ pub mod tests {
         let page = desk.refresh().unwrap();
         let second = desk.page_came(page.n, Ok(rows(3..=32))).unwrap();
         desk.page_came(second.n, Err(ModError::Offline));
-        assert_eq!(ids(&desk.queue), Vec::from_iter(3..=61));
+        assert_eq!(ids(&desk.queue), Vec::from_iter(3..=91));
         assert!(desk.queue.stale() && !desk.queue.refreshing());
     }
 
@@ -1362,9 +1382,13 @@ pub mod tests {
         desk.report_came(first.n, Ok(report(1)));
         assert_eq!(desk.report(), Some(&Opened::Loading));
         desk.report_came(second.n, Ok(report(2)));
-        assert_eq!(desk.report(), Some(&Opened::Ready(report(2))));
+        assert_eq!(desk.report(), Some(&Opened::Ready(Box::new(report(2)))));
         desk.report_came(second.n, Err(ModError::Offline));
-        assert_eq!(desk.report(), Some(&Opened::Ready(report(2))), "once");
+        assert_eq!(
+            desk.report(),
+            Some(&Opened::Ready(Box::new(report(2)))),
+            "once"
+        );
     }
 
     #[test]
@@ -1749,6 +1773,30 @@ pub mod tests {
         desk.back();
         desk.dismiss();
         assert_eq!(desk.step(), Step::Closed);
+    }
+
+    #[test]
+    fn escape_never_throws_a_written_decision_away() {
+        let mut desk = to_confirm();
+        // One step back at a time, and then it stays on the report.
+        for step in [Step::Decide, Step::Report, Step::Report] {
+            desk.escape();
+            assert_eq!(desk.step(), step);
+            assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+        }
+        // The button that says "Back to the queue" does what it says.
+        desk.back();
+        assert_eq!(desk.step(), Step::Queue);
+        assert!(desk.form().is_none());
+        // With nothing written, Escape leaves the report and then the panel.
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(report(2)));
+        desk.decide(Role::Moderator);
+        desk.edit(|form| form.choose(Action::Dismiss));
+        for step in [Step::Report, Step::Queue, Step::Closed] {
+            desk.escape();
+            assert_eq!(desk.step(), step);
+        }
     }
 
     /// Without the role, or the session, nothing of a report stays.

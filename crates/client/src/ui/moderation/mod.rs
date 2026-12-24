@@ -146,9 +146,14 @@ impl ModState {
         });
     }
 
-    /// One step back: Escape and "Cancel".
-    pub fn back(self) {
+    /// One step back: "Cancel" and "Back to the queue".
+    fn back(self) {
         self.change(Desk::back);
+    }
+
+    /// Escape.
+    pub fn escape(self) {
+        self.change(Desk::escape);
     }
 
     /// Closes the panel, whatever it shows.
