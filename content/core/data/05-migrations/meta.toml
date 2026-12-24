@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Migrations.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "migracoes.py"
+command = "python3 migracoes.py"
+
 [[chapters.files]]
 name = "incidente-typo.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "FilaDeLocks.java"
 role = "example"
 lang = "java"
 command = "java FilaDeLocks.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fila_de_locks.py"
+command = "python3 fila_de_locks.py"
 
 [[chapters.files]]
 name = "incidente-pg-locks.log"
@@ -90,6 +100,11 @@ name = "ExpandContract.java"
 role = "example"
 lang = "java"
 command = "java ExpandContract.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "expand_contract.py"
+command = "python3 expand_contract.py"
 
 [[chapters]]
 index = 5

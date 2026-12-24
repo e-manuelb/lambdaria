@@ -40,6 +40,11 @@ role = "example"
 lang = "java"
 command = "java Traceparent.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "traceparent.py"
+command = "python3 traceparent.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -59,6 +64,11 @@ name = "Medidor.java"
 role = "example"
 lang = "java"
 command = "java Medidor.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "medidor.py"
+command = "python3 medidor.py"
 
 [[chapters.files]]
 name = "incidente-prometheus.log"
@@ -86,6 +96,32 @@ name = "armadilha.java"
 role = "trap"
 lang = "java"
 slot = "c4-trap-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "observacao.py"
+role = "example"
+lang = "python"
+command = "python3 observacao.py"
+
+[[chapters.variants.files]]
+name = "armadilha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-sem-span.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
 
 [[chapters]]
 index = 5

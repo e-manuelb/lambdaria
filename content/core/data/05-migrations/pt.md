@@ -117,6 +117,52 @@ correção: um V11 novo
 28 = "No Flyway real: `Migration checksum mismatch for migration version 1`."
 ```
 
+```python name=migracoes.py
+# revisão -> (revisão anterior, SQL); a ordem não importa
+pasta = {
+    "9f1c": ("b7e2", "create index ix on t(c)"),
+    "4a0d": (None, "create table t(id int)"),
+    "b7e2": ("4a0d", "alter table t add c int"),
+}
+
+def pendentes(atual):
+    # cadeia linear: cada revisão tem uma só seguinte
+    seguinte = {ant: rev for rev, (ant, _) in pasta.items()}
+    while atual in seguinte:
+        atual = seguinte[atual]
+        yield atual
+
+def upgrade(atual):
+    for rev in pendentes(atual):
+        print(f"aplicou {rev}: {pasta[rev][1]}")
+        atual = rev
+    print("alembic_version:", atual)
+    return atual
+
+print("== banco vazio")
+banco = upgrade(None)
+print("== deploy seguinte, com uma revisão nova")
+pasta["c3a8"] = ("9f1c", "alter table t add d text")
+banco = upgrade(banco)
+```
+
+```output
+== banco vazio
+aplicou 4a0d: create table t(id int)
+aplicou b7e2: alter table t add c int
+aplicou 9f1c: create index ix on t(c)
+alembic_version: 9f1c
+== deploy seguinte, com uma revisão nova
+aplicou c3a8: alter table t add d text
+alembic_version: c3a8
+```
+
+```notes
+3 = "A ordem vem de `down_revision`, não do nome do arquivo."
+10 = "Com dois heads, `upgrade head` recusa."
+19 = "O Alembic guarda só o id da revisão atual, sem checksum."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -249,6 +295,88 @@ esperando: 0 de 5
 ```notes
 36 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE que pediu antes."
 65 = "A migration falhou, a API não."
+```
+
+```python name=fila_de_locks.py
+from enum import Enum, auto
+
+class Modo(Enum):
+    ACCESS_SHARE = auto()
+    ROW_EXCLUSIVE = auto()
+    SHARE_UPDATE_EXCLUSIVE = auto()
+    SHARE = auto()
+    ACCESS_EXCLUSIVE = auto()
+
+# com quem cada modo conflita (doc. do Postgres)
+CONFLITOS = {
+    Modo.ACCESS_SHARE: {Modo.ACCESS_EXCLUSIVE},
+    Modo.ROW_EXCLUSIVE: {
+        Modo.SHARE, Modo.ACCESS_EXCLUSIVE},
+    Modo.SHARE_UPDATE_EXCLUSIVE: {
+        Modo.SHARE_UPDATE_EXCLUSIVE,
+        Modo.SHARE, Modo.ACCESS_EXCLUSIVE},
+    Modo.SHARE: {
+        Modo.ROW_EXCLUSIVE,
+        Modo.SHARE_UPDATE_EXCLUSIVE,
+        Modo.ACCESS_EXCLUSIVE},
+    Modo.ACCESS_EXCLUSIVE: set(Modo),
+}
+
+tem, fila = [], []
+
+# devolve quem bloqueia, ou None se roda
+def bloqueio(modo):
+    for quem, outro in tem:
+        if outro in CONFLITOS[modo]:
+            return quem
+    for quem, outro in fila:
+        if outro in CONFLITOS[modo]:
+            return quem + ", na fila"
+    return None
+
+def chegam(pedidos):
+    for quem, modo in pedidos:
+        b = bloqueio(modo)
+        (tem if b is None else fila).append((quem, modo))
+        estado = "roda" if b is None else "espera " + b
+        print(f"{quem:<9} {modo.name:<16} {estado}")
+    print(f"esperando: {len(fila)} de 5")
+
+print("== ADD COLUMN")
+chegam([("relatório", Modo.ACCESS_SHARE),
+        ("alembic", Modo.ACCESS_EXCLUSIVE),
+        ("api-1", Modo.ACCESS_SHARE),
+        ("api-2", Modo.ROW_EXCLUSIVE),
+        ("api-3", Modo.ACCESS_SHARE)])
+
+print("== 3 s depois: lock_timeout")
+quem, _ = fila.pop(0)
+print(quem + "   canceling statement due to lock timeout")
+resto = fila[:]
+fila.clear()
+chegam(resto)
+```
+
+```output
+== ADD COLUMN
+relatório ACCESS_SHARE     roda
+alembic   ACCESS_EXCLUSIVE espera relatório
+api-1     ACCESS_SHARE     espera alembic, na fila
+api-2     ROW_EXCLUSIVE    espera alembic, na fila
+api-3     ACCESS_SHARE     espera alembic, na fila
+esperando: 4 de 5
+== 3 s depois: lock_timeout
+alembic   canceling statement due to lock timeout
+api-1     ACCESS_SHARE     roda
+api-2     ROW_EXCLUSIVE    roda
+api-3     ACCESS_SHARE     roda
+esperando: 0 de 5
+```
+
+```notes
+48 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE que pediu antes."
+53 = "A migration falhou, a API não."
+47 = "Por padrão, um `upgrade head` no PostgreSQL é uma transação só."
 ```
 
 ## incidente-pg-locks.log
@@ -421,6 +549,66 @@ V23 contract    v4 ok
 23 = "NOT NULL que a versão não grava quebra o INSERT: por isso o V22 vem antes da v4."
 44 = "A v1 roda nos pods antigos e é o alvo do rollback."
 50 = "A v3 ainda grava valor: o contract espera ela sair do rollback."
+```
+
+```python name=expand_contract.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Versao:
+    nome: str
+    usa: tuple[str, ...]
+    grava: tuple[str, ...]
+
+V, C = "valor", "valor_centavos"
+# v2 lê valor, v3 lê valor_centavos
+v1 = Versao("v1", (V,), (V,))
+v2 = Versao("v2", (V, C), (V, C))
+v3 = Versao("v3", (V, C), (V, C))
+v4 = Versao("v4", (C,), (C,))
+
+# None se a versão funciona com o esquema
+def erro(v, cols, not_null):
+    for c in v.usa:
+        if c not in cols:
+            return "falta " + c
+    for c in sorted(not_null):
+        if c not in v.grava:
+            return "INSERT sem " + c
+    return None
+
+def passo(nome, cols, not_null, *no_ar):
+    partes = [f"{nome:<15}"]
+    for v in no_ar:
+        e = erro(v, cols, not_null)
+        partes.append(
+            f"{v.nome} {'ok' if e is None else 'QUEBRA: ' + e}")
+    print(" ".join(partes))
+
+vc = {V, C}
+print("== uma migration só")
+passo("V20 converte", {C}, {C}, v1, v4)
+print("== expand/contract")
+passo("V20 expand", vc, {V}, v1, v2)
+passo("V21 not null", vc, vc, v2, v3)
+passo("V22 valor nulo", vc, {C}, v3, v4)
+passo("V23 contract", {C}, {C}, v4)
+```
+
+```output
+== uma migration só
+V20 converte    v1 QUEBRA: falta valor v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 valor nulo  v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+21 = "NOT NULL que a versão não grava quebra o INSERT: por isso o V22 vem antes da v4."
+11 = "A v1 roda nos pods antigos e é o alvo do rollback."
+13 = "A v3 ainda grava valor: o contract espera ela sair do rollback."
 ```
 
 # Mais fundo: o que o entrevistador cava
