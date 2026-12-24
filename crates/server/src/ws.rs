@@ -1353,6 +1353,18 @@ impl Session {
             // Sailing has its own answers; it counts as a move for the
             // rate limit (ADR 040).
             Ok(ClientMsg::Sail { to }) => return self.on_sail(to).await,
+            // The duel is not served yet: answered as by a server without
+            // these messages (ADR 020).
+            Ok(
+                ClientMsg::JoinDuelQueue
+                | ClientMsg::LeaveDuelQueue
+                | ClientMsg::AcceptDuel { .. }
+                | ClientMsg::DeclineDuel { .. }
+                | ClientMsg::DuelDraft { .. }
+                | ClientMsg::DuelAnswer { .. }
+                | ClientMsg::DuelGesture { .. }
+                | ClientMsg::LeaveDuel,
+            ) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
