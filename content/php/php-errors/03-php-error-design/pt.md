@@ -91,7 +91,7 @@ causa: o servidor desconectou
 # Exceções ou objetos de resultado
 
 - Um desfecho esperado pode ser um valor.
-- `#[\\NoDiscard]` avisa quando o valor é ignorado.
+- `#[\NoDiscard]` avisa quando o valor é ignorado.
 
 ## ideia.md
 
@@ -172,8 +172,7 @@ function enviar(callable $acao): void
 }
 
 enviar(cobrar(...));
-echo "fim
-";
+echo "fim\n";
 ```
 
 ```output
@@ -244,7 +243,7 @@ foreach ($falhas as $falha) {
 13 = "Tudo o que é desconhecido recebe a mesma frase."
 ```
 
-## show.php
+## mostrar.php
 
 {{quiz:c3-trap-1}}
 

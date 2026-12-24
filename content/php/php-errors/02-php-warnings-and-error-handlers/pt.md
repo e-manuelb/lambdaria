@@ -37,7 +37,7 @@ desc = "O que ninguém capturou é registrado num lugar só e respondido com edu
 - Um warning, notice ou deprecation é impresso e a linha seguinte roda.
 - Ler uma chave que não existe num array gera um warning e devolve `null`.
 - Um `Fatal error` é o outro tipo: ele encerra o script.
-- Essas mensagens vão para o fluxo de erro; a saída mostrada aqui as lista depois da saída normal. Veja o manual, "Errors".
+- O executor destes exemplos manda as mensagens para o fluxo de erro e as lista depois da saída normal. Veja o manual, "Errors".
 ```
 
 ```notes
@@ -57,10 +57,8 @@ function somar(array $precos): int
     return $precos["pera"] + 2;
 }
 
-echo "antes
-";
-echo "total: ", somar(["maca" => 3]), "
-";
+echo "antes\n";
+echo "total: ", somar(["maca" => 3]), "\n";
 ```
 
 ```output
@@ -85,10 +83,8 @@ function rotulo(mixed $valor): string
     return "etiquetas: " . $valor;
 }
 
-echo rotulo(["novo", "oferta"]), "
-";
-echo "fim
-";
+echo rotulo(["novo", "oferta"]), "\n";
+echo "fim\n";
 ```
 
 ```output
@@ -138,12 +134,9 @@ function primeiro(array $carrinho): mixed
     return $carrinho[0];
 }
 
-echo "primeiro: ", var_export(primeiro([]), true), "
-";
-echo "display_errors=", ini_get("display_errors"), "
-";
-echo error_get_last()["message"] ?? "nada", "
-";
+echo "primeiro: ", var_export(primeiro([]), true), "\n";
+echo "display_errors=", ini_get("display_errors"), "\n";
+echo error_get_last()["message"] ?? "nada", "\n";
 ```
 
 ```output
@@ -169,12 +162,9 @@ function primeiro(array $carrinho): mixed
     return $carrinho[0];
 }
 
-echo "relatados: ", error_reporting(), "
-";
-echo "primeiro: ", var_export(primeiro([]), true), "
-";
-echo "seguiu
-";
+echo "relatados: ", error_reporting(), "\n";
+echo "primeiro: ", var_export(primeiro([]), true), "\n";
+echo "seguiu\n";
 ```
 
 ```output
@@ -225,15 +215,13 @@ set_error_handler(function (int $nivel, string $mensagem, string $arquivo, int $
 /** @param array<string, int> $precos */
 function mostrar(array $precos): void
 {
-    echo $precos["pera"], "
-";
+    echo $precos["pera"], "\n";
 }
 
 try {
     mostrar([]);
 } catch (ErrorException $e) {
-    echo "capturado: ", $e->getMessage(), "
-";
+    echo "capturado: ", $e->getMessage(), "\n";
     var_dump($e->getSeverity() === E_WARNING);
 }
 ```
@@ -350,7 +338,7 @@ Stack trace:
 18 = "Pede mais do que o `memory_limit` permite."
 ```
 
-## load.php
+## carregar.php
 
 {{quiz:c4-trap-1}}
 

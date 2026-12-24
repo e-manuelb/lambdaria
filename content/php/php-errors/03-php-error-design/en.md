@@ -91,7 +91,7 @@ cause: server has gone away
 # Exceptions or result objects
 
 - An expected outcome can be a value.
-- `#[\\NoDiscard]` warns when the value is ignored.
+- `#[\NoDiscard]` warns when the value is ignored.
 
 ## ideia.md
 
@@ -172,8 +172,7 @@ function submit(callable $action): void
 }
 
 submit(charge(...));
-echo "done
-";
+echo "done\n";
 ```
 
 ```output

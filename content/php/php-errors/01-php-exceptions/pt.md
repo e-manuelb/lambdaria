@@ -82,11 +82,9 @@ recusado: o valor deve ser positivo
 declare(strict_types=1);
 
 try {
-    echo intdiv(10, 0), "
-";
+    echo intdiv(10, 0), "\n";
 } catch (DivisionByZeroError $e) {
-    echo get_class($e), ": ", $e->getMessage(), "
-";
+    echo get_class($e), ": ", $e->getMessage(), "\n";
 }
 
 function familia(Throwable $e): string
@@ -94,10 +92,8 @@ function familia(Throwable $e): string
     return $e instanceof Exception ? "excecao" : "erro";
 }
 
-echo familia(new TypeError("x")), "
-";
-echo familia(new RuntimeException("y")), "
-";
+echo familia(new TypeError("x")), "\n";
+echo familia(new RuntimeException("y")), "\n";
 ```
 
 ```output
@@ -107,7 +103,7 @@ excecao
 ```
 
 ```notes
-15 = "Um `Error` não é uma `Exception`."
+13 = "Um `Error` não é uma `Exception`."
 ```
 
 ## sem_captura.php
@@ -158,6 +154,7 @@ Stack trace:
 - `finally` roda depois do `try` ou do `catch`, tenha saído pelo fim, por `return` ou por `throw`.
 - Um `return` dentro do `finally` substitui o valor ou a exceção que estava saindo.
 - `catch (A | B $e)` trata dois tipos do mesmo jeito.
+- `json_decode` com `JSON_THROW_ON_ERROR` lança `JsonException` numa entrada ruim.
 - `catch (A)` sem variável é permitido quando o objeto não é usado (PHP 8.0).
 - Veja o manual, "Exceptions", e a RFC "throw expression".
 ```
@@ -326,7 +323,7 @@ id: 42
 - `new X($mensagem, $codigo, $previous)` guarda a exceção que a causou.
 - `getPrevious()` a devolve, e o relatório de exceção não capturada imprime a cadeia toda, a causa primeiro.
 - `throw $e;` relança o mesmo objeto, com o seu próprio rastro.
-- `getTraceAsString()` mostra as chamadas que levaram à falha. Veja o manual, "Exceptions".
+- `getTraceAsString()` mostra as chamadas que levaram à falha, e `getLine()` dá um número de linha. Veja o manual, "Exceptions".
 ```
 
 ```notes
@@ -400,7 +397,7 @@ LogicException: estado ruim
 ```
 
 ```notes
-11 = "Percorre a cadeia de fora para dentro."
+12 = "Percorre a cadeia de fora para dentro."
 ```
 
 ## incident-export.log
@@ -417,7 +414,7 @@ LogicException: estado ruim
 ```md
 # Quando usar
 - Um bloco `try` que não lança quase não custa nada.
-- Lançar cria um objeto e registra a pilha, então não serve para encerrar laços comuns.
+- Toda exceção é um objeto que carrega um rastro de pilha, peso demais para encerrar laços comuns.
 - Um `TypeError` ou um `ArgumentCountError` aponta um defeito. Corrija o código em vez de capturar.
 - O único lugar que captura tudo é a borda do programa, para registrar a falha e parar direito.
 ```
@@ -437,16 +434,14 @@ declare(strict_types=1);
 function procurar(array $estoque): void
 {
     $achado = $estoque["pera"] ?? null;
-    echo $achado === null ? "sem pera" : "tem pera", "
-";
+    echo $achado === null ? "sem pera" : "tem pera", "\n";
 }
 
 procurar(["maca" => 3]);
 try {
     new ReflectionFunction("strlen")->invoke();
 } catch (ArgumentCountError $e) {
-    echo "defeito: ", get_class($e), "
-";
+    echo "defeito: ", get_class($e), "\n";
 }
 ```
 

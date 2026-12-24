@@ -37,7 +37,7 @@ desc = "Whatever nobody caught is recorded in one place and answered politely."
 - A warning, notice or deprecation is printed and the next line runs.
 - Reading a missing array key warns and gives `null`.
 - A `Fatal error` is the other kind: it ends the script.
-- These messages go to the error stream; the output shown here lists them after the normal output. See the manual, "Errors".
+- The runner of these examples sends the messages to the error stream and lists them after the normal output. See the manual, "Errors".
 ```
 
 ```notes
@@ -57,10 +57,8 @@ function total(array $prices): int
     return $prices["pear"] + 2;
 }
 
-echo "before
-";
-echo "total: ", total(["apple" => 3]), "
-";
+echo "before\n";
+echo "total: ", total(["apple" => 3]), "\n";
 ```
 
 ```output
@@ -85,10 +83,8 @@ function label(mixed $value): string
     return "tags: " . $value;
 }
 
-echo label(["new", "sale"]), "
-";
-echo "done
-";
+echo label(["new", "sale"]), "\n";
+echo "done\n";
 ```
 
 ```output
@@ -138,12 +134,9 @@ function first(array $cart): mixed
     return $cart[0];
 }
 
-echo "first: ", var_export(first([]), true), "
-";
-echo "display_errors=", ini_get("display_errors"), "
-";
-echo error_get_last()["message"] ?? "none", "
-";
+echo "first: ", var_export(first([]), true), "\n";
+echo "display_errors=", ini_get("display_errors"), "\n";
+echo error_get_last()["message"] ?? "none", "\n";
 ```
 
 ```output
@@ -169,12 +162,9 @@ function first(array $cart): mixed
     return $cart[0];
 }
 
-echo "reported: ", error_reporting(), "
-";
-echo "first: ", var_export(first([]), true), "
-";
-echo "kept going
-";
+echo "reported: ", error_reporting(), "\n";
+echo "first: ", var_export(first([]), true), "\n";
+echo "kept going\n";
 ```
 
 ```output
@@ -225,15 +215,13 @@ set_error_handler(function (int $level, string $message, string $file, int $line
 /** @param array<string, int> $prices */
 function show(array $prices): void
 {
-    echo $prices["pear"], "
-";
+    echo $prices["pear"], "\n";
 }
 
 try {
     show([]);
 } catch (ErrorException $e) {
-    echo "caught: ", $e->getMessage(), "
-";
+    echo "caught: ", $e->getMessage(), "\n";
     var_dump($e->getSeverity() === E_WARNING);
 }
 ```

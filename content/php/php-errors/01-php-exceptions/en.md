@@ -82,11 +82,9 @@ refused: amount must be positive
 declare(strict_types=1);
 
 try {
-    echo intdiv(10, 0), "
-";
+    echo intdiv(10, 0), "\n";
 } catch (DivisionByZeroError $e) {
-    echo get_class($e), ": ", $e->getMessage(), "
-";
+    echo get_class($e), ": ", $e->getMessage(), "\n";
 }
 
 function family(Throwable $e): string
@@ -94,10 +92,8 @@ function family(Throwable $e): string
     return $e instanceof Exception ? "exception" : "error";
 }
 
-echo family(new TypeError("x")), "
-";
-echo family(new RuntimeException("y")), "
-";
+echo family(new TypeError("x")), "\n";
+echo family(new RuntimeException("y")), "\n";
 ```
 
 ```output
@@ -107,7 +103,7 @@ exception
 ```
 
 ```notes
-15 = "An `Error` is not an `Exception`."
+13 = "An `Error` is not an `Exception`."
 ```
 
 ## uncaught.php
@@ -158,6 +154,7 @@ Stack trace:
 - `finally` runs after the `try` or the `catch`, whether it left by the end, by `return` or by `throw`.
 - A `return` inside `finally` replaces the value or the exception that was on the way out.
 - `catch (A | B $e)` handles two types in the same way.
+- `json_decode` with `JSON_THROW_ON_ERROR` throws `JsonException` on bad input.
 - `catch (A)` with no variable is allowed when the object is not used (PHP 8.0).
 - See the manual, "Exceptions", and the RFC "throw expression".
 ```
@@ -326,7 +323,7 @@ id: 42
 - `new X($message, $code, $previous)` stores the exception that caused it.
 - `getPrevious()` returns it, and the uncaught report prints the whole chain, the cause first.
 - `throw $e;` rethrows the same object with its own trace.
-- `getTraceAsString()` shows the calls that led to the failure. See the manual, "Exceptions".
+- `getTraceAsString()` shows the calls that led to the failure, and `getLine()` gives a line number. See the manual, "Exceptions".
 ```
 
 ```notes
@@ -400,7 +397,7 @@ LogicException: bad state
 ```
 
 ```notes
-11 = "Walks the chain from the outside in."
+12 = "Walks the chain from the outside in."
 ```
 
 ## incident-export.log
@@ -417,7 +414,7 @@ LogicException: bad state
 ```md
 # When to reach for them
 - A `try` block that does not throw costs almost nothing.
-- Throwing builds an object and records the stack, so it is not a way to end ordinary loops.
+- Every exception is an object that carries a stack trace, too much machinery to end ordinary loops.
 - A `TypeError` or an `ArgumentCountError` points at a bug. Fix the code instead of catching it.
 - The one place that catches everything is the edge of the program, to record the failure and stop cleanly.
 ```
@@ -437,16 +434,14 @@ declare(strict_types=1);
 function lookFor(array $stock): void
 {
     $found = $stock["pear"] ?? null;
-    echo $found === null ? "no pear" : "has pear", "
-";
+    echo $found === null ? "no pear" : "has pear", "\n";
 }
 
 lookFor(["apple" => 3]);
 try {
     new ReflectionFunction("strlen")->invoke();
 } catch (ArgumentCountError $e) {
-    echo "bug: ", get_class($e), "
-";
+    echo "bug: ", get_class($e), "\n";
 }
 ```
 
