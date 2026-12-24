@@ -838,7 +838,7 @@ pos 7 abra: found
 ```notes
 2 = "A small M forces collisions."
 9 = "Weight of the outgoing character, computed once."
-19 = "Equal hashes only raise a suspicion: `==` compares the characters."
+19 = "Equal hashes only raise a suspicion: the text is checked before it counts."
 24 = "`%` keeps the sign, so `mod` brings the result back to 0 to M − 1."
 ```
 

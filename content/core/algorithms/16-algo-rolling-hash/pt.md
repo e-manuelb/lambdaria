@@ -838,7 +838,7 @@ pos 7 abra: achou
 ```notes
 2 = "Um M pequeno força colisões."
 9 = "Peso do caractere que sai, calculado uma vez."
-19 = "Hash igual só levanta suspeita: `==` compara os caracteres."
+19 = "Hash igual só levanta suspeita: o texto é conferido antes de valer."
 24 = "`%` mantém o sinal, então `mod` traz o resultado de volta para 0 a M − 1."
 ```
 
