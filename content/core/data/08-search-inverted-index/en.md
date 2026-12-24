@@ -259,6 +259,96 @@ coado: LIKE reads 7 docs; the index, 2 postings
 26 = "Advance whoever is behind: each list is read once, O(n + m)."
 ```
 
+```go name=inverted_index.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+var STOP = []string{"de", "da", "do", "e", "em",
+	"para", "com", "o", "a"}
+
+// term -> document ids, in order
+var index = map[string][]int{}
+
+// minimal analyzer: lowercase only (ch. 2)
+func analyze(text string) []string {
+	words := strings.FieldsFunc(strings.ToLower(text),
+		func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+		})
+	return slices.DeleteFunc(words, func(w string) bool {
+		return slices.Contains(STOP, w)
+	})
+}
+
+func indexDoc(id int, text string) {
+	terms := analyze(text)
+	slices.Sort(terms)
+	for _, t := range slices.Compact(terms) {
+		index[t] = append(index[t], id)
+	}
+}
+
+func intersect(a, b []int) []int {
+	var out []int
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		switch {
+		case a[i] == b[j]:
+			out = append(out, a[i])
+			i++
+			j++
+		case a[i] < b[j]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
+}
+
+func main() {
+	docs := []string{
+		"Café torrado em grãos 1kg",
+		"Cafeteira elétrica para café coado",
+		"Café solúvel tradicional",
+		"Filtro de papel para café coado",
+		"Chá verde orgânico",
+		"Caneca térmica para café e chá",
+		"Café café café: kit degustação" +
+			" com três cafés especiais",
+	}
+	for i, d := range docs {
+		indexDoc(i+1, d)
+	}
+	coffee := index["café"]
+	filtered := index["coado"]
+	fmt.Println("café →", coffee)
+	fmt.Println("coado →", filtered)
+	fmt.Println("café AND coado →",
+		intersect(coffee, filtered))
+	fmt.Printf("coado: LIKE reads %d docs; the index, "+
+		"%d postings\n", len(docs), len(filtered))
+}
+```
+
+```output
+café → [1 2 3 4 6 7]
+coado → [2 4]
+café AND coado → [2 4]
+coado: LIKE reads 7 docs; the index, 2 postings
+```
+
+```notes
+31 = "Ids arrive in ascending order: appending at the end keeps the list sorted."
+44 = "Whoever is behind advances: each list is read once, O(n + m)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c1-incident-1}}
@@ -420,6 +510,77 @@ cafeteira → [cafeteira] no match
 5 = "NFD (Normalization Form Decomposed) splits \"é\" into \"e\" + accent."
 6 = "Removes only the marks: the accent that came loose."
 18 = "\"cafe\" does not match a piece of a word, unlike LIKE. For plurals, stemming."
+```
+
+```go name=analyzer.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+var STOP = []string{"de", "para"}
+
+// no NFD in the standard library: a table of the
+// Portuguese accents, then drop combining marks
+var accents = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ã", "a",
+	"é", "e", "ê", "e", "í", "i",
+	"ó", "o", "ô", "o", "õ", "o",
+	"ú", "u", "ç", "c")
+
+func fold(text string) string {
+	s := accents.Replace(strings.ToLower(text))
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func analyze(text string) []string {
+	words := strings.FieldsFunc(fold(text),
+		func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+		})
+	return slices.DeleteFunc(words, func(w string) bool {
+		return slices.Contains(STOP, w)
+	})
+}
+
+func main() {
+	q := analyze("Café")[0]
+	fmt.Println("Café →", q)
+	for _, text := range []string{
+		"Filtro de Papel para CAFÉ",
+		"cafés", "cafeteira",
+	} {
+		terms := analyze(text)
+		verdict := "no match"
+		if slices.Contains(terms, q) {
+			verdict = "match"
+		}
+		fmt.Println(text, "→", terms, verdict)
+	}
+}
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro papel cafe] match
+cafés → [cafes] no match
+cafeteira → [cafeteira] no match
+```
+
+```notes
+12 = "`golang.org/x/text/unicode/norm` does NFD; with **go-elasticsearch**, `pt_search` goes in the mapping JSON."
+14 = "Each pair swaps a precomposed accented letter for the plain one."
+23 = "Mn is the category of loose marks, like the accent in text in NFD (Normalization Form Decomposed)."
+45 = "\"cafe\" doesn't match a piece of a word, unlike LIKE. For plurals, stemming."
 ```
 
 ## armadilha.java
@@ -610,6 +771,93 @@ doc 3 tf=3 dl=6 bm25=0.287
 25 = "A document longer than average raises the denominator: each occurrence is worth less."
 ```
 
+```go name=search.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+var STOP = []string{"de", "com"}
+
+// no NFD in the standard library: a table of the
+// Portuguese accents, then drop combining marks
+var accents = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ã", "a",
+	"é", "e", "ê", "e", "í", "i",
+	"ó", "o", "ô", "o", "õ", "o",
+	"ú", "u", "ç", "c")
+
+func fold(text string) string {
+	s := accents.Replace(strings.ToLower(text))
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// the SAME analyzer indexes and queries
+func analyze(text string) []string {
+	words := strings.FieldsFunc(fold(text),
+		func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+		})
+	return slices.DeleteFunc(words, func(w string) bool {
+		return slices.Contains(STOP, w)
+	})
+}
+
+func main() {
+	docs := []string{"Café coado", "Chá verde",
+		"Café café café: kit com três cafés"}
+	q := analyze("CAFÉ")[0]
+	fmt.Println(`"CAFÉ" becomes`, q)
+	var ts [][]string
+	var n, sum float64
+	for _, d := range docs {
+		t := analyze(d)
+		ts = append(ts, t)
+		sum += float64(len(t))
+		if slices.Contains(t, q) {
+			n++
+		}
+	}
+	total := float64(len(docs))
+	avg, k1, b := sum/total, 1.2, 0.75
+	idf := math.Log(1 + (total-n+0.5)/(n+0.5))
+	for i, t := range ts {
+		f := 0.0
+		for _, w := range t {
+			if w == q {
+				f++
+			}
+		}
+		norm := 1 - b + b*float64(len(t))/avg
+		score := idf * f / (f + k1*norm)
+		fmt.Printf("doc %d tf=%.0f dl=%d bm25=%.3f\n",
+			i+1, f, len(t), score)
+	}
+}
+```
+
+```output
+"CAFÉ" becomes cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+59 = "A term in almost every document has an idf near zero: it separates no one."
+67 = "A document larger than the average increases the denominator: each occurrence counts less."
+```
+
 ## incidente-ranking.txt
 
 {{quiz:c3-incident-1}}
@@ -762,6 +1010,52 @@ replicas: not part of the math
 ```notes
 5 = "Elasticsearch uses murmur3 over `_routing` (by default, the `_id`)."
 14 = "With multiples, the document stays or goes to a child shard: that is what _split requires."
+```
+
+```go name=routing.go
+package main
+
+import (
+	"fmt"
+	"hash/crc32"
+)
+
+// shard = hash(_id) % primaries
+func shard(id string, primaries int) int {
+	sum := crc32.ChecksumIEEE([]byte(id))
+	return int(sum % uint32(primaries))
+}
+
+func main() {
+	n, to5, outside6 := 1000, 0, 0
+	for i := 1; i <= n; i++ {
+		id := fmt.Sprintf("order-%d", i)
+		s3 := shard(id, 3)
+		if shard(id, 5) != s3 {
+			to5++
+		}
+		s6 := shard(id, 6)
+		if s6 != s3 && s6 != s3+3 {
+			outside6++
+		}
+	}
+	fmt.Printf("3 → 5 primaries: %d of %d change shard\n",
+		to5, n)
+	fmt.Printf("3 → 6 primaries: %d outside s or s + 3\n",
+		outside6)
+	fmt.Println("replicas: not part of the math")
+}
+```
+
+```output
+3 → 5 primaries: 797 of 1000 change shard
+3 → 6 primaries: 0 outside s or s + 3
+replicas: not part of the math
+```
+
+```notes
+10 = "Elasticsearch uses murmur3 over the _routing (by default, the _id); crc32 just stands in here."
+23 = "With multiples, the document stays or moves to a child shard: _split requires it."
 ```
 
 ## incidente-teste.log
