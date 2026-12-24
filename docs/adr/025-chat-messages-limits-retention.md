@@ -30,9 +30,10 @@ tabs when the server is deployed.
   (`Lines` in `ws.rs`), so a slow database no longer holds up the player's
   steps. A connection stores one message at a time, in the order they were
   sent, and at most one burst of the limit (5) waits behind it; one more is
-  refused with `not_sent`. Every message still gets one answer. A mute found
-  meanwhile refuses all that wait, and a message whose player changed rooms
-  before it was stored is refused with `not_sent` and heard in neither room.
+  refused with `not_sent`. While the connection lasts, every message still gets
+  one answer. A mute found meanwhile refuses all that wait, and a message
+  whose player is in another room once it is stored is refused with
+  `not_sent` and heard in neither room (one who is back by then is heard).
   After the player leaves, what is on its way has 2 seconds to be heard;
   when the server closes the connection, it has none.
 - **Access** (`ChatAccess`): sent right after every `Welcome`, and again when
