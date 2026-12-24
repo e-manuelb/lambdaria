@@ -1,0 +1,107 @@
+id = "php-error-design"
+order = 3
+techniques = ["php-domain-exception-at-boundary", "php-no-internal-messages", "php-log-once-with-context"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1f1f24"
+shirt = "#3d5a80"
+pants = "#3b3b3b"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-exceptions", "php-warnings-and-error-handlers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "repository.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-storage.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "result.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "ignored.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "edge.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "show.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "logger.php"
+role = "example"
+lang = "php"
+deps = ["log"]
+
+[[chapters.files]]
+name = "incident-triple.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "retry.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-charge.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
