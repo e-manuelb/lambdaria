@@ -152,6 +152,52 @@ a tela mostra 5 e lê 3906 KB
 24 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
 ```
 
+```python name=avaliacoes.py
+KB = 1024
+MB = KB * KB
+PER_REVIEW = 200  # bytes (premissa)
+BASE = 500        # produto sem avaliações
+
+def report(n: int, doc: int,
+           embutido: int, separado: int) -> None:
+    print(f"{n} avaliações:")
+    print(f"  documento: {doc // KB} KB")
+    print(f"  embutindo gravou {embutido // MB} MB")
+    print(f"  separando gravou {separado // KB} KB")
+
+doc = BASE
+embutido = separado = 0
+for n in range(1, 20_001):
+    doc += PER_REVIEW
+    embutido += doc          # regrava tudo
+    separado += PER_REVIEW   # 1 doc novo
+    if n in (1_000, 20_000):
+        report(n, doc, embutido, separado)
+
+teto = 16 * MB  # 16 MiB por documento
+print(f"teto: {(teto - BASE) // PER_REVIEW} avaliações")
+print(f"a tela mostra 5 e lê {doc // KB} KB")
+```
+
+```output
+1000 avaliações:
+  documento: 195 KB
+  embutindo gravou 95 MB
+  separando gravou 195 KB
+20000 avaliações:
+  documento: 3906 KB
+  embutindo gravou 38158 MB
+  separando gravou 3906 KB
+teto: 83883 avaliações
+a tela mostra 5 e lê 3906 KB
+```
+
+```notes
+17 = "Cada `$push` regrava o documento inteiro: o custo de uma avaliação nova cresce com o tamanho do produto."
+22 = "16 MiB é o limite do BSON (Binary JSON), o formato do documento. A lentidão vem muito antes."
+23 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
+```
+
 # Um documento, uma operação
 
 - Uma operação num documento só é atômica: $push e $inc na mesma updateOne vão juntos, sem transação.
@@ -255,6 +301,58 @@ push+inc no banco: 5 itens, R$ 207,30
 32 = "O MongoDB garante isso por documento, sem você escrever lock."
 ```
 
+```python name=item_perdido.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Pedido:
+    itens: tuple[str, ...]
+    total: int  # centavos
+
+    def com(
+        self, item: str, value: int
+    ) -> "Pedido":
+        return Pedido((*self.itens, item), self.total + value)
+
+def novo() -> Pedido:
+    return Pedido(("CAF-500 x2", "FLT-103", "CAN-01"), 11730)
+
+banco = novo()  # documento 981
+
+# updateOne: $push + $inc
+def push_inc(item: str, value: int) -> None:
+    global banco
+    banco = banco.com(item, value)
+
+def mostra(como: str) -> None:
+    reais, centavos = divmod(banco.total, 100)
+    print(f"{como}: {len(banco.itens)} itens, "
+          f"R$ {reais}.{centavos:02}")
+
+CANECA = 4500  # centavos
+# dois cliques em "Adicionar caneca"
+r1 = banco  # 1º clique
+r2 = banco  # 2º clique
+banco = r1.com("CAN-01", CANECA)  # replace_one
+banco = r2.com("CAN-01", CANECA)  # replace_one
+mostra("save inteiro")
+
+banco = novo()
+push_inc("CAN-01", CANECA)
+push_inc("CAN-01", CANECA)
+mostra("push+inc no banco")
+```
+
+```output
+save inteiro: 4 itens, R$ 162.30
+push+inc no banco: 5 itens, R$ 207.30
+```
+
+```notes
+33 = "A armadilha: o 2º grava a cópia antiga. Esperado: 5 itens."
+20 = "Garantido por documento, sem lock."
+```
+
 ## incidente-indice.log
 
 {{quiz:c3-incident-1}}
@@ -346,6 +444,62 @@ public class WriteConcernReplicaSet {
 20 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
 25 = "Na vida real, quem tem o oplog mais novo vence porque os outros recusam o voto a quem está atrás."
 33 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
+```
+
+```python name=write_concern_replica_set.py
+from dataclasses import dataclass, field
+
+@dataclass
+class No:
+    nome: str
+    oplog: list[int] = field(default_factory=lambda: [980])
+
+    def __repr__(self) -> str:
+        return f"{self.nome}{self.oplog}"
+
+def cenario(majority: bool) -> None:
+    print("== w: majority" if majority else "== w: 1")
+    a, b, c = No("A"), No("B"), No("C")
+    a.oplog.append(990)  # escreve no primário
+    if majority:
+        b.oplog.append(990)
+    print(f"1. OK ao cliente: {[a, b, c]}")
+    # 2. A cai antes de replicar mais
+    # 3. eleição entre B e C
+    eleito = max(b, c, key=lambda node: len(node.oplog))
+    print(f"3. eleito: {eleito}")
+    # 4. pedido 991 entra no novo primário
+    eleito.oplog.append(991)
+    # 5. A volta e compara com o primário
+    desfeito = [
+        op for op in a.oplog if op not in eleito.oplog
+    ]
+    print("5. rollback em A:",
+          desfeito or "nada")
+    print("6. pedido 990 existe?",
+          990 in eleito.oplog)
+
+cenario(majority=False)
+cenario(majority=True)
+```
+
+```output
+== w: 1
+1. OK ao cliente: [A[980, 990], B[980], C[980]]
+3. eleito: B[980]
+5. rollback em A: [990]
+6. pedido 990 existe? False
+== w: majority
+1. OK ao cliente: [A[980, 990], B[980, 990], C[980]]
+3. eleito: B[980, 990]
+5. rollback em A: nada
+6. pedido 990 existe? True
+```
+
+```notes
+16 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
+20 = "Na vida real, vence quem tem o oplog mais novo porque os outros recusam voto a quem está atrás."
+25 = "O MongoDB guarda o desfeito num arquivo .bson separado. Ninguém avisa o cliente."
 ```
 
 ```panel
@@ -447,6 +601,43 @@ public class Fila {
 ```notes
 18 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
 24 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
+```
+
+```python name=fila.py
+TOMBSTONE = object()
+
+# n jobs inseridos, processados e apagados;
+# 1 job novo espera no começo da fila
+def ler(n: int) -> None:
+    particao: dict[int, object] = {}
+    for job_id in range(n):
+        particao[job_id] = "job"       # INSERT
+        particao[job_id] = TOMBSTONE   # DELETE
+    particao[n] = "job"
+    mortos = 0
+    for _, value in sorted(particao.items()):
+        if value is not TOMBSTONE:
+            break
+        mortos += 1
+        if mortos > 100_000:
+            print(f"{n}: ERROR consulta abortada")
+            return
+    nivel = "WARN " if mortos > 1_000 else "ok "
+    print(f"{n}: {nivel}1 viva, {mortos} tombstones")
+
+for n in (500, 50_000, 150_000):
+    ler(n)
+```
+
+```output
+500: ok 1 viva, 500 tombstones
+50000: WARN 1 viva, 50000 tombstones
+150000: ERROR consulta abortada
+```
+
+```notes
+9 = "O DELETE não remove a linha: grava um marcador. Só a compaction o descarta."
+16 = "Padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
 ```
 
 ## incidente-zumbi.log
