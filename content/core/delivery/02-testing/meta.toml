@@ -50,6 +50,11 @@ track = "go"
 name = "bancada_test.go"
 command = "go test -v bancada_test.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "bancada.test.ts"
+command = "node --test --test-reporter=spec bancada.test.ts"
+
 [[chapters.files]]
 name = "incidente-refatoracao.log"
 role = "incident"
@@ -118,6 +123,27 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-3"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "escrita-atrasada.ts"
+role = "example"
+lang = "typescript"
+command = "node escrita-atrasada.ts"
+deps = ["pg"]
+
+[[chapters.variants.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-4"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -179,6 +205,26 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-3"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c4-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-seed.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
 [[chapters]]
 index = 5
 
@@ -202,6 +248,11 @@ command = "python3 comparadores.py"
 track = "go"
 name = "comparadores.go"
 command = "go run comparadores.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "comparadores.ts"
+command = "node comparadores.ts"
 
 [[chapters.files]]
 name = "incidente-contrato.log"
