@@ -407,7 +407,7 @@ rows = [
 
 - Quando chega mais do que sai, o excesso vai para algum lugar: fila sem limite vira memória e latência.
 - Fila limitada recusa na hora (503 ou 429): descarte de carga. Backpressure faz o produtor desacelerar.
-- Executors.newFixedThreadPool usa fila sem limite. Com ThreadPoolExecutor eu escolho a fila e a política de rejeição.
+- Em Java, Executors.newFixedThreadPool usa fila sem limite. Com o ThreadPoolExecutor dele eu escolho a fila e a política de rejeição.
 
 ## ideia.md
 

@@ -61,8 +61,8 @@ rows = [
 # O trace id viaja no cabeçalho
 
 - O trace id é o mesmo em todos os saltos; só o span pai muda.
-- Ele viaja no traceparent e mora num ThreadLocal: troca de thread ou cliente criado com new partem o trace.
-- Cliente HTTP sempre pelo builder injetado. No Kafka, ligo observation-enabled no template e no listener.
+- Ele viaja no traceparent. Em Java, mora num ThreadLocal: troca de thread ou cliente criado com new partem o trace.
+- No Spring, cliente HTTP sempre pelo builder injetado. No Kafka, ligo observation-enabled no template e no listener.
 
 ## ideia.md
 
@@ -71,7 +71,7 @@ rows = [
 - O 1º serviço cria o **trace id**. Cada operação vira um **span**, com o id do span pai.
 - Ao chamar o próximo, a instrumentação injeta o cabeçalho `traceparent`: `00-<trace id>-<span pai>-<flags>`. É o padrão W3C (World Wide Web Consortium, Consórcio da Web Mundial).
 - Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
-- Dentro do serviço o contexto mora num **ThreadLocal**: uma thread nova nasce sem ele.
+- Dentro de um serviço Java o contexto mora num **ThreadLocal**: uma thread nova nasce sem ele.
 - No **Kafka** o traceparent vai nos headers da mensagem. No Spring Kafka, a observação que grava e lê esses headers vem desligada no template e no listener.
 ```
 

@@ -407,7 +407,7 @@ rows = [
 
 - When more arrives than leaves, the excess goes somewhere: an unbounded queue turns into memory and latency.
 - A bounded queue refuses on the spot (503 or 429): load shedding. Backpressure makes the producer slow down.
-- Executors.newFixedThreadPool uses an unbounded queue. With ThreadPoolExecutor I choose the queue and the rejection policy.
+- In Java, Executors.newFixedThreadPool uses an unbounded queue. With its ThreadPoolExecutor I choose the queue and the rejection policy.
 
 ## ideia.md
 

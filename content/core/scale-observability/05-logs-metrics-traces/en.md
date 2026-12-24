@@ -61,8 +61,8 @@ rows = [
 # The trace id travels in the header
 
 - The trace id is the same at every hop; only the parent span changes.
-- It travels in the traceparent and lives in a ThreadLocal: a thread switch or a client created with new splits the trace.
-- I always take the HTTP client from the injected builder. With Kafka, I turn observation-enabled on in the template and the listener.
+- It travels in the traceparent. In Java it lives in a ThreadLocal: a thread switch or a client created with new splits the trace.
+- In Spring, I always take the HTTP client from the injected builder. With Kafka, I turn observation-enabled on in the template and the listener.
 
 ## ideia.md
 
@@ -71,7 +71,7 @@ rows = [
 - The 1st service creates the **trace id**. Each operation becomes a **span**, with the id of its parent span.
 - When it calls the next one, the instrumentation injects the `traceparent` header: `00-<trace id>-<parent span>-<flags>`. It is the W3C (World Wide Web Consortium) standard.
 - Like package tracking: if a hub swaps the label, tracking stops there.
-- Inside the service the context lives in a **ThreadLocal**: a new thread is born without it.
+- Inside a Java service the context lives in a **ThreadLocal**: a new thread is born without it.
 - In **Kafka** the traceparent goes in the message headers. In Spring Kafka, the observation that writes and reads those headers comes turned off on the template and the listener.
 ```
 
