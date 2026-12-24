@@ -141,6 +141,83 @@ código repetido: PIX
 39 = "Sem o merge, o toMap já lança IllegalStateException com chave duplicada; o merge só deixa a mensagem clara. Falha na subida, não às 3h."
 ```
 
+```python name=estrategia.py
+from typing import Protocol
+
+
+class Meio(Protocol):
+    codigo: str
+
+    def taxa(self, centavos: int) -> int: ...
+
+
+class Pix:
+    codigo = "PIX"
+
+    def taxa(self, centavos: int) -> int:
+        return 0
+
+
+class Boleto:
+    codigo = "BOLETO"
+
+    def taxa(self, centavos: int) -> int:
+        return 350
+
+
+class Cartao:
+    codigo = "CARTAO"
+
+    def taxa(self, centavos: int) -> int:
+        return centavos * 299 // 10_000  # 2,99%
+
+
+# meio novo: uma classe nova, nada mais muda
+class PixParcelado:
+    codigo = "PIX_3X"
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+    def taxa(self, centavos: int) -> int:
+        return centavos * 149 // 10_000 * self.n
+
+
+# escolhe o meio pelo código
+class Pagamentos:
+    # a lista vem de quem monta a aplicação
+    def __init__(self, meios: list[Meio]) -> None:
+        self.por_codigo: dict[str, Meio] = {}
+        for m in meios:
+            if m.codigo in self.por_codigo:
+                raise ValueError(f"código repetido: {m.codigo}")
+            self.por_codigo[m.codigo] = m
+
+
+p = Pagamentos([Pix(), Boleto(), Cartao(), PixParcelado(3)])
+pedido = 25_000  # R$ 250,00
+for m in p.por_codigo.values():
+    reais, centavos = divmod(m.taxa(pedido), 100)
+    print(f"{m.codigo:<7} taxa R$ {reais},{centavos:02}")
+try:
+    Pagamentos([Pix(), Pix()])
+except ValueError as e:
+    print(e)
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+48 = "Atribuir a uma chave de `dict` que já existe troca o valor sem erro nenhum: sem esta checagem, o segundo venceria em silêncio."
+53 = "Aqui não há contêiner: quem monta a aplicação passa a lista; meio novo é um item a mais nela."
+```
+
 ```typescript name=estrategia.ts
 interface Meio {
   readonly codigo: string;
@@ -210,6 +287,81 @@ código repetido: PIX
 ```notes
 33 = "Aqui não há contêiner: quem monta a aplicação passa a lista; meio novo é um item a mais nela."
 36 = "`Map.set` numa chave que já existe troca o valor sem erro nenhum: sem esta checagem, o segundo venceria em silêncio."
+```
+
+```go name=estrategia.go
+package main
+
+import "fmt"
+
+type Meio interface {
+	Codigo() string
+	Taxa(centavos int64) int64
+}
+
+type Pix struct{}
+
+func (Pix) Codigo() string   { return "PIX" }
+func (Pix) Taxa(int64) int64 { return 0 }
+
+type Boleto struct{}
+
+func (Boleto) Codigo() string   { return "BOLETO" }
+func (Boleto) Taxa(int64) int64 { return 350 }
+
+type Cartao struct{}
+
+func (Cartao) Codigo() string     { return "CARTAO" }
+func (Cartao) Taxa(v int64) int64 { return v * 299 / 10_000 } // 2,99%
+
+// meio novo: um tipo novo, nada mais muda
+type PixParcelado struct{ N int64 }
+
+func (PixParcelado) Codigo() string { return "PIX_3X" }
+func (p PixParcelado) Taxa(v int64) int64 {
+	return v * 149 / 10_000 * p.N // 1,49%
+}
+
+// escolhe o meio pelo código
+func NovosPagamentos(meios ...Meio) (map[string]Meio, error) {
+	porCodigo := map[string]Meio{}
+	for _, m := range meios {
+		if _, usado := porCodigo[m.Codigo()]; usado {
+			return nil, fmt.Errorf("código repetido: %s", m.Codigo())
+		}
+		porCodigo[m.Codigo()] = m
+	}
+	return porCodigo, nil
+}
+
+func main() {
+	meios := []Meio{Pix{}, Boleto{}, Cartao{}, PixParcelado{3}}
+	porCodigo, err := NovosPagamentos(meios...)
+	if err != nil {
+		panic(err)
+	}
+	const pedido = 25_000 // R$ 250,00
+	for _, m := range meios {
+		t := porCodigo[m.Codigo()].Taxa(pedido)
+		fmt.Printf("%-7s taxa R$ %d,%02d\n", m.Codigo(), t/100, t%100)
+	}
+	if _, err := NovosPagamentos(Pix{}, Pix{}); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+46 = "O Go não junta implementações sozinho: o tipo novo também precisa entrar nesta lista."
+37 = "Escrever num map com chave repetida sobrescreve calado; sem esta checagem, o erro não aparece na subida."
 ```
 
 # Escolher pelo eixo que muda
@@ -292,6 +444,67 @@ Cartao imposto 500 dias 30
 19 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
 ```
 
+```python name=impostos.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Pix:
+    v: int
+
+
+@dataclass
+class Boleto:
+    v: int
+
+
+@dataclass
+class Cartao:
+    v: int
+
+
+Pagamento = Pix | Boleto | Cartao
+
+
+# alíquotas ilustrativas, em centavos
+def imposto(p: Pagamento) -> int:
+    match p:
+        case Pix():
+            return 0
+        case Boleto(v):
+            return v * 2 // 100
+        case Cartao(v):
+            return v * 5 // 100
+
+
+# operação nova: uma função, nenhum tipo muda
+def dias_para_compensar(p: Pagamento) -> int:
+    match p:
+        case Pix():
+            return 0
+        case Boleto():
+            return 2
+        case Cartao():
+            return 30
+
+
+ps: list[Pagamento] = [Pix(10_000), Boleto(10_000), Cartao(10_000)]
+for p in ps:
+    nome = type(p).__name__
+    print(f"{nome:<6} imposto {imposto(p):>3} dias {dias_para_compensar(p)}")
+```
+
+```output
+Pix    imposto   0 dias 0
+Boleto imposto 200 dias 2
+Cartao imposto 500 dias 30
+```
+
+```notes
+24 = "Sem `case _`. Acrescente `Debito` a `Pagamento` e o `mypy --strict` acusa: `Missing return statement`."
+34 = "Com Strategy, esta operação seria um método novo no protocolo e em cada uma das classes."
+```
+
 ```typescript name=impostos.ts
 type Pagamento =
   | { tipo: "Pix"; v: number }
@@ -337,6 +550,66 @@ Cartao imposto 500 dias 30
 ```notes
 8 = "Sem `default`. Acrescente `Debito` a `Pagamento` e o `tsc` acusa: `Function lacks ending return statement and return type does not include 'undefined'.`"
 16 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
+```
+
+```go name=impostos.go
+package main
+
+import "fmt"
+
+type Pagamento interface{ Aceitar(Operacao) }
+
+// um método por tipo: a operação precisa tratar todos
+type Operacao interface {
+	Pix(Pix)
+	Boleto(Boleto)
+	Cartao(Cartao)
+}
+
+type Pix struct{ V int64 }
+type Boleto struct{ V int64 }
+type Cartao struct{ V int64 }
+
+func (p Pix) Aceitar(o Operacao)    { o.Pix(p) }
+func (b Boleto) Aceitar(o Operacao) { o.Boleto(b) }
+func (c Cartao) Aceitar(o Operacao) { o.Cartao(c) }
+
+// alíquotas ilustrativas, em centavos
+type Imposto struct{ Centavos int64 }
+
+func (i *Imposto) Pix(Pix)         { i.Centavos = 0 }
+func (i *Imposto) Boleto(b Boleto) { i.Centavos = b.V * 2 / 100 }
+func (i *Imposto) Cartao(c Cartao) { i.Centavos = c.V * 5 / 100 }
+
+// operação nova: um tipo novo, nenhum pagamento muda
+type DiasParaCompensar struct{ Dias int }
+
+func (d *DiasParaCompensar) Pix(Pix)       { d.Dias = 0 }
+func (d *DiasParaCompensar) Boleto(Boleto) { d.Dias = 2 }
+func (d *DiasParaCompensar) Cartao(Cartao) { d.Dias = 30 }
+
+func main() {
+	ps := []Pagamento{Pix{10_000}, Boleto{10_000}, Cartao{10_000}}
+	for _, p := range ps {
+		var i Imposto
+		var d DiasParaCompensar
+		p.Aceitar(&i)
+		p.Aceitar(&d)
+		fmt.Printf("%-11s imposto %3d dias %d\n",
+			fmt.Sprintf("%T", p), i.Centavos, d.Dias)
+	}
+}
+```
+
+```output
+main.Pix    imposto   0 dias 0
+main.Boleto imposto 200 dias 2
+main.Cartao imposto 500 dias 30
+```
+
+```notes
+8 = "Acrescente Debito: o Aceitar dele exige um método novo aqui, e toda operação para de compilar até ter o seu. Um type switch comum compilaria."
+30 = "Com Strategy, esta operação seria um método novo na interface e em cada um dos tipos."
 ```
 
 ```panel
@@ -437,6 +710,44 @@ build() recusou: valor deve ser positivo
 21 = "Padrão no builder: só muda quem precisa."
 ```
 
+```python name=cobranca.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Cobranca:
+    pedido: str
+    valor: int
+    meio: str
+    vencimento: str | None
+
+
+# padrões e validação num lugar só
+def criar_cobranca(*, pedido: str, valor: int, meio: str = "PIX",
+                   vencimento: str | None = None) -> Cobranca:
+    if valor <= 0:
+        raise ValueError("valor deve ser positivo")
+    return Cobranca(pedido, valor, meio, vencimento)
+
+
+print(criar_cobranca(pedido="P-1", valor=1990))
+try:
+    criar_cobranca(pedido="P-2", valor=0)
+except ValueError as e:
+    print(f"criar_cobranca() recusou: {e}")
+```
+
+```output
+Cobranca(pedido='P-1', valor=1990, meio='PIX', vencimento=None)
+criar_cobranca() recusou: valor deve ser positivo
+```
+
+```notes
+13 = "Sem padrão: omitir `valor` levanta `TypeError` na chamada. O valor em si é conferido na execução, porque a anotação não o enxerga."
+14 = "Padrão na assinatura: só muda quem precisa."
+15 = "Roda em toda chamada de `criar_cobranca()`. Construir `Cobranca(...)` direto passa por fora: a anotação não confere o valor."
+```
+
 ```typescript name=cobranca.ts
 type Cobranca = Readonly<{
   pedido: string;
@@ -478,6 +789,66 @@ criarCobranca() recusou: valor deve ser positivo
 9 = "Sem `?`: omitir `valor` não compila. O valor em si é conferido na execução, porque o tipo não o enxerga."
 16 = "Padrão na desestruturação: só muda quem precisa."
 17 = "Roda em toda chamada de `criarCobranca()`. Um literal anotado como `Cobranca` passa por fora: o tipo confere a forma, não o valor."
+```
+
+```go name=cobranca.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Cobranca struct {
+	Pedido     string
+	Valor      int64
+	Meio       string
+	Vencimento *time.Time
+}
+
+type Opcao func(*Cobranca)
+
+func ComMeio(m string) Opcao { return func(c *Cobranca) { c.Meio = m } }
+
+func ComVencimento(d time.Time) Opcao {
+	return func(c *Cobranca) { c.Vencimento = &d }
+}
+
+func NovaCobranca(pedido string, valor int64, ops ...Opcao) (Cobranca, error) {
+	c := Cobranca{Pedido: pedido, Valor: valor, Meio: "PIX"}
+	for _, op := range ops {
+		op(&c)
+	}
+	if c.Pedido == "" || c.Meio == "" {
+		return Cobranca{}, errors.New("pedido e meio são obrigatórios")
+	}
+	if c.Valor <= 0 {
+		return Cobranca{}, errors.New("valor deve ser positivo")
+	}
+	return c, nil
+}
+
+func main() {
+	c, err := NovaCobranca("P-1", 1990)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%+v\n", c)
+	if _, err := NovaCobranca("P-2", 0); err != nil {
+		fmt.Println("NovaCobranca recusou:", err)
+	}
+}
+```
+
+```output
+{Pedido:P-1 Valor:1990 Meio:PIX Vencimento:<nil>}
+NovaCobranca recusou: valor deve ser positivo
+```
+
+```notes
+25 = "Padrão definido antes das opções: só muda quem precisa. Essas funções de opção fazem o papel do builder."
+32 = "Roda depois das opções: NovaCobranca nunca devolve uma cobrança inválida. Um literal Cobranca{} passa por fora."
 ```
 
 ## incidente-builder.log
@@ -617,6 +988,91 @@ cobranças efetivas: [CB-1 (P-8)]
 59 = "Cada camada tem a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 ```
 
+```python name=embrulho.py
+from typing import Protocol
+
+
+class Gateway(Protocol):
+    def cobrar(self, pedido: str, centavos: int) -> str: ...
+
+
+# cobra e perde a 1ª resposta no caminho
+class GatewayInstavel:
+    def __init__(self, respeita_chave: bool) -> None:
+        self.respeita_chave = respeita_chave
+        self.efetivas: list[str] = []
+        self.por_chave: dict[str, str] = {}
+        self.chamadas = 0
+
+    def cobrar(self, pedido: str, centavos: int) -> str:
+        self.chamadas += 1
+        vista = self.por_chave.get(pedido)
+        if self.respeita_chave and vista is not None:
+            return vista
+        cobranca = f"CB-{len(self.efetivas) + 1}"
+        self.efetivas.append(f"{cobranca} ({pedido})")
+        self.por_chave[pedido] = cobranca
+        if self.chamadas == 1:
+            raise TimeoutError("timeout lendo a resposta")
+        return cobranca
+
+
+class ComLog:
+    def __init__(self, alvo: Gateway) -> None:
+        self.alvo = alvo
+
+    def cobrar(self, pedido: str, centavos: int) -> str:
+        print(f"  log: {pedido}")
+        r = self.alvo.cobrar(pedido, centavos)
+        print(f"  log: ok {r}")
+        return r
+
+
+class ComRetry:
+    def __init__(self, alvo: Gateway, tentativas: int) -> None:
+        self.alvo = alvo
+        self.tentativas = tentativas
+
+    def cobrar(self, pedido: str, centavos: int) -> str:
+        for i in range(1, self.tentativas):
+            try:
+                return self.alvo.cobrar(pedido, centavos)
+            except TimeoutError:
+                print(f"  retry: {i} falhou")
+        return self.alvo.cobrar(pedido, centavos)  # última tentativa
+
+
+def rodar(pedido: str, chave: bool) -> None:
+    gw = GatewayInstavel(chave)
+    g = ComLog(ComRetry(gw, 3))
+    g.cobrar(pedido, 19_990)
+    print(f"cobranças efetivas: [{', '.join(gw.efetivas)}]")
+
+
+print("== sem chave")
+rodar("P-7", False)
+print("== com chave")
+rodar("P-8", True)
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7), CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+25 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+29 = "Cada camada recebe um `Gateway` e oferece o mesmo `cobrar`: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
+```
+
 ```typescript name=embrulho.ts
 interface Gateway {
   cobrar(pedido: string, centavos: number): Promise<string>;
@@ -703,6 +1159,104 @@ cobranças efetivas: [CB-1 (P-8)]
 23 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
 28 = "Cada camada recebe um `Gateway` e devolve um `Gateway`: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 45 = "Sem este `await`, a promise rejeitada sai do `try` e o `catch` nunca roda."
+```
+
+```go name=embrulho.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Gateway interface {
+	Cobrar(pedido string, centavos int64) (string, error)
+}
+
+// cobra e perde a 1ª resposta no caminho
+type GatewayInstavel struct {
+	efetivas      []string
+	porChave      map[string]string
+	respeitaChave bool
+	chamadas      int
+}
+
+func (g *GatewayInstavel) Cobrar(pedido string, c int64) (string, error) {
+	g.chamadas++
+	if id, visto := g.porChave[pedido]; visto && g.respeitaChave {
+		return id, nil
+	}
+	id := fmt.Sprintf("CB-%d", len(g.efetivas)+1)
+	g.efetivas = append(g.efetivas, id+" ("+pedido+")")
+	g.porChave[pedido] = id
+	if g.chamadas == 1 {
+		return "", errors.New("timeout lendo a resposta")
+	}
+	return id, nil
+}
+
+type ComLog struct{ alvo Gateway }
+
+func (w ComLog) Cobrar(pedido string, c int64) (string, error) {
+	fmt.Println("  log:", pedido)
+	r, err := w.alvo.Cobrar(pedido, c)
+	if err == nil {
+		fmt.Println("  log: ok", r)
+	}
+	return r, err
+}
+
+type ComRetry struct {
+	alvo       Gateway
+	tentativas int
+}
+
+func (w ComRetry) Cobrar(pedido string, c int64) (string, error) {
+	for i := 1; ; i++ {
+		r, err := w.alvo.Cobrar(pedido, c)
+		if err == nil {
+			return r, nil
+		}
+		fmt.Println("  retry:", i, "falhou")
+		if i == w.tentativas {
+			return "", err
+		}
+	}
+}
+
+func rodar(pedido string, chave bool) {
+	gw := &GatewayInstavel{porChave: map[string]string{}, respeitaChave: chave}
+	g := ComLog{ComRetry{gw, 3}}
+	if _, err := g.Cobrar(pedido, 19_990); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println("cobranças efetivas:", gw.efetivas)
+}
+
+func main() {
+	fmt.Println("== sem chave")
+	rodar("P-7", false)
+	fmt.Println("== com chave")
+	rodar("P-8", true)
+}
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7) CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+29 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+34 = "Cada camada satisfaz a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 ```
 
 ```panel
@@ -802,6 +1356,52 @@ rasa:  [data, custo]
 19 = "A mesma lista nos dois objetos: a armadilha do protótipo."
 ```
 
+```python name=criacao.py
+import copy
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Dinheiro:
+    centavos: int
+
+    # fábrica nomeada: o nome diz a unidade
+    @classmethod
+    def de_reais(cls, reais: int) -> "Dinheiro":
+        return cls(reais * 100)
+
+
+class Relatorio:
+    def __init__(self, colunas: list[str]) -> None:
+        self.colunas = colunas
+
+    def copia_rasa(self) -> "Relatorio":  # protótipo
+        return copy.copy(self)
+
+    def copia_funda(self) -> "Relatorio":
+        return copy.deepcopy(self)
+
+
+print(Dinheiro.de_reais(3))
+base = Relatorio(["data"])
+segura = base.copia_funda()
+segura.colunas.append("taxa")
+print(f"funda: [{', '.join(base.colunas)}]")
+arriscada = base.copia_rasa()
+arriscada.colunas.append("custo")
+print(f"rasa:  [{', '.join(base.colunas)}]")
+```
+
+```output
+Dinheiro(centavos=300)
+funda: [data]
+rasa:  [data, custo]
+```
+
+```notes
+20 = "A mesma lista nos dois objetos: a armadilha do protótipo. `copy.copy` duplica o objeto, não a lista dentro dele."
+```
+
 ```typescript name=criacao.ts
 class Dinheiro {
   readonly centavos: number;
@@ -845,6 +1445,50 @@ rasa:  [data, custo]
 
 ```notes
 18 = "O mesmo array nos dois objetos: a armadilha do protótipo. O `readonly` só impede trocar o campo, não o `push`."
+```
+
+```go name=criacao.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Dinheiro struct{ Centavos int64 }
+
+// função construtora
+func DeReais(reais int64) Dinheiro { return Dinheiro{reais * 100} }
+
+type Relatorio struct{ Colunas []string }
+
+// protótipo: copiar a struct copia o cabeçalho do slice
+func (r Relatorio) CopiaRasa() Relatorio { return r }
+
+func (r Relatorio) CopiaFunda() Relatorio {
+	return Relatorio{slices.Clone(r.Colunas)}
+}
+
+func main() {
+	fmt.Printf("%+v\n", DeReais(3))
+	base := Relatorio{[]string{"data"}}
+	segura := base.CopiaFunda()
+	segura.Colunas[0] = "taxa"
+	fmt.Println("funda:", base.Colunas)
+	arriscada := base.CopiaRasa()
+	arriscada.Colunas[0] = "custo"
+	fmt.Println("rasa: ", base.Colunas)
+}
+```
+
+```output
+{Centavos:300}
+funda: [data]
+rasa:  [custo]
+```
+
+```notes
+16 = "Os dois slices apontam para o mesmo array: trocar um elemento aparece na base. É a armadilha do protótipo."
 ```
 
 ## armadilha-familia.java
@@ -934,6 +1578,70 @@ log depois da autenticação
 39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
+```python name=cadeia.py
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+
+@dataclass
+class Requisicao:
+    usuario: str | None
+    rota: str
+    chamadas: int
+
+
+Proximo = Callable[[Requisicao], str]
+Elo = Callable[[Requisicao, Proximo], str]
+
+
+def autenticacao(r: Requisicao, proximo: Proximo) -> str:
+    return "401" if r.usuario is None else proximo(r)
+
+
+def limite(r: Requisicao, proximo: Proximo) -> str:
+    return "429" if r.chamadas > 100 else proximo(r)
+
+
+def log(r: Requisicao, proximo: Proximo) -> str:
+    status = proximo(r)
+    print(f"  log {r.rota} {status}")
+    return status
+
+
+def rodar(elos: Sequence[Elo], r: Requisicao) -> str:
+    if not elos:
+        return "200"
+    return elos[0](r, lambda seguinte: rodar(elos[1:], seguinte))
+
+
+anonimo = Requisicao(None, "/saldo", 1)
+guloso = Requisicao("bia", "/saldo", 101)
+print("log na frente")
+a = [log, autenticacao, limite]
+print(rodar(a, anonimo))
+print(rodar(a, guloso))
+print("log depois da autenticação")
+b = [autenticacao, log, limite]
+print(rodar(b, anonimo))
+print(rodar(b, guloso))
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
 ```typescript name=cadeia.ts
 type Requisicao = {
   usuario: string | null;
@@ -984,6 +1692,79 @@ log depois da autenticação
 
 ```notes
 31 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
+```go name=cadeia.go
+package main
+
+import "fmt"
+
+type Requisicao struct {
+	Usuario, Rota string
+	Chamadas      int
+}
+
+type Tratador func(Requisicao) string
+
+type Elo func(r Requisicao, proximo Tratador) string
+
+func autenticacao(r Requisicao, proximo Tratador) string {
+	if r.Usuario == "" {
+		return "401"
+	}
+	return proximo(r)
+}
+
+func limite(r Requisicao, proximo Tratador) string {
+	if r.Chamadas > 100 {
+		return "429"
+	}
+	return proximo(r)
+}
+
+func eloLog(r Requisicao, proximo Tratador) string {
+	status := proximo(r)
+	fmt.Println("  log", r.Rota, status)
+	return status
+}
+
+func rodar(elos []Elo, r Requisicao) string {
+	if len(elos) == 0 {
+		return "200"
+	}
+	return elos[0](r, func(seguinte Requisicao) string {
+		return rodar(elos[1:], seguinte)
+	})
+}
+
+func main() {
+	anonimo := Requisicao{"", "/saldo", 1}
+	guloso := Requisicao{"bia", "/saldo", 101}
+	fmt.Println("log na frente")
+	a := []Elo{eloLog, autenticacao, limite}
+	fmt.Println(rodar(a, anonimo))
+	fmt.Println(rodar(a, guloso))
+	fmt.Println("log depois da autenticação")
+	b := []Elo{autenticacao, eloLog, limite}
+	fmt.Println(rodar(b, anonimo))
+	fmt.Println(rodar(b, guloso))
+}
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+47 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
 ## FluxoPedido.java
@@ -1047,6 +1828,74 @@ recusado: ENVIADO -> CANCELADO
 25 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
+```python name=fluxo_pedido.py
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Estado(StrEnum):
+    CRIADO = "CRIADO"
+    PAGO = "PAGO"
+    ENVIADO = "ENVIADO"
+    CANCELADO = "CANCELADO"
+
+
+SEGUINTES = {
+    Estado.CRIADO: {Estado.PAGO, Estado.CANCELADO},
+    Estado.PAGO: {Estado.ENVIADO, Estado.CANCELADO},
+    Estado.ENVIADO: set(),
+    Estado.CANCELADO: set(),
+}
+
+
+# o comando é só dado: cabe numa fila
+@dataclass(frozen=True)
+class Comando:
+    pedido: str
+    alvo: Estado
+
+
+pedidos: dict[str, Estado] = {}
+
+
+def executar(c: Comando) -> str:
+    atual = pedidos.get(c.pedido)
+    if atual is None:
+        return "pedido desconhecido"
+    if atual == c.alvo:
+        return "repetido, ignorado"
+    if c.alvo not in SEGUINTES[atual]:
+        return f"recusado: {atual} -> {c.alvo}"
+    pedidos[c.pedido] = c.alvo
+    return f"ok: {atual} -> {c.alvo}"
+
+
+pedidos["P1"] = Estado.CRIADO
+fila = [
+    Comando("P1", Estado.ENVIADO),
+    Comando("P1", Estado.PAGO),
+    Comando("P1", Estado.PAGO),
+    Comando("P1", Estado.ENVIADO),
+    Comando("P1", Estado.CANCELADO),
+]
+for c in fila:
+    print(executar(c))
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+12 = "Cada estado precisa de uma entrada: sem ela, `SEGUINTES[atual]` só levanta `KeyError` na execução."
+22 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+34 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
 ```typescript name=fluxo-pedido.ts
 type Estado = "CRIADO" | "PAGO" | "ENVIADO" | "CANCELADO";
 
@@ -1095,6 +1944,76 @@ recusado: ENVIADO -> CANCELADO
 3 = "`Record<Estado, Estado[]>` exige uma entrada por estado: um estado novo sem a sua não compila."
 11 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 18 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+```go name=fluxo_pedido.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Estado string
+
+const (
+	Criado    Estado = "CRIADO"
+	Pago      Estado = "PAGO"
+	Enviado   Estado = "ENVIADO"
+	Cancelado Estado = "CANCELADO"
+)
+
+var seguintes = map[Estado][]Estado{
+	Criado: {Pago, Cancelado},
+	Pago:   {Enviado, Cancelado},
+}
+
+// o comando é só dado: cabe numa fila
+type Comando struct {
+	Pedido string
+	Alvo   Estado
+}
+
+var pedidos = map[string]Estado{}
+
+func executar(c Comando) string {
+	atual := pedidos[c.Pedido]
+	if atual == c.Alvo {
+		return "repetido, ignorado"
+	}
+	if !slices.Contains(seguintes[atual], c.Alvo) {
+		return fmt.Sprintf("recusado: %s -> %s", atual, c.Alvo)
+	}
+	pedidos[c.Pedido] = c.Alvo
+	return fmt.Sprintf("ok: %s -> %s", atual, c.Alvo)
+}
+
+func main() {
+	pedidos["P1"] = Criado
+	fila := []Comando{
+		{"P1", Enviado},
+		{"P1", Pago},
+		{"P1", Pago},
+		{"P1", Enviado},
+		{"P1", Cancelado},
+	}
+	for _, c := range fila {
+		fmt.Println(executar(c))
+	}
+}
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+23 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+32 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
 ## incidente-cota.log
@@ -1182,6 +2101,68 @@ todas() vazia: true
 42 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
+```python name=regras.py
+from collections.abc import Callable
+from dataclasses import dataclass
+
+
+@dataclass
+class Carrinho:
+    centavos: int
+    primeira_compra: bool
+    uf: str
+
+
+Regra = Callable[[Carrinho], bool]
+
+
+# folhas
+def minimo(v: int) -> Regra:
+    return lambda c: c.centavos >= v
+
+
+def na_uf(uf: str) -> Regra:
+    return lambda c: c.uf == uf
+
+
+def novato(c: Carrinho) -> bool:
+    return c.primeira_compra
+
+
+# compostos: também são Regra
+def todas(*partes: Regra) -> Regra:
+    return lambda c: all(r(c) for r in partes)
+
+
+def alguma(*partes: Regra) -> Regra:
+    return lambda c: any(r(c) for r in partes)
+
+
+frete_gratis = alguma(
+    minimo(20_000),
+    todas(novato, na_uf("SP")))
+carrinhos = [
+    Carrinho(25_000, False, "BA"),
+    Carrinho(5_000, True, "SP"),
+    Carrinho(5_000, True, "BA"),
+]
+for c in carrinhos:
+    print(c.uf, c.centavos, frete_gratis(c))
+print("todas() vazia:", todas()(carrinhos[2]))
+```
+
+```output
+BA 25000 True
+SP 5000 True
+BA 5000 False
+todas() vazia: True
+```
+
+```notes
+29 = "Um grupo devolve o mesmo tipo da folha: dá para pôr grupo dentro de grupo."
+47 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
 ```typescript name=regras.ts
 type Carrinho = {
   centavos: number;
@@ -1226,6 +2207,81 @@ todas() vazia: true
 ```notes
 16 = "Um grupo devolve o mesmo tipo da folha: dá para pôr grupo dentro de grupo."
 31 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
+```go name=regras.go
+package main
+
+import "fmt"
+
+type Carrinho struct {
+	Centavos       int
+	PrimeiraCompra bool
+	UF             string
+}
+
+type Regra func(Carrinho) bool
+
+// folhas
+func minimo(v int) Regra {
+	return func(c Carrinho) bool { return c.Centavos >= v }
+}
+
+func naUF(uf string) Regra {
+	return func(c Carrinho) bool { return c.UF == uf }
+}
+
+func novato(c Carrinho) bool { return c.PrimeiraCompra }
+
+// compostos: também são Regra
+func todas(partes ...Regra) Regra {
+	return func(c Carrinho) bool {
+		for _, r := range partes {
+			if !r(c) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func alguma(partes ...Regra) Regra {
+	return func(c Carrinho) bool {
+		for _, r := range partes {
+			if r(c) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func main() {
+	freteGratis := alguma(
+		minimo(20_000),
+		todas(novato, naUF("SP")))
+	carrinhos := []Carrinho{
+		{25_000, false, "BA"},
+		{5_000, true, "SP"},
+		{5_000, true, "BA"},
+	}
+	for _, c := range carrinhos {
+		fmt.Println(c.UF, c.Centavos, freteGratis(c))
+	}
+	fmt.Println("todas() vazia:", todas()(carrinhos[2]))
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+todas() vazia: true
+```
+
+```notes
+25 = "Um grupo devolve o mesmo tipo da folha: dá para pôr grupo dentro de grupo."
+59 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
 ## TelaInicial.java
@@ -1283,6 +2339,46 @@ Resposta[saudacao=Oi, Lia, abertos=2, sugestoes=[]]
 26 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
 ```
 
+```python name=tela_inicial.py
+from collections.abc import Callable
+
+
+class Fachada:
+    def __init__(self, perfil: Callable[[], str],
+                 pedidos: Callable[[], list[str]],
+                 vitrine: Callable[[], list[str]]) -> None:
+        self.perfil = perfil
+        self.pedidos = pedidos
+        self.vitrine = vitrine
+
+    def inicial(self) -> dict[str, object]:
+        try:
+            sugestoes = self.vitrine()
+        except ConnectionError:
+            sugestoes = []  # opcional
+        return {
+            "saudacao": "Oi, " + self.perfil(),
+            "abertos": len(self.pedidos()),
+            "sugestoes": sugestoes,
+        }
+
+
+def vitrine_fora() -> list[str]:
+    raise ConnectionError("fora")
+
+
+fachada = Fachada(lambda: "Lia", lambda: ["P7", "P9"], vitrine_fora)
+print(fachada.inicial())
+```
+
+```output
+{'saudacao': 'Oi, Lia', 'abertos': 2, 'sugestoes': []}
+```
+
+```notes
+15 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
 ```typescript name=tela-inicial.ts
 type Fonte<T> = () => Promise<T>;
 
@@ -1329,6 +2425,68 @@ console.log(await fachada.inicial());
 
 ```notes
 21 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
+```go name=tela_inicial.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Resposta struct {
+	Saudacao  string
+	Abertos   int
+	Sugestoes []string
+}
+
+type Fachada struct {
+	Perfil  func() (string, error)
+	Pedidos func() ([]string, error)
+	Vitrine func() ([]string, error)
+}
+
+func (f Fachada) Inicial() (Resposta, error) {
+	sugestoes, err := f.Vitrine()
+	if err != nil {
+		sugestoes = nil // opcional
+	}
+	nome, err := f.Perfil()
+	if err != nil {
+		return Resposta{}, err
+	}
+	pedidos, err := f.Pedidos()
+	if err != nil {
+		return Resposta{}, err
+	}
+	return Resposta{"Oi, " + nome, len(pedidos), sugestoes}, nil
+}
+
+func main() {
+	fachada := Fachada{
+		Perfil: func() (string, error) { return "Lia", nil },
+		Pedidos: func() ([]string, error) {
+			return []string{"P7", "P9"}, nil
+		},
+		Vitrine: func() ([]string, error) {
+			return nil, errors.New("fora")
+		},
+	}
+	r, err := fachada.Inicial()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%+v\n", r)
+}
+```
+
+```output
+{Saudacao:Oi, Lia Abertos:2 Sugestoes:[]}
+```
+
+```notes
+23 = "Só a vitrine é opcional; o erro do perfil e o dos pedidos continuam subindo."
 ```
 
 ```panel

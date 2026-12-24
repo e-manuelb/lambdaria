@@ -349,6 +349,7 @@ mod tests {
         MasterOutline {
             id: id(k),
             title: format!("Title {k}"),
+            track_titles: Default::default(),
             npc: format!("Mestre {k}"),
             npc_look: None,
             required_chapters: required,

@@ -128,19 +128,29 @@ impl Drop for PausedClock {
     }
 }
 
+/// The longest real time [`hold_the_clock`] waits without a sign of life.
+/// It is only a hang guard, not a speed requirement: a starved test process
+/// can stall for minutes, and a test that is really stuck still fails.
+const HOLD_LIMIT: Duration = Duration::from_secs(300);
+
 /// Keeps Tokio's paused clock from moving on its own while the test waits
 /// for the network or the database, so only `tokio::time::advance` moves
 /// it (as in `tests/it/plaza.rs`).
 ///
-/// It gives up after 60 real seconds, so a stuck test fails instead of
-/// hanging. The limit must be far above what a slow machine needs: once it
-/// passes, Tokio jumps to the next timeout while the database is still
-/// answering, and the server, told "pool timed out", refuses the account's
-/// connection.
+/// It gives up after [`HOLD_LIMIT`] of real time, so a stuck test fails
+/// instead of hanging. The limit must be far above what a slow machine
+/// needs: once it passes, Tokio jumps to the next timeout while the
+/// database is still answering, and the server, told "pool timed out",
+/// refuses the account's connection. A test whose own work can take longer
+/// than that sends `()` on the returned sender after each step it
+/// completes: the limit then counts from the last step, not from the start.
 pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     let (release, held) = std::sync::mpsc::channel::<()>();
     tokio::task::spawn_blocking(move || {
-        let _ = held.recv_timeout(Duration::from_secs(60));
+        // Book ch. 16 (message passing): `recv_timeout` is `Ok` for a sign
+        // of life, which starts the wait again. It is `Err` when the limit
+        // passes with none, or when the sender is dropped.
+        while held.recv_timeout(HOLD_LIMIT).is_ok() {}
     });
     release
 }
@@ -342,4 +352,36 @@ pub async fn stored(pool: &PgPool) -> i64 {
         .await
         .unwrap();
     n
+}
+
+/// Sleeps for `time` of real time, which Tokio's paused clock does not
+/// count.
+// Book ch. 17 (async and Tokio): a blocking sleep runs on its own thread,
+// so the runtime goes on serving the sockets meanwhile.
+pub async fn real_pause(time: Duration) {
+    tokio::task::spawn_blocking(move || std::thread::sleep(time))
+        .await
+        .unwrap();
+}
+
+/// Runs `work` and fails if it needs more than `limit` of Tokio's clock,
+/// which must be paused and held (see [`hold_the_clock`]).
+///
+/// The clock is advanced by hand, 10 ms for every 200 ms of real time. A
+/// timer in the server that delays the answer past `limit` fails the test,
+/// while a busy machine has 20 times `limit` of real time to answer.
+pub async fn within_virtual<T>(limit: Duration, work: impl Future<Output = T>) -> T {
+    let start = tokio::time::Instant::now();
+    // Book ch. 17 (pinning): `select!` polls the same future on every turn
+    // of the loop, so it must stay in one place in memory.
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            out = &mut work => return out,
+            () = real_pause(Duration::from_millis(200)) => {
+                assert!(start.elapsed() < limit, "no answer within {limit:?}");
+                tokio::time::advance(Duration::from_millis(10)).await;
+            }
+        }
+    }
 }

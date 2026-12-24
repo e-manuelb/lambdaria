@@ -28,9 +28,19 @@ lang = "java"
 command = "java Adrs.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "adrs.py"
+command = "python3 adrs.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "adrs.ts"
 command = "node adrs.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "adrs.go"
+command = "go run adrs.go"
 
 [[chapters.files]]
 name = "incidente-pr.txt"
@@ -79,9 +89,19 @@ lang = "java"
 command = "java Estimativa.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "estimativa.py"
+command = "python3 estimativa.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "estimativa.ts"
 command = "node estimativa.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "estimativa.go"
+command = "go run estimativa.go"
 
 [[chapters.files]]
 name = "incidente-data.txt"
@@ -104,9 +124,19 @@ lang = "java"
 command = "java Riscos.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "riscos.py"
+command = "python3 riscos.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "riscos.ts"
 command = "node riscos.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "riscos.go"
+command = "go run riscos.go"
 
 [[chapters.files]]
 name = "incidente-sessao-risco.log"

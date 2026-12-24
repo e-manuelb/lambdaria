@@ -164,6 +164,49 @@ alembic_version: c3a8
 19 = "Alembic keeps only the current revision id, no checksum."
 ```
 
+```typescript name=migrations.ts
+import { crc32 } from "node:zlib";
+
+// folder: version -> SQL; insertion order is irrelevant
+const folder = new Map<number, string>([
+  [10, "create index ix on t(c);"],
+  [9, "alter table t add c int;"],
+  [1, "create table t(id int);"],
+]);
+// sorted by version, as numbers
+const versions = () =>
+  [...folder.keys()].sort((a, b) => a - b);
+
+// history in the database: version -> checksum
+const history = new Map<number, number>();
+for (const v of versions()) {
+  history.set(v, crc32(folder.get(v)!));
+  console.log(`applied V${v}`);
+}
+// someone "fixes" V1, which already ran
+folder.set(1, "create table t(id bigint);");
+for (const v of versions()) {
+  if (history.get(v) !== crc32(folder.get(v)!))
+    console.log(`REJECTED: V${v} changed after`
+      + " being applied");
+}
+console.log("fix: a new V11");
+```
+
+```output
+applied V1
+applied V9
+applied V10
+REJECTED: V1 changed after being applied
+fix: a new V11
+```
+
+```notes
+11 = "Without a comparator, `sort()` gives 1, 10, 9."
+16 = "CRC32: any changed byte shows."
+23 = "Flyway: `Migration checksum mismatch`."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -378,6 +421,89 @@ waiting: 0 of 5
 48 = "The SELECT does not conflict with the report, but it does with the ACCESS EXCLUSIVE that asked first."
 53 = "The migration failed, the API did not."
 47 = "By default, one PostgreSQL `upgrade head` is one transaction."
+```
+
+```typescript name=lock-queue.ts
+const MODES = ["ACCESS_SHARE", "ROW_EXCLUSIVE",
+  "SHARE_UPDATE_EXCLUSIVE", "SHARE",
+  "ACCESS_EXCLUSIVE"] as const;
+type Mode = typeof MODES[number];
+
+// what each mode conflicts with (Postgres docs)
+const CONFLICTS: Record<Mode, readonly Mode[]> = {
+  ACCESS_SHARE: ["ACCESS_EXCLUSIVE"],
+  ROW_EXCLUSIVE: ["SHARE", "ACCESS_EXCLUSIVE"],
+  SHARE_UPDATE_EXCLUSIVE: [
+    "SHARE_UPDATE_EXCLUSIVE",
+    "SHARE", "ACCESS_EXCLUSIVE"],
+  SHARE: ["ROW_EXCLUSIVE",
+    "SHARE_UPDATE_EXCLUSIVE", "ACCESS_EXCLUSIVE"],
+  ACCESS_EXCLUSIVE: MODES,
+};
+
+type Request = { who: string; mode: Mode };
+const held: Request[] = [];
+let queue: Request[] = [];
+
+// returns the blocker, or null if it runs
+function blocker(mode: Mode): string | null {
+  const c = CONFLICTS[mode];
+  for (const h of held)
+    if (c.includes(h.mode)) return h.who;
+  for (const q of queue)
+    if (c.includes(q.mode))
+      return `${q.who}, queued`;
+  return null;
+}
+
+function arrive(requests: Request[]) {
+  for (const r of requests) {
+    const b = blocker(r.mode);
+    (b === null ? held : queue).push(r);
+    const state = b === null ? "runs" : `waits for ${b}`;
+    console.log(
+      `${r.who.padEnd(9)} ${r.mode.padEnd(16)} ${state}`);
+  }
+  console.log(`waiting: ${queue.length} of 5`);
+}
+
+console.log("== ADD COLUMN");
+arrive([
+  { who: "report", mode: "ACCESS_SHARE" },
+  { who: "migration", mode: "ACCESS_EXCLUSIVE" },
+  { who: "api-1", mode: "ACCESS_SHARE" },
+  { who: "api-2", mode: "ROW_EXCLUSIVE" },
+  { who: "api-3", mode: "ACCESS_SHARE" },
+]);
+
+console.log("== 3 s later: lock_timeout");
+const migration = queue.shift()!;
+console.log(`${migration.who}    canceling`
+  + " statement due to lock timeout");
+const rest = queue;
+queue = [];
+arrive(rest);
+```
+
+```output
+== ADD COLUMN
+report    ACCESS_SHARE     runs
+migration ACCESS_EXCLUSIVE waits for report
+api-1     ACCESS_SHARE     waits for migration, queued
+api-2     ROW_EXCLUSIVE    waits for migration, queued
+api-3     ACCESS_SHARE     waits for migration, queued
+waiting: 4 of 5
+== 3 s later: lock_timeout
+migration    canceling statement due to lock timeout
+api-1     ACCESS_SHARE     runs
+api-2     ROW_EXCLUSIVE    runs
+api-3     ACCESS_SHARE     runs
+waiting: 0 of 5
+```
+
+```notes
+27 = "The SELECT queues behind the ALTER."
+55 = "The migration failed, the API did not."
 ```
 
 ## incidente-pg-locks.log
@@ -610,6 +736,69 @@ V23 contract    v4 ok
 21 = "A NOT NULL column the version does not write breaks the INSERT: that is why V22 comes before v4."
 11 = "v1 runs on the old pods and is the rollback target."
 13 = "v3 still writes amount: the contract waits for it to leave the rollback."
+```
+
+```typescript name=expand-contract.ts
+type Version = {
+  name: string;
+  uses: string[];
+  writes: string[];
+};
+
+const V = "amount", C = "amount_cents";
+// v2 reads amount, v3 reads amount_cents
+const version = (name: string, ...cols: string[]) =>
+  ({ name, uses: cols, writes: cols });
+const v1 = version("v1", V), v2 = version("v2", V, C),
+  v3 = version("v3", V, C), v4 = version("v4", C);
+
+// null if the version works with the schema
+function error(v: Version, cols: Set<string>,
+    notNull: Set<string>): string | null {
+  for (const c of v.uses)
+    if (!cols.has(c)) return `missing ${c}`;
+  for (const c of notNull)
+    if (!v.writes.includes(c))
+      return `INSERT without ${c}`;
+  return null;
+}
+
+function step(name: string, cols: Set<string>,
+    notNull: Set<string>, ...live: Version[]) {
+  let s = name.padEnd(15);
+  for (const v of live) {
+    const e = error(v, cols, notNull);
+    s += ` ${v.name}`
+      + (e === null ? " ok" : ` BREAKS: ${e}`);
+  }
+  console.log(s);
+}
+
+const vc = new Set([V, C]);
+const only = (c: string) => new Set([c]);
+console.log("== a single migration");
+step("V20 converts", only(C), only(C), v1, v4);
+console.log("== expand/contract");
+step("V20 expand", vc, only(V), v1, v2);
+step("V21 not null", vc, vc, v2, v3);
+step("V22 null amount", vc, only(C), v3, v4);
+step("V23 contract", only(C), only(C), v4);
+```
+
+```output
+== a single migration
+V20 converts    v1 BREAKS: missing amount v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 null amount v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+19 = "Unwritten NOT NULL breaks INSERT: V22 precedes v4."
+11 = "v1: old pods, rollback target."
+12 = "v3 still writes amount."
 ```
 
 # Going deeper: what the interviewer digs into

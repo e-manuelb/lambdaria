@@ -50,6 +50,11 @@ track = "python"
 name = "avaliacoes.py"
 command = "python3 avaliacoes.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "avaliacoes.ts"
+command = "node avaliacoes.ts"
+
 [[chapters]]
 index = 3
 
@@ -74,6 +79,11 @@ command = "java ItemPerdido.java"
 track = "python"
 name = "item_perdido.py"
 command = "python3 item_perdido.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "item-perdido.ts"
+command = "node item-perdido.ts"
 
 [[chapters.files]]
 name = "incidente-indice.log"
@@ -100,6 +110,11 @@ track = "python"
 name = "write_concern_replica_set.py"
 command = "python3 write_concern_replica_set.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "write-concern-replica-set.ts"
+command = "node write-concern-replica-set.ts"
+
 [[chapters.files]]
 name = "incidente-rollback.log"
 role = "incident"
@@ -125,6 +140,11 @@ command = "java Fila.java"
 track = "python"
 name = "fila.py"
 command = "python3 fila.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fila.ts"
+command = "node fila.ts"
 
 [[chapters.files]]
 name = "incidente-zumbi.log"

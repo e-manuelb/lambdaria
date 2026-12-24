@@ -133,6 +133,68 @@ ADR 0013: missing negative consequence
 31 = "An ADR with only advantages is advertising, not a decision."
 ```
 
+```python name=adrs.py
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class Adr:
+    num: int
+    title: str
+    status: str
+    alts: list[str]
+    cons: list[str]
+
+
+# docs/adr: one file per decision
+docs: dict[int, Adr] = {}
+
+
+def accept(a):
+    docs[a.num] = a
+
+
+# the decision changed: add, don't edit
+def supersede(old, fresh):
+    status = f"superseded by {fresh.num:04}"
+    docs[old] = replace(docs[old], status=status)
+    accept(fresh)
+
+
+def check(a):
+    prefix = f"ADR {a.num:04}: missing "
+    if len(a.alts) < 2:
+        print(prefix + "alternative")
+    if not any(c.startswith("−") for c in a.cons):
+        print(prefix + "negative consequence")
+
+
+alts = ["RabbitMQ", "Kafka"]
+accept(Adr(7, "RabbitMQ for events", "accepted", alts,
+           ["+ the team already runs it", "− does not keep events already read"]))
+supersede(7, Adr(12, "Kafka for events", "accepted", alts,
+                 ["+ reprocesses events",
+                  "− one more cluster to operate"]))
+print("docs/adr")
+for a in docs.values():
+    print(f"{a.num:04} {a.title:<22} {a.status}")
+
+check(Adr(13, "Cache on the catalog", "proposed", ["Redis", "lru_cache"],
+          ["+ fewer database reads"]))
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+24 = "The 0007 stays, only the status changes: the history stays readable."
+32 = "An ADR with only advantages is advertising, not a decision."
+```
+
 ```typescript name=adrs.ts
 type Adr = {
   num: number;
@@ -194,6 +256,79 @@ ADR 0013: missing negative consequence
 ```notes
 21 = "The 0007 stays, only the status changes: the history stays readable."
 29 = "An ADR with only advantages is advertising, not a decision."
+```
+
+```go name=adrs.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+type ADR struct {
+	Num           int
+	Title, Status string
+	Alts, Cons    []string
+}
+
+// docs/adr: one file per decision
+var docs = map[int]ADR{}
+
+func accept(a ADR) { docs[a.Num] = a }
+
+// the decision changed: add, don't edit
+func supersede(old int, fresh ADR) {
+	v := docs[old]
+	v.Status = fmt.Sprintf("superseded by %04d", fresh.Num)
+	docs[old] = v
+	accept(fresh)
+}
+
+func check(a ADR) {
+	id := fmt.Sprintf("ADR %04d: missing ", a.Num)
+	if len(a.Alts) < 2 {
+		fmt.Println(id + "alternative")
+	}
+	if !slices.ContainsFunc(a.Cons, func(c string) bool {
+		return strings.HasPrefix(c, "−")
+	}) {
+		fmt.Println(id + "negative consequence")
+	}
+}
+
+func main() {
+	options := []string{"RabbitMQ", "Kafka"}
+	accept(ADR{7, "RabbitMQ for events", "accepted", options,
+		[]string{"+ the team already runs it",
+			"− does not keep events already read"}})
+	supersede(7, ADR{12, "Kafka for events", "accepted", options,
+		[]string{"+ reprocesses events",
+			"− one more cluster to operate"}})
+	fmt.Println("docs/adr")
+	for _, n := range slices.Sorted(maps.Keys(docs)) {
+		a := docs[n]
+		fmt.Printf("%04d %-22s %s\n", a.Num, a.Title, a.Status)
+	}
+
+	check(ADR{13, "Cache on the catalog", "proposed",
+		[]string{"Redis", "Caffeine"},
+		[]string{"+ fewer database reads"}})
+}
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+25 = "The 0007 stays, only the status changes: the history stays readable."
+35 = "An ADR with only advantages is advertising, not a decision."
 ```
 
 ## incidente-pr.txt
@@ -344,6 +479,60 @@ P95: 33.8 days
 43 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
 ```
 
+```python name=estimate.py
+import random
+from dataclasses import dataclass
+
+
+@dataclass
+class Task:
+    opt: float
+    likely: float
+    pess: float
+
+    # a draw from a triangular distribution
+    def draw(self, rnd):
+        return rnd.triangular(self.opt, self.pess, self.likely)
+
+
+project = [
+    Task(2, 3, 6), Task(3, 4, 8),
+    Task(3, 5, 15),  # acquirer
+    Task(2, 4, 9), Task(1, 2, 4),
+    Task(2, 3, 7),
+]
+likely = sum(t.likely for t in project)
+
+n = 100_000
+rnd = random.Random(7)  # fixed seed
+tot = sorted(sum(t.draw(rnd) for t in project) for _ in range(n))
+hits = sum(x <= likely for x in tot)
+
+
+def us(v, places):
+    return f"{v:.{places}f}"
+
+
+print(f"sum of likely:      {likely} days")
+print(f"chance of meeting:  {us(100 * hits / n, 0)}%")
+for p in (50, 85, 95):
+    print(f"P{p}: {us(tot[n * p // 100], 1)} days")
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+13 = "A triangular draw: simple and enough for an estimate. `triangular` ships with the standard library."
+25 = "Fixed seed: the same output on every run."
+37 = "A percentile is a position in the sorted list: P85 is the total 85% of simulations did not exceed."
+```
+
 ```typescript name=estimate.ts
 type Task = { opt: number; likely: number; pess: number };
 
@@ -404,6 +593,77 @@ P95: 33.8 days
 14 = "A triangular draw: simple and enough for an estimate. No need to memorize the formula."
 35 = "Fixed seed: the same output on every run. `Math.random()` takes no seed, so the generator is written here."
 45 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
+```
+
+```go name=estimate.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+)
+
+type Task struct{ Opt, Likely, Pess float64 }
+
+// a draw from a triangular distribution
+func (k Task) Draw(rnd *rand.Rand) float64 {
+	a, c, b := k.Opt, k.Likely, k.Pess
+	u := rnd.Float64()
+	if u < (c-a)/(b-a) {
+		return a + math.Sqrt(u*(b-a)*(c-a))
+	}
+	return b - math.Sqrt((1-u)*(b-a)*(b-c))
+}
+
+func main() {
+	project := []Task{
+		{2, 3, 6}, {3, 4, 8},
+		{3, 5, 15}, // acquirer
+		{2, 4, 9}, {1, 2, 4},
+		{2, 3, 7},
+	}
+	likely := 0.0
+	for _, k := range project {
+		likely += k.Likely
+	}
+
+	const n = 100_000
+	hits := 0
+	tot := make([]float64, n)
+	rnd := rand.New(rand.NewPCG(7, 0)) // fixed seed
+	for i := range tot {
+		for _, k := range project {
+			tot[i] += k.Draw(rnd)
+		}
+		if tot[i] <= likely {
+			hits++
+		}
+	}
+	slices.Sort(tot)
+	fmt.Printf("sum of likely:      %.0f days\n", likely)
+	fmt.Printf("chance of meeting:  %.0f%%\n",
+		100*float64(hits)/n)
+	for _, p := range []int{50, 85, 95} {
+		d := int(math.Round(tot[n*p/100] * 10))
+		fmt.Printf("P%d: %d.%d days\n", p, d/10, d%10)
+	}
+}
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+13 = "A triangular draw: simple and enough for an estimate. No need to memorize the formula."
+37 = "Fixed seed: the same output on every run."
+51 = "A percentile is a position in the sorted slice: P85 is the total 85% of simulations did not exceed."
 ```
 
 ```panel
@@ -494,6 +754,45 @@ search   2 to 9: discuss
 14 = "A wide gap between people is where the conversation starts, not a number to smooth out."
 ```
 
+```python name=risks.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Vote:
+    who: str
+    impact: int
+    likelihood: int
+
+    @property
+    def score(self):
+        return self.impact * self.likelihood
+
+
+def report(part, votes):
+    scores = [v.score for v in votes]
+    low, high = min(scores), max(scores)
+    step = "discuss" if high - low >= 3 else "agreed"
+    print(f"{part:<8} {low} to {high}: {step}")
+
+
+report("gateway", [
+    Vote("Ana", 3, 1), Vote("Bia", 3, 1),
+    Vote("Caio", 2, 2)])
+report("search", [
+    Vote("Ana", 1, 2), Vote("Bia", 2, 1),
+    Vote("Caio", 3, 3)])
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+17 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
 ```typescript name=risks.ts
 type Vote = {
   who: string;
@@ -528,6 +827,48 @@ search   2 to 9: discuss
 
 ```notes
 12 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+```go name=risks.go
+package main
+
+import "fmt"
+
+type Vote struct {
+	Who                string
+	Impact, Likelihood int
+}
+
+func (v Vote) Score() int { return v.Impact * v.Likelihood }
+
+func report(part string, votes []Vote) {
+	low, high := 9, 1
+	for _, v := range votes {
+		low = min(low, v.Score())
+		high = max(high, v.Score())
+	}
+	next := "agreed"
+	if high-low >= 3 {
+		next = "discuss"
+	}
+	fmt.Printf("%-8s %d to %d: %s\n", part, low, high, next)
+}
+
+func main() {
+	report("gateway", []Vote{
+		{"Ana", 3, 1}, {"Bia", 3, 1}, {"Caio", 2, 2}})
+	report("search", []Vote{
+		{"Ana", 1, 2}, {"Bia", 2, 1}, {"Caio", 3, 3}})
+}
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+19 = "A wide gap between people is where the conversation starts, not a number to smooth out."
 ```
 
 ## incidente-sessao-risco.log

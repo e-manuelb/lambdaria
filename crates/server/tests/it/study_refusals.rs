@@ -12,15 +12,13 @@
 //! Split from `study.rs` (playing a chapter), which explains how the tests
 //! share database connections.
 
-use std::time::Duration;
-
 use futures_util::StreamExt;
 use lambdaria_server::progress;
 use lambdaria_shared::content::BossId;
 use lambdaria_shared::protocol::{ClientMsg, Lang, Pick, ServerMsg, StudyRefusal, decode};
 use sqlx::PgPool;
 
-use crate::support::chat::account;
+use crate::support::chat::{FRAME_WAIT, account};
 use crate::support::study::{
     RTT_TRAP_LINE, catalog, play_rtt_chapter_1, qid, refused, slot, spawn_study_server, start,
     studier, study_settings,
@@ -79,7 +77,7 @@ async fn guest_beyond_first_island_gets_sign_in(pool: PgPool) {
     assert!(matches!(done, ServerMsg::ChapterDone { .. }), "{done:?}");
     rec.send(ClientMsg::Ping { nonce: 9 }).await;
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(2), rec.client.next())
+        let frame = tokio::time::timeout(FRAME_WAIT, rec.client.next())
             .await
             .unwrap()
             .unwrap()

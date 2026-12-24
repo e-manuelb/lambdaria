@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use lambdaria_shared::content::{MasterId, TechniqueId};
+use lambdaria_shared::content::{MasterId, TechniqueId, Track};
 use lambdaria_shared::lesson::{
     IslandOutline, MasterOutline, Outline, TechniqueView, TrackOutline,
 };
@@ -169,6 +169,8 @@ pub fn Backpack(
     study: RwSignal<Study>,
     /// A guest: the note, and the reviews tab locked.
     guest: bool,
+    /// The player's track (`None` for a guest): picks the masters' titles.
+    mine: Option<Track>,
     tab: Tab,
     actions: BackpackActions,
 ) -> impl IntoView {
@@ -209,8 +211,8 @@ pub fn Backpack(
         }
     };
     let body = move || match tab.get() {
-        Tab::Techniques => techniques_view(l, outline, techniques, study, guest, actions),
-        Tab::Reviews => reviews_view(l, outline, study, guest, actions),
+        Tab::Techniques => techniques_view(l, outline, techniques, study, guest, mine, actions),
+        Tab::Reviews => reviews_view(l, outline, study, guest, mine, actions),
     };
     view! {
         <div class="scrim" on:click=move |_| close.run(())></div>
@@ -244,6 +246,7 @@ fn techniques_view(
     techniques: RwSignal<Load<Rc<Vec<TechniqueView>>>, LocalStorage>,
     study: RwSignal<Study>,
     guest: bool,
+    mine: Option<Track>,
     actions: BackpackActions,
 ) -> AnyView {
     let (outline, list) = match (outline.get(), techniques.get()) {
@@ -279,7 +282,7 @@ fn techniques_view(
         }
         groups
             .iter()
-            .map(|group| group_view(l, group))
+            .map(|group| group_view(l, group, mine))
             .collect_view()
             .into_any()
     });
@@ -288,7 +291,7 @@ fn techniques_view(
 
 /// One island's techniques, each a card with its token, name, description
 /// and master.
-fn group_view(l: Lang, group: &Group<'_>) -> impl IntoView + use<> {
+fn group_view(l: Lang, group: &Group<'_>, mine: Option<Track>) -> impl IntoView + use<> {
     let colours = pixel::island_palette(group.island.island.id());
     let id = format!("bi-{}-{}", group.track.track.id(), group.island.island.id());
     let square = format!(
@@ -302,7 +305,7 @@ fn group_view(l: Lang, group: &Group<'_>) -> impl IntoView + use<> {
             let master = t_args(
                 l,
                 "backpack-master",
-                &[("master", Arg::Text(&owned.master.title))],
+                &[("master", Arg::Text(owned.master.title_for(mine)))],
             );
             view! {
                 <article class="tk">
@@ -352,6 +355,7 @@ fn reviews_view(
     outline: RwSignal<Load<Rc<Outline>>, LocalStorage>,
     study: RwSignal<Study>,
     guest: bool,
+    mine: Option<Track>,
     actions: BackpackActions,
 ) -> AnyView {
     if guest {
@@ -383,7 +387,7 @@ fn reviews_view(
     let rows: Vec<_> = due
         .iter()
         .filter_map(|(id, late)| Some((find_master(&outline, id)?, *late)))
-        .map(|((island, _, master), late)| review_row(l, island, master, late, actions))
+        .map(|((island, _, master), late)| review_row(l, island, master, late, mine, actions))
         .collect();
     if rows.is_empty() {
         return view! {
@@ -425,6 +429,7 @@ fn review_row(
     island: &IslandOutline,
     master: &MasterOutline,
     days_late: Option<u16>,
+    mine: Option<Track>,
     actions: BackpackActions,
 ) -> impl IntoView + use<> {
     let late =
@@ -433,6 +438,7 @@ fn review_row(
     let id = master.id.clone();
     let review = actions.review;
     let look = portrait_look(master.npc_look.as_ref());
+    let title = master.title_for(mine).to_string();
     view! {
         <li class="rvr">
             <span class="pfw">
@@ -440,7 +446,7 @@ fn review_row(
                 <span class="rev" aria-hidden="true">"?"</span>
             </span>
             <div class="rvt">
-                <b>{master.title.clone()}</b>
+                <b>{title.clone()}</b>
                 <i>{t_args(l, "master-with", &[("npc", Arg::Text(&master.npc))])}</i>
                 <span class="rvc">
                     <span class="ichip">
@@ -450,7 +456,7 @@ fn review_row(
                 </span>
             </div>
             <button class="btn primary small" type="button"
-                aria-label=t_args(l, "review-start-label", &[("master", Arg::Text(&master.title))])
+                aria-label=t_args(l, "review-start-label", &[("master", Arg::Text(&title))])
                 on:click=move |_| review.run(id.clone())>
                 {t(l, "review-start")}
             </button>
@@ -460,7 +466,7 @@ fn review_row(
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::content::{IslandRef, MasterId, Track};
+    use lambdaria_shared::content::IslandRef;
     use lambdaria_shared::progress::ChapterProgress;
 
     use super::*;
@@ -477,6 +483,7 @@ mod tests {
         MasterOutline {
             id: MasterId::new(id).unwrap(),
             title: format!("Title {id}"),
+            track_titles: Default::default(),
             npc: id.to_string(),
             npc_look: None,
             required_chapters: required,

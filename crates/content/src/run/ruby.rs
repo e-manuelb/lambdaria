@@ -9,7 +9,8 @@
 //!   installs them once, frozen. An example loads only the groups of its
 //!   `deps`: Bundler leaves every other group out (`BUNDLE_WITHOUT`).
 //! - **The checks.** Every file passes `ruby -c`, and run and test examples
-//!   outside `ruby/ruby-fundamentals` pass RuboCop with `.rubocop.yml`.
+//!   outside `ruby/ruby-fundamentals` pass RuboCop with `.rubocop.yml`. No
+//!   file may switch every cop off with a `# rubocop:disable all` comment.
 //! - **The command** (`files.command`) decides the mode: `ruby <file>`,
 //!   `ruby -c <file>`, a Minitest file, `rspec <file>` or `rubocop <file>`;
 //!   see `RubyCommand::parse`.
@@ -680,11 +681,40 @@ struct Prepared {
 #[derive(Debug, Clone, PartialEq)]
 struct Finding {
     why: &'static str,
+    /// The exit code of the check's process; `None` if a signal killed it.
+    code: Option<i32>,
     output: String,
 }
 
 const STYLE: &str = "RuboCop found offenses; every run and test example outside \
      ruby/ruby-fundamentals passes it";
+
+const ALL_COPS_OFF: &str = "a RuboCop comment turns off every cop; name the cops it \
+     disables instead";
+
+/// Asks RuboCop's own directive parser which comments of each file switch
+/// every cop off, so the runner and the linter never disagree on what a
+/// directive is (a string that looks like one is not a comment). Prints
+/// `{"file": [line, ...]}` for every file and exits 1 if any line is listed.
+///
+/// `disable`, `todo` and their `-next` forms count, with `all` alone or in a
+/// list. `push -all` and `next -all` switch nothing off in the pinned RuboCop.
+// Book ch. 3 (data types): a raw string (`r#"..."#`) needs no escapes, so
+// the Ruby script reads as Ruby.
+const DIRECTIVES: &str = r#"
+require "json"
+require "rubocop"
+found = ARGV.to_h do |path|
+  source = RuboCop::ProcessedSource.new(File.read(path, encoding: "UTF-8"), 4.0, path, parser_engine: :parser_prism)
+  lines = source.comments.filter_map do |comment|
+    directive = RuboCop::DirectiveComment.new(comment)
+    comment.loc.line if directive.disabled? && directive.raw_cop_names.include?("all")
+  end
+  [path, lines]
+end
+puts JSON.generate(found)
+exit(found.values.all?(&:empty?) ? 0 : 1)
+"#;
 
 /// The part of RuboCop's JSON report the runner reads.
 #[derive(Deserialize)]
@@ -709,6 +739,17 @@ struct Offense {
 struct Location {
     start_line: usize,
     start_column: usize,
+}
+
+fn drop_database(name: &str) -> String {
+    format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+}
+
+/// The SQL that gives an example an empty database. The drop comes first: a
+/// run that was interrupted may have left one behind, with its tables.
+// Book ch. 8 (collections): a fixed-size array, since there are always two.
+fn fresh_database(name: &str) -> [String; 2] {
+    [drop_database(name), format!("CREATE DATABASE {name}")]
 }
 
 /// The Ruby runner: the `ruby` program and the cache folder, and after
@@ -905,6 +946,7 @@ impl RubyRunner {
                     index,
                     Finding {
                         why: "`ruby -c` rejected the file",
+                        code,
                         output: format!("{stderr}{stdout}"),
                     },
                 );
@@ -913,17 +955,65 @@ impl RubyRunner {
         Ok(())
     }
 
-    /// RuboCop once over every file that must be clean.
-    fn check_style(&mut self, pins: &Pins, deadline: Instant) -> Result<(), RunError> {
-        let files: BTreeMap<String, usize> = self
-            .selected(|plan| plan.styled)
+    /// The files a check still has to look at, as paths from `root`, with
+    /// the index of their example.
+    fn unrejected(&self, wanted: impl Fn(&Plan) -> bool) -> BTreeMap<String, usize> {
+        self.selected(wanted)
             .into_iter()
             .filter(|index| !self.findings.contains_key(index))
             .map(|index| {
                 let file = &self.prepared[&index].plan.command.file;
                 (format!("{}/{file}", member_name(index)), index)
             })
-            .collect();
+            .collect()
+    }
+
+    /// Rejects every file that switches all cops off. Every example is
+    /// checked, linted or not.
+    fn check_directives(&mut self, pins: &Pins, deadline: Instant) -> Result<(), RunError> {
+        let files = self.unrejected(|_| true);
+        if files.is_empty() {
+            return Ok(());
+        }
+        let mut scan = self.with_gems(&[RUBOCOP_PIN.to_string()], &pins.table);
+        scan.args(["-e", DIRECTIVES])
+            .args(files.keys())
+            .current_dir(&self.root);
+        let (code, stdout, stderr) = self.step(scan, "directives", deadline)?;
+        let bad = |why: String| RunError::Ruby(format!("rubocop directives: {why}"));
+        if !matches!(code, Some(0 | 1)) {
+            return Err(bad(format!("{}{}", stdout.trim(), stderr.trim())));
+        }
+        // Book ch. 9 (error handling): `map_err` turns the JSON error into
+        // ours, and `?` returns it.
+        let report: BTreeMap<String, Vec<usize>> = serde_json::from_str(&stdout)
+            .map_err(|err| bad(format!("{err}: {}", stderr.trim())))?;
+        if !report.keys().eq(files.keys()) {
+            return Err(bad(format!(
+                "it inspected {} of {} files",
+                report.len(),
+                files.len()
+            )));
+        }
+        for (path, lines) in report.iter().filter(|(_, lines)| !lines.is_empty()) {
+            let index = files[path];
+            let name = &self.prepared[&index].plan.command.file;
+            let output: Vec<String> = lines.iter().map(|line| format!("{name}:{line}")).collect();
+            self.findings.insert(
+                index,
+                Finding {
+                    why: ALL_COPS_OFF,
+                    code,
+                    output: output.join("\n"),
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// RuboCop once over every file that must be clean.
+    fn check_style(&mut self, pins: &Pins, deadline: Instant) -> Result<(), RunError> {
+        let files = self.unrejected(|plan| plan.styled);
         if files.is_empty() {
             return Ok(());
         }
@@ -966,6 +1056,7 @@ impl RubyRunner {
                 index,
                 Finding {
                     why: STYLE,
+                    code,
                     output: output.join("\n"),
                 },
             );
@@ -1125,6 +1216,7 @@ impl Runner for RubyRunner {
             );
         }
         self.check_syntax(deadline)?;
+        self.check_directives(&pins, deadline)?;
         self.check_style(&pins, deadline)?;
         self.pins = Some(pins);
         Ok(())
@@ -1145,7 +1237,7 @@ impl Runner for RubyRunner {
         // A file a check rejected fails without running.
         if let Some(finding) = self.findings.get(&index) {
             return Ok(Verdict::Mismatch {
-                code: None,
+                code: finding.code,
                 expected_exit: Exit::Any,
                 expected: normalize(&recorded),
                 actual: normalize(&finding.output),
@@ -1159,13 +1251,7 @@ impl Runner for RubyRunner {
                 let url = database_url(admin, &name).ok_or_else(|| {
                     RunError::Database("cannot read DATABASE_URL as a postgres URL".to_string())
                 })?;
-                psql(
-                    admin,
-                    &[
-                        format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
-                        format!("CREATE DATABASE {name}"),
-                    ],
-                )?;
+                psql(admin, &fresh_database(&name))?;
                 process.env("DATABASE_URL", url);
                 Some((admin, name))
             }
@@ -1181,10 +1267,7 @@ impl Runner for RubyRunner {
             timeout,
         )?;
         if let Some((admin, name)) = database {
-            psql(
-                admin,
-                &[format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")],
-            )?;
+            psql(admin, &[drop_database(&name)])?;
         }
         let roots = self.roots(&prepared.folder);
         Ok(judge(
@@ -1707,6 +1790,27 @@ mod tests {
             assert!(allowed.contains(&name), "{name}");
         }
         assert!(text.contains("\nLANG=C.UTF-8\n"), "{text}");
+    }
+
+    #[test]
+    fn bundler_runs_frozen() {
+        let runner = RubyRunner::new(PathBuf::from("ruby"), cache_dir());
+        let table = table();
+        for command in [runner.bundled(), runner.with_gems(&[], &table)] {
+            let frozen = variables(&command).get("BUNDLE_FROZEN").cloned();
+            assert_eq!(frozen.as_deref(), Some("true"));
+        }
+    }
+
+    #[test]
+    fn database_is_dropped_before_it_is_created() {
+        assert_eq!(
+            fresh_database("ex_3"),
+            [
+                "DROP DATABASE IF EXISTS ex_3 WITH (FORCE)",
+                "CREATE DATABASE ex_3"
+            ]
+        );
     }
 
     // `true` stands for `ruby`: it accepts any arguments and succeeds, so

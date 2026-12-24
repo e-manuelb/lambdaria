@@ -105,6 +105,48 @@ paralelo: 37 ms
 24 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
 ```
 
+```python name=disponibilidade.py
+import math
+
+MIN_MES = 30 * 24 * 60
+
+
+# em série: só funciona se TODAS funcionarem
+def serie(*partes):
+    return math.prod(partes)
+
+
+def mostrar(nome, a):
+    fora = (1 - a) * MIN_MES
+    print(f"{nome:<13} {a * 100:8.4f}% {fora:6.1f} min/mês fora")
+
+
+s = 0.999
+mostrar("monólito", s)
+mostrar("3 em série", serie(s, s, s))
+mostrar("6 em série", serie(s, s, s, s, s, s))
+par = 1 - (1 - s) ** 2
+mostrar("3 c/ réplica", serie(par, par, par))
+
+# latência: série soma, paralelo vale a pior
+ped, est, pag = 12, 18, 25
+print(f"série:    {ped + est + pag} ms")
+print(f"paralelo: {ped + max(est, pag)} ms")
+```
+
+```output
+monólito       99.9000%   43.2 min/mês fora
+3 em série     99.7003%  129.5 min/mês fora
+6 em série     99.4015%  258.6 min/mês fora
+3 c/ réplica   99.9997%    0.1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+20 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
+```
+
 ```typescript name=disponibilidade.ts
 const MIN_MES = 30 * 24 * 60;
 
@@ -143,6 +185,58 @@ paralelo: 37 ms
 
 ```notes
 18 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
+```
+
+```go name=disponibilidade.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const minutosMes = 30 * 24 * 60
+
+// em série: só funciona se TODAS funcionarem
+func serie(partes ...float64) float64 {
+	a := 1.0
+	for _, p := range partes {
+		a *= p
+	}
+	return a
+}
+
+func mostrar(nome string, a float64) {
+	fmt.Printf("%-13s %8.4f%% %6.1f min/mês fora\n",
+		nome, a*100, (1-a)*minutosMes)
+}
+
+func main() {
+	s := 0.999
+	mostrar("monólito", s)
+	mostrar("3 em série", serie(s, s, s))
+	mostrar("6 em série", serie(s, s, s, s, s, s))
+	par := 1 - math.Pow(1-s, 2)
+	mostrar("3 c/ réplica", serie(par, par, par))
+
+	// latência: série soma, paralelo vale a pior
+	ped, est, pag := 12, 18, 25
+	fmt.Println("série:   ", ped+est+pag, "ms")
+	fmt.Println("paralelo:", ped+max(est, pag), "ms")
+}
+```
+
+```output
+monólito       99.9000%   43.2 min/mês fora
+3 em série     99.7003%  129.5 min/mês fora
+6 em série     99.4015%  258.6 min/mês fora
+3 c/ réplica   99.9997%    0.1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+29 = "Caem juntas só se as duas falharem; réplicas com o mesmo bug caem juntas."
 ```
 
 ```panel
@@ -280,6 +374,63 @@ errado         6      3       3
 57 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
 ```
 
+```python name=fronteiras.py
+MOD = ["pedidos", "pagamento", "estoque", "frete",
+       "catalogo", "clientes", "nota"]
+TIME = ["Checkout", "Checkout", "Logistica", "Logistica",
+        "Catalogo", "Cadastro", "Cadastro"]
+# chamadas síncronas do checkout
+CHECKOUT = [
+    "pedidos clientes", "pedidos catalogo", "pedidos estoque",
+    "pedidos frete", "pedidos pagamento", "frete estoque",
+    "pagamento clientes"]
+# módulos que cada funcionalidade muda
+FUNCS = [
+    "pedidos pagamento catalogo",  # cupom
+    "frete",            # nova transportadora
+    "pagamento",        # Pix parcelado
+    "estoque pedidos",  # reserva por 15 min
+    "nota clientes",    # nota fiscal nova
+    "frete pedidos"]    # frete grátis
+
+
+# em quantos serviços caem esses módulos
+def servicos(mapa, mods):
+    return len({mapa[MOD.index(m)] for m in mods.split()})
+
+
+def corte(nome, mapa):
+    rede = sum(servicos(mapa, c) > 1 for c in CHECKOUT)
+    coord = sum(servicos(mapa, f) > 1 for f in FUNCS)
+    times = {}
+    for servico, time in zip(mapa, TIME):
+        times.setdefault(servico, set()).add(time)
+    dois_times = sum(len(t) > 1 for t in times.values())
+    print(f"{nome:<11} {rede:4} {coord:6} {dois_times:7}")
+
+
+print("corte       rede  coord  2 times")
+# dígito i = serviço do módulo i
+corte("monólito", "1111111")
+corte("entidade", "1234567")
+corte("capacidade", "1122344")
+corte("errado", "1221334")
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+26 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
+31 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
+38 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
 ```typescript name=fronteiras.ts
 const MOD = ["pedidos", "pagamento", "estoque", "frete",
   "catalogo", "clientes", "nota"];
@@ -339,6 +490,99 @@ errado         6      3       3
 27 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
 33 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
 42 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
+```go name=fronteiras.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+var modulos = []string{"pedidos", "pagamento", "estoque",
+	"frete", "catalogo", "clientes", "nota"}
+
+// dono[i] é o time de modulos[i]
+var dono = []string{"Checkout", "Checkout", "Logistica",
+	"Logistica", "Catalogo", "Cadastro", "Cadastro"}
+
+// chamadas síncronas do checkout
+var checkout = []string{
+	"pedidos clientes", "pedidos catalogo",
+	"pedidos estoque", "pedidos frete",
+	"pedidos pagamento", "frete estoque",
+	"pagamento clientes"}
+
+// módulos que cada funcionalidade muda
+var funcionalidades = []string{
+	"pedidos pagamento catalogo", // cupom
+	"frete",                      // nova transportadora
+	"pagamento",                  // Pix parcelado
+	"estoque pedidos",            // reserva por 15 min
+	"nota clientes",              // nota fiscal nova
+	"frete pedidos"}              // frete grátis
+
+// em quantos serviços caem esses módulos
+func servicos(mapa, mods string) int {
+	vistos := map[byte]bool{}
+	for _, m := range strings.Fields(mods) {
+		vistos[mapa[slices.Index(modulos, m)]] = true
+	}
+	return len(vistos)
+}
+
+func corte(nome, mapa string) {
+	rede, coord, doisTimes := 0, 0, 0
+	for _, chamada := range checkout {
+		if servicos(mapa, chamada) > 1 {
+			rede++
+		}
+	}
+	for _, f := range funcionalidades {
+		if servicos(mapa, f) > 1 {
+			coord++
+		}
+	}
+	times := map[byte]map[string]bool{}
+	for i, t := range dono {
+		if times[mapa[i]] == nil {
+			times[mapa[i]] = map[string]bool{}
+		}
+		times[mapa[i]][t] = true
+	}
+	for _, t := range times {
+		if len(t) > 1 {
+			doisTimes++
+		}
+	}
+	fmt.Printf("%-11s %4d %6d %7d\n",
+		nome, rede, coord, doisTimes)
+}
+
+func main() {
+	fmt.Println("corte       rede  coord  2 times")
+	// dígito i = serviço do módulo i
+	corte("monólito", "1111111")
+	corte("entidade", "1234567")
+	corte("capacidade", "1122344")
+	corte("errado", "1221334")
+}
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+45 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
+62 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
+73 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
 ```
 
 ## incidente-ordem-de-deploy.log
@@ -427,6 +671,45 @@ public class Fachada {
 31 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
 ```
 
+```python name=fachada.py
+ROTAS = {
+    "/": "monolito",
+    "/api/pagamentos/": "pagamentos",
+}
+pagamentos_no_novo = True
+
+
+def destino(caminho):
+    melhor = max((p for p in ROTAS if caminho.startswith(p)), key=len)
+    alvo = ROTAS[melhor]
+    if alvo == "pagamentos" and not pagamentos_no_novo:
+        return "monolito"
+    return alvo
+
+
+def rotear(caminho):
+    print(f"{caminho:<20} -> {destino(caminho)}")
+
+
+rotear("/api/pagamentos/42")
+rotear("/api/pedidos/7")
+rotear("/home")
+pagamentos_no_novo = False  # deu ruim
+rotear("/api/pagamentos/42")
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+9 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
+23 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
+```
+
 ```typescript name=fachada.ts
 const ROTAS = new Map([
   ["/", "monolito"],
@@ -464,6 +747,59 @@ rotear("/api/pagamentos/42");
 ```notes
 10 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
 23 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
+```
+
+```go name=fachada.go
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+)
+
+var pagamentosNoNovo = true
+
+func monolito(w http.ResponseWriter, _ *http.Request) {
+	fmt.Fprint(w, "monolito")
+}
+
+func pagamentos(w http.ResponseWriter, r *http.Request) {
+	if !pagamentosNoNovo {
+		monolito(w, r)
+		return
+	}
+	fmt.Fprint(w, "pagamentos")
+}
+
+func main() {
+	fachada := http.NewServeMux()
+	fachada.HandleFunc("/", monolito)
+	fachada.HandleFunc("/api/pagamentos/", pagamentos)
+
+	rotear := func(caminho string) {
+		rec := httptest.NewRecorder()
+		fachada.ServeHTTP(rec, httptest.NewRequest("GET", caminho, nil))
+		fmt.Printf("%-20s -> %s\n", caminho, rec.Body)
+	}
+	rotear("/api/pagamentos/42")
+	rotear("/api/pedidos/7")
+	rotear("/home")
+	pagamentosNoNovo = false // deu ruim
+	rotear("/api/pagamentos/42")
+}
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+26 = "Vence o padrão mais específico: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o `ServeMux` escolhe o segundo."
+36 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
 ```
 
 ## incidente-duas-verdades.log
@@ -556,6 +892,48 @@ divergências: 1 de 5
 24 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
 ```
 
+```python name=execucao_paralela.py
+# 1ª parcela em centavos: o resto vai nela
+def monolito(total, n):
+    return total // n + total % n
+
+
+# serviço novo: o resto ficou na última
+def novo(total, n):
+    return total // n
+
+
+divergencias = []
+
+
+def fachada(total, n):
+    resposta = monolito(total, n)
+    sombra = novo(total, n)
+    if resposta != sombra:
+        divergencias.append(f"{total} em {n}x: monólito {resposta}, "
+                            f"novo {sombra}")
+    return resposta
+
+
+pedidos = [(9000, 3), (12000, 4), (10000, 3), (5990, 1), (25000, 5)]
+for total, n in pedidos:
+    fachada(total, n)
+print(f"divergências: {len(divergencias)} de {len(pedidos)}")
+for d in divergencias:
+    print(d)
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+11 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+16 = "Na fachada real, a comparação roda em segundo plano."
+20 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
 ```typescript name=execucao-paralela.ts
 // 1ª parcela em centavos: o resto vai nela
 function monolito(total: number, n: number): number {
@@ -594,6 +972,56 @@ divergências: 1 de 5
 13 = "O GitHub publicou esse padrão como a biblioteca Scientist."
 16 = "Na fachada real, a comparação roda em segundo plano."
 19 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
+```go name=execucao_paralela.go
+package main
+
+import "fmt"
+
+// 1ª parcela em centavos: o resto vai nela
+func monolito(total, n int64) int64 { return total/n + total%n }
+
+// serviço novo: o resto ficou na última
+func novo(total, n int64) int64 { return total / n }
+
+type fachada struct{ divergencias []string }
+
+func (f *fachada) primeira(total, n int64) int64 {
+	resposta := monolito(total, n)
+	sombra := novo(total, n)
+	if resposta != sombra {
+		f.divergencias = append(f.divergencias, fmt.Sprintf(
+			"%d em %dx: monólito %d, novo %d",
+			total, n, resposta, sombra))
+	}
+	return resposta
+}
+
+func main() {
+	pedidos := []struct{ total, n int64 }{{9000, 3},
+		{12000, 4}, {10000, 3}, {5990, 1}, {25000, 5}}
+	var f fachada
+	for _, p := range pedidos {
+		f.primeira(p.total, p.n)
+	}
+	fmt.Println("divergências:", len(f.divergencias),
+		"de", len(pedidos))
+	for _, d := range f.divergencias {
+		fmt.Println(d)
+	}
+}
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+13 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+15 = "Na fachada real, a comparação roda em segundo plano."
+21 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
 ```
 
 ```panel
