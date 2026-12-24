@@ -145,3 +145,28 @@
 .sanc-acts a {
   text-decoration: none;
 }
+
+/* The two project buttons, with how the last one went under them. */
+.sanc-projects {
+  display: grid;
+  gap: var(--s2);
+}
+.sanc-projects:focus {
+  outline: none;
+}
+.sanc-projects p {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+/* Out of the grid while it has nothing to say, but still in the page, so a
+   screen reader notices the text when it comes. */
+.sanc-projects p:empty {
+  position: absolute;
+}
+/* The unlink question uses the delete question's text styles. */
+.ban-box .prof-ask {
+  margin-top: var(--s2);
+}
+.ban-box .prof-ask .prof-forever {
+  margin-top: var(--s2);
+}

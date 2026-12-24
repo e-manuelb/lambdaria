@@ -6,11 +6,53 @@
 //! says when each opens again: nothing here opens by the browser's clock.
 
 use lambdaria_shared::chat::ChatAccess;
+use lambdaria_shared::content::Track;
 use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::protocol::Lang;
 
+use crate::api::{ApiError, track_body, visibility_body};
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Arg, t, t_args};
+
+/// What a banned account may still do with its projects. The server does not
+/// tell it which ones there are, so each action goes to every track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectsAction {
+    /// The repositories' links leave the profile.
+    Hide,
+    /// The projects leave the account.
+    Unlink,
+}
+
+impl ProjectsAction {
+    /// The last part of the route, and the body for one track.
+    pub fn request(self, track: Track) -> (&'static str, String) {
+        match self {
+            ProjectsAction::Hide => ("visibility", visibility_body(track, false)),
+            ProjectsAction::Unlink => ("unlink", track_body(track)),
+        }
+    }
+
+    /// The Fluent key of the one line that tells how it went, from the
+    /// answer of each track. "404" to a hide means no project on that track.
+    pub fn outcome(self, answers: &[Result<(), ApiError>]) -> &'static str {
+        let absent = |a: &Result<(), ApiError>| {
+            self == ProjectsAction::Hide && matches!(a, Err(ApiError::Status(404)))
+        };
+        // Book ch. 13 (iterators): `any` and `all` stop at the first answer
+        // that decides.
+        if answers.iter().any(|a| a.is_err() && !absent(a)) {
+            return "sanction-projects-failed";
+        }
+        if answers.iter().all(absent) {
+            return "sanction-projects-none";
+        }
+        match self {
+            ProjectsAction::Hide => "sanction-projects-hidden",
+            ProjectsAction::Unlink => "sanction-projects-unlinked",
+        }
+    }
+}
 
 /// What the page knows of a ban on this browser's account.
 // Book ch. 6 (enums): "banned, reason not here yet" is a state of its own,
@@ -132,6 +174,38 @@ pub mod tests {
     const MIN: u64 = 60;
     const HOUR: u64 = 60 * MIN;
     const DAY: u64 = 24 * HOUR;
+
+    #[test]
+    fn the_project_actions_tell_how_they_went() {
+        use ProjectsAction::{Hide, Unlink};
+        let none = Err(ApiError::Status(404));
+        // One project among the tracks is enough.
+        assert_eq!(
+            Hide.outcome(&[none, Ok(()), none]),
+            "sanction-projects-hidden"
+        );
+        assert_eq!(Hide.outcome(&[none, none]), "sanction-projects-none");
+        assert_eq!(Unlink.outcome(&[Ok(()); 2]), "sanction-projects-unlinked");
+        // Done in part is not done: the player tries again.
+        for failed in [ApiError::Network, ApiError::Status(500)] {
+            for action in [Hide, Unlink] {
+                let answers = [Ok(()), Err(failed), none];
+                assert_eq!(action.outcome(&answers), "sanction-projects-failed");
+            }
+        }
+        // Only a hide may answer "no project".
+        assert_eq!(Unlink.outcome(&[none]), "sanction-projects-failed");
+    }
+
+    #[test]
+    fn the_project_actions_never_show_a_link() {
+        let (route, body) = ProjectsAction::Hide.request(Track::Go);
+        assert_eq!(
+            (route, body),
+            ("visibility", visibility_body(Track::Go, false))
+        );
+        assert_eq!(ProjectsAction::Unlink.request(Track::Go).0, "unlink");
+    }
 
     #[test]
     fn end_time_text_in_pt_and_en() {

@@ -777,6 +777,16 @@ sanction-terms = Ler os termos
 sanction-guest = Jogar como convidado
 sanction-back-to-ban = Ver meu banimento
 sanction-lifted = Sua punição foi retirada.
+# What a banned account may do with its projects, on every track at once.
+sanction-hide-projects = Esconder meus projetos
+sanction-unlink-projects = Desvincular meus projetos
+sanction-unlink-title = Desvincular seus projetos?
+sanction-unlink-body = Isso remove os vínculos e os resultados das etapas do Lambdaria. Os repositórios no GitHub não são alterados.
+sanction-unlink-loss = Suas insígnias e o XP de projeto de todas as trilhas somem.
+sanction-projects-hidden = O link dos seus projetos está escondido.
+sanction-projects-unlinked = Seus projetos foram desvinculados.
+sanction-projects-none = Você não tem projeto vinculado.
+sanction-projects-failed = Não deu certo. Tente de novo.
 # The ban is known, but not yet why (`GET /me` failed).
 sanction-no-reason = Não deu para carregar o motivo. Tentando de novo…
 # After "Play as guest", while the server has not said who this browser is.

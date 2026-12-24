@@ -572,9 +572,14 @@ FROM auth_identities WHERE login = 'alice';
 - [ ] A11.6 **As a guest.** Press "Play as a guest". Expected: the plaza,
   with a guest's name and no chat. The account button offers "See my ban",
   which goes back to the ban screen.
-- [ ] A11.7 **Its end.** Stay on the ban screen until the end. Expected: the
+- [ ] A11.7 **Projects.** With projects linked on two tracks, press "Hide my
+  projects", then "Unlink my projects" and confirm. Expected: one line tells
+  how each went; in `build_projects` the rows first have `show_on_profile`
+  false and are then gone. Pressed again, "Hide my projects" says there is no
+  linked project.
+- [ ] A11.8 **Its end.** Stay on the ban screen until the end. Expected: the
   plaza opens by itself, as Alice.
-- [ ] A11.8 **No server.** Stop the server and reload. Expected: the entry
+- [ ] A11.9 **No server.** Stop the server and reload. Expected: the entry
   screen; "Play as guest" waits and says the server did not answer. Start the
   server: Alice joins as Alice, not as a guest.
 
