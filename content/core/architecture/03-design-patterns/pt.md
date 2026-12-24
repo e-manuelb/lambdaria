@@ -141,6 +141,77 @@ código repetido: PIX
 39 = "Sem o merge, o toMap já lança IllegalStateException com chave duplicada; o merge só deixa a mensagem clara. Falha na subida, não às 3h."
 ```
 
+```typescript name=estrategia.ts
+interface Meio {
+  readonly codigo: string;
+  taxa(centavos: number): number;
+}
+class Pix implements Meio {
+  readonly codigo = "PIX";
+  taxa(): number { return 0; }
+}
+class Boleto implements Meio {
+  readonly codigo = "BOLETO";
+  taxa(): number { return 350; }
+}
+class Cartao implements Meio {
+  readonly codigo = "CARTAO";
+  taxa(v: number): number {
+    return Math.floor((v * 299) / 10_000); // 2,99%
+  }
+}
+// meio novo: uma classe nova, nada mais muda
+class PixParcelado implements Meio {
+  readonly codigo = "PIX_3X";
+  readonly n: number;
+  constructor(n: number) { this.n = n; }
+  taxa(v: number): number {
+    return Math.floor((v * 149) / 10_000) * this.n;
+  }
+}
+
+// escolhe o meio pelo código
+class Pagamentos {
+  readonly porCodigo = new Map<string, Meio>();
+  // a lista vem de quem monta a aplicação
+  constructor(meios: Meio[]) {
+    for (const m of meios) {
+      if (this.porCodigo.has(m.codigo))
+        throw new Error("código repetido: " + m.codigo);
+      this.porCodigo.set(m.codigo, m);
+    }
+  }
+}
+
+const p = new Pagamentos([new Pix(), new Boleto(),
+  new Cartao(), new PixParcelado(3)]);
+const pedido = 25_000; // R$ 250,00
+for (const m of p.porCodigo.values()) {
+  const t = m.taxa(pedido);
+  const centavos = String(t % 100).padStart(2, "0");
+  console.log(m.codigo.padEnd(7),
+    `taxa R$ ${Math.floor(t / 100)},${centavos}`);
+}
+try {
+  new Pagamentos([new Pix(), new Pix()]);
+} catch (e) {
+  console.log((e as Error).message);
+}
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+33 = "Aqui não há contêiner: quem monta a aplicação passa a lista; meio novo é um item a mais nela."
+36 = "`Map.set` numa chave que já existe troca o valor sem erro nenhum: sem esta checagem, o segundo venceria em silêncio."
+```
+
 # Escolher pelo eixo que muda
 
 - Strategy facilita acrescentar tipos; switch sobre tipos selados facilita acrescentar operações.
@@ -219,6 +290,53 @@ Cartao imposto 500 dias 30
 ```notes
 12 = "Sem default. Acrescente Debito em permits e o javac acusa: the switch expression does not cover all possible input values."
 19 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
+```
+
+```typescript name=impostos.ts
+type Pagamento =
+  | { tipo: "Pix"; v: number }
+  | { tipo: "Boleto"; v: number }
+  | { tipo: "Cartao"; v: number };
+
+// alíquotas ilustrativas, em centavos
+function imposto(p: Pagamento): number {
+  switch (p.tipo) {
+    case "Pix": return 0;
+    case "Boleto": return Math.floor((p.v * 2) / 100);
+    case "Cartao": return Math.floor((p.v * 5) / 100);
+  }
+}
+
+// operação nova: uma função, nenhum tipo muda
+function diasParaCompensar(p: Pagamento): number {
+  switch (p.tipo) {
+    case "Pix": return 0;
+    case "Boleto": return 2;
+    case "Cartao": return 30;
+  }
+}
+
+const ps: Pagamento[] = [
+  { tipo: "Pix", v: 10_000 },
+  { tipo: "Boleto", v: 10_000 },
+  { tipo: "Cartao", v: 10_000 },
+];
+for (const p of ps) {
+  const i = String(imposto(p)).padStart(3);
+  console.log(
+    `${p.tipo.padEnd(6)} imposto ${i} dias ${diasParaCompensar(p)}`);
+}
+```
+
+```output
+Pix    imposto   0 dias 0
+Boleto imposto 200 dias 2
+Cartao imposto 500 dias 30
+```
+
+```notes
+8 = "Sem `default`. Acrescente `Debito` a `Pagamento` e o `tsc` acusa: `Function lacks ending return statement and return type does not include 'undefined'.`"
+16 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
 ```
 
 ```panel
@@ -316,6 +434,49 @@ build() recusou: valor deve ser positivo
 ```notes
 6 = "Roda em todo new, inclusive o do build(): nenhuma Cobranca nasce inválida."
 21 = "Padrão no builder: só muda quem precisa."
+```
+
+```typescript name=cobranca.ts
+type Cobranca = Readonly<{
+  pedido: string;
+  valor: number;
+  meio: string;
+  vencimento: string | null;
+}>;
+type DadosCobranca = {
+  pedido: string;
+  valor: number;
+  meio?: string;
+  vencimento?: string;
+};
+
+// padrões e validação num lugar só
+function criarCobranca({ pedido, valor,
+    meio = "PIX", vencimento }: DadosCobranca): Cobranca {
+  if (!Number.isInteger(valor) || valor <= 0)
+    throw new Error("valor deve ser positivo");
+  return { pedido, valor, meio,
+    vencimento: vencimento ?? null };
+}
+
+console.log(criarCobranca({ pedido: "P-1", valor: 1990 }));
+try {
+  criarCobranca({ pedido: "P-2", valor: 0 });
+} catch (e) {
+  console.log("criarCobranca() recusou: "
+    + (e as Error).message);
+}
+```
+
+```output
+{ pedido: 'P-1', valor: 1990, meio: 'PIX', vencimento: null }
+criarCobranca() recusou: valor deve ser positivo
+```
+
+```notes
+9 = "Sem `?`: omitir `valor` não compila. O valor em si é conferido na execução, porque o tipo não o enxerga."
+16 = "Padrão na desestruturação: só muda quem precisa."
+17 = "Roda em toda chamada de `criarCobranca()`. Um literal anotado como `Cobranca` passa por fora: o tipo confere a forma, não o valor."
 ```
 
 ## incidente-builder.log
@@ -454,6 +615,94 @@ cobranças efetivas: [CB-1 (P-8)]
 59 = "Cada camada tem a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 ```
 
+```typescript name=embrulho.ts
+interface Gateway {
+  cobrar(pedido: string, centavos: number): Promise<string>;
+}
+
+// cobra e perde a 1ª resposta no caminho
+class GatewayInstavel implements Gateway {
+  readonly efetivas: string[] = [];
+  readonly porChave = new Map<string, string>();
+  readonly respeitaChave: boolean;
+  chamadas = 0;
+  constructor(respeitaChave: boolean) {
+    this.respeitaChave = respeitaChave;
+  }
+  async cobrar(pedido: string): Promise<string> {
+    this.chamadas++;
+    const vista = this.porChave.get(pedido);
+    if (this.respeitaChave && vista !== undefined)
+      return vista;
+    const id = "CB-" + (this.efetivas.length + 1);
+    this.efetivas.push(`${id} (${pedido})`);
+    this.porChave.set(pedido, id);
+    if (this.chamadas === 1)
+      throw new Error("timeout lendo a resposta");
+    return id;
+  }
+}
+
+function comLog(alvo: Gateway): Gateway {
+  return {
+    async cobrar(pedido, centavos) {
+      console.log("  log: " + pedido);
+      const r = await alvo.cobrar(pedido, centavos);
+      console.log("  log: ok " + r);
+      return r;
+    },
+  };
+}
+
+function comRetry(alvo: Gateway,
+    tentativas: number): Gateway {
+  return {
+    async cobrar(pedido, centavos) {
+      for (let i = 1; ; i++) {
+        try {
+          return await alvo.cobrar(pedido, centavos);
+        } catch (e) {
+          console.log(`  retry: ${i} falhou`);
+          if (i === tentativas) throw e;
+        }
+      }
+    },
+  };
+}
+
+async function rodar(pedido: string, chave: boolean) {
+  const gw = new GatewayInstavel(chave);
+  const g = comLog(comRetry(gw, 3));
+  await g.cobrar(pedido, 19_990);
+  console.log("cobranças efetivas: ["
+    + gw.efetivas.join(", ") + "]");
+}
+
+console.log("== sem chave");
+await rodar("P-7", false);
+console.log("== com chave");
+await rodar("P-8", true);
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7), CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+23 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+28 = "Cada camada recebe um `Gateway` e devolve um `Gateway`: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
+45 = "Sem este `await`, a promise rejeitada sai do `try` e o `catch` nunca roda."
+```
+
 ```panel
 kind = "text"
 title = "Retry só em operação idempotente"
@@ -551,6 +800,51 @@ rasa:  [data, custo]
 19 = "A mesma lista nos dois objetos: a armadilha do protótipo."
 ```
 
+```typescript name=criacao.ts
+class Dinheiro {
+  readonly centavos: number;
+  private constructor(centavos: number) {
+    this.centavos = centavos;
+  }
+  // fábrica estática: nome e unidade
+  static deReais(reais: number): Dinheiro {
+    return new Dinheiro(reais * 100);
+  }
+}
+
+class Relatorio {
+  readonly colunas: string[];
+  constructor(colunas: string[]) {
+    this.colunas = colunas;
+  }
+  copiaRasa(): Relatorio { // protótipo
+    return new Relatorio(this.colunas);
+  }
+  copiaFunda(): Relatorio {
+    return new Relatorio([...this.colunas]);
+  }
+}
+
+console.log(Dinheiro.deReais(3));
+const base = new Relatorio(["data"]);
+const segura = base.copiaFunda();
+segura.colunas.push("taxa");
+console.log(`funda: [${base.colunas.join(", ")}]`);
+const arriscada = base.copiaRasa();
+arriscada.colunas.push("custo");
+console.log(`rasa:  [${base.colunas.join(", ")}]`);
+```
+
+```output
+Dinheiro { centavos: 300 }
+funda: [data]
+rasa:  [data, custo]
+```
+
+```notes
+18 = "O mesmo array nos dois objetos: a armadilha do protótipo. O `readonly` só impede trocar o campo, não o `push`."
+```
+
 ## armadilha-familia.java
 
 {{quiz:c5-trap-1}}
@@ -638,6 +932,58 @@ log depois da autenticação
 39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
+```typescript name=cadeia.ts
+type Requisicao = {
+  usuario: string | null;
+  rota: string;
+  chamadas: number;
+};
+type Elo = (r: Requisicao, proximo: (r: Requisicao) => string) => string;
+
+const AUTENTICACAO: Elo = (r, proximo) =>
+  r.usuario === null ? "401" : proximo(r);
+const LIMITE: Elo = (r, proximo) =>
+  r.chamadas > 100 ? "429" : proximo(r);
+const LOG: Elo = (r, proximo) => {
+  const status = proximo(r);
+  console.log(`  log ${r.rota} ${status}`);
+  return status;
+};
+
+function rodar(elos: Elo[], i: number, r: Requisicao): string {
+  if (i === elos.length) return "200";
+  return elos[i](r,
+    (seguinte) => rodar(elos, i + 1, seguinte));
+}
+
+const anonimo = { usuario: null, rota: "/saldo", chamadas: 1 };
+const guloso = { usuario: "bia", rota: "/saldo", chamadas: 101 };
+console.log("log na frente");
+const a = [LOG, AUTENTICACAO, LIMITE];
+console.log(rodar(a, 0, anonimo));
+console.log(rodar(a, 0, guloso));
+console.log("log depois da autenticação");
+const b = [AUTENTICACAO, LOG, LIMITE];
+console.log(rodar(b, 0, anonimo));
+console.log(rodar(b, 0, guloso));
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+31 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
 ## FluxoPedido.java
 
 ```java
@@ -697,6 +1043,56 @@ recusado: ENVIADO -> CANCELADO
 ```notes
 18 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 25 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+```typescript name=fluxo-pedido.ts
+type Estado = "CRIADO" | "PAGO" | "ENVIADO" | "CANCELADO";
+
+const SEGUINTES: Record<Estado, Estado[]> = {
+  CRIADO: ["PAGO", "CANCELADO"],
+  PAGO: ["ENVIADO", "CANCELADO"],
+  ENVIADO: [],
+  CANCELADO: [],
+};
+
+// o comando é só dado: cabe numa fila
+type Comando = { pedido: string; alvo: Estado };
+
+const pedidos = new Map<string, Estado>();
+
+function executar(c: Comando): string {
+  const atual = pedidos.get(c.pedido);
+  if (atual === undefined) return "pedido desconhecido";
+  if (atual === c.alvo) return "repetido, ignorado";
+  if (!SEGUINTES[atual].includes(c.alvo))
+    return `recusado: ${atual} -> ${c.alvo}`;
+  pedidos.set(c.pedido, c.alvo);
+  return `ok: ${atual} -> ${c.alvo}`;
+}
+
+pedidos.set("P1", "CRIADO");
+const fila: Comando[] = [
+  { pedido: "P1", alvo: "ENVIADO" },
+  { pedido: "P1", alvo: "PAGO" },
+  { pedido: "P1", alvo: "PAGO" },
+  { pedido: "P1", alvo: "ENVIADO" },
+  { pedido: "P1", alvo: "CANCELADO" },
+];
+for (const c of fila) console.log(executar(c));
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+3 = "`Record<Estado, Estado[]>` exige uma entrada por estado: um estado novo sem a sua não compila."
+11 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+18 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
 ## incidente-cota.log
@@ -784,6 +1180,52 @@ todas() vazia: true
 42 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
+```typescript name=regras.ts
+type Carrinho = {
+  centavos: number;
+  primeiraCompra: boolean;
+  uf: string;
+};
+type Regra = (c: Carrinho) => boolean;
+
+// folhas
+const minimo = (v: number): Regra =>
+  (c) => c.centavos >= v;
+const naUf = (uf: string): Regra =>
+  (c) => c.uf === uf;
+const NOVATO: Regra = (c) => c.primeiraCompra;
+
+// compostos: também são Regra
+const todas = (...partes: Regra[]): Regra =>
+  (c) => partes.every((r) => r(c));
+const alguma = (...partes: Regra[]): Regra =>
+  (c) => partes.some((r) => r(c));
+
+const freteGratis = alguma(
+  minimo(20_000),
+  todas(NOVATO, naUf("SP")));
+const carrinhos: Carrinho[] = [
+  { centavos: 25_000, primeiraCompra: false, uf: "BA" },
+  { centavos: 5_000, primeiraCompra: true, uf: "SP" },
+  { centavos: 5_000, primeiraCompra: true, uf: "BA" },
+];
+for (const c of carrinhos)
+  console.log(c.uf, c.centavos, freteGratis(c));
+console.log("todas() vazia:", todas()(carrinhos[2]));
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+todas() vazia: true
+```
+
+```notes
+16 = "Um grupo devolve o mesmo tipo da folha: dá para pôr grupo dentro de grupo."
+31 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
 ## TelaInicial.java
 
 ```java
@@ -837,6 +1279,54 @@ Resposta[saudacao=Oi, Lia, abertos=2, sugestoes=[]]
 
 ```notes
 26 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
+```typescript name=tela-inicial.ts
+type Fonte<T> = () => Promise<T>;
+
+class Fachada {
+  readonly perfil: Fonte<string>;
+  readonly pedidos: Fonte<string[]>;
+  readonly vitrine: Fonte<string[]>;
+
+  constructor(perfil: Fonte<string>,
+      pedidos: Fonte<string[]>,
+      vitrine: Fonte<string[]>) {
+    this.perfil = perfil;
+    this.pedidos = pedidos;
+    this.vitrine = vitrine;
+  }
+
+  async inicial() {
+    let sugestoes: string[];
+    try {
+      sugestoes = await this.vitrine();
+    } catch {
+      sugestoes = []; // opcional
+    }
+    return {
+      saudacao: "Oi, " + (await this.perfil()),
+      abertos: (await this.pedidos()).length,
+      sugestoes,
+    };
+  }
+}
+
+const fachada = new Fachada(
+  async () => "Lia",
+  async () => ["P7", "P9"],
+  async () => {
+    throw new Error("fora");
+  });
+console.log(await fachada.inicial());
+```
+
+```output
+{ saudacao: 'Oi, Lia', abertos: 2, sugestoes: [] }
+```
+
+```notes
+21 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
 ```
 
 ```panel

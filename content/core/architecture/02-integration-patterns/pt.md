@@ -132,6 +132,69 @@ P3 2/2 Cartão R$ 50 -> invalidas
 31 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
 ```
 
+```typescript name=separar.ts
+type Item = { tipo: string; nome: string };
+type Etiqueta = {
+  correlationId: string;
+  sequenceNumber: number;
+  sequenceSize: number;
+};
+type Mensagem = { cabecalhos: Etiqueta; corpo: Item };
+
+// splitter: uma mensagem por item
+function splitter(id: string, itens: Item[]): Mensagem[] {
+  return itens.map((corpo, i) => ({
+    cabecalhos: { correlationId: id, sequenceNumber: i + 1,
+      sequenceSize: itens.length },
+    corpo,
+  }));
+}
+
+const invalidas: Mensagem[] = [];
+const canal = (nome: string) => (m: Mensagem) => mostrar(m, nome);
+const rotas = new Map([
+  ["fisico", canal("cd")],
+  ["digital", canal("licencas")],
+  ["servico", canal("agenda")],
+]);
+
+// roteador por conteúdo: lê o tipo do item
+function roteador(m: Mensagem) {
+  const entregar = rotas.get(m.corpo.tipo);
+  if (entregar) entregar(m);
+  else invalidas.push(m);
+}
+
+function mostrar({ cabecalhos: c, corpo }: Mensagem, destino: string) {
+  console.log(`${c.correlationId} ${c.sequenceNumber}`
+    + `/${c.sequenceSize} ${corpo.nome} -> ${destino}`);
+}
+
+splitter("P1", [
+  { tipo: "fisico", nome: "Notebook" },
+  { tipo: "digital", nome: "Antivírus" },
+  { tipo: "servico", nome: "Instalação" },
+]).forEach(roteador);
+splitter("P3", [
+  { tipo: "digital", nome: "E-book" },
+  { tipo: "vale-presente", nome: "Cartão R$ 50" },
+]).forEach(roteador);
+invalidas.forEach((m) => mostrar(m, "invalidas"));
+```
+
+```output
+P1 1/3 Notebook -> cd
+P1 2/3 Antivírus -> licencas
+P1 3/3 Instalação -> agenda
+P3 1/2 E-book -> licencas
+P3 2/2 Cartão R$ 50 -> invalidas
+```
+
+```notes
+13 = "O agregador só consegue juntar porque o splitter disse de onde veio e quantas partes esperar."
+30 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -252,6 +315,68 @@ conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
 37 = "Aqui, à mão; no Spring Integration, é o `groupTimeout`."
 ```
 
+```typescript name=agregador.ts
+type Resposta = { pedido: string; itemId: string;
+  total: number; corpo: string };
+type Grupo = { itens: Set<string>; corpos: string[]; total: number };
+
+const grupos = new Map<string, Grupo>();
+let porConjunto = false;
+
+function receber(r: Resposta) {
+  const g = grupos.get(r.pedido)
+    ?? { itens: new Set<string>(), corpos: [], total: r.total };
+  grupos.set(r.pedido, g);
+  if (porConjunto && g.itens.has(r.itemId)) {
+    log(`duplicada ${r.itemId} ignorada`);
+    return;
+  }
+  g.itens.add(r.itemId);
+  g.corpos.push(r.corpo);
+  const n = porConjunto ? g.itens.size : g.corpos.length;
+  if (n === g.total) {
+    log(`${r.pedido} COMPLETO -> [${g.corpos.join(", ")}]`);
+    grupos.delete(r.pedido);
+  }
+}
+
+// venceu o timeout do grupo: solta o parcial
+function expirarGrupos() {
+  for (const [pedido, g] of grupos)
+    log(`${pedido} PARCIAL por timeout (${g.corpos.length} de `
+      + `${g.total}) -> [${g.corpos.join(", ")}]`);
+  grupos.clear();
+}
+
+function log(s: string) {
+  console.log((porConjunto ? "conjunto: " : "contador: ") + s);
+}
+
+// P2 = Cadeira + Mesa. A Mesa segue no cd;
+// o broker entrega a Cadeira duas vezes.
+const cadeira = { pedido: "P2", itemId: "P2-1", total: 2,
+  corpo: "cd:Cadeira" };
+for (const modo of [false, true]) {
+  porConjunto = modo;
+  receber(cadeira);
+  receber(cadeira);
+  expirarGrupos();
+}
+```
+
+```output
+contador: P2 COMPLETO -> [cd:Cadeira, cd:Cadeira]
+conjunto: duplicada P2-1 ignorada
+conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
+```
+
+```notes
+5 = "Este mapa só agrupa o que este processo recebe. No Kafka, a mesma chave vai sempre à mesma partição, lida por um só consumidor do grupo."
+12 = "`has` acha o id repetido, que não conta duas vezes."
+18 = "Contar não distingue duas respostas da mesma resposta duas vezes: duas cadeiras, nenhuma mesa."
+26 = "Aqui é à mão: vencido o prazo, solta o parcial."
+```
+
 ## incidente-replicas.log
 
 {{quiz:c2-incident-1}}
@@ -362,6 +487,57 @@ auditoria: 3 mensagens
 42 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
 ```
 
+```typescript name=fronteira.ts
+// o evento canônico, que os serviços conhecem
+type NotaFiscalEmitida = { numero: string; clienteId: string;
+  centavos: number; cidade: string | null };
+
+const cadastro = new Map([["C-42", "Recife"], ["C-7", "Natal"]]);
+const auditoria: string[] = [];
+
+// tradutor: formato do ERP -> canônico
+function traduzir(linha: string): NotaFiscalEmitida {
+  const [numero, clienteId, valor] =
+    linha.split(";") as [string, string, string];
+  const [reais, resto] = valor.split(",") as [string, string];
+  const centavos = Number(reais) * 100 + Number(resto);
+  return { numero, clienteId, centavos, cidade: null };
+}
+
+// enriquecedor: completa com outra fonte
+function enriquecer(n: NotaFiscalEmitida): NotaFiscalEmitida | null {
+  const cidade = cadastro.get(n.clienteId);
+  return cidade ? { ...n, cidade } : null;
+}
+
+// adaptador: o arquivo que o ERP deixou
+const arquivo = `NF-881;C-42;150,00
+NF-882;C-7;89,90
+NF-883;C-99;42,00`;
+// splitter: uma mensagem por linha
+for (const linha of arquivo.split("\n")) {
+  auditoria.push(linha); // wire tap
+  const n = enriquecer(traduzir(linha));
+  console.log(n === null
+    ? `inválida: ${linha}`
+    : `${n.numero} ${(n.centavos / 100).toFixed(2)} ${n.cidade}`);
+}
+console.log(`auditoria: ${auditoria.length} mensagens`);
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+inválida: NF-883;C-99;42,00
+auditoria: 3 mensagens
+```
+
+```notes
+13 = "Dinheiro nunca em ponto flutuante: centavos inteiros guardam 89,90 exato."
+19 = "O ERP só manda o id; a cidade vem do cadastro."
+29 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
+```
+
 ```panel
 kind = "table"
 title = "Onde o fluxo roda"
@@ -464,6 +640,64 @@ public class RequestReply {
 20 = "`null` = ninguém mais espera esta correlação."
 36 = "O erro para o cliente não cancela nada no crédito."
 37 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
+```
+
+```typescript name=pedido-resposta.ts
+const pendentes = new Map<string, PromiseWithResolvers<string>>();
+let agora = 0; // relógio lógico, em s
+
+// o pedido sai com replyTo e correlationId
+function pedir(corr: string): Promise<void> {
+  const resposta = Promise.withResolvers<string>();
+  pendentes.set(corr, resposta);
+  return resposta.promise.then(
+    (r) => log(`${corr} ${r}: cliente ok`),
+    () => log(`${corr}: cliente recebe erro`),
+  );
+}
+
+function retirar(corr: string) {
+  const resposta = pendentes.get(corr);
+  pendentes.delete(corr);
+  return resposta;
+}
+
+// chega na fila de resposta, com a correlação
+function responder(corr: string, r: string) {
+  const resposta = retirar(corr);
+  if (resposta) resposta.resolve(r);
+  else log(`${corr} ${r} chegou tarde: descartada`);
+}
+
+function expirar(corr: string) {
+  retirar(corr)?.reject(new Error("timeout"));
+}
+
+function log(s: string) {
+  console.log(`[${agora} s] ${s}`);
+}
+
+const c1 = pedir("C-1");
+const c2 = pedir("C-2");
+agora = 2; responder("C-1", "APROVADO");
+await c1;
+agora = 5; expirar("C-2"); // prazo de 5 s
+await c2;
+agora = 7; responder("C-2", "APROVADO");
+log("mas o crédito de C-2 foi aprovado");
+```
+
+```output
+[2 s] C-1 APROVADO: cliente ok
+[5 s] C-2: cliente recebe erro
+[7 s] C-2 APROVADO chegou tarde: descartada
+[7 s] mas o crédito de C-2 foi aprovado
+```
+
+```notes
+15 = "`undefined` = ninguém mais espera esta correlação."
+39 = "O erro para o cliente não cancela nada no crédito."
+41 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
 ```
 
 ```panel
