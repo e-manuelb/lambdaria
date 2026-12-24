@@ -565,6 +565,9 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
             incidents,
         })
     } else {
+        // The incidents that did load are checked here, so a problem in any
+        // other folder does not hide theirs.
+        errors.extend(incident::problems(&incidents));
         Err(errors)
     }
 }

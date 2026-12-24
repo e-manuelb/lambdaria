@@ -102,6 +102,52 @@ charges with id: 1
 19 = "Final value: the 2nd write changes nothing."
 ```
 
+```go name=redelivery.go
+package main
+
+import "fmt"
+
+type msg struct{ id, order string }
+
+func main() {
+	// crashed before the ack: the same message
+	// arrives twice (at-least-once)
+	m := msg{"msg-7f3a", "1001"}
+	deliveries := []msg{m, m}
+
+	balance := 500  // effect as a delta
+	status := "NEW" // absolute value
+	done := map[string]bool{}
+	charges := 0 // with the id marked
+
+	for _, e := range deliveries {
+		balance -= 120
+		status = "PAID"
+		if !done[e.id] {
+			done[e.id] = true
+			charges++
+		}
+	}
+	fmt.Println("deliveries:", len(deliveries))
+	fmt.Println("balance - 120:", balance,
+		"(expected 380)")
+	fmt.Println("status = PAID:", status)
+	fmt.Println("charges with id:", charges)
+}
+```
+
+```output
+deliveries: 2
+balance - 120: 260 (expected 380)
+status = PAID: PAID
+charges with id: 1
+```
+
+```notes
+19 = "Delta: each delivery subtracts again."
+20 = "Final value: the 2nd write changes nothing."
+```
+
 ## incidente-rebalance.log
 
 {{quiz:c1-incident-1}}
@@ -221,6 +267,75 @@ public class IdempotentConsumer {
 17 = "Equivalent to `INSERT ... ON CONFLICT DO NOTHING`: returns false if the id already exists."
 23 = "The charge and the mark go in together, or neither does."
 24 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
+```
+
+```go name=idempotent_consumer.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type msg struct{ id, order string }
+
+var (
+	// database: the transaction only shows at COMMIT
+	charges   []string
+	processed map[string]bool
+	// broker: only leaves the queue on the ack
+	queue []msg
+)
+
+func consume(idem, crash bool) {
+	m := queue[0]
+	chg := slices.Clone(charges)
+	proc := maps.Clone(processed)
+	if idem && proc[m.id] {
+		fmt.Println("  " + m.id +
+			" already processed: skips and just acks")
+	} else {
+		proc[m.id] = true
+		chg = append(chg, m.order+" R$ 120")
+	}
+	charges, processed = chg, proc // COMMIT
+	if crash {
+		fmt.Println("  crashed before the ack")
+		return
+	}
+	queue = queue[1:] // ack
+}
+
+func scenario(title string, idem bool) {
+	fmt.Println(title)
+	charges, processed = nil, map[string]bool{}
+	queue = []msg{{"msg-7f3a", "order 1001"}}
+	consume(idem, true)  // charges and crashes
+	consume(idem, false) // comes back, rereads
+	fmt.Println("  charges:", charges)
+}
+
+func main() {
+	scenario("1. ack after, no idempotency:", false)
+	scenario("2. ack after, idempotent:", true)
+}
+```
+
+```output
+1. ack after, no idempotency:
+  crashed before the ack
+  charges: [order 1001 R$ 120 order 1001 R$ 120]
+2. ack after, idempotent:
+  crashed before the ack
+  msg-7f3a already processed: skips and just acks
+  charges: [order 1001 R$ 120]
+```
+
+```notes
+23 = "In a database, this check and the mark are one `INSERT ... ON CONFLICT DO NOTHING`: zero rows means the id already exists."
+30 = "The charge and the mark go in together, or neither does."
+31 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
 ```
 
 ## armadilha.java
@@ -348,6 +463,85 @@ public class OutboxRelay {
 29 = "Crashed here: the row stays pending and goes out again in the next round."
 ```
 
+```go name=outbox_relay.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type row struct {
+	ev        string
+	published bool
+}
+
+var (
+	orders []string
+	outbox []*row
+	topic  []string
+)
+
+func dualWrite(o string, up bool) error {
+	orders = append(orders, o) // COMMIT
+	if !up {
+		return errors.New("broker down")
+	}
+	topic = append(topic, "ev-00") // send
+	return nil
+}
+
+func createWithOutbox(o, ev string) {
+	orders = append(orders, o)
+	outbox = append(outbox, &row{ev: ev})
+}
+
+// reads by state, publishes and only then marks
+func relay(crashBeforeMarking bool) {
+	for _, r := range outbox {
+		if r.published {
+			continue
+		}
+		topic = append(topic, r.ev) // send + ack
+		if crashBeforeMarking {
+			return
+		}
+		r.published = true
+	}
+}
+
+func main() {
+	_ = dualWrite("order 1001", false)
+	fmt.Println("1. dual write: database", orders,
+		"| topic", topic)
+	fmt.Println("   → order exists, event lost")
+
+	createWithOutbox("order 1002", "ev-02")
+	relay(true)  // publishes and crashes
+	relay(false) // the row is still pending
+	fmt.Println("2. outbox: topic", topic)
+	seen := map[string]bool{}
+	for _, e := range topic {
+		seen[e] = true
+	}
+	fmt.Println("   → consumer applied",
+		len(seen), "time")
+}
+```
+
+```output
+1. dual write: database [order 1001] | topic []
+   → order exists, event lost
+2. outbox: topic [ev-02 ev-02]
+   → consumer applied 1 time
+```
+
+```notes
+29 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
+36 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
+40 = "Crashed here: the row stays pending and goes out again in the next round."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -429,6 +623,49 @@ database: [charge 1001, charge 1001] → repeated
 
 ```notes
 13 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
+```
+
+```go name=boundary.go
+package main
+
+import "fmt"
+
+var (
+	topicB   []string
+	database []string
+	offsetA  int
+)
+
+// reads from A, charges in the database, writes to B
+func cycle(msg string, crash bool) {
+	// Kafka transaction: B and the offset of A
+	tx := []string{"invoice-" + msg}
+	database = append(database, "charge "+msg) // outside it
+	if crash {
+		fmt.Println("crashed before the commit")
+		return // the transaction aborts
+	}
+	topicB = append(topicB, tx...) // commit: both
+	offsetA++                      // together or neither
+}
+
+func main() {
+	topicA := []string{"1001"}
+	cycle(topicA[offsetA], true)
+	cycle(topicA[offsetA], false) // comes back
+	fmt.Println("topic B:", topicB, "→ once")
+	fmt.Println("database:", database, "→ repeated")
+}
+```
+
+```output
+crashed before the commit
+topic B: [invoice-1001] → once
+database: [charge 1001 charge 1001] → repeated
+```
+
+```notes
+15 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
 ```
 
 ## incidente-email.txt
