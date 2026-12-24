@@ -2884,7 +2884,7 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 
 /// The HUD panels on screen, grown by `HUD_MARGIN` on every side, in CSS
 /// pixels (the canvas fills the window), and whether the chat panel is
-/// open. A hidden panel has an empty box and is left out.
+/// open. A hidden panel is left out (`takes_room`).
 fn hud_panels() -> (Vec<Rect>, bool) {
     // `.place` is the panel with the place's name, `.hud-row` the account,
     // Lessons, Backpack and Project buttons under it, `.tsts` the progress
@@ -2914,7 +2914,10 @@ fn hud_panels() -> (Vec<Rect>, bool) {
             continue;
         };
         let r = el.get_bounding_client_rect();
-        if r.width() <= 0.0 || r.height() <= 0.0 {
+        // Reading a style costs a little on every frame, so only the
+        // minimap's two are asked: it hides without losing its box.
+        let hides = matches!(selector, ".mini-btn" | ".mini-map");
+        if !takes_room(r.width(), r.height(), || !hides || is_visible(&el)) {
             continue;
         }
         chat_open |= selector == ".chat";
@@ -2926,6 +2929,21 @@ fn hud_panels() -> (Vec<Rect>, bool) {
         });
     }
     (rects, chat_open)
+}
+
+/// Whether the names keep clear of a panel `w`×`h`. `visible` is asked only
+/// of a panel that has a size.
+// Book ch. 13 (closures): `FnOnce` puts the question off, so a panel that is
+// not there never has its style read.
+fn takes_room(w: f64, h: f64, visible: impl FnOnce() -> bool) -> bool {
+    w > 0.0 && h > 0.0 && visible()
+}
+
+/// Whether `el` is drawn: `visibility: hidden` keeps its box.
+fn is_visible(el: &web_sys::Element) -> bool {
+    let style = web_sys::window().and_then(|w| w.get_computed_style(el).ok().flatten());
+    let value = style.and_then(|s| s.get_property_value("visibility").ok());
+    value.is_none_or(|v| v != "hidden")
 }
 
 /// The text of a name pill: the name, and " +N" when `merged` other names
@@ -3192,6 +3210,17 @@ fn listen<E: JsCast>(target: &EventTarget, kind: &str, handler: impl Fn(E) + 'st
 mod tests {
     use super::*;
     use lambdaria_shared::protocol::Seat;
+
+    #[test]
+    fn names_ignore_a_panel_that_is_not_drawn() {
+        assert!(takes_room(212.0, 216.0, || true));
+        // The minimap under the band that names an island: a box, unseen.
+        assert!(!takes_room(212.0, 216.0, || false));
+        // An empty box needs no other question.
+        let ask = || -> bool { panic!("its style was read") };
+        assert!(!takes_room(0.0, 216.0, ask));
+        assert!(!takes_room(212.0, 0.0, ask));
+    }
 
     /// Ana drawn at world pixel `px` in `pose`, sorted by `seat_depth`.
     fn ana(px: (i32, i32), pose: TopPose, seat: Option<Seat>, seat_depth: Option<Seat>) -> Drawn {
