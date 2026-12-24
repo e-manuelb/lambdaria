@@ -523,8 +523,8 @@ n=4000 shift=4000 find=4000
 - `mutableMapOf` / `mutableSetOf`: lookup by key, in insertion order.
 - `PriorityQueue` (from `java.util`): the smallest first.
 - `TreeMap` (from `java.util`): keys in order and "the next one after X".
-`associateBy` with a repeated key keeps the last one.
-A **Sequence** is lazy: it stores nothing and reruns at each traversal.
+`associateBy` builds a map from a list; check what it does when a key repeats.
+`asSequence()` turns a collection into a **Sequence**, whose `map` and `filter` are lazy.
 ```
 
 ```notes
@@ -1060,7 +1060,7 @@ popped: [ 1, 2, 3, 4, 5 ]
 - **Sorted**: `TreeMap`, `TreeSet`, from `java.util`. O(log n) and navigation.
 - **Priority**: `PriorityQueue`. Only the top is in order.
 - **Comparator**: `compareBy`, `compareByDescending`, `thenBy`.
-`toSortedMap()` returns a new map with the entries of that moment, not a view of the original.
+`toSortedMap()` turns a map into one ordered by its keys.
 ```
 
 ```notes
@@ -2790,7 +2790,6 @@ items = [
 - **LinkedList**: each node somewhere else; each hop, a cache miss.
 - A **HashSet** that grows: the same steps, but the table falls out of the cache.
 - **Boxing**: `IntArray` stores 4 bytes per value; `List<Int>` stores references to objects.
-- A list's `map` builds a whole new list; a Sequence (`asSequence`) takes one element at a time.
 ```
 
 ```notes
