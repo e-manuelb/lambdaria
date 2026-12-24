@@ -14,6 +14,7 @@ use lambdaria_shared::moderation::{
     ReportStatus,
 };
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::history::{self, Action, secs};
@@ -21,6 +22,7 @@ use super::reports::{ToDecide, dismissed_reports, lock_accounts, player};
 use super::routes::{Actor, ModError};
 use super::seal::{self, HoldKeys, SealError, Sealed};
 use crate::config::Owners;
+use crate::retention::report_past_sql;
 
 /// How many reports one page of the owner's list has.
 const PAGE: i64 = 30;
@@ -431,28 +433,39 @@ async fn record(
 
 /// A page of the held reports, the oldest first, after report `after` if
 /// given. Nothing is opened: it has no content and no name.
+///
+/// `release_deletes` asks what the purge asks, of the row it would find after
+/// a release: none, or one past its period, and the report is lost.
 pub(super) async fn list(
     db: impl PgExecutor<'_>,
     after: Option<i64>,
 ) -> Result<Vec<HeldSummary>, sqlx::Error> {
-    let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+    // Only constants are put into the text; the values are bound.
+    let sql = format!(
         "SELECT h.report_id, floor(extract(epoch FROM h.created_at))::bigint,
-                floor(extract(epoch FROM h.held_at))::bigint, COALESCE(r.status, h.status)
+                floor(extract(epoch FROM h.held_at))::bigint, COALESCE(r.status, h.status),
+                NOT EXISTS (SELECT 1 FROM reports
+                            WHERE reports.id = h.report_id AND NOT {})
          FROM held_reports h LEFT JOIN reports r ON r.id = h.report_id
          WHERE $1::bigint IS NULL OR h.report_id > $1
          ORDER BY h.report_id LIMIT $2",
-    )
-    .bind(after)
-    .bind(PAGE)
-    .fetch_all(db)
-    .await?;
+        report_past_sql()
+    );
+    let rows: Vec<(i64, i64, i64, String, bool)> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(after)
+        .bind(PAGE)
+        .fetch_all(db)
+        .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, reported_at, held_at, status)| HeldSummary {
-            id,
-            reported_at: secs(reported_at),
-            held_at: secs(held_at),
-            status: ReportStatus::from_id(&status).unwrap_or(ReportStatus::Acted),
-        })
+        .map(
+            |(id, reported_at, held_at, status, release_deletes)| HeldSummary {
+                id,
+                reported_at: secs(reported_at),
+                held_at: secs(held_at),
+                status: ReportStatus::from_id(&status).unwrap_or(ReportStatus::Acted),
+                release_deletes,
+            },
+        )
         .collect())
 }

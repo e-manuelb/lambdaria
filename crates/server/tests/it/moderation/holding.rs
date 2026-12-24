@@ -286,6 +286,7 @@ async fn held_report_does_not_exist_for_a_moderator(pool: PgPool) {
         panic!("one held report: {page:?}");
     };
     assert_eq!((one.id, one.status), (id, ReportStatus::Open));
+    assert!(!one.release_deletes);
     assert!(one.held_at >= one.reported_at && one.reported_at > 0);
 
     assert_eq!(release(&c.app, &c.owner, id).await, DONE);
@@ -800,6 +801,82 @@ async fn deciding_needs_no_key(pool: PgPool) {
     }
     let round = ["held", "dismissed", "held", "sanctioned"];
     assert_eq!(kinds(&pool).await, [round, round].concat());
+}
+
+/// `release_deletes` says what a release and the next purge really do.
+#[sqlx::test]
+async fn list_says_what_a_release_deletes(pool: PgPool) {
+    const DECIDED_30: &str =
+        "UPDATE reports SET decided_at = now() - interval '30 days' WHERE id = $1";
+    const DECIDED_29: &str =
+        "UPDATE reports SET decided_at = now() - interval '29 days' WHERE id = $1";
+    const DECIDED_300: &str = "UPDATE reports SET created_at = now() - interval '301 days',
+             decided_at = now() - interval '300 days' WHERE id = $1";
+    const ENDED_91: &str = "UPDATE sanctions SET starts_at = now() - interval '92 days',
+             ends_at = now() - interval '91 days' WHERE report_id = $1";
+    let c = cast(&pool).await;
+    let mute = || Some(sanction("chat_mute", "days7"));
+    /// Whether it was open for 91 days, the decision after that, what is
+    /// changed then, and whether a release deletes it.
+    type Case = (
+        &'static str,
+        bool,
+        Option<Value>,
+        &'static [&'static str],
+        bool,
+    );
+    let cases: [Case; 8] = [
+        ("new", false, None, &[], false),
+        ("old and open", true, None, &[], true),
+        ("old, just dismissed", true, Some(dismiss()), &[], false),
+        ("old, just muted", true, mute(), &[], false),
+        (
+            "dismissed 29 days",
+            false,
+            Some(dismiss()),
+            &[DECIDED_29],
+            false,
+        ),
+        (
+            "dismissed 30 days",
+            false,
+            Some(dismiss()),
+            &[DECIDED_30],
+            true,
+        ),
+        ("mute not over", false, mute(), &[DECIDED_300], false),
+        (
+            "mute long over",
+            false,
+            mute(),
+            &[DECIDED_300, ENDED_91],
+            true,
+        ),
+    ];
+    for (case, old, decision, changes, deletes) in cases {
+        let id = held(&pool, &c).await;
+        if old {
+            make_old(&pool, id).await;
+        }
+        if let Some(decision) = decision {
+            assert_eq!(decide(&c.app, &c.owner, id, &decision).await, DONE);
+        }
+        for change in changes {
+            run(&pool, change, id).await;
+        }
+        assert_eq!(listed(&c, id).await.release_deletes, deletes, "{case}");
+        assert_eq!(release(&c.app, &c.owner, id).await, DONE);
+        purge(&pool).await;
+        let gone = stored(&pool, id).await.0.is_none();
+        assert_eq!(gone, deletes, "{case}");
+    }
+
+    // Without its row, however new it is.
+    let id = held(&pool, &c).await;
+    delete(&c.app, &c.bia).await;
+    assert!(listed(&c, id).await.release_deletes);
+    assert_eq!(release(&c.app, &c.owner, id).await, DONE);
+    assert_eq!(stored(&pool, id).await, (None, None, None));
 }
 
 // ---------------------------------------------------------------------------

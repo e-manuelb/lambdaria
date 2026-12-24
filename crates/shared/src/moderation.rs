@@ -483,6 +483,10 @@ pub struct HeldSummary {
     pub reported_at: u64,
     pub held_at: u64,
     pub status: ReportStatus,
+    /// Whether the report would be deleted if it were released now, by the
+    /// release itself or by the next purge: its period is over, or its
+    /// reporter's account is gone.
+    pub release_deletes: bool,
 }
 
 /// One report, with all a moderator needs to decide it.
