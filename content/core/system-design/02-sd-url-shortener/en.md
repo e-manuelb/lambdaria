@@ -17,7 +17,7 @@ desc = "With 302, by default, every visit goes through the server: you can count
 
 [techniques.queued-clicks]
 name = "Queue the click, don't wait"
-desc = "The click's send to Kafka uses a max.block.ms of a few ms (the default is 60 s) and drops the click on failure; writing to the database before the 302 multiplies writes by 100."
+desc = "The click's send to Kafka may wait only a few ms (in the Java client, max.block.ms, default 60 s) and drops the click on failure; writing to the database before the 302 multiplies writes by 100."
 +++
 
 # The short code: a counter, not a hash
@@ -109,6 +109,54 @@ api-2: 1001 to 2000, no network
 16 = "In JPA (Jakarta Persistence API) it's the @SequenceGenerator's allocationSize. A restart leaves gaps: on a link, it doesn't matter."
 ```
 
+```python name=base62.py
+from string import ascii_lowercase, ascii_uppercase, digits
+
+A = digits + ascii_lowercase + ascii_uppercase
+
+
+def encode(n: int) -> str:
+    out = []
+    while True:
+        n, rest = divmod(n, 62)
+        out.append(A[rest])
+        if n == 0:
+            return "".join(reversed(out))
+
+
+sequence = 1  # SEQUENCE in the database
+
+
+def reserve(size: int) -> range:
+    global sequence
+    start = sequence  # 1 trip to the database
+    sequence += size
+    return range(start, sequence)
+
+
+for n in (61, 62, 1_000_000):
+    print(f"{n} -> {encode(n)}")
+a = reserve(1000)
+b = reserve(1000)
+print(f"api-1: {a[0]} to {a[-1]}, no network")
+print(f"api-2: {b[0]} to {b[-1]}, no network")
+print(f"62^7 = {62**7}")
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+9 = "The remainder of the division is the least significant digit and comes out first."
+21 = "In Postgres, a SEQUENCE with INCREMENT BY 1000 hands out one range per nextval. Gaps don't matter."
+```
+
 ```kotlin name=base62.kt
 const val A = "0123456789" +
     "abcdefghijklmnopqrstuvwxyz" +
@@ -175,7 +223,7 @@ items = [
 
 - Redirecting is the product: cache-aside, Redis first and the database on a miss.
 - I use 302, so every visit goes through the server: count, expire and change the target.
-- The click goes as an event to Kafka, with a max.block.ms of a few ms, and never becomes a write before the 302.
+- The click goes as an event to Kafka, waiting a few ms at most (max.block.ms in Java), and never becomes a write before the 302.
 
 ## ideia.md
 
@@ -192,6 +240,21 @@ items = [
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
 6 = "In Kafka's Java client, send() returns a future; .get() would wait for the broker. Before that, it waits for the topic metadata up to max.block.ms (default 60,000 ms)."
+```
+
+```python name=ideia.md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "In aiokafka, await send() returns a future, and awaiting that future would wait for the broker. Before that, send() waits for the topic metadata up to request_timeout_ms (default 40,000 ms)."
 ```
 
 ```panel
@@ -254,6 +317,34 @@ cache 95%, click queued:  6000
 ```notes
 7 = "Every read becomes a write."
 17 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+```python name=database_load.py
+READS = 100_000
+CREATES = 1_000
+
+
+# database operations for READS redirects
+def database(hit_rate: float, sync: bool) -> int:
+    misses = round(READS * (1 - hit_rate))
+    clicks = READS if sync else 0
+    return misses + clicks + CREATES
+
+
+print(f"no cache, sync click: {database(0, sync=True)}")
+print(f"cache 95%, sync click: {database(0.95, sync=True)}")
+print(f"cache 95%, click queued:  {database(0.95, sync=False)}")
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+8 = "Every read becomes a write."
+14 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
 ```kotlin name=database_load.kt
@@ -372,6 +463,42 @@ local cache 1 s, 50 pods:
 23 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
+```python name=hot_key.py
+from zlib import crc32
+
+RPS = 200_000  # a viral link
+
+
+# the key lives on one node only: the others stay free
+def busiest_node(nodes: int) -> int:
+    load = [0] * nodes
+    owner = crc32(b"aZ3k9Qx") % nodes
+    load[owner] = RPS
+    return max(load)
+
+
+# each instance fetches from Redis once per TTL
+def redis_sees(instances: int, ttl_sec: int) -> int:
+    return instances // ttl_sec
+
+
+for nodes in (3, 12):
+    print(f"{nodes} nodes: busiest {busiest_node(nodes)} req/s")
+print("local cache 1 s, 50 pods:")
+print(f"  Redis sees {redis_sees(50, 1)} req/s")
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+16 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
 ```kotlin name=hot_key.kt
 const val RPS = 200_000L // a viral link
 
@@ -430,6 +557,18 @@ local cache 1 s, 50 pods:
 # Going deeper
 - Two active regions and "last write wins": the alias goes to one of the two, silently.
 - Clicks count by event time, with tolerance for lateness (`TimeWindows.ofSizeAndGrace`).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
+
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```python name=fundo.md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (a window with a grace period).
 - Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
 - Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
 ```
