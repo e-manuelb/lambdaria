@@ -681,7 +681,7 @@ day 201:   expired: api.shop.example.com
 ```notes
 12 = "In Ktor, the chain sent comes from the `KeyStore` given to `sslConnector`."
 16 = "PKIX does this climb: it builds the path, issuer by issuer, up to a root in the truststore."
-24 = "On the JVM, `TrustManagerFactory` does this check from a `KeyStore`. On a bare `SSLSocket`, the name is checked only if you turn on `endpointIdentificationAlgorithm` \"HTTPS\"."
+24 = "On the JVM, trusting the chain isn't enough: on a bare `SSLSocket`, the name is checked only if you turn on `endpointIdentificationAlgorithm` \"HTTPS\"."
 ```
 
 ## incidente-parceiro.log

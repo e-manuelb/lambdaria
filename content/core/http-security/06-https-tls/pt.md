@@ -681,7 +681,7 @@ dia 201:  vencido: api.loja.com.br
 ```notes
 12 = "No Ktor, a cadeia enviada vem do `KeyStore` dado ao `sslConnector`."
 16 = "O PKIX faz essa subida: monta o caminho, de emissor em emissor, até uma raiz do truststore."
-24 = "Na JVM, o `TrustManagerFactory` faz essa conferência a partir de um `KeyStore`. Num `SSLSocket` puro, o nome só é conferido se você ligar o `endpointIdentificationAlgorithm` \"HTTPS\"."
+24 = "Na JVM, confiar na cadeia não basta: num `SSLSocket` puro, o nome só é conferido se você ligar o `endpointIdentificationAlgorithm` \"HTTPS\"."
 ```
 
 ## incidente-parceiro.log
