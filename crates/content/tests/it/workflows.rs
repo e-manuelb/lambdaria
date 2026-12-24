@@ -276,10 +276,17 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
     // `go mod tidy` downloads into the folder that main saves.
     let check = named("Check the toolchain and the pins");
     let script = check.field("run").expect("a script");
-    assert!(
+    // Book ch. 13 (iterators): `position` gives the index of a line, and the
+    // export only counts when it comes before both commands that download.
+    let line_at = |wanted: &str| {
         script
             .lines()
-            .any(|line| line == r#"export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod""#),
+            .position(|line| line == wanted)
+            .unwrap_or_else(|| panic!("`{wanted}` is missing in {script}"))
+    };
+    let export = line_at(r#"export GOMODCACHE="$LAMBDARIA_GO_EXAMPLES_CACHE/mod""#);
+    assert!(
+        export < line_at("go mod verify") && export < line_at("go mod tidy -diff"),
         "{script}"
     );
     let restored = at(&|step| step.uses("actions/cache/restore"));
