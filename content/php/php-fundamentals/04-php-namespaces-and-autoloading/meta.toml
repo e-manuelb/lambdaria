@@ -1,0 +1,117 @@
+id = "php-namespaces-and-autoloading"
+order = 4
+techniques = ["php-namespace-per-module", "php-autoload-over-require", "php-require-for-essentials"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b98562"
+hair = "#d8d2c4"
+shirt = "#7a3b3b"
+pants = "#2e2e2e"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-first-script"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "names.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "aliases.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-rounding.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "once.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "missing.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-rates.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "autoload.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "trap_invoice.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-release.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "constants.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "composer.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "on_demand.php"
+role = "example"
+lang = "php"
