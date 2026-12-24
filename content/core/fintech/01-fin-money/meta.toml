@@ -91,6 +91,32 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "dinheiro.go"
+role = "example"
+lang = "go"
+command = "go run dinheiro.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-4"
+
+[[chapters.variants.files]]
+name = "incidente-taxa-externa.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-4"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -152,6 +178,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-3"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "arredondar.go"
+role = "example"
+lang = "go"
+command = "go run arredondar.go"
+
+[[chapters.variants.files]]
+name = "incidente-comissao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
+
 [[chapters]]
 index = 3
 
@@ -181,6 +227,11 @@ command = "kotlinc rateio.kt -include-runtime -d rateio.jar && java -jar rateio.
 track = "python"
 name = "rateio.py"
 command = "python3 rateio.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rateio.go"
+command = "go run rateio.go"
 
 [[chapters]]
 index = 4
@@ -258,6 +309,31 @@ name = "bordas.md"
 role = "idea"
 lang = "md"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "moeda.go"
+role = "example"
+lang = "go"
+command = "go run moeda.go"
+
+[[chapters.variants.files]]
+name = "incidente-zerado.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-4"
+
+[[chapters.variants.files]]
+name = "bordas.md"
+role = "idea"
+lang = "md"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -319,3 +395,23 @@ name = "incidente-saldo.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-3"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "juros.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "juros.go"
+role = "example"
+lang = "go"
+command = "go run juros.go"
+
+[[chapters.variants.files]]
+name = "incidente-acumulo.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-4"

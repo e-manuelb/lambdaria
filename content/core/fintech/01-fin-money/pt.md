@@ -269,6 +269,80 @@ TypeError
 
 {{quiz:c1-incident-3}}
 
+# Dinheiro não é float64 {track=go}
+
+- O float64 guarda frações em base 2, então 0,1 vira dízima, e somar variáveis float64 com 0.1 e 0.2 dá 0.30000000000000004.
+- Saldo em int64 de centavos, taxa e conta do meio em big.Rat criado de string.
+- Um *big.Rat é um ponteiro: == compara endereços, então comparo valores com Cmp.
+
+## ideia.md
+
+```md
+# Dinheiro não é float64
+- **float64** guarda frações em base 2: 0,1 vira dízima, como 1/3 em decimal.
+- Saldo e lançamento: **int64** de centavos. É exato e cabe num BIGINT.
+- Taxa, juros e conta do meio: **big.Rat**, uma fração exata do math/big, criada de uma string com `SetString`.
+- Compare valores com `Cmp`. O `==` entre dois *big.Rat olha os ponteiros.
+- Um método do big.Rat escreve no receptor: `total.Add(total, x)` muda o próprio total.
+```
+
+```notes
+2 = "A régua do float marca potências de 2. Um décimo não cai em marca nenhuma."
+3 = "A conta com int64 dá a volta em silêncio no estouro. O Go não tem `+` com checagem: teste o limite antes de somar."
+```
+
+## dinheiro.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func main() {
+	decimo, quinto := 0.1, 0.2
+	fmt.Println(decimo + quinto)
+	fmt.Println(0.1 + 0.2)
+	deFloat := new(big.Rat).SetFloat64(0.1)
+	fmt.Println(deFloat.FloatString(55))
+	deTexto, _ := new(big.Rat).SetString("0.1")
+	fmt.Println(deTexto.FloatString(1))
+
+	a, _ := new(big.Rat).SetString("2.0")
+	b, _ := new(big.Rat).SetString("2.00")
+	fmt.Println(a == b)
+	fmt.Println(a.Cmp(b) == 0)
+	vistos := map[*big.Rat]bool{a: true, b: true}
+	fmt.Println(len(vistos))
+}
+```
+
+```output
+0.30000000000000004
+0.3
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+false
+true
+2
+```
+
+```notes
+11 = "Literais são constantes sem tipo, somadas com exatidão na compilação: aqui sai 0.3. O desvio aparece com variáveis float64."
+12 = "O SetFloat64 guarda exatamente o que o float64 tem: 55 casas do décimo torto."
+21 = "Uma chave *big.Rat é comparada pelo ponteiro, então a e b são duas chaves."
+```
+
+## armadilha.go
+
+{{quiz:c1-trap-4}}
+
+## incidente-taxa-externa.log
+
+{{quiz:c1-incident-4}}
+
 # Arredondar uma vez, com a regra do contrato
 
 - Toda conta que cria casas pede escala e modo explícitos: divide sem escala numa dízima lança ArithmeticException.
@@ -526,6 +600,78 @@ precisaria arredondar
 
 {{quiz:c2-incident-3}}
 
+# Arredondar uma vez, com a regra do contrato {track=go}
+
+- Toda conta que cria casas pede escala e modo: a divisão de int64 joga o resto fora em silêncio.
+- Meio para cima acumula viés numa soma. Meio para o par leva o empate ao dígito par e o viés some.
+- O modo vem do contrato ou do regulador, e arredondo uma vez, no fim.
+
+## ideia.md
+
+```md
+# Uma casa nova pede escala e modo
+- Divisão, taxa, juros e câmbio criam casas: diga sempre a **escala** e o **modo**.
+- **Meio para cima** leva todo empate para longe do zero e cria viés. **Meio para o par**, o do banqueiro, leva o empate ao dígito par: 2,345 vira 2,34 e 2,355 vira 2,36.
+- `big.Int.Divide` arredonda um quociente com `big.Trunc`, `big.Floor`, `big.Round` (meio para o par) ou `big.Ceil`. Não há modo meio para cima.
+- O modo vem do **contrato** ou do regulador. Eu o deixo explícito, num lugar só, com teste.
+- Arredonde **uma vez, no fim**: arredondar a cada passo faz o erro render.
+```
+
+```notes
+2 = "Com dinheiro em int64, a escala é a unidade escolhida: centavos são duas casas."
+4 = "`big.Trunc` corta rumo a zero. `big.Floor` desce até nos negativos."
+```
+
+## arredondar.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func centavos(c *big.Int) string {
+	return new(big.Rat).SetFrac(c, big.NewInt(100)).FloatString(2)
+}
+
+func main() {
+	for _, milesimos := range []int64{2345, 2355, -2345} {
+		x := big.NewInt(milesimos)
+		dez := big.NewInt(10)
+		par, _ := new(big.Int).Divide(x, dez, nil, big.Round)
+		baixo, _ := new(big.Int).Divide(x, dez, nil, big.Trunc)
+		piso, _ := new(big.Int).Divide(x, dez, nil, big.Floor)
+		valor := big.NewRat(milesimos, 1000)
+		fmt.Println(valor.FloatString(3),
+			"UP="+valor.FloatString(2),
+			"EVEN="+centavos(par),
+			"DOWN="+centavos(baixo),
+			"FLOOR="+centavos(piso))
+	}
+	terco := big.NewRat(10, 3)
+	fmt.Println(terco.RatString(), terco.FloatString(2))
+}
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+10/3 3.33
+```
+
+```notes
+18 = "Trunc e Floor só se separam nos negativos: -2.345 dá -2.34 com Trunc e -2.35 com Floor."
+21 = "O FloatString desempata para longe do zero, ou seja, meio para cima: formatar também é arredondar."
+27 = "Um big.Rat guarda 10/3 exato. Ele só vira decimal no FloatString, que pede as casas."
+```
+
+## incidente-comissao.log
+
+{{quiz:c2-incident-4}}
+
 # O centavo que sobra
 
 - Arredondar cada parte quase nunca fecha a soma: 100,00 em 3 dá 99,99.
@@ -755,6 +901,100 @@ print(f"100 mil rateios: {resultado}")
 9 = "`sorted` é estável, mesmo com `reverse=True`: no empate de resto, vence o menor índice. É o desempate fixo."
 26 = "O invariante usa só inteiros: a parte fica a menos de 1 centavo do ideal."
 37 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
+```
+
+```go name=rateio.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"math/big"
+	"math/rand/v2"
+	"slices"
+)
+
+func ratear(total int64, pesos []int64) []int64 {
+	var soma, dado int64
+	for _, w := range pesos {
+		soma += w
+	}
+	parte := make([]int64, len(pesos))
+	resto := make([]int64, len(pesos))
+	ordem := make([]int, len(pesos))
+	for i, w := range pesos {
+		parte[i] = total * w / soma
+		resto[i] = total * w % soma
+		dado += parte[i]
+		ordem[i] = i
+	}
+	slices.SortStableFunc(ordem, func(a, b int) int {
+		return cmp.Compare(resto[b], resto[a])
+	})
+	for _, i := range ordem[:total-dado] {
+		parte[i]++
+	}
+	return parte
+}
+
+func mostrar(a []int64) []string {
+	var saida []string
+	for _, c := range a {
+		saida = append(saida, big.NewRat(c, 100).FloatString(2))
+	}
+	return saida
+}
+
+func fecha(total int64, pesos []int64) bool {
+	var soma, s int64
+	for _, w := range pesos {
+		soma += w
+	}
+	parte := ratear(total, pesos)
+	for i, w := range pesos {
+		ideal := float64(total) * float64(w) / float64(soma)
+		if math.Abs(float64(parte[i])-ideal) >= 1 {
+			return false
+		}
+		s += parte[i]
+	}
+	return s == total
+}
+
+func main() {
+	fmt.Println(mostrar(ratear(10_000, []int64{1, 1, 1})))
+	fmt.Println(mostrar(ratear(10_000, []int64{50, 30, 20})))
+	fmt.Println(mostrar(ratear(1_999, []int64{85, 10, 5})))
+
+	rnd := rand.New(rand.NewPCG(3, 3))
+	ok := true
+	for range 100_000 {
+		total := rnd.Int64N(10_000_000)
+		pesos := make([]int64, 1+rnd.IntN(12))
+		for i := range pesos {
+			pesos[i] = 1 + rnd.Int64N(999)
+		}
+		ok = fecha(total, pesos) && ok
+	}
+	res := "ok"
+	if !ok {
+		res = "FALHOU"
+	}
+	fmt.Println("100 mil rateios:", res)
+}
+```
+
+```output
+[33.34 33.33 33.33]
+[50.00 30.00 20.00]
+[16.99 2.00 1.00]
+100 mil rateios: ok
+```
+
+```notes
+26 = "O SortStableFunc mantém a ordem original no empate de resto, então vence o menor índice. É o desempate fixo."
+66 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
 ```
 
 # Valor tem moeda, e a borda devolve o double
@@ -1109,6 +1349,119 @@ rows = [
 ]
 ```
 
+# Valor tem moeda, e a borda devolve o float64 {track=go}
+
+- Valor sem moeda é número solto: o Somar de Money recusa moedas diferentes.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): a biblioteca padrão do Go não tem tabela de moedas, então mantenho uma, nunca × 100 fixo.
+- Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca FLOAT.
+
+## ideia.md
+
+```md
+# Valor tem moeda
+- **Money** = valor em unidade menor + moeda, juntos numa struct.
+- Cada moeda tem suas casas. Consulte pelo código da moeda, nunca assuma 2.
+- Moedas diferentes não se somam: o Somar devolve um erro.
+- Casas demais também: 10,005 em EUR é recusado.
+```
+
+## moeda.go
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"math/big"
+)
+
+var casas = map[string]int{
+	"EUR": 2, "BRL": 2, "JPY": 0, "KWD": 3,
+}
+
+type Money struct {
+	Unidades int64
+	Moeda    string
+}
+
+func pow10(n int) int64 {
+	unidade := int64(1)
+	for range n {
+		unidade *= 10
+	}
+	return unidade
+}
+
+func Ler(valor, codigo string) (Money, error) {
+	n, ok := casas[codigo]
+	if !ok {
+		return Money{}, errors.New("moeda desconhecida")
+	}
+	v, ok := new(big.Rat).SetString(valor)
+	if !ok {
+		return Money{}, errors.New("não é um número")
+	}
+	v.Mul(v, big.NewRat(pow10(n), 1))
+	if !v.IsInt() || !v.Num().IsInt64() {
+		return Money{}, fmt.Errorf("mais de %d casas", n)
+	}
+	return Money{v.Num().Int64(), codigo}, nil
+}
+
+func (m Money) Somar(o Money) (Money, error) {
+	if m.Moeda != o.Moeda {
+		return Money{}, errors.New("moedas diferentes")
+	}
+	return Money{m.Unidades + o.Unidades, m.Moeda}, nil
+}
+
+func (m Money) String() string {
+	n := casas[m.Moeda]
+	quantia := big.NewRat(m.Unidades, pow10(n))
+	return quantia.FloatString(n) + " " + m.Moeda
+}
+
+func main() {
+	iene, _ := Ler("1500", "JPY")
+	dinar, _ := Ler("12.345", "KWD")
+	fmt.Println(iene, "·", dinar)
+	if _, err := Ler("10.005", "EUR"); err != nil {
+		fmt.Println("10.005 EUR:", err)
+	}
+	eur, _ := Ler("10", "EUR")
+	brl, _ := Ler("10", "BRL")
+	if _, err := eur.Somar(brl); err != nil {
+		fmt.Println("EUR + BRL:", err)
+	}
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: mais de 2 casas
+EUR + BRL: moedas diferentes
+```
+
+```notes
+27 = "O ok pega um código que não está na tabela: sem ele, o mapa responderia com o valor zero."
+36 = "O IsInt recusa 10.005 em EUR: arredondar seria perder dinheiro em silêncio."
+```
+
+## incidente-zerado.log
+
+{{quiz:c4-incident-4}}
+
+## bordas.md
+
+```md
+# Na borda, o float64 volta
+- Na **API** (Application Programming Interface, Interface de Programação de Aplicações), o valor vai como inteiro na unidade menor mais a moeda: `{"amount": 1999, "currency": "BRL"}`.
+- O **encoding/json** põe um número **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) como `19.99` num float64 quando o destino é `any`. Um campo int64 o recusa com erro.
+- Se um decimal precisa chegar inteiro, receba como string, ou chame `UseNumber` no decoder e leia um `json.Number`.
+- No banco, `NUMERIC` ou `BIGINT` de centavos, com a moeda numa coluna ao lado. Com **pgx**, leia o BIGINT num int64.
+```
+
 # Mais fundo: juros, planilha e câmbio
 
 - Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
@@ -1297,3 +1650,80 @@ casas sem cortar: 235
 ## incidente-saldo.log
 
 {{quiz:c5-incident-3}}
+
+# Mais fundo: juros, planilha e câmbio {track=go}
+
+- Juros simples são uma conta e um arredondamento no fim. Nos compostos, o big.Rat continua exato e os dígitos só crescem.
+- Diferença contra a planilha: compare a regra antes do código e uma amostra antes do total.
+- Câmbio é fato histórico: guardo taxa, fonte e momento, e nunca recalculo com a taxa de hoje.
+
+## juros.md
+
+```md
+# Juros: uma conta, um arredondamento
+- **Simples**: principal × taxa diária × dias, e um arredondamento no fim.
+- **Compostos**: principal × (1 + taxa)^n. Arredondar a cada dia faz o erro render.
+- Um big.Rat é exato: cada multiplicação alonga o numerador e o denominador. Não há limite de precisão para escolher, mas o tamanho e o custo crescem com os dias.
+- **Escala** são as casas depois da vírgula, e só entra no resultado.
+- **Câmbio** é fato histórico: guarde origem, destino, taxa, fonte e hora.
+```
+
+```notes
+2 = "A taxa entra como string ou vem do banco como NUMERIC, nunca por float64."
+6 = "O ledger lança as duas pernas, e a diferença vai para uma conta de ganho ou perda cambial."
+```
+
+## juros.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func centavos(v *big.Rat) string {
+	x := new(big.Rat).Mul(v, big.NewRat(100, 1))
+	q, _ := new(big.Int).Divide(
+		x.Num(), x.Denom(), nil, big.Round)
+	r := new(big.Rat).SetFrac(q, big.NewInt(100))
+	return r.FloatString(2)
+}
+
+func main() {
+	principal := big.NewRat(123456, 100)
+	taxa := big.NewRat(33, 100_000) // ao dia
+	dias := 47
+
+	simples := new(big.Rat).Mul(principal, taxa)
+	simples.Mul(simples, big.NewRat(int64(dias), 1))
+
+	fator := new(big.Rat).Add(big.NewRat(1, 1), taxa)
+	potencia := big.NewRat(1, 1)
+	for range dias {
+		potencia.Mul(potencia, fator)
+	}
+	composto := new(big.Rat).Mul(principal, potencia)
+	composto.Sub(composto, principal)
+
+	fmt.Println("simples: ", centavos(simples))
+	fmt.Println("composto:", centavos(composto))
+	fmt.Println("digitos no denominador:",
+		len(potencia.Denom().String()))
+}
+```
+
+```output
+simples:  19.15
+composto: 19.29
+digitos no denominador: 236
+```
+
+```notes
+10 = "O único arredondamento, no resultado. O modo vem do contrato, não do engenheiro."
+```
+
+## incidente-acumulo.txt
+
+{{quiz:c5-incident-4}}
