@@ -289,6 +289,54 @@ async fn the_sender_never_learns_of_a_refusal(pool: PgPool) {
     assert!(requests(&pool).await.is_empty());
 }
 
+/// One tab accepts while another declines: whichever reaches the database
+/// first wins, and the other finds nothing to answer.
+#[sqlx::test]
+async fn an_accept_and_a_decline_at_once_do_not_both_happen(pool: PgPool) {
+    for decline_first in [true, false] {
+        let [ana, bia] = people(&pool).await;
+        ask(&pool, ana, bia).await;
+        let handle = request_to(&pool, bia).await;
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM accounts WHERE id IN ($1, $2) FOR UPDATE")
+            .bind(ana)
+            .bind(bia)
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let spawn_accept = || {
+            let (pool, handle) = (pool.clone(), handle.clone());
+            // Book ch. 13 (`move`): the task owns its pool and handle.
+            tokio::spawn(async move {
+                matches!(accept(&pool, bia, &handle).await, Accepted::Friends { .. })
+            })
+        };
+        let spawn_decline = || {
+            let (pool, handle) = (pool.clone(), handle.clone());
+            tokio::spawn(async move { decline(&pool, bia, &handle).await })
+        };
+        // One at a time, so that the order in the queue is known.
+        let first = if decline_first {
+            spawn_decline()
+        } else {
+            spawn_accept()
+        };
+        assert!(waits_with(&pool, 1, &[&first]).await, "did not wait");
+        let second = if decline_first {
+            spawn_accept()
+        } else {
+            spawn_decline()
+        };
+        assert!(
+            waits_with(&pool, 2, &[&first, &second]).await,
+            "did not wait"
+        );
+        held.rollback().await.unwrap();
+        assert!(first.await.unwrap(), "decline first: {decline_first}");
+        assert!(!second.await.unwrap(), "decline first: {decline_first}");
+    }
+}
+
 #[sqlx::test]
 async fn asking_back_accepts(pool: PgPool) {
     let [ana, bia] = people(&pool).await;

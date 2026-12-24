@@ -32,12 +32,12 @@ The choices F1 to F7 of the M5 plan:
 
 How the server keeps them:
 
-- A declined request is the same row with `declined_at` set. Only its
-  recipient's list and both data exports read it, and the sender's export has
-  no field for it.
-- Every change between two accounts, a block included, locks both account
-  rows in id order first. Crossed requests end as one friendship, and two
-  accepts at once cannot pass 100.
+- A declined request is the same row with `declined_at` set. It is read to
+  keep it out of its recipient's list and answers, and for the recipient's
+  data export. Nothing that goes to its sender reads it.
+- Asking, accepting, declining, removing a friend and blocking lock both
+  account rows in id order first. Crossed requests end as one friendship,
+  and two accepts at once cannot pass 100.
 - The limit per minute is a token bucket in memory, as for chat: 5 at once,
   then one every 12 seconds, and every ask counts.
 - Freeing a slot on decline was rejected: it would tell the sender.
@@ -54,8 +54,9 @@ How the server keeps them:
 - Nothing bounds how many requests one account receives, since each comes
   from a different sender.
 - A rule a contributor must respect: nothing sent to a request's sender may
-  depend on `declined_at`, and anything that changes what two accounts are to
-  each other takes `friends::lock_pair` first.
+  depend on `declined_at`, and anything that adds or changes a
+  friendship or a request between two accounts takes `friends::lock_pair`
+  first.
 - Code: migration `0022_friendships.sql`, `crates/server/src/friends.rs`,
   `safety::apply`, the retention rule for friend requests and `privacy.rs`.
 

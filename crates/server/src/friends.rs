@@ -3,10 +3,10 @@
 //! a caller names another person by an account id it got from the server's
 //! own room, or by the random handle of a row.
 //!
-//! Every change to what two accounts are to each other, a block included
-//! (`safety::apply`), first locks both account rows ([`lock_pair`]). So two
-//! such changes that share a person run one after the other, and each one
-//! reads what the other has already stored.
+//! Asking, accepting, declining, removing and blocking (`safety::apply`)
+//! first lock both account rows ([`lock_pair`]). So two of these that share
+//! a person run one after the other, and each one reads what the other has
+//! already stored.
 
 use std::fmt;
 use std::time::Duration;

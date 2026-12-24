@@ -405,7 +405,7 @@ where
         .await
 }
 
-/// The limits of the export and of the deletion. The first reads some 19
+/// The limits of the export and of the deletion. The first reads some 18
 /// tables and all the messages of an account, and the second removes them in
 /// one statement, so on a big account they may honestly need longer than the
 /// other routes. They still end, 25 seconds at most with the wait for a
