@@ -2689,6 +2689,46 @@ fn php_other_spellings_of_a_package_name_are_rejected() {
             "namespace-named-like-a-function",
             "namespace Illuminate\\Support\\enum_value;\n\necho \\Illuminate\\Support\\enum_value('loaded');",
         ),
+        // A keyword as a member name is only a name: the imports and the
+        // namespace in force stay.
+        (
+            "method-named-namespace",
+            "use Illuminate as I;\n\nclass Q { public function namespace() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-use",
+            "use Illuminate as I;\n\nclass Q { public function use() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-class",
+            "use Illuminate as I;\n\nclass Q { public function class() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-function",
+            "use Illuminate as I;\n\nclass Q { public function function() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-const",
+            "use Illuminate as I;\n\nclass Q { public function const() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-require",
+            "use Illuminate as I;\n\nclass Q { public function require() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "constant-named-namespace",
+            "use Illuminate as I;\n\nclass Q { const NAMESPACE = 1; }\necho Q::NAMESPACE;\n\nnew I\\Container\\Container();",
+        ),
+        // `use` as a member name does not start an import that would swallow
+        // the next statement, and `require` does not swallow one either.
+        (
+            "constant-named-use-before-a-name",
+            "class Q { const USE = 'a'; }\necho Q::USE . new \\Illuminate\\Container\\Container();",
+        ),
+        (
+            "constant-named-require-before-a-name",
+            "class Q { const REQUIRE = 'a'; }\necho Q::REQUIRE . get_class(new Illuminate\\Container\\Container());",
+        ),
     ] {
         // The `require` comes last: a `namespace` must be the first statement.
         // In the braced form it must be inside the braces, which are closed here.

@@ -62,10 +62,26 @@ function installedNames(string $vendor): array
     );
 }
 
+/**
+ * The tokens of a file, as PHP's parser reads them: a keyword used as a name
+ * (`function namespace()`, `X::use`) comes back as a plain `T_STRING`, so it
+ * is not taken for a declaration, an import or a `require`.
+ */
+function tokens(string $code): array
+{
+    try {
+        return PhpToken::tokenize($code, TOKEN_PARSE);
+    } catch (CompileError) {
+        // A file that does not parse runs none of its code (the lessons have
+        // such examples on purpose): the raw tokens are enough.
+        return PhpToken::tokenize($code);
+    }
+}
+
 function scan(string $code, array $internal, array $installed): array
 {
     $tokens = array_values(array_filter(
-        PhpToken::tokenize($code),
+        tokens($code),
         fn (PhpToken $t): bool => !$t->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT]),
     ));
     $count = count($tokens);

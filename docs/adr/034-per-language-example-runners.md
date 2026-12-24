@@ -1271,9 +1271,10 @@ the file's imports (`use Illuminate as I;`, `use Illuminate;`) and the
 of its pins pass; anything else stops the run. In an example with `deps`,
 declaring a namespace that holds installed classes needs the pin of that
 namespace, so `namespace Illuminate\Container;` is no way around the check.
-Functions, constants and classes that a package's autoload `files` entries
-declare count as installed names too: `scan.php` loads the autoloader to list
-them.
+Namespaced functions, constants and classes that a package's autoload `files`
+entries declare are checked like installed classes: `scan.php` loads the
+autoloader to list them. Global ones (no `\`, such as `collect()`) are not
+checked and pass without the pin.
 A `new` with a name built at run time needs the comment `# dynamic-class` in
 `files.command`. The check reads names, not strings, so it keeps authors
 honest but is no sandbox.
