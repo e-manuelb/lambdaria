@@ -1,0 +1,124 @@
+id = "ruby-blocks-procs-and-lambdas"
+order = 2
+techniques = ["yield-instead-of-returning-a-list", "lambda-when-return-must-stay-local", "symbol-to-proc-for-one-call-blocks"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5a3c"
+hair = "#1c1c1c"
+shirt = "#2f6f5e"
+pants = "#3a3a3a"
+hat = "#b84a3a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-methods-and-arguments"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cedendo.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "opcional.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-resumo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "captura.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "atalhos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+prerequisites = ["ruby-control-flow-and-pattern-matching"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aridade.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "saida.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-pedidos.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-limite.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "chamavel.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-avisos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recurso.rb"
+role = "example"
+lang = "ruby"
