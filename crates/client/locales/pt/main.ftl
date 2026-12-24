@@ -759,7 +759,7 @@ chat-new-account-soon = Você poderá escrever aqui daqui a pouco.
 # When a mute or a ban ends, by the player's own clock: "29/12 às 14:30", with
 # the year when it is not the current one (`$year` is `this` then). `$dd` and
 # `$mm` have two digits, `$month` is a number.
-sanction-end = { sanction-date } { chat-new-account-at }
+sanction-end = { sanction-date } { at-time }
 sanction-date = { $year ->
     [this] { $dd }/{ $mm }
    *[other] { $dd }/{ $mm }/{ $year }

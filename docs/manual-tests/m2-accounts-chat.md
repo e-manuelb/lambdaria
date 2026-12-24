@@ -617,9 +617,9 @@ FROM auth_identities WHERE login = 'alice';
   screen comes first, though she pressed "Play as guest".
 - [ ] A11.10 **A server that hangs.** Stop the server with `kill -STOP <pid>`
   and reload. Expected: the entry screen after 8 s; "Play as guest" is busy and
-  says that the server did not answer. On the ban screen (reload with Alice
-  banned), "Play as a guest" says "Connecting…", and from 15 s on that the
-  server did not answer. `kill -CONT <pid>`: the page goes on by itself.
+  says that the server did not answer. `kill -CONT <pid>`: the page goes on by
+  itself. With Alice banned and her reason already on the ban screen, "Play as
+  a guest" needs no answer and enters at once.
 - [ ] A11.11 **A clock wrong by an hour.** Set this computer's clock an hour
   ahead and repeat A11.1 with `interval '2 minutes'`, then an hour behind.
   Expected: ahead, the closed field says "in a moment" and stays closed until
