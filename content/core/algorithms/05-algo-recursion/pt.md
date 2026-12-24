@@ -204,6 +204,34 @@ pop  fat(3) = 6
 5 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
 ```
 
+```kotlin name=pilha.kt
+fun fat(x: Int, recuo: String): Int {
+    println("${recuo}push fat($x)")
+    val r = if (x == 1) 1
+    else x * fat(x - 1, "$recuo  ")
+    println("${recuo}pop  fat($x) = $r")
+    return r
+}
+
+fun main() {
+    fat(3, "")
+}
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+3 = "Caso-base: responde sem chamar ninguém."
+4 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -642,6 +670,92 @@ pilha explicita: 100000
 25 = "Só demonstração: capturar não conserta."
 ```
 
+# Uma pilha com teto {track=kotlin}
+
+- Kotlin na JVM usa a pilha da thread, de tamanho fixo (-Xss). Quadros demais dão StackOverflowError, um Error, não uma Exception.
+- Uma função comum não vira loop, mesmo quando a chamada recursiva é a última coisa; isso pede `tailrec`. Uso recursão só com profundidade pequena e limitada; lista longa ou árvore degenerada pedem loop.
+- Com `ArrayDeque`, eu mesmo cuido da pilha, no heap, que é bem maior.
+
+## ideia.md
+
+```md
+# A pilha tem teto
+- Cada thread da JVM tem sua pilha, de tamanho fixo: quem define é o `-Xss`.
+- Encheu: **StackOverflowError**. É um `Error`, não uma `Exception`.
+- Loop infinito não enche a pilha: ele usa sempre o mesmo quadro.
+- Sem `tailrec`, cada chamada recursiva é um quadro novo.
+- O **stack trace** é a pilha impressa, do topo para baixo.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com `ArrayDeque`"],
+  ["JSON (JavaScript Object Notation) aninhado de terceiros", "sem limite", "loop"],
+]
+```
+
+## incidente-cadastro.log
+
+{{quiz:c2-incident-6}}
+
+## soma_aninhada.kt
+
+```kotlin
+fun recursiva(lista: List<*>): Long {
+    var total = 0L
+    for (e in lista) {
+        if (e is Int) total += e
+        else total += recursiva(e as List<*>)
+    }
+    return total
+}
+
+fun explicita(raiz: List<*>): Long {
+    val pendentes = ArrayDeque<Any?>()
+    pendentes.addLast(raiz)
+    var total = 0L
+    while (pendentes.isNotEmpty()) {
+        val e = pendentes.removeLast()
+        if (e is Int) total += e
+        else pendentes.addAll(e as List<*>)
+    }
+    return total
+}
+
+fun main() {
+    // [1, [1, [1, ...]]] com 100.000 niveis
+    val raiz = mutableListOf<Any>()
+    var atual = raiz
+    repeat(100_000) {
+        val filho = mutableListOf<Any>()
+        atual.add(1)
+        atual.add(filho)
+        atual = filho
+    }
+    try {
+        println("recursiva: ${recursiva(raiz)}")
+    } catch (e: StackOverflowError) {
+        println("recursiva: StackOverflowError")
+    }
+    println("pilha explicita: ${explicita(raiz)}")
+}
+```
+
+```output
+recursiva: StackOverflowError
+pilha explicita: 100000
+```
+
+```notes
+15 = "O mesmo papel do pop da pilha de chamada, só que no heap."
+24 = "Não imprima a lista: o toString dela também é recursivo."
+34 = "Só para a demonstração: em produção não se captura Error."
+```
+
 # Fibonacci: o custo é tempo, não pilha
 
 - fib(n) = fib(n-1) + fib(n-2) chama duas vezes por chamada e refaz as mesmas contas: tempo exponencial, perto de O(2ⁿ).
@@ -976,6 +1090,66 @@ fibComLoop(90) = 2880067194370816120
 9 = "`bigint`: fib(90) já não cabe exato num `number`."
 6 = "Duas chamadas: a árvore dobra a cada nível."
 19 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
+```
+
+```kotlin name=fibonacci.kt
+var chamadas = 0L
+
+fun fib(n: Int): Long {
+    chamadas++
+    if (n < 2) return n.toLong() // caso-base
+    return fib(n - 1) + fib(n - 2)
+}
+
+fun fibComLoop(n: Int): Long {
+    var a = 0L
+    var b = 1L
+    repeat(n) {
+        val proximo = a + b
+        a = b
+        b = proximo
+    }
+    return a
+}
+
+val caderno = HashMap<Int, Long>()
+
+fun fibMemo(n: Int): Long {
+    chamadas++
+    if (n < 2) return n.toLong()
+    caderno[n]?.let { return it }
+    val resposta = fibMemo(n - 1) + fibMemo(n - 2)
+    caderno[n] = resposta
+    return resposta
+}
+
+fun main() {
+    println(" n | resposta | simples | memo | loop")
+    for (n in listOf(10, 20, 30)) {
+        chamadas = 0
+        val r = fib(n)
+        val simples = chamadas
+        chamadas = 0
+        caderno.clear()
+        fibMemo(n)
+        println("%2d | %8d | %7d | %4d | %d".format(n, r, simples, chamadas, n))
+    }
+    println("fibComLoop(90) = ${fibComLoop(90)}")
+}
+```
+
+```output
+ n | resposta | simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibComLoop(90) = 2880067194370816120
+```
+
+```notes
+3 = "`Long`: fib(47) já não cabe num `Int`."
+6 = "Duas chamadas: a árvore dobra a cada nível."
+25 = "Já calculou? O `?.let` devolve: cada fib(k) é calculado uma vez."
 ```
 
 # Mais fundo: o que o entrevistador cava

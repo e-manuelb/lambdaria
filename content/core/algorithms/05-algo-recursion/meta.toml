@@ -45,6 +45,11 @@ track = "js-ts"
 name = "pilha.ts"
 command = "node pilha.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pilha.kt"
+command = "kotlinc pilha.kt -include-runtime -d pilha.jar && java -jar pilha.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -152,6 +157,26 @@ role = "example"
 lang = "typescript"
 command = "node soma-aninhada.ts"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-cadastro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-6"
+
+[[chapters.variants.files]]
+name = "soma_aninhada.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc soma_aninhada.kt -include-runtime -d soma_aninhada.jar && java -jar soma_aninhada.jar"
+
 [[chapters]]
 index = 3
 
@@ -185,6 +210,11 @@ command = "go run fibonacci.go"
 track = "js-ts"
 name = "fibonacci.ts"
 command = "node fibonacci.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fibonacci.kt"
+command = "kotlinc fibonacci.kt -include-runtime -d fibonacci.jar && java -jar fibonacci.jar"
 
 [[chapters]]
 index = 4

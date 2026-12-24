@@ -262,6 +262,48 @@ dobrou n, trabalho x4
 6 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
 ```
 
+```kotlin name=selecao.kt
+var comparacoes = 0L
+
+fun selecao(a: IntArray) {
+    for (i in 0 until a.size - 1) {
+        var menor = i
+        for (j in i + 1 until a.size) {
+            comparacoes++
+            if (a[j] < a[menor]) menor = j
+        }
+        val t = a[i]
+        a[i] = a[menor]
+        a[menor] = t
+    }
+}
+
+fun contar(n: Int): Long {
+    val a = IntArray(n) { it }
+    comparacoes = 0
+    selecao(a) // lista JA em ordem
+    return comparacoes
+}
+
+fun main() {
+    val mil = contar(1000)
+    val dois = contar(2000)
+    println("n = 1000: $mil")
+    println("n = 2000: $dois")
+    println("dobrou n, trabalho x${Math.round(dois.toDouble() / mil)}")
+}
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+dobrou n, trabalho x4
+```
+
+```notes
+6 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
+```
+
 # O pivô decide
 
 - Quicksort: escolho um pivô, separo menores e maiores e repito em cada lado até sobrar grupo de 0 ou 1 item.
@@ -671,6 +713,60 @@ pivo sorteado:   659 comparacoes, pilha 13
 2 = "`Math.random` não aceita semente: uso a receita do Java."
 34 = "O sorteado vai para o começo."
 43 = "Pivô ruim: 100 chamadas esperam juntas."
+```
+
+```kotlin name=pivo_sorteado.kt
+import java.util.Random
+
+var comparacoes = 0
+var pilhaMax = 0
+val sorteio = Random(42)
+
+fun quick(a: IntArray, lo: Int, hi: Int, sortear: Boolean, nivel: Int) {
+    pilhaMax = maxOf(pilhaMax, nivel)
+    if (lo >= hi) return
+    if (sortear) trocar(a, lo, lo + sorteio.nextInt(hi - lo + 1))
+    val pivo = a[lo]
+    var i = lo
+    for (j in lo + 1..hi) {
+        comparacoes++
+        if (a[j] < pivo) trocar(a, ++i, j)
+    }
+    trocar(a, lo, i)
+    quick(a, lo, i - 1, sortear, nivel + 1)
+    quick(a, i + 1, hi, sortear, nivel + 1)
+}
+
+fun trocar(a: IntArray, x: Int, y: Int) {
+    val t = a[x]
+    a[x] = a[y]
+    a[y] = t
+}
+
+fun rodar(sortear: Boolean): String {
+    val a = IntArray(100) { it }
+    comparacoes = 0
+    pilhaMax = 0
+    quick(a, 0, 99, sortear, 1) // JA ordenada
+    return "$comparacoes comparacoes, pilha $pilhaMax"
+}
+
+fun main() {
+    println("100 itens ja em ordem")
+    println("pivo = primeiro: ${rodar(false)}")
+    println("pivo sorteado:  ${rodar(true)}")
+}
+```
+
+```output
+100 itens ja em ordem
+pivo = primeiro: 4950 comparacoes, pilha 100
+pivo sorteado:  659 comparacoes, pilha 13
+```
+
+```notes
+8 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
+10 = "Leva o sorteado para o começo; o resto do código não muda."
 ```
 
 ## incidente-pilha.log
@@ -1247,6 +1343,85 @@ quicksort:  28672 escritas
 34 = "É isto que deixa o merge sort estável: no empate, sai primeiro o da esquerda, que chegou antes."
 ```
 
+```kotlin name=merge_sort.kt
+import java.util.Random
+
+var escritas = 0L
+val sorteio = Random(42)
+
+fun mergeSort(a: IntArray, mesa: IntArray, lo: Int, hi: Int) {
+    if (hi <= lo) return // 1 item
+    val meio = (lo + hi) / 2
+    mergeSort(a, mesa, lo, meio)
+    mergeSort(a, mesa, meio + 1, hi)
+    juntar(a, mesa, lo, meio, hi)
+}
+
+fun juntar(a: IntArray, mesa: IntArray, lo: Int, meio: Int, hi: Int) {
+    for (k in lo..hi) {
+        mesa[k] = a[k] // copia para a mesa
+        escritas++
+    }
+    var i = lo
+    var j = meio + 1
+    for (k in lo..hi) {
+        escritas++
+        if (i > meio) a[k] = mesa[j++]
+        else if (j > hi) a[k] = mesa[i++]
+        else if (mesa[j] < mesa[i]) a[k] = mesa[j++]
+        else a[k] = mesa[i++] // empate: esquerda
+    }
+}
+
+fun quick(a: IntArray, lo: Int, hi: Int) {
+    if (lo >= hi) return
+    trocar(a, lo, lo + sorteio.nextInt(hi - lo + 1))
+    val pivo = a[lo]
+    var i = lo
+    for (j in lo + 1..hi)
+        if (a[j] < pivo) trocar(a, ++i, j)
+    trocar(a, lo, i)
+    quick(a, lo, i - 1)
+    quick(a, i + 1, hi)
+}
+
+fun trocar(a: IntArray, x: Int, y: Int) {
+    val t = a[x]
+    a[x] = a[y]
+    a[y] = t
+    escritas += 2
+}
+
+fun main() {
+    val oito = intArrayOf(38, 27, 43, 3, 9, 82, 10, 3)
+    mergeSort(oito, IntArray(8), 0, 7)
+    println(oito.contentToString())
+
+    val m = IntArray(2000) { it }
+    val r = Random(7)
+    for (i in m.size - 1 downTo 1) trocar(m, i, r.nextInt(i + 1))
+    val q = m.copyOf()
+
+    escritas = 0
+    mergeSort(m, IntArray(m.size), 0, 1999)
+    println("merge sort: $escritas escritas")
+    escritas = 0
+    quick(q, 0, 1999)
+    println("quicksort:  $escritas escritas")
+}
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 escritas
+quicksort:  28672 escritas
+```
+
+```notes
+16 = "Cada nível copia n itens para a mesa e de volta: é aqui que mora o custo fixo."
+26 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas na mesma lista de 2.000 embaralhada"
@@ -1652,6 +1827,79 @@ sem comparacao: [ 1, 10, 9 ]
 
 {{quiz:c4-incident-5}}
 
+# Ordenar no backend Kotlin {track=kotlin}
+
+- `sorted`, `sortedBy` e `sortedWith` devolvem uma lista nova; `sort`, `sortBy` e `sortWith` reordenam a própria `MutableList`. Em listas, todos são estáveis (TimSort na JVM); `IntArray.sort()` é um quicksort de dois pivôs, instável, e ints iguais não se distinguem.
+- Duas chaves: `compareBy { }.thenBy { }`, com `compareByDescending` e `thenByDescending` para inverter uma delas. Ou duas passadas estáveis: a secundária antes, a principal depois.
+- ORDER BY sem desempate único: a paginação repete ou pula itens. Ponho o id no fim.
+- Sort maior que o work_mem vai para o disco; com LIMIT, o PostgreSQL usa top-N heapsort.
+
+## ideia.md
+
+```md
+# Ordenar uma lista
+- **`sorted…`** cria uma lista nova; **`sort…`** muda a própria `MutableList`.
+- Na JVM, listas são ordenadas pelo **TimSort**, um merge sort **estável**, perto de O(n) em lista quase ordenada.
+- **Estável**: e-mails por remetente, depois por data. No mesmo dia, seguem por remetente.
+- Duas passadas: critério **secundário** antes, **principal** depois.
+- `compareBy` diz a chave; `thenBy` desempata.
+```
+
+```notes
+3 = "O Java usa o mesmo TimSort: na JVM, é ele que o Kotlin chama."
+```
+
+```panel
+kind = "table"
+title = "Qual sort roda"
+header = ["Chamada", "Algoritmo", "Estável?"]
+rows = [
+  ["`sort`, `sortBy`, `sortWith` (lista)", "TimSort", "sim"],
+  ["`sorted`, `sortedBy`, `sortedWith`", "TimSort, numa cópia", "sim"],
+  ["`IntArray.sort()`", "quicksort de dois pivôs", "não"],
+]
+```
+
+## pedidos.kt
+
+```kotlin
+data class Pedido(val cliente: String, val dia: Int)
+
+fun main() {
+    val pedidos = mutableListOf(
+        Pedido("Bia", 12),
+        Pedido("Ana", 9),
+        Pedido("Bia", 3),
+        Pedido("Ana", 15),
+        Pedido("Caio", 1),
+    )
+
+    pedidos.sortWith(
+        compareBy<Pedido> { it.cliente }
+            .thenBy { it.dia },
+    )
+
+    for (p in pedidos) println("${p.cliente} dia ${p.dia}")
+}
+```
+
+```output
+Ana dia 9
+Ana dia 15
+Bia dia 3
+Bia dia 12
+Caio dia 1
+```
+
+```notes
+12 = "`sortWith` reordena a própria lista, com TimSort: estável."
+14 = "Desempate explícito, sem depender de estabilidade. No banco, ORDER BY sem desempate devolve os empatados em ordem qualquer, que muda entre consultas."
+```
+
+## incidente-placar.log
+
+{{quiz:c4-incident-6}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Sorts de verdade escolhem o pivô por amostra, como a mediana de três; o introsort troca para heapsort quando a pilha passa de um limite proporcional a log n.
@@ -1913,6 +2161,46 @@ console.log(`${saida.length} itens passaram pelo heap de ${corridas.length}`);
 ```notes
 4 = "O heap guarda só k itens: cada passo custa log k, não log N."
 39 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
+```
+
+```kotlin name=merge_k.kt
+import java.util.PriorityQueue
+
+data class Topo(val valor: Int, val corrida: Int)
+
+fun main() {
+    val corridas = listOf(          // ja no disco
+        listOf(3, 17, 40), listOf(1, 8, 22, 50),
+        listOf(5, 9), listOf(2, 30, 31),
+    )
+    val prox = IntArray(corridas.size)
+    val heap = PriorityQueue<Topo>(compareBy { it.valor })
+    for (c in 0 until corridas.size) {
+        heap.offer(Topo(corridas[c][0], c))
+        prox[c] = 1
+    }
+
+    val saida = mutableListOf<Int>()
+    while (heap.isNotEmpty()) {
+        val t = heap.poll()
+        saida.add(t.valor)
+        val c = t.corrida
+        if (prox[c] < corridas[c].size)
+            heap.offer(Topo(corridas[c][prox[c]++], c))
+    }
+    println(saida)
+    println("${saida.size} itens passaram pelo heap de ${corridas.size}")
+}
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 itens passaram pelo heap de 4
+```
+
+```notes
+11 = "O heap tem só k itens: cada passagem custa log k, não log N."
+19 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
 ```panel
