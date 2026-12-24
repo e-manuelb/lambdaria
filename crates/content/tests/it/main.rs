@@ -11,6 +11,7 @@ mod common;
 mod atlas;
 mod bias;
 mod copied;
+mod folders;
 mod further_reading;
 mod gaps;
 mod ids;

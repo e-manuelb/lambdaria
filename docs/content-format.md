@@ -1125,6 +1125,13 @@ full of code can pass this limit well before 400 words.
 
 The workshop exercises of build mode: short practice the player solves in
 the browser. The `workshop` folder may be missing, and is never an island.
+It holds folders only, apart from hidden entries.
+
+A file standing where a folder should be is an error everywhere, so nothing
+is left out in silence. In a track or island folder (in `lambdaria-quiz` too,
+and in its `bosses/`), that is any file with no extension: a folder's name
+has none. At the root of a tree, it is a file named like a track, `project`
+(content) or `bosses` or `checks` (quiz).
 
 ```toml
 # meta.toml
