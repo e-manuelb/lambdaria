@@ -639,10 +639,7 @@ fn Tracks(
                 view! {
                     <Button label=name.clone()
                         pressed=Signal::derive(move || other.get() == Some(track))
-                        on_press=Callback::new(move |()| {
-                            picked.set(None);
-                            other.set(Some(track));
-                        }) />
+                        on_press=Callback::new(move |()| go_to(other, Some(track), picked)) />
                 }
             })
             .collect();
@@ -671,10 +668,7 @@ fn Tracks(
         </TitleBar>
         {line}
         <Tabs label=t(lang, "catalog-tracks") tabs=tab_names open=tab
-            on_open=Callback::new(move |to| {
-                picked.set(None);
-                tab.set(to);
-            })>
+            on_open=Callback::new(move |to| go_to(tab, to, picked))>
             {note}
             {pick_track}
             <div class="les-cols">
@@ -683,6 +677,22 @@ fn Tracks(
                 <div class="les-right" node_ref=right>{island}</div>
             </div>
         </Tabs>
+    }
+}
+
+/// Opens `to`, a tab or one of the other tracks, on the island it opens on by
+/// itself. Pressing the one already open changes nothing, so the island the
+/// player picked stays.
+// Book ch. 10 (trait bounds): `PartialEq` lets it compare the two places, and
+// a signal asks for the others.
+fn go_to<T: PartialEq + Send + Sync + 'static>(
+    place: RwSignal<T>,
+    to: T,
+    picked: RwSignal<Option<IslandRef>>,
+) {
+    if place.with_untracked(|open| *open != to) {
+        picked.set(None);
+        place.set(to);
     }
 }
 
@@ -1496,6 +1506,27 @@ mod tests {
         // It means nothing in another track.
         let java = keyed(Track::Java, &Progress::default(), false);
         assert_eq!(chosen(&java, picked.as_ref()), at("java/jvm"));
+    }
+
+    #[test]
+    fn pressing_the_open_tab_or_track_keeps_the_pick() {
+        Owner::new().with(|| {
+            let picked = RwSignal::new(at("go/basics"));
+            let tab = RwSignal::new(CatalogTab::Others);
+            let other = RwSignal::new(Some(Track::Go));
+            go_to(tab, CatalogTab::Others, picked);
+            go_to(other, Some(Track::Go), picked);
+            assert_eq!(picked.get_untracked(), at("go/basics"));
+
+            // Another track, then another tab: each opens on its own island.
+            go_to(other, Some(Track::Java), picked);
+            assert_eq!(other.get_untracked(), Some(Track::Java));
+            assert_eq!(picked.get_untracked(), None);
+            picked.set(at("java/jvm"));
+            go_to(tab, CatalogTab::Core, picked);
+            assert_eq!(tab.get_untracked(), CatalogTab::Core);
+            assert_eq!(picked.get_untracked(), None);
+        });
     }
 
     /// The core's trail drawn on the host with `states`, `shows` chosen, and
