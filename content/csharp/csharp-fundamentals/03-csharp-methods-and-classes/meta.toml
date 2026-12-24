@@ -60,7 +60,7 @@ role = "example"
 lang = "csharp"
 
 [[chapters.files]]
-name = "incidente-carrinho.log"
+name = "incidente-etiquetas.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

@@ -186,7 +186,7 @@ faltam 30 km
 5 = "Ela lê `unidade` do código ao redor."
 ```
 
-## incidente-carrinho.log
+## incidente-etiquetas.log
 
 {{quiz:c2-incident-1}}
 

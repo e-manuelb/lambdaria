@@ -186,7 +186,7 @@ string Describe(int distance) => $"{distance} {unit} to go";
 5 = "It reads `unit` from the code around it."
 ```
 
-## incident-cart.log
+## incident-labels.log
 
 {{quiz:c2-incident-1}}
 
