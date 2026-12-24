@@ -195,6 +195,10 @@ pub fn may_sanction(role: Role, kind: SanctionKind, length: SanctionLength) -> b
     lengths(kind, role).contains(&length)
 }
 
+/// How many days back [`ReportDetail::reporter_dismissed`] counts. The server
+/// keeps a dismissed report that long, and the panel says the number.
+pub const DISMISSED_REPORT_DAYS: u32 = 30;
+
 /// The longest moderator's message, counted in `char`s, like report details.
 pub const MAX_MOD_MESSAGE_CHARS: usize = 300;
 
@@ -510,8 +514,8 @@ pub struct ReportDetail {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_name: Option<String>,
     pub reporter_name: String,
-    /// How many of the reporter's recent reports were dismissed, so abuse
-    /// of reporting is visible.
+    /// How many of the reporter's reports were dismissed in the last
+    /// [`DISMISSED_REPORT_DAYS`], so abuse of reporting is visible.
     pub reporter_dismissed: u32,
 }
 

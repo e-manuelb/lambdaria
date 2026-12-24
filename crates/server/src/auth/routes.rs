@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use lambdaria_shared::moderation::{OwnAppeal, OwnSanction};
+use lambdaria_shared::moderation::{OwnAppeal, OwnSanction, Role};
 use lambdaria_shared::protocol::Lang;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -19,8 +19,10 @@ use super::{
     Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in_even_banned,
 };
 use crate::AppState;
+use crate::config::Owners;
 use crate::db;
 use crate::moderation::appeals;
+use crate::moderation::role_of;
 use crate::moderation::routes::object_from;
 use crate::moderation::sanctions::{self, ActiveSanctions};
 use crate::privacy::{self, PrivacyError};
@@ -79,31 +81,39 @@ pub(crate) struct MeView {
     appeals: Vec<OwnAppeal>,
     /// How many reports in `GET /me/reports` have an answer it has not seen.
     reports_news: u32,
+    /// What the account may do in moderation, or `null`. It only tells the
+    /// client whether to show the panel: every route under `/mod` asks
+    /// again for itself.
+    role: Option<Role>,
 }
 
 impl MeView {
     /// The view of `account`, with its sanctions and appeals as they are now;
-    /// `login_available` as in [`AppState`]. The reads share the time limit
-    /// of one [`db::limited`], so a locked table is an error, not a wait
-    /// without end.
+    /// `owners` and `login_available` as in [`AppState`]. The reads share the
+    /// time limit of one [`db::limited`], so a locked table is an error, not
+    /// a wait without end.
     pub(crate) async fn load(
         pool: &PgPool,
+        owners: &Owners,
         account: Account,
         login_available: bool,
     ) -> Result<MeView, AuthError> {
-        let (active, appeals, reports_news) = db::limited(pool, async |tx| {
+        let (active, appeals, reports_news, role) = db::limited(pool, async |tx| {
             // Book ch. 4 (references): `&mut **tx` lends out the connection
             // inside the transaction, for one read at a time.
             let active = sanctions::active(&mut **tx, account.id).await?;
             let appeals = appeals::own(&mut **tx, account.id).await?;
-            // A banned player cannot open the list, so there is no news to
-            // show.
-            let reports_news = if account.banned {
-                0
+            // A banned player can open neither the list nor the panel, so
+            // there is no news and no role to show.
+            let (reports_news, role) = if account.banned {
+                (0, None)
             } else {
-                appeals::reports_news(&mut **tx, account.id).await?
+                (
+                    appeals::reports_news(&mut **tx, account.id).await?,
+                    role_of(&mut **tx, owners, account.id).await?,
+                )
             };
-            Ok::<_, AuthError>((active, appeals, reports_news))
+            Ok::<_, AuthError>((active, appeals, reports_news, role))
         })
         .await?;
         let ActiveSanctions { mute, ban } = active;
@@ -122,6 +132,7 @@ impl MeView {
             mute,
             appeals,
             reports_news,
+            role,
         })
     }
 }
@@ -150,7 +161,7 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Respons
     };
     // A signed-in account always comes with a pool.
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
-    let view = MeView::load(pool, account, login_available).await?;
+    let view = MeView::load(pool, &state.settings.owners, account, login_available).await?;
     Ok(Json(view).into_response())
 }
 
@@ -521,8 +532,10 @@ mod tests {
                 profile_done: false,
                 banned: false,
             };
+            let owners = Owners::default();
+            let view = MeView::load(&pool, &owners, account, true);
             // Far above the limit.
-            tokio::time::timeout(Duration::from_secs(20), MeView::load(&pool, account, true))
+            tokio::time::timeout(Duration::from_secs(20), view)
                 .await
                 .expect("an answer")
         };
