@@ -25,6 +25,7 @@ use crate::support::chat::{
     CLIENT_ORIGIN, Player, account, assert_nothing_from, join, next_chat, next_hidden, next_msg,
     say, send, settings, spawn_server,
 };
+use crate::support::locks::{lock_table, until_blocked};
 use crate::support::moderation::purge;
 
 /// The room's key in `messages`, as the server writes it.
@@ -555,6 +556,34 @@ async fn also_mute_mutes(pool: PgPool) {
     assert_eq!(laptop.hidden, vec![b.id]);
     speak(&mut b, "ainda chato").await;
     assert_nothing_from(&mut laptop, b.id).await;
+}
+
+/// The answer comes when the report is stored, and does not wait for the
+/// mute: the player's report window has its own time limit. The hidden list
+/// still comes after the answer.
+#[sqlx::test]
+async fn answered_before_the_mute(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let b = join(addr, Some(&bia), Lang::Pt).await;
+
+    let held = lock_table(&pool, "mutes").await;
+    // `report` fails if a `Hidden` comes before the answer.
+    assert_eq!(
+        report(&mut a, b.id, None, None, true).await,
+        ServerMsg::Reported
+    );
+    assert_eq!(reports(&pool).await.len(), 1);
+    // After the answer the mute is still to come: had it been given up
+    // before, only the list would be read here, never written.
+    until_blocked(&pool, "INSERT INTO mutes").await;
+
+    // The lock ends in time, so the mute is stored.
+    held.rollback().await.unwrap();
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    assert_eq!(mutes(&pool).await, vec![(ana_id, bia_id)]);
 }
 
 #[sqlx::test]

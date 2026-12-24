@@ -7,6 +7,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use lambdaria_shared::report::REPORT_ANSWER_SECS;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgPool, PgPoolOptions, PgTransaction};
 use sqlx::{AssertSqlSafe, Connection};
@@ -40,6 +41,16 @@ const SHORT: Limits = Limits {
     statement: Duration::from_secs(2),
     transaction: Duration::from_secs(6),
 };
+
+// What the shared crate tells the client about a report, which is stored
+// through `limited`. Book ch. 3 (constants): the value of a `const` is worked
+// out while compiling, so an `assert!` in one that does not hold is a build
+// error, not a failure at run time.
+const _: () = assert!(
+    ACQUIRE_TIMEOUT.as_millis() + SHORT.transaction.as_millis()
+        == REPORT_ANSWER_SECS as u128 * 1_000,
+    "REPORT_ANSWER_SECS must follow the limits above"
+);
 
 /// Why the database could not be used at startup.
 // Book ch. 9 (errors): our own error type names what went wrong in this
