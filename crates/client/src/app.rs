@@ -2078,6 +2078,16 @@ pub fn App() -> impl IntoView {
             start_battle(boss, BattleFrom::Mark, None);
         }
     });
+    // "Review" in the catalog and in the backpack.
+    let review_master = Callback::new(move |id: MasterId| {
+        let head = outline.with_untracked(|o| match o {
+            Load::Ready(o) => find_master(o, &id).cloned(),
+            _ => None,
+        });
+        if let Some(head) = head {
+            start_review(head);
+        }
+    });
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
@@ -2086,8 +2096,7 @@ pub fn App() -> impl IntoView {
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
         close: close_lessons,
-        draw: drawer,
-        art: boss_art,
+        review: review_master,
     };
     let to_catalog = Callback::new(move |()| {
         leave_fight();
@@ -2135,15 +2144,7 @@ pub fn App() -> impl IntoView {
         close: close_lessons,
         open_lessons: Callback::new(move |()| open_catalog()),
         sign_in: on_sign_in,
-        review: Callback::new(move |id: MasterId| {
-            let head = outline.with_untracked(|o| match o {
-                Load::Ready(o) => find_master(o, &id).cloned(),
-                _ => None,
-            });
-            if let Some(head) = head {
-                start_review(head);
-            }
-        }),
+        review: review_master,
         retry: Callback::new(move |()| {
             load_outline();
             techniques.set(Load::Loading);

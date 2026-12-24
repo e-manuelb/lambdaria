@@ -276,22 +276,19 @@ dev-login = Sign in with test login
 # catalog of tracks, islands, masters and bosses, and the master dialogue.
 # Boss, island, master, NPC and chapter names come from the content.
 hud-lessons = Lessons
-catalog-title = Lessons
+catalog-title = { $track } track
 catalog-tracks = Tracks
 catalog-your-track = Your track
 catalog-guest-note = As a guest, you play the first island of each track. Your progress stays in this browser and moves to your account when you sign in.
-island-number = Island { $n }
 island-open = Open
 island-locked = Locked
-island-cleared = Cleared
+island-cleared = done
 island-locked-by-boss = Beat the boss { $boss } to open.
 island-locked-by-bosses = Beat the { $count } bosses of { $island } to open.
 island-guest-sign-in = Sign in to play this island.
-catalog-masters = Masters
-catalog-bosses = Bosses
 master-with = with { $npc }
 master-progress = { $done } of { $total } chapters
-master-done = Done
+master-done = beaten
 master-review-due = Review due
 master-extra-available = Extra available
 master-extra-done = Extra done
@@ -305,6 +302,25 @@ boss-missing-masters =
        *[other] { $count } masters to go
     }
 boss-missing-boss = Beat the boss { $boss } first
+# The catalog as islands and cards (M4.6 Task 11). `catalog-title` is not used
+# for the core, which has a name of its own.
+catalog-tab-core = Core
+catalog-count = { $a } of { $b } islands
+catalog-now =
+    { $n ->
+        [one] Current island: { $name }. Beat the master left to face the boss.
+       *[other] Current island: { $name }. Beat the { $n } masters left to face the boss.
+    }
+catalog-now-boss = Current island: { $name }. You can face the boss now.
+catalog-now-island = Current island: { $name }.
+catalog-now-done = You finished every island of this track.
+catalog-islands = Islands
+catalog-change-island = Change island
+catalog-empty = There are no lessons here yet.
+catalog-boss = Boss: { $name }
+island-current = current
+master-continue = Continue lesson
+master-open = Open lesson
 dialogue-next = Next
 dialogue-chapters =
     { $count ->

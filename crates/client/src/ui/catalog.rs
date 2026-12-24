@@ -1,9 +1,8 @@
-//! The lesson catalog (M3 Task 15), as the approved reference
-//! `m3-lessons-ide` draws it (`lessons.html?screen=catalog`): a large panel
-//! over the darkened world on a wide screen, a full-screen sheet on a
-//! phone. One tab per track (the core first, then the player's own with
-//! "Your track", then the others with lessons); in each, the islands in
-//! order with their state, and in an open island its masters and bosses.
+//! The lesson catalog (M3 Task 15), in the look of the approved interface
+//! (M4.6 Task 11): a window over the darkened world, the whole screen on a
+//! phone. A tab for the core, one for the player's own track and one for the
+//! others; in each track, the islands' trail with their states on the left,
+//! and the masters and bosses of the chosen island on the right.
 //!
 //! Every state shown comes from the server's `Progress` frame read through
 //! `shared::progress`, the same rules the server judges with; the catalog
@@ -12,20 +11,22 @@
 
 use std::rc::Rc;
 
-use lambdaria_shared::content::{BossId, MasterId, Track};
+use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track};
 use lambdaria_shared::lesson::{BossOutline, IslandOutline, MasterOutline, Outline, TrackOutline};
 use lambdaria_shared::progress::{self, Missing, Progress};
 use lambdaria_shared::protocol::Look;
-use leptos::html::{Canvas, Div};
+use leptos::html::{Button as ButtonTag, Canvas, Div};
 use leptos::prelude::*;
+// `Track` above is a language's track; this is the trait with that name,
+// for `.track()` on a signal.
+use leptos::prelude::Track as _;
 
 use crate::i18n::{Arg, Lang, t, t_args};
-use crate::render::boss::BossLook;
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
 use crate::study::Study;
-use crate::ui::battle::{BossArtSlot, BossPortrait};
-use crate::ui::npc::portrait_look;
-use crate::ui::player_card::{CLOSE_ICON, DrawPortrait, Icon};
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Panel, Tabs, TitleBar, Tone};
+use crate::ui::player_card::DrawPortrait;
 
 /// An open book: the Lessons button and the catalog's title.
 pub const BOOK_ICON: &str = concat!(
@@ -37,17 +38,6 @@ pub const LOCK_ICON: &str = r#"<rect x="5" y="10.5" width="14" height="9.5" rx="
 /// A tick in a circle: done, beaten.
 pub const CHECK_CIRCLE_ICON: &str =
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
-/// A bold tick: cleared, done.
-const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3"/>"#;
-/// An "i" in a circle: the guest note.
-const INFO_ICON: &str = concat!(
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
-    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
-);
-/// An arrow into a door: sign in.
-const ENTER_ICON: &str =
-    r#"<path d="M10 4h8.5v16H10"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/>"#;
-
 /// Something fetched from the server: on its way, failed, or here.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Load<T> {
@@ -258,6 +248,126 @@ pub fn find_master<'a>(outline: &'a Outline, id: &MasterId) -> Option<&'a Master
         .find(|m| &m.id == id)
 }
 
+/// The catalog's tabs: the core, the player's own track, the other ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogTab {
+    Core,
+    Yours,
+    Others,
+}
+
+impl CatalogTab {
+    /// The tab that has `track`, for a player whose own is `mine`.
+    pub fn of(track: Track, mine: Option<Track>) -> CatalogTab {
+        match track {
+            Track::Core => CatalogTab::Core,
+            track if Some(track) == mine => CatalogTab::Yours,
+            _ => CatalogTab::Others,
+        }
+    }
+
+    /// The Fluent key of its name.
+    fn key(self) -> &'static str {
+        match self {
+            CatalogTab::Core => "catalog-tab-core",
+            CatalogTab::Yours => "catalog-your-track",
+            CatalogTab::Others => "catalog-tracks",
+        }
+    }
+}
+
+/// The island a track opens on: the first one open and not finished, else
+/// the last one finished, else the first.
+pub fn opens_on<I>(states: &[(I, IslandState)]) -> Option<&I> {
+    // Book ch. 13 (iterators): `find` stops at the first island that fits, so
+    // the ones after it are not looked at; `rev` starts from the end.
+    let first = states.iter().find(|(_, state)| *state == IslandState::Open);
+    let last = || {
+        let done = |(_, state): &&(I, IslandState)| *state == IslandState::Cleared;
+        states.iter().rev().find(done)
+    };
+    // Book ch. 4 (borrowing): what comes back is a reference into `states`,
+    // so nothing is copied, and `states` cannot change while it is in use.
+    first
+        .or_else(last)
+        .or(states.first())
+        .map(|(island, _)| island)
+}
+
+/// The island on the screen: the one the player picked, while it is in this
+/// track, else the one the track opens on. Without a pick it follows the
+/// progress, which may come after the catalog opened.
+pub fn chosen<I: Clone + PartialEq>(states: &[(I, IslandState)], picked: Option<&I>) -> Option<I> {
+    picked
+        .filter(|picked| states.iter().any(|(island, _)| island == *picked))
+        .or_else(|| opens_on(states))
+        .cloned()
+}
+
+/// What the line under the title says of a track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Now {
+    /// On this island, with masters to beat before a boss.
+    Masters { island: String, count: usize },
+    /// On this island, with a boss that can be fought.
+    Boss { island: String },
+    /// On this island, and nothing to add (it has no boss).
+    Island(String),
+    /// Every island is finished.
+    AllDone,
+}
+
+/// The line for a track whose islands stand as `states`; `None` when a
+/// guest finished the one island open to guests.
+pub fn now(
+    outline: &Outline,
+    states: &[(&IslandOutline, IslandState)],
+    progress: &Progress,
+) -> Option<Now> {
+    let Some((island, _)) = states.iter().find(|(_, s)| *s == IslandState::Open) else {
+        let all = !states.is_empty() && states.iter().all(|(_, s)| *s == IslandState::Cleared);
+        return all.then_some(Now::AllDone);
+    };
+    let name = island.name.clone();
+    let bosses: Vec<BossState> = island
+        .bosses
+        .iter()
+        .map(|boss| boss_state(outline, progress, boss))
+        .collect();
+    if bosses.contains(&BossState::Available) {
+        return Some(Now::Boss { island: name });
+    }
+    // Book ch. 13 (iterators): `filter_map` keeps the numbers of the bosses
+    // that wait for masters, and `min` is the boss that is nearest.
+    let missing = bosses.iter().filter_map(|state| match state {
+        BossState::MissingMasters(count) => Some(*count),
+        _ => None,
+    });
+    Some(match missing.min() {
+        Some(count) => Now::Masters {
+            island: name,
+            count,
+        },
+        None => Now::Island(name),
+    })
+}
+
+/// The master to go on with: the first one begun and not finished, else the
+/// first not begun.
+pub fn next_master(rows: &[MasterRow]) -> Option<usize> {
+    let begun = rows.iter().position(|row| row.done > 0 && !row.full());
+    begun.or_else(|| rows.iter().position(|row| !row.full()))
+}
+
+/// The Fluent key of the button that opens a master.
+pub fn open_key(row: &MasterRow) -> &'static str {
+    match row.done {
+        _ if row.full() => "master-open",
+        0 => "battle-start",
+        _ => "master-continue",
+    }
+}
+
 /// The portrait drawer, kept where the views can reach it.
 // `LocalStorage`: the closure is an `Rc`, which never leaves the page's
 // one thread; the `StoredValue` handle itself is `Copy` and may go
@@ -273,10 +383,8 @@ pub struct CatalogActions {
     pub retry: Callback<()>,
     pub sign_in: Callback<()>,
     pub close: Callback<()>,
-    /// Draws a character's portrait (the scene holds the pictures).
-    pub draw: Drawer,
-    /// The bosses' pictures, for their rows' portraits.
-    pub art: BossArtSlot,
+    /// Starts the spaced review of a master.
+    pub review: Callback<MasterId>,
 }
 
 // The texts below are written once, in the language of the moment the
@@ -284,12 +392,8 @@ pub struct CatalogActions {
 // plaza's), and plain text keeps the `.wasm` much smaller than one
 // reactive closure per label.
 
-/// A small tag: a class, an optional icon and a text.
-fn chip(class: &'static str, icon: Option<&'static str>, text: String) -> impl IntoView + use<> {
-    view! { <span class=class>{icon.map(|paths| view! { <Icon paths=paths /> })}{text}</span> }
-}
-
-/// The loading line, or the error with "Try again".
+/// The loading line, or the error with "Try again", for the screens still in
+/// the old look (the battle, the backpack, the boatman, the workshop).
 pub fn load_message(lang: Lang, failed: bool, retry: Callback<()>) -> AnyView {
     if failed {
         view! {
@@ -306,7 +410,7 @@ pub fn load_message(lang: Lang, failed: bool, retry: Callback<()>) -> AnyView {
     }
 }
 
-/// The catalog panel; it opens on the core's tab.
+/// The catalog's window; it opens on the core's tab.
 #[component]
 pub fn Catalog(
     lang: RwSignal<Lang>,
@@ -319,33 +423,85 @@ pub fn Catalog(
 ) -> impl IntoView {
     let l = lang.get_untracked();
     let close = actions.close;
-    let body = move || {
-        match outline.get() {
-        Load::Loading => load_message(l, false, actions.retry),
-        Load::Failed => load_message(l, true, actions.retry),
-        Load::Ready(outline) => {
-            view! { <Tracks lang=l outline=outline study=study guest=guest mine=mine actions=actions /> }
-                .into_any()
+    let window = NodeRef::<Div>::new();
+    // As it opens, and when "Try again" goes away with the error: the focus
+    // stays in the window.
+    Effect::new(move |_| {
+        outline.track();
+        let Some(window) = window.get() else { return };
+        let inside = document()
+            .active_element()
+            .is_some_and(|focused| window.contains(Some(&focused)));
+        if !inside {
+            let _ = window.focus();
         }
-    }
+    });
+    let body = move || match outline.get() {
+        Load::Loading => message(l, close, Mark::Loading, "status", "lessons-loading", None),
+        Load::Failed => message(
+            l,
+            close,
+            Mark::Icon(Icon::Warn),
+            "alert",
+            "lessons-error",
+            Some(actions.retry),
+        ),
+        Load::Ready(outline) if tabs(&outline, mine).is_empty() => message(
+            l,
+            close,
+            Mark::Icon(Icon::Book),
+            "status",
+            "catalog-empty",
+            None,
+        ),
+        Load::Ready(outline) => view! {
+            <Tracks lang=l outline=outline study=study guest=guest mine=mine actions=actions />
+        }
+        .into_any(),
     };
     view! {
-        <div class="scrim" on:click=move |_| close.run(())></div>
-        <div class="cat" role="dialog" aria-modal="true" aria-labelledby="cat-t">
-            <div class="cat-h">
-                <span class="bk"><Icon paths=BOOK_ICON /></span>
-                <h2 id="cat-t">{t(l, "catalog-title")}</h2>
-                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
-                    on:click=move |_| close.run(())>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            {body}
+        <div class="les-veil" on:click=move |_| close.run(())></div>
+        <div class="les" role="dialog" aria-modal="true" aria-labelledby="les-title"
+            tabindex="-1" node_ref=window
+            on:keydown=|e| {
+                // The game listens to the keys on the window, and the
+                // character must not walk behind the catalog. Esc goes on:
+                // the app closes with it.
+                if e.key() != "Escape" {
+                    e.stop_propagation();
+                }
+            }>
+            <Panel>{body}</Panel>
         </div>
     }
 }
 
-/// The tabs and the open tab's islands.
+/// The window with only a message: loading, failed or without lessons.
+fn message(
+    lang: Lang,
+    close: Callback<()>,
+    mark: Mark,
+    role: &'static str,
+    key: &'static str,
+    retry: Option<Callback<()>>,
+) -> AnyView {
+    view! {
+        <TitleBar title=t(lang, "hud-lessons") icon=Icon::Book id="les-title"
+            close_label=t(lang, "dialog-close") on_close=close />
+        <div class="les-msg">
+            <EmptyState mark=mark>
+                <div role=role>{t(lang, key)}</div>
+                {retry.map(|retry| view! {
+                    <Button label=t(lang, "lessons-retry") icon=Icon::Again
+                        kind=ButtonKind::Main on_press=retry />
+                })}
+            </EmptyState>
+        </div>
+    }
+    .into_any()
+}
+
+/// The tabs and, in the open one, a track: its islands and the chosen one.
 #[component]
 fn Tracks(
     lang: Lang,
@@ -355,108 +511,365 @@ fn Tracks(
     mine: Option<Track>,
     actions: CatalogActions,
 ) -> impl IntoView {
-    let shown: Vec<(Track, String)> = tabs(&outline, mine)
+    let shown: Vec<(CatalogTab, Track, String)> = tabs(&outline, mine)
         .into_iter()
-        .map(|t| (t.track, t.name.clone()))
+        .map(|t| (CatalogTab::of(t.track, mine), t.track, t.name.clone()))
         .collect();
-    let tab = RwSignal::new(shown.first().map(|(track, _)| *track));
-    let tab_buttons = shown
-        .into_iter()
-        .map(|(track, name)| {
-            let yours = (!guest && Some(track) == mine)
-                .then(|| view! { <span class="yt">{t(lang, "catalog-your-track")}</span> });
-            // Book ch. 13 (closures): `move` gives each button its own copy
-            // of `track` (a `Copy` value), so each sets its own tab.
-            view! {
-                <button class="tab" role="tab" type="button"
-                    aria-selected=move || (tab.get() == Some(track)).to_string()
-                    on:click=move |_| tab.set(Some(track))>
-                    {name}{yours}
-                </button>
-            }
+    // The tracks come in the tabs' order, so `dedup` leaves each tab once.
+    let mut open_tabs: Vec<CatalogTab> = shown.iter().map(|(tab, ..)| *tab).collect();
+    open_tabs.dedup();
+    let others: Vec<(Track, String)> = shown
+        .iter()
+        .filter(|(tab, ..)| *tab == CatalogTab::Others)
+        .map(|(_, track, name)| (*track, name.clone()))
+        .collect();
+
+    // What the player chose: a tab, one of the other tracks, an island.
+    let tab = RwSignal::new(open_tabs.first().copied().unwrap_or(CatalogTab::Core));
+    let other = RwSignal::new(others.first().map(|(track, _)| *track));
+    let picked = RwSignal::new(None::<IslandRef>);
+    let track = Memo::new(move |_| match tab.get() {
+        CatalogTab::Core => Some(Track::Core),
+        CatalogTab::Yours => mine,
+        CatalogTab::Others => other.get(),
+    });
+
+    // The outline stays here for the closures below. Each borrows it for a
+    // moment (`with_value`) and copies out only what it shows.
+    let outline = StoredValue::new_local(outline);
+    // Book ch. 13 (closures): a `Memo` runs its closure again when what it
+    // read changes, and wakes its own readers only when the result differs.
+    // So an answer that changes nothing here redraws nothing.
+    let seen = Memo::new(move |_| {
+        study.with(|study| (study.progress().clone(), study.reviews_due().to_vec()))
+    });
+    let states = Memo::new(move |_| {
+        track.get().map_or_else(Vec::new, |track| {
+            in_track(outline, track, |outline, track| {
+                seen.with(|(progress, _)| {
+                    island_states(outline, track, progress, guest)
+                        .into_iter()
+                        .map(|(island, state)| (island.island.clone(), state))
+                        .collect()
+                })
+            })
         })
-        .collect_view();
-    let scroller = NodeRef::<Div>::new();
-    // A new tab starts at its top.
+    });
+    let shows =
+        Memo::new(move |_| states.with(|states| picked.with(|p| chosen(states, p.as_ref()))));
+
+    let title = move || {
+        let track = track.get();
+        let name = shown.iter().find(|(_, t, _)| Some(*t) == track);
+        match name {
+            // The core is not a language, and its name says so by itself.
+            Some((CatalogTab::Core, _, name)) => name.clone(),
+            Some((.., name)) => t_args(lang, "catalog-title", &[("track", Arg::Text(name))]),
+            None => t(lang, "hud-lessons"),
+        }
+    };
+    let count = move || {
+        states.with(|states| {
+            let done = states.iter().filter(|(_, s)| *s == IslandState::Cleared);
+            let (a, b) = (done.count() as i64, states.len() as i64);
+            t_args(
+                lang,
+                "catalog-count",
+                &[("a", Arg::Num(a)), ("b", Arg::Num(b))],
+            )
+        })
+    };
+    let line = move || {
+        let track = track.get()?;
+        let line = in_track(outline, track, |outline, track| {
+            seen.with(|(progress, _)| {
+                now(
+                    outline,
+                    &island_states(outline, track, progress, guest),
+                    progress,
+                )
+            })
+        })?;
+        Some(view! { <p class="les-now">{now_text(lang, &line)}</p> })
+    };
+
+    // Starts a track, or an island, at its top.
+    let right = NodeRef::<Div>::new();
     Effect::new(move |_| {
-        tab.get();
-        if let Some(el) = scroller.get_untracked() {
-            el.set_scroll_top(0);
+        track.track();
+        shows.track();
+        if let Some(right) = right.get_untracked() {
+            right.set_scroll_top(0);
         }
     });
-    // The outline stays here for the island views below, which rebuild
-    // when the tab or the progress changes.
-    let outline = StoredValue::new_local(outline);
-    let islands = move || {
-        let track = tab.get()?;
-        outline.with_value(|outline| {
-            let track = outline.tracks.iter().find(|t| t.track == track)?;
-            let view = study.with(|study| {
-                island_states(outline, track, study.progress(), guest)
+
+    let sign_in = actions.sign_in;
+    let note = guest.then(|| {
+        view! {
+            <div class="les-card les-guest">
+                <Glyph icon=Icon::Info />
+                <p>{t(lang, "catalog-guest-note")}</p>
+                <Button label=t(lang, "chat-guest-sign-in") kind=ButtonKind::Main
+                    on_press=sign_in />
+            </div>
+        }
+    });
+    let pick_track = move || {
+        // A single other track needs no choice: the title names it.
+        if tab.get() != CatalogTab::Others || others.len() < 2 {
+            return None;
+        }
+        let buttons: Vec<_> = others
+            .iter()
+            .map(|(track, name)| {
+                let track = *track;
+                view! {
+                    <Button label=name.clone()
+                        pressed=Signal::derive(move || other.get() == Some(track))
+                        on_press=Callback::new(move |()| {
+                            picked.set(None);
+                            other.set(Some(track));
+                        }) />
+                }
+            })
+            .collect();
+        Some(view! {
+            <div class="les-pick" role="group" aria-label=t(lang, "catalog-tracks")>{buttons}</div>
+        })
+    };
+    let island = move || {
+        let (track, shows) = (track.get()?, shows.get()?);
+        in_track(outline, track, |outline, track| {
+            let island = track.islands.iter().find(|i| i.island == shows)?;
+            let state = state_of(states, &shows)?;
+            Some(seen.with(|(progress, due)| {
+                island_view(lang, outline, progress, due, island, state, mine, actions)
+            }))
+        })
+    };
+    let tab_names = open_tabs
+        .into_iter()
+        .map(|tab| (tab, Signal::from(t(lang, tab.key()))))
+        .collect();
+    view! {
+        <TitleBar title=Signal::derive(title) icon=Icon::Book id="les-title"
+            close_label=t(lang, "dialog-close") on_close=actions.close>
+            <span class="les-count"><Chip>{count}</Chip></span>
+        </TitleBar>
+        {line}
+        <Tabs label=t(lang, "catalog-tracks") tabs=tab_names open=tab
+            on_open=Callback::new(move |to| {
+                picked.set(None);
+                tab.set(to);
+            })>
+            {note}
+            {pick_track}
+            <div class="les-cols">
+                <Trail lang=lang outline=outline track=track states=states shows=shows
+                    on_pick=Callback::new(move |island| picked.set(Some(island))) />
+                <div class="les-right" node_ref=right>{island}</div>
+            </div>
+        </Tabs>
+    }
+}
+
+/// Runs `read` on the outline and one of its tracks, or gives the empty
+/// value of its answer when the outline lacks that track.
+fn in_track<T: Default>(
+    outline: StoredValue<Rc<Outline>, LocalStorage>,
+    track: Track,
+    read: impl FnOnce(&Outline, &TrackOutline) -> T,
+) -> T {
+    outline.with_value(|outline| {
+        let track = outline.tracks.iter().find(|t| t.track == track);
+        track.map(|track| read(outline, track)).unwrap_or_default()
+    })
+}
+
+/// The islands of a track with their states, as the screen keeps them.
+type States = Memo<Vec<(IslandRef, IslandState)>>;
+
+/// The state of `island`, or `None` when another track is on the screen.
+fn state_of(states: States, island: &IslandRef) -> Option<IslandState> {
+    states.with(|states| {
+        let found = states.iter().find(|(i, _)| i == island);
+        found.map(|(_, state)| state.clone())
+    })
+}
+
+/// The words of the line under the title.
+fn now_text(lang: Lang, now: &Now) -> String {
+    match now {
+        Now::Masters { island, count } => t_args(
+            lang,
+            "catalog-now",
+            &[("name", Arg::Text(island)), ("n", Arg::Num(*count as i64))],
+        ),
+        Now::Boss { island } => t_args(lang, "catalog-now-boss", &[("name", Arg::Text(island))]),
+        Now::Island(island) => t_args(lang, "catalog-now-island", &[("name", Arg::Text(island))]),
+        Now::AllDone => t(lang, "catalog-now-done"),
+    }
+}
+
+/// The islands in order. On a phone only the chosen one shows, as a button
+/// that opens the others.
+///
+/// The rows are built once for a track. What changes in them (the state, the
+/// choice) changes in place, so the focus stays on the row just pressed.
+#[component]
+fn Trail(
+    lang: Lang,
+    outline: StoredValue<Rc<Outline>, LocalStorage>,
+    track: Memo<Option<Track>>,
+    states: States,
+    shows: Memo<Option<IslandRef>>,
+    on_pick: Callback<IslandRef>,
+) -> impl IntoView {
+    // Whether a phone shows all the islands.
+    let open = RwSignal::new(false);
+    let toggle = NodeRef::<ButtonTag>::new();
+    // Another track starts closed.
+    Effect::new(move |_| {
+        track.track();
+        open.set(false);
+    });
+    // The islands' names in order.
+    let names = Memo::new(move |_| {
+        track.get().map_or_else(Vec::new, |track| {
+            in_track(outline, track, |_, track| {
+                let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
+                islands.sort_by_key(|island| island.order);
+                islands
                     .into_iter()
-                    .enumerate()
-                    .map(|(i, (island, state))| {
-                        island_view(lang, outline, study, island, i + 1, state, mine, actions)
-                    })
-                    .collect_view()
-            });
-            Some(view)
+                    .map(|island| (island.island.clone(), island.name.clone()))
+                    .collect()
+            })
+        })
+    });
+    let current = Memo::new(move |_| {
+        states.with(|states| {
+            let first = states.iter().find(|(_, s)| *s == IslandState::Open);
+            first.map(|(island, _)| island.clone())
+        })
+    });
+    let pick = move |island: IslandRef| {
+        on_pick.run(island);
+        if open.get_untracked() {
+            // The row pressed goes away with the list.
+            open.set(false);
+            if let Some(toggle) = toggle.get_untracked() {
+                let _ = toggle.focus();
+            }
+        }
+    };
+    let face = move || {
+        let shows = shows.get();
+        names.with(|names| {
+            let n = names
+                .iter()
+                .position(|(island, _)| Some(island) == shows.as_ref())?;
+            Some(view! {
+                <span class="les-n">{n + 1}</span>
+                <span class="les-name">{names[n].1.clone()}</span>
+            })
+        })
+    };
+    let rows = move || {
+        names.with(|names| {
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, (island, name))| {
+                    let (of_press, of_lock, of_mark, id) = (
+                        island.clone(),
+                        island.clone(),
+                        island.clone(),
+                        island.clone(),
+                    );
+                    let on = Memo::new(move |_| shows.with(|shows| shows.as_ref() == Some(&id)));
+                    let locked = move || {
+                        matches!(
+                            state_of(states, &of_lock),
+                            Some(IslandState::Locked(_) | IslandState::SignIn)
+                        )
+                    };
+                    let mark = move || {
+                        let now = current.with(|current| current.as_ref() == Some(&of_mark));
+                        state_of(states, &of_mark).map(|state| trail_mark(lang, &state, now, on))
+                    };
+                    view! {
+                        <button class="les-isl" type="button" class:off=locked
+                            aria-pressed=move || on.get().to_string()
+                            on:click=move |_| pick(of_press.clone())>
+                            <span class="les-n">{i + 1}</span>
+                            <span class="les-name">{name.clone()}</span>
+                            {mark}
+                        </button>
+                    }
+                })
+                .collect_view()
         })
     };
     view! {
-        <div class="tabs" role="tablist" aria-label=t(lang, "catalog-tracks")>{tab_buttons}</div>
-        <div class="cat-b" role="tabpanel" node_ref=scroller>
-            {guest.then(|| view! {
-                <div class="banner info">
-                    <Icon paths=INFO_ICON /><span>{t(lang, "catalog-guest-note")}</span>
-                </div>
-            })}
-            {islands}
+        <div class="les-trail" class:open=open>
+            <button class="les-isl les-toggle" type="button" node_ref=toggle
+                aria-expanded=move || open.get().to_string() aria-controls="les-islands"
+                on:click=move |_| open.update(|open| *open = !*open)>
+                {face}
+                <span class="les-said">{t(lang, "catalog-change-island")}</span>
+                <Glyph icon=Icon::Down />
+            </button>
+            <div class="les-islands" id="les-islands" role="group"
+                aria-label=t(lang, "catalog-islands")>
+                {rows}
+            </div>
         </div>
     }
 }
 
-/// One island: its number, name, introduction and state chip; then, when
-/// it is open, its masters and bosses; when closed, what opens it.
+/// The mark at the end of an island's row, in words or as an icon with the
+/// words for screen readers. The current island says so only while another
+/// one is on the screen; before that, the row itself stands out.
+fn trail_mark(lang: Lang, state: &IslandState, now: bool, on: Memo<bool>) -> AnyView {
+    match state {
+        IslandState::Cleared => {
+            view! { <Chip tone=Tone::Good>{t(lang, "island-cleared")}</Chip> }.into_any()
+        }
+        IslandState::Open if now => view! {
+            <span class:les-said=on><Chip>{t(lang, "island-current")}</Chip></span>
+        }
+        .into_any(),
+        IslandState::Open => ().into_any(),
+        IslandState::Locked(_) | IslandState::SignIn => view! {
+            <span class="les-said">{t(lang, "island-locked")}</span>
+            <Glyph icon=Icon::Lock />
+        }
+        .into_any(),
+    }
+}
+
+/// The chosen island: its introduction, then its masters and bosses, or
+/// what opens it.
 #[allow(clippy::too_many_arguments)]
 fn island_view(
     lang: Lang,
     outline: &Outline,
-    study: &Study,
+    progress: &Progress,
+    due: &[MasterId],
     island: &IslandOutline,
-    n: usize,
     state: IslandState,
     mine: Option<Track>,
     actions: CatalogActions,
 ) -> AnyView {
-    let id = format!("isl-{}-{}", island.island.track().id(), island.island.id());
-    let label = id.clone();
-    let (class, chip) = match &state {
-        IslandState::Open => ("open", chip("chip open", None, t(lang, "island-open"))),
-        IslandState::Cleared => (
-            "cleared",
-            chip("chip cleared", Some(CHECK_ICON), t(lang, "island-cleared")),
-        ),
-        IslandState::Locked(_) | IslandState::SignIn => (
-            "locked",
-            chip("chip locked", Some(LOCK_ICON), t(lang, "island-locked")),
-        ),
-    };
     let below = match state {
-        IslandState::SignIn => {
-            let sign_in = actions.sign_in;
-            view! {
-                <div class="isl-guest">
-                    <Icon paths=ENTER_ICON />
-                    <span>{t(lang, "island-guest-sign-in")}</span>
-                    <button class="btn primary small" type="button"
-                        on:click=move |_| sign_in.run(())>
-                        {t(lang, "chat-guest-sign-in")}
-                    </button>
-                </div>
-            }
-            .into_any()
+        IslandState::SignIn => view! {
+            <div class="les-card les-guest">
+                <Glyph icon=Icon::Lock />
+                <p>{t(lang, "island-guest-sign-in")}</p>
+                <Button label=t(lang, "chat-guest-sign-in") on_press=actions.sign_in />
+            </div>
         }
+        .into_any(),
         IslandState::Locked(reason) => {
             let text = match reason {
                 Some(LockReason::Boss(boss)) => {
@@ -470,93 +883,75 @@ fn island_view(
                         ("island", Arg::Text(&island)),
                     ],
                 ),
-                None => String::new(),
+                None => t(lang, "island-locked"),
             };
-            view! { <div class="isl-lock"><Icon paths=LOCK_ICON /><span>{text}</span></div> }
-                .into_any()
-        }
-        IslandState::Open | IslandState::Cleared => {
-            let masters = island
-                .masters
-                .iter()
-                .map(|m| master_view(lang, study, m, mine, actions))
-                .collect_view();
-            let bosses = (!island.bosses.is_empty()).then(|| {
-                let rows = island
-                    .bosses
-                    .iter()
-                    .map(|b| boss_view(lang, outline, study, b, island, actions))
-                    .collect_view();
-                view! {
-                    <h4 class="sec-h grp">{t(lang, "catalog-bosses")}</h4>
-                    <div class="bosses">{rows}</div>
-                }
-            });
             view! {
-                <h4 class="sec-h grp">{t(lang, "catalog-masters")}</h4>
-                <div class="msts">{masters}</div>
-                {bosses}
+                <div class="les-card les-guest"><Glyph icon=Icon::Lock /><p>{text}</p></div>
             }
             .into_any()
         }
+        IslandState::Open | IslandState::Cleared => {
+            let bosses: Vec<(&BossOutline, BossState)> = island
+                .bosses
+                .iter()
+                .map(|boss| (boss, boss_state(outline, progress, boss)))
+                .collect();
+            let rows: Vec<MasterRow> = island
+                .masters
+                .iter()
+                .map(|master| master_row(master, progress, due))
+                .collect();
+            // One button stands out: the boss that can be fought, else the
+            // master to go on with.
+            let ready = bosses.iter().position(|(_, s)| *s == BossState::Available);
+            let next = next_master(&rows).filter(|_| ready.is_none());
+            let masters = island
+                .masters
+                .iter()
+                .zip(rows)
+                .enumerate()
+                .map(|(i, (m, row))| master_view(lang, m, row, Some(i) == next, mine, actions))
+                .collect_view();
+            let bosses = bosses
+                .into_iter()
+                .enumerate()
+                .map(|(i, (boss, state))| boss_view(lang, boss, state, Some(i) == ready, actions))
+                .collect_view();
+            view! { {masters}{bosses} }.into_any()
+        }
     };
+    let intro = (!island.intro.is_empty())
+        .then(|| view! { <p class="les-small">{island.intro.clone()}</p> });
     view! {
-        <section class=format!("isl {class}") aria-labelledby=label>
-            <div class="isl-top">
-                <div class="isl-n" aria-hidden="true">{n}</div>
-                <div class="isl-t">
-                    <p class="ey">{t_args(lang, "island-number", &[("n", Arg::Num(n as i64))])}</p>
-                    <h3 id=id>{island.name.clone()}" "{chip}</h3>
-                    <p>{island.intro.clone()}</p>
-                </div>
-            </div>
+        <section class="les-stack" aria-labelledby="les-island">
+            <h3 class="les-said" id="les-island">{island.name.clone()}</h3>
+            {intro}
             {below}
         </section>
     }
     .into_any()
 }
 
-/// A master's button: portrait, title, "with <NPC>", the chapters bar and
-/// the done, review and extra marks.
+/// A button's kind: the screen's one main button, or not.
+fn kind(main: bool) -> ButtonKind {
+    if main {
+        ButtonKind::Main
+    } else {
+        ButtonKind::Secondary
+    }
+}
+
+/// A master's card: title, chapters done, who teaches, and the buttons.
 fn master_view(
     lang: Lang,
-    study: &Study,
     master: &MasterOutline,
+    row: MasterRow,
+    next: bool,
     mine: Option<Track>,
     actions: CatalogActions,
 ) -> impl IntoView + use<> {
-    let row = master_row(master, study.progress(), study.reviews_due());
-    let id = master.id.clone();
-    let open = actions.open_master;
-    let width = if row.total == 0 {
-        100
-    } else {
-        u32::from(row.done) * 100 / u32::from(row.total)
-    };
-    let extra = row.extra.map(|extra| {
-        let (class, key) = match extra {
-            Extra::AtTheEnd => ("xc locked", "master-extra-locked"),
-            Extra::Available => ("xc available", "master-extra-available"),
-            Extra::Done => ("xc done", "master-extra-done"),
-        };
-        chip(class, None, t(lang, key))
-    });
-    // A round mark with a title for screen readers: the tick or the "?".
-    let mark = |class: &'static str, key: &'static str, inner: AnyView| {
-        let label = t(lang, key);
-        view! { <span class=class title=label.clone() aria-label=label>{inner}</span> }
-    };
-    let done_mark = row.full().then(|| {
-        mark(
-            "okc",
-            "master-done",
-            view! { <Icon paths=CHECK_ICON /> }.into_any(),
-        )
-    });
-    let review_mark = row
-        .review
-        .then(|| mark("rev", "master-review-due", "?".into_any()));
-    let progress = t_args(
+    let title = master.title_for(mine).to_string();
+    let chapters = t_args(
         lang,
         "master-progress",
         &[
@@ -564,103 +959,127 @@ fn master_view(
             ("total", Arg::Num(i64::from(row.total))),
         ],
     );
+    let begun = row.done > 0 && !row.full();
+    let chip = if row.full() {
+        Some(view! { <Chip tone=Tone::Good>{t(lang, "master-done")}</Chip> }.into_any())
+    } else {
+        let chapters = chapters.clone();
+        begun.then(|| view! { <Chip>{chapters}</Chip> }.into_any())
+    };
+    let mut about = vec![t_args(
+        lang,
+        "master-with",
+        &[("npc", Arg::Text(&master.npc))],
+    )];
+    // The chip of a master begun already says how many.
+    if !begun {
+        about.push(chapters);
+    }
+    if let Some(extra) = row.extra {
+        let key = match extra {
+            Extra::AtTheEnd => "master-extra-locked",
+            Extra::Available => "master-extra-available",
+            Extra::Done => "master-extra-done",
+        };
+        about.push(t(lang, key));
+    }
+    let review = row.review.then(|| {
+        let id = master.id.clone();
+        let name = t_args(lang, "review-start-label", &[("master", Arg::Text(&title))]);
+        view! {
+            <Button label=t(lang, "review-start") name=name
+                on_press=Callback::new(move |()| actions.review.run(id.clone())) />
+        }
+    });
+    let id = master.id.clone();
+    let label = t(lang, open_key(&row));
+    let name = format!("{label}: {title}");
     view! {
-        <button class="mst" type="button" on:click=move |_| open.run(id.clone())>
-            <span class="pf1">
-                <Portrait look=portrait_look(master.npc_look.as_ref()) zoom=1 draw=actions.draw />
-            </span>
-            <span class="mst-t">
-                <b>{master.title_for(mine).to_string()}</b>
-                <i>{t_args(lang, "master-with", &[("npc", Arg::Text(&master.npc))])}</i>
-                <span class="prog">
-                    <span class="pb" class:full=row.full() aria-hidden="true">
-                        <i style=format!("width:{width}%")></i>
-                    </span>
-                    <span>{progress}</span>
-                </span>
-            </span>
-            <span class="mst-s">
-                <span class="ind">{done_mark}{review_mark}</span>
-                {extra}
-            </span>
-        </button>
+        <div class="les-card" class:sel=next>
+            <div class="les-top"><h4>{title}</h4>{chip}</div>
+            <p class="les-small">{about.join(" · ")}</p>
+            <div class="les-acts">
+                {review}
+                <Button label=label name=name kind=kind(next)
+                    on_press=Callback::new(move |()| actions.open_master.run(id.clone())) />
+            </div>
+        </div>
     }
 }
 
-/// A boss's row: icon, name, and its state or the "Fight" button.
+/// A boss's card: its name, and its state or the "Fight" button.
 fn boss_view(
     lang: Lang,
-    outline: &Outline,
-    study: &Study,
     boss: &BossOutline,
-    island: &IslandOutline,
+    state: BossState,
+    main: bool,
     actions: CatalogActions,
 ) -> impl IntoView + use<> {
-    let fight = actions.fight;
-    let state = boss_state(outline, study.progress(), boss);
     let id = boss.id.clone();
-    // Book ch. 6 (match): every state but "available" is a line with an
-    // icon; "available" is the button.
-    let (class, icon, text) = match state {
-        BossState::Available => ("", "", String::new()),
-        BossState::Beaten => ("bst beaten", CHECK_CIRCLE_ICON, t(lang, "boss-beaten")),
-        BossState::MissingMasters(count) => (
-            "bst",
-            LOCK_ICON,
-            t_args(
-                lang,
-                "boss-missing-masters",
-                &[("count", Arg::Num(count as i64))],
-            ),
-        ),
-        BossState::MissingBoss(name) => (
-            "bst",
-            LOCK_ICON,
-            t_args(lang, "boss-missing-boss", &[("boss", Arg::Text(&name))]),
-        ),
-        BossState::Locked => ("bst", LOCK_ICON, t(lang, "island-locked")),
-    };
-    let available = state_is_available(class);
-    let right = if available {
+    let fight = Callback::new(move |()| actions.fight.run(id.clone()));
+    let title = t_args(lang, "catalog-boss", &[("name", Arg::Text(&boss.name))]);
+    let button = |key: &str| {
+        let label = t(lang, key);
+        let name = format!("{label}: {}", boss.name);
         view! {
-            <button class="btn primary small" type="button" on:click=move |_| fight.run(id.clone())>
-                {t(lang, "boss-fight")}
-            </button>
+            <div class="les-acts">
+                <Button label=label name=name kind=kind(main) on_press=fight />
+            </div>
         }
-        .into_any()
-    } else {
-        chip(class, Some(icon), text).into_any()
     };
-    let tag = available.then(|| {
-        view! { " "{chip("chip open", None, t(lang, "boss-available"))} }
-    });
-    // The boss's own head, drawn by code in its island's palette.
-    let look = BossLook::of(boss.id.as_str(), &island.island.to_string(), &boss.name);
-    let portrait = view! {
-        <span class="bi">
-            <BossPortrait boss=boss.id.clone() look=look art=actions.art />
-        </span>
-    };
-    // A locked or beaten boss opens its battle screen too, from its name:
-    // the server answers a locked one with what is missing (the screen
-    // lists it), and lets a beaten one be fought again.
-    let head = if !available {
-        let id = boss.id.clone();
-        view! {
-            <button class="boss-go" type="button" on:click=move |_| fight.run(id.clone())>
-                {portrait}<b>{boss.name.clone()}</b>
-            </button>
+    // Book ch. 6 (match): the two states with a button return early; each of
+    // the others is the reason the boss waits.
+    let reason = match state {
+        BossState::Available => {
+            return view! {
+                <div class="les-card" class:sel=main>
+                    <div class="les-top">
+                        <h4>{title}</h4><Chip>{t(lang, "boss-available")}</Chip>
+                    </div>
+                    {button("boss-fight")}
+                </div>
+            }
+            .into_any();
         }
-        .into_any()
-    } else {
-        view! { {portrait}<b>{boss.name.clone()}{tag}</b> }.into_any()
+        BossState::Beaten => {
+            return view! {
+                <div class="les-card">
+                    <div class="les-top">
+                        <h4>{title}</h4>
+                        <Chip tone=Tone::Good>{t(lang, "boss-beaten")}</Chip>
+                    </div>
+                    {button("battle-fight-again")}
+                </div>
+            }
+            .into_any();
+        }
+        BossState::MissingMasters(count) => t_args(
+            lang,
+            "boss-missing-masters",
+            &[("count", Arg::Num(count as i64))],
+        ),
+        BossState::MissingBoss(name) => {
+            t_args(lang, "boss-missing-boss", &[("boss", Arg::Text(&name))])
+        }
+        BossState::Locked => t(lang, "island-locked"),
     };
-    view! { <div class="boss">{head}{right}</div> }
-}
-
-/// Whether a boss row's class is the one of the "available" state.
-fn state_is_available(class: &str) -> bool {
-    class.is_empty()
+    // The name of a boss that waits opens its battle screen too, where the
+    // server's answer lists the masters missing.
+    view! {
+        <div class="les-card">
+            <div class="les-top">
+                <h4>
+                    <button class="les-go" type="button" on:click=move |_| fight.run(())>
+                        {title}
+                    </button>
+                </h4>
+                <span class="les-why">
+                    <Chip tone=Tone::Off><Glyph icon=Icon::Lock /><span>{reason}</span></Chip>
+                </span>
+            </div>
+        </div>
+    }
+    .into_any()
 }
 
 /// A character portrait drawn by the scene into a canvas, `zoom` times its
@@ -685,7 +1104,6 @@ pub fn Portrait(look: Look, zoom: u32, draw: Drawer) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::content::IslandRef;
     use lambdaria_shared::progress::ChapterProgress;
 
     use super::*;
@@ -929,5 +1347,157 @@ mod tests {
             states(&outline, Track::Core, &progress, false)[1],
             IslandState::Open
         );
+    }
+
+    /// `states` with each island's key, as the screen keeps them.
+    fn keyed(track: Track, progress: &Progress, guest: bool) -> Vec<(IslandRef, IslandState)> {
+        let outline = outline();
+        let track = outline.tracks.iter().find(|t| t.track == track).unwrap();
+        island_states(&outline, track, progress, guest)
+            .into_iter()
+            .map(|(island, state)| (island.island.clone(), state))
+            .collect()
+    }
+
+    fn at(key: &str) -> Option<IslandRef> {
+        Some(IslandRef::try_from(key.to_string()).unwrap())
+    }
+
+    fn beaten(bosses: &[&str]) -> Progress {
+        let mut progress = Progress::default();
+        progress.bosses.extend(bosses.iter().map(|id| b(id)));
+        progress
+    }
+
+    #[test]
+    fn opens_on_the_first_unfinished_island() {
+        let opens =
+            |bosses: &[&str], guest| opens_on(&keyed(Track::Core, &beaten(bosses), guest)).cloned();
+        assert_eq!(opens(&[], false), at("core/networking"));
+        assert_eq!(opens(&["lag"], false), at("core/algorithms"));
+        // One boss of two: the island is not finished.
+        assert_eq!(opens(&["lag", "sorter"], false), at("core/algorithms"));
+        assert_eq!(
+            opens(&["lag", "sorter", "big-o"], false),
+            at("core/fintech")
+        );
+        // A guest who finished the first island stays on it: the next ones
+        // ask for an account.
+        assert_eq!(opens(&["lag"], true), at("core/networking"));
+        assert_eq!(opens_on::<IslandRef>(&[]), None);
+    }
+
+    #[test]
+    fn opens_on_the_last_when_all_are_done() {
+        let states: Vec<_> = ["one", "two", "three"]
+            .map(|island| (island, IslandState::Cleared))
+            .to_vec();
+        assert_eq!(opens_on(&states), Some(&"three"));
+        // Nothing open at all: the first, which says what opens it.
+        let states = [("one", IslandState::SignIn), ("two", IslandState::SignIn)];
+        assert_eq!(opens_on(&states), Some(&"one"));
+    }
+
+    #[test]
+    fn a_pick_holds_until_the_track_changes() {
+        let core = |bosses: &[&str]| keyed(Track::Core, &beaten(bosses), false);
+        // Without a pick, progress that comes late moves the choice.
+        assert_eq!(chosen(&core(&[]), None), at("core/networking"));
+        assert_eq!(chosen(&core(&["lag"]), None), at("core/algorithms"));
+        // A picked island stays, a locked one too, whatever comes.
+        let picked = at("core/fintech");
+        assert_eq!(chosen(&core(&[]), picked.as_ref()), picked);
+        assert_eq!(chosen(&core(&["lag"]), picked.as_ref()), picked);
+        // It means nothing in another track.
+        let java = keyed(Track::Java, &Progress::default(), false);
+        assert_eq!(chosen(&java, picked.as_ref()), at("java/jvm"));
+    }
+
+    #[test]
+    fn each_track_is_under_one_tab() {
+        let tabs_for = |mine| -> Vec<CatalogTab> {
+            let outline = outline();
+            tabs(&outline, mine)
+                .iter()
+                .map(|t| CatalogTab::of(t.track, mine))
+                .collect()
+        };
+        assert_eq!(
+            tabs_for(Some(Track::Java)),
+            [CatalogTab::Core, CatalogTab::Yours]
+        );
+        // A guest, and a track with no islands yet: no "Your track".
+        for mine in [None, Some(Track::Go)] {
+            assert_eq!(tabs_for(mine), [CatalogTab::Core, CatalogTab::Others]);
+        }
+    }
+
+    #[test]
+    fn the_line_under_the_title_counts_what_is_missing() {
+        let outline = outline();
+        let core = &outline.tracks[2];
+        let line = |progress: &Progress, guest| {
+            now(
+                &outline,
+                &island_states(&outline, core, progress, guest),
+                progress,
+            )
+        };
+        let mut progress = Progress::default();
+        let island = "Island core/networking".to_string();
+        assert_eq!(
+            line(&progress, false),
+            Some(Now::Masters {
+                island: island.clone(),
+                count: 2
+            })
+        );
+        done(&mut progress, "rtt", 2);
+        done(&mut progress, "dns", 1);
+        assert_eq!(line(&progress, false), Some(Now::Boss { island }));
+        // The second boss waits for the first, which can be fought.
+        progress.bosses.insert(b("lag"));
+        done(&mut progress, "sorting", 1);
+        let island = "Island core/algorithms".to_string();
+        assert_eq!(line(&progress, false), Some(Now::Boss { island }));
+        assert_eq!(line(&progress, true), None);
+        // An island with no boss is only named.
+        progress.bosses.extend([b("sorter"), b("big-o")]);
+        assert_eq!(
+            line(&progress, false),
+            Some(Now::Island("Island core/fintech".to_string()))
+        );
+        let all: Vec<_> = core
+            .islands
+            .iter()
+            .map(|island| (island, IslandState::Cleared))
+            .collect();
+        assert_eq!(now(&outline, &all, &progress), Some(Now::AllDone));
+        assert_eq!(now(&outline, &[], &progress), None);
+    }
+
+    #[test]
+    fn one_master_is_next() {
+        let row = |done, total| MasterRow {
+            done,
+            total,
+            review: false,
+            extra: None,
+        };
+        // The one begun comes before one not begun.
+        assert_eq!(next_master(&[row(2, 2), row(0, 3), row(1, 3)]), Some(2));
+        assert_eq!(next_master(&[row(2, 2), row(0, 3), row(0, 3)]), Some(1));
+        assert_eq!(next_master(&[row(2, 2)]), None);
+        assert_eq!(next_master(&[]), None);
+        assert_eq!(
+            [row(0, 3), row(1, 3), row(3, 3)].map(|row| open_key(&row)),
+            ["battle-start", "master-continue", "master-open"]
+        );
+        // A review due does not close the way into a finished lesson.
+        let due = MasterRow {
+            review: true,
+            ..row(3, 3)
+        };
+        assert_eq!(open_key(&due), "master-open");
     }
 }

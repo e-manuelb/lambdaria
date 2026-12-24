@@ -1736,25 +1736,6 @@ fn empty_canvas() -> HtmlCanvasElement {
         .expect("a document can always make a canvas")
 }
 
-/// A boss's head crop at 1× (the catalog's boss rows).
-#[component]
-pub fn BossPortrait(boss: BossId, look: BossLook, art: BossArtSlot) -> impl IntoView {
-    let node = NodeRef::<leptos::html::Canvas>::new();
-    let side = PORTRAIT as u32;
-    Effect::new(move |_| {
-        if let Some(canvas) = node.get() {
-            art.with_value(|art| {
-                let key = ArtKey::new(&boss, Frame::still(Pose::Idle, 0), false, true);
-                art.paint(&canvas, &look, key, 1);
-            });
-        }
-    });
-    view! {
-        <canvas class="boss-pt" node_ref=node aria-hidden="true"
-            style=format!("width:{side}px;height:{side}px")></canvas>
-    }
-}
-
 /// What the screen asks of the game around it.
 #[derive(Clone, Copy)]
 pub struct BattleActions {
