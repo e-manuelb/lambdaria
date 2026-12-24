@@ -575,7 +575,7 @@ Input should be 'PENDENTE' or 'PAGA'
 ```
 
 ```notes
-13 = "Str aceitaria ESTORNADA calado; o enum não."
+13 = "Um str aceitaria ESTORNADA calado; o enum não."
 17 = "O Pydantic ignora campo desconhecido por padrão; extra=\"forbid\" no model_config recusaria campoNovo."
 20 = "Para o backend era só mais um valor."
 ```
