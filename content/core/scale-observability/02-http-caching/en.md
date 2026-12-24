@@ -362,7 +362,7 @@ items = [
 ```
 
 ```notes
-2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5), or the cache won't renew the lifetime."
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5)."
 ```
 
 ```panel
