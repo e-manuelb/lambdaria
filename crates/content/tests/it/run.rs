@@ -2608,6 +2608,150 @@ fn php_variables_outside_the_list_do_not_reach_the_example() {
     );
 }
 
+/// The environment of the runner (this test) stays closed to an example.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_example_cannot_read_the_environment_of_its_parent() {
+    let code = "<?php\n\nvar_export(@file_get_contents('/proc/' . posix_getppid() . '/environ'));\necho PHP_EOL;\n";
+    let example = php_example_with(PHP_BASICS, "hello.php", code, "false");
+    assert_eq!(
+        run_php(&[example], "php-parent-env"),
+        named(&[("hello.php", Verdict::Match)])
+    );
+}
+
+/// Ways to reach a package class without naming a pinned namespace in full,
+/// each with only the `log` pin: the run stops before anything runs.
+#[test]
+#[ignore = "needs the pinned PHP and Composer; the content workflow runs it"]
+fn php_other_spellings_of_a_package_name_are_rejected() {
+    for (name, body) in [
+        (
+            "alias",
+            "use Illuminate as I;\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "plain-import",
+            "use Illuminate;\n\nnew Illuminate\\Container\\Container();",
+        ),
+        (
+            "relative",
+            "new namespace\\Illuminate\\Container\\Container();",
+        ),
+        (
+            "claimed",
+            "namespace Illuminate\\Container;\n\nnew Container();",
+        ),
+        // A namespace that is the class's own name does not make it the file's.
+        (
+            "namespace-named-like-the-class",
+            "namespace Illuminate\\Container\\Container;\n\nnew \\Illuminate\\Container\\Container();",
+        ),
+        (
+            "braced-namespace-named-like-the-class",
+            "namespace illuminate\\container\\container {}\n\nnamespace {\nnew Illuminate\\Container\\Container();",
+        ),
+        // `?>` ends a statement, as `;` does.
+        (
+            "import-closed-by-a-tag",
+            "use Illuminate as I ?><?php\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "group-import-closed-by-a-tag",
+            "use Illuminate\\{Container as I} ?><?php\n\nnew I\\Container();",
+        ),
+        // A `{` that is only text does not open a block: the `use` after it is
+        // still an import.
+        (
+            "brace-after-a-variable-in-a-string",
+            "namespace App;\n\n$x = 'a';\n$s = \"$x{\";\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "brace-after-a-variable-in-a-heredoc",
+            "namespace App;\n\n$x = 'a';\n$s = <<<END\n$x{\nEND;\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "brace-as-inline-html",
+            "namespace App;\n\n$x = 'a';\n?>{<?php\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "braced-interpolations",
+            "namespace App;\n\n$x = 'a';\n$s = \"{$x} ${x} { $x->y{\";\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        (
+            "braces-in-comments-and-strings",
+            "namespace App;\n\n$x = 'a';\n// {\n/* { */\n$s = '{';\nuse Illuminate\\Container\\Container;\n\nnew Container();",
+        ),
+        // A function of a package's `files` entry is the package's, even when
+        // the file's namespace has its name.
+        (
+            "namespace-named-like-a-function",
+            "namespace Illuminate\\Support\\enum_value;\n\necho \\Illuminate\\Support\\enum_value('loaded');",
+        ),
+        // A keyword as a member name is only a name: the imports and the
+        // namespace in force stay.
+        (
+            "method-named-namespace",
+            "use Illuminate as I;\n\nclass Q { public function namespace() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-use",
+            "use Illuminate as I;\n\nclass Q { public function use() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-class",
+            "use Illuminate as I;\n\nclass Q { public function class() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-function",
+            "use Illuminate as I;\n\nclass Q { public function function() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-const",
+            "use Illuminate as I;\n\nclass Q { public function const() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "method-named-require",
+            "use Illuminate as I;\n\nclass Q { public function require() {} }\n\nnew I\\Container\\Container();",
+        ),
+        (
+            "constant-named-namespace",
+            "use Illuminate as I;\n\nclass Q { const NAMESPACE = 1; }\necho Q::NAMESPACE;\n\nnew I\\Container\\Container();",
+        ),
+        // `use` as a member name does not start an import that would swallow
+        // the next statement, and `require` does not swallow one either.
+        (
+            "constant-named-use-before-a-name",
+            "class Q { const USE = 'a'; }\necho Q::USE . new \\Illuminate\\Container\\Container();",
+        ),
+        (
+            "constant-named-require-before-a-name",
+            "class Q { const REQUIRE = 'a'; }\necho Q::REQUIRE . get_class(new Illuminate\\Container\\Container());",
+        ),
+    ] {
+        // The `require` comes last: a `namespace` must be the first statement.
+        // In the braced form it must be inside the braces, which are closed here.
+        let end = if name.starts_with("braced-") {
+            "}\n"
+        } else {
+            ""
+        };
+        let code = format!(
+            "<?php\n\n{body}\nrequire __DIR__ . '/vendor/autoload.php';\necho 'loaded', PHP_EOL;\n{end}"
+        );
+        let mut example = php_example_with(PHP_BASICS, "hello.php", &code, "loaded");
+        example.deps = vec!["log".to_string()];
+        let dir = fresh_dir(&format!("php-spelling-{name}"));
+        let mut runner = PhpRunner::new(PathBuf::from("php"), php::cache_dir());
+        let result = runner.prepare(&[(0, &example)], &dir);
+        assert!(
+            matches!(result, Err(RunError::BadPhpExample { .. })),
+            "{name}: {result:?}"
+        );
+    }
+}
+
 /// Whether the process `pid` is still running. A killed process whose parent
 /// has not collected it yet (a zombie) is not running.
 fn process_alive(pid: &str) -> bool {
@@ -2917,10 +3061,62 @@ fn ruby_example_that_disables_every_cop_fails() {
     }
 }
 
+/// A department (`Lint`) is as wide as `all` for its cops: every spelling
+/// that switches one off fails the example, though its output is right.
+#[test]
+#[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
+fn ruby_example_that_disables_a_department_fails() {
+    let directives = [
+        "# rubocop:disable Lint",
+        "# rubocop:todo Lint",
+        "#rubocop : disable Lint",
+        "#  rubocop  :  disable\tStyle",
+        "# rubocop:disable Layout -- generated file",
+        "# rubocop:disable-next Metrics",
+        "# rubocop:todo-next Naming",
+        "# rubocop:disable Lint,Style",
+        "# rubocop:disable Style/GlobalVars, Security",
+        "# rubocop:disable Lint , Style/GlobalVars",
+        "# rubocop:push -Lint",
+        "# rubocop:next -Bundler",
+        "# rubocop:push +Style/Semicolon -Gemspec",
+    ];
+    let examples: Vec<Example> = directives
+        .iter()
+        .map(|directive| {
+            let code = format!("{directive}\nputs 1\n");
+            ruby_example_with("threads.rb", &code, "1")
+        })
+        .collect();
+    let verdicts = run_ruby(&examples, "ruby-disable-department");
+    for (example, verdict) in examples.iter().zip(verdicts) {
+        let Verdict::Mismatch { stderr, .. } = verdict else {
+            panic!("{:?} passed: {verdict:?}", example.code);
+        };
+        assert!(stderr.contains("whole department"), "{stderr}");
+    }
+}
+
 #[test]
 #[ignore = "needs the pinned Ruby and its gems; the content workflow runs it"]
 fn ruby_naming_the_cops_to_disable_is_allowed() {
     let examples = [
+        // A cop name that starts with its department is still one cop.
+        ruby_example_with(
+            "threads.rb",
+            "total = 1 # rubocop:disable Lint/UselessAssignment\nputs 2\n",
+            "2",
+        ),
+        ruby_example_with(
+            "threads.rb",
+            "$total = 2 # rubocop:todo Style/GlobalVars\nputs 2\n",
+            "2",
+        ),
+        ruby_example_with(
+            "threads.rb",
+            "# rubocop:push -Style/GlobalVars\n$total = 2\nputs $total\n# rubocop:pop\n",
+            "2",
+        ),
         ruby_example_with(
             "threads.rb",
             "$total = 2 # rubocop:disable Style/GlobalVars\nputs 2\n",
@@ -3022,6 +3218,29 @@ fn ruby_undeclared_gem_fails() {
     let printed = "begin\n  require \"pg\"\nrescue LoadError => e\n  puts e.message\nend\n";
     let example = ruby_example_with("menu.rb", printed, "cannot load such file -- pg");
     assert_eq!(run_ruby(&[example], "ruby-load-error"), [Verdict::Match]);
+}
+
+/// An interrupted run leaves its database behind, tables included: the next
+/// one must still start from an empty one.
+#[test]
+#[ignore = "needs the pinned Ruby, its gems, psql and DATABASE_URL; the content workflow runs it"]
+fn ruby_example_gets_a_fresh_database_after_an_interrupted_run() {
+    let _database = ruby_database();
+    let admin = std::env::var("DATABASE_URL").expect("DATABASE_URL is set");
+    let name = run::database_name(0);
+    run::psql(
+        &admin,
+        &[
+            format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
+            format!("CREATE DATABASE {name}"),
+        ],
+    )
+    .expect("the leftover database");
+    let leftover = run::database_url(&admin, &name).expect("a postgres URL");
+    // `books.rb` creates this table: it fails if the table is still there.
+    run::psql(&leftover, &["CREATE TABLE authors (id int)".to_string()]).expect("its table");
+    ruby_matches("books.rb", 1, "ruby-leftover-database");
+    assert!(!database_exists(&name));
 }
 
 #[test]

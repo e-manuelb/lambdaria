@@ -10,7 +10,8 @@
 //!   `deps`: Bundler leaves every other group out (`BUNDLE_WITHOUT`).
 //! - **The checks.** Every file passes `ruby -c`, and run and test examples
 //!   outside `ruby/ruby-fundamentals` pass RuboCop with `.rubocop.yml`. No
-//!   file may switch every cop off with a `# rubocop:disable all` comment.
+//!   file may switch every cop off with a `# rubocop:disable all` comment, or
+//!   a whole department with one like `# rubocop:disable Lint`.
 //! - **The command** (`files.command`) decides the mode: `ruby <file>`,
 //!   `ruby -c <file>`, a Minitest file, `rspec <file>` or `rubocop <file>`;
 //!   see `RubyCommand::parse`.
@@ -689,26 +690,35 @@ struct Finding {
 const STYLE: &str = "RuboCop found offenses; every run and test example outside \
      ruby/ruby-fundamentals passes it";
 
-const ALL_COPS_OFF: &str = "a RuboCop comment turns off every cop; name the cops it \
-     disables instead";
+const ALL_COPS_OFF: &str = "a RuboCop comment turns off every cop or a whole department; \
+     name the cops it disables instead";
 
 /// Asks RuboCop's own directive parser which comments of each file switch
-/// every cop off, so the runner and the linter never disagree on what a
-/// directive is (a string that looks like one is not a comment). Prints
+/// every cop, or a whole department, off, so the runner and the linter never
+/// disagree on what a directive is (a string that looks like one is not a comment). Prints
 /// `{"file": [line, ...]}` for every file and exits 1 if any line is listed.
 ///
-/// `disable`, `todo` and their `-next` forms count, with `all` alone or in a
-/// list. `push -all` and `next -all` switch nothing off in the pinned RuboCop.
+/// `disable`, `todo` and their `-next` forms count, with `all` or a department
+/// (`Lint`) alone or in a list, and so do `push -Lint` and `next -Lint`.
+/// `Lint/UselessAssignment` names one cop and is allowed. `push -all` and
+/// `next -all` switch nothing off in the pinned RuboCop.
 // Book ch. 3 (data types): a raw string (`r#"..."#`) needs no escapes, so
 // the Ruby script reads as Ruby.
 const DIRECTIVES: &str = r#"
 require "json"
 require "rubocop"
+registry = RuboCop::Cop::Registry.global
 found = ARGV.to_h do |path|
   source = RuboCop::ProcessedSource.new(File.read(path, encoding: "UTF-8"), 4.0, path, parser_engine: :parser_prism)
   lines = source.comments.filter_map do |comment|
     directive = RuboCop::DirectiveComment.new(comment)
-    comment.loc.line if directive.disabled? && directive.raw_cop_names.include?("all")
+    names = []
+    names = directive.raw_cop_names if directive.disabled?
+    names = directive.signed_args.fetch("-", []) if directive.push? || directive.next?
+    wide = names.map(&:strip).any? do |name|
+      registry.department?(name) || (name == "all" && directive.disabled?)
+    end
+    comment.loc.line if wide
   end
   [path, lines]
 end

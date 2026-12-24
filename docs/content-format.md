@@ -955,8 +955,10 @@ A command may start with one of `RUBY_YJIT_ENABLE=`,
 pins. With the `pg` or `rails` pin it gets an empty database in
 `DATABASE_URL`. Every file passes `ruby -c`, and run and test examples
 outside `ruby/ruby-fundamentals` pass RuboCop with the committed
-`.rubocop.yml`. No file may turn off every cop with `# rubocop:disable all`
-(or `todo`, or their `-next` forms); name the cops instead. Before comparing, paths into installed gems and Ruby's
+`.rubocop.yml`. No file may turn off every cop with `# rubocop:disable all`,
+or a whole department with `# rubocop:disable Lint` (also `todo`, their
+`-next` forms, and `push -Lint` / `next -Lint`); name the cops instead, such
+as `Lint/UselessAssignment`. Before comparing, paths into installed gems and Ruby's
 library on stack and warning lines become `$GEMS/...` and `$RUBY_LIB/...`,
 addresses in `inspect` output become zeros and, in Minitest and RSpec
 reports, times become zeros, so a lesson may paste what the terminal shows. The example's own file is written by its name alone (as
@@ -1102,10 +1104,12 @@ the cause, the fix or a hint of either: finding them is the exercise.
 `pt.md` and `en.md` are both required. The first line is `# Title`; the rest
 is the story in Markdown, at most 400 words. The stories are public. The title
 is one line: like the summary, it has no line break of any kind, including the
-Unicode ones such as U+2028.
+Unicode ones such as U+2028, not even at its start or end. The file may use LF
+or CRLF line endings.
 
 An incident folder that cannot be read is reported once, with the system's
-error. The other incidents are checked even when some part of the tree does
+error, and so are `project/` and `incidents/` when they cannot be listed or
+searched. A broken symlink where a folder should be is an error too. The other incidents are checked even when some part of the tree does
 not load.
 
 The title and the story travel inside a link to GitHub's new-issue page, so

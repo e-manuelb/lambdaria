@@ -16,7 +16,7 @@ use crate::ui::build_profile::build_section;
 use crate::ui::catalog::{IslandState, Load, island_states};
 use crate::ui::dock::CURRICULUM;
 use crate::ui::icon::{Glyph, Icon};
-use crate::ui::parts::ProgressBar;
+use crate::ui::parts::{Button, ProgressBar};
 
 /// How far a player is on their track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +81,24 @@ impl Path {
     }
 }
 
+/// "Moderation" (M9 Task 11), only for an account with a role.
+fn moderation_entry(
+    lang: RwSignal<Lang>,
+    moderates: Signal<bool>,
+    on_moderation: Callback<()>,
+) -> impl IntoView {
+    move || {
+        moderates.get().then(|| {
+            view! {
+                <div class="mod-entry">
+                    <Button label=Signal::derive(move || t(lang.get(), "mod-open"))
+                        icon=Icon::Shield on_press=on_moderation />
+                </div>
+            }
+        })
+    }
+}
+
 /// The tab.
 #[component]
 pub fn You(
@@ -89,6 +107,9 @@ pub fn You(
     path: Signal<Option<Load<Path>>>,
     project: Signal<Option<BuildProfile>>,
     on_undo: Callback<HiddenRow>,
+    /// Whether the account has a role in the moderation.
+    moderates: Signal<bool>,
+    on_moderation: Callback<()>,
 ) -> impl IntoView {
     let path_view = move || {
         let lang_now = lang.get();
@@ -118,6 +139,7 @@ pub fn You(
         })
     };
     view! {
+        {moderation_entry(lang, moderates, on_moderation)}
         <div class="prof-cols">
             <div>
                 {path_view}
@@ -191,6 +213,21 @@ mod tests {
             "Python track · 0 of 8 islands"
         );
         assert_eq!(line(&beaten, Track::Go), "Go track · 0 of 8 islands");
+    }
+
+    /// The entry follows the role, also while the menu is open.
+    #[test]
+    fn moderation_is_there_only_with_a_role() {
+        let owner = Owner::new();
+        owner.set();
+        let moderates = RwSignal::new(false);
+        let html = || {
+            let lang = RwSignal::new(Lang::Pt);
+            moderation_entry(lang, moderates.into(), Callback::new(|()| ())).to_html()
+        };
+        assert!(!html().contains("Moderação"), "{}", html());
+        moderates.set(true);
+        assert!(html().contains("Moderação"), "{}", html());
     }
 
     /// No number is said before the server's, also with no connection.

@@ -24,6 +24,8 @@ pub struct Over {
     pub legal: bool,
     /// The window of a mute or a ban.
     pub sanction: bool,
+    /// The moderation panel.
+    pub moderation: bool,
 }
 
 /// What Esc closes, when it is one of the first three.
@@ -61,7 +63,8 @@ impl Over {
             || self.lessons
             || self.report
             || self.profile
-            || self.sanction;
+            || self.sanction
+            || self.moderation;
         !taken && !map_open
     }
 
@@ -99,11 +102,12 @@ mod tests {
         report: false,
         legal: false,
         sanction: false,
+        moderation: false,
     };
 
     /// Each thing alone over the game.
     #[rustfmt::skip]
-    const EACH: [(&str, Over); 10] = [
+    const EACH: [(&str, Over); 11] = [
         ("other_screen", Over { other_screen: true, ..NONE }),
         ("replaced", Over { replaced: true, ..NONE }),
         ("at_sea", Over { at_sea: true, ..NONE }),
@@ -114,6 +118,7 @@ mod tests {
         ("report", Over { report: true, ..NONE }),
         ("legal", Over { legal: true, ..NONE }),
         ("sanction", Over { sanction: true, ..NONE }),
+        ("moderation", Over { moderation: true, ..NONE }),
     ];
 
     /// The names of what makes `rule` true, alone over the game.
@@ -153,7 +158,8 @@ mod tests {
                 "lessons",
                 "report",
                 "legal",
-                "sanction"
+                "sanction",
+                "moderation"
             ]
         );
         assert!(!NONE.frees_letters(true));

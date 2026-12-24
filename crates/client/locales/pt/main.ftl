@@ -784,6 +784,111 @@ mod-child-emergency = Se alguém está em perigo agora, ligue para a emergência
 mod-note-player = Quem modera vê as últimas mensagens da sala.
 mod-report-needs-category = Escolha o problema para enviar.
 
+# The moderation panel (M9 Task 11).
+mod-open = Moderação
+mod-title = Moderação
+# The queue of open reports.
+mod-refresh = Atualizar
+mod-queue-intro = Segurança de crianças primeiro, depois as mais antigas.
+mod-queue-empty = Nenhuma denúncia na fila.
+mod-queue-failed = Não deu para carregar a fila.
+mod-queue-stale = Não deu para atualizar. A fila pode estar desatualizada.
+mod-queue-more = Ver mais 30
+mod-urgent = urgente
+mod-open-report = Abrir
+# One report.
+mod-report-title = Denúncia { $n }
+mod-back = Voltar à fila
+mod-category = Problema
+mod-cat-none = não informado
+mod-when = Quando
+mod-date-time = { sanction-date } · { $time }
+mod-room = Sala
+mod-room-other = outro lugar
+# An island whose name is not known yet.
+mod-room-island = Ilha
+mod-details = Detalhes
+mod-no-details = Quem denunciou não escreveu nada.
+mod-context = Conversa guardada
+mod-no-context = Nenhuma mensagem guardada.
+mod-unknown-author = sem nome ou conta excluída
+mod-line-reported = denunciada
+mod-reported = Quem foi denunciado
+mod-deleted-account = conta excluída
+# `0` is an account made today: "0 days ago" reads badly.
+mod-account-age = { $days ->
+    [0] Conta criada hoje
+    [one] Conta criada há { $days } dia
+   *[other] Conta criada há { $days } dias
+}
+mod-past = Punições anteriores
+mod-past-none = Nenhuma punição anterior.
+mod-past-lifted = retirada em { sanction-date }
+mod-reporter = Quem denunciou
+# How often a moderator found nothing wrong in what this player reported.
+mod-reporter-dismissed = { $count ->
+    [0] Nenhuma denúncia dessa pessoa arquivada em { $days } dias
+    [one] { $count } denúncia dessa pessoa arquivada em { $days } dias
+   *[other] { $count } denúncias dessa pessoa arquivadas em { $days } dias
+}
+mod-decide = Decidir
+mod-held = guardada
+mod-report-closed = Esta denúncia já foi decidida.
+# The decision.
+mod-decision-title = Decisão da denúncia { $n }
+mod-action = O que fazer
+mod-action-dismiss = Arquivar
+mod-action-mute = Pausar a conversa
+mod-action-ban = Banir
+mod-length = Por quanto tempo
+mod-length-1h = 1 hora
+mod-length-24h = 24 horas
+mod-length-1d = 1 dia
+mod-length-7d = 7 dias
+mod-length-30d = 30 dias
+mod-length-1y = 1 ano
+mod-rule = Regra quebrada
+mod-message = Mensagem para a pessoa
+mod-message-warning = A pessoa vai ler. Não diga quem denunciou.
+mod-needs-action = Escolha o que fazer.
+mod-needs-length = Escolha por quanto tempo.
+mod-needs-rule = Escolha a regra quebrada.
+mod-needs-message = Escreva a mensagem para a pessoa.
+mod-message-too-long = A mensagem passou do limite.
+mod-review = Revisar decisão
+mod-confirm-title = Confirmar decisão
+mod-confirm-ban = Banir { $name } por { $length }.
+mod-confirm-mute = Pausar a conversa de { $name } por { $length }.
+mod-confirm-dismiss = Arquivar a denúncia sobre { $name }.
+mod-confirm-dismiss-gone = Arquivar a denúncia sobre uma conta excluída.
+mod-confirm = Confirmar
+# Read aloud while the button shows the blocks.
+mod-sending = Enviando a decisão…
+# What the server answered to a decision.
+mod-decided = Decisão registrada.
+mod-already-decided = Outra pessoa já decidiu esta denúncia. A fila foi atualizada.
+# An earlier try got no answer, so the decision may be this player's own.
+mod-already-decided-maybe-you = Esta denúncia já está decidida. Talvez a sua primeira tentativa tenha funcionado.
+mod-send-failed = Sem conexão. O que você escreveu continua aqui.
+mod-send-unsure = O servidor falhou, e a decisão pode ter sido registrada. Envie de novo para saber.
+mod-account-gone = A conta foi excluída. Só dá para arquivar.
+# Why the server refused a request of the panel (`ModError`).
+mod-error-offline = Sem conexão com o servidor.
+mod-error-signed-out = Sua sessão terminou. Recarregue a página para entrar de novo.
+mod-error-no-role = Você não faz mais parte da moderação.
+mod-error-banned = Sua conta está banida, então você não pode moderar.
+mod-error-owner-only = Só quem administra o jogo pode fazer isso.
+mod-error-length = Você não pode dar uma punição desse tamanho. Escolha outra duração.
+mod-error-own-account = Esta denúncia é sobre você. Só dá para arquivar.
+mod-error-target-owner = Esta denúncia é sobre quem administra o jogo. Só dá para arquivar.
+mod-error-target-moderator = Esta denúncia é sobre alguém da moderação. Só quem administra o jogo pode decidir.
+mod-error-not-found = Esta denúncia não existe mais, ou não é para a sua conta.
+mod-error-held = Esta denúncia está guardada. Ninguém pode decidir agora.
+mod-error-longer-active = Esta pessoa já tem uma punição que termina depois. Arquive, ou escolha uma mais longa, se o seu papel tiver.
+mod-error-busy = O servidor está ocupado. Tente daqui a pouco.
+mod-error-refused = O servidor não aceitou o pedido. Recarregue a página.
+mod-error-broken = O servidor falhou.
+
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
 toast-reported-not-muted = Denúncia enviada, mas não deu para silenciar { $name }.

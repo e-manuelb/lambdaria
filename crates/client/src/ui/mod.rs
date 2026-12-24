@@ -30,6 +30,7 @@ pub mod incidents;
 pub mod legal;
 pub mod message_menu;
 pub mod minimap;
+pub mod moderation;
 pub mod notices;
 pub mod npc;
 // The HUD uses the panel, the buttons, the badge, the bar and the notice;
@@ -500,6 +501,7 @@ mod tests {
             needs_profile,
             ban: None,
             mute: None,
+            role: None,
         }
     }
 

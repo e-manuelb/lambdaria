@@ -3,7 +3,8 @@
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
-//! unlink, visibility}`.
+//! unlink, visibility}`; and the moderation panel's calls (M9 Task 11) under
+//! `/mod/reports`, whose answers `moderation.rs` reads.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -22,7 +23,7 @@ use lambdaria_shared::build::{
     BuildProfile, BuildScreen, CheckRefused, IncidentOffer, LinkRefused, OfferRefused, ProjectView,
 };
 use lambdaria_shared::content::Track as ContentTrack;
-use lambdaria_shared::moderation::OwnSanction;
+use lambdaria_shared::moderation::{Decision, OwnSanction, ReportDetail, ReportSummary, Role};
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
 use lambdaria_shared::world::{Place, track_set_by};
@@ -75,6 +76,11 @@ pub struct Me {
     pub ban: Option<OwnSanction>,
     #[serde(default)]
     pub mute: Option<OwnSanction>,
+    /// The account's role, if it moderates (M9 Task 11): the menu then shows
+    /// the moderation panel. It only decides what is drawn: the server checks
+    /// the role again in every request. An older server sends none.
+    #[serde(default)]
+    pub role: Option<Role>,
 }
 
 impl Me {
@@ -436,8 +442,9 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
-    get_build_profile, get_me, get_public, offer_incident, remove_block, save_profile, sign_out,
+    build_post, build_project, claim_progress, decide_report, delete_account, get_blocks,
+    get_build, get_build_profile, get_me, get_public, get_report, get_reports, offer_incident,
+    remove_block, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -450,11 +457,13 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
+    use crate::moderation::{ModError, Page, read, read_done};
+
     use super::{
-        ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow,
-        IncidentOffer, Lang, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView,
-        blocks_answer, build_answer, build_profile_answer, claim_answer, done, me_answer,
-        offer_answer, profile_refusal, project_answer,
+        ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, Decision,
+        HiddenRow, IncidentOffer, Lang, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView,
+        ReportDetail, ReportSummary, blocks_answer, build_answer, build_profile_answer,
+        claim_answer, done, me_answer, offer_answer, profile_refusal, project_answer,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -563,6 +572,46 @@ mod browser {
         let url = format!("{base}/me/build/{route}");
         let (status, _) = request("POST", &url, Some(body)).await?;
         done(status)
+    }
+
+    /// How long a request of the moderation panel may take. Past it the panel
+    /// says so, and does not leave a button busy for ever.
+    const MOD_LIMIT: Duration = Duration::from_secs(15);
+
+    /// One page of the moderation queue.
+    pub async fn get_reports(base: &str, page: Page) -> Result<Vec<ReportSummary>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// `GET {base}/mod/reports/{id}`: a report with its context.
+    pub async fn get_report(base: &str, id: i64) -> Result<ReportDetail, ModError> {
+        let (status, body) = moderate("GET", &format!("{base}/mod/reports/{id}"), None).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/mod/reports/{id}/decide`: decides the report.
+    pub async fn decide_report(base: &str, id: i64, decision: &Decision) -> Result<(), ModError> {
+        let url = format!("{base}/mod/reports/{id}/decide");
+        let body = serde_json::to_string(decision).expect("a decision always serializes");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
+    /// One request of the moderation panel, with the session cookie.
+    async fn moderate(
+        method: &str,
+        url: &str,
+        json: Option<&str>,
+    ) -> Result<(u16, String), ApiError> {
+        send(
+            method,
+            url,
+            json,
+            RequestCredentials::Include,
+            Some(MOD_LIMIT),
+        )
+        .await
     }
 
     /// `GET url` without the session cookie, for the public content routes
@@ -710,6 +759,7 @@ mod tests {
                 needs_profile: true,
                 ban: None,
                 mute: None,
+                role: None,
             }))
         );
         // A banned account is answered as well, with why.
@@ -721,6 +771,13 @@ mod tests {
         };
         assert_eq!(me.ban.map(|ban| ban.ends_at), Some(90));
         assert_eq!(me.mute, None);
+        // A moderator's answer says so.
+        let moderator = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
+            "role":"moderator"}"#;
+        let Ok(MeAnswer::SignedIn(me)) = me_answer(200, moderator) else {
+            panic!("a signed-in answer");
+        };
+        assert_eq!(me.role, Some(Role::Moderator));
         // A done profile carries the track, which the catalog reads.
         let done = r#"{"id":7,"login":"lia-dev","name":"Lia","lang":"en",
             "track":"js-ts","needs_profile":false,"login_available":true}"#;

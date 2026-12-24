@@ -24,6 +24,11 @@ role = "example"
 lang = "java"
 command = "java Canais.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "canais.go"
+command = "go run canais.go"
+
 [[chapters.files]]
 name = "incidente-decisao.txt"
 role = "incident"
@@ -51,6 +56,26 @@ role = "trap"
 lang = "java"
 slot = "c2-trap-1"
 
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "retomar.go"
+role = "example"
+lang = "go"
+command = "go run retomar.go"
+
+[[chapters.variants.files]]
+name = "armadilha.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-2"
+
 [[chapters]]
 index = 3
 
@@ -70,6 +95,11 @@ name = "Fanout.java"
 role = "example"
 lang = "java"
 command = "java Fanout.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fanout.go"
+command = "go run fanout.go"
 
 [[chapters]]
 index = 4

@@ -1,0 +1,1996 @@
+//! The rules of the moderation panel (M9 Task 11): the queue and its pages,
+//! the report on the screen, the decision being written, and what the player
+//! who moderates is told for each answer of the server. Plain Rust, tested on
+//! the host; `ui/moderation/` draws it and sends the requests.
+//!
+//! [`Desk`] is all of it in one value. Whatever may happen (a press, an
+//! answer, a minute gone by) is a method that changes the desk and returns
+//! the request to send, if there is one.
+//!
+//! Nothing here decides who may do what. The server checks every request
+//! again; this only keeps the panel from offering what it would refuse.
+
+use lambdaria_shared::content::IslandRef;
+use lambdaria_shared::moderation::{
+    DISMISSED_REPORT_DAYS, Decision, MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError,
+    REPORTS_PAGE, ReportDetail, ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind,
+    SanctionLength, lengths,
+};
+use lambdaria_shared::protocol::{ReportCategory, RoomKind, RoomName};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::api::ApiError;
+use crate::chat_wait::LocalTime;
+use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
+use crate::sanction::date_line;
+use crate::ui::dock::island_place;
+
+/// How often an open panel asks for the queue again.
+pub const POLL_MS: u32 = 60_000;
+
+/// Whether the queue is asked for when the minute is over: only while the
+/// panel is open, on a browser tab that somebody sees.
+pub fn should_poll(open: bool, page_hidden: bool) -> bool {
+    open && !page_hidden
+}
+
+/// Whether the account menu shows "Moderation": only to an account with a
+/// role that is playing as itself. A guest has none, and a banned player who
+/// plays as a guest is one.
+pub fn may_open(role: Option<Role>, guest: bool, banned: bool) -> bool {
+    role.is_some() && !guest && !banned
+}
+
+// ---- What went wrong ----
+
+/// Why a request of the panel did not work, as the panel needs to know it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModError {
+    /// No answer: offline, the server is down, or it took too long.
+    Offline,
+    /// The session is over.
+    SignedOut,
+    /// The account no longer has a role.
+    NoRole,
+    /// The account itself is banned.
+    Banned,
+    /// Only an owner may do this.
+    OwnerOnly,
+    /// The role does not allow this length.
+    LengthNotAllowed,
+    /// The report is about the account that decides.
+    OwnAccount,
+    /// The report is about an owner.
+    TargetIsOwner,
+    /// The report is about a moderator, and only an owner decides that.
+    TargetIsModerator,
+    /// The report is gone, or not for this account to see.
+    NotFound,
+    AlreadyDecided,
+    /// An owner set the report aside.
+    Held,
+    /// The reported account was deleted.
+    AccountGone,
+    /// Someone else gave a sanction that ends later.
+    LongerActive,
+    /// The server is up but cannot do this now.
+    Busy,
+    /// The server did not take the request: this page is older than it, or
+    /// has a defect.
+    Refused,
+    /// The server failed in the middle, or its answer makes no sense.
+    Broken,
+}
+
+/// The body of a refusal the server explains.
+#[derive(Deserialize)]
+struct RefusalBody {
+    reason: String,
+}
+
+impl ModError {
+    /// Every error, for the tests.
+    #[cfg(test)]
+    pub const ALL: [ModError; 17] = [
+        ModError::Offline,
+        ModError::SignedOut,
+        ModError::NoRole,
+        ModError::Banned,
+        ModError::OwnerOnly,
+        ModError::LengthNotAllowed,
+        ModError::OwnAccount,
+        ModError::TargetIsOwner,
+        ModError::TargetIsModerator,
+        ModError::NotFound,
+        ModError::AlreadyDecided,
+        ModError::Held,
+        ModError::AccountGone,
+        ModError::LongerActive,
+        ModError::Busy,
+        ModError::Refused,
+        ModError::Broken,
+    ];
+
+    /// The error in an answer whose status is not a success. The body counts
+    /// only when it has a `reason` this page knows; a refusal without one
+    /// (a proxy's, or the server's own 500) is told by its status.
+    fn from_answer(status: u16, body: &str) -> ModError {
+        let reason = serde_json::from_str::<RefusalBody>(body).map(|refusal| refusal.reason);
+        // Book ch. 6 (match): the reason as `&str`, or "" without one, so
+        // both go through the same arms.
+        match reason.as_deref().unwrap_or_default() {
+            "no_role" => ModError::NoRole,
+            "banned" => ModError::Banned,
+            "owner_only" => ModError::OwnerOnly,
+            "length_not_allowed" => ModError::LengthNotAllowed,
+            "own_account" => ModError::OwnAccount,
+            "target_is_owner" => ModError::TargetIsOwner,
+            "target_is_moderator" => ModError::TargetIsModerator,
+            "not_found" => ModError::NotFound,
+            "already_decided" => ModError::AlreadyDecided,
+            "held" => ModError::Held,
+            "account_gone" => ModError::AccountGone,
+            "longer_active" => ModError::LongerActive,
+            _ => match status {
+                401 => ModError::SignedOut,
+                429 | 503 => ModError::Busy,
+                400..=499 => ModError::Refused,
+                _ => ModError::Broken,
+            },
+        }
+    }
+
+    /// The Fluent key of the text about it. A decision that may have been
+    /// stored has other texts: see [`after`].
+    pub fn key(self) -> &'static str {
+        match self {
+            ModError::Offline => "mod-error-offline",
+            ModError::SignedOut => "mod-error-signed-out",
+            ModError::NoRole => "mod-error-no-role",
+            ModError::Banned => "mod-error-banned",
+            ModError::OwnerOnly => "mod-error-owner-only",
+            ModError::LengthNotAllowed => "mod-error-length",
+            ModError::OwnAccount => "mod-error-own-account",
+            ModError::TargetIsOwner => "mod-error-target-owner",
+            ModError::TargetIsModerator => "mod-error-target-moderator",
+            ModError::NotFound => "mod-error-not-found",
+            ModError::AlreadyDecided => "mod-already-decided",
+            ModError::Held => "mod-error-held",
+            ModError::AccountGone => "mod-account-gone",
+            ModError::LongerActive => "mod-error-longer-active",
+            ModError::Busy => "mod-error-busy",
+            ModError::Refused => "mod-error-refused",
+            ModError::Broken => "mod-error-broken",
+        }
+    }
+
+    /// Whether the same request may work a moment later, so that "Try again"
+    /// is worth offering.
+    pub fn may_pass(self) -> bool {
+        matches!(self, ModError::Offline | ModError::Busy | ModError::Broken)
+    }
+
+    /// Whether the account can no longer moderate: nothing of the panel may
+    /// stay on the screen.
+    fn ends_it(self) -> bool {
+        matches!(
+            self,
+            ModError::SignedOut | ModError::NoRole | ModError::Banned
+        )
+    }
+}
+
+impl From<ApiError> for ModError {
+    fn from(error: ApiError) -> ModError {
+        match error {
+            ApiError::Network => ModError::Offline,
+            ApiError::Status(status) => ModError::from_answer(status, ""),
+            ApiError::BadBody => ModError::Broken,
+        }
+    }
+}
+
+/// Reads the answer of a `GET` as a `T`, or why there is none.
+// Book ch. 10 (generics): one function reads a page of the queue and a
+// report; the caller's return type says which.
+pub fn read<T: DeserializeOwned>(status: u16, body: &str) -> Result<T, ModError> {
+    match status {
+        200 => serde_json::from_str(body).map_err(|_| ModError::Broken),
+        _ => Err(ModError::from_answer(status, body)),
+    }
+}
+
+/// Reads the answer of a decision: any success is one, without a body.
+pub fn read_done(status: u16, body: &str) -> Result<(), ModError> {
+    match status {
+        200..=299 => Ok(()),
+        _ => Err(ModError::from_answer(status, body)),
+    }
+}
+
+// ---- The queue ----
+
+/// The last report of a page: the next page starts after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cursor {
+    id: i64,
+    /// Whether it is a child-safety report. Those come first in the queue,
+    /// so the id alone does not say where the next page starts.
+    child: bool,
+}
+
+impl Cursor {
+    fn of(report: &ReportSummary) -> Cursor {
+        Cursor {
+            id: report.id,
+            child: is_urgent(report.category),
+        }
+    }
+}
+
+/// Whether the report has the "urgent" mark.
+pub fn is_urgent(category: Option<ReportCategory>) -> bool {
+    category == Some(ReportCategory::ChildSafety)
+}
+
+/// A page of the queue to ask the server for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    /// Which request this is. The answer comes back with it.
+    pub n: u32,
+    /// `None` for the first page.
+    pub after: Option<Cursor>,
+}
+
+impl Page {
+    pub fn url(self, base: &str) -> String {
+        match self.after {
+            None => format!("{base}/mod/reports?state=open"),
+            Some(Cursor { id, child }) => {
+                format!("{base}/mod/reports?state=open&after={id}&after_child={child}")
+            }
+        }
+    }
+}
+
+/// What the page on its way is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asking {
+    /// The page after the ones shown.
+    More,
+    /// The queue again, page by page, until there are `goal` reports: as
+    /// many as are shown. They wait in `fresh`, so the ones on the screen
+    /// only change at the end, all at once.
+    Refresh {
+        fresh: Vec<ReportSummary>,
+        goal: usize,
+    },
+}
+
+/// The open reports, in the server's order.
+///
+/// At most one request is on its way. Each has a number, and only the answer
+/// to the last one counts, so one that comes late changes nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Queue {
+    rows: Vec<ReportSummary>,
+    /// The last page was full, so there may be another.
+    more: bool,
+    /// The rows come from the server: with none, the queue is empty.
+    loaded: bool,
+    /// The last request failed.
+    failed: bool,
+    asked: u32,
+    waiting: Option<(u32, Asking)>,
+    /// Somebody pressed "Refresh", and waits for it.
+    wants_refresh: bool,
+    /// The same for "Show 30 more".
+    wants_more: bool,
+}
+
+/// What the queue's part of the panel shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Loading,
+    Failed,
+    Empty,
+    Rows,
+}
+
+impl Queue {
+    pub fn rows(&self) -> &[ReportSummary] {
+        &self.rows
+    }
+
+    pub fn shown(&self) -> Shown {
+        match (self.loaded, self.failed) {
+            (true, _) if self.rows.is_empty() => Shown::Empty,
+            (true, _) => Shown::Rows,
+            (false, true) => Shown::Failed,
+            (false, false) => Shown::Loading,
+        }
+    }
+
+    /// Whether what is shown may be old: the last request failed.
+    pub fn stale(&self) -> bool {
+        self.loaded && self.failed
+    }
+
+    /// Whether to offer "Show 30 more".
+    pub fn has_more(&self) -> bool {
+        self.more
+    }
+
+    /// Whether "Refresh" is still doing the last press. The refresh of each
+    /// minute does not count: nobody asked for it.
+    pub fn refreshing(&self) -> bool {
+        self.wants_refresh
+    }
+
+    pub fn loading_more(&self) -> bool {
+        self.wants_more
+    }
+
+    fn send(&mut self, asking: Asking, after: Option<Cursor>) -> Page {
+        self.asked = self.asked.wrapping_add(1);
+        self.waiting = Some((self.asked, asking));
+        Page {
+            n: self.asked,
+            after,
+        }
+    }
+
+    /// Asks for the queue again, whatever is on its way: an answer from
+    /// before a decision still has the report just decided.
+    fn restart(&mut self) -> Page {
+        // Nothing to look at yet: "failed" gives way to "loading".
+        self.failed &= self.loaded;
+        let goal = self.rows.len();
+        self.send(
+            Asking::Refresh {
+                fresh: Vec::new(),
+                goal,
+            },
+            None,
+        )
+    }
+
+    /// The minute is over: asks for the queue again, unless something is
+    /// already on its way.
+    fn poll(&mut self) -> Option<Page> {
+        self.waiting.is_none().then(|| self.restart())
+    }
+
+    /// "Refresh". With a request on its way, that one goes first.
+    fn refresh(&mut self) -> Option<Page> {
+        self.wants_refresh = true;
+        self.poll()
+    }
+
+    /// "Show 30 more". With a request on its way, that one goes first.
+    fn more(&mut self) -> Option<Page> {
+        self.wants_more = self.more;
+        if self.waiting.is_some() || !self.more {
+            return None;
+        }
+        let after = self.rows.last().map(Cursor::of);
+        Some(self.send(Asking::More, after))
+    }
+
+    /// Takes a decided report out at once. The refresh that follows brings
+    /// the true queue, if it works.
+    fn remove(&mut self, id: i64) {
+        self.rows.retain(|row| row.id != id);
+        // The last one is out. Whether the queue is empty is for the server
+        // to say.
+        self.loaded &= !self.rows.is_empty();
+    }
+
+    /// The answer to request `n`. Returns the next page to ask for, if the
+    /// refresh is not over or a button was pressed meanwhile.
+    fn came(&mut self, n: u32, answer: Result<Vec<ReportSummary>, ModError>) -> Option<Page> {
+        // Book ch. 6 (`Option`): `take_if` takes the value out only when it
+        // is the one asked about; the answer to an older request stops here.
+        let (_, asking) = self.waiting.take_if(|(waiting, _)| *waiting == n)?;
+        let Ok(page) = answer else {
+            self.failed = true;
+            // The press ends with the failure, or its button would never
+            // rest.
+            self.wants_refresh = false;
+            self.wants_more = false;
+            return None;
+        };
+        let full = page.len() >= REPORTS_PAGE;
+        match asking {
+            Asking::More => {
+                add(&mut self.rows, page);
+                self.wants_more = false;
+            }
+            Asking::Refresh { mut fresh, goal } => {
+                let last = page.last().map(Cursor::of);
+                // A page with nothing new would be asked for again for ever.
+                let grew = add(&mut fresh, page);
+                if full && grew && fresh.len() < goal {
+                    return Some(self.send(Asking::Refresh { fresh, goal }, last));
+                }
+                self.rows = fresh;
+                self.wants_refresh = false;
+            }
+        }
+        self.more = full;
+        self.loaded = true;
+        self.failed = false;
+        // At most one of the two presses is still waiting here.
+        if self.wants_refresh {
+            Some(self.restart())
+        } else if self.wants_more {
+            self.wants_more = false;
+            self.more()
+        } else {
+            None
+        }
+    }
+
+    /// Forgets the reports, but not the number of the last request: an
+    /// answer still on its way must not pass for a new one.
+    fn clear(&mut self) {
+        // Book ch. 5 (struct update syntax): this field, and the rest as in
+        // an empty queue.
+        *self = Queue {
+            asked: self.asked,
+            ..Queue::default()
+        };
+    }
+}
+
+/// Adds `page` to `rows`, without the reports that are already there: a
+/// decision between two requests moves the pages. Whether any was new.
+fn add(rows: &mut Vec<ReportSummary>, page: Vec<ReportSummary>) -> bool {
+    let before = rows.len();
+    for report in page {
+        if rows.iter().all(|row| row.id != report.id) {
+            rows.push(report);
+        }
+    }
+    rows.len() > before
+}
+
+// ---- The decision ----
+
+/// What to do about a report, as the form offers it.
+///
+/// "Reset the name" (`Decision::ResetName`) belongs here, and in
+/// [`Action::kind`] and [`Form::draft`], once the server takes it: until M9
+/// Task 15 it answers `not_available`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Dismiss,
+    Mute,
+    Ban,
+}
+
+impl Action {
+    pub const ALL: [Action; 3] = [Action::Dismiss, Action::Mute, Action::Ban];
+
+    /// The sanction it gives, if any.
+    fn kind(self) -> Option<SanctionKind> {
+        match self {
+            Action::Dismiss => None,
+            Action::Mute => Some(SanctionKind::ChatMute),
+            Action::Ban => Some(SanctionKind::Ban),
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        self.kind().map_or("mod-action-dismiss", kind_key)
+    }
+}
+
+pub fn kind_key(kind: SanctionKind) -> &'static str {
+    match kind {
+        SanctionKind::ChatMute => "mod-action-mute",
+        SanctionKind::Ban => "mod-action-ban",
+    }
+}
+
+pub fn length_key(length: SanctionLength) -> &'static str {
+    match length {
+        SanctionLength::Hour1 => "mod-length-1h",
+        SanctionLength::Hours24 => "mod-length-24h",
+        SanctionLength::Day1 => "mod-length-1d",
+        SanctionLength::Days7 => "mod-length-7d",
+        SanctionLength::Days30 => "mod-length-30d",
+        SanctionLength::Year1 => "mod-length-1y",
+    }
+}
+
+/// The decision being written. It stays while its report is open, also when
+/// sending it fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Form {
+    /// The role that decides, which says how long a sanction may be.
+    role: Role,
+    /// The reported account was deleted: there is nobody to sanction.
+    pub gone: bool,
+    action: Option<Action>,
+    length: Option<SanctionLength>,
+    pub rule: Option<ReportCategory>,
+    pub message: String,
+    /// What the confirmation shows, and exactly what is sent.
+    review: Option<Decision>,
+    sending: bool,
+    /// An earlier try may have been stored: its answer never came, or the
+    /// server failed.
+    unsure: bool,
+    /// Why the last try did not work.
+    pub error: Option<&'static str>,
+}
+
+impl Form {
+    fn new(role: Role, gone: bool) -> Form {
+        Form {
+            role,
+            gone,
+            action: None,
+            length: None,
+            rule: None,
+            message: String::new(),
+            review: None,
+            sending: false,
+            unsure: false,
+            error: None,
+        }
+    }
+
+    /// What can be done about this report.
+    pub fn actions(&self) -> &'static [Action] {
+        if self.gone {
+            &[Action::Dismiss]
+        } else {
+            &Action::ALL
+        }
+    }
+
+    pub fn action(&self) -> Option<Action> {
+        self.action
+    }
+
+    pub fn length(&self) -> Option<SanctionLength> {
+        self.length
+    }
+
+    /// Whether the action needs a length, a rule and a message.
+    pub fn is_sanction(&self) -> bool {
+        self.action.and_then(Action::kind).is_some()
+    }
+
+    /// The lengths of the chosen action, from the same function the server
+    /// checks with.
+    pub fn lengths(&self) -> &'static [SanctionLength] {
+        self.action
+            .and_then(Action::kind)
+            .map_or(&[], |kind| lengths(kind, self.role))
+    }
+
+    /// Picks the action. A length it does not offer is no longer chosen.
+    pub fn choose(&mut self, action: Action) {
+        self.action = Some(action);
+        let offered = self.lengths();
+        self.length = self.length.filter(|length| offered.contains(length));
+    }
+
+    /// Picks a length, if the action offers it.
+    pub fn choose_length(&mut self, length: SanctionLength) {
+        if self.lengths().contains(&length) {
+            self.length = Some(length);
+        }
+    }
+
+    /// Whether there is something to lose: more than the action, which one
+    /// press brings back.
+    fn is_written(&self) -> bool {
+        self.length.is_some() || self.rule.is_some() || !self.message.trim().is_empty()
+    }
+
+    /// The letters of the message, counted as the server counts them.
+    pub fn count(&self) -> usize {
+        self.message.chars().count()
+    }
+
+    /// The decision, or the Fluent key of what is still missing.
+    fn draft(&self) -> Result<Decision, &'static str> {
+        // Book ch. 9 (`?`): `ok_or` turns "nothing chosen" into the key, and
+        // `?` returns the first one missing, in the order of the form.
+        let action = self.action.ok_or("mod-needs-action")?;
+        let Some(kind) = action.kind() else {
+            return Ok(Decision::Dismiss);
+        };
+        let length = self.length.ok_or("mod-needs-length")?;
+        let rule = self.rule.ok_or("mod-needs-rule")?;
+        let message = ModMessage::parse(&self.message).map_err(|error| match error {
+            ModMessageError::Empty => "mod-needs-message",
+            ModMessageError::TooLong => "mod-message-too-long",
+        })?;
+        Ok(Decision::Sanction {
+            kind,
+            length,
+            rule,
+            message,
+        })
+    }
+
+    /// The Fluent key of what is missing before the decision can be
+    /// reviewed.
+    pub fn missing(&self) -> Option<&'static str> {
+        self.draft().err()
+    }
+}
+
+/// "120/300", under the message.
+pub fn counter(count: usize) -> String {
+    format!("{count}/{MAX_MOD_MESSAGE_CHARS}")
+}
+
+/// What comes after the server answered a decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum After {
+    /// Back to the queue, with this line, and the queue is asked for again.
+    Queue(&'static str),
+    /// The form again, as it was, with this error.
+    Form(&'static str),
+    /// The account can no longer moderate.
+    End(ModError),
+}
+
+/// Reads the answer of a decision. `unsure` is whether an earlier try may
+/// have been stored: "already decided" may then be that very decision, and
+/// the text does not say that it was someone else.
+fn after(answer: Result<(), ModError>, unsure: bool) -> After {
+    // Book ch. 6 (match): the errors with an arm of their own come first,
+    // and the last one takes all that only need their text.
+    match answer {
+        Ok(()) => After::Queue("mod-decided"),
+        Err(error) if error.ends_it() => After::End(error),
+        Err(ModError::AlreadyDecided) if unsure => After::Queue("mod-already-decided-maybe-you"),
+        Err(
+            error @ (ModError::AlreadyDecided
+            | ModError::Held
+            | ModError::NotFound
+            | ModError::TargetIsModerator),
+        ) => After::Queue(error.key()),
+        Err(ModError::Offline) => After::Form("mod-send-failed"),
+        Err(ModError::Broken) => After::Form("mod-send-unsure"),
+        Err(error) => After::Form(error.key()),
+    }
+}
+
+// ---- The whole panel ----
+
+/// What the panel shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Step {
+    #[default]
+    Closed,
+    Queue,
+    Report,
+    Decide,
+    Confirm,
+    /// Only why the account can no longer moderate.
+    Ended(ModError),
+}
+
+/// The report that was opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    Loading,
+    Failed(ModError),
+    // Book ch. 15 (`Box`): an enum is as big as its largest variant. The box
+    // keeps the report on the heap, so "loading" does not take its room.
+    Ready(Box<ReportDetail>),
+}
+
+/// A report to ask the server for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AskReport {
+    pub n: u32,
+    pub id: i64,
+}
+
+/// A decision to send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendDecision {
+    pub n: u32,
+    pub id: i64,
+    pub decision: Decision,
+}
+
+/// The panel.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Desk {
+    step: Step,
+    pub queue: Queue,
+    /// The report opened last. It stays after going back to the queue, so
+    /// the focus finds its row.
+    at: Option<i64>,
+    report: Option<Opened>,
+    form: Option<Form>,
+    /// How the last thing went, until the page shows it in a notice.
+    notice: Option<&'static str>,
+    /// The number of the last report asked for or decision sent, and whether
+    /// its answer is still to come.
+    asked: u32,
+    waiting: bool,
+}
+
+impl Desk {
+    pub fn step(&self) -> Step {
+        self.step
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.step != Step::Closed
+    }
+
+    /// The number of the report on the screen, or of the last one.
+    pub fn at(&self) -> Option<i64> {
+        self.at
+    }
+
+    pub fn report(&self) -> Option<&Opened> {
+        self.report.as_ref()
+    }
+
+    pub fn form(&self) -> Option<&Form> {
+        self.form.as_ref()
+    }
+
+    /// The Fluent key of what to tell the player now, once.
+    // Book ch. 6 (`Option::take`): the key goes to the caller and `None`
+    // stays, so no notice is shown twice.
+    pub fn take_notice(&mut self) -> Option<&'static str> {
+        self.notice.take()
+    }
+
+    /// A decision is on its way.
+    pub fn sending(&self) -> bool {
+        self.form.as_ref().is_some_and(|form| form.sending)
+    }
+
+    /// The decision to confirm.
+    pub fn review_of(&self) -> Option<&Decision> {
+        self.form.as_ref()?.review.as_ref()
+    }
+
+    fn next(&mut self) -> u32 {
+        self.asked = self.asked.wrapping_add(1);
+        self.waiting = true;
+        self.asked
+    }
+
+    /// Whether `n` is the answer the panel waits for; it then no longer
+    /// waits.
+    fn is_awaited(&mut self, n: u32) -> bool {
+        // Book ch. 4 (`std::mem::take`): reads the flag and leaves `false`.
+        n == self.asked && std::mem::take(&mut self.waiting)
+    }
+
+    /// Everything goes, but the numbers of the requests.
+    fn clear(&mut self) {
+        self.queue.clear();
+        self.at = None;
+        self.report = None;
+        self.form = None;
+        self.notice = None;
+        self.waiting = false;
+    }
+
+    /// Opens the panel on the queue.
+    pub fn open(&mut self) -> Page {
+        self.clear();
+        self.step = Step::Queue;
+        self.queue.restart()
+    }
+
+    /// Closes the panel, whatever it shows.
+    pub fn close(&mut self) {
+        self.clear();
+        self.step = Step::Closed;
+    }
+
+    fn end(&mut self, why: ModError) {
+        self.clear();
+        self.step = Step::Ended(why);
+    }
+
+    /// Whether the panel only says that the account can no longer moderate.
+    pub fn is_over(&self) -> bool {
+        matches!(self.step, Step::Ended(_))
+    }
+
+    /// "Cancel" and "Back": one step back. A decision on its way is waited
+    /// for. From the report to the queue, what was written about it goes.
+    pub fn back(&mut self) {
+        if self.sending() {
+            return;
+        }
+        match self.step {
+            Step::Closed | Step::Queue | Step::Ended(_) => self.close(),
+            Step::Report => self.show_queue(None),
+            Step::Decide => self.step = Step::Report,
+            Step::Confirm => self.step = Step::Decide,
+        }
+    }
+
+    /// Escape: one step back too, but it stays on a report with something
+    /// written. As with [`Desk::tap_outside`], a key pressed once too often
+    /// must not throw that away.
+    pub fn escape(&mut self) {
+        if self.step != Step::Report || !self.has_draft() {
+            self.back();
+        }
+    }
+
+    /// The close button. While a decision is written it is a step back, which
+    /// keeps it.
+    pub fn dismiss(&mut self) {
+        match self.step {
+            Step::Decide | Step::Confirm => self.back(),
+            _ => self.close(),
+        }
+    }
+
+    /// A tap beside the panel. It closes as the button does, but not over
+    /// something written: a stray tap must not throw that away.
+    pub fn tap_outside(&mut self) {
+        if !self.has_draft() {
+            self.dismiss();
+        }
+    }
+
+    /// A decision is written that only its form shows.
+    fn has_draft(&self) -> bool {
+        self.form.as_ref().is_some_and(Form::is_written)
+    }
+
+    fn show_queue(&mut self, notice: Option<&'static str>) {
+        self.step = Step::Queue;
+        self.report = None;
+        self.form = None;
+        self.notice = notice;
+        self.waiting = false;
+    }
+
+    /// "Refresh", or "Try again" where the queue should be.
+    pub fn refresh(&mut self) -> Option<Page> {
+        self.queue.refresh()
+    }
+
+    pub fn more(&mut self) -> Option<Page> {
+        self.queue.more()
+    }
+
+    /// The minute is over.
+    pub fn poll(&mut self, page_hidden: bool) -> Option<Page> {
+        let open = self.is_open() && !self.is_over();
+        if should_poll(open, page_hidden) {
+            self.queue.poll()
+        } else {
+            None
+        }
+    }
+
+    /// The answer to a request for a page.
+    pub fn page_came(
+        &mut self,
+        n: u32,
+        answer: Result<Vec<ReportSummary>, ModError>,
+    ) -> Option<Page> {
+        let current = self
+            .queue
+            .waiting
+            .as_ref()
+            .is_some_and(|(waiting, _)| *waiting == n);
+        match answer {
+            Err(why) if current && why.ends_it() => {
+                self.end(why);
+                None
+            }
+            answer => self.queue.came(n, answer),
+        }
+    }
+
+    /// Opens report `id`, or asks for it again.
+    pub fn open_report(&mut self, id: i64) -> AskReport {
+        self.step = Step::Report;
+        self.at = Some(id);
+        self.report = Some(Opened::Loading);
+        self.form = None;
+        AskReport { n: self.next(), id }
+    }
+
+    /// The answer to a request for a report. Returns the queue to ask for
+    /// again, when the report is no longer in it.
+    pub fn report_came(&mut self, n: u32, answer: Result<ReportDetail, ModError>) -> Option<Page> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        match answer {
+            Ok(report) => self.report = Some(Opened::Ready(Box::new(report))),
+            Err(why) if why.ends_it() => self.end(why),
+            Err(why) => {
+                self.report = Some(Opened::Failed(why));
+                if let (ModError::NotFound, Some(id)) = (why, self.at) {
+                    self.queue.remove(id);
+                    return Some(self.queue.restart());
+                }
+            }
+        }
+        None
+    }
+
+    /// "Decide": the form, with what was already written for this report.
+    pub fn decide(&mut self, role: Role) {
+        let Some(Opened::Ready(report)) = &self.report else {
+            return;
+        };
+        if closed_reason(report).is_some() {
+            return;
+        }
+        let gone = report.reported.is_none();
+        // Book ch. 6 (`Option`): `get_or_insert_with` keeps the form that is
+        // there and makes one only when there is none.
+        self.form.get_or_insert_with(|| Form::new(role, gone));
+        self.step = Step::Decide;
+    }
+
+    /// Changes the form with `edit`, unless it is being sent.
+    // Book ch. 13 (closures): the caller says what to change, and the desk
+    // whether it may change now.
+    pub fn edit(&mut self, edit: impl FnOnce(&mut Form)) {
+        if let Some(form) = self.form.as_mut().filter(|form| !form.sending) {
+            edit(form);
+        }
+    }
+
+    /// "Review decision": what is written becomes what is confirmed.
+    pub fn review(&mut self) {
+        let Some(form) = &mut self.form else {
+            return;
+        };
+        if let Ok(decision) = form.draft() {
+            form.review = Some(decision);
+            form.error = None;
+            self.step = Step::Confirm;
+        }
+    }
+
+    /// "Confirm": the decision to send, once. A second press finds it on its
+    /// way.
+    pub fn confirm(&mut self) -> Option<SendDecision> {
+        if self.step != Step::Confirm {
+            return None;
+        }
+        let id = self.at?;
+        let form = self.form.as_mut().filter(|form| !form.sending)?;
+        let decision = form.review.clone()?;
+        form.sending = true;
+        Some(SendDecision {
+            n: self.next(),
+            id,
+            decision,
+        })
+    }
+
+    /// The answer to a decision. Returns the queue to ask for again, when the
+    /// report is no longer in it.
+    pub fn decided(&mut self, n: u32, answer: Result<(), ModError>) -> Option<Page> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        let form = self.form.as_mut()?;
+        form.sending = false;
+        match after(answer, form.unsure) {
+            After::Queue(notice) => {
+                // One that waits for an owner is still open; the refresh
+                // brings it back.
+                if let Some(id) = self.at {
+                    self.queue.remove(id);
+                }
+                self.show_queue(Some(notice));
+                Some(self.queue.restart())
+            }
+            After::Form(error) => {
+                form.unsure |= matches!(answer, Err(ModError::Offline | ModError::Broken));
+                form.error = Some(error);
+                if answer == Err(ModError::AccountGone) {
+                    form.gone = true;
+                    form.action = None;
+                    // The report on the screen still has the name.
+                    if let Some(Opened::Ready(report)) = &mut self.report {
+                        report.reported = None;
+                    }
+                }
+                self.step = Step::Decide;
+                None
+            }
+            After::End(why) => {
+                self.end(why);
+                None
+            }
+        }
+    }
+}
+
+/// The Fluent key of why there is nothing to decide about `report`, or `None`
+/// for an open one.
+pub fn closed_reason(report: &ReportDetail) -> Option<&'static str> {
+    if report.held {
+        Some("mod-error-held")
+    } else if report.status != ReportStatus::Open {
+        Some("mod-report-closed")
+    } else {
+        None
+    }
+}
+
+// ---- The texts ----
+
+/// The reported player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Person {
+    Named(String),
+    /// An account that has not chosen a name.
+    Unnamed,
+    /// The account was deleted.
+    Gone,
+}
+
+impl Person {
+    pub fn of(report: &ReportDetail) -> Person {
+        match &report.reported {
+            None => Person::Gone,
+            Some(player) if player.name.trim().is_empty() => Person::Unnamed,
+            Some(player) => Person::Named(player.name.clone()),
+        }
+    }
+
+    pub fn text(&self, lang: Lang) -> String {
+        match self {
+            Person::Named(name) => name.clone(),
+            Person::Unnamed => t(lang, "account-no-name"),
+            Person::Gone => t(lang, "mod-deleted-account"),
+        }
+    }
+}
+
+/// The decision in one sentence, for the confirmation: "Ban Ana for 7 days."
+pub fn confirm_text(lang: Lang, decision: &Decision, person: &Person) -> String {
+    let name = person.text(lang);
+    match decision {
+        Decision::Dismiss if *person == Person::Gone => t(lang, "mod-confirm-dismiss-gone"),
+        Decision::Dismiss => t_text(lang, "mod-confirm-dismiss", &[("name", &name)]),
+        // The form never makes one: see `Action`.
+        Decision::ResetName { .. } => name,
+        Decision::Sanction { kind, length, .. } => {
+            let key = match kind {
+                SanctionKind::ChatMute => "mod-confirm-mute",
+                SanctionKind::Ban => "mod-confirm-ban",
+            };
+            let length = t(lang, length_key(*length));
+            t_text(lang, key, &[("name", &name), ("length", &length)])
+        }
+    }
+}
+
+/// The day and hour of `at`: "Dec 20 · 18:42".
+// Book ch. 13 (closures as arguments): `clock` is the browser's in the game
+// and a made-up one in the tests.
+pub fn when_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime) -> String {
+    // The minute it happened in: `date_line` rounds an end up.
+    date_line(lang, "mod-date-time", at / 60 * 60, now, clock)
+}
+
+/// The day of `at`: "Dec 20".
+pub fn day_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime) -> String {
+    date_line(lang, "sanction-date", at / 60 * 60, now, clock)
+}
+
+/// The days a sanction lasted: "Dec 20–Dec 27", or one day for a short one.
+pub fn period_text(
+    lang: Lang,
+    starts_at: u64,
+    ends_at: u64,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> String {
+    // Book ch. 4 (references): `&clock` lends the closure, so it can be
+    // called for the two days.
+    let first = day_text(lang, starts_at, now, &clock);
+    let last = day_text(lang, ends_at, now, &clock);
+    if first == last {
+        first
+    } else {
+        format!("{first}–{last}")
+    }
+}
+
+/// Where it happened: "Study room 2 · EN". `island_name` gives an island's
+/// name once the outline is here.
+pub fn place_text(
+    lang: Lang,
+    place: &ReportPlace,
+    island_name: impl Fn(&IslandRef) -> Option<String>,
+) -> String {
+    let ReportPlace::Room { name } = place else {
+        return t(lang, "mod-room-other");
+    };
+    let RoomName { key, n, place, .. } = name;
+    let number = i64::from(*n);
+    let island = || {
+        let name = place.as_ref().and_then(&island_name);
+        let island = match name {
+            Some(name) => island_place(lang, &name),
+            None => t(lang, "mod-room-island"),
+        };
+        format!("{island} {n}")
+    };
+    let room = match key {
+        RoomKind::Plaza => t_with(lang, "room-plaza", &[("n", number)]),
+        RoomKind::StudyRoom => t_with(lang, "room-study", &[("n", number)]),
+        RoomKind::Island => island(),
+        RoomKind::Arena => t_args(lang, "place-arena", &[("place", Arg::Text(&island()))]),
+    };
+    let spoken = match name.lang {
+        Lang::Pt => "chat-lang-pt",
+        Lang::En => "chat-lang-en",
+    };
+    format!("{room} · {}", t(lang, spoken))
+}
+
+/// "3 of their reports dismissed in 30 days".
+pub fn dismissed_text(lang: Lang, count: u32) -> String {
+    t_with(
+        lang,
+        "mod-reporter-dismissed",
+        &[
+            ("count", i64::from(count)),
+            ("days", i64::from(DISMISSED_REPORT_DAYS)),
+        ],
+    )
+}
+
+/// "Account created 12 days ago".
+pub fn age_text(lang: Lang, days: u32) -> String {
+    t_with(lang, "mod-account-age", &[("days", i64::from(days))])
+}
+
+#[cfg(test)]
+pub mod tests {
+    use lambdaria_shared::moderation::ReportedPlayer;
+
+    use super::*;
+    use crate::chat_wait::tests::clock_from;
+
+    const BOTH: [Lang; 2] = [Lang::Pt, Lang::En];
+
+    fn row(id: i64) -> ReportSummary {
+        ReportSummary {
+            id,
+            category: Some(ReportCategory::Spam),
+            reported_at: 0,
+            place: ReportPlace::Other,
+        }
+    }
+
+    fn rows(ids: std::ops::RangeInclusive<i64>) -> Vec<ReportSummary> {
+        ids.map(row).collect()
+    }
+
+    fn ids(queue: &Queue) -> Vec<i64> {
+        queue.rows().iter().map(|row| row.id).collect()
+    }
+
+    /// An open report about Ana.
+    pub fn report(id: i64) -> ReportDetail {
+        ReportDetail {
+            id,
+            category: Some(ReportCategory::Harassment),
+            reported_at: 0,
+            place: ReportPlace::Other,
+            details: None,
+            status: ReportStatus::Open,
+            held: false,
+            context: Vec::new(),
+            reported: Some(ReportedPlayer {
+                name: "Ana".to_string(),
+                account_days: 12,
+                sanctions: Vec::new(),
+            }),
+            held_name: None,
+            reporter_name: "Caio".to_string(),
+            reporter_dismissed: 0,
+        }
+    }
+
+    /// A panel with reports 1 to 3 in the queue.
+    fn with_queue() -> Desk {
+        let mut desk = Desk::default();
+        let page = desk.open();
+        assert_eq!(desk.page_came(page.n, Ok(rows(1..=3))), None);
+        desk
+    }
+
+    /// A panel about to confirm a ban of 7 days for report 2.
+    fn to_confirm() -> Desk {
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(report(2)));
+        desk.decide(Role::Moderator);
+        desk.edit(|form| {
+            form.choose(Action::Ban);
+            form.choose_length(SanctionLength::Days7);
+            form.rule = Some(ReportCategory::Harassment);
+            form.message = "Read the rules.".to_string();
+        });
+        desk.review();
+        assert_eq!(desk.step(), Step::Confirm);
+        desk
+    }
+
+    fn ban_7_days() -> Decision {
+        Decision::Sanction {
+            kind: SanctionKind::Ban,
+            length: SanctionLength::Days7,
+            rule: ReportCategory::Harassment,
+            message: ModMessage::parse("Read the rules.").unwrap(),
+        }
+    }
+
+    // ---- The queue ----
+
+    #[test]
+    fn the_queue_tells_loading_empty_and_failed_apart() {
+        let mut desk = Desk::default();
+        let page = desk.open();
+        assert_eq!(desk.queue.shown(), Shown::Loading);
+        desk.page_came(page.n, Err(ModError::Offline));
+        assert_eq!(desk.queue.shown(), Shown::Failed);
+        assert!(!desk.queue.stale(), "nothing shown that could be old");
+        // "Try again".
+        let page = desk.refresh().unwrap();
+        assert_eq!(desk.queue.shown(), Shown::Loading);
+        desk.page_came(page.n, Ok(Vec::new()));
+        assert_eq!(desk.queue.shown(), Shown::Empty);
+        // A refresh that fails keeps what is shown, and says it may be old.
+        let page = desk.poll(false).unwrap();
+        assert_eq!(desk.queue.shown(), Shown::Empty, "no flicker");
+        desk.page_came(page.n, Err(ModError::Broken));
+        assert_eq!(desk.queue.shown(), Shown::Empty);
+        assert!(desk.queue.stale());
+        let page = desk.poll(false).unwrap();
+        desk.page_came(page.n, Ok(rows(1..=1)));
+        assert_eq!(desk.queue.shown(), Shown::Rows);
+        assert!(!desk.queue.stale());
+    }
+
+    #[test]
+    fn more_is_offered_only_after_a_full_page() {
+        for (count, more) in [(0, false), (29, false), (30, true)] {
+            let mut desk = Desk::default();
+            let page = desk.open();
+            desk.page_came(page.n, Ok(rows(1..=count)));
+            assert_eq!(desk.queue.has_more(), more, "{count}");
+            assert_eq!(desk.more().is_some(), more, "{count}");
+        }
+    }
+
+    #[test]
+    fn the_next_page_starts_after_the_last_report() {
+        let mut desk = Desk::default();
+        let page = desk.open();
+        assert_eq!(page.url("http://h"), "http://h/mod/reports?state=open");
+        desk.page_came(page.n, Ok(rows(1..=30)));
+        let page = desk.more().unwrap();
+        let url = "http://h/mod/reports?state=open&after=30&after_child=false";
+        assert_eq!(page.url("http://h"), url);
+        desk.page_came(page.n, Ok(rows(31..=31)));
+        assert_eq!(desk.queue.rows().len(), 31);
+        assert!(!desk.queue.has_more());
+
+        let urgent = ReportSummary {
+            category: Some(ReportCategory::ChildSafety),
+            ..row(9)
+        };
+        let page = Page {
+            n: 1,
+            after: Some(Cursor::of(&urgent)),
+        };
+        assert!(page.url("").ends_with("after=9&after_child=true"));
+    }
+
+    /// Two pages are shown: a refresh asks for both, changes the rows only
+    /// at the end, and has no report twice.
+    #[test]
+    fn refresh_keeps_the_pages_that_were_loaded() {
+        let mut desk = Desk::default();
+        let page = desk.open();
+        desk.page_came(page.n, Ok(rows(1..=30)));
+        let page = desk.more().unwrap();
+        desk.page_came(page.n, Ok(rows(31..=60)));
+
+        // Reports 1 and 2 were decided elsewhere.
+        let page = desk.refresh().unwrap();
+        assert_eq!(page.after, None);
+        let second = desk.page_came(page.n, Ok(rows(3..=32))).unwrap();
+        assert_eq!(second.after, Some(Cursor::of(&row(32))));
+        assert_eq!(desk.queue.rows().len(), 60, "not in the middle");
+        // Report 32 again: it counts once, so one is missing for the 60 and
+        // a third page brings it.
+        let third = desk.page_came(second.n, Ok(rows(32..=61))).unwrap();
+        assert_eq!(third.after, Some(Cursor::of(&row(61))));
+        assert_eq!(desk.page_came(third.n, Ok(rows(62..=91))), None);
+        assert_eq!(ids(&desk.queue), Vec::from_iter(3..=91));
+        assert!(desk.queue.has_more());
+        assert!(!desk.queue.refreshing());
+
+        // The second page fails: the rows stay.
+        let page = desk.refresh().unwrap();
+        let second = desk.page_came(page.n, Ok(rows(3..=32))).unwrap();
+        desk.page_came(second.n, Err(ModError::Offline));
+        assert_eq!(ids(&desk.queue), Vec::from_iter(3..=91));
+        assert!(desk.queue.stale() && !desk.queue.refreshing());
+    }
+
+    /// A server that sends the same full page for ever is asked twice.
+    #[test]
+    fn refresh_stops_when_a_page_has_nothing_new() {
+        let mut desk = Desk::default();
+        let page = desk.open();
+        desk.page_came(page.n, Ok(rows(1..=30)));
+        let page = desk.more().unwrap();
+        desk.page_came(page.n, Ok(rows(31..=60)));
+        let first = desk.refresh().unwrap();
+        let second = desk.page_came(first.n, Ok(rows(1..=30))).unwrap();
+        assert_eq!(desk.page_came(second.n, Ok(rows(1..=30))), None);
+    }
+
+    #[test]
+    fn a_late_answer_is_ignored() {
+        let mut desk = to_confirm();
+        let old = desk.poll(false).unwrap();
+        let sent = desk.confirm().unwrap();
+        let new = desk.decided(sent.n, Ok(())).unwrap();
+        // The older request still has the report just decided.
+        assert_eq!(desk.page_came(old.n, Ok(rows(1..=3))), None);
+        assert_eq!(ids(&desk.queue), [1, 3]);
+        assert_eq!(desk.page_came(new.n, Ok(vec![row(3)])), None);
+        assert_eq!(ids(&desk.queue), [3]);
+
+        // The same with the panel closed and opened, for a page...
+        let old = desk.poll(false).unwrap();
+        desk.close();
+        let new = desk.open();
+        assert_ne!(old.n, new.n);
+        desk.page_came(old.n, Err(ModError::NoRole));
+        assert_eq!(desk.step(), Step::Queue);
+        assert_eq!(desk.queue.shown(), Shown::Loading);
+        // ...and for a report.
+        let first = desk.open_report(1);
+        desk.back();
+        let second = desk.open_report(2);
+        desk.report_came(first.n, Ok(report(1)));
+        assert_eq!(desk.report(), Some(&Opened::Loading));
+        desk.report_came(second.n, Ok(report(2)));
+        assert_eq!(desk.report(), Some(&Opened::Ready(Box::new(report(2)))));
+        desk.report_came(second.n, Err(ModError::Offline));
+        assert_eq!(
+            desk.report(),
+            Some(&Opened::Ready(Box::new(report(2)))),
+            "once"
+        );
+    }
+
+    #[test]
+    fn requests_never_overlap() {
+        let mut desk = Desk::default();
+        let page = desk.open();
+        assert_eq!(desk.poll(false), None);
+        desk.page_came(page.n, Ok(rows(1..=30)));
+        // A press while the refresh of the minute is out waits for its turn.
+        let polled = desk.poll(false).unwrap();
+        assert!(!desk.queue.refreshing(), "nobody pressed it");
+        assert_eq!(desk.more(), None);
+        assert!(desk.queue.loading_more());
+        let more = desk.page_came(polled.n, Ok(rows(1..=30))).unwrap();
+        assert_eq!(more.after, Some(Cursor::of(&row(30))));
+        assert_eq!(desk.refresh(), None);
+        assert!(desk.queue.refreshing());
+        let refresh = desk.page_came(more.n, Ok(rows(31..=31))).unwrap();
+        assert_eq!(refresh.after, None);
+        assert!(!desk.queue.loading_more());
+    }
+
+    #[test]
+    fn polls_only_while_open_and_visible() {
+        for (open, hidden, asks) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+            (false, true, false),
+        ] {
+            assert_eq!(should_poll(open, hidden), asks, "{open} {hidden}");
+        }
+        let mut desk = with_queue();
+        assert_eq!(desk.poll(true), None);
+        assert!(desk.poll(false).is_some());
+        desk.close();
+        assert_eq!(desk.poll(false), None);
+        // Nor for an account that lost its role.
+        let page = desk.open();
+        desk.page_came(page.n, Err(ModError::NoRole));
+        assert_eq!(desk.poll(false), None);
+    }
+
+    #[test]
+    fn only_an_account_with_a_role_has_the_entry() {
+        assert!(may_open(Some(Role::Moderator), false, false));
+        assert!(may_open(Some(Role::Owner), false, false));
+        assert!(!may_open(None, false, false));
+        assert!(!may_open(Some(Role::Owner), true, false), "as a guest");
+        assert!(!may_open(Some(Role::Owner), false, true), "banned");
+    }
+
+    // ---- The decision ----
+
+    #[test]
+    fn form_offers_only_allowed_lengths() {
+        for role in [Role::Moderator, Role::Owner] {
+            let mut form = Form::new(role, false);
+            assert!(form.lengths().is_empty());
+            form.choose(Action::Dismiss);
+            assert!(form.lengths().is_empty());
+            for (action, kind) in [
+                (Action::Mute, SanctionKind::ChatMute),
+                (Action::Ban, SanctionKind::Ban),
+            ] {
+                form.choose(action);
+                assert_eq!(form.lengths(), lengths(kind, role), "{role:?} {action:?}");
+            }
+            // The form is on a ban now: a year only for an owner, an hour
+            // for nobody.
+            form.choose_length(SanctionLength::Hour1);
+            assert_eq!(form.length(), None);
+            form.choose_length(SanctionLength::Year1);
+            assert_eq!(form.length().is_some(), role == Role::Owner);
+        }
+    }
+
+    #[test]
+    fn another_action_drops_a_length_it_does_not_offer() {
+        let mut form = Form::new(Role::Moderator, false);
+        form.choose(Action::Ban);
+        form.choose_length(SanctionLength::Days7);
+        form.choose(Action::Mute);
+        assert_eq!(form.length(), Some(SanctionLength::Days7), "both have it");
+        form.choose(Action::Ban);
+        form.choose_length(SanctionLength::Days30);
+        form.choose(Action::Mute);
+        assert_eq!(form.length(), None);
+    }
+
+    #[test]
+    fn a_sanction_needs_everything_and_a_dismissal_nothing() {
+        let mut form = Form::new(Role::Moderator, false);
+        assert_eq!(form.missing(), Some("mod-needs-action"));
+        form.choose(Action::Mute);
+        assert_eq!(form.missing(), Some("mod-needs-length"));
+        form.choose_length(SanctionLength::Hour1);
+        assert_eq!(form.missing(), Some("mod-needs-rule"));
+        form.rule = Some(ReportCategory::Spam);
+        for blank in ["", " ", "\n"] {
+            form.message = blank.to_string();
+            assert_eq!(form.missing(), Some("mod-needs-message"), "{blank:?}");
+        }
+        // Letters, not bytes nor UTF-16 units: an emoji is one.
+        form.message = "🦀".repeat(MAX_MOD_MESSAGE_CHARS);
+        assert_eq!(form.missing(), None);
+        assert_eq!(counter(form.count()), "300/300");
+        form.message.push('a');
+        assert_eq!(form.missing(), Some("mod-message-too-long"));
+        assert_eq!(counter(form.count()), "301/300");
+        form.choose(Action::Dismiss);
+        assert_eq!(form.draft(), Ok(Decision::Dismiss));
+    }
+
+    #[test]
+    fn a_deleted_account_can_only_be_dismissed() {
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        let gone = ReportDetail {
+            reported: None,
+            ..report(2)
+        };
+        desk.report_came(ask.n, Ok(gone));
+        desk.decide(Role::Owner);
+        assert_eq!(desk.form().unwrap().actions(), [Action::Dismiss]);
+
+        // Deleted while the decision was written.
+        let mut desk = to_confirm();
+        let sent = desk.confirm().unwrap();
+        assert_eq!(desk.decided(sent.n, Err(ModError::AccountGone)), None);
+        let form = desk.form().unwrap();
+        assert_eq!(form.actions(), [Action::Dismiss]);
+        assert_eq!(form.error, Some("mod-account-gone"));
+        assert_eq!(form.missing(), Some("mod-needs-action"));
+
+        // The name is gone from the report and from the confirmation.
+        desk.edit(|form| form.choose(Action::Dismiss));
+        desk.review();
+        let Some(Opened::Ready(report)) = desk.report() else {
+            panic!("the report stays open");
+        };
+        let person = Person::of(report);
+        assert_eq!(person, Person::Gone);
+        let decision = desk.review_of().unwrap();
+        for (lang, text) in [
+            (Lang::Pt, "Arquivar a denúncia sobre uma conta excluída."),
+            (Lang::En, "Dismiss the report about a deleted account."),
+        ] {
+            assert_eq!(confirm_text(lang, decision, &person), text);
+        }
+    }
+
+    /// The report went away meanwhile: its row does not stay behind.
+    #[test]
+    fn a_report_that_is_gone_leaves_the_queue() {
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        let page = desk.report_came(ask.n, Err(ModError::NotFound));
+        assert!(page.is_some_and(|page| page.after.is_none()));
+        // The window says why, until the player goes back.
+        assert_eq!(desk.step(), Step::Report);
+        assert_eq!(desk.report(), Some(&Opened::Failed(ModError::NotFound)));
+        desk.back();
+        assert_eq!(ids(&desk.queue), [1, 3]);
+
+        // Any other failure says nothing about the queue.
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        assert_eq!(desk.report_came(ask.n, Err(ModError::Offline)), None);
+        assert_eq!(ids(&desk.queue), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_closed_or_held_report_cannot_be_decided() {
+        let held = ReportDetail {
+            held: true,
+            ..report(2)
+        };
+        let closed = ReportDetail {
+            status: ReportStatus::Acted,
+            ..report(2)
+        };
+        assert_eq!(closed_reason(&report(2)), None);
+        for (report, why) in [(held, "mod-error-held"), (closed, "mod-report-closed")] {
+            assert_eq!(closed_reason(&report), Some(why));
+            let mut desk = with_queue();
+            let ask = desk.open_report(2);
+            desk.report_came(ask.n, Ok(report));
+            desk.decide(Role::Owner);
+            assert_eq!(desk.step(), Step::Report);
+        }
+    }
+
+    #[test]
+    fn confirm_text_matches_the_decision() {
+        let ana = Person::Named("Ana".to_string());
+        let sanction = |kind, length| Decision::Sanction {
+            kind,
+            length,
+            rule: ReportCategory::Spam,
+            message: ModMessage::parse("x").unwrap(),
+        };
+        let ban = sanction(SanctionKind::Ban, SanctionLength::Days7);
+        let mute = sanction(SanctionKind::ChatMute, SanctionLength::Hour1);
+        for (decision, person, pt, en) in [
+            (&ban, &ana, "Banir Ana por 7 dias.", "Ban Ana for 7 days."),
+            (
+                &mute,
+                &ana,
+                "Pausar a conversa de Ana por 1 hora.",
+                "Pause Ana’s chat for 1 hour.",
+            ),
+            (
+                &Decision::Dismiss,
+                &ana,
+                "Arquivar a denúncia sobre Ana.",
+                "Dismiss the report about Ana.",
+            ),
+            (
+                &Decision::Dismiss,
+                &Person::Gone,
+                "Arquivar a denúncia sobre uma conta excluída.",
+                "Dismiss the report about a deleted account.",
+            ),
+        ] {
+            assert_eq!(confirm_text(Lang::Pt, decision, person), pt);
+            assert_eq!(confirm_text(Lang::En, decision, person), en);
+        }
+        // Each length the form may offer is in the sentence.
+        for kind in [SanctionKind::ChatMute, SanctionKind::Ban] {
+            for &length in lengths(kind, Role::Owner) {
+                for lang in BOTH {
+                    let text = confirm_text(lang, &sanction(kind, length), &ana);
+                    assert!(text.contains(&t(lang, length_key(length))), "{text}");
+                }
+            }
+        }
+    }
+
+    /// What goes out is what the confirmation showed, and only once.
+    #[test]
+    fn what_was_confirmed_is_sent_once() {
+        let mut desk = to_confirm();
+        assert_eq!(desk.review_of(), Some(&ban_7_days()));
+        let sent = desk.confirm().unwrap();
+        assert_eq!((sent.id, &sent.decision), (2, &ban_7_days()));
+        assert_eq!(desk.confirm(), None, "a second press");
+        // Nothing moves under a decision on its way.
+        desk.back();
+        desk.edit(|form| form.choose(Action::Dismiss));
+        assert_eq!(desk.step(), Step::Confirm);
+        assert_eq!(desk.form().unwrap().action(), Some(Action::Ban));
+    }
+
+    #[test]
+    fn a_decision_goes_back_to_the_queue_without_its_report() {
+        let mut desk = to_confirm();
+        let sent = desk.confirm().unwrap();
+        let page = desk.decided(sent.n, Ok(()));
+        assert!(page.is_some_and(|page| page.after.is_none()));
+        assert_eq!(desk.step(), Step::Queue);
+        assert_eq!(desk.take_notice(), Some("mod-decided"));
+        assert_eq!(ids(&desk.queue), [1, 3]);
+    }
+
+    /// The last report is out: "nothing in the queue" is for the server to
+    /// say.
+    #[test]
+    fn the_queue_is_not_called_empty_before_the_server_says_so() {
+        let mut queue = Queue::default();
+        let page = queue.restart();
+        queue.came(page.n, Ok(rows(1..=1)));
+        queue.remove(1);
+        let page = queue.restart();
+        assert_eq!(queue.shown(), Shown::Loading);
+        queue.came(page.n, Ok(Vec::new()));
+        assert_eq!(queue.shown(), Shown::Empty);
+    }
+
+    #[test]
+    fn conflict_refreshes_the_queue() {
+        for (error, notice) in [
+            (ModError::AlreadyDecided, "mod-already-decided"),
+            (ModError::Held, "mod-error-held"),
+            (ModError::NotFound, "mod-error-not-found"),
+            (ModError::TargetIsModerator, "mod-error-target-moderator"),
+        ] {
+            let mut desk = to_confirm();
+            let sent = desk.confirm().unwrap();
+            let page = desk.decided(sent.n, Err(error));
+            assert!(page.is_some_and(|page| page.after.is_none()), "{error:?}");
+            assert_eq!(desk.step(), Step::Queue);
+            assert_eq!(desk.take_notice(), Some(notice));
+        }
+    }
+
+    /// The first try got through but its answer was lost: "someone else
+    /// already decided" would be false.
+    #[test]
+    fn a_retry_that_finds_it_decided_does_not_blame_someone_else() {
+        for lost in [ModError::Offline, ModError::Broken] {
+            let mut desk = to_confirm();
+            let sent = desk.confirm().unwrap();
+            assert_eq!(desk.decided(sent.n, Err(lost)), None);
+            desk.review();
+            let sent = desk.confirm().unwrap();
+            assert!(
+                desk.decided(sent.n, Err(ModError::AlreadyDecided))
+                    .is_some()
+            );
+            assert_eq!(desk.take_notice(), Some("mod-already-decided-maybe-you"));
+        }
+    }
+
+    #[test]
+    fn the_draft_stays_when_the_decision_is_not_taken() {
+        for (error, key) in [
+            (ModError::Offline, "mod-send-failed"),
+            (ModError::Broken, "mod-send-unsure"),
+            (ModError::Busy, "mod-error-busy"),
+            (ModError::LongerActive, "mod-error-longer-active"),
+            (ModError::LengthNotAllowed, "mod-error-length"),
+        ] {
+            let mut desk = to_confirm();
+            let sent = desk.confirm().unwrap();
+            assert_eq!(desk.decided(sent.n, Err(error)), None);
+            assert_eq!(desk.step(), Step::Decide);
+            let form = desk.form().unwrap();
+            assert_eq!(form.error, Some(key));
+            assert_eq!(form.draft(), Ok(ban_7_days()));
+            // The next try is a new one, without the old error.
+            desk.review();
+            assert_eq!(desk.form().unwrap().error, None);
+            assert!(desk.confirm().is_some());
+        }
+    }
+
+    #[test]
+    fn a_step_back_or_a_stray_tap_keeps_the_draft() {
+        let mut desk = to_confirm();
+        desk.dismiss();
+        assert_eq!(desk.step(), Step::Decide);
+        desk.dismiss();
+        assert_eq!(desk.step(), Step::Report);
+        desk.decide(Role::Moderator);
+        assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+        desk.back();
+        desk.back();
+        assert_eq!((desk.step(), desk.at()), (Step::Queue, Some(2)));
+        desk.back();
+        assert_eq!(
+            desk,
+            Desk {
+                asked: desk.asked,
+                queue: desk.queue.clone(),
+                ..Desk::default()
+            }
+        );
+        assert!(desk.queue.rows().is_empty());
+    }
+
+    #[test]
+    fn a_tap_outside_does_nothing_over_a_written_decision() {
+        let mut desk = to_confirm();
+        for step in [Step::Confirm, Step::Decide, Step::Report] {
+            assert_eq!(desk.step(), step);
+            desk.tap_outside();
+            assert_eq!(desk.step(), step);
+            assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+            desk.back();
+        }
+        // The queue has nothing to lose, and neither has a report only read.
+        desk.tap_outside();
+        assert_eq!(desk.step(), Step::Closed);
+        let mut desk = with_queue();
+        desk.open_report(2);
+        desk.tap_outside();
+        assert_eq!(desk.step(), Step::Closed);
+        // The button still closes over a written decision.
+        let mut desk = to_confirm();
+        desk.back();
+        desk.back();
+        desk.dismiss();
+        assert_eq!(desk.step(), Step::Closed);
+    }
+
+    #[test]
+    fn escape_never_throws_a_written_decision_away() {
+        let mut desk = to_confirm();
+        // One step back at a time, and then it stays on the report.
+        for step in [Step::Decide, Step::Report, Step::Report] {
+            desk.escape();
+            assert_eq!(desk.step(), step);
+            assert_eq!(desk.form().unwrap().draft(), Ok(ban_7_days()));
+        }
+        // The button that says "Back to the queue" does what it says.
+        desk.back();
+        assert_eq!(desk.step(), Step::Queue);
+        assert!(desk.form().is_none());
+        // With nothing written, Escape leaves the report and then the panel.
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(report(2)));
+        desk.decide(Role::Moderator);
+        desk.edit(|form| form.choose(Action::Dismiss));
+        for step in [Step::Report, Step::Queue, Step::Closed] {
+            desk.escape();
+            assert_eq!(desk.step(), step);
+        }
+    }
+
+    /// Without the role, or the session, nothing of a report stays.
+    #[test]
+    fn a_lost_role_empties_the_panel() {
+        for why in [ModError::NoRole, ModError::SignedOut, ModError::Banned] {
+            let mut deciding = to_confirm();
+            let sent = deciding.confirm().unwrap();
+            assert_eq!(deciding.decided(sent.n, Err(why)), None);
+            let mut opening = with_queue();
+            let ask = opening.open_report(1);
+            opening.report_came(ask.n, Err(why));
+            let mut polling = with_queue();
+            let page = polling.poll(false).unwrap();
+            polling.page_came(page.n, Err(why));
+            for desk in [deciding, opening, polling] {
+                assert_eq!(desk.step(), Step::Ended(why));
+                assert!(desk.queue.rows().is_empty());
+                assert!(desk.report().is_none() && desk.form().is_none());
+            }
+        }
+    }
+
+    // ---- The answers ----
+
+    #[test]
+    fn answers_become_errors_by_reason_and_then_by_status() {
+        let refused = |status, reason: &str| {
+            read_done(status, &format!(r#"{{"reason":"{reason}"}}"#)).unwrap_err()
+        };
+        for (status, reason, error) in [
+            (403, "no_role", ModError::NoRole),
+            (403, "banned", ModError::Banned),
+            (403, "owner_only", ModError::OwnerOnly),
+            (403, "length_not_allowed", ModError::LengthNotAllowed),
+            (403, "own_account", ModError::OwnAccount),
+            (403, "target_is_owner", ModError::TargetIsOwner),
+            (403, "target_is_moderator", ModError::TargetIsModerator),
+            (404, "not_found", ModError::NotFound),
+            (409, "already_decided", ModError::AlreadyDecided),
+            (409, "held", ModError::Held),
+            (409, "account_gone", ModError::AccountGone),
+            (409, "longer_active", ModError::LongerActive),
+            // No text of their own, and never "already decided".
+            (400, "bad_request", ModError::Refused),
+            (400, "not_available", ModError::Refused),
+            (409, "something_new", ModError::Refused),
+            (500, "cannot_open", ModError::Broken),
+            (503, "no_hold_key", ModError::Busy),
+        ] {
+            assert_eq!(refused(status, reason), error, "{status} {reason}");
+        }
+        for (status, error) in [
+            (401, ModError::SignedOut),
+            (403, ModError::Refused),
+            (429, ModError::Busy),
+            (500, ModError::Broken),
+            (502, ModError::Broken),
+            (503, ModError::Busy),
+        ] {
+            assert_eq!(read_done(status, "<html>"), Err(error), "{status}");
+        }
+        assert_eq!(read_done(204, ""), Ok(()));
+        assert_eq!(read::<Vec<ReportSummary>>(200, "[]"), Ok(Vec::new()));
+        assert_eq!(
+            read::<Vec<ReportSummary>>(200, "<html>"),
+            Err(ModError::Broken)
+        );
+        assert_eq!(ModError::from(ApiError::Network), ModError::Offline);
+    }
+
+    /// Each refusal has its own words, and only a lost connection says there
+    /// is none.
+    #[test]
+    fn every_refusal_has_its_text() {
+        for lang in BOTH {
+            let mut seen = Vec::new();
+            for error in ModError::ALL {
+                let text = t(lang, error.key());
+                assert_ne!(text, error.key(), "missing for {lang:?}");
+                assert!(!seen.contains(&text), "{error:?} says the same: {text}");
+                let lower = text.to_lowercase();
+                let offline = lower.contains("no connection") || lower.contains("sem conexão");
+                assert_eq!(offline, error == ModError::Offline, "{error:?}: {text}");
+                seen.push(text);
+            }
+        }
+    }
+
+    // ---- The texts ----
+
+    #[test]
+    fn counts_of_none_one_and_more() {
+        for (count, pt, en) in [
+            (
+                0,
+                "Nenhuma denúncia dessa pessoa arquivada em 30 dias",
+                "None of their reports dismissed in 30 days",
+            ),
+            (
+                1,
+                "1 denúncia dessa pessoa arquivada em 30 dias",
+                "1 of their reports dismissed in 30 days",
+            ),
+            (
+                2,
+                "2 denúncias dessa pessoa arquivadas em 30 dias",
+                "2 of their reports dismissed in 30 days",
+            ),
+        ] {
+            assert_eq!(dismissed_text(Lang::Pt, count), pt);
+            assert_eq!(dismissed_text(Lang::En, count), en);
+        }
+        for (days, pt, en) in [
+            (0, "Conta criada hoje", "Account created today"),
+            (1, "Conta criada há 1 dia", "Account created 1 day ago"),
+            (12, "Conta criada há 12 dias", "Account created 12 days ago"),
+        ] {
+            assert_eq!(age_text(Lang::Pt, days), pt);
+            assert_eq!(age_text(Lang::En, days), en);
+        }
+    }
+
+    #[test]
+    fn a_report_is_dated_in_the_minute_it_was_made() {
+        let clock = |at| clock_from((2026, 12, 20))(at);
+        let at = 18 * 3600 + 42 * 60 + 59;
+        assert_eq!(when_text(Lang::En, at, at, clock), "Dec 20 · 18:42");
+        assert_eq!(when_text(Lang::Pt, at, at, clock), "20/12 · 18:42");
+        assert_eq!(day_text(Lang::En, at, at, clock), "Dec 20");
+        assert_eq!(day_text(Lang::Pt, at, at, clock), "20/12");
+    }
+
+    #[test]
+    fn a_past_sanction_says_its_days() {
+        let clock = || clock_from((2026, 12, 20));
+        let week = period_text(Lang::En, 0, 7 * 86_400, 0, clock());
+        assert_eq!(week, "Dec 20–Dec 27");
+        assert_eq!(
+            period_text(Lang::Pt, 0, 7 * 86_400, 0, clock()),
+            "20/12–27/12"
+        );
+        assert_eq!(period_text(Lang::En, 0, 3_600, 0, clock()), "Dec 20");
+    }
+
+    /// "Try again" is offered only where it may help.
+    #[test]
+    fn only_a_passing_error_can_be_tried_again() {
+        let passing = ModError::ALL.into_iter().filter(|error| error.may_pass());
+        assert_eq!(
+            Vec::from_iter(passing),
+            [ModError::Offline, ModError::Busy, ModError::Broken]
+        );
+    }
+
+    #[test]
+    fn every_place_has_its_text() {
+        let named = |_: &IslandRef| Some("JVM".to_string());
+        let place = ReportPlace::from_key;
+        for (key, pt, en) in [
+            ("plaza:pt:2", "Praça 2 · PT", "Plaza 2 · PT"),
+            (
+                "study:en:12",
+                "Sala de estudo 12 · EN",
+                "Study room 12 · EN",
+            ),
+            (
+                "island:java/jvm:pt:1",
+                "Ilha JVM 1 · PT",
+                "JVM Island 1 · PT",
+            ),
+            (
+                "arena:java/jvm:pt:1",
+                "Arena · Ilha JVM 1 · PT",
+                "Arena · JVM Island 1 · PT",
+            ),
+            ("?", "outro lugar", "somewhere else"),
+        ] {
+            assert_eq!(place_text(Lang::Pt, &place(key), named), pt);
+            assert_eq!(place_text(Lang::En, &place(key), named), en);
+        }
+        // The outline is not here: an island, without saying which.
+        let island = place("island:java/jvm:pt:1");
+        assert_eq!(place_text(Lang::En, &island, |_| None), "Island 1 · PT");
+    }
+
+    #[test]
+    fn a_person_without_a_name_or_an_account_has_words() {
+        let mut shown = report(1);
+        assert_eq!(Person::of(&shown).text(Lang::En), "Ana");
+        shown.reported.as_mut().unwrap().name = String::new();
+        assert_eq!(Person::of(&shown).text(Lang::En), "Unnamed account");
+        shown.reported = None;
+        assert_eq!(Person::of(&shown).text(Lang::En), "deleted account");
+        assert_eq!(Person::of(&shown).text(Lang::Pt), "conta excluída");
+    }
+}

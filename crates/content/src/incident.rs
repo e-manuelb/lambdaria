@@ -172,9 +172,17 @@ pub(crate) fn parse_text(source: &str) -> Option<IncidentText> {
     // Book ch. 6 (`?` on `Option`): each step that finds nothing ends the
     // function with `None`.
     let (first, rest) = source.split_once('\n')?;
-    let title = first.strip_prefix("# ")?.trim();
+    // The CR of a CRLF file ends the line: it is not part of the title.
+    let first = first.strip_suffix('\r').unwrap_or(first);
+    // Line breaks stay in the title, at its ends too, for the check to
+    // refuse them; `trim` would drop them without a word.
+    // Book ch. 13 (closures): the closure says which characters to cut.
+    let title = first
+        .strip_prefix("# ")?
+        .trim_matches(|c: char| c.is_whitespace() && !is_line_break(c));
     let story = rest.trim();
-    (!title.is_empty() && !story.is_empty()).then(|| IncidentText {
+    // A title of nothing but line breaks is still no title.
+    (!title.trim().is_empty() && !story.is_empty()).then(|| IncidentText {
         title: title.to_string(),
         story: story.to_string(),
     })
@@ -283,13 +291,18 @@ fn summary_problems(lang: Lang, text: &str) -> Vec<ErrorKind> {
 
 /// Whether `text` would show on more than one line.
 fn has_line_break(text: &str) -> bool {
+    text.contains(is_line_break)
+}
+
+fn is_line_break(c: char) -> bool {
     // Unicode has more line breaks than `\n` and `\r`: vertical tab, form
     // feed, next line, line separator and paragraph separator.
     // Book ch. 8 (strings): a `char` is any Unicode scalar value, written
     // `\u{...}` by its number.
-    text.contains([
-        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-    ])
+    matches!(
+        c,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
 }
 
 /// The size of the link the game would open for this incident, in the
