@@ -304,11 +304,17 @@ dialogue to its end.
   the tile in front of a master and press Enter. A click on empty ground
   while walking to a master cancels the dialogue.
   - PARTIAL: a click on empty ground cancels the dialogue; Enter opens it. NOT RUN: the blue "?" (not seen after SQL-marked masters).
-- [ ] **A3.8 The minimap.** On the plaza, each island and each arena, a
-  4:3 panel shows your dot, the other players' dots, the masters (gold dot,
-  green when done), the doors and the boat, and the name of the place
-  ("Lambda Plaza", "JVM Island", "Arena · JVM Island"); "Hide map" /
-  "Show map" works; on a phone it is smaller and whole pixels per tile.
+- [ ] **A3.8 The minimap.** On the plaza, in the study room, on an island
+  and in an arena, the panel at the top right draws the ground around you
+  (about 31 × 24 tiles) and follows you; at the edge of the map it stops, and
+  a small room stands in the middle. You are the amber dot with a white edge,
+  the others are teal, a master is a gold "!" (a green tick when done), and
+  the doors and the boat are there. Under it is the name of the place ("Lambda
+  Plaza", "Rust Academy", "JVM Island", "Arena · JVM Island"). At night
+  (`?hour=22`, debug build) it is darker and the windows and lamps are lit.
+  The X, "Hide map", leaves only a map button in the corner; that one, "Show
+  map", brings it back, and Tab, Enter and Space do both. On a phone the map
+  starts hidden, and the corner button opens and hides it.
   - PARTIAL: minimap on the plaza, island and arena (the arena name wraps to two lines). NOT RUN: minimap size on a phone.
 
 ### A4. The arena (Review Focus 4)
