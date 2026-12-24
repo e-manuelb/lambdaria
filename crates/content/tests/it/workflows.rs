@@ -2,43 +2,30 @@
 //! repository and evicts the oldest first, so pull requests only restore the
 //! large ones, and main saves them without leftovers of older keys.
 //!
-//! The workflows are read as text, one step at a time: enough for these rules
-//! without a YAML dependency.
+//! The workflows are parsed as YAML, so a rule sees the value GitHub sees,
+//! however it is written: folded over several lines, in a block, or quoted.
 
 use std::path::Path;
+
+use serde_json::Value;
 
 const MAIN_ONLY: &str = "github.ref == 'refs/heads/main'";
 
 /// One step of a job.
-// Book ch. 10 (lifetimes): `job` borrows from the workflow's text, so a
-// `Step` cannot outlive it.
-struct Step<'a> {
-    job: &'a str,
-    lines: Vec<&'a str>,
+struct Step {
+    job: String,
+    yaml: Value,
 }
 
-impl Step<'_> {
-    /// The value of the first `name:` line, at any depth. A `|` block gives
-    /// its lines, trimmed and joined.
+impl Step {
+    /// A key of the step itself, such as `if` or `run`.
     fn field(&self, name: &str) -> Option<String> {
-        let prefix = format!("{name}:");
-        // Book ch. 13 (iterators): `find_map` leaves `lines` just after the
-        // match, ready to read the block that follows.
-        let mut lines = self.lines.iter();
-        let (indent, value) = lines.find_map(|line| {
-            let text = line.trim_start().trim_start_matches("- ");
-            let value = text.strip_prefix(&prefix)?;
-            Some((indent_of(line), value.trim()))
-        })?;
-        if value != "|" {
-            return Some(value.to_string());
-        }
-        let block: Vec<&str> = lines
-            .take_while(|line| line.trim().is_empty() || indent_of(line) > indent)
-            .map(|line| line.trim())
-            .filter(|line| !line.is_empty())
-            .collect();
-        Some(block.join("\n"))
+        text(&self.yaml[name])
+    }
+
+    /// A key under the step's `with:`, such as `path` or `key`.
+    fn input(&self, name: &str) -> Option<String> {
+        text(&self.yaml["with"][name])
     }
 
     fn uses(&self, action: &str) -> bool {
@@ -47,43 +34,42 @@ impl Step<'_> {
     }
 }
 
-fn indent_of(line: &str) -> usize {
-    line.len() - line.trim_start().len()
+/// A YAML value as text, without the newline that ends a `|` block. `None`
+/// when the key is not there.
+fn text(value: &Value) -> Option<String> {
+    // Book ch. 6 (enums and `match`): a parsed value is one of a few kinds.
+    match value {
+        Value::Null => None,
+        Value::String(text) => Some(text.trim_end().to_string()),
+        other => Some(other.to_string()),
+    }
 }
 
-fn read(name: &str) -> String {
+fn read(name: &str) -> Value {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
-    std::fs::read_to_string(root.join(name)).expect("the workflow is there")
+    let yaml = std::fs::read_to_string(root.join(name)).expect("the workflow is there");
+    serde_saphyr::from_str(&yaml).expect("the workflow is YAML")
 }
 
 /// Every step of every job under `jobs:`.
-fn steps(workflow: &str) -> Vec<Step<'_>> {
-    let mut steps: Vec<Step<'_>> = Vec::new();
-    let mut job = "";
-    let mut in_step = false;
-    for line in workflow.lines().skip_while(|line| *line != "jobs:") {
-        if indent_of(line) == 2 && line.ends_with(':') && !line.trim_start().starts_with('#') {
-            job = line.trim().trim_end_matches(':');
-            in_step = false;
-        } else if line.starts_with("      - ") {
-            steps.push(Step {
-                job,
-                lines: vec![line],
-            });
-            in_step = true;
-        } else if in_step && let Some(step) = steps.last_mut() {
-            step.lines.push(line);
-        }
-    }
-    steps
+fn steps(workflow: &Value) -> Vec<Step> {
+    let jobs = workflow["jobs"].as_object().expect("a workflow has jobs");
+    // Book ch. 13 (iterators): `flat_map` joins the steps of all the jobs
+    // into one sequence.
+    jobs.iter()
+        .flat_map(|(name, job)| {
+            let steps = job["steps"].as_array().expect("a job has steps");
+            steps.iter().map(move |yaml| Step {
+                job: name.clone(),
+                yaml: yaml.clone(),
+            })
+        })
+        .collect()
 }
 
 /// The one step of `job` that `wanted` picks.
-fn step_of<'s, 'a>(
-    steps: &'s [Step<'a>],
-    job: &str,
-    wanted: impl Fn(&Step<'a>) -> bool,
-) -> &'s Step<'a> {
+// Book ch. 10 (lifetimes): the returned step borrows from `steps`.
+fn step_of<'a>(steps: &'a [Step], job: &str, wanted: impl Fn(&Step) -> bool) -> &'a Step {
     let found: Vec<_> = steps
         .iter()
         .filter(|step| step.job == job && wanted(step))
@@ -109,7 +95,7 @@ fn large_caches_are_saved_on_main_only() {
     for workflow in [read("content.yml"), read("ci.yml")] {
         let steps = steps(&workflow);
         for step in &steps {
-            let job = step.job;
+            let job = &step.job;
             if step.uses("actions/cache/restore") {
                 restored.push(step.field("id").expect("a restore step has an id"));
             }
@@ -124,22 +110,22 @@ fn large_caches_are_saved_on_main_only() {
                 let restore = step_of(&steps, job, |other| {
                     other.uses("actions/cache/restore") && other.field("id").as_deref() == Some(id)
                 });
-                assert!(restore.field("path").is_some(), "{job}: {id} has no path");
-                assert_eq!(step.field("path"), restore.field("path"), "{job}: {id}");
+                assert!(restore.input("path").is_some(), "{job}: {id} has no path");
+                assert_eq!(step.input("path"), restore.input("path"), "{job}: {id}");
                 let key = format!("${{{{ steps.{id}.outputs.cache-primary-key }}}}");
-                assert_eq!(step.field("key"), Some(key), "{job}: {id}");
+                assert_eq!(step.input("key"), Some(key), "{job}: {id}");
                 saved.push(id.to_string());
             }
             if step.uses("Swatinem/rust-cache") {
                 // check-ids runs on pull requests only and never saves.
-                let save_if = step.field("save-if").unwrap_or_default();
+                let save_if = step.input("save-if").unwrap_or_default();
                 assert!(
                     save_if == format!("${{{{ {MAIN_ONLY} }}}}") || save_if == "false",
                     "{job}: save-if `{save_if}`"
                 );
             }
             if step.uses("actions/cache") {
-                let key = step.field("key").unwrap_or_default();
+                let key = step.input("key").unwrap_or_default();
                 assert!(
                     small.iter().any(|name| key.starts_with(name)),
                     "{job}: {key}"
@@ -147,7 +133,10 @@ fn large_caches_are_saved_on_main_only() {
             }
         }
     }
-    let large = ["m2", "rust-examples-cache", "kotlin-m2", "go-cache", "llvm"];
+    // The order of the jobs does not matter, so both sides are sorted.
+    restored.sort();
+    saved.sort();
+    let large = ["go-cache", "kotlin-m2", "llvm", "m2", "rust-examples-cache"];
     assert_eq!(restored, large);
     assert_eq!(saved, large);
 }
@@ -181,15 +170,17 @@ fn only_the_listed_caches_fall_back_to_older_entries() {
     let mut found = Vec::new();
     for workflow in [read("content.yml"), read("ci.yml")] {
         for step in steps(&workflow) {
-            if let Some(prefix) = step.field("restore-keys") {
-                found.push((step.job.to_string(), prefix));
+            if let Some(prefix) = step.input("restore-keys") {
+                found.push((step.job.clone(), prefix));
             }
         }
     }
-    let expected: Vec<(String, String)> = expected
+    let mut expected: Vec<(String, String)> = expected
         .into_iter()
         .map(|(job, prefix)| (job.to_string(), prefix))
         .collect();
+    found.sort();
+    expected.sort();
     assert_eq!(found, expected);
 }
 
@@ -208,7 +199,7 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
 
     let restore = step_of(&steps, job, |step| step.uses("actions/cache/restore"));
     assert_eq!(
-        restore.field("key").as_deref(),
+        restore.input("key").as_deref(),
         Some(
             "go-examples-v2-${{ steps.go-toolchain.outputs.image }}-${{ hashFiles(\
              'crates/content/data/go-examples/go.mod', \
@@ -244,7 +235,7 @@ fn go_cache_is_warmed_up_and_keyed_on_pins_and_image() {
         );
     }
 
-    let at = |wanted: &dyn Fn(&Step<'_>) -> bool| {
+    let at = |wanted: &dyn Fn(&Step) -> bool| {
         steps
             .iter()
             .position(|step| step.job == job && wanted(step))
@@ -265,9 +256,9 @@ fn check_ids_borrows_the_shell_examples_cache() {
     let cache = |job| step_of(&steps, job, |step| step.uses("Swatinem/rust-cache"));
     let borrowed = cache("check-ids");
     assert_eq!(
-        borrowed.field("shared-key").as_deref(),
+        borrowed.input("shared-key").as_deref(),
         Some("shell-examples")
     );
     // Without a `shared-key` of its own, the cache is named after the job.
-    assert_eq!(cache("shell-examples").field("shared-key"), None);
+    assert_eq!(cache("shell-examples").input("shared-key"), None);
 }
