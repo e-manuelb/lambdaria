@@ -26,6 +26,11 @@ lang = "java"
 command = "java SaltContraTabela.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "salt_contra_tabela.py"
+command = "python3 salt_contra_tabela.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "salt_contra_tabela.go"
 command = "go run salt_contra_tabela.go"
@@ -54,6 +59,11 @@ name = "Pbkdf2NaMao.java"
 role = "example"
 lang = "java"
 command = "java Pbkdf2NaMao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "pbkdf2_na_mao.py"
+command = "python3 pbkdf2_na_mao.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -92,6 +102,11 @@ lang = "java"
 command = "java Cofre.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "cofre.py"
+command = "python3 cofre.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "cofre.go"
 command = "go run cofre.go"
@@ -107,6 +122,11 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" SenhaConfig.java"
 deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12", "org.bouncycastle:bcprov-jdk18on:1.80"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "senha_config.py"
+command = "python3 senha_config.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -134,6 +154,11 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" Bcrypt72.java"
 deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "bcrypt72.py"
+command = "python3 bcrypt72.py"
 
 [[chapters.files]]
 name = "pepper.md"

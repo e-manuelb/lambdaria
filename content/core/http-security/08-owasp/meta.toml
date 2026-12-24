@@ -27,6 +27,11 @@ lang = "java"
 command = "java Injecao.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "injecao.py"
+command = "python3 injecao.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "injecao.go"
 command = "go run injecao.go"
@@ -63,6 +68,11 @@ lang = "java"
 command = "java DonoNoWhere.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "dono_no_where.py"
+command = "python3 dono_no_where.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "dono_no_where.go"
 command = "go run dono_no_where.go"
@@ -91,6 +101,11 @@ name = "Webhook.java"
 role = "example"
 lang = "java"
 command = "java Webhook.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "webhook.py"
+command = "python3 webhook.py"
 
 [[chapters.files.variants]]
 track = "go"

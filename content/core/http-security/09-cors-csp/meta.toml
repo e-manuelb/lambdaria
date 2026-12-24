@@ -28,6 +28,11 @@ lang = "java"
 command = "java Origem.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "origem.py"
+command = "python3 origem.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "origem.go"
 command = "go run origem.go"
@@ -64,6 +69,27 @@ name = "incidente-header.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "preflight.py"
+role = "example"
+lang = "python"
+command = "python3 preflight.py"
+deps = ["fastapi"]
+
+[[chapters.variants.files]]
+name = "incidente-origem.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-4"
 
 [[chapters.variants]]
 track = "go"
@@ -128,6 +154,12 @@ command = "java -cp \"libs/*\" Credenciais.java"
 deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-test:6.2.12", "jakarta.servlet:jakarta.servlet-api:6.1.0"]
 
 [[chapters.files.variants]]
+track = "python"
+name = "credenciais.py"
+command = "python3 credenciais.py"
+deps = ["fastapi"]
+
+[[chapters.files.variants]]
 track = "go"
 name = "credenciais.go"
 command = "go run credenciais.go"
@@ -150,6 +182,11 @@ name = "Nonce.java"
 role = "example"
 lang = "java"
 command = "java Nonce.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "nonce.py"
+command = "python3 nonce.py"
 
 [[chapters.files.variants]]
 track = "go"
