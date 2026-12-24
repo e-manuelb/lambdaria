@@ -1054,7 +1054,7 @@ Hash join: 21,000 operations, 20,000 pairs
 ```
 
 ```notes
-14 = "Without an index on the inner side, every outer row walks all the orders."
+14 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
 ```
 
 ## incidente-fk.log

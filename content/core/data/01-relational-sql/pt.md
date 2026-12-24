@@ -1054,7 +1054,7 @@ Hash join: 21.000 operações, 20.000 pares
 ```
 
 ```notes
-14 = "Sem índice no lado de dentro, cada linha de fora percorre todos os pedidos."
+14 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ganha para 1 cliente."
 ```
 
 ## incidente-fk.log

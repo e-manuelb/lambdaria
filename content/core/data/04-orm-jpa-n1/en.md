@@ -11,6 +11,7 @@ after = "One single trip, with JOIN FETCH, and my legs thank you."
 python = "ORM, SQLAlchemy and the N+1 problem"
 go = "N+1 with plain queries"
 js-ts = "N+1 with node-postgres"
+kotlin = "N+1 with the Exposed DSL"
 
 [techniques.join-fetch]
 name = "JOIN FETCH in the use case"
@@ -462,6 +463,142 @@ JOIN: 150 items in 1 query
 
 {{quiz:c1-trap-4}}
 
+# Every query in a loop is a trip {track=kotlin}
+
+- Exposed's DSL loads nothing on its own: every query is one I wrote.
+- A query inside a loop over a list makes 1 + N queries.
+- A `Query` sends nothing when built: it runs when I iterate it, and again the next time.
+- A map of what was already read, or a join, lowers the number: I count the queries in a test.
+
+## ideia.md
+
+```md
+# Every query in a loop is a trip
+The **DSL** (Domain-Specific Language) of Exposed has no lazy association: each `selectAll` becomes the **SQL** (Structured Query Language) I wrote.
+A query inside a `for` is 1 for the list + **N**, one per element.
+A `Query` is a description: `toList()` runs it once and keeps the rows.
+A `map` of customers already read makes N the number of **distinct** ones.
+Each query costs an **RTT** (Round-Trip Time), even when the database answers at once.
+To count them, I register a `SqlLogger` with `addLogger`.
+```
+
+```notes
+4 = "Iterating the same `Query` twice sends the SQL twice."
+```
+
+## query_count.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.core.statements.StatementContext
+import org.jetbrains.exposed.v1.jdbc.*
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+object Customers : Table("customer") {
+    val id = integer("id")
+    val name = varchar("name", 20)
+    override val primaryKey = PrimaryKey(id)
+}
+
+object Orders : Table("orders") {
+    val id = integer("id")
+    val customer = integer("customer_id") references Customers.id
+    override val primaryKey = PrimaryKey(id)
+}
+
+object Items : Table("item") {
+    val order = integer("order_id") references Orders.id
+    val name = varchar("name", 20)
+}
+
+// every statement passes through here
+var trips = 0
+val counter = object : SqlLogger {
+    override fun log(
+        context: StatementContext, transaction: Transaction,
+    ) { trips++ }
+}
+
+fun main() {
+    Database.connect(System.getenv("JDBC_DATABASE_URL"))
+    transaction {
+        SchemaUtils.drop(Items, Orders, Customers)
+        SchemaUtils.create(Customers, Orders, Items)
+        Customers.batchInsert(1..5) {
+            this[Customers.id] = it
+            this[Customers.name] = "c$it"
+        }
+        Orders.batchInsert(1..50) {
+            this[Orders.id] = it
+            this[Orders.customer] = it % 5 + 1
+        }
+        val names = listOf("Book", "Mug", "T-shirt")
+        Items.batchInsert((1..50).flatMap { o ->
+            names.map { o to it }
+        }) { (o, n) ->
+            this[Items.order] = o
+            this[Items.name] = n
+        }
+    }
+    transaction {
+        addLogger(counter)
+
+        var total = 0
+        for (order in Orders.selectAll()) {
+            total += Items.selectAll()
+                .where { Items.order eq order[Orders.id] }
+                .count().toInt()
+        }
+        println("in a loop: $total items in $trips queries")
+
+        trips = 0
+        val cache = mutableMapOf<Int, String>() // already read
+        for (order in Orders.selectAll()) {
+            cache.getOrPut(order[Orders.customer]) {
+                Customers.selectAll()
+                    .where {
+                        Customers.id eq order[Orders.customer]
+                    }
+                    .single()[Customers.name]
+            }
+        }
+        println(
+            "with a map: $trips queries (1 + 5 distinct)"
+        )
+
+        trips = 0
+        total = (Orders innerJoin Items)
+            .selectAll().toList().size
+        println("join: $total items in $trips query")
+
+        trips = 0
+        val query = Orders.selectAll() // nothing sent yet
+        val before = trips
+        query.forEach { }
+        query.forEach { }
+        println(
+            "Query: $before when built, $trips after 2 loops"
+        )
+    }
+}
+```
+
+```output
+in a loop: 150 items in 51 queries
+with a map: 6 queries (1 + 5 distinct)
+join: 150 items in 1 query
+Query: 0 when built, 2 after 2 loops
+```
+
+```notes
+26 = "Exposed calls this for each statement it sends."
+66 = "The map lives for this run only: 5 reads instead of 50."
+```
+
+## armadilha.kt
+
+{{quiz:c1-trap-5}}
+
 # Fetch together, without paying another bill
 
 - Everything LAZY in the mapping, and each use case says what to fetch: EAGER can't be turned off per query.
@@ -828,6 +965,123 @@ N = 1000  loop: 1001 queries | ANY: 2 queries, 3000 item rows, 1000 groups
 ## incidente-pagina.log
 
 {{quiz:c2-incident-4}}
+
+# Fetching together with the Exposed DSL {track=kotlin}
+
+- `innerJoin` brings parents and children in one query, one row per child.
+- Two queries keep the parents whole: the page, then the children with `inList`, grouped with `groupBy`.
+- `limit()` over a join counts rows, not parents: I paginate the ids first.
+- A second list in the same join multiplies rows: each list gets its own query.
+
+## ideia.md
+
+```md
+# Fetching together with the Exposed DSL
+**Join**: `innerJoin` uses the key declared with `references`; the parent repeats on every row.
+**Two queries**: the parents, then `where { Items.order inList ids }`.
+`groupBy` on the result gives a map from the parent id to its children.
+`associateBy` builds a map with one row per id.
+For a screen, `select(...)` names only the columns it shows.
+A column left out of `select` can't be read from the row.
+```
+
+```notes
+5 = "Reading it throws `IllegalStateException`: the column is not in the record set."
+```
+
+```panel
+kind = "table"
+title = "1000 orders, 3 items each"
+header = ["Strategy", "Queries", "Rows", "When to use"]
+rows = [
+  ["query in a loop", "1001", "4000", "never for a list"],
+  ["join", "1", "3000", "one list, no pagination"],
+  ["two queries", "2", "4000", "pagination, several lists"],
+  ["select columns", "1", "as asked", "read for a screen or report"],
+]
+```
+
+## two_queries.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.core.statements.StatementContext
+import org.jetbrains.exposed.v1.jdbc.*
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+object Orders : Table("orders") {
+    val id = integer("id")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object Items : Table("item") {
+    val order = integer("order_id") references Orders.id
+    val name = varchar("name", 20)
+}
+
+// every statement passes through here
+var trips = 0
+val counter = object : SqlLogger {
+    override fun log(
+        context: StatementContext, transaction: Transaction,
+    ) { trips++ }
+}
+
+fun main() {
+    Database.connect(System.getenv("JDBC_DATABASE_URL"))
+    transaction {
+        SchemaUtils.drop(Items, Orders)
+        SchemaUtils.create(Orders, Items)
+        Orders.batchInsert(1..1000) { this[Orders.id] = it }
+        val names = listOf("Book", "Mug", "T-shirt")
+        Items.batchInsert((1..1000).flatMap { o ->
+            names.map { o to it }
+        }) { (o, n) ->
+            this[Items.order] = o
+            this[Items.name] = n
+        }
+    }
+    for (n in listOf(10, 100, 1000)) transaction {
+        addLogger(counter)
+        trips = 0
+        val page = Orders.selectAll().orderBy(Orders.id)
+            .limit(n).map { it[Orders.id] }
+        val byOrder = Items.selectAll()
+            .where { Items.order inList page }
+            .groupBy({ it[Items.order] }, { it[Items.name] })
+        val rows = byOrder.values.sumOf { it.size }
+        println(
+            "N = %4d  loop: %4d queries | inList: %d queries,"
+                .format(n, 1 + n, trips)
+                + " %4d item rows, %4d groups"
+                    .format(rows, byOrder.size)
+        )
+    }
+    transaction {
+        val joined = (Orders innerJoin Items).selectAll()
+            .orderBy(Orders.id).limit(10)
+        val found = joined.map { it[Orders.id] }.distinct()
+        println("join with limit(10): ${found.size} orders")
+    }
+}
+```
+
+```output
+N =   10  loop:   11 queries | inList: 2 queries,   30 item rows,   10 groups
+N =  100  loop:  101 queries | inList: 2 queries,  300 item rows,  100 groups
+N = 1000  loop: 1001 queries | inList: 2 queries, 3000 item rows, 1000 groups
+join with limit(10): 4 orders
+```
+
+```notes
+44 = "The whole page goes in one query."
+45 = "One pass over the rows builds the groups."
+58 = "10 rows, not 10 orders: each order has 3 items."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-5}}
 
 # The context remembers everything
 
@@ -1254,6 +1508,116 @@ the other copy: Ana
 
 {{quiz:c3-trap-4}}
 
+# Rows become copies {track=kotlin}
+
+- Exposed's DSL keeps no context and no snapshot: each query builds new rows.
+- `copy()` changes only my object; the database changes when I call `update`.
+- Two reads can give equal data classes that are not the same object.
+- Read, add and write back can lose another request's change: `it[price] = price + 5` computes in the database.
+
+## ideia.md
+
+```md
+# Rows become copies
+A `ResultRow`, or the data class I build from it, is a photo of the moment of the query.
+Nothing watches the object: with no `update`, nothing is written.
+`update` returns how many rows it changed: 0 means the condition matched nothing.
+A condition in the `where`, such as the old value or a version, detects that someone changed the row.
+`updateReturning` hands back the new values in the same statement (PostgreSQL).
+```
+
+```notes
+3 = "A `val` data class makes this visible: changing it gives another object."
+```
+
+## copies.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.core.statements.StatementContext
+import org.jetbrains.exposed.v1.jdbc.*
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.transactions.inTopLevelTransaction
+
+object Products : Table("product") {
+    val id = integer("id")
+    val price = integer("price")
+    override val primaryKey = PrimaryKey(id)
+}
+
+data class Product(val id: Int, val price: Int)
+
+fun load(): Product {
+    val row = Products.selectAll()
+        .where { Products.id eq 1 }.single()
+    return Product(row[Products.id], row[Products.price])
+}
+
+// another request: its own transaction, commits right away
+fun otherAdds5() = inTopLevelTransaction {
+    Products.update({ Products.id eq 1 }) {
+        it[price] = price + 5
+    }
+}
+
+fun main() {
+    Database.connect(System.getenv("JDBC_DATABASE_URL"))
+    transaction {
+        SchemaUtils.drop(Products)
+        SchemaUtils.create(Products)
+        Products.insert {
+            it[id] = 1
+            it[price] = 10
+        }
+    }
+    val first = transaction {
+        val a = load()
+        val b = load()
+        println(
+            "two reads: equal ${a == b}, same ${a === b}"
+        )
+
+        val dearer = a.copy(price = 99)
+        println("copy ${dearer.price}, database ${load().price}")
+        a
+    }
+    transaction {
+        val read = load().price
+        otherAdds5()
+        Products.update({ Products.id eq 1 }) {
+            it[price] = read + 5
+        }
+        println("read, then write: ${load().price}, not 20")
+    }
+    transaction {
+        otherAdds5()
+        Products.update({ Products.id eq 1 }) {
+            it[price] = price + 5
+        }
+        println("computed in the database: ${load().price}")
+    }
+    println("the object from the start: ${first.price}")
+}
+```
+
+```output
+two reads: equal true, same false
+copy 99, database 10
+read, then write: 15, not 20
+computed in the database: 25
+the object from the start: 10
+```
+
+```notes
+45 = "A new object; the row keeps 10."
+53 = "The value was read before the other commit: its 5 is gone."
+60 = "`price` here is the column: PostgreSQL adds to the current value."
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-5}}
+
 # When the context closes
 
 - LazyInitializationException: a lazy association touched with the context closed, usually in the controller or JSON.
@@ -1405,6 +1769,47 @@ rows = [
 ## incidente-fila.log
 
 {{quiz:c4-incident-8}}
+
+# When the transaction block closes {track=kotlin}
+
+- A `Query` runs only inside a transaction: returned from the block and iterated later, it fails.
+- Rows already read, and objects built from them, can leave the block.
+- The block holds its connection from the first statement to the end, slow calls included.
+- With a full Hikari pool, a new request waits up to `connectionTimeout` and then fails.
+
+## ideia.md
+
+```md
+# When the transaction block closes
+`transaction { }` returns the last value of the block, and the connection goes back to the pool.
+I turn rows into my own objects **inside** the block, with `map` or `toList()`.
+HTTP, e-mail and queues go **outside**: before the block, or after it returns.
+A nested `transaction { }` joins the outer one and uses the same connection.
+`inTopLevelTransaction { }` takes a **second** connection while the first is still held.
+```
+
+```notes
+5 = "Whoever waits for it while holding the first one can fill the pool on its own."
+```
+
+```panel
+kind = "table"
+title = "What can leave the block"
+header = ["Value", "Used outside"]
+rows = [
+  ["`Query` not yet iterated", "fails: no transaction"],
+  ["`toList()` of rows", "works"],
+  ["my data class", "works"],
+]
+```
+
+## incidente-lazy.log
+
+{{quiz:c4-incident-9}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-10}}
 
 # Going deeper: the context is a cache
 
@@ -1720,3 +2125,66 @@ in batches: 101 queries, at most 1000 rows, sum 5000050000
 ## incidente-envio.log
 
 {{quiz:c5-incident-4}}
+
+# Going deeper: bulk writes and stale values {track=kotlin}
+
+- `update`, `deleteWhere` and raw SQL change rows, not the objects I already read.
+- `toList()` holds every row: I read large tables in batches, by the last id.
+- `batchInsert` sends many rows as one JDBC batch.
+- A data class with a `var` id gets lost in a `HashSet` when the id changes.
+
+## ideia.md
+
+```md
+# Going deeper: bulk writes and stale values
+An object I read is a photo of that moment: after a bulk write, I read again.
+`exec("...")` runs raw SQL; Exposed refreshes nothing of what I hold.
+For millions of rows: `where { id greater last }`, `orderBy(id)`, `limit(1000)`.
+`batchInsert` uses **JDBC** (Java Database Connectivity) batches.
+A data class builds `equals` and `hashCode` from the constructor properties, `var` ones included.
+```
+
+```notes
+5 = "Equality by id needs a hash that doesn't change, and two objects without an id are not equal."
+```
+
+## id_in_hash.kt
+
+```kotlin
+data class ByData(var id: Int? = null, val title: String)
+
+class ById(var id: Int? = null) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ById && id != null && id == other.id
+    }
+
+    override fun hashCode() = javaClass.hashCode()
+}
+
+fun main() {
+    val ticket = ByData(title = "printer") // no id yet
+    val set = hashSetOf(ticket)
+    ticket.id = 42 // the insert generated the id
+    println("data class: contains = ${ticket in set}")
+
+    val other = ById()
+    val set2 = hashSetOf(other)
+    other.id = 42
+    println("hash of the class: contains = ${other in set2}")
+}
+```
+
+```output
+data class: contains = false
+hash of the class: contains = true
+```
+
+```notes
+1 = "The id is a constructor property, so it is part of the hash."
+9 = "Looks odd, but it doesn't change when the id arrives."
+```
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-5}}
