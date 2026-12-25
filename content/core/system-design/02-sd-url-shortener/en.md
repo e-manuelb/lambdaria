@@ -206,6 +206,69 @@ api-2: 1001 to 2000, no network
 21 = "In JPA (Jakarta Persistence API) it's the @SequenceGenerator's allocationSize. A restart leaves gaps: on a link, it doesn't matter."
 ```
 
+```go name=base62.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+const alphabet = "0123456789" +
+	"abcdefghijklmnopqrstuvwxyz" +
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func encode(n int64) string {
+	var b []byte
+	for {
+		b = append(b, alphabet[n%62])
+		n /= 62
+		if n == 0 {
+			break
+		}
+	}
+	slices.Reverse(b)
+	return string(b)
+}
+
+var sequence int64 = 1 // SEQUENCE in the database
+
+func reserve(size int64) int64 {
+	start := sequence // 1 trip to the database
+	sequence += size
+	return start
+}
+
+func main() {
+	for _, id := range []int64{61, 62, 1_000_000} {
+		fmt.Println(id, "->", encode(id))
+	}
+	a := reserve(1000)
+	b := reserve(1000)
+	fmt.Printf("api-1: %d to %d, no network\n", a, a+999)
+	fmt.Printf("api-2: %d to %d, no network\n", b, b+999)
+	total := int64(1)
+	for range 7 {
+		total *= 62
+	}
+	fmt.Println("62^7 =", total)
+}
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+15 = "The remainder of the division is the least significant digit and comes out first: that's why slices.Reverse."
+27 = "In Postgres, a SEQUENCE with INCREMENT BY 1000 gives one range per nextval. Gaps don't matter."
+```
+
 ```panel
 kind = "list"
 title = "Why a range and not one id per link"
@@ -255,6 +318,21 @@ items = [
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
 6 = "In aiokafka, await send() returns a future, and awaiting that future would wait for the broker. Before that, send() waits for the topic metadata up to request_timeout_ms (default 40,000 ms)."
+```
+
+```go name=ideia.md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "In Go, r.Context() is canceled when the handler returns: whatever publishes the click after that needs its own context, with a deadline."
 ```
 
 ```panel
@@ -379,6 +457,50 @@ cache 95%, click queued:  6000
 ```notes
 9 = "Every read becomes a write."
 19 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+```go name=database_load.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const (
+	reads   = 100_000
+	creates = 1_000
+)
+
+// database operations for the redirects
+func database(hitRate float64, sync bool) int64 {
+	misses := int64(math.Round(reads * (1 - hitRate)))
+	var clicks int64
+	if sync {
+		clicks = reads
+	}
+	return misses + clicks + creates
+}
+
+func main() {
+	fmt.Println("no cache, sync click:",
+		database(0, true))
+	fmt.Println("cache 95%, sync click:",
+		database(0.95, true))
+	fmt.Println("cache 95%, click queued: ",
+		database(0.95, false))
+}
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+18 = "Every read becomes a write."
+29 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
 ## incidente-kafka.log
@@ -533,6 +655,55 @@ local cache 1 s, 50 pods:
 12 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
+```go name=hot_key.go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+)
+
+const rps = 200_000 // a viral link
+
+// the key lives on one node only: the others stay free
+func busiestNode(nodes int) int {
+	load := make([]int, nodes)
+	h := fnv.New32a()
+	h.Write([]byte("aZ3k9Qx"))
+	load[h.Sum32()%uint32(nodes)] = rps
+	busiest := 0
+	for _, c := range load {
+		busiest = max(busiest, c)
+	}
+	return busiest
+}
+
+// each instance fetches from Redis once per TTL
+func redisSees(instances, ttlSec int) int {
+	return instances / ttlSec
+}
+
+func main() {
+	for _, nodes := range []int{3, 12} {
+		fmt.Printf("%d nodes: busiest %d req/s\n",
+			nodes, busiestNode(nodes))
+	}
+	fmt.Println("local cache 1 s, 50 pods:")
+	fmt.Printf("  Redis sees %d req/s\n", redisSees(50, 1))
+}
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+33 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -566,6 +737,18 @@ local cache 1 s, 50 pods:
 ```
 
 ```python name=fundo.md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (a window with a grace period).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
+
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```go name=fundo.md
 # Going deeper
 - Two active regions and "last write wins": the alias goes to one of the two, silently.
 - Clicks count by event time, with tolerance for lateness (a window with a grace period).
