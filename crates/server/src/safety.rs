@@ -138,9 +138,26 @@ pub(crate) async fn apply(
     .await
 }
 
+/// Whether either of the two accounts blocked the other.
+pub(crate) async fn blocked_between(
+    db: impl PgExecutor<'_>,
+    a: i64,
+    b: i64,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM blocks
+                        WHERE (blocker_id = $1 AND blocked_id = $2)
+                           OR (blocker_id = $2 AND blocked_id = $1))",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_one(db)
+    .await
+}
+
 /// [`apply`], then tells every live connection it concerns to read its list
 /// again: those of `by`, and for a block, which hides both ways, those of
-/// `of`.
+/// `of`. `true` when the change was stored.
 ///
 /// After an error only `by` is told, to be shown what the list says. `of` is
 /// not: most likely nothing changed for them, and a list that cannot be read
@@ -153,16 +170,20 @@ pub(crate) async fn apply_and_tell(
     change: Change,
     by: i64,
     of: i64,
-) {
+) -> bool {
     let Err(error) = apply(pool, change, by, of).await else {
         watchers.tell(change, by, of);
-        return;
+        return true;
     };
     tracing::error!("{error}");
     watchers.changed(by);
+    if change == Change::Block {
+        watchers.friends_changed(by);
+    }
     if db::maybe_stored(&error.0) {
         look_later(pool, watchers, change, by, of);
     }
+    false
 }
 
 /// How many changes may be looked for at once ([`look_later`]), on the whole
@@ -250,23 +271,6 @@ async fn holds(pool: &PgPool, change: Change, by: i64, of: i64) -> Result<bool, 
     })
     .await?;
     Ok(there == wanted)
-}
-
-/// Whether either of the two accounts blocked the other.
-pub(crate) async fn blocked_between(
-    db: impl PgExecutor<'_>,
-    a: i64,
-    b: i64,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM blocks
-                        WHERE (blocker_id = $1 AND blocked_id = $2)
-                           OR (blocker_id = $2 AND blocked_id = $1))",
-    )
-    .bind(a)
-    .bind(b)
-    .fetch_one(db)
-    .await
 }
 
 /// Whether a row of the account's own list is a mute or a block.
@@ -575,10 +579,10 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
 /// involved.
 #[derive(Debug)]
 pub(crate) struct Watchers {
-    /// Book ch. 16 (Mutex): connections come and go on many threads; the
-    /// lock is never held across an `.await`, so a plain `std` mutex is
-    /// enough.
-    by_account: Mutex<HashMap<i64, Vec<mpsc::Sender<()>>>>,
+    /// Told when the account's mutes or blocks change (ADR 027).
+    hides: Registry,
+    /// Told when the account's friends or requests may have changed (ADR 055).
+    friends: Registry,
     /// The turns of [`look_later`], one permit each.
     looking: Arc<Semaphore>,
 }
@@ -586,7 +590,8 @@ pub(crate) struct Watchers {
 impl Default for Watchers {
     fn default() -> Self {
         Watchers {
-            by_account: Mutex::default(),
+            hides: Registry::default(),
+            friends: Registry::default(),
             looking: Arc::new(Semaphore::new(MOST_LOOKING)),
         }
     }
@@ -597,9 +602,54 @@ impl Watchers {
     /// that account's mutes or blocks change; the connection then reads
     /// them again.
     pub(crate) fn watch(&self, account: i64) -> mpsc::Receiver<()> {
+        self.hides.watch(account)
+    }
+
+    /// Tells every live connection of `account` to read its list again.
+    pub(crate) fn changed(&self, account: i64) {
+        self.hides.changed(account);
+    }
+
+    /// [`Self::watch`], for the friend lists.
+    pub(crate) fn watch_friends(&self, account: i64) -> mpsc::Receiver<()> {
+        self.friends.watch(account)
+    }
+
+    /// [`Self::changed`], for the friend lists. Telling an account whose
+    /// lists did not change is harmless: the connection sends nothing then.
+    pub(crate) fn friends_changed(&self, account: i64) {
+        self.friends.changed(account);
+    }
+
+    /// `change` holds now: tells the connections of `by`, and those of `of`
+    /// when it hides both ways. A block also ends a friendship.
+    fn tell(&self, change: Change, by: i64, of: i64) {
+        self.changed(by);
+        if matches!(change, Change::Block | Change::Unblock) {
+            self.changed(of);
+        }
+        if change == Change::Block {
+            self.friends_changed(by);
+            self.friends_changed(of);
+        }
+    }
+}
+
+/// One kind of "read again" signal, by account.
+#[derive(Debug, Default)]
+struct Registry {
+    /// Book ch. 16 (Mutex): connections come and go on many threads; the
+    /// lock is never held across an `.await`, so a plain `std` mutex is
+    /// enough.
+    by_account: Mutex<HashMap<i64, Vec<mpsc::Sender<()>>>>,
+}
+
+impl Registry {
+    fn watch(&self, account: i64) -> mpsc::Receiver<()> {
         // Book ch. 16 (message passing): capacity 1 is enough. A full
         // channel already has a reload waiting, and one reload reads every
-        // change made so far.
+        // change made so far. So the channel cannot grow, however much news
+        // there is.
         let (tx, rx) = mpsc::channel(1);
         let mut map = self.by_account.lock().unwrap_or_else(|e| e.into_inner());
         let senders = map.entry(account).or_default();
@@ -609,8 +659,7 @@ impl Watchers {
         rx
     }
 
-    /// Tells every live connection of `account` to read its list again.
-    pub(crate) fn changed(&self, account: i64) {
+    fn changed(&self, account: i64) {
         let mut map = self.by_account.lock().unwrap_or_else(|e| e.into_inner());
         let Some(senders) = map.get_mut(&account) else {
             return;
@@ -622,15 +671,6 @@ impl Watchers {
         }
         if senders.is_empty() {
             map.remove(&account);
-        }
-    }
-
-    /// `change` holds now: tells the connections of `by`, and those of `of`
-    /// when it hides both ways.
-    fn tell(&self, change: Change, by: i64, of: i64) {
-        self.changed(by);
-        if matches!(change, Change::Block | Change::Unblock) {
-            self.changed(of);
         }
     }
 }
@@ -690,7 +730,7 @@ mod tests {
         let watchers = Watchers::default();
         drop(watchers.watch(1));
         watchers.changed(1);
-        assert!(watchers.by_account.lock().unwrap().is_empty());
+        assert!(watchers.hides.by_account.lock().unwrap().is_empty());
     }
 
     /// The looks for a late change: what each finds, and after how many
