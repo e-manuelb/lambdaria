@@ -214,6 +214,47 @@ https://shop.example.com:8443/orders
 9 = "O `origin` da `URL` já omite a porta padrão do esquema: 443 no https."
 ```
 
+```kotlin name=origem.kt
+import java.net.URI
+
+fun origem(url: String): String {
+    val u = URI.create(url)
+    val port = when {
+        u.port != -1 -> u.port
+        u.scheme == "https" -> 443
+        else -> 80
+    }
+    return "${u.scheme}://${u.host}:$port"
+}
+
+fun main() {
+    val pagina = "https://loja.com.br"
+    listOf(
+        "https://loja.com.br/api/pedidos",
+        "https://api.loja.com.br/pedidos",
+        "http://loja.com.br/pedidos",
+        "https://loja.com.br:8443/pedidos",
+    ).forEach {
+        println("$it\n  mesma origem? ${origem(pagina) == origem(it)}")
+    }
+}
+```
+
+```output
+https://loja.com.br/api/pedidos
+  mesma origem? true
+https://api.loja.com.br/pedidos
+  mesma origem? false
+http://loja.com.br/pedidos
+  mesma origem? false
+https://loja.com.br:8443/pedidos
+  mesma origem? false
+```
+
+```notes
+6 = "Sem porta na URL, vale a padrão do esquema: 443 no https."
+```
+
 ## incidente-frete.log
 
 {{quiz:c1-incident-1}}
@@ -680,6 +721,134 @@ https://shop.example.com content-type
 
 {{quiz:c2-incident-3}}
 
+# O preflight e o CORS no Ktor {track=kotlin}
+
+- Requisição simples sai direto. PUT, DELETE, application/json ou Authorization mandam antes um OPTIONS sem cookie nem token.
+- Aqui um plugin do Ktor, escrito à mão, responde o preflight antes da rota. Fora da lista: 403.
+- Como o preflight não leva token, o plugin de CORS é instalado antes do de autenticação.
+
+## ideia.md
+
+```md
+# O navegador pergunta antes
+- **Simples** é o que um formulário já fazia: GET, HEAD ou POST de formulário ou texto. Sai direto.
+- PUT, DELETE, `application/json` ou `Authorization`: antes vai um `OPTIONS`, o **preflight**.
+- É o interfone: o porteiro confirma antes de a carta subir.
+- Esse `OPTIONS` vai **sem cookie e sem token**.
+- No Ktor quem responde é um **plugin** com `onCall`: código que roda antes da rota.
+- Os plugins rodam na ordem da instalação, e responder não encerra a cadeia: cada um confere `call.isHandled`. CORS primeiro: se a autenticação vier antes, o preflight sem token para nela.
+- `Access-Control-Max-Age` diz por quantos segundos o navegador pode reaproveitar a resposta do preflight.
+```
+
+```panel
+kind = "flow"
+title = "A ordem dos plugins"
+steps = [
+  "pedido chega",
+  "cors: preflight? responde",
+  "auth: ainda sem resposta? confere o token",
+  "rota",
+]
+```
+
+## preflight.kt
+
+```kotlin
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.httpMethod
+import io.ktor.server.response.*
+import io.ktor.server.testing.*
+
+val Cors = createApplicationPlugin("Cors") {
+    val origens = setOf("https://loja.com.br")
+    val metodos = setOf("GET", "POST", "PUT")
+    val cabecalhos = setOf("content-type")
+    onCall { call ->
+        if (call.isHandled) return@onCall
+        val veio = call.request.headers
+        val de = veio["Origin"] ?: return@onCall
+        val metodo = veio["Access-Control-Request-Method"]
+        val preflight = metodo != null &&
+            call.request.httpMethod == HttpMethod.Options
+        val pedidos = veio["Access-Control-Request-Headers"]
+            ?.split(",").orEmpty()
+        val recusado = de !in origens || preflight &&
+            (metodo !in metodos || !cabecalhos.containsAll(pedidos))
+        if (recusado) {
+            call.respond(HttpStatusCode.Forbidden)
+            return@onCall
+        }
+        val resposta = call.response.headers
+        resposta.append("Access-Control-Allow-Origin", de)
+        resposta.append("Access-Control-Allow-Credentials", "true")
+        resposta.append("Vary", "Origin")
+        if (preflight) {
+            resposta.append("Access-Control-Allow-Methods",
+                metodos.joinToString())
+            resposta.append("Access-Control-Allow-Headers",
+                cabecalhos.joinToString())
+            call.respond(HttpStatusCode.OK)
+        }
+    }
+}
+
+val Auth = createApplicationPlugin("Auth") {
+    onCall { call ->
+        // responder não encerra o pipeline: confira
+        if (call.isHandled) return@onCall
+        if (call.request.headers["Authorization"] == null)
+            call.respond(HttpStatusCode.Unauthorized)
+    }
+}
+
+fun tenta(
+    de: String, cabecalho: String,
+    vararg plugins: ApplicationPlugin<Unit>,
+) = testApplication {
+    plugins.forEach { install(it) }
+    val res = client.options("/api/pedidos") {
+        header("Origin", de)
+        header("Access-Control-Request-Method", "POST")
+        header("Access-Control-Request-Headers", cabecalho)
+    }
+    val liberada = res.headers["Access-Control-Allow-Origin"]
+    println("$de $cabecalho")
+    println("  ${plugins[0].key.name} primeiro:" +
+        " status=${res.status.value} Allow-Origin=$liberada")
+}
+
+fun main() {
+    val loja = "https://loja.com.br"
+    tenta(loja, "content-type", Cors, Auth)
+    tenta(loja, "authorization", Cors, Auth)
+    tenta("https://evil.example", "content-type", Cors, Auth)
+    tenta(loja, "content-type", Auth, Cors)
+}
+```
+
+```output
+https://loja.com.br content-type
+  Cors primeiro: status=200 Allow-Origin=https://loja.com.br
+https://loja.com.br authorization
+  Cors primeiro: status=403 Allow-Origin=null
+https://evil.example content-type
+  Cors primeiro: status=403 Allow-Origin=null
+https://loja.com.br content-type
+  Auth primeiro: status=401 Allow-Origin=null
+```
+
+```notes
+17 = "É preflight se for OPTIONS com Access-Control-Request-Method."
+24 = "Origem, método ou cabeçalho fora da lista: 403, sem nenhum Allow-Origin."
+71 = "A ordem dos argumentos é a ordem de instalação."
+```
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-5}}
+
 # Credenciais pedem origem explícita
 
 - Com cookie ou Authorization, o navegador exige a origem exata e Allow-Credentials: true. O * é recusado.
@@ -890,6 +1059,52 @@ console.log("3)", JSON.stringify(b));
 17 = "Vazio quer dizer: sem Allow-Origin, o navegador esconde a resposta."
 ```
 
+```kotlin name=credenciais.kt
+// origem: exata, "*" ou "https://*.dominio"
+class Politica(val origem: String, val credenciais: Boolean) {
+    init {
+        require(origem != "*" || !credenciais) {
+            "\"*\" não combina com credenciais: liste as origens"
+        }
+    }
+
+    // a origem a responder, ou null
+    fun liberada(pedida: String): String? {
+        if (!origem.startsWith("https://*"))
+            return pedida.takeIf { it == origem }
+        val dominio = origem.removePrefix("https://*")
+        return pedida.takeIf {
+            it.startsWith("https://") && it.endsWith(dominio)
+        }
+    }
+}
+
+fun main() {
+    try {
+        Politica("*", true)
+    } catch (e: IllegalArgumentException) {
+        println("1) ${e.message}")
+    }
+
+    val certa = Politica("https://*.loja.com.br", true)
+    println("2) " +
+        certa.liberada("https://admin.loja.com.br"))
+    println("3) " + certa.liberada("https://evil.example"))
+}
+```
+
+```output
+1) "*" não combina com credenciais: liste as origens
+2) https://admin.loja.com.br
+3) null
+```
+
+```notes
+4 = "Este CORS é à mão: recusar \"*\" com credenciais é tarefa sua."
+15 = "O sufixo guarda o ponto: sem ele, evilshop.example.com passaria."
+30 = "null quer dizer: sem Allow-Origin, o navegador esconde a resposta."
+```
+
 # CSP: só roda script com a marca
 
 - XSS é texto do usuário virando código. Escapar a saída é a defesa principal e a CSP é a segunda camada.
@@ -1097,6 +1312,41 @@ iguais? false
 ```notes
 4 = "`randomBytes`, não `Math.random`: o nonce não pode ser previsível."
 16 = "O Fastify não manda CSP sozinho: gere um nonce por resposta e leve-o ao template."
+```
+
+```kotlin name=nonce.kt
+import java.security.SecureRandom
+import java.util.Base64
+
+val random = SecureRandom()
+
+fun nonce(): String {
+    val bytes = ByteArray(16).also(random::nextBytes)
+    return Base64.getEncoder().encodeToString(bytes)
+}
+
+fun csp(nonce: String) =
+    "script-src 'self' 'nonce-$nonce'; " +
+        "form-action 'self'; frame-ancestors 'none'"
+
+fun main() {
+    val a = nonce()
+    val b = nonce()
+    println("tamanho: ${a.length}")
+    println("no cabeçalho? ${"'nonce-$a'" in csp(a)}")
+    println("iguais? ${a == b}")
+}
+```
+
+```output
+tamanho: 24
+no cabeçalho? true
+iguais? false
+```
+
+```notes
+7 = "`SecureRandom`, não `Random`: o nonce não pode ser previsível."
+12 = "Mande esse cabeçalho com um nonce feito para aquela resposta, e leve o mesmo valor ao template."
 ```
 
 ## incidente-painel.log

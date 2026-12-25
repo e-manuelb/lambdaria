@@ -317,6 +317,61 @@ st = PAGO' OR '1'='1
 22 = "O comando é fixo, o valor viaja à parte."
 ```
 
+```kotlin name=injecao.kt
+data class Pedido(
+    val id: Int, val dono: String, val st: String)
+
+val tabela = listOf(
+    Pedido(1, "ana", "PAGO"),
+    Pedido(2, "bia", "PAGO"))
+
+fun concatenado(st: String) =
+    "dono = 'ana' AND st = '$st'"
+
+// OR fora das aspas é código, não dado
+fun orsNoCodigo(sql: String): Int {
+    var texto = false
+    var n = 0
+    for (i in sql.indices) {
+        if (sql[i] == '\'') texto = !texto
+        else if (!texto && sql.startsWith(" OR ", i)) n++
+    }
+    return n
+}
+
+// bind: o comando é fixo, o valor vem à parte
+fun bind(dono: String, st: String): List<Int> =
+    tabela.filter { it.dono == dono && it.st == st }
+        .map { it.id }
+
+fun main() {
+    for (st in listOf("PAGO", "PAGO' OR '1'='1")) {
+        val sql = concatenado(st)
+        println("st = $st")
+        println("  concat: $sql")
+        println("    OR virou código: ${orsNoCodigo(sql)}")
+        println("  bind:   dono = ? AND st = ?" +
+            " → linhas ${bind("ana", st)}")
+    }
+}
+```
+
+```output
+st = PAGO
+  concat: dono = 'ana' AND st = 'PAGO'
+    OR virou código: 0
+  bind:   dono = ? AND st = ? → linhas [1]
+st = PAGO' OR '1'='1
+  concat: dono = 'ana' AND st = 'PAGO' OR '1'='1'
+    OR virou código: 1
+  bind:   dono = ? AND st = ? → linhas []
+```
+
+```notes
+9 = "O texto entra no comando."
+23 = "O comando é fixo, o valor viaja à parte."
+```
+
 ```panel
 kind = "text"
 title = "O primeiro sinal"
@@ -552,6 +607,43 @@ id 9999 | sem: 404 | dono: 404
 
 ```notes
 15 = "Com o `pg`, isso é `WHERE id = $1 AND cliente_id = $2`: o banco nem devolve a linha."
+```
+
+```kotlin name=dono_no_where.kt
+data class Pedido(
+    val id: Long, val dono: String, val valor: String)
+
+val banco = mapOf(
+    1001L to Pedido(1001, "ana", "120.00"),
+    1002L to Pedido(1002, "bia", "980.00"))
+
+// autenticou, então lê qualquer id: IDOR
+fun semChecagem(usuario: String, id: Long): Pedido? = banco[id]
+
+// o dono faz parte da consulta
+fun doDono(usuario: String, id: Long): Pedido? =
+    banco[id]?.takeIf { it.dono == usuario }
+
+fun resposta(pedido: Pedido?) =
+    pedido?.let { "200 ${it.dono}" } ?: "404"
+
+fun main() {
+    for (id in listOf(1001L, 1002L, 9999L)) {
+        val sem = resposta(semChecagem("ana", id))
+        val com = resposta(doDono("ana", id))
+        println("id $id | sem: $sem | dono: $com")
+    }
+}
+```
+
+```output
+id 1001 | sem: 200 ana | dono: 200 ana
+id 1002 | sem: 200 bia | dono: 404
+id 9999 | sem: 404 | dono: 404
+```
+
+```notes
+13 = "No Spring Data: findByIdAndClienteId."
 ```
 
 ```panel
@@ -882,6 +974,58 @@ https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede priv
 ```notes
 28 = "Resolve antes de decidir. Este código só valida: um cliente que resolve de novo pode receber outro IP."
 46 = "O `new URL` já troca o número de 32 bits por 127.0.0.1, antes de qualquer consulta."
+```
+
+```kotlin name=webhook.kt
+import java.net.InetAddress
+import java.net.URI
+
+fun validar(url: String): String {
+    val uri = URI.create(url)
+    if (uri.scheme != "https") return "RECUSADA: só https"
+    val host = uri.host ?: return "RECUSADA: sem host"
+    val ips = runCatching { InetAddress.getAllByName(host) }
+        .getOrElse { return "RECUSADA: host não resolve" }
+    for (ip in ips) {
+        val motivo = interno(ip) ?: continue
+        return "RECUSADA: $host resolve para " +
+            "${ip.hostAddress} ($motivo)"
+    }
+    return "aceita"
+}
+
+fun interno(ip: InetAddress): String? = when {
+    ip.isLoopbackAddress -> "loopback"
+    ip.isAnyLocalAddress -> "0.0.0.0"
+    ip.isLinkLocalAddress -> "link-local, metadata da nuvem"
+    ip.isSiteLocalAddress -> "rede privada"
+    else -> null
+}
+
+fun main() {
+    listOf(
+        "https://203.0.113.10/webhook/pix",
+        "http://169.254.169.254/latest/meta-data",
+        "https://169.254.169.254/latest/meta-data",
+        "https://localhost:8080/actuator/env",
+        "https://2130706433/admin",
+        "https://10.0.0.5/interno",
+    ).forEach { println("$it → ${validar(it)}") }
+}
+```
+
+```output
+https://203.0.113.10/webhook/pix → aceita
+http://169.254.169.254/latest/meta-data → RECUSADA: só https
+https://169.254.169.254/latest/meta-data → RECUSADA: 169.254.169.254 resolve para 169.254.169.254 (link-local, metadata da nuvem)
+https://localhost:8080/actuator/env → RECUSADA: localhost resolve para 127.0.0.1 (loopback)
+https://2130706433/admin → RECUSADA: 2130706433 resolve para 127.0.0.1 (loopback)
+https://10.0.0.5/interno → RECUSADA: 10.0.0.5 resolve para 10.0.0.5 (rede privada)
+```
+
+```notes
+8 = "Resolve antes de decidir: a regra vale para o IP, não para o texto."
+32 = "Um número de 32 bits é um IP."
 ```
 
 ```panel
