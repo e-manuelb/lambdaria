@@ -352,6 +352,74 @@ recusado: email inválido: bia@loja
 52 = "Com `string, string`, a troca compilaria e o bug iria para produção."
 ```
 
+```typescript name=valores.ts
+class Email {
+  readonly valor: string;
+  constructor(valor: string) {
+    if (!/^[^@]+@[^@]+\..+$/.test(valor))
+      throw new RangeError(`e-mail inválido: ${valor}`);
+    this.valor = valor.toLowerCase();
+  }
+  equals(outro: Email) { return this.valor === outro.valor; }
+}
+
+class Dinheiro {
+  readonly centavos: number;
+  private constructor(centavos: number) { this.centavos = centavos; }
+  static reais(texto: string): Dinheiro {
+    if (!/^\d+(\.\d{1,2})?$/.test(texto))
+      throw new RangeError(`valor inválido: ${texto}`);
+    return new Dinheiro(Math.round(Number(texto) * 100));
+  }
+  equals(outro: Dinheiro) { return this.centavos === outro.centavos; }
+  toString() { return `R$ ${(this.centavos / 100).toFixed(2)}`; }
+}
+
+class Cpf {
+  readonly #digitos: string;
+  constructor(texto: string) {
+    this.#digitos = texto.replace(/\D/g, "");
+    if (this.#digitos.length !== 11)
+      throw new RangeError(`CPF inválido: ${texto}`);
+  }
+  toString() { return this.#digitos; }
+}
+
+class Cep {
+  readonly #texto: string;
+  constructor(texto: string) { this.#texto = texto; }
+  toString() { return this.#texto; }
+}
+
+function cadastrar(cpf: Cpf, cep: Cep) {}
+// cadastrar(cep, cpf); -> não compila
+
+console.log(new Email("Ana@Loja.com")
+  .equals(new Email("ana@loja.com")));
+console.log(Dinheiro.reais("19.9").equals(Dinheiro.reais("19.90")));
+console.log(String(Dinheiro.reais("19.9")));
+console.log(String(new Cpf("123.456.789-09")));
+try {
+  new Email("bia@loja");
+} catch (erro) {
+  console.log(`recusado: ${(erro as Error).message}`);
+}
+```
+
+```output
+true
+true
+R$ 19.90
+12345678909
+recusado: e-mail inválido: bia@loja
+```
+
+```notes
+3 = "O construtor roda no nascimento: valida e normaliza antes de alguém ter o objeto."
+17 = "Centavos inteiros: \"19.9\" e \"19.90\" viram 1990, então são iguais."
+40 = "Com duas strings soltas, a troca compilaria e o bug iria para produção."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -708,6 +776,93 @@ req2 recarrega (versão 2) → limite de 4 usuários atingido
 38 = "É o `UPDATE ... WHERE id = ? AND version = ?`: 0 linhas alteradas = conflito."
 ```
 
+```typescript name=agregado-assinatura.ts
+type Usuario = { email: string; nome: string }; // entidade
+
+class Assinatura { // a raiz
+  readonly id: string;
+  readonly limite: number;
+  #usuarios: Usuario[] = [];
+  versao = 0; // o repositório controla
+
+  constructor(id: string, limite: number) {
+    this.id = id;
+    this.limite = limite;
+  }
+
+  adicionarUsuario(email: string, nome: string) {
+    if (this.#usuarios.length >= this.limite)
+      throw new Error(`limite de ${this.limite} usuários atingido`);
+    this.#usuarios.push({ email, nome });
+  }
+
+  copia(): Assinatura { // "ler do banco"
+    const c = new Assinatura(this.id, this.limite);
+    c.#usuarios = [...this.#usuarios];
+    c.versao = this.versao;
+    return c;
+  }
+}
+
+class Repositorio {
+  #banco = new Map<string, Assinatura>();
+
+  buscar(id: string): Assinatura {
+    return this.#banco.get(id)!.copia();
+  }
+
+  salvar(a: Assinatura) {
+    const atual = this.#banco.get(a.id);
+    if (atual && atual.versao !== a.versao)
+      throw new Error(`conflito: lida na versão ${a.versao}`
+        + `, banco está na ${atual.versao}`);
+    a.versao++;
+    this.#banco.set(a.id, a.copia());
+  }
+}
+
+const email = (n: string) => `${n}@loja.com`;
+const motivo = (e: unknown) => (e as Error).message;
+
+const repo = new Repositorio();
+const nova = new Assinatura("ass-1", 4);
+for (const n of ["ana", "bia", "caio"])
+  nova.adicionarUsuario(email(n), n);
+repo.salvar(nova);
+console.log(`3 usuários, versão ${nova.versao}`);
+
+const req1 = repo.buscar("ass-1");
+const req2 = repo.buscar("ass-1");
+req1.adicionarUsuario(email("davi"), "Davi");
+req2.adicionarUsuario(email("eva"), "Eva");
+repo.salvar(req1);
+console.log(`req1 salva → versão ${req1.versao}`);
+try {
+  repo.salvar(req2);
+} catch (e) {
+  console.log(`req2 recusada → ${motivo(e)}`);
+}
+const retry = repo.buscar("ass-1");
+try {
+  retry.adicionarUsuario(email("eva"), "Eva");
+} catch (e) {
+  console.log("req2 recarrega "
+    + `(versão ${retry.versao}) → ${motivo(e)}`);
+}
+```
+
+```output
+3 usuários, versão 1
+req1 salva → versão 2
+req2 recusada → conflito: lida na versão 1, banco está na 2
+req2 recarrega (versão 2) → limite de 4 usuários atingido
+```
+
+```notes
+15 = "A regra só pode morar aqui: só a raiz vê todos os usuários."
+37 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -1029,6 +1184,74 @@ barrado: status desconhecido: chargeback_opened
 42 = "Os centavos seguem num `int64`, com o nosso nome: `amountCents` não passa da fronteira."
 ```
 
+```typescript name=camada-anticorrupcao.ts
+// modelo do gateway: não controlamos
+type GatewayCharge = { charge_id: string;
+  amount_cents: number; status: string;
+  decline_code?: string };
+
+// a nossa língua, no contexto de Pagamentos
+type Situacao =
+  "APROVADO" | "RECUSADO_SEM_SALDO" | "RECUSADO_OUTRO";
+type Pagamento =
+  { idExterno: string; centavos: number; situacao: Situacao };
+
+function situacaoDe(c: GatewayCharge): Situacao {
+  switch (c.status) {
+    case "succeeded":
+    case "captured":
+      return "APROVADO";
+    case "declined":
+      return c.decline_code === "insufficient_funds"
+        ? "RECUSADO_SEM_SALDO"
+        : "RECUSADO_OUTRO";
+    default:
+      throw new Error(`status desconhecido: ${c.status}`);
+  }
+}
+
+// o único lugar que conhece o gateway
+const traduzir = (c: GatewayCharge): Pagamento => ({
+  idExterno: c.charge_id,
+  centavos: c.amount_cents,
+  situacao: situacaoDe(c),
+});
+
+const respostas: GatewayCharge[] = [
+  { charge_id: "ch_1", amount_cents: 18_000,
+    status: "succeeded" },
+  { charge_id: "ch_2", amount_cents: 18_000,
+    status: "captured" },
+  { charge_id: "ch_3", amount_cents: 4_990,
+    status: "declined", decline_code: "insufficient_funds" },
+  { charge_id: "ch_4", amount_cents: 100,
+    status: "chargeback_opened" },
+];
+
+for (const c of respostas) {
+  try {
+    const p = traduzir(c);
+    console.log(`${c.status} → ${p.situacao}`
+      + ` R$ ${(p.centavos / 100).toFixed(2)}`);
+  } catch (e) {
+    console.log(`barrado: ${(e as Error).message}`);
+  }
+}
+```
+
+```output
+succeeded → APROVADO R$ 180.00
+captured → APROVADO R$ 180.00
+declined → RECUSADO_SEM_SALDO R$ 49.90
+barrado: status desconhecido: chargeback_opened
+```
+
+```notes
+15 = "Duas versões da API do gateway, um conceito nosso."
+22 = "Novidade de fora é barrada aqui, não vaza para o domínio."
+29 = "O nome do gateway para aqui: `amount_cents` não passa da fronteira."
+```
+
 # A regra que não é de ninguém: serviço de domínio
 
 - Um serviço de domínio guarda uma regra que precisa de vários objetos e não cabe em nenhuma raiz; ele não tem estado.
@@ -1191,6 +1414,34 @@ saldo insuficiente
 
 ```notes
 11 = "Sem campo: o mesmo valor atende todas as requisições."
+```
+
+```typescript name=regra-transferencia.ts
+type Conta = { dono: string; saldo: number };
+type Parecer =
+  "permitida" | "mesmo dono" | "saldo insuficiente";
+
+// serviço de domínio: regra, sem estado
+function politicaDeTransferencia(de: Conta, para: Conta,
+    valor: number): Parecer {
+  if (de.dono === para.dono) return "mesmo dono";
+  if (de.saldo < valor) return "saldo insuficiente";
+  return "permitida";
+}
+
+const ana: Conta = { dono: "ana", saldo: 5000 };
+const bia: Conta = { dono: "bia", saldo: 100 };
+console.log(politicaDeTransferencia(ana, bia, 3000));
+console.log(politicaDeTransferencia(bia, ana, 3000));
+```
+
+```output
+permitida
+saldo insuficiente
+```
+
+```notes
+6 = "Sem estado: uma função simples, a mesma atende todos os pedidos."
 ```
 
 ## armadilha-servico.java
@@ -1384,6 +1635,49 @@ depois de salvar: [intro final]
 
 ```notes
 14 = "O repositório fala em playlists inteiras, nunca em uma faixa solta."
+```
+
+```typescript name=agregado-inteiro.ts
+class Lista {
+  readonly id: string;
+  readonly faixas: string[];
+
+  constructor(id: string, faixas: readonly string[]) {
+    this.id = id;
+    this.faixas = [...faixas];
+  }
+}
+
+// um repositório da raiz; nenhum das faixas
+class Listas {
+  #linhas = new Map<string, readonly string[]>();
+
+  salvar(l: Lista) {
+    this.#linhas.set(l.id, [...l.faixas]);
+  }
+
+  porId(id: string): Lista {
+    return new Lista(id, this.#linhas.get(id)!);
+  }
+}
+
+const repo = new Listas();
+repo.salvar(new Lista("p1", ["intro", "solo", "outro"]));
+const lida = repo.porId("p1");
+lida.faixas.splice(lida.faixas.indexOf("solo"), 1);
+const ver = () => `[${repo.porId("p1").faixas.join(", ")}]`;
+console.log(`antes de salvar:  ${ver()}`);
+repo.salvar(lida);
+console.log(`depois de salvar: ${ver()}`);
+```
+
+```output
+antes de salvar:  [intro, solo, outro]
+depois de salvar: [intro, outro]
+```
+
+```notes
+15 = "O repositório fala em listas, nunca em faixas soltas."
 ```
 
 ## incidente-cascade.log
@@ -1580,6 +1874,52 @@ recusado: no máximo 14 dias
 26 = "Sem conferir e sem evento: o empréstimo já existe."
 ```
 
+```typescript name=nascer-e-carregar.ts
+class Emprestimo {
+  readonly livro: string;
+  readonly dias: number;
+  readonly eventos: string[] = [];
+
+  private constructor(livro: string, dias: number) {
+    this.livro = livro;
+    this.dias = dias;
+  }
+
+  // criação: valida as regras de hoje
+  static abrir(livro: string, dias: number): Emprestimo {
+    if (dias > 14) throw new RangeError("no máximo 14 dias");
+    const novo = new Emprestimo(livro, dias);
+    novo.eventos.push("EmprestimoAberto");
+    return novo;
+  }
+
+  // reconstituição: isso já aconteceu
+  static restaurar(livro: string, dias: number): Emprestimo {
+    return new Emprestimo(livro, dias);
+  }
+}
+
+const ver = (e: Emprestimo) => `[${e.eventos.join(", ")}]`;
+console.log(`novo: ${ver(Emprestimo.abrir("Duna", 7))}`);
+console.log(`carregado: ${ver(Emprestimo.restaurar("Duna", 30))}`);
+try {
+  Emprestimo.abrir("Duna", 30);
+} catch (e) {
+  console.log(`recusado: ${(e as Error).message}`);
+}
+```
+
+```output
+novo: [EmprestimoAberto]
+carregado: []
+recusado: no máximo 14 dias
+```
+
+```notes
+12 = "Único jeito de criar um empréstimo: valida e registra o evento."
+20 = "Sem validar, sem evento: o empréstimo já existe."
+```
+
 ## armadilha-fabrica.java
 
 {{quiz:c7-trap-1}}
@@ -1748,6 +2088,43 @@ req B → já cadastrado por req A
 
 ```notes
 30 = "Faz o papel do UNIQUE: a colisão aparece na gravação. Um map de Go dividido entre goroutines também pede um `sync.Mutex` em volta de conferir e gravar."
+```
+
+```typescript name=reserva-de-email.ts
+import { setImmediate as proximaVolta } from "node:timers/promises";
+
+const email = "ana@loja.com";
+
+// consultar antes: tabela sem UNIQUE
+const usuarios: string[] = [];
+async function cadastrar(endereco: string) {
+  const livre = !usuarios.includes(endereco);
+  await proximaVolta(); // o outro pedido roda aqui
+  if (livre) usuarios.push(endereco);
+}
+await Promise.all([cadastrar(email), cadastrar(email)]);
+console.log(`consulta antes: [${usuarios.join(", ")}]`);
+
+// chave única: o e-mail é a identidade
+const reservas = new Map<string, string>();
+function reservar(endereco: string, pedido: string) {
+  const dono = reservas.get(endereco);
+  if (dono) return `já cadastrado por ${dono}`;
+  reservas.set(endereco, pedido);
+  return "reservou";
+}
+for (const pedido of ["req A", "req B"])
+  console.log(`${pedido} → ${reservar(email, pedido)}`);
+```
+
+```output
+consulta antes: [ana@loja.com, ana@loja.com]
+req A → reservou
+req B → já cadastrado por req A
+```
+
+```notes
+18 = "Sem await entre o get e o set, nenhum outro pedido entra no meio: faz o papel do UNIQUE, que recusa na gravação."
 ```
 
 ## evento-para-fora.md
