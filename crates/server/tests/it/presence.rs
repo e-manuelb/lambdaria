@@ -159,11 +159,11 @@ async fn a_reload_and_a_second_tab_never_show_offline(pool: PgPool) {
 #[sqlx::test]
 async fn only_a_friend_is_told_the_place(pool: PgPool) {
     let mut people = Vec::new();
-    for name in ["Ana", "Bia", "Caio", "Duda", "Eva", "Fabi", "Gil"] {
+    for name in ["Ana", "Bia", "Caio", "Duda", "Eva", "Fabi", "Hugo"] {
         let (id, cookie) = account(&pool, name, Lang::Pt, 0).await;
         people.push((id, cookie));
     }
-    let [ana, bia, caio, duda, eva, fabi, gil] = people.try_into().unwrap();
+    let [ana, bia, caio, duda, eva, fabi, hugo] = people.try_into().unwrap();
     // Bia asked Ana, Ana asked Caio; Duda is a stranger.
     for (from, to) in [(bia.0, ana.0), (ana.0, caio.0)] {
         sqlx::query("INSERT INTO friend_requests (sender_id, recipient_id) VALUES ($1, $2)")
@@ -173,15 +173,15 @@ async fn only_a_friend_is_told_the_place(pool: PgPool) {
             .await
             .unwrap();
     }
-    for other in [eva.0, fabi.0, gil.0] {
+    for other in [eva.0, fabi.0, hugo.0] {
         befriend(&pool, ana.0, other).await;
     }
     let url = spawn_server(settings(), Some(pool.clone())).await;
     let mut others = Vec::new();
-    for who in [&bia, &caio, &eva, &fabi, &gil] {
+    for who in [&bia, &caio, &eva, &fabi, &hugo] {
         others.push(join(url, Some(&who.1), Lang::Pt).await);
     }
-    let [mut bia, mut caio, mut eva, mut fabi, _gil] =
+    let [mut bia, mut caio, mut eva, mut fabi, _hugo] =
         others.try_into().unwrap_or_else(|_| panic!("five players"));
     let mut stranger = join(url, Some(&duda.1), Lang::Pt).await;
     let mut me = join(url, Some(&ana.1), Lang::Pt).await;
@@ -216,8 +216,8 @@ async fn only_a_friend_is_told_the_place(pool: PgPool) {
     until(&mut fabi.client, |l| l.friends.is_empty()).await;
     let lists = until(&mut me.client, |l| l.friends.len() == 1).await;
 
-    // Ana removes Gil.
-    assert!(place_of(&lists, "Gil").is_some());
+    // Ana removes Hugo.
+    assert!(place_of(&lists, "Hugo").is_some());
     let handle = lists.friends[0].handle.clone();
     send(&mut me, ClientMsg::RemoveFriend { handle }).await;
     let lists = until(&mut me.client, |l| l.friends.is_empty()).await;

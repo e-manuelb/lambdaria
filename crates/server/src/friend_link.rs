@@ -459,9 +459,14 @@ mod tests {
         assert!(link.learn(read()).is_none());
         assert!(link.list_due);
 
-        // News the loop took while the read was under way.
+        // News the loop takes while a read is under way.
         assert!(link.news.try_recv().is_ok());
-        link.stale = true;
+        link.reading = Some(tokio::spawn(std::future::pending()));
+        watchers.friends_changed(1);
+        // One poll: the loop takes the news, then waits.
+        let waiting = tokio::time::timeout(Duration::ZERO, link.next()).await;
+        assert!(waiting.is_err());
+        assert!(link.news.is_empty() && link.stale);
         assert!(link.learn(read()).is_none());
 
         // The read after it is sent.
