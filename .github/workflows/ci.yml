@@ -313,6 +313,7 @@ jobs:
         working-directory: crates/client
         run: |
           # The address of the panel, not `/styles/moderation-<hash>.css`.
+          # Comments of index.html stay in dist, so they must not name it.
           if grep -nE 'moderation/|moderation(_bg)?\.(js|wasm)' dist/index.html; then
             echo "::error::dist/index.html names a file of the moderation panel, so every player would download it"
             exit 1

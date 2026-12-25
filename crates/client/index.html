@@ -28,7 +28,7 @@
       data-cargo-profile-release="wasm-release" />
     <!-- The moderation panel, a second program (src/bin/moderation.rs) with a
          .wasm of its own, so only a moderator who opens the panel downloads
-         it: src/panel_load.rs imports /moderation/moderation.js then.
+         it: src/panel_load.rs imports its script then.
          - It is not a worker. `data-type="worker"` is Trunk's way to say
            "build it, but put nothing in the page": with it, no script and no
            preload is written here, which is what we want.
