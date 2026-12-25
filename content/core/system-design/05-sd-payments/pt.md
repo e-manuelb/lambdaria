@@ -106,6 +106,53 @@ folga sobre o pico: sincrono 15%, com fila 57%
 23 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
 ```
 
+```python name=capacidade_psp.py
+# premissas da página (ilustrativas)
+THREADS = 200
+ESPERA = 0.5  # s no PSP
+COTA = 1_000  # req/s
+OUTRAS = 0.5  # por pag.
+PICO = 5
+
+
+def p(nome: str, v: float) -> None:
+    print(f"{nome:<28} {v:4.0f} pag/s")
+
+
+media = 10_000_000 / 86_400
+pico = media * PICO
+p("média", media)
+p("pico", pico)
+# lei de Little: threads / espera
+p("API, por instância", THREADS / ESPERA)
+# calculado: cota / chamadas ao PSP
+# por pagamento no pico
+sinc = COTA / (1 + OUTRAS)
+fila = COTA / (1 + OUTRAS / PICO)
+p("teto pelo PSP, tudo síncrono", sinc)
+p("teto pelo PSP, resto na fila", fila)
+# 8 escritas por pagamento, 10 mil/s
+p("banco", 10_000 / 8)
+print(f"folga sobre o pico: "
+      f"síncrono {sinc / pico - 1:.0%}, "
+      f"com fila {fila / pico - 1:.0%}")
+```
+
+```output
+média                         116 pag/s
+pico                          579 pag/s
+API, por instância            400 pag/s
+teto pelo PSP, tudo síncrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: síncrono 15%, com fila 57%
+```
+
+```notes
+21 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+22 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
 ```panel
 kind = "bars"
 title = "Quem limita, em pagamentos/s"
@@ -224,6 +271,78 @@ cobra
 32 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
 ```
 
+```python name=chave_no_psp.py
+from typing import NamedTuple
+
+psp: dict[str, str] = {}
+cobrancas = 0
+
+
+def nova_cobranca() -> str:
+    global cobrancas
+    cobrancas += 1
+    return f"ch_{cobrancas}"
+
+
+# PSP que honra a chave: repetiu, devolve a cobrança
+def cobrar(chave: str | None) -> str:
+    if chave is None:
+        return nova_cobranca()
+    if chave not in psp:
+        psp[chave] = nova_cobranca()
+    return psp[chave]
+
+
+def cenario(nome: str, chave: str | None) -> None:
+    global cobrancas
+    cobrancas = 0
+    psp.clear()
+    cobrar(chave)  # timeout
+    retry = cobrar(chave)  # o serviço repete
+    print(f"{nome}: cobranças {cobrancas}, retry {retry}")
+
+
+class Chave(NamedTuple):
+    corpo: str
+    pronta: bool
+
+
+chaves: dict[str, Chave] = {}
+
+
+def receber(k: str, corpo: str) -> str:
+    nova = Chave(corpo, False)
+    antes = chaves.setdefault(k, nova)
+    if antes is nova:
+        return "cobra"
+    if antes.corpo != corpo:
+        return "422"
+    return "201 guardado" if antes.pronta else "409"
+
+
+cenario("sem chave", None)
+cenario("com paymentId", "pay_81")
+print(receber("k1", "100"))
+print(receber("k1", "100"))
+chaves["k1"] = Chave("100", True)
+print(receber("k1", "100"))
+print(receber("k1", "999"))
+```
+
+```output
+sem chave: cobranças 2, retry ch_2
+com paymentId: cobranças 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+41 = "No banco, é `INSERT ... ON CONFLICT DO NOTHING`: zero linhas inseridas significa que perdeu a corrida."
+44 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -308,6 +427,46 @@ Desconhecido PENDING 202 IN_PROGRESS
 ```notes
 15 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
 17 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
+```python name=desfecho.py
+class Aprovado: pass
+class Recusado: pass
+class NaoEnviado: pass
+class Desconhecido: pass
+
+
+ResultadoPsp = Aprovado | Recusado | NaoEnviado | Desconhecido
+
+
+# status do pagamento, HTTP, estado da chave
+def tratar(r: ResultadoPsp) -> str:
+    match r:
+        case Aprovado():
+            return "CAPTURED 201 COMPLETED"
+        case Recusado():
+            return "FAILED 402 COMPLETED"
+        case NaoEnviado():
+            return "CANCELED erro, chave apagada"
+        case Desconhecido():
+            return "PENDING 202 IN_PROGRESS"
+
+
+for r in (Aprovado(), Recusado(), NaoEnviado(),
+          Desconhecido()):
+    print(f"{type(r).__name__:<12} {tratar(r)}")
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+17 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+19 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
 ```
 
 ```panel
@@ -409,6 +568,51 @@ webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```notes
 26 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
 31 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```python name=recuperacao.py
+psp: dict[str, str] = {}
+cobrancas = 3  # ch_1 a ch_3 existem
+status = "PENDING"
+
+
+def cobrar(chave: str) -> str:
+    global cobrancas
+    if chave not in psp:
+        cobrancas += 1
+        psp[chave] = f"ch_{cobrancas}"
+    return psp[chave]
+
+
+# UPDATE payment SET status = :novo
+#   WHERE id = :id AND status = :esperado
+def transicao(esperado: str, novo: str) -> int:
+    global status
+    if status != esperado:
+        return 0
+    status = novo
+    return 1
+
+
+psp["pay_3"] = "ch_3"  # cobrou e caiu
+# job: mesma chamada, mesma chave
+ch = cobrar("pay_3")
+transicao("PENDING", "CAPTURED")
+print(f"recuperado: pay_3 -> {ch} (sem cobrança nova)")
+# webhook atrasado: AUTHORIZED
+linhas = transicao("PENDING", "AUTHORIZED")
+print(f"webhook AUTHORIZED: {linhas} linhas, "
+      f"status segue {status}")
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobrança nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+26 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+30 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
 ```
 
 # O ledger não trava sozinho
