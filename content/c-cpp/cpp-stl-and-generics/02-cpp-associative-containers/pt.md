@@ -71,7 +71,7 @@ salas: 2
 ```
 
 ```notes
-13 = "Primeiro horário maior ou igual a 10."
+11 = "Primeiro horário maior ou igual a 10."
 ```
 
 ## incidente_leiloes.log

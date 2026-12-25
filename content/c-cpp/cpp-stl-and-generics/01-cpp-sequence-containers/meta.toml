@@ -52,7 +52,7 @@ lang = "cpp"
 slot = "c2-trap-1"
 
 [[chapters.files]]
-name = "incidente_importacao.log"
+name = "incidente_etiqueta.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

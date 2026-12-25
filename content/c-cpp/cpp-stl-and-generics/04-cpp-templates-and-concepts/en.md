@@ -169,7 +169,7 @@ int main() {
 ```
 
 ```notes
-16 = "Accepts only types that satisfy the concept."
+14 = "Accepts only types that satisfy the concept."
 ```
 
 ## trap_bill.cpp

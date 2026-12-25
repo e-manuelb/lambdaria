@@ -71,7 +71,7 @@ halls: 2
 ```
 
 ```notes
-13 = "The first hour greater than or equal to 10."
+11 = "The first hour greater than or equal to 10."
 ```
 
 ## incident_auctions.log

@@ -154,7 +154,7 @@ SUMMARY: AddressSanitizer: heap-use-after-free lista_de_musicas.cpp:8:17 in main
 
 {{quiz:c2-trap-1}}
 
-## incidente_importacao.log
+## incidente_etiqueta.log
 
 {{quiz:c2-incident-1}}
 
@@ -285,7 +285,7 @@ int main() {
 
 - Um bit por valor.
 - `[]` devolve um proxy.
-- Não é um `bool&`.
+- Código genérico tropeça nele.
 
 ## ideia.md
 

@@ -169,7 +169,7 @@ int main() {
 ```
 
 ```notes
-16 = "Só aceita tipos que satisfazem o conceito."
+14 = "Só aceita tipos que satisfazem o conceito."
 ```
 
 ## armadilha_nota.cpp
