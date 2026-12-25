@@ -276,6 +276,67 @@ registration down:
 24 = "Only the fields shipping uses, not the whole table."
 ```
 
+```typescript name=notification-vs-state.ts
+// the registration service, owner of the data
+const registration = {
+  cities: new Map<string, string>(),
+  online: true,
+  calls: 0,
+  fetchByApi(id: string): string | undefined {
+    this.calls++; // like a GET /customers/{id}
+    if (!this.online)
+      throw new Error("registration down");
+    return this.cities.get(id);
+  },
+};
+
+type CustomerUpdated = { customerId: string };
+type CustomerWithData =
+  { customerId: string; city: string };
+
+const copy = new Map<string, string>();
+
+function byNotification(e: CustomerUpdated) {
+  try {
+    return "recalculates shipping for "
+      + registration.fetchByApi(e.customerId);
+  } catch (error) {
+    return `FAILED (${(error as Error).message})`;
+  }
+}
+
+function byState(e: CustomerWithData) {
+  copy.set(e.customerId, e.city);
+  return "recalculates shipping for "
+    + copy.get(e.customerId) + " (local copy)";
+}
+
+registration.cities.set("c-1", "Recife");
+for (let i = 0; i < 3; i++)
+  byNotification({ customerId: "c-1" });
+console.log("calls back to registration: "
+  + registration.calls);
+
+registration.online = false;
+console.log("registration down:");
+console.log("  notification: "
+  + byNotification({ customerId: "c-2" }));
+console.log("  state: " + byState(
+  { customerId: "c-2", city: "Porto Alegre" }));
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+7 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+30 = "Only the fields shipping uses, not the whole table."
+```
+
 ## incidente-cadastro.log
 
 {{quiz:c1-incident-1}}
@@ -629,6 +690,94 @@ PAID twice, with dedup:
 52 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory map vanishes on restart."
 ```
 
+```typescript name=order-and-idempotency.ts
+type Event = { id: string; order: string; type: string };
+const PARTITIONS = 3;
+// the status required before each transition
+const BEFORE: Record<string, string> = {
+  CREATED: "-", PAID: "CREATED", SHIPPED: "PAID",
+};
+
+// same key, same hash, same partition
+function partitionOf(key: string) {
+  let hash = 0;
+  for (const char of key)
+    hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0;
+  return ((hash % PARTITIONS) + PARTITIONS) % PARTITIONS;
+}
+
+// the higher-numbered partition is read first:
+// consumers run at different paces
+function read(events: Event[], keyByOrder: boolean) {
+  const parts = Array.from(
+    { length: PARTITIONS }, (): Event[] => []);
+  for (const e of events) {
+    const key = keyByOrder
+      ? e.order : e.id;
+    parts[partitionOf(key)].push(e);
+  }
+  return parts.reverse().flat();
+}
+
+function apply(consumed: Event[], dedupe: boolean) {
+  let status = "-";
+  let commissions = 0, rejected = 0;
+  const processed = new Set<string>();
+  for (const e of consumed) {
+    if (dedupe && processed.has(e.id)) continue;
+    processed.add(e.id);
+    const t = e.type;
+    // repeating the current status is accepted
+    if (BEFORE[t] !== status && t !== status) {
+      rejected++;
+      continue;
+    }
+    status = t;
+    if (t === "PAID") commissions++;
+  }
+  return `status = ${status}, commissions = `
+    + `${commissions}, rejected = ${rejected}`;
+}
+
+const types = (events: Event[]) =>
+  `[${events.map((e) => e.type).join(", ")}]`;
+
+const stream: Event[] = [
+  { id: "ev-1", order: "order-7", type: "CREATED" },
+  { id: "ev-2", order: "order-7", type: "PAID" },
+  { id: "ev-3", order: "order-7", type: "SHIPPED" },
+];
+const wrong = read(stream, false);
+console.log(`key = event id: ${types(wrong)}`);
+console.log(`  ${apply(wrong, true)}`);
+const right = read(stream, true);
+console.log(`key = order id: ${types(right)}`);
+console.log(`  ${apply(right, true)}`);
+
+// rebalance: the PAID arrives again
+const repeated = right.toSpliced(1, 0, stream[1]);
+console.log("PAID twice, without dedup:");
+console.log(`  ${apply(repeated, false)}`);
+console.log("PAID twice, with dedup:");
+console.log(`  ${apply(repeated, true)}`);
+```
+
+```output
+key = event id: [PAID, CREATED, SHIPPED]
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: [CREATED, PAID, SHIPPED]
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+22 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
+32 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -864,6 +1013,58 @@ FORWARD + remove coupon without default: rejected
 ```notes
 6 = "Simplified: the real registry also checks types."
 17 = "Run it in CI (Continuous Integration), with schema auto-registration off in the application: incompatible breaks the build."
+```
+
+```typescript name=compat.ts
+// schema: field -> has a default value?
+// simplified: types are left out
+type Schema = Record<string, boolean>;
+
+const reads = (reader: Schema, data: Schema) =>
+  Object.entries(reader).every(
+    ([field, hasDefault]) => field in data || hasDefault);
+
+type Mode = "BACKWARD" | "FORWARD" | "FULL";
+
+function check(mode: Mode, old: Schema, newer: Schema) {
+  const ok = {
+    // new reader, old data
+    BACKWARD: reads(newer, old),
+    // old reader, new data
+    FORWARD: reads(old, newer),
+    FULL: reads(newer, old) && reads(old, newer),
+  }[mode];
+  return ok ? "accepted" : "rejected";
+}
+
+const v1 = { orderId: false, coupon: false };
+const withDefault = { ...v1, channel: true };
+const noDefault = { ...v1, channel: false };
+const noCoupon = { orderId: false };
+
+console.log("BACKWARD + channel with default: "
+  + check("BACKWARD", v1, withDefault));
+console.log("BACKWARD + channel without default: "
+  + check("BACKWARD", v1, noDefault));
+console.log("BACKWARD + remove coupon: "
+  + check("BACKWARD", v1, noCoupon)
+  + (reads(v1, noCoupon) ? ""
+    : " (old consumer breaks)"));
+console.log("FORWARD + remove coupon"
+  + " without default: "
+  + check("FORWARD", v1, noCoupon));
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+3 = "Simplified: the real registry also checks types."
+11 = "Run it in CI (Continuous Integration), with schema auto-registration off: incompatible breaks the build."
 ```
 
 ## incidente-cupom.log
@@ -1173,6 +1374,85 @@ adding the CRM, who changes:
 61 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
 ```
 
+```typescript name=onboarding.ts
+const down = new Set(["anti-fraud"]);
+type Flow = Record<string, string | string[]>;
+
+// choreography: service -> event it subscribes to
+const subscribes = {
+  "anti-fraud": "CustomerSignedUp",
+  accounts: "CustomerApproved",
+  welcome: "AccountOpened",
+};
+const queues = new Map<string, string[]>();
+let errors = 0;
+
+function publish(event: string, correlation: string) {
+  // the broker accepts: the publisher sees no error
+  for (const [service, wanted] of Object.entries(subscribes))
+    if (wanted === event && down.has(service))
+      queues.set(service, [...(queues.get(service) ?? []),
+        `${event} ${correlation}`]);
+}
+
+// orchestration: the flow written in one place
+const steps = ["anti-fraud", "accounts", "welcome"];
+
+function orchestrate(customer: string) {
+  for (const step of steps)
+    if (down.has(step))
+      return `${customer} stuck at ${step}`
+        + ": timeout 30 s, retry 1/3";
+  return `${customer} completed`;
+}
+
+const changed = (before: Flow, after: Flow) =>
+  Object.keys(after)
+    .filter((k) => String(after[k]) !== String(before[k]))
+    .sort()
+    .join(", ");
+
+publish("CustomerSignedUp", "onb-123");
+console.log("choreography:");
+console.log(`  errors seen: ${errors}`);
+console.log("  where is 123? nobody knows");
+for (const [service, waiting] of queues)
+  console.log(`  queue: ${service} [${waiting}]`);
+console.log("orchestration:");
+console.log(`  ${orchestrate("123")}`);
+
+const choreo = { ...subscribes, crm: "CustomerApproved" };
+const orch = { orchestrator: steps };
+const orch2 = {
+  orchestrator: ["anti-fraud",
+    "crm", "accounts", "welcome"],
+  crm: ["CreateLead"],
+};
+console.log("adding the CRM, who changes:");
+console.log("  choreography: "
+  + `[${changed(subscribes, choreo)}]`);
+console.log("  orchestration: "
+  + `[${changed(orch, orch2)}]`);
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: anti-fraud [CustomerSignedUp onb-123]
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: [crm]
+  orchestration: [crm, orchestrator]
+```
+
+```notes
+17 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+18 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+52 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
 ## ticket-onboarding.txt
 
 {{quiz:c4-incident-1}}
@@ -1355,6 +1635,46 @@ single writer:
 ```notes
 21 = "Both say version 2, so each copy keeps whichever came first."
 28 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+```typescript name=single-writer.ts
+type PriceChanged = { version: number; cents: number };
+
+function copy(events: PriceChanged[]) {
+  let version = 0, cents = 0;
+  for (const e of events)
+    if (e.version > version)
+      ({ version, cents } = e);
+  return cents;
+}
+
+// two writers, each with its own counter
+const catalog = { version: 2, cents: 900 };
+const promo = { version: 2, cents: 700 };
+console.log("two writers:");
+console.log(`  search: ${copy([catalog, promo])}`);
+console.log(`  cart:   ${copy([promo, catalog])}`);
+
+// one writer: promo sends a command to it
+const first = { version: 2, cents: 900 };
+const second = { version: 3, cents: 700 };
+console.log("single writer:");
+console.log(`  search: ${copy([first, second])}`);
+console.log(`  cart:   ${copy([second, first])}`);
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+13 = "Both say version 2, so each copy keeps whichever came first."
+20 = "One owner numbers 2 then 3: every copy ends the same."
 ```
 
 ## trap-command.java
