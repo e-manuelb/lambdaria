@@ -185,7 +185,11 @@ print(f"lease on the claim: "
 ```
 
 ```output
-PENDING-OUTPUT
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
 ```
 
 ```notes
@@ -357,7 +361,13 @@ print(f"charges: {charges}")
 ```
 
 ```output
-PENDING-OUTPUT
+fencing off: A accepted
+['invoice by B (token 34)', 'invoice by A (token 33)']
+fencing on: A REFUSED
+['invoice by B (token 34)']
+worker-1: new charge
+worker-2: PSP returns the original
+charges: ['R$ 39.90 of 4521']
 ```
 
 ```notes
@@ -448,7 +458,9 @@ print("cleanup by DROP: +0")
 ```
 
 ```output
-PENDING-OUTPUT
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
 ```
 
 ```notes
@@ -525,7 +537,9 @@ show("overlap 2nd", overlap.replace(fold=1))
 ```
 
 ```output
-PENDING-OUTPUT
+gap: 2026-03-29T02:30:00+01:00 = 2026-03-29T01:30:00+00:00
+overlap 1st: 2026-10-25T01:30:00+01:00 = 2026-10-25T00:30:00+00:00
+overlap 2nd: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00+00:00
 ```
 
 ```notes

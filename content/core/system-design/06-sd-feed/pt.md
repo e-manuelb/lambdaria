@@ -108,7 +108,9 @@ print(f"leitura por escrita: {razao}x")
 ```
 
 ```output
-PENDING-OUTPUT
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
 ```
 
 ```notes
@@ -223,7 +225,14 @@ for s in (990_000, 1_010_000, 950_000,
 ```
 
 ```output
-PENDING-OUTPUT
+só push: 50000550
+híbrido: 550
+último fã, só push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
 ```
 
 ```notes
@@ -336,7 +345,8 @@ print(f"feed: {feed}")
 ```
 
 ```output
-PENDING-OUTPUT
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
 ```
 
 ```notes
@@ -461,7 +471,8 @@ print(f"cursor: repetidos {repetidos(p1, c2)}")
 ```
 
 ```output
-PENDING-OUTPUT
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
 ```
 
 ```notes

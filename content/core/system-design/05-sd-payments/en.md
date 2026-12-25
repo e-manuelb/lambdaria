@@ -139,7 +139,13 @@ print(f"headroom over peak: "
 ```
 
 ```output
-PENDING-OUTPUT
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
 ```
 
 ```notes
@@ -324,7 +330,12 @@ print(receive("k1", "999"))
 ```
 
 ```output
-PENDING-OUTPUT
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
 ```
 
 ```notes
@@ -447,7 +458,10 @@ for r in (Approved(), Declined(), NotSent(),
 ```
 
 ```output
-PENDING-OUTPUT
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
 ```
 
 ```notes
@@ -592,7 +606,8 @@ print(f"webhook AUTHORIZED: {rows} rows, "
 ```
 
 ```output
-PENDING-OUTPUT
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```
 
 ```notes

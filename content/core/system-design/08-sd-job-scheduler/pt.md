@@ -185,7 +185,11 @@ print(f"lease no claim: "
 ```
 
 ```output
-PENDING-OUTPUT
+média: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
 ```
 
 ```notes
@@ -357,7 +361,13 @@ print(f"cobranças: {cobrancas}")
 ```
 
 ```output
-PENDING-OUTPUT
+fencing desligado: A aceita
+['fatura por B (token 34)', 'fatura por A (token 33)']
+fencing ligado: A RECUSADA
+['fatura por B (token 34)']
+worker-1: cobrança nova
+worker-2: PSP devolve a original
+cobranças: ['R$ 39,90 de 4521']
 ```
 
 ```notes
@@ -448,7 +458,9 @@ print("limpeza por DROP: +0")
 ```
 
 ```output
-PENDING-OUTPUT
+versões mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
 ```
 
 ```notes
@@ -525,7 +537,9 @@ mostra("overlap 2a", overlap.replace(fold=1))
 ```
 
 ```output
-PENDING-OUTPUT
+gap: 2026-03-29T02:30:00+01:00 = 2026-03-29T01:30:00+00:00
+overlap 1a: 2026-10-25T01:30:00+01:00 = 2026-10-25T00:30:00+00:00
+overlap 2a: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00+00:00
 ```
 
 ```notes

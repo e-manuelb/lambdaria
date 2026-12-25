@@ -108,7 +108,9 @@ print(f"reads per write: {ratio}x")
 ```
 
 ```output
-PENDING-OUTPUT
+push: 460000 writes/s, 46000 reads/s
+pull: 2300 writes/s, 9200000 reads/s
+reads per write: 20x
 ```
 
 ```notes
@@ -223,7 +225,14 @@ for s in (990_000, 1_010_000, 950_000,
 ```
 
 ```output
-PENDING-OUTPUT
+push only: 50000550
+hybrid: 550
+last fan, push only: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
 ```
 
 ```notes
@@ -336,7 +345,8 @@ print(f"feed: {feed}")
 ```
 
 ```output
-PENDING-OUTPUT
+duplicate dropped: 70
+feed: [95, 90, 80, 70, 60]
 ```
 
 ```notes
@@ -461,7 +471,8 @@ print(f"cursor: repeated {repeated(p1, c2)}")
 ```
 
 ```output
-PENDING-OUTPUT
+offset: repeated [83, 82, 81]
+cursor: repeated []
 ```
 
 ```notes

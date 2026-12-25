@@ -139,7 +139,13 @@ print(f"folga sobre o pico: "
 ```
 
 ```output
-PENDING-OUTPUT
+média                         116 pag/s
+pico                          579 pag/s
+API, por instância            400 pag/s
+teto pelo PSP, tudo síncrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: síncrono 15%, com fila 57%
 ```
 
 ```notes
@@ -324,7 +330,12 @@ print(receber("k1", "999"))
 ```
 
 ```output
-PENDING-OUTPUT
+sem chave: cobranças 2, retry ch_2
+com paymentId: cobranças 1, retry ch_1
+cobra
+409
+201 guardado
+422
 ```
 
 ```notes
@@ -447,7 +458,10 @@ for r in (Aprovado(), Recusado(), NaoEnviado(),
 ```
 
 ```output
-PENDING-OUTPUT
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
 ```
 
 ```notes
@@ -592,7 +606,8 @@ print(f"webhook AUTHORIZED: {linhas} linhas, "
 ```
 
 ```output
-PENDING-OUTPUT
+recuperado: pay_3 -> ch_3 (sem cobrança nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```
 
 ```notes

@@ -111,7 +111,11 @@ print(f"lease per gateway: {gateways // 30} writes/s")
 ```
 
 ```output
-PENDING-OUTPUT
+msgs/s: avg 23148, peak 46296
+10000000 connections, 100 gateways
+heartbeat 30 s: 333333 writes/s
+heartbeat 5 s: 2000000 writes/s
+lease per gateway: 3 writes/s
 ```
 
 ```notes
@@ -334,7 +338,10 @@ print(f"sync: {b.shown}")
 ```
 
 ```output
-PENDING-OUTPUT
+resend: seq 1, log 1
+gap: ['1:hi'] waiting [3]
+['1:hi', '2:how are you?', '3:lunch?']
+sync: ['1:hi', '2:how are you?', '3:lunch?', '4:12:30']
 ```
 
 ```notes
@@ -418,7 +425,9 @@ print(f"read: {read}")
 ```
 
 ```output
-PENDING-OUTPUT
+delivered: {'phone': 2, 'laptop': 0}
+A sees ✓✓ up to seq 2
+read: {'phone': 2, 'laptop': 2}
 ```
 
 ```notes

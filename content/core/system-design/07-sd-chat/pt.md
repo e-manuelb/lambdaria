@@ -111,7 +111,11 @@ print(f"lease por gateway: {gateways // 30} escritas/s")
 ```
 
 ```output
-PENDING-OUTPUT
+msgs/s: média 23148, pico 46296
+10000000 conexões, 100 gateways
+heartbeat 30 s: 333333 escritas/s
+heartbeat 5 s: 2000000 escritas/s
+lease por gateway: 3 escritas/s
 ```
 
 ```notes
@@ -334,7 +338,10 @@ print(f"sync: {b.mostra}")
 ```
 
 ```output
-PENDING-OUTPUT
+reenvio: seq 1, log 1
+buraco: ['1:oi'] espera [3]
+['1:oi', '2:tudo bem?', '3:almoço?']
+sync: ['1:oi', '2:tudo bem?', '3:almoço?', '4:12h30']
 ```
 
 ```notes
@@ -418,7 +425,9 @@ print(f"lido: {lido}")
 ```
 
 ```output
-PENDING-OUTPUT
+entregue: {'celular': 2, 'notebook': 0}
+A vê ✓✓ até a seq 2
+lido: {'celular': 2, 'notebook': 2}
 ```
 
 ```notes
