@@ -28,6 +28,7 @@ mod db;
 mod deadlines;
 mod friends;
 mod health;
+mod look;
 mod moderation;
 mod moderation_store;
 mod plaza;

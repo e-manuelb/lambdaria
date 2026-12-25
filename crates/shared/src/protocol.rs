@@ -52,7 +52,8 @@ pub use crate::world::{Barred, Place};
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
 /// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
 /// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`],
-/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`].
+/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`]. M5 adds
+/// [`ServerMsg::LookChanged`] (ADR 060).
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -198,6 +199,16 @@ impl Look {
     pub const SKIN_TONES: u8 = 8;
     /// How many shirt colours there are.
     pub const SHIRT_COLORS: u8 = 8;
+
+    /// Whether every index is below its count. A look from outside is
+    /// checked here before it is stored or shown to others.
+    // Book ch. 5 (methods): `self` by value is fine, as `Look` is `Copy`.
+    pub fn in_range(self) -> bool {
+        self.hair < Look::HAIR_STYLES
+            && self.hair_color < Look::HAIR_COLORS
+            && self.skin < Look::SKIN_TONES
+            && self.shirt < Look::SHIRT_COLORS
+    }
 }
 
 /// What everyone in the room knows about one player.
@@ -714,6 +725,10 @@ pub enum ServerMsg {
         opponent_here: bool,
         stage: DuelStage,
     },
+    /// The player `id`, who may be the receiver, changed their look
+    /// (`POST /me/look`, ADR 060). An older client drops it and keeps
+    /// drawing the old look until it joins a room again.
+    LookChanged { id: PlayerId, look: Look },
 }
 
 /// Why a [`ClientMsg::Sail`] was refused: a [`Barred`] reason, with the
@@ -1820,6 +1835,67 @@ mod tests {
             decode::<OldClientMsg>(&chat_typing),
             Err(DecodeError::Malformed)
         ));
+    }
+
+    #[test]
+    fn look_changed_wire_format() {
+        pinned(
+            ServerMsg::LookChanged {
+                id: PlayerId(7),
+                look: Look {
+                    hair: 1,
+                    hair_color: 2,
+                    skin: 3,
+                    shirt: 4,
+                    cap: true,
+                    glasses: false,
+                    beard: true,
+                },
+            },
+            r#"{"v":2,"msg":{"type":"look_changed","id":7,"look":{"hair":1,"hair_color":2,"skin":3,"shirt":4,"cap":true,"glasses":false,"beard":true}}}"#,
+        );
+    }
+
+    /// A client from before M5 has no `LookChanged`: the frame does not
+    /// decode and it drops it, keeping the connection (ADR 020).
+    #[test]
+    fn look_changed_is_malformed_for_older_clients() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            Left { id: PlayerId },
+        }
+        let changed = encode(&ServerMsg::LookChanged {
+            id: PlayerId(7),
+            look: ana().look,
+        });
+        assert!(matches!(
+            decode::<OldServerMsg>(&changed),
+            Err(DecodeError::Malformed)
+        ));
+    }
+
+    /// Each index of a look: its last value is in range, one past is not.
+    #[test]
+    fn look_in_range_stops_at_each_count() {
+        let base = ana().look;
+        // Book ch. 20 (function pointers): each closure captures nothing,
+        // so it is a plain `fn` that writes one field.
+        type Set = fn(&mut Look, u8);
+        let fields: [(u8, Set); 4] = [
+            (Look::HAIR_STYLES, |l, v| l.hair = v),
+            (Look::HAIR_COLORS, |l, v| l.hair_color = v),
+            (Look::SKIN_TONES, |l, v| l.skin = v),
+            (Look::SHIRT_COLORS, |l, v| l.shirt = v),
+        ];
+        for (count, set) in fields {
+            let mut look = base;
+            set(&mut look, count - 1);
+            assert!(look.in_range(), "{look:?}");
+            set(&mut look, count);
+            assert!(!look.in_range(), "{look:?}");
+        }
     }
 
     #[test]

@@ -37,7 +37,7 @@ use sqlx::PgPool;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::auth::{self, AuthError};
+use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
@@ -1118,7 +1118,7 @@ async fn handle(
         Player::Guest { lang } => (rooms.join(lang), None, None, None),
         Player::Account {
             name,
-            look,
+            mut look,
             lang,
             mut writer,
             ..
@@ -1160,6 +1160,16 @@ async fn handle(
                 }
                 Err(error) => {
                     tracing::error!("reading sanctions at join failed, closing: {error}");
+                    refuse_join(socket, seat, write_timeout).await;
+                    return;
+                }
+            }
+            // Read again after the seat too: `upgrade`'s look is older than
+            // a change whose notice found no seat of this connection.
+            match look::stored(&writer.pool, writer.account).await {
+                Ok(stored) => look = stored.unwrap_or(look),
+                Err(error) => {
+                    tracing::error!("reading the look at join failed, closing: {error}");
                     refuse_join(socket, seat, write_timeout).await;
                     return;
                 }
@@ -2658,6 +2668,29 @@ impl Session {
                 let access = self.chat.access();
                 self.tell_access(access).await
             }
+            Notice::Look => {
+                self.reload_look().await;
+                Next::Continue
+            }
+        }
+    }
+
+    /// Reads the account's stored look and hands it to the room. Door and
+    /// sail are awaited by this same loop, so the command reaches the room
+    /// the player is in, and later rooms get the look from there.
+    async fn reload_look(&mut self) {
+        let Some(writer) = &self.chat.writer else {
+            return;
+        };
+        match look::stored(&writer.pool, writer.account).await {
+            Ok(Some(look)) => self.member.send(Command::SetLook {
+                id: self.member.id,
+                look,
+            }),
+            // A deleted account: its connections are being closed.
+            Ok(None) => {}
+            // The room keeps the old look until the next connection.
+            Err(error) => tracing::error!("reading a changed look failed: {error}"),
         }
     }
 
@@ -3124,6 +3157,64 @@ mod tests {
             .unwrap();
         let told = access_at_join(&pool, ana, Some(Wait::from(hold))).await;
         assert_eq!(told, ChatAccess::Open);
+    }
+
+    /// A look changed after `upgrade` read it, but before the connection
+    /// took the seat, sends a notice nobody hears. So `handle` reads the
+    /// look itself once it holds the seat.
+    #[sqlx::test]
+    async fn the_look_is_read_after_taking_the_seat(pool: PgPool) {
+        let stored = Look {
+            hair: 3,
+            hair_color: 5,
+            skin: 7,
+            shirt: 7,
+            cap: true,
+            glasses: true,
+            beard: true,
+        };
+        let (ana,): (i64,) =
+            sqlx::query_as("INSERT INTO accounts (look) VALUES ($1::jsonb) RETURNING id")
+                .bind(serde_json::to_string(&stored).unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let (socket, mut client) = socket_pair().await;
+        let player = Player::Account {
+            name: "Ana".to_string(),
+            look: Look {
+                hair: 0,
+                cap: false,
+                ..stored
+            },
+            lang: Lang::Pt,
+            track: None,
+            writer: Writer {
+                account: ana,
+                pool: pool.clone(),
+                mute: None,
+                wait: None,
+                needs_lesson: false,
+            },
+        };
+        let task = tokio::spawn(handle(
+            socket,
+            Arc::new(Rooms::new(Settings::default())),
+            Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+            Arc::default(),
+            None,
+            Arc::new(KeyStore::new(None)),
+            player,
+        ));
+        let players = loop {
+            if let ServerMsg::Welcome { players, .. } = next_msg(&mut client).await {
+                break players;
+            }
+        };
+        assert_eq!(players[0].look, stored);
+        // Gone before the test ends, so its database can be dropped.
+        drop(client);
+        task.await.unwrap();
     }
 
     /// The chat access a new connection of `account` is told, when `seen`

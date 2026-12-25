@@ -1,7 +1,7 @@
 # 011. Movement model
 
 - **Status:** Accepted; the look of the characters is superseded in part by
-  [018](018-isometric-view.md)
+  [018](018-isometric-view.md) and [060](060-changing-the-look.md)
 - **Date:** 2026-12-03
 
 ## Context

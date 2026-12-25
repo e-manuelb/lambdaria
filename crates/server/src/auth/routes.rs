@@ -31,8 +31,8 @@ use crate::privacy::{self, PrivacyError};
 /// `GET /me/blocks`, `POST /me/blocks/{handle}/remove`, `POST /me/appeal`,
 /// `GET /me/reports`, `POST /me/reports/seen`, `POST /me/progress/claim`,
 /// `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and
-/// `GET /auth/github/callback`) and, with the `dev-login` feature only,
-/// `GET /auth/dev`.
+/// `GET /auth/github/callback`), `POST /me/look` and, with the `dev-login`
+/// feature only, `GET /auth/dev`.
 pub(crate) fn router() -> Router<AppState> {
     let router = Router::new()
         .route("/me", get(me))
@@ -47,7 +47,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/me/progress/claim", post(super::claim::claim))
         .route("/auth/logout", post(logout))
         .route("/auth/github/start", get(github_start))
-        .route("/auth/github/callback", get(github_callback));
+        .route("/auth/github/callback", get(github_callback))
+        .route("/me/look", post(super::look::change));
     // Book ch. 14 (features): this line is compiled only when the crate is
     // built with `--features dev-login`. Without it the route does not
     // exist at all, so `/auth/dev` answers 404.

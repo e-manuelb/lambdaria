@@ -115,6 +115,12 @@ pub enum Command {
         id: PlayerId,
         hides: HashSet<Who>,
     },
+    /// The member `id` looks like this from now on (ADR 060). Everyone in
+    /// the room, the member included, is told.
+    SetLook {
+        id: PlayerId,
+        look: Look,
+    },
 }
 
 /// A guest who went through a door or sailed: who they are, their outbox,
@@ -430,6 +436,16 @@ impl Room {
                 if let Some(member) = self.members.get_mut(&id) {
                     member.hides = hides;
                     self.send_hidden(id);
+                }
+            }
+            // Book ch. 6 (`if let` chains): a member who left, or who
+            // already looks like this, is news to nobody.
+            Command::SetLook { id, look } => {
+                if let Some(member) = self.members.get_mut(&id)
+                    && member.view.look != look
+                {
+                    member.view.look = look;
+                    self.broadcast(ServerMsg::LookChanged { id, look });
                 }
             }
         }
@@ -1662,6 +1678,20 @@ mod tests {
         assert!(sailed.try_recv().is_err(), "no boat for a ghost");
         assert!(answer.try_recv().is_err(), "no exit for a ghost");
         room.handle(Command::Leave { id: ghost });
+        assert!(drain(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn a_look_the_member_already_has_is_not_announced() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).into_iter().next() else {
+            panic!("no welcome");
+        };
+        room.handle(Command::SetLook {
+            id: PlayerId(1),
+            look: players[0].look,
+        });
         assert!(drain(&mut rx).is_empty());
     }
 

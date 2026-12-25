@@ -893,6 +893,9 @@ impl World {
             | ServerMsg::DuelOver { .. }
             | ServerMsg::DuelRefused { .. }
             | ServerMsg::DuelSnapshot { .. } => {}
+            // Drawn with the appearance editor (M5 Task 2): until then
+            // `Session::on_text` does not hand it over.
+            ServerMsg::LookChanged { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
