@@ -1,5 +1,5 @@
 //! Views for screenshots and design review, compiled only into debug builds
-//! (`trunk serve`): `main.rs` loads this module under
+//! (`trunk serve`): `lib.rs` loads this module under
 //! `#[cfg(debug_assertions)]`, so the release build has none of it.
 //!
 //! - `?sheet`: the characters in every facing, walk frame and pose, and

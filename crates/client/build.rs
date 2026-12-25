@@ -29,9 +29,9 @@ fn main() {
     println!("cargo:rerun-if-changed=locales");
     // Two checkouts that share one `target` folder share this script's output
     // as well, and going from one to the other changes no date in `locales`.
-    // `touch src/main.rs` compiles the crate again there; this line makes it
+    // `touch src/lib.rs` compiles the crate again there; this line makes it
     // read the texts again too.
-    println!("cargo:rerun-if-changed=src/main.rs");
+    println!("cargo:rerun-if-changed=src/lib.rs");
     // Cargo gives a build script a folder for what it writes.
     let out = env::var("OUT_DIR").expect("Cargo sets OUT_DIR");
     for lang in ["pt", "en"] {

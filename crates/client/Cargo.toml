@@ -6,6 +6,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lib]
+# The comments hold no example to run as a test.
+doctest = false
+
 [dependencies]
 lambdaria-shared = { path = "../shared" }
 # UI framework: reactive signals and the `view!` macro, rendered in the

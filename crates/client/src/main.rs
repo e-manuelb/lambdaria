@@ -1,76 +1,8 @@
-//! The Lambdaria browser client, compiled to WebAssembly by Trunk.
+//! The page's program, which Trunk compiles to WebAssembly. All of it is in
+//! `lib.rs`.
 
-// Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`.
-mod api;
-mod app;
-mod appeal;
-mod arena;
-mod build;
-mod build_profile;
-mod chat_log;
-mod chat_wait;
-mod content;
-mod crossing;
-// Only the tests read the style sheets.
-#[cfg(test)]
-mod css;
-// Screenshot and review views, only in debug builds (`trunk serve`).
-#[cfg(debug_assertions)]
-mod debug;
-mod door;
-mod hud;
-mod i18n;
-mod incidents;
-mod input;
-mod masters;
-mod mod_common;
-mod moderation;
-mod my_reports;
-mod net;
-mod over;
-mod panel_link;
-mod receipts;
-mod render;
-mod safety;
-mod sanction;
-mod scene;
-mod start;
-mod storage;
-mod study;
-mod theme;
-mod typing;
-mod ui;
-mod visited;
-mod workshop;
-mod world;
-
+// Book ch. 7 (packages and crates): one package may hold a library and any
+// number of programs, and each program calls the library like any other crate.
 fn main() {
-    // Before anything is drawn, so no screen starts in the other theme.
-    theme::show(theme::theme_for(
-        theme::saved_choice(),
-        scene::page_is_night(),
-    ));
-    // `?insigniaSheet` (debug.rs): every insignia on one page, not the game.
-    #[cfg(debug_assertions)]
-    {
-        let query = web_sys::window()
-            .and_then(|w| w.location().search().ok())
-            .unwrap_or_default();
-        if debug::insignia_sheet_asked(&query) {
-            leptos::mount::mount_to_body(debug::InsigniaSheet);
-            return;
-        }
-        // `?uiSheet` (debug/ui_sheet.rs): the interface's parts and icons.
-        if debug::ui_sheet::asked(&query) {
-            leptos::mount::mount_to_body(debug::ui_sheet::UiSheet);
-            return;
-        }
-        // `?workshop` (debug.rs): an empty page with a hook to run Python.
-        if debug::workshop_asked(&query) {
-            debug::install_workshop_hook();
-            return;
-        }
-    }
-    // Replaces the empty `<body>` of `index.html` with the app.
-    leptos::mount::mount_to_body(app::App);
+    lambdaria_client::open_game();
 }

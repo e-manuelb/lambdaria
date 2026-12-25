@@ -21,8 +21,9 @@
            here; wasm-opt then drops them from the final file.
          - `one-caller-inline-max-function-size` keeps a function of more than
            50 bytes that has one caller on its own, so it can go next to the
-           ones like it instead of inside its caller. -->
-    <link data-trunk rel="rust" data-wasm-opt="z" data-keep-debug
+           ones like it instead of inside its caller.
+         `data-bin` names the program of the crate to build, src/main.rs. -->
+    <link data-trunk rel="rust" data-bin="lambdaria-client" data-wasm-opt="z" data-keep-debug
       data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
       data-cargo-profile-release="wasm-release" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, kept
