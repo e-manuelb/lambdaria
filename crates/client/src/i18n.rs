@@ -641,6 +641,8 @@ const KEYS: &[&str] = &[
     "build-stage-failed",
     "build-stage-not-checked",
     "build-stage-waiting",
+    "build-stage-follows",
+    "build-stage-waiting-hint",
     "build-next-title",
     "build-open-guide",
     "build-check-button",

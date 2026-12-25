@@ -644,16 +644,16 @@ crossing-to = Heading to { $place }
 crossing-route-aria = Crossing: { $pct } %
 
 # M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
-# keys.md). The Workshop tab shows only its opening line until its own
-# task.
+# keys.md), with the texts of M4.6 Task 18. The keys `workshop-*` are the
+# Bench tab's.
 hud-build = Project
 build-title = Build mode
 build-tab-project = Project
-build-tab-workshop = Workshop
+build-tab-workshop = Bench
 build-tab-oncall = On call
 build-track = { $track } track
 build-external = { $label } (opens GitHub in a new tab)
-build-intro = Your project is a repository of your own on GitHub, made from the track template. Tests run on your GitHub Actions; Lambdaria only reads the result and never runs your code.
+build-intro = Your project is your own GitHub repository, made from the track template. The tests run on your GitHub; Lambdaria only reads the result and never runs your code.
 build-step-create = Create your project
 build-step-create-hint = Opens GitHub on the { $template } template. Pick a name and keep the repository public.
 build-create-button = Create my project on GitHub
@@ -669,21 +669,23 @@ build-refused-not-yours = That repository is not yours. The project must be in y
 build-refused-wrong-template = That repository was not made from { $template }. Create a new one from the template with the “Use this template” button.
 build-refused-already-linked = You already have a { $track } project linked. Unlink it before linking another one.
 build-refused-no-project = The { $track } track has no project to link yet.
-build-dormant = This track’s project has not opened yet. Meanwhile, practise in the Workshop.
+build-dormant = This track project is not open yet. Meanwhile, practise at the Bench.
 build-dormant-only = This track’s project has not opened yet.
-build-open-workshop = Open the Workshop
+build-open-workshop = Open the Bench
 build-branch = branch { $branch }
 build-linked-on = linked on { $date }
 build-stages-title = Stages
 build-stages-count = { $done } of { $n } with insignia
 build-stage-n = Stage { $n }
 build-stage-passed = Passed
-build-stage-failed = Failed
+build-stage-failed = Tests failed
 build-stage-not-checked = Not checked
 build-stage-waiting = Waiting for the island
+build-stage-follows = Follows the { $island } island
+build-stage-waiting-hint = Passed; beat the { $island } island to earn the insignia.
 build-next-title = Next stage
 build-open-guide = Open the guide ({ $path })
-build-check-button = Check my CI
+build-check-button = Check my tests
 build-checking = Checking…
 build-last-check = Last check: today { at-time }
 build-xp = Project XP: { $xp } · off rankings
@@ -708,7 +710,7 @@ workshop-count = { $done } of { $n } done
 workshop-exercise-n = Exercise { $n }
 workshop-done = Done
 workshop-open = Open
-workshop-empty = This track has no Workshop exercises yet.
+workshop-empty = This track has no exercises at the Bench yet.
 workshop-download-title = { $track }: { $size } MB, download once?
 workshop-download-body = Your browser keeps the file for next time. It comes from Lambdaria’s own server.
 workshop-download-mobile = You are on a phone: this may use your mobile data.
@@ -719,7 +721,7 @@ workshop-progress = { $got } of { $size } MB
 workshop-download-failed-title = The download failed
 workshop-download-failed-body = Check your connection and try again.
 workshop-retry = Try again
-workshop-ide-title = Workshop · { $title }
+workshop-ide-title = Bench · { $title }
 workshop-statement = Task
 workshop-editor-keys = Tab indents. To leave the field with the keyboard, press Esc, then Tab.
 workshop-mark-done = Mark as done
