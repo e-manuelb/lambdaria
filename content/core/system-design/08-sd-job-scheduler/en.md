@@ -129,7 +129,7 @@ items = [
 - `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
 - The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
 - The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
-- During execution, a **heartbeat** renews the lease. In Go, a `panic` not recovered in its own goroutine takes down the whole process, the heartbeat goroutine included.
+- During execution, a **heartbeat** renews the lease. In Go, a `panic` not recovered in its own goroutine takes down the whole process, even one raised in the heartbeat goroutine.
 ```
 
 ```notes
