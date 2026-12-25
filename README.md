@@ -41,7 +41,7 @@ study material.
   ([how to run it with lessons](CONTRIBUTING.md#run-the-game-with-lessons)).
   The questions, traps and bosses are in a private repository, so a local
   game is lessons only;
-- the Workshop of build mode: players with an account solve short Python
+- the Bench of build mode: players with an account solve short Python
   exercises and run their visible tests in the browser; nothing is sent to
   the server ([how to add one](docs/build-mode.md#add-a-workshop-exercise));
 - CI on every pull request, and an automatic deploy of `main` to staging.
@@ -90,7 +90,7 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
   algorithms and more) and the Java track are lessons today; Rust, Kotlin,
   Python, JavaScript/TypeScript, Go, Ruby, C#, C/C++ and PHP are
   planned (Swift moved to after v1, 2026-12-14) (spec section 7).
-- **Build mode** (partly real): the Workshop has Python exercises (see
+- **Build mode** (partly real): the Bench has Python exercises (see
   Status). Projects built stage by stage in a repository of your own, and
   incidents to fix in them, are open for the Rust track, from the
   [Rust template](https://github.com/lambdaria/lambdaria-project-rust); no

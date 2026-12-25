@@ -384,9 +384,6 @@
 .cat.bm-dl {
   display: contents;
 }
-.bm-dl :is(.scrim2, .cfm) {
-  position: fixed;
-}
 .bm .cfm {
   border: 2px solid #3a3346;
   border-radius: 12px;

@@ -140,7 +140,7 @@ pub enum ProjectTab<'a> {
     /// knows of: the tab says the project has not opened yet.
     NoProject,
     /// The track has only workshop exercises: the tab is dormant and sends
-    /// the player to the Workshop.
+    /// the player to the Bench.
     Dormant,
 }
 
