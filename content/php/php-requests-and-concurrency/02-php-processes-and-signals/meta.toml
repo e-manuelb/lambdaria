@@ -1,0 +1,107 @@
+id = "php-processes-and-signals"
+order = 2
+techniques = ["php-meaningful-exit-code", "php-wait-every-child", "php-graceful-sigterm"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#b97a56"
+hair = "#20150f"
+shirt = "#8a4b3a"
+pants = "#343a2f"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-request-lifecycle"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "run_child.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-nightly.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "workers.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "dispatch.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incident-fork.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "graceful.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "isolation.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-memory.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "how_it_ended.php"
+role = "example"
+lang = "php"

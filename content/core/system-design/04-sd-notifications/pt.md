@@ -101,6 +101,35 @@ e a campanha segue no topico dela
 5 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```python name=prioridade.py
+from itertools import takewhile
+
+ENVIOS_POR_SEG = 3_333
+
+
+# segundos até o worker chegar no OTP
+def espera_do_otp(fila: list[tuple[str, int]]) -> int:
+    antes = takewhile(lambda lote: lote[0] != "otp", fila)
+    return sum(qtd for _, qtd in antes) // ENVIOS_POR_SEG
+
+
+s = espera_do_otp([("campanha", 8_000_000), ("otp", 1)])
+print(f"um tópico só: OTP espera {s} s ({s // 60} min)")
+
+print(f"tópico próprio: espera {espera_do_otp([('otp', 1)])} s")
+print("e a campanha segue no tópico dela")
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+3 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```kotlin name=prioridade.kt
 data class Lote(val tipo: String, val qtd: Long)
 
@@ -135,6 +164,56 @@ e a campanha segue no tópico dela
 
 ```notes
 3 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
+```go name=prioridade.go
+package main
+
+import "fmt"
+
+type lote struct {
+	tipo string
+	qtd  int
+}
+
+const enviosPorSeg = 3_333
+
+// segundos até o worker chegar no OTP
+func esperaDoOTP(fila []lote) int {
+	antes := 0
+	for _, l := range fila {
+		if l.tipo == "otp" {
+			break
+		}
+		antes += l.qtd
+	}
+	return antes / enviosPorSeg
+}
+
+func main() {
+	unico := []lote{
+		{"campanha", 8_000_000},
+		{"otp", 1},
+	}
+	s := esperaDoOTP(unico)
+	fmt.Printf("um tópico só: OTP espera %d s (%d min)\n",
+		s, s/60)
+
+	transac := []lote{{"otp", 1}}
+	fmt.Printf("tópico próprio: espera %d s\n",
+		esperaDoOTP(transac))
+	fmt.Println("e a campanha segue no tópico dela")
+}
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+10 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
 ```panel
@@ -235,6 +314,56 @@ t=200 reentrega: ALREADY_SENT
 28 = "SENT só depois do 200 do provedor."
 ```
 
+```python name=claim.py
+from enum import Enum
+
+R = Enum("R", "CLAIMED IN_FLIGHT ALREADY_SENT")
+S = Enum("S", "PENDING SENDING SENT")
+
+
+class Entrega:
+    def __init__(self) -> None:
+        self.status = S.PENDING
+        self.lease_ate = 0
+
+    # UPDATE ... WHERE PENDING
+    #   OR (SENDING AND lease_until < agora)
+    def claim(self, agora: int) -> R:
+        if self.status is S.SENT:
+            return R.ALREADY_SENT
+        if self.status is S.SENDING and self.lease_ate >= agora:
+            return R.IN_FLIGHT
+        self.status = S.SENDING
+        self.lease_ate = agora + 120  # 2 minutos
+        return R.CLAIMED
+
+
+entrega = Entrega()
+
+
+def ver(quem: str, t: int) -> None:
+    print(f"t={t} {quem}: {entrega.claim(t).name}")
+
+
+ver("worker A", 0)  # A morre
+ver("reentrega", 30)
+ver("worker B", 121)
+entrega.status = S.SENT  # SENT só depois do 200
+ver("reentrega", 200)
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+19 = "O UPDATE condicional é atômico no banco: só um worker vence."
+34 = "SENT só depois do 200 do provedor."
+```
+
 ```kotlin name=claim.kt
 enum class R { CLAIMED, IN_FLIGHT, ALREADY_SENT }
 enum class S { PENDING, SENDING, SENT }
@@ -279,6 +408,64 @@ t=200 reentrega: ALREADY_SENT
 ```notes
 14 = "O UPDATE condicional é atômico no banco: só um worker vence."
 29 = "SENT só depois do 200 do provedor."
+```
+
+```go name=claim.go
+package main
+
+import "fmt"
+
+type status string
+
+const (
+	pendente = status("PENDING")
+	enviando = status("SENDING")
+	enviado  = status("SENT")
+)
+
+var (
+	atual    = pendente
+	leaseAte int
+)
+
+// UPDATE ... WHERE PENDING
+//
+//	OR (SENDING AND lease_until < agora)
+func claim(agora int) string {
+	if atual == enviado {
+		return "ALREADY_SENT"
+	}
+	if atual == enviando && leaseAte >= agora {
+		return "IN_FLIGHT"
+	}
+	atual = enviando
+	leaseAte = agora + 120 // 2 minutos
+	return "CLAIMED"
+}
+
+func ver(quem string, t int) {
+	fmt.Printf("t=%d %s: %s\n", t, quem, claim(t))
+}
+
+func main() {
+	ver("worker A", 0) // A morre
+	ver("reentrega", 30)
+	ver("worker B", 121)
+	atual = enviado // SENT só depois do 200
+	ver("reentrega", 200)
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+20 = "O UPDATE condicional é atômico no banco: só um worker vence."
+41 = "SENT só depois do 200 do provedor."
 ```
 
 ```panel
@@ -357,6 +544,56 @@ email-D esgota: DLT em t=15
 12 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
+```python name=retentativa.py
+from typing import NamedTuple
+
+
+class Msg(NamedTuple):
+    id: str
+    falhas: int
+
+
+# até 5 tentativas; espera 1, 2, 4 e 8 s
+def tentar(m: Msg, t: int = 0) -> tuple[bool, int]:
+    for i in range(5):
+        if i >= m.falhas:
+            return True, t
+        if i < 4:
+            t += 1 << i
+    return False, t
+
+
+fila = [Msg("email-A", 3), Msg("otp-B", 0), Msg("otp-C", 0)]
+
+print("-- retenta na partição")
+t = 0
+for m in fila:
+    _, t = tentar(m, t)  # a partição espera
+    print(f"{m.id} sai em t={t}")
+print("-- tópicos de retry")
+for m in fila:  # cada uma no seu
+    print(f"{m.id} sai em t={tentar(m)[1]}")
+enviada, t = tentar(Msg("email-D", 9))
+destino = "enviada" if enviada else "DLT"
+print(f"email-D esgota: {destino} em t={t}")
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+15 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
 ```kotlin name=retentativa.kt
 data class Msg(val id: String, val falhas: Int)
 data class Fim(val enviada: Boolean, val t: Int)
@@ -403,6 +640,70 @@ email-D esgota: DLT em t=15
 
 ```notes
 9 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```go name=retentativa.go
+package main
+
+import "fmt"
+
+type msg struct {
+	id     string
+	falhas int
+}
+
+// até 5 tentativas; espera 1, 2, 4 e 8 s
+func tentar(m msg, t int) (bool, int) {
+	for i := range 5 {
+		if i >= m.falhas {
+			return true, t
+		}
+		if i < 4 {
+			t += 1 << i
+		}
+	}
+	return false, t
+}
+
+func main() {
+	fila := []msg{{"email-A", 3},
+		{"otp-B", 0}, {"otp-C", 0}}
+
+	fmt.Println("-- retenta na partição")
+	t := 0
+	for _, m := range fila {
+		_, t = tentar(m, t) // a partição espera
+		fmt.Printf("%s sai em t=%d\n", m.id, t)
+	}
+	fmt.Println("-- tópicos de retry")
+	for _, m := range fila {
+		_, s := tentar(m, 0) // cada uma no seu
+		fmt.Printf("%s sai em t=%d\n", m.id, s)
+	}
+	ok, fim := tentar(msg{"email-D", 9}, 0)
+	destino := "DLT"
+	if ok {
+		destino = "enviada"
+	}
+	fmt.Printf("email-D esgota: %s em t=%d\n",
+		destino, fim)
+}
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+17 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -505,6 +806,58 @@ do zero: repetidas=65 recebidas=100 puladas=0
 22 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
+```python name=campanha.py
+TOTAL = 100
+PAGINA = 10
+
+
+class Disparo:
+    def __init__(self) -> None:
+        self.unicas: set[str] = set()
+        self.repetidas = 0
+
+    # chave única: campanha + usuário + canal
+    def publicar(self, usuario: int) -> None:
+        chave = f"c7:{usuario}:push"
+        if chave in self.unicas:
+            self.repetidas += 1  # vira no-op
+        self.unicas.add(chave)
+
+    # roda páginas de ini; cai no usuário "cai"
+    def rodar(self, ini: int, cai: int = -1) -> int:
+        checkpoint = ini
+        for p in range(ini, TOTAL, PAGINA):
+            for u in range(p, p + PAGINA):
+                if u == cai:
+                    return checkpoint
+                self.publicar(u)
+            checkpoint = p + PAGINA  # a cada página
+        return checkpoint
+
+
+def caso(nome: str, do_zero: bool) -> None:
+    disparo = Disparo()
+    cp = disparo.rodar(0, cai=65)
+    disparo.rodar(0 if do_zero else cp)
+    n = len(disparo.unicas)
+    print(f"{nome}: repetidas={disparo.repetidas} "
+          f"recebidas={n} puladas={TOTAL - n}")
+
+
+caso("do checkpoint", do_zero=False)
+caso("do zero", do_zero=True)
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+13 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+25 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
 ```kotlin name=campanha.kt
 const val TOTAL = 100
 const val PAGINA = 10
@@ -556,6 +909,74 @@ do zero: repetidas=65 recebidas=100 puladas=0
 ```notes
 10 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
 22 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```go name=campanha.go
+package main
+
+import "fmt"
+
+const (
+	total  = 100
+	pagina = 10
+)
+
+var (
+	unicas    = map[string]bool{}
+	repetidas int
+)
+
+// chave única: campanha + usuário + canal
+func publicar(usuario int) {
+	chave := fmt.Sprintf("c7:%d:push", usuario)
+	if unicas[chave] {
+		repetidas++ // vira no-op
+	}
+	unicas[chave] = true
+}
+
+// roda páginas de ini; cai no usuário "cai"
+func rodar(ini, cai int) int {
+	checkpoint := ini
+	for p := ini; p < total; p += pagina {
+		for u := p; u < p+pagina; u++ {
+			if u == cai {
+				return checkpoint
+			}
+			publicar(u)
+		}
+		checkpoint = p + pagina // a cada página
+	}
+	return checkpoint
+}
+
+func caso(nome string, doZero bool) {
+	clear(unicas)
+	repetidas = 0
+	cp := rodar(0, 65)
+	if doZero {
+		cp = 0
+	}
+	rodar(cp, -1)
+	n := len(unicas)
+	fmt.Printf("%s: repetidas=%d recebidas=%d puladas=%d\n",
+		nome, repetidas, n, total-n)
+}
+
+func main() {
+	caso("do checkpoint", false)
+	caso("do zero", true)
+}
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+18 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+34 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
 ## incidente-8h.log

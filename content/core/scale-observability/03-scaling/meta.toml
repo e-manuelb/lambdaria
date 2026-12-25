@@ -42,6 +42,11 @@ track = "js-ts"
 name = "little.ts"
 command = "node little.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "little.kt"
+command = "kotlinc little.kt -include-runtime -d little.jar && java -jar little.jar"
+
 [[chapters.files]]
 name = "incidente-black-friday.log"
 role = "incident"
@@ -76,6 +81,11 @@ command = "go run pods_no_banco.go"
 track = "js-ts"
 name = "pods-no-banco.ts"
 command = "node pods-no-banco.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "podsNoBanco.kt"
+command = "kotlinc podsNoBanco.kt -include-runtime -d podsNoBanco.jar && java -jar podsNoBanco.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -118,6 +128,11 @@ track = "js-ts"
 name = "carrinho.ts"
 command = "node carrinho.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "carrinho.kt"
+command = "kotlinc carrinho.kt -include-runtime -d carrinho.jar && java -jar carrinho.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -158,6 +173,11 @@ command = "go run amdahl.go"
 track = "js-ts"
 name = "amdahl.ts"
 command = "node amdahl.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "amdahl.kt"
+command = "kotlinc amdahl.kt -include-runtime -d amdahl.jar && java -jar amdahl.jar"
 
 [[chapters.files]]
 name = "incidente-linha-quente.log"

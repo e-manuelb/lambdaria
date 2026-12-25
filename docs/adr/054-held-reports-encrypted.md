@@ -145,7 +145,8 @@ Alternatives that lost:
 - **After restoring a backup** from before a hold, the report is back in the clear and not held: the owner holds it again (docs/deploy.md).
 - With a lost key, a held report whose reporter still has an account can be neither read nor released. It can be decided, and stays, sealed.
 - A decision made after the reporter left cannot be traced to its report in the history. The sealed row keeps the status until the release.
-- There is no screen yet; it comes with the panel (M9 plan).
+- The screen is in the moderation panel, for owners only: "Held reports" beside "Refresh" in the queue. An owner can also decide a held report there.
+- One report's answer does not say whether a release deletes it; the held list does. So the panel warns only when the list it last read has the report, says so, and gives the same status as the report on the screen, and no decision was sent without an answer. In every other case it states the general rule.
 
 ## Links
 

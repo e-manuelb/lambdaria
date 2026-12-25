@@ -40,6 +40,11 @@ track = "js-ts"
 name = "cache-ao-lado.ts"
 command = "node cache-ao-lado.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cacheAoLado.kt"
+command = "kotlinc cacheAoLado.kt -include-runtime -d cacheAoLado.jar && java -jar cacheAoLado.jar"
+
 [[chapters.files]]
 name = "incidente-promocao.log"
 role = "incident"
@@ -75,6 +80,12 @@ deps = ["x-sync"]
 track = "js-ts"
 name = "estampida.ts"
 command = "node estampida.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "estampida.kt"
+command = 'kotlinc -cp "libs/*" estampida.kt -d out && java -cp "out:libs/*" EstampidaKt'
+deps = ["coroutines"]
 
 [[chapters.files]]
 name = "incidente-jitter.log"
@@ -163,6 +174,21 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-4"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "cacheDelegado.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc cacheDelegado.kt -include-runtime -d cacheDelegado.jar && java -jar cacheDelegado.jar"
+
+[[chapters.variants.files]]
+name = "incidente-tarifa-rota.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-5"
+
 [[chapters]]
 index = 5
 
@@ -186,6 +212,11 @@ command = "go run remocao_lru_lfu.go"
 track = "js-ts"
 name = "remocao-lru-lfu.ts"
 command = "node remocao-lru-lfu.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "remocaoLruLfu.kt"
+command = "kotlinc remocaoLruLfu.kt -include-runtime -d remocaoLruLfu.jar && java -jar remocaoLruLfu.jar"
 
 [[chapters.files]]
 name = "incidente-oom.log"

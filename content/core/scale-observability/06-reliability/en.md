@@ -164,6 +164,36 @@ budget at 99.9%: 86400 errors
 23 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
 ```
 
+```typescript name=budget.ts
+const MINUTES_PER_MONTH = 30 * 24 * 60; // 43,200
+
+const fixed = (n: number, digits: number) => n.toFixed(digits);
+
+for (const slo of [99, 99.9, 99.99]) {
+  const down = ((100 - slo) / 100) * MINUTES_PER_MONTH;
+  console.log(`SLO ${fixed(slo, 2)}%: ${fixed(down, 1)} min/month`);
+}
+
+const requests = 2_000 * MINUTES_PER_MONTH; // 2,000 req/min
+const errors = Math.round(requests * 0.001).toLocaleString("en-US");
+console.log(`budget at 99.9%: ${errors} errors`);
+
+const chain = 0.999 ** 3;
+console.log(`3 dependencies: ${fixed(chain * 100, 2)}%`);
+```
+
+```output
+SLO 99.00%: 432.0 min/month
+SLO 99.90%: 43.2 min/month
+SLO 99.99%: 4.3 min/month
+budget at 99.9%: 86,400 errors
+3 dependencies: 99.70%
+```
+
+```notes
+14 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -348,6 +378,45 @@ budget: 43.2 min/month
 ```notes
 17 = "Both windows must agree."
 29 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
+```
+
+```typescript name=burn.ts
+const BUDGET = 1 - 0.999; // 0.1%
+
+const burn = (errorRate: number) => errorRate / BUDGET;
+const times = (n: number) => n.toFixed(1).padStart(4);
+
+function decide(hour: number, fiveMin: number): string {
+  const now = burn(hour) >= 14.4 && burn(fiveMin) >= 14.4;
+  return now ? "wakes the on-call" : "wakes nobody";
+}
+
+console.log(`budget: ${(BUDGET * 30 * 24 * 60).toFixed(1)} min/month`);
+// error in the last 1 h and the last 5 min
+const cases = [
+  [0.02, 0.03], // outage happening
+  [0.02, 0.0005], // outage already over
+  [0.004, 0.004], // slow: becomes a ticket
+];
+for (const [h1, m5] of cases) {
+  const rates = `1h ${times(burn(h1))}x, 5min ${times(burn(m5))}x`;
+  console.log(`${rates}: ${decide(h1, m5)}`);
+}
+// share of the month's budget spent in 1 h
+console.log(`1 h at 14.4x spends ${((14.4 / (30 * 24)) * 100).toFixed(0)}%`);
+```
+
+```output
+budget: 43.2 min/month
+1h 20.0x, 5min 30.0x: wakes the on-call
+1h 20.0x, 5min  0.5x: wakes nobody
+1h  4.0x, 5min  4.0x: wakes nobody
+1 h at 14.4x spends 2%
+```
+
+```notes
+7 = "Both windows must agree."
+15 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
 ```
 
 ## armadilha.java
@@ -625,6 +694,60 @@ fallback=true
 45 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
 ```
 
+```typescript name=experiment.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+const TIMEOUT_MS = 200;
+const STOCK_MS = 40 + 300; // 300 injected
+
+// one checkout while the stock service is slow
+async function checkout(fallback: boolean): Promise<boolean> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  try {
+    await sleep(STOCK_MS, undefined, { signal });
+    return true;
+  } catch {
+    return fallback; // cached stock answers instead
+  }
+}
+
+async function experiment(fallback: boolean): Promise<void> {
+  console.log(`fallback=${fallback}`);
+  for (const percent of [1, 5, 25]) {
+    const users = (1000 * percent) / 100;
+    const calls = Array.from({ length: users }, () => checkout(fallback));
+    const ok = (await Promise.all(calls)).filter(Boolean).length;
+    const rate = Math.floor((100 * ok) / users);
+    console.log(`  ${users} users: ${rate}% ok`);
+    if (rate < 99) {
+      console.log("  stop: remove the delay");
+      return;
+    }
+  }
+  console.log("  hypothesis held");
+}
+
+await experiment(false);
+await experiment(true);
+```
+
+```output
+fallback=false
+  10 users: 0% ok
+  stop: remove the delay
+fallback=true
+  10 users: 100% ok
+  50 users: 100% ok
+  250 users: 100% ok
+  hypothesis held
+```
+
+```notes
+8 = "After 200 ms the signal aborts the wait, and the awaited call rejects."
+19 = "1%, then 5%, then 25% of 1,000 users: each step runs only after the one before it passed."
+25 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -784,6 +907,44 @@ usable per app: 300
 ```notes
 11 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
 21 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
+```
+
+```typescript name=capacity.ts
+// one load-test step of a single instance
+type Step = { rps: number; p99Ms: number };
+
+function usable(test: Step[], sloMs: number): number {
+  const within = test.filter((s) => s.p99Ms <= sloMs);
+  return Math.max(0, ...within.map((s) => s.rps));
+}
+
+const app: Step[] = [
+  { rps: 100, p99Ms: 80 },
+  { rps: 200, p99Ms: 95 },
+  { rps: 300, p99Ms: 140 },
+  { rps: 400, p99Ms: 900 },
+];
+const perApp = usable(app, 300);
+const database = 1400; // req/s it sustains, same test
+console.log(`usable per app: ${perApp}`);
+for (const n of [4, 6, 12]) {
+  const apps = n * perApp;
+  const limit = apps < database ? "apps" : "database";
+  const system = Math.min(apps, database);
+  console.log(`${String(n).padStart(2)} apps: system ${system} (${limit})`);
+}
+```
+
+```output
+usable per app: 300
+ 4 apps: system 1200 (apps)
+ 6 apps: system 1400 (database)
+12 apps: system 1400 (database)
+```
+
+```notes
+5 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
+16 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
 ```
 
 ## armadilha-previsao.java

@@ -39,6 +39,7 @@ use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::moderation::{Desk, may_open};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
+use crate::over::{Esc, Over};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
@@ -60,15 +61,17 @@ use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
+use crate::ui::focus::shows_focus;
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
-use crate::ui::minimap::Minimap;
+use crate::ui::minimap::{Minimap, focus_expand};
 use crate::ui::moderation::{ModState, Moderation};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
 use crate::ui::parts::{Badge, Button, TipSide};
+use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
 use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_state};
 use crate::ui::replaced::ReplacedNotice;
@@ -356,6 +359,13 @@ enum Lessons {
     Build(Box<BuildStart>),
 }
 
+/// Whether the keys belong to a window over the game and never to the world
+/// behind it: in a boss battle, and while the whole map is open.
+fn takes_keys(window: Option<&Lessons>, map_open: bool) -> bool {
+    // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
+    map_open || matches!(window, Some(Lessons::Battle(..)))
+}
+
 /// What `e` asks of the windows over the game: the L key opens the
 /// catalog, B the backpack. Not a shortcut, not a held-down repeat, and
 /// not typed into a text field.
@@ -427,12 +437,6 @@ fn url_without_hash() -> String {
         location.pathname().unwrap_or_default(),
         location.search().unwrap_or_default()
     )
-}
-
-/// Whether `el` has the focus and the browser shows it, as it does for
-/// someone on the keyboard.
-fn shows_focus(el: &web_sys::Element) -> bool {
-    el.matches(":focus-visible").unwrap_or(false)
 }
 
 /// Whether the focus is somewhere inside the element `selector` finds.
@@ -749,6 +753,8 @@ pub fn App() -> impl IntoView {
     // sail waits for its answer, and the islands whose "open" notice was
     // already told this visit (from `Progress` or from `IslandOpened`).
     let dock_open = RwSignal::new(false);
+    // Whether the whole map is open (M4.6 Task 9).
+    let map_open = RwSignal::new(false);
     let here = RwSignal::new(None::<IslandRef>);
     let visited = RwSignal::new(visited::stored());
     let sail_refusal = RwSignal::new(None::<SailRefusal>);
@@ -1088,10 +1094,11 @@ pub fn App() -> impl IntoView {
         }
     };
     // The boss battle takes the keys for itself: 1–8, C and Enter answer
-    // it, so the world behind (steps, gestures) and the chat ignore them.
-    // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
+    // it, so the world behind (steps, gestures) and the chat ignore them. So
+    // does the whole map, wherever the focus is: a key held as it opens
+    // walks no further.
     let keys_taken =
-        Signal::derive(move || lessons.with(|l| matches!(l, Some(Lessons::Battle(..)))));
+        Signal::derive(move || lessons.with(|l| takes_keys(l.as_ref(), map_open.get())));
     Effect::new(move |_| {
         let taken = keys_taken.get();
         scene_slot.with_value(|scene| {
@@ -1731,7 +1738,7 @@ pub fn App() -> impl IntoView {
     let play_as = move |me: &Me| {
         ban.set(Ban::None);
         mute.set(me.mute.clone());
-        mod_state.role.set(me.role);
+        mod_state.signed_in(me);
         // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
         // GitHub login if the profile somehow has none.
         account.set(Some(Account {
@@ -2297,6 +2304,8 @@ pub fn App() -> impl IntoView {
         profile_state.reset();
         profile_open.set(true);
         load_rows(profile_state, on_leave);
+        // This menu is the way back to the moderation panel.
+        mod_state.look_again();
         // The path needs the islands of the track.
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
@@ -2588,19 +2597,34 @@ pub fn App() -> impl IntoView {
             .into_any(),
         })
     };
-    // Esc closes the legal page first; otherwise the card, the menu, the
-    // dialog and the profile (or its delete question).
+    // Closing the whole map gives the focus back to the button that opened
+    // it, in the minimap.
+    let close_map = Callback::new(move |()| {
+        map_open.set(false);
+        request_animation_frame(focus_expand);
+    });
+    // What is over the game now; the rules are in `over.rs`.
+    let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
+    let over = Memo::new(move |_| Over {
+        other_screen: screen.get() != Screen::Plaza,
+        replaced: replaced.get(),
+        at_sea: at_sea.get(),
+        dock: dock_open.get(),
+        profile: profile_open.get(),
+        lessons: lessons.with(Option::is_some),
+        card: pop.with(Option::is_some),
+        report: report.with(Option::is_some),
+        legal: legal.with(Option::is_some),
+        sanction: sanction_window.with(Option::is_some),
+        moderation: mod_state.is_open(),
+    });
+    // Esc closes the legal page first, then a sanction's window, then the
+    // whole map; otherwise the moderation panel (one step of it), the card,
+    // the menu, the dialog and the profile (or its delete question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.
-            let free = screen.get_untracked() == Screen::Plaza
-                && legal.with_untracked(Option::is_none)
-                && lessons.with_untracked(Option::is_none)
-                && report.with_untracked(Option::is_none)
-                && !profile_open.get_untracked()
-                && sanction_window.with_untracked(Option::is_none)
-                && !mod_state.desk.with_untracked(Desk::is_open);
-            if free {
+            if over.get_untracked().frees_letters(map_open.get_untracked()) {
                 match window_key(&e) {
                     KeyIntent::OpenLessons => open_catalog(),
                     KeyIntent::OpenBackpack => open_backpack(Tab::Techniques),
@@ -2612,13 +2636,11 @@ pub fn App() -> impl IntoView {
             }
             return;
         }
-        if legal.with_untracked(Option::is_some) {
-            close_legal();
-            return;
-        }
-        if sanction_window.with_untracked(Option::is_some) {
-            close_sanction.run(());
-            return;
+        match over.get_untracked().esc(map_open.get_untracked()) {
+            Esc::Legal => return close_legal(),
+            Esc::Sanction => return close_sanction.run(()),
+            Esc::Map => return close_map.run(()),
+            Esc::Rest => {}
         }
         if mod_state.desk.with_untracked(Desk::is_open) {
             mod_state.escape();
@@ -3083,7 +3105,6 @@ pub fn App() -> impl IntoView {
     };
     // The crossing's band, built when the boat leaves and dropped when it
     // lands (M4 Task 12); the percentage follows the scene's HUD.
-    let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
     let crossing_view = move || {
         at_sea.get().then(|| {
             let l = lang.get_untracked();
@@ -3111,6 +3132,31 @@ pub fn App() -> impl IntoView {
             view! { <CrossingBand title=title ends=ends percent=percent aria=aria /> }
         })
     };
+    // Another screen takes the page (a battle the server started, the notice
+    // of another tab, a sign-in, a notice's button): the whole map closes, and
+    // the focus stays with that screen. A door only changes its place.
+    let elsewhere = Memo::new(move |_| over.get().any());
+    Effect::new(move |_| {
+        if elsewhere.get() {
+            map_open.set(false);
+        }
+    });
+    // The minimap's button. A card gives way to the map; behind another
+    // window nothing happens, and the card stays too.
+    let open_map = Callback::new(move |()| {
+        if over.get_untracked().lets_map_open() {
+            pop.set(None);
+            map_open.set(true);
+        }
+    });
+    let place_map_view = move || {
+        // Rebuilt only when it opens or closes.
+        map_open.get().then(|| {
+            view! {
+                <PlaceMap lang place=minimap_place night scene=scene_slot on_close=close_map />
+            }
+        })
+    };
     // The island's band on landing (M4 Task 12): its name and track, for
     // about 3 s.
     let arrived = Memo::new(move |_| hud.with(|h| h.arrival));
@@ -3135,7 +3181,7 @@ pub fn App() -> impl IntoView {
             profile_open.set(false);
             lessons.set(None);
             sanction_window.set(None);
-            mod_state.close();
+            mod_state.taken_over();
         }
     });
     let on_play_here = Callback::new(move |()| {
@@ -3282,7 +3328,8 @@ pub fn App() -> impl IntoView {
                 <PlacePanel lang=lang place=minimap_place status=status hud=hud />
                 {hud_row}
             </div>
-            <Minimap lang=lang title=minimap_place canvas=minimap />
+            <Minimap lang=lang title=minimap_place canvas=minimap whole=map_open
+                on_expand=open_map />
             <Gestures lang=lang hud=hud on_gesture=on_gesture />
             <DoorLine lang=lang hud=hud reason=door_reason />
             <Plate at=hint_at half=HINT_HALF_W>
@@ -3298,12 +3345,15 @@ pub fn App() -> impl IntoView {
             {pop_view}
             {report_view}
             {profile_view}
+            {place_map_view}
             {sanction_view}
             {moderation_view}
             <ToastLine lang=lang toasts=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
                 max=max_shown.into()
-                panel_open=Signal::derive(move || lessons.with(Option::is_some)) />
+                panel_open=Signal::derive(move || {
+                    over.get().holds_guest_notice(map_open.get())
+                }) />
             {replaced_view}
             {legal_view}
             {boss_sheet}
@@ -3319,6 +3369,16 @@ mod tests {
     use super::*;
     use crate::ui::report::Quoted;
     use crate::ui::{MenuLine, Picked};
+
+    #[test]
+    fn whole_map_takes_the_keys() {
+        // Over the bare game, and whatever window comes with it.
+        assert!(!takes_keys(None, false));
+        assert!(takes_keys(None, true));
+        // The catalog alone leaves the keys as they were.
+        assert!(!takes_keys(Some(&Lessons::Catalog), false));
+        assert!(takes_keys(Some(&Lessons::Catalog), true));
+    }
 
     #[test]
     fn minimap_texts_in_both_languages() {
