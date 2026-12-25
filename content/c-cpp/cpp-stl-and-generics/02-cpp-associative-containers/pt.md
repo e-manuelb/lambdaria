@@ -93,6 +93,7 @@ salas: 2
 - Para uma chave própria, forneça um tipo de hash com `operator()` e um `operator==`.
 - Chaves iguais precisam ter o mesmo hash.
 - Um rehash invalida iteradores, mas não referências aos elementos.
+- Veja o cppreference, "std::unordered_map".
 ```
 
 ## cadeiras.cpp
@@ -216,6 +217,7 @@ contas: 1
 - Inserir ou remover no meio desloca elementos: custo linear.
 - Como num vetor, inserir pode invalidar iteradores e referências.
 - Combina com tabelas montadas uma vez e lidas muitas.
+- Veja o cppreference, "std::flat_map".
 ```
 
 ## tarifas.cpp

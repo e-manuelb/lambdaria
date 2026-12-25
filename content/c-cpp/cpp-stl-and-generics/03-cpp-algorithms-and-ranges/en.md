@@ -141,6 +141,7 @@ Ed
 - Nothing is stored: each time an element is read, the transformation runs again.
 - `std::ranges::to<std::vector>()` (C++23) copies the result into a container.
 - Compare with the iterator chains of `rust-iterators-closures`.
+- See cppreference, "Ranges library".
 ```
 
 ## order_of_work.cpp
@@ -200,6 +201,7 @@ got 8
 - A comparator that breaks this makes the behavior of `sort` undefined: it may give a wrong result or read outside the vector.
 - The libc++ `DEBUG` hardening mode checks part of these rules while sorting.
 - Among equivalents, `sort` does not promise arrival order; `stable_sort` does.
+- See cppreference, "Compare (named requirement)".
 ```
 
 ## by_last_digit.cpp

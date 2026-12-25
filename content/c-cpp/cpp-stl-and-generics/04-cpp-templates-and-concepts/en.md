@@ -138,6 +138,7 @@ int main() {
 - The library has others, such as `std::regular`: copyable, default constructible and comparable with `==`.
 - With a concept, the error says which requirement the type fails, at the call site.
 - Compare with the trait bounds of `rust-generics-traits`.
+- See cppreference, "Constraints and concepts".
 ```
 
 ## areas.cpp
@@ -172,6 +173,56 @@ int main() {
 14 = "Accepts only types that satisfy the concept."
 ```
 
+## duplicates.cpp
+
+```cpp
+#include <concepts>
+
+struct Badge {
+    int number;
+};
+
+template <typename T> bool repeated(T a, T b) { return a == b; }
+
+template <std::equality_comparable T> bool repeated_checked(T a, T b) { return a == b; }
+
+int main() {
+    repeated(Badge{7}, Badge{7});
+    repeated_checked(Badge{7}, Badge{7});
+    return 0;
+}
+```
+
+```output
+duplicates.cpp:13:5: error: no matching function for call to 'repeated_checked'
+   13 |     repeated_checked(Badge{7}, Badge{7});
+      |     ^~~~~~~~~~~~~~~~
+duplicates.cpp:9:44: note: candidate template ignored: constraints not satisfied [with T = Badge]
+    9 | template <std::equality_comparable T> bool repeated_checked(T a, T b) { return a == b; }
+      |                                            ^
+duplicates.cpp:9:11: note: because 'Badge' does not satisfy 'equality_comparable'
+    9 | template <std::equality_comparable T> bool repeated_checked(T a, T b) { return a == b; }
+      |           ^
+$LLVM/bin/../include/c++/v1/__concepts/equality_comparable.h:39:31: note: because '__weakly_equality_comparable_with<Badge, Badge>' evaluated to false
+   39 | concept equality_comparable = __weakly_equality_comparable_with<_Tp, _Tp>;
+      |                               ^
+$LLVM/bin/../include/c++/v1/__concepts/equality_comparable.h:32:13: note: because '__t == __u' would be invalid: invalid operands to binary expression ('const __libcpp_remove_reference_t<Badge>' (aka 'const Badge') and 'const __libcpp_remove_reference_t<Badge>' (aka 'const Badge'))
+   32 |       { __t == __u } -> __boolean_testable;
+      |             ^
+duplicates.cpp:7:58: error: invalid operands to binary expression ('Badge' and 'Badge')
+    7 | template <typename T> bool repeated(T a, T b) { return a == b; }
+      |                                                        ~ ^  ~
+duplicates.cpp:12:5: note: in instantiation of function template specialization 'repeated<Badge>' requested here
+   12 |     repeated(Badge{7}, Badge{7});
+      |     ^
+2 errors generated.
+```
+
+```notes
+7 = "No rule: the error is inside the body."
+9 = "With the rule: the error is at the call and names the concept."
+```
+
 ## trap_bill.cpp
 
 {{quiz:c3-trap-1}}
@@ -194,6 +245,7 @@ int main() {
 - It runs at compile time when the result is demanded there: in a `constexpr` variable, a `std::array` size, a `static_assert`.
 - A `consteval` function can only be called with values known at compile time.
 - A `constexpr` table comes ready in the binary, with no cost at startup.
+- See cppreference, "constexpr specifier".
 ```
 
 ## table_of_squares.cpp

@@ -138,6 +138,7 @@ int main() {
 - A biblioteca tem outros, como `std::regular`: copiável, construível vazio e comparável com `==`.
 - Com o conceito, o erro diz qual exigência o tipo não cumpre, no lugar da chamada.
 - Compare com os trait bounds de `rust-generics-traits`.
+- Veja o cppreference, "Constraints and concepts".
 ```
 
 ## areas.cpp
@@ -172,6 +173,56 @@ int main() {
 14 = "Só aceita tipos que satisfazem o conceito."
 ```
 
+## repetidos.cpp
+
+```cpp
+#include <concepts>
+
+struct Cracha {
+    int numero;
+};
+
+template <typename T> bool repetido(T a, T b) { return a == b; }
+
+template <std::equality_comparable T> bool repetido_exigente(T a, T b) { return a == b; }
+
+int main() {
+    repetido(Cracha{7}, Cracha{7});
+    repetido_exigente(Cracha{7}, Cracha{7});
+    return 0;
+}
+```
+
+```output
+repetidos.cpp:13:5: error: no matching function for call to 'repetido_exigente'
+   13 |     repetido_exigente(Cracha{7}, Cracha{7});
+      |     ^~~~~~~~~~~~~~~~~
+repetidos.cpp:9:44: note: candidate template ignored: constraints not satisfied [with T = Cracha]
+    9 | template <std::equality_comparable T> bool repetido_exigente(T a, T b) { return a == b; }
+      |                                            ^
+repetidos.cpp:9:11: note: because 'Cracha' does not satisfy 'equality_comparable'
+    9 | template <std::equality_comparable T> bool repetido_exigente(T a, T b) { return a == b; }
+      |           ^
+$LLVM/bin/../include/c++/v1/__concepts/equality_comparable.h:39:31: note: because '__weakly_equality_comparable_with<Cracha, Cracha>' evaluated to false
+   39 | concept equality_comparable = __weakly_equality_comparable_with<_Tp, _Tp>;
+      |                               ^
+$LLVM/bin/../include/c++/v1/__concepts/equality_comparable.h:32:13: note: because '__t == __u' would be invalid: invalid operands to binary expression ('const __libcpp_remove_reference_t<Cracha>' (aka 'const Cracha') and 'const __libcpp_remove_reference_t<Cracha>' (aka 'const Cracha'))
+   32 |       { __t == __u } -> __boolean_testable;
+      |             ^
+repetidos.cpp:7:58: error: invalid operands to binary expression ('Cracha' and 'Cracha')
+    7 | template <typename T> bool repetido(T a, T b) { return a == b; }
+      |                                                        ~ ^  ~
+repetidos.cpp:12:5: note: in instantiation of function template specialization 'repetido<Cracha>' requested here
+   12 |     repetido(Cracha{7}, Cracha{7});
+      |     ^
+2 errors generated.
+```
+
+```notes
+7 = "Sem regra: o erro aparece dentro do corpo."
+9 = "Com a regra: o erro é na chamada e nomeia o conceito."
+```
+
 ## armadilha_nota.cpp
 
 {{quiz:c3-trap-1}}
@@ -194,6 +245,7 @@ int main() {
 - Ela roda na compilação quando o resultado é exigido ali: numa variável `constexpr`, num tamanho de `std::array`, num `static_assert`.
 - Uma função `consteval` só pode ser chamada com valores conhecidos na compilação.
 - Uma tabela `constexpr` já vem pronta no binário, sem custo na partida.
+- Veja o cppreference, "constexpr specifier".
 ```
 
 ## tabela_de_quadrados.cpp

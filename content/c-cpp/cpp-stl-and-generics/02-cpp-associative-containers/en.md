@@ -93,6 +93,7 @@ halls: 2
 - For your own key, provide a hash type with `operator()` and an `operator==`.
 - Equal keys must have equal hashes.
 - A rehash invalidates iterators, but not references to the elements.
+- See cppreference, "std::unordered_map".
 ```
 
 ## chairs.cpp
@@ -216,6 +217,7 @@ accounts: 1
 - Inserting or erasing in the middle shifts elements: linear cost.
 - As with a vector, inserting may invalidate iterators and references.
 - It suits tables built once and read many times.
+- See cppreference, "std::flat_map".
 ```
 
 ## fares.cpp

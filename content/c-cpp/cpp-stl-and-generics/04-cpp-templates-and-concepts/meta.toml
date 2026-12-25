@@ -66,6 +66,12 @@ role = "example"
 lang = "cpp"
 
 [[chapters.files]]
+name = "repetidos.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app repetidos.cpp"
+
+[[chapters.files]]
 name = "armadilha_nota.cpp"
 role = "trap"
 lang = "cpp"
