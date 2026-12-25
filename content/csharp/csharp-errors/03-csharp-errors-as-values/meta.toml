@@ -1,0 +1,117 @@
+id = "csharp-errors-as-values"
+order = 3
+techniques = ["csharp-try-pattern-for-expected-failures", "csharp-union-result-for-validation", "csharp-handle-an-error-once", "csharp-structured-log-properties"]
+topic = "errors"
+
+[npc_look]
+skin = "#ffdbac"
+hair = "#7a7a7a"
+shirt = "#6b5b2a"
+pants = "#2f2f38"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-interfaces-inheritance-and-unions", "csharp-exceptions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Idades.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Prateleira.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Reserva.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-api.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Formulario.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Fase.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-cupons.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Balcao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Topo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-pedidos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-busca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Duas.cs"
+role = "example"
+lang = "csharp"
