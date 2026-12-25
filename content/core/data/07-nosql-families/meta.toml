@@ -46,6 +46,11 @@ lang = "java"
 command = "java Avaliacoes.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "avaliacoes.kt"
+command = "kotlinc avaliacoes.kt -include-runtime -d avaliacoes.jar && java -jar avaliacoes.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "avaliacoes.py"
 command = "python3 avaliacoes.py"
@@ -79,6 +84,11 @@ name = "ItemPerdido.java"
 role = "example"
 lang = "java"
 command = "java ItemPerdido.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "item_perdido.kt"
+command = "kotlinc item_perdido.kt -include-runtime -d item_perdido.jar && java -jar item_perdido.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -116,6 +126,11 @@ lang = "java"
 command = "java WriteConcernReplicaSet.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "write_concern_replica_set.kt"
+command = "kotlinc write_concern_replica_set.kt -include-runtime -d write_concern_replica_set.jar && java -jar write_concern_replica_set.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "write_concern_replica_set.py"
 command = "python3 write_concern_replica_set.py"
@@ -150,6 +165,11 @@ name = "Fila.java"
 role = "example"
 lang = "java"
 command = "java Fila.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fila.kt"
+command = "kotlinc fila.kt -include-runtime -d fila.jar && java -jar fila.jar"
 
 [[chapters.files.variants]]
 track = "python"

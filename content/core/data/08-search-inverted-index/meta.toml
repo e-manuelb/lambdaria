@@ -27,6 +27,11 @@ lang = "java"
 command = "java IndiceInvertido.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "indice_invertido.kt"
+command = "kotlinc indice_invertido.kt -include-runtime -d indice_invertido.jar && java -jar indice_invertido.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "indice_invertido.py"
 command = "python3 indice_invertido.py"
@@ -60,6 +65,11 @@ name = "Analisador.java"
 role = "example"
 lang = "java"
 command = "java Analisador.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "analisador.kt"
+command = "kotlinc analisador.kt -include-runtime -d analisador.jar && java -jar analisador.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -97,6 +107,11 @@ lang = "java"
 command = "java Busca.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "busca.kt"
+command = "kotlinc busca.kt -include-runtime -d busca.jar && java -jar busca.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "busca.py"
 command = "python3 busca.py"
@@ -130,6 +145,11 @@ name = "Roteamento.java"
 role = "example"
 lang = "java"
 command = "java Roteamento.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "roteamento.kt"
+command = "kotlinc roteamento.kt -include-runtime -d roteamento.jar && java -jar roteamento.jar"
 
 [[chapters.files.variants]]
 track = "python"

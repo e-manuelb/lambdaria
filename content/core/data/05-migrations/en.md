@@ -118,6 +118,51 @@ fix: a new V11
 28 = "In real Flyway: `Migration checksum mismatch for migration version 1`."
 ```
 
+```kotlin name=migrations.kt
+import java.util.zip.CRC32
+
+fun checksum(sql: String): Long =
+    CRC32().apply { update(sql.toByteArray()) }.value
+
+fun main() {
+    // folder: version -> SQL, in numeric order
+    val folder = sortedMapOf(
+        10 to "create index ix on t(c);",
+        9 to "alter table t add c int;",
+        1 to "create table t(id int);",
+    )
+    // history in the database: version -> checksum
+    val history = folder.mapValues { (version, sql) ->
+        println("applied V$version")
+        checksum(sql)
+    }
+    // someone "fixes" V1, which already ran
+    folder[1] = "create table t(id bigint);"
+    folder
+        .filter { (v, sql) -> history[v] != checksum(sql) }
+        .forEach { (v, _) ->
+            println("REJECTED: V$v changed" +
+                " after being applied")
+        }
+    println("fix: a new V11")
+}
+```
+
+```output
+applied V1
+applied V9
+applied V10
+REJECTED: V1 changed after being applied
+fix: a new V11
+```
+
+```notes
+4 = "CRC32 (Cyclic Redundancy Check, 32 bits): changes with any single byte."
+8 = "Int key: as text, \"V10\" would come before \"V9\"."
+14 = "Instead of SchemaUtils.create, one script per change."
+23 = "In real Flyway: `Migration checksum mismatch for migration version 1`."
+```
+
 ```python name=migrations.py
 # revision -> (previous revision, SQL); order here is irrelevant
 folder = {
@@ -393,6 +438,88 @@ waiting: 0 of 5
 ```notes
 36 = "The SELECT does not conflict with the report, but it conflicts with the ACCESS EXCLUSIVE requested before it."
 65 = "The migration failed, the API did not."
+```
+
+```kotlin name=lock_queue.kt
+enum class Mode {
+    ACCESS_SHARE, ROW_EXCLUSIVE,
+    SHARE_UPDATE_EXCLUSIVE, SHARE, ACCESS_EXCLUSIVE;
+
+    // what each mode conflicts with (Postgres docs)
+    val conflicts: Set<Mode>
+        get() = when (this) {
+            ACCESS_SHARE -> setOf(ACCESS_EXCLUSIVE)
+            ROW_EXCLUSIVE -> setOf(SHARE, ACCESS_EXCLUSIVE)
+            SHARE_UPDATE_EXCLUSIVE -> setOf(
+                SHARE_UPDATE_EXCLUSIVE,
+                SHARE, ACCESS_EXCLUSIVE)
+            SHARE -> setOf(ROW_EXCLUSIVE,
+                SHARE_UPDATE_EXCLUSIVE, ACCESS_EXCLUSIVE)
+            ACCESS_EXCLUSIVE -> entries.toSet()
+        }
+}
+
+data class Request(val who: String, val mode: Mode)
+val held = mutableListOf<Request>()
+val queue = mutableListOf<Request>()
+
+// returns the blocker, or null if it runs
+fun blocker(r: Request): String? {
+    val c = r.mode.conflicts
+    return held.firstOrNull { it.mode in c }?.who
+        ?: queue.firstOrNull { it.mode in c }
+            ?.let { "${it.who}, queued" }
+}
+
+fun arrive(requests: List<Request>) {
+    for (r in requests) {
+        val b = blocker(r)
+        (if (b == null) held else queue).add(r)
+        val state = b?.let { "waits for $it" } ?: "runs"
+        println("${r.who.padEnd(9)} " +
+            "${r.mode.name.padEnd(16)} $state")
+    }
+    println("waiting: ${queue.size} of 5")
+}
+
+fun main() {
+    println("== ADD COLUMN")
+    arrive(listOf(
+        Request("report", Mode.ACCESS_SHARE),
+        Request("flyway", Mode.ACCESS_EXCLUSIVE),
+        Request("api-1", Mode.ACCESS_SHARE),
+        Request("api-2", Mode.ROW_EXCLUSIVE),
+        Request("api-3", Mode.ACCESS_SHARE)))
+
+    println("== 3 s later: lock_timeout")
+    val flyway = queue.removeFirst()
+    println("${flyway.who}    canceling" +
+        " statement due to lock timeout")
+    val rest = queue.toList()
+    queue.clear()
+    arrive(rest)
+}
+```
+
+```output
+== ADD COLUMN
+report    ACCESS_SHARE     runs
+flyway    ACCESS_EXCLUSIVE waits for report
+api-1     ACCESS_SHARE     waits for flyway, queued
+api-2     ROW_EXCLUSIVE    waits for flyway, queued
+api-3     ACCESS_SHARE     waits for flyway, queued
+waiting: 4 of 5
+== 3 s later: lock_timeout
+flyway    canceling statement due to lock timeout
+api-1     ACCESS_SHARE     runs
+api-2     ROW_EXCLUSIVE    runs
+api-3     ACCESS_SHARE     runs
+waiting: 0 of 5
+```
+
+```notes
+27 = "The SELECT does not conflict with the report, but it conflicts with the ACCESS EXCLUSIVE requested before it."
+55 = "The migration failed, the API did not."
 ```
 
 ```python name=lock_queue.py
@@ -843,6 +970,68 @@ V23 contract    v4 ok
 23 = "A NOT NULL that the version does not write breaks the INSERT: that is why V22 comes before v4."
 44 = "v1 runs on the old pods and is the rollback target."
 50 = "v3 still writes amount: the contract waits for it to leave the rollback."
+```
+
+```kotlin name=expand_contract.kt
+const val V = "amount"
+const val C = "amount_cents"
+
+data class Version(
+    val name: String,
+    val uses: Set<String>,
+    val writes: Set<String> = uses,
+)
+
+// v2 reads amount, v3 reads amount_cents
+val v1 = Version("v1", setOf(V))
+val v2 = Version("v2", setOf(V, C))
+val v3 = Version("v3", setOf(V, C))
+val v4 = Version("v4", setOf(C))
+
+// null if the version works with the schema
+fun error(v: Version, cols: Set<String>,
+          notNull: Set<String>): String? {
+    val missing = v.uses.firstOrNull { it !in cols }
+    val unset = notNull.firstOrNull { it !in v.writes }
+    return missing?.let { "missing $it" }
+        ?: unset?.let { "INSERT without $it" }
+}
+
+fun step(name: String, cols: Set<String>,
+         notNull: Set<String>, vararg live: Version) {
+    val states = live.joinToString(" ") { v ->
+        val e = error(v, cols, notNull)
+        "${v.name} ${e?.let { "BREAKS: $it" } ?: "ok"}"
+    }
+    println("${name.padEnd(15)} $states")
+}
+
+fun main() {
+    val vc = setOf(V, C)
+    println("== a single migration")
+    step("V20 converts", setOf(C), setOf(C), v1, v4)
+    println("== expand/contract")
+    step("V20 expand", vc, setOf(V), v1, v2)
+    step("V21 not null", vc, vc, v2, v3)
+    step("V22 null amount", vc, setOf(C), v3, v4)
+    step("V23 contract", setOf(C), setOf(C), v4)
+}
+```
+
+```output
+== a single migration
+V20 converts    v1 BREAKS: missing amount v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 null amount v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+11 = "v1 runs on the old pods and is the rollback target."
+20 = "A NOT NULL that the version does not write breaks the INSERT: that is why V22 comes before v4."
+41 = "v3 still writes amount: the contract waits for it to leave the rollback."
 ```
 
 ```python name=expand_contract.py

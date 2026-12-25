@@ -26,6 +26,11 @@ lang = "java"
 command = "java LerOQueEscreveu.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ler_o_que_escreveu.kt"
+command = "kotlinc ler_o_que_escreveu.kt -include-runtime -d ler_o_que_escreveu.jar && java -jar ler_o_que_escreveu.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ler_o_que_escreveu.py"
 command = "python3 ler_o_que_escreveu.py"
@@ -150,6 +155,33 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-3"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "roteamento.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" roteamento.kt -d out && java -cp "out:libs/*" RoteamentoKt'
+deps = ["exposed", "postgresql"]
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-5"
+
+[[chapters.variants.files]]
+name = "incidente-extrato.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-5"
+
 [[chapters]]
 index = 3
 
@@ -182,6 +214,11 @@ name = "RedePartida.java"
 role = "example"
 lang = "java"
 command = "java RedePartida.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rede_partida.kt"
+command = "kotlinc rede_partida.kt -include-runtime -d rede_partida.jar && java -jar rede_partida.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -223,6 +260,11 @@ name = "HashRing.java"
 role = "example"
 lang = "java"
 command = "java HashRing.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "anel_hash.kt"
+command = "kotlinc anel_hash.kt -include-runtime -d anel_hash.jar && java -jar anel_hash.jar"
 
 [[chapters.files.variants]]
 track = "python"

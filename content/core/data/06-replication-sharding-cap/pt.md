@@ -105,6 +105,53 @@ após lag -> réplica:  Rua Nova, 10
 34 = "Até aqui, quem lê a réplica vê Rua Velha."
 ```
 
+```kotlin name=ler_o_que_escreveu.kt
+var primario = "Rua Velha, 5"
+var replica = "Rua Velha, 5"
+var posPrim = 0L
+var posRepl = 0L
+val wal = ArrayDeque<String>()
+
+// o COMMIT confirma sem esperar a réplica
+fun gravar(endereco: String): Long {
+    primario = endereco
+    wal.addLast(endereco)
+    return ++posPrim
+}
+
+fun replicar() {
+    replica = wal.removeFirst()
+    posRepl++
+}
+
+// read-your-writes: a réplica só serve
+// se já aplicou a posição da minha escrita
+fun ler(minhaPos: Long): String =
+    if (posRepl >= minhaPos) "réplica:  $replica"
+    else "primário: $primario"
+
+fun main() {
+    val pos = gravar("Rua Nova, 10")
+    println("COMMIT ok, posição $pos")
+    println("só réplica: $replica")
+    println("com RYW -> ${ler(pos)}")
+    replicar()
+    println("após lag -> ${ler(pos)}")
+}
+```
+
+```output
+COMMIT ok, posição 1
+só réplica: Rua Velha, 5
+com RYW -> primário: Rua Nova, 10
+após lag -> réplica:  Rua Nova, 10
+```
+
+```notes
+22 = "No PostgreSQL, é comparar LSNs (Log Sequence Number, Número de Sequência no Log): a posição no WAL."
+28 = "Até aqui, quem lê a réplica vê Rua Velha."
+```
+
 ```python name=ler_o_que_escreveu.py
 from collections import deque
 
@@ -632,6 +679,103 @@ items = [
 
 {{quiz:c2-incident-3}}
 
+# Réplica com Exposed: o banco vai na transaction {track=kotlin}
+
+- Um Database por servidor: Database.connect uma vez para o primário e outra para a réplica.
+- O argumento db de transaction diz onde o bloco roda; readOnly = true só marca o modo.
+- O PostgreSQL recusa uma escrita numa transação somente leitura.
+- Consulta longa na réplica pode ser cancelada pelo replay do WAL: relatório pesado vai para réplica própria.
+
+## ideia.md
+
+```md
+# Dois Database, uma escolha
+- O **Exposed** não escolhe o servidor por mim: guardo um `Database` para o **primário** e outro para a **réplica**.
+- `transaction(db, ...)` diz em qual deles o bloco roda.
+- `selectAll()` devolve um `Query`, que ainda aceita `where` e `orderBy`: não é a lista das linhas.
+- Um `transaction` aninhado que não pede outro `db` reaproveita a conexão do de fora, como visto nas transações.
+- `readOnly = true` pede ao **JDBC** (Java Database Connectivity) uma transação somente leitura; não escolhe servidor.
+- Duas funções, `leitura` e `escrita`, deixam a escolha num lugar só.
+- Quem não pediu leitura vai ao primário: errar para esse lado é só carga a mais.
+- Leitura que precisa do que acabou de ser gravado não vai para a réplica.
+```
+
+## roteamento.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+// um PostgreSQL só faz os dois papéis: o
+// application_name diz qual conexão respondeu
+fun banco(nome: String): Database {
+    val url = System.getenv("JDBC_DATABASE_URL")
+    val sep = if ('?' in url) "&" else "?"
+    val alvo = "$url${sep}ApplicationName=$nome"
+    return Database.connect(alvo)
+}
+
+class Roteador(
+    val primario: Database, val replica: Database,
+) {
+    fun <T> leitura(bloco: JdbcTransaction.() -> T): T =
+        transaction(replica, readOnly = true) { bloco() }
+
+    fun <T> escrita(bloco: JdbcTransaction.() -> T): T =
+        transaction(primario) { bloco() }
+}
+
+fun JdbcTransaction.quemResponde() = exec(
+    "SELECT current_setting('application_name')"
+) { rs -> rs.next(); rs.getString(1) }
+
+fun main() {
+    val r = Roteador(banco("primario"), banco("replica"))
+    println("leitura: " + r.leitura { quemResponde() })
+    println("escrita: " + r.escrita { quemResponde() })
+
+    r.escrita { exec("CREATE TABLE visita (n int)") }
+    try {
+        r.leitura {
+            exec("INSERT INTO visita VALUES (1)")
+        }
+    } catch (e: Exception) {
+        val msg = e.message!!.substringAfter("ERROR: ")
+        println("recusado: " + msg.lines().first())
+    }
+}
+```
+
+```output
+leitura: replica
+escrita: primario
+recusado: cannot execute INSERT in a read-only transaction
+```
+
+```notes
+10 = "Só para o exemplo saber quem respondeu: cada conexão se apresenta com um nome."
+18 = "O pgjdbc abre a transação como READ ONLY, e o banco recusa a escrita."
+```
+
+```panel
+kind = "list"
+title = "Nos pools"
+items = [
+  "`default_transaction_read_only=on` na réplica: o banco recusa escrita por engano.",
+  "Pool da réplica maior que o do primário: ela leva as leituras.",
+  "Se o WAL traz a limpeza do VACUUM de linhas que uma consulta longa lê, a réplica espera `max_standby_streaming_delay` (30 s por padrão) e a cancela.",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-5}}
+
+## incidente-extrato.log
+
+{{quiz:c2-incident-5}}
+
 # Quem confirma o COMMIT
 
 - Assíncrona: COMMIT rápido, mas o failover pode promover uma réplica sem escritas que o cliente já viu confirmadas.
@@ -839,6 +983,106 @@ vendidos: [Ana, Bruno] para 1 unidade
 32 = "Maioria: 2 de 3. Sozinho, o n3 nunca a teria."
 65 = "Last-write-wins escolhe um número; não conhece a regra do estoque."
 90 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
+```
+
+```kotlin name=rede_partida.kt
+class No(val nome: String, val lado: Char) {
+    var estoque = 1
+    var versao = 0L
+    var pedidos = mutableListOf<String>()
+}
+
+class RedePartida {
+    val n1 = No("n1", 'A')
+    val nos = listOf(n1, No("n2", 'A'), No("n3", 'B'))
+    var partida = true
+    var relogio = 0L
+
+    fun alcanca(lado: Char) =
+        nos.filter { !partida || it.lado == lado }
+
+    // CP: toda escrita passa pelo líder (n1)
+    fun comprarCP(cli: String, lado: Char): String {
+        if (partida && n1.lado != lado)
+            return "$cli: ERRO, sem o líder"
+        val votos = alcanca(n1.lado)
+        if (votos.size < 2)
+            return "$cli: ERRO, sem maioria"
+        if (n1.estoque == 0)
+            return "$cli: recusado, sem estoque"
+        relogio++
+        for (n in votos) {
+            n.estoque--
+            n.versao = relogio
+            n.pedidos += cli
+        }
+        return "$cli: OK, ${votos.size} de 3 réplicas"
+    }
+
+    // AP: a réplica local aceita sozinha
+    fun comprarAP(cli: String, lado: Char): String {
+        val local = alcanca(lado).first()
+        if (local.estoque == 0)
+            return "$cli: recusado, sem estoque"
+        val novo = local.estoque - 1
+        relogio++
+        for (n in alcanca(lado)) {
+            n.estoque = novo
+            n.versao = relogio
+            n.pedidos += cli
+        }
+        return "$cli: OK, só ${local.nome}"
+    }
+
+    // religa: last-write-wins no valor,
+    // união nos pedidos
+    fun religarAP() {
+        partida = false
+        val maisNovo = nos.maxBy { it.versao }
+        val todos = nos.flatMap { it.pedidos }.distinct()
+        for (n in nos) {
+            n.estoque = maisNovo.estoque
+            n.versao = maisNovo.versao
+            n.pedidos = todos.toMutableList()
+        }
+    }
+}
+
+fun main() {
+    println("== CP, rede partida")
+    val cp = RedePartida()
+    println(cp.comprarCP("Ana", 'A'))
+    println(cp.comprarCP("Bruno", 'B'))
+
+    println("== AP, rede partida")
+    val ap = RedePartida()
+    println(ap.comprarAP("Ana", 'A'))
+    println(ap.comprarAP("Bruno", 'B'))
+    ap.religarAP()
+    for (n in ap.nos)
+        println("${n.nome}: " +
+            "estoque=${n.estoque} v${n.versao}")
+    println("vendidos: ${ap.n1.pedidos} para 1 unidade")
+}
+```
+
+```output
+== CP, rede partida
+Ana: OK, 2 de 3 réplicas
+Bruno: ERRO, sem o líder
+== AP, rede partida
+Ana: OK, só n1
+Bruno: OK, só n3
+n1: estoque=0 v2
+n2: estoque=0 v2
+n3: estoque=0 v2
+vendidos: [Ana, Bruno] para 1 unidade
+```
+
+```notes
+21 = "Maioria: 2 de 3. Sozinho, o n3 nunca a teria."
+53 = "Last-write-wins escolhe um número; não conhece a regra do estoque."
+77 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
 ```
 
 ```python name=rede_partida.py
@@ -1320,6 +1564,80 @@ hash % N (3 -> 4): 74768 mudaram (74.8%)
 16 = "Sentido horário: o 1º ponto ≥ h, o mesmo que `ceilingEntry(h)` (teto). `floorEntry` daria o anterior."
 25 = "MD5 aqui só espalha, não é segurança."
 60 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
+```
+
+```kotlin name=anel_hash.kt
+import java.security.MessageDigest
+import java.util.Locale
+
+class AnelHash(private val virtuais: Int) {
+    private val anel = sortedMapOf<Long, String>()
+
+    fun adicionar(no: String) {
+        repeat(virtuais) {
+            anel[hash("$no#$it")] = no
+        }
+    }
+
+    // sem ponto adiante, volta ao começo do anel
+    fun noDa(chave: String): String =
+        anel.tailMap(hash(chave)).values.firstOrNull()
+            ?: anel.values.first()
+}
+
+fun hash(s: String): Long =
+    MessageDigest.getInstance("MD5")
+        .digest(s.toByteArray())
+        .take(8)
+        .fold(0L) { h, b ->
+            (h shl 8) or (b.toLong() and 0xff)
+        }
+
+// chaves realistas: base62 de um contador
+const val A = "0123456789abcdefghij" +
+    "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+fun codigo(n: Int): String =
+    generateSequence(n + 1_000_000) { it / 62 }
+        .takeWhile { it > 0 }
+        .map { A[it % 62] }
+        .joinToString("").reversed()
+
+fun pct(n: Int, total: Int) =
+    "%.1f".format(Locale.ROOT, 100.0 * n / total)
+
+fun main() {
+    val chaves = List(100_000, ::codigo)
+    val r = AnelHash(virtuais = 200)
+    listOf("shard-a", "shard-b", "shard-c")
+        .forEach(r::adicionar)
+    val antes = chaves.map(r::noDa)
+
+    r.adicionar("shard-d")
+    val movidas = chaves.indices
+        .count { r.noDa(chaves[it]) != antes[it] }
+    println("anel (3 -> 4): $movidas mudaram " +
+        "(${pct(movidas, chaves.size)}%)")
+
+    val mod = chaves.count {
+        val h = hash(it) and Long.MAX_VALUE
+        h % 3 != h % 4
+    }
+    println("hash % N (3 -> 4): $mod mudaram " +
+        "(${pct(mod, chaves.size)}%)")
+}
+```
+
+```output
+anel (3 -> 4): 21982 mudaram (22.0%)
+hash % N (3 -> 4): 74768 mudaram (74.8%)
+```
+
+```notes
+8 = "Cada nó ocupa vários pontos: a carga se equilibra."
+15 = "Sentido horário: o 1º ponto ≥ h. `tailMap` é a parte do mapa dali em diante."
+20 = "MD5 aqui só espalha, não é segurança."
+55 = "Só fica quem tem h % 3 == h % 4: ~1 em 4."
 ```
 
 ```python name=hash_ring.py
