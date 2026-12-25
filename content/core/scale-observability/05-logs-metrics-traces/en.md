@@ -180,6 +180,66 @@ orders without header:
 38 = "The classic bug: orders calls without the header, e.g. with a client created with new."
 ```
 
+```kotlin name=traceparent.kt
+import kotlin.random.Random
+
+data class Context(val trace: String, val span: String) {
+    fun header() = "00-$trace-$span-01"
+
+    companion object {
+        fun read(headers: Map<String, String>): Context? =
+            headers["traceparent"]?.split("-")?.let { (_, t, s) ->
+                Context(t, s)
+            }
+    }
+}
+
+val chain = listOf("gateway", "orders", "payments")
+val rnd = Random(7)
+val current = ThreadLocal<Context>()
+
+fun hex(bytes: Int) =
+    rnd.nextBytes(bytes).joinToString("") { "%02x".format(it) }
+
+fun hop(i: Int, headers: Map<String, String>, propagate: Boolean) {
+    val parent = Context.read(headers)
+    val trace = parent?.trace ?: hex(16)
+    current.set(Context(trace, hex(8)))
+    println("[${chain[i]}] trace=${trace.take(8)} received")
+    if (i == chain.lastIndex) return
+    val outgoing = buildMap {
+        if (propagate || i != 1) {
+            put("traceparent", current.get().header())
+        }
+    }
+    hop(i + 1, outgoing, propagate)
+}
+
+fun main() {
+    println("with header:")
+    hop(0, emptyMap(), propagate = true)
+    println("orders without header:")
+    hop(0, emptyMap(), propagate = false)
+}
+```
+
+```output
+with header:
+[gateway] trace=442322f5 received
+[orders] trace=442322f5 received
+[payments] trace=442322f5 received
+orders without header:
+[gateway] trace=ca41ff33 received
+[orders] trace=ca41ff33 received
+[payments] trace=cb382437 received
+```
+
+```notes
+4 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
+16 = "The role of the MDC (Mapped Diagnostic Context). An executor thread is born without it: see the JVM logging master."
+28 = "The classic bug: orders calls without the header, e.g. with a client built by hand."
+```
+
 ```python name=traceparent.py
 import random
 from contextvars import ContextVar
@@ -474,6 +534,36 @@ p99   1500 ms
 ```notes
 6 = "It is the exact percentile because we have every reading. Prometheus only has buckets and estimates."
 20 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
+```
+
+```kotlin name=latencyMeter.kt
+import kotlin.math.ceil
+
+fun List<Long>.percentile(p: Int): Long =
+    this[ceil(p / 100.0 * size).toInt() - 1]
+
+fun main() {
+    // 100 readings: 97 fast, 3 slow
+    val ms = List(100) { if (it < 97) 180L + it % 10 else 1500L }
+    val ordered = ms.sorted()
+
+    println("average %.0f ms".format(ms.average()))
+    for (p in listOf(50, 95, 99)) {
+        println("p$p   ${ordered.percentile(p)} ms")
+    }
+}
+```
+
+```output
+average 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+4 = "It is the exact percentile because we have every reading. Prometheus only has buckets and estimates."
+11 = "3 slow ones in 100 lift the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
 ```python name=latency_meter.py
@@ -944,6 +1034,97 @@ spans: 3, last: { method: 'pix', 'order.id': 'A3' }
 ## incident-missing-db.log
 
 {{quiz:c4-incident-4}}
+
+# Instrumenting a Kotlin service without losing the trace {track=kotlin}
+
+- What has few values goes into the metric and the span; what has many, into the span only.
+- With coroutines, a ThreadLocal alone does not follow the work: the value goes in the coroutine context.
+- To keep every error, I send 100% to the Collector and tail-sample.
+
+## idea.md
+
+```md
+# The coroutine changes thread, the trace must come along
+- **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards to Jaeger, Tempo or Datadog.
+- On the JVM, the OpenTelemetry Java agent instruments HTTP and JDBC (Java Database Connectivity) without code changes. The business operation you mark by hand.
+- A suspended coroutine may resume on another thread. `asContextElement` puts the value of a ThreadLocal in the coroutine context and restores it on every resume.
+- `withTimeout` puts a deadline on a block.
+- A metric aggregates: each combination of tags is a series. A span takes a different value on every call.
+- **Head sampling** decides before knowing the outcome. **Tail sampling** in the Collector decides after seeing the whole trace.
+```
+
+```notes
+3 = "For the OpenTelemetry context there is opentelemetry-extension-kotlin, which carries it through coroutines."
+```
+
+```panel
+kind = "table"
+title = "Ready-made pieces of the ecosystem"
+header = ["Piece", "What it does"]
+rows = [
+  ["`opentelemetry-javaagent`", "HTTP and database spans without code changes"],
+  ["`opentelemetry-extension-kotlin`", "the OpenTelemetry context in coroutines"],
+  ["`micrometer-registry-prometheus`", "exposes metrics to Prometheus"],
+]
+```
+
+## observation.kt
+
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.*
+
+val currentTrace = ThreadLocal<String?>()
+val refunds = ConcurrentHashMap<String, Int>()
+
+suspend fun refund(order: Int, amount: Int): String {
+    delay(10) // suspends: may resume on another thread
+    val route = if (amount <= 100) "instant" else "in review"
+    // few values: fine as a metric tag
+    refunds.merge(route, 1, Int::plus)
+    // one value per order: span attribute, not a tag
+    return "span refund order=$order trace=${currentTrace.get()}"
+}
+
+fun main() = runBlocking {
+    val orders = mapOf(501 to 40, 502 to 900, 503 to 75)
+    val spans = orders.map { (order, amount) ->
+        val context = currentTrace.asContextElement("t-$order")
+        async(Dispatchers.Default + context) {
+            refund(order, amount)
+        }
+    }
+    spans.awaitAll().forEach(::println)
+
+    // only the ThreadLocal, no context element
+    currentTrace.set("t-504")
+    println(withContext(Dispatchers.IO) { refund(504, 60) })
+    println("refunds metric: ${refunds.toSortedMap()}")
+}
+```
+
+```output
+span refund order=501 trace=t-501
+span refund order=502 trace=t-502
+span refund order=503 trace=t-503
+span refund order=504 trace=null
+refunds metric: {in review=1, instant=3}
+```
+
+```notes
+8 = "The delay suspends: the resume may land on any thread of the dispatcher."
+11 = "Few possible values: two series, however many orders arrive."
+19 = "The element installs t-501, t-502 or t-503 on the thread at every resume."
+27 = "Without the element, the value stays on the thread that called set: the IO one does not have it."
+```
+
+## trap.kt
+
+{{quiz:c4-trap-5}}
+
+## incident-swapped-trace.log
+
+{{quiz:c4-incident-5}}
 
 # Going deeper: what the interviewer digs into
 
