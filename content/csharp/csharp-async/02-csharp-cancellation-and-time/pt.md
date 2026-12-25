@@ -386,7 +386,7 @@ cozinha avisada
 
 ```md
 # Extra: cooperativo
-- `Thread.Abort` não existe no .NET moderno: uma thread parada no meio deixaria dados pela metade.
+- O .NET moderno não suporta `Thread.Abort`: a chamada lança `PlatformNotSupportedException`. Uma thread parada no meio deixaria dados pela metade.
 - Por isso o código coopera: olha o token em pontos seguros.
 - `token.Register(acao)` roda uma ação no momento do cancelamento, para APIs que não aceitam token.
 - Descarte o registro quando não precisar mais dele.

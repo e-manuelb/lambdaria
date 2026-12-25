@@ -386,7 +386,7 @@ kitchen told
 
 ```md
 # Extra: cooperative
-- Modern .NET has no `Thread.Abort`: a thread stopped halfway would leave data half written.
+- Modern .NET does not support `Thread.Abort`: the call throws `PlatformNotSupportedException`. A thread stopped halfway would leave data half written.
 - So the code cooperates: it looks at the token at safe points.
 - `token.Register(action)` runs an action at the moment of cancellation, for APIs that take no token.
 - Dispose the registration when you no longer need it.
