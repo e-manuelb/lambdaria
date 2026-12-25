@@ -217,21 +217,26 @@ impl Appeals {
         self.sending.is_some()
     }
 
-    /// What the form says is wrong. That the sanction is over waits for the
-    /// answer to a request on its way, which is the true outcome.
+    /// What the form says is wrong. A sanction that is over comes before any
+    /// other error: "try again" would be a lie.
     pub fn error(&self) -> Option<&'static str> {
+        self.over_now().or(self.error)
+    }
+
+    /// Why the sanction of the open form takes no appeal any more. It waits
+    /// for the answer to a request on its way, which is the true outcome.
+    fn over_now(&self) -> Option<&'static str> {
         // Book ch. 13 (closures): `filter` keeps what is over only when its
         // form is the open one.
-        let over = self
-            .over
-            .filter(|(sanction, _)| self.open == Some(*sanction) && !self.is_sending());
-        self.error.or(over.map(|(_, why)| why))
+        self.over
+            .filter(|(sanction, _)| self.open == Some(*sanction) && !self.is_sending())
+            .map(|(_, why)| why)
     }
 
     /// Whether the form says that its sanction takes no appeal any more: the
     /// text stays, to be copied, and is not sent.
     pub fn is_over(&self) -> bool {
-        matches!(self.error(), Some(OVER_ENDED | OVER_GONE))
+        self.over_now().is_some()
     }
 
     /// The text of the open form.
@@ -660,7 +665,9 @@ pub mod tests {
         for (answer, error, status) in [
             (Ok(()), None, Some(Status::SentNow)),
             (Err(ModError::NotActive), Some("appeal-error-ended"), None),
-            (Err(ModError::Offline), Some("appeal-error-offline"), None),
+            // Whether it arrived is not known, but `/me` will tell. Sending it
+            // again is of no use.
+            (Err(ModError::Offline), Some("appeal-error-ended"), None),
         ] {
             let mut appeals = written();
             let (n, _) = appeals.send().unwrap();
@@ -671,7 +678,26 @@ pub mod tests {
             assert_eq!(appeals.error(), error);
             assert_eq!(appeals.status(3), status);
             assert_eq!(appeals.is_open(3), status.is_none());
+            assert_eq!(appeals.is_over(), error.is_some());
+            assert!(appeals.send().is_none(), "nothing leaves again");
             assert!(!appeals.is_done(3), "the window has something to show");
+        }
+    }
+
+    #[test]
+    fn a_sanction_that_ends_takes_the_place_of_an_earlier_error() {
+        let offline = || after(Err(ModError::Offline)).0;
+        let too_long = || {
+            let mut appeals = written();
+            appeals.write("a".repeat(MAX_APPEAL_CHARS + 1));
+            assert!(appeals.send().is_none());
+            appeals
+        };
+        for mut appeals in [offline(), too_long()] {
+            assert!(appeals.error().is_some() && !appeals.is_over());
+            appeals.ended(3);
+            assert_eq!(appeals.error(), Some("appeal-error-ended"));
+            assert!(appeals.is_over() && appeals.send().is_none());
         }
     }
 
