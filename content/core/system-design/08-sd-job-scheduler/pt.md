@@ -129,7 +129,7 @@ items = [
 - `QUEUED` não tem lease: no pico, o job espera minutos na fila.
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
-- Durante a execução, um **heartbeat** renova o lease. Em Go, um `panic` que nenhuma goroutine recupera derruba o processo inteiro, e a goroutine do heartbeat não é exceção.
+- Durante a execução, um **heartbeat** renova o lease. Em Go, um `panic` não recuperado na própria goroutine derruba o processo inteiro, inclusive na goroutine do heartbeat.
 ```
 
 ```notes

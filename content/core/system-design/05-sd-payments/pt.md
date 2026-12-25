@@ -451,8 +451,8 @@ func cenario(nome, chave string) {
 }
 
 type registro struct {
-	corpo  string
-	pronta bool
+	conteudo string
+	pronta   bool
 }
 
 var (
@@ -460,15 +460,15 @@ var (
 	chaves = map[string]registro{}
 )
 
-func receber(k, corpo string) string {
+func receber(k, conteudo string) string {
 	mu.Lock()
 	defer mu.Unlock()
 	antes, visto := chaves[k]
 	if !visto {
-		chaves[k] = registro{corpo: corpo}
+		chaves[k] = registro{conteudo: conteudo}
 		return "cobra"
 	}
-	if antes.corpo != corpo {
+	if antes.conteudo != conteudo {
 		return "422"
 	}
 	if antes.pronta {

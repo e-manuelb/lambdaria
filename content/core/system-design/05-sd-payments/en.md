@@ -451,8 +451,8 @@ func scenario(name, key string) {
 }
 
 type record struct {
-	body  string
-	ready bool
+	payload string
+	ready   bool
 }
 
 var (
@@ -460,15 +460,15 @@ var (
 	keys = map[string]record{}
 )
 
-func receive(k, body string) string {
+func receive(k, payload string) string {
 	mu.Lock()
 	defer mu.Unlock()
 	before, seen := keys[k]
 	if !seen {
-		keys[k] = record{body: body}
+		keys[k] = record{payload: payload}
 		return "charge"
 	}
-	if before.body != body {
+	if before.payload != payload {
 		return "422"
 	}
 	if before.ready {
