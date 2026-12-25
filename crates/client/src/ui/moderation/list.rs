@@ -6,7 +6,8 @@ use leptos::prelude::*;
 
 use super::{ModState, News};
 use crate::i18n::{Lang, t};
-use crate::moderation::{Desk, ModError, Pages, Row, Shown};
+use crate::mod_common::ModError;
+use crate::moderation::{Desk, Pages, Row, Shown};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, EmptyState, Mark};
 

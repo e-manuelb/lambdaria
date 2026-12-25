@@ -247,7 +247,7 @@ mod tests {
     use super::*;
     use crate::appeal::tests::{told, written};
     use crate::chat_wait::tests::clock_from;
-    use crate::moderation::ModError;
+    use crate::mod_common::ModError;
 
     /// How a button that is off looks to a screen reader and to the styles.
     const OFF: &str = "aria-disabled=\"true\"";

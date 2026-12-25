@@ -23,6 +23,7 @@ mod i18n;
 mod incidents;
 mod input;
 mod masters;
+mod mod_common;
 mod moderation;
 mod my_reports;
 mod net;

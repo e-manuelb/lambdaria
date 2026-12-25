@@ -20,6 +20,7 @@ mod history;
 mod list;
 mod queue;
 mod report;
+mod requests;
 mod sure;
 mod team;
 
@@ -35,7 +36,8 @@ use web_sys::HtmlElement;
 
 use crate::api::{self, Me, MeAnswer, api_base};
 use crate::i18n::{Lang, t, t_with};
-use crate::moderation::{Ask, Desk, Form, ModError, POLL_MS, SendAppoint, Step, Tab, tabs};
+use crate::mod_common::ModError;
+use crate::moderation::{Ask, Desk, Form, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, Panel, Tabs, TitleBar};
@@ -146,32 +148,32 @@ impl ModState {
             while let Some(ask) = next {
                 next = match ask {
                     Ask::Queue(page) => {
-                        let answer = api::get_reports(&base, page).await;
+                        let answer = requests::get_reports(&base, page).await;
                         let more = self.change(|desk| desk.page_came(page.n, answer));
                         more.flatten().map(Ask::Queue)
                     }
                     Ask::History(page) => {
-                        let answer = api::get_history(&base, page).await;
+                        let answer = requests::get_history(&base, page).await;
                         let more = self.change(|desk| desk.history_came(page.n, answer));
                         more.flatten().map(Ask::History)
                     }
                     Ask::Team(page) => {
-                        let answer = api::get_moderators(&base, page).await;
+                        let answer = requests::get_moderators(&base, page).await;
                         let more = self.change(|desk| desk.team_came(page.n, answer));
                         more.flatten().map(Ask::Team)
                     }
                     Ask::Held(page) => {
-                        let answer = api::get_held(&base, page).await;
+                        let answer = requests::get_held(&base, page).await;
                         let more = self.change(|desk| desk.held_came(page.n, answer));
                         more.flatten().map(Ask::Held)
                     }
                     Ask::Appeals(page) => {
-                        let answer = api::get_appeals(&base, page).await;
+                        let answer = requests::get_appeals(&base, page).await;
                         let more = self.change(|desk| desk.appeals_came(page.n, answer));
                         more.flatten().map(Ask::Appeals)
                     }
                     Ask::Report(ask) => {
-                        let answer = api::get_report(&base, ask.id).await;
+                        let answer = requests::get_report(&base, ask.id).await;
                         self.change(|desk| desk.report_came(ask.n, answer))
                             .flatten()
                     }
@@ -217,7 +219,7 @@ impl ModState {
         };
         spawn_local(async move {
             let base = api_base(SERVER_URL);
-            let answer = api::decide_report(&base, send.id, &send.decision).await;
+            let answer = requests::decide_report(&base, send.id, &send.decision).await;
             self.ask(|desk| desk.decided(send.n, answer));
         });
     }
@@ -229,7 +231,7 @@ impl ModState {
             return;
         };
         spawn_local(async move {
-            let answer = api::hold_report(&api_base(SERVER_URL), send.id, send.hold).await;
+            let answer = requests::hold_report(&api_base(SERVER_URL), send.id, send.hold).await;
             self.ask(|desk| desk.held_changed(send.n, answer));
         });
     }
@@ -240,7 +242,7 @@ impl ModState {
             return;
         };
         spawn_local(async move {
-            let answer = api::lift_sanction(&api_base(SERVER_URL), send.id).await;
+            let answer = requests::lift_sanction(&api_base(SERVER_URL), send.id).await;
             self.ask(|desk| desk.lifted(send.n, answer));
         });
     }
@@ -257,7 +259,8 @@ impl ModState {
             return;
         };
         spawn_local(async move {
-            let answer = api::decide_appeal(&api_base(SERVER_URL), send.id, send.outcome).await;
+            let answer =
+                requests::decide_appeal(&api_base(SERVER_URL), send.id, send.outcome).await;
             self.ask(|desk| desk.appeal_decided(send.n, answer));
         });
     }
@@ -270,7 +273,7 @@ impl ModState {
         };
         spawn_local(async move {
             let base = api_base(SERVER_URL);
-            let answer = api::appoint_moderator(&base, &send.request).await;
+            let answer = requests::appoint_moderator(&base, &send.request).await;
             self.ask(|desk| desk.appointed(send.n, answer));
         });
     }
@@ -282,7 +285,7 @@ impl ModState {
             return;
         };
         spawn_local(async move {
-            let answer = api::remove_moderator(&api_base(SERVER_URL), &send.handle).await;
+            let answer = requests::remove_moderator(&api_base(SERVER_URL), &send.handle).await;
             self.ask(|desk| desk.removed(send.n, answer));
         });
     }

@@ -8,7 +8,7 @@
 
 use lambdaria_shared::moderation::{MAX_OWN_REPORTS, OwnReport, ReportOutcome};
 
-use crate::moderation::ModError;
+use crate::mod_common::ModError;
 
 /// What the list shows.
 #[derive(Clone, PartialEq, Eq, Default)]

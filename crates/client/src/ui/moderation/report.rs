@@ -11,9 +11,10 @@ use super::held::status_chip;
 use super::{ModState, Problem, TITLE_ID};
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Lang, t, t_text, t_with};
+use crate::mod_common::place_text;
 use crate::moderation::{
     Desk, Opened, Origin, Person, age_text, closed_reason, dismissed_text, kind_key, period_text,
-    place_text, when_text,
+    when_text,
 };
 use crate::sanction::date_line;
 use crate::ui::chat::{local_time, unix_now};

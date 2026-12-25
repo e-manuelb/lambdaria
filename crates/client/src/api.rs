@@ -4,9 +4,9 @@
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
 //! unlink, visibility}`; and the moderation's calls (M9 Tasks 11, 12 and
-//! 14), whose answers `moderation.rs` reads: the panel's under `/mod`, and a
-//! player's own `POST /me/appeal`, `GET /me/reports` and
-//! `POST /me/reports/seen`.
+//! 14), whose answers `mod_common.rs` reads: a player's own `POST /me/appeal`,
+//! `GET /me/reports` and `POST /me/reports/seen`. The panel's, under `/mod`,
+//! are in `ui/moderation/requests.rs`.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -26,9 +26,7 @@ use lambdaria_shared::build::{
 };
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::moderation::{
-    AppealDecision, AppealEntry, AppealOutcome, AppealRequest, AppointRequest, Appointment,
-    Decision, HeldSummary, HistoryEntry, ModeratorView, OwnAppeal, OwnReport, OwnSanction,
-    ReportDetail, ReportSummary, Role, SeenRequest,
+    AppealRequest, OwnAppeal, OwnReport, OwnSanction, Role, SeenRequest,
 };
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -521,11 +519,9 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    appoint_moderator, build_post, build_project, claim_progress, decide_appeal, decide_report,
-    delete_account, get_appeals, get_blocks, get_build, get_build_profile, get_export, get_held,
-    get_history, get_me, get_moderators, get_own_reports, get_public, get_report, get_reports,
-    hold_report, lift_sanction, mark_reports_seen, offer_incident, remove_block, remove_moderator,
-    save_profile, send_appeal, sign_out,
+    build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
+    get_build_profile, get_export, get_me, get_own_reports, get_public, mark_reports_seen,
+    moderate, offer_incident, remove_block, save_profile, send_appeal, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -538,16 +534,14 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
-    use crate::moderation::{AppealsAfter, Cursor, HeldAfter, ModError, Page, read, read_done};
+    use crate::mod_common::{ModError, read, read_done};
 
     use super::{
-        ApiError, AppealDecision, AppealEntry, AppealOutcome, AppealRequest, AppointRequest,
-        Appointment, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, Decision,
-        ExportFile, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer, Lang, Me, MeAnswer,
-        ModeratorView, OfferFailure, OwnReport, ProfileRefusal, ProjectView, ReportDetail,
-        ReportSummary, SeenRequest, blocks_answer, build_answer, build_profile_answer,
-        claim_answer, done, export_answer, export_url, me_answer, offer_answer, profile_refusal,
-        project_answer,
+        ApiError, AppealRequest, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY,
+        ExportFile, HiddenRow, IncidentOffer, Lang, Me, MeAnswer, OfferFailure, OwnReport,
+        ProfileRefusal, ProjectView, SeenRequest, blocks_answer, build_answer,
+        build_profile_answer, claim_answer, done, export_answer, export_url, me_answer,
+        offer_answer, profile_refusal, project_answer,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -662,80 +656,6 @@ mod browser {
     /// so, and does not leave a button busy for ever.
     const MOD_LIMIT: Duration = Duration::from_secs(15);
 
-    /// One page of the moderation queue.
-    pub async fn get_reports(
-        base: &str,
-        page: Page<Cursor>,
-    ) -> Result<Vec<ReportSummary>, ModError> {
-        let (status, body) = moderate("GET", &page.url(base), None).await?;
-        read(status, &body)
-    }
-
-    /// `GET {base}/mod/reports/{id}`: a report with its context.
-    pub async fn get_report(base: &str, id: i64) -> Result<ReportDetail, ModError> {
-        let (status, body) = moderate("GET", &format!("{base}/mod/reports/{id}"), None).await?;
-        read(status, &body)
-    }
-
-    /// `POST {base}/mod/reports/{id}/decide`: decides the report.
-    pub async fn decide_report(base: &str, id: i64, decision: &Decision) -> Result<(), ModError> {
-        let url = format!("{base}/mod/reports/{id}/decide");
-        let body = serde_json::to_string(decision).expect("a decision always serializes");
-        let (status, body) = moderate("POST", &url, Some(&body)).await?;
-        read_done(status, &body)
-    }
-
-    /// One page of the moderation history.
-    pub async fn get_history(base: &str, page: Page<i64>) -> Result<Vec<HistoryEntry>, ModError> {
-        let (status, body) = moderate("GET", &page.url(base), None).await?;
-        read(status, &body)
-    }
-
-    /// One page of the held reports, for an owner.
-    pub async fn get_held(base: &str, page: Page<HeldAfter>) -> Result<Vec<HeldSummary>, ModError> {
-        let (status, body) = moderate("GET", &page.url(base), None).await?;
-        read(status, &body)
-    }
-
-    /// Sets report `id` aside for an authority: `POST
-    /// {base}/mod/reports/{id}/hold`. Without `hold` it is `release`, which
-    /// gives it back to the usual deletion period.
-    pub async fn hold_report(base: &str, id: i64, hold: bool) -> Result<(), ModError> {
-        let what = if hold { "hold" } else { "release" };
-        let url = format!("{base}/mod/reports/{id}/{what}");
-        let (status, body) = moderate("POST", &url, None).await?;
-        read_done(status, &body)
-    }
-
-    /// `POST {base}/mod/sanctions/{id}/lift`: ends the sanction now.
-    pub async fn lift_sanction(base: &str, id: i64) -> Result<(), ModError> {
-        let url = format!("{base}/mod/sanctions/{id}/lift");
-        let (status, body) = moderate("POST", &url, None).await?;
-        read_done(status, &body)
-    }
-
-    /// One page of the appeals that wait, for an owner.
-    pub async fn get_appeals(
-        base: &str,
-        page: Page<AppealsAfter>,
-    ) -> Result<Vec<AppealEntry>, ModError> {
-        let (status, body) = moderate("GET", &page.url(base), None).await?;
-        read(status, &body)
-    }
-
-    /// `POST {base}/mod/appeals/{id}/decide`: keeps or lifts sanction `id`.
-    pub async fn decide_appeal(
-        base: &str,
-        id: i64,
-        outcome: AppealOutcome,
-    ) -> Result<(), ModError> {
-        let url = format!("{base}/mod/appeals/{id}/decide");
-        let decision = AppealDecision { outcome };
-        let body = serde_json::to_string(&decision).expect("a decision always serializes");
-        let (status, body) = moderate("POST", &url, Some(&body)).await?;
-        read_done(status, &body)
-    }
-
     /// `POST {base}/me/appeal`: the player's own appeal, also of a banned one.
     pub async fn send_appeal(base: &str, request: &AppealRequest) -> Result<(), ModError> {
         let url = format!("{base}/me/appeal");
@@ -758,37 +678,9 @@ mod browser {
         read_done(status, &body)
     }
 
-    /// The moderators, for an owner.
-    pub async fn get_moderators(
-        base: &str,
-        page: Page<()>,
-    ) -> Result<Vec<ModeratorView>, ModError> {
-        let (status, body) = moderate("GET", &page.url(base), None).await?;
-        read(status, &body)
-    }
-
-    /// `POST {base}/mod/moderators`: whom a GitHub login names and, with
-    /// `confirm`, their appointment.
-    pub async fn appoint_moderator(
-        base: &str,
-        request: &AppointRequest,
-    ) -> Result<Appointment, ModError> {
-        let url = format!("{base}/mod/moderators");
-        let body = serde_json::to_string(request).expect("a request always serializes");
-        let (status, body) = moderate("POST", &url, Some(&body)).await?;
-        read(status, &body)
-    }
-
-    /// `POST {base}/mod/moderators/{handle}/remove`.
-    pub async fn remove_moderator(base: &str, handle: &str) -> Result<(), ModError> {
-        // A handle of another shape names nobody.
-        let url = super::remove_moderator_url(base, handle).ok_or(ModError::NotFound)?;
-        let (status, body) = moderate("POST", &url, None).await?;
-        read_done(status, &body)
-    }
-
-    /// One request of the moderation, with the session cookie.
-    async fn moderate(
+    /// One request of the moderation, with the session cookie. The panel's own
+    /// are in `ui/moderation/requests.rs`.
+    pub async fn moderate(
         method: &str,
         url: &str,
         json: Option<&str>,
