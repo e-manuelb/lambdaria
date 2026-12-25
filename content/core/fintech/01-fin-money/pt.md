@@ -1686,7 +1686,7 @@ EUR + BRL: moedas diferentes
 # Valor tem moeda, e a borda devolve o number {track=js-ts}
 
 - Valor sem moeda é número solto: a soma recusa moedas diferentes.
-- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): pergunto ao Intl.NumberFormat, nunca × 100 fixo.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): uso a tabela ISO 4217, nunca × 100 fixo.
 - Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca FLOAT.
 
 ## ideia.md
@@ -1694,7 +1694,7 @@ EUR + BRL: moedas diferentes
 ```md
 # Valor tem moeda
 - **Money** = valor em unidade menor, um `bigint`, mais a moeda, juntos num tipo.
-- Cada moeda tem suas casas. Pergunte ao `Intl.NumberFormat`, nunca assuma 2.
+- Cada moeda tem suas casas. Tire-as da tabela ISO 4217, nunca assuma 2.
 - Moedas diferentes não se somam: a função de soma recusa.
 - Casas demais também: 10,005 em EUR é recusado.
 ```
@@ -1716,10 +1716,12 @@ rows = [
 ```typescript
 type Money = { menor: bigint; moeda: string };
 
+const CASAS: Record<string, number> =
+  { EUR: 2, BRL: 2, JPY: 0, KWD: 3 };
 function casas(cod: string) {
-  const f = new Intl.NumberFormat("en",
-    { style: "currency", currency: cod });
-  return f.resolvedOptions().maximumFractionDigits!;
+  const n = CASAS[cod];
+  if (n === undefined) throw new Error(cod);
+  return n;
 }
 
 function de(valor: string, cod: string): Money {
@@ -1769,9 +1771,9 @@ EUR + BRL: moedas diferentes
 ```
 
 ```notes
-6 = "O `Intl.NumberFormat` conhece as casas de cada moeda."
-13 = "Recusar é melhor que arredondar calado: 10.005 em EUR perderia dinheiro."
-14 = "`BigInt` lê o texto dos dígitos: o valor nunca passa por `number`."
+4 = "Tabela ISO 4217 (ou a do provedor). O `Intl` só exibe: as casas dele não são a unidade menor."
+15 = "Recusar é melhor que arredondar calado: 10.005 em EUR perderia dinheiro."
+16 = "`BigInt` lê o texto dos dígitos: o valor nunca passa por `number`."
 ```
 
 ## incidente-exportacao.log

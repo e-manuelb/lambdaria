@@ -1686,7 +1686,7 @@ EUR + BRL: different currencies
 # An amount has a currency, and the edge brings the number back {track=js-ts}
 
 - An amount without a currency is a loose number: the sum refuses different currencies.
-- Each currency has its own decimal places (EUR 2, JPY 0, KWD 3): I ask Intl.NumberFormat, never a fixed × 100.
+- Each currency has its own decimal places (EUR 2, JPY 0, KWD 3): I use the ISO 4217 table, never a fixed × 100.
 - In the API the amount goes as an integer in the minor unit plus the currency, and in the database as NUMERIC or BIGINT, never FLOAT.
 
 ## ideia.md
@@ -1694,7 +1694,7 @@ EUR + BRL: different currencies
 ```md
 # An amount has a currency
 - **Money** = amount in the minor unit, a `bigint`, plus the currency, together in one type.
-- Each currency has its own decimal places. Ask `Intl.NumberFormat`, never assume 2.
+- Each currency has its own decimal places. Take them from the ISO 4217 table, never assume 2.
 - Different currencies don't add up: the sum function refuses.
 - Too many decimal places too: 10.005 in EUR is refused.
 ```
@@ -1716,10 +1716,12 @@ rows = [
 ```typescript
 type Money = { minor: bigint; currency: string };
 
+const PLACES: Record<string, number> =
+  { EUR: 2, BRL: 2, JPY: 0, KWD: 3 };
 function places(code: string) {
-  const f = new Intl.NumberFormat("en",
-    { style: "currency", currency: code });
-  return f.resolvedOptions().maximumFractionDigits!;
+  const n = PLACES[code];
+  if (n === undefined) throw new Error(code);
+  return n;
 }
 
 function of(value: string, code: string): Money {
@@ -1769,9 +1771,9 @@ EUR + BRL: different currencies
 ```
 
 ```notes
-6 = "`Intl.NumberFormat` knows the decimal places of each currency."
-13 = "Refusing beats rounding in silence: 10.005 in EUR would lose money."
-14 = "`BigInt` reads the digits as text: the amount never goes through a `number`."
+4 = "The ISO 4217 table (or the provider's). `Intl` is for display: its places are not the minor unit."
+15 = "Refusing beats rounding in silence: 10.005 in EUR would lose money."
+16 = "`BigInt` reads the digits as text: the amount never goes through a `number`."
 ```
 
 ## incidente-exportacao.log
