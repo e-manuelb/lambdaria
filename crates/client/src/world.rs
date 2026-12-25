@@ -880,6 +880,19 @@ impl World {
             ServerMsg::IslandOpened { .. }
             | ServerMsg::SailRefused { .. }
             | ServerMsg::DoorRefused { .. } => {}
+            // The duel screen's frames (M6 Task 9); nothing to draw.
+            ServerMsg::DuelQueue { .. }
+            | ServerMsg::DuelFound { .. }
+            | ServerMsg::DuelStarted { .. }
+            | ServerMsg::DuelDraftState(_)
+            | ServerMsg::DuelRound(_)
+            | ServerMsg::DuelAnswered
+            | ServerMsg::DuelRoundOver { .. }
+            | ServerMsg::DuelOpponent { .. }
+            | ServerMsg::DuelGesture { .. }
+            | ServerMsg::DuelOver { .. }
+            | ServerMsg::DuelRefused { .. }
+            | ServerMsg::DuelSnapshot { .. } => {}
             // Friendship (M5): this client has no friends screen yet.
             ServerMsg::Friends(_)
             | ServerMsg::FriendsHere { .. }

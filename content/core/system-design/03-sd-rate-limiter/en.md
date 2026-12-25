@@ -212,6 +212,76 @@ minute turn: fixed=20 bucket=10 of 20
 27 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```go name=limiters.go
+package main
+
+import "fmt"
+
+const limit = 10 // per minute
+
+// fixed window: the counter resets at the turn
+var (
+	window = -1
+	count  int
+)
+
+func fixed(t int) bool {
+	if t/60_000 != window {
+		window, count = t/60_000, 0
+	}
+	if count >= limit {
+		return false
+	}
+	count++
+	return true
+}
+
+// bucket of 10 tokens, +1 token every 6 s
+var (
+	tokens = float64(limit)
+	last   int
+)
+
+func bucket(t int) bool {
+	tokens = min(limit,
+		tokens+float64(t-last)/6_000)
+	last = t
+	if tokens < 1 {
+		return false
+	}
+	tokens--
+	return true
+}
+
+func main() {
+	// 10 requests at t=59s and 10 at t=61s
+	f, b := 0, 0
+	for i := range 20 {
+		t := 61_000
+		if i < 10 {
+			t = 59_000
+		}
+		if fixed(t) {
+			f++
+		}
+		if bucket(t) {
+			b++
+		}
+	}
+	fmt.Printf("minute turn: fixed=%d bucket=%d of 20\n",
+		f, b)
+}
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+31 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+32 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 # One scoreboard for all instances
 
 - With N pods counting in memory, the quota becomes N × limit. An in-process limiter is per instance.
@@ -381,6 +451,70 @@ single scoreboard: 100 accepted
 22 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
 ```
 
+```go name=counting_pods.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+// up to 100 accepted per minute
+type limiter struct {
+	mu    sync.Mutex
+	start time.Time
+	used  int
+}
+
+func (l *limiter) allow(now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now.Sub(l.start) >= time.Minute {
+		l.start, l.used = now, 0
+	}
+	if l.used >= 100 {
+		return false
+	}
+	l.used++
+	return true
+}
+
+func main() {
+	now := time.Now()
+	// 12 pods, each with its own limiter
+	var pods [12]limiter
+	perPod := 0
+	for i := range 1_500 {
+		pod := &pods[i%12] // round robin
+		if pod.allow(now) {
+			perPod++
+		}
+	}
+	fmt.Println("one per pod:", perPod, "accepted")
+
+	// a single scoreboard that every call consults
+	var single limiter
+	scoreboard := 0
+	for range 1_500 {
+		if single.allow(now) {
+			scoreboard++
+		}
+	}
+	fmt.Println("single scoreboard:", scoreboard, "accepted")
+}
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+35 = "Each pod only knows its own calls: 12 independent counters."
+43 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -421,6 +555,19 @@ The limit lives in the gateway or in a service middleware. On the client side it
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
 4 = "uvicorn's `--forwarded-allow-ips` lists trusted proxies: it reads X-Forwarded-For from the right up to the first IP outside the list. With `*`, it takes the first, forgeable."
+```
+
+```go name=ideia.md
+# The edge in Go
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "r.RemoteAddr is whoever opened the connection: behind a proxy, it is the proxy. In X-Forwarded-For, read from the right, skipping only your own hops; the client can forge the rest."
 ```
 
 ```panel

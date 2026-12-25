@@ -36,6 +36,11 @@ track = "kotlin"
 name = "limitadores.kt"
 command = "kotlinc limitadores.kt -include-runtime -d limitadores.jar && java -jar limitadores.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "limitadores.go"
+command = "go run limitadores.go"
+
 [[chapters]]
 index = 2
 
@@ -62,6 +67,11 @@ name = "pods_contando.kt"
 command = "kotlinc -cp \"libs/*\" pods_contando.kt -d out && java -cp \"out:libs/*\" Pods_contandoKt"
 deps = ["ktor-server"]
 
+[[chapters.files.variants]]
+track = "go"
+name = "pods_contando.go"
+command = "go run pods_contando.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +94,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "go"
 name = "ideia.md"
 
 [[chapters]]
