@@ -51,6 +51,7 @@ mod world;
 
 /// Puts the game on the page.
 pub fn open_game() {
+    ui::parts::set_id_prefix(ui::parts::PAGE_IDS);
     // Before anything is drawn, so no screen starts in the other theme.
     theme::show(theme::theme_for(
         theme::saved_choice(),
