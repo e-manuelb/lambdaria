@@ -56,9 +56,7 @@
   --good-g: var(--ok-bg);
 }
 .ide.ws,
-.ide.rvw,
-.ide .qz,
-.ide .ask,
+.ide .qz.end,
 .battle {
   --ide-bg: #1b1724;
   --ide-bar: #241e30;
@@ -101,8 +99,7 @@
   --good: rgba(127, 224, 138, 0.18);
   --good-g: #1e3324;
 }
-.ide.ws,
-.ide.rvw {
+.ide.ws {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .ide {
@@ -972,7 +969,9 @@
 /* ===== M3 Task 17: the judged steps (reference m3-lessons-ide,
    lessons.html: trap, incident and quiz.sh). The strip that says
    what to find, lines to pick (red when wrong, green when right),
-   the question cards with their options, and the results. ===== */
+   the question cards with their options, and the results. The rules for
+   `.qz.end` and `.battle` are the old look, which the ending of a review and
+   the battle still have; the lesson's own are in the M4.6 part below. ===== */
 .ide .ask {
   position: sticky;
   top: -8px;
@@ -982,34 +981,18 @@
   gap: 10px;
   margin: -8px 0 6px;
   padding: 10px 14px;
-  background: #2a2318;
-  border-bottom: 2px solid #b8962e;
-  color: #ffe7a3;
-  font: 700 14px/1.3 system-ui, sans-serif;
-}
-.ide .ask svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: var(--acc);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink);
+  font: 400 var(--fs-body) / 1.35 var(--txt);
 }
 .ide .ask.err {
-  background: #3a2420;
-  border-bottom-color: #c8683f;
-  color: #ffe2d2;
-  font-weight: 600;
-}
-.ide .ask.err svg {
-  color: #ff9a62;
+  border-bottom-color: var(--danger-edge);
+  background: var(--danger-bg);
 }
 .ide .ask.ok {
-  background: #1e3324;
-  border-bottom-color: #4f8f5a;
-  color: #e2f7e2;
-  font-weight: 600;
-}
-.ide .ask.ok svg {
-  color: var(--ok);
+  border-bottom-color: var(--ok);
+  background: var(--ok-bg);
 }
 .ide .ask .tx {
   flex: 1;
@@ -1054,7 +1037,8 @@
     animation: none;
   }
 }
-:is(.ide, .battle) .qz {
+.ide .qz.end,
+.battle .qz {
   margin: 12px 16px 8px;
   padding: 14px 14px 16px;
   background: #211b2b;
@@ -1063,56 +1047,40 @@
   font-family: system-ui, sans-serif;
   white-space: normal;
 }
-:is(.ide, .battle) .qz .ey {
+.battle .qz .ey {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 10px;
   margin: 0 0 8px;
 }
-:is(.ide, .battle) .qz .ey .cmd {
-  font: 12.5px/1 var(--mono);
-  color: var(--c);
-}
-:is(.ide, .battle) .qz .ey b {
+.battle .qz .ey b {
   font: 800 12px/1 system-ui, sans-serif;
   color: var(--acc);
   letter-spacing: 0.2px;
 }
-:is(.ide, .battle) .pips {
+.battle .pips {
   display: flex;
   gap: 4px;
 }
-:is(.ide, .battle) .pips i {
+.battle .pips i {
   width: 10px;
   height: 10px;
   background: #4a4258;
 }
-:is(.ide, .battle) .pips i.d {
+.battle .pips i.d {
   background: var(--ok);
 }
-:is(.ide, .battle) .pips i.c {
+.battle .pips i.c {
   background: var(--acc);
 }
-.ide .again {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font: 700 12px/1 system-ui, sans-serif;
-  color: #ffcf8a;
-  background: rgba(255, 154, 98, 0.12);
-  padding: 4px 7px;
-}
-.ide .again svg {
-  width: 14px;
-  height: 14px;
-}
-:is(.ide, .battle) .qz h4 {
+.ide .qz.end h4,
+.battle .qz h4 {
   margin: 0 0 12px;
   font: 700 16px/1.45 system-ui, sans-serif;
   color: #fff3c4;
 }
-:is(.ide, .battle) .qz .sub {
+.battle .qz .sub {
   margin: -6px 0 10px;
   font: 13px/1.4 system-ui, sans-serif;
   color: var(--muted);
@@ -1150,12 +1118,12 @@
   box-shadow: none;
   font-weight: 700;
 }
-:is(.ide, .battle) .opts {
+.battle .opts {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-:is(.ide, .battle) .opt {
+.battle .opt {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1171,11 +1139,11 @@
   cursor: pointer;
   box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #4a4258, 0 2px 0 0 #4a4258;
 }
-:is(.ide, .battle) .opt:hover:not(:disabled) {
+.battle .opt:hover:not(:disabled) {
   box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc),
     0 2px 0 0 var(--acc);
 }
-:is(.ide, .battle) .opt .lt {
+.battle .opt .lt {
   flex: none;
   width: 28px;
   height: 28px;
@@ -1186,79 +1154,60 @@
   color: #fff3c4;
   font: 800 13px/1 system-ui, sans-serif;
 }
-:is(.ide, .battle) .opt .ot {
+.battle .opt .ot {
   flex: 1;
   min-width: 0;
 }
-:is(.ide, .battle) .opt.code .ot {
+.battle .opt.code .ot {
   font: 700 16px/1.2 var(--mono);
 }
-:is(.ide, .battle) .opt .om {
+.battle .opt .om {
   flex: none;
   width: 20px;
   height: 20px;
 }
-:is(.ide, .battle) .opt.wrong {
+.battle .opt.wrong {
   background: rgba(217, 83, 79, 0.18);
   box-shadow: 0 -2px 0 0 #d9534f, -2px 0 0 0 #d9534f, 2px 0 0 0 #d9534f, 0 2px 0 0 #d9534f;
 }
-:is(.ide, .battle) .opt.wrong .lt {
+.battle .opt.wrong .lt {
   background: #d9534f;
   color: #fff;
 }
-:is(.ide, .battle) .opt.wrong .om {
+.battle .opt.wrong .om {
   color: var(--err);
 }
-:is(.ide, .battle) .opt.right {
+.battle .opt.right {
   background: rgba(127, 224, 138, 0.16);
   box-shadow: 0 -2px 0 0 #4fae5a, -2px 0 0 0 #4fae5a, 2px 0 0 0 #4fae5a, 0 2px 0 0 #4fae5a;
 }
-:is(.ide, .battle) .opt.right .lt {
+.battle .opt.right .lt {
   background: var(--ok);
   color: #173a1c;
 }
-:is(.ide, .battle) .opt.right .om {
+.battle .opt.right .om {
   color: var(--ok);
 }
-:is(.ide, .battle) .opt:disabled {
+.battle .opt:disabled {
   cursor: not-allowed;
 }
-:is(.ide, .battle) .opts.off .opt {
+.battle .opts.off .opt {
   opacity: 0.42;
 }
-:is(.ide, .battle) .banner.ok {
+.battle .banner.ok {
   background: rgba(127, 224, 138, 0.1);
   border-color: #4f8f5a;
   color: #e2f7e2;
 }
-:is(.ide, .battle) .banner.ok svg {
+.battle .banner.ok svg {
   color: var(--ok);
-}
-:is(.ide, .battle) .qz .banner {
-  margin-top: 12px;
 }
 .ide .banner.lost {
   align-items: center;
-  margin: 0 0 12px;
 }
 /* The notices on top of the editor: a refusal, the connection. */
-.ide .ed > .banner {
+.ide :is(.ed, .ed-in) > .banner {
   margin: 0 12px 8px;
-}
-.ide .qacts {
-  display: flex;
-  margin-top: 10px;
-}
-.ide .qacts .btn {
-  width: auto;
-  min-height: 44px;
-  gap: 8px;
-  padding: 0 14px 0 10px;
-  font-size: 13.5px;
-}
-.ide .qacts .btn svg {
-  width: 18px;
-  height: 18px;
 }
 .ide .wait {
   color: var(--muted);
@@ -1470,11 +1419,12 @@
   .ide .ask {
     padding: 10px 12px;
   }
-  :is(.ide, .battle) .qz {
+  .ide .qz.end,
+  .battle .qz {
     margin: 10px 10px 8px;
     padding: 12px 12px 14px;
   }
-  .ide .ed > .banner {
+  .ide :is(.ed, .ed-in) > .banner {
     margin: 0 10px 8px;
   }
 }
@@ -1508,13 +1458,10 @@
   inset: 0;
   background: var(--bg);
 }
-/* The question cards and the trap's strip keep the old look (Task 14). */
-.ide-les .qz {
+/* The ending of a review keeps the old look (Task 15). */
+.ide-les .qz.end {
   color: var(--ink);
   color-scheme: normal;
-  font-variant-ligatures: normal;
-}
-.ide-les .ask {
   font-variant-ligatures: normal;
 }
 .ide-les ::selection {
@@ -1528,7 +1475,7 @@
 .ide-les button:focus-visible {
   outline: 2px solid var(--focus);
 }
-.ide-les .qz button:focus-visible {
+.ide-les .qz.end button:focus-visible {
   outline: 3px solid var(--acc);
 }
 /* Code and output: a box with a field's edge. The ring goes inside, as the
@@ -1699,7 +1646,7 @@
 .ide-les .vnote svg {
   color: var(--teal);
 }
-.ide-les :is(.ed > .banner, .unav) {
+.ide-les :is(.ed-in > .banner, .unav) {
   border-color: var(--teal);
   border-radius: 0;
   background: var(--teal-bg);
@@ -1708,11 +1655,11 @@
 .ide-les .unav svg {
   color: var(--teal);
 }
-.ide-les .ed > .banner.err {
+.ide-les .ed-in > .banner.err {
   border-color: var(--danger-edge);
   background: var(--danger-bg);
 }
-.ide-les .ed > .banner.err svg {
+.ide-les .ed-in > .banner.err svg {
   color: var(--danger);
 }
 /* The shared buttons, with the space these had around them. */
@@ -1742,6 +1689,204 @@
 }
 .ide-les .tg .dot {
   background: var(--danger-edge);
+}
+/* ===== M4.6 Task 14: the questions of a chapter and of a review, and an
+   incident's. The box that scrolls is `.ed`: the master who asks and the
+   card go up together, and "Answer" stays in the bar below. ===== */
+/* The part of the editor that is written again; the box is `.ed`. */
+.ide .ed-in {
+  display: contents;
+}
+.ide-les .ed.quiz {
+  padding: var(--s4) var(--s4) var(--s5);
+  background: var(--bg);
+}
+/* No code here, so no field's edge around it. */
+.ide-les .edw:has(> .quiz)::after {
+  border-color: transparent;
+}
+.ide-les .quiz :is(.qz-by, .qz, .banner) {
+  max-width: 828px;
+  margin: 0 auto;
+}
+.ide-les .quiz .banner {
+  margin-bottom: var(--s3);
+}
+.ide-les .qz-by {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+.ide-les .qz-pic {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  width: 64px;
+  height: 100px;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  background: var(--bg-2);
+}
+.ide-les .qz-by h3 {
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-h2) / 1.25 var(--font-title);
+  overflow-wrap: anywhere;
+}
+.ide-les .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+.ide-les .qz {
+  color: var(--ink);
+  font: 400 var(--fs-body) / var(--lh) var(--txt);
+  white-space: normal;
+}
+/* It takes the focus only for a screen reader to start there. */
+.ide-les #quiz-card:focus {
+  outline: none;
+}
+.ide-les .qz.boxed {
+  max-width: 828px;
+  margin: var(--s3) var(--s4) var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.ide-les .qz .chips {
+  margin: 0;
+}
+.ide-les .qz:not(.end) h4 {
+  margin: var(--s3) 0;
+  color: var(--ink);
+  font: 400 16px / 1.45 var(--txt);
+  overflow-wrap: anywhere;
+}
+.ide-les .qz .sub,
+.ide-les .foot {
+  margin: 0 0 var(--s2);
+  color: var(--muted);
+  font: 400 var(--fs-small) / var(--lh) var(--txt);
+}
+.ide-les .foot {
+  margin: 14px 0 0;
+}
+.ide-les .qcode {
+  margin: var(--s3) 0 14px;
+  border: 1px solid var(--field-edge);
+  box-shadow: none;
+}
+.ide-les .qcode.snip:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.ide-les .qblank {
+  background: var(--bg-hover);
+}
+.ide-les .qblank.fill {
+  background: var(--ok);
+  color: var(--bg);
+}
+.ide-les .opts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+/* An answer that is code keeps its spaces, and still breaks. */
+.ide-les .ui-answer.code {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+}
+.ide-les .ui-face > .ui-glyph > .ui-ico {
+  margin-left: auto;
+}
+.ide-les .ui-right-answer .ui-glyph,
+.ide-les .opt.right .ui-glyph,
+.ide-les .res.ok {
+  --ico-line: var(--ok);
+}
+.ide-les .ui-wrong-answer .ui-glyph,
+.ide-les .opt.wrong .ui-glyph,
+.ide-les .res.err {
+  --ico-line: var(--danger);
+}
+/* An incident's options: buttons, as a tap on one is the answer. */
+.ide-les .opt {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  color: var(--ink);
+  font: 400 var(--fs-body) / var(--lh) var(--txt);
+  text-align: left;
+  cursor: pointer;
+}
+.ide-les .opt[aria-disabled="true"]:not(.right, .wrong) {
+  border-color: var(--off-edge);
+  background: var(--off-bg);
+  color: var(--off-text);
+}
+.ide-les .opt[aria-disabled="true"] {
+  cursor: default;
+}
+.ide-les .opt[aria-disabled="true"]:not(.right, .wrong) .ui-key {
+  border-color: var(--off-edge);
+  color: var(--off-text);
+}
+.ide-les .opt.right {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+.ide-les .opt.wrong {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px var(--danger-edge);
+}
+@media (hover: hover) {
+  .ide-les .opt:not([aria-disabled="true"], .right, .wrong):hover {
+    border-color: var(--edge);
+    background: var(--bg-hover);
+  }
+}
+/* The result: the mark, the word and why. */
+.ide-les .res {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.ide-les .res > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ide-les .res b {
+  color: var(--title);
+  font: 600 var(--fs-h3) / 20px var(--font-title);
+}
+.ide-les .res .mb {
+  font: inherit;
+  font-weight: 700;
+}
+.ide-les .res p {
+  margin: var(--s1) 0 0;
+}
+@media (max-width: 699px) {
+  .ide-les .ed.quiz {
+    padding: var(--s3) var(--s3) var(--s4);
+  }
+  .ide-les .qz.boxed {
+    margin: 10px 10px var(--s2);
+  }
+}
+/* A phone on its side: the question first. */
+@media (max-height: 479px) {
+  .ide-les .qz-pic {
+    display: none;
+  }
 }
 @media (max-width: 699px) {
   /* The whole screen: no outline, no corners. */

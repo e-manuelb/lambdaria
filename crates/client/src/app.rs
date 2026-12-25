@@ -70,6 +70,7 @@ use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::minimap::{Minimap, focus_expand};
 use crate::ui::moderation::{ModState, Moderation};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
+use crate::ui::npc::portrait_look;
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
@@ -2934,7 +2935,7 @@ pub fn App() -> impl IntoView {
                 let mine = crate::debug::ide_track().or(mine);
                 view! {
                     <Ide lang=lang.get_untracked() lesson=lesson chapter=chapter mine=mine
-                        play=chapter_play send=send_study on_close=close_lessons />
+                        play=chapter_play send=send_study draw=drawer on_close=close_lessons />
                 }
                 .into_any()
             }
@@ -2952,7 +2953,7 @@ pub fn App() -> impl IntoView {
                 });
                 view! {
                     <Review lang=lang.get_untracked() title=head.title_for(mine).to_string()
-                        npc=head.npc.clone()
+                        npc=head.npc.clone() look=portrait_look(head.npc_look.as_ref()) draw=drawer
                         lesson=lesson mine=mine play=chapter_play send=send_study
                         on_close=close_lessons on_chapter=on_chapter />
                 }
