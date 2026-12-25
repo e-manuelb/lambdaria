@@ -507,6 +507,7 @@ const KEYS: &[&str] = &[
     "quiz-next-question",
     "quiz-finish",
     "quiz-blank",
+    "quiz-snippet",
     "connection-lost",
     "connection-restart",
     "study-locked",

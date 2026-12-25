@@ -613,6 +613,55 @@ pub(crate) fn clicked(ev: &web_sys::MouseEvent, selector: &str, attr: &str) -> O
     found.get_attribute(attr)
 }
 
+/// Whether a key pressed on a choice's code block stays there: the arrows
+/// scroll the block instead of walking, and Enter does not open the chat.
+/// Tab, Escape and the letters go on as anywhere else.
+fn snippet_keeps(key: &str) -> bool {
+    matches!(
+        key,
+        "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Enter"
+    )
+}
+
+/// Keeps the keys of a focused code block (`judge::snippet_html`) from the
+/// game, which listens on the window. For the dialog's `on:keydown`.
+pub(crate) fn snippet_keys(ev: &web_sys::KeyboardEvent) {
+    use wasm_bindgen::JsCast;
+    let on_snippet = ev
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|el| el.matches(".snip").unwrap_or(false));
+    if on_snippet && snippet_keeps(&ev.key()) {
+        ev.stop_propagation();
+    }
+}
+
+/// Call before a question card's HTML is replaced: once the new one is
+/// there, the same code is scrolled where it was, and focused if it was.
+pub(crate) fn keep_snippet() {
+    use wasm_bindgen::JsCast;
+    let find = || document().query_selector(".snip").ok().flatten();
+    let Some(old) = find() else {
+        return;
+    };
+    let (text, top) = (old.text_content(), old.scroll_top());
+    let focused = document().active_element().as_ref() == Some(&old);
+    if top == 0 && !focused {
+        return;
+    }
+    // Book ch. 13 (closures): `move` hands the closure what was noted, since
+    // it runs after this function has returned.
+    request_animation_frame(move || {
+        let Some(new) = find().filter(|new| *new != old && new.text_content() == text) else {
+            return;
+        };
+        if focused && let Some(el) = new.dyn_ref::<web_sys::HtmlElement>() {
+            let _ = el.focus();
+        }
+        new.set_scroll_top(top);
+    });
+}
+
 /// Runs `tick` every `ms` until it returns `false`; a new call replaces
 /// the old timer.
 fn animate(slot: StoredValue<Option<IntervalHandle>>, ms: u64, tick: impl Fn() -> bool + 'static) {
@@ -1031,6 +1080,7 @@ pub fn Ide(
     // The editor: the viewed file's lines, a judged step as the server
     // shows it, or a placeholder.
     let editor = move || {
+        keep_snippet();
         let _ = filled.get();
         let (viewing, marks) = marks.get();
         let current = frame.with(|fr| fr.current);
@@ -1341,6 +1391,7 @@ pub fn Ide(
     Some(view! {
         <div class=move || if frame.get().summary { "ide ide-les sum-open" } else { "ide ide-les" }
             role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
+            on:keydown=move |ev| snippet_keys(&ev)
             data-open=move || frame.get().open.map(Drawer::name)>
             <div class="ide-h" inner_html=part(Part::Header)></div>
             <ul class="ide-sum" aria-label=t(l, "ide-summary") inner_html=summary></ul>
@@ -1665,6 +1716,16 @@ mod tests {
     use lambdaria_shared::lesson::{CodeVariant, FileView};
 
     use super::*;
+
+    #[test]
+    fn code_block_keeps_only_its_scroll_keys_and_enter() {
+        for key in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"] {
+            assert!(snippet_keeps(key), "{key}");
+        }
+        for key in ["Tab", "Escape", "1", "c", "w"] {
+            assert!(!snippet_keeps(key), "{key}");
+        }
+    }
 
     fn file(role: FileRoleView, code: &str, notes: &[(u16, &str)]) -> FileView {
         let variants = match role {

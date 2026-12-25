@@ -22,7 +22,10 @@ use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::chapter::{ChapterPlay, Ended};
 use crate::ui::catalog::{LOCK_ICON, Load};
-use crate::ui::ide::{LAMBDA_BOOK, NEXT_ICON, action, clicked, clicked_n, html, icon, judge};
+use crate::ui::ide::{
+    LAMBDA_BOOK, NEXT_ICON, action, clicked, clicked_n, html, icon, judge, keep_snippet,
+    snippet_keys,
+};
 use crate::ui::pixel;
 use crate::ui::player_card::CLOSE_ICON;
 
@@ -97,6 +100,7 @@ pub fn Review(
 
     // The question as the server asked it, or the ending.
     let editor = move || {
+        keep_snippet();
         if let Some(ended) = ending.get() {
             return lesson.with(|lesson| match lesson {
                 Load::Ready(lesson) => ending_html(l, ended, Some(lesson), mine),
@@ -214,7 +218,8 @@ pub fn Review(
     view! {
         <div class="scrim rv"></div>
         <div class=move || if ended() { "ide rvw ending" } else { "ide rvw" }
-            role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act>
+            role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
+            on:keydown=move |ev| snippet_keys(&ev)>
             <div class="ide-h" inner_html=header></div>
             <div class="ide-body">
                 <div class="mid">

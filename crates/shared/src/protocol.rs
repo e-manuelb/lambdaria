@@ -46,7 +46,7 @@ pub use crate::world::{Barred, Place};
 /// [`ServerMsg::BossStarted`] and the rest, ADR 033). M4 adds
 /// [`ServerMsg::IslandOpened`] and an optional `boss` in
 /// [`ServerMsg::BossOver`] (ADR 031), and the boss's lines, the turn's
-/// counters, a ticket's header and code options in the boss messages
+/// counters, a ticket's header and a choice's code in the boss messages
 /// (ADR 033), all optional fields, and the places of the world (ADR 040):
 /// [`RoomKind::Island`] and [`RoomKind::Arena`], an optional `place` in
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
@@ -2049,7 +2049,7 @@ mod tests {
         QuestionView::Choice {
             q: Some("How many legs?".to_string()),
             options: vec!["two".to_string(), "four".to_string()],
-            code: false,
+            snippet: None,
             lang: None,
         }
     }
