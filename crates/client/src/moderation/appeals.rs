@@ -6,7 +6,8 @@ use lambdaria_shared::moderation::{AppealEntry, AppealOutcome, REPORTS_PAGE, San
 use super::pages::{Page, Row};
 use super::{AskReport, Desk, ModError, Origin, Step, kind_key, period_text};
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t};
+use crate::i18n::Lang;
+use crate::i18n::panel::t;
 use crate::ui::report::category_key;
 
 /// The sanction of the last appeal of a page: the next page starts after it.

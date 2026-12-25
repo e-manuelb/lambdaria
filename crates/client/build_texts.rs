@@ -11,6 +11,33 @@ use fluent_syntax::ast::{
 
 /// Every message of a Fluent file, one per line.
 pub fn messages(source: &str) -> Result<String, String> {
+    messages_beside(source, "")
+}
+
+/// The same for a file whose texts may also name the messages of `main`. The
+/// game looks for a key in both, so none may be in both.
+pub fn messages_beside(source: &str, main: &str) -> Result<String, String> {
+    let (lines, others) = (read(source)?, read(main)?);
+    let mut texts: BTreeMap<&str, &str> =
+        others.iter().map(|(key, text)| (*key, &**text)).collect();
+    for (key, text) in &lines {
+        // Book ch. 8 (hash maps; a `BTreeMap` does the same): `insert` gives
+        // back the value the key had, if any.
+        if texts.insert(key, text).is_some() {
+            return Err(format!("{key} is in the main file too"));
+        }
+    }
+    for (key, _) in &lines {
+        follow(&texts, &mut vec![*key])?;
+    }
+    Ok(lines
+        .iter()
+        .map(|(key, text)| format!("{key}={text}\n"))
+        .collect())
+}
+
+/// The key and the text of every message of a file, in the order of the keys.
+fn read(source: &str) -> Result<Vec<(&str, String)>, String> {
     let resource =
         fluent_syntax::parser::parse(source).map_err(|(_, errors)| format!("{errors:?}"))?;
     let mut lines = Vec::new();
@@ -32,14 +59,7 @@ pub fn messages(source: &str) -> Result<String, String> {
     if let Some(twice) = lines.windows(2).find(|pair| pair[0].0 == pair[1].0) {
         return Err(format!("{} is there twice", twice[0].0));
     }
-    let texts: BTreeMap<&str, &str> = lines.iter().map(|(key, text)| (*key, &**text)).collect();
-    for (key, _) in &lines {
-        follow(&texts, &mut vec![*key])?;
-    }
-    Ok(lines
-        .iter()
-        .map(|(key, text)| format!("{key}={text}\n"))
-        .collect())
+    Ok(lines)
 }
 
 /// Goes from the last message of `path` to every message its text names, and
@@ -218,6 +238,25 @@ mod tests {
             messages("a = see { b }\nb = B\n").unwrap(),
             "a=see {b}\nb=B\n"
         );
+    }
+
+    #[test]
+    fn a_second_file_may_name_messages_of_the_main_one() {
+        let main = "date = { $dd }\n";
+        // Only its own messages come out.
+        assert_eq!(
+            messages_beside("when = { date }, { $time }\n", main).unwrap(),
+            "when={date}, {$time}\n"
+        );
+        let refusal = |source| messages_beside(source, main).expect_err("it must stop the build");
+        assert_eq!(
+            refusal("when = { gone }\n"),
+            "when names { gone }, which is not there"
+        );
+        assert_eq!(refusal("date = today\n"), "date is in the main file too");
+        // What is wrong in one file alone is still refused.
+        assert_eq!(refusal("a = { a }\n"), "a goes round: a > a");
+        assert!(refusal("a = x { \"text\" }\n").contains("does not fill in"));
     }
 
     #[test]

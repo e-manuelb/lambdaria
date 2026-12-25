@@ -6,10 +6,10 @@ use lambdaria_shared::moderation::{
 };
 
 use super::pages::{Page, Row};
-use super::{ModError, Person, day_text, when_text};
+use super::{ModError, Person, date_text, day_text, when_text};
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_text};
-use crate::sanction::date_line;
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_text};
 
 impl Row for HistoryEntry {
     const PAGE: usize = HISTORY_PAGE;
@@ -124,7 +124,7 @@ pub fn dates_text(
         return day;
     };
     let end = match sanction.lifted_at {
-        Some(at) => date_line(lang, "mod-past-lifted", at / 60 * 60, now, &clock),
+        Some(at) => date_text(lang, "mod-past-lifted", at, now, &clock),
         None => {
             let mut end = day_text(lang, sanction.ends_at, now, &clock);
             // One hour of the same day: the day alone says nothing.

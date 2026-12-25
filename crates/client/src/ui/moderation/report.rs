@@ -10,13 +10,13 @@ use leptos::prelude::*;
 use super::held::status_chip;
 use super::{ModState, Problem, TITLE_ID};
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_text, t_with};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_text, t_with};
 use crate::mod_common::place_text;
 use crate::moderation::{
-    Desk, Opened, Origin, Person, age_text, closed_reason, dismissed_text, kind_key, period_text,
-    when_text,
+    Desk, Opened, Origin, Person, age_text, closed_reason, date_text, dismissed_text, kind_key,
+    period_text, when_text,
 };
-use crate::sanction::date_line;
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, TitleBar};
@@ -299,13 +299,7 @@ fn past_text(
         period_text(lang, sanction.starts_at, sanction.ends_at, now, &clock),
     ];
     if let Some(at) = sanction.lifted_at {
-        parts.push(date_line(
-            lang,
-            "mod-past-lifted",
-            at / 60 * 60,
-            now,
-            &clock,
-        ));
+        parts.push(date_text(lang, "mod-past-lifted", at, now, &clock));
     }
     parts.join(" · ")
 }

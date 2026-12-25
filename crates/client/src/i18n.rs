@@ -1,8 +1,12 @@
 //! Translations. Every text the player sees comes from a Fluent key that
-//! exists in both `locales/pt/main.ftl` and `locales/en/main.ftl`.
+//! exists in both `locales/pt/main.ftl` and `locales/en/main.ftl`. The ones
+//! only the moderation panel shows are in `panel.ftl` beside them, and only
+//! [`panel`] reads those.
 //!
 //! Nothing here touches browser APIs, so the tests run on the host with
 //! `cargo test -p lambdaria-client`.
+
+pub mod panel;
 
 use std::sync::OnceLock;
 
@@ -11,6 +15,8 @@ use std::sync::OnceLock;
 /// is no extra download.
 const PT_TEXTS: &str = include_str!(concat!(env!("OUT_DIR"), "/pt.txt"));
 const EN_TEXTS: &str = include_str!(concat!(env!("OUT_DIR"), "/en.txt"));
+
+static MAIN: Table = Table::new(PT_TEXTS, EN_TEXTS);
 
 /// The files themselves, for the tests.
 #[cfg(test)]
@@ -23,7 +29,8 @@ const EN_SOURCE: &str = include_str!("../locales/en/main.ftl");
 #[path = "../build_texts.rs"]
 mod build_texts;
 
-/// Every key the client uses. A test checks each one exists in both files.
+/// Every key the client uses, but the panel's own. A test checks each one
+/// exists in both files.
 #[cfg(test)]
 const KEYS: &[&str] = &[
     "app-title",
@@ -159,210 +166,8 @@ const KEYS: &[&str] = &[
     "mod-note-player",
     "mod-report-needs-category",
     "mod-open",
-    "mod-title",
-    "mod-refresh",
-    "mod-queue-intro",
-    "mod-queue-empty",
-    "mod-queue-failed",
-    "mod-queue-stale",
-    "mod-queue-more",
-    "mod-urgent",
-    "mod-open-report",
-    "mod-report-title",
-    "mod-back",
-    "mod-category",
-    "mod-cat-none",
-    "mod-when",
-    "mod-date-time",
-    "mod-room",
     "mod-room-other",
     "mod-room-island",
-    "mod-details",
-    "mod-no-details",
-    "mod-context",
-    "mod-no-context",
-    "mod-unknown-author",
-    "mod-line-reported",
-    "mod-reported",
-    "mod-deleted-account",
-    "mod-account-age",
-    "mod-past",
-    "mod-past-none",
-    "mod-past-lifted",
-    "mod-reporter",
-    "mod-reporter-dismissed",
-    "mod-decide",
-    "mod-held",
-    "mod-report-closed",
-    "mod-decision-title",
-    "mod-action",
-    "mod-action-dismiss",
-    "mod-action-mute",
-    "mod-action-ban",
-    "mod-length",
-    "mod-length-1h",
-    "mod-length-24h",
-    "mod-length-1d",
-    "mod-length-7d",
-    "mod-length-30d",
-    "mod-length-1y",
-    "mod-rule",
-    "mod-message",
-    "mod-message-warning",
-    "mod-needs-action",
-    "mod-needs-length",
-    "mod-needs-rule",
-    "mod-needs-message",
-    "mod-message-too-long",
-    "mod-review",
-    "mod-confirm-title",
-    "mod-confirm-ban",
-    "mod-confirm-mute",
-    "mod-confirm-dismiss",
-    "mod-confirm-dismiss-gone",
-    "mod-confirm",
-    "mod-sending",
-    "mod-decided",
-    "mod-already-decided",
-    "mod-already-decided-maybe-you",
-    "mod-send-failed",
-    "mod-send-unsure",
-    "mod-account-gone",
-    "mod-error-offline",
-    "mod-error-signed-out",
-    "mod-error-signed-out-draft",
-    "mod-error-no-role",
-    "mod-error-banned",
-    "mod-error-owner-only",
-    "mod-error-length",
-    "mod-error-own-account",
-    "mod-error-target-owner",
-    "mod-error-target-moderator",
-    "mod-error-not-found",
-    "mod-error-longer-active",
-    "mod-error-busy",
-    "mod-error-refused",
-    "mod-error-broken",
-    "mod-tab-queue",
-    "mod-tab-history",
-    "mod-tab-team",
-    "mod-history-intro",
-    "mod-history-own",
-    "mod-history-empty",
-    "mod-history-failed",
-    "mod-history-stale",
-    "mod-you",
-    "mod-kind-viewed",
-    "mod-kind-dismissed",
-    "mod-kind-name-reset",
-    "mod-kind-muted",
-    "mod-kind-banned",
-    "mod-kind-sanctioned",
-    "mod-kind-lifted",
-    "mod-kind-added",
-    "mod-kind-removed",
-    "mod-kind-appeal-kept",
-    "mod-kind-appeal-lifted",
-    "mod-kind-appeal",
-    "mod-kind-held",
-    "mod-kind-released",
-    "mod-until",
-    "mod-lift",
-    "mod-lift-title",
-    "mod-lift-lead-mute",
-    "mod-lift-lead-ban",
-    "mod-lift-mute",
-    "mod-lift-ban",
-    "mod-lifted",
-    "mod-lift-gone",
-    "mod-lift-own",
-    "mod-error-not-yours",
-    "mod-error-not-active",
-    "mod-saving",
-    "mod-unsure-offline",
-    "mod-unsure-broken",
-    "mod-team-intro",
-    "mod-team-login",
-    "mod-team-find",
-    "mod-team-empty",
-    "mod-team-failed",
-    "mod-team-stale",
-    "mod-team-needs-login",
-    "mod-team-unknown",
-    "mod-team-ambiguous",
-    "mod-team-unfinished",
-    "mod-team-banned",
-    "mod-team-already",
-    "mod-team-own",
-    "mod-team-owner",
-    "mod-team-add-title",
-    "mod-team-add-lead",
-    "mod-team-add",
-    "mod-team-added",
-    "mod-team-since",
-    "mod-team-remove",
-    "mod-team-remove-title",
-    "mod-team-remove-lead",
-    "mod-team-removed",
-    "mod-team-gone",
-    "mod-hold",
-    "mod-release",
-    "mod-held-open",
-    "mod-held-title",
-    "mod-held-intro",
-    "mod-held-empty",
-    "mod-held-load-failed",
-    "mod-held-stale",
-    "mod-held-dates",
-    "mod-held-status",
-    "mod-held-status-open",
-    "mod-held-status-dismissed",
-    "mod-held-status-acted",
-    "mod-held-back",
-    "mod-held-name",
-    "mod-hold-title",
-    "mod-hold-lead",
-    "mod-hold-effect",
-    "mod-hold-gone",
-    "mod-hold-confirm",
-    "mod-release-title",
-    "mod-release-lead",
-    "mod-release-deletes",
-    "mod-release-deletes-open",
-    "mod-release-now",
-    "mod-release-gone",
-    "mod-release-final",
-    "mod-release-confirm",
-    "mod-held-done",
-    "mod-released-done",
-    "mod-held-already-decided",
-    "mod-hold-no-key",
-    "mod-hold-cannot-seal",
-    "mod-held-no-key",
-    "mod-held-cannot-open",
-    "mod-already-held",
-    "mod-already-released",
-    "mod-held-not-found",
-    "mod-tab-appeals",
-    "mod-appeals-intro",
-    "mod-appeals-empty",
-    "mod-appeals-back",
-    "mod-appeal-sent",
-    "mod-appeal-text",
-    "mod-appeal-report",
-    "mod-appeal-keep",
-    "mod-appeal-lift",
-    "mod-appeal-keep-title",
-    "mod-appeal-keep-lead",
-    "mod-appeal-final",
-    "mod-appeal-kept-done",
-    "mod-appeal-lifted-done",
-    "mod-appeal-already",
-    "mod-appeal-already-maybe-you",
-    "mod-appeal-ended",
-    "mod-appeal-gone",
-    "mod-appeal-own",
-    "mod-appeal-report-gone",
     "sanction-appeal",
     "sanction-lifted",
     "appeal-title",
@@ -834,37 +639,72 @@ pub enum Arg<'a> {
 /// Translates `key`, filling in numbers and texts together, such as
 /// `$k`, `$n` and `$title` in "Chapter 1 of 3 done, next is …".
 pub fn t_args(lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
+    translate(message, lang, key, args)
+}
+
+/// The text of `key`, still with its braces.
+fn message(lang: Lang, key: &str) -> Option<&'static str> {
+    MAIN.find(lang, key)
+}
+
+/// The texts of one file in both languages, and the lists made of them.
+struct Table {
+    pt: &'static str,
+    en: &'static str,
+    // Book ch. 20 (static variables): a table is a `static`, which lives as
+    // long as the program. `OnceLock` fills a list in the first time a text
+    // is needed, and every later call reads the same list.
+    pt_list: OnceLock<Vec<(&'static str, &'static str)>>,
+    en_list: OnceLock<Vec<(&'static str, &'static str)>>,
+}
+
+impl Table {
+    // A `const fn` can run while compiling, which the value of a `static`
+    // needs.
+    const fn new(pt: &'static str, en: &'static str) -> Table {
+        Table {
+            pt,
+            en,
+            pt_list: OnceLock::new(),
+            en_list: OnceLock::new(),
+        }
+    }
+
+    /// The text of `key`, still with its braces.
+    fn find(&self, lang: Lang, key: &str) -> Option<&'static str> {
+        let (list, texts) = match lang {
+            Lang::Pt => (&self.pt_list, self.pt),
+            Lang::En => (&self.en_list, self.en),
+        };
+        let list = list.get_or_init(|| {
+            let lines = texts.lines();
+            lines.filter_map(|line| line.split_once('=')).collect()
+        });
+        // The lines are in the order of the keys, so halving finds one.
+        let at = list.binary_search_by_key(&key, |&(key, _)| key).ok()?;
+        Some(list[at].1)
+    }
+}
+
+/// How the text of a key is found: in the main table, or in the panel's and
+/// then the main one.
+// Book ch. 20 (function pointers): `fn` is the type of a plain function, so
+// the code that fills texts in serves both.
+type Find = fn(Lang, &str) -> Option<&'static str>;
+
+/// The text `find` gives for `key`, filled in. A missing key gives itself.
+fn translate(find: Find, lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
     let mut out = String::new();
-    match message(lang, key) {
-        Some(text) => fill(&mut out, lang, text, args),
+    match find(lang, key) {
+        Some(text) => fill(find, &mut out, lang, text, args),
         None => out.push_str(key),
     }
     out
 }
 
-/// The text of `key`, still with its braces.
-fn message(lang: Lang, key: &str) -> Option<&'static str> {
-    // Book ch. 20 (static variables): a `static` lives as long as the
-    // program. `OnceLock` fills it in the first time a text is needed, and
-    // every later call reads the same list.
-    static PT: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
-    static EN: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
-    let (list, texts) = match lang {
-        Lang::Pt => (&PT, PT_TEXTS),
-        Lang::En => (&EN, EN_TEXTS),
-    };
-    let list = list.get_or_init(|| {
-        let lines = texts.lines();
-        lines.filter_map(|line| line.split_once('=')).collect()
-    });
-    // The lines are in the order of the keys, so halving finds one.
-    let at = list.binary_search_by_key(&key, |&(key, _)| key).ok()?;
-    Some(list[at].1)
-}
-
 /// Adds `text` to `out`, with each pair of braces filled in. `build.rs`
 /// lists what can be between them.
-fn fill(out: &mut String, lang: Lang, text: &str, args: &[(&str, Arg)]) {
+fn fill(find: Find, out: &mut String, lang: Lang, text: &str, args: &[(&str, Arg)]) {
     let mut rest = text;
     // Book ch. 19 (`while let`): one turn per pair of braces.
     while let Some((before, from_brace)) = rest.split_once('{') {
@@ -877,14 +717,14 @@ fn fill(out: &mut String, lang: Lang, text: &str, args: &[(&str, Arg)]) {
         };
         let Some(arg) = name.strip_prefix('$') else {
             // Another message, which gets the same arguments.
-            fill(out, lang, message(lang, name).unwrap_or(name), args);
+            fill(find, out, lang, find(lang, name).unwrap_or(name), args);
             continue;
         };
         let value = args.iter().find(|(name, _)| *name == arg);
         match (cases, value) {
             (Some(cases), _) => {
                 let chosen = choose(lang, cases, value.map(|(_, value)| *value));
-                fill(out, lang, chosen, args);
+                fill(find, out, lang, chosen, args);
             }
             (None, Some((_, Arg::Num(n)))) => out.push_str(&n.to_string()),
             (None, Some((_, Arg::Text(s)))) => out.push_str(s),
@@ -1159,6 +999,7 @@ mod tests {
     #[test]
     fn locales_have_same_keys() {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
+        assert_eq!(keys(panel::PT_SOURCE), keys(panel::EN_SOURCE));
     }
 
     /// A text that says "sign in" either has another one for a banned guest
@@ -1179,7 +1020,8 @@ mod tests {
         // Their session ended: signing in again is how they get back to the
         // ban, and the server lets them.
         const SESSION_ENDED: [&str; 2] = ["account-export-signed-out", "appeal-error-signed-out"];
-        for line in EN_SOURCE.lines().filter(|line| !line.starts_with('#')) {
+        let lines = EN_SOURCE.lines().chain(panel::EN_SOURCE.lines());
+        for line in lines.filter(|line| !line.starts_with('#')) {
             // Book ch. 6 (`let ... else`): only the lines `key = text`.
             let Some((key, text)) = line.split_once(" = ") else {
                 continue;
@@ -1203,7 +1045,33 @@ mod tests {
             for key in KEYS {
                 assert_ne!(t(lang, key), *key, "{key} missing for {lang:?}");
             }
+            for key in panel::KEYS {
+                assert_ne!(panel::t(lang, key), *key, "{key} missing for {lang:?}");
+            }
         }
+    }
+
+    /// The panel finds the texts of both files, and a player's screen only the
+    /// main one's.
+    #[test]
+    fn only_the_panel_reads_its_texts() {
+        let mine = keys(panel::EN_SOURCE);
+        assert!(mine.is_disjoint(&keys(EN_SOURCE)), "a key in both files");
+        for key in &mine {
+            assert_eq!(t(Lang::En, key), *key);
+        }
+        assert_eq!(panel::t(Lang::En, "mod-title"), "Moderation");
+        assert_eq!(panel::t(Lang::En, "mod-open"), "Moderation");
+        assert_eq!(panel::t(Lang::Pt, "no-such-key"), "no-such-key");
+        // A text of the panel that holds one of the main file.
+        let args = [
+            ("time", "18:42"),
+            ("month", "12"),
+            ("dd", "20"),
+            ("mm", "12"),
+        ];
+        let date = panel::t_text(Lang::Pt, "mod-date-time", &args);
+        assert!(date.ends_with(" · 18:42") && !date.contains("sanction-date"));
     }
 
     /// Every text of both languages, with every kind of argument, is the
@@ -1212,6 +1080,14 @@ mod tests {
     fn every_text_is_the_one_fluent_gives() {
         use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 
+        fn ours(of_panel: bool, lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
+            if of_panel {
+                panel::t_args(lang, key, args)
+            } else {
+                t_args(lang, key, args)
+            }
+        }
+
         // Every number and word a choice in the files looks for, others
         // around them, and texts that look like what the code looks for.
         let mut values: Vec<Arg> = (-2..=32).map(Arg::Num).collect();
@@ -1219,18 +1095,43 @@ mod tests {
         values.extend(["today", "tomorrow", "this", "Zé", "{$n}|*=", ""].map(Arg::Text));
         // A number written as a text is a word to Fluent, not a number.
         values.extend(["0", "1", "12", "one", "other"].map(Arg::Text));
-        for (lang, source) in [(Lang::Pt, PT_SOURCE), (Lang::En, EN_SOURCE)] {
+        // Each file, the texts made of it, and for the panel's the main file
+        // too, whose messages it may name.
+        for (of_panel, lang, source, texts, beside) in [
+            (false, Lang::Pt, PT_SOURCE, PT_TEXTS, None),
+            (false, Lang::En, EN_SOURCE, EN_TEXTS, None),
+            (
+                true,
+                Lang::Pt,
+                panel::PT_SOURCE,
+                panel::PT_TEXTS,
+                Some((PT_SOURCE, PT_TEXTS)),
+            ),
+            (
+                true,
+                Lang::En,
+                panel::EN_SOURCE,
+                panel::EN_TEXTS,
+                Some((EN_SOURCE, EN_TEXTS)),
+            ),
+        ] {
             let mut bundle = FluentBundle::new(vec![lang.tag().parse().expect("a tag")]);
             // Fluent marks where an argument starts and ends with invisible
             // characters, for languages written in both directions.
             bundle.set_use_isolating(false);
-            let resource = FluentResource::try_new(source.to_string()).expect("valid .ftl");
-            bundle.add_resource(resource).expect("no key twice");
+            for source in [Some(source), beside.map(|(source, _)| source)]
+                .into_iter()
+                .flatten()
+            {
+                let resource = FluentResource::try_new(source.to_string()).expect("valid .ftl");
+                bundle.add_resource(resource).expect("no key twice");
+            }
             // The names after every `$` of the texts.
-            let texts = if lang == Lang::Pt { PT_TEXTS } else { EN_TEXTS };
+            let texts = [Some(texts), beside.map(|(_, texts)| texts)];
             let names: BTreeSet<&str> = texts
-                .split('$')
-                .skip(1)
+                .into_iter()
+                .flatten()
+                .flat_map(|texts| texts.split('$').skip(1))
                 .filter_map(|rest| rest.split(['|', '}']).next())
                 .collect();
             for key in keys(source) {
@@ -1255,11 +1156,19 @@ mod tests {
                         );
                     }
                     let expected = bundle.format_pattern(pattern, Some(&fluent), &mut Vec::new());
-                    assert_eq!(t_args(lang, &key, &args), expected, "{key} with {args:?}");
+                    assert_eq!(
+                        ours(of_panel, lang, &key, &args),
+                        expected,
+                        "{key} with {args:?}"
+                    );
                 }
                 // With no arguments the gaps show the same way.
                 let expected = bundle.format_pattern(pattern, None, &mut Vec::new());
-                assert_eq!(t(lang, &key), expected, "{key} with no arguments");
+                assert_eq!(
+                    ours(of_panel, lang, &key, &[]),
+                    expected,
+                    "{key} with no arguments"
+                );
             }
         }
     }

@@ -35,12 +35,28 @@ fn main() {
     // Cargo gives a build script a folder for what it writes.
     let out = env::var("OUT_DIR").expect("Cargo sets OUT_DIR");
     for lang in ["pt", "en"] {
-        let path = format!("locales/{lang}/main.ftl");
-        let source = fs::read_to_string(&path).expect("the locale file is there");
-        // Book ch. 9 (`panic!` or `Result`): a build script has nobody to
-        // hand an error to, so a wrong file stops the build with its reason.
-        let texts =
-            build_texts::messages(&source).unwrap_or_else(|reason| panic!("{path}: {reason}"));
-        fs::write(Path::new(&out).join(format!("{lang}.txt")), texts).expect("OUT_DIR is ours");
+        let read = |file: &str| {
+            fs::read_to_string(format!("locales/{lang}/{file}")).expect("the locale file is there")
+        };
+        let (main, panel) = (read("main.ftl"), read("panel.ftl"));
+        // Two tables, as only the moderation panel needs the second.
+        for (file, name, texts) in [
+            (
+                "main.ftl",
+                format!("{lang}.txt"),
+                build_texts::messages(&main),
+            ),
+            (
+                "panel.ftl",
+                format!("panel-{lang}.txt"),
+                build_texts::messages_beside(&panel, &main),
+            ),
+        ] {
+            // Book ch. 9 (`panic!` or `Result`): a build script has nobody to
+            // hand an error to, so a wrong file stops the build with its
+            // reason.
+            let texts = texts.unwrap_or_else(|reason| panic!("locales/{lang}/{file}: {reason}"));
+            fs::write(Path::new(&out).join(name), texts).expect("OUT_DIR is ours");
+        }
     }
 }

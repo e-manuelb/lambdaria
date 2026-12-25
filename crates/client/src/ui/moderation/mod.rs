@@ -35,7 +35,8 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
 use crate::api::{self, Me, MeAnswer, api_base};
-use crate::i18n::{Lang, t, t_with};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_with};
 use crate::mod_common::ModError;
 use crate::moderation::{Ask, Desk, Form, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;

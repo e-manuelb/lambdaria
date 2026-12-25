@@ -31,10 +31,11 @@ use lambdaria_shared::protocol::ReportCategory;
 use lambdaria_shared::text::clean_line;
 
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_text, t_with};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_args, t_text, t_with};
 use crate::mod_common::{ModError, day_text};
 use crate::panel_link::PanelNotice;
-use crate::sanction::date_line;
+use crate::sanction::date_line_by;
 
 use appeals::Appealing;
 pub use appeals::AppealsAfter;
@@ -1733,12 +1734,23 @@ pub fn confirm_text(lang: Lang, decision: &Decision, person: &Person) -> String 
     }
 }
 
+/// The panel's text `key`, which holds the date and hour of `at`.
+pub fn date_text(
+    lang: Lang,
+    key: &str,
+    at: u64,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> String {
+    // The minute it happened in: `date_line_by` rounds an end up.
+    date_line_by(t_args, lang, key, at / 60 * 60, now, clock)
+}
+
 /// The day and hour of `at`: "Dec 20 · 18:42".
 // Book ch. 13 (closures as arguments): `clock` is the browser's in the game
 // and a made-up one in the tests.
 pub fn when_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime) -> String {
-    // The minute it happened in: `date_line` rounds an end up.
-    date_line(lang, "mod-date-time", at / 60 * 60, now, clock)
+    date_text(lang, "mod-date-time", at, now, clock)
 }
 
 /// The days a sanction lasted: "Dec 20–Dec 27", or one day for a short one.

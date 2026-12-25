@@ -4,7 +4,8 @@
 use leptos::prelude::*;
 
 use super::{ModState, NEWS_ID, TITLE_ID};
-use crate::i18n::{Lang, t};
+use crate::i18n::Lang;
+use crate::i18n::panel::t;
 use crate::moderation::Desk;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, TitleBar};

@@ -6,7 +6,8 @@ use leptos::prelude::*;
 
 use super::ModState;
 use super::list::{Listing, Texts};
-use crate::i18n::{Lang, t, t_with};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_with};
 use crate::mod_common::{day_text, place_text};
 use crate::moderation::{Desk, Pages, Shown, is_urgent};
 use crate::ui::chat::{local_time, unix_now};
