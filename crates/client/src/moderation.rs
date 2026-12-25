@@ -3958,9 +3958,9 @@ pub mod tests {
     fn a_report_is_dated_in_the_minute_it_was_made() {
         let clock = |at| clock_from((2026, 12, 20))(at);
         let at = 18 * 3600 + 42 * 60 + 59;
-        assert_eq!(when_text(Lang::En, at, at, clock), "Dec 20 · 18:42");
+        assert_eq!(when_text(Lang::En, at, at, clock), "Dec\u{a0}20 · 18:42");
         assert_eq!(when_text(Lang::Pt, at, at, clock), "20/12 · 18:42");
-        assert_eq!(day_text(Lang::En, at, at, clock), "Dec 20");
+        assert_eq!(day_text(Lang::En, at, at, clock), "Dec\u{a0}20");
         assert_eq!(day_text(Lang::Pt, at, at, clock), "20/12");
     }
 
@@ -3974,7 +3974,7 @@ pub mod tests {
             period_text(Lang::Pt, 0, 7 * 86_400, 0, clock()),
             "20/12\u{2060}–\u{2060}27/12"
         );
-        assert_eq!(period_text(Lang::En, 0, 3_600, 0, clock()), "Dec 20");
+        assert_eq!(period_text(Lang::En, 0, 3_600, 0, clock()), "Dec\u{a0}20");
     }
 
     /// "Try again" is offered only where it may help.

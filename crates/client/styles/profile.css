@@ -217,6 +217,10 @@
   align-items: center;
   gap: var(--s2);
 }
+/* On a narrow phone its text takes two lines, beside the count. */
+.prof-reports-entry > button {
+  white-space: normal;
+}
 .prof-reports-entry > button:only-child {
   grid-column: 1 / -1;
 }

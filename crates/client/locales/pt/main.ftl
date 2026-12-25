@@ -1064,7 +1064,7 @@ my-reports-news = Há resposta nova para uma denúncia sua.
 my-reports-back = Voltar ao perfil
 my-reports-intro = Denúncias que você fez nos últimos { $days } dias.
 # Uma denúncia: do que se tratava, ou onde foi feita, e o dia.
-my-reports-item = { $category } · { $date }
+my-reports-item = { $category } · { $date }
 # A resposta dela ainda não tinha sido vista.
 my-reports-new-mark = novo
 my-reports-state-open = em análise

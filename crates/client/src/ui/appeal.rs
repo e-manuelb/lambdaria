@@ -43,6 +43,11 @@ impl AppealState {
         self.appeals.with(|appeals| appeals.is_open(sanction))
     }
 
+    /// Whether the appeal of `sanction` ended it.
+    pub fn lifted(self, sanction: i64) -> bool {
+        self.appeals.with(|appeals| appeals.is_lifted(sanction))
+    }
+
     /// Closes the form, if it can close. Says whether no form is open now.
     pub fn close(self) -> bool {
         self.appeals.try_update(Appeals::close).unwrap_or(true)
@@ -182,6 +187,7 @@ pub fn AppealForm(
     // Memos, so a letter typed redraws only what it changes.
     let sending = Memo::new(move |_| appeals.with(Appeals::is_sending));
     let error = Memo::new(move |_| appeals.with(Appeals::error));
+    let over = Memo::new(move |_| appeals.with(Appeals::is_over));
     let count = Memo::new(move |_| appeals.with(Appeals::count));
     let too_long = Memo::new(move |_| appeals.with(Appeals::is_too_long));
     let invalid = move || {
@@ -230,7 +236,7 @@ pub fn AppealForm(
                 on_press=Callback::new(move |()| {
                     state.close();
                 }) />
-            <Button label=label("appeal-send") kind=ButtonKind::Main busy=sending
+            <Button label=label("appeal-send") kind=ButtonKind::Main busy=sending off=over
                 on_press=Callback::new(move |()| state.send(on_news)) />
         </div>
     }
@@ -242,6 +248,9 @@ mod tests {
     use crate::appeal::tests::{told, written};
     use crate::chat_wait::tests::clock_from;
     use crate::moderation::ModError;
+
+    /// How a button that is off looks to a screen reader and to the styles.
+    const OFF: &str = "aria-disabled=\"true\"";
 
     fn state_of(appeals: Appeals) -> AppealState {
         AppealState {
@@ -284,13 +293,17 @@ mod tests {
         let owner = Owner::new();
         owner.set();
         let state = state_of(written());
-        assert!(!form(state).contains("already over"));
+        let html = form(state);
+        assert!(!html.contains("already over"), "{html}");
+        assert!(!html.contains(OFF), "{html}");
         state.appeals.update(|a| {
             a.ended(3);
         });
         let html = form(state);
         assert!(html.contains("This sanction is already over."), "{html}");
         assert!(html.contains("11/500"), "the text is still there: {html}");
+        assert!(html.contains(OFF), "nothing to send: {html}");
+        assert!(!html.contains("readonly"), "{html}");
     }
 
     #[test]

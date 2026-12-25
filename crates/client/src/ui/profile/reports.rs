@@ -188,9 +188,11 @@ fn note(lang: RwSignal<Lang>, rows: &Rows, retry: Callback<()>) -> Option<AnyVie
         Rows::Failed(_) => view! {
             <EmptyState mark=Mark::Icon(Icon::Offline)>
                 <p>{text("my-reports-failed")}</p>
-                <Button label=Signal::derive(move || t(lang.get(), "lessons-retry"))
-                    on_press=retry />
             </EmptyState>
+            <div class="mod-again">
+                <Button label=Signal::derive(move || t(lang.get(), "lessons-retry"))
+                    icon=Icon::Again on_press=retry />
+            </div>
         }
         .into_any(),
     };
@@ -236,8 +238,10 @@ fn report_card(
                     <p><b>{title}</b></p>
                     {details.map(|text| view! { <p class="mod-words">{text}</p> })}
                 </div>
-                {new}
-                <Chip tone=tone><Glyph icon=icon /> {t(lang, key)}</Chip>
+                <div class="mod-acts">
+                    {new}
+                    <Chip tone=tone><Glyph icon=icon /> {t(lang, key)}</Chip>
+                </div>
             </Panel>
         </li>
     }
@@ -265,7 +269,7 @@ mod tests {
         ] {
             let html = html(outcome);
             assert!(html.contains(text) && html.contains("<svg"), "{html}");
-            assert!(html.contains("Dec 20"), "{html}");
+            assert!(html.contains("Dec\u{a0}20"), "{html}");
             assert!(html.contains("Ele insiste."), "{html}");
         }
         // What the player wrote is text, never a part of the page.
@@ -284,8 +288,8 @@ mod tests {
             report_card(lang, row, 0, clock_from((2026, 12, 20)), |_| None).to_html()
         };
         for (lang, title, new) in [
-            (Lang::Pt, "Spam ou propaganda · 20/12", ">novo<"),
-            (Lang::En, "Spam or advertising · Dec 20", ">new<"),
+            (Lang::Pt, "Spam ou propaganda\u{a0}· 20/12", ">novo<"),
+            (Lang::En, "Spam or advertising\u{a0}· Dec\u{a0}20", ">new<"),
         ] {
             let row = |new| OwnReport {
                 category: Some(ReportCategory::Spam),
@@ -303,7 +307,10 @@ mod tests {
         let old = report(9, ReportOutcome::NotActed);
         let place = place_text(Lang::En, &old.place, |_| None);
         let page = html(Lang::En, old);
-        assert!(page.contains(&format!("{place} · Dec 20")), "{page}");
+        assert!(
+            page.contains(&format!("{place}\u{a0}· Dec\u{a0}20")),
+            "{page}"
+        );
     }
 
     #[test]

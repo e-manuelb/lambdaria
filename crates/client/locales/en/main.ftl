@@ -1059,7 +1059,7 @@ my-reports-news = There is a new answer to a report of yours.
 my-reports-back = Back to the profile
 my-reports-intro = Reports you made in the last { $days } days.
 # One report: what it was about, or where it was made, and the day.
-my-reports-item = { $category } · { $date }
+my-reports-item = { $category } · { $date }
 # Its answer was not seen before.
 my-reports-new-mark = new
 my-reports-state-open = being reviewed
@@ -1078,6 +1078,8 @@ chat-new-account-soon = You can write here in a moment.
 # the year when it is not the current one (`$year` is `this` then). `$month` is
 # a number.
 sanction-end = { sanction-date } { at-time }
+# The spaces inside a date are no-break ones (U+00A0), so that it stays on one
+# line.
 sanction-date = { $month ->
     [1] Jan
     [2] Feb
@@ -1091,9 +1093,9 @@ sanction-date = { $month ->
     [10] Oct
     [11] Nov
    *[12] Dec
-} { $year ->
+} { $year ->
     [this] { $day }
-   *[other] { $day }, { $year }
+   *[other] { $day }, { $year }
 }
 sanction-muted = Your chat is paused until { sanction-end }.
 # The mute is over by this clock, and the server opens the chat.

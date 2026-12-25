@@ -17,6 +17,10 @@ use crate::i18n::{Lang, t, t_with};
 use crate::moderation::ModError;
 use crate::sanction::date_line;
 
+/// Why a sanction takes no appeal any more: it ended, or it is not there.
+const OVER_ENDED: &str = "appeal-error-ended";
+const OVER_GONE: &str = "appeal-error-gone";
+
 /// How the appeal of one sanction stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -83,8 +87,9 @@ pub struct Appeals {
     error: Option<&'static str>,
     /// A sanction that ended, until `/me` says whether the appeal ended it.
     why_ended: Option<i64>,
-    /// A sanction that ended with its form open: the form says so.
-    ended_open: Option<i64>,
+    /// The sanction that takes no appeal any more, although its form is
+    /// there with what was written, and the text that says why.
+    over: Option<(i64, &'static str)>,
     /// How many requests left.
     count: u32,
 }
@@ -119,6 +124,11 @@ impl Appeals {
             .or_else(|| self.answered.get(&sanction).copied())
     }
 
+    /// Whether the appeal of `sanction` ended it.
+    pub fn is_lifted(&self, sanction: i64) -> bool {
+        self.status(sanction) == Some(Status::Lifted)
+    }
+
     /// Whether the appeal of `sanction` waits for its decision.
     pub fn is_waiting(&self, sanction: i64) -> bool {
         matches!(
@@ -133,7 +143,7 @@ impl Appeals {
     pub fn ended(&mut self, sanction: i64) -> Ended {
         if self.is_open(sanction) {
             if self.is_sending() || !self.text().trim().is_empty() {
-                self.ended_open = Some(sanction);
+                self.over = Some((sanction, OVER_ENDED));
             } else {
                 self.close();
             }
@@ -162,7 +172,7 @@ impl Appeals {
             // Read before the decision: the answer is still to come.
             self.why_ended = Some(sanction);
         }
-        self.status(sanction) == Some(Status::Lifted)
+        self.is_lifted(sanction)
     }
 
     /// Whether the ban screen waits for its form: `/me` says that `now` is
@@ -207,11 +217,21 @@ impl Appeals {
         self.sending.is_some()
     }
 
-    /// What the form says is wrong. That the sanction ended waits for the
+    /// What the form says is wrong. That the sanction is over waits for the
     /// answer to a request on its way, which is the true outcome.
     pub fn error(&self) -> Option<&'static str> {
-        let ended = self.open.is_some() && self.open == self.ended_open && !self.is_sending();
-        self.error.or(ended.then_some("appeal-error-ended"))
+        // Book ch. 13 (closures): `filter` keeps what is over only when its
+        // form is the open one.
+        let over = self
+            .over
+            .filter(|(sanction, _)| self.open == Some(*sanction) && !self.is_sending());
+        self.error.or(over.map(|(_, why)| why))
+    }
+
+    /// Whether the form says that its sanction takes no appeal any more: the
+    /// text stays, to be copied, and is not sent.
+    pub fn is_over(&self) -> bool {
+        matches!(self.error(), Some(OVER_ENDED | OVER_GONE))
     }
 
     /// The text of the open form.
@@ -244,7 +264,7 @@ impl Appeals {
     /// refuse does not leave: the form says what is wrong with it.
     pub fn send(&mut self) -> Option<(u32, AppealRequest)> {
         let sanction = self.open?;
-        if self.is_sending() || self.status(sanction).is_some() {
+        if self.is_sending() || self.is_over() || self.status(sanction).is_some() {
             return None;
         }
         match AppealText::parse(self.text()) {
@@ -280,7 +300,12 @@ impl Appeals {
                 // `/me` may have closed the form meanwhile: the appeal is
                 // there, and this failure says nothing true about it.
                 if self.is_open(sanction) {
-                    self.error = Some(error_key(why));
+                    match error_key(why) {
+                        // Another try would get the same answer, so typing
+                        // does not take this one away.
+                        key @ (OVER_ENDED | OVER_GONE) => self.over = Some((sanction, key)),
+                        key => self.error = Some(key),
+                    }
                 }
                 return matches!(
                     why,
@@ -307,8 +332,8 @@ impl Appeals {
 /// speak of reports.
 fn error_key(why: ModError) -> &'static str {
     match why {
-        ModError::NotActive => "appeal-error-ended",
-        ModError::NotFound => "appeal-error-gone",
+        ModError::NotActive => OVER_ENDED,
+        ModError::NotFound => OVER_GONE,
         ModError::SignedOut => "appeal-error-signed-out",
         ModError::Busy => "appeal-error-busy",
         ModError::Offline => "appeal-error-offline",
@@ -420,9 +445,16 @@ pub mod tests {
                 let text = error_text(lang, key);
                 assert!(!text.contains(key), "{lang:?} {text}");
             }
-            // It can be sent again, and the old error goes.
-            assert!(appeals.send().is_some(), "{why:?}");
-            assert_eq!(appeals.error(), None);
+            // It can be sent again, and the old error goes. Unless the
+            // sanction takes no appeal any more: more typing changes nothing.
+            let over = matches!(why, ModError::NotActive | ModError::NotFound);
+            assert_eq!(appeals.is_over(), over, "{why:?}");
+            if over {
+                appeals.write("Foi engano meu.".to_string());
+                assert_eq!(appeals.error(), Some(key), "{why:?}");
+            }
+            assert_eq!(appeals.send().is_none(), over, "{why:?}");
+            assert_eq!(appeals.error().is_some(), over, "{why:?}");
         }
     }
 
@@ -582,6 +614,7 @@ pub mod tests {
         appeals.signed_in("lia", Vec::new());
         assert_eq!(appeals.error(), Some("appeal-error-ended"));
         assert_eq!(appeals.text(), "Foi engano meu.");
+        assert!(appeals.is_over() && appeals.send().is_none());
         // Closed by the player: nothing is left of it.
         assert!(appeals.close());
         assert!(appeals.is_done(3));
@@ -651,7 +684,7 @@ pub mod tests {
             (
                 Status::of(&told(3, None)),
                 "Recurso enviado em 20/12. Aguarde a resposta.",
-                "Appeal sent on Dec 20. Wait for the answer.",
+                "Appeal sent on Dec\u{a0}20. Wait for the answer.",
             ),
             (
                 Status::SentNow,

@@ -188,13 +188,13 @@ the owner and bob the player; ban and mute him from the panel as before.
   and send it: the ban screen is back with "Appeal sent on" and the date, and
   the button is gone. Reload: the same. Ban him again, and lift it from the
   history while he writes: within five minutes the form says that the sanction
-  is over and his text stays. "Cancel" enters the game. With the form empty or
+  is over, his text stays and "Send appeal" does nothing any more. "Cancel" enters the game. With the form empty or
   closed, the game starts by itself.
 - [ ] **P34 Appeal a mute.** As bob, muted, open "See why" and press "Appeal".
   Escape goes back to the reason and a second Escape closes the window. Send
   it: the same window shows that it was sent. Mute him again, and lift it from
   the history while he writes: the window stays with his text and says that
-  the sanction is over, and "Cancel" closes it. With the form empty, or on the
+  the sanction is over, "Send appeal" does nothing any more, and "Cancel" closes it. With the form empty, or on the
   reason, the window closes by itself.
 - [ ] **P35 The text is kept.** Write half an appeal of a mute, close the
   window, walk through a door and open it again: the text is there. Stop the

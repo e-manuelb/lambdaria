@@ -72,6 +72,9 @@ pub fn Facts(
     /// The end in words, by the player's clock.
     #[prop(into)]
     ends: Signal<String>,
+    /// The player's appeal ended it: the date is not true any more.
+    #[prop(into)]
+    lifted: Signal<bool>,
 ) -> impl IntoView {
     let text = move |key: &'static str| move || t(lang.get(), key);
     let OwnSanction { rule, message, .. } = sanction;
@@ -80,11 +83,13 @@ pub fn Facts(
         <dl class="sanc-facts">
             <dt>{text("sanction-rule")}</dt>
             <dd>{text(category_key(rule))}</dd>
-            <dt>{text("sanction-ends")}</dt>
-            <dd>
-                <b>{ends}</b>
-                <small>{text("sanction-local-time")}</small>
-            </dd>
+            {move || (!lifted.get()).then(|| view! {
+                <dt>{text("sanction-ends")}</dt>
+                <dd>
+                    <b>{ends}</b>
+                    <small>{text("sanction-local-time")}</small>
+                </dd>
+            })}
         </dl>
         // Book ch. 6 (`Option` in a view): without a message, no empty box.
         {(!message.is_empty()).then(|| view! {
@@ -97,6 +102,11 @@ pub fn Facts(
             <a href="#terms">{text("sanction-terms")}</a>
         </p>
     }
+}
+
+/// The title of a sanction, until the player's appeal lifts it.
+fn title_text(lang: Lang, lifted: bool, in_force: &'static str) -> String {
+    t(lang, if lifted { "sanction-lifted" } else { in_force })
 }
 
 /// The end of `sanction` in words, following the language.
@@ -136,6 +146,7 @@ pub fn BanScreen(
     let asking = Memo::new(move |_| delete.step.get().asking());
     let ban_id = Memo::new(move |_| ban.with(|ban| ban.told().map(|ban| ban.id)));
     let writing = Memo::new(move |_| ban_id.get().is_some_and(|id| appeals.writing(id)));
+    let lifted = Memo::new(move |_| ban_id.get().is_some_and(|id| appeals.lifted(id)));
     follow_form(writing, "#ban-title");
     let area = keep_in_view(FIELD);
     // The two project actions: the one on its way, how they went, and
@@ -210,7 +221,7 @@ pub fn BanScreen(
     let facts = move || {
         ban.get().told().cloned().map(|ban| {
             let ends = ends_in(lang, ban.ends_at);
-            view! { <Facts lang=lang sanction=ban ends=ends /> }
+            view! { <Facts lang=lang sanction=ban ends=ends lifted=lifted /> }
         })
     };
     // What the page is waiting for, when it waits.
@@ -278,10 +289,12 @@ pub fn BanScreen(
             <div class="ui-head">
                 <Glyph icon=Icon::Block />
                 <h1 class="ui-title" id="ban-title" tabindex="-1" node_ref=title>
-                    {move || t(lang.get(), "sanction-ban-title")}
+                    {move || title_text(lang.get(), lifted.get(), "sanction-ban-title")}
                 </h1>
             </div>
-            <p class="ban-lead">{move || t(lang.get(), "sanction-ban-lead")}</p>
+            {move || (!lifted.get()).then(|| view! {
+                <p class="ban-lead">{move || t(lang.get(), "sanction-ban-lead")}</p>
+            })}
             {facts}
             // The region stays on the page, so its text is read aloud when
             // it comes.
@@ -450,6 +463,8 @@ pub fn MuteDialog(
     let id = mute.id;
     let sanction = Signal::derive(move || Some(id));
     let writing = Memo::new(move |_| appeals.writing(id));
+    let lifted = Memo::new(move |_| appeals.lifted(id));
+    let title = Signal::derive(move || title_text(lang.get(), lifted.get(), "sanction-mute-title"));
     follow_form(writing, ".sanc");
     let inside = move || {
         if writing.get() {
@@ -466,10 +481,10 @@ pub fn MuteDialog(
         // Once it is over, its end and "Appeal" would not be true.
         let in_force = !over.get();
         view! {
-            <TitleBar title=label("sanction-mute-title") icon=Icon::Mute id="mute-title"
+            <TitleBar title=title icon=Icon::Mute id="mute-title"
                 close_label=label("dialog-close") on_close=on_close />
             <div class="ui-scroll sanc-body">
-                {in_force.then(|| view! { <Facts lang=lang sanction=mute ends=ends /> })}
+                {in_force.then(|| view! { <Facts lang=lang sanction=mute ends=ends lifted=lifted /> })}
                 <AppealCard lang=lang state=appeals sanction=sanction />
             </div>
             <div class="sanc-foot">
@@ -509,14 +524,15 @@ mod tests {
     use super::*;
     use crate::sanction::tests::ban;
 
-    fn facts_html(message: &str) -> String {
+    fn facts_html(message: &str, lifted: bool) -> String {
         let lang = RwSignal::new(Lang::En);
         let sanction = OwnSanction {
             message: message.to_string(),
             ..ban(90)
         };
         let ends = Signal::derive(|| "Dec 29 at 14:30".to_string());
-        view! { <Facts lang=lang sanction=sanction ends=ends /> }.to_html()
+        let lifted = Signal::derive(move || lifted);
+        view! { <Facts lang=lang sanction=sanction ends=ends lifted=lifted /> }.to_html()
     }
 
     #[test]
@@ -561,7 +577,7 @@ mod tests {
 
     #[test]
     fn the_facts_say_the_rule_the_end_and_the_message() {
-        let html = facts_html("Read the rules.");
+        let html = facts_html("Read the rules.", false);
         for part in [
             "Spam",
             "Dec 29 at 14:30",
@@ -572,7 +588,23 @@ mod tests {
             assert!(html.contains(part), "{part}: {html}");
         }
         // A moderator's text is text, never a part of the page.
-        assert!(!facts_html("<b>x</b>").contains("<b>x</b>"));
-        assert!(!facts_html("  ").contains("sanc-said"), "no empty box");
+        assert!(!facts_html("<b>x</b>", false).contains("<b>x</b>"));
+        assert!(
+            !facts_html("  ", false).contains("sanc-said"),
+            "no empty box"
+        );
+    }
+
+    #[test]
+    fn a_lifted_sanction_is_not_said_to_be_in_force() {
+        let html = facts_html("Read the rules.", true);
+        for gone in ["Ends", "Dec 29"] {
+            assert!(!html.contains(gone), "{gone}: {html}");
+        }
+        // Why it was given stays.
+        assert!(html.contains("Read the rules."), "{html}");
+        let title = |lifted| title_text(Lang::En, lifted, "sanction-ban-title");
+        assert_eq!(title(false), "Your account is banned");
+        assert_eq!(title(true), "Your sanction was lifted.");
     }
 }

@@ -375,6 +375,13 @@
 }
 
 @media (max-width: 699px) {
+  /* The owner's four tabs share one line; a moderator's two stay together. */
+  .mod-wide [role="tablist"] {
+    gap: 0 var(--s2);
+  }
+  .mod-wide [role="tab"] {
+    font-size: 14px;
+  }
   .mod-people {
     grid-template-columns: 1fr;
   }

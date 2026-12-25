@@ -1015,7 +1015,10 @@ mod tests {
             }
         }
         let html = html(Lang::En, ReportStatus::Open);
-        assert!(html.contains("Made Dec 20 · Held Dec 21"), "{html}");
+        assert!(
+            html.contains("Made Dec\u{a0}20 · Held Dec\u{a0}21"),
+            "{html}"
+        );
         // Its name also says which report.
         assert!(html.contains("Open · Report 37"), "{html}");
     }
