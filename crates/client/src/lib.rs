@@ -1,6 +1,10 @@
 //! The Lambdaria browser client. It is a library, so that more than one
 //! program can be made of it: `main.rs`, the page, is the first.
 
+// Each view is one type that holds the types of everything inside it, and the
+// workshop's is deeper than the 128 levels the compiler follows by default.
+#![recursion_limit = "256"]
+
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`. They are
 // private, but one: a program only needs the functions below, and the compiler
 // goes on pointing at whatever nothing uses.
