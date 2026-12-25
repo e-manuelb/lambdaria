@@ -403,6 +403,54 @@ async fn friend_in(
     .await
 }
 
+/// The friend of `account` in the friendship named by `handle`, with the
+/// handle as it is stored, unless either has blocked the other (M5 invites).
+pub(crate) async fn invitee(
+    pool: &PgPool,
+    account: i64,
+    handle: &str,
+) -> Result<Option<(i64, String)>, FriendError> {
+    let Some(handle) = Handle::parse(handle) else {
+        return Ok(None);
+    };
+    db::limited(pool, async |tx| {
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT CASE WHEN low_id = $2 THEN high_id ELSE low_id END, handle::text
+             FROM friendships
+             WHERE handle = $1::uuid AND (low_id = $2 OR high_id = $2)",
+        )
+        .bind(handle.as_str())
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        // Book ch. 6 (`let ... else`): no such friendship of this account.
+        let Some((other, handle)) = row else {
+            return Ok(None);
+        };
+        if safety::blocked_between(&mut **tx, account, other).await? {
+            return Ok(None);
+        }
+        Ok(Some((other, handle)))
+    })
+    .await
+}
+
+/// Whether `a` and `b` are friends now and neither has blocked the other.
+pub(crate) async fn still_friends(pool: &PgPool, a: i64, b: i64) -> Result<bool, FriendError> {
+    db::limited(pool, async |tx| {
+        let friends: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM friendships
+                            WHERE low_id = LEAST($1, $2) AND high_id = GREATEST($1, $2))",
+        )
+        .bind(a)
+        .bind(b)
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(friends && !safety::blocked_between(&mut **tx, a, b).await?)
+    })
+    .await
+}
+
 /// The accounts that are friends of `account`.
 pub(crate) async fn friend_ids(pool: &PgPool, account: i64) -> Result<Vec<i64>, FriendError> {
     db::limited(pool, async |tx| {

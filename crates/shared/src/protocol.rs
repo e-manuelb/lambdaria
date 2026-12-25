@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use crate::friends::{FriendLists, FriendRefusal};
+use crate::friends::{FriendLists, FriendRefusal, InviteId, InviteKind, InviteRefusal};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -451,6 +451,15 @@ pub enum ClientMsg {
     MuteFriend { handle: String },
     /// [`ClientMsg::Block`] for a friend, wherever they are.
     BlockFriend { handle: String },
+    // Invites (M5, ADR 055 F8). Accounts only.
+    /// Invite the friend under `handle`. Answered by
+    /// [`ServerMsg::InviteSent`] or [`ServerMsg::InviteRefused`].
+    InviteFriend { handle: String, kind: InviteKind },
+    /// Accept the invite received as `invite`. The server moves the player
+    /// (a new `Welcome`) or answers [`ServerMsg::InviteRefused`].
+    AcceptInvite { invite: InviteId },
+    /// Put the invite away. Nobody is told.
+    DismissInvite { invite: InviteId },
 }
 
 /// Messages the server sends to the client.
@@ -740,6 +749,25 @@ pub enum ServerMsg {
     FriendsHere { ids: Vec<PlayerId> },
     /// The last friendship message did nothing.
     FriendRefused { reason: FriendRefusal },
+    // Invites (M5, ADR 055 F8), to accounts only.
+    /// The friend under `handle` (as in [`ServerMsg::Friends`]) invites
+    /// you; the invite lasts `seconds`. It replaces an earlier one from the
+    /// same friend.
+    Invited {
+        invite: InviteId,
+        handle: String,
+        kind: InviteKind,
+        seconds: u16,
+    },
+    /// Your invite to the friend under `handle` reached them.
+    InviteSent { handle: String, kind: InviteKind },
+    /// An invite was not sent, or not accepted, and nothing changed.
+    /// `invite` names the one you tried to accept.
+    InviteRefused {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        invite: Option<InviteId>,
+        reason: InviteRefusal,
+    },
 }
 
 /// Why a [`ClientMsg::Sail`] was refused: a [`Barred`] reason, with the

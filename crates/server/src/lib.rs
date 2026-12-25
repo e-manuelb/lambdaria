@@ -24,6 +24,7 @@ mod friend_link;
 pub mod friends;
 mod guest;
 mod http_client;
+mod invites;
 mod limit;
 pub mod moderation;
 mod object;
