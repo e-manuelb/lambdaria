@@ -1184,11 +1184,13 @@ mod tests {
         ];
         let hud = without_comments(include_str!("../../styles/hud.css"));
         let profile = without_comments(include_str!("../../styles/profile.css"));
+        let crossing = without_comments(include_str!("../../styles/crossing.css"));
         let tokens = include_str!("../../styles/tokens.css");
         for (file, css) in [
             ("parts.css", css()),
             ("hud.css", hud),
             ("profile.css", profile),
+            ("crossing.css", crossing),
         ] {
             for bad in [
                 "#",

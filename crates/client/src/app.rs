@@ -3112,15 +3112,6 @@ pub fn App() -> impl IntoView {
                 Load::Ready(o) => Some(Rc::clone(o)),
                 _ => None,
             };
-            let ends = Signal::derive(move || {
-                let o = outline.with(names);
-                voyage.get().map_or_else(Default::default, |(from, to)| {
-                    (
-                        crossing::place_name(l, o.as_deref(), &from),
-                        crossing::place_name(l, o.as_deref(), &to),
-                    )
-                })
-            });
             let title = Signal::derive(move || {
                 let o = outline.with(names);
                 voyage.get().map_or_else(String::new, |(_, to)| {
@@ -3129,7 +3120,7 @@ pub fn App() -> impl IntoView {
             });
             let percent = Signal::derive(move || hud.with(|h| h.crossing.unwrap_or(100)));
             let aria = Signal::derive(move || crossing::route_aria(l, percent.get()));
-            view! { <CrossingBand title=title ends=ends percent=percent aria=aria /> }
+            view! { <CrossingBand title=title percent=percent aria=aria /> }
         })
     };
     // Another screen takes the page (a battle the server started, the notice
