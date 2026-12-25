@@ -27,6 +27,9 @@ use lambdaria_shared::protocol::SailRefusal;
 use lambdaria_shared::world::{Barred, Place, Visitor, may_enter, track_set_by};
 use leptos::html::Div;
 use leptos::prelude::*;
+// The content's `Track` takes the name of the signals' trait: `as _` brings
+// the trait's methods in without a name.
+use leptos::prelude::Track as _;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
