@@ -156,11 +156,21 @@ main.front .chat-btn {
 /* ---- First sign-in ----
    The card is never taller than the window: the fields scroll inside it and
    "Start" stays below them, so it never covers a field or the terms line
-   (board row 217). */
+   (board row 217). There is less air than on the entry, so that with
+   GitHub's longest login the terms and the 16+ line fit above "Start" at
+   360x800 without scrolling. */
+.entry:has(> .entry-first) {
+  padding-top: calc(var(--s2) + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(var(--s2) + env(safe-area-inset-bottom, 0px));
+}
 .entry-first {
   display: flex;
   flex-direction: column;
   max-height: 100%;
+  padding-block: var(--s3);
+}
+.entry-first .entry-brand {
+  font-size: 28px;
 }
 .entry-fields {
   flex: 0 1 auto;
@@ -168,21 +178,21 @@ main.front .chat-btn {
   overscroll-behavior: contain;
 }
 .entry-fields > h1 {
-  margin-top: var(--s3);
+  margin-top: var(--s2);
 }
 .entry-lead {
-  margin: var(--s1) 0 0;
+  margin: 0;
   color: var(--muted);
 }
 .entry-label {
-  margin-top: var(--s4);
+  margin-top: var(--s3);
 }
 .entry-label em {
   color: var(--muted);
   font-style: normal;
 }
 .entry-terms {
-  margin-top: var(--s3);
+  margin-top: var(--s2);
 }
 /* Links inside the text get a tap area about 40px high; the padding of an
    inline element moves no line. */
@@ -193,14 +203,14 @@ main.front .chat-btn {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  margin: var(--s1) 0 var(--s2);
+  margin: 0;
   color: var(--muted);
   font-size: var(--fs-small);
 }
 .entry-start {
   flex: none;
   margin-top: var(--s2);
-  padding-top: var(--s3);
+  padding-top: var(--s2);
   border-top: 1px solid var(--line);
 }
 .entry-start > button {
