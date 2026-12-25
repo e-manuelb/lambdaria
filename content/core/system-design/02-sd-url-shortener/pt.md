@@ -390,7 +390,7 @@ items = [
 ```notes
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
-6 = "No KafkaJS, send() devolve uma promise que resolve após a confirmação do broker. Sem `await`, ponha um .catch: rejeição sem tratamento derruba o Node."
+6 = "No KafkaJS, send() devolve uma promise que é rejeitada se a entrega falha: uma rejeição que ninguém trata derruba o Node."
 ```
 
 ```panel
