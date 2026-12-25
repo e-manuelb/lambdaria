@@ -69,6 +69,17 @@ async fn count(pool: &PgPool, sql: &'static str) -> i64 {
 
 const STORED: &str = "SELECT count(*) FROM direct_messages";
 
+/// [`settings`] for a test that sends more requests in a second than the
+/// movement limit lets through: one over it is dropped with no answer, so
+/// the test would wait for a frame that never comes.
+fn fast_requests() -> Settings {
+    // Book ch. 5 (struct update): the other fields come from `settings()`.
+    Settings {
+        moves_per_second: 1_000,
+        ..settings()
+    }
+}
+
 async fn start(pool: &PgPool, settings: Settings) -> SocketAddr {
     spawn_server(settings, Some(pool.clone())).await
 }
@@ -452,7 +463,7 @@ async fn another_persons_conversation_cannot_be_read_or_reported(pool: PgPool) {
     let caio = person(&pool, "Caio").await;
     let handle = befriend(&pool, &ana, &bia).await;
     let line = MessageId(stored(&pool, &ana, &bia, "segredo", 0).await);
-    let url = start(&pool, settings()).await;
+    let url = start(&pool, fast_requests()).await;
     let mut third = enter(url, &caio).await;
     let mut guest = join(url, None, Lang::Pt).await;
 
@@ -729,7 +740,7 @@ async fn a_report_copies_the_line_and_twenty_before_it(pool: PgPool) {
         stored(&pool, &caio, &ana, "outra", 0).await;
     }
     let other = stored(&pool, &caio, &ana, "outra", 0).await;
-    let url = start(&pool, settings()).await;
+    let url = start(&pool, fast_requests()).await;
     let mut first = enter(url, &ana).await;
 
     // Her own line, a line of another conversation and no line at all.
