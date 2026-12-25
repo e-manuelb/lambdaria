@@ -5,7 +5,7 @@ or replace a file by hand. Why they are here: [ADR 052](../../../docs/adr/052-se
 
 | File | Font | Weights | Use | Licence |
 |---|---|---|---|---|
-| `pixelify-sans-*.woff2` | Pixelify Sans | 600 | titles | `pixelify-sans-OFL.txt` |
+| `pixelify-sans-*.woff2` | Pixelify Sans | 600 | titles, except the digits | `pixelify-sans-OFL.txt` |
 | `space-grotesk-*.woff2` | Space Grotesk | 400 to 700 (variable) | text | `space-grotesk-OFL.txt` |
 | `lambdaria-mono-*.woff2` | Lambdaria Mono, a renamed subset of Share Tech Mono | 400 | labels and code | `lambdaria-mono-OFL.txt` |
 
@@ -14,6 +14,8 @@ or replace a file by hand. Why they are here: [ADR 052](../../../docs/adr/052-se
   modified copy has another name, inside the file too.
 - The number in a file name is the start of the file's SHA-256. The
   `@font-face` rules are in `../styles/fonts.css`, written by the same script.
+- Titles take 0-9 from Space Grotesk, because the digits of Pixelify Sans are
+  easy to misread: its `@font-face` has a `unicode-range` that leaves them out.
 - `subset.sh --verify` checks names, licences, checksums and the 60 KB limit.
   CI runs it.
 - The files have Latin letters with accents and common punctuation. What a

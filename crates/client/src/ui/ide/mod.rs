@@ -45,8 +45,7 @@ use leptos::prelude::*;
 use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::chapter::{ChapterPlay, refusal_key};
-use crate::ui::catalog::LOCK_ICON;
-use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::icon::{Glyph, Icon, svg};
 use crate::ui::sanction::guest_text;
 
 use editor::{Line, Marks, TYPE_TICK_MS, Typing, lay_out, lines_html};
@@ -55,9 +54,6 @@ use terminal::{RUN_TICK_MS, Run, term_html};
 
 /// A tick: done.
 pub(crate) const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3"/>"#;
-/// A small filled square: the current file.
-const SQUARE_ICON: &str =
-    r#"<rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/>"#;
 pub(crate) const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
 pub(crate) const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
 pub(crate) const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
@@ -66,11 +62,6 @@ pub(crate) const NOTES_ICON: &str =
 pub(crate) const TERM_ICON: &str =
     r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
 use judge::INFO_ICON;
-const SKIP_ICON: &str = r#"<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>"#;
-const DOWN_ICON: &str = r#"<path d="M6 9l6 6 6-6"/>"#;
-const UP_ICON: &str = r#"<path d="M6 15l6-6 6 6"/>"#;
-const LEFT_ICON: &str = r#"<path d="M15 6l-6 6 6 6"/>"#;
-const RIGHT_ICON: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
 /// The pixel λ-book of the title bar (12×12 grid).
 pub(crate) const LAMBDA_BOOK: &str = concat!(
     r##"<path d="M1 2h4v1h1v1h0v7H5v-1H1z" fill="#ffd75e"/>"##,
@@ -945,10 +936,12 @@ pub fn Ide(
         );
         let mut out = String::new();
         html::span(&mut out, "stp", &step);
-        out.push_str("<button class=\"sumbtn\" type=\"button\" data-act=\"sum\" aria-expanded=\"");
+        out.push_str(
+            "<button class=\"ui-btn sumbtn\" type=\"button\" data-act=\"sum\" aria-expanded=\"",
+        );
         out.push_str(if fr.summary { "true\">" } else { "false\">" });
         html::text(&mut out, &t(l, "ide-summary"));
-        icon(&mut out, if fr.summary { UP_ICON } else { DOWN_ICON });
+        out.push_str(&svg(if fr.summary { Icon::Up } else { Icon::Down }));
         out.push_str("</button>");
         out
     };
@@ -962,9 +955,9 @@ pub fn Ide(
             let (name, lang) = name_of(i);
             let state = file_state(i, fr.current);
             let (class, key, mark) = match state {
-                FileState::Done => ("fr done", "ide-file-done", CHECK_ICON),
-                FileState::Current => ("fr cur", "ide-file-current", SQUARE_ICON),
-                FileState::Locked => ("fr locked", "ide-file-locked", LOCK_ICON),
+                FileState::Done => ("fr done", "ide-file-done", Icon::Check),
+                FileState::Current => ("fr cur", "ide-file-current", Icon::Dot),
+                FileState::Locked => ("fr locked", "ide-file-locked", Icon::Lock),
             };
             out.push_str("<li><button type=\"button\" class=\"");
             out.push_str(class);
@@ -984,7 +977,7 @@ pub fn Ide(
             file_icon(&mut out, &lang);
             html::span(&mut out, "nm", &name);
             out.push_str("<span class=\"fs\">");
-            icon(&mut out, mark);
+            out.push_str(&svg(mark));
             out.push_str("</span></button></li>");
         }
         out
@@ -1066,8 +1059,8 @@ pub fn Ide(
     let skip_button = move || {
         marks.with(|(_, m)| m.typing.is_some()).then(|| {
             view! {
-                <button class="skip" type="button" on:click=move |_| skip()>
-                    <Icon paths=SKIP_ICON />{t(l, "ide-tap-skip")}
+                <button class="ui-btn skip" type="button" on:click=move |_| skip()>
+                    <Glyph icon=Icon::Skip />{t(l, "ide-tap-skip")}
                 </button>
             }
         })
@@ -1103,7 +1096,7 @@ pub fn Ide(
             let count = file.notes.len();
             if count > 0 {
                 out.push_str("<div class=\"side-h\"><h4 class=\"sec-h notes-h\">");
-                icon(&mut out, NOTES_ICON);
+                out.push_str(&svg(Icon::Doc));
                 html::text(&mut out, &t(l, "ide-notes"));
                 out.push_str("</h4>");
                 let at = fr
@@ -1119,14 +1112,14 @@ pub fn Ide(
                         ],
                     );
                     out.push_str("<span class=\"nnav\">");
-                    note_arrow(&mut out, &t(l, "ide-note-prev"), "-1", at == 0, LEFT_ICON);
+                    note_arrow(&mut out, &t(l, "ide-note-prev"), "-1", at == 0, Icon::Left);
                     html::span(&mut out, "", &of);
                     note_arrow(
                         &mut out,
                         &t(l, "ide-note-next"),
                         "1",
                         at + 1 >= count,
-                        RIGHT_ICON,
+                        Icon::Right,
                     );
                     out.push_str("</span>");
                 }
@@ -1163,41 +1156,21 @@ pub fn Ide(
 
     // "Run" for an example, and "Next", locked until the step is done.
     let run_button = move |out: &mut String, class: &str| {
-        action(
-            out,
-            class,
-            "run",
-            Some(PLAY_ICON),
-            &t(l, "ide-run"),
-            None,
-            None,
-        );
+        let play = svg(Icon::Play);
+        button(out, class, "run", &play, &t(l, "ide-run"), "", None);
     };
     let next_button = move |out: &mut String, fr: Frame| {
         if fr.done {
-            action(
-                out,
-                "pbtn go",
-                "next",
-                None,
-                &t(l, fr.label.key()),
-                Some(NEXT_ICON),
-                None,
-            );
+            let label = t(l, fr.label.key());
+            let arrow = svg(Icon::Next);
+            button(out, "ui-btn ui-main", "next", "", &label, &arrow, None);
         } else {
             let hint = t(l, "ide-next-locked");
-            action(
-                out,
-                "pbtn locked",
-                "",
-                Some(LOCK_ICON),
-                &t(l, "ide-next"),
-                None,
-                Some(&hint),
-            );
+            let lock = svg(Icon::Lock);
+            button(out, "ui-btn", "", &lock, &t(l, "ide-next"), "", Some(&hint));
         }
     };
-    let ran_class = move |fr: Frame| if fr.ran { "pbtn run ran" } else { "pbtn run" };
+    let ran_class = move |fr: Frame| if fr.ran { "ui-btn ran" } else { "ui-btn" };
     // The footer: the viewed file, "Run" (an example) and "Next".
     let footer = move || {
         let fr = frame.get();
@@ -1218,10 +1191,15 @@ pub fn Ide(
     let phone_bar = move || {
         let fr = frame.get();
         let mut out = String::new();
-        for (drawer, paths, key, enabled) in [
-            (Drawer::Files, FILES_ICON, "ide-files", true),
-            (Drawer::Notes, NOTES_ICON, "ide-notes", fr.has_side),
-            (Drawer::Terminal, TERM_ICON, "ide-terminal", fr.has_term),
+        for (drawer, mark, key, enabled) in [
+            (Drawer::Files, Icon::Files, "ide-files", true),
+            (Drawer::Notes, Icon::Doc, "ide-notes", fr.has_side),
+            (
+                Drawer::Terminal,
+                Icon::Terminal,
+                "ide-terminal",
+                fr.has_term,
+            ),
         ] {
             out.push_str("<button class=\"tg\" type=\"button\" ");
             if enabled {
@@ -1236,7 +1214,7 @@ pub fn Ide(
             } else {
                 " aria-pressed=\"false\">"
             });
-            icon(&mut out, paths);
+            out.push_str(&svg(mark));
             html::text(&mut out, &t(l, key));
             if drawer == Drawer::Terminal && fr.dot {
                 out.push_str("<span class=\"dot\"></span>");
@@ -1244,7 +1222,7 @@ pub fn Ide(
             out.push_str("</button>");
         }
         if fr.runnable && !fr.ran {
-            run_button(&mut out, "pbtn go");
+            run_button(&mut out, "ui-btn ui-main");
         } else {
             next_button(&mut out, fr);
         }
@@ -1258,18 +1236,18 @@ pub fn Ide(
         if drawer == Drawer::Terminal && fr.runnable {
             run_button(out, ran_class(fr));
         }
-        out.push_str("<button class=\"icon-btn\" type=\"button\" data-act=\"");
+        out.push_str("<button class=\"ui-btn ui-square\" type=\"button\" data-act=\"");
         out.push_str(drawer.name());
         out.push_str("\" aria-label=\"");
         html::text(out, &t(l, "dialog-close"));
         out.push_str("\">");
-        icon(out, CLOSE_ICON);
+        out.push_str(&svg(Icon::Close));
         out.push_str("</button></div>");
     };
     // A section title with its icon (wide screens).
-    let section = move |out: &mut String, paths: &str, key: &str| {
+    let section = move |out: &mut String, mark: Icon, key: &str| {
         out.push_str("<h4 class=\"sec-h\">");
-        icon(out, paths);
+        out.push_str(&svg(mark));
         html::text(out, &t(l, key));
         out.push_str("</h4>");
     };
@@ -1277,7 +1255,7 @@ pub fn Ide(
     let explorer_box = move || {
         let mut out = String::new();
         drawer_head(&mut out, Drawer::Files, frame.get());
-        section(&mut out, FILES_ICON, "ide-files");
+        section(&mut out, Icon::Files, "ide-files");
         out.push_str("<ul class=\"fl\">");
         out.push_str(&explorer());
         out.push_str("</ul>");
@@ -1288,7 +1266,7 @@ pub fn Ide(
         let mut out = String::new();
         drawer_head(&mut out, Drawer::Terminal, frame.get());
         out.push_str("<div class=\"term-h\">");
-        section(&mut out, TERM_ICON, "ide-terminal");
+        section(&mut out, Icon::Terminal, "ide-terminal");
         out.push_str("</div>");
         out
     };
@@ -1303,21 +1281,18 @@ pub fn Ide(
     };
     // The header: the book, the title, the step, "Summary" and Close.
     let header = move || {
-        let mut out = String::from(
-            r#"<svg class="lam" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">"#,
-        );
-        out.push_str(LAMBDA_BOOK);
-        out.push_str("</svg><h2 id=\"ide-t\">");
+        let mut out = svg(Icon::Book);
+        out.push_str("<h2 id=\"ide-t\">");
         title.with_value(|title| html::text(&mut out, title));
         out.push_str("</h2>");
         out.push_str(&step_and_summary());
         out.push_str(
-            "<button class=\"btn ghost small\" type=\"button\" data-act=\"close\" aria-label=\"",
+            "<button class=\"ui-btn close\" type=\"button\" data-act=\"close\" aria-label=\"",
         );
         let close = t(l, "dialog-close");
         html::text(&mut out, &close);
         out.push_str("\">");
-        icon(&mut out, CLOSE_ICON);
+        out.push_str(&svg(Icon::Close));
         html::span(&mut out, "lbl", &close);
         out.push_str("</button>");
         out
@@ -1364,7 +1339,7 @@ pub fn Ide(
     let part = move |part: Part| move || write(part);
 
     Some(view! {
-        <div class=move || if frame.get().summary { "ide sum-open" } else { "ide" }
+        <div class=move || if frame.get().summary { "ide ide-les sum-open" } else { "ide ide-les" }
             role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
             data-open=move || frame.get().open.map(Drawer::name)>
             <div class="ide-h" inner_html=part(Part::Header)></div>
@@ -1415,8 +1390,8 @@ enum Part {
 }
 
 /// A note arrow: `by` is the step it takes (`-1` or `1`).
-fn note_arrow(out: &mut String, label: &str, by: &str, disabled: bool, paths: &str) {
-    out.push_str("<button class=\"icon-btn\" type=\"button\" data-n=\"");
+fn note_arrow(out: &mut String, label: &str, by: &str, disabled: bool, mark: Icon) {
+    out.push_str("<button class=\"ui-btn ui-square\" type=\"button\" data-n=\"");
     out.push_str(by);
     out.push_str("\" aria-label=\"");
     html::text(out, label);
@@ -1425,12 +1400,12 @@ fn note_arrow(out: &mut String, label: &str, by: &str, disabled: bool, paths: &s
         out.push_str(" disabled");
     }
     out.push('>');
-    icon(out, paths);
+    out.push_str(&svg(mark));
     out.push_str("</button>");
 }
 
-/// Writes a pixel button of the footer and the phone bar: Run, Next, or
-/// Next locked (`hint` says why, and the button has no action).
+/// Writes a pixel button in the old look, with outline icons: the review's
+/// (M4.6 Task 15 gives it the new one).
 pub(crate) fn action(
     out: &mut String,
     class: &str,
@@ -1438,6 +1413,29 @@ pub(crate) fn action(
     lead: Option<&str>,
     text: &str,
     trail: Option<&str>,
+    hint: Option<&str>,
+) {
+    let draw = |paths: Option<&str>| {
+        let mut svg = String::new();
+        // Book ch. 6 (`if let`): no icon, no text.
+        if let Some(paths) = paths {
+            icon(&mut svg, paths);
+        }
+        svg
+    };
+    button(out, class, act, &draw(lead), text, &draw(trail), hint);
+}
+
+/// Writes a button of the footer and the phone bar: Run, Next, or Next
+/// locked (`hint` says why, and the button has no action). `lead` and
+/// `trail` are the `<svg>` before and after the text, or nothing.
+fn button(
+    out: &mut String,
+    class: &str,
+    act: &str,
+    lead: &str,
+    text: &str,
+    trail: &str,
     hint: Option<&str>,
 ) {
     out.push_str("<button type=\"button\" class=\"");
@@ -1458,13 +1456,9 @@ pub(crate) fn action(
         out.push('"');
     }
     out.push('>');
-    if let Some(paths) = lead {
-        icon(out, paths);
-    }
+    out.push_str(lead);
     html::text(out, text);
-    if let Some(paths) = trail {
-        icon(out, paths);
-    }
+    out.push_str(trail);
     out.push_str("</button>");
 }
 
