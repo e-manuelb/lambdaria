@@ -1392,10 +1392,14 @@ async fn no_key_in_any_frame_before_answer(pool: PgPool) {
             results += usize::from(kind == "boss_result");
             continue;
         }
-        let mut keys = BTreeSet::new();
-        json_keys(&value, &mut keys);
-        for key in &keys {
-            assert!(allowed.contains(key.as_str()), "{key} in {frame}");
+        // The friend lists arrive at a time of their own and have their own
+        // fields (ADR 055). They are still searched for the answers below.
+        if !matches!(kind.as_str(), "friends" | "friends_here") {
+            let mut keys = BTreeSet::new();
+            json_keys(&value, &mut keys);
+            for key in &keys {
+                assert!(allowed.contains(key.as_str()), "{key} in {frame}");
+            }
         }
         assert!(!frame.contains("reveal"), "{frame}");
         for why in &whys {

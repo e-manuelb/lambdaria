@@ -377,6 +377,8 @@ pub enum Decision {
 pub enum ReportPlace {
     /// A room of the game.
     Room { name: RoomName },
+    /// A direct conversation between two friends (M5, ADR 059).
+    Direct,
     /// A place this version does not know.
     // `serde(other)`: an unknown `"type"` reads as this variant, so an old
     // tab can still show a report made in a place added later. This covers
@@ -387,11 +389,17 @@ pub enum ReportPlace {
 }
 
 impl ReportPlace {
+    /// What a report of a direct message stores in place of a room key.
+    pub const DIRECT_KEY: &'static str = "direct";
+
     /// The place a stored room key names, such as `plaza:pt:1`,
     /// `study:en:2` or `island:java/jvm:pt:1`. Any other text is
     /// [`ReportPlace::Other`], never an error: a report must stay readable
     /// even when its place is not.
     pub fn from_key(key: &str) -> ReportPlace {
+        if key == ReportPlace::DIRECT_KEY {
+            return ReportPlace::Direct;
+        }
         match room_from_key(key) {
             Some(name) => ReportPlace::Room { name },
             None => ReportPlace::Other,

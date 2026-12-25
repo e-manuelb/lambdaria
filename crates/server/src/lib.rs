@@ -11,6 +11,8 @@ pub mod clock;
 pub mod config;
 pub mod content;
 pub mod db;
+mod direct;
+mod direct_link;
 // Nothing asks for a duel's questions until the duel task exists (M6 Task
 // 6), which must remove this line.
 #[cfg_attr(
@@ -20,6 +22,7 @@ pub mod db;
 mod duel;
 mod export_places;
 mod filter;
+mod friend_link;
 pub mod friends;
 mod guest;
 mod http_client;
@@ -134,6 +137,10 @@ pub struct Settings {
     /// The window of that limit: the bucket refills `chat_messages` tokens
     /// over it.
     pub chat_window: Duration,
+    /// How long the messages of a player who left may still take to be stored
+    /// and heard. By default as long as one waits for a lock (`db::limited`).
+    /// Only the tests change it.
+    pub last_lines: Duration,
     /// The length of one "day" of the spaced-review ladder
     /// (`LAMBDARIA_REVIEW_DAY_SECS`; 24 h). QA shortens it locally to see
     /// a master become due in minutes (ADR 031).
@@ -177,6 +184,7 @@ impl Default for Settings {
             new_account_needs_lesson: true,
             chat_messages: 5,
             chat_window: Duration::from_secs(10),
+            last_lines: Duration::from_secs(2),
             review_day: config::DEFAULT_REVIEW_DAY,
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
@@ -210,6 +218,9 @@ pub(crate) struct AppState {
     /// The live connections of each account, told when its mutes or
     /// blocks change (ADR 027).
     pub watchers: Arc<Watchers>,
+    /// How often each account may ask to be friends (ADR 055), one for the
+    /// whole server.
+    pub friend_requests: Arc<friends::RequestLimit>,
     /// The active content version, if one was loaded at startup.
     pub catalog: Option<Arc<Catalog>>,
     /// The guests' receipts key, loaded on first use (ADR 031).
@@ -243,6 +254,7 @@ impl AppState {
             settings: Arc::new(settings),
             pending_logins: Arc::default(),
             watchers: Arc::default(),
+            friend_requests: Arc::default(),
             catalog,
             exports: ExportPlaces::new(),
         }

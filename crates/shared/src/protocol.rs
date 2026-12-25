@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use crate::direct::{DirectMessage, DirectRefusal, DirectUnread};
+use crate::friends::{FriendLists, FriendRefusal};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -435,6 +437,43 @@ pub enum ClientMsg {
     DuelGesture { gesture: Gesture },
     /// Give up the duel. A forfeit at any time, bans and picks included.
     LeaveDuel,
+    // Friendships (M5, ADR 055). Accounts only; answered by a fresh
+    // [`ServerMsg::Friends`] when something changes for the sender, or by
+    // [`ServerMsg::FriendRefused`].
+    /// Ask the player `id` in the sender's room to be friends.
+    AskFriend { id: PlayerId },
+    /// Accept the request received under `handle`.
+    AcceptFriend { handle: String },
+    /// Decline it, silently: its sender is told nothing.
+    DeclineFriend { handle: String },
+    /// End the friendship under `handle`.
+    RemoveFriend { handle: String },
+    /// [`ClientMsg::Mute`] for a friend, wherever they are.
+    MuteFriend { handle: String },
+    /// [`ClientMsg::Block`] for a friend, wherever they are.
+    BlockFriend { handle: String },
+    // Direct messages (M5, ADR 059), between friends; `handle` is the
+    // friend's. Answered by [`ServerMsg::DirectRefused`] when refused.
+    /// Send `text`; answered by [`ServerMsg::DirectSent`].
+    SendDirect { handle: String, text: String },
+    /// The 50 messages before `before` (the latest without one); answered by
+    /// [`ServerMsg::DirectPage`].
+    DirectHistory {
+        handle: String,
+        before: Option<MessageId>,
+    },
+    /// The friend's messages up to `upto` were read.
+    DirectRead { handle: String, upto: MessageId },
+    /// [`ClientMsg::Report`] of the friend's message `msg`; answered by
+    /// [`ServerMsg::Reported`] or [`ServerMsg::ChatRefused`].
+    ReportDirect {
+        handle: String,
+        msg: MessageId,
+        #[serde(default)]
+        category: Option<ReportCategory>,
+        details: Option<String>,
+        also_mute: bool,
+    },
 }
 
 /// Messages the server sends to the client.
@@ -713,6 +752,39 @@ pub enum ServerMsg {
         score: DuelScore,
         opponent_here: bool,
         stage: DuelStage,
+    },
+    // Friendships (M5, ADR 055), to accounts only.
+    /// The whole list: after each [`ServerMsg::Welcome`] and after every
+    /// change, at most one per second.
+    Friends(FriendLists),
+    /// The players in this room who are your friends: after each
+    /// [`ServerMsg::Welcome`] and when that changes by a friend arriving or a
+    /// friendship starting or ending. It replaces the one before.
+    FriendsHere { ids: Vec<PlayerId> },
+    /// The last friendship message did nothing.
+    FriendRefused { reason: FriendRefusal },
+    // Direct messages (M5, ADR 059), to accounts only.
+    /// The conversations with unread messages, newest first: after a
+    /// [`ServerMsg::Welcome`] if there are any, and after every change, at
+    /// most one per second. It replaces the one before.
+    DirectUnread { conversations: Vec<DirectUnread> },
+    /// The sender's message to `handle` is stored.
+    DirectSent {
+        handle: String,
+        message: DirectMessage,
+    },
+    /// A page of the conversation with `handle`, newest first. `more` says
+    /// that older messages are left.
+    DirectPage {
+        handle: String,
+        before: Option<MessageId>,
+        messages: Vec<DirectMessage>,
+        more: bool,
+    },
+    /// The last direct message request did nothing.
+    DirectRefused {
+        handle: String,
+        reason: DirectRefusal,
     },
 }
 
@@ -2524,5 +2596,106 @@ mod tests {
         assert_eq!(decode::<ClientMsg>(off), Err(DecodeError::Malformed));
         let negative = r#"{"v":2,"msg":{"type":"step","to":{"x":-1,"y":1},"seq":1}}"#;
         assert_eq!(decode::<ClientMsg>(negative), Err(DecodeError::Malformed));
+    }
+
+    /// What a client from before M5 Task 10 makes of the direct message
+    /// frames: their `type` is unknown to it, so it drops them, and goes on
+    /// reading the ones it knows.
+    #[test]
+    fn old_client_drops_the_direct_message_frames() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldServerMsg {
+            Pong {},
+        }
+        // Book ch. 9 (Result): an unknown `type` is an ordinary decoding
+        // error, not a panic.
+        for new in [
+            r#"{"type":"direct_unread","conversations":[]}"#,
+            r#"{"type":"direct_sent"}"#,
+            r#"{"type":"direct_page"}"#,
+            r#"{"type":"direct_refused"}"#,
+        ] {
+            assert!(serde_json::from_str::<OldServerMsg>(new).is_err(), "{new}");
+        }
+        let pong = serde_json::to_string(&ServerMsg::Pong { nonce: 1 }).unwrap();
+        assert!(serde_json::from_str::<OldServerMsg>(&pong).is_ok());
+    }
+
+    #[test]
+    fn direct_message_wire_format() {
+        let handle = || "h1".to_string();
+        pinned(
+            ClientMsg::SendDirect {
+                handle: handle(),
+                text: "oi".to_string(),
+            },
+            r#"{"v":2,"msg":{"type":"send_direct","handle":"h1","text":"oi"}}"#,
+        );
+        pinned(
+            ClientMsg::DirectHistory {
+                handle: handle(),
+                before: Some(MessageId(9)),
+            },
+            r#"{"v":2,"msg":{"type":"direct_history","handle":"h1","before":9}}"#,
+        );
+        pinned(
+            ClientMsg::DirectRead {
+                handle: handle(),
+                upto: MessageId(9),
+            },
+            r#"{"v":2,"msg":{"type":"direct_read","handle":"h1","upto":9}}"#,
+        );
+        pinned(
+            ClientMsg::ReportDirect {
+                handle: handle(),
+                msg: MessageId(9),
+                category: Some(ReportCategory::Hate),
+                details: None,
+                also_mute: true,
+            },
+            r#"{"v":2,"msg":{"type":"report_direct","handle":"h1","msg":9,"category":"hate","details":null,"also_mute":true}}"#,
+        );
+        let message = || DirectMessage {
+            id: MessageId(9),
+            mine: true,
+            text: "oi".to_string(),
+            at: 5,
+        };
+        pinned(
+            ServerMsg::DirectUnread {
+                conversations: vec![DirectUnread {
+                    handle: handle(),
+                    unread: 2,
+                    last: MessageId(9),
+                }],
+            },
+            r#"{"v":2,"msg":{"type":"direct_unread","conversations":[{"handle":"h1","unread":2,"last":9}]}}"#,
+        );
+        pinned(
+            ServerMsg::DirectSent {
+                handle: handle(),
+                message: message(),
+            },
+            r#"{"v":2,"msg":{"type":"direct_sent","handle":"h1","message":{"id":9,"mine":true,"text":"oi","at":5}}}"#,
+        );
+        pinned(
+            ServerMsg::DirectPage {
+                handle: handle(),
+                before: None,
+                messages: vec![message()],
+                more: false,
+            },
+            r#"{"v":2,"msg":{"type":"direct_page","handle":"h1","before":null,"messages":[{"id":9,"mine":true,"text":"oi","at":5}],"more":false}}"#,
+        );
+        pinned(
+            ServerMsg::DirectRefused {
+                handle: handle(),
+                reason: DirectRefusal::Chat {
+                    why: ChatRefusal::Invalid,
+                },
+            },
+            r#"{"v":2,"msg":{"type":"direct_refused","handle":"h1","reason":{"type":"chat","why":{"kind":"invalid"}}}}"#,
+        );
     }
 }

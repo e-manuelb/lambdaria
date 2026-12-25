@@ -893,6 +893,15 @@ impl World {
             | ServerMsg::DuelOver { .. }
             | ServerMsg::DuelRefused { .. }
             | ServerMsg::DuelSnapshot { .. } => {}
+            // Friendship (M5): this client has no friends screen yet.
+            ServerMsg::Friends(_)
+            | ServerMsg::FriendsHere { .. }
+            | ServerMsg::FriendRefused { .. }
+            // Direct messages (M5): no screen yet either.
+            | ServerMsg::DirectUnread { .. }
+            | ServerMsg::DirectSent { .. }
+            | ServerMsg::DirectPage { .. }
+            | ServerMsg::DirectRefused { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

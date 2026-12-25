@@ -503,6 +503,11 @@ fn policy_periods_match_the_constants() {
             "Mensagens de chat",
             &[retention::CHAT_MESSAGE][..],
         ),
+        (
+            "Direct messages",
+            "Mensagens diretas",
+            &[retention::DIRECT_MESSAGE],
+        ),
         ("Reports", "Denúncias", &reports),
         (
             "Mutes and bans you receive",

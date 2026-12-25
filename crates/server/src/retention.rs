@@ -56,6 +56,10 @@ pub const DELETION_LIST: Duration = days(30);
 /// on it counts for nothing, whether the job has deleted it yet or not.
 pub const FRIEND_REQUEST: Duration = days(30);
 
+/// A direct message, after it was sent (ADR 059). From then on no
+/// conversation shows it, whether the job has deleted it yet or not.
+pub const DIRECT_MESSAGE: Duration = days(30);
+
 /// How often the job runs.
 pub const EVERY: Duration = Duration::from_secs(60 * 60);
 
@@ -137,11 +141,12 @@ pub enum Rule {
     Sessions,
     DeletionList,
     FriendRequests,
+    DirectMessages,
 }
 
 impl Rule {
     /// In the order they run: the history before the sanctions it names.
-    pub const ALL: [Rule; 8] = [
+    pub const ALL: [Rule; 9] = [
         Rule::ChatMessages,
         Rule::Reports,
         Rule::BanMarks,
@@ -150,6 +155,7 @@ impl Rule {
         Rule::Sessions,
         Rule::DeletionList,
         Rule::FriendRequests,
+        Rule::DirectMessages,
     ];
 
     /// Its name in the logs.
@@ -163,6 +169,7 @@ impl Rule {
             Rule::Sessions => "sessions",
             Rule::DeletionList => "deletion list",
             Rule::FriendRequests => "friend requests",
+            Rule::DirectMessages => "direct messages",
         }
     }
 
@@ -204,6 +211,10 @@ impl Rule {
             Rule::FriendRequests => {
                 let old = past("sent_at", FRIEND_REQUEST);
                 delete(tx, "friend_requests", "handle", &old).await
+            }
+            Rule::DirectMessages => {
+                let old = past("created_at", DIRECT_MESSAGE);
+                delete(tx, "direct_messages", "id", &old).await
             }
         }
     }
