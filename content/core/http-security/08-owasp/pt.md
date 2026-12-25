@@ -368,7 +368,7 @@ st = PAGO' OR '1'='1
 ```
 
 ```notes
-9 = "O texto entra no comando."
+9 = "O texto do usuário entra no comando."
 23 = "O comando é fixo, o valor viaja à parte."
 ```
 
