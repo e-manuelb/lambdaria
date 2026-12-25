@@ -66,7 +66,9 @@ pub fn md_line(line: &str) -> MdLine {
 }
 
 /// Splits a text into plain, `**bold**` and `` `code` `` pieces. A marker
-/// without its closing pair stays as it is.
+/// without its closing pair stays as it is, and so does a `**` that does not
+/// touch a word on its inside: a masked value and the path pattern `/a/**`
+/// keep their asterisks.
 pub fn inline(text: &str) -> Vec<(Inline, String)> {
     let mut out: Vec<(Inline, String)> = Vec::new();
     let mut plain = String::new();
@@ -82,7 +84,9 @@ pub fn inline(text: &str) -> Vec<(Inline, String)> {
         let closed = marker.and_then(|(mark, style)| {
             let body = &rest[mark.len()..];
             let end = body.find(mark).filter(|&end| end > 0)?;
-            Some((style, &body[..end], mark.len() * 2 + end))
+            let body = &body[..end];
+            let fits = style != Inline::Bold || touches_words(body);
+            fits.then_some((style, body, mark.len() * 2 + end))
         });
         match closed {
             Some((style, body, len)) => {
@@ -93,8 +97,12 @@ pub fn inline(text: &str) -> Vec<(Inline, String)> {
                 rest = &rest[len..];
             }
             None => {
-                plain.push(c);
-                rest = &rest[c.len_utf8()..];
+                // A row of asterisks that opens nothing goes out whole, or
+                // its second one would be tried as an opening again.
+                let stars = rest.len() - rest.trim_start_matches('*').len();
+                let len = stars.max(c.len_utf8());
+                plain.push_str(&rest[..len]);
+                rest = &rest[len..];
             }
         }
     }
@@ -102,6 +110,23 @@ pub fn inline(text: &str) -> Vec<(Inline, String)> {
         out.push((Inline::Plain, plain));
     }
     out
+}
+
+/// Whether the text between two `**` starts and ends with something to make
+/// bold. A lesson also makes symbols bold (`**+**`, `**@Version**`), so this
+/// names what is not the edge of a word: a space, another asterisk, the
+/// slash of a path pattern, and punctuation that faces the other way.
+fn touches_words(body: &str) -> bool {
+    let no_edge = |c: char| c.is_whitespace() || matches!(c, '*' | '/');
+    // Book ch. 6 (`Option`): an empty body has no first or last character,
+    // and `is_some_and` answers `false` for it.
+    body.chars()
+        .next()
+        .is_some_and(|c| !no_edge(c) && !matches!(c, ',' | ';' | ')' | ']' | '}'))
+        && body
+            .chars()
+            .next_back()
+            .is_some_and(|c| !no_edge(c) && !matches!(c, '(' | '[' | '{'))
 }
 
 #[cfg(test)]
@@ -150,5 +175,59 @@ mod tests {
         );
         assert_eq!(md_line("").spans, []);
         assert_eq!(md_line("Ação **é** já").spans[1], s(Inline::Bold, "é"));
+    }
+
+    /// The pieces that came out bold.
+    fn bold(text: &str) -> Vec<String> {
+        inline(text)
+            .into_iter()
+            .filter(|(style, _)| *style == Inline::Bold)
+            .map(|(_, piece)| piece)
+            .collect()
+    }
+
+    #[test]
+    fn asterisks_that_touch_no_word_stay() {
+        for text in [
+            "The key shows as ****** in the log.",
+            "****** and ******",
+            "Allow /a/** and /b/** only.",
+            "Allow /a/**, /b/**.",
+            "src/**/one.rs and lib/**/two.rs",
+            "2 ** 53 and 2 ** 10",
+            "f(**first) calls g(**second)",
+            "****",
+        ] {
+            assert_eq!(inline(text), [s(Inline::Plain, text)], "{text}");
+        }
+    }
+
+    #[test]
+    fn bold_touches_a_word_at_both_ends() {
+        assert_eq!(bold("a **strong** word"), ["strong"]);
+        assert_eq!(
+            bold("**Why?** (**now**), **then:** go."),
+            ["Why?", "now", "then:"]
+        );
+        assert_eq!(bold("**S**poofing"), ["S"]);
+        assert_eq!(
+            bold("**+** adds, **-** takes, **@Name**"),
+            ["+", "-", "@Name"]
+        );
+        assert_eq!(bold("**\"so\"** and **`x`**"), ["\"so\"", "`x`"]);
+        // One that opens nothing does not take the next bold with it.
+        assert_eq!(bold("/a/** is **open** here"), ["open"]);
+    }
+
+    #[test]
+    fn asterisks_in_code_stay_code() {
+        assert_eq!(
+            inline("`/a/**` and `x ** y`"),
+            [
+                s(Inline::Code, "/a/**"),
+                s(Inline::Plain, " and "),
+                s(Inline::Code, "x ** y"),
+            ]
+        );
     }
 }
