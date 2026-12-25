@@ -63,7 +63,8 @@ pub struct BattleState {
     pub coffees: u8,
     /// Items still to answer right.
     pub boss_life: u32,
-    /// Items at the start: the boss's full life.
+    /// The boss's full life: the items at the start, less any that a group
+    /// dropped.
     pub total: u32,
     /// 1 while attacks are left, then 2.
     pub phase: u8,
@@ -72,7 +73,7 @@ pub struct BattleState {
 /// Why a coffee was refused. Nothing changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoffeeRefused {
-    /// Both coffees were drunk.
+    /// No coffee is left.
     NoneLeft,
     /// Health is already full: a coffee would be wasted.
     FullHealth,
