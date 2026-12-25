@@ -94,6 +94,31 @@ lease por gateway: 3 escritas/s
 19 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
 ```
 
+```python name=capacidade.py
+ativos = 50_000_000
+por_usuario = 40  # mensagens por dia
+media = ativos * por_usuario // 86_400
+pico = media * 2
+online = ativos // 5  # 20% online
+gateways = online // 100_000
+print(f"msgs/s: média {media}, pico {pico}")
+print(f"{online} conexões, {gateways} gateways")
+# heartbeat por usuário: online / intervalo
+print(f"heartbeat 30 s: {online // 30} escritas/s")
+print(f"heartbeat 5 s: {online // 5} escritas/s")
+# lease: uma escrita por gateway e intervalo
+print(f"lease por gateway: {gateways // 30} escritas/s")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+10 = "O gateway já sabe que a conexão vive pelo ping/pong do WebSocket: não precisa de escrita por usuário."
+13 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas de presença por segundo"
@@ -247,6 +272,77 @@ sync: [1:oi, 2:tudo bem?, 3:almoco?, 4:12h30]
 32 = "Mostra só o que fecha o buraco; o resto fica esperando."
 ```
 
+```python name=ordem_mensagens.py
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Msg:
+    seq: int
+    id: str
+    txt: str
+
+
+@dataclass
+class Conversa:
+    log: list[Msg] = field(default_factory=list)
+    por_id: dict[str, Msg] = field(default_factory=dict)
+
+    def receber(self, id: str, txt: str) -> Msg:
+        if id not in self.por_id:
+            m = Msg(len(self.log) + 1, id, txt)
+            self.log.append(m)
+            self.por_id[id] = m
+        return self.por_id[id]
+
+    def desde(self, seq: int) -> list[Msg]:
+        return [m for m in self.log if m.seq > seq]
+
+
+@dataclass
+class Tela:
+    mostra: list[str] = field(default_factory=list)
+    espera: dict[int, Msg] = field(default_factory=dict)
+    ultima: int = 0
+
+    def chegou(self, m: Msg) -> None:
+        if m.seq <= self.ultima:
+            return
+        self.espera[m.seq] = m
+        while self.ultima + 1 in self.espera:
+            p = self.espera.pop(self.ultima + 1)
+            self.mostra.append(f"{p.seq}:{p.txt}")
+            self.ultima = p.seq
+
+
+c, b = Conversa(), Tela()
+m1 = c.receber("a-1", "oi")
+re = c.receber("a-1", "oi")  # reenvio
+print(f"reenvio: seq {re.seq}, log {len(c.log)}")
+b.chegou(m1)
+m2 = c.receber("a-2", "tudo bem?")
+m3 = c.receber("a-3", "almoço?")
+b.chegou(m3)  # adiantada
+print(f"buraco: {b.mostra} espera {list(b.espera)}")
+b.chegou(m2)
+b.chegou(m3)  # duplicada
+print(b.mostra)
+c.receber("a-4", "12h30")  # B estava offline
+for m in c.desde(b.ultima):
+    b.chegou(m)
+print(f"sync: {b.mostra}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+17 = "Mesmo id de cliente, mesma seq: o reenvio não cria mensagem."
+23 = "É o mesmo pedido de quem volta do túnel: tudo depois da última seq vista."
+37 = "Mostra só o que fecha o buraco; o resto fica esperando."
+```
+
 # Histórico e vistos por aparelho
 
 - O histórico é wide-column: partição por conversa e bucket de tempo, ordenado pela seq. "Depois da seq X" vira leitura de faixa numa partição só.
@@ -308,6 +404,26 @@ lido: {celular=2, notebook=2}
 ```notes
 10 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
 13 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
+```
+
+```python name=cursores.py
+# cursores de B, por aparelho
+entregue = {"celular": 2, "notebook": 0}
+print(f"entregue: {entregue}")
+print(f"A vê ✓✓ até a seq {max(entregue.values())}")
+lido = dict(entregue)
+# o celular leu: o cursor vai ao notebook
+lido["notebook"] = lido["celular"]
+print(f"lido: {lido}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+4 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
+7 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
 ```
 
 # Mais fundo: o que o entrevistador cava

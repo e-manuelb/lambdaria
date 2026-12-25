@@ -89,6 +89,34 @@ reads per write: 20x
 11 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
 ```
 
+```python name=feed_cost.py
+posts = 2_300  # posts per second
+opens = 46_000  # feed opens/s
+followers = 200  # on average
+ratio = opens // posts
+
+# push: the id goes to each timeline
+push_writes = posts * followers
+# pull: each open fetches each followed account
+pull_reads = opens * followers
+
+print(f"push: {push_writes} writes/s, "
+      f"{opens} reads/s")
+print(f"pull: {posts} writes/s, "
+      f"{pull_reads} reads/s")
+print(f"reads per write: {ratio}x")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+4 = "Opening the feed is 20x more frequent than posting."
+7 = "Push: 2,300 × 200 = 460 thousand inserts/s, on the rare side."
+9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
+```
+
 # The celebrity and the hybrid
 
 - The cost of push is proportional to followers: an account with 50 million becomes 50 million inserts.
@@ -170,6 +198,40 @@ last fan, push only: 500 s
 27 = "It goes back to push only below 800 thousand, not 1 million."
 ```
 
+```python name=hybrid_feed.py
+LIMIT = 1_000_000
+BACK = 800_000
+RATE = 100_000  # ins./s
+
+authors = {"ana": 200, "bia": 350, "singer": 50_000_000}
+push = sum(authors.values())
+hybrid = sum(f for f in authors.values() if f < LIMIT)
+print(f"push only: {push}")
+print(f"hybrid: {hybrid}")
+print(f"last fan, push only: "
+      f"{authors['singer'] // RATE} s")
+
+# hysteresis: two limits, no flicker
+pull = False
+for s in (990_000, 1_010_000, 950_000,
+          1_001_000, 790_000):
+    if not pull and s > LIMIT:
+        pull = True
+    elif pull and s < BACK:
+        pull = False
+    print(f"{s} -> {'pull' if pull else 'push'}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+3 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
+17 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
+19 = "It goes back to push only below 800 thousand, not 1 million."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -248,6 +310,38 @@ feed: [95, 90, 80, 70, 60]
 ```notes
 12 = "Merging k sorted lists with a heap costs O(n log k), with no full re-sort."
 18 = "The post pushed before the mode switch can also arrive through the celebrity: the Set drops the duplicate."
+```
+
+```python name=merge_feed.py
+from heapq import merge
+
+lists = [
+    [90, 70, 50, 30],  # ready timeline
+    [95, 60],  # celebrity A
+    [80, 70],  # celebrity B
+]
+
+seen: set[int] = set()
+feed: list[int] = []
+# lazy merge: the larger id (newer) comes out first
+for post in merge(*lists, reverse=True):
+    if post in seen:
+        print(f"duplicate dropped: {post}")
+        continue
+    seen.add(post)
+    feed.append(post)
+    if len(feed) == 5:
+        break
+print(f"feed: {feed}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+12 = "`heapq.merge` joins k sorted lists with a heap: each item costs O(log k), with no full re-sort."
+13 = "The post pushed before the mode switch can also arrive through the celebrity: the set drops the duplicate."
 ```
 
 ## incidente-timeline.log
@@ -338,6 +432,41 @@ cursor: repeated []
 ```notes
 26 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
 27 = "In **SQL** (Structured Query Language): `WHERE id < :lastSeen`. In Spring Data, `Slice<Post> findByIdLessThanOrderByIdDesc`, without the COUNT that Page does."
+```
+
+```python name=offset_page.py
+# ids grow over time; the newest comes first
+feed = list(range(100, 60, -1))
+
+
+def by_offset(off: int) -> list[int]:
+    return feed[off:off + 20]
+
+
+def by_cursor(last: int) -> list[int]:
+    return [i for i in feed if i < last][:20]
+
+
+def repeated(a: list[int], b: list[int]) -> list[int]:
+    return [i for i in b if i in a]
+
+
+p1 = by_offset(0)
+for i in range(101, 104):
+    feed.insert(0, i)  # 3 new posts arrive
+p2 = by_offset(20)
+c2 = by_cursor(p1[-1])
+print(f"offset: repeated {repeated(p1, p2)}")
+print(f"cursor: repeated {repeated(p1, c2)}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+20 = "Page 1 has the ids 100 to 81. With 3 new posts on top, offset 20 starts three positions earlier."
+21 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen ORDER BY id DESC LIMIT 20`, with no COUNT."
 ```
 
 # Going deeper: what the interviewer digs into
