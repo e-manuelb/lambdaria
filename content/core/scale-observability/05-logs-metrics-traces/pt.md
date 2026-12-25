@@ -1048,7 +1048,7 @@ spans: 3, último: { method: 'pix', 'order.id': 'A3' }
 - **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol) e repassa a Jaeger, Tempo ou Datadog.
 - Na JVM, o agente Java do OpenTelemetry instrumenta HTTP e JDBC (Java Database Connectivity) sem mudar o código. A operação de negócio você marca à mão.
 - Uma corrotina suspensa pode voltar em outra thread. `asContextElement` põe o valor de um ThreadLocal no contexto da corrotina e o restaura em cada retomada.
-- `withTimeout` cancela com `TimeoutCancellationException`.
+- Um span criado à mão é você quem encerra: só então ele é exportado.
 - Métrica agrega: cada combinação de tags é uma série. O span aceita um valor diferente a cada chamada.
 - **Head sampling** decide antes de saber o resultado. O **tail sampling** no Collector decide depois de ver o trace inteiro.
 ```
