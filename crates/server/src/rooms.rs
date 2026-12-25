@@ -22,6 +22,7 @@ use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, Serve
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
+use crate::presence::Presence;
 use crate::room::{self, Command, DoorRefused, Exit};
 use crate::safety::Who;
 use crate::{Settings, guest};
@@ -47,6 +48,8 @@ pub struct Rooms {
     /// Whose turn it is to work on friendships ([`FRIEND_TURNS`]). Shared by
     /// every connection of the server.
     friend_turns: Arc<Semaphore>,
+    /// Which room each account is in, for its friends (ADR 055 F7).
+    presence: Arc<Presence>,
 }
 
 /// How many checks of sanctions read the database at the same time, over the
@@ -229,6 +232,7 @@ impl Rooms {
             next_seat: AtomicU64::new(1),
             check_turns: Arc::new(Semaphore::new(CHECKS_AT_ONCE)),
             friend_turns: Arc::new(Semaphore::new(FRIEND_TURNS)),
+            presence: Arc::default(),
         }
     }
 
@@ -240,6 +244,11 @@ impl Rooms {
     /// The turns of the friendship queries: one permit each.
     pub(crate) fn friend_turns(&self) -> Arc<Semaphore> {
         Arc::clone(&self.friend_turns)
+    }
+
+    /// Who is online and where.
+    pub(crate) fn presence(&self) -> Arc<Presence> {
+        Arc::clone(&self.presence)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -341,7 +350,7 @@ impl Rooms {
             members = plaza_room.members,
             "guest joined"
         );
-        Membership {
+        let member = Membership {
             id,
             who,
             outbox,
@@ -351,6 +360,28 @@ impl Rooms {
             room: room_name,
             seat,
             rooms: Arc::clone(self),
+        };
+        drop(plazas);
+        if let Some(seat) = &member.seat {
+            self.show(seat, member.room.clone());
+        }
+        member
+    }
+
+    /// Shows the account of `seat` online in `room`, if the seat is still
+    /// its own: not when a newer connection took it, or the account was
+    /// deleted, while this one was joining.
+    // Book ch. 16 (Mutex): `seats` stays locked while `presence` is, so a
+    // deletion cannot come in between. The locks are always taken in this
+    // order: nothing takes `seats` while holding `presence`.
+    fn show(&self, seat: &Seat, room: RoomName) {
+        let seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        if seats
+            .by_account
+            .get(&seat.account)
+            .is_some_and(|holder| holder.number == seat.number)
+        {
+            self.presence.enter(seat.account, seat.number, room);
         }
     }
 
@@ -450,6 +481,8 @@ impl Rooms {
     pub fn close_account(&self, account: i64) -> usize {
         let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
         seats.deleted.insert(account);
+        // Offline at once: no quiet period for an account that is gone.
+        self.presence.remove(account);
         // Book ch. 8 (HashMap::remove): takes the holder out of the map,
         // owned, so its sender can be consumed by `send`, which fails
         // only if that connection already ended.
@@ -612,6 +645,10 @@ impl Rooms {
             // arrival, as before.
             announce: true,
         });
+        if let Some(seat) = &member.seat {
+            self.presence
+                .moved(seat.account, seat.number, room_name.clone());
+        }
         member.inbox = inbox;
         member.room = room_name;
         tracing::info!(lang = lang.tag(), plaza = n, "guest changed rooms");
@@ -807,6 +844,9 @@ impl Seat {
 impl Drop for Seat {
     fn drop(&mut self) {
         self.rooms.free_seat(self.account, self.number);
+        // Also for a seat a newer connection took: it may never join, and
+        // then this one's place must still end.
+        self.rooms.presence.leave(self.account, self.number);
     }
 }
 
@@ -1065,5 +1105,191 @@ mod tests {
         drop(rooms.join(Lang::Pt));
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert_eq!(rooms.join(Lang::Pt).key, (Lang::Pt, 2));
+    }
+
+    /// Moves `member` as a door or a boat does, once the room lets go.
+    fn go(rooms: &Arc<Rooms>, member: &mut Membership, kind: RoomKind, island: Option<IslandRef>) {
+        let (outbox, _rx) = mpsc::channel(8);
+        let exit = Exit {
+            name: "x".into(),
+            look: guest::look(),
+            outbox,
+            who: member.who,
+            hides: HashSet::new(),
+            to: room::Destination {
+                kind,
+                island,
+                at: None,
+            },
+        };
+        rooms.go_through(member, exit);
+    }
+
+    fn room_name(key: RoomKind, lang: Lang, island: Option<IslandRef>) -> RoomName {
+        RoomName {
+            key,
+            n: 1,
+            lang,
+            place: island,
+        }
+    }
+
+    fn island(key: &str) -> IslandRef {
+        IslandRef::try_from(key.to_string()).unwrap()
+    }
+
+    /// The plaza, the study room, and the island and arena of Java and two
+    /// other tracks: each is what a friend is shown, and each is news.
+    #[tokio::test]
+    async fn presence_follows_the_account_from_room_to_room() {
+        let rooms = rooms(50, 60_000);
+        let (watch, mut moves) = rooms.presence.watch();
+        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        assert_eq!(shown(), None);
+
+        let mut member = seated(&rooms, 1);
+        assert!(moves.try_recv().is_ok());
+        assert_eq!(shown(), Some(room_name(RoomKind::Plaza, Lang::Pt, None)));
+
+        let mut places = vec![(RoomKind::StudyRoom, None)];
+        for key in ["java/jvm", "rust/ownership", "python/basics"] {
+            places.push((RoomKind::Island, Some(island(key))));
+            places.push((RoomKind::Arena, Some(island(key))));
+        }
+        places.push((RoomKind::Plaza, None));
+        for (kind, island) in places {
+            go(&rooms, &mut member, kind, island.clone());
+            assert!(moves.try_recv().is_ok(), "{kind:?} {island:?}");
+            assert_eq!(shown(), Some(room_name(kind, Lang::Pt, island)));
+        }
+    }
+
+    /// Lets the tasks that are due run.
+    async fn run_due_tasks() {
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    // Book ch. 17 (time): on Tokio's paused clock the 30 s pass at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_reload_does_not_blink_and_leaving_shows_after_the_quiet_period() {
+        let rooms = rooms(50, 60_000);
+        let (watch, mut moves) = rooms.presence.watch();
+        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        shown();
+
+        let first = seated(&rooms, 1);
+        assert!(moves.try_recv().is_ok());
+        drop(first);
+        tokio::time::advance(secs(29)).await;
+        run_due_tasks().await;
+        assert!(shown().is_some());
+
+        let again = seated(&rooms, 1);
+        tokio::time::advance(secs(60)).await;
+        run_due_tasks().await;
+        assert!(shown().is_some(), "the old timer changes nothing");
+        assert!(moves.try_recv().is_err(), "no news of a reload");
+
+        drop(again);
+        tokio::time::advance(secs(31)).await;
+        assert_eq!(moves.recv().await, Some(()));
+        assert_eq!(shown(), None);
+    }
+
+    /// ADR 039: the newest connection is the one shown, and the replaced one
+    /// can neither move the account nor take it offline.
+    #[tokio::test(start_paused = true)]
+    async fn a_second_tab_takes_the_presence() {
+        let rooms = rooms(50, 60_000);
+        let (watch, _moves) = rooms.presence.watch();
+        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        let english = Some(room_name(RoomKind::Plaza, Lang::En, None));
+
+        let mut phone = seated(&rooms, 1);
+        let laptop = rooms.join_as(
+            Lang::En,
+            "x".into(),
+            guest::look(),
+            Some(rooms.take_seat(1)),
+            HashSet::new(),
+        );
+        assert_eq!(shown(), english);
+        go(&rooms, &mut phone, RoomKind::StudyRoom, None);
+        assert_eq!(shown(), english);
+        drop(phone);
+        tokio::time::advance(secs(31)).await;
+        run_due_tasks().await;
+        assert_eq!(shown(), english);
+
+        // A newer connection that never joins: the laptop still goes.
+        let refused = rooms.take_seat(1);
+        drop(laptop);
+        drop(refused);
+        tokio::time::advance(secs(31)).await;
+        run_due_tasks().await;
+        assert_eq!(shown(), None);
+    }
+
+    #[tokio::test]
+    async fn only_the_seat_holder_is_shown_and_a_deleted_account_goes_at_once() {
+        let rooms = rooms(50, 60_000);
+        let (watch, mut moves) = rooms.presence.watch();
+        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        shown();
+
+        // Replaced while it was joining.
+        let old = rooms.take_seat(1);
+        let newer = rooms.take_seat(1);
+        let _late = rooms.join_as(
+            Lang::Pt,
+            "x".into(),
+            guest::look(),
+            Some(old),
+            HashSet::new(),
+        );
+        assert_eq!(shown(), None);
+        drop(newer);
+
+        let _member = seated(&rooms, 1);
+        assert!(moves.try_recv().is_ok());
+        rooms.close_account(1);
+        assert!(moves.try_recv().is_ok());
+        assert_eq!(shown(), None);
+        // A join with a session read before the deletion.
+        let _after = seated(&rooms, 1);
+        assert_eq!(shown(), None);
+    }
+
+    /// A connection hears only of the accounts it last asked about, and no
+    /// `{:?}` shows where anyone is.
+    #[tokio::test]
+    async fn a_watcher_hears_only_of_those_it_looks_at() {
+        let rooms = rooms(50, 60_000);
+        let (watch, mut moves) = rooms.presence.watch();
+        rooms.presence.look(watch.id, &[1]);
+        rooms.presence.look(watch.id, &[2]);
+        let _one = seated(&rooms, 1);
+        assert!(moves.try_recv().is_err());
+        let _two = seated(&rooms, 2);
+        assert!(moves.try_recv().is_ok());
+        assert_eq!(format!("{:?}", rooms.presence), "Presence { .. }");
+
+        let id = watch.id;
+        drop(watch);
+        rooms.presence.look(id, &[2]);
+        let _again = rooms.join_as(
+            Lang::En,
+            "x".into(),
+            guest::look(),
+            Some(rooms.take_seat(2)),
+            HashSet::new(),
+        );
+        // The sender went with the watcher.
+        assert_eq!(
+            moves.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        );
     }
 }

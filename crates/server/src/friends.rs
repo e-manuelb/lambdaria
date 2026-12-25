@@ -439,26 +439,36 @@ pub async fn remove(pool: &PgPool, account: i64, handle: &str) -> Result<Option<
     .await
 }
 
-/// The lists of `account`.
+/// The lists of `account`, with nobody shown online.
 pub async fn list(pool: &PgPool, account: i64) -> Result<Lists, FriendError> {
+    let (lists, _) = list_with_ids(pool, account).await?;
+    Ok(lists)
+}
+
+/// [`list`], and who each entry of `friends` is, in the same order. The ids
+/// stay on the server.
+pub(crate) async fn list_with_ids(
+    pool: &PgPool,
+    account: i64,
+) -> Result<(Lists, Vec<i64>), FriendError> {
     // One statement sees one moment of the database, so a request accepted
     // meanwhile is never in two lists, or in none.
-    let rows: Vec<(i16, Option<String>, String)> = db::limited(pool, async |tx| {
+    let rows: Vec<(i16, Option<String>, String, i64)> = db::limited(pool, async |tx| {
         sqlx::query_as(
-            "SELECT list, name, handle FROM (
+            "SELECT list, name, handle, other FROM (
                  SELECT 0::int2 AS list, a.display_name AS name, f.handle::text AS handle,
-                        f.since AS at
+                        f.since AS at, a.id AS other
                  FROM friendships f
                  JOIN accounts a
                    ON a.id = CASE WHEN f.low_id = $1 THEN f.high_id ELSE f.low_id END
                  WHERE f.low_id = $1 OR f.high_id = $1
                  UNION ALL
-                 SELECT 1::int2, a.display_name, r.handle::text, r.sent_at
+                 SELECT 1::int2, a.display_name, r.handle::text, r.sent_at, a.id
                  FROM friend_requests r JOIN accounts a ON a.id = r.sender_id
                  WHERE r.recipient_id = $1 AND r.declined_at IS NULL
                    AND r.sent_at > now() - make_interval(secs => $2)
                  UNION ALL
-                 SELECT 2::int2, a.display_name, r.handle::text, r.sent_at
+                 SELECT 2::int2, a.display_name, r.handle::text, r.sent_at, a.id
                  FROM friend_requests r JOIN accounts a ON a.id = r.recipient_id
                  WHERE r.sender_id = $1
                    AND r.sent_at > now() - make_interval(secs => $2)
@@ -474,15 +484,23 @@ pub async fn list(pool: &PgPool, account: i64) -> Result<Lists, FriendError> {
     let mut lists = Lists::default();
     // Book ch. 8 (vectors): each row is pushed onto one of the three, so
     // the order of the query is kept.
-    for (list, name, handle) in rows {
-        let entry = Entry { name, handle };
+    let mut friends = Vec::new();
+    for (list, name, handle, other) in rows {
+        let entry = Entry {
+            name,
+            handle,
+            online: None,
+        };
         match list {
-            0 => lists.friends.push(entry),
+            0 => {
+                lists.friends.push(entry);
+                friends.push(other);
+            }
             1 => lists.received.push(entry),
             _ => lists.sent.push(entry),
         }
     }
-    Ok(lists)
+    Ok((lists, friends))
 }
 
 #[cfg(test)]

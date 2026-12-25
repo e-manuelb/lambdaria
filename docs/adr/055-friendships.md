@@ -28,7 +28,6 @@ The choices F1 to F7 of the M5 plan:
   and a declined one counts until it expires.
 - **F7.** Friends see the place (plaza, study room, island or arena), never
   the tile, the lesson or the result of a fight. Only accepted friends see it.
-  Presence itself comes in a later task.
 
 How the server keeps them:
 
@@ -41,6 +40,20 @@ How the server keeps them:
 - The limit per minute is a token bucket in memory, as for chat: 5 at once,
   then one every 12 seconds, and every ask counts.
 - Freeing a slot on decline was rejected: it would tell the sender.
+
+Presence (M5 Task 6), in `presence.rs`:
+
+- It is in memory only: not stored, not logged, not in the export.
+- A friend who is online carries the room (`RoomName`) in the friend list
+  itself, so it shares the list's limit of one a second. An account is shown
+  where its newest connection is, and stays there for `QUIET_RECONNECT` (30 s)
+  after that connection ends. A deleted account goes offline at once.
+- Each move of a friend makes the watching connection read its friendships
+  again instead of trusting a cached list. The places are taken before the
+  lists are read, and a list overtaken by a change of friendship is read again
+  and not sent, so a removal or a block cuts presence with it.
+- A phone that loses its network without closing the connection can look
+  online for up to 120 s (`Settings::idle_timeout`), and then the 30 s.
 
 ## Consequences
 
@@ -57,10 +70,13 @@ How the server keeps them:
   depend on `declined_at`, and anything that adds or changes a
   friendship or a request between two accounts takes `friends::lock_pair`
   first.
+- After a deploy, or in a busy place, friends moving means more reads of the
+  friendship tables: at most one a second per connection, two at a time on the
+  whole server, so lists may lag under load.
 - Code: migration `0022_friendships.sql`, `crates/server/src/friends.rs`,
-  `safety::apply`, the retention rule for friend requests and `privacy.rs`.
+  `safety::apply`, `presence.rs`, the retention rule for friend requests and `privacy.rs`.
 
 ## Links
 
 - Spec sections 8.3, 9 and 11; `docs/superpowers/plans/m5-friendship.md`,
-  Task 4.
+  Tasks 4 and 6.

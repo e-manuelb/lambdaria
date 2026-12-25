@@ -1206,6 +1206,7 @@ async fn handle(
                 hides.watchers.clone(),
                 requests,
                 rooms.friend_turns(),
+                rooms.presence(),
             );
             (member, Some(writer), Some(progress), notices, Some(friends))
         }
