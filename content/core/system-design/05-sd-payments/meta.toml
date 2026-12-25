@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java CapacidadePsp.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "capacidade_psp.py"
+command = "python3 capacidade_psp.py"
+
 [[chapters.files]]
 name = "incidente-blackfriday.log"
 role = "incident"
@@ -52,6 +57,11 @@ name = "ChaveNoPsp.java"
 role = "example"
 lang = "java"
 command = "java ChaveNoPsp.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "chave_no_psp.py"
+command = "python3 chave_no_psp.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -79,6 +89,11 @@ role = "example"
 lang = "java"
 command = "java Desfecho.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "desfecho.py"
+command = "python3 desfecho.py"
+
 [[chapters.files]]
 name = "incidente-pool.log"
 role = "incident"
@@ -104,6 +119,11 @@ name = "Recuperacao.java"
 role = "example"
 lang = "java"
 command = "java Recuperacao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "recuperacao.py"
+command = "python3 recuperacao.py"
 
 [[chapters]]
 index = 5

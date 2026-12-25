@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java CustoDoFeed.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "custo_do_feed.py"
+command = "python3 custo_do_feed.py"
+
 [[chapters]]
 index = 2
 
@@ -39,6 +44,11 @@ name = "FeedHibrido.java"
 role = "example"
 lang = "java"
 command = "java FeedHibrido.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "feed_hibrido.py"
+command = "python3 feed_hibrido.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -59,6 +69,11 @@ name = "JuntarFeed.java"
 role = "example"
 lang = "java"
 command = "java JuntarFeed.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "juntar_feed.py"
+command = "python3 juntar_feed.py"
 
 [[chapters.files]]
 name = "incidente-timeline.log"
@@ -85,6 +100,11 @@ name = "PaginaOffset.java"
 role = "example"
 lang = "java"
 command = "java PaginaOffset.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "pagina_offset.py"
+command = "python3 pagina_offset.py"
 
 [[chapters]]
 index = 5

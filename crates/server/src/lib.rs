@@ -20,6 +20,7 @@ pub mod db;
 mod duel;
 mod export_places;
 mod filter;
+pub mod friends;
 mod guest;
 mod http_client;
 mod limit;
@@ -133,6 +134,10 @@ pub struct Settings {
     /// The window of that limit: the bucket refills `chat_messages` tokens
     /// over it.
     pub chat_window: Duration,
+    /// How long the messages of a player who left may still take to be stored
+    /// and heard. By default as long as one waits for a lock (`db::limited`).
+    /// Only the tests change it.
+    pub last_lines: Duration,
     /// The length of one "day" of the spaced-review ladder
     /// (`LAMBDARIA_REVIEW_DAY_SECS`; 24 h). QA shortens it locally to see
     /// a master become due in minutes (ADR 031).
@@ -176,6 +181,7 @@ impl Default for Settings {
             new_account_needs_lesson: true,
             chat_messages: 5,
             chat_window: Duration::from_secs(10),
+            last_lines: Duration::from_secs(2),
             review_day: config::DEFAULT_REVIEW_DAY,
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
