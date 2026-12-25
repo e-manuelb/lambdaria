@@ -115,6 +115,12 @@ pub enum Command {
         id: PlayerId,
         hides: HashSet<Who>,
     },
+    /// The member `id` looks like this from now on (ADR 060). Everyone in
+    /// the room, the member included, is told.
+    SetLook {
+        id: PlayerId,
+        look: Look,
+    },
 }
 
 /// A guest who went through a door or sailed: who they are, their outbox,
@@ -430,6 +436,16 @@ impl Room {
                 if let Some(member) = self.members.get_mut(&id) {
                     member.hides = hides;
                     self.send_hidden(id);
+                }
+            }
+            // Book ch. 6 (`if let` chains): a member who left, or who
+            // already looks like this, is news to nobody.
+            Command::SetLook { id, look } => {
+                if let Some(member) = self.members.get_mut(&id)
+                    && member.view.look != look
+                {
+                    member.view.look = look;
+                    self.broadcast(ServerMsg::LookChanged { id, look });
                 }
             }
         }

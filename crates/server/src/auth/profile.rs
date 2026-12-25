@@ -14,7 +14,7 @@ use lambdaria_shared::protocol::Lang;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
-use super::{AuthError, signed_in};
+use super::{AuthError, look, signed_in};
 use crate::AppState;
 use crate::db;
 use crate::filter;
@@ -31,6 +31,9 @@ pub(crate) struct ProfileForm {
     track: String,
     /// The terms version the player accepted: must be [`TERMS_VERSION`].
     accept_terms: String,
+    /// The look chosen on the screen (ADR 060). Left out, the server draws
+    /// one. Kept as plain JSON so a bad one is refused with its reason.
+    look: Option<serde_json::Value>,
 }
 
 /// Why a profile was refused.
@@ -49,6 +52,8 @@ pub(crate) enum ProfileError {
     Name(NameError),
     /// Not `pt` or `en`: 400.
     Lang,
+    /// Not a look, or an index past its count: 400.
+    Look,
     /// Not a known track id: 400.
     Track,
 }
@@ -73,8 +78,8 @@ impl From<sqlx::Error> for ProfileError {
 
 /// The body of a refusal: a stable code the client maps to a Fluent key.
 #[derive(Debug, Serialize)]
-struct Refusal {
-    reason: &'static str,
+pub(super) struct Refusal {
+    pub(super) reason: &'static str,
 }
 
 impl IntoResponse for ProfileError {
@@ -85,6 +90,7 @@ impl IntoResponse for ProfileError {
             ProfileError::Terms => (StatusCode::BAD_REQUEST, "terms"),
             ProfileError::Name(error) => (StatusCode::BAD_REQUEST, error.reason()),
             ProfileError::Lang => (StatusCode::BAD_REQUEST, "lang"),
+            ProfileError::Look => (StatusCode::BAD_REQUEST, "look"),
             ProfileError::Track => (StatusCode::BAD_REQUEST, "track"),
         };
         // Logs carry the reason only, never the name that was sent.
@@ -93,13 +99,14 @@ impl IntoResponse for ProfileError {
     }
 }
 
-/// `POST /me/profile {name, lang, track, accept_terms}`: finishes the
+/// `POST /me/profile {name, lang, track, accept_terms, look?}`: finishes the
 /// first-login profile and answers 200 with the same view as `GET /me`.
 ///
 /// Refuses with 401 without a session, 403 without the 16+ confirmation
 /// and 400 (with `{"reason": ..}`) for an old terms version, a name that
-/// breaks a rule, or an unknown language or track. Sending it again
-/// replaces the name, language and track, but keeps the look.
+/// breaks a rule, an unknown language or track, or a `look` out of range.
+/// Sending it again replaces the name, language and track, but keeps the
+/// look: after the first profile, only `POST /me/look` changes it.
 pub(crate) async fn save(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -123,15 +130,22 @@ pub(crate) async fn save(
     let name = DisplayName::parse(&form.name)?;
     let lang = Lang::from_tag(&form.lang).ok_or(ProfileError::Lang)?;
     let track = Track::from_id(&form.track).ok_or(ProfileError::Track)?;
+    // Book ch. 6 (`Option`): `match` keeps "no look sent" apart from "a look
+    // that does not hold", which `and_then` would merge.
+    let chosen = match form.look {
+        Some(value) => Some(look::parse(value).ok_or(ProfileError::Look)?),
+        None => None,
+    };
 
     // The `pool` is there: `signed_in` found a session in it.
     let Some(pool) = state.pool.as_ref() else {
         return Err(AuthError::NoDatabase.into());
     };
-    // A random look for the account, kept from the first profile on:
+    // The chosen look, or a random one, kept from the first profile on:
     // `COALESCE` writes it only while `look` is still NULL. The 16+ check
     // is part of the same statement, so no row means it is not recorded.
-    let look = serde_json::to_string(&guest::look()).expect("a Look always serializes");
+    let look = chosen.unwrap_or_else(guest::look);
+    let look = serde_json::to_string(&look).expect("a Look always serializes");
     let save = sqlx::query(
         "UPDATE accounts SET
              display_name = $2, lang = $3, track = $4,
