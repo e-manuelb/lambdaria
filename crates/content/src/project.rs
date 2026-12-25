@@ -221,6 +221,21 @@ fn is_relative_guide(guide: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
+/// Characters that end a line or jump along it; a stage's text has none.
+/// After the usual three: vertical tab, form feed, next line, line separator
+/// and paragraph separator, which some programs also show as a new line.
+const LINE_CONTROLS: [char; 8] = [
+    '\n', '\r', '\t', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// Whether `c` draws nothing: a space, or one of four characters that nobody
+/// sees: zero-width space, word joiner, byte order mark and empty braille.
+// Book ch. 8 (strings): `char::is_whitespace` follows Unicode's list, which
+// leaves these four out, so `trim` alone would keep them.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}' | '\u{2800}')
+}
+
 /// What is wrong with one of the stage's texts in `lang`.
 fn text_problems(
     stage: u8,
@@ -232,11 +247,11 @@ fn text_problems(
     // Book ch. 6 (`Option`): `get` gives `None` for a missing language,
     // which reads as an empty text here: both are the same problem.
     let text = texts.get(&lang).map_or("", String::as_str);
-    if text.trim().is_empty() {
+    if text.chars().all(is_blank) {
         return vec![ProjectProblem::StageTextMissing { stage, field, lang }];
     }
     let mut problems = Vec::new();
-    if text.contains(['\n', '\r']) {
+    if text.contains(LINE_CONTROLS) {
         problems.push(ProjectProblem::StageTextLineBreak { stage, field, lang });
     }
     // Book ch. 8 (strings): `chars` counts characters; `len` would count

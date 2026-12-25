@@ -375,7 +375,19 @@ fn a_stage_without_text_tables_is_a_project_problem() {
 
 #[test]
 fn a_blank_stage_text_is_an_error() {
-    for blank in ["", "   ", "\\t", "\\n", "\u{a0}"] {
+    for blank in [
+        "",
+        "   ",
+        "\\t",
+        "\\n",
+        "\u{a0}",
+        // Characters that nobody sees, and that Unicode does not call space.
+        "\u{200b}",
+        "\u{2060}",
+        "\u{feff}",
+        "\u{2800}",
+        " \u{200b}\u{2800} ",
+    ] {
         let root = copy("stage-text-blank");
         common::edit(
             &project_file(&root),
@@ -427,7 +439,11 @@ fn a_stage_text_has_a_limit_in_characters() {
 
 #[test]
 fn a_stage_text_is_one_line() {
-    for line_break in ["\\n", "\\r"] {
+    // TOML escapes. The last six are a tab, a vertical tab, a form feed, and
+    // Unicode's next line, line separator and paragraph separator.
+    for line_break in [
+        "\\n", "\\r", "\\t", "\\u000B", "\\f", "\\u0085", "\\u2028", "\\u2029",
+    ] {
         let root = copy("stage-text-lines");
         common::edit(
             &project_file(&root),

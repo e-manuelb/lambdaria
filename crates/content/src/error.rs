@@ -179,7 +179,7 @@ pub enum ProjectProblem {
         field: &'static str,
         lang: Lang,
     },
-    /// A stage's `field` in `lang` has a line break.
+    /// A stage's `field` in `lang` has a line break or a tab.
     StageTextLineBreak {
         stage: u8,
         field: &'static str,
@@ -227,7 +227,7 @@ impl fmt::Display for ProjectProblem {
             ),
             ProjectProblem::StageTextLineBreak { stage, field, lang } => write!(
                 f,
-                "stage {stage}: the {field} in `{lang}` has a line break: it is one line"
+                "stage {stage}: the {field} in `{lang}` has a line break or a tab: it is one line"
             ),
             ProjectProblem::StageTextTooLong {
                 stage,
