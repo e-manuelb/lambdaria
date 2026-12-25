@@ -20,6 +20,7 @@ pub mod db;
 mod duel;
 mod export_places;
 mod filter;
+pub mod friends;
 mod guest;
 mod http_client;
 mod limit;
