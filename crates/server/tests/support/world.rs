@@ -110,7 +110,8 @@ pub async fn locked_catalog(pool: &PgPool) -> Arc<Catalog> {
 }
 
 /// [`java_catalog`] plus the Go and Rust tracks, each with one island,
-/// `go/basics` and `rust/basics`, made up here (M5 Task 8).
+/// `go/go-basics` and `rust/rust-basics`, made up here (M5 Task 8). Island
+/// ids are unique across tracks.
 pub async fn three_track_catalog(pool: &PgPool) -> Arc<Catalog> {
     import_java(pool, false, &["go", "rust"]).await
 }
@@ -136,7 +137,8 @@ async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Ca
         .unwrap();
     }
     for track in tracks {
-        let island = content.join(track).join("basics");
+        let name = format!("{track}-basics");
+        let island = content.join(track).join(&name);
         std::fs::create_dir_all(&island).unwrap();
         let text = "name = \"Made up\"\nintro = \"Synthetic, for the tests.\"\n";
         for lang in ["en.toml", "pt.toml"] {
@@ -145,7 +147,7 @@ async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Ca
         }
         let id = format!("id = \"{track}\"\n");
         std::fs::write(content.join(track).join("track.toml"), id).unwrap();
-        let toml = "id = \"basics\"\norder = 1\nbosses = []\n";
+        let toml = format!("id = \"{name}\"\norder = 1\nbosses = []\n");
         std::fs::write(island.join("island.toml"), toml).unwrap();
     }
     import::run(pool, &content, Some(&quiz), None)

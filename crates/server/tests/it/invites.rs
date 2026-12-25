@@ -280,7 +280,7 @@ async fn java_and_two_other_tracks(pool: PgPool) {
     still_at(&mut ana).await;
     assert_eq!(stored_track(&pool, ana_id).await, "rust", "nothing changed");
 
-    for (key, track) in [("go/basics", "go"), ("rust/basics", "rust")] {
+    for (key, track) in [("go/go-basics", "go"), ("rust/rust-basics", "rust")] {
         sail_from_dock(&mut bia, Place::Plaza).await;
         // Back on the plaza she is on its dock already.
         let room = sail(&mut bia, Place::Island(island(key))).await;
