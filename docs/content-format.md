@@ -1245,7 +1245,7 @@ lambdaria-quiz/
 
 | Table | Keys |
 |---|---|
-| `[questions.<id>]` | `q`, `options` (`choice`, `complete`), `code` (`bug`, `complete`), `why` |
+| `[questions.<id>]` | `q`, `options` (`choice`, `complete`), `code` (`bug`, `complete`; optional for `choice`, shown between the question and its options), `why` |
 | `[traps.<slot>]` | `code`, `hint`, `why`, optional `[[traps.<slot>.panels]]` |
 | `[incidents.<slot>]` | `log`, optional `notes` (line → text), `q`, `options`, optional `hint` (a few Atlas incidents have none), `why`, optional `[[incidents.<slot>.panels]]` |
 
