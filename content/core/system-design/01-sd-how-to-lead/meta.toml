@@ -37,6 +37,11 @@ track = "kotlin"
 name = "noves.kt"
 command = "kotlinc noves.kt -include-runtime -d noves.jar && java -jar noves.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "noves.go"
+command = "go run noves.go"
+
 [[chapters.files]]
 name = "incidente-entrevista.txt"
 role = "incident"
@@ -67,6 +72,11 @@ track = "kotlin"
 name = "estimativa.kt"
 command = "kotlinc estimativa.kt -include-runtime -d estimativa.jar && java -jar estimativa.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "estimativa.go"
+command = "go run estimativa.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -96,6 +106,11 @@ command = "python3 gargalo.py"
 track = "kotlin"
 name = "gargalo.kt"
 command = "kotlinc gargalo.kt -include-runtime -d gargalo.jar && java -jar gargalo.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "gargalo.go"
+command = "go run gargalo.go"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -147,3 +162,8 @@ command = "python3 quorum.py"
 track = "kotlin"
 name = "quorum.kt"
 command = "kotlinc quorum.kt -include-runtime -d quorum.jar && java -jar quorum.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "quorum.go"
+command = "go run quorum.go"
