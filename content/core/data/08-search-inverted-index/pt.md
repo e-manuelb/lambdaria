@@ -130,6 +130,72 @@ coado: LIKE lê 7 docs; o índice, 2 postings
 34 = "Avança quem está atrás: cada lista é lida uma vez, O(n + m)."
 ```
 
+```kotlin name=indice_invertido.kt
+val STOP = setOf("de", "da",
+    "do", "e", "em", "para", "com", "o", "a")
+// termo -> ids dos documentos, em ordem
+val indice = sortedMapOf<String, MutableList<Int>>()
+
+// analyzer mínimo: só minúsculas (cap. 2)
+fun analisar(txt: String): List<String> =
+    txt.lowercase()
+        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.isNotEmpty() && it !in STOP }
+
+fun indexar(id: Int, texto: String) {
+    for (t in analisar(texto).toSet())
+        indice.getOrPut(t) { mutableListOf() }.add(id)
+}
+
+fun intersecao(a: List<Int>, b: List<Int>): List<Int> {
+    val saida = mutableListOf<Int>()
+    var i = 0
+    var j = 0
+    while (i < a.size && j < b.size) {
+        when {
+            a[i] < b[j] -> i++
+            a[i] > b[j] -> j++
+            else -> { saida += a[i]; i++; j++ }
+        }
+    }
+    return saida
+}
+
+fun main() {
+    val docs = listOf(
+        "Café torrado em grãos 1kg",
+        "Cafeteira elétrica para café coado",
+        "Café solúvel tradicional",
+        "Filtro de papel para café coado",
+        "Chá verde orgânico",
+        "Caneca térmica para café e chá",
+        "Café café café: kit degustação" +
+            " com três cafés especiais",
+    )
+    docs.forEachIndexed { i, d -> indexar(i + 1, d) }
+    val cafe = indice.getValue("café")
+    val coado = indice.getValue("coado")
+    println("café → $cafe")
+    println("coado → $coado")
+    val ambos = intersecao(cafe, coado)
+    println("café AND coado → $ambos")
+    println("coado: LIKE lê ${docs.size} docs; " +
+        "o índice, ${coado.size} postings")
+}
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE lê 7 docs; o índice, 2 postings
+```
+
+```notes
+14 = "Os ids chegam em ordem crescente: acrescentar no fim mantém a lista ordenada."
+23 = "Avança quem está atrás: cada lista é lida uma vez, O(n + m)."
+```
+
 ```python name=indice_invertido.py
 import re
 from collections import defaultdict
@@ -440,6 +506,44 @@ cafeteira → [cafeteira] não casa
 24 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
 ```
 
+```kotlin name=analisador.kt
+import java.text.Normalizer
+
+val STOP = setOf("de", "para")
+
+fun analisar(txt: String): List<String> =
+    Normalizer.normalize(txt, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}"), "")
+        .lowercase()
+        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.isNotEmpty() && it !in STOP }
+
+fun main() {
+    val q = analisar("Café").first()
+    println("Café → $q")
+    for (txt in listOf(
+            "Filtro de Papel para CAFÉ",
+            "cafés", "cafeteira")) {
+        val t = analisar(txt)
+        val casa = if (q in t) "casa" else "não casa"
+        println("$txt → $t $casa")
+    }
+}
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro, papel, cafe] casa
+cafés → [cafes] não casa
+cafeteira → [cafeteira] não casa
+```
+
+```notes
+6 = "NFD (Normalization Form Decomposed, Forma de Normalização Decomposta) separa \"é\" em \"e\" + acento."
+7 = "Remove só as marcas: o acento que ficou solto."
+19 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
+```
+
 ```python name=analisador.py
 import re
 import unicodedata
@@ -678,6 +782,55 @@ doc 3 tf=3 dl=6 bm25=0.287
 ```notes
 35 = "Termo em quase todo documento tem idf perto de zero: não separa ninguém."
 40 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
+```
+
+```kotlin name=busca.kt
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.ln
+
+val STOP = setOf("de", "com")
+
+// o MESMO analyzer indexa e consulta
+fun analisar(txt: String): List<String> =
+    Normalizer.normalize(txt, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}"), "")
+        .lowercase()
+        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.isNotEmpty() && it !in STOP }
+
+fun main() {
+    val docs = listOf("Café coado", "Chá verde",
+        "Café café café: kit com três cafés")
+    val q = analisar("CAFÉ").first()
+    println("\"CAFÉ\" vira $q")
+    val ts = docs.map(::analisar)
+    val total = docs.size.toDouble()
+    val n = ts.count { q in it }
+    val media = ts.map { it.size }.average()
+    val k1 = 1.2
+    val b = 0.75
+    val idf = ln(1 + (total - n + 0.5) / (n + 0.5))
+    ts.forEachIndexed { i, t ->
+        val f = t.count { it == q }
+        val s = idf * f /
+            (f + k1 * (1 - b + b * t.size / media))
+        println("doc ${i + 1} tf=$f dl=${t.size} " +
+            "bm25=%.3f".format(Locale.ROOT, s))
+    }
+}
+```
+
+```output
+"CAFÉ" vira cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+26 = "Termo em quase todo documento tem idf perto de zero: não separa ninguém."
+30 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
 ```
 
 ```python name=busca.py
@@ -943,6 +1096,36 @@ réplicas: não entram na conta
 ```notes
 4 = "O Elasticsearch usa murmur3 sobre o _routing (por padrão, o _id)."
 15 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
+```
+
+```kotlin name=roteamento.kt
+// shard = hash(_id) % primários
+fun shard(id: String, primarios: Int) =
+    id.hashCode().mod(primarios)
+
+fun main() {
+    val ids = (1..1000).map { "pedido-$it" }
+    val para5 = ids.count { shard(it, 5) != shard(it, 3) }
+    val fora6 = ids.count {
+        val s3 = shard(it, 3)
+        shard(it, 6) !in setOf(s3, s3 + 3)
+    }
+    println("3 → 5 primários: $para5" +
+        " de ${ids.size} mudam de shard")
+    println("3 → 6 primários: $fora6 fora de s ou s + 3")
+    println("réplicas: não entram na conta")
+}
+```
+
+```output
+3 → 5 primários: 818 de 1000 mudam de shard
+3 → 6 primários: 0 fora de s ou s + 3
+réplicas: não entram na conta
+```
+
+```notes
+3 = "O Elasticsearch usa murmur3 sobre o _routing (por padrão, o _id)."
+10 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
 ```
 
 ```python name=roteamento.py

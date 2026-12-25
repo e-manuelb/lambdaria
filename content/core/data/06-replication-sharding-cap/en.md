@@ -105,6 +105,53 @@ after lag -> replica: 10 New Street
 34 = "Up to here, whoever reads the replica sees 5 Old Street."
 ```
 
+```kotlin name=read_your_writes.kt
+var primary = "5 Old Street"
+var replica = "5 Old Street"
+var primaryPos = 0L
+var replicaPos = 0L
+val wal = ArrayDeque<String>()
+
+// COMMIT confirms without waiting for the replica
+fun write(address: String): Long {
+    primary = address
+    wal.addLast(address)
+    return ++primaryPos
+}
+
+fun replicate() {
+    replica = wal.removeFirst()
+    replicaPos++
+}
+
+// read-your-writes: the replica only answers
+// if it has applied the position of my write
+fun read(myPos: Long): String =
+    if (replicaPos >= myPos) "replica: $replica"
+    else "primary: $primary"
+
+fun main() {
+    val pos = write("10 New Street")
+    println("COMMIT ok, position $pos")
+    println("replica only: $replica")
+    println("with RYW -> ${read(pos)}")
+    replicate()
+    println("after lag -> ${read(pos)}")
+}
+```
+
+```output
+COMMIT ok, position 1
+replica only: 5 Old Street
+with RYW -> primary: 10 New Street
+after lag -> replica: 10 New Street
+```
+
+```notes
+22 = "In PostgreSQL, this means comparing LSNs (Log Sequence Number): the position in the WAL."
+28 = "Up to here, whoever reads the replica sees 5 Old Street."
+```
+
 ```python name=read_your_writes.py
 from collections import deque
 
@@ -632,6 +679,102 @@ items = [
 
 {{quiz:c2-incident-3}}
 
+# Replica with Exposed: the database goes in transaction {track=kotlin}
+
+- One Database per server: Database.connect once for the primary and once for the replica.
+- The db argument of transaction says where the block runs; readOnly = true only marks the mode.
+- PostgreSQL refuses a write in a read-only transaction.
+- A long query on the replica can be canceled by WAL replay: heavy reports go to their own replica.
+
+## ideia.md
+
+```md
+# Two Databases, one choice
+- **Exposed** does not pick the server for me: I keep one `Database` for the **primary** and one for the **replica**.
+- `transaction(db, ...)` says which of them the block runs on.
+- A query built with `selectAll()` only goes to the database when it is iterated.
+- `readOnly = true` asks **JDBC** (Java Database Connectivity) for a read-only transaction; it does not choose a server.
+- Two functions, `read` and `write`, keep the choice in one place.
+- Whoever did not ask to read goes to the primary: erring that way only costs load.
+- A read that needs what was just written does not go to the replica.
+```
+
+## routing.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+// one PostgreSQL plays both roles: the
+// application_name says which one answered
+fun database(name: String): Database {
+    val url = System.getenv("JDBC_DATABASE_URL")
+    val sep = if ('?' in url) "&" else "?"
+    val target = "$url${sep}ApplicationName=$name"
+    return Database.connect(target)
+}
+
+class Router(
+    val primary: Database, val replica: Database,
+) {
+    fun <T> read(block: JdbcTransaction.() -> T): T =
+        transaction(replica, readOnly = true) { block() }
+
+    fun <T> write(block: JdbcTransaction.() -> T): T =
+        transaction(primary) { block() }
+}
+
+fun JdbcTransaction.whoAnswers() = exec(
+    "SELECT current_setting('application_name')"
+) { rs -> rs.next(); rs.getString(1) }
+
+fun main() {
+    val r = Router(database("primary"), database("replica"))
+    println("read:  " + r.read { whoAnswers() })
+    println("write: " + r.write { whoAnswers() })
+
+    r.write { exec("CREATE TABLE visit (n int)") }
+    try {
+        r.read {
+            exec("INSERT INTO visit VALUES (1)")
+        }
+    } catch (e: Exception) {
+        val msg = e.message!!.substringAfter("ERROR: ")
+        println("refused: " + msg.lines().first())
+    }
+}
+```
+
+```output
+read:  replica
+write: primary
+refused: cannot execute INSERT in a read-only transaction
+```
+
+```notes
+10 = "Only so the example knows who answered: each connection introduces itself by name."
+18 = "pgjdbc opens the transaction as READ ONLY, and the database refuses the write."
+```
+
+```panel
+kind = "list"
+title = "On the pools"
+items = [
+  "`default_transaction_read_only=on` on the replica: the database refuses a write by mistake.",
+  "A bigger pool for the replica than for the primary: it takes the reads.",
+  "If the WAL brings VACUUM cleanup of rows a long query is reading, the replica waits `max_standby_streaming_delay` (30 s by default) and cancels it.",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-5}}
+
+## incidente-extrato.log
+
+{{quiz:c2-incident-5}}
+
 # Who confirms the COMMIT
 
 - Asynchronous: fast COMMIT, but a failover can promote a replica missing writes the client already saw confirmed.
@@ -839,6 +982,106 @@ sold: [Ana, Bruno] for 1 unit
 32 = "Majority: 2 of 3. Alone, n3 would never have it."
 65 = "Last-write-wins picks a number; it doesn't know the stock rule."
 90 = "The replicas agree, and the damage is done: 2 confirmed sales."
+```
+
+```kotlin name=partitioned_network.kt
+class Node(val name: String, val side: Char) {
+    var stock = 1
+    var version = 0L
+    var orders = mutableListOf<String>()
+}
+
+class PartitionedNetwork {
+    val n1 = Node("n1", 'A')
+    val nodes = listOf(n1, Node("n2", 'A'), Node("n3", 'B'))
+    var partitioned = true
+    var clock = 0L
+
+    fun reachable(side: Char) =
+        nodes.filter { !partitioned || it.side == side }
+
+    // CP: every write goes through the leader (n1)
+    fun buyCP(cust: String, side: Char): String {
+        if (partitioned && n1.side != side)
+            return "$cust: ERROR, no leader"
+        val votes = reachable(n1.side)
+        if (votes.size < 2)
+            return "$cust: ERROR, no majority"
+        if (n1.stock == 0)
+            return "$cust: refused, out of stock"
+        clock++
+        for (n in votes) {
+            n.stock--
+            n.version = clock
+            n.orders += cust
+        }
+        return "$cust: OK, ${votes.size} of 3 replicas"
+    }
+
+    // AP: the local replica accepts on its own
+    fun buyAP(cust: String, side: Char): String {
+        val local = reachable(side).first()
+        if (local.stock == 0)
+            return "$cust: refused, out of stock"
+        val updated = local.stock - 1
+        clock++
+        for (n in reachable(side)) {
+            n.stock = updated
+            n.version = clock
+            n.orders += cust
+        }
+        return "$cust: OK, only ${local.name}"
+    }
+
+    // reconnect: last-write-wins on the value,
+    // union on the orders
+    fun reconnectAP() {
+        partitioned = false
+        val newest = nodes.maxBy { it.version }
+        val all = nodes.flatMap { it.orders }.distinct()
+        for (n in nodes) {
+            n.stock = newest.stock
+            n.version = newest.version
+            n.orders = all.toMutableList()
+        }
+    }
+}
+
+fun main() {
+    println("== CP, network partitioned")
+    val cp = PartitionedNetwork()
+    println(cp.buyCP("Ana", 'A'))
+    println(cp.buyCP("Bruno", 'B'))
+
+    println("== AP, network partitioned")
+    val ap = PartitionedNetwork()
+    println(ap.buyAP("Ana", 'A'))
+    println(ap.buyAP("Bruno", 'B'))
+    ap.reconnectAP()
+    for (n in ap.nodes)
+        println("${n.name}: " +
+            "stock=${n.stock} v${n.version}")
+    println("sold: ${ap.n1.orders} for 1 unit")
+}
+```
+
+```output
+== CP, network partitioned
+Ana: OK, 2 of 3 replicas
+Bruno: ERROR, no leader
+== AP, network partitioned
+Ana: OK, only n1
+Bruno: OK, only n3
+n1: stock=0 v2
+n2: stock=0 v2
+n3: stock=0 v2
+sold: [Ana, Bruno] for 1 unit
+```
+
+```notes
+21 = "Majority: 2 of 3. Alone, n3 would never have it."
+53 = "Last-write-wins picks a number; it doesn't know the stock rule."
+77 = "The replicas agree, and the damage is done: 2 confirmed sales."
 ```
 
 ```python name=partitioned_network.py
@@ -1320,6 +1563,80 @@ hash % N (3 -> 4): 74768 changed (74.8%)
 16 = "Clockwise: the 1st point ≥ h, the same as `ceilingEntry(h)` (ceiling). `floorEntry` would give the previous one."
 25 = "MD5 here only spreads, it isn't security."
 60 = "Only those with h % 3 == h % 4 stay: ~1 in 4."
+```
+
+```kotlin name=hash_ring.kt
+import java.security.MessageDigest
+import java.util.Locale
+
+class HashRing(private val virtualNodes: Int) {
+    private val ring = sortedMapOf<Long, String>()
+
+    fun add(node: String) {
+        repeat(virtualNodes) {
+            ring[hash("$node#$it")] = node
+        }
+    }
+
+    // no point ahead: wrap to the start of the ring
+    fun nodeFor(key: String): String =
+        ring.tailMap(hash(key)).values.firstOrNull()
+            ?: ring.values.first()
+}
+
+fun hash(s: String): Long =
+    MessageDigest.getInstance("MD5")
+        .digest(s.toByteArray())
+        .take(8)
+        .fold(0L) { h, b ->
+            (h shl 8) or (b.toLong() and 0xff)
+        }
+
+// realistic keys: base62 of a counter
+const val A = "0123456789abcdefghij" +
+    "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+fun code(n: Int): String =
+    generateSequence(n + 1_000_000) { it / 62 }
+        .takeWhile { it > 0 }
+        .map { A[it % 62] }
+        .joinToString("").reversed()
+
+fun pct(n: Int, total: Int) =
+    "%.1f".format(Locale.ROOT, 100.0 * n / total)
+
+fun main() {
+    val keys = List(100_000, ::code)
+    val r = HashRing(virtualNodes = 200)
+    listOf("shard-a", "shard-b", "shard-c")
+        .forEach(r::add)
+    val before = keys.map(r::nodeFor)
+
+    r.add("shard-d")
+    val moved = keys.indices
+        .count { r.nodeFor(keys[it]) != before[it] }
+    println("ring (3 -> 4): $moved changed " +
+        "(${pct(moved, keys.size)}%)")
+
+    val mod = keys.count {
+        val h = hash(it) and Long.MAX_VALUE
+        h % 3 != h % 4
+    }
+    println("hash % N (3 -> 4): $mod changed " +
+        "(${pct(mod, keys.size)}%)")
+}
+```
+
+```output
+ring (3 -> 4): 21982 changed (22.0%)
+hash % N (3 -> 4): 74768 changed (74.8%)
+```
+
+```notes
+8 = "Each node takes several points: the load balances out."
+15 = "Clockwise: the 1st point ≥ h. `tailMap` is the part of the map from there on."
+20 = "MD5 here only spreads, it isn't security."
+55 = "Only those with h % 3 == h % 4 stay: ~1 in 4."
 ```
 
 ```python name=hash_ring.py

@@ -26,6 +26,11 @@ lang = "java"
 command = "java Migrations.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "migracoes.kt"
+command = "kotlinc migracoes.kt -include-runtime -d migracoes.jar && java -jar migracoes.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "migracoes.py"
 command = "python3 migracoes.py"
@@ -59,6 +64,11 @@ name = "FilaDeLocks.java"
 role = "example"
 lang = "java"
 command = "java FilaDeLocks.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fila_de_locks.kt"
+command = "kotlinc fila_de_locks.kt -include-runtime -d fila_de_locks.jar && java -jar fila_de_locks.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -120,6 +130,11 @@ name = "ExpandContract.java"
 role = "example"
 lang = "java"
 command = "java ExpandContract.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "expand_contract.kt"
+command = "kotlinc expand_contract.kt -include-runtime -d expand_contract.jar && java -jar expand_contract.jar"
 
 [[chapters.files.variants]]
 track = "python"

@@ -152,6 +152,52 @@ the screen shows 5 and reads 3906 KB
 24 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
 ```
 
+```kotlin name=reviews.kt
+const val KB = 1024L
+const val MB = KB * KB
+
+fun main() {
+    val perReview = 200L // bytes (assumption)
+    var doc = 500L       // product without reviews
+    var embedded = 0L
+    var separate = 0L
+    for (n in 1..20_000) {
+        doc += perReview
+        embedded += doc        // rewrites everything
+        separate += perReview  // 1 new doc
+        if (n == 1_000 || n == 20_000) {
+            println("$n reviews:")
+            println("  document: ${doc / KB} KB")
+            println("  embedded wrote ${embedded / MB} MB")
+            println("  separate wrote ${separate / KB} KB")
+        }
+    }
+    val ceiling = 16 * MB // 16 MiB per document
+    val max = (ceiling - 500) / perReview
+    println("ceiling: $max reviews")
+    println("the screen shows 5 and reads ${doc / KB} KB")
+}
+```
+
+```output
+1000 reviews:
+  document: 195 KB
+  embedded wrote 95 MB
+  separate wrote 195 KB
+20000 reviews:
+  document: 3906 KB
+  embedded wrote 38158 MB
+  separate wrote 3906 KB
+ceiling: 83883 reviews
+the screen shows 5 and reads 3906 KB
+```
+
+```notes
+11 = "Each `$push` rewrites the whole document: the cost of a new review grows with the size of the product."
+20 = "16 MiB is the limit of BSON (Binary JSON), the document format. The slowdown comes much earlier."
+23 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
+```
+
 ```python name=reviews.py
 KB = 1024
 MB = KB * KB
@@ -400,6 +446,57 @@ push+inc in the db: 5 items, R$ 207.30
 ```notes
 21 = "It is the trap's `findById` + `save`: the 2nd save writes the copy read before the 1st. Expected: 5 items."
 32 = "MongoDB guarantees this per document, no lock needed."
+```
+
+```kotlin name=lost_item.kt
+data class Order(
+    val items: List<String>, val total: Long,
+) {
+    fun with(item: String, v: Long) =
+        Order(items + item, total + v)
+}
+
+fun fresh() = Order(
+    listOf("COF-500 x2", "FLT-103", "MUG-01"), 11730)
+
+var db = fresh() // document 981
+
+// updateOne with $push and $inc: the server
+// applies the change to the current version
+@Synchronized
+fun pushInc(item: String, v: Long) {
+    db = db.with(item, v)
+}
+
+fun show(s: String, o: Order) {
+    println("$s: ${o.items.size} items, " +
+        "R$ ${o.total / 100}.${o.total % 100}")
+}
+
+fun main() {
+    val mug = 4500L // cents
+    // two clicks on "Add mug"
+    val r1 = db // findById of the 1st click
+    val r2 = db // findById of the 2nd click
+    db = r1.with("MUG-01", mug) // save
+    db = r2.with("MUG-01", mug) // save
+    show("whole save", db)
+
+    db = fresh()
+    pushInc("MUG-01", mug)
+    pushInc("MUG-01", mug)
+    show("push+inc in the db", db)
+}
+```
+
+```output
+whole save: 4 items, R$ 162.30
+push+inc in the db: 5 items, R$ 207.30
+```
+
+```notes
+15 = "MongoDB guarantees this per document, no lock needed."
+31 = "It is the trap's `findById` + `save`: the 2nd save writes the copy read before the 1st. Expected: 5 items."
 ```
 
 ```python name=lost_item.py
@@ -657,6 +754,57 @@ public class WriteConcernReplicaSet {
 20 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
 25 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
 33 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
+```
+
+```kotlin name=write_concern_replica_set.kt
+data class Node(val name: String) {
+    val oplog = mutableListOf("980")
+    override fun toString() = "$name$oplog"
+}
+
+fun scenario(majority: Boolean) {
+    println(if (majority) "== w: majority" else "== w: 1")
+    val (a, b, c) = listOf(Node("A"), Node("B"), Node("C"))
+    a.oplog += "990" // writes on the primary
+    if (majority) b.oplog += "990"
+    println("1. OK to the client: ${listOf(a, b, c)}")
+    // 2. A goes down before replicating more
+    // 3. election between B and C
+    val elected = if (b.oplog.size >= c.oplog.size) b else c
+    println("3. elected: $elected")
+    // 4. order 991 enters the new primary
+    elected.oplog += "991"
+    // 5. A returns and compares with the primary
+    val undone = a.oplog - elected.oplog.toSet()
+    println("5. rollback on A: " +
+        undone.ifEmpty { "nothing" })
+    val exists = "990" in elected.oplog
+    println("6. does order 990 exist? $exists")
+}
+
+fun main() {
+    scenario(majority = false)
+    scenario(majority = true)
+}
+```
+
+```output
+== w: 1
+1. OK to the client: [A[980, 990], B[980], C[980]]
+3. elected: B[980]
+5. rollback on A: [990]
+6. does order 990 exist? false
+== w: majority
+1. OK to the client: [A[980, 990], B[980, 990], C[980]]
+3. elected: B[980, 990]
+5. rollback on A: nothing
+6. does order 990 exist? true
+```
+
+```notes
+10 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
+14 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
+19 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
 ```
 
 ```python name=write_concern_replica_set.py
@@ -953,6 +1101,46 @@ public class JobQueue {
 ```notes
 18 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
 24 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
+```
+
+```kotlin name=job_queue.kt
+const val DEAD = "tombstone"
+
+// n jobs inserted, processed and deleted;
+// 1 new job waits at the head of the queue
+fun read(n: Int) {
+    val partition = sortedMapOf<Int, String>()
+    for (id in 0..<n) {
+        partition[id] = "job" // INSERT
+        partition[id] = DEAD // DELETE
+    }
+    partition[n] = "job"
+    var dead = 0
+    for (v in partition.values) {
+        if (v != DEAD) break
+        if (++dead > 100_000) {
+            println("$n: ERROR query aborted")
+            return
+        }
+    }
+    val level = if (dead > 1_000) "WARN" else "ok"
+    println("$n: $level 1 live, $dead tombstones")
+}
+
+fun main() {
+    listOf(500, 50_000, 150_000).forEach(::read)
+}
+```
+
+```output
+500: ok 1 live, 500 tombstones
+50000: WARN 1 live, 50000 tombstones
+150000: ERROR query aborted
+```
+
+```notes
+9 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
+15 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
 ```
 
 ```python name=job_queue.py
