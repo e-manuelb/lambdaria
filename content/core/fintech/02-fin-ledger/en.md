@@ -295,6 +295,55 @@ fees: -100
 56 = "Negative is credit: the company owes Ana, and the books close at zero."
 ```
 
+```typescript name=ledger.ts
+// debit +, credit -, in cents
+type Leg = Readonly<{ account: string; v: bigint }>;
+const journal: (readonly Leg[])[] = [];
+
+function post(...legs: Leg[]) {
+  const sum = legs.reduce((s, l) => s + l.v, 0n);
+  if (sum !== 0n)
+    throw new Error("unbalanced, sum " + sum);
+  journal.push(Object.freeze(legs)); // append only
+}
+
+function balance(account: string) {
+  return journal.flat()
+    .filter((l) => l.account === account)
+    .reduce((s, l) => s + l.v, 0n);
+}
+
+const p = (account: string, v: bigint) => ({ account, v });
+
+// Ana deposits; pix-7: 30.00 and a 1.00 fee
+post(p("bank", 10_000n), p("ana", -10_000n));
+post(p("ana", 3_100n), p("bruno", -3_000n),
+  p("fees", -100n));
+try {
+  post(p("bank", 500n), p("fees", -400n));
+} catch (e) {
+  if (e instanceof Error)
+    console.log("rejected: " + e.message);
+}
+console.log("journal: " + journal.length);
+for (const a of ["bank", "ana", "bruno", "fees"])
+  console.log(a + ": " + balance(a));
+```
+
+```output
+rejected: unbalanced, sum 100
+journal: 2
+bank: 10000
+ana: -6900
+bruno: -3000
+fees: -100
+```
+
+```notes
+23 = "Three legs, sum zero: 3,100 - 3,000 - 100."
+32 = "Negative is credit: the company owes Ana, and the books close at zero."
+```
+
 # Nothing gets erased
 
 - The journal only grows: a mistake is fixed with a reversal, a new entry with inverted legs.
@@ -632,6 +681,73 @@ check: projection diverged at bruno
 ```notes
 22 = "The same id with other content is a bug in the caller, not a retry."
 39 = "The seed of the nightly invariants job: recompute from the journal and compare."
+```
+
+```typescript name=immutable_ledger.ts
+type Leg = Readonly<{ account: string; v: bigint }>;
+const journal = new Map<string, readonly Leg[]>();
+const balances = new Map<string, bigint>();
+
+const add = (m: Map<string, bigint>, l: Leg) =>
+  m.set(l.account, (m.get(l.account) ?? 0n) + l.v);
+
+function post(id: string, ...legs: Leg[]) {
+  const old = journal.get(id);
+  if (old) {
+    const same = old.length === legs.length
+      && old.every((a, i) =>
+        a.account === legs[i]!.account
+        && a.v === legs[i]!.v);
+    if (same) return;
+    throw new Error("id " + id + " with other content");
+  }
+  journal.set(id, Object.freeze(legs));
+  for (const l of legs) add(balances, l);
+}
+
+function reverse(id: string) {
+  const inverse = journal.get(id)!
+    .map((l) => ({ account: l.account, v: -l.v }));
+  post(id + "-reversal", ...inverse);
+}
+
+function check() {
+  const calc = new Map<string, bigint>();
+  for (const entry of journal.values())
+    for (const l of entry) add(calc, l);
+  for (const [account, v] of calc)
+    if (balances.get(account) !== v)
+      return "projection diverged at " + account;
+  return "ok";
+}
+
+const p = (account: string, v: bigint) => ({ account, v });
+const pix = [p("ana", 3_100n), p("bruno", -3_000n),
+  p("fees", -100n)];
+post("pix-7", ...pix);
+post("pix-7", ...pix);
+console.log("journal: " + journal.size);
+
+post("fee-bug", p("bruno", 200n),
+  p("fees", -200n));
+reverse("fee-bug");
+console.log("journal: " + journal.size);
+console.log("check: " + check());
+
+balances.set("bruno", -3_200n); // support adjusts
+console.log("check: " + check());
+```
+
+```output
+journal: 1
+journal: 3
+check: ok
+check: projection diverged at bruno
+```
+
+```notes
+16 = "The same id with other content is a bug in the caller, not a retry."
+28 = "The seed of the nightly invariants job: recompute from the journal and compare."
 ```
 
 ## incidente-ajuste.log
@@ -1065,6 +1181,94 @@ pix-7 again: already existed, 1 entry
 66 = "The primary key rejects the repeated id (PostgreSQL error 23505). That holds across pods."
 ```
 
+```typescript name=ledger_pg.ts
+import pg from "pg";
+
+type P = { account: string; v: bigint };
+class NoFunds extends Error {}
+
+const MOVE =
+  "UPDATE balances SET cents = cents + $1 "
+  + "WHERE account = $2 "
+  + "AND (kind <> 'LIABILITY' OR cents + $1 <= 0)";
+
+// a single client: the transaction lives on it
+const db = new pg.Client({
+  connectionString: process.env["DATABASE_URL"] });
+await db.connect();
+
+async function count(table: string, col: string,
+    id: string) {
+  const r = await db.query(
+    `SELECT count(*) AS n FROM ${table}`
+    + ` WHERE ${col} = $1`, [id]);
+  return r.rows[0].n;
+}
+
+async function post(id: string, ...legs: P[]) {
+  await db.query("BEGIN");
+  try {
+    await db.query(
+      "INSERT INTO entries VALUES ($1)", [id]);
+    for (const l of legs) {
+      await db.query(
+        "INSERT INTO legs VALUES ($1, $2, $3)",
+        [id, l.account, l.v]);
+      const r = await db.query(MOVE, [l.v, l.account]);
+      if (r.rowCount === 0) throw new NoFunds();
+    }
+    await db.query("COMMIT");
+    return id + ": posted";
+  } catch (e) {
+    await db.query("ROLLBACK");
+    if (e instanceof NoFunds) {
+      const n = await count("legs", "entry", id);
+      return `${id}: rejected, ${n} legs stored`;
+    }
+    if (e instanceof pg.DatabaseError
+        && e.code === "23505") {
+      const n = await count("entries", "id", id);
+      return `${id} again: already existed, ${n} entry`;
+    }
+    throw e;
+  }
+}
+
+for (const sql of [
+  "CREATE TEMP TABLE entries(id TEXT PRIMARY KEY)",
+  "CREATE TEMP TABLE legs(entry TEXT, "
+    + "account TEXT, cents BIGINT)",
+  "CREATE TEMP TABLE balances(account TEXT PRIMARY KEY, "
+    + "kind TEXT, cents BIGINT)",
+  "INSERT INTO balances VALUES "
+    + "('bank', 'ASSET', 10000), "
+    + "('ana', 'LIABILITY', -10000), "
+    + "('bruno', 'LIABILITY', 0), "
+    + "('fees', 'REVENUE', 0)",
+]) await db.query(sql);
+
+const p = (account: string, v: bigint) => ({ account, v });
+const pix = [p("ana", 3_100n), p("bruno", -3_000n),
+  p("fees", -100n)];
+console.log(await post("pix-7", ...pix));
+console.log(await post("withdrawal-9",
+  p("ana", 8_000n), p("bank", -8_000n)));
+console.log(await post("pix-7", ...pix));
+await db.end();
+```
+
+```output
+pix-7: posted
+withdrawal-9: rejected, 0 legs stored
+pix-7 again: already existed, 1 entry
+```
+
+```notes
+9 = "Liability: debiting the wallet moves the raw balance up toward zero. Going past zero is a negative customer balance."
+34 = "Zero rows updated: the exception rolls back the whole transaction, and no leg stays stored."
+45 = "The primary key rejects the repeated id with code 23505. That holds across pods."
+```
+
 # Reconciliation: the ledger against the bank
 
 - Reconciling is matching the ledger with the bank statement and the acquirer report, by reference and amount, every day.
@@ -1305,6 +1509,55 @@ different amount: [fee-1 (ledger -50, bank -55)]
 28 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
 32 = "Go visits a map in random order: sorting the keys keeps the report the same on every run."
 47 = "The bank moved money and the ledger doesn't know."
+```
+
+```typescript name=reconciliation.ts
+const ledger = new Map([
+  ["dep-1", 10_000n],
+  ["fee-1", -50n],
+  ["dep-2", 5_000n],
+]);
+const statement: [string, bigint][] = [
+  ["dep-1", 10_000n],
+  ["fee-1", -55n],
+  ["chargeback-9", -2_500n],
+];
+
+const bank = new Map<string, bigint>();
+for (const [ref, v] of statement)
+  bank.set(ref, (bank.get(ref) ?? 0n) + v);
+
+const ok: string[] = [];
+const ledgerOnly: string[] = [];
+const bankOnly: string[] = [];
+const diff: string[] = [];
+for (const [ref, v] of ledger) {
+  const b = bank.get(ref);
+  if (b === undefined) ledgerOnly.push(ref);
+  else if (b !== v)
+    diff.push(`${ref} (ledger ${v}, bank ${b})`);
+  else ok.push(ref);
+}
+for (const ref of bank.keys())
+  if (!ledger.has(ref)) bankOnly.push(ref);
+
+const list = (a: string[]) => "[" + a.join(", ") + "]";
+console.log("matched:          " + list(ok));
+console.log("only in ledger:   " + list(ledgerOnly));
+console.log("only in bank:     " + list(bankOnly));
+console.log("different amount: " + list(diff));
+```
+
+```output
+matched:          [dep-1]
+only in ledger:   [dep-2]
+only in bank:     [chargeback-9]
+different amount: [fee-1 (ledger -50, bank -55)]
+```
+
+```notes
+14 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
+28 = "The bank moved money and the ledger doesn't know."
 ```
 
 ## incidente-liquidacao.log
