@@ -284,7 +284,9 @@ pub(crate) fn draw(
         .collect::<Result<Vec<(&MasterId, &QuestionItem)>, DrawError>>()?;
 
     let mut deal = |item: &QuestionItem, lang: Lang| {
-        let question = study::question(item, lang).map_err(|_| DrawError::MissingText)?;
+        // `None`: which variant this is only matters to a report, and a
+        // duel's questions cannot be reported (ADR 050).
+        let question = study::question(item, lang, None).map_err(|_| DrawError::MissingText)?;
         let order = rng.order(question.options());
         Ok::<Dealt, DrawError>(Dealt { question, order })
     };

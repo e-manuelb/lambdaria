@@ -13,14 +13,14 @@ use lambdaria_server::clock::Clock;
 use lambdaria_server::progress::FirstReview;
 use lambdaria_server::{Settings, app_with, progress};
 use lambdaria_shared::progress::ChapterProgress;
-use lambdaria_shared::protocol::{ClientMsg, Lang, Pick, ServerMsg, StudyRefusal};
+use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, StudyRefusal};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 use crate::support::chat::{CLIENT_ORIGIN, account, settings};
 use crate::support::study::{
-    RTT_Q1_RIGHT, RTT_Q1_WRONG, RTT_Q2_LINE, RTT_Q3_RIGHT, RTT_Q3_WRONG, Recorder, catalog, m,
-    play_rtt_chapter_1, qid, refused, shown_at, spawn_study_server, studier, study_settings,
+    Recorder, catalog, m, pick_for, play_rtt_chapter_1, qid, refused, spawn_study_server, studier,
+    study_settings,
 };
 
 const DAY: u64 = 86_400;
@@ -73,23 +73,6 @@ async fn finish_rtt(rec: &mut Recorder) {
         matches!(progress, ServerMsg::Progress { .. }),
         "{progress:?}"
     );
-}
-
-/// The pick for the question `asked`: right or wrong, from the fixture.
-fn pick_for(asked: &ServerMsg, right: bool) -> (lambdaria_shared::content::QuestionId, Pick) {
-    let ServerMsg::QuestionAsked { id, .. } = asked else {
-        panic!("expected a question, got {asked:?}");
-    };
-    let pick = match (id.as_str(), right) {
-        ("c1-q1", true) => Pick::Option(shown_at(asked, RTT_Q1_RIGHT)),
-        ("c1-q1", false) => Pick::Option(shown_at(asked, RTT_Q1_WRONG)),
-        ("c1-q2", true) => Pick::Line(RTT_Q2_LINE),
-        ("c1-q2", false) => Pick::Line(1),
-        ("c1-q3", true) => Pick::Option(shown_at(asked, RTT_Q3_RIGHT)),
-        ("c1-q3", false) => Pick::Option(shown_at(asked, RTT_Q3_WRONG)),
-        (other, _) => panic!("a review of round-trip-time asked {other}"),
-    };
-    (id.clone(), pick)
 }
 
 /// Plays the review that just started to its end, with `wrong` wrong

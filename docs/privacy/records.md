@@ -161,6 +161,17 @@ Where a table has an account column, each of its rows is personal data.
 - On deletion: the sender's lines are unlinked and stay with the report; all lines go when the report goes
 - Export: only the player's own lines in their own reports that are not held
 
+### `question_reports`
+
+- Personal: `id`, `account_id`, `place`, `source`, `question`, `variant`, `lang`, `category`, `details`, `created_at`
+- Other: `quiz_digest`, `closed_at`
+- Why: finding and correcting problems in the game's questions, and the limit of 10 reports an hour
+- Basis: legitimate interest (to confirm)
+- Kept: 90 days after closing, or 1 year after sending if nobody closed it (the job)
+- Who: moderators and the owner, without the reporter's name or id
+- On deletion: cascade
+- Export: the player's own reports, open and closed
+
 ### `moderators`
 
 - Personal: `account_id`, `handle`, `created_at`

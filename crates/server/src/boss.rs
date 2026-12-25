@@ -22,13 +22,14 @@ use lambdaria_content::quiz;
 use lambdaria_shared::battle::{Battle, Outcome, Turn};
 use lambdaria_shared::content::{BossId, IslandRef, Lang, TechniqueId};
 use lambdaria_shared::lesson::Outline;
+use lambdaria_shared::moderation::QuestionPlace;
 use lambdaria_shared::progress::{self, Missing};
 use lambdaria_shared::protocol::ServerMsg;
 use lambdaria_shared::study::{
     AttackFormat, BossLines, BossPick, BossRefusal, BossView, QuestionView, TicketView,
 };
 
-use crate::study::{self, Player, Question, Rng};
+use crate::study::{self, Player, Question, Rng, Served};
 
 /// The most technique buttons an attack offers (the Atlas
 /// `MAX_TECNICAS`); the right one is always among them.
@@ -80,6 +81,9 @@ struct Attack {
 pub struct Answered {
     pub result: ServerMsg,
     pub outcome: Outcome,
+    /// The question that was answered, for a report about it (ADR 050);
+    /// `None` for an attack, which is no question.
+    pub question: Option<Served>,
 }
 
 /// Starts a fight against `boss` for `player`, or says why not.
@@ -131,7 +135,11 @@ pub fn start(
         .iter()
         // The phase 2 items follow the chapters' rule: the player's track
         // variant under the same id, else the original (ADR 035).
-        .map(|question| study::question(&question.for_track(player.track()), lang))
+        .map(|question| {
+            let track = player.track();
+            let variant = question.variant_for(track).map(|variant| variant.track);
+            study::question(&question.for_track(track), lang, variant)
+        })
         .collect::<Result<Vec<Question>, _>>()
         .map_err(|_| BossRefusal::AssessmentUnavailable)?;
     if attacks.is_empty() && questions.is_empty() {
@@ -367,12 +375,12 @@ impl Fight {
         if !self.offers(turn, pick) {
             return Err(BossRefusal::InvalidPick);
         }
-        let (right, reveal, why) = match turn {
+        let (right, reveal, why, question) = match turn {
             Turn::Attack(i) => {
                 let attack = &self.attacks[i];
                 let right = matches!(pick, BossPick::Technique(id) if *id == attack.right);
                 let reveal = BossPick::Technique(attack.right.clone());
-                (right, reveal, attack.text.why.clone())
+                (right, reveal, attack.text.why.clone(), None)
             }
             Turn::Phase2(i) => {
                 let question = &self.questions[i];
@@ -382,7 +390,8 @@ impl Fight {
                     BossPick::Technique(_) => false,
                 };
                 let reveal = BossPick::Answer(question.right_pick(&self.order));
-                (right, reveal, question.why().to_string())
+                let served = question.served(QuestionPlace::Boss, self.boss.as_str());
+                (right, reveal, question.why().to_string(), Some(served))
             }
         };
         let outcome = self.battle.answer(right);
@@ -394,6 +403,7 @@ impl Fight {
                 state: self.battle.state(),
             },
             outcome,
+            question,
         })
     }
 

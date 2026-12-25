@@ -67,6 +67,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "mod_actions",
         "held_reports",
         "account_deletions",
+        "question_reports",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -77,7 +78,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
         ]
     );
 }
@@ -90,7 +91,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
         ]
     );
 }
@@ -111,7 +112,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 9999
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 9999
         ]
     );
 
@@ -210,7 +211,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
         ]
     );
 
@@ -586,4 +587,95 @@ async fn friendships_migration_is_expand_only(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+/// Migration 0023 adds one table and its indexes and touches no other (ADR
+/// 050), so the server before it runs on the new schema.
+#[sqlx::test(migrations = false)]
+async fn question_reports_migration_is_expand_only(pool: PgPool) {
+    let sql = include_str!("../../migrations/0023_question_reports.sql");
+    let code: String = sql
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let statements: Vec<&str> = code
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let [table, one_open, account_index] = statements.as_slice() else {
+        panic!("a table and two indexes: {statements:?}");
+    };
+    assert!(
+        table.starts_with("CREATE TABLE question_reports ("),
+        "{table}"
+    );
+    for index in [one_open, account_index] {
+        assert!(index.contains("INDEX question_reports_"), "{index}");
+        assert!(index.contains("ON question_reports ("), "{index}");
+    }
+
+    let dir = format!("lambdaria-before-0023-{}", std::process::id());
+    migrator_up_to(22, &dir).await.run(&pool).await.unwrap();
+    let before = tables(&pool).await;
+    let account = insert_account(&pool).await;
+    let dir = format!("lambdaria-up-to-0023-{}", std::process::id());
+    migrator_up_to(23, &dir).await.run(&pool).await.unwrap();
+    let after = tables(&pool).await;
+    let added: Vec<&String> = after.iter().filter(|t| !before.contains(t)).collect();
+    assert_eq!(added, ["question_reports"]);
+
+    // Rolled back, a server from before 0023 deletes an account that has a
+    // report. It knows nothing of the table: the foreign key clears it.
+    sqlx::query(
+        "INSERT INTO question_reports
+             (account_id, place, source, question, variant, lang, quiz_digest, category)
+         VALUES ($1, 'chapter', 'round-trip-time', 'c1-q1', '', 'pt', 'd', 'typo')",
+    )
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM question_reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Migrations 0022 and 0023 were written at the same time, in two branches.
+/// Whichever is deployed first, the other one is still applied.
+#[sqlx::test(migrations = false)]
+async fn a_migration_with_a_lower_number_may_come_later(pool: PgPool) {
+    // A server that has every migration but 0021, as if that one were still
+    // waiting in another branch.
+    let source = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"));
+    let dir = std::env::temp_dir().join(format!("lambdaria-no-0021-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(source).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        if !name.starts_with("0021") {
+            std::fs::copy(&path, dir.join(name)).unwrap();
+        }
+    }
+    let without = Migrator::new(dir.as_path()).await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    without.unwrap().run(&pool).await.unwrap();
+    let first = applied(&pool).await;
+    assert!(!first.contains(&21) && first.contains(&23), "{first:?}");
+
+    db::migrate(&pool).await.unwrap();
+    assert!(applied(&pool).await.contains(&21));
+    assert!(
+        tables(&pool)
+            .await
+            .contains(&"account_deletions".to_string())
+    );
 }

@@ -29,6 +29,7 @@ use lambdaria_content::bundle::{
 use lambdaria_content::quiz;
 use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, SlotId, Track};
 use lambdaria_shared::lesson::{FileRoleView, LessonView, MasterOutline, Outline};
+use lambdaria_shared::moderation::QuestionPlace;
 use lambdaria_shared::progress::{self, ChapterProgress, Progress};
 use lambdaria_shared::protocol::ServerMsg;
 use lambdaria_shared::review;
@@ -170,6 +171,24 @@ pub(crate) struct Question {
     lang: Option<String>,
     nature: Option<Nature>,
     text: QuestionItemText,
+    /// The track of the variant this is, `None` for the original question.
+    variant: Option<Track>,
+    /// The language of `text`: Portuguese when the player's is missing.
+    text_lang: Lang,
+}
+
+/// Which question a player saw, for a report about it (ADR 050): what the
+/// server showed, not what the player says they saw. It has neither the
+/// answer nor whether they got it right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Served {
+    pub place: QuestionPlace,
+    /// The master's id, or the boss's.
+    pub source: String,
+    pub question: QuestionId,
+    /// `None` for the original question.
+    pub variant: Option<Track>,
+    pub lang: Lang,
 }
 
 /// The question asked now.
@@ -308,7 +327,10 @@ pub fn start(
         .map(|master| master.chapter_questions(chapter_view, track))
         .unwrap_or_default()
         .iter()
-        .map(|item| question(item, lang))
+        .map(|item| {
+            let variant = assessment.and_then(|master| master.variant_track(&item.id, track));
+            question(item, lang, variant)
+        })
         .collect::<Result<Vec<Question>, StudyRefusal>>()?;
     Ok(Session {
         master: master.id.clone(),
@@ -390,9 +412,10 @@ pub fn start_review(
     let questions = drawn
         .into_iter()
         .map(|(chapter, item)| {
+            let variant = assessment.variant_track(&item.id, track);
             Ok(Question {
                 chapter: Some(*chapter),
-                ..question(item, lang)?
+                ..question(item, lang, variant)?
             })
         })
         .collect::<Result<Vec<Question>, StudyRefusal>>()?;
@@ -410,8 +433,13 @@ pub fn start_review(
     })
 }
 
-/// A question with its key and its text in `lang` (or Portuguese).
-pub(crate) fn question(item: &QuestionItem, lang: Lang) -> Result<Question, StudyRefusal> {
+/// A question with its key and its text in `lang` (or Portuguese). `item`
+/// is already the player's version; `variant` says which one that is.
+pub(crate) fn question(
+    item: &QuestionItem,
+    lang: Lang,
+    variant: Option<Track>,
+) -> Result<Question, StudyRefusal> {
     Ok(Question {
         id: item.id.clone(),
         chapter: None,
@@ -421,6 +449,13 @@ pub(crate) fn question(item: &QuestionItem, lang: Lang) -> Result<Question, Stud
         text: in_lang(&item.texts, lang)
             .ok_or(StudyRefusal::AssessmentUnavailable)?
             .clone(),
+        variant,
+        // The same fallback as `in_lang`.
+        text_lang: if item.texts.contains_key(&lang) {
+            lang
+        } else {
+            Lang::Pt
+        },
     })
 }
 
@@ -677,6 +712,16 @@ impl Session {
         }
     }
 
+    /// The question asked now, or answered last, as the player saw it.
+    pub fn served(&self) -> Option<Served> {
+        let asked = self.asked.as_ref()?;
+        let place = match self.mode {
+            Mode::Chapter { .. } => QuestionPlace::Chapter,
+            Mode::Review { .. } => QuestionPlace::Review,
+        };
+        Some(self.questions[asked.index].served(place, self.master.as_str()))
+    }
+
     /// Whether the chapter may be recorded: every slot and every question
     /// answered right in this session.
     /// A review is not a chapter: `FinishChapter` during one is refused
@@ -758,6 +803,17 @@ impl Session {
 impl Question {
     pub(crate) fn id(&self) -> &QuestionId {
         &self.id
+    }
+
+    /// This question as seen at `place`, asked by `source`.
+    pub(crate) fn served(&self, place: QuestionPlace, source: &str) -> Served {
+        Served {
+            place,
+            source: source.to_string(),
+            question: self.id.clone(),
+            variant: self.variant,
+            lang: self.text_lang,
+        }
     }
 
     pub(crate) fn why(&self) -> &str {
@@ -2126,6 +2182,69 @@ mod tests {
             assert_eq!(asked(Some(Track::Rust), "rust right", seed), java);
             assert_eq!(asked(None, "right", seed), java);
         }
+    }
+
+    /// Which question it was, in the words of the server: the variant shown,
+    /// not the player's track, and the language of the text, not theirs.
+    #[test]
+    fn served_says_what_was_shown() {
+        let rust = account(Some(Track::Rust));
+        for (player, variant) in [
+            (rust, Some(Track::Rust)),
+            (account(Some(Track::Java)), None),
+            (account(None), None),
+            (Player::Guest(&Progress::default()), None),
+        ] {
+            let mut session = variant_session(player);
+            assert_eq!(session.served(), None, "nothing asked yet");
+            session.next_question().unwrap();
+            // An answer to another question is judged by nobody.
+            assert!(
+                session
+                    .answer_question(&qid("c1-q2"), Pick::Line(1))
+                    .is_err()
+            );
+            session
+                .answer_question(&qid("c1-q1"), Pick::Option(9))
+                .unwrap();
+            let served = Served {
+                place: QuestionPlace::Chapter,
+                source: "rtt".to_string(),
+                question: qid("c1-q1"),
+                variant,
+                // Asked for in English; these texts are in Portuguese only.
+                lang: Lang::Pt,
+            };
+            assert_eq!(session.served(), Some(served));
+        }
+
+        // The third question has no Rust variant.
+        let item = &variant_assessment().questions[2];
+        let track = Some(Track::Rust);
+        assert_eq!(variant_assessment().variant_track(&item.id, track), None);
+
+        // With an English text, it is what an English player sees.
+        let mut assessment = variant_assessment();
+        let texts = &mut assessment.questions[0].texts;
+        let english = texts[&Lang::Pt].clone();
+        texts.insert(Lang::En, english);
+        for (lang, shown) in [(Lang::En, Lang::En), (Lang::Pt, Lang::Pt)] {
+            let asked = super::question(&assessment.questions[0], lang, None).unwrap();
+            assert_eq!(asked.text_lang, shown);
+        }
+    }
+
+    #[test]
+    fn a_review_says_it_is_one() {
+        let (lesson, assessment) = review_master(&[1, 1, 1]);
+        let mut session =
+            start_review(&lesson, Some(&assessment), Lang::Pt, None, 0, Rng::new(3)).unwrap();
+        let ServerMsg::QuestionAsked { id, .. } = session.next_question().unwrap() else {
+            panic!("a question");
+        };
+        session.answer_question(&id, Pick::Option(9)).unwrap();
+        let served = session.served().unwrap();
+        assert_eq!((served.place, served.question), (QuestionPlace::Review, id));
     }
 
     #[test]
