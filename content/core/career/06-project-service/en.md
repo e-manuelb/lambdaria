@@ -634,7 +634,7 @@ rows = [
 
 ```md
 # Upgrades that bite, with one story
-Pydantic 2 has new rules: a type that accepts `None` is not a default, and `.dict()` became `model_dump()`.
+Pydantic 2 changes rules and names: `.dict()` became `model_dump()`.
 In FastAPI, `lifespan` replaces the deprecated `on_event`.
 **Alembic** keeps one script per schema change; `alembic upgrade head` applies the pending ones.
 `alembic revision --autogenerate` compares models and database and writes a draft: read it before using it.

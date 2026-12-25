@@ -167,7 +167,7 @@ def fase1(corpo: dict) -> str:
     return "409" if resposta is None else f"replay {resposta}"
 
 
-# fase 2: cobranca + outbox + chave DONE, um commit
+# fase 2: cobrança + outbox + chave DONE, um commit
 def fase2() -> str:
     global linhas
     linhas += 1
@@ -184,7 +184,7 @@ print("clique2: ", fase1(corpo))
 print("commit:  ", fase2())
 print("retry:   ", fase1(trocado))
 print("outro:   ", fase1(outro))
-print("cobrancas no banco:", linhas)
+print("cobranças no banco:", linhas)
 ```
 
 ```output
@@ -193,7 +193,7 @@ clique2:  409
 commit:   201 id=1
 retry:    replay 201 id=1
 outro:    422
-cobrancas no banco: 1
+cobranças no banco: 1
 ```
 
 ```notes
@@ -378,7 +378,7 @@ async def criar(chave: str, falhar: bool) -> int:
     if antiga is not minha:
         return 201 if antiga.concluida else 409
     try:
-        await asyncio.sleep(0.05)  # PSP, sem transacao
+        await asyncio.sleep(0.05)  # PSP, sem transação
         if falhar:
             raise ConnectionError("PSP fora")
         cobrancas += 1
@@ -395,10 +395,10 @@ async def principal() -> None:
     codigos = await asyncio.gather(
         *(criar("k1", False) for _ in range(20)))
     print(dict(sorted(Counter(codigos).items())))
-    print("cobrancas:", cobrancas)
+    print("cobranças:", cobrancas)
     print("fase 2 falha:", await criar("k2", True))
     print("retry, mesma chave:", await criar("k2", False))
-    print("cobrancas:", cobrancas)
+    print("cobranças:", cobrancas)
 
 
 asyncio.run(principal())
@@ -406,15 +406,15 @@ asyncio.run(principal())
 
 ```output
 {201: 1, 409: 19}
-cobrancas: 1
+cobranças: 1
 fase 2 falha: 503
 retry, mesma chave: 201
-cobrancas: 2
+cobranças: 2
 ```
 
 ```notes
-18 = "Fase 1: transação curta, já confirmada."
-30 = "Apaga só a minha linha; sem isso, 409 para sempre."
+18 = "Fase 1: transação curta, já confirmada. Sem `await` antes, ninguém entra no meio."
+30 = "Apaga só a minha linha não terminada; sem isso, 409 para sempre."
 ```
 
 # Prove no PostgreSQL de verdade
@@ -634,7 +634,7 @@ rows = [
 
 ```md
 # Atualizações que mordem, com uma história
-O Pydantic 2 tem regras novas: um tipo que aceita `None` não é um valor padrão, e `.dict()` virou `model_dump()`.
+O Pydantic 2 muda regras e nomes: `.dict()` virou `model_dump()`.
 No FastAPI, o `lifespan` substitui o `on_event`, que está obsoleto.
 O **Alembic** guarda um script por mudança de esquema; `alembic upgrade head` aplica os pendentes.
 `alembic revision --autogenerate` compara modelos e banco e escreve um rascunho: leia antes de usar.

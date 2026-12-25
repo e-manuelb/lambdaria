@@ -218,7 +218,7 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 
 ```notes
 7 = "Each pod opens the whole pool: 12 pods × 10 + 15 others = 135 > 100."
-14 = "With 150 ms holding the connection: 30 busy against a pool of 20, and requests queue up. An HTTP call inside the transaction does this (ch. 3)."
+16 = "With 150 ms holding the connection: 30 busy against a pool of 20, and requests queue up. An HTTP call inside the transaction does this (ch. 3)."
 ```
 
 ```panel
@@ -446,7 +446,7 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, open=True
 
 ```notes
 43 = "Only the transient. `CircuitOpen` is not a `TimeoutError`, so it is not retried. In production, turn on jitter."
-63 = "Retry outside: each attempt counts in the circuit window."
+61 = "Retry outside: each attempt counts in the circuit window."
 ```
 
 # A pod dies under load
@@ -484,6 +484,7 @@ Evidence first (error type, time, log), then one change, repeated.
 
 ```panel
 kind = "flow"
+track = "java"
 title = "delete pod"
 caption = "Closing the shop: take the sign down, wait for who is at the door, then lock."
 steps = [
@@ -491,6 +492,20 @@ steps = [
   ["preStop: sleep 5 s", "keeps serving"],
   ["endpoints updated", "kube-proxy stops sending"],
   ["SIGTERM", "Spring finishes what is in flight"],
+  ["SIGKILL", "only past the grace period"],
+]
+```
+
+```panel
+kind = "flow"
+track = "python"
+title = "delete pod"
+caption = "Closing the shop: take the sign down, wait for who is at the door, then lock."
+steps = [
+  "delete pod",
+  ["preStop: sleep 5 s", "keeps serving"],
+  ["endpoints updated", "kube-proxy stops sending"],
+  ["SIGTERM", "uvicorn finishes what is in flight"],
   ["SIGKILL", "only past the grace period"],
 ]
 ```

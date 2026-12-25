@@ -218,7 +218,7 @@ C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
 
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
-14 = "Com 150 ms com a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+16 = "Com 150 ms com a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
 ```panel
@@ -411,7 +411,7 @@ def com_retry(funcao) -> None:
     for tentativa in (1, 2, 3):
         try:
             return funcao()
-        except TimeoutError:  # so o transitorio
+        except TimeoutError:  # só o transitório
             if tentativa == 3:
                 raise
             time.sleep(0.01)
@@ -422,7 +422,7 @@ for _ in range(20):
         com_retry(psp)
     except TimeoutError:
         pass
-print(f"so retry: o PSP levou {chamadas} chamadas para 20 pedidos")
+print(f"só retry: o PSP levou {chamadas} chamadas para 20 pedidos")
 
 chamadas = 0
 recusados = 0
@@ -440,13 +440,13 @@ print(f"retry + circuito: o PSP levou {chamadas} chamadas, "
 ```
 
 ```output
-so retry: o PSP levou 60 chamadas para 20 pedidos
+só retry: o PSP levou 60 chamadas para 20 pedidos
 retry + circuito: o PSP levou 10 chamadas, 17 pedidos recusados na hora, aberto=True
 ```
 
 ```notes
 43 = "Só o transitório. `CircuitoAberto` não é um `TimeoutError`, então não é repetido. Em produção, ligue o jitter."
-63 = "Retry por fora: cada tentativa conta na janela do circuito."
+61 = "Retry por fora: cada tentativa conta na janela do circuito."
 ```
 
 # Um pod morre sob carga
@@ -484,6 +484,7 @@ Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repeti
 
 ```panel
 kind = "flow"
+track = "java"
 title = "delete pod"
 caption = "Fechar a loja: tira a placa, espera quem está na porta, depois tranca."
 steps = [
@@ -491,6 +492,20 @@ steps = [
   ["preStop: sleep 5 s", "continua atendendo"],
   ["endpoints atualizados", "o kube-proxy para de mandar"],
   ["SIGTERM", "o Spring termina o que está em andamento"],
+  ["SIGKILL", "só se passar do grace period"],
+]
+```
+
+```panel
+kind = "flow"
+track = "python"
+title = "delete pod"
+caption = "Fechar a loja: tira a placa, espera quem está na porta, depois tranca."
+steps = [
+  "delete pod",
+  ["preStop: sleep 5 s", "continua atendendo"],
+  ["endpoints atualizados", "o kube-proxy para de mandar"],
+  ["SIGTERM", "o uvicorn termina o que está em andamento"],
   ["SIGKILL", "só se passar do grace period"],
 ]
 ```
@@ -590,7 +605,7 @@ preStop 10 + drain 30 vs grace 30: SIGKILL no meio
 ```
 
 ```notes
-5 = "Colchetes: docs/diario.md."
+5 = "Colchetes: do seu docs/diario.md, não daqui."
 ```
 
 ```panel

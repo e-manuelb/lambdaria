@@ -190,12 +190,12 @@ def relay(morrer_apos_ack: bool) -> None:
             break
         topico.append(ev)  # ack do broker
         if morrer_apos_ack:
-            break  # linha nao marcada
+            break  # linha não marcada
         outbox.remove(ev)
     pendentes = len(outbox)
 
 
-# mesmo commit das duas cobrancas
+# mesmo commit das duas cobranças
 outbox.append("ev-1")
 outbox.append("ev-2")
 relay(False)
@@ -209,13 +209,13 @@ for ev in topico:
     if ev not in inbox:  # dedupe por id
         inbox.add(ev)
         enviadas += 1
-print(f"notificacoes enviadas={enviadas}")
+print(f"notificações enviadas={enviadas}")
 ```
 
 ```output
 kafka fora: pendentes=2
 topico=['ev-1', 'ev-1', 'ev-2'] pendentes=0
-notificacoes enviadas=2
+notificações enviadas=2
 ```
 
 ```notes
@@ -259,7 +259,7 @@ A desserialização também falha: trate registro por registro, para um dado rui
 ```
 
 ```notes
-3 = "A política de erro fica com você."
+3 = "O kafka-python e o confluent-kafka só entregam os registros. A política de erro fica com você."
 5 = "Versão desconhecida no contrato do evento também é erro permanente."
 ```
 
@@ -409,14 +409,14 @@ def mostrar(rotulo: str, a: str, b: str) -> None:
     print(f"{rotulo}: mesmo trace = {mesmo}")
 
 
-# thread da requisicao: span atual, e depois salvo
+# thread da requisição: span atual, e depois salvo
 tp = ("00-4bf92f3577b34da6"
       "a3ce929d0e0e4736-00f067aa0ba902b7-01")
 atual.set(tp)
 linha["traceparent"] = tp
 
 with ThreadPoolExecutor(max_workers=1) as relay:
-    # outra thread: o contexto da requisicao nao vai junto
+    # outra thread: o contexto da requisição não vai junto
     novo = relay.submit(atual_ou_novo).result()
     mostrar("sem restaurar", tp, novo)
 

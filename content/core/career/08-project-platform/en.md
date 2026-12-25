@@ -371,6 +371,7 @@ The grace period counts from the preStop start: 60 s in the manifest (default 30
 
 ```panel
 kind = "flow"
+track = "java"
 title = "From kubectl rollout to SIGKILL"
 steps = [
   "Pod marked Terminating",
@@ -378,6 +379,20 @@ steps = [
   ["preStop 10 s", "traffic stops arriving"],
   ["SIGTERM", "Spring stops accepting connections"],
   ["Spring phases", "web, Kafka, relay"],
+  ["SIGKILL", "only past the grace period"],
+]
+```
+
+```panel
+kind = "flow"
+track = "python"
+title = "From kubectl rollout to SIGKILL"
+steps = [
+  "Pod marked Terminating",
+  ["Leaves the endpoints", "in parallel, takes a few s"],
+  ["preStop 10 s", "traffic stops arriving"],
+  ["SIGTERM", "uvicorn stops accepting connections"],
+  ["End of lifespan", "consumer and relay"],
   ["SIGKILL", "only past the grace period"],
 ]
 ```
@@ -452,7 +467,7 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 
 ```notes
 2 = "The grace period counts from the start, preStop included."
-14 = "Illustrative values: in your cluster, measure it with k6."
+15 = "Illustrative values: in your cluster, measure it with k6."
 ```
 
 ## armadilha.dockerfile
@@ -545,7 +560,7 @@ In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, C
 ```python name=ideia.md
 # Memory outside the heap
 Compare the container working set (`container_memory_working_set_bytes`) with what `tracemalloc` shows.
-`tracemalloc` counts what goes through the Python allocator. Memory a C library asks the system for directly does not show up.
+`tracemalloc` counts what goes through the Python allocator.
 ```
 
 ```panel

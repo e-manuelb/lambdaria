@@ -140,19 +140,19 @@ def memoria(workers: int) -> int:
 
 for workers in (1, 2, 4, 8):
     total = memoria(workers)
-    estado = "cabe" if total <= LIMITE_MB else "nao cabe"
+    estado = "cabe" if total <= LIMITE_MB else "não cabe"
     print(f"{workers} workers: {total} MB, {estado}")
 
 maximo = (LIMITE_MB - BASE_MB) // WORKER_MB
-print(f"maximo de workers: {maximo}")
+print(f"máximo de workers: {maximo}")
 ```
 
 ```output
 1 workers: 170 MB, cabe
 2 workers: 300 MB, cabe
 4 workers: 560 MB, cabe
-8 workers: 1080 MB, nao cabe
-maximo de workers: 5
+8 workers: 1080 MB, não cabe
+máximo de workers: 5
 ```
 
 ```notes
@@ -196,8 +196,8 @@ O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Reg
 ```
 
 ```notes
-3 = "Porteiro (readiness) barra a visita; zelador (liveness) conserta."
-5 = "Driver bloqueante pede handler `def`."
+3 = "Condomínio: porteiro (Service, readiness) barra visitas à porta quebrada; zelador (kubelet, liveness) a conserta."
+5 = "Driver bloqueante pede `def`: o FastAPI usa um pool de threads."
 ```
 
 ```panel
@@ -284,10 +284,10 @@ print("A: a liveness consulta o banco")
 k = morto_em(True)
 for p in (1, 2, 3):
     print(f"pod-{p} reiniciado em {k} s")
-print(f"em {k + 1} s: 3 pods x {POOL} conexoes = {3 * POOL} juntas")
+print(f"em {k + 1} s: 3 pods x {POOL} conexões = {3 * POOL} juntas")
 print("B: liveness interna, readiness consulta o banco")
 reinicios = 0 if morto_em(False) < 0 else 3
-print(f"reinicios: {reinicios}")
+print(f"reinícios: {reinicios}")
 print(f"fora do Service de {PERIODO} s a {FORA} s")
 ```
 
@@ -296,9 +296,9 @@ A: a liveness consulta o banco
 pod-1 reiniciado em 30 s
 pod-2 reiniciado em 30 s
 pod-3 reiniciado em 30 s
-em 31 s: 3 pods x 10 conexoes = 30 juntas
+em 31 s: 3 pods x 10 conexões = 30 juntas
 B: liveness interna, readiness consulta o banco
-reinicios: 0
+reinícios: 0
 fora do Service de 10 s a 40 s
 ```
 
@@ -371,6 +371,7 @@ O grace period conta desde o início do preStop: 60 s no manifesto (padrão 30).
 
 ```panel
 kind = "flow"
+track = "java"
 title = "Do kubectl rollout ao SIGKILL"
 steps = [
   "Pod marcado Terminating",
@@ -378,6 +379,20 @@ steps = [
   ["preStop 10 s", "tráfego para de chegar"],
   ["SIGTERM", "Spring para de aceitar conexões"],
   ["Fases do Spring", "web, Kafka, relay"],
+  ["SIGKILL", "só se passar do grace period"],
+]
+```
+
+```panel
+kind = "flow"
+track = "python"
+title = "Do kubectl rollout ao SIGKILL"
+steps = [
+  "Pod marcado Terminating",
+  ["Sai dos endpoints", "em paralelo, leva alguns s"],
+  ["preStop 10 s", "tráfego para de chegar"],
+  ["SIGTERM", "uvicorn para de aceitar conexões"],
+  ["Fim do lifespan", "consumidor e relay"],
   ["SIGKILL", "só se passar do grace period"],
 ]
 ```
@@ -452,7 +467,7 @@ req 15, outros 25: SIGKILL em 45 s, o fim precisava de 50 s
 
 ```notes
 2 = "O grace conta desde o início, inclusive o preStop."
-14 = "Valores ilustrativos: no seu cluster, meça com k6."
+15 = "Valores ilustrativos: no seu cluster, meça com k6."
 ```
 
 ## armadilha.dockerfile
@@ -545,7 +560,7 @@ No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) det
 ```python name=ideia.md
 # Memória fora do heap
 Compare o working set do contêiner (`container_memory_working_set_bytes`) com o que o `tracemalloc` mostra.
-O `tracemalloc` conta o que passa pelo alocador do Python. Memória que uma biblioteca em C pede direto ao sistema não aparece.
+O `tracemalloc` conta o que passa pelo alocador do Python.
 ```
 
 ```panel
