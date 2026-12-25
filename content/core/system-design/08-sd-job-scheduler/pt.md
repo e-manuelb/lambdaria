@@ -43,6 +43,21 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
 ```
 
+```python name=ideia.md
+# Agendador: o pico manda, não a média
+- Perto da hora, segundos de atraso sim, minutos não. Nenhum job perdido. Cobrar uma vez.
+- 100 milhões de execuções por dia dão 1,16 mil/s. Mas 5 milhões de renovações às 00:00, cobradas em 10 min, pedem 8,3 mil/s: fator 7,2.
+- O pico bate no banco, nos workers e no **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento). Desfaça-o: espalhe o `run_at` com um deslocamento aleatório.
+- A tabela é cadastro e fila. O despachante lê o índice parcial `(run_at) where status = 'SCHEDULED'`.
+- Vários despachantes pegam lotes com `FOR UPDATE SKIP LOCKED`. Um job por consulta trava em ~200/s; lote de 500 dá ~5 mil/s.
+```
+
+```notes
+3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
+5 = "Tabela e despachante valem com milhões de jobs de hora própria. Para poucos, o APScheduler roda dentro de cada pod, e um lock compartilhado escolhe um."
+6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
+```
+
 ```panel
 kind = "bars"
 title = "Execuções por segundo"
@@ -74,6 +89,19 @@ items = [
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
 - Durante a execução, um **heartbeat** renova o lease. No `scheduleAtFixedRate` do Java, uma exceção não tratada suprime em silêncio as execuções seguintes: use try/catch.
+```
+
+```notes
+3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
+```
+
+```python name=ideia.md
+# O prazo nasce no claim
+- Ciclo: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. Se falha, volta com novo `run_at` (backoff). Sem tentativas, vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas).
+- `QUEUED` não tem lease: no pico, o job espera minutos na fila.
+- O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
+- A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
+- Durante a execução, um **heartbeat** renova o lease. No asyncio, uma exceção que escapa do laço encerra a task do heartbeat, e ninguém é avisado até alguém dar await nela: use try/except.
 ```
 
 ```notes
@@ -132,6 +160,41 @@ lease no claim: 0 vencem
 ```notes
 5 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
 20 = "O lease mede 200 ms de execução, não minutos de fila."
+```
+
+```python name=lease_na_fila.py
+jobs = 5_000_000  # vencem 00:00
+janela = 600  # aceito: 10 min
+media = 100_000_000 // 86_400
+precisa = (jobs + janela - 1) // janela
+print(f"média: {media}/s, "
+      f"drena em {jobs // media // 60} min")
+print(f"para 10 min: {precisa}/s")
+
+# lease de 5 min desde o enfileiramento
+lease = 300
+for taxa in (media, precisa):
+    a_tempo = min(jobs, taxa * lease)
+    print(f"a {taxa}/s, vencem na fila: "
+          f"{jobs - a_tempo}")
+
+# lease no claim: mede só a execução
+exec_ms, lease_ms = 200, 60_000
+print(f"lease no claim: "
+      f"{jobs if exec_ms > lease_ms else 0} vencem")
+```
+
+```output
+média: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
+```
+
+```notes
+3 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
+17 = "O lease mede 200 ms de execução, não minutos de fila."
 ```
 
 ## incidente-meia-noite.log
@@ -241,6 +304,77 @@ cobrancas: [R$ 39,90 de 4521]
 48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
 ```
 
+```python name=fencing_token.py
+ultimo_token = vence_em = maior_token = 0
+dono: str | None = None
+escritas: list[str] = []
+
+
+# lock com lease: token crescente por concessão
+def adquirir(quem: str, agora: int) -> int | None:
+    global dono, vence_em, ultimo_token
+    if dono is not None and agora < vence_em:
+        return None
+    dono = quem
+    vence_em = agora + 10_000
+    ultimo_token += 1
+    return ultimo_token
+
+
+def escrever(token: int, v: str, fencing: bool) -> bool:
+    global maior_token
+    if fencing and token < maior_token:
+        return False
+    maior_token = max(maior_token, token)
+    escritas.append(f"{v} (token {token})")
+    return True
+
+
+def pausa_de_gc(fencing: bool) -> None:
+    global dono, ultimo_token, maior_token
+    dono, ultimo_token, maior_token = None, 32, 0
+    escritas.clear()
+    a = adquirir("A", 0)
+    # t=1s: A entra numa pausa de 15 s
+    b = adquirir("B", 11_000)
+    escrever(b, "fatura por B", fencing)
+    # t=16s: A acorda achando que ainda tem o lock
+    ok = escrever(a, "fatura por A", fencing)
+    print(f"fencing {'ligado' if fencing else 'desligado'}: "
+          f"A {'aceita' if ok else 'RECUSADA'}")
+    print(escritas)
+
+
+pausa_de_gc(False)
+pausa_de_gc(True)
+chaves_no_psp: set[str] = set()
+cobrancas: list[str] = []
+chave = "9912001:2026-11-01T03:00:00Z"
+for w in ("worker-1", "worker-2"):
+    nova = chave not in chaves_no_psp
+    chaves_no_psp.add(chave)
+    if nova:
+        cobrancas.append("R$ 39,90 de 4521")
+    print(f"{w}: " + ("cobrança nova" if nova
+                      else "PSP devolve a original"))
+print(f"cobranças: {cobrancas}")
+```
+
+```output
+fencing desligado: A aceita
+['fatura por B (token 34)', 'fatura por A (token 33)']
+fencing ligado: A RECUSADA
+['fatura por B (token 34)']
+worker-1: cobrança nova
+worker-2: PSP devolve a original
+cobranças: ['R$ 39,90 de 4521']
+```
+
+```notes
+19 = "Quem recusa é quem guarda o dado, não o cliente."
+48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -312,6 +446,28 @@ limpeza por DROP: +0
 7 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
 ```
 
+```python name=retencao.py
+jobs_por_dia = 100_000_000
+# QUEUED, RUNNING, DONE e 1 heartbeat
+mudancas = 4
+mortas = jobs_por_dia * mudancas
+delete = jobs_por_dia  # limpa os DONE
+print(f"versões mortas por dia: {mortas}")
+print(f"limpeza por DELETE: +{delete}")
+print("limpeza por DROP: +0")
+```
+
+```output
+versões mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
+```
+
+```notes
+3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
+5 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - O lag é o SLI (Service Level Indicator, Indicador de Nível de Serviço) e o SLO (Service Level Objective, Objetivo de Nível de Serviço) é p99 abaixo de 5 s. Ponto cego: se nada executa, não há amostra.
@@ -357,6 +513,38 @@ overlap 2a: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
 ```notes
 12 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o ZonedDateTime empurra para 2:30."
 15 = "No outono, 1:30 acontece duas vezes. Ele fica com o offset anterior; a segunda sai de withLaterOffsetAtOverlap."
+```
+
+```python name=horario_de_verao.py
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+
+def mostra(nome: str, z: datetime) -> None:
+    utc = z.astimezone(UTC)
+    # ida e volta por UTC: a hora local que existe
+    local = utc.astimezone(z.tzinfo)
+    print(f"{nome}: {local.isoformat()} "
+          f"= {utc.isoformat()}")
+
+
+lisboa = ZoneInfo("Europe/Lisbon")
+gap = datetime(2026, 3, 29, 1, 30, tzinfo=lisboa)
+mostra("gap", gap)
+overlap = datetime(2026, 10, 25, 1, 30, tzinfo=lisboa)
+mostra("overlap 1a", overlap)
+mostra("overlap 2a", overlap.replace(fold=1))
+```
+
+```output
+gap: 2026-03-29T02:30:00+01:00 = 2026-03-29T01:30:00+00:00
+overlap 1a: 2026-10-25T01:30:00+01:00 = 2026-10-25T00:30:00+00:00
+overlap 2a: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00+00:00
+```
+
+```notes
+14 = "No **DST** (Daylight Saving Time, Horário de Verão), 1:30 não existe na primavera: o Python aceita, e a ida e volta por UTC mostra 2:30."
+18 = "No outono, 1:30 acontece duas vezes. `fold=0`, o padrão, é a primeira; `fold=1` é a segunda."
 ```
 
 ## ideia.md

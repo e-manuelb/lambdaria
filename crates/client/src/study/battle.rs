@@ -627,7 +627,7 @@ mod tests {
             question(QuestionView::Choice {
                 q: None,
                 options: vec!["x".into(), "y".into()],
-                code: false,
+                snippet: None,
                 lang: None,
             }),
             state(100, 2, 1, 2),
@@ -677,7 +677,7 @@ mod tests {
         let q = question(QuestionView::Choice {
             q: Some("Which?".into()),
             options: vec!["x".into(), "y".into()],
-            code: false,
+            snippet: None,
             lang: None,
         });
         play.on_server(&ServerMsg::BossTurn {
@@ -779,7 +779,7 @@ mod tests {
             view: question(QuestionView::Choice {
                 q: None,
                 options: vec!["x".into(), "y".into()],
-                code: false,
+                snippet: None,
                 lang: None,
             }),
             n: 1,

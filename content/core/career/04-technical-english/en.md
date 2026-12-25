@@ -203,6 +203,37 @@ print(two_sum([2, 7, 11, 15], 9))
 6 = "Say: \"otherwise, seen of x equals i\"."
 ```
 
+```go name=two_sum_aloud.go
+package main
+
+import "fmt"
+
+func twoSum(nums []int, target int) []int {
+	m := map[int]int{}
+	for i := 0; i < len(nums); i++ {
+		if j, ok := m[target-nums[i]]; ok {
+			return []int{j, i}
+		}
+		m[nums[i]] = i
+	}
+	return nil
+}
+
+func main() {
+	fmt.Println(twoSum([]int{2, 7, 11, 15}, 9))
+}
+```
+
+```output
+[0 1]
+```
+
+```notes
+7 = "Say: \"for i from zero to len of nums\"."
+8 = "Say: \"if j and ok come from m at target minus nums at i, and ok is true\"."
+11 = "Say: \"otherwise, m at nums at i equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Symbol → said"

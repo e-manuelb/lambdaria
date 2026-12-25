@@ -42,6 +42,11 @@ track = "js-ts"
 name = "revalida.ts"
 command = "node revalida.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "revalida.kt"
+command = "kotlinc revalida.kt -include-runtime -d revalida.jar && java -jar revalida.jar"
+
 [[chapters.files]]
 name = "incidente-catalogo.log"
 role = "incident"
@@ -79,6 +84,12 @@ track = "js-ts"
 name = "politicas.ts"
 command = "node politicas.ts"
 deps = ["fastify"]
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "politicas.kt"
+command = 'kotlinc -cp "libs/*" politicas.kt -d out && java -cp "out:libs/*" PoliticasKt'
+deps = ["ktor-server", "ktor-test"]
 
 [[chapters.files]]
 name = "incidente-cdn.log"
@@ -186,6 +197,33 @@ name = "incidente-preco-antigo.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-4"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "rotaEtag.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" rotaEtag.kt -d out && java -cp "out:libs/*" RotaEtagKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-5"
+
+[[chapters.variants.files]]
+name = "incidente-formato.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-5"
 
 [[chapters]]
 index = 4

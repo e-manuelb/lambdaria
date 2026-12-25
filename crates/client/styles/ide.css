@@ -1125,6 +1125,16 @@
     0 2px 0 0 #2e2838;
   overflow: hidden;
 }
+/* The code a choice is about: a long one scrolls here, above its options. */
+:is(.ide, .battle) .qcode.snip {
+  max-height: min(40vh, 264px);
+  margin-bottom: 12px;
+  overflow-y: auto;
+}
+:is(.ide, .battle) .qcode.snip:focus-visible {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
+}
 :is(.ide, .battle) .qblank {
   display: inline-block;
   min-width: 3ch;

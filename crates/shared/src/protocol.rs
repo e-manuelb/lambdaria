@@ -9,6 +9,8 @@ use std::fmt;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
+use crate::duel;
+
 pub use crate::battle::BattleState;
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
@@ -44,7 +46,7 @@ pub use crate::world::{Barred, Place};
 /// [`ServerMsg::BossStarted`] and the rest, ADR 033). M4 adds
 /// [`ServerMsg::IslandOpened`] and an optional `boss` in
 /// [`ServerMsg::BossOver`] (ADR 031), and the boss's lines, the turn's
-/// counters, a ticket's header and code options in the boss messages
+/// counters, a ticket's header and a choice's code in the boss messages
 /// (ADR 033), all optional fields, and the places of the world (ADR 040):
 /// [`RoomKind::Island`] and [`RoomKind::Arena`], an optional `place` in
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
@@ -57,6 +59,9 @@ pub use crate::world::{Barred, Place};
 /// M9 also adds an optional `category` to [`ClientMsg::Report`], a message
 /// that already existed: an older server ignores the field and stores the
 /// report.
+/// M6 adds the duel: [`ClientMsg::JoinDuelQueue`] and the other duel
+/// messages, and [`ServerMsg::DuelQueue`] and the rest, all of them new
+/// messages with `duel` in their type, so again with no bump.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
@@ -408,6 +413,28 @@ pub enum ClientMsg {
     /// answers by moving the player (a new `Welcome`) or with
     /// [`ServerMsg::SailRefused`].
     Sail { to: Place },
+    /// Wait in the Arena queue for an opponent. Accounts only; joining
+    /// twice is one place. Answered by [`ServerMsg::DuelQueue`] or
+    /// [`ServerMsg::DuelRefused`].
+    JoinDuelQueue,
+    /// Give up the place in the queue.
+    LeaveDuelQueue,
+    /// Accept the duel of [`ServerMsg::DuelFound`].
+    AcceptDuel { duel: DuelId },
+    /// Turn it down.
+    DeclineDuel { duel: DuelId },
+    /// Ban or pick: `topic` is an index into [`DraftState::topics`], as
+    /// step number `step`. Naming the step means a message sent twice
+    /// cannot use up the next step too.
+    DuelDraft { step: u8, topic: u8 },
+    /// Answer the question of `round` (from 0) with a [`Pick::Option`], the
+    /// index as shown. The first answer is final. The server's clock
+    /// counts, so there is no time here.
+    DuelAnswer { round: u8, pick: Pick },
+    /// Wave or dance on the duel screen.
+    DuelGesture { gesture: Gesture },
+    /// Give up the duel. A forfeit at any time, bans and picks included.
+    LeaveDuel,
 }
 
 /// Messages the server sends to the client.
@@ -633,6 +660,60 @@ pub enum ServerMsg {
     /// The door the player tried (the arena's) stays shut; `reason` says
     /// what is missing, which the door shows (ADR 040).
     DoorRefused { reason: Barred },
+    /// Whether you have a place in the duel queue now.
+    DuelQueue { waiting: bool },
+    /// The queue found an opponent: accept within `seconds`.
+    DuelFound { duel: DuelId, seconds: u8 },
+    /// The duel began. `you` is your side; `rated` says whether it counts
+    /// for the rating (only queue duels do).
+    DuelStarted {
+        duel: DuelId,
+        you: DuelSide,
+        opponent: DuelPlayer,
+        rated: bool,
+    },
+    /// The step of the bans and picks being played now.
+    // Book ch. 6 (enums): a variant can wrap a struct. With an internally
+    // tagged enum, serde writes the struct's fields next to `"type"`, and
+    // `DuelStage::Draft` reuses the same struct.
+    DuelDraftState(DraftState),
+    /// A round opened: its question, to answer.
+    DuelRound(RoundQuestion),
+    /// Your opponent answered the open round. It says nothing else.
+    DuelAnswered,
+    /// The round closed. `None` is a player who did not answer. The right
+    /// option is not sent (ADR 030).
+    DuelRoundOver {
+        round: u8,
+        yours: Option<DuelResult>,
+        theirs: Option<DuelResult>,
+        score: DuelScore,
+    },
+    /// Whether your opponent is connected.
+    DuelOpponent { here: bool },
+    /// `side` waved or danced; sent to both players.
+    DuelGesture { side: DuelSide, gesture: Gesture },
+    /// The duel is over. `missed` lists the rounds you did not get right,
+    /// each with its explanation in your language: the only duel message
+    /// with a `why`.
+    DuelOver {
+        ending: DuelEnding,
+        score: DuelScore,
+        missed: Vec<DuelMissed>,
+    },
+    /// The last duel message was refused.
+    DuelRefused { reason: DuelRefusal },
+    /// The duel as it is now, for a player who connects again (a reload, a
+    /// lost network or another device). `score` counts closed rounds only.
+    DuelSnapshot {
+        duel: DuelId,
+        you: DuelSide,
+        opponent: DuelPlayer,
+        rated: bool,
+        score: DuelScore,
+        opponent_here: bool,
+        stage: DuelStage,
+    },
 }
 
 /// Why a [`ClientMsg::Sail`] was refused: a [`Barred`] reason, with the
@@ -670,6 +751,188 @@ impl From<Barred> for SailRefusal {
             Barred::UnknownIsland => SailRefusal::UnknownIsland,
         }
     }
+}
+
+/// A duel's id, to name it while accepting or declining.
+// Book ch. 5 (structs, the newtype pattern): like `PlayerId`, a number
+// that cannot be mixed up with another kind of number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DuelId(pub u32);
+
+/// One of the two players of a duel, as on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuelSide {
+    A,
+    B,
+}
+
+// Book ch. 10 (traits): `From` turns the rules' type into the wire's, so
+// the rules in `duel.rs` need to know nothing about serde.
+impl From<duel::Side> for DuelSide {
+    fn from(side: duel::Side) -> DuelSide {
+        match side {
+            duel::Side::A => DuelSide::A,
+            duel::Side::B => DuelSide::B,
+        }
+    }
+}
+
+/// What a draft step does with its topic, as on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftAction {
+    Ban,
+    Pick,
+}
+
+impl From<duel::Action> for DraftAction {
+    fn from(action: duel::Action) -> DraftAction {
+        match action {
+            duel::Action::Ban => DraftAction::Ban,
+            duel::Action::Pick => DraftAction::Pick,
+        }
+    }
+}
+
+/// What a player knows about the opponent: a name and a look. No id, so
+/// there is nothing to use elsewhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuelPlayer {
+    pub name: String,
+    pub look: Look,
+}
+
+/// The two totals, from the reader's point of view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuelScore {
+    pub yours: u32,
+    pub theirs: u32,
+}
+
+/// One player's answer to a closed round. Never sent for an open one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuelResult {
+    pub right: bool,
+    pub points: u32,
+}
+
+/// The bans and picks as they are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftState {
+    /// The topics shown; the other fields index into them.
+    pub topics: Vec<MasterId>,
+    /// The step being played, from 0 to 5.
+    pub step: u8,
+    /// Whose step it is.
+    pub turn: DuelSide,
+    pub action: DraftAction,
+    pub banned: Vec<u8>,
+    pub picked: Vec<u8>,
+    /// Time left for this step.
+    pub seconds: u8,
+}
+
+/// The question of an open round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundQuestion {
+    /// From 0.
+    pub round: u8,
+    pub topic: MasterId,
+    /// The question in the reader's language, with the options in the
+    /// reader's own order.
+    pub view: QuestionView,
+    /// Time left to answer.
+    pub seconds: u8,
+}
+
+/// Where a duel is, in a [`ServerMsg::DuelSnapshot`].
+// Book ch. 6 (enums): each stage carries only its own data, so an open
+// round has no place to put a verdict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum DuelStage {
+    /// Bans and picks.
+    Draft(DraftState),
+    /// A round is open. Only who has answered, never how.
+    Round {
+        question: RoundQuestion,
+        answered: bool,
+        opponent_answered: bool,
+    },
+    /// The pause after `round`, with `seconds` left.
+    Pause {
+        round: u8,
+        yours: Option<DuelResult>,
+        theirs: Option<DuelResult>,
+        seconds: u8,
+    },
+}
+
+/// How a duel ended, from the reader's point of view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuelEnding {
+    Won,
+    Lost,
+    Draw,
+    /// The other player left, or stopped answering.
+    WonByForfeit,
+    /// You left, or stopped answering.
+    LostByForfeit,
+    /// It counts for nobody.
+    Cancelled,
+}
+
+impl DuelEnding {
+    /// What `ending` means to the player on side `you`.
+    pub fn seen_by(ending: duel::Ending, you: duel::Side) -> DuelEnding {
+        // Book ch. 6 (match guards): the guarded arm is tried first, and
+        // the next one takes the same variant when the guard is false.
+        match ending {
+            duel::Ending::Won(winner) if winner == you => DuelEnding::Won,
+            duel::Ending::Won(_) => DuelEnding::Lost,
+            duel::Ending::Forfeit { winner } if winner == you => DuelEnding::WonByForfeit,
+            duel::Ending::Forfeit { .. } => DuelEnding::LostByForfeit,
+            duel::Ending::Draw => DuelEnding::Draw,
+            duel::Ending::Cancelled => DuelEnding::Cancelled,
+        }
+    }
+}
+
+/// A round the reader did not get right, for the end of the duel. It holds
+/// the question again, so a player who reloaded can still read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuelMissed {
+    /// From 0.
+    pub round: u8,
+    pub view: QuestionView,
+    pub why: String,
+}
+
+/// Why a duel message was refused. Internally tagged, like
+/// [`ChatRefusal`], so a reason can gain data later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DuelRefusal {
+    /// Duels need an account.
+    SignInToPlay,
+    /// In a chapter, a review or a boss fight.
+    Busy,
+    /// Already in a duel.
+    InDuel,
+    /// Fewer than [`duel::MIN_TOPICS`] topics in common.
+    TooFewTopics,
+    /// The duel or the player cannot be had. It never says why, so a mute
+    /// or a block is not revealed (ADR 027).
+    NotAvailable,
+    /// Over the rate limit; the message was dropped.
+    SlowDown,
+    /// A reason added by a newer server.
+    // `serde(other)`: an unknown `"kind"` reads as this variant instead of
+    // losing the whole frame. It must be a unit variant, and the last one.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Why the server rejected a client frame, or could not serve the client.
@@ -1747,6 +2010,464 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"island_opened","island":"java/spring"}}"#,
         );
+    }
+
+    fn master() -> MasterId {
+        MasterId::new("round-trip-time").unwrap()
+    }
+
+    fn rival() -> DuelPlayer {
+        DuelPlayer {
+            name: "Ana".to_string(),
+            look: ana().look,
+        }
+    }
+
+    const SCORE: DuelScore = DuelScore {
+        yours: 150,
+        theirs: 0,
+    };
+
+    const RIGHT: DuelResult = DuelResult {
+        right: true,
+        points: 150,
+    };
+
+    fn draft_state() -> DraftState {
+        DraftState {
+            topics: vec![master()],
+            step: 2,
+            turn: DuelSide::B,
+            action: DraftAction::Pick,
+            banned: vec![0, 1],
+            picked: vec![],
+            seconds: 15,
+        }
+    }
+
+    fn choice() -> QuestionView {
+        QuestionView::Choice {
+            q: Some("How many legs?".to_string()),
+            options: vec!["two".to_string(), "four".to_string()],
+            snippet: None,
+            lang: None,
+        }
+    }
+
+    fn round_question() -> RoundQuestion {
+        RoundQuestion {
+            round: 0,
+            topic: master(),
+            view: QuestionView::Complete {
+                q: None,
+                code: "let x = ____;".to_string(),
+                lang: Some("rust".to_string()),
+                options: vec!["1".to_string(), "\"one\"".to_string()],
+            },
+            seconds: 30,
+        }
+    }
+
+    fn snapshot(stage: DuelStage) -> ServerMsg {
+        ServerMsg::DuelSnapshot {
+            duel: DuelId(4),
+            you: DuelSide::A,
+            opponent: rival(),
+            rated: true,
+            score: SCORE,
+            opponent_here: false,
+            stage,
+        }
+    }
+
+    fn open_round_stage() -> DuelStage {
+        DuelStage::Round {
+            question: round_question(),
+            answered: true,
+            opponent_answered: false,
+        }
+    }
+
+    fn duel_over() -> ServerMsg {
+        ServerMsg::DuelOver {
+            ending: DuelEnding::WonByForfeit,
+            score: SCORE,
+            missed: vec![DuelMissed {
+                round: 3,
+                view: choice(),
+                why: "Count them.".to_string(),
+            }],
+        }
+    }
+
+    fn duel_client_messages() -> Vec<ClientMsg> {
+        vec![
+            ClientMsg::JoinDuelQueue,
+            ClientMsg::LeaveDuelQueue,
+            ClientMsg::AcceptDuel { duel: DuelId(4) },
+            ClientMsg::DeclineDuel { duel: DuelId(4) },
+            ClientMsg::DuelDraft { step: 1, topic: 5 },
+            ClientMsg::DuelAnswer {
+                round: 6,
+                pick: Pick::Option(3),
+            },
+            ClientMsg::DuelGesture {
+                gesture: Gesture::Wave,
+            },
+            ClientMsg::LeaveDuel,
+        ]
+    }
+
+    /// Every duel message of the server but `DuelOver`, with each stage of
+    /// a snapshot.
+    fn duel_messages_before_the_end() -> Vec<ServerMsg> {
+        vec![
+            ServerMsg::DuelQueue { waiting: true },
+            ServerMsg::DuelFound {
+                duel: DuelId(4),
+                seconds: 15,
+            },
+            ServerMsg::DuelStarted {
+                duel: DuelId(4),
+                you: DuelSide::A,
+                opponent: rival(),
+                rated: false,
+            },
+            ServerMsg::DuelDraftState(draft_state()),
+            ServerMsg::DuelRound(round_question()),
+            ServerMsg::DuelAnswered,
+            ServerMsg::DuelRoundOver {
+                round: 0,
+                yours: Some(RIGHT),
+                theirs: None,
+                score: SCORE,
+            },
+            ServerMsg::DuelOpponent { here: false },
+            ServerMsg::DuelGesture {
+                side: DuelSide::B,
+                gesture: Gesture::Dance,
+            },
+            ServerMsg::DuelRefused {
+                reason: DuelRefusal::TooFewTopics,
+            },
+            snapshot(DuelStage::Draft(draft_state())),
+            snapshot(open_round_stage()),
+            snapshot(DuelStage::Pause {
+                round: 0,
+                yours: Some(RIGHT),
+                theirs: None,
+                seconds: 5,
+            }),
+        ]
+    }
+
+    fn json<T: Serialize>(value: &T) -> serde_json::Value {
+        serde_json::to_value(value).unwrap()
+    }
+
+    /// The names of all the fields in `value`, however deep.
+    // Book ch. 8 (collections): a set keeps each name once, in order.
+    fn field_names(value: &serde_json::Value, names: &mut std::collections::BTreeSet<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (name, inner) in map {
+                    names.insert(name.clone());
+                    field_names(inner, names);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    field_names(item, names);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn keys(value: &serde_json::Value) -> Vec<&str> {
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    #[test]
+    fn every_duel_message_round_trips() {
+        for msg in duel_client_messages() {
+            assert_eq!(decode::<ClientMsg>(&encode(&msg)), Ok(msg));
+        }
+        let mut server = duel_messages_before_the_end();
+        server.push(duel_over());
+        for msg in server {
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+        }
+        for ending in [
+            DuelEnding::Won,
+            DuelEnding::Lost,
+            DuelEnding::Draw,
+            DuelEnding::WonByForfeit,
+            DuelEnding::LostByForfeit,
+            DuelEnding::Cancelled,
+        ] {
+            let msg = ServerMsg::DuelOver {
+                ending,
+                score: SCORE,
+                missed: Vec::new(),
+            };
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+        }
+        for reason in [
+            DuelRefusal::SignInToPlay,
+            DuelRefusal::Busy,
+            DuelRefusal::InDuel,
+            DuelRefusal::TooFewTopics,
+            DuelRefusal::NotAvailable,
+            DuelRefusal::SlowDown,
+            DuelRefusal::Unknown,
+        ] {
+            let msg = ServerMsg::DuelRefused { reason };
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+        }
+    }
+
+    #[test]
+    fn duel_wire_format() {
+        pinned(
+            ClientMsg::JoinDuelQueue,
+            r#"{"v":2,"msg":{"type":"join_duel_queue"}}"#,
+        );
+        pinned(
+            ClientMsg::AcceptDuel { duel: DuelId(4) },
+            r#"{"v":2,"msg":{"type":"accept_duel","duel":4}}"#,
+        );
+        pinned(
+            ClientMsg::DuelDraft { step: 1, topic: 5 },
+            r#"{"v":2,"msg":{"type":"duel_draft","step":1,"topic":5}}"#,
+        );
+        pinned(
+            ClientMsg::DuelAnswer {
+                round: 6,
+                pick: Pick::Option(3),
+            },
+            r#"{"v":2,"msg":{"type":"duel_answer","round":6,"pick":{"option":3}}}"#,
+        );
+        pinned(
+            ClientMsg::LeaveDuel,
+            r#"{"v":2,"msg":{"type":"leave_duel"}}"#,
+        );
+        pinned(
+            ServerMsg::DuelDraftState(draft_state()),
+            r#"{"v":2,"msg":{"type":"duel_draft_state","topics":["round-trip-time"],"step":2,"turn":"b","action":"pick","banned":[0,1],"picked":[],"seconds":15}}"#,
+        );
+        pinned(
+            ServerMsg::DuelAnswered,
+            r#"{"v":2,"msg":{"type":"duel_answered"}}"#,
+        );
+        pinned(
+            ServerMsg::DuelRoundOver {
+                round: 0,
+                yours: Some(RIGHT),
+                theirs: None,
+                score: SCORE,
+            },
+            r#"{"v":2,"msg":{"type":"duel_round_over","round":0,"yours":{"right":true,"points":150},"theirs":null,"score":{"yours":150,"theirs":0}}}"#,
+        );
+        pinned(
+            ServerMsg::DuelRefused {
+                reason: DuelRefusal::NotAvailable,
+            },
+            r#"{"v":2,"msg":{"type":"duel_refused","reason":{"kind":"not_available"}}}"#,
+        );
+    }
+
+    /// ADR 020: a client or server from before M6 cannot decode a duel
+    /// message, so it drops it (or answers `BadMessage`). Every type has
+    /// `duel` in it, which no older message has, so none is mistaken for
+    /// one an old peer knows.
+    #[test]
+    fn peers_without_m6_skip_every_duel_message() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            Gesture { id: PlayerId, gesture: Gesture },
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldClientMsg {
+            Gesture { gesture: Gesture },
+        }
+        let mut server = duel_messages_before_the_end();
+        server.push(duel_over());
+        for msg in server {
+            let kind = json(&msg)["type"].as_str().unwrap().to_string();
+            assert!(kind.contains("duel"), "{kind}");
+            assert!(matches!(
+                decode::<OldServerMsg>(&encode(&msg)),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        for msg in duel_client_messages() {
+            let kind = json(&msg)["type"].as_str().unwrap().to_string();
+            assert!(kind.contains("duel"), "{kind}");
+            assert!(matches!(
+                decode::<OldClientMsg>(&encode(&msg)),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        assert_eq!(PROTOCOL_VERSION, 2);
+    }
+
+    /// The lists are every field name a duel message may have before the
+    /// end. A new one, such as a `why` or the right option, fails here and
+    /// has to be judged. The client's names are apart: it sends an `option`
+    /// it picked, which the server must never send back.
+    #[test]
+    fn no_duel_message_has_a_field_that_gives_an_answer_away() {
+        let mut names = std::collections::BTreeSet::new();
+        for msg in duel_messages_before_the_end() {
+            field_names(&json(&msg), &mut names);
+        }
+        let mut sent = std::collections::BTreeSet::new();
+        for msg in duel_client_messages() {
+            field_names(&json(&msg), &mut sent);
+        }
+        let from_client = [
+            "duel", "gesture", "option", "pick", "round", "step", "topic", "type",
+        ];
+        for name in &sent {
+            assert!(from_client.contains(&name.as_str()), "new field: {name}");
+        }
+        let allowed = [
+            "action",
+            "answered",
+            "banned",
+            "beard",
+            "cap",
+            "code",
+            "duel",
+            "gesture",
+            "glasses",
+            "hair",
+            "hair_color",
+            "here",
+            "kind",
+            "lang",
+            "look",
+            "name",
+            "opponent",
+            "opponent_answered",
+            "opponent_here",
+            "options",
+            "picked",
+            "points",
+            "q",
+            "question",
+            "rated",
+            "reason",
+            "right",
+            "round",
+            "score",
+            "seconds",
+            "shirt",
+            "side",
+            "skin",
+            "stage",
+            "step",
+            "theirs",
+            "topic",
+            "topics",
+            "turn",
+            "type",
+            "view",
+            "waiting",
+            "you",
+            "yours",
+        ];
+        for name in &names {
+            assert!(allowed.contains(&name.as_str()), "new field: {name}");
+        }
+        // The end adds only the explanations of what was missed.
+        let mut at_the_end = std::collections::BTreeSet::new();
+        field_names(&json(&duel_over()), &mut at_the_end);
+        let added: Vec<&str> = at_the_end
+            .iter()
+            .map(String::as_str)
+            .filter(|name| !allowed.contains(name))
+            .collect();
+        assert_eq!(added, ["ending", "missed", "why"]);
+    }
+
+    #[test]
+    fn an_open_round_does_not_say_whether_an_answer_was_right() {
+        let msg = json(&snapshot(open_round_stage()));
+        assert_eq!(
+            keys(&msg),
+            [
+                "duel",
+                "opponent",
+                "opponent_here",
+                "rated",
+                "score",
+                "stage",
+                "type",
+                "you"
+            ]
+        );
+        assert_eq!(
+            keys(&msg["stage"]),
+            ["answered", "opponent_answered", "question", "stage"]
+        );
+        assert_eq!(
+            keys(&msg["stage"]["question"]),
+            ["round", "seconds", "topic", "view"]
+        );
+        assert_eq!(keys(&json(&ServerMsg::DuelAnswered)), ["type"]);
+    }
+
+    #[test]
+    fn the_opponent_is_a_name_and_a_look() {
+        assert_eq!(keys(&json(&rival())), ["look", "name"]);
+    }
+
+    #[test]
+    fn a_newer_duel_refusal_reads_as_unknown() {
+        let wire =
+            r#"{"v":2,"msg":{"type":"duel_refused","reason":{"kind":"from_the_future","secs":9}}}"#;
+        assert_eq!(
+            decode::<ServerMsg>(wire),
+            Ok(ServerMsg::DuelRefused {
+                reason: DuelRefusal::Unknown
+            })
+        );
+    }
+
+    #[test]
+    fn the_wire_says_sides_steps_and_endings_as_the_rules_do() {
+        use duel::{Action, Ending, Side};
+
+        assert_eq!(DuelSide::from(Side::A), DuelSide::A);
+        assert_eq!(DuelSide::from(Side::B), DuelSide::B);
+        assert_eq!(DraftAction::from(Action::Ban), DraftAction::Ban);
+        assert_eq!(DraftAction::from(Action::Pick), DraftAction::Pick);
+        for you in [Side::A, Side::B] {
+            let them = you.other();
+            for (ending, seen) in [
+                (Ending::Won(you), DuelEnding::Won),
+                (Ending::Won(them), DuelEnding::Lost),
+                (Ending::Forfeit { winner: you }, DuelEnding::WonByForfeit),
+                (Ending::Forfeit { winner: them }, DuelEnding::LostByForfeit),
+                (Ending::Draw, DuelEnding::Draw),
+                (Ending::Cancelled, DuelEnding::Cancelled),
+            ] {
+                assert_eq!(DuelEnding::seen_by(ending, you), seen);
+            }
+        }
     }
 
     #[test]
