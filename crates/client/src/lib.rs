@@ -2,8 +2,8 @@
 //! program can be made of it: `main.rs`, the page, is the first.
 
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`. They are
-// private: a program only needs the functions below, and the compiler goes on
-// pointing at whatever nothing uses.
+// private, but one: a program only needs the functions below, and the compiler
+// goes on pointing at whatever nothing uses.
 mod api;
 mod app;
 mod appeal;
@@ -31,7 +31,9 @@ mod moderation;
 mod my_reports;
 mod net;
 mod over;
-mod panel_link;
+// Not private: both programs will speak it, and until they do the compiler
+// would call the messages unused.
+pub mod panel_link;
 mod receipts;
 mod render;
 mod safety;
