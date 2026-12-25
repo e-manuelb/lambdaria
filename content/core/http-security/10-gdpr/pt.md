@@ -280,6 +280,54 @@ hmac: usr_eb82940084 (mesmo token)
 22 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
 ```
 
+```kotlin name=pseudonimo.kt
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+fun sha256(email: String) = MessageDigest.getInstance("SHA-256")
+    .digest(email.toByteArray())
+    .toHexString().take(10)
+
+// mesmo e-mail, mesmo token; sem o segredo,
+// não se volta ao e-mail. Ainda é pessoal.
+fun pseudonimo(email: String, s: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(s.toByteArray(), "HmacSHA256"))
+    val h = mac.doFinal(email.lowercase().toByteArray())
+    return "usr_" + h.toHexString().take(10)
+}
+
+fun main() {
+    val conhecidos = listOf("bia@pix.com",
+        "ana@pix.com", "caio@pix.com")
+    val cofre = "segredo-no-cofre"
+
+    val h = sha256("ana@pix.com")
+    for (e in conhecidos)
+        if (sha256(e) == h) println("sha256: reidentificou $e")
+
+    val t = pseudonimo("ana@pix.com", cofre)
+    val achou = conhecidos.find { pseudonimo(it, "palpite") == t }
+        ?: "nenhum"
+    println("hmac sem segredo: $achou")
+    val igual = t == pseudonimo("ANA@pix.com", cofre)
+    println("hmac: $t" + if (igual) " (mesmo token)" else "")
+}
+```
+
+```output
+sha256: reidentificou ana@pix.com
+hmac sem segredo: nenhum
+hmac: usr_eb82940084 (mesmo token)
+```
+
+```notes
+5 = "Com uma lista de e-mails, recalcula-se o hash."
+12 = "Segue dado pessoal: o controlador tem o segredo."
+28 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -569,6 +617,59 @@ pedido 2 segue: 55 reais, anon-42@invalid
 ```notes
 23 = "O prazo vem da política de retenção: 90 dias."
 38 = "Inativo há 2 anos vira anon-42@invalid; o pedido fica."
+```
+
+```kotlin name=retencao.kt
+import java.time.LocalDate
+
+data class Pedido(val id: Int, val clienteId: Int,
+    val valor: Int, val endereco: String?,
+    val telefone: String?, val entrega: LocalDate)
+data class Cliente(val id: Int, val email: String,
+    val ultimoAcesso: LocalDate)
+
+fun main() {
+    val hoje = LocalDate.of(2026, 11, 12)
+    val pedidos = mutableListOf(
+        Pedido(1, 41, 80, "Rua A, 10", "1199-0001",
+            LocalDate.of(2026, 11, 1)),
+        Pedido(2, 42, 55, "Rua B, 20", "1199-0002",
+            LocalDate.of(2024, 3, 9)))
+    val clientes = mutableListOf(
+        Cliente(41, "ana@pix.com",
+            LocalDate.of(2026, 10, 1)),
+        Cliente(42, "bia@pix.com",
+            LocalDate.of(2024, 3, 9)))
+
+    var enderecos = 0
+    var contas = 0
+    pedidos.replaceAll { p ->
+        if (p.endereco != null &&
+            p.entrega < hoje.minusDays(90)) {
+            enderecos++
+            p.copy(endereco = null, telefone = null)
+        } else p
+    }
+    clientes.replaceAll { c ->
+        if (c.ultimoAcesso < hoje.minusYears(2)) {
+            contas++
+            c.copy(email = "anon-${c.id}@invalid")
+        } else c
+    }
+    println("retenção: $enderecos endereço, $contas conta")
+    println("pedido 2 segue: ${pedidos[1].valor} reais, " +
+        clientes[1].email)
+}
+```
+
+```output
+retenção: 1 endereço, 1 conta
+pedido 2 segue: 55 reais, anon-42@invalid
+```
+
+```notes
+26 = "O prazo vem da política de retenção, não do gosto do dev: 90 dias depois da entrega."
+32 = "Cliente inativo há 2 anos vira anon-42@invalid. O pedido e o valor ficam para a contabilidade."
 ```
 
 ```panel
@@ -915,6 +1016,72 @@ bytes no backup: 41
 37 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
 ```
 
+```kotlin name=apagamento_com_chave.kt
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+// uma chave por titular; em produção, no KMS,
+// longe do banco e dos backups
+val chaves = mutableMapOf<String, SecretKey>()
+val random = SecureRandom()
+
+class Cifrado(val iv: ByteArray, val dados: ByteArray)
+
+fun novaChave(): SecretKey = KeyGenerator.getInstance("AES")
+    .apply { init(256) }
+    .generateKey()
+
+fun gcm(mode: Int, k: SecretKey, iv: ByteArray): Cipher {
+    val c = Cipher.getInstance("AES/GCM/NoPadding")
+    c.init(mode, k, GCMParameterSpec(128, iv))
+    return c
+}
+
+fun cifrar(id: String, texto: String): Cifrado {
+    val k = chaves.getOrPut(id) { novaChave() }
+    val iv = ByteArray(12)
+    random.nextBytes(iv) // IV novo a cada cifra
+    val c = gcm(Cipher.ENCRYPT_MODE, k, iv)
+    return Cifrado(iv, c.doFinal(texto.toByteArray()))
+}
+
+fun decifrar(id: String, x: Cifrado): String {
+    val k = chaves[id] ?: return "(ilegível: sem chave)"
+    val c = gcm(Cipher.DECRYPT_MODE, k, x.iv)
+    return c.doFinal(x.dados).decodeToString()
+}
+
+fun main() {
+    val banco = cifrar("cliente-42",
+        "Ana Souza, 123.456.789-09")
+    val backup = Cifrado(banco.iv.copyOf(), banco.dados.copyOf())
+    println("antes, backup: " +
+        decifrar("cliente-42", backup))
+    chaves.remove("cliente-42")
+    println("depois, banco: " +
+        decifrar("cliente-42", banco))
+    println("depois, backup: " +
+        decifrar("cliente-42", backup))
+    println("bytes no backup: ${backup.dados.size}")
+}
+```
+
+```output
+antes, backup: Ana Souza, 123.456.789-09
+depois, banco: (ilegível: sem chave)
+depois, backup: (ilegível: sem chave)
+bytes no backup: 41
+```
+
+```notes
+9 = "A chave do titular fica no KMS, separada do banco e dos backups."
+27 = "IV novo a cada cifra: o AES (Advanced Encryption Standard, Padrão de Criptografia Avançada) com GCM (Galois/Counter Mode, Modo Galois/Contador) exige."
+44 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
+```
+
 # Vazou: o relógio e a fronteira
 
 - Vazou com risco: aviso à autoridade em até 72 h corridas da ciência, fim de semana incluído.
@@ -1154,6 +1321,51 @@ titulares expostos: 3 [cli-12, cli-7, cli-9]
 14 = "`Temporal` vem no Node 26, sem biblioteca; o fuso vai dentro do texto."
 15 = "Atrasou? Notifica com os motivos."
 28 = "A contagem decide o risco e o aviso aos titulares."
+```
+
+```kotlin name=prazo.kt
+import java.time.DayOfWeek
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+fun diasUteis(t: ZonedDateTime, n: Int): ZonedDateTime =
+    generateSequence(t.plusDays(1)) { it.plusDays(1) }
+        .filter {
+            it.dayOfWeek != DayOfWeek.SATURDAY &&
+                it.dayOfWeek != DayOfWeek.SUNDAY
+        }
+        .elementAt(n - 1)
+
+fun main() {
+    val ciencia = ZonedDateTime.of(2026, 11, 13,
+        22, 0, 0, 0, ZoneId.of("Europe/Lisbon"))
+    println("GDPR 72 h: " +
+        ciencia.plusHours(72).toLocalDateTime())
+    println("ANPD 3 dias úteis: " +
+        diasUteis(ciencia, 3).toLocalDateTime())
+
+    // IP externo e titular de cada GET no bucket
+    val log = listOf("203.0.113.9 cli-7",
+        "10.0.0.5 cli-7", "203.0.113.9 cli-9",
+        "198.51.100.2 cli-7", "198.51.100.2 cli-12")
+    val titulares = log.map { it.split(" ") }
+        .filterNot { (ip, _) -> ip.startsWith("10.") }
+        .map { (_, titular) -> titular }
+        .toSortedSet()
+    println("titulares expostos: " +
+        "${titulares.size} $titulares")
+}
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 dias úteis: 2026-11-18T22:00
+titulares expostos: 3 [cli-12, cli-7, cli-9]
+```
+
+```notes
+17 = "Quando possível: se atrasar, notifica com as razões do atraso."
+30 = "É essa contagem que decide se o risco é alto e se os titulares também são avisados."
 ```
 
 # Mais fundo: o que o entrevistador cava

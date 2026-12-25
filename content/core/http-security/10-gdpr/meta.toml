@@ -43,6 +43,11 @@ track = "js-ts"
 name = "pseudonimo.ts"
 command = "node pseudonimo.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pseudonimo.kt"
+command = "kotlinc pseudonimo.kt -include-runtime -d pseudonimo.jar && java -jar pseudonimo.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -77,6 +82,11 @@ command = "go run retencao.go"
 track = "js-ts"
 name = "retencao.ts"
 command = "node retencao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "retencao.kt"
+command = "kotlinc retencao.kt -include-runtime -d retencao.jar && java -jar retencao.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -119,6 +129,11 @@ track = "js-ts"
 name = "apagamento-com-chave.ts"
 command = "node apagamento-com-chave.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "apagamento_com_chave.kt"
+command = "kotlinc apagamento_com_chave.kt -include-runtime -d apagamento_com_chave.jar && java -jar apagamento_com_chave.jar"
+
 [[chapters]]
 index = 4
 
@@ -153,6 +168,11 @@ command = "go run prazo.go"
 track = "js-ts"
 name = "prazo.ts"
 command = "node prazo.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "prazo.kt"
+command = "kotlinc prazo.kt -include-runtime -d prazo.jar && java -jar prazo.jar"
 
 [[chapters]]
 index = 5
