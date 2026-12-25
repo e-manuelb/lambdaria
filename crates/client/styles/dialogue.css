@@ -199,8 +199,8 @@
 .mst-dots > .on {
   background: var(--edge);
 }
-/* A phone: the chapter list fills it, the short steps stay in reach of the
-   thumb, and the buttons take the whole width. */
+/* A phone: the panel of the chapter list fills it, the short steps stay in
+   reach of the thumb, and the buttons take the whole width. */
 @media (max-width: 699px) {
   .mst {
     inset: auto calc(6px + env(safe-area-inset-right, 0px))
@@ -222,9 +222,6 @@
   }
   .mst.mst-full > div {
     height: 100%;
-  }
-  .mst.mst-full .mst-body {
-    flex-grow: 1;
   }
   .mst-foot {
     flex-direction: column;
