@@ -883,6 +883,19 @@ impl World {
             // The answers to a report of a question; the window that sends
             // one is M9 Task 24's.
             ServerMsg::QuestionReported | ServerMsg::QuestionReportRefused { .. } => {}
+            // The duel screen's frames (M6 Task 9); nothing to draw.
+            ServerMsg::DuelQueue { .. }
+            | ServerMsg::DuelFound { .. }
+            | ServerMsg::DuelStarted { .. }
+            | ServerMsg::DuelDraftState(_)
+            | ServerMsg::DuelRound(_)
+            | ServerMsg::DuelAnswered
+            | ServerMsg::DuelRoundOver { .. }
+            | ServerMsg::DuelOpponent { .. }
+            | ServerMsg::DuelGesture { .. }
+            | ServerMsg::DuelOver { .. }
+            | ServerMsg::DuelRefused { .. }
+            | ServerMsg::DuelSnapshot { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

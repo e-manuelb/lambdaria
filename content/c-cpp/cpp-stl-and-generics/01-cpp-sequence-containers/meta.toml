@@ -1,0 +1,119 @@
+id = "cpp-sequence-containers"
+order = 1
+techniques = ["cpp-reserve-when-size-is-known", "cpp-never-hold-an-iterator-across-growth", "cpp-erase-if-instead-of-erase-loop", "cpp-harden-libcxx-in-test-builds"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68642"
+hair = "#3b2f2f"
+shirt = "#8c5a2b"
+pants = "#2f3b52"
+hat = "#c9a227"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "poltronas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_partida.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lista_de_musicas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_matricula.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_etiqueta.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "com_at.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "endurecido.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST -o app endurecido.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fila_de_pedidos.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_limpeza.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lampadas.cpp"
+role = "example"
+lang = "cpp"

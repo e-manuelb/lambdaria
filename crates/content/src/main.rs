@@ -47,11 +47,11 @@ use std::time::Instant;
 use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::cross::QuizOnly;
-use lambdaria_content::error::RunError;
+use lambdaria_content::error::{ContentError, RunError};
 use lambdaria_content::gaps::{self, GapCheck};
 use lambdaria_content::run::workshop::WorkshopRunner;
 use lambdaria_content::run::{self, RunnerKind, Verdict, python, rust, shell};
-use lambdaria_content::stats::{QuizStats, Stats, TagStats};
+use lambdaria_content::stats::{self, QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, bundle, cross, ids, lesson, pair, quiz};
 use lambdaria_shared::content::{Lang, Track};
@@ -61,6 +61,7 @@ const USAGE: &str = "usage:
   lambdaria-content stats <content-dir> [--json] count tracks, islands, masters, ...
   lambdaria-content stats --content <dir> --quiz <dir> [--json]
                                                  the same, plus questions, traps, bosses, ...
+                                                 and the duel-ready questions of each master
   lambdaria-content stats --quiz <dir> --by-tag [--json]
                                                  chapter questions by track and tag; the text
                                                  form also lists each chapter's counts
@@ -903,20 +904,7 @@ fn print_report(what: &str, report: &Report) -> ExitCode {
 }
 
 fn run_stats(dir: PathBuf, quiz_dir: Option<PathBuf>, json: bool) -> ExitCode {
-    let mut errors = Vec::new();
-    let mut rows = match lesson::load_tree(&dir) {
-        Ok(tree) => Stats::of(&tree).rows(),
-        Err(found) => {
-            errors.extend(found);
-            Vec::new()
-        }
-    };
-    if let Some(quiz_dir) = quiz_dir {
-        match quiz::load_tree(&quiz_dir) {
-            Ok(tree) => rows.extend(QuizStats::of(&tree).rows()),
-            Err(found) => errors.extend(found),
-        }
-    }
+    let (rows, errors) = stats_rows(&dir, quiz_dir.as_deref());
     if !errors.is_empty() {
         for error in &errors {
             eprintln!("error: {error}");
@@ -925,6 +913,32 @@ fn run_stats(dir: PathBuf, quiz_dir: Option<PathBuf>, json: bool) -> ExitCode {
     }
     print_rows(&rows, json);
     ExitCode::SUCCESS
+}
+
+/// The rows `stats` prints, and the errors of the trees that did not load.
+fn stats_rows(dir: &Path, quiz_dir: Option<&Path>) -> (Vec<(String, usize)>, Vec<ContentError>) {
+    let mut errors = Vec::new();
+    // Book ch. 9 (`Result` to `Option`): a tree that does not load leaves
+    // its errors behind, so both trees are tried before giving up.
+    let content = lesson::load_tree(dir)
+        .map_err(|found| errors.extend(found))
+        .ok();
+    let mut rows = content
+        .as_ref()
+        .map(|tree| Stats::of(tree).rows())
+        .unwrap_or_default();
+    if let Some(quiz_dir) = quiz_dir {
+        match quiz::load_tree(quiz_dir) {
+            Ok(quiz) => {
+                rows.extend(QuizStats::of(&quiz).rows());
+                if let Some(content) = &content {
+                    rows.extend(stats::duel_ready_rows(content, &quiz));
+                }
+            }
+            Err(found) => errors.extend(found),
+        }
+    }
+    (rows, errors)
 }
 
 /// Prints `(name, value)` rows as `name: value` lines, or as one JSON object.
@@ -992,6 +1006,15 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    fn stats_with_the_quiz_has_the_duel_ready_rows() {
+        let fixtures = Path::new("tests/fixtures");
+        let quiz = fixtures.join("quiz");
+        let (rows, errors) = stats_rows(&fixtures.join("content"), Some(&quiz));
+        assert!(errors.is_empty());
+        assert!(rows.contains(&("duel_ready_packet-loss".to_string(), 2)));
     }
 
     #[test]

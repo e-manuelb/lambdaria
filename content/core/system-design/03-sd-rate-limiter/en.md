@@ -106,6 +106,59 @@ minute turn: fixed=20 bucket=10 of 20
 19 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```python name=limiters.py
+LIMIT = 10  # per minute
+
+
+# fixed window: the counter resets at the turn
+class FixedWindow:
+    def __init__(self) -> None:
+        self.window = -1
+        self.count = 0
+
+    def allow(self, t: int) -> bool:
+        if t // 60_000 != self.window:
+            self.window = t // 60_000
+            self.count = 0
+        if self.count >= LIMIT:
+            return False
+        self.count += 1
+        return True
+
+
+# bucket of 10 tokens, +1 token every 6 s
+class Bucket:
+    def __init__(self) -> None:
+        self.tokens = float(LIMIT)
+        self.last = 0
+
+    def allow(self, t: int) -> bool:
+        self.tokens = min(
+            LIMIT, self.tokens + (t - self.last) / 6_000)
+        self.last = t
+        if self.tokens < 1:
+            return False
+        self.tokens -= 1
+        return True
+
+
+# 10 requests at t=59s and 10 at t=61s
+arrivals = [59_000] * 10 + [61_000] * 10
+window, pail = FixedWindow(), Bucket()
+fixed = sum(window.allow(t) for t in arrivals)
+bucket = sum(pail.allow(t) for t in arrivals)
+print(f"minute turn: fixed={fixed} bucket={bucket} of 20")
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+28 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+29 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 ```kotlin name=limiters.kt
 const val LIMIT = 10 // per minute
 
@@ -157,6 +210,76 @@ minute turn: fixed=20 bucket=10 of 20
 ```notes
 26 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
 27 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
+```go name=limiters.go
+package main
+
+import "fmt"
+
+const limit = 10 // per minute
+
+// fixed window: the counter resets at the turn
+var (
+	window = -1
+	count  int
+)
+
+func fixed(t int) bool {
+	if t/60_000 != window {
+		window, count = t/60_000, 0
+	}
+	if count >= limit {
+		return false
+	}
+	count++
+	return true
+}
+
+// bucket of 10 tokens, +1 token every 6 s
+var (
+	tokens = float64(limit)
+	last   int
+)
+
+func bucket(t int) bool {
+	tokens = min(limit,
+		tokens+float64(t-last)/6_000)
+	last = t
+	if tokens < 1 {
+		return false
+	}
+	tokens--
+	return true
+}
+
+func main() {
+	// 10 requests at t=59s and 10 at t=61s
+	f, b := 0, 0
+	for i := range 20 {
+		t := 61_000
+		if i < 10 {
+			t = 59_000
+		}
+		if fixed(t) {
+			f++
+		}
+		if bucket(t) {
+			b++
+		}
+	}
+	fmt.Printf("minute turn: fixed=%d bucket=%d of 20\n",
+		f, b)
+}
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+31 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+32 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
 # One scoreboard for all instances
@@ -244,6 +367,49 @@ single scoreboard: 100 accepted
 28 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
 ```
 
+```python name=counting_pods.py
+from time import monotonic
+
+
+# in-memory limiter: lives inside one process
+class Limiter:
+    def __init__(self, limit: int, period: float) -> None:
+        self.limit, self.period = limit, period
+        self.start, self.used = monotonic(), 0
+
+    def accepts(self) -> bool:
+        now = monotonic()
+        if now - self.start >= self.period:
+            self.start, self.used = now, 0
+        if self.used >= self.limit:
+            return False
+        self.used += 1
+        return True
+
+
+# 12 pods, each with its own limiter
+pods = [Limiter(100, 60) for _ in range(12)]
+per_pod = sum(
+    pods[i % 12].accepts()  # round robin
+    for i in range(1_500))
+print(f"one per pod: {per_pod} accepted")
+
+# a single scoreboard that every call consults
+single = Limiter(100, 60)
+scoreboard = sum(single.accepts() for _ in range(1_500))
+print(f"single scoreboard: {scoreboard} accepted")
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+21 = "Each pod only knows its own calls: 12 independent counters."
+28 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ```kotlin name=counting_pods.kt
 import io.ktor.server.plugins.ratelimit.RateLimiter
 import kotlin.time.Duration.Companion.minutes
@@ -285,6 +451,70 @@ single scoreboard: 100 accepted
 22 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
 ```
 
+```go name=counting_pods.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+// up to 100 accepted per minute
+type limiter struct {
+	mu    sync.Mutex
+	start time.Time
+	used  int
+}
+
+func (l *limiter) allow(now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now.Sub(l.start) >= time.Minute {
+		l.start, l.used = now, 0
+	}
+	if l.used >= 100 {
+		return false
+	}
+	l.used++
+	return true
+}
+
+func main() {
+	now := time.Now()
+	// 12 pods, each with its own limiter
+	var pods [12]limiter
+	perPod := 0
+	for i := range 1_500 {
+		pod := &pods[i%12] // round robin
+		if pod.allow(now) {
+			perPod++
+		}
+	}
+	fmt.Println("one per pod:", perPod, "accepted")
+
+	// a single scoreboard that every call consults
+	var single limiter
+	scoreboard := 0
+	for range 1_500 {
+		if single.allow(now) {
+			scoreboard++
+		}
+	}
+	fmt.Println("single scoreboard:", scoreboard, "accepted")
+}
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+35 = "Each pod only knows its own calls: 12 independent counters."
+43 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -312,6 +542,32 @@ The limit lives in the gateway or in a service filter. On the client side it's u
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
 4 = "In X-Forwarded-For, `maxTrustedIndex(1)` trusts only our own hop. `trustAll` takes the first IP, which the client forges."
+```
+
+```python name=ideia.md
+# The edge in FastAPI
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "uvicorn's `--forwarded-allow-ips` lists trusted proxies: it reads X-Forwarded-For from the right up to the first IP outside the list. With `*`, it takes the first, forgeable."
+```
+
+```go name=ideia.md
+# The edge in Go
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "r.RemoteAddr is whoever opened the connection: behind a proxy, it is the proxy. In X-Forwarded-For, read from the right, skipping only your own hops; the client can forge the rest."
 ```
 
 ```panel

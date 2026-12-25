@@ -28,9 +28,19 @@ lang = "java"
 command = "java Noves.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "noves.py"
+command = "python3 noves.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "noves.kt"
 command = "kotlinc noves.kt -include-runtime -d noves.jar && java -jar noves.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "noves.go"
+command = "go run noves.go"
 
 [[chapters.files]]
 name = "incidente-entrevista.txt"
@@ -53,9 +63,19 @@ lang = "java"
 command = "java Estimativa.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "estimativa.py"
+command = "python3 estimativa.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "estimativa.kt"
 command = "kotlinc estimativa.kt -include-runtime -d estimativa.jar && java -jar estimativa.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "estimativa.go"
+command = "go run estimativa.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -78,9 +98,19 @@ lang = "java"
 command = "java Gargalo.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "gargalo.py"
+command = "python3 gargalo.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "gargalo.kt"
 command = "kotlinc gargalo.kt -include-runtime -d gargalo.jar && java -jar gargalo.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "gargalo.go"
+command = "go run gargalo.go"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -124,6 +154,16 @@ lang = "java"
 command = "java Quorum.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "quorum.py"
+command = "python3 quorum.py"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "quorum.kt"
 command = "kotlinc quorum.kt -include-runtime -d quorum.jar && java -jar quorum.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "quorum.go"
+command = "go run quorum.go"

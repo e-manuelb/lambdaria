@@ -42,6 +42,21 @@ desc = "Excess arrivals at the entrance: the capped queue returns 503 to whateve
 6 = "Connect, read and the RestClient as a @Bean you saw with Mr. Bento (Harbor). Here the question is how much: read a bit above p99, connect short."
 ```
 
+```typescript name=ideia.md
+# Slow takes down more than down
+- Down fails right away. **Slow** keeps the request open, holding memory and connections.
+- Node has no thread per request: for stuck threads, read **calls in flight**.
+- When the shared pool or the memory runs out, even the catalog stops: **cascading failure**.
+- **Calls in flight = arrivals/s × wait.**
+- Defenses, in this order: **timeout**, **bulkhead** (a cap on simultaneous calls per dependency), **circuit breaker**, **fallback** (plan B).
+- The timeout comes from measured latency.
+```
+
+```notes
+5 = "10 checkouts/s × 8 s = 80 calls waiting. With a 1 s timeout, 10."
+7 = "`fetch` waits minutes by default: pass `signal: AbortSignal.timeout(ms)`, with `ms` a bit above p99."
+```
+
 ```panel
 kind = "bars"
 title = "Stuck threads, out of 200"
@@ -205,6 +220,42 @@ catalog: served
 ```notes
 16 = "With both slots taken, `select` takes the `default`: the 3rd call is refused."
 20 = "Freed in a `defer`, or an early return leaks the slot."
+```
+
+```typescript name=bulkhead.ts
+const antiFraudAnswers = Promise.withResolvers<void>();
+let free = 2;
+
+async function antiFraud(order: number): Promise<string> {
+  if (free === 0) return `${order}: refused, fallback`;
+  free--;
+  try {
+    await antiFraudAnswers.promise; // slow anti-fraud
+    return `${order}: ok`;
+  } finally {
+    free++;
+  }
+}
+
+const held = [antiFraud(1), antiFraud(2)]; // hold the slots
+console.log(await antiFraud(3));
+console.log(await antiFraud(4));
+console.log("catalog: served");
+antiFraudAnswers.resolve();
+for (const answer of await Promise.all(held)) console.log(answer);
+```
+
+```output
+3: refused, fallback
+4: refused, fallback
+catalog: served
+1: ok
+2: ok
+```
+
+```notes
+5 = "With no free slot the call is refused at once. No `await` between this test and taking the slot, so no other call gets in between."
+10 = "The release goes in the `finally`, or an exception leaks the slot forever."
 ```
 
 ```panel
@@ -509,6 +560,74 @@ t=16s ok                   CLOSED
 44 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
 ```
 
+```typescript name=circuit-breaker.ts
+type State = "CLOSED" | "OPEN" | "HALF_OPEN";
+
+const WINDOW = 4;
+const TESTS = 2;
+const RATE = 0.5;
+const WAIT = 5; // seconds open
+
+class Breaker {
+  state: State = "CLOSED";
+  private recent: boolean[] = [];
+  private openedAt = 0;
+
+  call(t: number, turbineOk: boolean): string {
+    if (this.state === "OPEN") {
+      if (t - this.openedAt < WAIT) return "fallback, not called";
+      this.state = "HALF_OPEN"; // tests
+    }
+    this.recent.push(turbineOk);
+    const size = this.state === "HALF_OPEN" ? TESTS : WINDOW;
+    if (this.recent.length === size) {
+      const bad = this.recent.filter((ok) => !ok).length;
+      if (bad >= RATE * size) {
+        this.state = "OPEN";
+        this.openedAt = t;
+      } else {
+        this.state = "CLOSED";
+      }
+      this.recent = [];
+    }
+    return turbineOk ? "ok" : "failed (timeout)";
+  }
+}
+
+const breaker = new Breaker();
+// ok for the first 2 seconds, drops, back at 11
+for (let t = 0; t <= 16; t++) {
+  const result = breaker.call(t, t < 2 || t >= 11);
+  const second = String(t).padStart(2);
+  console.log(`t=${second}s ${result.padEnd(20)} ${breaker.state}`);
+}
+```
+
+```output
+t= 0s ok                   CLOSED
+t= 1s ok                   CLOSED
+t= 2s failed (timeout)     CLOSED
+t= 3s failed (timeout)     OPEN
+t= 4s fallback, not called OPEN
+t= 5s fallback, not called OPEN
+t= 6s fallback, not called OPEN
+t= 7s fallback, not called OPEN
+t= 8s failed (timeout)     HALF_OPEN
+t= 9s failed (timeout)     OPEN
+t=10s fallback, not called OPEN
+t=11s fallback, not called OPEN
+t=12s fallback, not called OPEN
+t=13s fallback, not called OPEN
+t=14s ok                   HALF_OPEN
+t=15s ok                   CLOSED
+t=16s ok                   CLOSED
+```
+
+```notes
+15 = "The turbine is not even called: the caller gets the fallback at once. In Resilience4j, this is a `CallNotPermittedException`."
+22 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
+```
+
 ## incidente-breaker.log
 
 {{quiz:c2-incident-1}}
@@ -531,6 +650,18 @@ t=16s ok                   CLOSED
 
 ```notes
 5 = "You practiced the full jitter formula in the Citadel. Here is where it lives in the config."
+```
+
+```typescript name=ideia.md
+# Retry without drowning
+- A timeout is an **ambiguous failure**: it doesn't say whether the other side charged. Repeat only what is **idempotent** (repeating gives the same result) or carries an idempotency key.
+- Only on transient, fast failures. Not on a 400. Against slowness, it keeps the request open 3 times longer and triples the load on whoever is already struggling.
+- **One layer only**: app, gateway and service with 3 attempts each become 27 calls.
+- **Exponential backoff with jitter** (growing, randomized waits) takes clients out of the waves. Plus a budget: at most 10% of calls are extra attempts.
+```
+
+```notes
+5 = "`fetch` doesn't retry by itself: the loop and the wait are your code, or a library's."
 ```
 
 ```panel
@@ -765,6 +896,57 @@ task 2 ran in the worker
 35 = "The sender runs the task: backpressure without losing a task."
 ```
 
+```typescript name=tickets.ts
+const backlog: number[] = [];
+for (let request = 1; request <= 5; request++) {
+  if (backlog.length < 3) {
+    backlog.push(request);
+    console.log(`request ${request}: accepted`);
+  } else {
+    console.log(`request ${request}: refused, 503`);
+  }
+}
+
+const release = Promise.withResolvers<void>();
+let worker: Promise<void> = Promise.resolve(); // one task at a time
+let places = 2; // 1 running + 1 waiting
+
+async function task(n: number, where: string): Promise<void> {
+  if (n === 1) await release.promise;
+  console.log(`task ${n} ran in the ${where}`);
+}
+
+async function submit(n: number): Promise<void> {
+  if (places === 0) return task(n, "caller"); // no place left
+  places--;
+  worker = worker
+    .then(() => task(n, "worker"))
+    .then(() => void places++);
+}
+
+await submit(1);
+await submit(2);
+await submit(3);
+release.resolve();
+await worker;
+```
+
+```output
+request 1: accepted
+request 2: accepted
+request 3: accepted
+request 4: refused, 503
+request 5: refused, 503
+task 3 ran in the caller
+task 1 ran in the worker
+task 2 ran in the worker
+```
+
+```notes
+3 = "An array has no limit: without this test, `push` never refuses. Refusing at once is shedding."
+21 = "No place left: the producer does the task itself and only goes on when it ends. Backpressure without losing a task."
+```
+
 ## incidente-fila.log
 
 {{quiz:c4-incident-1}}
@@ -930,6 +1112,42 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 24 = "An answer for a request older than this second is wasted: the caller left (in Go, its `context.WithTimeout` expired)."
 ```
 
+```typescript name=metastable.ts
+type Waiting = { sent: number; attempt: number };
+
+function run(maxRetries: number): void {
+  const waiting: Waiting[] = [];
+  const useful: number[] = [];
+  for (let second = 1; second <= 12; second++) {
+    for (let i = 0; i < 80; i++) {
+      waiting.push({ sent: second, attempt: 0 });
+    }
+    const capacity = second === 3 ? 0 : 100; // a blip
+    const served = waiting.splice(0, capacity);
+    useful.push(served.filter((r) => r.sent === second).length);
+    for (const { sent, attempt } of served) {
+      if (sent < second && attempt < maxRetries) { // gave up
+        waiting.push({ sent: second, attempt: attempt + 1 });
+      }
+    }
+  }
+  console.log(`retries ${maxRetries}: ${useful.join(" ")}`);
+}
+
+run(5);
+run(0);
+```
+
+```output
+retries 5: 80 80 0 20 0 0 0 0 0 0 0 0
+retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+10 = "A blip: during second 3 nothing is served."
+14 = "An answer for a request older than this second is wasted: the caller left."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Virtual threads remove the 200-thread ceiling, not the problem: the limit moves to Hikari, memory and the dependency. I use SemaphoreBulkhead.
@@ -953,6 +1171,20 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 
 ```notes
 4 = "You saw the liveness trap with the full /actuator/health in the Shipyard."
+5 = "It's the TCP congestion control rule."
+```
+
+```typescript name=cadeia.md
+# Deadline, probe and limit
+- **Propagated deadline**: A has 2 s and spent 300 ms, so B receives 1.7 s. B spends 1 s, and C receives 0.7 s.
+- In HTTP it's a header you propagate. An overloaded server answers 503 with **Retry-After**.
+- **Readiness** doesn't check a dependency that every pod shares: the database goes down, the Service is left with no endpoints, and the caller never sees the fallback.
+- A fixed rate limit is wrong when capacity changes. The **adaptive** limit follows latency: **AIMD** (Additive Increase, Multiplicative Decrease).
+- In Node a waiting call holds no thread: what ends first is the DB pool, the memory or what the dependency accepts.
+- Priority shedding: cut prefetch and batch first, and the checkout carries on.
+```
+
+```notes
 5 = "It's the TCP congestion control rule."
 ```
 

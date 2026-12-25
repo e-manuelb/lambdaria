@@ -94,7 +94,7 @@ their own computer:
    the held reports can never be read again, by anyone.
 3. Add it as the repository secret `STAGING_HOLD_KEYS` (Settings › Secrets
    and variables › Actions).
-4. Re-run the latest deploy-staging run, or wait for the next deploy.
+4. [Re-run the last green deploy](#re-running-a-deploy), or wait for the next one.
 
 **To change the key,** make a new one the same way, save it, and set the
 secret to `<new key>,<old key>`: the new one encrypts from then on and the
@@ -132,14 +132,23 @@ quotes, an allowlist or owners entry that is not a number, or a hold key
 that is not 64 hex digits) stops the
 deploy before anything changes on the VM, with an error that names the
 secret, not the value. So does an allowlist or owner id above
-9223372036854775807, the largest the server reads. The four `STAGING_R2_*`
+9223372036854775807, the largest the server reads. So does a list of more
+than 1000 ids, a client ID of more than 64 characters or a client secret of
+more than 128. The four `STAGING_R2_*`
 values are checked in the same step, before anything is sent to the VM
 (tested by `.github/scripts/deploy-settings-test.sh`).
 
 If the client ID or the secret is missing, the server runs with login
 unavailable: `/me` reports `login_available:false` and guests still play.
-A changed secret takes effect on the next deploy: re-run the latest
-deploy-staging run (Actions › deploy-staging › Re-run all jobs).
+A changed secret takes effect on the next deploy, or when you
+[re-run the last green one](#re-running-a-deploy).
+
+#### Re-running a deploy
+
+Actions › deploy-staging › the last **green** run › Re-run all jobs. The newest
+run is often a `skipped` one, and re-running it does nothing (see
+[Which commit is published](#which-commit-is-published)). Afterwards, check that
+the three jobs ran.
 
 ### Creating `STAGING_SSH_KNOWN_HOSTS`
 
@@ -164,7 +173,7 @@ Paste the whole output line as the secret's value.
 
 ### Rotating the certificate (or changing the Caddyfile)
 
-Update the two secrets and re-run the latest deploy. Each deploy:
+Update the two secrets and [re-run the last green deploy](#re-running-a-deploy). Each deploy:
 
 1. uploads the certificate, the key, `compose.yml`, the `Caddyfile`,
    `backup.sh`, `server.env` and `backup.env` to `/opt/lambdaria/.incoming/`
@@ -449,8 +458,7 @@ checks run against public `main`.
 
 A commit to `lambdaria-quiz` triggers nothing here. It goes live with the
 **next staging deploy** (the next merge to `main` of this repository, or a
-re-run of the latest deploy run: Actions › deploy-staging › the latest run ›
-Re-run all jobs), which fetches the quiz and imports it (M3 plan, open
+[re-run of the last green deploy](#re-running-a-deploy)), which fetches the quiz and imports it (M3 plan, open
 question 4). A re-run picks up the newest quiz only while its commit is the
 head of `main` (see "Which commit is published").
 
@@ -462,7 +470,7 @@ keeps at most 3 files of about 10 MB, at most about 180 MB for the six
 services.
 The oldest lines are dropped; `docker compose logs` shows only what is left.
 `.github/scripts/compose-logs-test.sh` (run by `ci`) fails if a service has
-no limit.
+no limit or keeps more than 10 files.
 
 A change to these options applies only to a container that is created again,
 and the old container's log goes away with it. In a deploy that changes them:

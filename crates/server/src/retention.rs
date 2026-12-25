@@ -59,6 +59,10 @@ pub const CLOSED_QUESTION_REPORT: Duration = days(90);
 /// (`keep_days` in `deploy/staging/backup.sh`).
 pub const DELETION_LIST: Duration = days(30);
 
+/// A friend request, after it was sent, declined or not (ADR 055). From then
+/// on it counts for nothing, whether the job has deleted it yet or not.
+pub const FRIEND_REQUEST: Duration = days(30);
+
 /// How often the job runs.
 pub const EVERY: Duration = Duration::from_secs(60 * 60);
 
@@ -139,12 +143,13 @@ pub enum Rule {
     Sanctions,
     Sessions,
     DeletionList,
+    FriendRequests,
     QuestionReports,
 }
 
 impl Rule {
     /// In the order they run: the history before the sanctions it names.
-    pub const ALL: [Rule; 8] = [
+    pub const ALL: [Rule; 9] = [
         Rule::ChatMessages,
         Rule::Reports,
         Rule::BanMarks,
@@ -152,6 +157,7 @@ impl Rule {
         Rule::Sanctions,
         Rule::Sessions,
         Rule::DeletionList,
+        Rule::FriendRequests,
         Rule::QuestionReports,
     ];
 
@@ -165,6 +171,7 @@ impl Rule {
             Rule::Sanctions => "sanctions",
             Rule::Sessions => "sessions",
             Rule::DeletionList => "deletion list",
+            Rule::FriendRequests => "friend requests",
             Rule::QuestionReports => "question reports",
         }
     }
@@ -204,6 +211,10 @@ impl Rule {
                 let old = past("deleted_at", DELETION_LIST);
                 delete(tx, "account_deletions", "account_id", &old).await
             }
+            Rule::FriendRequests => {
+                let old = past("sent_at", FRIEND_REQUEST);
+                delete(tx, "friend_requests", "handle", &old).await
+            }
             Rule::QuestionReports => {
                 let old = format!(
                     "CASE WHEN closed_at IS NULL THEN {} ELSE {} END",
@@ -217,7 +228,7 @@ impl Rule {
 }
 
 /// Deletes the rows of `table` that meet the condition `old`, up to
-/// [`BATCH`]. `key` is the table's primary key.
+/// [`BATCH`]. `key` is a unique column of the table.
 ///
 /// PostgreSQL checks the condition again on a row that changed since the
 /// statement began, so what a request has just saved is not deleted.
