@@ -385,6 +385,10 @@ Delivery. The honorifics are in the table above.
 | Mestra Querubina Lupa | Master Querubina Lupa | `Lupa` is a magnifying glass; kept as her surname |
 | Mestre Zacarias Alçapão | Master Zacarias Alçapão | `Alçapão` is a trapdoor; kept as his surname |
 | Mestre Anselmo Enxuto | Master Anselmo Enxuto | `Enxuto` is lean, trimmed; kept as his surname |
+| Mestra Jacira Pombal | Master Jacira Dovecote | `Pombal` is a dovecote, the home of carrier pigeons |
+| Mestre Evaristo Sineta | Master Evaristo Chime | `Sineta` is a small bell |
+| Mestra Quitéria Cadeado | Master Quiteria Padlock | `Cadeado` is a padlock |
+| Mestre Honório Esteira | Master Honorio Belt | `Esteira` is a conveyor belt |
 
 ### Epithets and qualifiers
 

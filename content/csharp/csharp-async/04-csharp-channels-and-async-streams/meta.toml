@@ -1,0 +1,128 @@
+id = "csharp-channels-and-async-streams"
+order = 4
+techniques = ["csharp-bounded-channel", "csharp-bound-parallelism", "csharp-end-the-channel-on-both-sides"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#5a3b22"
+shirt = "#7a5c99"
+pants = "#2d3340"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-cancellation-and-time", "csharp-threads-locks-and-shared-state"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Esteira.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Cheio.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-leitor.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Paginas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Corte.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-feed.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lotes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Chegada.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-banco.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Recentes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Drenagem.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-registro.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-produtor.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cadeia.cs"
+role = "example"
+lang = "csharp"
