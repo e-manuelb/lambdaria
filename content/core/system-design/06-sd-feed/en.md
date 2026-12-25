@@ -119,6 +119,42 @@ reads per write: 20x
 9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
 ```
 
+```go name=feed_cost.go
+package main
+
+import "fmt"
+
+func main() {
+	posts := 2_300   // posts per second
+	opens := 46_000  // feed opens/s
+	followers := 200 // on average
+	ratio := opens / posts
+
+	// push: the id goes to each timeline
+	pushWrites := posts * followers
+	// pull: each open fetches each followed account
+	pullReads := opens * followers
+
+	fmt.Printf("push: %d writes/s, %d reads/s\n",
+		pushWrites, opens)
+	fmt.Printf("pull: %d writes/s, %d reads/s\n",
+		posts, pullReads)
+	fmt.Printf("reads per write: %dx\n", ratio)
+}
+```
+
+```output
+push: 460000 writes/s, 46000 reads/s
+pull: 2300 writes/s, 9200000 reads/s
+reads per write: 20x
+```
+
+```notes
+9 = "Opening the feed is 20x more frequent than posting."
+12 = "Push: 2,300 × 200 = 460 thousand inserts/s, on the rare side."
+14 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
+```
+
 # The celebrity and the hybrid
 
 - The cost of push is proportional to followers: an account with 50 million becomes 50 million inserts.
@@ -241,6 +277,72 @@ last fan, push only: 500 s
 19 = "It goes back to push only below 800 thousand, not 1 million."
 ```
 
+```go name=hybrid_feed.go
+package main
+
+import "fmt"
+
+const (
+	limit = 1_000_000
+	back  = 800_000
+	rate  = 100_000 // ins./s
+)
+
+type author struct {
+	name      string
+	followers int
+}
+
+func main() {
+	singer := author{"singer", 50_000_000}
+	authors := []author{
+		{"ana", 200}, {"bia", 350}, singer}
+	push, hybrid := 0, 0
+	for _, a := range authors {
+		push += a.followers
+		if a.followers < limit {
+			hybrid += a.followers
+		}
+	}
+	fmt.Println("push only:", push)
+	fmt.Println("hybrid:", hybrid)
+	fmt.Printf("last fan, push only: %d s\n",
+		singer.followers/rate)
+	// hysteresis: two limits, no flicker
+	pull := false
+	for _, s := range []int{990_000, 1_010_000,
+		950_000, 1_001_000, 790_000} {
+		if !pull && s > limit {
+			pull = true
+		} else if pull && s < back {
+			pull = false
+		}
+		mode := "push"
+		if pull {
+			mode = "pull"
+		}
+		fmt.Println(s, "->", mode)
+	}
+}
+```
+
+```output
+push only: 50000550
+hybrid: 550
+last fan, push only: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+8 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
+35 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
+37 = "It goes back to push only below 800 thousand, not 1 million."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -352,6 +454,64 @@ feed: [95, 90, 80, 70, 60]
 ```notes
 12 = "`heapq.merge` joins k sorted lists with a heap: each item costs O(log k), with no full re-sort."
 13 = "The post pushed before the mode switch can also arrive through the celebrity: the set drops the duplicate."
+```
+
+```go name=merge_feed.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+)
+
+// max-heap: the list with the newest id on top
+type sources [][]int
+
+func (s sources) Len() int           { return len(s) }
+func (s sources) Less(i, j int) bool { return s[i][0] > s[j][0] }
+func (s sources) Swap(i, j int)      { s[i], s[j] = s[j], s[i] }
+func (s *sources) Push(x any)        { *s = append(*s, x.([]int)) }
+func (s *sources) Pop() any {
+	old := *s
+	last := old[len(old)-1]
+	*s = old[:len(old)-1]
+	return last
+}
+
+func main() {
+	h := &sources{
+		{90, 70, 50, 30}, // ready timeline
+		{95, 60},         // celebrity A
+		{80, 70},         // celebrity B
+	}
+	heap.Init(h)
+	seen := map[int]bool{}
+	var feed []int
+	for len(feed) < 5 && h.Len() > 0 {
+		list := heap.Pop(h).([]int)
+		id := list[0]
+		if seen[id] {
+			fmt.Println("duplicate dropped:", id)
+		} else {
+			seen[id] = true
+			feed = append(feed, id)
+		}
+		if len(list) > 1 {
+			heap.Push(h, list[1:])
+		}
+	}
+	fmt.Println("feed:", feed)
+}
+```
+
+```output
+duplicate dropped: 70
+feed: [95 90 80 70 60]
+```
+
+```notes
+28 = "Merging k sorted lists with a heap costs O(n log k), with no full re-sort."
+34 = "The post pushed before the mode switch can also arrive through the celebrity: the map drops the duplicate."
 ```
 
 ## incidente-timeline.log
@@ -478,6 +638,66 @@ cursor: repeated []
 ```notes
 20 = "Page 1 has the ids 100 to 81. With 3 new posts on top, offset 20 starts three positions earlier."
 21 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen ORDER BY id DESC LIMIT 20`, with no COUNT."
+```
+
+```go name=offset_page.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// ids grow over time; the newest comes first
+var feed []int
+
+func offset(off int) []int {
+	return slices.Clone(feed[off : off+20])
+}
+
+func cursor(last int) []int {
+	var page []int
+	for _, id := range feed {
+		if id < last && len(page) < 20 {
+			page = append(page, id)
+		}
+	}
+	return page
+}
+
+func repeated(a, b []int) []int {
+	var out []int
+	for _, id := range b {
+		if slices.Contains(a, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func main() {
+	for id := 100; id >= 61; id-- {
+		feed = append(feed, id)
+	}
+	p1 := offset(0)
+	for id := 101; id <= 103; id++ {
+		feed = slices.Insert(feed, 0, id) // 3 new posts
+	}
+	p2 := offset(20)
+	c2 := cursor(p1[19])
+	fmt.Println("offset: repeated", repeated(p1, p2))
+	fmt.Println("cursor: repeated", repeated(p1, c2))
+}
+```
+
+```output
+offset: repeated [83 82 81]
+cursor: repeated []
+```
+
+```notes
+43 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
+44 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen ORDER BY id DESC LIMIT 20`, with the last id as a query parameter and no COUNT."
 ```
 
 # Going deeper: what the interviewer digs into

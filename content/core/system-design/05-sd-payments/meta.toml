@@ -21,6 +21,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "CapacidadePsp.java"
 role = "example"
@@ -31,6 +35,11 @@ command = "java CapacidadePsp.java"
 track = "python"
 name = "capacidade_psp.py"
 command = "python3 capacidade_psp.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "capacidade_psp.go"
+command = "go run capacidade_psp.go"
 
 [[chapters.files]]
 name = "incidente-blackfriday.log"
@@ -63,6 +72,11 @@ track = "python"
 name = "chave_no_psp.py"
 command = "python3 chave_no_psp.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "chave_no_psp.go"
+command = "go run chave_no_psp.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -76,6 +90,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -93,6 +111,11 @@ command = "java Desfecho.java"
 track = "python"
 name = "desfecho.py"
 command = "python3 desfecho.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "desfecho.go"
+command = "go run desfecho.go"
 
 [[chapters.files]]
 name = "incidente-pool.log"
@@ -124,6 +147,11 @@ command = "java Recuperacao.java"
 track = "python"
 name = "recuperacao.py"
 command = "python3 recuperacao.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "recuperacao.go"
+command = "go run recuperacao.go"
 
 [[chapters]]
 index = 5
