@@ -70,6 +70,11 @@ track = "python"
 name = "soma_dois.py"
 command = "python3 soma_dois.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "soma_dois_falada.go"
+command = "go run soma_dois_falada.go"
+
 [[chapters.files]]
 name = "incidente-tela.txt"
 role = "incident"

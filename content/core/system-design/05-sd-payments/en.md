@@ -120,6 +120,53 @@ headroom over peak: sync 15%, with queue 57%
 23 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
 ```
 
+```python name=psp_capacity.py
+# assumptions from the page (illustrative)
+THREADS = 200
+WAIT = 0.5  # s at the PSP
+QUOTA = 1_000  # req/s
+OTHERS = 0.5  # per pay.
+PEAK = 5
+
+
+def p(name: str, v: float) -> None:
+    print(f"{name:<28} {v:4.0f} pay/s")
+
+
+average = 10_000_000 / 86_400
+peak = average * PEAK
+p("average", average)
+p("peak", peak)
+# Little's law: threads / wait
+p("API, per instance", THREADS / WAIT)
+# computed: quota / PSP calls
+# per payment at peak
+sync = QUOTA / (1 + OTHERS)
+queue = QUOTA / (1 + OTHERS / PEAK)
+p("PSP ceiling, all synchronous", sync)
+p("PSP ceiling, rest on queue", queue)
+# 8 writes per payment, 10 thousand/s
+p("database", 10_000 / 8)
+print(f"headroom over peak: "
+      f"sync {sync / peak - 1:.0%}, "
+      f"with queue {queue / peak - 1:.0%}")
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+21 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+22 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
 ```go name=psp_capacity.go
 package main
 
@@ -291,6 +338,78 @@ charge
 ```notes
 29 = "In the database, it's `INSERT ... ON CONFLICT DO NOTHING`: zero rows inserted means it lost the race."
 32 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
+```python name=key_at_psp.py
+from typing import NamedTuple
+
+psp: dict[str, str] = {}
+charges = 0
+
+
+def new_charge() -> str:
+    global charges
+    charges += 1
+    return f"ch_{charges}"
+
+
+# PSP that honors the key: repeated, returns the charge
+def charge(key: str | None) -> str:
+    if key is None:
+        return new_charge()
+    if key not in psp:
+        psp[key] = new_charge()
+    return psp[key]
+
+
+def scenario(name: str, key: str | None) -> None:
+    global charges
+    charges = 0
+    psp.clear()
+    charge(key)  # timeout
+    retry = charge(key)  # service retries
+    print(f"{name}: charges {charges}, retry {retry}")
+
+
+class Key(NamedTuple):
+    body: str
+    ready: bool
+
+
+keys: dict[str, Key] = {}
+
+
+def receive(k: str, body: str) -> str:
+    new = Key(body, False)
+    before = keys.setdefault(k, new)
+    if before is new:
+        return "charge"
+    if before.body != body:
+        return "422"
+    return "201 stored" if before.ready else "409"
+
+
+scenario("no key", None)
+scenario("with paymentId", "pay_81")
+print(receive("k1", "100"))
+print(receive("k1", "100"))
+keys["k1"] = Key("100", True)
+print(receive("k1", "100"))
+print(receive("k1", "999"))
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+41 = "In the database, it's `INSERT ... ON CONFLICT DO NOTHING`: zero rows inserted means it lost the race."
+44 = "The different body is checked before the state: the same key with another request is a client error."
 ```
 
 ```go name=key_at_psp.go
@@ -482,6 +601,46 @@ Unknown      PENDING 202 IN_PROGRESS
 17 = "The PSP decides: retry with the same key, webhook or reconciliation."
 ```
 
+```python name=outcome.py
+class Approved: pass
+class Declined: pass
+class NotSent: pass
+class Unknown: pass
+
+
+PspResult = Approved | Declined | NotSent | Unknown
+
+
+# payment status, HTTP, key state
+def handle(r: PspResult) -> str:
+    match r:
+        case Approved():
+            return "CAPTURED 201 COMPLETED"
+        case Declined():
+            return "FAILED 402 COMPLETED"
+        case NotSent():
+            return "CANCELED error, key deleted"
+        case Unknown():
+            return "PENDING 202 IN_PROGRESS"
+
+
+for r in (Approved(), Declined(), NotSent(),
+          Unknown()):
+    print(f"{type(r).__name__:<12} {handle(r)}")
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+17 = "Nothing left: releasing the key lets the customer try again."
+19 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
 ```go name=outcome.go
 package main
 
@@ -630,6 +789,51 @@ webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```notes
 26 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
 31 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```python name=recovery.py
+psp: dict[str, str] = {}
+charges = 3  # ch_1 to ch_3 exist
+status = "PENDING"
+
+
+def charge(key: str) -> str:
+    global charges
+    if key not in psp:
+        charges += 1
+        psp[key] = f"ch_{charges}"
+    return psp[key]
+
+
+# UPDATE payment SET status = :new
+#   WHERE id = :id AND status = :expected
+def transition(expected: str, new: str) -> int:
+    global status
+    if status != expected:
+        return 0
+    status = new
+    return 1
+
+
+psp["pay_3"] = "ch_3"  # charged and crashed
+# job: same call, same key
+ch = charge("pay_3")
+transition("PENDING", "CAPTURED")
+print(f"recovered: pay_3 -> {ch} (no new charge)")
+# late webhook: AUTHORIZED
+rows = transition("PENDING", "AUTHORIZED")
+print(f"webhook AUTHORIZED: {rows} rows, "
+      f"status stays {status}")
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+26 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+30 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
 ```
 
 ```go name=recovery.go
