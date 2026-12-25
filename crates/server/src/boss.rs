@@ -12,8 +12,7 @@
 //!
 //! M4 adds what the battle screen shows around the items, none of it an
 //! answer: the boss's lines (`BossStarted`, and the `locked` line of a
-//! `Locked` refusal), the turn's counters, a ticket's header and whether a
-//! phase 2 choice's options are code.
+//! `Locked` refusal), the turn's counters and a ticket's header.
 
 use std::collections::BTreeSet;
 
@@ -25,7 +24,7 @@ use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::{self, Missing};
 use lambdaria_shared::protocol::ServerMsg;
 use lambdaria_shared::study::{
-    AttackFormat, BossLines, BossPick, BossRefusal, BossView, QuestionView, TicketView,
+    AttackFormat, BossLines, BossPick, BossRefusal, BossView, TicketView,
 };
 
 use crate::study::{self, Player, Question, Rng};
@@ -329,19 +328,9 @@ impl Fight {
             Turn::Phase2(i) => {
                 let question = &self.questions[i];
                 self.order = self.rng.order(question.options());
-                let mut asked = question.view(&self.order);
-                // A choice that comes with code is the Atlas `codigo`: its
-                // options are code, drawn monospaced. Which one is right
-                // is still not said.
-                if let QuestionView::Choice { code, lang, .. } = &mut asked
-                    && question.has_code()
-                {
-                    *code = true;
-                    *lang = question.lang().map(str::to_string);
-                }
                 let view = BossView::Question {
                     id: question.id().clone(),
-                    view: asked,
+                    view: question.view(&self.order),
                 };
                 (view, self.questions.len())
             }

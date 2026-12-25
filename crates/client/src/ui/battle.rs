@@ -34,8 +34,8 @@ use crate::sanction::guest_key;
 use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
-use crate::ui::ide::judge::{INFO_ICON, WARN_ICON};
-use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon};
+use crate::ui::ide::judge::{INFO_ICON, WARN_ICON, snippet_html};
+use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, keep_snippet};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
 use crate::ui::player_card::CLOSE_ICON;
@@ -928,16 +928,16 @@ fn code_option(out: &mut String, code: &str, lang: &str) {
 }
 
 /// The language a choice's options are drawn in as code, or `None` when
-/// they are plain text. The server's `code` flag and `lang` win; an older
-/// server sends neither, and options with line breaks are then code in
-/// the boss's track's language.
+/// they are plain text. Options are code when one of them has a line break,
+/// in the view's language or, when it has none, the boss's track's. The code
+/// the question comes with says nothing about its options, which are often
+/// words or a printed value.
 pub fn choice_code<'a>(
-    code: bool,
     lang: Option<&'a str>,
     options: &[String],
     track_lang: &'a str,
 ) -> Option<&'a str> {
-    let code = code || options.iter().any(|o| o.contains('\n'));
+    let code = options.iter().any(|option| option.contains('\n'));
     code.then(|| lang.unwrap_or(track_lang))
 }
 
@@ -1038,14 +1038,14 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
         QuestionView::Choice {
             q,
             options,
-            code,
+            snippet,
             lang,
         } => {
             if let Some(q) = q {
                 html::rich_in(out, "h4", "", q);
             }
-            // A choice whose options are code (the Atlas `codigo`).
-            let code = choice_code(*code, lang.as_deref(), options, track_lang);
+            snippet_html(out, l, snippet.as_deref(), lang.as_deref());
+            let code = choice_code(lang.as_deref(), options, track_lang);
             if code.is_some() {
                 html::rich_in(out, "p", "sub", &t(l, "battle-pick-code"));
             }
@@ -1995,6 +1995,7 @@ pub fn Battle(
                         opened: p.opened(),
                     };
                     el.set_class_name(panel_class(&c, p));
+                    keep_snippet();
                     el.set_inner_html(&screen_html(&c, p));
                 });
             });
@@ -2527,23 +2528,9 @@ mod tests {
         assert!(!out.contains("INC-6120 ·"), "the header is not repeated");
     }
 
-    #[test]
-    fn code_options_monospaced() {
-        let one_line = vec![
-            "list.stream().map(f)".to_string(),
-            "list.map(f)".to_string(),
-        ];
-        // The server's flag and language win, even on one-line options.
-        assert_eq!(
-            choice_code(true, Some("kotlin"), &one_line, "java"),
-            Some("kotlin")
-        );
-        assert_eq!(choice_code(true, None, &one_line, "java"), Some("java"));
-        assert_eq!(choice_code(false, None, &one_line, "java"), None);
-        // An older server: options with line breaks are code.
-        let multi = vec!["a();\nb();".to_string()];
-        assert_eq!(choice_code(false, None, &multi, "java"), Some("java"));
-
+    /// The screen of a phase 2 choice with these options and this code, for
+    /// a boss of the Java track.
+    fn choice_screen(options: &[&str], snippet: Option<&str>, lang: Option<&str>) -> String {
         let boss = BossId::new("jvm-golem").unwrap();
         let (mut play, _) = BattlePlay::start(boss.clone());
         play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
@@ -2562,9 +2549,9 @@ mod tests {
                 id: lambdaria_shared::content::QuestionId::new("q1").unwrap(),
                 view: QuestionView::Choice {
                     q: Some("Which one?".to_string()),
-                    options: one_line.clone(),
-                    code: true,
-                    lang: Some("kotlin".to_string()),
+                    options: options.iter().map(|o| o.to_string()).collect(),
+                    snippet: snippet.map(str::to_string),
+                    lang: lang.map(str::to_string),
                 },
             },
             n: 1,
@@ -2593,11 +2580,85 @@ mod tests {
             missing: Vec::new(),
             opened: None,
         };
-        let html = screen_html(&c, &play);
-        assert!(html.contains("<div class=\"opts g2 code\" role=\"group\" data-lang=\"kotlin\">"));
-        assert!(html.contains("<button class=\"opt code"));
-        assert!(html.contains("<span class=\"cl\""), "drawn as code lines");
-        assert!(html.contains("Question 1 of 2"));
+        screen_html(&c, &play)
+    }
+
+    #[test]
+    fn options_with_line_breaks_are_code() {
+        let one_line = ["list.map(f)".to_string(), "list".to_string()];
+        assert_eq!(choice_code(Some("kotlin"), &one_line, "java"), None);
+        assert_eq!(choice_code(None, &one_line, "java"), None);
+        let multi = ["a();\nb();".to_string(), "a();".to_string()];
+        assert_eq!(choice_code(Some("kotlin"), &multi, "java"), Some("kotlin"));
+        // No language in the view: the boss's track's.
+        assert_eq!(choice_code(None, &multi, "java"), Some("java"));
+
+        for snippet in [None, Some("start();")] {
+            let html = choice_screen(&["a();\nb();", "a();"], snippet, Some("kotlin"));
+            assert!(
+                html.contains("<div class=\"opts g2 code\" role=\"group\" data-lang=\"kotlin\">")
+            );
+            assert!(html.contains("<button class=\"opt code"));
+            assert!(html.contains("<span class=\"cl\""), "drawn as code lines");
+            assert!(html.contains("Pick the right snippet."));
+            assert!(html.contains("Question 1 of 2"));
+        }
+    }
+
+    #[test]
+    fn choice_code_shows_between_question_and_options() {
+        let html = choice_screen(
+            &["60", "-60"],
+            Some("if (a < b) {\n    <b>();\n}\n"),
+            Some("java"),
+        );
+        let question = html.find("Which one?").unwrap();
+        let block = html
+            .find("<div class=\"qcode snip\" tabindex=\"0\" role=\"group\" aria-label=\"Code\">")
+            .expect("the code block");
+        let options = html.find("<div class=\"opts g2\" role=\"group\">").unwrap();
+        assert!(question < block && block < options);
+        let code = &html[block..options];
+        assert_eq!(code.matches("<div class=\"l\"").count(), 3, "{code}");
+        assert!(code.contains("&lt;") && !code.contains("<b>"), "{code}");
+        // It is read, not picked.
+        assert!(!code.contains("pick") && !code.contains("data-opt"));
+        // One-line options next to code are plain text, on their number keys.
+        assert!(!html.contains("opt code"));
+        assert!(!html.contains("Pick the right snippet."));
+        assert!(html.contains("aria-keyshortcuts=\"2\""));
+    }
+
+    #[test]
+    fn choice_without_code_has_no_block() {
+        let plain = choice_screen(&["a", "b"], None, None);
+        assert!(!plain.contains("qcode"));
+        for blank in ["", "\n", "  \n\t\n"] {
+            assert_eq!(choice_screen(&["a", "b"], Some(blank), None), plain);
+        }
+    }
+
+    /// An option that is one line of code is plain text: every character of
+    /// it is there, escaped, and only backticks style a piece.
+    #[test]
+    fn one_line_code_options_lose_no_character() {
+        let whole = [
+            (r#"say("hi", 'x')"#, "say(&quot;hi&quot;, &#39;x&#39;)"),
+            ("max_wait_ms = 5", "max_wait_ms = 5"),
+            ("self.__total__", "self.__total__"),
+            ("def f(*args):", "def f(*args):"),
+            ("a * b * c", "a * b * c"),
+            ("a < b && c", "a &lt; b &amp;&amp; c"),
+            ("f\"{x!r}\"", "f&quot;{x!r}&quot;"),
+            ("  two  spaces", "  two  spaces"),
+        ];
+        for (option, escaped) in whole {
+            let html = choice_screen(&[option, "other"], Some("start();"), Some("python"));
+            let shown = format!("<span class=\"ot\"><span class=\"\">{escaped}</span></span>");
+            assert!(html.contains(&shown), "{shown} in {html}");
+        }
+        let html = choice_screen(&["Use `fmt` here"], Some("start();"), Some("java"));
+        assert!(html.contains("<span class=\"mc\">fmt</span>"));
     }
 
     #[test]

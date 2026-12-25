@@ -1,0 +1,125 @@
+# Fixture de teste sintética: texto inventado, nada vem do Atlas (ADR 004).
+name = "O Espectro da Latência"
+
+[lines]
+start = "Espere por mim. Para sempre."
+phase2 = "Você me cortou? Então responda isto."
+defeat = "Três segundos... era tudo o que eu tinha."
+victory = "Ainda esperando? Ótimo."
+locked = "Aprenda a medir uma ida e volta primeiro."
+
+[attacks.endless-spinner]
+name = "Roda Sem Fim"
+title = "Suporte · a página de pagamento gira para sempre"
+text = "INC-4021 · SEV-2 · A página de pagamento gira por minutos quando o serviço de pagamento está lento."
+why = "Sem timeout a página espera para sempre; defina um e mostre um erro."
+
+[phase2.p2-1]
+q = "Em que parte do RTT um servidor lento acrescenta tempo?"
+options = [
+  "Na espera pela resposta",
+  "Na consulta DNS",
+  "Em nenhuma",
+]
+why = "O trabalho do servidor acontece entre o pedido chegar e a resposta sair."
+
+[phase2.p2-2]
+q = "O que este código imprime?"
+options = [
+  "60",
+  "-60",
+  "160",
+]
+code = '''
+    long sentAt = 100, replyAt = 160;
+    if (replyAt > sentAt) {
+        System.out.println(replyAt - sentAt);
+    }
+'''
+why = "A resposta chegou 60 ms depois do envio do pedido."
+
+[phase2.p2-3]
+q = "Todas as tentativas estouram o tempo. O que `call` faz no fim?"
+options = [
+  "Espera para sempre",
+  "Lança `CallFailed`",
+  "Devolve uma resposta vazia",
+]
+code = '''
+public class RetryClient {
+    private static final int MAX_TRIES = 4;
+    private static final Duration FIRST_WAIT = Duration.ofMillis(200);
+
+    private final Client client;
+    private final Clock clock;
+
+    RetryClient(Client client, Clock clock) {
+        this.client = client;
+        this.clock = clock;
+    }
+
+    Reply call(Request request) throws CallFailed {
+        Duration wait = FIRST_WAIT;
+        for (int attempt = 1; attempt <= MAX_TRIES; attempt++) {
+            long sentAt = clock.millis();
+            try {
+                Reply reply = client.send(request.withDeadline(Duration.ofSeconds(2)).withHeader("X-Attempt", attempt));
+                log("ida e volta", clock.millis() - sentAt);
+                return reply;
+            } catch (TimeoutException late) {
+                if (attempt == MAX_TRIES) {
+                    throw new CallFailed("desistiu depois de " + attempt, late);
+                }
+                pause(wait);
+                wait = wait.multipliedBy(2);
+            }
+        }
+        throw new IllegalStateException("inalcançável");
+    }
+
+    private void pause(Duration wait) {
+        clock.sleep(wait);
+    }
+
+    private void log(String name, long ms) {
+        System.out.println(name + " <" + ms + " ms>");
+    }
+}
+'''
+why = "O quarto timeout vai dentro de uma exceção com o número de tentativas."
+
+[phase2.p2-4]
+q = "Qual linha escreve a área depois do nome dela?"
+options = [
+  'label = "total_px: " + w * h;',
+  'label = "total_px: " + "w * h";',
+  'label = "__total__" + w + h * 2;',
+  'label = "total_px: " + (w ** h);',
+]
+code = '''
+int w = 4;
+int h = 3;
+String label;
+'''
+why = "Só esta linha multiplica os dois números e mantém o nome antes deles."
+
+[phase2.p2-5]
+q = "Qual trecho define o rótulo uma vez e segue em frente?"
+options = [
+  '''
+if (w > h) {
+    label = "wide";
+}
+''',
+  '''
+while (w > h) {
+    label = "wide";
+}
+''',
+]
+code = '''
+int w = 4;
+int h = 3;
+String label;
+'''
+why = "Um `if` executa o bloco no máximo uma vez."

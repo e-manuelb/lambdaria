@@ -384,8 +384,14 @@ pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay, quiz_name: Optio
     // Book ch. 6 (`match` on the question's kind): each kind draws its own
     // way to answer; the options come in the server's order.
     match &asked.view {
-        QuestionView::Choice { q, options, .. } => {
+        QuestionView::Choice {
+            q,
+            options,
+            snippet,
+            lang,
+        } => {
             question_text(out, q.as_deref());
+            snippet_html(out, l, snippet.as_deref(), lang.as_deref());
             options_html(out, options, verdict, can_pick, false);
         }
         QuestionView::Bug { q, code, lang, .. } => {
@@ -456,6 +462,25 @@ fn question_text(out: &mut String, q: Option<&str>) {
     if let Some(q) = q {
         html::rich_in(out, "h4", "", q);
     }
+}
+
+/// The code a choice question is about, between the question and its
+/// options; nothing when the question has none. It is only read: no line of
+/// it can be picked. A long one scrolls inside its block, so the block takes
+/// the focus (`tabindex`) for the arrow keys to scroll it. The boss's
+/// question card (`battle.rs`) draws it with this too.
+pub fn snippet_html(out: &mut String, l: Lang, snippet: Option<&str>, lang: Option<&str>) {
+    // Book ch. 6 (Option): `filter` turns a blank text into "no code", so
+    // `let else` leaves both cases in one place.
+    let Some(code) = snippet.filter(|code| !code.trim().is_empty()) else {
+        return;
+    };
+    out.push_str("<div class=\"qcode snip\" tabindex=\"0\" role=\"group\" aria-label=\"");
+    html::text(out, &t(l, "quiz-snippet"));
+    out.push_str("\">");
+    let lines = lay_out(code, lang.unwrap_or("text"));
+    out.push_str(&lines_html(&lines, &Default::default(), Marks::default()));
+    out.push_str("</div>");
 }
 
 /// How a `complete` question's blank shows: open until a right answer,
@@ -601,7 +626,7 @@ mod tests {
             view: QuestionView::Choice {
                 q: Some("Which?".to_string()),
                 options: vec!["one".to_string(), "two".to_string()],
-                code: false,
+                snippet: None,
                 lang: None,
             },
         });
@@ -643,7 +668,7 @@ mod tests {
             view: QuestionView::Choice {
                 q: Some("Which?".to_string()),
                 options: vec!["two".to_string(), "one".to_string()],
-                code: false,
+                snippet: None,
                 lang: None,
             },
         });
@@ -664,6 +689,62 @@ mod tests {
         quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
         assert!(out.contains("opt right"));
         assert!(!out.contains("Try again"));
+    }
+
+    /// The quiz card of a choice, before any answer.
+    fn choice_card(options: &[&str], snippet: Option<&str>) -> String {
+        let master = MasterId::new("round-trip-time").unwrap();
+        let (mut play, _) = ChapterPlay::start(master.clone(), 1);
+        play.on_server(&ServerMsg::ChapterStarted {
+            master,
+            chapter: 1,
+            slots: Vec::new(),
+            questions: 1,
+        });
+        play.enter_quiz();
+        play.on_server(&ServerMsg::QuestionAsked {
+            id: QuestionId::new("c1-q1").unwrap(),
+            n: 1,
+            of: 1,
+            view: QuestionView::Choice {
+                q: Some("What does it print?".to_string()),
+                options: options.iter().map(|o| o.to_string()).collect(),
+                snippet: snippet.map(str::to_string),
+                lang: snippet.map(|_| "java".to_string()),
+            },
+        });
+        let mut out = String::new();
+        quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
+        out
+    }
+
+    #[test]
+    fn choice_code_shows_between_question_and_options() {
+        let card = choice_card(&["60", "-60"], Some("if (a < b) {\n    <b>();\n}\n"));
+        // Book ch. 8 (strings): `find` gives the byte where a piece starts,
+        // so comparing two of them says which comes first.
+        let question = card.find("What does it print?").unwrap();
+        let block = card
+            .find("<div class=\"qcode snip\" tabindex=\"0\" role=\"group\" aria-label=\"Code\">")
+            .expect("the code block");
+        let options = card.find("<div class=\"opts\"").unwrap();
+        assert!(question < block && block < options);
+        let code = &card[block..options];
+        assert_eq!(code.matches("<div class=\"l\"").count(), 3, "{code}");
+        assert!(code.contains("&lt;") && !code.contains("<b>"), "{code}");
+        // It is read, not picked, and the options stay plain text.
+        assert!(!code.contains("pick") && !code.contains("data-opt"));
+        assert!(!card.contains("opt code"));
+        assert!(card.contains("data-opt=\"1\""));
+    }
+
+    #[test]
+    fn choice_without_code_has_no_block() {
+        let plain = choice_card(&["a", "b"], None);
+        assert!(!plain.contains("qcode"));
+        for blank in ["", "\n", "  \n\t\n"] {
+            assert_eq!(choice_card(&["a", "b"], Some(blank)), plain, "{blank:?}");
+        }
     }
 
     #[test]

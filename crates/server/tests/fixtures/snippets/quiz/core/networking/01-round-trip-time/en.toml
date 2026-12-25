@@ -1,0 +1,123 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+[questions.c1-q1]
+q = "What does this code print?"
+options = [
+  "60",
+  "-60",
+  "160",
+]
+code = '''
+    long sentAt = 100, replyAt = 160;
+    if (replyAt > sentAt) {
+        System.out.println(replyAt - sentAt);
+    }
+'''
+why = "The reply came 60 ms after the request was sent."
+
+[questions.c1-q2]
+q = "The server never answers. How many requests does `call` send?"
+options = [
+  "One",
+  "Four",
+  "Eight",
+]
+code = '''
+public class RetryClient {
+    private static final int MAX_TRIES = 4;
+    private static final Duration FIRST_WAIT = Duration.ofMillis(200);
+
+    private final Client client;
+    private final Clock clock;
+
+    RetryClient(Client client, Clock clock) {
+        this.client = client;
+        this.clock = clock;
+    }
+
+    Reply call(Request request) throws CallFailed {
+        Duration wait = FIRST_WAIT;
+        for (int attempt = 1; attempt <= MAX_TRIES; attempt++) {
+            long sentAt = clock.millis();
+            try {
+                Reply reply = client.send(request.withDeadline(Duration.ofSeconds(2)).withHeader("X-Attempt", attempt));
+                log("round trip", clock.millis() - sentAt);
+                return reply;
+            } catch (TimeoutException late) {
+                if (attempt == MAX_TRIES) {
+                    throw new CallFailed("gave up after " + attempt, late);
+                }
+                pause(wait);
+                wait = wait.multipliedBy(2);
+            }
+        }
+        throw new IllegalStateException("unreachable");
+    }
+
+    private void pause(Duration wait) {
+        clock.sleep(wait);
+    }
+
+    private void log(String name, long ms) {
+        System.out.println(name + " <" + ms + " ms>");
+    }
+}
+'''
+why = "The loop sends one request per attempt and stops after the fourth."
+
+[questions.c1-q3]
+q = "Which time does a slow server add to?"
+options = [
+  "The connection setup",
+  "The wait for the reply",
+  "The name lookup only",
+]
+why = "The server's work happens between the request arriving and the reply leaving."
+
+[questions.c2-q1]
+q = "What does a timeout give you?"
+options = [
+  "A faster network",
+  "A longer reply",
+  "A clear error instead of waiting forever",
+]
+why = "It caps the wait and reports it."
+
+[traps.c1-trap-1]
+code = """
+public class Wait {
+    public static void main(String[] args) {
+        int timeoutMs = 3;
+        System.out.println("waiting " + timeoutMs + " ms");
+    }
+}
+"""
+hint = "Three of what?"
+why = "The author meant three seconds, but the variable is in milliseconds."
+
+[[traps.c1-trap-1.panels]]
+kind = "table"
+title = "Time units"
+header = ["Unit", "Per second"]
+rows = [["ms", "1000"], ["s", "1"]]
+
+[[traps.c1-trap-1.panels]]
+kind = "list"
+caption = "Read the name before the number."
+items = ["A name can carry its unit.", "A number alone carries none."]
+
+[incidents.c2-incident-1]
+log = """
+10:00:01 login request sent
+10:00:31 login request still waiting
+10:00:31 user gave up
+"""
+notes = { 2 = "Thirty seconds and no reply." }
+q = "What would have turned this into a clear error?"
+options = ["A timeout", "A bigger log", "A second login button"]
+hint = "Look at how long it waited."
+why = "With a timeout the client stops after a known time and says so."
+
+[[incidents.c2-incident-1.panels]]
+kind = "list"
+title = "Waiting without a limit"
+items = ["The request was sent.", "Nothing said when to stop waiting."]
