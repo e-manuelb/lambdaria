@@ -14,7 +14,7 @@ The spec fixes the frame of the group battle (6.5, 6.6 and 8.6): 2 to 4 players,
 - **A group forms inside the boss's arena.** The fight's first screen keeps "Start", to fight alone with no extra click, and gains "Fight with others". That opens a group, and everyone in the same arena sees a sign with the leader's name and "1 of 4".
 - **The leader starts** with 2 players or more. Before the start, and only then, the leader can remove someone. That player is told so (`Removed`) and cannot join the same group again. If the leader leaves, the oldest member leads.
 - **Each player must be allowed to fight that boss alone:** the same check as `StartBoss`, with their own progress. Guests join on the bosses they can already fight, mixed with accounts, and still cannot chat.
-- **Several groups may share an arena:** up to 8 signs, each fight on its own.
+- **Several groups may share an arena:** up to 8 open at a time, each with its own sign and its own fight.
 - **Mutes and blocks** ([ADR 027](027-mute-block-report.md)): neither side sees the other's sign, and a join is refused if anyone in the group hides the player or is hidden by them. The answer is the same "not available" as for a group that is full, fighting or gone, so it does not tell who did what. A block made during a fight does not end it; either player can leave.
 
 ### The boss and the group
