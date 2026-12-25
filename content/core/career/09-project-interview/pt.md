@@ -99,16 +99,16 @@ taxa = 100   # aberto: chegadas por segundo
 for latencia in (0.005, 0.5, 2.0):
     # um VU espera a resposta e depois dorme
     fechado = vus / (latencia + pausa)
-    print(f"latencia {latencia * 1000:4.0f} ms: "
+    print(f"latência {latencia * 1000:4.0f} ms: "
           f"fechado {fechado:5.1f}/s, aberto {taxa}/s")
 
 print("sistema mais lento, menos carga: o teste fechado parece bem")
 ```
 
 ```output
-latencia    5 ms: fechado  99.5/s, aberto 100/s
-latencia  500 ms: fechado  66.7/s, aberto 100/s
-latencia 2000 ms: fechado  33.3/s, aberto 100/s
+latência    5 ms: fechado  99.5/s, aberto 100/s
+latência  500 ms: fechado  66.7/s, aberto 100/s
+latência 2000 ms: fechado  33.3/s, aberto 100/s
 sistema mais lento, menos carga: o teste fechado parece bem
 ```
 
@@ -188,7 +188,7 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
-18 = "Com 150 ms com a conexão: 30 ocupadas contra 20 do pool, e o Hikari enfileira. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+18 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e o Hikari enfileira. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
 ```python name=conta_do_pool.py
@@ -218,7 +218,7 @@ C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
 
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
-16 = "Com 150 ms com a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+16 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
 ```panel

@@ -131,7 +131,7 @@ Com `PYTHONUNBUFFERED=1` o log sai na hora, mesmo quando a saída é um pipe.
 ```python
 LIMITE_MB = 768
 BASE_MB = 40     # valores de exemplo
-WORKER_MB = 130  # aplicacao carregada em um worker
+WORKER_MB = 130  # aplicação carregada em um worker
 
 
 def memoria(workers: int) -> int:
