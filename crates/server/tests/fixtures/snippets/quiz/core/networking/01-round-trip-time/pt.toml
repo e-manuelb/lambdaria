@@ -15,7 +15,7 @@ code = '''
 why = "A resposta chegou 60 ms depois do envio do pedido."
 
 [questions.c1-q2]
-q = "O servidor nunca responde. Quantos pedidos `call` envia?"
+q = "O servidor nunca responde. Quantos pedidos este cliente envia?"
 options = [
   "Um",
   "Quatro",

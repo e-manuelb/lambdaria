@@ -15,7 +15,7 @@ code = '''
 why = "The reply came 60 ms after the request was sent."
 
 [questions.c1-q2]
-q = "The server never answers. How many requests does `call` send?"
+q = "The server never answers. How many requests does this client send?"
 options = [
   "One",
   "Four",
