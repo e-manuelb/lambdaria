@@ -23,8 +23,8 @@ body {
    themes and take their text colour, font and native controls from here.
    A screen that moves to the new look sets these properties and the focus
    ring on its own root. This rule leaves with the last old screen
-   (Task 21). */
-main {
+   (Task 21). Only the page's own <main>: the legal pages have one inside. */
+body > main {
   color: #fff3c4;
   font-family: system-ui, sans-serif;
   font-variant-ligatures: normal;
