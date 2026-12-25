@@ -1,0 +1,109 @@
+id = "cpp-algorithms-and-ranges"
+order = 3
+techniques = ["cpp-range-algorithm-instead-of-raw-loop", "cpp-comparator-must-be-strict-weak-order", "cpp-materialize-a-view-read-twice"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#5a3825"
+shirt = "#4a5d8f"
+pants = "#33291f"
+hat = "#2e7d32"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-associative-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "encomendas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_recibos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-associative-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "corrida.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-associative-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_das_contas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_faturas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-associative-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "por_terminacao.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG -o app por_terminacao.cpp && ./app"
+
+[[chapters.files]]
+name = "armadilha_entregas.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_ofertas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-associative-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "menor_preco.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app menor_preco.cpp"
