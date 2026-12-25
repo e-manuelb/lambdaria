@@ -252,19 +252,52 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         # Written to the job summary and to the log (`tee`), so the numbers
-        # can also be read from the API.
+        # can also be read from the API. The size ceiling (ADR 037) is not
+        # checked here, only reported.
         run: |
           # nullglob: no match gives an empty list, not the literal pattern.
           shopt -s nullglob
-          wasm=(dist/*.wasm)
-          if [ "${#wasm[@]}" -ne 1 ]; then
-            echo "::error::expected exactly one .wasm in dist, found ${#wasm[@]}"
+          # The game, which every player downloads, and the moderation panel,
+          # which only a moderator does.
+          game=(dist/*.wasm)
+          panel=(dist/moderation/*.wasm)
+          if [ "${#game[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .wasm in dist, found ${#game[@]}"
+            exit 1
+          fi
+          if [ "${#panel[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .wasm in dist/moderation, found ${#panel[@]}"
             exit 1
           fi
           {
-            echo "### Client .wasm size"
+            echo "### Client .wasm sizes"
             echo '```'
-            echo "$(basename "${wasm[0]}"): $(stat -c %s "${wasm[0]}") bytes"
-            echo "gzip -9: $(gzip -9c "${wasm[0]}" | wc -c) bytes"
+            for wasm in "${game[0]}" "${panel[0]}"; do
+              echo "${wasm#dist/}: $(stat -c %s "$wasm") bytes"
+              echo "gzip -9: $(gzip -9c "$wasm" | wc -c) bytes"
+            done
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The panel is worth a file of its own only while players do not
+      # download it, so nothing of it may come back into the page or the game.
+      - name: Check that the panel stays out of the game
+        if: steps.scope.outputs.full == 'true'
+        working-directory: crates/client
+        run: |
+          # The address of the panel, not `/styles/moderation-<hash>.css`.
+          if grep -nE 'moderation/|moderation(_bg)?\.(js|wasm)' dist/index.html; then
+            echo "::error::dist/index.html names a file of the moderation panel, so every player would download it"
+            exit 1
+          fi
+          # A text of locales/en/panel.ftl (mod-queue-intro). It must be in
+          # the panel's file, or this check would prove nothing.
+          text='Child safety first, then the oldest.'
+          if ! grep -aqF "$text" dist/moderation/*.wasm; then
+            echo "::error::the panel's .wasm does not have the text \"$text\": did mod-queue-intro change?"
+            exit 1
+          fi
+          if grep -aqF "$text" dist/*.wasm; then
+            echo "::error::the game's .wasm has a text of the moderation panel"
+            exit 1
+          fi
