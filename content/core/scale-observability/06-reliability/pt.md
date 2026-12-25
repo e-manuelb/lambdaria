@@ -164,6 +164,36 @@ orçamento a 99,9%: 86400 erros
 23 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
 ```
 
+```typescript name=orcamento.ts
+const MINUTOS_POR_MES = 30 * 24 * 60; // 43.200
+
+const fixo = (n: number, casas: number) => n.toFixed(casas).replace(".", ",");
+
+for (const slo of [99, 99.9, 99.99]) {
+  const fora = ((100 - slo) / 100) * MINUTOS_POR_MES;
+  console.log(`SLO ${fixo(slo, 2)}%: ${fixo(fora, 1)} min/mês`);
+}
+
+const pedidos = 2_000 * MINUTOS_POR_MES; // 2.000 req/min
+const erros = Math.round(pedidos * 0.001).toLocaleString("pt-BR");
+console.log(`orçamento a 99,9%: ${erros} erros`);
+
+const serie = 0.999 ** 3;
+console.log(`3 dependências: ${fixo(serie * 100, 2)}%`);
+```
+
+```output
+SLO 99,00%: 432,0 min/mês
+SLO 99,90%: 43,2 min/mês
+SLO 99,99%: 4,3 min/mês
+orçamento a 99,9%: 86.400 erros
+3 dependências: 99,70%
+```
+
+```notes
+14 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -348,6 +378,45 @@ orçamento: 43,2 min/mês
 ```notes
 17 = "As duas janelas precisam concordar."
 29 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
+```
+
+```typescript name=queima.ts
+const ORC = 1 - 0.999; // 0,1%
+
+const queima = (taxaDeErro: number) => taxaDeErro / ORC;
+const vezes = (n: number) => n.toFixed(1).replace(".", ",").padStart(4);
+
+function decidir(hora: number, cincoMin: number): string {
+  const agora = queima(hora) >= 14.4 && queima(cincoMin) >= 14.4;
+  return agora ? "acorda o plantão" : "não acorda ninguém";
+}
+
+console.log(`orçamento: ${vezes(ORC * 30 * 24 * 60)} min/mês`);
+// erro na última 1 h e nos últimos 5 min
+const casos = [
+  [0.02, 0.03], // queda acontecendo
+  [0.02, 0.0005], // queda já passou
+  [0.004, 0.004], // lenta: vira ticket
+];
+for (const [h1, m5] of casos) {
+  const taxas = `1h ${vezes(queima(h1))}x, 5min ${vezes(queima(m5))}x`;
+  console.log(`${taxas}: ${decidir(h1, m5)}`);
+}
+// fração do orçamento do mês gasta em 1 h
+console.log(`1 h a 14,4x gasta ${((14.4 / (30 * 24)) * 100).toFixed(0)}%`);
+```
+
+```output
+orçamento: 43,2 min/mês
+1h 20,0x, 5min 30,0x: acorda o plantão
+1h 20,0x, 5min  0,5x: não acorda ninguém
+1h  4,0x, 5min  4,0x: não acorda ninguém
+1 h a 14,4x gasta 2%
+```
+
+```notes
+7 = "As duas janelas precisam concordar."
+15 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
 ```
 
 ## armadilha.java
@@ -625,6 +694,60 @@ planoB=true
 45 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
 ```
 
+```typescript name=experimento.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+const LIMITE_MS = 200;
+const ESTOQUE_MS = 40 + 300; // 300 injetados
+
+// um checkout com o serviço de estoque lento
+async function checkout(plano: boolean): Promise<boolean> {
+  const sinal = AbortSignal.timeout(LIMITE_MS);
+  try {
+    await sleep(ESTOQUE_MS, undefined, { signal: sinal });
+    return true;
+  } catch {
+    return plano; // o estoque em cache responde no lugar
+  }
+}
+
+async function experimento(plano: boolean): Promise<void> {
+  console.log(`planoB=${plano}`);
+  for (const porcento of [1, 5, 25]) {
+    const usuarios = (1000 * porcento) / 100;
+    const chamadas = Array.from({ length: usuarios }, () => checkout(plano));
+    const ok = (await Promise.all(chamadas)).filter(Boolean).length;
+    const taxa = Math.floor((100 * ok) / usuarios);
+    console.log(`  ${usuarios} usuários: ${taxa}% ok`);
+    if (taxa < 99) {
+      console.log("  pare: tire o atraso");
+      return;
+    }
+  }
+  console.log("  hipótese se manteve");
+}
+
+await experimento(false);
+await experimento(true);
+```
+
+```output
+planoB=false
+  10 usuários: 0% ok
+  pare: tire o atraso
+planoB=true
+  10 usuários: 100% ok
+  50 usuários: 100% ok
+  250 usuários: 100% ok
+  hipótese se manteve
+```
+
+```notes
+8 = "Depois de 200 ms o sinal aborta a espera, e a chamada aguardada é rejeitada."
+19 = "1%, depois 5%, depois 25% de 1.000 usuários: cada passo só roda depois que o anterior passou."
+25 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -784,6 +907,44 @@ func main() {
 ```notes
 11 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
 21 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
+```
+
+```typescript name=capacidade.ts
+// um degrau do teste de carga de uma só instância
+type Degrau = { rps: number; p99Ms: number };
+
+function util(teste: Degrau[], sloMs: number): number {
+  const dentro = teste.filter((d) => d.p99Ms <= sloMs);
+  return Math.max(0, ...dentro.map((d) => d.rps));
+}
+
+const app: Degrau[] = [
+  { rps: 100, p99Ms: 80 },
+  { rps: 200, p99Ms: 95 },
+  { rps: 300, p99Ms: 140 },
+  { rps: 400, p99Ms: 900 },
+];
+const porApp = util(app, 300);
+const banco = 1400; // req/s que aguenta, mesmo teste
+console.log(`útil por app: ${porApp}`);
+for (const n of [4, 6, 12]) {
+  const apps = n * porApp;
+  const limite = apps < banco ? "apps" : "banco";
+  const sistema = Math.min(apps, banco);
+  console.log(`${String(n).padStart(2)} apps: sistema ${sistema} (${limite})`);
+}
+```
+
+```output
+útil por app: 300
+ 4 apps: sistema 1200 (apps)
+ 6 apps: sistema 1400 (banco)
+12 apps: sistema 1400 (banco)
+```
+
+```notes
+5 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
+16 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
 ```
 
 ## armadilha-previsao.java

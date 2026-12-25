@@ -73,3 +73,6 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 052 | [Fonts are subset, renamed when needed, and served from our origin](052-self-hosted-fonts.md) | Accepted | 2026-12-22 |
 | 053 | [The battle's stage is one drawing module that knows no rule](053-battle-stage-one-drawing-module.md) | Accepted | 2026-12-22 |
 | 054 | [A held report is sealed in a table of its own](054-held-reports-encrypted.md) | Accepted | 2026-12-23 |
+| 056 | [Duel rules and questions](056-duel-rules-and-questions.md) | Accepted | 2026-12-24 |
+| 057 | [A duel is its own task, found by account](057-duel-task-found-by-account.md) | Accepted | 2026-12-24 |
+| 058 | [Duel rating](058-duel-rating.md) | Accepted | 2026-12-24 |

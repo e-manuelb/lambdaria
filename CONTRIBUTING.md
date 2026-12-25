@@ -234,7 +234,9 @@ and why it is worth its weight.
   Portuguese and English must have the same keys; a test checks it.
   `crates/client/build.rs` lists the parts of Fluent the game fills in
   (arguments, other messages, and choices on a number or a word, with the
-  default last); the build stops at any other.
+  default last); the build stops at any other. So a text stays on one line
+  (only the cases of a choice go on lines of their own), and a brace never
+  holds a literal, such as `{ "text" }` or `{ 5 }`: the build refuses both.
 - The server is the judge: never trust the client for anything that decides
   a result.
 

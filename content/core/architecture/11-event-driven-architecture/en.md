@@ -126,6 +126,156 @@ registration down:
 19 = "Only the fields shipping uses, not the whole table."
 ```
 
+```python name=notification_vs_state.py
+from dataclasses import dataclass
+
+
+# the registration service, owner of the data
+class Registration:
+    def __init__(self) -> None:
+        self.cities: dict[str, str] = {}
+        self.online = True
+        self.calls = 0
+
+    def fetch_by_api(self, customer_id: str) -> str | None:
+        self.calls += 1  # like a GET /customers/{id}
+        if not self.online:
+            raise ConnectionError("registration down")
+        return self.cities.get(customer_id)
+
+
+@dataclass(frozen=True)
+class CustomerUpdated:
+    customer_id: str
+
+
+@dataclass(frozen=True)
+class CustomerWithData:
+    customer_id: str
+    city: str
+
+
+reg = Registration()
+local_copy: dict[str, str] = {}
+
+
+def by_notification(e: CustomerUpdated) -> str:
+    try:
+        city = reg.fetch_by_api(e.customer_id)
+        return f"recalculates shipping for {city}"
+    except ConnectionError as ex:
+        return f"FAILED ({ex})"
+
+
+def by_state(e: CustomerWithData) -> str:
+    local_copy[e.customer_id] = e.city
+    return (
+        "recalculates shipping for "
+        f"{local_copy[e.customer_id]} (local copy)"
+    )
+
+
+reg.cities["c-1"] = "Recife"
+for _ in range(3):
+    by_notification(CustomerUpdated("c-1"))
+print(f"calls back to registration: {reg.calls}")
+
+reg.online = False
+print("registration down:")
+print(
+    "  notification: "
+    + by_notification(CustomerUpdated("c-2"))
+)
+print(
+    "  state: "
+    + by_state(CustomerWithData("c-2", "Porto Alegre"))
+)
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+12 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+42 = "Only the fields shipping uses, not the whole table."
+```
+
+
+```go name=notification_vs_state.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// the registration service, owner of the data
+type registration struct {
+	cities map[string]string
+	online bool
+	calls  int
+}
+
+func (r *registration) fetchByAPI(id string) (string, error) {
+	r.calls++ // like a GET /customers/{id}
+	if !r.online {
+		return "", errors.New("registration down")
+	}
+	return r.cities[id], nil
+}
+
+type customerUpdated struct{ customerID string }
+type customerWithData struct{ customerID, city string }
+
+var reg = &registration{cities: map[string]string{}, online: true}
+var local = map[string]string{}
+
+func byNotification(e customerUpdated) string {
+	city, err := reg.fetchByAPI(e.customerID)
+	if err != nil {
+		return "FAILED (" + err.Error() + ")"
+	}
+	return "recalculates shipping for " + city
+}
+
+func byState(e customerWithData) string {
+	local[e.customerID] = e.city
+	return "recalculates shipping for " +
+		local[e.customerID] + " (local copy)"
+}
+
+func main() {
+	reg.cities["c-1"] = "Recife"
+	for range 3 {
+		byNotification(customerUpdated{"c-1"})
+	}
+	fmt.Println("calls back to registration:", reg.calls)
+
+	reg.online = false
+	fmt.Println("registration down:")
+	fmt.Println("  notification:",
+		byNotification(customerUpdated{"c-2"}))
+	fmt.Println("  state:",
+		byState(customerWithData{"c-2", "Porto Alegre"}))
+}
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+16 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+24 = "Only the fields shipping uses, not the whole table."
+```
+
 ```typescript name=notification-vs-state.ts
 // the registration service, owner of the data
 const registration = {
@@ -326,6 +476,220 @@ PAID twice, with dedup:
 36 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
 ```
 
+```python name=order_and_idempotency.py
+import zlib
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Event:
+    id: str
+    order: str
+    type: str
+
+
+PARTITIONS = 3
+# the status required before each transition
+BEFORE = {
+    "CREATED": "-",
+    "PAID": "CREATED",
+    "SHIPPED": "PAID",
+}
+
+
+# the higher-numbered partition is read first:
+# consumers run at different paces
+def read(
+    evs: list[Event], key_by_order: bool
+) -> list[Event]:
+    parts: list[list[Event]] = [
+        [] for _ in range(PARTITIONS)
+    ]
+    for e in evs:
+        key = e.order if key_by_order else e.id
+        p = zlib.crc32(key.encode()) % PARTITIONS
+        parts[p].append(e)
+    return [e for part in reversed(parts) for e in part]
+
+
+def apply(consumed: list[Event], dedupe: bool) -> str:
+    status = "-"
+    commissions = rejected = 0
+    processed: set[str] = set()
+    for e in consumed:
+        if dedupe:
+            if e.id in processed:
+                continue
+            processed.add(e.id)
+        t = e.type
+        # repeating the current status is accepted
+        if BEFORE[t] != status and t != status:
+            rejected += 1
+            continue
+        status = t
+        if t == "PAID":
+            commissions += 1
+    return (
+        f"status = {status}, commissions = {commissions}, "
+        f"rejected = {rejected}"
+    )
+
+
+def types(evs: list[Event]) -> list[str]:
+    return [e.type for e in evs]
+
+
+stream = [
+    Event("ev-1", "order-7", "CREATED"),
+    Event("ev-2", "order-7", "PAID"),
+    Event("ev-3", "order-7", "SHIPPED"),
+]
+wrong = read(stream, False)
+print(f"key = event id: {types(wrong)}")
+print("  " + apply(wrong, True))
+right = read(stream, True)
+print(f"key = order id: {types(right)}")
+print("  " + apply(right, True))
+
+# rebalance: the PAID arrives again
+repeated = list(right)
+repeated.insert(1, stream[1])
+print("PAID twice, without dedup:")
+print("  " + apply(repeated, False))
+print("PAID twice, with dedup:")
+print("  " + apply(repeated, True))
+```
+
+```output
+key = event id: ['PAID', 'CREATED', 'SHIPPED']
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: ['CREATED', 'PAID', 'SHIPPED']
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+30 = "The wrong key: the event id spreads the same order across partitions. Without a key the producer also spreads the records."
+31 = "`crc32` instead of `hash()`: the `hash()` of a string changes from one process to another."
+39 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
+```
+
+
+```go name=order_and_idempotency.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type event struct{ id, order, kind string }
+
+const partitions = 3
+
+// the status required before each transition
+var before = map[string]string{
+	"CREATED": "-", "PAID": "CREATED", "SHIPPED": "PAID",
+}
+
+// a simple, stable hash of the key
+func hash(s string) (h uint32) {
+	for _, b := range []byte(s) {
+		h = 31*h + uint32(b)
+	}
+	return h
+}
+
+// the higher-numbered partition is read first:
+// consumers run at different paces
+func read(evs []event, keyByOrder bool) []event {
+	var parts [partitions][]event
+	for _, e := range evs {
+		key := e.id
+		if keyByOrder {
+			key = e.order
+		}
+		p := hash(key) % partitions
+		parts[p] = append(parts[p], e)
+	}
+	var consumed []event
+	for _, p := range slices.Backward(parts[:]) {
+		consumed = append(consumed, p...)
+	}
+	return consumed
+}
+
+func apply(consumed []event, dedupe bool) string {
+	status := "-"
+	commissions, rejected := 0, 0
+	processed := map[string]bool{}
+	for _, e := range consumed {
+		if dedupe && processed[e.id] {
+			continue
+		}
+		processed[e.id] = true
+		// repeating the current status is accepted
+		if before[e.kind] != status && e.kind != status {
+			rejected++
+			continue
+		}
+		status = e.kind
+		if e.kind == "PAID" {
+			commissions++
+		}
+	}
+	return fmt.Sprintf("status = %s, commissions = %d, rejected = %d",
+		status, commissions, rejected)
+}
+
+func kinds(evs []event) (out []string) {
+	for _, e := range evs {
+		out = append(out, e.kind)
+	}
+	return out
+}
+
+func main() {
+	stream := []event{
+		{"ev-1", "order-7", "CREATED"},
+		{"ev-2", "order-7", "PAID"},
+		{"ev-3", "order-7", "SHIPPED"},
+	}
+	wrong := read(stream, false)
+	fmt.Println("key = event id:", kinds(wrong))
+	fmt.Println(" ", apply(wrong, true))
+	right := read(stream, true)
+	fmt.Println("key = order id:", kinds(right))
+	fmt.Println(" ", apply(right, true))
+
+	// rebalance: the PAID arrives again
+	repeated := slices.Insert(slices.Clone(right), 1, stream[1])
+	fmt.Println("PAID twice, without dedup:")
+	fmt.Println(" ", apply(repeated, false))
+	fmt.Println("PAID twice, with dedup:")
+	fmt.Println(" ", apply(repeated, true))
+}
+```
+
+```output
+key = event id: [PAID CREATED SHIPPED]
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: [CREATED PAID SHIPPED]
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+30 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
+52 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory map vanishes on restart."
+```
+
 ```typescript name=order-and-idempotency.ts
 type Event = { id: string; order: string; type: string };
 const PARTITIONS = 3;
@@ -518,6 +882,139 @@ FORWARD + remove coupon without default: rejected
 13 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
 ```
 
+```python name=compat.py
+# schema: field -> has a default value?
+def reads(
+    reader: dict[str, bool], data: dict[str, bool]
+) -> bool:
+    return all(
+        f in data or default
+        for f, default in reader.items()
+    )
+
+
+def check(
+    mode: str, old: dict[str, bool], newer: dict[str, bool]
+) -> str:
+    match mode:
+        case "BACKWARD":  # new reader, old data
+            ok = reads(newer, old)
+        case "FORWARD":  # old reader, new data
+            ok = reads(old, newer)
+        case _:  # FULL
+            ok = reads(newer, old) and reads(old, newer)
+    return "accepted" if ok else "rejected"
+
+
+v1 = {"orderId": False, "coupon": False}
+with_default = {**v1, "channel": True}
+no_default = {**v1, "channel": False}
+no_coupon = {"orderId": False}
+
+print(
+    "BACKWARD + channel with default: "
+    + check("BACKWARD", v1, with_default)
+)
+print(
+    "BACKWARD + channel without default: "
+    + check("BACKWARD", v1, no_default)
+)
+print(
+    "BACKWARD + remove coupon: "
+    + check("BACKWARD", v1, no_coupon)
+    + (
+        ""
+        if reads(v1, no_coupon)
+        else " (old consumer breaks)"
+    )
+)
+print(
+    "FORWARD + remove coupon without default: "
+    + check("FORWARD", v1, no_coupon)
+)
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+2 = "Simplified: the real registry also checks types."
+11 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
+```
+
+
+```go name=compat.go
+package main
+
+import "fmt"
+
+// schema: field -> has a default value?
+type schema map[string]bool
+
+func reads(reader, data schema) bool {
+	for field, hasDefault := range reader {
+		if _, found := data[field]; !found && !hasDefault {
+			return false
+		}
+	}
+	return true
+}
+
+func check(mode string, old, newer schema) string {
+	var ok bool
+	switch mode {
+	case "BACKWARD": // new reader, old data
+		ok = reads(newer, old)
+	case "FORWARD": // old reader, new data
+		ok = reads(old, newer)
+	default: // FULL
+		ok = reads(newer, old) && reads(old, newer)
+	}
+	if ok {
+		return "accepted"
+	}
+	return "rejected"
+}
+
+func main() {
+	v1 := schema{"orderId": false, "coupon": false}
+	withDefault := schema{"orderId": false, "coupon": false,
+		"channel": true}
+	noDefault := schema{"orderId": false, "coupon": false,
+		"channel": false}
+	noCoupon := schema{"orderId": false}
+
+	fmt.Println("BACKWARD + channel with default:",
+		check("BACKWARD", v1, withDefault))
+	fmt.Println("BACKWARD + channel without default:",
+		check("BACKWARD", v1, noDefault))
+	note := ""
+	if !reads(v1, noCoupon) {
+		note = " (old consumer breaks)"
+	}
+	fmt.Println("BACKWARD + remove coupon:",
+		check("BACKWARD", v1, noCoupon)+note)
+	fmt.Println("FORWARD + remove coupon without default:",
+		check("FORWARD", v1, noCoupon))
+}
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+6 = "Simplified: the real registry also checks types."
+17 = "Run it in CI (Continuous Integration), with schema auto-registration off in the application: incompatible breaks the build."
+```
+
 ```typescript name=compat.ts
 // schema: field -> has a default value?
 // simplified: types are left out
@@ -699,6 +1196,184 @@ adding the CRM, who changes:
 56 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
 ```
 
+```python name=onboarding.py
+from collections.abc import Mapping
+
+down = {"anti-fraud"}
+
+# choreography: service -> event it subscribes to
+subscribes = {
+    "anti-fraud": "CustomerSignedUp",
+    "accounts": "CustomerApproved",
+    "welcome": "AccountOpened",
+}
+queues: dict[str, list[str]] = {}
+errors = 0
+
+
+def publish(event: str, corr: str) -> None:
+    # the broker accepts: the publisher sees no error
+    for service, wanted in subscribes.items():
+        if wanted == event and service in down:
+            queues.setdefault(service, []).append(
+                f"{event} {corr}"
+            )
+
+
+# orchestration: the flow written in one place
+steps = ["anti-fraud", "accounts", "welcome"]
+
+
+def orchestrate(customer: str) -> str:
+    for p in steps:
+        if p in down:
+            return (
+                f"{customer} stuck at {p}: "
+                "timeout 30 s, retry 1/3"
+            )
+    return f"{customer} completed"
+
+
+def changed(
+    a: Mapping[str, object], d: Mapping[str, object]
+) -> list[str]:
+    return sorted(k for k in d if d[k] != a.get(k))
+
+
+publish("CustomerSignedUp", "onb-123")
+print("choreography:")
+print(f"  errors seen: {errors}")
+print("  where is 123? nobody knows")
+print(f"  queue: {queues}")
+print("orchestration:")
+print("  " + orchestrate("123"))
+
+choreo = {**subscribes, "crm": "CustomerApproved"}
+orch = {"orchestrator": steps}
+orch2 = {
+    "orchestrator": [
+        "anti-fraud",
+        "crm",
+        "accounts",
+        "welcome",
+    ],
+    "crm": ["CreateLead"],
+}
+print("adding the CRM, who changes:")
+print(f"  choreography: {changed(subscribes, choreo)}")
+print(f"  orchestration: {changed(orch, orch2)}")
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: {'anti-fraud': ['CustomerSignedUp onb-123']}
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: ['crm']
+  orchestration: ['crm', 'orchestrator']
+```
+
+```notes
+19 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+46 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+52 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
+
+```go name=onboarding.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+var down = map[string]bool{"anti-fraud": true}
+
+// choreography: service -> event it subscribes to
+var subscribes = map[string]string{
+	"anti-fraud": "CustomerSignedUp",
+	"accounts":   "CustomerApproved",
+	"welcome":    "AccountOpened",
+}
+var queues = map[string][]string{}
+var errorsSeen = 0
+
+func publish(event, corr string) {
+	// the broker accepts: the publisher sees no error
+	for service, wanted := range subscribes {
+		if wanted == event && down[service] {
+			queues[service] = append(queues[service], event+" "+corr)
+		}
+	}
+}
+
+// orchestration: the flow written in one place
+var steps = []string{"anti-fraud", "accounts", "welcome"}
+
+func orchestrate(customer string) string {
+	for _, p := range steps {
+		if down[p] {
+			return customer + " stuck at " + p +
+				": timeout 30 s, retry 1/3"
+		}
+	}
+	return customer + " completed"
+}
+
+func changed[V any](b, a map[string]V) (s []string) {
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		if fmt.Sprint(a[k]) != fmt.Sprint(b[k]) {
+			s = append(s, k)
+		}
+	}
+	return s
+}
+
+func main() {
+	publish("CustomerSignedUp", "onb-123")
+	fmt.Println("choreography:")
+	fmt.Println("  errors seen:", errorsSeen)
+	fmt.Println("  where is 123? nobody knows")
+	fmt.Println("  queue:", queues)
+	fmt.Println("orchestration:")
+	fmt.Println(" ", orchestrate("123"))
+
+	choreo := maps.Clone(subscribes)
+	choreo["crm"] = "CustomerApproved"
+	orch := map[string][]string{"orchestrator": steps}
+	orch2 := map[string][]string{
+		"orchestrator": {"anti-fraud", "crm", "accounts", "welcome"},
+		"crm":          {"CreateLead"},
+	}
+	fmt.Println("adding the CRM, who changes:")
+	fmt.Println("  choreography:", changed(subscribes, choreo))
+	fmt.Println("  orchestration:", changed(orch, orch2))
+}
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: map[anti-fraud:[CustomerSignedUp onb-123]]
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: [crm]
+  orchestration: [crm orchestrator]
+```
+
+```notes
+52 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+54 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+61 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
 ```typescript name=onboarding.ts
 const down = new Set(["anti-fraud"]);
 type Flow = Record<string, string | string[]>;
@@ -862,6 +1537,103 @@ single writer:
 
 ```notes
 19 = "Both say version 2, so each copy keeps whichever came first."
+28 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+```python name=single_writer.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PriceChanged:
+    version: int
+    cents: int
+
+
+def copy_of(events: list[PriceChanged]) -> int:
+    version, cents = 0, 0
+    for e in events:
+        if e.version > version:
+            version, cents = e.version, e.cents
+    return cents
+
+
+# two writers, each with its own counter
+catalog = PriceChanged(2, 900)
+promo = PriceChanged(2, 700)
+print("two writers:")
+print(f"  search: {copy_of([catalog, promo])}")
+print(f"  cart:   {copy_of([promo, catalog])}")
+
+# one writer: promo sends a command to it
+first = PriceChanged(2, 900)
+second = PriceChanged(3, 700)
+print("single writer:")
+print(f"  search: {copy_of([first, second])}")
+print(f"  cart:   {copy_of([second, first])}")
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+20 = "Both say version 2, so each copy keeps whichever came first."
+27 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+
+```go name=single_writer.go
+package main
+
+import "fmt"
+
+type priceChanged struct{ version, cents int }
+
+func latest(events ...priceChanged) int {
+	version, cents := 0, 0
+	for _, e := range events {
+		if e.version > version {
+			version = e.version
+			cents = e.cents
+		}
+	}
+	return cents
+}
+
+func main() {
+	// two writers, each with its own counter
+	catalog := priceChanged{2, 900}
+	promo := priceChanged{2, 700}
+	fmt.Println("two writers:")
+	fmt.Println("  search:", latest(catalog, promo))
+	fmt.Println("  cart:  ", latest(promo, catalog))
+
+	// one writer: promo sends a command to it
+	first := priceChanged{2, 900}
+	second := priceChanged{3, 700}
+	fmt.Println("single writer:")
+	fmt.Println("  search:", latest(first, second))
+	fmt.Println("  cart:  ", latest(second, first))
+}
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+21 = "Both say version 2, so each copy keeps whichever came first."
 28 = "One owner numbers 2 then 3: every copy ends the same."
 ```
 

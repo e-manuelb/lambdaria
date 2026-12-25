@@ -119,3 +119,10 @@ Alternatives that lost:
   [010](010-rooms-as-tasks.md), [020](020-interiors-as-rooms.md),
   [029](029-content-import-and-store.md),
   [031](031-progress-unlocking-review-receipts.md).
+
+## Note, 2026-12-24: duel questions
+
+M6 answered the open point about duels: they ask the lesson questions of
+masters both players have finished, and unlike a lesson they send the `why`
+only at the end of the duel (the owner, 2026-12-22;
+[ADR 056](056-duel-rules-and-questions.md)).

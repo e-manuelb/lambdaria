@@ -1,6 +1,8 @@
 //! The still part of the minimap: the floors, buildings, trees and
 //! furniture of a map at 6 pixels per tile. Everything comes from the
 //! map's own tiles and objects, so a new map needs no drawing of its own.
+//! The enlarged map is this same drawing at another scale: `Scaled` moves
+//! the rectangles' edges, so nothing here is drawn twice.
 //!
 //! A room has its walls around it, with the window, the board and the
 //! banners on the back one, in a margin of `PAD` pixels. On an open map
@@ -8,7 +10,7 @@
 
 use lambdaria_shared::map::{Map, Object, ObjectKind, Tile, TilePos};
 
-use super::TILE;
+use super::{Mark, TILE};
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
 use crate::render::palette::{Palette, minimap_night};
@@ -16,8 +18,50 @@ use crate::render::topdown::art::Pixels;
 use crate::render::topdown::buildings::is_building;
 use crate::render::topdown::palette::{self as top, Tint, island, mini};
 
-/// The margin around the map, for a room's walls.
+/// The margin around the map, for a room's walls, at `TILE` pixels per
+/// tile. `pad` gives it at another scale.
 pub const PAD: i32 = 10;
+
+/// Where a pixel of the drawing lands at `px` pixels per tile, to the
+/// nearest whole pixel. Tile `n` always starts at `n * px`.
+// Book ch. 3 (integer arithmetic): half of `TILE` is added first, so the
+// division rounds to the nearest. `div_euclid` rounds down on the negative
+// side too, where `/` would round towards zero.
+fn edge(v: i32, px: i32) -> i32 {
+    (v * px + TILE / 2).div_euclid(TILE)
+}
+
+/// The margin around the map at `px` pixels per tile.
+pub fn pad(px: i32) -> i32 {
+    edge(PAD, px)
+}
+
+/// A surface that takes the drawing made for `TILE` pixels per tile and
+/// paints it at `px`. It moves the edges, not the sizes: two rectangles
+/// that touch still touch, so no scale leaves a gap between them.
+// Book ch. 10 (generics and traits): `Scaled` wraps any `Paint` and is one
+// itself, so the drawing below does not know its scale.
+struct Scaled<'a, P> {
+    out: &'a mut P,
+    px: i32,
+}
+
+impl<P: Paint> Paint for Scaled<'_, P> {
+    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba) {
+        // One direction at a time: a line too thin for a small scale keeps
+        // one pixel, on its own tile.
+        let along = |from: i32, length: i32| {
+            let (start, end) = (edge(from, self.px), edge(from + length, self.px));
+            if end > start {
+                (start, end - start)
+            } else {
+                ((from * self.px).div_euclid(TILE), 1)
+            }
+        };
+        let ((x, w), (y, h)) = (along(x, w), along(y, h));
+        self.out.fill_rect(x, y, w, h, color);
+    }
+}
 
 /// One rectangle of a drawing: left, top, width, height and colour, from
 /// the top-left corner of the object's first tile.
@@ -69,19 +113,25 @@ impl<P: Paint> Brush<'_, P> {
     }
 }
 
-/// The still picture of `map`, ready to copy from, margin included. On a
-/// generic island, `biome` gives the grass and the `variant=biome` roofs
-/// their track's colours.
-pub fn picture(map: &Map, pal: &Palette, night: bool, biome: Option<Tint>) -> Pixels {
-    let mut out = blank(map);
-    draw(&mut out, map, pal, night, biome);
+/// The still picture of `map` at `px` pixels per tile, ready to copy from,
+/// margin included. On a generic island, `biome` gives the grass and the
+/// `variant=biome` roofs their track's colours.
+pub fn picture_at(map: &Map, pal: &Palette, night: bool, biome: Option<Tint>, px: i32) -> Pixels {
+    let mut out = blank(map, px);
+    draw(&mut Scaled { out: &mut out, px }, map, pal, night, biome);
     out
+}
+
+/// The minimap's own picture.
+#[cfg(test)]
+pub fn picture(map: &Map, pal: &Palette, night: bool, biome: Option<Tint>) -> Pixels {
+    picture_at(map, pal, night, biome, TILE)
 }
 
 /// The picture by day without the object `skip`: the tests compare the two.
 #[cfg(test)]
 pub fn picture_without(skip: &Object, map: &Map, pal: &Palette, biome: Option<Tint>) -> Pixels {
-    let mut out = blank(map);
+    let mut out = blank(map, TILE);
     // Book ch. 15 (references): `ptr::eq` asks whether both are the same
     // object, not whether two of them look the same.
     let rest = map.objects().iter().filter(|o| !std::ptr::eq(*o, skip));
@@ -89,9 +139,10 @@ pub fn picture_without(skip: &Object, map: &Map, pal: &Palette, biome: Option<Ti
     out
 }
 
-fn blank(map: &Map) -> Pixels {
-    let side = |tiles: u16| i32::from(tiles) * TILE + 2 * PAD;
-    Pixels::new(side(map.width()), side(map.height()), (PAD, PAD))
+fn blank(map: &Map, px: i32) -> Pixels {
+    let pad = pad(px);
+    let side = |tiles: u16| i32::from(tiles) * px + 2 * pad;
+    Pixels::new(side(map.width()), side(map.height()), (pad, pad))
 }
 
 fn brush<P: Paint>(out: &mut P, night: bool) -> Brush<'_, P> {
@@ -282,6 +333,50 @@ fn draw_linked_door<P: Paint>(b: &mut Brush<'_, P>, (x, foot): (i32, i32), pal: 
     b.bright((x + 1, foot - 7, 4, 7, pal.minimap.door));
 }
 
+/// The marks that belong to the still picture, as the legend shows them:
+/// the same strokes as on the map, from `(0, 0)`. The dots and the masters'
+/// marks are drawn by `Mark::draw`.
+pub fn draw_mark<P: Paint>(out: &mut P, mark: Mark, pal: &Palette, night: bool) {
+    let mut b = brush(out, night);
+    match mark {
+        Mark::Door => draw_linked_door(&mut b, (0, 8), pal),
+        Mark::Boss => draw_dais(&mut b, (3 * TILE, 2 * TILE), pal),
+        Mark::Fight => draw_floor_mark(&mut b, (TILE, TILE), pal),
+        Mark::Boat => {
+            // On water, as at the dock: its pale hull is hard to see on a
+            // light panel.
+            let w = 4 * TILE;
+            b.fill((-1, -11, w + 2, 23, pal.minimap.water));
+            draw_boat(&mut b, w);
+        }
+        // Not part of the still picture.
+        Mark::You | Mark::Others | Mark::Lesson | Mark::Done => {}
+    }
+}
+
+/// The dock's boat, `w` pixels long.
+fn draw_boat<P: Paint>(b: &mut Brush<'_, P>, w: i32) {
+    use mini::*;
+    b.all(&[
+        (0, 3, w, 6, HULL),
+        (2, 9, w - 4, 2, CASK),
+        (11, -10, 1, 13, WOOD_D),
+        (12, -9, 7, 8, SAIL),
+    ]);
+}
+
+/// The dais a boss stands on.
+fn draw_dais<P: Paint>(b: &mut Brush<'_, P>, (w, h): (i32, i32), pal: &Palette) {
+    b.slab((0, 0, w, h), pal.ink, mini::DAIS_D);
+    b.slab((2, 1, w - 4, h - 3), mini::DAIS_L, mini::DAIS);
+}
+
+/// The mark on the arena's floor that starts the battle.
+fn draw_floor_mark<P: Paint>(b: &mut Brush<'_, P>, (w, h): (i32, i32), pal: &Palette) {
+    b.slab((0, 0, w, h), mini::RING, mini::RING);
+    b.slab((1, 1, w - 2, h - 2), mini::RING, pal.minimap.stone);
+}
+
 /// Every object that is not a building.
 fn draw_object<P: Paint>(b: &mut Brush<'_, P>, o: &Object, pal: &Palette, biome: Option<Tint>) {
     use ObjectKind as K;
@@ -355,12 +450,7 @@ fn draw_object<P: Paint>(b: &mut Brush<'_, P>, o: &Object, pal: &Palette, biome:
                 b.fill((1, y, w - 2, 1, BEANS_L));
             }
         }
-        K::Boat => b.all(&[
-            (0, 3, w, 6, HULL),
-            (2, 9, w - 4, 2, CASK),
-            (11, -10, 1, 13, WOOD_D),
-            (12, -9, 7, 8, SAIL),
-        ]),
+        K::Boat => draw_boat(b, w),
         // Indoors.
         K::DoorInterior => {
             if o.door.as_ref().is_some_and(|d| d.link.is_some()) {
@@ -426,14 +516,8 @@ fn draw_object<P: Paint>(b: &mut Brush<'_, P>, o: &Object, pal: &Palette, biome:
         }
         // The arena: the boss stands on the dais, and the mark on the floor
         // starts the battle.
-        K::Dais => {
-            b.slab((0, 0, w, h), pal.ink, DAIS_D);
-            b.slab((2, 1, w - 4, h - 3), DAIS_L, DAIS);
-        }
-        K::FloorMark => {
-            b.slab((0, 0, w, h), RING, RING);
-            b.slab((1, 1, w - 2, h - 2), RING, pal.minimap.stone);
-        }
+        K::Dais => draw_dais(b, (w, h), pal),
+        K::FloorMark => draw_floor_mark(b, (w, h), pal),
         K::Brazier => {
             b.fill((1, 2, 4, 4, IRON));
             b.bright((1, 0, 4, 3, FLAME));

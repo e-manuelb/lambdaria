@@ -78,6 +78,24 @@ rows = [
 - `String cpf` em 40 métodos: valida aqui, esquece ali. O **CPF** (Cadastro de Pessoas Físicas) vira `record Cpf`, e o compilador recusa um **CEP** (Código de Endereçamento Postal) no lugar dele.
 ```
 
+```python name=ideia.md
+# Valor sem identidade
+- **Entidade** tem identidade: o pedido 4512 segue sendo ele quando muda de endereço.
+- **Objeto de valor** é só os seus valores: `Dinheiro`, `Email`. Imutável; dois iguais se trocam.
+- Uma nota de R$ 20 vale qualquer outra. O seu carrinho é seu, mesmo trocando metade das compras.
+- Em Python: **dataclass frozen com `__post_init__`**. Valida ao nascer, e o `__eq__` vem de graça.
+- `cpf: str` em 40 métodos: valida aqui, esquece ali. O **CPF** (Cadastro de Pessoas Físicas) vira `class Cpf`, e o mypy recusa um **CEP** (Código de Endereçamento Postal) no lugar dele.
+```
+
+```go name=ideia.md
+# Valor sem identidade
+- **Entidade** tem identidade: o pedido 4512 segue sendo ele quando muda de endereço.
+- **Objeto de valor** é só os seus valores: `Dinheiro`, `Email`. Imutável; dois iguais se trocam.
+- Uma nota de R$ 20 vale qualquer outra. O seu carrinho é seu, mesmo trocando metade das compras.
+- Em Go: uma **struct** com campos não exportados e uma função `New...` que valida. O `==` compara campo a campo. O valor zero continua existindo.
+- `cpf string` em 40 funções: valida aqui, esquece ali. O **CPF** vira um tipo `Cpf`, e o compilador recusa um **CEP** no lugar.
+```
+
 ```panel
 kind = "table"
 title = "Os dois blocos"
@@ -162,6 +180,176 @@ recusado: e-mail inválido: bia@loja
 6 = "Construtor compacto: roda antes de atribuir os campos. Dá para validar e reescrever o parâmetro."
 19 = "`BigDecimal.equals` compara a escala: sem isto, 19.9 e 19.90 seriam diferentes."
 39 = "Com `String, String`, a troca compilaria e o bug iria para produção."
+```
+
+```python name=valores.py
+import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_EVEN, Decimal
+
+
+@dataclass(frozen=True)
+class Email:
+    valor: str
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[^@]+@[^@]+\..+", self.valor):
+            raise ValueError(
+                f"e-mail inválido: {self.valor}"
+            )
+        object.__setattr__(
+            self, "valor", self.valor.lower()
+        )
+
+
+@dataclass(frozen=True)
+class Dinheiro:
+    valor: Decimal
+
+    def __post_init__(self) -> None:
+        if self.valor < 0:
+            raise ValueError("valor negativo")
+        centavos = self.valor.quantize(
+            Decimal("0.01"), ROUND_HALF_EVEN
+        )
+        object.__setattr__(self, "valor", centavos)
+
+    @classmethod
+    def reais(cls, v: str) -> "Dinheiro":
+        return cls(Decimal(v))
+
+
+@dataclass(frozen=True)
+class Cpf:
+    valor: str
+
+    def __post_init__(self) -> None:
+        digitos = re.sub(r"\D", "", self.valor)
+        if len(digitos) != 11:
+            raise ValueError(f"CPF inválido: {digitos}")
+        object.__setattr__(self, "valor", digitos)
+
+
+@dataclass(frozen=True)
+class Cep:
+    valor: str
+
+
+def cadastrar(cpf: Cpf, cep: Cep) -> None: ...
+
+
+# cadastrar(cep, cpf) -> o mypy recusa
+
+
+print(Email("Ana@Loja.com") == Email("ana@loja.com"))
+print(Dinheiro.reais("19.9") == Dinheiro.reais("19.90"))
+print(Dinheiro.reais("19.9"))
+print(Cpf("123.456.789-09"))
+try:
+    Email("bia@loja")
+except ValueError as e:
+    print(f"recusado: {e}")
+```
+
+```output
+True
+True
+Dinheiro(valor=Decimal('19.90'))
+Cpf(valor='12345678909')
+recusado: e-mail inválido: bia@loja
+```
+
+```notes
+10 = "O `__post_init__` roda depois de atribuir os campos. Numa classe frozen, o `object.__setattr__` grava: valide e normalize aqui."
+27 = "O `quantize` deixa todo valor com 2 casas decimais, e todos imprimem do mesmo jeito."
+49 = "Com `str, str`, o mypy aceitaria a troca e o bug iria para produção."
+```
+
+
+```go name=valores.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var formatoDeEmail = regexp.MustCompile(`^[^@]+@[^@]+\..+$`)
+
+type Email struct{ valor string }
+
+func NovoEmail(v string) (Email, error) {
+	if !formatoDeEmail.MatchString(v) {
+		return Email{}, errors.New("email inválido: " + v)
+	}
+	return Email{strings.ToLower(v)}, nil
+}
+
+type Dinheiro struct{ centavos int64 }
+
+// "19.9" e "19.90" viram o mesmo 1990
+func BRL(v string) (Dinheiro, error) {
+	inteiro, resto, _ := strings.Cut(v, ".")
+	n, err := strconv.ParseInt(inteiro+(resto + "00")[:2], 10, 64)
+	if err != nil || n < 0 || len(resto) > 2 {
+		return Dinheiro{}, errors.New("valor inválido: " + v)
+	}
+	return Dinheiro{n}, nil
+}
+
+func (d Dinheiro) String() string {
+	return fmt.Sprintf("Dinheiro{%d.%02d}", d.centavos/100, d.centavos%100)
+}
+
+type Cpf struct{ valor string }
+
+func NovoCpf(v string) (Cpf, error) {
+	d := regexp.MustCompile(`\D`).ReplaceAllString(v, "")
+	if len(d) != 11 {
+		return Cpf{}, errors.New("CPF inválido: " + v)
+	}
+	return Cpf{d}, nil
+}
+
+func (c Cpf) String() string { return "Cpf{" + c.valor + "}" }
+
+type Cep struct{ valor string }
+
+func cadastrar(cpf Cpf, cep Cep) {}
+
+// cadastrar(cep, cpf) -> não compila
+
+func main() {
+	a, _ := NovoEmail("Ana@Loja.com")
+	b, _ := NovoEmail("ana@loja.com")
+	fmt.Println(a == b)
+	x, _ := BRL("19.9")
+	y, _ := BRL("19.90")
+	fmt.Println(x == y)
+	fmt.Println(x)
+	c, _ := NovoCpf("123.456.789-09")
+	fmt.Println(c)
+	if _, err := NovoEmail("bia@loja"); err != nil {
+		fmt.Println("recusado:", err)
+	}
+}
+```
+
+```output
+true
+true
+Dinheiro{19.90}
+Cpf{12345678909}
+recusado: email inválido: bia@loja
+```
+
+```notes
+15 = "Outros pacotes não preenchem o campo não exportado: um valor válido nasce por esta função. O valor zero `Email{}` ainda existe."
+27 = "Centavos num `int64`: `19.9` e `19.90` viram o mesmo número."
+52 = "Com `string, string`, a troca compilaria e o bug iria para produção."
 ```
 
 ```typescript name=valores.ts
@@ -252,6 +440,24 @@ recusado: e-mail inválido: bia@loja
 - A **raiz** é a única porta. Ninguém de fora segura um usuário da assinatura nem o salva direto.
 - **Um repositório por raiz**, não por tabela: carrega e salva o agregado inteiro.
 - Agregado não é entidade **JPA** (Jakarta Persistence API, API de Persistência Jakarta). O JPA deixa navegar e salvar qualquer coisa; o DDD pede limites.
+```
+
+```python name=ideia.md
+# O agregado guarda a regra
+- **Agregado**: o grupo que muda junto para proteger uma **invariante**. A assinatura e os seus usuários: no máximo N.
+- No caixa rápido, "até 10 itens" se confere olhando o carrinho inteiro, não cada produto.
+- A **raiz** é a única porta. Ninguém de fora segura um usuário da assinatura nem o salva direto.
+- **Um repositório por raiz**, não por tabela: carrega e salva o agregado inteiro.
+- Agregado não é classe mapeada por **ORM** (Object-Relational Mapping, Mapeamento Objeto-Relacional). O SQLAlchemy deixa navegar e salvar qualquer coisa; o DDD pede limites.
+```
+
+```go name=ideia.md
+# O agregado guarda a regra
+- **Agregado**: o grupo que muda junto para proteger uma **invariante**. A assinatura e os seus usuários: no máximo N.
+- No caixa rápido, "até 10 itens" se confere olhando o carrinho inteiro, não cada produto.
+- A **raiz** é a única porta. Ninguém de fora segura um usuário da assinatura nem o salva direto.
+- **Um repositório por raiz**, não por tabela: carrega e salva o agregado inteiro.
+- Agregado não é a struct que espelha uma linha da tabela. Um repositório genérico deixa salvar qualquer tabela; o DDD pede limite.
 ```
 
 ```panel
@@ -385,6 +591,191 @@ req2 recarrega (versão 2) → limite de 4 usuários atingido
 51 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
 ```
 
+```python name=agregado_assinatura.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Email:  # o do cap. 2
+    valor: str
+
+
+class Usuario:  # entidade
+    def __init__(self, email: Email, nome: str) -> None:
+        self.email = email
+        self.nome = nome  # muda e segue o mesmo
+
+
+class Assinatura:  # a raiz
+    def __init__(self, id_ass: str, limite: int) -> None:
+        self.id = id_ass
+        self.limite = limite
+        self._usuarios: list[Usuario] = []
+        self.versao = 0  # o repositório controla
+
+    def adicionar_usuario(
+        self, email: Email, nome: str
+    ) -> None:
+        if len(self._usuarios) >= self.limite:
+            raise ValueError(
+                f"limite de {self.limite} usuários atingido"
+            )
+        self._usuarios.append(Usuario(email, nome))
+
+    def copia(
+        self,
+    ) -> "Assinatura":  # "ler do banco"
+        c = Assinatura(self.id, self.limite)
+        c._usuarios.extend(self._usuarios)
+        c.versao = self.versao
+        return c
+
+
+class Repositorio:
+    def __init__(self) -> None:
+        self.banco: dict[str, Assinatura] = {}
+
+    def buscar(self, id_ass: str) -> Assinatura:
+        return self.banco[id_ass].copia()
+
+    def salvar(self, s: Assinatura) -> None:
+        atual = self.banco.get(s.id)
+        if atual and atual.versao != s.versao:
+            raise RuntimeError(
+                f"conflito: lida na versão {s.versao}, "
+                f"banco está na {atual.versao}"
+            )
+        s.versao += 1
+        self.banco[s.id] = s.copia()
+
+
+def email_de(n: str) -> Email:
+    return Email(f"{n}@loja.com")
+
+
+repo = Repositorio()
+nova = Assinatura("ass-1", 4)
+for n in ["ana", "bia", "caio"]:
+    nova.adicionar_usuario(email_de(n), n)
+repo.salvar(nova)
+print(f"3 usuários, versão {nova.versao}")
+
+req1 = repo.buscar("ass-1")
+req2 = repo.buscar("ass-1")
+req1.adicionar_usuario(email_de("davi"), "Davi")
+req2.adicionar_usuario(email_de("eva"), "Eva")
+repo.salvar(req1)
+print(f"req1 salva → versão {req1.versao}")
+try:
+    repo.salvar(req2)
+except RuntimeError as e:
+    print(f"req2 recusada → {e}")
+retry = repo.buscar("ass-1")
+try:
+    retry.adicionar_usuario(email_de("eva"), "Eva")
+except ValueError as e:
+    print(f"req2 recarrega (versão {retry.versao}) → {e}")
+```
+
+```output
+3 usuários, versão 1
+req1 salva → versão 2
+req2 recusada → conflito: lida na versão 1, banco está na 2
+req2 recarrega (versão 2) → limite de 4 usuários atingido
+```
+
+```notes
+25 = "A regra só pode morar aqui: só a raiz vê todos os usuários."
+49 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
+```
+
+```go name=agregado_assinatura.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Usuario struct{ email, nome string } // entidade
+
+type Assinatura struct { // a raiz
+	id       string
+	limite   int
+	usuarios []Usuario
+	versao   int // o repositório controla
+}
+
+func (a *Assinatura) AdicionarUsuario(email, nome string) error {
+	if len(a.usuarios) >= a.limite {
+		return fmt.Errorf("limite de %d usuários atingido", a.limite)
+	}
+	a.usuarios = append(a.usuarios, Usuario{email, nome})
+	return nil
+}
+
+func (a Assinatura) copiar() *Assinatura { // "lida do banco"
+	a.usuarios = slices.Clone(a.usuarios)
+	return &a
+}
+
+type Repositorio map[string]Assinatura
+
+func (r Repositorio) Buscar(id string) *Assinatura {
+	return r[id].copiar()
+}
+
+func (r Repositorio) Salvar(a *Assinatura) error {
+	atual, achou := r[a.id]
+	if achou && atual.versao != a.versao {
+		return fmt.Errorf("conflito: li a versão %d,"+
+			" o banco está na %d", a.versao, atual.versao)
+	}
+	a.versao++
+	r[a.id] = *a.copiar()
+	return nil
+}
+
+func email(n string) string { return n + "@loja.com" }
+
+func main() {
+	repo := Repositorio{}
+	nova := &Assinatura{id: "ass-1", limite: 4}
+	for _, n := range []string{"ana", "bia", "caio"} {
+		nova.AdicionarUsuario(email(n), n)
+	}
+	repo.Salvar(nova)
+	fmt.Println("3 usuários, versão", nova.versao)
+
+	req1 := repo.Buscar("ass-1")
+	req2 := repo.Buscar("ass-1")
+	req1.AdicionarUsuario(email("davi"), "Davi")
+	req2.AdicionarUsuario(email("eva"), "Eva")
+	repo.Salvar(req1)
+	fmt.Println("req1 salvou → versão", req1.versao)
+	if err := repo.Salvar(req2); err != nil {
+		fmt.Println("req2 recusada →", err)
+	}
+	outra := repo.Buscar("ass-1")
+	if err := outra.AdicionarUsuario(email("eva"), "Eva"); err != nil {
+		fmt.Printf("req2 recarrega (versão %d) → %v\n",
+			outra.versao, err)
+	}
+}
+```
+
+```output
+3 usuários, versão 1
+req1 salvou → versão 2
+req2 recusada → conflito: li a versão 1, o banco está na 2
+req2 recarrega (versão 2) → limite de 4 usuários atingido
+```
+
+```notes
+18 = "A regra mora aqui: a raiz vê todos os usuários."
+38 = "É o `UPDATE ... WHERE id = ? AND version = ?`: 0 linhas alteradas = conflito."
+```
+
 ```typescript name=agregado-assinatura.ts
 type Usuario = { email: string; nome: string }; // entidade
 
@@ -485,6 +876,19 @@ items = [
 ]
 ```
 
+```panel
+kind = "list"
+track = "python"
+title = "Com SQLAlchemy"
+items = [
+  "`version_id_col` na raiz.",
+  'Filhos com `relationship(cascade="all, delete-orphan")`.',
+  "Sem `UsuarioDaAssinaturaRepository`.",
+  "O conflito chega como `StaleDataError`: recarregue e tente de novo.",
+  "Mudar só os filhos, mesmo adicionando um, não sobe a versão da raiz: mude também uma coluna da raiz.",
+]
+```
+
 # Fronteiras: id, evento e tradutor
 
 - Outro agregado eu referencio por id (Long clienteId), não por @ManyToOne: deixa claro que mudá-lo é outra transação e não puxa meio banco por lazy loading.
@@ -505,6 +909,34 @@ items = [
 
 ```notes
 4 = "No Spring Data, `AbstractAggregateRoot.registerEvent` publica no `save()`, em memória e dentro da transação. Só o `@TransactionalEventListener` espera o commit."
+```
+
+```python name=ideia.md
+# Fronteiras: id, evento e tradutor
+- Outro agregado, **só pelo id**: `cliente_id: int`, não um `relationship` para `Cliente`.
+- **Uma transação muda um agregado.** O resto muda depois, cada um na sua.
+- Quem avisa é o **evento de domínio**, no passado: `FaturaFechada`.
+- A demora entre os dois é **consistência eventual**, combinada com o negócio.
+- **Conformista**: adoto o modelo de fora como ele vem.
+- **Camada anticorrupção**: um tradutor na fronteira põe o modelo de fora na minha língua, num lugar só.
+```
+
+```notes
+4 = "Os eventos do SQLAlchemy são ganchos de persistência, não de domínio. Uma saída: a raiz guarda uma lista e o serviço de aplicação publica depois do commit."
+```
+
+```go name=ideia.md
+# Fronteiras: id, evento e tradutor
+- Outro agregado, **só por id**: `ClienteID int64`, não um campo `*Cliente`.
+- **Uma transação muda um agregado.** O resto muda depois, cada um na sua.
+- Quem avisa é o **evento de domínio**, no passado: `FaturaFechada`.
+- A demora entre os dois é **consistência eventual**, combinada com o negócio.
+- **Conformista**: adoto o modelo de fora como ele vem.
+- **Camada anticorrupção**: um tradutor na fronteira põe o modelo de fora na minha língua, num lugar só.
+```
+
+```notes
+4 = "Em Go nenhum framework publica por você: a raiz junta os eventos num slice, e o serviço de aplicação os grava numa outbox, na mesma transação."
 ```
 
 ```panel
@@ -597,6 +1029,161 @@ barrado: status desconhecido: chargeback_opened
 30 = "Centavos viram `BigDecimal` com 2 casas: `amount_cents` não passa da fronteira."
 ```
 
+```python name=camada_anticorrupcao.py
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum, auto
+
+
+# modelo do gateway: não controlamos
+@dataclass(frozen=True)
+class GatewayCharge:
+    charge_id: str
+    amount_cents: int
+    status: str
+    decline_code: str | None = None
+
+
+# a nossa língua, no contexto de Pagamentos
+class Situacao(Enum):
+    APROVADO = auto()
+    RECUSADO_SEM_SALDO = auto()
+    RECUSADO_OUTRO = auto()
+
+
+@dataclass(frozen=True)
+class Pagamento:
+    id_externo: str
+    valor: Decimal
+    status: Situacao
+
+
+# o único lugar que conhece o gateway
+def traduzir(c: GatewayCharge) -> Pagamento:
+    match c.status:
+        case "succeeded" | "captured":
+            s = Situacao.APROVADO
+        case "declined" if (
+            c.decline_code == "insufficient_funds"
+        ):
+            s = Situacao.RECUSADO_SEM_SALDO
+        case "declined":
+            s = Situacao.RECUSADO_OUTRO
+        case _:
+            raise ValueError(
+                f"status desconhecido: {c.status}"
+            )
+    valor = Decimal(c.amount_cents).scaleb(-2)
+    return Pagamento(c.charge_id, valor, s)
+
+
+respostas = [
+    GatewayCharge("ch_1", 18000, "succeeded"),
+    GatewayCharge("ch_2", 18000, "captured"),
+    GatewayCharge(
+        "ch_3", 4990, "declined", "insufficient_funds"
+    ),
+    GatewayCharge("ch_4", 100, "chargeback_opened"),
+]
+for c in respostas:
+    try:
+        p = traduzir(c)
+        print(f"{c.status} → {p.status.name} R$ {p.valor}")
+    except ValueError as e:
+        print(f"barrado: {e}")
+```
+
+```output
+succeeded → APROVADO R$ 180.00
+captured → APROVADO R$ 180.00
+declined → RECUSADO_SEM_SALDO R$ 49.90
+barrado: status desconhecido: chargeback_opened
+```
+
+```notes
+32 = "Duas versões da API do gateway, um conceito nosso."
+40 = "Novidade de fora é barrada aqui, não vaza para o domínio."
+44 = "Centavos viram `Decimal` com 2 casas: `amount_cents` não passa da fronteira."
+```
+
+
+```go name=camada_anticorrupcao.go
+package main
+
+import "fmt"
+
+// modelo do gateway: não controlamos
+type cobrancaDoGateway struct {
+	chargeID    string
+	amountCents int64
+	status      string
+	declineCode string
+}
+
+// a nossa linguagem, no contexto de Pagamentos
+type Status string
+
+const (
+	Aprovado         Status = "APROVADO"
+	RecusadoSemSaldo Status = "RECUSADO_SEM_SALDO"
+	RecusadoOutro    Status = "RECUSADO_OUTRO"
+)
+
+type Pagamento struct {
+	IDExterno string
+	Centavos  int64
+	Status    Status
+}
+
+// o único lugar que conhece o gateway
+func traduzir(c cobrancaDoGateway) (Pagamento, error) {
+	var s Status
+	switch c.status {
+	case "succeeded", "captured":
+		s = Aprovado
+	case "declined":
+		s = RecusadoOutro
+		if c.declineCode == "insufficient_funds" {
+			s = RecusadoSemSaldo
+		}
+	default:
+		return Pagamento{}, fmt.Errorf("status desconhecido: %s", c.status)
+	}
+	return Pagamento{c.chargeID, c.amountCents, s}, nil
+}
+
+func main() {
+	respostas := []cobrancaDoGateway{
+		{"ch_1", 18000, "succeeded", ""},
+		{"ch_2", 18000, "captured", ""},
+		{"ch_3", 4990, "declined", "insufficient_funds"},
+		{"ch_4", 100, "chargeback_opened", ""},
+	}
+	for _, c := range respostas {
+		p, err := traduzir(c)
+		if err != nil {
+			fmt.Println("barrado:", err)
+			continue
+		}
+		fmt.Printf("%s → %s R$ %d.%02d\n",
+			c.status, p.Status, p.Centavos/100, p.Centavos%100)
+	}
+}
+```
+
+```output
+succeeded → APROVADO R$ 180.00
+captured → APROVADO R$ 180.00
+declined → RECUSADO_SEM_SALDO R$ 49.90
+barrado: status desconhecido: chargeback_opened
+```
+
+```notes
+32 = "Duas versões da API do gateway, um só conceito nosso."
+40 = "O que vier de novo lá de fora para aqui, não vaza para o domínio."
+42 = "Os centavos seguem num `int64`, com o nosso nome: `amountCents` não passa da fronteira."
+```
+
 ```typescript name=camada-anticorrupcao.ts
 // modelo do gateway: não controlamos
 type GatewayCharge = { charge_id: string;
@@ -682,6 +1269,24 @@ A regra "quem pode transferir para quem" não é de nenhuma carteira, então um 
 - Tente antes a raiz ou um objeto de valor: serviço para tudo deixa as entidades vazias.
 ```
 
+```python name=ideia.md
+# Um juiz para dois times
+A regra "quem pode transferir para quem" não é de nenhuma carteira, então um juiz a guarda.
+- **Serviço de domínio**: sem estado, com nome do negócio (`PoliticaDeTransferencia`).
+- **Serviço de aplicação**: `with session.begin():`, repositórios, eventos. Sem `if` de negócio.
+- Limite de crédito entre contas: o serviço recebe os totais e **decide**; o agregado `LinhaDeCredito` ainda protege gastos simultâneos.
+- Tente antes a raiz ou um objeto de valor: serviço para tudo deixa as entidades vazias.
+```
+
+```go name=ideia.md
+# Um juiz para dois times
+A regra "quem pode transferir para quem" não é de nenhuma carteira, então um juiz a guarda.
+- **Serviço de domínio**: sem estado, com nome do negócio (`PoliticaDeTransferencia`).
+- **Serviço de aplicação**: `db.BeginTx`, repositórios, eventos. Nenhum `if` de negócio.
+- Limite de crédito entre contas: o serviço recebe os totais e **decide**; o agregado `LinhaDeCredito` ainda protege gastos simultâneos.
+- Tente antes a raiz ou um objeto de valor: serviço para tudo deixa as entidades vazias.
+```
+
 ```panel
 kind = "table"
 title = "Qual serviço?"
@@ -731,6 +1336,86 @@ saldo insuficiente
 6 = "Sem campo: a mesma instância atende todos os pedidos."
 ```
 
+```python name=regra_transferencia.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Conta:
+    dono: str
+    saldo: int
+
+
+# serviço de domínio: regra, sem estado
+class PoliticaDeTransferencia:
+    def avaliar(
+        self, de: Conta, para: Conta, valor: int
+    ) -> str:
+        if de.dono == para.dono:
+            return "mesmo dono"
+        if de.saldo < valor:
+            return "saldo insuficiente"
+        return "permitida"
+
+
+politica = PoliticaDeTransferencia()
+ana = Conta("ana", 5000)
+bia = Conta("bia", 100)
+print(politica.avaliar(ana, bia, 3000))
+print(politica.avaliar(bia, ana, 3000))
+```
+
+```output
+permitida
+saldo insuficiente
+```
+
+```notes
+11 = "Sem atributo: a mesma instância atende todos os pedidos."
+```
+
+
+```go name=regra_transferencia.go
+package main
+
+import "fmt"
+
+type Carteira struct {
+	dono  string
+	saldo int
+}
+
+// serviço de domínio: regra de negócio, sem estado
+type PoliticaDeTransferencia struct{}
+
+func (PoliticaDeTransferencia) Avaliar(de, para Carteira, centavos int) string {
+	if de.dono == para.dono {
+		return "mesmo dono"
+	}
+	if de.saldo < centavos {
+		return "saldo insuficiente"
+	}
+	return "permitida"
+}
+
+func main() {
+	var politica PoliticaDeTransferencia
+	ana := Carteira{"ana", 5000}
+	bia := Carteira{"bia", 100}
+	fmt.Println(politica.Avaliar(ana, bia, 3000))
+	fmt.Println(politica.Avaliar(bia, ana, 3000))
+}
+```
+
+```output
+permitida
+saldo insuficiente
+```
+
+```notes
+11 = "Sem campo: o mesmo valor atende todas as requisições."
+```
+
 ```typescript name=regra-transferencia.ts
 type Conta = { dono: string; saldo: number };
 type Parecer =
@@ -778,6 +1463,26 @@ O arquivo entrega a pasta completa e a recebe completa.
 - Dentro: `cascade = ALL` e `orphanRemoval = true`, então tirar da lista apaga a linha.
 - Entre agregados: nunca faça cascade para outra raiz; apagar levaria dados alheios.
 - `LazyInitializationException`: a sessão fechou. Use `join fetch` ou um entity graph.
+- Relatório não pede repositório por tabela: consulte um modelo de leitura.
+```
+
+```python name=ideia.md
+# A pasta inteira, não folhas soltas
+O arquivo entrega a pasta completa e a recebe completa.
+- `PedidoRepository` sim; `ItemDoPedidoRepository` não: item salvo sozinho pula as regras da raiz.
+- Dentro: `relationship(cascade="all, delete-orphan")`, então tirar da lista apaga a linha.
+- Entre agregados: nunca faça cascade para outra raiz; apagar levaria dados alheios.
+- `DetachedInstanceError`: a sessão fechou. Carregue na consulta com `selectinload` ou `joinedload`.
+- Relatório não pede repositório por tabela: consulte um modelo de leitura.
+```
+
+```go name=ideia.md
+# A pasta inteira, não folhas soltas
+O arquivo entrega a pasta completa e a recebe completa.
+- `PedidoRepository` sim; `ItemDoPedidoRepository` não: item salvo sozinho pula as regras da raiz.
+- Dentro: o `Salvar` grava a raiz e os filhos numa transação e apaga as linhas dos filhos que saíram do slice.
+- Entre: o repositório de uma raiz nunca apaga outra raiz; levaria dados de outro.
+- Nada carrega sozinho depois: o repositório da raiz busca o que precisa, com um `JOIN` ou mais uma consulta.
 - Relatório não pede repositório por tabela: consulte um modelo de leitura.
 ```
 
@@ -845,6 +1550,93 @@ depois de salvar: [intro, outro]
 14 = "O repositório fala em listas, nunca em faixas soltas."
 ```
 
+```python name=agregado_inteiro.py
+class Lista:
+    def __init__(
+        self, id_lista: str, faixas: list[str]
+    ) -> None:
+        self.id = id_lista
+        self.faixas = list(faixas)
+
+
+# um repositório da raiz; nenhum das faixas
+class Listas:
+    def __init__(self) -> None:
+        self.linhas: dict[str, tuple[str, ...]] = {}
+
+    def salvar(self, p: Lista) -> None:
+        self.linhas[p.id] = tuple(p.faixas)
+
+    def por_id(self, id_lista: str) -> Lista:
+        return Lista(
+            id_lista, list(self.linhas[id_lista])
+        )
+
+
+repo = Listas()
+repo.salvar(Lista("p1", ["intro", "solo", "outro"]))
+lida = repo.por_id("p1")
+lida.faixas.remove("solo")
+print(f"antes de salvar:  {repo.por_id('p1').faixas}")
+repo.salvar(lida)
+print(f"depois de salvar: {repo.por_id('p1').faixas}")
+```
+
+```output
+antes de salvar:  ['intro', 'solo', 'outro']
+depois de salvar: ['intro', 'outro']
+```
+
+```notes
+10 = "O repositório fala em listas, nunca em faixas soltas."
+```
+
+
+```go name=agregado_inteiro.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Playlist struct {
+	id     string
+	faixas []string
+}
+
+// um repositório para a raiz; nenhum para faixas
+type Playlists map[string][]string
+
+func (r Playlists) Salvar(p Playlist) {
+	r[p.id] = slices.Clone(p.faixas)
+}
+
+func (r Playlists) PorID(id string) Playlist {
+	return Playlist{id, slices.Clone(r[id])}
+}
+
+func main() {
+	repo := Playlists{}
+	repo.Salvar(Playlist{"p1", []string{"intro", "solo", "final"}})
+	carregada := repo.PorID("p1")
+	carregada.faixas = slices.DeleteFunc(carregada.faixas,
+		func(f string) bool { return f == "solo" })
+	fmt.Println("antes de salvar: ", repo.PorID("p1").faixas)
+	repo.Salvar(carregada)
+	fmt.Println("depois de salvar:", repo.PorID("p1").faixas)
+}
+```
+
+```output
+antes de salvar:  [intro solo final]
+depois de salvar: [intro final]
+```
+
+```notes
+14 = "O repositório fala em playlists inteiras, nunca em uma faixa solta."
+```
+
 ```typescript name=agregado-inteiro.ts
 class Lista {
   readonly id: string;
@@ -905,6 +1697,15 @@ depois de salvar: [intro, outro]
 Mostrar a certidão de novo não é um novo nascimento.
 - `new Pedido()` mais cinco setters deixa um pedido pela metade que alguém pode salvar.
 - **Método de fábrica na raiz**: `leilao.darLance(...)` cria o lance com as regras do leilão.
+- **Fábrica separada**: muitos colaboradores, ou vários tipos a escolher.
+- **Reconstituição** (do banco) não pode gerar evento de "criado" nem aplicar o limite de hoje a registro antigo.
+```
+
+```python name=ideia.md
+# Certidão de nascimento sai uma vez
+Mostrar a certidão de novo não é um novo nascimento.
+- `Pedido()` mais cinco atribuições deixa um pedido pela metade que alguém pode salvar.
+- **Método de fábrica na raiz**: `leilao.dar_lance(...)` cria o lance com as regras do leilão.
 - **Fábrica separada**: muitos colaboradores, ou vários tipos a escolher.
 - **Reconstituição** (do banco) não pode gerar evento de "criado" nem aplicar o limite de hoje a registro antigo.
 ```
@@ -975,6 +1776,102 @@ recusado: no máximo 14 dias
 ```notes
 15 = "Único jeito de criar um empréstimo: valida e registra o evento."
 25 = "Sem validar, sem evento: o empréstimo já existe."
+```
+
+```python name=nascer_e_carregar.py
+class Emprestimo:
+    def __init__(self, livro: str, dias: int) -> None:
+        self.livro = livro
+        self.dias = dias
+        self.eventos: list[str] = []
+
+    # criação: valida as regras de hoje
+    @classmethod
+    def abrir(cls, livro: str, dias: int) -> "Emprestimo":
+        if dias > 14:
+            raise ValueError("no máximo 14 dias")
+        novo = cls(livro, dias)
+        novo.eventos.append("EmprestimoAberto")
+        return novo
+
+    # reconstituição: isso já aconteceu
+    @classmethod
+    def restaurar(
+        cls, livro: str, dias: int
+    ) -> "Emprestimo":
+        return cls(livro, dias)
+
+
+print(f"novo: {Emprestimo.abrir('Duna', 7).eventos}")
+print(
+    f"carregado: {Emprestimo.restaurar('Duna', 30).eventos}"
+)
+try:
+    Emprestimo.abrir("Duna", 30)
+except ValueError as e:
+    print(f"recusado: {e}")
+```
+
+```output
+novo: ['EmprestimoAberto']
+carregado: []
+recusado: no máximo 14 dias
+```
+
+```notes
+9 = "Quem cria um empréstimo chama este: ele valida e registra o evento."
+18 = "Sem validar, sem evento: o empréstimo já existe."
+```
+
+
+```go name=nascer_e_carregar.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Emprestimo struct {
+	livro   string
+	dias    int
+	eventos []string
+}
+
+// criação: confere as regras de hoje
+func AbrirEmprestimo(livro string, dias int) (*Emprestimo, error) {
+	if dias > 14 {
+		return nil, errors.New("no máximo 14 dias")
+	}
+	e := &Emprestimo{livro: livro, dias: dias}
+	e.eventos = append(e.eventos, "EmprestimoAberto")
+	return e, nil
+}
+
+// reconstituição: já aconteceu
+func RestaurarEmprestimo(livro string, dias int) *Emprestimo {
+	return &Emprestimo{livro: livro, dias: dias}
+}
+
+func main() {
+	novo, _ := AbrirEmprestimo("Duna", 7)
+	fmt.Println("novo:", novo.eventos)
+	fmt.Println("carregado:", RestaurarEmprestimo("Duna", 30).eventos)
+	if _, err := AbrirEmprestimo("Duna", 30); err != nil {
+		fmt.Println("recusado:", err)
+	}
+}
+```
+
+```output
+novo: [EmprestimoAberto]
+carregado: []
+recusado: no máximo 14 dias
+```
+
+```notes
+15 = "O caminho de um empréstimo novo: confere e registra o evento."
+26 = "Sem conferir e sem evento: o empréstimo já existe."
 ```
 
 ```typescript name=nascer-e-carregar.ts
@@ -1109,6 +2006,90 @@ req B → já cadastrado por req A
 20 = "É o papel do UNIQUE: a colisão acontece na gravação, não na consulta."
 ```
 
+```python name=reserva_de_email.py
+email = "ana@loja.com"
+
+# consultar antes: tabela sem UNIQUE
+usuarios: list[str] = []
+livre_a = email not in usuarios
+livre_b = email not in usuarios
+if livre_a:
+    usuarios.append(email)  # req A
+if livre_b:
+    usuarios.append(email)  # req B
+print(f"consulta antes: {usuarios}")
+
+# chave única: o e-mail é a identidade
+reservas: dict[str, str] = {}
+for req in ["req A", "req B"]:
+    dono = reservas.setdefault(email, req)
+    print(
+        f"{req} → "
+        + (
+            "reservou"
+            if dono == req
+            else f"já cadastrado por {dono}"
+        )
+    )
+```
+
+```output
+consulta antes: ['ana@loja.com', 'ana@loja.com']
+req A → reservou
+req B → já cadastrado por req A
+```
+
+```notes
+16 = "É o papel do UNIQUE: a colisão acontece na gravação, não na consulta."
+```
+
+
+```go name=reserva_de_email.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	email := "ana@loja.com"
+
+	// consultar antes: tabela sem UNIQUE
+	var usuarios []string
+	livreA := !slices.Contains(usuarios, email)
+	livreB := !slices.Contains(usuarios, email)
+	if livreA {
+		usuarios = append(usuarios, email) // req A
+	}
+	if livreB {
+		usuarios = append(usuarios, email) // req B
+	}
+	fmt.Println("consultar antes:", usuarios)
+
+	// chave única: o email é a identidade
+	reservas := map[string]string{}
+	for _, req := range []string{"req A", "req B"} {
+		if dono, ocupado := reservas[email]; ocupado {
+			fmt.Println(req, "→ já cadastrado por", dono)
+			continue
+		}
+		reservas[email] = req
+		fmt.Println(req, "→ reservado")
+	}
+}
+```
+
+```output
+consultar antes: [ana@loja.com ana@loja.com]
+req A → reservado
+req B → já cadastrado por req A
+```
+
+```notes
+30 = "Faz o papel do UNIQUE: a colisão aparece na gravação. Um map de Go dividido entre goroutines também pede um `sync.Mutex` em volta de conferir e gravar."
+```
+
 ```typescript name=reserva-de-email.ts
 import { setImmediate as proximaVolta } from "node:timers/promises";
 
@@ -1153,6 +2134,22 @@ req B → já cadastrado por req A
 - **Evento de domínio** usa o modelo interno e muda com ele. **Evento de integração** é contrato: esquema, versão, consumidores que não controlo.
 - O `AbstractAggregateRoot` publica em memória no `save()`. Antes do commit, pode sair evento de rollback; depois, um crash perde o evento.
 - Saída: outbox na mesma transação, ou o registro de publicação do Spring Modulith. Detalhes em Entrega garantida.
+- "Deixa a gente ler suas tabelas?" Não: **serviço aberto com linguagem publicada**, uma API ou eventos com esquema documentado.
+```
+
+```python name=evento-para-fora.md
+# Do evento de domínio ao outro serviço
+- **Evento de domínio** usa o modelo interno e muda com ele. **Evento de integração** é contrato: esquema, versão, consumidores que não controlo.
+- Os eventos que a raiz junta numa lista ficam em memória. Publicados antes do commit, pode sair evento de rollback; depois, um crash perde o evento.
+- Saída: outbox na mesma transação. Detalhes em Entrega garantida.
+- "Deixa a gente ler suas tabelas?" Não: **serviço aberto com linguagem publicada**, uma API ou eventos com esquema documentado.
+```
+
+```go name=evento-para-fora.md
+# Do evento de domínio ao outro serviço
+- **Evento de domínio** usa o modelo interno e muda com ele. **Evento de integração** é contrato: esquema, versão, consumidores que não controlo.
+- Um handler chamado em memória, no mesmo processo: antes do commit, pode sair um evento desfeito; depois, uma queda perde o evento.
+- Saída: outbox na mesma transação. Detalhes em Entrega garantida.
 - "Deixa a gente ler suas tabelas?" Não: **serviço aberto com linguagem publicada**, uma API ou eventos com esquema documentado.
 ```
 

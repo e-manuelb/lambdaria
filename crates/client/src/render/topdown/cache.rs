@@ -179,12 +179,15 @@ impl Sprites {
     }
 }
 
-/// The minimap's still picture as a canvas: only the last one, so it takes
-/// the same memory after an evening of sailing.
+/// A map's still picture as a canvas: only the last one, so it takes the
+/// same memory after an evening of sailing. The minimap has one of these and
+/// the enlarged map, while open, has another: with one for both, each would
+/// throw the other's picture out on every frame.
 // Book ch. 10 (generics): `T` is what is kept of the picture. The game keeps
 // a canvas, which is why it is the default, and the tests keep the pixels.
 pub struct MiniStill<T = HtmlCanvasElement> {
-    kept: Capped<StillKey, T>,
+    /// By what it shows and by its pixels per tile.
+    kept: Capped<(StillKey, i32), T>,
 }
 
 impl<T> Default for MiniStill<T> {
@@ -196,18 +199,21 @@ impl<T> Default for MiniStill<T> {
 }
 
 impl<T> MiniStill<T> {
-    /// The picture for `key`, whose map is `map`: drawn, and turned by `keep`
-    /// into what is kept, only on the first request.
+    /// The picture for `key` at `px` pixels per tile, whose map is `map`:
+    /// drawn, and turned by `keep` into what is kept, only on the first
+    /// request.
     pub fn get(
         &mut self,
         key: StillKey,
+        px: i32,
         map: &Map,
         pal: &Palette,
         keep: impl FnOnce(Pixels) -> Option<T>,
     ) -> Option<&T> {
         let (_, night, biome) = key;
-        self.kept
-            .get_or_make(key, || keep(still::picture(map, pal, night, biome)))
+        self.kept.get_or_make((key, px), || {
+            keep(still::picture_at(map, pal, night, biome, px))
+        })
     }
 }
 

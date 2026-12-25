@@ -20,6 +20,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Bulkhead.java"
 role = "example"
@@ -35,6 +39,11 @@ command = "python3 bulkhead.py"
 track = "go"
 name = "bulkhead.go"
 command = "go run bulkhead.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "bulkhead.ts"
+command = "node bulkhead.ts"
 
 [[chapters.files]]
 name = "incidente-timeout.log"
@@ -66,6 +75,11 @@ track = "go"
 name = "disjuntor.go"
 command = "go run disjuntor.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "disjuntor.ts"
+command = "node disjuntor.ts"
+
 [[chapters.files]]
 name = "incidente-breaker.log"
 role = "incident"
@@ -79,6 +93,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -116,6 +134,11 @@ track = "go"
 name = "senhas.go"
 command = "go run senhas.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "senhas.ts"
+command = "node senhas.ts"
+
 [[chapters.files]]
 name = "incidente-fila.log"
 role = "incident"
@@ -146,6 +169,11 @@ track = "go"
 name = "metaestavel.go"
 command = "go run metaestavel.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "metaestavel.ts"
+command = "node metaestavel.ts"
+
 [[chapters]]
 index = 6
 extra = true
@@ -160,3 +188,7 @@ slot = "c5-incident-1"
 name = "cadeia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cadeia.md"
