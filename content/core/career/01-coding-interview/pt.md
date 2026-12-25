@@ -49,7 +49,7 @@ package main
 // Ordem: esclarecer, exemplo pequeno, força bruta com Big-O,
 // gargalo e padrão, "Can I go ahead and code this?",
 // codar em voz alta, rodar à mão, tempo e espaço.
-// Não ordenada: um map do Go. Ordenada: dois ponteiros.
+// Entrada sem ordem: um map do Go. Ordenada: dois ponteiros.
 // Travou aos 12 minutos? Code bem a força bruta.
 ```
 
