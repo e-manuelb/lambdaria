@@ -70,12 +70,6 @@ pub enum Command {
         // answer back to the one connection waiting for it.
         reply: oneshot::Sender<Result<Exit, DoorRefused>>,
     },
-    /// Sail to `to` from the sailing point the room has the guest on
-    /// (ADR 040). The connection has already judged `to` with
-    /// `world::may_enter`; the room checks the tile and that the walk is
-    /// over. Accepted, the guest leaves and comes back through `reply` as
-    /// an [`Exit`]; refused, the room sends `SailRefused { NotAtDock }` and
-    /// `Corrected`, and replies `None`.
     /// An invite (M5): let the member go to `to` from wherever they stand.
     /// No tile is checked; the connection and the directory already
     /// judged the move. `None` for a member the room does not know.
@@ -84,6 +78,12 @@ pub enum Command {
         to: Destination,
         reply: oneshot::Sender<Option<Exit>>,
     },
+    /// Sail to `to` from the sailing point the room has the guest on
+    /// (ADR 040). The connection has already judged `to` with
+    /// `world::may_enter`; the room checks the tile and that the walk is
+    /// over. Accepted, the guest leaves and comes back through `reply` as
+    /// an [`Exit`]; refused, the room sends `SailRefused { NotAtDock }` and
+    /// `Corrected`, and replies `None`.
     Sail {
         id: PlayerId,
         to: Place,

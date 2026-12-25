@@ -415,21 +415,22 @@ pub(crate) async fn invitee(
     };
     db::limited(pool, async |tx| {
         let row: Option<(i64, String)> = sqlx::query_as(
-            "SELECT other, handle FROM (
-                 SELECT CASE WHEN low_id = $2 THEN high_id ELSE low_id END AS other,
-                        handle::text AS handle
-                 FROM friendships
-                 WHERE handle = $1::uuid AND (low_id = $2 OR high_id = $2)
-             ) AS f
-             WHERE NOT EXISTS (SELECT 1 FROM blocks
-                               WHERE (blocker_id = $2 AND blocked_id = f.other)
-                                  OR (blocker_id = f.other AND blocked_id = $2))",
+            "SELECT CASE WHEN low_id = $2 THEN high_id ELSE low_id END, handle::text
+             FROM friendships
+             WHERE handle = $1::uuid AND (low_id = $2 OR high_id = $2)",
         )
         .bind(handle.as_str())
         .bind(account)
         .fetch_optional(&mut **tx)
         .await?;
-        Ok(row)
+        // Book ch. 6 (`let ... else`): no such friendship of this account.
+        let Some((other, handle)) = row else {
+            return Ok(None);
+        };
+        if safety::blocked_between(&mut **tx, account, other).await? {
+            return Ok(None);
+        }
+        Ok(Some((other, handle)))
     })
     .await
 }
@@ -439,16 +440,13 @@ pub(crate) async fn still_friends(pool: &PgPool, a: i64, b: i64) -> Result<bool,
     db::limited(pool, async |tx| {
         let friends: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM friendships
-                            WHERE low_id = LEAST($1, $2) AND high_id = GREATEST($1, $2))
-                AND NOT EXISTS (SELECT 1 FROM blocks
-                                WHERE (blocker_id = $1 AND blocked_id = $2)
-                                   OR (blocker_id = $2 AND blocked_id = $1))",
+                            WHERE low_id = LEAST($1, $2) AND high_id = GREATEST($1, $2))",
         )
         .bind(a)
         .bind(b)
         .fetch_one(&mut **tx)
         .await?;
-        Ok(friends)
+        Ok(friends && !safety::blocked_between(&mut **tx, a, b).await?)
     })
     .await
 }

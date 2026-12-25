@@ -1145,6 +1145,22 @@ mod tests {
         )
     }
 
+    /// A reserved place counts against the cap, and dropping it unused, as
+    /// an abandoned move does, gives it back.
+    #[tokio::test]
+    async fn a_dropped_reservation_gives_the_place_back() {
+        let rooms = rooms(2, 60_000);
+        let _host = seated(&rooms, 1);
+        let mover = rooms.join(Lang::En);
+        let late = rooms.join(Lang::En);
+        let way = rooms.reserve(&mover, 1, |_| Ok(()));
+        assert!(matches!(way, Ok(Some(_))));
+        let second = rooms.reserve(&late, 1, |_| Ok(()));
+        assert!(matches!(second, Err(NoWay::Full)));
+        drop(way);
+        assert_eq!(rooms.join(Lang::Pt).key.1, 1);
+    }
+
     fn ended_now(member: &mut Membership) -> Option<Ended> {
         member.seat.as_mut().unwrap().ended_now()
     }

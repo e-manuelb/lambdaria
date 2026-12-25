@@ -1,4 +1,4 @@
-//! Invites between friends (M5 Task 8, ADR 055 F8): "come to where I am".
+//! Invites between friends (M5 Task 8, F8 of the M5 plan): "come to where I am".
 //!
 //! An invite lives in memory alone: [`INVITE_LIFE`] long, one per pair and
 //! direction, and gone with a restart. This module keeps them and sends them.
@@ -140,7 +140,16 @@ pub(crate) async fn send(
     invites
         .take_turn(me, Instant::now())
         .map_err(|retry_after_secs| InviteRefusal::SlowDown { retry_after_secs })?;
-    let (friend, handle) = match friends::invitee(pool, me, handle).await {
+    let turns = rooms.friend_turns();
+    let found = {
+        // Book ch. 16 (Semaphore): the invites take the same few turns at
+        // the database as the friendships; the permit is given back at the
+        // end of this block. `acquire` fails only on a closed semaphore,
+        // and this one is never closed.
+        let _turn = turns.acquire().await;
+        friends::invitee(pool, me, handle).await
+    };
+    let (friend, handle) = match found {
         Ok(Some(found)) => found,
         Ok(None) => return Err(InviteRefusal::NotAvailable),
         // The error names the failure only, never who.

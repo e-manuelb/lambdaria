@@ -1801,7 +1801,7 @@ impl Session {
         }
     }
 
-    /// The invites of M5 (ADR 055 F8). Accounts only.
+    /// The invites of M5 (F8 of the M5 plan). Accounts only.
     async fn on_invite(&mut self, request: InviteRequest) -> Next {
         // Book ch. 6 (`let ... else`): only an account has a writer.
         let Some(writer) = &self.chat.writer else {
@@ -1863,7 +1863,13 @@ impl Session {
         // Progress first: the gate is judged inside the directory, which
         // cannot wait for the database.
         self.reload_progress().await;
-        match friends::still_friends(pool, me, invite.from).await {
+        let turns = self.rooms.friend_turns();
+        let friends = {
+            // As in `invites::send`: one of the friendship turns.
+            let _turn = turns.acquire().await;
+            friends::still_friends(pool, me, invite.from).await
+        };
+        match friends {
             Ok(true) => {}
             Ok(false) => return Err(InviteRefusal::NotAvailable),
             Err(error) => {

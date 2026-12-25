@@ -1,4 +1,4 @@
-//! Invites between friends, "come to where I am" (M5 Task 8, ADR 055 F8),
+//! Invites between friends, "come to where I am" (M5 Task 8, F8 of the M5 plan),
 //! over the WebSocket. Expiry, the limit per pair and the recipient check of
 //! the store are also tested without sockets in `invites.rs`.
 //!
@@ -383,6 +383,14 @@ async fn busy_keeps_the_invite(pool: PgPool) {
     let (ana_id, ana_cookie) = account(&pool, "Ana", Lang::En, 0).await;
     let (bia_id, bia_cookie) = account(&pool, "Bia", Lang::En, 0).await;
     let handle = befriend(&pool, ana_id, bia_id).await;
+    // The boss Ana will fight is open to her.
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(&pool, ana_id, &m(JVM_MASTER), done, None)
+        .await
+        .unwrap();
     let settings = roomy(world_settings());
     let url = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
     let mut ana = join(url, Some(&ana_cookie), Lang::En).await;
@@ -399,6 +407,18 @@ async fn busy_keeps_the_invite(pool: PgPool) {
     still_at(&mut ana).await;
 
     send(&mut ana, ClientMsg::LeaveStudy).await;
+    // A boss fight is busy too.
+    let boss = BossId::new("jvm-golem").unwrap();
+    send(&mut ana, ClientMsg::StartBoss { boss }).await;
+    loop {
+        match next_msg(&mut ana.client).await {
+            ServerMsg::BossStarted { .. } => break,
+            msg @ ServerMsg::BossRefused { .. } => panic!("{msg:?}"),
+            _ => {}
+        }
+    }
+    assert_eq!(refused(&mut ana, id).await, InviteRefusal::Busy);
+    send(&mut ana, ClientMsg::LeaveBoss).await;
     assert_eq!(accept(&mut ana, id).await, island_room);
 }
 
@@ -440,6 +460,37 @@ async fn the_friendship_is_checked_again(pool: PgPool) {
         assert_eq!(refused(&mut ana, id).await, reason);
     }
     still_at(&mut ana).await;
+}
+
+/// A block row alone, with the friendship still there, is enough to refuse.
+#[sqlx::test]
+async fn a_block_refuses_by_itself(pool: PgPool) {
+    let (ana_id, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let handle = befriend(&pool, ana_id, bia_id).await;
+    let url = spawn_server(roomy(settings()), Some(pool.clone())).await;
+    let mut ana = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut bia = join(url, Some(&bia_cookie), Lang::Pt).await;
+    through(&mut bia, STUDY_DOOR).await;
+    let id = call(&mut bia, &mut ana, &handle).await;
+
+    sqlx::query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+        .bind(ana_id)
+        .bind(bia_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(refused(&mut ana, id).await, InviteRefusal::NotAvailable);
+    still_at(&mut ana).await;
+    let sent = invite(&mut bia, &handle).await;
+    assert_eq!(
+        sent,
+        ServerMsg::InviteRefused {
+            invite: None,
+            reason: InviteRefusal::NotAvailable
+        }
+    );
 }
 
 #[sqlx::test]
@@ -508,6 +559,8 @@ async fn who_may_invite(pool: PgPool) {
         invite(&mut guest, &mine).await,
         answer(InviteRefusal::Guest)
     );
+    let id = InviteId(1);
+    assert_eq!(refused(&mut guest, id).await, InviteRefusal::Guest);
     // A clock that stands still refills nothing while the test runs.
     let _clock = pause_clock();
     let _hold = hold_the_clock();
