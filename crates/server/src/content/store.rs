@@ -14,6 +14,7 @@ use lambdaria_shared::workshop::ExerciseView;
 use sqlx::PgPool;
 
 use super::ContentState;
+use crate::duel::questions::Bank;
 
 /// The active content version, in memory. The views are kept as JSON bytes,
 /// ready to be sent over HTTP without a database query (`content::routes`);
@@ -43,6 +44,10 @@ pub struct Catalog {
     /// lessons, for the backpack.
     techniques: HashMap<Lang, Bytes>,
     assessment: Option<Assessment>,
+    /// The questions a duel may draw from, their words counted once here
+    /// (M6 Task 5); `None` without the assessment.
+    #[expect(dead_code, reason = "read by `duel_bank`, unused until M6 Task 6")]
+    duel_bank: Option<Bank>,
 }
 
 impl Catalog {
@@ -88,6 +93,12 @@ impl Catalog {
     /// The private half, if the version has it.
     pub fn assessment(&self) -> Option<&Assessment> {
         self.assessment.as_ref()
+    }
+
+    /// The questions for duels, if the version has the assessment.
+    #[expect(dead_code, reason = "used by the duel task (M6 Task 6)")]
+    pub(crate) fn duel_bank(&self) -> Option<&Bank> {
+        self.duel_bank.as_ref()
     }
 
     /// The outline the progress rules read (which islands are open, which
@@ -288,7 +299,9 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
     } else {
         None
     };
+    let duel_bank = assessment.as_ref().map(Bank::new);
     Ok(Some(Catalog {
+        duel_bank,
         version,
         outlines,
         workshops,
