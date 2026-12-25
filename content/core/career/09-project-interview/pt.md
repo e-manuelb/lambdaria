@@ -208,6 +208,12 @@ def rodar(nome: str, ms: int, hpa_max: int) -> None:
 rodar("A  20 ms, HPA 4: ", 20, 4)
 rodar("B  20 ms, HPA 12:", 20, 12)
 rodar("C 150 ms, HPA 4: ", 150, 4)
+
+
+# Padrões do SQLAlchemy:
+# - pool_size: 5
+# - max_overflow: 10
+# - pool_timeout: 30 s
 ```
 
 ```output
@@ -219,18 +225,6 @@ C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
 16 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
-```
-
-```panel
-kind = "table"
-track = "python"
-title = "Padrões do SQLAlchemy"
-header = ["Parâmetro", "Padrão"]
-rows = [
-  ["`pool_size`", "5"],
-  ["`max_overflow`", "10"],
-  ["`pool_timeout`", "30 s"],
-]
 ```
 
 ## incidente-campanha.log
@@ -476,6 +470,13 @@ No delete, o **SIGTERM** (Signal Terminate, Sinal de Término) e a atualização
 O `preStop` com um `sleep` de alguns segundos: o pod segue atendendo enquanto sai dos endpoints.
 O `terminationGracePeriodSeconds` precisa cobrir o sleep mais o desligamento do uvicorn (`--timeout-graceful-shutdown`) e o fim do `lifespan`, ou o **SIGKILL** (Signal Kill, Sinal de Encerramento) corta.
 Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repetida.
+delete pod:
+1. delete pod
+2. preStop: sleep 5 s (continua atendendo)
+3. endpoints atualizados (o kube-proxy para de mandar)
+4. SIGTERM (o uvicorn termina o que está em andamento)
+5. SIGKILL (só se passar do grace period)
+Fechar a loja: tira a placa, espera quem está na porta, depois tranca.
 ```
 
 ```notes
@@ -492,20 +493,6 @@ steps = [
   ["preStop: sleep 5 s", "continua atendendo"],
   ["endpoints atualizados", "o kube-proxy para de mandar"],
   ["SIGTERM", "o Spring termina o que está em andamento"],
-  ["SIGKILL", "só se passar do grace period"],
-]
-```
-
-```panel
-kind = "flow"
-track = "python"
-title = "delete pod"
-caption = "Fechar a loja: tira a placa, espera quem está na porta, depois tranca."
-steps = [
-  "delete pod",
-  ["preStop: sleep 5 s", "continua atendendo"],
-  ["endpoints atualizados", "o kube-proxy para de mandar"],
-  ["SIGTERM", "o uvicorn termina o que está em andamento"],
   ["SIGKILL", "só se passar do grace period"],
 ]
 ```

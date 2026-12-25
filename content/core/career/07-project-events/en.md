@@ -315,6 +315,10 @@ The outbox adds one hop: store traceparent in the row and restore it in the rela
 The SDK samples everything by default: in production, choose a ratio.
 Metrics: pending in the outbox (a gauge over a number in memory, never count(*)), events in the DLT and consumer lag. An id never goes in a label.
 JSON log with trace_id and span_id, no personal data: log the debtor id, not the tax number or the e-mail (LGPD, the Brazilian data protection law).
+In Python:
+- `propagate.inject(headers)` when writing the outbox row.
+- In the relay, `propagate.extract(...)` and the send span under that context.
+- `ContextVar` holds inside the current context, not in another process.
 ```
 
 ```notes
@@ -444,17 +448,6 @@ items = [
   "`spring.kafka.template.observation-enabled: true`",
   "`spring.kafka.listener.observation-enabled: true`",
   "Propagator.inject when saving; extract + tracer.withSpan in the relay.",
-]
-```
-
-```panel
-kind = "list"
-track = "python"
-title = "In Python"
-items = [
-  "`propagate.inject(headers)` when writing the outbox row.",
-  "In the relay, `propagate.extract(...)` and the send span under that context.",
-  "`ContextVar` holds inside the current context, not in another process.",
 ]
 ```
 

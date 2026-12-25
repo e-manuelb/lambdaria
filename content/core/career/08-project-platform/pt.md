@@ -193,6 +193,10 @@ A liveness só olha o estado interno, nunca o PostgreSQL.
 No FastAPI quem escreve `/health/live` e `/health/ready` é você: duas rotas, duas perguntas.
 Uma chamada que bloqueia dentro de um handler `async def` trava o laço de eventos, e até a probe fica na fila.
 O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Registro de Decisão de Arquitetura).
+Três probes no FastAPI:
+- Liveness: /health/live
+- Readiness: /health/ready
+- Startup: /health/live
 ```
 
 ```notes
@@ -315,18 +319,6 @@ lines = [
 ]
 ```
 
-```panel
-kind = "table"
-track = "python"
-title = "Três probes no FastAPI"
-header = ["Probe", "Rota"]
-rows = [
-  ["Liveness", "/health/live"],
-  ["Readiness", "/health/ready"],
-  ["Startup", "/health/live"],
-]
-```
-
 ## incidente-liveness.log
 
 {{quiz:c2-incident-1}}
@@ -362,6 +354,13 @@ Depois o **SIGTERM** (signal terminate, sinal de término): o uvicorn para de ac
 `--timeout-graceful-shutdown 20` limita a espera; por padrão não há limite.
 O grace period conta desde o início do preStop: 60 s no manifesto (padrão 30). Passou, vem o **SIGKILL** (signal kill, sinal de morte imediata).
 `CMD ["uvicorn", ...]` na forma exec faz o uvicorn ser o **PID** (Process ID, Identificador de Processo) 1 e receber o sinal.
+Do kubectl rollout ao SIGKILL:
+1. Pod marcado Terminating
+2. Sai dos endpoints (em paralelo, leva alguns s)
+3. preStop 10 s (tráfego para de chegar)
+4. SIGTERM (uvicorn para de aceitar conexões)
+5. Fim do lifespan (consumidor e relay)
+6. SIGKILL (só se passar do grace period)
 ```
 
 ```notes
@@ -379,20 +378,6 @@ steps = [
   ["preStop 10 s", "tráfego para de chegar"],
   ["SIGTERM", "Spring para de aceitar conexões"],
   ["Fases do Spring", "web, Kafka, relay"],
-  ["SIGKILL", "só se passar do grace period"],
-]
-```
-
-```panel
-kind = "flow"
-track = "python"
-title = "Do kubectl rollout ao SIGKILL"
-steps = [
-  "Pod marcado Terminating",
-  ["Sai dos endpoints", "em paralelo, leva alguns s"],
-  ["preStop 10 s", "tráfego para de chegar"],
-  ["SIGTERM", "uvicorn para de aceitar conexões"],
-  ["Fim do lifespan", "consumidor e relay"],
   ["SIGKILL", "só se passar do grace period"],
 ]
 ```
@@ -561,6 +546,9 @@ No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) det
 # Memória fora do heap
 Compare o working set do contêiner (`container_memory_working_set_bytes`) com o que o `tracemalloc` mostra.
 O `tracemalloc` conta o que passa pelo alocador do Python.
+Comandos (Python):
+- `PYTHONTRACEMALLOC=1` liga o rastreio desde o início.
+- `tracemalloc.take_snapshot().statistics("lineno")` lista as linhas que mais alocam.
 ```
 
 ```panel
@@ -571,16 +559,6 @@ items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",
   "Use uma imagem de depuração: o JRE não traz o jcmd.",
-]
-```
-
-```panel
-kind = "list"
-track = "python"
-title = "Comandos (Python)"
-items = [
-  "`PYTHONTRACEMALLOC=1` liga o rastreio desde o início.",
-  "`tracemalloc.take_snapshot().statistics(\"lineno\")` lista as linhas que mais alocam.",
 ]
 ```
 

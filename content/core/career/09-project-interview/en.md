@@ -208,6 +208,12 @@ def run(name: str, ms: int, hpa_max: int) -> None:
 run("A  20 ms, HPA 4: ", 20, 4)
 run("B  20 ms, HPA 12:", 20, 12)
 run("C 150 ms, HPA 4: ", 150, 4)
+
+
+# SQLAlchemy defaults:
+# - pool_size: 5
+# - max_overflow: 10
+# - pool_timeout: 30 s
 ```
 
 ```output
@@ -219,18 +225,6 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 ```notes
 7 = "Each pod opens the whole pool: 12 pods × 10 + 15 others = 135 > 100."
 16 = "With 150 ms holding the connection: 30 busy against a pool of 20, and requests queue up. An HTTP call inside the transaction does this (ch. 3)."
-```
-
-```panel
-kind = "table"
-track = "python"
-title = "SQLAlchemy defaults"
-header = ["Parameter", "Default"]
-rows = [
-  ["`pool_size`", "5"],
-  ["`max_overflow`", "10"],
-  ["`pool_timeout`", "30 s"],
-]
 ```
 
 ## incidente-campanha.log
@@ -476,6 +470,13 @@ On delete, **SIGTERM** (Signal Terminate) and the endpoint update start together
 A `preStop` with a `sleep` of a few seconds: the pod keeps serving while it leaves the endpoints.
 `terminationGracePeriodSeconds` must cover the sleep plus the uvicorn shutdown (`--timeout-graceful-shutdown`) and the end of the `lifespan`, or **SIGKILL** (Signal Kill) cuts it.
 Evidence first (error type, time, log), then one change, repeated.
+delete pod:
+1. delete pod
+2. preStop: sleep 5 s (keeps serving)
+3. endpoints updated (kube-proxy stops sending)
+4. SIGTERM (uvicorn finishes what is in flight)
+5. SIGKILL (only past the grace period)
+Closing the shop: take the sign down, wait for who is at the door, then lock.
 ```
 
 ```notes
@@ -492,20 +493,6 @@ steps = [
   ["preStop: sleep 5 s", "keeps serving"],
   ["endpoints updated", "kube-proxy stops sending"],
   ["SIGTERM", "Spring finishes what is in flight"],
-  ["SIGKILL", "only past the grace period"],
-]
-```
-
-```panel
-kind = "flow"
-track = "python"
-title = "delete pod"
-caption = "Closing the shop: take the sign down, wait for who is at the door, then lock."
-steps = [
-  "delete pod",
-  ["preStop: sleep 5 s", "keeps serving"],
-  ["endpoints updated", "kube-proxy stops sending"],
-  ["SIGTERM", "uvicorn finishes what is in flight"],
   ["SIGKILL", "only past the grace period"],
 ]
 ```

@@ -315,6 +315,10 @@ A outbox traz um salto a mais: guarde o traceparent na linha e restaure no relay
 O SDK amostra tudo por padrão: em produção, escolha a razão.
 Métricas: pendentes na outbox (gauge num número em memória, nunca count(*)), eventos na DLT e lag do consumidor. Id nunca vai em label.
 Log em JSON com trace_id e span_id, sem dados pessoais: logo o id do devedor, não o CPF nem o e-mail (LGPD, Lei Geral de Proteção de Dados).
+Em Python:
+- `propagate.inject(headers)` ao gravar a linha da outbox.
+- No relay, `propagate.extract(...)` e o span do envio com esse contexto.
+- `ContextVar` vale dentro do contexto atual, não em outro processo.
 ```
 
 ```notes
@@ -444,17 +448,6 @@ items = [
   "`spring.kafka.template.observation-enabled: true`",
   "`spring.kafka.listener.observation-enabled: true`",
   "Propagator.inject ao gravar; extract + tracer.withSpan no relay.",
-]
-```
-
-```panel
-kind = "list"
-track = "python"
-title = "Em Python"
-items = [
-  "`propagate.inject(headers)` ao gravar a linha da outbox.",
-  "No relay, `propagate.extract(...)` e o span do envio com esse contexto.",
-  "`ContextVar` vale dentro do contexto atual, não em outro processo.",
 ]
 ```
 

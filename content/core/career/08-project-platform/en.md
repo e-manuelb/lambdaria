@@ -193,6 +193,10 @@ Liveness only looks at internal state, never PostgreSQL.
 In FastAPI you write `/health/live` and `/health/ready` yourself: two routes, two questions.
 A blocking call inside an `async def` handler stalls the event loop, and even the probe waits in line.
 The database in readiness is a choice for an **ADR** (Architecture Decision Record).
+Three probes in FastAPI:
+- Liveness: /health/live
+- Readiness: /health/ready
+- Startup: /health/live
 ```
 
 ```notes
@@ -315,18 +319,6 @@ lines = [
 ]
 ```
 
-```panel
-kind = "table"
-track = "python"
-title = "Three probes in FastAPI"
-header = ["Probe", "Route"]
-rows = [
-  ["Liveness", "/health/live"],
-  ["Readiness", "/health/ready"],
-  ["Startup", "/health/live"],
-]
-```
-
 ## incidente-liveness.log
 
 {{quiz:c2-incident-1}}
@@ -362,6 +354,13 @@ Then **SIGTERM** (signal terminate): uvicorn stops accepting connections, waits 
 `--timeout-graceful-shutdown 20` bounds the wait; by default there is no limit.
 The grace period counts from the preStop start: 60 s in the manifest (default 30). Past it, **SIGKILL** (signal kill).
 `CMD ["uvicorn", ...]` in exec form makes uvicorn **PID** (Process ID) 1, so it receives the signal.
+From kubectl rollout to SIGKILL:
+1. Pod marked Terminating
+2. Leaves the endpoints (in parallel, takes a few s)
+3. preStop 10 s (traffic stops arriving)
+4. SIGTERM (uvicorn stops accepting connections)
+5. End of lifespan (consumer and relay)
+6. SIGKILL (only past the grace period)
 ```
 
 ```notes
@@ -379,20 +378,6 @@ steps = [
   ["preStop 10 s", "traffic stops arriving"],
   ["SIGTERM", "Spring stops accepting connections"],
   ["Spring phases", "web, Kafka, relay"],
-  ["SIGKILL", "only past the grace period"],
-]
-```
-
-```panel
-kind = "flow"
-track = "python"
-title = "From kubectl rollout to SIGKILL"
-steps = [
-  "Pod marked Terminating",
-  ["Leaves the endpoints", "in parallel, takes a few s"],
-  ["preStop 10 s", "traffic stops arriving"],
-  ["SIGTERM", "uvicorn stops accepting connections"],
-  ["End of lifespan", "consumer and relay"],
   ["SIGKILL", "only past the grace period"],
 ]
 ```
@@ -561,6 +546,9 @@ In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, C
 # Memory outside the heap
 Compare the container working set (`container_memory_working_set_bytes`) with what `tracemalloc` shows.
 `tracemalloc` counts what goes through the Python allocator.
+Commands (Python):
+- `PYTHONTRACEMALLOC=1` turns tracing on from the start.
+- `tracemalloc.take_snapshot().statistics("lineno")` lists the lines that allocate most.
 ```
 
 ```panel
@@ -571,16 +559,6 @@ items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",
   "Use a debug image: the JRE does not ship jcmd.",
-]
-```
-
-```panel
-kind = "list"
-track = "python"
-title = "Commands (Python)"
-items = [
-  "`PYTHONTRACEMALLOC=1` turns tracing on from the start.",
-  "`tracemalloc.take_snapshot().statistics(\"lineno\")` lists the lines that allocate most.",
 ]
 ```
 
