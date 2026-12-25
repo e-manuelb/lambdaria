@@ -11,6 +11,13 @@ pub mod clock;
 pub mod config;
 pub mod content;
 pub mod db;
+// Nothing asks for a duel's questions until the duel task exists (M6 Task
+// 6), which must remove this line.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the duel task (M6 Task 6)")
+)]
+mod duel;
 mod export_places;
 mod filter;
 mod guest;

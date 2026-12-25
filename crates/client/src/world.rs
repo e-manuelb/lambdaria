@@ -880,6 +880,19 @@ impl World {
             ServerMsg::IslandOpened { .. }
             | ServerMsg::SailRefused { .. }
             | ServerMsg::DoorRefused { .. } => {}
+            // The duel screen's frames (M6 Task 9); nothing to draw.
+            ServerMsg::DuelQueue { .. }
+            | ServerMsg::DuelFound { .. }
+            | ServerMsg::DuelStarted { .. }
+            | ServerMsg::DuelDraftState(_)
+            | ServerMsg::DuelRound(_)
+            | ServerMsg::DuelAnswered
+            | ServerMsg::DuelRoundOver { .. }
+            | ServerMsg::DuelOpponent { .. }
+            | ServerMsg::DuelGesture { .. }
+            | ServerMsg::DuelOver { .. }
+            | ServerMsg::DuelRefused { .. }
+            | ServerMsg::DuelSnapshot { .. } => {}
             // Drawn with the appearance editor (M5 Task 2): until then
             // `Session::on_text` does not hand it over.
             ServerMsg::LookChanged { .. } => {}
