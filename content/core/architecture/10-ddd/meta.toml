@@ -37,6 +37,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Valores.java"
 role = "example"
@@ -47,6 +51,16 @@ command = "java Valores.java"
 track = "python"
 name = "valores.py"
 command = "python3 valores.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "valores.go"
+command = "go run valores.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "valores.ts"
+command = "node valores.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -66,6 +80,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -83,6 +101,16 @@ track = "python"
 name = "agregado_assinatura.py"
 command = "python3 agregado_assinatura.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "agregado_assinatura.go"
+command = "go run agregado_assinatura.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "agregado-assinatura.ts"
+command = "node agregado-assinatura.ts"
+
 [[chapters]]
 index = 4
 
@@ -93,6 +121,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "go"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -112,6 +144,16 @@ track = "python"
 name = "camada_anticorrupcao.py"
 command = "python3 camada_anticorrupcao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "camada_anticorrupcao.go"
+command = "go run camada_anticorrupcao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "camada-anticorrupcao.ts"
+command = "node camada-anticorrupcao.ts"
+
 [[chapters]]
 index = 5
 
@@ -124,6 +166,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "RegraTransferencia.java"
 role = "example"
@@ -134,6 +180,16 @@ command = "java RegraTransferencia.java"
 track = "python"
 name = "regra_transferencia.py"
 command = "python3 regra_transferencia.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "regra_transferencia.go"
+command = "go run regra_transferencia.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "regra-transferencia.ts"
+command = "node regra-transferencia.ts"
 
 [[chapters.files]]
 name = "armadilha-servico.java"
@@ -153,6 +209,10 @@ lang = "md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "AgregadoInteiro.java"
 role = "example"
@@ -163,6 +223,16 @@ command = "java AgregadoInteiro.java"
 track = "python"
 name = "agregado_inteiro.py"
 command = "python3 agregado_inteiro.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "agregado_inteiro.go"
+command = "go run agregado_inteiro.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "agregado-inteiro.ts"
+command = "node agregado-inteiro.ts"
 
 [[chapters.files]]
 name = "incidente-cascade.log"
@@ -192,6 +262,16 @@ command = "java NascerECarregar.java"
 track = "python"
 name = "nascer_e_carregar.py"
 command = "python3 nascer_e_carregar.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "nascer_e_carregar.go"
+command = "go run nascer_e_carregar.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "nascer-e-carregar.ts"
+command = "node nascer-e-carregar.ts"
 
 [[chapters.files]]
 name = "armadilha-fabrica.java"
@@ -225,6 +305,16 @@ track = "python"
 name = "reserva_de_email.py"
 command = "python3 reserva_de_email.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "reserva_de_email.go"
+command = "go run reserva_de_email.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "reserva-de-email.ts"
+command = "node reserva-de-email.ts"
+
 [[chapters.files]]
 name = "evento-para-fora.md"
 role = "idea"
@@ -232,4 +322,8 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "python"
+name = "evento-para-fora.md"
+
+[[chapters.files.variants]]
+track = "go"
 name = "evento-para-fora.md"

@@ -205,6 +205,138 @@ registration down:
 ```
 
 
+```go name=notification_vs_state.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// the registration service, owner of the data
+type registration struct {
+	cities map[string]string
+	online bool
+	calls  int
+}
+
+func (r *registration) fetchByAPI(id string) (string, error) {
+	r.calls++ // like a GET /customers/{id}
+	if !r.online {
+		return "", errors.New("registration down")
+	}
+	return r.cities[id], nil
+}
+
+type customerUpdated struct{ customerID string }
+type customerWithData struct{ customerID, city string }
+
+var reg = &registration{cities: map[string]string{}, online: true}
+var local = map[string]string{}
+
+func byNotification(e customerUpdated) string {
+	city, err := reg.fetchByAPI(e.customerID)
+	if err != nil {
+		return "FAILED (" + err.Error() + ")"
+	}
+	return "recalculates shipping for " + city
+}
+
+func byState(e customerWithData) string {
+	local[e.customerID] = e.city
+	return "recalculates shipping for " +
+		local[e.customerID] + " (local copy)"
+}
+
+func main() {
+	reg.cities["c-1"] = "Recife"
+	for range 3 {
+		byNotification(customerUpdated{"c-1"})
+	}
+	fmt.Println("calls back to registration:", reg.calls)
+
+	reg.online = false
+	fmt.Println("registration down:")
+	fmt.Println("  notification:",
+		byNotification(customerUpdated{"c-2"}))
+	fmt.Println("  state:",
+		byState(customerWithData{"c-2", "Porto Alegre"}))
+}
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+16 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+24 = "Only the fields shipping uses, not the whole table."
+```
+
+```typescript name=notification-vs-state.ts
+// the registration service, owner of the data
+const registration = {
+  cities: new Map<string, string>(),
+  online: true,
+  calls: 0,
+  fetchByApi(id: string): string | undefined {
+    this.calls++; // like a GET /customers/{id}
+    if (!this.online)
+      throw new Error("registration down");
+    return this.cities.get(id);
+  },
+};
+
+type CustomerUpdated = { customerId: string };
+type CustomerWithData =
+  { customerId: string; city: string };
+
+const copy = new Map<string, string>();
+
+function byNotification(e: CustomerUpdated) {
+  try {
+    return "recalculates shipping for "
+      + registration.fetchByApi(e.customerId);
+  } catch (error) {
+    return `FAILED (${(error as Error).message})`;
+  }
+}
+
+function byState(e: CustomerWithData) {
+  copy.set(e.customerId, e.city);
+  return "recalculates shipping for "
+    + copy.get(e.customerId) + " (local copy)";
+}
+
+registration.cities.set("c-1", "Recife");
+for (let i = 0; i < 3; i++)
+  byNotification({ customerId: "c-1" });
+console.log("calls back to registration: "
+  + registration.calls);
+
+registration.online = false;
+console.log("registration down:");
+console.log("  notification: "
+  + byNotification({ customerId: "c-2" }));
+console.log("  state: " + byState(
+  { customerId: "c-2", city: "Porto Alegre" }));
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+7 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+30 = "Only the fields shipping uses, not the whole table."
+```
+
 ## incidente-cadastro.log
 
 {{quiz:c1-incident-1}}
@@ -446,6 +578,206 @@ PAID twice, with dedup:
 ```
 
 
+```go name=order_and_idempotency.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type event struct{ id, order, kind string }
+
+const partitions = 3
+
+// the status required before each transition
+var before = map[string]string{
+	"CREATED": "-", "PAID": "CREATED", "SHIPPED": "PAID",
+}
+
+// a simple, stable hash of the key
+func hash(s string) (h uint32) {
+	for _, b := range []byte(s) {
+		h = 31*h + uint32(b)
+	}
+	return h
+}
+
+// the higher-numbered partition is read first:
+// consumers run at different paces
+func read(evs []event, keyByOrder bool) []event {
+	var parts [partitions][]event
+	for _, e := range evs {
+		key := e.id
+		if keyByOrder {
+			key = e.order
+		}
+		p := hash(key) % partitions
+		parts[p] = append(parts[p], e)
+	}
+	var consumed []event
+	for _, p := range slices.Backward(parts[:]) {
+		consumed = append(consumed, p...)
+	}
+	return consumed
+}
+
+func apply(consumed []event, dedupe bool) string {
+	status := "-"
+	commissions, rejected := 0, 0
+	processed := map[string]bool{}
+	for _, e := range consumed {
+		if dedupe && processed[e.id] {
+			continue
+		}
+		processed[e.id] = true
+		// repeating the current status is accepted
+		if before[e.kind] != status && e.kind != status {
+			rejected++
+			continue
+		}
+		status = e.kind
+		if e.kind == "PAID" {
+			commissions++
+		}
+	}
+	return fmt.Sprintf("status = %s, commissions = %d, rejected = %d",
+		status, commissions, rejected)
+}
+
+func kinds(evs []event) (out []string) {
+	for _, e := range evs {
+		out = append(out, e.kind)
+	}
+	return out
+}
+
+func main() {
+	stream := []event{
+		{"ev-1", "order-7", "CREATED"},
+		{"ev-2", "order-7", "PAID"},
+		{"ev-3", "order-7", "SHIPPED"},
+	}
+	wrong := read(stream, false)
+	fmt.Println("key = event id:", kinds(wrong))
+	fmt.Println(" ", apply(wrong, true))
+	right := read(stream, true)
+	fmt.Println("key = order id:", kinds(right))
+	fmt.Println(" ", apply(right, true))
+
+	// rebalance: the PAID arrives again
+	repeated := slices.Insert(slices.Clone(right), 1, stream[1])
+	fmt.Println("PAID twice, without dedup:")
+	fmt.Println(" ", apply(repeated, false))
+	fmt.Println("PAID twice, with dedup:")
+	fmt.Println(" ", apply(repeated, true))
+}
+```
+
+```output
+key = event id: [PAID CREATED SHIPPED]
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: [CREATED PAID SHIPPED]
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+30 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
+52 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory map vanishes on restart."
+```
+
+```typescript name=order-and-idempotency.ts
+type Event = { id: string; order: string; type: string };
+const PARTITIONS = 3;
+// the status required before each transition
+const BEFORE: Record<string, string> = {
+  CREATED: "-", PAID: "CREATED", SHIPPED: "PAID",
+};
+
+// same key, same hash, same partition
+function partitionOf(key: string) {
+  let hash = 0;
+  for (const char of key)
+    hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0;
+  return ((hash % PARTITIONS) + PARTITIONS) % PARTITIONS;
+}
+
+// the higher-numbered partition is read first:
+// consumers run at different paces
+function read(events: Event[], keyByOrder: boolean) {
+  const parts = Array.from(
+    { length: PARTITIONS }, (): Event[] => []);
+  for (const e of events) {
+    const key = keyByOrder
+      ? e.order : e.id;
+    parts[partitionOf(key)].push(e);
+  }
+  return parts.reverse().flat();
+}
+
+function apply(consumed: Event[], dedupe: boolean) {
+  let status = "-";
+  let commissions = 0, rejected = 0;
+  const processed = new Set<string>();
+  for (const e of consumed) {
+    if (dedupe && processed.has(e.id)) continue;
+    processed.add(e.id);
+    const t = e.type;
+    // repeating the current status is accepted
+    if (BEFORE[t] !== status && t !== status) {
+      rejected++;
+      continue;
+    }
+    status = t;
+    if (t === "PAID") commissions++;
+  }
+  return `status = ${status}, commissions = `
+    + `${commissions}, rejected = ${rejected}`;
+}
+
+const types = (events: Event[]) =>
+  `[${events.map((e) => e.type).join(", ")}]`;
+
+const stream: Event[] = [
+  { id: "ev-1", order: "order-7", type: "CREATED" },
+  { id: "ev-2", order: "order-7", type: "PAID" },
+  { id: "ev-3", order: "order-7", type: "SHIPPED" },
+];
+const wrong = read(stream, false);
+console.log(`key = event id: ${types(wrong)}`);
+console.log(`  ${apply(wrong, true)}`);
+const right = read(stream, true);
+console.log(`key = order id: ${types(right)}`);
+console.log(`  ${apply(right, true)}`);
+
+// rebalance: the PAID arrives again
+const repeated = right.toSpliced(1, 0, stream[1]);
+console.log("PAID twice, without dedup:");
+console.log(`  ${apply(repeated, false)}`);
+console.log("PAID twice, with dedup:");
+console.log(`  ${apply(repeated, true)}`);
+```
+
+```output
+key = event id: [PAID, CREATED, SHIPPED]
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: [CREATED, PAID, SHIPPED]
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+22 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
+32 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -614,6 +946,126 @@ FORWARD + remove coupon without default: rejected
 11 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
 ```
 
+
+```go name=compat.go
+package main
+
+import "fmt"
+
+// schema: field -> has a default value?
+type schema map[string]bool
+
+func reads(reader, data schema) bool {
+	for field, hasDefault := range reader {
+		if _, found := data[field]; !found && !hasDefault {
+			return false
+		}
+	}
+	return true
+}
+
+func check(mode string, old, newer schema) string {
+	var ok bool
+	switch mode {
+	case "BACKWARD": // new reader, old data
+		ok = reads(newer, old)
+	case "FORWARD": // old reader, new data
+		ok = reads(old, newer)
+	default: // FULL
+		ok = reads(newer, old) && reads(old, newer)
+	}
+	if ok {
+		return "accepted"
+	}
+	return "rejected"
+}
+
+func main() {
+	v1 := schema{"orderId": false, "coupon": false}
+	withDefault := schema{"orderId": false, "coupon": false,
+		"channel": true}
+	noDefault := schema{"orderId": false, "coupon": false,
+		"channel": false}
+	noCoupon := schema{"orderId": false}
+
+	fmt.Println("BACKWARD + channel with default:",
+		check("BACKWARD", v1, withDefault))
+	fmt.Println("BACKWARD + channel without default:",
+		check("BACKWARD", v1, noDefault))
+	note := ""
+	if !reads(v1, noCoupon) {
+		note = " (old consumer breaks)"
+	}
+	fmt.Println("BACKWARD + remove coupon:",
+		check("BACKWARD", v1, noCoupon)+note)
+	fmt.Println("FORWARD + remove coupon without default:",
+		check("FORWARD", v1, noCoupon))
+}
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+6 = "Simplified: the real registry also checks types."
+17 = "Run it in CI (Continuous Integration), with schema auto-registration off in the application: incompatible breaks the build."
+```
+
+```typescript name=compat.ts
+// schema: field -> has a default value?
+// simplified: types are left out
+type Schema = Record<string, boolean>;
+
+const reads = (reader: Schema, data: Schema) =>
+  Object.entries(reader).every(
+    ([field, hasDefault]) => field in data || hasDefault);
+
+type Mode = "BACKWARD" | "FORWARD" | "FULL";
+
+function check(mode: Mode, old: Schema, newer: Schema) {
+  const ok = {
+    // new reader, old data
+    BACKWARD: reads(newer, old),
+    // old reader, new data
+    FORWARD: reads(old, newer),
+    FULL: reads(newer, old) && reads(old, newer),
+  }[mode];
+  return ok ? "accepted" : "rejected";
+}
+
+const v1 = { orderId: false, coupon: false };
+const withDefault = { ...v1, channel: true };
+const noDefault = { ...v1, channel: false };
+const noCoupon = { orderId: false };
+
+console.log("BACKWARD + channel with default: "
+  + check("BACKWARD", v1, withDefault));
+console.log("BACKWARD + channel without default: "
+  + check("BACKWARD", v1, noDefault));
+console.log("BACKWARD + remove coupon: "
+  + check("BACKWARD", v1, noCoupon)
+  + (reads(v1, noCoupon) ? ""
+    : " (old consumer breaks)"));
+console.log("FORWARD + remove coupon"
+  + " without default: "
+  + check("FORWARD", v1, noCoupon));
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+3 = "Simplified: the real registry also checks types."
+11 = "Run it in CI (Continuous Integration), with schema auto-registration off: incompatible breaks the build."
+```
 
 ## incidente-cupom.log
 
@@ -831,6 +1283,176 @@ adding the CRM, who changes:
 ```
 
 
+```go name=onboarding.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+var down = map[string]bool{"anti-fraud": true}
+
+// choreography: service -> event it subscribes to
+var subscribes = map[string]string{
+	"anti-fraud": "CustomerSignedUp",
+	"accounts":   "CustomerApproved",
+	"welcome":    "AccountOpened",
+}
+var queues = map[string][]string{}
+var errorsSeen = 0
+
+func publish(event, corr string) {
+	// the broker accepts: the publisher sees no error
+	for service, wanted := range subscribes {
+		if wanted == event && down[service] {
+			queues[service] = append(queues[service], event+" "+corr)
+		}
+	}
+}
+
+// orchestration: the flow written in one place
+var steps = []string{"anti-fraud", "accounts", "welcome"}
+
+func orchestrate(customer string) string {
+	for _, p := range steps {
+		if down[p] {
+			return customer + " stuck at " + p +
+				": timeout 30 s, retry 1/3"
+		}
+	}
+	return customer + " completed"
+}
+
+func changed[V any](b, a map[string]V) (s []string) {
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		if fmt.Sprint(a[k]) != fmt.Sprint(b[k]) {
+			s = append(s, k)
+		}
+	}
+	return s
+}
+
+func main() {
+	publish("CustomerSignedUp", "onb-123")
+	fmt.Println("choreography:")
+	fmt.Println("  errors seen:", errorsSeen)
+	fmt.Println("  where is 123? nobody knows")
+	fmt.Println("  queue:", queues)
+	fmt.Println("orchestration:")
+	fmt.Println(" ", orchestrate("123"))
+
+	choreo := maps.Clone(subscribes)
+	choreo["crm"] = "CustomerApproved"
+	orch := map[string][]string{"orchestrator": steps}
+	orch2 := map[string][]string{
+		"orchestrator": {"anti-fraud", "crm", "accounts", "welcome"},
+		"crm":          {"CreateLead"},
+	}
+	fmt.Println("adding the CRM, who changes:")
+	fmt.Println("  choreography:", changed(subscribes, choreo))
+	fmt.Println("  orchestration:", changed(orch, orch2))
+}
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: map[anti-fraud:[CustomerSignedUp onb-123]]
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: [crm]
+  orchestration: [crm orchestrator]
+```
+
+```notes
+52 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+54 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+61 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
+```typescript name=onboarding.ts
+const down = new Set(["anti-fraud"]);
+type Flow = Record<string, string | string[]>;
+
+// choreography: service -> event it subscribes to
+const subscribes = {
+  "anti-fraud": "CustomerSignedUp",
+  accounts: "CustomerApproved",
+  welcome: "AccountOpened",
+};
+const queues = new Map<string, string[]>();
+let errors = 0;
+
+function publish(event: string, correlation: string) {
+  // the broker accepts: the publisher sees no error
+  for (const [service, wanted] of Object.entries(subscribes))
+    if (wanted === event && down.has(service))
+      queues.set(service, [...(queues.get(service) ?? []),
+        `${event} ${correlation}`]);
+}
+
+// orchestration: the flow written in one place
+const steps = ["anti-fraud", "accounts", "welcome"];
+
+function orchestrate(customer: string) {
+  for (const step of steps)
+    if (down.has(step))
+      return `${customer} stuck at ${step}`
+        + ": timeout 30 s, retry 1/3";
+  return `${customer} completed`;
+}
+
+const changed = (before: Flow, after: Flow) =>
+  Object.keys(after)
+    .filter((k) => String(after[k]) !== String(before[k]))
+    .sort()
+    .join(", ");
+
+publish("CustomerSignedUp", "onb-123");
+console.log("choreography:");
+console.log(`  errors seen: ${errors}`);
+console.log("  where is 123? nobody knows");
+for (const [service, waiting] of queues)
+  console.log(`  queue: ${service} [${waiting}]`);
+console.log("orchestration:");
+console.log(`  ${orchestrate("123")}`);
+
+const choreo = { ...subscribes, crm: "CustomerApproved" };
+const orch = { orchestrator: steps };
+const orch2 = {
+  orchestrator: ["anti-fraud",
+    "crm", "accounts", "welcome"],
+  crm: ["CreateLead"],
+};
+console.log("adding the CRM, who changes:");
+console.log("  choreography: "
+  + `[${changed(subscribes, choreo)}]`);
+console.log("  orchestration: "
+  + `[${changed(orch, orch2)}]`);
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: anti-fraud [CustomerSignedUp onb-123]
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: [crm]
+  orchestration: [crm, orchestrator]
+```
+
+```notes
+17 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+18 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+52 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
 ## ticket-onboarding.txt
 
 {{quiz:c4-incident-1}}
@@ -965,6 +1587,95 @@ single writer:
 27 = "One owner numbers 2 then 3: every copy ends the same."
 ```
 
+
+```go name=single_writer.go
+package main
+
+import "fmt"
+
+type priceChanged struct{ version, cents int }
+
+func latest(events ...priceChanged) int {
+	version, cents := 0, 0
+	for _, e := range events {
+		if e.version > version {
+			version = e.version
+			cents = e.cents
+		}
+	}
+	return cents
+}
+
+func main() {
+	// two writers, each with its own counter
+	catalog := priceChanged{2, 900}
+	promo := priceChanged{2, 700}
+	fmt.Println("two writers:")
+	fmt.Println("  search:", latest(catalog, promo))
+	fmt.Println("  cart:  ", latest(promo, catalog))
+
+	// one writer: promo sends a command to it
+	first := priceChanged{2, 900}
+	second := priceChanged{3, 700}
+	fmt.Println("single writer:")
+	fmt.Println("  search:", latest(first, second))
+	fmt.Println("  cart:  ", latest(second, first))
+}
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+21 = "Both say version 2, so each copy keeps whichever came first."
+28 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+```typescript name=single-writer.ts
+type PriceChanged = { version: number; cents: number };
+
+function copy(events: PriceChanged[]) {
+  let version = 0, cents = 0;
+  for (const e of events)
+    if (e.version > version)
+      ({ version, cents } = e);
+  return cents;
+}
+
+// two writers, each with its own counter
+const catalog = { version: 2, cents: 900 };
+const promo = { version: 2, cents: 700 };
+console.log("two writers:");
+console.log(`  search: ${copy([catalog, promo])}`);
+console.log(`  cart:   ${copy([promo, catalog])}`);
+
+// one writer: promo sends a command to it
+const first = { version: 2, cents: 900 };
+const second = { version: 3, cents: 700 };
+console.log("single writer:");
+console.log(`  search: ${copy([first, second])}`);
+console.log(`  cart:   ${copy([second, first])}`);
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+13 = "Both say version 2, so each copy keeps whichever came first."
+20 = "One owner numbers 2 then 3: every copy ends the same."
+```
 
 ## trap-command.java
 

@@ -57,6 +57,20 @@ Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hi
 6 = "Como o relay busca o pendente é assunto da Entrega garantida."
 ```
 
+```go name=ideia.md
+# Sem borracha para dois livros
+O cartório recusou depois que o banco liberou o financiamento: o banco faz um lançamento novo, não apaga o antigo.
+`db.BeginTx` abre uma transação **ACID** (Atomicity, Consistency, Isolation, Durability) numa conexão, presa ao `*sql.Tx` até o `Commit` ou o `Rollback`, com um banco só.
+Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto), mensagem no Kafka e e-mail ficam fora: o rollback não os desfaz.
+**Escrita dupla** (gravar e publicar) erra dos dois jeitos: antes do commit, espalha evento falso; depois, perde o evento se o processo cair no meio.
+**Outbox**: o evento vai para uma tabela no mesmo commit do dado, e um relay publica depois, pelo menos uma vez.
+```
+
+```notes
+5 = "O `Commit` pode falhar no fim, por conflito de serialização, conexão perdida ou constraint adiada: confira o erro."
+6 = "Como o relay busca o pendente é assunto da Entrega garantida."
+```
+
 ```panel
 kind = "table"
 title = "Onde publicar o evento"
@@ -195,6 +209,119 @@ C broker: ['PedidoFechado 42'] | banco: ['Pedido 42']
 ```
 
 
+```go name=escrita_dupla.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+var banco, outbox, broker []string
+
+// a transação: no fim, COMMIT ou ROLLBACK
+func tx(commitOK bool, fn func()) {
+	b := slices.Clone(banco)
+	o := slices.Clone(outbox)
+	fn()
+	if !commitOK { // o commit falhou
+		banco = b
+		outbox = o
+	}
+}
+
+func main() {
+	// A: publica antes do commit
+	tx(false, func() {
+		banco = append(banco, "Pedido 42")
+		broker = append(broker, "PedidoFechado 42")
+	})
+	fmt.Println("A broker:", broker, "| banco:", banco)
+
+	broker = nil
+	// B: evento na outbox, mesma transação
+	tx(false, func() {
+		banco = append(banco, "Pedido 42")
+		outbox = append(outbox, "PedidoFechado 42")
+	})
+	fmt.Println("B outbox:", outbox, "| banco:", banco)
+
+	// C: o commit passa; o relay publica depois
+	tx(true, func() {
+		banco = append(banco, "Pedido 42")
+		outbox = append(outbox, "PedidoFechado 42")
+	})
+	broker = append(broker, outbox...) // relay
+	outbox = nil
+	fmt.Println("C broker:", broker, "| banco:", banco)
+}
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+25 = "Publicou antes do commit: o mundo já soube, e o rollback não alcança o broker."
+```
+
+```typescript name=escrita-dupla.ts
+type Banco = { pedidos: string[]; outbox: string[] };
+
+let banco: Banco = { pedidos: [], outbox: [] };
+const broker: string[] = [];
+
+// a transação: no fim, COMMIT ou ROLLBACK
+async function tx(commitOk: boolean,
+    acao: () => Promise<void>) {
+  const antes = structuredClone(banco);
+  await acao();
+  if (!commitOk) banco = antes; // constraint no COMMIT
+}
+
+const lista = (xs: string[]) => `[${xs.join(", ")}]`;
+const mostrar = (rotulo: string, xs: string[]) =>
+  console.log(`${rotulo}: ${lista(xs)}`
+    + ` | banco: ${lista(banco.pedidos)}`);
+
+// A: publica antes do commit
+await tx(false, async () => {
+  banco.pedidos.push("Pedido 42");
+  broker.push("PedidoFechado 42");
+});
+mostrar("A broker", broker);
+
+broker.length = 0;
+// B: evento na outbox, mesma transação
+await tx(false, async () => {
+  banco.pedidos.push("Pedido 42");
+  banco.outbox.push("PedidoFechado 42");
+});
+mostrar("B outbox", banco.outbox);
+
+// C: o commit passa; o relay publica depois
+await tx(true, async () => {
+  banco.pedidos.push("Pedido 42");
+  banco.outbox.push("PedidoFechado 42");
+});
+broker.push(...banco.outbox); // relay
+banco.outbox = [];
+mostrar("C broker", broker);
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+22 = "Publicado antes do commit: o mundo já ouviu, e o rollback não alcança o broker."
+30 = "Mesmo commit: os dois ou nenhum."
+```
+
 # 2PC: atômico, mas trava
 
 - No 2PC, o coordenador pede prepare. Quem vota SIM grava, segura os locks e não decide mais sozinho.
@@ -219,6 +346,15 @@ Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém s
 Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
 Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
 Em Python, alguns drivers expõem `tpc_prepare` e `tpc_commit` (DB-API); o coordenador e o log dele ficam por sua conta. E a disponibilidade de todos fica amarrada à do coordenador.
+```
+
+```go name=ideia.md
+# Todos dizem sim, depois alguém decide
+Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém sabe se casou.
+**2PC** (two-phase commit, confirmação em duas fases). Fase 1: o coordenador pede **prepare**. Quem vota SIM grava, segura os locks e não decide mais sozinho.
+Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
+Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
+Em Go, o `database/sql` não tem API de XA nem de duas fases: o `PREPARE TRANSACTION` vai por sua conta. E a disponibilidade de todos fica presa à do coordenador.
 ```
 
 ```panel
@@ -434,6 +570,203 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 57 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
 ```
 
+```go name=dois_pc_bloqueado.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type participante struct {
+	nome        string
+	lockDaLinha chan struct{} // cabe um dono só
+	estado      string
+}
+
+func novoParticipante(nome string) *participante {
+	return &participante{nome, make(chan struct{}, 1), "ATIVO"}
+}
+
+func (p *participante) preparar() bool { // fase 1
+	p.lockDaLinha <- struct{}{}
+	p.estado = "PREPARADO"
+	diz(p.nome + ": PREPARADO, vota SIM e segura o lock da linha")
+	return true
+}
+
+func (p *participante) decidir(commit bool) { // fase 2
+	p.estado = "DESFEITO"
+	if commit {
+		p.estado = "CONFIRMADO"
+	}
+	<-p.lockDaLinha
+	diz(p.nome + ": " + p.estado + ", lock liberado")
+}
+
+func diz(s string) { fmt.Println("  " + s) }
+
+// outra transação quer a mesma linha
+func outraTenta(p *participante) {
+	select {
+	case p.lockDaLinha <- struct{}{}:
+		diz("outra transação em " + p.nome + ": conseguiu o lock")
+		<-p.lockDaLinha
+	case <-time.After(300 * time.Millisecond):
+		diz("outra transação em " + p.nome + ": esperou 300 ms" +
+			" e desistiu (linha travada, estado " + p.estado + ")")
+	}
+}
+
+func main() {
+	estoque := novoParticipante("estoque-db")
+	pagto := novoParticipante("pagamentos-db")
+	var logDuravel []string
+	fmt.Println("Fase 1 (prepare):")
+	simEstoque := estoque.preparar()
+	simPagto := pagto.preparar()
+	decisao := "ABORT"
+	if simEstoque && simPagto {
+		decisao = "COMMIT"
+	}
+	logDuravel = append(logDuravel, decisao)
+	diz(fmt.Sprint("coordenador grava a decisão no log: ",
+		logDuravel))
+	fmt.Println("Coordenador CAI antes de mandar a fase 2.")
+	outraTenta(estoque)
+	outraTenta(pagto)
+	diz("os participantes não podem desfazer sozinhos:" +
+		" o coordenador pode ter decidido COMMIT")
+	d := logDuravel[0]
+	fmt.Println("Coordenador volta, lê o log" +
+		" e termina a fase 2: " + d)
+	estoque.decidir(d == "COMMIT")
+	pagto.decidir(d == "COMMIT")
+	outraTenta(estoque)
+}
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+10 = "Faz o papel do lock de linha do banco, segurado até a fase 2."
+42 = "Outro pedido da mesma camiseta desiste. Na vida real, é timeout para o cliente."
+59 = "Gravado antes de enviar: ao voltar, o coordenador relê e termina."
+```
+
+```typescript name=dois-pc-bloqueado.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+// trava de linha: quem a segura faz os outros esperarem
+class TravaDeLinha {
+  #fim: Promise<void> = Promise.resolve();
+
+  async pegar(ms: number): Promise<(() => void) | null> {
+    const anterior = this.#fim;
+    const { promise, resolve } =
+      Promise.withResolvers<void>();
+    this.#fim = anterior.then(() => promise);
+    const pegou = await Promise.race([
+      anterior.then(() => true),
+      sleep(ms, false),
+    ]);
+    if (pegou) return resolve;
+    resolve(); // desistiu: sai da fila
+    return null;
+  }
+}
+
+class Participante {
+  readonly nome: string;
+  readonly trava = new TravaDeLinha();
+  estado = "ATIVO";
+  #soltar: (() => void) | null = null;
+
+  constructor(nome: string) { this.nome = nome; }
+
+  async preparar(): Promise<boolean> { // fase 1
+    this.#soltar = await this.trava.pegar(300);
+    this.estado = "PREPARADO";
+    dizer(`${this.nome}: PREPARADO, vota SIM`
+      + " e segura o lock da linha");
+    return true;
+  }
+
+  decidir(commit: boolean) { // fase 2
+    this.estado = commit ? "CONFIRMADO" : "DESFEITO";
+    this.#soltar?.();
+    dizer(`${this.nome}: ${this.estado}, lock liberado`);
+  }
+}
+
+const dizer = (s: string) => console.log("  " + s);
+
+// outra transação quer a mesma linha
+async function outraTenta(p: Participante) {
+  const soltar = await p.trava.pegar(300);
+  dizer(`outra transação em ${p.nome}: ` + (soltar
+    ? "conseguiu o lock"
+    : "esperou 300 ms e desistiu (linha"
+      + ` travada, estado ${p.estado})`));
+  soltar?.();
+}
+
+const estoque = new Participante("estoque-db");
+const pagamentos = new Participante("pagamentos-db");
+const logDuravel: string[] = [];
+console.log("Fase 1 (prepare):");
+const votos = [await estoque.preparar(),
+  await pagamentos.preparar()];
+logDuravel.push(votos.every(Boolean) ? "COMMIT" : "ABORT");
+dizer("coordenador grava a decisão no log: "
+  + `[${logDuravel}]`);
+console.log("Coordenador CAI antes de mandar a fase 2.");
+await outraTenta(estoque);
+await outraTenta(pagamentos);
+dizer("os participantes não podem desfazer "
+  + "sozinhos: o coordenador pode ter decidido COMMIT");
+const d = logDuravel[0];
+console.log("Coordenador volta, lê o log e termina "
+  + `a fase 2: ${d}`);
+estoque.decidir(d === "COMMIT");
+pagamentos.decidir(d === "COMMIT");
+await outraTenta(estoque);
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+31 = "Faz o papel do lock de linha do banco, preso até a fase 2."
+63 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
+67 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
+```
+
 ```panel
 kind = "list"
 title = "No PostgreSQL"
@@ -579,6 +912,103 @@ desfaz: cancelar o pedido
 ```
 
 
+```go name=saga.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type etapa struct{ faz, desfaz string }
+
+func main() {
+	etapas := []etapa{
+		{"cria pedido PENDENTE", "cancela o pedido"},
+		{"reserva 2 unidades", "libera a reserva"},
+		{"cobra R$ 180,00", "estorna R$ 180,00"},
+		{"agenda a entrega", "cancela a coleta"},
+	}
+	var feitas []etapa
+	falhou := false
+	for _, e := range etapas {
+		if strings.HasPrefix(e.faz, "agenda") {
+			fmt.Println("FALHOU: endereço sem transportadora")
+			falhou = true
+			break
+		}
+		fmt.Println("ok:", e.faz)
+		feitas = append(feitas, e)
+	}
+	if !falhou {
+		return
+	}
+	// da última feita para a primeira
+	for _, e := range slices.Backward(feitas) {
+		fmt.Println("desfaz:", e.desfaz)
+	}
+}
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+33 = "Percorre o slice do fim para o começo: a última etapa feita é a primeira desfeita."
+```
+
+```typescript name=saga.ts
+type Passo = { faz: string; desfaz: string };
+
+const passos: Passo[] = [
+  { faz: "cria pedido PENDENTE",
+    desfaz: "cancela o pedido" },
+  { faz: "reserva 2 unidades",
+    desfaz: "libera a reserva" },
+  { faz: "cobra R$ 180,00",
+    desfaz: "estorna R$ 180,00" },
+  { faz: "agenda a entrega",
+    desfaz: "cancela a coleta" },
+];
+
+const feitos: Passo[] = [];
+let falhou = false;
+for (const passo of passos) {
+  if (passo.faz.startsWith("agenda")) {
+    console.log("FALHOU: endereço sem transportadora");
+    falhou = true;
+    break;
+  }
+  console.log(`ok: ${passo.faz}`);
+  feitos.push(passo); // o último fica no topo
+}
+// do último feito de volta ao primeiro
+while (falhou && feitos.length > 0)
+  console.log(`desfaz: ${feitos.pop()!.desfaz}`);
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+27 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -650,6 +1080,19 @@ Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, 
 
 ```notes
 5 = "Para só auditar, uma tabela de histórico (o SQLAlchemy traz um exemplo de histórico versionado) basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
+```
+
+```go name=ideia.md
+# O extrato, não o saldo
+O extrato guarda cada depósito, Pix e estorno. O saldo é a conta feita em cima.
+**Event sourcing**: guarda os eventos (PixEnviado, PixEstornado), imutáveis, e só acrescenta.
+O estado é o **fold** dos eventos: aplicados em ordem. "Como estava no dia 4" sai relendo até o dia 4.
+Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, snapshots e consultas difíceis.
+**CQRS** (Command Query Responsibility Segregation, Separação de Responsabilidade entre Comando e Consulta): o lado que valida comandos fica separado do lado de leitura, feito de projeções e eventualmente consistente.
+```
+
+```notes
+5 = "Para só auditar, uma tabela de histórico basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
 ```
 
 ```panel
@@ -864,6 +1307,158 @@ em 2026-10-04: 380.00
 ```
 
 
+```go name=event_sourcing_conta.go
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// dinheiro em centavos, nunca float
+type evento struct {
+	tipo, conta string
+	data        time.Time
+	centavos    int64
+}
+
+type conta struct{ saldo int64 }
+
+func (c conta) aplicar(e evento) conta {
+	switch e.tipo {
+	case "Depositado", "PixEstornado":
+		c.saldo += e.centavos
+	case "PixEnviado":
+		c.saldo -= e.centavos
+	}
+	return c
+}
+
+var eventStore []evento
+
+func carregar(id string, ate time.Time) conta {
+	var c conta
+	for _, e := range eventStore {
+		if e.conta == id && !e.data.After(ate) {
+			c = c.aplicar(e)
+		}
+	}
+	return c
+}
+
+var sempre = dia(9999, 12, 31)
+
+func dia(a int, m time.Month, d int) time.Time {
+	return time.Date(a, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func brl(c int64) string {
+	return fmt.Sprintf("%d.%02d", c/100, c%100)
+}
+
+func enviarPix(id string, data time.Time, centavos int64) {
+	c := carregar(id, sempre)
+	if c.saldo < centavos {
+		fmt.Println("recusado: Pix de", brl(centavos),
+			"com saldo", brl(c.saldo))
+		return
+	}
+	eventStore = append(eventStore,
+		evento{"PixEnviado", id, data, centavos})
+}
+
+func main() {
+	d1 := dia(2026, 10, 1)
+	eventStore = append(eventStore,
+		evento{"ContaAberta", "c-77", d1, 0},
+		evento{"Depositado", "c-77", d1, 500_00})
+	enviarPix("c-77", d1.AddDate(0, 0, 2), 120_00)
+	enviarPix("c-77", d1.AddDate(0, 0, 4), 900_00)
+	eventStore = append(eventStore,
+		evento{"PixEstornado", "c-77", d1.AddDate(0, 0, 5), 120_00})
+	fmt.Println("saldo atual:", brl(carregar("c-77", sempre).saldo))
+	dia4 := d1.AddDate(0, 0, 3)
+	fmt.Println("em "+dia4.Format(time.DateOnly)+":",
+		brl(carregar("c-77", dia4).saldo))
+}
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+33 = "Este é o fold: estado = eventos aplicados em ordem."
+50 = "O comando valida no estado ATUAL. A data passada é só para leitura."
+57 = "Só se acrescenta. Nada é editado nem apagado."
+```
+
+```typescript name=event-sourcing-conta.ts
+// dinheiro em centavos inteiros, datas em ISO 8601
+type EventoConta =
+  | { tipo: "aberta"; conta: string; data: string }
+  | { tipo: "deposito" | "pix-enviado" | "pix-estornado";
+      conta: string; data: string; centavos: number };
+
+function aplicar(saldo: number, e: EventoConta): number {
+  switch (e.tipo) {
+    case "aberta": return 0;
+    case "deposito": return saldo + e.centavos;
+    case "pix-enviado": return saldo - e.centavos;
+    case "pix-estornado": return saldo + e.centavos;
+  }
+}
+
+const eventos: EventoConta[] = [];
+const reais = (centavos: number) => (centavos / 100).toFixed(2);
+
+function carregar(conta: string, ate = "9999-12-31") {
+  return eventos
+    .filter((e) => e.conta === conta && e.data <= ate)
+    .reduce(aplicar, 0);
+}
+
+function enviarPix(conta: string, data: string,
+    centavos: number) {
+  const saldo = carregar(conta);
+  if (saldo < centavos) {
+    console.log(`recusado: Pix de ${reais(centavos)}`
+      + ` com saldo ${reais(saldo)}`);
+    return;
+  }
+  eventos.push(
+    { tipo: "pix-enviado", conta, data, centavos });
+}
+
+const conta = "c-77";
+eventos.push(
+  { tipo: "aberta", conta, data: "2026-10-01" },
+  { tipo: "deposito", conta, data: "2026-10-01",
+    centavos: 50_000 });
+enviarPix(conta, "2026-10-03", 12_000);
+enviarPix(conta, "2026-10-05", 90_000);
+eventos.push({ tipo: "pix-estornado", conta,
+  data: "2026-10-06", centavos: 12_000 });
+console.log(`saldo atual: ${reais(carregar(conta))}`);
+const dia4 = "2026-10-04";
+console.log(`em ${dia4}: `
+  + reais(carregar(conta, dia4)));
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+22 = "Isto é o fold: estado = eventos aplicados em ordem."
+28 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
+33 = "Só acrescenta. Nada se edita nem se apaga."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -965,6 +1560,71 @@ formas: 8
 13 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
+
+```go name=formas_da_saga.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func porcento(p float64) string {
+	return fmt.Sprint(math.Round(p*10000)/100, "%")
+}
+
+func main() {
+	noAr := 0.999 // cada serviço
+	passos := 4.0
+
+	// síncrono: todos respondem na mesma chamada
+	fmt.Println("cadeia síncrona:   ", porcento(math.Pow(noAr, passos)))
+
+	// assíncrono: só a entrada e a fila
+	fmt.Println("entrada assíncrona:", porcento(noAr*0.9999))
+
+	// três escolhas de dois lados
+	fmt.Println("formas:", 2*2*2)
+}
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formas: 8
+```
+
+```notes
+13 = "O mesmo 99,9% para cada serviço: o que importa é como eles se somam."
+20 = "A fila é mais uma peça que precisa estar no ar."
+```
+
+```typescript name=formas-da-saga.ts
+const noAr = 0.999; // cada serviço
+const passos = 4;
+const porcento = (p: number) => `${Math.round(p * 10000) / 100}%`;
+
+// síncrono: todos respondem na mesma chamada
+console.log(`cadeia síncrona:    ${porcento(noAr ** passos)}`);
+
+// assíncrono: só a entrada e a fila
+console.log(`entrada assíncrona: ${porcento(noAr * 0.9999)}`);
+
+// três escolhas de sim ou não
+const escolhas = ["conversa", "consistencia", "condutor"];
+console.log(`formatos: ${2 ** escolhas.length}`);
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formatos: 8
+```
+
+```notes
+1 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+9 = "A fila é mais uma peça que precisa estar de pé."
+```
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1108,6 +1768,131 @@ print("2º Pix de 400: " + pix("c-77", v, s, 400))
 
 ```notes
 21 = "Mesma ideia do `version_id_col` do SQLAlchemy: a gravação só passa se a versão não mudou."
+```
+
+```go name=append_otimista.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type evento struct {
+	tipo  string
+	valor int
+}
+
+var errConflitoDeVersao = errors.New("conflito de versao")
+
+var store = map[string][]evento{}
+
+func gravarEm(stream string, esperada int, ev evento) error {
+	if len(store[stream]) != esperada {
+		return errConflitoDeVersao
+	}
+	store[stream] = append(store[stream], ev)
+	return nil
+}
+
+func saldo(evs []evento) (total int) {
+	for _, e := range evs {
+		total += e.valor
+	}
+	return total
+}
+
+// o comando lembra a versão que leu
+func pix(id string, versao, sal, valor int) string {
+	if sal < valor {
+		return fmt.Sprint("recusado, saldo ", sal)
+	}
+	err := gravarEm(id, versao, evento{"PixEnviado", -valor})
+	if errors.Is(err, errConflitoDeVersao) {
+		evs := store[id] // recarrega
+		fmt.Printf("  conflito: o stream já está na v%d\n",
+			len(evs))
+		return pix(id, len(evs), saldo(evs), valor)
+	}
+	return fmt.Sprintf("gravou a v%d", versao+1)
+}
+
+func main() {
+	gravarEm("c-77", 0, evento{"Aberta", 0})
+	gravarEm("c-77", 1, evento{"Deposito", 500})
+	// os dois comandos leram v2, saldo 500
+	v, s := len(store["c-77"]), saldo(store["c-77"])
+	fmt.Println("1º Pix de 400:", pix("c-77", v, s, 400))
+	fmt.Println("2º Pix de 400:", pix("c-77", v, s, 400))
+}
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+18 = "A versão esperada é a guarda: o evento só entra se o stream não andou."
+```
+
+```typescript name=append-otimista.ts
+type EventoSalvo = { tipo: string; valor: number };
+class ConflitoDeVersao extends Error {}
+
+const loja = new Map<string, EventoSalvo[]>();
+
+function anexar(fluxo: string, versaoEsperada: number,
+    evento: EventoSalvo) {
+  const eventos = loja.get(fluxo) ?? [];
+  if (eventos.length !== versaoEsperada)
+    throw new ConflitoDeVersao();
+  loja.set(fluxo, [...eventos, evento]);
+}
+
+const saldoDe = (eventos: EventoSalvo[]) =>
+  eventos.reduce((total, e) => total + e.valor, 0);
+
+// o comando lembra a versão que leu
+function pix(id: string, versao: number,
+    saldo: number, valor: number): string {
+  if (saldo < valor)
+    return `recusado, saldo ${saldo}`;
+  try {
+    anexar(id, versao,
+      { tipo: "PixEnviado", valor: -valor });
+    return `gravou a v${versao + 1}`;
+  } catch (erro) {
+    if (!(erro instanceof ConflitoDeVersao)) throw erro;
+    const eventos = loja.get(id)!; // recarrega
+    console.log("  conflito: o stream já está na "
+      + `v${eventos.length}`);
+    return pix(id, eventos.length, saldoDe(eventos),
+      valor);
+  }
+}
+
+anexar("c-77", 0, { tipo: "Aberta", valor: 0 });
+anexar("c-77", 1, { tipo: "Deposito", valor: 500 });
+// os dois comandos leem v2, saldo 500
+const eventos = loja.get("c-77")!;
+const versao = eventos.length;
+const saldo = saldoDe(eventos);
+console.log("1º Pix de 400: "
+  + pix("c-77", versao, saldo, 400));
+console.log("2º Pix de 400: "
+  + pix("c-77", versao, saldo, 400));
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+9 = "Mesma ideia de uma coluna de versão no SQL: só grava se ninguém mexeu."
 ```
 
 ```panel
