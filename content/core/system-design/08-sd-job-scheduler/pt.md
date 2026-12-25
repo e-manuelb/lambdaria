@@ -43,6 +43,21 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
 ```
 
+```go name=ideia.md
+# Agendador: o pico manda, não a média
+- Perto da hora, segundos de atraso sim, minutos não. Nenhum job perdido. Cobrar uma vez.
+- 100 milhões de execuções por dia dão 1,16 mil/s. Mas 5 milhões de renovações às 00:00, cobradas em 10 min, pedem 8,3 mil/s: fator 7,2.
+- O pico bate no banco, nos workers e no **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento). Desfaça-o: espalhe o `run_at` com um deslocamento aleatório.
+- A tabela é cadastro e fila. O despachante lê o índice parcial `(run_at) where status = 'SCHEDULED'`.
+- Vários despachantes pegam lotes com `FOR UPDATE SKIP LOCKED`. Um job por consulta trava em ~200/s; lote de 500 dá ~5 mil/s.
+```
+
+```notes
+3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
+5 = "Tabela e despachante se pagam com milhões de jobs de hora própria. Para poucos, um cron como o robfig/cron roda em cada pod: um lock escolhe um."
+6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
+```
+
 ```panel
 kind = "bars"
 title = "Execuções por segundo"
@@ -74,6 +89,19 @@ items = [
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
 - Durante a execução, um **heartbeat** renova o lease. No `scheduleAtFixedRate` do Java, uma exceção não tratada suprime em silêncio as execuções seguintes: use try/catch.
+```
+
+```notes
+3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
+```
+
+```go name=ideia.md
+# O prazo nasce no claim
+- Ciclo: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. Se falha, volta com novo `run_at` (backoff). Sem tentativas, vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas).
+- `QUEUED` não tem lease: no pico, o job espera minutos na fila.
+- O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
+- A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
+- Durante a execução, um **heartbeat** renova o lease. Em Go, um `panic` que nenhuma goroutine recupera derruba o processo inteiro, e a goroutine do heartbeat não é exceção.
 ```
 
 ```notes
@@ -132,6 +160,52 @@ lease no claim: 0 vencem
 ```notes
 5 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
 20 = "O lease mede 200 ms de execução, não minutos de fila."
+```
+
+```go name=lease_na_fila.go
+package main
+
+import "fmt"
+
+func main() {
+	jobs := 5_000_000 // vencem 00:00
+	janela := 600     // aceito: 10 min
+	media := 100_000_000 / 86_400
+	precisa := (jobs + janela - 1) / janela
+	fmt.Printf("media: %d/s, drena em %d min\n",
+		media, jobs/media/60)
+	fmt.Printf("para 10 min: %d/s\n", precisa)
+
+	// lease de 5 min desde o enfileiramento
+	lease := 300
+	for _, taxa := range []int{media, precisa} {
+		aTempo := min(jobs, taxa*lease)
+		fmt.Printf("a %d/s, vencem na fila: %d\n",
+			taxa, jobs-aTempo)
+	}
+
+	// lease no claim: mede só a execução
+	execMs, leaseMs := 200, 60_000
+	vencidos := 0
+	if execMs > leaseMs {
+		vencidos = jobs
+	}
+	fmt.Printf("lease no claim: %d vencem\n",
+		vencidos)
+}
+```
+
+```output
+media: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
+```
+
+```notes
+9 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
+25 = "O lease mede 200 ms de execução, não minutos de fila."
 ```
 
 ## incidente-meia-noite.log
@@ -241,6 +315,98 @@ cobrancas: [R$ 39,90 de 4521]
 48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
 ```
 
+```go name=fencing_token.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// lock com lease: token crescente por concessão
+type trava struct {
+	dono                   string
+	venceEm, ultimo, maior int
+	escritas               []string
+}
+
+func (t *trava) adquirir(quem string, agora int) (int, bool) {
+	if t.dono != "" && agora < t.venceEm {
+		return 0, false
+	}
+	t.dono = quem
+	t.venceEm = agora + 10_000
+	t.ultimo++
+	return t.ultimo, true
+}
+
+func (t *trava) escrever(token int, v string, fencing bool) bool {
+	if fencing && token < t.maior {
+		return false
+	}
+	t.maior = max(t.maior, token)
+	t.escritas = append(t.escritas,
+		fmt.Sprintf("%s (token %d)", v, token))
+	return true
+}
+
+func lista(s []string) string {
+	return "[" + strings.Join(s, ", ") + "]"
+}
+
+func pausa(fencing bool) {
+	t := &trava{ultimo: 32}
+	a, _ := t.adquirir("A", 0)
+	// t=1s: A fica congelado por 15 s
+	b, _ := t.adquirir("B", 11_000)
+	t.escrever(b, "fatura por B", fencing)
+	// t=16s: A acorda achando que ainda tem o lock
+	ok := t.escrever(a, "fatura por A", fencing)
+	modo, resposta := "desligado", "RECUSADA"
+	if fencing {
+		modo = "ligado"
+	}
+	if ok {
+		resposta = "aceita"
+	}
+	fmt.Printf("fencing %s: A %s\n", modo, resposta)
+	fmt.Println(lista(t.escritas))
+}
+
+func main() {
+	pausa(false)
+	pausa(true)
+	chavesNoPsp := map[string]bool{}
+	var cobrancas []string
+	chave := "9912001:2026-11-01T03:00:00Z"
+	for _, w := range []string{"worker-1", "worker-2"} {
+		resposta := "PSP devolve a original"
+		if !chavesNoPsp[chave] {
+			chavesNoPsp[chave] = true
+			cobrancas = append(cobrancas, "R$ 39,90 de 4521")
+			resposta = "cobranca nova"
+		}
+		fmt.Printf("%s: %s\n", w, resposta)
+	}
+	fmt.Println("cobrancas:", lista(cobrancas))
+}
+```
+
+```output
+fencing desligado: A aceita
+[fatura por B (token 34), fatura por A (token 33)]
+fencing ligado: A RECUSADA
+[fatura por B (token 34)]
+worker-1: cobranca nova
+worker-2: PSP devolve a original
+cobrancas: [R$ 39,90 de 4521]
+```
+
+```notes
+26 = "Quem recusa é quem guarda o dado, não o cliente."
+67 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -312,6 +478,34 @@ limpeza por DROP: +0
 7 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
 ```
 
+```go name=retencao.go
+package main
+
+import "fmt"
+
+func main() {
+	jobsPorDia := 100_000_000
+	// QUEUED, RUNNING, DONE e 1 heartbeat
+	mudancas := 4
+	mortas := jobsPorDia * mudancas
+	apagados := jobsPorDia // limpa os DONE
+	fmt.Println("versoes mortas por dia:", mortas)
+	fmt.Printf("limpeza por DELETE: +%d\n", apagados)
+	fmt.Println("limpeza por DROP: +0")
+}
+```
+
+```output
+versoes mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
+```
+
+```notes
+8 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
+10 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - O lag é o SLI (Service Level Indicator, Indicador de Nível de Serviço) e o SLO (Service Level Objective, Objetivo de Nível de Serviço) é p99 abaixo de 5 s. Ponto cego: se nada executa, não há amostra.
@@ -357,6 +551,46 @@ overlap 2a: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
 ```notes
 12 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o ZonedDateTime empurra para 2:30."
 15 = "No outono, 1:30 acontece duas vezes. Ele fica com o offset anterior; a segunda sai de withLaterOffsetAtOverlap."
+```
+
+```go name=horario_de_verao.go
+package main
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata" // fusos dentro do binário
+)
+
+func mostra(nome string, t time.Time) {
+	fmt.Printf("%s: %s = %s\n", nome,
+		t.Format("2006-01-02T15:04Z07:00"),
+		t.UTC().Format(time.RFC3339))
+}
+
+func main() {
+	lisboa, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		panic(err)
+	}
+	gap := time.Date(2026, 3, 29, 1, 30, 0, 0, lisboa)
+	mostra("gap", gap)
+	primeira := time.Date(2026, 10, 25, 0, 30, 0, 0,
+		time.UTC).In(lisboa)
+	mostra("overlap 1a", primeira)
+	mostra("overlap 2a", primeira.Add(time.Hour))
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1a: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2a: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
+```
+
+```notes
+20 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o `time.Date` não devolve erro e aqui dá 2:30. A documentação não garante qual lado."
+22 = "No outono 1:30 acontece duas vezes, com uma hora de diferença. Só pela hora local, o `time.Date` escolhe uma sem avisar, então parto do UTC."
 ```
 
 ## ideia.md

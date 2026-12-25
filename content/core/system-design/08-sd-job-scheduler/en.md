@@ -43,6 +43,21 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
 ```
 
+```go name=ideia.md
+# Scheduler: the peak rules, not the average
+- Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
+- 100 million executions a day give 1.16k/s. But 5 million renewals at 00:00, charged within 10 min, need 8.3k/s: a factor of 7.2.
+- The peak hits the database, the workers and the **PSP** (Payment Service Provider). Undo it: spread `run_at` with a random offset.
+- The table is registry and queue. The dispatcher reads the partial index `(run_at) where status = 'SCHEDULED'`.
+- Several dispatchers take batches with `FOR UPDATE SKIP LOCKED`. One job per query stalls at ~200/s; a batch of 500 gives ~5k/s.
+```
+
+```notes
+3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
+5 = "A table and dispatcher pay off with millions of jobs on their own time. For a few, a cron library like robfig/cron runs in every pod: a lock picks one."
+6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
+```
+
 ```panel
 kind = "bars"
 title = "Executions per second"
@@ -74,6 +89,19 @@ items = [
 - The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
 - The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
 - During execution, a **heartbeat** renews the lease. In Java's `scheduleAtFixedRate`, an unhandled exception silently suppresses the following runs: use try/catch.
+```
+
+```notes
+3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
+```
+
+```go name=ideia.md
+# The deadline starts at the claim
+- Cycle: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. On failure, it goes back with a new `run_at` (backoff). Out of attempts, it goes to the **DLQ** (Dead Letter Queue).
+- `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
+- The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
+- The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
+- During execution, a **heartbeat** renews the lease. In Go, a `panic` that no goroutine recovers takes down the whole process, and the heartbeat goroutine is no exception.
 ```
 
 ```notes
@@ -132,6 +160,52 @@ lease on the claim: 0 expire
 ```notes
 5 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
 20 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
+```go name=lease_in_queue.go
+package main
+
+import "fmt"
+
+func main() {
+	jobs := 5_000_000 // due 00:00
+	window := 600     // accepted: 10 min
+	average := 100_000_000 / 86_400
+	needed := (jobs + window - 1) / window
+	fmt.Printf("average: %d/s, drains in %d min\n",
+		average, jobs/average/60)
+	fmt.Printf("for 10 min: %d/s\n", needed)
+
+	// 5 min lease from enqueueing
+	lease := 300
+	for _, rate := range []int{average, needed} {
+		onTime := min(jobs, rate*lease)
+		fmt.Printf("at %d/s, expire in the queue: %d\n",
+			rate, jobs-onTime)
+	}
+
+	// lease on the claim: measures only the execution
+	execMs, leaseMs := 200, 60_000
+	expired := 0
+	if execMs > leaseMs {
+		expired = jobs
+	}
+	fmt.Printf("lease on the claim: %d expire\n",
+		expired)
+}
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+9 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+25 = "The lease measures 200 ms of execution, not minutes of queue."
 ```
 
 ## incidente-meia-noite.log
@@ -241,6 +315,98 @@ charges: [R$ 39.90 of 4521]
 48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
 ```
 
+```go name=fencing_token.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// lock with lease: increasing token per grant
+type lock struct {
+	owner                    string
+	expiresAt, last, highest int
+	writes                   []string
+}
+
+func (l *lock) acquire(who string, now int) (int, bool) {
+	if l.owner != "" && now < l.expiresAt {
+		return 0, false
+	}
+	l.owner = who
+	l.expiresAt = now + 10_000
+	l.last++
+	return l.last, true
+}
+
+func (l *lock) write(token int, v string, fencing bool) bool {
+	if fencing && token < l.highest {
+		return false
+	}
+	l.highest = max(l.highest, token)
+	l.writes = append(l.writes,
+		fmt.Sprintf("%s (token %d)", v, token))
+	return true
+}
+
+func list(s []string) string {
+	return "[" + strings.Join(s, ", ") + "]"
+}
+
+func pause(fencing bool) {
+	l := &lock{last: 32}
+	a, _ := l.acquire("A", 0)
+	// t=1s: A freezes for 15 s
+	b, _ := l.acquire("B", 11_000)
+	l.write(b, "invoice by B", fencing)
+	// t=16s: A wakes up thinking it still has the lock
+	ok := l.write(a, "invoice by A", fencing)
+	mode, answer := "off", "REFUSED"
+	if fencing {
+		mode = "on"
+	}
+	if ok {
+		answer = "accepted"
+	}
+	fmt.Printf("fencing %s: A %s\n", mode, answer)
+	fmt.Println(list(l.writes))
+}
+
+func main() {
+	pause(false)
+	pause(true)
+	pspKeys := map[string]bool{}
+	var charges []string
+	key := "9912001:2026-11-01T03:00:00Z"
+	for _, w := range []string{"worker-1", "worker-2"} {
+		answer := "PSP returns the original"
+		if !pspKeys[key] {
+			pspKeys[key] = true
+			charges = append(charges, "R$ 39.90 of 4521")
+			answer = "new charge"
+		}
+		fmt.Printf("%s: %s\n", w, answer)
+	}
+	fmt.Println("charges:", list(charges))
+}
+```
+
+```output
+fencing off: A accepted
+[invoice by B (token 34), invoice by A (token 33)]
+fencing on: A REFUSED
+[invoice by B (token 34)]
+worker-1: new charge
+worker-2: PSP returns the original
+charges: [R$ 39.90 of 4521]
+```
+
+```notes
+26 = "The one who refuses is the one who holds the data, not the client."
+67 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -312,6 +478,34 @@ cleanup by DROP: +0
 7 = "A mass DELETE still adds one more dead version per job. DROP generates none."
 ```
 
+```go name=retention.go
+package main
+
+import "fmt"
+
+func main() {
+	jobsPerDay := 100_000_000
+	// QUEUED, RUNNING, DONE and 1 heartbeat
+	changes := 4
+	dead := jobsPerDay * changes
+	deleted := jobsPerDay // cleans up the DONE
+	fmt.Println("dead versions per day:", dead)
+	fmt.Printf("cleanup by DELETE: +%d\n", deleted)
+	fmt.Println("cleanup by DROP: +0")
+}
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+8 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+10 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Lag is the SLI (Service Level Indicator) and the SLO (Service Level Objective) is p99 under 5 s. Blind spot: if nothing executes, there is no sample.
@@ -357,6 +551,46 @@ overlap 2nd: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
 ```notes
 12 = "At **DST** (Daylight Saving Time), in spring 1:30 doesn't exist: ZonedDateTime pushes it to 2:30."
 15 = "In autumn, 1:30 happens twice. It keeps the earlier offset; the second comes from withLaterOffsetAtOverlap."
+```
+
+```go name=daylight_saving.go
+package main
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata" // zones inside the binary
+)
+
+func show(name string, t time.Time) {
+	fmt.Printf("%s: %s = %s\n", name,
+		t.Format("2006-01-02T15:04Z07:00"),
+		t.UTC().Format(time.RFC3339))
+}
+
+func main() {
+	lisbon, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		panic(err)
+	}
+	gap := time.Date(2026, 3, 29, 1, 30, 0, 0, lisbon)
+	show("gap", gap)
+	first := time.Date(2026, 10, 25, 0, 30, 0, 0,
+		time.UTC).In(lisbon)
+	show("overlap 1st", first)
+	show("overlap 2nd", first.Add(time.Hour))
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1st: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2nd: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
+```
+
+```notes
+20 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: `time.Date` returns no error and here gives 2:30. Its docs don't guarantee which side."
+22 = "In autumn 1:30 happens twice, one hour apart. From local time alone, `time.Date` picks one without telling, so I start from UTC."
 ```
 
 ## ideia.md

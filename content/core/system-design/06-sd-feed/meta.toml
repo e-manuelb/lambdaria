@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java CustoDoFeed.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "custo_do_feed.go"
+command = "go run custo_do_feed.go"
+
 [[chapters]]
 index = 2
 
@@ -39,6 +44,11 @@ name = "FeedHibrido.java"
 role = "example"
 lang = "java"
 command = "java FeedHibrido.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "feed_hibrido.go"
+command = "go run feed_hibrido.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -59,6 +69,11 @@ name = "JuntarFeed.java"
 role = "example"
 lang = "java"
 command = "java JuntarFeed.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "juntar_feed.go"
+command = "go run juntar_feed.go"
 
 [[chapters.files]]
 name = "incidente-timeline.log"
@@ -85,6 +100,11 @@ name = "PaginaOffset.java"
 role = "example"
 lang = "java"
 command = "java PaginaOffset.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pagina_offset.go"
+command = "go run pagina_offset.go"
 
 [[chapters]]
 index = 5
