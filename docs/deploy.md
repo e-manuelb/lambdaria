@@ -94,7 +94,7 @@ their own computer:
    the held reports can never be read again, by anyone.
 3. Add it as the repository secret `STAGING_HOLD_KEYS` (Settings › Secrets
    and variables › Actions).
-4. Re-run the latest deploy-staging run, or wait for the next deploy.
+4. [Re-run the last green deploy](#re-running-a-deploy), or wait for the next one.
 
 **To change the key,** make a new one the same way, save it, and set the
 secret to `<new key>,<old key>`: the new one encrypts from then on and the
@@ -138,8 +138,15 @@ values are checked in the same step, before anything is sent to the VM
 
 If the client ID or the secret is missing, the server runs with login
 unavailable: `/me` reports `login_available:false` and guests still play.
-A changed secret takes effect on the next deploy: re-run the latest
-deploy-staging run (Actions › deploy-staging › Re-run all jobs).
+A changed secret takes effect on the next deploy, or when you
+[re-run the last green one](#re-running-a-deploy).
+
+#### Re-running a deploy
+
+Actions › deploy-staging › the last **green** run › Re-run all jobs. The newest
+run is often a `skipped` one, and re-running it does nothing (see
+[Which commit is published](#which-commit-is-published)). Afterwards, check that
+the three jobs ran.
 
 ### Creating `STAGING_SSH_KNOWN_HOSTS`
 
@@ -164,7 +171,7 @@ Paste the whole output line as the secret's value.
 
 ### Rotating the certificate (or changing the Caddyfile)
 
-Update the two secrets and re-run the latest deploy. Each deploy:
+Update the two secrets and [re-run the last green deploy](#re-running-a-deploy). Each deploy:
 
 1. uploads the certificate, the key, `compose.yml`, the `Caddyfile`,
    `backup.sh`, `server.env` and `backup.env` to `/opt/lambdaria/.incoming/`
@@ -449,8 +456,7 @@ checks run against public `main`.
 
 A commit to `lambdaria-quiz` triggers nothing here. It goes live with the
 **next staging deploy** (the next merge to `main` of this repository, or a
-re-run of the latest deploy run: Actions › deploy-staging › the latest run ›
-Re-run all jobs), which fetches the quiz and imports it (M3 plan, open
+[re-run of the last green deploy](#re-running-a-deploy)), which fetches the quiz and imports it (M3 plan, open
 question 4). A re-run picks up the newest quiz only while its commit is the
 head of `main` (see "Which commit is published").
 

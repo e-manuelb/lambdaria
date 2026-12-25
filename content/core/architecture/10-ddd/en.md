@@ -87,6 +87,15 @@ rows = [
 - `cpf: str` in 40 methods: validated here, forgotten there. The **CPF** becomes `class Cpf`, and mypy refuses a **ZIP code** in its place.
 ```
 
+```go name=ideia.md
+# Value without identity
+- An **entity** has an identity: order 4512 is still itself when it changes address.
+- A **value object** is just its values: `Money`, `Email`. Immutable; two equal ones are interchangeable.
+- A R$ 20 bill is worth any other. Your cart is yours, even if you swap half the purchases.
+- In Go: a **struct** with unexported fields and a `New...` function that validates. `==` compares field by field. The zero value still exists.
+- `cpf string` in 40 functions: validated here, forgotten there. The **CPF** becomes a `Cpf` type, and the compiler refuses a **ZIP code** in its place.
+```
+
 ```panel
 kind = "table"
 title = "The two blocks"
@@ -257,6 +266,160 @@ rejected: invalid email: bia@shop
 ```
 
 
+```go name=values.go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var emailShape = regexp.MustCompile(`^[^@]+@[^@]+\..+$`)
+
+type Email struct{ value string }
+
+func NewEmail(v string) (Email, error) {
+	if !emailShape.MatchString(v) {
+		return Email{}, errors.New("invalid email: " + v)
+	}
+	return Email{strings.ToLower(v)}, nil
+}
+
+type Money struct{ cents int64 }
+
+// "19.9" and "19.90" become the same 1990
+func BRL(v string) (Money, error) {
+	units, frac, _ := strings.Cut(v, ".")
+	n, err := strconv.ParseInt(units+(frac + "00")[:2], 10, 64)
+	if err != nil || n < 0 || len(frac) > 2 {
+		return Money{}, errors.New("invalid value: " + v)
+	}
+	return Money{n}, nil
+}
+
+func (m Money) String() string {
+	return fmt.Sprintf("Money{%d.%02d}", m.cents/100, m.cents%100)
+}
+
+type Cpf struct{ value string }
+
+func NewCpf(v string) (Cpf, error) {
+	d := regexp.MustCompile(`\D`).ReplaceAllString(v, "")
+	if len(d) != 11 {
+		return Cpf{}, errors.New("invalid CPF: " + v)
+	}
+	return Cpf{d}, nil
+}
+
+func (c Cpf) String() string { return "Cpf{" + c.value + "}" }
+
+type ZipCode struct{ value string }
+
+func register(cpf Cpf, zip ZipCode) {}
+
+// register(zip, cpf) -> does not compile
+
+func main() {
+	a, _ := NewEmail("Ana@Shop.com")
+	b, _ := NewEmail("ana@shop.com")
+	fmt.Println(a == b)
+	x, _ := BRL("19.9")
+	y, _ := BRL("19.90")
+	fmt.Println(x == y)
+	fmt.Println(x)
+	c, _ := NewCpf("123.456.789-09")
+	fmt.Println(c)
+	if _, err := NewEmail("bia@shop"); err != nil {
+		fmt.Println("rejected:", err)
+	}
+}
+```
+
+```output
+true
+true
+Money{19.90}
+Cpf{12345678909}
+rejected: invalid email: bia@shop
+```
+
+```notes
+15 = "Other packages cannot set the unexported field, so they build a valid value through this function. The zero value `Email{}` still exists."
+27 = "Cents in an `int64`: `19.9` and `19.90` become the same number."
+52 = "With `string, string`, the swap would compile and the bug would go to production."
+```
+
+```typescript name=values.ts
+class Email {
+  readonly value: string;
+  constructor(value: string) {
+    if (!/^[^@]+@[^@]+\..+$/.test(value))
+      throw new RangeError(`invalid email: ${value}`);
+    this.value = value.toLowerCase();
+  }
+  equals(other: Email) { return this.value === other.value; }
+}
+
+class Money {
+  readonly cents: number;
+  private constructor(cents: number) { this.cents = cents; }
+  static brl(text: string): Money {
+    if (!/^\d+(\.\d{1,2})?$/.test(text))
+      throw new RangeError(`invalid value: ${text}`);
+    return new Money(Math.round(Number(text) * 100));
+  }
+  equals(other: Money) { return this.cents === other.cents; }
+  toString() { return `R$ ${(this.cents / 100).toFixed(2)}`; }
+}
+
+class Cpf {
+  readonly #digits: string;
+  constructor(text: string) {
+    this.#digits = text.replace(/\D/g, "");
+    if (this.#digits.length !== 11)
+      throw new RangeError(`invalid CPF: ${text}`);
+  }
+  toString() { return this.#digits; }
+}
+
+class ZipCode {
+  readonly #text: string;
+  constructor(text: string) { this.#text = text; }
+  toString() { return this.#text; }
+}
+
+function register(cpf: Cpf, zip: ZipCode) {}
+// register(zip, cpf); -> does not compile
+
+console.log(new Email("Ana@Shop.com")
+  .equals(new Email("ana@shop.com")));
+console.log(Money.brl("19.9").equals(Money.brl("19.90")));
+console.log(String(Money.brl("19.9")));
+console.log(String(new Cpf("123.456.789-09")));
+try {
+  new Email("bia@shop");
+} catch (error) {
+  console.log(`rejected: ${(error as Error).message}`);
+}
+```
+
+```output
+true
+true
+R$ 19.90
+12345678909
+rejected: invalid email: bia@shop
+```
+
+```notes
+3 = "The constructor runs at birth: it validates and normalizes before anyone holds the object."
+17 = "Integer cents: \"19.9\" and \"19.90\" both become 1990, so they are equal."
+40 = "With two plain strings, the swap would compile and the bug would go to production."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -286,6 +449,15 @@ rejected: invalid email: bia@shop
 - The **root** is the only door. Nobody outside holds a subscription's user or saves it directly.
 - **One repository per root**, not per table: it loads and saves the whole aggregate.
 - An aggregate is not an **ORM** (Object-Relational Mapping) class. SQLAlchemy lets you navigate and save anything; DDD asks for limits.
+```
+
+```go name=ideia.md
+# The aggregate guards the rule
+- **Aggregate**: the group that changes together to protect an **invariant**. The subscription and its users: at most N.
+- At the express checkout, "up to 10 items" is checked by looking at the whole cart, not each product.
+- The **root** is the only door. Nobody outside holds a subscription's user or saves it directly.
+- **One repository per root**, not per table: it loads and saves the whole aggregate.
+- An aggregate is not a struct that mirrors a table row. A generic repository lets you save any table; DDD asks for limits.
 ```
 
 ```panel
@@ -517,6 +689,180 @@ req2 reloads (version 2) → limit of 4 users reached
 49 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
 ```
 
+```go name=subscription_aggregate.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type User struct{ email, name string } // entity
+
+type Subscription struct { // the root
+	id      string
+	limit   int
+	users   []User
+	version int // the repository controls it
+}
+
+func (s *Subscription) AddUser(email, name string) error {
+	if len(s.users) >= s.limit {
+		return fmt.Errorf("limit of %d users reached", s.limit)
+	}
+	s.users = append(s.users, User{email, name})
+	return nil
+}
+
+func (s Subscription) copy() *Subscription { // "read from the database"
+	s.users = slices.Clone(s.users)
+	return &s
+}
+
+type Repository map[string]Subscription
+
+func (r Repository) Find(id string) *Subscription {
+	return r[id].copy()
+}
+
+func (r Repository) Save(s *Subscription) error {
+	current, found := r[s.id]
+	if found && current.version != s.version {
+		return fmt.Errorf("conflict: read at version %d,"+
+			" database is at %d", s.version, current.version)
+	}
+	s.version++
+	r[s.id] = *s.copy()
+	return nil
+}
+
+func email(n string) string { return n + "@shop.com" }
+
+func main() {
+	repo := Repository{}
+	fresh := &Subscription{id: "sub-1", limit: 4}
+	for _, n := range []string{"ana", "bia", "caio"} {
+		fresh.AddUser(email(n), n)
+	}
+	repo.Save(fresh)
+	fmt.Println("3 users, version", fresh.version)
+
+	req1 := repo.Find("sub-1")
+	req2 := repo.Find("sub-1")
+	req1.AddUser(email("davi"), "Davi")
+	req2.AddUser(email("eva"), "Eva")
+	repo.Save(req1)
+	fmt.Println("req1 saved → version", req1.version)
+	if err := repo.Save(req2); err != nil {
+		fmt.Println("req2 rejected →", err)
+	}
+	retry := repo.Find("sub-1")
+	if err := retry.AddUser(email("eva"), "Eva"); err != nil {
+		fmt.Printf("req2 reloads (version %d) → %v\n",
+			retry.version, err)
+	}
+}
+```
+
+```output
+3 users, version 1
+req1 saved → version 2
+req2 rejected → conflict: read at version 1, database is at 2
+req2 reloads (version 2) → limit of 4 users reached
+```
+
+```notes
+18 = "The rule lives here: the root sees all the users."
+38 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+```
+
+```typescript name=subscription-aggregate.ts
+type User = { email: string; name: string }; // entity
+
+class Subscription { // the root
+  readonly id: string;
+  readonly limit: number;
+  #users: User[] = [];
+  version = 0; // the repository controls it
+
+  constructor(id: string, limit: number) {
+    this.id = id;
+    this.limit = limit;
+  }
+
+  addUser(email: string, name: string) {
+    if (this.#users.length >= this.limit)
+      throw new Error(`limit of ${this.limit} users reached`);
+    this.#users.push({ email, name });
+  }
+
+  copy(): Subscription { // "read from the database"
+    const c = new Subscription(this.id, this.limit);
+    c.#users = [...this.#users];
+    c.version = this.version;
+    return c;
+  }
+}
+
+class Repository {
+  #database = new Map<string, Subscription>();
+
+  find(id: string): Subscription {
+    return this.#database.get(id)!.copy();
+  }
+
+  save(s: Subscription) {
+    const current = this.#database.get(s.id);
+    if (current && current.version !== s.version)
+      throw new Error(`conflict: read at version ${s.version}`
+        + `, database is at ${current.version}`);
+    s.version++;
+    this.#database.set(s.id, s.copy());
+  }
+}
+
+const email = (n: string) => `${n}@shop.com`;
+const why = (e: unknown) => (e as Error).message;
+
+const repo = new Repository();
+const fresh = new Subscription("sub-1", 4);
+for (const n of ["ana", "bia", "caio"])
+  fresh.addUser(email(n), n);
+repo.save(fresh);
+console.log(`3 users, version ${fresh.version}`);
+
+const req1 = repo.find("sub-1");
+const req2 = repo.find("sub-1");
+req1.addUser(email("davi"), "Davi");
+req2.addUser(email("eva"), "Eva");
+repo.save(req1);
+console.log(`req1 saved → version ${req1.version}`);
+try {
+  repo.save(req2);
+} catch (e) {
+  console.log(`req2 rejected → ${why(e)}`);
+}
+const retry = repo.find("sub-1");
+try {
+  retry.addUser(email("eva"), "Eva");
+} catch (e) {
+  console.log("req2 reloads "
+    + `(version ${retry.version}) → ${why(e)}`);
+}
+```
+
+```output
+3 users, version 1
+req1 saved → version 2
+req2 rejected → conflict: read at version 1, database is at 2
+req2 reloads (version 2) → limit of 4 users reached
+```
+
+```notes
+15 = "The rule can only live here: only the root sees all the users."
+37 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -577,6 +923,20 @@ items = [
 
 ```notes
 4 = "SQLAlchemy events are persistence hooks, not domain events. One option: the root keeps a list and the application service publishes after the commit."
+```
+
+```go name=ideia.md
+# Boundaries: id, event and translator
+- Another aggregate, **by id only**: `CustomerID int64`, not a `*Customer` field.
+- **One transaction changes one aggregate.** The rest changes later, each in its own.
+- What announces it is the **domain event**, in the past tense: `InvoiceClosed`.
+- The delay between the two is **eventual consistency**, agreed with the business.
+- **Conformist**: I adopt the outside model as it comes.
+- **Anti-corruption layer**: a translator at the boundary puts the outside model in my language, in one place.
+```
+
+```notes
+4 = "In Go no framework publishes it for you: the root collects its events in a slice, and the application service writes them to an outbox, in the same transaction."
 ```
 
 ```panel
@@ -747,6 +1107,151 @@ blocked: unknown status: chargeback_opened
 ```
 
 
+```go name=anti_corruption_layer.go
+package main
+
+import "fmt"
+
+// gateway model: we don't control it
+type gatewayCharge struct {
+	chargeID    string
+	amountCents int64
+	status      string
+	declineCode string
+}
+
+// our language, in the Payments context
+type Status string
+
+const (
+	Approved        Status = "APPROVED"
+	DeclinedNoFunds Status = "DECLINED_NO_FUNDS"
+	DeclinedOther   Status = "DECLINED_OTHER"
+)
+
+type Payment struct {
+	ExternalID string
+	Cents      int64
+	Status     Status
+}
+
+// the only place that knows the gateway
+func translate(c gatewayCharge) (Payment, error) {
+	var s Status
+	switch c.status {
+	case "succeeded", "captured":
+		s = Approved
+	case "declined":
+		s = DeclinedOther
+		if c.declineCode == "insufficient_funds" {
+			s = DeclinedNoFunds
+		}
+	default:
+		return Payment{}, fmt.Errorf("unknown status: %s", c.status)
+	}
+	return Payment{c.chargeID, c.amountCents, s}, nil
+}
+
+func main() {
+	responses := []gatewayCharge{
+		{"ch_1", 18000, "succeeded", ""},
+		{"ch_2", 18000, "captured", ""},
+		{"ch_3", 4990, "declined", "insufficient_funds"},
+		{"ch_4", 100, "chargeback_opened", ""},
+	}
+	for _, c := range responses {
+		p, err := translate(c)
+		if err != nil {
+			fmt.Println("blocked:", err)
+			continue
+		}
+		fmt.Printf("%s → %s R$ %d.%02d\n",
+			c.status, p.Status, p.Cents/100, p.Cents%100)
+	}
+}
+```
+
+```output
+succeeded → APPROVED R$ 180.00
+captured → APPROVED R$ 180.00
+declined → DECLINED_NO_FUNDS R$ 49.90
+blocked: unknown status: chargeback_opened
+```
+
+```notes
+32 = "Two versions of the gateway API, one concept of ours."
+40 = "Anything new from outside is stopped here, it does not leak into the domain."
+42 = "Cents stay in an `int64`, under our own name: `amountCents` does not cross the boundary."
+```
+
+```typescript name=anti-corruption-layer.ts
+// gateway model: we don't control it
+type GatewayCharge = { charge_id: string;
+  amount_cents: number; status: string;
+  decline_code?: string };
+
+// our language, in the Payments context
+type Status =
+  "APPROVED" | "DECLINED_NO_FUNDS" | "DECLINED_OTHER";
+type Payment =
+  { externalId: string; cents: number; status: Status };
+
+function statusOf(c: GatewayCharge): Status {
+  switch (c.status) {
+    case "succeeded":
+    case "captured":
+      return "APPROVED";
+    case "declined":
+      return c.decline_code === "insufficient_funds"
+        ? "DECLINED_NO_FUNDS"
+        : "DECLINED_OTHER";
+    default:
+      throw new Error(`unknown status: ${c.status}`);
+  }
+}
+
+// the only place that knows the gateway
+const translate = (c: GatewayCharge): Payment => ({
+  externalId: c.charge_id,
+  cents: c.amount_cents,
+  status: statusOf(c),
+});
+
+const responses: GatewayCharge[] = [
+  { charge_id: "ch_1", amount_cents: 18_000,
+    status: "succeeded" },
+  { charge_id: "ch_2", amount_cents: 18_000,
+    status: "captured" },
+  { charge_id: "ch_3", amount_cents: 4_990,
+    status: "declined", decline_code: "insufficient_funds" },
+  { charge_id: "ch_4", amount_cents: 100,
+    status: "chargeback_opened" },
+];
+
+for (const c of responses) {
+  try {
+    const p = translate(c);
+    console.log(`${c.status} → ${p.status}`
+      + ` R$ ${(p.cents / 100).toFixed(2)}`);
+  } catch (e) {
+    console.log(`blocked: ${(e as Error).message}`);
+  }
+}
+```
+
+```output
+succeeded → APPROVED R$ 180.00
+captured → APPROVED R$ 180.00
+declined → DECLINED_NO_FUNDS R$ 49.90
+blocked: unknown status: chargeback_opened
+```
+
+```notes
+15 = "Two versions of the gateway API, one concept of ours."
+22 = "Anything new from outside is stopped here, it does not leak into the domain."
+29 = "The gateway's name stops here: `amount_cents` does not cross the boundary."
+```
+
 # The rule that belongs to nobody: domain service
 
 - A domain service holds a business rule that needs several objects and fits in no single aggregate root; it has no state.
@@ -769,6 +1274,15 @@ The rule "who may transfer to whom" belongs to neither wallet, so a referee hold
 The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
 - **Domain service**: stateless, named in the business language (`TransferPolicy`).
 - **Application service**: `with session.begin():`, repositories, events. No business `if`.
+- Credit limit across accounts: the service receives the totals and **decides**; a `CreditLine` aggregate still guards simultaneous spends.
+- First try the root or a value object: a service for everything leaves entities empty.
+```
+
+```go name=ideia.md
+# A referee for two teams
+The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
+- **Domain service**: stateless, named in the business language (`TransferPolicy`).
+- **Application service**: `db.BeginTx`, repositories, events. No business `if`.
 - Credit limit across accounts: the service receives the totals and **decides**; a `CreditLine` aggregate still guards simultaneous spends.
 - First try the root or a value object: a service for everything leaves entities empty.
 ```
@@ -861,6 +1375,75 @@ not enough balance
 ```
 
 
+```go name=transfer_rule.go
+package main
+
+import "fmt"
+
+type Wallet struct {
+	owner   string
+	balance int
+}
+
+// domain service: a business rule, no state
+type TransferPolicy struct{}
+
+func (TransferPolicy) Check(from, to Wallet, cents int) string {
+	if from.owner == to.owner {
+		return "same owner"
+	}
+	if from.balance < cents {
+		return "not enough balance"
+	}
+	return "allowed"
+}
+
+func main() {
+	var policy TransferPolicy
+	ana := Wallet{"ana", 5000}
+	bia := Wallet{"bia", 100}
+	fmt.Println(policy.Check(ana, bia, 3000))
+	fmt.Println(policy.Check(bia, ana, 3000))
+}
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+11 = "No field: the same value can serve every request."
+```
+
+```typescript name=transfer-rule.ts
+type Wallet = { owner: string; balance: number };
+type Verdict =
+  "allowed" | "same owner" | "not enough balance";
+
+// domain service: a business rule, no state
+function transferPolicy(from: Wallet, to: Wallet,
+    cents: number): Verdict {
+  if (from.owner === to.owner) return "same owner";
+  if (from.balance < cents) return "not enough balance";
+  return "allowed";
+}
+
+const ana: Wallet = { owner: "ana", balance: 5000 };
+const bia: Wallet = { owner: "bia", balance: 100 };
+console.log(transferPolicy(ana, bia, 3000));
+console.log(transferPolicy(bia, ana, 3000));
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+6 = "No state: a plain function, the same one serves every request."
+```
+
 ## trap-service.java
 
 {{quiz:c5-trap-1}}
@@ -890,6 +1473,16 @@ The archive hands you the complete folder and takes it back complete.
 - Inside: `relationship(cascade="all, delete-orphan")`, so removing from the list deletes the row.
 - Across: never cascade to another root; deleting it would take someone else's data.
 - `DetachedInstanceError`: the session closed. Load it in the query with `selectinload` or `joinedload`.
+- Reports need no repository per table: query a read model.
+```
+
+```go name=ideia.md
+# The whole folder, not loose sheets
+The archive hands you the complete folder and takes it back complete.
+- `OrderRepository` yes; `OrderItemRepository` no: an item saved alone skips the root's rules.
+- Inside: `Save` writes the root and its children in one transaction, and deletes the rows of the children that left the slice.
+- Across: the repository of one root never deletes another root; that would take someone else's data.
+- Nothing loads lazily by itself: the root's repository fetches what it needs, with a `JOIN` or one more query.
 - Reports need no repository per table: query a read model.
 ```
 
@@ -998,6 +1591,94 @@ after save:  ['intro', 'outro']
 10 = "The repository takes and returns whole playlists, never single tracks."
 ```
 
+
+```go name=whole_aggregate.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Playlist struct {
+	id     string
+	tracks []string
+}
+
+// one repository for the root; none for tracks
+type Playlists map[string][]string
+
+func (r Playlists) Save(p Playlist) {
+	r[p.id] = slices.Clone(p.tracks)
+}
+
+func (r Playlists) ByID(id string) Playlist {
+	return Playlist{id, slices.Clone(r[id])}
+}
+
+func main() {
+	repo := Playlists{}
+	repo.Save(Playlist{"p1", []string{"intro", "solo", "outro"}})
+	loaded := repo.ByID("p1")
+	loaded.tracks = slices.DeleteFunc(loaded.tracks,
+		func(t string) bool { return t == "solo" })
+	fmt.Println("before save:", repo.ByID("p1").tracks)
+	repo.Save(loaded)
+	fmt.Println("after save: ", repo.ByID("p1").tracks)
+}
+```
+
+```output
+before save: [intro solo outro]
+after save:  [intro outro]
+```
+
+```notes
+14 = "The repository speaks in whole playlists, never in single tracks."
+```
+
+```typescript name=whole-aggregate.ts
+class Playlist {
+  readonly id: string;
+  readonly tracks: string[];
+
+  constructor(id: string, tracks: readonly string[]) {
+    this.id = id;
+    this.tracks = [...tracks];
+  }
+}
+
+// one repository for the root; none for tracks
+class Playlists {
+  #rows = new Map<string, readonly string[]>();
+
+  save(p: Playlist) {
+    this.#rows.set(p.id, [...p.tracks]);
+  }
+
+  byId(id: string): Playlist {
+    return new Playlist(id, this.#rows.get(id)!);
+  }
+}
+
+const repo = new Playlists();
+repo.save(new Playlist("p1", ["intro", "solo", "outro"]));
+const loaded = repo.byId("p1");
+loaded.tracks.splice(loaded.tracks.indexOf("solo"), 1);
+const list = () => `[${repo.byId("p1").tracks.join(", ")}]`;
+console.log(`before save: ${list()}`);
+repo.save(loaded);
+console.log(`after save:  ${list()}`);
+```
+
+```output
+before save: [intro, solo, outro]
+after save:  [intro, outro]
+```
+
+```notes
+15 = "The repository speaks in lists, never in single tracks."
+```
 
 ## incident-cascade.log
 
@@ -1143,6 +1824,102 @@ refused: at most 14 days
 ```
 
 
+```go name=birth_and_load.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Loan struct {
+	book   string
+	days   int
+	events []string
+}
+
+// creation: checks the rules of today
+func OpenLoan(book string, days int) (*Loan, error) {
+	if days > 14 {
+		return nil, errors.New("at most 14 days")
+	}
+	loan := &Loan{book: book, days: days}
+	loan.events = append(loan.events, "LoanOpened")
+	return loan, nil
+}
+
+// reconstitution: it already happened
+func RestoreLoan(book string, days int) *Loan {
+	return &Loan{book: book, days: days}
+}
+
+func main() {
+	fresh, _ := OpenLoan("Dune", 7)
+	fmt.Println("new:", fresh.events)
+	fmt.Println("loaded:", RestoreLoan("Dune", 30).events)
+	if _, err := OpenLoan("Dune", 30); err != nil {
+		fmt.Println("refused:", err)
+	}
+}
+```
+
+```output
+new: [LoanOpened]
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+15 = "The path for a new loan: it checks and records the event."
+26 = "No check, no event: the loan already exists."
+```
+
+```typescript name=birth-and-load.ts
+class Loan {
+  readonly book: string;
+  readonly days: number;
+  readonly events: string[] = [];
+
+  private constructor(book: string, days: number) {
+    this.book = book;
+    this.days = days;
+  }
+
+  // creation: checks the rules of today
+  static open(book: string, days: number): Loan {
+    if (days > 14) throw new RangeError("at most 14 days");
+    const loan = new Loan(book, days);
+    loan.events.push("LoanOpened");
+    return loan;
+  }
+
+  // reconstitution: it already happened
+  static restore(book: string, days: number): Loan {
+    return new Loan(book, days);
+  }
+}
+
+const list = (l: Loan) => `[${l.events.join(", ")}]`;
+console.log(`new: ${list(Loan.open("Dune", 7))}`);
+console.log(`loaded: ${list(Loan.restore("Dune", 30))}`);
+try {
+  Loan.open("Dune", 30);
+} catch (e) {
+  console.log(`refused: ${(e as Error).message}`);
+}
+```
+
+```output
+new: [LoanOpened]
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+12 = "The only way to make a new loan: it checks and records the event."
+20 = "No check, no event: the loan already exists."
+```
+
 ## trap-factory.java
 
 {{quiz:c7-trap-1}}
@@ -1267,6 +2044,89 @@ req B → already registered by req A
 ```
 
 
+```go name=email_reservation.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	email := "ana@shop.com"
+
+	// query first: table without UNIQUE
+	var users []string
+	freeA := !slices.Contains(users, email)
+	freeB := !slices.Contains(users, email)
+	if freeA {
+		users = append(users, email) // req A
+	}
+	if freeB {
+		users = append(users, email) // req B
+	}
+	fmt.Println("query first:", users)
+
+	// unique key: the email is the identity
+	reservations := map[string]string{}
+	for _, req := range []string{"req A", "req B"} {
+		if owner, taken := reservations[email]; taken {
+			fmt.Println(req, "→ already registered by", owner)
+			continue
+		}
+		reservations[email] = req
+		fmt.Println(req, "→ reserved")
+	}
+}
+```
+
+```output
+query first: [ana@shop.com ana@shop.com]
+req A → reserved
+req B → already registered by req A
+```
+
+```notes
+30 = "It plays the part of UNIQUE: the collision shows up on write. A Go map shared by goroutines also needs a `sync.Mutex` around check and write."
+```
+
+```typescript name=email-reservation.ts
+import { setImmediate as nextTurn } from "node:timers/promises";
+
+const email = "ana@shop.com";
+
+// query first: table without UNIQUE
+const users: string[] = [];
+async function register(address: string) {
+  const free = !users.includes(address);
+  await nextTurn(); // the other request runs here
+  if (free) users.push(address);
+}
+await Promise.all([register(email), register(email)]);
+console.log(`query first: [${users.join(", ")}]`);
+
+// unique key: the email is the identity
+const reservations = new Map<string, string>();
+function reserve(address: string, request: string) {
+  const owner = reservations.get(address);
+  if (owner) return `already registered by ${owner}`;
+  reservations.set(address, request);
+  return "reserved";
+}
+for (const request of ["req A", "req B"])
+  console.log(`${request} → ${reserve(email, request)}`);
+```
+
+```output
+query first: [ana@shop.com, ana@shop.com]
+req A → reserved
+req B → already registered by req A
+```
+
+```notes
+18 = "With no await between get and set, no other request slips in: it stands for UNIQUE, which rejects at write time."
+```
+
 ## evento-para-fora.md
 
 ```md
@@ -1281,6 +2141,14 @@ req B → already registered by req A
 # From the domain event to the other service
 - A **domain event** uses the internal model and changes with it. An **integration event** is a contract: schema, version, consumers I don't control.
 - Events the root collects in a list live in memory. Published before the commit, a rolled-back event can go out; after it, a crash loses the event.
+- Way out: an outbox in the same transaction. Details in Guaranteed delivery.
+- "Can we read your tables?" No: **an open service with a published language**, an API or events with a documented schema.
+```
+
+```go name=evento-para-fora.md
+# From the domain event to the other service
+- A **domain event** uses the internal model and changes with it. An **integration event** is a contract: schema, version, consumers I don't control.
+- A handler called in memory, in the same process: before the commit, a rolled-back event can go out; after it, a crash loses the event.
 - Way out: an outbox in the same transaction. Details in Guaranteed delivery.
 - "Can we read your tables?" No: **an open service with a published language**, an API or events with a documented schema.
 ```

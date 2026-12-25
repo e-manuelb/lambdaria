@@ -212,6 +212,76 @@ virada do minuto: fixa=20 balde=10 de 20
 27 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```go name=limitadores.go
+package main
+
+import "fmt"
+
+const limite = 10 // por minuto
+
+// janela fixa: o contador zera na virada
+var (
+	janela = -1
+	cont   int
+)
+
+func fixa(t int) bool {
+	if t/60_000 != janela {
+		janela, cont = t/60_000, 0
+	}
+	if cont >= limite {
+		return false
+	}
+	cont++
+	return true
+}
+
+// balde de 10 fichas, +1 ficha a cada 6 s
+var (
+	fichas = float64(limite)
+	ult    int
+)
+
+func balde(t int) bool {
+	fichas = min(limite,
+		fichas+float64(t-ult)/6_000)
+	ult = t
+	if fichas < 1 {
+		return false
+	}
+	fichas--
+	return true
+}
+
+func main() {
+	// 10 pedidos em t=59s e 10 em t=61s
+	f, b := 0, 0
+	for i := range 20 {
+		t := 61_000
+		if i < 10 {
+			t = 59_000
+		}
+		if fixa(t) {
+			f++
+		}
+		if balde(t) {
+			b++
+		}
+	}
+	fmt.Printf("virada do minuto: fixa=%d balde=%d de 20\n",
+		f, b)
+}
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+31 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+32 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 # Um placar para todas as instâncias
 
 - Com N pods contando em memória, a cota vira N × limite. Um limitador dentro do processo é por instância.
@@ -381,6 +451,70 @@ placar único: 100 aceitas
 22 = "Aqui o compartilhado é um objeto na mesma JVM (Java Virtual Machine, Máquina Virtual Java). Entre pods, esse papel é do Redis."
 ```
 
+```go name=pods_contando.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+// até 100 aceitas por minuto
+type limitador struct {
+	mu     sync.Mutex
+	inicio time.Time
+	usadas int
+}
+
+func (l *limitador) permitir(agora time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if agora.Sub(l.inicio) >= time.Minute {
+		l.inicio, l.usadas = agora, 0
+	}
+	if l.usadas >= 100 {
+		return false
+	}
+	l.usadas++
+	return true
+}
+
+func main() {
+	agora := time.Now()
+	// 12 pods, cada um com o seu limitador
+	var pods [12]limitador
+	porPod := 0
+	for i := range 1_500 {
+		pod := &pods[i%12] // rodízio
+		if pod.permitir(agora) {
+			porPod++
+		}
+	}
+	fmt.Println("um por pod:", porPod, "aceitas")
+
+	// um placar só, que toda chamada consulta
+	var unico limitador
+	placar := 0
+	for range 1_500 {
+		if unico.permitir(agora) {
+			placar++
+		}
+	}
+	fmt.Println("placar único:", placar, "aceitas")
+}
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+35 = "Cada pod só conhece as suas chamadas: 12 contadores independentes."
+43 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -421,6 +555,19 @@ O limite mora no gateway ou num middleware do serviço. No cliente não adianta:
 ```notes
 3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
 4 = "`--forwarded-allow-ips` do uvicorn lista os proxies confiáveis: lê o X-Forwarded-For da direita até o primeiro IP fora da lista. Com `*`, pega o primeiro, forjável."
+```
+
+```go name=ideia.md
+# A borda em Go
+O limite mora no gateway ou num middleware do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real.
+- O plano do cliente define C e r.
+```
+
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
+4 = "O r.RemoteAddr é quem abriu a conexão: atrás de um proxy, é o proxy. No X-Forwarded-For, leia da direita, pulando só os seus saltos; o resto o cliente forja."
 ```
 
 ```panel

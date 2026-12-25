@@ -1,0 +1,123 @@
+id = "ruby-enumerable"
+order = 3
+techniques = ["tally-and-group-by-over-manual-counters", "each-with-object-to-build-a-result", "include-enumerable-with-one-each"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#8c3b1b"
+shirt = "#2b5c8a"
+pants = "#2a2a2a"
+hat = "#5a8f4a"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-blocks-procs-and-lambdas"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transformando.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "tripulacoes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-envio.rb"
+role = "trap"
+lang = "ruby"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reduzindo.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "separando.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-vendas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "montando.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "janelas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-vistoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["ruby-modules-and-mixins"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "frota.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "postos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-tarefas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desvio.rb"
+role = "example"
+lang = "ruby"

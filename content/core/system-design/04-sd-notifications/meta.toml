@@ -36,6 +36,11 @@ track = "kotlin"
 name = "prioridade.kt"
 command = "kotlinc prioridade.kt -include-runtime -d prioridade.jar && java -jar prioridade.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "prioridade.go"
+command = "go run prioridade.go"
+
 [[chapters.files]]
 name = "incidente-preferencias.log"
 role = "incident"
@@ -72,6 +77,11 @@ track = "kotlin"
 name = "claim.kt"
 command = "kotlinc claim.kt -include-runtime -d claim.jar && java -jar claim.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "claim.go"
+command = "go run claim.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -96,6 +106,11 @@ command = "python3 retentativa.py"
 track = "kotlin"
 name = "retentativa.kt"
 command = "kotlinc retentativa.kt -include-runtime -d retentativa.jar && java -jar retentativa.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "retentativa.go"
+command = "go run retentativa.go"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -127,6 +142,11 @@ command = "python3 campanha.py"
 track = "kotlin"
 name = "campanha.kt"
 command = "kotlinc campanha.kt -include-runtime -d campanha.jar && java -jar campanha.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "campanha.go"
+command = "go run campanha.go"
 
 [[chapters.files]]
 name = "incidente-8h.log"
