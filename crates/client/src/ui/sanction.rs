@@ -109,6 +109,11 @@ fn title_text(lang: Lang, lifted: bool, in_force: &'static str) -> String {
     t(lang, if lifted { "sanction-lifted" } else { in_force })
 }
 
+/// The icon beside that title: a check once the sanction is lifted.
+fn title_icon(lifted: bool, in_force: Icon) -> Icon {
+    if lifted { Icon::Check } else { in_force }
+}
+
 /// The end of `sanction` in words, following the language.
 fn ends_in(lang: RwSignal<Lang>, ends_at: u64) -> Signal<String> {
     Signal::derive(move || end_text(lang.get(), ends_at, unix_now(), local_time))
@@ -287,7 +292,7 @@ pub fn BanScreen(
         };
         view! {
             <div class="ui-head">
-                <Glyph icon=Icon::Block />
+                <Glyph icon=Signal::derive(move || title_icon(lifted.get(), Icon::Block)) />
                 <h1 class="ui-title" id="ban-title" tabindex="-1" node_ref=title>
                     {move || title_text(lang.get(), lifted.get(), "sanction-ban-title")}
                 </h1>
@@ -465,6 +470,7 @@ pub fn MuteDialog(
     let writing = Memo::new(move |_| appeals.writing(id));
     let lifted = Memo::new(move |_| appeals.lifted(id));
     let title = Signal::derive(move || title_text(lang.get(), lifted.get(), "sanction-mute-title"));
+    let icon = Signal::derive(move || title_icon(lifted.get(), Icon::Mute));
     follow_form(writing, ".sanc");
     let inside = move || {
         if writing.get() {
@@ -481,7 +487,7 @@ pub fn MuteDialog(
         // Once it is over, its end and "Appeal" would not be true.
         let in_force = !over.get();
         view! {
-            <TitleBar title=title icon=Icon::Mute id="mute-title"
+            <TitleBar title=title icon=icon id="mute-title"
                 close_label=label("dialog-close") on_close=on_close />
             <div class="ui-scroll sanc-body">
                 {in_force.then(|| view! { <Facts lang=lang sanction=mute ends=ends lifted=lifted /> })}
@@ -606,5 +612,7 @@ mod tests {
         let title = |lifted| title_text(Lang::En, lifted, "sanction-ban-title");
         assert_eq!(title(false), "Your account is banned");
         assert_eq!(title(true), "Your sanction was lifted.");
+        assert_eq!(title_icon(false, Icon::Mute), Icon::Mute);
+        assert_eq!(title_icon(true, Icon::Mute), Icon::Check);
     }
 }

@@ -101,7 +101,7 @@ pub fn Sheet(children: Children) -> impl IntoView {
 #[component]
 pub fn TitleBar(
     #[prop(into)] title: Signal<String>,
-    #[prop(optional)] icon: Option<Icon>,
+    #[prop(optional, into)] icon: Option<Signal<Icon>>,
     #[prop(optional)] id: Option<&'static str>,
     #[prop(into)] close_label: Signal<String>,
     on_close: Callback<()>,
