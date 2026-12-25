@@ -613,7 +613,6 @@ dock-planned =
         [one] Mais 1 ilha em breve
        *[other] Mais { $count } ilhas em breve
     }
-dock-planned-sub = O currículo de uma trilha tem 8 ilhas.
 dock-dest = Destino
 dock-trip = Travessia de uns { $s } s
 dock-sail = Zarpar
@@ -628,6 +627,8 @@ dock-refused-no-map = Esta ilha ainda não está pronta para visitas.
 dock-refused-unknown = Essa ilha não existe.
 dock-refused-not-at-dock = Fique ao lado do barco para zarpar.
 dock-refused-slow-down = Calma! Espere um pouco e tente de novo.
+# No track is left to switch to.
+dock-no-other = Não há outras trilhas por enquanto.
 
 # M4 Task 11: the world map in the dock panel (same reference). The map's
 # outlines come from OpenStreetMap, so its credit shows wherever the map does.

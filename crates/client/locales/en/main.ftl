@@ -609,7 +609,6 @@ dock-planned =
         [one] 1 more island coming soon
        *[other] { $count } more islands coming soon
     }
-dock-planned-sub = A track curriculum has 8 islands.
 dock-dest = Destination
 dock-trip = About a { $s } s crossing
 dock-sail = Set sail
@@ -624,6 +623,8 @@ dock-refused-no-map = This island is not ready for visitors yet.
 dock-refused-unknown = There is no such island.
 dock-refused-not-at-dock = Stand by the boat to set sail.
 dock-refused-slow-down = Slow down. Wait a moment and try again.
+# No track is left to switch to.
+dock-no-other = There are no other tracks for now.
 
 # M4 Task 11: the world map in the dock panel (same reference). The map's
 # outlines come from OpenStreetMap, so its credit shows wherever the map does.

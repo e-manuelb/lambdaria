@@ -172,9 +172,9 @@ fn island_states_from_progress() {
     let mut progress = Progress::default();
     let mut visited = Visited::default();
     let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
-    // In order, numbered from 1, whatever the outline's order.
+    // In order, whatever the outline's order.
     assert_eq!(rows.len(), 2);
-    assert_eq!((rows[0].n, rows[0].island.clone()), (1, isl("java/jvm")));
+    assert_eq!(rows[0].island, isl("java/jvm"));
     assert_eq!(rows[0].state, IslandState::Open);
     assert_eq!(
         rows[1].state,
@@ -183,7 +183,7 @@ fn island_states_from_progress() {
         }
     );
     assert_eq!(rows[1].name, "Spring");
-    // Visited in this browser: "Quick return".
+    // Sailed to from this browser: "Visited".
     visited.add(isl("java/jvm"));
     let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
     assert_eq!(rows[0].state, IslandState::Visited);
@@ -360,32 +360,70 @@ fn the_island_you_are_on_cannot_be_picked() {
     assert!(matches!(locked[1].state, IslandState::Locked { .. }));
     // The row as drawn: disabled, "You are here" with no "Quick return",
     // and no handler to pick it.
-    let state = DockState {
-        outline: RwSignal::new_local(Load::Loading),
-        study: RwSignal::new(Study::default()),
-        visited: RwSignal::new(visited.clone()),
-        refusal: RwSignal::new(None),
-        waiting: RwSignal::new(false),
-    };
-    let actions = DockActions {
-        close: Callback::new(|_| ()),
-        sail: Callback::new(|_| ()),
-        sign_in: Callback::new(|_| ()),
-        retry: Callback::new(|_| ()),
-    };
-    let signals = (RwSignal::new(None), RwSignal::new(false));
+    let pick = RwSignal::new(None);
+    let on_pick = Callback::new(move |island| pick.set(Some(island)));
+    let sign_in = Callback::new(|()| ());
     for (lang, here, quick) in [
         (Lang::Pt, "Você está aqui", "Volta rápida"),
         (Lang::En, "You are here", "Quick return"),
     ] {
-        let html = island_row(lang, &rows[0], None, signals, state, actions).to_html();
+        let html = island_row(lang, &rows[0], pick.into(), on_pick, sign_in).to_html();
         assert!(html.contains(r#"aria-disabled="true""#), "{html}");
         assert!(html.contains("dk-isl here"), "{html}");
         assert!(html.contains(here), "{lang:?}: {html}");
         assert!(!html.contains(quick), "{lang:?}: {html}");
         assert!(!html.contains("aria-pressed"), "not a pick: {html}");
     }
-    assert_eq!(signals.0.get_untracked(), None);
+    assert_eq!(pick.get_untracked(), None);
+}
+
+#[test]
+fn a_row_says_its_state_in_words() {
+    // Never by the colour alone: the chosen island is `aria-pressed` and
+    // says how long the trip is, and a locked one says what opens it.
+    let outline = outline();
+    let java = track(&outline, Track::Java);
+    let progress = Progress::default();
+    let rows = island_rows(
+        &outline,
+        java,
+        &progress,
+        Visitor::Account,
+        &Visited::default(),
+    );
+    let on_pick = Callback::new(|_| ());
+    let sign_in = Callback::new(|()| ());
+    let html = |row: &IslandRow, pick: Option<IslandRef>| {
+        island_row(Lang::En, row, Signal::stored(pick), on_pick, sign_in).to_html()
+    };
+    let trip = "s crossing";
+    let chosen = html(&rows[0], Some(isl("java/jvm")));
+    assert!(chosen.contains(r#"aria-pressed="true""#), "{chosen}");
+    assert!(chosen.contains(trip), "{chosen}");
+    let open = html(&rows[0], None);
+    assert!(open.contains(r#"aria-pressed="false""#), "{open}");
+    assert!(open.contains("Open") && !open.contains(trip), "{open}");
+    let locked = html(&rows[1], None);
+    assert!(locked.contains(r#"aria-disabled="true""#), "{locked}");
+    assert!(locked.contains("Locked"), "{locked}");
+    assert!(locked.contains("Beat the boss of"), "{locked}");
+    assert!(!locked.contains("aria-pressed"), "not a pick: {locked}");
+}
+
+#[test]
+fn a_tab_is_named_after_its_track() {
+    let outline = outline();
+    let name = |tab: Tab, yours: bool, mine: Option<Track>| {
+        tab_name(Lang::En, &outline, &TabView { tab, yours }, mine)
+    };
+    // The account's own track is "Your track", as in the lesson catalog;
+    // another one with progress keeps its name, so two tabs never read
+    // the same.
+    let mine = Some(Track::Java);
+    assert_eq!(name(Tab::Track(Track::Java), true, mine), "Your track");
+    assert_eq!(name(Tab::Track(Track::Rust), true, mine), "Rust");
+    assert_eq!(name(Tab::Track(Track::Rust), false, None), "Rust");
+    assert_eq!(name(Tab::Other, false, mine), "Other tracks");
 }
 
 #[test]
@@ -409,8 +447,8 @@ fn osm_credit_visible_in_legend_and_panel() {
     use crate::i18n::Lang;
     use crate::render::worldmap::MapView;
     // The map is drawn from OpenStreetMap coastlines (ODbL): its credit is
-    // under the panel's map and at the end of the whole map's legend. Both
-    // views are rendered to HTML and must show it.
+    // under the panel's map and under the whole map. Both views are
+    // rendered to HTML and must show it.
     let outline = outline();
     for (lang, credit) in [
         (Lang::En, "© OpenStreetMap contributors"),
@@ -424,15 +462,17 @@ fn osm_credit_visible_in_legend_and_panel() {
         // server build.
         let pane = DockMap(DockMapProps {
             lang,
-            view: view.clone(),
+            view: Signal::stored(view.clone()),
             names: names.clone(),
+            theme: Signal::stored(Theme::Light),
             open_whole: Callback::new(|_| ()),
         })
         .to_html();
         let whole = WholeMap(WholeMapProps {
             lang,
-            view,
+            view: Signal::stored(view),
             names,
+            theme: Signal::stored(Theme::Light),
             close: Callback::new(|_| ()),
         })
         .to_html();
@@ -442,7 +482,7 @@ fn osm_credit_visible_in_legend_and_panel() {
         );
         assert!(
             whole.contains(credit),
-            "{lang:?}: no credit in the legend: {whole}"
+            "{lang:?}: no credit under the whole map: {whole}"
         );
     }
     // And every other key the map adds is in both languages.

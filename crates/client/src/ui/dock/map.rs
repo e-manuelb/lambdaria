@@ -2,7 +2,7 @@
 //! island list and the whole map ("See the whole map"), with its legend.
 //! The pixels and banners come from `render::worldmap`; this module turns
 //! the panel's state into a `MapView`, and paints it on a canvas once per
-//! language, zoom and progress.
+//! language, zoom, progress and theme.
 
 use std::cell::RefCell;
 
@@ -12,7 +12,10 @@ use lambdaria_shared::progress::Progress;
 use lambdaria_shared::world::Visitor;
 use leptos::html::Div;
 use leptos::prelude::*;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+use leptos::task::spawn_local;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, HtmlElement};
 
 use super::{IslandState, island_rows};
 use crate::i18n::{Lang, t};
@@ -20,22 +23,19 @@ use crate::render::cache::{Capped, context, offscreen};
 use crate::render::topdown::art::Pixels;
 use crate::render::topdown::cache::to_canvas;
 use crate::render::worldmap::{
-    Banner, Here, LegendItem, MAP_H, MAP_W, MapView, Names, Reach, banners, crop_for, island_index,
-    paint,
+    Banner, GOLD, Here, LabelColours, LegendItem, MAP_H, MAP_W, MapView, Names, Reach, SEA,
+    banners, crop_for, island_index, paint,
 };
-use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::theme::Theme;
+use crate::ui::focus::{hold_focus, wrap_focus};
+use crate::ui::icon::Icon;
+use crate::ui::parts::{Button, IconButton, Panel, TitleBar};
 use crate::visited::Visited;
 
 /// The OpenStreetMap credit (ODbL): the map is drawn from its coastlines,
-/// so the credit shows wherever the map does, under the dock's pane and at
-/// the end of the whole map's legend.
+/// so the credit shows wherever the map does. It stands under the map and
+/// not on it, where it could cover a track's name.
 pub const CREDIT_KEY: &str = "wm-osm-credit";
-
-/// The keys of the notes under the dock panel's map pane.
-pub const PANE_NOTES: &[&str] = &[CREDIT_KEY];
-
-/// The keys at the end of the whole map's legend, after its items.
-pub const LEGEND_NOTES: &[&str] = &[CREDIT_KEY];
 
 /// Every key the world map adds, for the test that each one is in both
 /// languages.
@@ -53,14 +53,6 @@ pub const NEW_KEYS: &[&str] = &[
     "wm-osm-credit",
     "dock-open-map",
 ];
-
-/// A folded map: "See the whole map" and the whole map's title.
-pub const MAP_ICON: &str = concat!(
-    r#"<path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20z"/>"#,
-    r#"<path d="M9 4v13.5M15 6.5V20"/>"#
-);
-const LEFT_ICON: &str = r#"<path d="M15 6l-6 6 6 6"/>"#;
-const RIGHT_ICON: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
 
 // --- From the game's state to the map ---
 
@@ -190,43 +182,75 @@ impl Frame {
     }
 }
 
-type Key = (MapView, Names, Frame);
+/// What a picture is made from. The last one says whether the page's font
+/// was there to write the names with.
+type Key = (MapView, Names, Frame, Theme, bool);
 
 thread_local! {
     // Book ch. 15 (`RefCell`): a cache the views share and fill as they
     // draw; `thread_local!` gives each thread (the browser has one) its
-    // own, so no lock is needed. A handful of pictures: a new language or
-    // progress makes a new one, and the cap forgets the old ones.
+    // own, so no lock is needed. A handful of pictures: a new language,
+    // theme or progress makes a new one, and the cap forgets the old ones.
     static PICTURES: RefCell<Capped<Key, HtmlCanvasElement>> = RefCell::new(Capped::new(8));
 }
 
-const FONT: &str = "px system-ui,-apple-system,sans-serif";
+/// The font of the names at `size` px: the interface's text font
+/// (`--font-text` in styles/tokens.css), in bold.
+fn label_font(size: f64) -> String {
+    format!("700 {size}px \"Space Grotesk\",system-ui,sans-serif")
+}
 
-/// The text width in `ctx`'s bold system font of `size` px.
+/// Whether the font of the names is loaded. A canvas does not wait for a
+/// font, nor draw again when it comes: it writes with the next one of the
+/// list, for good.
+fn label_font_ready() -> bool {
+    document().fonts().check(&label_font(13.0)).unwrap_or(true)
+}
+
+/// Asks the browser for the font of the names and waits for it.
+async fn load_label_font() {
+    // Book ch. 17 (async): a JavaScript `Promise` awaited as a future. If the
+    // font does not come, the names keep the system's.
+    let _ = JsFuture::from(document().fonts().load(&label_font(13.0))).await;
+}
+
+/// The width of `text` in `ctx`, in the font of the names at `size` px.
 fn text_width(ctx: &CanvasRenderingContext2d, text: &str, size: f64) -> f64 {
-    ctx.set_font(&format!("800 {size}{FONT}"));
+    ctx.set_font(&label_font(size));
     ctx.measure_text(text).map_or(0.0, |m| m.width())
 }
 
 /// One banner: its frame, plate and badge, then its words.
-fn draw_banner(ctx: &mut CanvasRenderingContext2d, b: &Banner, x: i32, y: i32) {
-    b.paint(ctx, x, y);
+fn draw_banner(
+    ctx: &mut CanvasRenderingContext2d,
+    b: &Banner,
+    colours: &LabelColours,
+    (x, y): (i32, i32),
+) {
+    b.paint(ctx, colours, x, y);
     ctx.set_text_baseline("middle");
     ctx.set_text_align("left");
     let mid = f64::from(y) + f64::from(b.h) / 2.0 + 1.0;
-    ctx.set_fill_style_str(b.text_colour().css_hex().as_str());
-    ctx.set_font(&format!("800 {}{FONT}", b.font));
+    ctx.set_fill_style_str(colours.text.css_hex().as_str());
+    ctx.set_font(&label_font(b.font));
     let _ = ctx.fill_text(&b.text, f64::from(x + 6), mid);
     if let Some(sub) = &b.sub {
-        ctx.set_fill_style_str("#1d1a24");
-        ctx.set_font(&format!("800 {}{FONT}", b.font - 2.5));
+        ctx.set_fill_style_str(colours.badge_text.css_hex().as_str());
+        ctx.set_font(&label_font(b.font - 2.5));
         let _ = ctx.fill_text(sub, f64::from(b.sub_x(x) + 3), mid);
     }
 }
 
 /// The map in `frame`, with its banners: drawn once and kept.
-fn picture(view: &MapView, names: &Names, frame: Frame) -> Option<HtmlCanvasElement> {
-    let key = (view.clone(), names.clone(), frame);
+fn picture(
+    view: &MapView,
+    names: &Names,
+    frame: Frame,
+    theme: Theme,
+    font: bool,
+) -> Option<HtmlCanvasElement> {
+    let key = (view.clone(), names.clone(), frame, theme, font);
+    let colours = LabelColours::of(theme);
     PICTURES.with(|cache| {
         cache
             .borrow_mut()
@@ -254,7 +278,7 @@ fn picture(view: &MapView, names: &Names, frame: Frame) -> Option<HtmlCanvasElem
                     if let Some((x, y)) =
                         b.in_view(frame.ox * frame.z, frame.oy * frame.z, frame.w, frame.h)
                     {
-                        draw_banner(&mut ctx, b, x, y);
+                        draw_banner(&mut ctx, b, &colours, (x, y));
                     }
                 }
                 Some(canvas)
@@ -272,27 +296,48 @@ fn show(canvas: &HtmlCanvasElement, picture: &HtmlCanvasElement) {
     }
 }
 
-/// A canvas showing `frame` of the map.
+/// A canvas showing `frame` of the map. It is drawn again when the view, the
+/// frame or the theme changes, and when the font of the names comes.
 #[component]
-fn MapCanvas(lang: Lang, view: MapView, names: Names, frame: Frame) -> impl IntoView {
+fn MapCanvas(
+    lang: Lang,
+    view: Signal<MapView>,
+    names: Names,
+    frame: Signal<Frame>,
+    theme: Signal<Theme>,
+) -> impl IntoView {
     let node = NodeRef::<leptos::html::Canvas>::new();
-    // Book ch. 13 (closures): the effect runs once the canvas is in the
-    // page; it moves its own copies of the view and the names.
+    let font = RwSignal::new(false);
     on_mount(move || {
-        if let Some(canvas) = node.get()
-            && let Some(pic) = picture(&view, &names, frame)
-        {
+        if label_font_ready() {
+            font.set(true);
+            return;
+        }
+        spawn_local(async move {
+            load_label_font().await;
+            // `try_`: the map may be closed by now, and its signal gone.
+            let _ = font.try_set(label_font_ready());
+        });
+    });
+    // Book ch. 13 (closures): the effect runs once the canvas is in the
+    // page; it moves its own copy of the names.
+    on_mount(move || {
+        let Some(canvas) = node.get() else { return };
+        let (frame, theme, font) = (frame.get(), theme.get(), font.get());
+        let pic = view.with(|view| picture(view, &names, frame, theme, font));
+        if let Some(pic) = pic {
             show(&canvas, &pic);
         }
     });
+    // Only the corner of a frame changes while it shows, never its size.
+    let Frame { w, h, .. } = frame.get_untracked();
     view! {
-        <canvas node_ref=node role="img" aria-label=t(lang, "wm-aria")
-            width=frame.w height=frame.h
-            style=format!("width:{}px;height:{}px", frame.w, frame.h)></canvas>
+        <canvas node_ref=node role="img" aria-label=t(lang, "wm-aria") width=w height=h></canvas>
     }
 }
 
-/// A small pixel picture at `scale`, for the legend.
+/// A small pixel picture at `scale`, for the legend. It stands on the map's
+/// sea, where its colours were chosen to be seen.
 #[component]
 fn PixelCanvas(px: Pixels, scale: i32) -> impl IntoView {
     let node = NodeRef::<leptos::html::Canvas>::new();
@@ -310,51 +355,79 @@ fn PixelCanvas(px: Pixels, scale: i32) -> impl IntoView {
             f64::from(h),
         );
     });
-    view! { <canvas node_ref=node aria-hidden="true" width=w height=h></canvas> }
+    let sea = SEA.css_hex();
+    view! {
+        <canvas node_ref=node aria-hidden="true" width=w height=h
+            style:background=sea.as_str().to_string()></canvas>
+    }
 }
 
 // --- The views ---
 
+/// What the pane of a phone's panel leaves beside the canvas: the window's
+/// margins, the panel's padding and the map's frame (styles/dock.css).
+const PANE_SIDES: i32 = 2 * (6 + 12 + 2);
+
 /// The dock panel's map pane: the whole map at 1× on a computer; on a
 /// phone, a 210 px high window on the chosen track.
 #[component]
-pub fn DockMap(lang: Lang, view: MapView, names: Names, open_whole: Callback<()>) -> impl IntoView {
-    let frame = if narrow() {
-        // The panel's padding and the map's frame on each side.
-        let w = (inner_width() - 28).clamp(200, MAP_W);
-        let h = 210;
-        let (ox, oy) = crop_for(view.selected, w, h);
-        Frame { z: 1, ox, oy, w, h }
-    } else {
-        Frame::whole(1)
-    };
-    let notes = PANE_NOTES
-        .iter()
-        .map(|key| view! { <p class="wm-osm">{t(lang, key)}</p> })
-        .collect_view();
+pub fn DockMap(
+    lang: Lang,
+    view: Signal<MapView>,
+    names: Names,
+    theme: Signal<Theme>,
+    open_whole: Callback<()>,
+) -> impl IntoView {
+    let phone = narrow().then(|| ((inner_width() - PANE_SIDES).clamp(200, MAP_W), 210));
+    let frame = Memo::new(move |_| match phone {
+        Some((w, h)) => {
+            let (ox, oy) = crop_for(view.with(|v| v.selected), w, h);
+            Frame { z: 1, ox, oy, w, h }
+        }
+        None => Frame::whole(1),
+    });
     view! {
         <div class="dk-map">
-            <MapCanvas lang=lang view=view names=names frame=frame />
-            {notes}
-            <button class="alink sm wmlink" type="button" on:click=move |_| open_whole.run(())>
-                <Icon paths=MAP_ICON />{t(lang, "dock-open-map")}
-            </button>
+            <div class="dk-frame">
+                <MapCanvas lang=lang view=view names=names frame=frame.into() theme=theme />
+            </div>
+            <p class="wm-osm">{t(lang, CREDIT_KEY)}</p>
+            <div class="dk-whole">
+                <Button label=t(lang, "dock-open-map") icon=Icon::Map on_press=open_whole />
+            </div>
         </div>
+    }
+}
+
+/// Puts the focus back on "See the whole map", when the whole map closes.
+pub fn focus_open_whole() {
+    let button = document().query_selector(".dk-whole button").ok().flatten();
+    // Book ch. 9 (`?` and `ok`): a failed cast becomes `None`, and with no
+    // button there is nothing to focus.
+    if let Some(button) = button.and_then(|b| b.dyn_into::<HtmlElement>().ok()) {
+        let _ = button.focus();
     }
 }
 
 /// The whole map over the panel ("See the whole map"): 2× on a computer;
 /// 1× on a phone, dragged sideways (or moved with the arrows), starting on
-/// the plaza.
+/// the plaza. Esc closes it and leaves the panel open.
 #[component]
-pub fn WholeMap(lang: Lang, view: MapView, names: Names, close: Callback<()>) -> impl IntoView {
+pub fn WholeMap(
+    lang: Lang,
+    view: Signal<MapView>,
+    names: Names,
+    theme: Signal<Theme>,
+    close: Callback<()>,
+) -> impl IntoView {
     let z = if narrow() { 1 } else { 2 };
-    let frame = Frame::whole(z);
+    let frame = Signal::stored(Frame::whole(z));
+    let window = NodeRef::<Div>::new();
     let scroller = NodeRef::<Div>::new();
     let can_left = RwSignal::new(false);
     let can_right = RwSignal::new(false);
     let update = move || {
-        if let Some(el) = scroller.get() {
+        if let Some(el) = scroller.get_untracked() {
             let more = el.scroll_width() - el.client_width();
             can_left.set(more > 2 && el.scroll_left() > 2);
             can_right.set(more > 2 && el.scroll_left() < more - 2);
@@ -368,10 +441,33 @@ pub fn WholeMap(lang: Lang, view: MapView, names: Names, close: Callback<()>) ->
             update();
         }
     });
+    on_mount(move || {
+        if let Some(window) = window.get() {
+            let _ = window.focus();
+        }
+    });
+    on_mount(move || hold_focus(window));
+    let on_key = move |e: leptos::ev::KeyboardEvent| {
+        // No key reaches the panel under the map, nor the game.
+        e.stop_propagation();
+        if e.key() == "Escape" {
+            close.run(());
+        } else if e.key() == "Tab"
+            && let Some(window) = window.get_untracked()
+            && wrap_focus(&window, e.shift_key())
+        {
+            e.prevent_default();
+        }
+    };
     let pan = move |dir: i32| {
-        if let Some(el) = scroller.get() {
+        if let Some(el) = scroller.get_untracked() {
             el.set_scroll_left(el.scroll_left() + dir * 120);
             update();
+            // At the end its button goes away, and the focus would go with it.
+            let more = if dir < 0 { can_left } else { can_right };
+            if !more.get_untracked() {
+                let _ = el.focus();
+            }
         }
     };
     let legend = LegendItem::ALL
@@ -379,40 +475,43 @@ pub fn WholeMap(lang: Lang, view: MapView, names: Names, close: Callback<()>) ->
         .map(|item| {
             let pic = match item.picture() {
                 Some(px) => view! { <PixelCanvas px=px scale=2 /> }.into_any(),
-                None => view! { <i class="wm-yours" aria-hidden="true"></i> }.into_any(),
+                None => {
+                    let (sea, gold) = (SEA.css_hex(), GOLD.css_hex());
+                    let style =
+                        format!("background:{};border-color:{}", sea.as_str(), gold.as_str());
+                    view! { <i class="wm-yours" aria-hidden="true" style=style></i> }.into_any()
+                }
             };
             view! { <span>{pic}{t(lang, item.key())}</span> }
         })
         .collect_view();
-    let notes = LEGEND_NOTES
-        .iter()
-        .map(|key| view! { <small class="wm-osm">{t(lang, key)}</small> })
-        .collect_view();
     view! {
-        <div class="scrim wm-scrim" on:click=move |_| close.run(())></div>
-        <div class="cat wm" role="dialog" aria-modal="true" aria-labelledby="wm-t">
-            <div class="cat-h">
-                <span class="bk"><Icon paths=MAP_ICON /></span>
-                <h2 id="wm-t">{t(lang, "wm-title")}</h2>
-                <button class="icon-btn" type="button" aria-label=t(lang, "dialog-close")
-                    on:click=move |_| close.run(())>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            <div class="wm-w">
-                <div class="wm-c" node_ref=scroller on:scroll=move |_| update()>
-                    <MapCanvas lang=lang view=view names=names frame=frame />
+        <div class="wm-veil" on:click=move |_| close.run(())></div>
+        <div class="wm" role="dialog" aria-modal="true" aria-labelledby="wm-t" tabindex="-1"
+            node_ref=window on:keydown=on_key>
+            <Panel>
+                <TitleBar title=t(lang, "wm-title") icon=Icon::Map id="wm-t"
+                    close_label=t(lang, "dialog-close") on_close=close />
+                <div class="wm-w">
+                    <div class="wm-c" node_ref=scroller tabindex="0" role="group"
+                        aria-label=t(lang, "wm-title") on:scroll=move |_| update()>
+                        <MapCanvas lang=lang view=view names=names frame=frame theme=theme />
+                    </div>
+                    <div class="wm-pan l" hidden=move || !can_left.get()>
+                        <IconButton icon=Icon::Left label=t(lang, "wm-pan-left")
+                            on_press=Callback::new(move |()| pan(-1)) />
+                    </div>
+                    <div class="wm-pan r" hidden=move || !can_right.get()>
+                        <IconButton icon=Icon::Right label=t(lang, "wm-pan-right")
+                            on_press=Callback::new(move |()| pan(1)) />
+                    </div>
                 </div>
-                <button class="wm-pan l" type="button" aria-label=t(lang, "wm-pan-left")
-                    hidden=move || !can_left.get() on:click=move |_| pan(-1)>
-                    <Icon paths=LEFT_ICON />
-                </button>
-                <button class="wm-pan r" type="button" aria-label=t(lang, "wm-pan-right")
-                    hidden=move || !can_right.get() on:click=move |_| pan(1)>
-                    <Icon paths=RIGHT_ICON />
-                </button>
-            </div>
-            <div class="wm-lg" role="group" aria-label=t(lang, "wm-legend")>{legend}{notes}</div>
+                <p class="wm-osm">{t(lang, CREDIT_KEY)}</p>
+                <div class="wm-lg" role="group" aria-labelledby="wm-lg-t">
+                    <h3 id="wm-lg-t">{t(lang, "wm-legend")}</h3>
+                    {legend}
+                </div>
+            </Panel>
         </div>
     }
 }
