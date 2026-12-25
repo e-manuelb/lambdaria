@@ -248,12 +248,25 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         run: tools/runtimes/check-sizes.sh crates/client/dist
 
+      # The built client of a pull request, so screens can be captured
+      # without compiling: `gh run download <run id>`. Only `dist/`; the
+      # artifact of a public repository is public too.
+      - name: Keep the client build
+        if: github.event_name == 'pull_request' && steps.scope.outputs.full == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-dist-${{ github.event.pull_request.head.sha }}
+          path: crates/client/dist/
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Report .wasm size
         if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         # Written to the job summary and to the log (`tee`), so the numbers
-        # can also be read from the API. The size ceiling (ADR 037) is not
-        # checked here, only reported.
+        # can also be read from the API. A file over its limit fails the job,
+        # after both sizes are written: ADR 037 for the game, and for the
+        # panel the 300 KiB it may grow to.
         run: |
           # nullglob: no match gives an empty list, not the literal pattern.
           shopt -s nullglob
@@ -269,15 +282,29 @@ jobs:
             echo "::error::expected exactly one .wasm in dist/moderation, found ${#panel[@]}"
             exit 1
           fi
+          game_size=$(gzip -9c "${game[0]}" | wc -c)
+          panel_size=$(gzip -9c "${panel[0]}" | wc -c)
+          game_limit=1048576
+          panel_limit=307200
           {
             echo "### Client .wasm sizes"
             echo '```'
-            for wasm in "${game[0]}" "${panel[0]}"; do
-              echo "${wasm#dist/}: $(stat -c %s "$wasm") bytes"
-              echo "gzip -9: $(gzip -9c "$wasm" | wc -c) bytes"
-            done
+            echo "${game[0]#dist/}: $(stat -c %s "${game[0]}") bytes"
+            echo "gzip -9: $game_size bytes (limit $game_limit)"
+            echo "${panel[0]#dist/}: $(stat -c %s "${panel[0]}") bytes"
+            echo "gzip -9: $panel_size bytes (limit $panel_limit)"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          over=0
+          if [ "$game_size" -gt "$game_limit" ]; then
+            echo "::error::the game's .wasm is $game_size bytes after gzip -9, over its limit of $game_limit (ADR 037)"
+            over=1
+          fi
+          if [ "$panel_size" -gt "$panel_limit" ]; then
+            echo "::error::the moderation panel's .wasm is $panel_size bytes after gzip -9, over its limit of $panel_limit"
+            over=1
+          fi
+          exit "$over"
 
       # The panel is worth a file of its own only while players do not
       # download it, so nothing of it may come back into the page or the game.
@@ -307,3 +334,69 @@ jobs:
             echo "::error::the game's .wasm has a text of the moderation panel"
             exit 1
           fi
+
+  # The debug build of the client, for screen captures: the test screens
+  # (`?map=plaza` and the like) exist only with debug assertions. A job of its
+  # own, so it neither delays nor fails the `ci` check.
+  client-debug:
+    name: client-debug
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # A pull request that does not touch the client has nothing to show.
+      # This workflow counts too, so a change to this job is tried out.
+      - name: Scope
+        id: scope
+        run: |
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD | grep -E '^(crates/client/|crates/shared/|\.github/workflows/ci\.yml$)' || true)
+          if [ -n "$changed" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No client or shared change: no debug build."
+          fi
+
+      - name: Install Rust toolchain
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      # Reads the cache the `ci` job saves on main and never saves one.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.scope.outputs.build == 'true'
+        with:
+          shared-key: ci
+          save-if: false
+
+      - name: Install trunk
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          curl -fsSL -o trunk.tar.gz \
+            "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${TRUNK_SHA256}  trunk.tar.gz" | sha256sum --check
+          tar -xzf trunk.tar.gz -C "$HOME/.cargo/bin" trunk
+          rm trunk.tar.gz
+
+      - name: Fetch the Pyodide runtime
+        if: steps.scope.outputs.build == 'true'
+        run: tools/runtimes/fetch-pyodide.sh
+
+      - name: Build client (debug)
+        if: steps.scope.outputs.build == 'true'
+        working-directory: crates/client
+        run: trunk build
+
+      - name: Keep the debug client build
+        if: steps.scope.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-debug-${{ github.event.pull_request.head.sha }}
+          path: crates/client/dist/
+          retention-days: 1
+          if-no-files-found: error

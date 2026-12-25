@@ -41,6 +41,11 @@ track = "js-ts"
 name = "injecao.ts"
 command = "node injecao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "injecao.kt"
+command = "kotlinc injecao.kt -include-runtime -d injecao.jar && java -jar injecao.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -82,6 +87,11 @@ track = "js-ts"
 name = "dono-no-where.ts"
 command = "node dono-no-where.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "dono_no_where.kt"
+command = "kotlinc dono_no_where.kt -include-runtime -d dono_no_where.jar && java -jar dono_no_where.jar"
+
 [[chapters.files]]
 name = "incidente-extrato.log"
 role = "incident"
@@ -116,6 +126,11 @@ command = "go run webhook.go"
 track = "js-ts"
 name = "webhook.ts"
 command = "node webhook.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "webhook.kt"
+command = "kotlinc webhook.kt -include-runtime -d webhook.jar && java -jar webhook.jar"
 
 [[chapters.files]]
 name = "incidente-webhook.log"

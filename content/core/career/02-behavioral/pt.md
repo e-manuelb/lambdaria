@@ -154,6 +154,69 @@ número no Resultado: True
 25 = "Um número, ou um fato que alguém possa verificar."
 ```
 
+```go name=checar_star.go
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+func words(text string) []string {
+	return regexp.MustCompile(`\w+`).
+		FindAllString(strings.ToLower(text), -1)
+}
+
+func main() {
+	historia := []struct{ passo, texto string }{
+		{"S", "Our nightly billing job took 6 hours."},
+		{"T", "I owned the job and had to fix it."},
+		{"A", "I profiled it and found one query per" +
+			" row. I rewrote the hot path with batch" +
+			" reads and paired with a junior on the" +
+			" tests."},
+		{"R", "The run dropped from 6 hours to 40" +
+			" minutes."},
+	}
+	total := 0
+	for _, p := range historia {
+		total += len(words(p.texto))
+	}
+	for _, p := range historia {
+		n := len(words(p.texto))
+		fmt.Printf("%s %2d words %3d%%\n",
+			p.passo, n, 100*n/total)
+	}
+	fmt.Printf("~%d s at 140 words/min\n", total*60/140)
+	we := 0
+	for _, w := range words(historia[2].texto) {
+		if w == "we" {
+			we++
+		}
+	}
+	fmt.Println("'we' in Action:", we)
+	temNumero := regexp.MustCompile(`\d`).
+		MatchString(historia[3].texto)
+	fmt.Println("number in Result:", temNumero)
+}
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+34 = "Falar em segunda língua é mais lento: grave-se e meça o seu ritmo."
+43 = "Um número, ou um fato que alguém pode conferir."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -312,6 +375,83 @@ além do time: 2
 8 = "Um sênior precisa de ao menos uma história com outro time ou a empresa inteira."
 ```
 
+```go name=banco_historias.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type historia struct {
+	id      string
+	ano     int
+	alcance string
+	temas   []string
+}
+
+func main() {
+	banco := []historia{
+		{"kafka-vs-polling", 2025, "team",
+			[]string{"conflict", "disagreement"}},
+		{"boleto-deploy", 2024, "team",
+			[]string{"failure", "deadline"}},
+		{"db-proxy-limit", 2025, "company",
+			[]string{"influence", "conflict"}},
+		{"partner-503", 2025, "company",
+			[]string{"ambiguity", "failure"}},
+		{"pr-reviews", 2021, "team",
+			[]string{"conflict", "disagreement"}},
+		{"pix-launch", 2024, "team",
+			[]string{"ambiguity", "deadline"}},
+	}
+	for _, q := range []string{"conflict", "failure",
+		"influence", "ambiguity", "mentoring",
+		"deadline", "disagreement"} {
+		n := 0
+		for _, s := range banco {
+			if slices.Contains(s.temas, q) {
+				n++
+			}
+		}
+		aviso := ""
+		if n < 2 {
+			aviso = "  <- need 2"
+		}
+		fmt.Printf("%s: %d%s\n", q, n, aviso)
+	}
+	var antigas []string
+	amplas := 0
+	for _, s := range banco {
+		if s.ano < 2023 {
+			antigas = append(antigas, s.id)
+		}
+		if s.alcance != "team" {
+			amplas++
+		}
+	}
+	fmt.Println("older than 3 years:", antigas)
+	fmt.Println("beyond the team:", amplas)
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [pr-reviews]
+beyond the team: 2
+```
+
+```notes
+10 = "\"Do you have a more recent example?\" é uma sonda comum."
+11 = "Sênior precisa de pelo menos uma história com outro time ou a empresa."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -410,6 +550,41 @@ fora do horário: 5 -> 1
 ```notes
 6 = "Liga a queda à sua causa."
 9 = "Descarta sazonalidade."
+```
+
+```go name=medida.go
+package main
+
+import "fmt"
+
+func main() {
+	antes, depois := 11, 4 // chamadas por semana
+	corrigidos := 7        // alertas ruidosos corrigidos
+	anoPassado := 10       // mesmas semanas, ano passado
+	queda := antes - depois
+	fmt.Println("drop:", queda, "pages/week")
+	fmt.Println("explained by fixed sources:",
+		min(corrigidos, queda), "of", queda)
+	sazonal := ""
+	if anoPassado >= antes-2 {
+		sazonal = " -> not a quiet season"
+	}
+	fmt.Printf("same weeks last year: %d%s\n",
+		anoPassado, sazonal)
+	fmt.Println("after-hours: 5 -> 1")
+}
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+12 = "Liga a queda à causa."
+14 = "Período equivalente: não é sazonal."
 ```
 
 ```panel
