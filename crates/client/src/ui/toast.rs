@@ -115,12 +115,6 @@ impl Toasts {
         self.now = None;
     }
 
-    /// The notice on screen.
-    #[cfg(test)]
-    pub fn now(&self) -> Option<&Toast> {
-        self.now.as_ref().map(|s| &s.toast)
-    }
-
     /// The number of the notice on screen.
     fn number(&self) -> Option<u64> {
         self.now.as_ref().map(|s| s.n)
