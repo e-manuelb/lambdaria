@@ -188,7 +188,12 @@ print("cobrancas no banco:", linhas)
 ```
 
 ```output
-PENDING-OUTPUT
+primeiro: dono
+clique2:  409
+commit:   201 id=1
+retry:    replay 201 id=1
+outro:    422
+cobrancas no banco: 1
 ```
 
 ```notes
@@ -400,7 +405,11 @@ asyncio.run(principal())
 ```
 
 ```output
-PENDING-OUTPUT
+{201: 1, 409: 19}
+cobrancas: 1
+fase 2 falha: 503
+retry, mesma chave: 201
+cobrancas: 2
 ```
 
 ```notes
@@ -565,7 +574,8 @@ print(f"atomica: linhas={rodar(atomica)}")
 ```
 
 ```output
-PENDING-OUTPUT
+ingenua: achou duplicata
+atomica: linhas=1
 ```
 
 ```notes

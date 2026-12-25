@@ -213,7 +213,9 @@ print(f"notifications sent={sent}")
 ```
 
 ```output
-PENDING-OUTPUT
+kafka down: pending=2
+topic=['ev-1', 'ev-1', 'ev-2'] pending=0
+notifications sent=2
 ```
 
 ```notes
@@ -424,7 +426,9 @@ with ThreadPoolExecutor(max_workers=1) as relay:
 ```
 
 ```output
-PENDING-OUTPUT
+without restore: same trace = False
+restored: same trace = True
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 ```
 
 ```notes

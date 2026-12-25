@@ -148,7 +148,11 @@ print(f"most workers: {most}")
 ```
 
 ```output
-PENDING-OUTPUT
+1 workers: 170 MB, fits
+2 workers: 300 MB, fits
+4 workers: 560 MB, fits
+8 workers: 1080 MB, does not fit
+most workers: 5
 ```
 
 ```notes
@@ -288,7 +292,14 @@ print(f"out of Service {PERIOD} s to {DOWN} s")
 ```
 
 ```output
-PENDING-OUTPUT
+A: liveness checks the DB
+pod-1 restarted at 30 s
+pod-2 restarted at 30 s
+pod-3 restarted at 30 s
+at 31 s: 3 pods x 10 conns = 30 at once
+B: liveness internal, readiness checks the DB
+restarts: 0
+out of Service 10 s to 40 s
 ```
 
 ```notes
@@ -434,7 +445,9 @@ run("req 15, other 25", 10, 3, 15, 20, 25, 45)
 ```
 
 ```output
-PENDING-OUTPUT
+manifest: SIGTERM 10 s, done 15 s, 45 s to spare
+preStop 0: refused between 0 s and 3 s
+req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```
 
 ```notes

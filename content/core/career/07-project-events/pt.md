@@ -213,7 +213,9 @@ print(f"notificacoes enviadas={enviadas}")
 ```
 
 ```output
-PENDING-OUTPUT
+kafka fora: pendentes=2
+topico=['ev-1', 'ev-1', 'ev-2'] pendentes=0
+notificacoes enviadas=2
 ```
 
 ```notes
@@ -424,7 +426,9 @@ with ThreadPoolExecutor(max_workers=1) as relay:
 ```
 
 ```output
-PENDING-OUTPUT
+sem restaurar: mesmo trace = False
+restaurado: mesmo trace = True
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 ```
 
 ```notes

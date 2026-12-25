@@ -106,7 +106,10 @@ print("sistema mais lento, menos carga: o teste fechado parece bem")
 ```
 
 ```output
-PENDING-OUTPUT
+latencia    5 ms: fechado  99.5/s, aberto 100/s
+latencia  500 ms: fechado  66.7/s, aberto 100/s
+latencia 2000 ms: fechado  33.3/s, aberto 100/s
+sistema mais lento, menos carga: o teste fechado parece bem
 ```
 
 ```notes
@@ -208,7 +211,9 @@ rodar("C 150 ms, HPA 4: ", 150, 4)
 ```
 
 ```output
-PENDING-OUTPUT
+A  20 ms, HPA 4:  ocupadas  4 de 20 ( 20%), pico  55/100 OK
+B  20 ms, HPA 12: ocupadas  4 de 20 ( 20%), pico 135/100 ESTOURA
+C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
 ```
 
 ```notes
@@ -435,7 +440,8 @@ print(f"retry + circuito: o PSP levou {chamadas} chamadas, "
 ```
 
 ```output
-PENDING-OUTPUT
+so retry: o PSP levou 60 chamadas para 20 pedidos
+retry + circuito: o PSP levou 10 chamadas, 17 pedidos recusados na hora, aberto=True
 ```
 
 ```notes
@@ -545,7 +551,9 @@ prazo(10, 30, 30)
 ```
 
 ```output
-PENDING-OUTPUT
+em voo no pod morto: 2.5 -> ~2 a 3 erros
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL no meio
 ```
 
 ```notes

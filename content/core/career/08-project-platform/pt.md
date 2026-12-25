@@ -148,7 +148,11 @@ print(f"maximo de workers: {maximo}")
 ```
 
 ```output
-PENDING-OUTPUT
+1 workers: 170 MB, cabe
+2 workers: 300 MB, cabe
+4 workers: 560 MB, cabe
+8 workers: 1080 MB, nao cabe
+maximo de workers: 5
 ```
 
 ```notes
@@ -288,7 +292,14 @@ print(f"fora do Service de {PERIODO} s a {FORA} s")
 ```
 
 ```output
-PENDING-OUTPUT
+A: a liveness consulta o banco
+pod-1 reiniciado em 30 s
+pod-2 reiniciado em 30 s
+pod-3 reiniciado em 30 s
+em 31 s: 3 pods x 10 conexoes = 30 juntas
+B: liveness interna, readiness consulta o banco
+reinicios: 0
+fora do Service de 10 s a 40 s
 ```
 
 ```notes
@@ -434,7 +445,9 @@ rodar("req 15, outros 25", 10, 3, 15, 20, 25, 45)
 ```
 
 ```output
-PENDING-OUTPUT
+manifesto: SIGTERM 10 s, fim 15 s, sobram 45 s
+preStop 0: recusadas entre 0 s e 3 s
+req 15, outros 25: SIGKILL em 45 s, o fim precisava de 50 s
 ```
 
 ```notes

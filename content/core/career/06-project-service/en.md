@@ -188,7 +188,12 @@ print("charges in DB:", rows)
 ```
 
 ```output
-PENDING-OUTPUT
+first:  owner
+click2: 409
+commit: 201 id=1
+retry:  replay 201 id=1
+other:  422
+charges in DB: 1
 ```
 
 ```notes
@@ -400,7 +405,11 @@ asyncio.run(main())
 ```
 
 ```output
-PENDING-OUTPUT
+{201: 1, 409: 19}
+charges: 1
+phase 2 fails: 503
+retry, same key: 201
+charges: 2
 ```
 
 ```notes
@@ -565,7 +574,8 @@ print(f"atomic: rows={run(atomic)}")
 ```
 
 ```output
-PENDING-OUTPUT
+naive: duplicates found
+atomic: rows=1
 ```
 
 ```notes

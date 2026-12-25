@@ -106,7 +106,10 @@ print("slower system, less load: the closed test looks fine")
 ```
 
 ```output
-PENDING-OUTPUT
+latency    5 ms: closed  99.5/s, open 100/s
+latency  500 ms: closed  66.7/s, open 100/s
+latency 2000 ms: closed  33.3/s, open 100/s
+slower system, less load: the closed test looks fine
 ```
 
 ```notes
@@ -208,7 +211,9 @@ run("C 150 ms, HPA 4: ", 150, 4)
 ```
 
 ```output
-PENDING-OUTPUT
+A  20 ms, HPA 4:  busy  4 of 20 ( 20%), peak  55/100 OK
+B  20 ms, HPA 12: busy  4 of 20 ( 20%), peak 135/100 OVER
+C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 ```
 
 ```notes
@@ -435,7 +440,8 @@ print(f"retry + circuit: PSP got {calls} calls, "
 ```
 
 ```output
-PENDING-OUTPUT
+retry only: PSP got 60 calls for 20 orders
+retry + circuit: PSP got 10 calls, 17 orders refused instantly, open=True
 ```
 
 ```notes
@@ -545,7 +551,9 @@ deadline(10, 30, 30)
 ```
 
 ```output
-PENDING-OUTPUT
+in flight on the dead pod: 2.5 -> ~2 to 3 errors
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 ```
 
 ```notes
