@@ -1,0 +1,121 @@
+id = "php-psr-http-and-middleware"
+order = 1
+techniques = ["php-immutable-messages", "php-middleware-wraps-handler", "php-handlers-in-process", "php-json-throw-on-error"]
+topic = "backend"
+
+[npc_look]
+skin = "#b98562"
+hair = "#3a2418"
+shirt = "#4a5d23"
+pants = "#2e2e2e"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-classes-readonly-and-enums", "php-error-design", "http-rest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "messages.php"
+role = "example"
+lang = "php"
+deps = ["psr7"]
+
+[[chapters.files]]
+name = "reply.php"
+role = "example"
+lang = "php"
+deps = ["psr7"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pipeline.php"
+role = "example"
+lang = "php"
+deps = ["psr7"]
+
+[[chapters.files]]
+name = "store.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incident-refund.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "router.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "table.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-report.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "books.php"
+role = "example"
+lang = "php"
+deps = ["psr7"]
+
+[[chapters.files]]
+name = "incident-profile.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "container.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-webhook.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
