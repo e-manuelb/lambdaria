@@ -24,7 +24,7 @@ use crate::support::chat::{
 };
 use crate::support::study::{m, spawn_study_server};
 use crate::support::world::{
-    ARENA_DOOR, ARENA_EXIT, JVM_MASTER, PLAZA_DOCK, island, java_catalog, jvm, next_own, sail,
+    ARENA_DOOR, ARENA_EXIT, JVM_MASTER, PLAZA_DOCK, island, java_catalog, jvm, next_own,
     sail_from_dock, three_track_catalog, walk_to, welcomed, world_settings,
 };
 
@@ -282,8 +282,7 @@ async fn java_and_two_other_tracks(pool: PgPool) {
 
     for (key, track) in [("go/go-basics", "go"), ("rust/rust-basics", "rust")] {
         sail_from_dock(&mut bia, Place::Plaza).await;
-        // Back on the plaza she is on its dock already.
-        let room = sail(&mut bia, Place::Island(island(key))).await;
+        let room = sail_from_dock(&mut bia, Place::Island(island(key))).await;
         let id = call(&mut bia, &mut ana, &handle).await;
         assert_eq!(accept(&mut ana, id).await, room);
         still_at(&mut ana).await;
