@@ -198,6 +198,18 @@ async fn world(pool: &PgPool) -> World {
             .await
             .unwrap();
     }
+    // A direct message each way between Ana and Bia (migration 0024).
+    for (from, to, text) in [(ana, bia, "direct-sent"), (bia, ana, "direct-received")] {
+        sqlx::query(
+            "INSERT INTO direct_messages (sender_id, recipient_id, text) VALUES ($1, $2, $3)",
+        )
+        .bind(from)
+        .bind(to)
+        .bind(text)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     // Ana's progress in the lessons (ADR 031).
     sqlx::query(
         "INSERT INTO progress_chapters (account_id, master_id, required_done) VALUES ($1, 'dns', 2)",
@@ -354,6 +366,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
             "friend_requests",
             "SELECT count(*) FROM friend_requests WHERE sender_id = $1 OR recipient_id = $1",
         ),
+        (
+            "direct_messages",
+            "SELECT count(*) FROM direct_messages WHERE sender_id = $1 OR recipient_id = $1",
+        ),
     ] {
         found.push((table, count(pool, sql, id).await));
     }
@@ -443,6 +459,13 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(export["reviews"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"][0]["master_id"], "dns");
 
+    // The direct messages it sent, never those it received (ADR 059).
+    let sent = export["direct_messages_sent"].as_array().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["display_name"], "Bia");
+    assert_eq!(sent[0]["text"], "direct-sent");
+    assert_eq!(sent[0].as_object().unwrap().len(), 3);
+    assert!(!export.to_string().contains("direct-received"));
     // Its friendships and requests (ADR 055).
     assert_eq!(export["friendships"][0]["display_name"], "Bia");
     assert_eq!(export["friend_requests_sent"][0]["display_name"], "Caio");
@@ -970,6 +993,8 @@ async fn delete_removes_rows_in_every_table(pool: PgPool) {
             // Her friendship with Ana went with Ana. The requests seeded
             // are between Ana and Caio, so Bia had none.
             "friendships" => 0,
+            // Both lines were between Ana and Bia.
+            "direct_messages" => 0,
             _ => *before,
         };
         assert_eq!(*after, expected, "{table}: {bia_after:?}");

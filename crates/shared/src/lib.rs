@@ -18,6 +18,7 @@ pub mod battle;
 pub mod build;
 pub mod chat;
 pub mod content;
+pub mod direct;
 pub mod friends;
 pub mod lang;
 pub mod lesson;

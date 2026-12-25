@@ -322,6 +322,10 @@ fn unknown_place_reads_as_other() {
         assert_eq!(ReportPlace::from_key(key), ReportPlace::Other, "{key:?}");
     }
 
+    // A direct conversation (ADR 059) has a key of its own, and no other.
+    assert_eq!(ReportPlace::from_key("direct"), ReportPlace::Direct);
+    assert_eq!(ReportPlace::from_key("direct:1"), ReportPlace::Other);
+
     // In JSON, a kind of place added later reads as `Other` too, whatever
     // data comes with it.
     let later = json!({"type": "direct_message", "with": {"name": "Ana"}});

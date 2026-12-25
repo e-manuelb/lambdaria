@@ -161,6 +161,9 @@ pub(crate) struct Export {
     pub mutes: Vec<MuteRow>,
     pub blocks: Vec<BlockRow>,
     pub messages: Vec<MessageRow>,
+    /// The direct messages it sent (ADR 059). Those it received are their
+    /// senders' data.
+    pub direct_messages_sent: Vec<DirectRow>,
     pub reports_filed: Vec<ReportRow>,
     /// The account's own messages as copied into the context of a report
     /// it filed (kept as long as that report), each with the id
@@ -289,6 +292,14 @@ pub(crate) struct ProgressRow {
     extra_done_at: Option<String>,
     master_done_at: Option<String>,
     updated_at: String,
+}
+
+/// A direct message the account sent: to whom, by the name shown, and what.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct DirectRow {
+    display_name: Option<String>,
+    text: String,
+    created_at: String,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -509,6 +520,15 @@ async fn read_export(
             tx,
             "SELECT id, room, text, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM messages WHERE account_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
+        direct_messages_sent: rows(
+            tx,
+            "SELECT a.display_name, d.text,
+                    to_char(d.created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM direct_messages AS d JOIN accounts AS a ON a.id = d.recipient_id
+             WHERE d.sender_id = $1 ORDER BY d.id",
             account,
         )
         .await?,

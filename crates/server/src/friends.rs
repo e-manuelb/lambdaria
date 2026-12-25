@@ -388,7 +388,7 @@ pub(crate) async fn friend_of(
     db::limited(pool, async |tx| Ok(friend_in(tx, account, &handle).await?)).await
 }
 
-async fn friend_in(
+pub(crate) async fn friend_in(
     tx: &mut PgTransaction<'_>,
     account: i64,
     handle: &Handle,
