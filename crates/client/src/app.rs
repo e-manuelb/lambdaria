@@ -1680,6 +1680,8 @@ pub fn App() -> impl IntoView {
                     ws.demo(shop);
                 }
                 if let Some(start) = start {
+                    // The names of the islands, as `open_build` does.
+                    load_outline();
                     lessons.set(Some(Lessons::Build(Box::new(start))));
                 }
             }
@@ -2359,6 +2361,10 @@ pub fn App() -> impl IntoView {
         profile_open.set(false);
         lessons.set(Some(Lessons::Build(Box::new(start))));
         load_build();
+        // The names of the islands the stages go with.
+        if !matches!(outline.get_untracked(), Load::Ready(_)) {
+            load_outline();
+        }
     };
     // Starts the spaced review of `head` on the server, in the IDE frame;
     // its lesson loads for the chapters of the failed ending.
@@ -2963,7 +2969,8 @@ pub fn App() -> impl IntoView {
                     .with_untracked(|a| a.as_ref().map(|a| a.login.clone()).unwrap_or_default());
                 view! {
                     <Build lang=lang.get_untracked() screen=build
-                        workshop=workshop ws=ws mine=mine login=login start=*start
+                        workshop=workshop ws=ws mine=mine login=login
+                        island_name=island_name start=*start
                         on_close=close_lessons />
                 }
                 .into_any()

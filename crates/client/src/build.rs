@@ -132,7 +132,7 @@ pub fn pick_track(tracks: &[Track], mine: Option<Track>) -> Option<Track> {
 // linked one carries a project; a `match` in the view must draw all four.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectTab<'a> {
-    /// A repository is linked: its stages, "Check my CI", unlink.
+    /// A repository is linked: its stages, "Check my tests", unlink.
     Linked(&'a ProjectView),
     /// The track has a project and nothing is linked: create and link.
     NotLinked,
@@ -228,16 +228,20 @@ impl Mark {
             Mark::Waiting => "build-stage-waiting",
         }
     }
+}
 
-    /// The CSS class of the row and the mark (the reference's).
-    pub fn class(self) -> &'static str {
-        match self {
-            Mark::Passed => "ok",
-            Mark::Failed => "bad",
-            Mark::NotChecked => "nil",
-            Mark::Waiting => "wait",
-        }
-    }
+/// The line under a stage's name: the island it goes with, or what is still
+/// missing for its insignia. `None` without the island's name: an older
+/// server does not send the island, and the lessons' list, which has the
+/// names, may not be here yet.
+pub fn stage_line(lang: Lang, state: &StageState, island: Option<&str>) -> Option<String> {
+    // Book ch. 6 (`?` on an `Option`): no name, no line.
+    let island = [("island", Arg::Text(island?))];
+    let key = match Mark::of(state) {
+        Mark::Waiting => "build-stage-waiting-hint",
+        Mark::Passed | Mark::Failed | Mark::NotChecked => "build-stage-follows",
+    };
+    Some(t_args(lang, key, &island))
 }
 
 /// The Fluent key that explains a refused link.
@@ -255,7 +259,7 @@ pub fn link_refusal_key(refused: &LinkRefused) -> &'static str {
     }
 }
 
-/// The Fluent key that explains a refused "Check my CI".
+/// The Fluent key that explains a refused "Check my tests".
 pub fn check_refusal_key(refused: &CheckRefused) -> &'static str {
     match refused {
         CheckRefused::TooSoon { .. } => "build-too-soon",
@@ -389,7 +393,7 @@ pub fn last_check_text(lang: Lang, utc: &str, offset_minutes: i32) -> Option<Str
     Some(at_time(lang, "build-last-check", &time))
 }
 
-/// The text of a refused "Check my CI" that says when to try again.
+/// The text of a refused "Check my tests" that says when to try again.
 pub fn retry_text(lang: Lang, refused: &CheckRefused, offset_minutes: i32) -> String {
     let time = check_retry_at(refused)
         .and_then(|at| retry_hhmm(at, offset_minutes))
@@ -487,7 +491,7 @@ pub fn with_linked(screen: &mut BuildScreen, project: ProjectView) {
     with_checked(screen, project);
 }
 
-/// The screen after "Check my CI" (or a link): the project's new view
+/// The screen after "Check my tests" (or a link): the project's new view
 /// replaces the old one, or joins the list.
 pub fn with_checked(screen: &mut BuildScreen, project: ProjectView) {
     // Book ch. 8 (vectors): `iter_mut` lends each item mutably, so the
@@ -579,7 +583,7 @@ mod tests {
 
     #[test]
     fn hidden_for_guest() {
-        // The Workshop tab is inside the panel, and a guest has no way in,
+        // The Bench tab is inside the panel, and a guest has no way in,
         // even when exercises exist.
         assert!(!entry_visible(true, None, &[Track::Python]));
         assert!(!entry_visible(
@@ -702,6 +706,33 @@ mod tests {
         assert_eq!(project_xp(&project(Track::Rust, all)), 900);
         assert_eq!(Mark::of(&stages[3].state), Mark::Waiting);
         assert_eq!(Mark::Waiting.key(), "build-stage-waiting");
+    }
+
+    #[test]
+    fn stage_line_names_the_island() {
+        let sha = || "abc".to_string();
+        let line = |lang, state| stage_line(lang, &state, Some("HTTP"));
+        for state in [
+            StageState::Passed { sha: sha() },
+            StageState::Failed { sha: sha() },
+            StageState::NotChecked,
+        ] {
+            assert_eq!(
+                line(Lang::En, state).as_deref(),
+                Some("Follows the HTTP island")
+            );
+        }
+        let waiting = || StageState::WaitingForIsland { sha: sha() };
+        assert_eq!(
+            line(Lang::En, waiting()).as_deref(),
+            Some("Passed; beat the HTTP island to earn the insignia.")
+        );
+        assert_eq!(
+            line(Lang::Pt, waiting()).as_deref(),
+            Some("Passou; vença a ilha HTTP para ganhar a insígnia.")
+        );
+        // An older server: no island, and no half sentence.
+        assert_eq!(stage_line(Lang::Pt, &waiting(), None), None);
     }
 
     #[test]

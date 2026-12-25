@@ -155,9 +155,10 @@
 //! - `?build=<state>` (M4.5 Task 10): after the plaza's `Welcome`, the
 //!   player is a made-up account (as `?social&account`) with a made-up
 //!   build-mode screen, and the panel opens in that state: `none`,
-//!   `none-filled`, `linking`, a refused link (`bad-url`, `not-found`,
+//!   `none-filled`, `linking`, `link-busy`, a refused link (`bad-url`, `not-found`,
 //!   `private`, `not-yours`, `wrong-template`, `already-linked`,
-//!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
+//!   `no-project-for-track`), `linked`, `linked-old` (an older server),
+//!   `checking`, `too-soon`, `busy`,
 //!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
 //!   (a Python player), `workshop-<state>` (M4.5 Task 17, see
 //!   `workshop_demo`), `oncall` (a catalog with no incident) or
@@ -2385,9 +2386,9 @@ pub fn build_demo(
             _ => StageState::NotChecked,
         },
         guide: (complete || n <= 2).then(|| format!("stages/{n}/README.md")),
-        title: None,
-        summary: None,
-        island: None,
+        title: Some(demo_stage(n, lang).0.to_string()),
+        summary: Some(demo_summary(lang).to_string()),
+        island: IslandRef::try_from(demo_stage(n, lang).1.to_string()).ok(),
     };
     let project = |complete: bool, shown: bool| ProjectView {
         track: Track::Rust,
@@ -2469,7 +2470,27 @@ pub fn build_demo(
             None,
             Some(refused(mine, LinkRefused::NoProjectForTrack)),
         ),
+        "link-busy" => (
+            not_linked,
+            None,
+            Some(typed(
+                mine,
+                LinkPhase::Later(CheckRefused::GitHubBusy {
+                    retry_at: utc_text(now + 1800),
+                }),
+            )),
+        ),
         "linked" => (linked(false, false), None, Some(Start::default())),
+        // An older server: no name, no summary and no island.
+        "linked-old" => {
+            let mut screen = linked(false, false);
+            for stage in screen.projects.iter_mut().flat_map(|p| &mut p.stages) {
+                stage.title = None;
+                stage.summary = None;
+                stage.island = None;
+            }
+            (screen, None, Some(Start::default()))
+        }
         "checking" => (
             linked(false, false),
             None,
@@ -2528,6 +2549,54 @@ pub fn build_demo(
         _ => return None,
     };
     Some((screen, workshop, start))
+}
+
+/// The name of stage `n` of the made-up project and its island, as in the
+/// Rust track's `project.toml`.
+fn demo_stage(n: u8, lang: Lang) -> (&'static str, &'static str) {
+    let (island, pt, en) = match n {
+        0 => ("rust/fundamentals", "O esqueleto roda", "The skeleton runs"),
+        1 => ("core/http-security", "Chamados", "Tickets"),
+        2 => (
+            "core/http-security",
+            "Páginas e repetições seguras",
+            "Pages and safe retries",
+        ),
+        3 => (
+            "core/data",
+            "Um banco de dados de verdade",
+            "A real database",
+        ),
+        4 => ("core/http-security", "Quem está pedindo", "Who is asking"),
+        5 => ("core/architecture", "Avisando os outros", "Telling others"),
+        6 => (
+            "core/scale-observability",
+            "Quando o banco se comporta mal",
+            "When the database misbehaves",
+        ),
+        7 => (
+            "core/scale-observability",
+            "Enxergar o que o serviço faz",
+            "See what the service is doing",
+        ),
+        _ => ("rust/performance", "Fechar a trilha", "Close the track"),
+    };
+    match lang {
+        Lang::Pt => (pt, island),
+        Lang::En => (en, island),
+    }
+}
+
+/// The summary of stage 2, the next one of the made-up project.
+fn demo_summary(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Pt => {
+            "Entregue a lista de chamados em páginas e deixe o cliente repetir um pedido sem criar o chamado duas vezes."
+        }
+        Lang::En => {
+            "Serve the ticket list in pages, and let a client repeat a request without creating the ticket twice."
+        }
+    }
 }
 
 /// A made-up state of the workshop (M4.5 Task 17).
