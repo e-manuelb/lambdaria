@@ -6,7 +6,7 @@ parts:
 
 | Part | What the player does | Where it runs | State today |
 |---|---|---|---|
-| Workshop | Solves short exercises and runs their visible tests | In the player's browser | Python exercises, for players with an account |
+| Bench | Solves short exercises and runs their visible tests | In the player's browser | Python exercises, for players with an account |
 | Project | Builds a service stage by stage in a repository of their own, made from a track's template; Lambdaria reads the CI results | On GitHub Actions, in the player's repository | Open for the Rust track, for players with an account: the template [`lambdaria/lambdaria-project-rust`](https://github.com/lambdaria/lambdaria-project-rust) is published at tag `v1`. No other track has a project |
 | On call | Fixes a problem that arrives as a GitHub issue in their project | As the project | Five incidents in the catalog; they need a linked project |
 
