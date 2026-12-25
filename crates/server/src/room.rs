@@ -76,6 +76,14 @@ pub enum Command {
     /// over. Accepted, the guest leaves and comes back through `reply` as
     /// an [`Exit`]; refused, the room sends `SailRefused { NotAtDock }` and
     /// `Corrected`, and replies `None`.
+    /// An invite (M5): let the member go to `to` from wherever they stand.
+    /// No tile is checked; the connection and the directory already
+    /// judged the move. `None` for a member the room does not know.
+    Depart {
+        id: PlayerId,
+        to: Destination,
+        reply: oneshot::Sender<Option<Exit>>,
+    },
     Sail {
         id: PlayerId,
         to: Place,
@@ -413,6 +421,12 @@ impl Room {
             Command::MoveTo { id, to } => self.move_to(id, to, now),
             Command::Step { id, to, seq } => self.step(id, to, seq, now),
             Command::UseDoor { id, arena, reply } => self.use_door(id, arena, reply, now),
+            // Book ch. 16 (oneshot): the answer goes back to the one
+            // connection that asked. If it is gone, the exit is dropped
+            // with its outbox.
+            Command::Depart { id, to, reply } => {
+                let _ = reply.send(self.let_go(id, to));
+            }
             Command::Sail { id, to, reply } => self.sail(id, &to, reply, now),
             Command::Sit { id, at } => self.sit(id, at, now),
             Command::Gesture { id, gesture } => {

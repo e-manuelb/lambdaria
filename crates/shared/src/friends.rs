@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::RoomName;
+use crate::world::Barred;
 
 /// One person in a list. Outside a room a person has no id, only the random
 /// `handle` of the row that names them (a friendship or a request).
@@ -53,10 +54,56 @@ pub enum FriendRefusal {
     NotAvailable,
 }
 
+/// Names one invite, to accept or dismiss it.
+// Book ch. 5 (the newtype pattern): a number that cannot be mixed up with a
+// `PlayerId` or another id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct InviteId(pub u32);
+
+/// What an invite asks for.
+// Book ch. 6 (enums): a new kind (the duel of M6) is one more variant, and
+// every `match` on the kind stops compiling until it handles it. The message
+// that carries it keeps its shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteKind {
+    /// "Come to where I am" (F8).
+    Come,
+}
+
+/// Why an invite was not sent, or not accepted. Internally tagged, so a
+/// reason can carry data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InviteRefusal {
+    /// Guests have no friendships.
+    Guest,
+    /// The invite ran out, was dismissed or never was.
+    Expired,
+    /// The friend is not in the game now.
+    FriendOffline,
+    /// The friend's plaza is full.
+    PlaceFull,
+    /// The place is not open to this player; `barred` says what is missing.
+    Locked { barred: Barred },
+    /// In a chapter, a review or a boss fight. The invite stays open.
+    Busy,
+    /// Too many invites in a short time.
+    SlowDown { retry_after_secs: u32 },
+    /// Everything else, on purpose without detail: no friendship, a block by
+    /// either side, or a server that could not do it.
+    NotAvailable,
+    /// A reason added by a newer server.
+    // `serde(other)`: an unknown `"kind"` reads as this variant instead of
+    // losing the whole frame. It must be a unit variant, and the last one.
+    #[serde(other)]
+    Unknown,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{Lang, RoomKind, ServerMsg, decode, encode};
+    use crate::protocol::{ClientMsg, Lang, RoomKind, ServerMsg, decode, encode};
 
     #[test]
     fn the_wire_names_are_stable() {
@@ -69,6 +116,50 @@ mod tests {
         };
         assert!(encode(&refused).contains(r#""reason":"too_many_waiting""#));
         assert_eq!(decode::<ServerMsg>(&encode(&refused)), Ok(refused));
+    }
+
+    #[test]
+    fn the_invite_wire_names_are_stable() {
+        let invite = ClientMsg::InviteFriend {
+            handle: "h".into(),
+            kind: InviteKind::Come,
+        };
+        assert!(encode(&invite).contains(r#""type":"invite_friend","handle":"h","kind":"come""#));
+        assert_eq!(decode::<ClientMsg>(&encode(&invite)), Ok(invite));
+        let refused = ServerMsg::InviteRefused {
+            invite: Some(InviteId(3)),
+            reason: InviteRefusal::Locked {
+                barred: Barred::SignInToPlay,
+            },
+        };
+        let wire = encode(&refused);
+        assert!(
+            wire.contains(r#""reason":{"kind":"locked","barred":"sign_in_to_play"}"#),
+            "{wire}"
+        );
+        assert_eq!(decode::<ServerMsg>(&wire), Ok(refused));
+        let newer = serde_json::from_str::<InviteRefusal>(r#"{"kind":"of_next_year"}"#);
+        assert_eq!(newer.ok(), Some(InviteRefusal::Unknown));
+    }
+
+    /// ADR 020: a tab opened before invites cannot decode their messages, so
+    /// it drops the frame and goes on.
+    #[test]
+    fn an_old_client_drops_the_invite_messages() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        // The field is only read by `Debug`.
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            Friends(FriendLists),
+        }
+        let invited = ServerMsg::Invited {
+            invite: InviteId(1),
+            handle: "h".into(),
+            kind: InviteKind::Come,
+            seconds: 120,
+        };
+        assert!(decode::<OldServerMsg>(&encode(&invited)).is_err());
     }
 
     /// An offline friend has no `online` field; one online has the room.

@@ -403,6 +403,56 @@ async fn friend_in(
     .await
 }
 
+/// The friend of `account` in the friendship named by `handle`, with the
+/// handle as it is stored, unless either has blocked the other (M5 invites).
+pub(crate) async fn invitee(
+    pool: &PgPool,
+    account: i64,
+    handle: &str,
+) -> Result<Option<(i64, String)>, FriendError> {
+    let Some(handle) = Handle::parse(handle) else {
+        return Ok(None);
+    };
+    db::limited(pool, async |tx| {
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT other, handle FROM (
+                 SELECT CASE WHEN low_id = $2 THEN high_id ELSE low_id END AS other,
+                        handle::text AS handle
+                 FROM friendships
+                 WHERE handle = $1::uuid AND (low_id = $2 OR high_id = $2)
+             ) AS f
+             WHERE NOT EXISTS (SELECT 1 FROM blocks
+                               WHERE (blocker_id = $2 AND blocked_id = f.other)
+                                  OR (blocker_id = f.other AND blocked_id = $2))",
+        )
+        .bind(handle.as_str())
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(row)
+    })
+    .await
+}
+
+/// Whether `a` and `b` are friends now and neither has blocked the other.
+pub(crate) async fn still_friends(pool: &PgPool, a: i64, b: i64) -> Result<bool, FriendError> {
+    db::limited(pool, async |tx| {
+        let friends: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM friendships
+                            WHERE low_id = LEAST($1, $2) AND high_id = GREATEST($1, $2))
+                AND NOT EXISTS (SELECT 1 FROM blocks
+                                WHERE (blocker_id = $1 AND blocked_id = $2)
+                                   OR (blocker_id = $2 AND blocked_id = $1))",
+        )
+        .bind(a)
+        .bind(b)
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(friends)
+    })
+    .await
+}
+
 /// The accounts that are friends of `account`.
 pub(crate) async fn friend_ids(pool: &PgPool, account: i64) -> Result<Vec<i64>, FriendError> {
     db::limited(pool, async |tx| {

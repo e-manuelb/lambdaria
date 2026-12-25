@@ -98,7 +98,7 @@ pub fn jvm() -> Place {
 /// (`java/jvm`, the first island of the Java track, then `java/spring`),
 /// imported with the quiz, and the active catalog.
 pub async fn java_catalog(pool: &PgPool) -> Arc<Catalog> {
-    import_java(pool, false).await
+    import_java(pool, false, &[]).await
 }
 
 /// [`java_catalog`] with the two Java islands swapped: `java/spring`
@@ -106,10 +106,16 @@ pub async fn java_catalog(pool: &PgPool) -> Arc<Catalog> {
 /// beaten (it has none, so it stays locked), and guests may not go there.
 /// It is how a test reaches `SignInToPlay` and `Locked` on JVM itself.
 pub async fn locked_catalog(pool: &PgPool) -> Arc<Catalog> {
-    import_java(pool, true).await
+    import_java(pool, true, &[]).await
 }
 
-async fn import_java(pool: &PgPool, jvm_second: bool) -> Arc<Catalog> {
+/// [`java_catalog`] plus the Go and Rust tracks, each with one island,
+/// `go/basics` and `rust/basics`, made up here (M5 Task 8).
+pub async fn three_track_catalog(pool: &PgPool) -> Arc<Catalog> {
+    import_java(pool, false, &["go", "rust"]).await
+}
+
+async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
     let (content, quiz) = study_trees();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     for extra in ["boss", "java"] {
@@ -128,6 +134,19 @@ async fn import_java(pool: &PgPool, jvm_second: bool) -> Arc<Catalog> {
             "id = \"jvm\"\norder = 2\nbosses = [\"jvm-golem\", \"jvm-null-pointer\"]\n",
         )
         .unwrap();
+    }
+    for track in tracks {
+        let island = content.join(track).join("basics");
+        std::fs::create_dir_all(&island).unwrap();
+        let text = "name = \"Made up\"\nintro = \"Synthetic, for the tests.\"\n";
+        for lang in ["en.toml", "pt.toml"] {
+            std::fs::write(content.join(track).join(lang), text).unwrap();
+            std::fs::write(island.join(lang), text).unwrap();
+        }
+        let id = format!("id = \"{track}\"\n");
+        std::fs::write(content.join(track).join("track.toml"), id).unwrap();
+        let toml = "id = \"basics\"\norder = 1\nbosses = []\n";
+        std::fs::write(island.join("island.toml"), toml).unwrap();
     }
     import::run(pool, &content, Some(&quiz), None)
         .await
@@ -221,6 +240,7 @@ pub async fn welcomed(player: &mut Player) -> RoomName {
             }
             ServerMsg::SailRefused { reason } => panic!("sail refused: {reason:?}"),
             ServerMsg::DoorRefused { reason } => panic!("door refused: {reason:?}"),
+            ServerMsg::InviteRefused { reason, .. } => panic!("invite refused: {reason:?}"),
             ServerMsg::Corrected { pos, .. } => panic!("corrected at {pos:?}"),
             _ => {}
         }

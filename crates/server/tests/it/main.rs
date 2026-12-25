@@ -29,6 +29,7 @@ mod deadlines;
 mod friend_messages;
 mod friends;
 mod health;
+mod invites;
 mod moderation;
 mod moderation_store;
 mod plaza;

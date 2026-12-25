@@ -17,13 +17,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::IslandRef;
+use lambdaria_shared::friends::{InviteId, InviteKind};
 use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
 use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
+use crate::invites::Invites;
 use crate::presence::Presence;
-use crate::room::{self, Command, DoorRefused, Exit};
+use crate::room::{self, Command, Destination, DoorRefused, Exit};
 use crate::safety::Who;
 use crate::{Settings, guest};
 
@@ -50,6 +52,8 @@ pub struct Rooms {
     friend_turns: Arc<Semaphore>,
     /// Which room each account is in, for its friends (ADR 055 F7).
     presence: Arc<Presence>,
+    /// The open invites (M5), in memory only.
+    invites: Invites,
 }
 
 /// How many checks of sanctions read the database at the same time, over the
@@ -114,6 +118,12 @@ pub enum Notice {
     /// notice carries none of them, so what counts is always what the
     /// database says.
     Sanctions,
+    /// A friend sent this account an invite (M5): the connection shows it.
+    Invited {
+        invite: InviteId,
+        handle: String,
+        kind: InviteKind,
+    },
 }
 
 /// Every account's seat: who plays it now, and the accounts deleted.
@@ -233,6 +243,7 @@ impl Rooms {
             check_turns: Arc::new(Semaphore::new(CHECKS_AT_ONCE)),
             friend_turns: Arc::new(Semaphore::new(FRIEND_TURNS)),
             presence: Arc::default(),
+            invites: Invites::default(),
         }
     }
 
@@ -249,6 +260,100 @@ impl Rooms {
     /// Who is online and where.
     pub(crate) fn presence(&self) -> Arc<Presence> {
         Arc::clone(&self.presence)
+    }
+
+    /// The open invites (M5).
+    pub(crate) fn invites(&self) -> &Invites {
+        &self.invites
+    }
+
+    /// The room of an account that has a live connection now. `None` for one
+    /// that is offline, though its friends see it online for a few seconds
+    /// more (`presence`).
+    // Book ch. 16 (Mutex): `seats` then `presence`, the order of
+    // [`Rooms::show`].
+    pub(crate) fn whereabouts(&self, account: i64) -> Option<RoomName> {
+        let seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        let number = seats.by_account.get(&account)?.number;
+        self.presence.room_of(account, number)
+    }
+
+    /// The first half of an invite's move: finds where `host` is now, judges
+    /// it with `may_enter`, and takes a place in that plaza if `member`
+    /// does not count there yet. All under the directory's lock, so of two
+    /// players after the last place only one gets it, and the answer is
+    /// about one moment. `None` when `member` is in that room already.
+    // Book ch. 13 (closures): `impl FnOnce` takes the caller's rule, which
+    // reads the caller's own progress. It runs under the lock, so it must
+    // not wait for anything.
+    pub(crate) fn reserve(
+        self: &Arc<Self>,
+        member: &Membership,
+        host: i64,
+        may_enter: impl FnOnce(&Place) -> Result<(), Barred>,
+    ) -> Result<Option<Reservation>, NoWay> {
+        let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        let host_room = self.whereabouts(host).ok_or(NoWay::Offline)?;
+        // Book ch. 6 (match): every kind of room says where a guest of an
+        // invite arrives. The arena has its own gate, so they land on the
+        // island in front of it.
+        let kind = match host_room.key {
+            RoomKind::Arena => RoomKind::Island,
+            kind @ (RoomKind::Plaza | RoomKind::StudyRoom | RoomKind::Island) => kind,
+        };
+        let name = RoomName {
+            key: kind,
+            ..host_room
+        };
+        if name == member.room {
+            return Ok(None);
+        }
+        let to = Destination {
+            kind,
+            island: name.place.clone(),
+            at: None,
+        };
+        // The study room is no `Place` and has no gate.
+        if let Some(place) = to.place() {
+            may_enter(&place).map_err(NoWay::Barred)?;
+        }
+        let key = (name.lang, name.n);
+        let plaza = plazas
+            .get_mut(&key)
+            .filter(|p| !p.inbox.is_closed())
+            .ok_or(NoWay::Offline)?;
+        let counted = !plaza.inbox.same_channel(&member.plaza);
+        if counted {
+            if plaza.members >= self.settings.plaza_cap {
+                return Err(NoWay::Full);
+            }
+            plaza.members += 1;
+            plaza.empty_since = None;
+        }
+        Ok(Some(Reservation {
+            rooms: Arc::clone(self),
+            key,
+            plaza: plaza.inbox.clone(),
+            counted,
+            to,
+        }))
+    }
+
+    /// The second half: puts `member`, who left their room, into the one
+    /// reserved, and only then counts them out of their old plaza.
+    /// `false` if that plaza is gone, and then the connection closes.
+    fn arrive(self: &Arc<Self>, member: &mut Membership, mut way: Reservation, exit: Exit) -> bool {
+        if !self.enter(member, &way.plaza, exit) {
+            return false;
+        }
+        if way.counted {
+            // The place is the member's now: the guard must not give it back.
+            way.counted = false;
+            let old_key = std::mem::replace(&mut member.key, way.key);
+            let old_plaza = std::mem::replace(&mut member.plaza, way.plaza.clone());
+            self.leave(old_key, &old_plaza);
+        }
+        true
     }
 
     pub fn settings(&self) -> &Settings {
@@ -551,6 +656,18 @@ impl Rooms {
     /// forgotten), the exit is dropped with its outbox, so the connection
     /// closes as for a slow guest and the browser reconnects to a plaza.
     fn go_through(&self, member: &mut Membership, exit: Exit) {
+        let plaza = member.plaza.clone();
+        self.enter(member, &plaza, exit);
+    }
+
+    /// [`Rooms::go_through`] into the plaza whose inbox is `plaza`, which an
+    /// invite may make another one than the member's. Whether it was there.
+    fn enter(
+        &self,
+        member: &mut Membership,
+        plaza: &mpsc::UnboundedSender<Command>,
+        exit: Exit,
+    ) -> bool {
         let Exit {
             name,
             look,
@@ -568,14 +685,13 @@ impl Rooms {
             None => (to.kind == RoomKind::StudyRoom).then_some(STUDY_ROOM),
         };
         let Some(map) = map_id.and_then(|id| self.settings.maps.get(id)) else {
-            return;
+            return false;
         };
         let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((&(lang, n), plaza_room)) = plazas
-            .iter_mut()
-            .find(|(_, p)| p.inbox.same_channel(&member.plaza))
+        let Some((&(lang, n), plaza_room)) =
+            plazas.iter_mut().find(|(_, p)| p.inbox.same_channel(plaza))
         else {
-            return;
+            return false;
         };
         let room_name = RoomName {
             key: to.kind,
@@ -652,6 +768,7 @@ impl Rooms {
         member.inbox = inbox;
         member.room = room_name;
         tracing::info!(lang = lang.tag(), plaza = n, "guest changed rooms");
+        true
     }
 
     /// Counts a guest out, and schedules an empty plaza above #1 to close.
@@ -717,6 +834,47 @@ impl Rooms {
     }
 }
 
+/// Why an invite's move cannot be made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NoWay {
+    /// The friend has no live connection.
+    Offline,
+    /// The friend's plaza is at its cap.
+    Full,
+    /// `world::may_enter` refused the place.
+    Barred(Barred),
+}
+
+/// A place taken in a plaza for a player on the way there. Dropping it
+/// without arriving gives the place back.
+#[derive(Debug)]
+pub(crate) struct Reservation {
+    rooms: Arc<Rooms>,
+    key: PlazaKey,
+    plaza: mpsc::UnboundedSender<Command>,
+    /// Whether `plaza` counts one more for this: not for a move inside the
+    /// player's own plaza.
+    counted: bool,
+    to: Destination,
+}
+
+impl Reservation {
+    /// The place the player is going to; `None` for a study room.
+    pub(crate) fn place(&self) -> Option<Place> {
+        self.to.place()
+    }
+}
+
+// Book ch. 15 (Drop): every way out that did not arrive, an early return or
+// a dropped future, passes here.
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.counted {
+            self.rooms.leave(self.key, &self.plaza);
+        }
+    }
+}
+
 /// The front tile of the first sailing point of `map`: where a boat back
 /// to the plaza lands. `None` on a map without one (the real plaza until
 /// M4 Task 10), which lands on the spawn.
@@ -752,6 +910,28 @@ impl Membership {
         self.send(Command::Among { accounts, reply });
         // A room that is gone has nobody in it.
         answer.await.unwrap_or_default()
+    }
+
+    /// Moves this player to the room `way` reserved: the current room lets
+    /// them go, and the directory puts them in the other. Whether it did.
+    /// Between the two there is no `.await`, so the player is never in two
+    /// rooms. If this future is dropped while it waits, `way` is dropped
+    /// with it and the place is given back.
+    pub(crate) async fn travel(&mut self, way: Reservation) -> bool {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Depart {
+            id: self.id,
+            to: way.to.clone(),
+            reply,
+        });
+        match answer.await {
+            Ok(Some(exit)) => {
+                let rooms = Arc::clone(&self.rooms);
+                rooms.arrive(self, way, exit)
+            }
+            // The room dropped this player as too slow, or its task ended.
+            Ok(None) | Err(_) => false,
+        }
     }
 
     /// Asks the room to let this guest through the door they stand on, and
