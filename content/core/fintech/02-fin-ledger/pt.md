@@ -295,6 +295,55 @@ tarifas: -100
 56 = "Negativo é crédito: a empresa deve à Ana, e a conta fecha em zero."
 ```
 
+```typescript name=ledger.ts
+// débito +, crédito -, em centavos
+type Perna = Readonly<{ conta: string; v: bigint }>;
+const diario: (readonly Perna[])[] = [];
+
+function lancar(...pernas: Perna[]) {
+  const soma = pernas.reduce((s, p) => s + p.v, 0n);
+  if (soma !== 0n)
+    throw new Error("desbalanceado, soma " + soma);
+  diario.push(Object.freeze(pernas)); // só acrescenta
+}
+
+function saldo(conta: string) {
+  return diario.flat()
+    .filter((p) => p.conta === conta)
+    .reduce((s, p) => s + p.v, 0n);
+}
+
+const p = (conta: string, v: bigint) => ({ conta, v });
+
+// Ana deposita; pix-7: 30,00 e tarifa 1,00
+lancar(p("banco", 10_000n), p("ana", -10_000n));
+lancar(p("ana", 3_100n), p("bruno", -3_000n),
+  p("tarifas", -100n));
+try {
+  lancar(p("banco", 500n), p("tarifas", -400n));
+} catch (e) {
+  if (e instanceof Error)
+    console.log("recusado: " + e.message);
+}
+console.log("diário: " + diario.length);
+for (const c of ["banco", "ana", "bruno", "tarifas"])
+  console.log(c + ": " + saldo(c));
+```
+
+```output
+recusado: desbalanceado, soma 100
+diário: 2
+banco: 10000
+ana: -6900
+bruno: -3000
+tarifas: -100
+```
+
+```notes
+23 = "Três pernas, soma zero: 3.100 - 3.000 - 100."
+32 = "Negativo é crédito: a empresa deve à Ana, e o livro fecha em zero."
+```
+
 # Nada se apaga
 
 - O diário só cresce: o erro se corrige com estorno, um lançamento novo de pernas invertidas.
@@ -632,6 +681,73 @@ conferir: projeção divergiu em bruno
 ```notes
 22 = "Mesmo id com outro conteúdo é bug de quem chama, não retry."
 39 = "A semente do job noturno de invariantes: recalcula do diário e compara."
+```
+
+```typescript name=livro_imutavel.ts
+type Perna = Readonly<{ conta: string; v: bigint }>;
+const diario = new Map<string, readonly Perna[]>();
+const saldos = new Map<string, bigint>();
+
+const somar = (m: Map<string, bigint>, p: Perna) =>
+  m.set(p.conta, (m.get(p.conta) ?? 0n) + p.v);
+
+function lancar(id: string, ...pernas: Perna[]) {
+  const antigas = diario.get(id);
+  if (antigas) {
+    const iguais = antigas.length === pernas.length
+      && antigas.every((a, i) =>
+        a.conta === pernas[i]!.conta
+        && a.v === pernas[i]!.v);
+    if (iguais) return;
+    throw new Error("id " + id + " com outro conteúdo");
+  }
+  diario.set(id, Object.freeze(pernas));
+  for (const p of pernas) somar(saldos, p);
+}
+
+function estornar(id: string) {
+  const inverso = diario.get(id)!
+    .map((p) => ({ conta: p.conta, v: -p.v }));
+  lancar(id + "-estorno", ...inverso);
+}
+
+function conferir() {
+  const calc = new Map<string, bigint>();
+  for (const l of diario.values())
+    for (const p of l) somar(calc, p);
+  for (const [conta, v] of calc)
+    if (saldos.get(conta) !== v)
+      return "projeção divergiu em " + conta;
+  return "ok";
+}
+
+const p = (conta: string, v: bigint) => ({ conta, v });
+const pix = [p("ana", 3_100n), p("bruno", -3_000n),
+  p("tarifas", -100n)];
+lancar("pix-7", ...pix);
+lancar("pix-7", ...pix);
+console.log("diário: " + diario.size);
+
+lancar("tar-erro", p("bruno", 200n),
+  p("tarifas", -200n));
+estornar("tar-erro");
+console.log("diário: " + diario.size);
+console.log("conferir: " + conferir());
+
+saldos.set("bruno", -3_200n); // suporte ajusta
+console.log("conferir: " + conferir());
+```
+
+```output
+diário: 1
+diário: 3
+conferir: ok
+conferir: projeção divergiu em bruno
+```
+
+```notes
+16 = "O mesmo id com outro conteúdo é bug de quem chamou, não retry."
+28 = "A semente do job noturno de invariantes: recalcular do diário e comparar."
 ```
 
 ## incidente-ajuste.log
@@ -1065,6 +1181,94 @@ pix-7 de novo: já existia, 1 lançamento
 66 = "A chave primária recusa o id repetido (erro 23505 do PostgreSQL). Isso vale entre pods."
 ```
 
+```typescript name=ledger_pg.ts
+import pg from "pg";
+
+type P = { conta: string; v: bigint };
+class SemSaldo extends Error {}
+
+const MOVE =
+  "UPDATE saldos SET centavos = centavos + $1 "
+  + "WHERE conta = $2 "
+  + "AND (tipo <> 'PASSIVO' OR centavos + $1 <= 0)";
+
+// um único cliente: a transação vive na conexão
+const db = new pg.Client({
+  connectionString: process.env["DATABASE_URL"] });
+await db.connect();
+
+async function contar(tab: string, col: string,
+    id: string) {
+  const r = await db.query(
+    `SELECT count(*) AS n FROM ${tab}`
+    + ` WHERE ${col} = $1`, [id]);
+  return r.rows[0].n;
+}
+
+async function lancar(id: string, ...pernas: P[]) {
+  await db.query("BEGIN");
+  try {
+    await db.query(
+      "INSERT INTO lancamentos VALUES ($1)", [id]);
+    for (const p of pernas) {
+      await db.query(
+        "INSERT INTO pernas VALUES ($1, $2, $3)",
+        [id, p.conta, p.v]);
+      const r = await db.query(MOVE, [p.v, p.conta]);
+      if (r.rowCount === 0) throw new SemSaldo();
+    }
+    await db.query("COMMIT");
+    return id + ": lançado";
+  } catch (e) {
+    await db.query("ROLLBACK");
+    if (e instanceof SemSaldo) {
+      const n = await contar("pernas", "lancamento", id);
+      return `${id}: recusado, ${n} pernas gravadas`;
+    }
+    if (e instanceof pg.DatabaseError
+        && e.code === "23505") {
+      const n = await contar("lancamentos", "id", id);
+      return `${id} de novo: já existia, ${n} lançamento`;
+    }
+    throw e;
+  }
+}
+
+for (const sql of [
+  "CREATE TEMP TABLE lancamentos(id TEXT PRIMARY KEY)",
+  "CREATE TEMP TABLE pernas(lancamento TEXT, "
+    + "conta TEXT, centavos BIGINT)",
+  "CREATE TEMP TABLE saldos(conta TEXT PRIMARY KEY, "
+    + "tipo TEXT, centavos BIGINT)",
+  "INSERT INTO saldos VALUES "
+    + "('banco', 'ATIVO', 10000), "
+    + "('ana', 'PASSIVO', -10000), "
+    + "('bruno', 'PASSIVO', 0), "
+    + "('tarifas', 'RECEITA', 0)",
+]) await db.query(sql);
+
+const p = (conta: string, v: bigint) => ({ conta, v });
+const pix = [p("ana", 3_100n), p("bruno", -3_000n),
+  p("tarifas", -100n)];
+console.log(await lancar("pix-7", ...pix));
+console.log(await lancar("saque-9",
+  p("ana", 8_000n), p("banco", -8_000n)));
+console.log(await lancar("pix-7", ...pix));
+await db.end();
+```
+
+```output
+pix-7: lançado
+saque-9: recusado, 0 pernas gravadas
+pix-7 de novo: já existia, 1 lançamento
+```
+
+```notes
+9 = "Passivo: debitar a carteira sobe o saldo cru rumo a zero. Passar de zero é saldo negativo do cliente."
+34 = "Zero linhas alteradas: a exceção desfaz a transação inteira, e nenhuma perna fica gravada."
+45 = "A chave primária recusa o id repetido com o código 23505. Isso vale entre pods."
+```
+
 # Reconciliação: o livro contra o banco
 
 - Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por referência e valor, todo dia.
@@ -1305,6 +1509,55 @@ valor diferente: [taxa-1 (livro -50, banco -55)]
 28 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que aparece a duplicidade."
 32 = "O Go percorre um map em ordem aleatória: ordenar as chaves mantém o relatório igual a cada execução."
 47 = "O banco movimentou e o livro não sabe."
+```
+
+```typescript name=reconciliacao.ts
+const livro = new Map([
+  ["dep-1", 10_000n],
+  ["taxa-1", -50n],
+  ["dep-2", 5_000n],
+]);
+const extrato: [string, bigint][] = [
+  ["dep-1", 10_000n],
+  ["taxa-1", -55n],
+  ["chargeback-9", -2_500n],
+];
+
+const banco = new Map<string, bigint>();
+for (const [ref, v] of extrato)
+  banco.set(ref, (banco.get(ref) ?? 0n) + v);
+
+const ok: string[] = [];
+const soLivro: string[] = [];
+const soBanco: string[] = [];
+const dif: string[] = [];
+for (const [ref, v] of livro) {
+  const b = banco.get(ref);
+  if (b === undefined) soLivro.push(ref);
+  else if (b !== v)
+    dif.push(`${ref} (livro ${v}, banco ${b})`);
+  else ok.push(ref);
+}
+for (const ref of banco.keys())
+  if (!livro.has(ref)) soBanco.push(ref);
+
+const lista = (a: string[]) => "[" + a.join(", ") + "]";
+console.log("conferidos:      " + lista(ok));
+console.log("só no livro:     " + lista(soLivro));
+console.log("só no banco:     " + lista(soBanco));
+console.log("valor diferente: " + lista(dif));
+```
+
+```output
+conferidos:      [dep-1]
+só no livro:     [dep-2]
+só no banco:     [chargeback-9]
+valor diferente: [taxa-1 (livro -50, banco -55)]
+```
+
+```notes
+14 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que a duplicada aparece."
+28 = "O banco mexeu em dinheiro e o livro não sabe."
 ```
 
 ## incidente-liquidacao.log

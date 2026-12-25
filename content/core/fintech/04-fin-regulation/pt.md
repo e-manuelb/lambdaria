@@ -211,6 +211,49 @@ Limpa[pan=411111******1111, centavos=4990]
 24 = "Dê um String a todo tipo com dado sensível. O %#v e o encoding/json não passam por ele."
 ```
 
+```typescript name=cobranca.ts
+import { inspect } from "node:util";
+
+const mascarar = (pan: string) => pan.slice(0, 6)
+  + "*".repeat(pan.length - 10) + pan.slice(-4);
+
+type Vaza = { pan: string; centavos: number };
+
+class Limpa {
+  pan: string;
+  centavos: number;
+  constructor(pan: string, centavos: number) {
+    this.pan = pan;
+    this.centavos = centavos;
+  }
+  toJSON() {
+    const pan = mascarar(this.pan);
+    return { pan, centavos: this.centavos };
+  }
+  [inspect.custom]() {
+    return this.toJSON();
+  }
+}
+
+const pan = "4111111111111111";
+const vaza: Vaza = { pan, centavos: 4_990 };
+const limpa = new Limpa(pan, 4_990);
+console.log(vaza);
+console.log(limpa);
+console.log(JSON.stringify(limpa));
+```
+
+```output
+{ pan: '4111111111111111', centavos: 4990 }
+{ pan: '411111******1111', centavos: 4990 }
+{"pan":"411111******1111","centavos":4990}
+```
+
+```notes
+6 = "`console.log` e `JSON.stringify` mostram todos os campos. Logar o objeto basta para vazar o PAN."
+15 = "Cubra os dois caminhos em todo DTO (Data Transfer Object) sensível: `toJSON` para o JSON e `inspect.custom` para o console."
+```
+
 ```panel
 kind = "list"
 title = "Onde o cartão escapa"
@@ -438,6 +481,47 @@ mostra: saldo insuficiente
 ```notes
 8 = "O soft decline tem código próprio, authentication_required: não é saldo nem suspeita."
 23 = "Go não exige que o type switch cubra todos os tipos: o default denuncia o esquecido."
+```
+
+```typescript name=checkout.ts
+type Resultado =
+  | { tipo: "aprovada"; id: string }
+  | { tipo: "soft-decline"; codigo: string }
+  | { tipo: "recusada"; motivo: string };
+
+function tratar(r: Resultado): string {
+  switch (r.tipo) {
+    case "aprovada":
+      return "confirma " + r.id;
+    case "soft-decline":
+      return "desafio 3DS e cobra de novo";
+    case "recusada":
+      return "mostra: " + r.motivo;
+    default: {
+      const nunca: never = r;
+      throw new Error("sem caso: " + nunca);
+    }
+  }
+}
+
+const casos: Resultado[] = [
+  { tipo: "aprovada", id: "ch_1" },
+  { tipo: "soft-decline",
+    codigo: "authentication_required" },
+  { tipo: "recusada", motivo: "saldo insuficiente" },
+];
+for (const r of casos) console.log(tratar(r));
+```
+
+```output
+confirma ch_1
+desafio 3DS e cobra de novo
+mostra: saldo insuficiente
+```
+
+```notes
+3 = "O soft decline vem com código próprio, como authentication_required, separado de saldo e de suspeita."
+15 = "Com `never`, um resultado novo sem `case` não compila: o compilador obriga a tratar."
 ```
 
 ## incidente-conversao.log
@@ -688,6 +772,49 @@ menos de 1,2 s: true
 36 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e um resultado velho é pior que nenhum."
 ```
 
+```typescript name=vop.ts
+import { setTimeout as dormir }
+  from "node:timers/promises";
+
+type Resultado =
+  | "BATE" | "PARCIAL" | "NAO_BATE" | "INDISPONIVEL";
+
+type Pagamento = { e2e: string; vop: Resultado };
+
+async function consultar(
+    msDoBanco: number): Promise<Resultado> {
+  const signal = AbortSignal.timeout(800);
+  try {
+    await dormir(msDoBanco, undefined, { signal });
+    return "BATE";
+  } catch {
+    return "INDISPONIVEL";
+  }
+}
+
+const t0 = performance.now();
+const a: Pagamento =
+  { e2e: "E2E-1", vop: await consultar(50) };
+const b: Pagamento =
+  { e2e: "E2E-2", vop: await consultar(3_000) };
+const gasto = performance.now() - t0;
+console.log(a.e2e + " vop=" + a.vop);
+console.log(b.e2e + " vop=" + b.vop);
+console.log("menos de 1,2 s: " + (gasto < 1_200));
+```
+
+```output
+E2E-1 vop=BATE
+E2E-2 vop=INDISPONIVEL
+menos de 1,2 s: true
+```
+
+```notes
+7 = "O vop gravado no registro é prova do que o cliente viu."
+11 = "Timeout curto: o VoP gasta o orçamento do usuário, não o de 10 s."
+16 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e resultado velho é pior que nenhum."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -891,6 +1018,51 @@ classificado 29/10 23:10 -> avisar até 30/10 02:10
 ```notes
 6 = "O time/tzdata embute a base de fusos no binário, para contêineres que vêm sem ela."
 12 = "time.Time marca um instante, e Add soma horas reais. Já AddDate soma dias de calendário, que podem ter 23 h ou 25 h."
+```
+
+```typescript name=regulacao.ts
+const HORA = 3_600_000; // ms
+
+// DORA: 4 h da classificação, até 24 h da detecção
+function prazoInicial(
+    detectado: Date, classificado: Date) {
+  return new Date(Math.min(
+    classificado.getTime() + 4 * HORA,
+    detectado.getTime() + 24 * HORA));
+}
+
+const f = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Lisbon",
+  day: "2-digit", month: "2-digit",
+  hour: "2-digit", minute: "2-digit",
+});
+
+function texto(d: Date) {
+  const p = Object.fromEntries(
+    f.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p["day"]}/${p["month"]} `
+    + `${p["hour"]}:${p["minute"]}`;
+}
+
+// 29/10 em Lisboa: horário de inverno, UTC+0
+const det = new Date("2026-10-29T02:10:00+00:00");
+console.log("detectado " + texto(det));
+for (const horas of [2, 21]) {
+  const cls = new Date(det.getTime() + horas * HORA);
+  console.log("classificado " + texto(cls)
+    + " -> avisar até "
+    + texto(prazoInicial(det, cls)));
+}
+```
+
+```output
+detectado 29/10 02:10
+classificado 29/10 04:10 -> avisar até 29/10 08:10
+classificado 29/10 23:10 -> avisar até 30/10 02:10
+```
+
+```notes
+6 = "A soma é sobre o instante, em horas reais. Somar no relógio local erra 1 h quando o horário muda."
 ```
 
 ## incidente-nuvem.log
@@ -1148,6 +1320,47 @@ rejeitada: falta EndToEndId
 ```notes
 14 = "A biblioteca padrão não valida XSD: o encoding/xml só mapeia. Aqui se confere apenas a presença; tipo e formato pedem outras checagens."
 33 = "O formato XML não sai da fronteira: o resto do serviço vê a sua struct."
+```
+
+```typescript name=iso20022.ts
+// só para esta forma fixa; XML real pede parser + XSD
+const FORMA = new RegExp(
+  "^<pacs><EndToEndId>([^<&]+)</EndToEndId>"
+  + "<Amt>(\\d+\\.\\d{2})</Amt>"
+  + "<CdtrIBAN>([A-Z0-9]+)</CdtrIBAN></pacs>$");
+
+type Recebida =
+  { e2e: string; valor: string; iban: string };
+
+function ler(xml: string): Recebida {
+  const m = FORMA.exec(xml);
+  if (!m) throw new Error("fora do formato");
+  return { e2e: m[1]!, valor: m[2]!, iban: m[3]! };
+}
+
+const ok = "<pacs><EndToEndId>E2E-9</EndToEndId>"
+  + "<Amt>8000.00</Amt>"
+  + "<CdtrIBAN>PT50000201231234567890154"
+  + "</CdtrIBAN></pacs>";
+const sem = "<pacs><Amt>8000.00</Amt></pacs>";
+const r = ler(ok);
+console.log(`${r.e2e} | ${r.valor} | ${r.iban}`);
+try {
+  ler(sem);
+} catch (e) {
+  if (e instanceof Error)
+    console.log("rejeitada: " + e.message);
+}
+```
+
+```output
+E2E-9 | 8000.00 | PT50000201231234567890154
+rejeitada: fora do formato
+```
+
+```notes
+2 = "Em produção, um parser de XML com o XSD (XML Schema Definition) oficial, ou tipos gerados dele."
+13 = "O formato do banco não passa da borda: o resto do serviço vê o seu tipo."
 ```
 
 ## pci-v4.md

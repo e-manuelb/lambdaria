@@ -343,6 +343,84 @@ true
 
 {{quiz:c1-incident-4}}
 
+# Money is not a number {track=js-ts}
+
+- A number stores fractions in base 2, so 0.1 becomes a repeating fraction and 0.1 + 0.2 gives 0.30000000000000004.
+- Balance as a bigint of cents; rates as an integer with a scale.
+- An integer in a number is only exact up to 2^53 - 1: above that, neighbors blur together.
+
+## ideia.md
+
+```md
+# Money is not a number
+- A **number** stores fractions in base 2: 0.1 repeats forever, like 1/3 in decimal.
+- Balance and entry: cents in a **bigint**. It's exact and fits in a BIGINT.
+- Rate: an integer with a scale. 0.033% is `33n` over `100_000n`.
+- Text becomes cents by reading the digits, never through `Number(text) * 100`.
+- `bigint` and `number` don't mix in arithmetic: you get a TypeError.
+```
+
+```notes
+2 = "A number's ruler marks powers of 2. A tenth doesn't land on any mark."
+3 = "`bigint` has no ceiling like a number, but a BIGINT column does: validate before saving."
+```
+
+```panel
+kind = "table"
+title = "Which type, for what"
+header = ["Type", "Use for"]
+rows = [
+  ["`bigint` of cents", "balance, entry, payment amount"],
+  ["integer with a scale", "rate, interest, exchange, intermediate math"],
+  ["`number`", "never for amounts; fine for metrics"],
+]
+```
+
+## money_basics.ts
+
+```typescript
+console.log(0.1 + 0.2);
+console.log((0.1).toFixed(20));
+console.log(Number.MAX_SAFE_INTEGER);
+console.log(2 ** 53 + 1);
+console.log(9007199254740991n + 2n);
+
+function cents(text: string): bigint {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!m) throw new Error("invalid amount: " + text);
+  const rest = (m[2] ?? "").padEnd(2, "0");
+  return BigInt(m[1]!) * 100n + BigInt(rest);
+}
+
+console.log(new Set(["2.0", "2.00"]).size);
+const same = [cents("2.0"), cents("2.00")];
+console.log(new Set(same).size);
+```
+
+```output
+0.30000000000000004
+0.10000000000000000555
+9007199254740991
+9007199254740992
+9007199254740993n
+2
+1
+```
+
+```notes
+2 = "`toFixed(20)` shows the stored value: 0.1 arrives crooked from base 2."
+4 = "Past 2^53 - 1, a `number` skips integers: the last digit is lost with no error."
+16 = "As `bigint`, 2.0 and 2.00 become the same 200 cents. As text, they are two entries."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-5}}
+
+## incidente-recarga.log
+
+{{quiz:c1-incident-5}}
+
 # Round once, by the contract's rule
 
 - Any math that creates decimal places needs an explicit scale and mode: divide without a scale on a repeating fraction throws ArithmeticException.
@@ -672,6 +750,86 @@ func main() {
 
 {{quiz:c2-incident-4}}
 
+# Round once, by the contract's rule {track=js-ts}
+
+- bigint division cuts the fraction off: the rounding mode is your own code, over the remainder.
+- Half to even takes a tie to the even digit. A single rounding, at the end, with the contract's mode.
+- toFixed rounds the binary value, not the decimal you typed.
+
+## ideia.md
+
+```md
+# A new decimal place needs a scale and a mode
+- Division, rates, interest and exchange create decimal places: always state the **scale** and the **mode**.
+- **Half up** takes every tie away from zero and creates bias. **Half to even**, the banker's rounding, takes the tie to the even digit: 2.345 becomes 2.34 and 2.355 becomes 2.36.
+- `bigint` division cuts toward zero: the mode comes from the quotient and the remainder, in one place, with a test.
+- `toFixed` works on the binary value: `(1.005).toFixed(2)` gives "1.00".
+- For display, `Intl.NumberFormat` has a `roundingMode` option and takes the decimal as text.
+- Round **once, at the end**: rounding at every step makes the error compound.
+```
+
+```notes
+2 = "The scale is the unit you store in: cents are two places."
+4 = "Cutting toward zero is DOWN. FLOOR goes down even on negatives: -2.345 becomes -2.35."
+```
+
+## rounding.ts
+
+```typescript
+type Mode = "up" | "even" | "down" | "floor";
+
+// d > 0: cut, then round the remainder only once
+function divide(n: bigint, d: bigint, mode: Mode) {
+  let q = n / d; // cuts toward zero
+  const r = n % d;
+  const sign = n < 0n ? -1n : 1n;
+  const twice = 2n * r * sign;
+  const odd = q % 2n !== 0n;
+  if (mode === "floor" && r < 0n) q -= 1n;
+  if (mode === "up" && twice >= d) q += sign;
+  if (mode === "even"
+      && (twice > d || (twice === d && odd)))
+    q += sign;
+  return q;
+}
+
+function text(c: bigint) {
+  const s = c < 0n ? "-" : "";
+  const a = c < 0n ? -c : c;
+  const end = String(a % 100n).padStart(2, "0");
+  return `${s}${a / 100n}.${end}`;
+}
+
+const cases = [2345n, 2355n, -2345n]; // thousandths
+for (const v of cases) {
+  const r = (m: Mode) => text(divide(v, 10n, m));
+  console.log((Number(v) / 1000).toFixed(3)
+    + " UP=" + r("up") + " EVEN=" + r("even")
+    + " DOWN=" + r("down") + " FLOOR=" + r("floor"));
+}
+console.log(10n / 3n);
+console.log(text(divide(1000n, 3n, "even")));
+console.log((1.005).toFixed(2));
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+3n
+3.33
+1.00
+```
+
+```notes
+30 = "DOWN and FLOOR only part ways on negatives: -2.345 gives -2.34 with DOWN and -2.35 with FLOOR."
+32 = "10/3 in `bigint` gives 3: the remainder vanishes without a warning."
+```
+
+## incidente-estorno.log
+
+{{quiz:c2-incident-5}}
+
 # The leftover cent
 
 - Rounding each share almost never adds up: 100.00 split in 3 gives 99.99.
@@ -995,6 +1153,69 @@ func main() {
 ```notes
 26 = "SortStableFunc keeps the original order on a remainder tie, so the lowest index wins. That's the fixed tie-break."
 66 = "Property test: draws 100k random cases and checks the invariant. It's the test I'd take to the project."
+```
+
+```typescript name=split.ts
+function split(total: bigint, weights: bigint[]) {
+  const sum = weights.reduce((s, w) => s + w, 0n);
+  const part = weights.map((w) => (total * w) / sum);
+  const rest = weights.map((w) => (total * w) % sum);
+  const given = part.reduce((s, p) => s + p, 0n);
+  const order = weights.map((_, i) => i).sort(
+    (a, b) => Number(rest[b]! - rest[a]!));
+  for (let k = 0; k < Number(total - given); k++)
+    part[order[k]!]! += 1n;
+  return part;
+}
+
+function text(parts: bigint[]) {
+  const one = (c: bigint) =>
+    `${c / 100n}.${String(c % 100n).padStart(2, "0")}`;
+  return "[" + parts.map(one).join(", ") + "]";
+}
+
+function adds(total: bigint, weights: bigint[]) {
+  const p = split(total, weights);
+  const sum = weights.reduce((s, w) => s + w, 0n);
+  let s = 0n;
+  for (let i = 0; i < p.length; i++) {
+    const d = p[i]! * sum - total * weights[i]!;
+    if (d >= sum || d <= -sum) return false;
+    s += p[i]!;
+  }
+  return s === total;
+}
+
+console.log(text(split(10_000n, [1n, 1n, 1n])));
+console.log(text(split(10_000n, [50n, 30n, 20n])));
+console.log(text(split(1_999n, [85n, 10n, 5n])));
+
+let seed = 3;
+const draw = (n: number) => {
+  seed = (seed * 48271) % 2147483647;
+  return seed % n;
+};
+let ok = true;
+for (let t = 0; t < 100_000; t++) {
+  const total = BigInt(draw(10_000_000));
+  const weights = Array.from(
+    { length: 1 + draw(12) },
+    () => BigInt(1 + draw(999)));
+  ok &&= adds(total, weights);
+}
+console.log("100k splits: " + (ok ? "ok" : "FAILED"));
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100k splits: ok
+```
+
+```notes
+6 = "`sort` is stable: on a remainder tie, the lowest index wins. That's the fixed tie-break."
+35 = "Property test: draws 100k cases, with a fixed seed, and checks the invariant."
 ```
 
 # An amount has a currency, and the edge brings the double back
@@ -1462,6 +1683,124 @@ EUR + BRL: different currencies
 - In the database, `NUMERIC` or a `BIGINT` of cents, with the currency in a column next to it. With **pgx**, scan the BIGINT into an int64.
 ```
 
+# An amount has a currency, and the edge brings the number back {track=js-ts}
+
+- An amount without a currency is a loose number: the sum refuses different currencies.
+- Each currency has its own decimal places (EUR 2, JPY 0, KWD 3): I use the ISO 4217 table, never a fixed × 100.
+- In the API the amount goes as an integer in the minor unit plus the currency, and in the database as NUMERIC or BIGINT, never FLOAT.
+
+## ideia.md
+
+```md
+# An amount has a currency
+- **Money** = amount in the minor unit, a `bigint`, plus the currency, together in one type.
+- Each currency has its own decimal places. Take them from the ISO 4217 table, never assume 2.
+- Different currencies don't add up: the sum function refuses.
+- Too many decimal places too: 10.005 in EUR is refused.
+```
+
+```panel
+kind = "table"
+title = "Decimal places per currency"
+header = ["Currency", "Places"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## currencies.ts
+
+```typescript
+type Money = { minor: bigint; currency: string };
+
+const PLACES: Record<string, number> =
+  { EUR: 2, BRL: 2, JPY: 0, KWD: 3 };
+function places(code: string) {
+  const n = PLACES[code];
+  if (n === undefined) throw new Error(code);
+  return n;
+}
+
+function of(value: string, code: string): Money {
+  const n = places(code);
+  const [int = "", frac = ""] = value.split(".");
+  if (frac.length > n)
+    throw new Error("too many places for " + code);
+  const minor = BigInt(int + frac.padEnd(n, "0"));
+  return { minor, currency: code };
+}
+
+function plus(a: Money, b: Money): Money {
+  if (a.currency !== b.currency)
+    throw new Error("different currencies");
+  return { ...a, minor: a.minor + b.minor };
+}
+
+function text(m: Money) {
+  const n = places(m.currency);
+  const s = String(m.minor).padStart(n + 1, "0");
+  const cut = s.length - n;
+  const value = n === 0 ? s
+    : s.slice(0, cut) + "." + s.slice(cut);
+  return value + " " + m.currency;
+}
+
+function attempt(label: string, f: () => unknown) {
+  try {
+    f();
+  } catch (e) {
+    if (e instanceof Error)
+      console.log(label + ": " + e.message);
+  }
+}
+
+console.log(text(of("1500", "JPY"))
+  + " · " + text(of("12.345", "KWD")));
+attempt("10.005 EUR", () => of("10.005", "EUR"));
+attempt("EUR + BRL",
+  () => plus(of("10", "EUR"), of("10", "BRL")));
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: too many places for EUR
+EUR + BRL: different currencies
+```
+
+```notes
+4 = "The ISO 4217 table (or the provider's). `Intl` is for display: its places are not the minor unit."
+15 = "Refusing beats rounding in silence: 10.005 in EUR would lose money."
+16 = "`BigInt` reads the digits as text: the amount never goes through a `number`."
+```
+
+## incidente-exportacao.log
+
+{{quiz:c4-incident-5}}
+
+## bordas.md
+
+```md
+# At the edge, the number comes back
+- In the **API** (Application Programming Interface), the amount goes as an integer in the minor unit plus the currency: `{"amount": 1999, "currency": "BRL"}`.
+- `JSON.parse` hands a **JSON** (JavaScript Object Notation) number over as a `number`: `19.99` arrives in binary.
+- `JSON.stringify` refuses a `bigint` with a TypeError: send a large amount as a string and read it with `BigInt`.
+- In the database, `NUMERIC` or a `BIGINT` of cents, with the currency in a column next to it.
+```
+
+```panel
+kind = "table"
+title = "At the edge"
+header = ["Layer", "Do", "Never"]
+rows = [
+  ["JSON", "integer `amount` + `currency`, or a string", "the number 19.99"],
+  ["DTO", "`bigint` read from a string or a checked integer", "a `number` field with a fraction"],
+  ["Database", "`NUMERIC(19,4)` or `BIGINT` + currency", "`FLOAT`"],
+]
+```
+
 # Deeper: interest, spreadsheet and exchange
 
 - Simple interest is one calculation and a setScale at the end. For compound interest, the MathContext fixes the intermediate precision.
@@ -1727,3 +2066,71 @@ digits in the denominator: 236
 ## incidente-acumulo.txt
 
 {{quiz:c5-incident-4}}
+
+# Deeper: interest, spreadsheet and exchange {track=js-ts}
+
+- Simple interest is one calculation and one rounding. For compound interest, bigint keeps the exact power until the end.
+- A difference against the spreadsheet: compare the rule before the code and a sample before the total.
+- An exchange rate is a historical fact: I store the rate, the source and the moment, and never recalculate with today's rate.
+
+## juros.md
+
+```md
+# Interest: one calculation, one rounding
+- **Simple**: principal × daily rate × days, and one rounding at the end.
+- **Compound**: principal × (1 + rate)^n. Rounding every day makes the error compound.
+- With `bigint`, `**` is exact: the number and the scale grow every day, and so does the cost.
+- **Scale** is the places after the decimal point, and it only applies to the result.
+- **Exchange** is a historical fact: store source and target currency, rate, rate source and time.
+```
+
+```notes
+2 = "The rate comes in as text or from the database as NUMERIC, never through a `number`."
+6 = "The ledger posts both legs, and the difference goes to an FX gain or loss account."
+```
+
+## interest.ts
+
+```typescript
+// half to even, for positive values only
+function halfEven(n: bigint, d: bigint) {
+  const q = n / d;
+  const twice = 2n * (n % d);
+  const up = twice > d
+    || (twice === d && q % 2n === 1n);
+  return up ? q + 1n : q;
+}
+
+const principal = 123456n; // cents
+const rate = 33n; // per day: 33 over the scale
+const scale = 100_000n;
+const days = 47n;
+
+const simple = halfEven(
+  principal * rate * days, scale);
+const factor = (scale + rate) ** days;
+const base = scale ** days;
+const compound = halfEven(
+  principal * (factor - base), base);
+
+const text = (c: bigint) =>
+  `${c / 100n}.${String(c % 100n).padStart(2, "0")}`;
+console.log("simple:   " + text(simple));
+console.log("compound: " + text(compound));
+console.log("digits of the divisor: "
+  + String(base).length);
+```
+
+```output
+simple:   19.15
+compound: 19.29
+digits of the divisor: 236
+```
+
+```notes
+19 = "The mode comes from the contract, not from the engineer."
+```
+
+## incidente-projecao.log
+
+{{quiz:c5-incident-5}}
