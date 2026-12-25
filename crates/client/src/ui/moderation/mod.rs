@@ -121,7 +121,7 @@ impl ModState {
             .try_update(|desk| (change(desk), desk.take_notice()))?;
         if let Some(outcome) = notice {
             self.toasts
-                .update(|toasts| toasts.show(Toast::Moderation(outcome)));
+                .update(|toasts| toasts.show(Toast::Moderation(outcome.notice())));
         }
         if self.desk.with_untracked(Desk::is_over) {
             self.role.set(None);
@@ -634,7 +634,7 @@ mod tests {
     use crate::chat_wait::tests::clock_from;
     use crate::moderation::appeals::tests::appeal;
     use crate::moderation::tests::report;
-    use crate::moderation::{Action, Opened};
+    use crate::moderation::{Action, Opened, Outcome};
 
     /// The panel on `detail`, as if the server had just sent it.
     fn opened(detail: ReportDetail) -> ModState {
@@ -1410,7 +1410,9 @@ mod tests {
         });
         assert_eq!(
             shown(),
-            Some(Toast::Moderation("mod-already-decided".into()))
+            Some(Toast::Moderation(
+                Outcome::from("mod-already-decided").notice()
+            ))
         );
         state.toasts.update(Toasts::hide);
         state.change(Desk::refresh);

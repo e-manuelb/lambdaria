@@ -33,6 +33,7 @@ use lambdaria_shared::text::clean_line;
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Lang, t, t_text, t_with};
 use crate::mod_common::{ModError, day_text};
+use crate::panel_link::PanelNotice;
 use crate::sanction::date_line;
 
 use appeals::Appealing;
@@ -506,6 +507,40 @@ impl Outcome {
             report: Some(id),
             // Book ch. 5 (struct update syntax): the rest as `From` makes it.
             ..Outcome::from(key)
+        }
+    }
+
+    /// The text in `lang`, with the player's name or the report's number
+    /// where there is one.
+    fn text(&self, lang: Lang) -> String {
+        match (&self.name, self.report) {
+            (Some(name), _) => t_text(lang, self.key, &[("name", name)]),
+            (None, Some(id)) => t_with(lang, self.key, &[("n", id)]),
+            (None, None) => t(lang, self.key),
+        }
+    }
+
+    /// Whether it is about something done as asked, not about why it was
+    /// not, or something that lost its protection.
+    fn is_done(&self) -> bool {
+        matches!(
+            self.key,
+            "mod-decided"
+                | "mod-held-done"
+                | "mod-lifted"
+                | "mod-team-added"
+                | "mod-team-removed"
+                | "mod-appeal-kept-done"
+                | "mod-appeal-lifted-done"
+        )
+    }
+
+    /// The notice the page shows.
+    pub fn notice(&self) -> PanelNotice {
+        PanelNotice {
+            done: self.is_done(),
+            pt: self.text(Lang::Pt),
+            en: self.text(Lang::En),
         }
     }
 }
@@ -3637,6 +3672,34 @@ pub mod tests {
     }
 
     // ---- The texts ----
+
+    /// How things went, as the page's notice says it.
+    #[test]
+    fn a_notice_is_a_finished_text_with_its_mark() {
+        let decided = Outcome::from("mod-already-decided").notice();
+        assert_eq!(
+            decided.text(Lang::En),
+            "Someone else already decided this report. The queue was updated."
+        );
+        assert_eq!(decided.text(Lang::Pt), t(Lang::Pt, "mod-already-decided"));
+        assert!(!decided.done);
+        // One about the team says the name.
+        let added = Outcome {
+            name: Some("Ana".to_string()),
+            ..Outcome::from("mod-team-added")
+        };
+        assert_eq!(added.notice().text(Lang::En), "Ana is now a moderator.");
+        assert!(added.notice().done);
+        // One about a held report says its number.
+        for (key, text, done) in [
+            ("mod-held-done", "Report 37 is held.", true),
+            ("mod-released-done", "Report 37 was released.", false),
+        ] {
+            let notice = Outcome::of_report(key, 37).notice();
+            assert_eq!(notice.text(Lang::En), text);
+            assert_eq!(notice.done, done, "{key}");
+        }
+    }
 
     #[test]
     fn counts_of_none_one_and_more() {

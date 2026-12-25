@@ -28,6 +28,7 @@ mod moderation;
 mod my_reports;
 mod net;
 mod over;
+mod panel_link;
 mod receipts;
 mod render;
 mod safety;
