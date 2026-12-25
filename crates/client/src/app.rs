@@ -26,6 +26,7 @@ use lambdaria_shared::protocol::{ClientMsg, Gesture, PlayerId, RoomKind, SailRef
 use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, ApiError, Me, MeAnswer};
+use crate::appeal::{Appeals, Ended};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
 use crate::build::{REFRESH_LIMIT, Refresh, entry_visible};
 use crate::build_profile::{CARD_ANSWER_MS, CardProfiles, own_profile, reported_repo};
@@ -51,6 +52,7 @@ use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::theme::{self, theme_for};
 use crate::ui::account_menu::{Account, AccountButton};
+use crate::ui::appeal::AppealState;
 use crate::ui::backpack::{Backpack, BackpackActions, Tab, island_of};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
 use crate::ui::build::{Build, Start as BuildStart};
@@ -59,7 +61,7 @@ use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
-use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
+use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::focus::shows_focus;
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
@@ -73,7 +75,7 @@ use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notice
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
-use crate::ui::profile::{DeleteStep, Profile, ProfileState, load_rows, path_state};
+use crate::ui::profile::{DeleteStep, Profile, ProfileState, ReportsState, load_rows, path_state};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
@@ -439,12 +441,6 @@ fn url_without_hash() -> String {
     )
 }
 
-/// Whether the focus is somewhere inside the element `selector` finds.
-fn focus_in(selector: &str) -> bool {
-    let active = document().active_element();
-    active.is_some_and(|el| el.closest(selector).ok().flatten().is_some())
-}
-
 /// Hands the focus on after the window that had it closed by itself: to the
 /// chat's field, to its row's button without one, or to the button that opens
 /// the chat. The next frame has the page without the window; a focus that is
@@ -495,12 +491,21 @@ pub fn App() -> impl IntoView {
     // one of them; and how the server last let you chat.
     let ban = RwSignal::new(Ban::None);
     let mute = RwSignal::new(None::<OwnSanction>);
+    // A mute that ended with its appeal half written or on its way: the
+    // window stays with it until the player closes it.
+    let kept_mute = RwSignal::new(None::<OwnSanction>);
+    // The same for a ban, by its id: the game waits for its form.
+    let kept_ban = RwSignal::new(None::<i64>);
     let sanction_window = RwSignal::new(None::<SanctionWindow>);
     provide_context(BannedGuest(Signal::derive(move || {
         ban.with(Ban::is_banned)
     })));
     let access_told = RwSignal::new(None::<ChatAccess>);
     let delete_banned = ProfileState::new();
+    // The player's own appeals and reports (M9 Task 14). They live here, so a
+    // text half written outlives its window, only in this page's memory.
+    let appeals = AppealState::new();
+    let my_reports = ReportsState::new();
     // A page that closed with a ban opens on it, before `/me` says why.
     if notice.get_untracked() == Some(Notice::Banned) {
         notice.set(None);
@@ -1538,6 +1543,7 @@ pub fn App() -> impl IntoView {
                     Some("reported") => Some(Toast::Reported),
                     Some("failed") => Some(Toast::ReportFailed),
                     Some("not-muted") => Some(Toast::ReportedNotMuted(gabi())),
+                    Some("lifted") => Some(Toast::SanctionLifted),
                     _ => None,
                 };
                 if let Some(shown) = shown {
@@ -1563,6 +1569,10 @@ pub fn App() -> impl IntoView {
                         profile_state
                             .step
                             .set(DeleteStep::Confirming { understood });
+                    }
+                    let query = window().location().search().unwrap_or_default();
+                    if let Some(mine) = crate::debug::reports_demo(&query, unix_now()) {
+                        my_reports.reports.set(mine);
                     }
                     load_outline();
                     // A made-up account gets no `Progress` from the server.
@@ -1635,6 +1645,9 @@ pub fn App() -> impl IntoView {
                             });
                         });
                         mute.set(Some(sanction));
+                        if let Some(mine) = crate::debug::appeal_demo(&query, unix_now()) {
+                            appeals.appeals.set(mine);
+                        }
                         chat_log.update(|log| log.set_open(true));
                         if why {
                             sanction_window.set(Some(SanctionWindow::Mute));
@@ -1770,6 +1783,48 @@ pub fn App() -> impl IntoView {
         load_build();
     };
 
+    // What `/me` says of the player's appeals and reports. `read` is
+    // `ask_news` from before it was asked: the answer to an old question does
+    // not bring back a mark that was read meanwhile.
+    let heard = move |me: &Me, read: u32| {
+        appeals
+            .appeals
+            .update(|mine| mine.signed_in(&me.login, me.appeals.clone()));
+        my_reports
+            .reports
+            .update(|mine| mine.news_came(&me.login, read, me.reports_news));
+        profile_state
+            .download
+            .update(|download| download.signed_in(&me.login));
+        // A sanction that ended before its time, by the player's own appeal.
+        if appeals.appeals.try_update(Appeals::take_lifted) == Some(true) {
+            toast.update(|t| t.show(Toast::SanctionLifted));
+        }
+    };
+    // `sanction` is over. Says whether `/me` has to be asked why.
+    let sanction_ended = move |sanction: i64| {
+        let ended = appeals.appeals.try_update(|a| a.ended(sanction));
+        if ended == Some(Ended::Lifted) {
+            toast.update(|t| t.show(Toast::SanctionLifted));
+        }
+        ended == Some(Ended::Ask)
+    };
+    // Asks `/me` again for those two, with the game going on. A new look
+    // stops the one before.
+    let looks = StoredValue::new(0_u32);
+    let look_me = move || {
+        looks.update_value(|look| *look += 1);
+        let look = looks.get_value();
+        let still = move || looks.get_value() == look;
+        let read = my_reports.reports.with_untracked(|mine| mine.ask_news());
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            if let Some(MeAnswer::SignedIn(me)) = ask_me(&base, still, |_| {}).await {
+                heard(&me, read);
+            }
+        });
+    };
+
     // Asks `GET /me` until it answers, and follows the answer (`start.rs`).
     // On the ban screen it goes on asking, for the ban's end.
     let ask_who = move || {
@@ -1796,6 +1851,7 @@ pub fn App() -> impl IntoView {
                     }
                 };
                 let base = api::api_base(SERVER_URL);
+                let read = my_reports.reports.with_untracked(|mine| mine.ask_news());
                 let Some(answer) = ask_me(&base, still, failed).await else {
                     return;
                 };
@@ -1828,7 +1884,23 @@ pub fn App() -> impl IntoView {
                         if let (Some(chosen), false) = (me.lang(), was_banned) {
                             lang.set(chosen);
                         }
+                        heard(me, read);
+                        let old = ban.with_untracked(|ban| ban.told().map(|ban| ban.id));
                         let news = me.ban.clone().map_or(Ban::None, Ban::Told);
+                        let now = news.told().map(|ban| ban.id);
+                        if let Some(old) = old
+                            && now != Some(old)
+                        {
+                            // This answer has the appeals too: if they do
+                            // not say why yet, the next one does.
+                            sanction_ended(old);
+                        }
+                        // The screen stays under the player's hands. `/me` is
+                        // asked again when the form closes.
+                        if appeals.appeals.with_untracked(|a| a.holds_ban(old, now)) {
+                            kept_ban.set(old);
+                            return;
+                        }
                         again = news.told().map(|b| ask_again_ms(b.ends_at, unix_now()));
                         if ban.with_untracked(|old| *old != news) {
                             ban.set(news);
@@ -1854,6 +1926,28 @@ pub fn App() -> impl IntoView {
             }
         });
     };
+
+    // The form of a ban that is over closed: into the game, or to the ban
+    // that came after it.
+    Effect::new(move |_| {
+        let Some(ban) = kept_ban.get() else {
+            return;
+        };
+        if !appeals.appeals.with(|a| a.is_open(ban)) {
+            kept_ban.set(None);
+            ask_who();
+        }
+    });
+
+    // An appeal was sent, or refused in a way `/me` explains. The ban screen
+    // follows the whole answer, since the ban may be over.
+    let on_appeal = Callback::new(move |()| {
+        if screen.get_untracked() == Screen::Ban {
+            ask_who();
+        } else {
+            look_me();
+        }
+    });
 
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
     // kept for the visit.
@@ -2007,9 +2101,18 @@ pub fn App() -> impl IntoView {
                 &window().location().search().unwrap_or_default(),
                 unix_now(),
             ) {
+                let query = window().location().search().unwrap_or_default();
+                if let Some(mine) = crate::debug::appeal_demo(&query, unix_now()) {
+                    appeals.appeals.set(mine);
+                }
                 silent.set(made_up == Ban::Untold);
                 ban.set(made_up);
                 screen.set(Screen::Ban);
+                return;
+            }
+            // `?start=connecting`: the server that never answers.
+            #[cfg(debug_assertions)]
+            if crate::debug::stays_connecting(&window().location().search().unwrap_or_default()) {
                 return;
             }
             ask_who();
@@ -2208,16 +2311,46 @@ pub fn App() -> impl IntoView {
             _ => None,
         })
     });
+    // The mute the window is about. A memo, so the same one does not build
+    // the window again under the player's hands.
+    let shown_mute = Memo::new(move |_| kept_mute.get().or_else(|| mute.get()));
+    let mute_window_open = move || sanction_window.get_untracked() == Some(SanctionWindow::Mute);
+    let shut_mute_window = move || {
+        // The focus goes on in the chat. The form may be gone already, and the
+        // focus with it, so where it is now says nothing.
+        focus_the_chat();
+        sanction_window.set(None);
+    };
     let close_why = move || {
-        // The focus was in the window: it goes on in the chat.
-        if focus_in(".sanc") && sanction_window.get_untracked() == Some(SanctionWindow::Mute) {
-            focus_the_chat();
+        // Without a mute, the window can only be about one that was kept.
+        let Some(over) = mute.get_untracked() else {
+            return;
+        };
+        if sanction_ended(over.id) {
+            look_me();
+        }
+        if mute_window_open() && kept_mute.with_untracked(Option::is_none) {
+            // Kept first: `shown_mute` then never goes through `None`.
+            if appeals.appeals.with_untracked(|a| a.is_open(over.id)) {
+                kept_mute.set(Some(over));
+            } else {
+                shut_mute_window();
+            }
         }
         mute.set(None);
-        if sanction_window.get_untracked() == Some(SanctionWindow::Mute) {
-            sanction_window.set(None);
-        }
     };
+    // The window of a kept mute closes with its form, unless there is an
+    // answer to read. However the window closed, the mute goes with it.
+    Effect::new(move |_| {
+        let Some(id) = kept_mute.with(|kept| kept.as_ref().map(|mute| mute.id)) else {
+            return;
+        };
+        if sanction_window.get() != Some(SanctionWindow::Mute) {
+            kept_mute.set(None);
+        } else if appeals.appeals.with(|a| a.is_done(id)) {
+            shut_mute_window();
+        }
+    });
     Effect::new(move |_| {
         let Some(end) = muted_until.get() else {
             // Over: nothing is left to explain.
@@ -2231,9 +2364,11 @@ pub fn App() -> impl IntoView {
         // Another one: the old reason is not shown for it.
         close_why();
         let still = move || muted_until.get_untracked() == Some(end);
+        let read = my_reports.reports.with_untracked(|mine| mine.ask_news());
         spawn_local(async move {
             let base = api::api_base(SERVER_URL);
             if let Some(MeAnswer::SignedIn(me)) = ask_me(&base, still, |_| {}).await {
+                heard(&me, read);
                 mute.set(me.mute);
             }
         });
@@ -2304,6 +2439,8 @@ pub fn App() -> impl IntoView {
         profile_state.reset();
         profile_open.set(true);
         load_rows(profile_state, on_leave);
+        // Whether a report was answered since the page opened.
+        look_me();
         // This menu is the way back to the moderation panel.
         mod_state.look_again();
         // The path needs the islands of the track.
@@ -2573,22 +2710,35 @@ pub fn App() -> impl IntoView {
         let Some(open) = sanction_window.get_untracked() else {
             return;
         };
+        // An appeal on its way: the player has to read the answer.
+        if open == SanctionWindow::Mute && !appeals.close() {
+            return;
+        }
         sanction_window.set(None);
         let from = match open {
             SanctionWindow::Mute => ".chat .lock button",
             SanctionWindow::Account => ".acct",
         };
         let button = document().query_selector(from).ok().flatten();
-        if let Some(button) = button.and_then(|el| el.dyn_into::<HtmlElement>().ok()) {
-            let _ = button.focus();
+        match button.and_then(|el| el.dyn_into::<HtmlElement>().ok()) {
+            Some(button) => {
+                let _ = button.focus();
+            }
+            // The mute ended meanwhile, and its button went with it.
+            None => focus_the_chat(),
         }
     });
+    let mute_over = Signal::derive(move || kept_mute.with(Option::is_some));
     let sanction_view = move || {
         Some(match sanction_window.get()? {
             SanctionWindow::Mute => {
                 // Book ch. 6 (`?`): without its reason there is no window.
-                let mute = mute.get()?;
-                view! { <MuteDialog lang=lang mute=mute on_close=close_sanction /> }.into_any()
+                let mute = shown_mute.get()?;
+                view! {
+                    <MuteDialog lang=lang mute=mute over=mute_over appeals=appeals
+                        on_appeal=on_appeal on_close=close_sanction />
+                }
+                .into_any()
             }
             SanctionWindow::Account => view! {
                 <BannedAccount lang=lang on_close=close_sanction
@@ -2638,7 +2788,21 @@ pub fn App() -> impl IntoView {
         }
         match over.get_untracked().esc(map_open.get_untracked()) {
             Esc::Legal => return close_legal(),
-            Esc::Sanction => return close_sanction.run(()),
+            Esc::Sanction => {
+                // The form of the appeal is one step inside the mute's window.
+                let writing = sanction_window.get_untracked() == Some(SanctionWindow::Mute)
+                    && shown_mute.with_untracked(|mute| {
+                        mute.as_ref().is_some_and(|mute| {
+                            appeals.appeals.with_untracked(|a| a.is_open(mute.id))
+                        })
+                    });
+                if writing {
+                    appeals.close();
+                } else {
+                    close_sanction.run(());
+                }
+                return;
+            }
             Esc::Map => return close_map.run(()),
             Esc::Rest => {}
         }
@@ -2663,7 +2827,12 @@ pub fn App() -> impl IntoView {
             return;
         }
         match profile_state.step.get_untracked() {
-            DeleteStep::Idle => close_profile.run(()),
+            DeleteStep::Idle => {
+                // "My reports" goes back to the profile first.
+                if !my_reports.close() {
+                    close_profile.run(());
+                }
+            }
             DeleteStep::Confirming { .. } => profile_state.back_from_delete(),
             DeleteStep::Deleting => {}
         }
@@ -2816,7 +2985,7 @@ pub fn App() -> impl IntoView {
         let open = Signal::derive(move || profile_open.get());
         Some(view! {
             <AccountButton lang=lang name=name open=open on_open=open_profile
-                button=account_button />
+                button=account_button news=Signal::derive(move || my_reports.news()) />
         })
     };
     // How far the account's track is, once both the outline and the
@@ -2832,6 +3001,15 @@ pub fn App() -> impl IntoView {
             })
         }))
     });
+    let island_name = Callback::new(move |island: IslandRef| {
+        outline.with(|outline| match outline {
+            Load::Ready(outline) => island_of(outline, &island).map(|(i, _)| i.name.clone()),
+            _ => None,
+        })
+    });
+    // Out here, not in the view: it runs when an answer comes, and the
+    // profile may be closed by then.
+    let on_reports_read = Callback::new(move |()| look_me());
     let profile_view = move || {
         // Rebuilt only when the profile opens or closes.
         profile_open.get().then(|| {
@@ -2842,17 +3020,12 @@ pub fn App() -> impl IntoView {
             view! {
                 <Profile lang=lang account=account state=profile_state choice=choice path=path
                     project=Signal::from(own_build) moderates=Signal::from(moderates)
-                    on_moderation=open_moderation on_close=close_profile on_leave=on_leave
-                    on_toast=on_undone />
+                    on_moderation=open_moderation reports=my_reports island_name=island_name
+                    on_reports_read=on_reports_read
+                    on_close=close_profile on_leave=on_leave on_toast=on_undone />
             }
         })
     };
-    let island_name = Callback::new(move |island: IslandRef| {
-        outline.with(|outline| match outline {
-            Load::Ready(outline) => island_of(outline, &island).map(|(i, _)| i.name.clone()),
-            _ => None,
-        })
-    });
     let moderating = Memo::new(move |_| mod_state.is_open());
     let moderation_view = move || {
         // Rebuilt only when the panel opens or closes.
@@ -3225,7 +3398,7 @@ pub fn App() -> impl IntoView {
     // `screen` changes, not when the language does (each text follows
     // `lang` by itself).
     let front = move || match screen.get() {
-        Screen::Loading => view! { <div class="entry"></div> }.into_any(),
+        Screen::Loading => view! { <Connecting lang=lang /> }.into_any(),
         Screen::Entry => view! {
             <Entry lang=lang login_available=login_available.into() notice=notice
                 waiting=wants_guest silent=silent on_guest=on_guest />
@@ -3233,11 +3406,12 @@ pub fn App() -> impl IntoView {
         .into_any(),
         Screen::Ban => view! {
             <BanScreen lang=lang ban=ban waiting=wants_guest silent=silent on_guest=on_guest
-                delete=delete_banned on_leave=on_leave />
+                delete=delete_banned on_leave=on_leave
+                download=profile_state.download appeals=appeals on_appeal=on_appeal />
         }
         .into_any(),
         Screen::FirstLogin(me) => view! {
-            <FirstLogin lang=lang me=me on_saved=on_saved on_signed_out=on_signed_out />
+            <FirstLogin lang=lang me=*me on_saved=on_saved on_signed_out=on_signed_out />
         }
         .into_any(),
         Screen::Plaza => view! {
@@ -3246,7 +3420,11 @@ pub fn App() -> impl IntoView {
                 on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken
                 master_near=master_near on_sign_in=on_sign_in
                 why=Signal::derive(move || mute.with(Option::is_some))
-                on_why=Callback::new(move |()| sanction_window.set(Some(SanctionWindow::Mute))) />
+                on_why=Callback::new(move |()| {
+                    sanction_window.set(Some(SanctionWindow::Mute));
+                    // Its appeal may have an answer by now.
+                    look_me();
+                }) />
         }
         .into_any(),
     };

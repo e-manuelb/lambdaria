@@ -763,25 +763,31 @@ fn own_report_shapes_as_json() {
 
     let own = OwnReport {
         id: 3,
+        category: Some(ReportCategory::Spam),
         reported_at: 1_000,
         place: ReportPlace::Other,
         details: Some("again".to_string()),
         outcome: ReportOutcome::NotActed,
+        new: true,
     };
     assert_json(
         own.clone(),
         json!({
             "id": 3,
+            "category": "spam",
             "reported_at": 1_000,
             "place": {"type": "other"},
             "details": "again",
             "outcome": "not_acted",
+            "new": true,
         }),
     );
     assert_json(
         OwnReport {
+            category: None,
             details: None,
             outcome: ReportOutcome::Open,
+            new: false,
             ..own
         },
         json!({
@@ -789,6 +795,7 @@ fn own_report_shapes_as_json() {
             "reported_at": 1_000,
             "place": {"type": "other"},
             "outcome": "open",
+            "new": false,
         }),
     );
     assert_json(SeenRequest { ids: vec![3, 1] }, json!({"ids": [3, 1]}));
@@ -796,6 +803,55 @@ fn own_report_shapes_as_json() {
         let read = serde_json::from_value::<SeenRequest>(odd.clone());
         assert!(read.is_err(), "{odd}");
     }
+}
+
+/// The page and the server are not updated in the same second: each side
+/// reads what the other sent before the category and the mark existed.
+#[test]
+fn own_report_reads_across_versions() {
+    /// The report as it was before.
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Before {
+        id: i64,
+        reported_at: u64,
+        place: ReportPlace,
+        #[serde(default)]
+        details: Option<String>,
+        outcome: ReportOutcome,
+    }
+    let sent_before = json!({
+        "id": 3,
+        "reported_at": 1_000,
+        "place": {"type": "other"},
+        "outcome": "acted",
+    });
+    let read: OwnReport = serde_json::from_value(sent_before).unwrap();
+    let expected = OwnReport {
+        id: 3,
+        category: None,
+        reported_at: 1_000,
+        place: ReportPlace::Other,
+        details: None,
+        outcome: ReportOutcome::Acted,
+        new: false,
+    };
+    assert_eq!(read, expected);
+
+    let sent_now = OwnReport {
+        category: Some(ReportCategory::Hate),
+        new: true,
+        ..expected
+    };
+    let json = serde_json::to_string(&sent_now).unwrap();
+    let read: Before = serde_json::from_str(&json).unwrap();
+    let expected = Before {
+        id: 3,
+        reported_at: 1_000,
+        place: ReportPlace::Other,
+        details: None,
+        outcome: ReportOutcome::Acted,
+    };
+    assert_eq!(read, expected);
 }
 
 /// A category is a JSON string and nothing else, on its own and as the

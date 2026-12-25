@@ -1003,13 +1003,14 @@ async fn player_is_not_told_of_a_hold(pool: PgPool) {
     let about = export(&c.ana).await;
 
     assert_eq!(hold(&c.app, &c.owner, id).await, DONE);
-    // Her list has it as one made without details, from no known place. Its
-    // answer and its date are the same.
+    // Her list has it as one made without a category or details, from no
+    // known place. Its answer and its date are the same.
     let (status, after) = mine().await;
     assert_eq!(status, StatusCode::OK);
     let mut expected = before.clone();
     let row = expected[0].as_object_mut().unwrap();
     assert_eq!(row.remove("details"), Some(json!(DETAILS)));
+    assert_eq!(row.remove("category"), Some(json!(CATEGORY)));
     row.insert("place".to_string(), json!({"type": "other"}));
     assert_eq!(after, expected);
     // The one it is about has never seen anything of it.

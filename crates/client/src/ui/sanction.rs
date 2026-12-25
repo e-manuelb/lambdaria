@@ -1,7 +1,8 @@
 //! What a muted or a banned player sees (M9 Task 10): the ban screen, the
 //! "Chat paused" dialog and the account window of a banned guest, as in the
 //! approved reference `briefs/m9-moderation` (`d-ban`, `d-muted-why`). The
-//! rules are in `sanction.rs`, `styles/sanction.css` places it.
+//! rules are in `sanction.rs`, `ui/appeal.rs` draws the appeal,
+//! `styles/sanction.css` places it.
 //!
 //! The ban screen is alone on the page: the game behind it never started.
 //! What a banned account may still do (its data, its deletion) is here,
@@ -13,17 +14,19 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlElement, KeyboardEvent};
 
-use crate::api::{self, api_base, export_url};
+use crate::api::{self, api_base};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::sanction::{Ban, Outcome, Projects, ProjectsAction, end_text, guest_key};
 use crate::start::waiting_key;
+use crate::ui::appeal::{AppealButton, AppealCard, AppealForm, AppealState, FIELD, follow_form};
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::entry::Notice;
+use crate::ui::export::{Download, ExportButton};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Panel, TitleBar};
 use crate::ui::profile::{DeleteQuestion, DeleteStep, ProfileState};
-use crate::ui::report::category_key;
+use crate::ui::report::{category_key, keep_in_view};
 use lambdaria_shared::content::Track;
 use lambdaria_shared::moderation::OwnSanction;
 
@@ -69,6 +72,9 @@ pub fn Facts(
     /// The end in words, by the player's clock.
     #[prop(into)]
     ends: Signal<String>,
+    /// The player's appeal ended it: the date is not true any more.
+    #[prop(into)]
+    lifted: Signal<bool>,
 ) -> impl IntoView {
     let text = move |key: &'static str| move || t(lang.get(), key);
     let OwnSanction { rule, message, .. } = sanction;
@@ -77,11 +83,13 @@ pub fn Facts(
         <dl class="sanc-facts">
             <dt>{text("sanction-rule")}</dt>
             <dd>{text(category_key(rule))}</dd>
-            <dt>{text("sanction-ends")}</dt>
-            <dd>
-                <b>{ends}</b>
-                <small>{text("sanction-local-time")}</small>
-            </dd>
+            {move || (!lifted.get()).then(|| view! {
+                <dt>{text("sanction-ends")}</dt>
+                <dd>
+                    <b>{ends}</b>
+                    <small>{text("sanction-local-time")}</small>
+                </dd>
+            })}
         </dl>
         // Book ch. 6 (`Option` in a view): without a message, no empty box.
         {(!message.is_empty()).then(|| view! {
@@ -94,6 +102,16 @@ pub fn Facts(
             <a href="#terms">{text("sanction-terms")}</a>
         </p>
     }
+}
+
+/// The title of a sanction, until the player's appeal lifts it.
+fn title_text(lang: Lang, lifted: bool, in_force: &'static str) -> String {
+    t(lang, if lifted { "sanction-lifted" } else { in_force })
+}
+
+/// The icon beside that title: a check once the sanction is lifted.
+fn title_icon(lifted: bool, in_force: Icon) -> Icon {
+    if lifted { Icon::Check } else { in_force }
 }
 
 /// The end of `sanction` in words, following the language.
@@ -117,6 +135,11 @@ pub fn BanScreen(
     /// The question before the account goes, as in the profile.
     delete: ProfileState,
     on_leave: Callback<Notice>,
+    /// "Download my data": the profile's, so it goes on when the ban ends.
+    download: RwSignal<Download>,
+    appeals: AppealState,
+    /// The server knows something new about the appeal.
+    on_appeal: Callback<()>,
 ) -> impl IntoView {
     let window = NodeRef::<html::Div>::new();
     let title = NodeRef::<html::H1>::new();
@@ -126,6 +149,11 @@ pub fn BanScreen(
         let _ = delete.open.try_set(false);
     });
     let asking = Memo::new(move |_| delete.step.get().asking());
+    let ban_id = Memo::new(move |_| ban.with(|ban| ban.told().map(|ban| ban.id)));
+    let writing = Memo::new(move |_| ban_id.get().is_some_and(|id| appeals.writing(id)));
+    let lifted = Memo::new(move |_| ban_id.get().is_some_and(|id| appeals.lifted(id)));
+    follow_form(writing, "#ban-title");
+    let area = keep_in_view(FIELD);
     // The two project actions: the one on its way, how they went, and
     // whether the question before the unlink is open, in its button's place.
     let running = RwSignal::new(None::<ProjectsAction>);
@@ -180,6 +208,9 @@ pub fn BanScreen(
         if e.key() == "Escape" && on_question {
             e.stop_propagation();
             delete.back_from_delete();
+        } else if e.key() == "Escape" && writing.get_untracked() {
+            e.stop_propagation();
+            appeals.close();
         } else if e.key() == "Escape" && unlink_asked.get_untracked() {
             e.stop_propagation();
             ask_unlink(false);
@@ -195,7 +226,7 @@ pub fn BanScreen(
     let facts = move || {
         ban.get().told().cloned().map(|ban| {
             let ends = ends_in(lang, ban.ends_at);
-            view! { <Facts lang=lang sanction=ban ends=ends /> }
+            view! { <Facts lang=lang sanction=ban ends=ends lifted=lifted /> }
         })
     };
     // What the page is waiting for, when it waits.
@@ -211,6 +242,16 @@ pub fn BanScreen(
         if asking.get() {
             return view! {
                 <DeleteQuestion lang=lang state=delete on_close=back on_leave=on_leave />
+            }
+            .into_any();
+        }
+        if writing.get() {
+            let back = Callback::new(move |()| {
+                appeals.close();
+            });
+            return view! {
+                <AppealForm lang=lang state=appeals title_id="appeal-title" on_news=on_appeal
+                    on_close=back />
             }
             .into_any();
         }
@@ -251,23 +292,24 @@ pub fn BanScreen(
         };
         view! {
             <div class="ui-head">
-                <Glyph icon=Icon::Block />
+                <Glyph icon=Signal::derive(move || title_icon(lifted.get(), Icon::Block)) />
                 <h1 class="ui-title" id="ban-title" tabindex="-1" node_ref=title>
-                    {move || t(lang.get(), "sanction-ban-title")}
+                    {move || title_text(lang.get(), lifted.get(), "sanction-ban-title")}
                 </h1>
             </div>
-            <p class="ban-lead">{move || t(lang.get(), "sanction-ban-lead")}</p>
+            {move || (!lifted.get()).then(|| view! {
+                <p class="ban-lead">{move || t(lang.get(), "sanction-ban-lead")}</p>
+            })}
             {facts}
             // The region stays on the page, so its text is read aloud when
             // it comes.
             <p class="sanc-news" role="status">{news}</p>
+            <AppealCard lang=lang state=appeals sanction=ban_id />
             <div class="sanc-acts">
-                <Button label=label("sanction-guest") icon=Icon::Person kind=ButtonKind::Main
-                    busy=waiting on_press=on_guest />
-                <a class="ui-btn" href=export_url(&api_base(SERVER_URL)) download="">
-                    <Glyph icon=Icon::Download />
-                    <span>{move || t(lang.get(), "account-export")}</span>
-                </a>
+                <AppealButton lang=lang state=appeals sanction=ban_id />
+                <Button label=label("sanction-guest") icon=Icon::Person busy=waiting
+                    on_press=on_guest />
+                <ExportButton lang=lang download=download />
                 <div class="sanc-project">
                     {project_button(
                         ProjectsAction::Hide,
@@ -292,10 +334,18 @@ pub fn BanScreen(
         .into_any()
     };
     view! {
-        <div class="ban">
+        <div class="ban" style=move || area.get()>
             <div class="ban-box" role="dialog" aria-modal="true" tabindex="-1"
                 node_ref=window
-                aria-labelledby=move || if asking.get() { "prof-title" } else { "ban-title" }
+                aria-labelledby=move || {
+                    if asking.get() {
+                        "prof-title"
+                    } else if writing.get() {
+                        "appeal-title"
+                    } else {
+                        "ban-title"
+                    }
+                }
                 on:keydown=on_keys>
                 <Panel>{inside}</Panel>
             </div>
@@ -387,37 +437,72 @@ fn SmallWindow(
     dialog.on_load(|el| {
         let _ = el.focus();
     });
+    let area = keep_in_view(FIELD);
     view! {
         <div class="sanc-veil" on:click=move |_| on_close.run(())></div>
-        <div class="sanc" role="dialog" aria-modal="true" aria-labelledby=title_id tabindex="-1"
-            node_ref=dialog on:keydown=|e| keep_keys(&e)>
-            <Panel>{children()}</Panel>
+        <div class="sanc-area" style=move || area.get()>
+            <div class="sanc" role="dialog" aria-modal="true" aria-labelledby=title_id
+                tabindex="-1" node_ref=dialog on:keydown=|e| keep_keys(&e)>
+                <Panel>{children()}</Panel>
+            </div>
         </div>
     }
 }
 
-/// "See why": the reason of the mute in force. `mute` is known, or the chat
-/// has no button for this.
+/// "See why": the reason of the mute, while it is in force. `mute` is known,
+/// or the chat has no button for this. The appeal is written in the same
+/// window.
 #[component]
 pub fn MuteDialog(
     lang: RwSignal<Lang>,
     mute: OwnSanction,
+    /// The mute ended, and the window stayed for its appeal.
+    #[prop(into)]
+    over: Signal<bool>,
+    appeals: AppealState,
+    /// The server knows something new about the appeal.
+    on_appeal: Callback<()>,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
-    let ends = ends_in(lang, mute.ends_at);
-    view! {
-        <SmallWindow title_id="mute-title" on_close=on_close>
-            <TitleBar title=label("sanction-mute-title") icon=Icon::Mute id="mute-title"
+    let id = mute.id;
+    let sanction = Signal::derive(move || Some(id));
+    let writing = Memo::new(move |_| appeals.writing(id));
+    let lifted = Memo::new(move |_| appeals.lifted(id));
+    let title = Signal::derive(move || title_text(lang.get(), lifted.get(), "sanction-mute-title"));
+    let icon = Signal::derive(move || title_icon(lifted.get(), Icon::Mute));
+    follow_form(writing, ".sanc");
+    let inside = move || {
+        if writing.get() {
+            return view! {
+                <AppealForm lang=lang state=appeals title_id="mute-title" on_news=on_appeal
+                    on_close=on_close />
+            }
+            .into_any();
+        }
+        // Book ch. 4 (ownership): the view keeps the facts it draws, and this
+        // closure draws them again after the form, so each time gets a clone.
+        let mute = mute.clone();
+        let ends = ends_in(lang, mute.ends_at);
+        // Once it is over, its end and "Appeal" would not be true.
+        let in_force = !over.get();
+        view! {
+            <TitleBar title=title icon=icon id="mute-title"
                 close_label=label("dialog-close") on_close=on_close />
             <div class="ui-scroll sanc-body">
-                <Facts lang=lang sanction=mute ends=ends />
+                {in_force.then(|| view! { <Facts lang=lang sanction=mute ends=ends lifted=lifted /> })}
+                <AppealCard lang=lang state=appeals sanction=sanction />
             </div>
             <div class="sanc-foot">
                 <Button label=label("dialog-close") on_press=on_close />
+                {in_force.then(|| view! {
+                    <AppealButton lang=lang state=appeals sanction=sanction />
+                })}
             </div>
-        </SmallWindow>
-    }
+        }
+        .into_any()
+    };
+    view! { <SmallWindow title_id="mute-title" on_close=on_close>{inside}</SmallWindow> }
 }
 
 /// The account window of a banned player who plays as a guest: the way back
@@ -445,14 +530,15 @@ mod tests {
     use super::*;
     use crate::sanction::tests::ban;
 
-    fn facts_html(message: &str) -> String {
+    fn facts_html(message: &str, lifted: bool) -> String {
         let lang = RwSignal::new(Lang::En);
         let sanction = OwnSanction {
             message: message.to_string(),
             ..ban(90)
         };
         let ends = Signal::derive(|| "Dec 29 at 14:30".to_string());
-        view! { <Facts lang=lang sanction=sanction ends=ends /> }.to_html()
+        let lifted = Signal::derive(move || lifted);
+        view! { <Facts lang=lang sanction=sanction ends=ends lifted=lifted /> }.to_html()
     }
 
     #[test]
@@ -497,7 +583,7 @@ mod tests {
 
     #[test]
     fn the_facts_say_the_rule_the_end_and_the_message() {
-        let html = facts_html("Read the rules.");
+        let html = facts_html("Read the rules.", false);
         for part in [
             "Spam",
             "Dec 29 at 14:30",
@@ -508,7 +594,25 @@ mod tests {
             assert!(html.contains(part), "{part}: {html}");
         }
         // A moderator's text is text, never a part of the page.
-        assert!(!facts_html("<b>x</b>").contains("<b>x</b>"));
-        assert!(!facts_html("  ").contains("sanc-said"), "no empty box");
+        assert!(!facts_html("<b>x</b>", false).contains("<b>x</b>"));
+        assert!(
+            !facts_html("  ", false).contains("sanc-said"),
+            "no empty box"
+        );
+    }
+
+    #[test]
+    fn a_lifted_sanction_is_not_said_to_be_in_force() {
+        let html = facts_html("Read the rules.", true);
+        for gone in ["Ends", "Dec 29"] {
+            assert!(!html.contains(gone), "{gone}: {html}");
+        }
+        // Why it was given stays.
+        assert!(html.contains("Read the rules."), "{html}");
+        let title = |lifted| title_text(Lang::En, lifted, "sanction-ban-title");
+        assert_eq!(title(false), "Your account is banned");
+        assert_eq!(title(true), "Your sanction was lifted.");
+        assert_eq!(title_icon(false, Icon::Mute), Icon::Mute);
+        assert_eq!(title_icon(true, Icon::Mute), Icon::Check);
     }
 }

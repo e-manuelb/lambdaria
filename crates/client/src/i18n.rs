@@ -230,6 +230,7 @@ const KEYS: &[&str] = &[
     "mod-account-gone",
     "mod-error-offline",
     "mod-error-signed-out",
+    "mod-error-signed-out-draft",
     "mod-error-no-role",
     "mod-error-banned",
     "mod-error-owner-only",
@@ -342,6 +343,60 @@ const KEYS: &[&str] = &[
     "mod-already-held",
     "mod-already-released",
     "mod-held-not-found",
+    "mod-tab-appeals",
+    "mod-appeals-intro",
+    "mod-appeals-empty",
+    "mod-appeals-back",
+    "mod-appeal-sent",
+    "mod-appeal-text",
+    "mod-appeal-report",
+    "mod-appeal-keep",
+    "mod-appeal-lift",
+    "mod-appeal-keep-title",
+    "mod-appeal-keep-lead",
+    "mod-appeal-final",
+    "mod-appeal-kept-done",
+    "mod-appeal-lifted-done",
+    "mod-appeal-already",
+    "mod-appeal-already-maybe-you",
+    "mod-appeal-ended",
+    "mod-appeal-gone",
+    "mod-appeal-own",
+    "mod-appeal-report-gone",
+    "sanction-appeal",
+    "sanction-lifted",
+    "appeal-title",
+    "appeal-lead",
+    "appeal-hint",
+    "appeal-send",
+    "appeal-sent",
+    "appeal-sent-now",
+    "appeal-kept",
+    "appeal-lifted",
+    "appeal-error-empty",
+    "appeal-error-long",
+    "appeal-error-already",
+    "appeal-error-ended",
+    "appeal-error-gone",
+    "appeal-error-signed-out",
+    "appeal-error-busy",
+    "appeal-error-refused",
+    "appeal-error-offline",
+    "appeal-error-broken",
+    "my-reports-open",
+    "my-reports-title",
+    "my-reports-new",
+    "my-reports-news",
+    "my-reports-back",
+    "my-reports-intro",
+    "my-reports-item",
+    "my-reports-new-mark",
+    "my-reports-state-open",
+    "my-reports-state-acted",
+    "my-reports-state-not-acted",
+    "my-reports-empty",
+    "my-reports-failed",
+    "my-reports-banned",
     "dialog-cancel",
     "dialog-close",
     "time-minutes-ago",
@@ -357,6 +412,13 @@ const KEYS: &[&str] = &[
     "account-via-github",
     "account-export",
     "account-export-hint",
+    "account-export-running",
+    "account-export-done",
+    "account-export-offline",
+    "account-export-signed-out",
+    "account-export-refused",
+    "account-export-busy",
+    "account-export-failed",
     "account-hidden-loading",
     "account-undo-mute",
     "account-undo-mute-name",
@@ -1114,6 +1176,9 @@ mod tests {
         ];
         // Their view leaves them out for a banned guest.
         const LEFT_OUT: [&str; 2] = ["catalog-guest-note", "battle-guest-kept"];
+        // Their session ended: signing in again is how they get back to the
+        // ban, and the server lets them.
+        const SESSION_ENDED: [&str; 2] = ["account-export-signed-out", "appeal-error-signed-out"];
         for line in EN_SOURCE.lines().filter(|line| !line.starts_with('#')) {
             // Book ch. 6 (`let ... else`): only the lines `key = text`.
             let Some((key, text)) = line.split_once(" = ") else {
@@ -1123,7 +1188,10 @@ mod tests {
                 continue;
             }
             assert!(
-                guest_key(true, key) != key || START.contains(&key) || LEFT_OUT.contains(&key),
+                guest_key(true, key) != key
+                    || START.contains(&key)
+                    || LEFT_OUT.contains(&key)
+                    || SESSION_ENDED.contains(&key),
                 "{key} asks a banned guest to sign in"
             );
         }

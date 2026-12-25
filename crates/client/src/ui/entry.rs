@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use crate::api::{api_base, github_start_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
-use crate::start::waiting_key;
+use crate::start::{CONNECTING_MS, connecting_key, waiting_key};
 use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
 
 /// Why a GitHub login did not go through: the server's `?login=` codes
@@ -50,6 +50,33 @@ impl LoginError {
             LoginError::Unavailable => "login-error-unavailable",
             LoginError::Failed => "login-error-generic",
         }
+    }
+}
+
+/// The darkened plaza while the server says who this browser is. After a
+/// second without an answer, it says that it is connecting.
+#[component]
+pub fn Connecting(lang: RwSignal<Lang>) -> impl IntoView {
+    // Only the one moment that changes what is said is told.
+    let waited = RwSignal::new(0);
+    set_timeout(
+        // `try_`: the answer may have come, and this screen gone.
+        move || {
+            let _ = waited.try_set(CONNECTING_MS);
+        },
+        std::time::Duration::from_millis(u64::from(CONNECTING_MS)),
+    );
+    connecting(lang, waited.into())
+}
+
+/// `Connecting` with its wait from outside, for the tests. The region is
+/// there from the start, so a screen reader notices its text.
+fn connecting(lang: RwSignal<Lang>, waited: Signal<u32>) -> impl IntoView {
+    let text = move || connecting_key(waited.get()).map(|key| t(lang.get(), key));
+    view! {
+        <div class="entry">
+            <p class="ewait" role="status">{text}</p>
+        </div>
     }
 }
 
@@ -353,6 +380,30 @@ mod tests {
         }
         assert_eq!(Notice::from_query("?dev"), None);
         assert_eq!(Notice::Expired.key(), "signed-out-expired");
+    }
+
+    #[test]
+    fn a_slow_start_says_that_it_connects() {
+        for (lang, text) in [(Lang::Pt, "Conectando…"), (Lang::En, "Connecting…")] {
+            Owner::new().with(|| {
+                let html = |waited: u32| {
+                    let waited = Signal::derive(move || waited);
+                    connecting(RwSignal::new(lang), waited).to_html()
+                };
+                // A quick answer: no text to flash by.
+                for waited in [0, 300] {
+                    let page = html(waited);
+                    assert!(!page.contains(text), "{lang:?} {waited}: {page}");
+                    assert!(page.contains("role=\"status\""), "{page}");
+                }
+                // A slow one, and nearly as late as the entry screen, which
+                // comes after eight seconds.
+                for waited in [2_000, 7_900] {
+                    let page = html(waited);
+                    assert!(page.contains(text), "{lang:?} {waited}: {page}");
+                }
+            });
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
 pub mod account_menu;
+pub mod appeal;
 pub mod backpack;
 pub mod battle;
 pub mod build;
@@ -21,6 +22,7 @@ pub mod crossing;
 pub mod dialogue;
 pub mod dock;
 pub mod entry;
+pub mod export;
 pub mod first_login;
 pub mod focus;
 pub mod hud;
@@ -73,7 +75,7 @@ pub enum Screen {
     Ban,
     /// Signed in, but the profile (name, language, track, terms) is not
     /// done yet.
-    FirstLogin(Me),
+    FirstLogin(Box<Me>),
     /// Playing: the HUD over the game.
     Plaza,
 }
@@ -492,8 +494,8 @@ mod tests {
     use super::*;
     use crate::css;
 
-    fn me(needs_profile: bool) -> Me {
-        Me {
+    fn me(needs_profile: bool) -> Box<Me> {
+        Box::new(Me {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
@@ -502,7 +504,9 @@ mod tests {
             ban: None,
             mute: None,
             role: None,
-        }
+            appeals: Vec::new(),
+            reports_news: 0,
+        })
     }
 
     #[test]

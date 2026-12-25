@@ -3,6 +3,7 @@
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`.
 mod api;
 mod app;
+mod appeal;
 mod arena;
 mod build;
 mod build_profile;
@@ -23,6 +24,7 @@ mod incidents;
 mod input;
 mod masters;
 mod moderation;
+mod my_reports;
 mod net;
 mod over;
 mod receipts;

@@ -217,6 +217,13 @@ account-title = Your account
 account-via-github = via GitHub · @{ $login }
 account-export = Download my data
 account-export-hint = One file with your account, settings, mutes, blocks and messages.
+account-export-running = Preparing the file…
+account-export-done = Your file is ready. Look in your downloads.
+account-export-offline = The file did not come. Check your connection and try again.
+account-export-signed-out = Your session ended. Sign in again to download your data.
+account-export-refused = The server refused this request. Reload the page and try again.
+account-export-busy = The server is busy with other files. Try again in a minute.
+account-export-failed = Couldn't make your file. Try again later.
 account-hidden-loading = Loading…
 account-undo-mute = Unmute
 account-undo-mute-name = Unmute { $name }
@@ -870,6 +877,8 @@ mod-account-gone = The account was deleted. You can only dismiss.
 # Why the server refused a request of the panel (`ModError`).
 mod-error-offline = No connection to the server.
 mod-error-signed-out = Your session is over. Reload the page to start a new one.
+# The same, over what was written: it is only in the memory of the page.
+mod-error-signed-out-draft = Your session is over. Copy what you wrote before you reload the page.
 mod-error-no-role = You are no longer a moderator.
 mod-error-banned = Your account is banned, so you can’t moderate.
 mod-error-owner-only = Only an owner of the game can do this.
@@ -888,6 +897,7 @@ mod-error-broken = The server failed.
 mod-tab-queue = Queue
 mod-tab-history = History
 mod-tab-team = Moderators
+mod-tab-appeals = Appeals
 # The history: a line is who did it, then one of the `mod-kind-` texts.
 mod-history-intro = You see everything moderation did.
 mod-history-own = You see what you did.
@@ -936,7 +946,7 @@ mod-held-open = Held reports
 mod-held-title = Held reports
 mod-held-intro = Only you see these. Opening one is recorded in the history.
 mod-held-empty = No held reports.
-mod-held-load-failed = Couldn’t load the list.
+mod-held-load-failed = Could not load the list.
 mod-held-stale = Could not refresh. The list may be out of date.
 mod-held-dates = Made { $made } · Held { $held }
 mod-held-status = Status
@@ -996,6 +1006,68 @@ mod-team-remove-title = Remove { $name }?
 mod-team-remove-lead = Their moderation access ends right away.
 mod-team-removed = { $name } is no longer a moderator.
 mod-team-gone = This player was no longer a moderator.
+# The appeals that wait (M9 Task 14), for the owner.
+mod-appeals-intro = Only you decide appeals.
+mod-appeals-empty = No appeals waiting.
+mod-appeals-back = Back to appeals
+mod-appeal-sent = Appeal sent on { $date }
+mod-appeal-text = What the player wrote
+mod-appeal-report = See the report
+mod-appeal-keep = Keep
+mod-appeal-lift = Lift sanction
+mod-appeal-keep-title = Keep the sanction?
+mod-appeal-keep-lead = { $name }’s sanction goes on as it is.
+mod-appeal-final = The appeal ends here: the player can’t appeal again.
+# How it went.
+mod-appeal-kept-done = Appeal decided: the sanction stays.
+mod-appeal-lifted-done = Appeal decided: the sanction was lifted.
+mod-appeal-already = This appeal was already decided. The list was updated.
+mod-appeal-already-maybe-you = This appeal is already decided. Your first try may have worked.
+mod-appeal-ended = The sanction ended before the decision. There is nothing left to decide.
+mod-appeal-gone = This appeal no longer exists. The account may have been deleted.
+mod-appeal-own = This appeal is yours. Only another owner can decide it.
+mod-appeal-report-gone = The report of this appeal no longer exists.
+# A player's own appeal, on the ban screen and in "See why".
+sanction-appeal = Appeal
+sanction-lifted = Your sanction was lifted.
+appeal-title = Appeal the decision
+appeal-lead = Say why the decision should change. You can appeal once.
+appeal-hint = Your appeal
+appeal-send = Send appeal
+appeal-sent = Appeal sent on { sanction-date }. Wait for the answer.
+# Sent just now: the server has not told the date yet.
+appeal-sent-now = Appeal sent. Wait for the answer.
+appeal-kept = Appeal reviewed: the decision stands.
+appeal-lifted = Appeal reviewed: the sanction was lifted.
+# Why an appeal was not sent. What was written stays in the field.
+appeal-error-empty = Write your appeal before you send it.
+appeal-error-long = Your appeal is over { $max } characters. Make it shorter.
+appeal-error-already = You already appealed this decision.
+appeal-error-ended = This sanction is already over. There is nothing left to appeal.
+appeal-error-gone = This sanction no longer exists.
+appeal-error-signed-out = Your session is over and the appeal was not sent. Copy the text, reload the page and sign in again.
+appeal-error-busy = The server is busy and the appeal was not sent. Try again in a moment.
+appeal-error-refused = The server did not accept the appeal. Copy the text and reload the page.
+appeal-error-offline = No connection. We don’t know if the appeal arrived. Your text is still here: try again.
+appeal-error-broken = The server failed. We don’t know if the appeal arrived. Your text is still here: try again.
+# The reports a player made, in the account menu.
+my-reports-open = My reports
+my-reports-title = My reports
+my-reports-new = { $n } with a new answer
+# Read aloud on the account button, which shows a mark.
+my-reports-news = There is a new answer to a report of yours.
+my-reports-back = Back to the profile
+my-reports-intro = Reports you made in the last { $days } days.
+# One report: what it was about, or where it was made, and the day.
+my-reports-item = { $category } · { $date }
+# Its answer was not seen before.
+my-reports-new-mark = new
+my-reports-state-open = being reviewed
+my-reports-state-acted = we took action
+my-reports-state-not-acted = no broken rule
+my-reports-empty = You made no reports in the last { $days } days.
+my-reports-failed = Could not load your reports.
+my-reports-banned = Your account is banned, so this list is closed.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
@@ -1006,6 +1078,8 @@ chat-new-account-soon = You can write here in a moment.
 # the year when it is not the current one (`$year` is `this` then). `$month` is
 # a number.
 sanction-end = { sanction-date } { at-time }
+# The spaces inside a date are no-break ones (U+00A0), so that it stays on one
+# line.
 sanction-date = { $month ->
     [1] Jan
     [2] Feb
@@ -1019,9 +1093,9 @@ sanction-date = { $month ->
     [10] Oct
     [11] Nov
    *[12] Dec
-} { $year ->
+} { $year ->
     [this] { $day }
-   *[other] { $day }, { $year }
+   *[other] { $day }, { $year }
 }
 sanction-muted = Your chat is paused until { sanction-end }.
 # The mute is over by this clock, and the server opens the chat.

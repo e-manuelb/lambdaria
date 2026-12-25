@@ -56,7 +56,7 @@ pub(super) struct Cursor {
 
 /// The category stored as `id`. A report without one, and one of a newer
 /// server that this one does not know, both have none to show.
-fn category(id: Option<String>) -> Option<ReportCategory> {
+pub(super) fn category(id: Option<String>) -> Option<ReportCategory> {
     // Book ch. 6 (Option): `and_then` runs only on `Some`, and what it
     // returns, itself an `Option`, is the result.
     id.and_then(|id| ReportCategory::from_id(&id))

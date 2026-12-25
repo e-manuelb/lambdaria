@@ -846,12 +846,22 @@ pub const MAX_OWN_REPORTS: usize = 100;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnReport {
     pub id: i64,
+    /// What the reporter chose. `None` for a report made without one, and
+    /// from a server that does not send it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<ReportCategory>,
     pub reported_at: u64,
     pub place: ReportPlace,
     /// What the reporter wrote, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<String>,
     pub outcome: ReportOutcome,
+    /// Whether the reporter has not seen this answer yet: the reports that
+    /// `/me` counts as news. Never true for an open one.
+    // Without `default`, a list from a server that does not send it yet
+    // would not read at all.
+    #[serde(default)]
+    pub new: bool,
 }
 
 /// What a player sends once their list showed the outcomes of these reports.

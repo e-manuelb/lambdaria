@@ -3,8 +3,10 @@
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
-//! unlink, visibility}`; and the moderation panel's calls (M9 Tasks 11
-//! and 12) under `/mod`, whose answers `moderation.rs` reads.
+//! unlink, visibility}`; and the moderation's calls (M9 Tasks 11, 12 and
+//! 14), whose answers `moderation.rs` reads: the panel's under `/mod`, and a
+//! player's own `POST /me/appeal`, `GET /me/reports` and
+//! `POST /me/reports/seen`.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -24,8 +26,9 @@ use lambdaria_shared::build::{
 };
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::moderation::{
-    AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry, ModeratorView, OwnSanction,
-    ReportDetail, ReportSummary, Role,
+    AppealDecision, AppealEntry, AppealOutcome, AppealRequest, AppointRequest, Appointment,
+    Decision, HeldSummary, HistoryEntry, ModeratorView, OwnAppeal, OwnReport, OwnSanction,
+    ReportDetail, ReportSummary, Role, SeenRequest,
 };
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -84,6 +87,12 @@ pub struct Me {
     /// the role again in every request. An older server sends none.
     #[serde(default)]
     pub role: Option<Role>,
+    /// The account's own appeals (M9 Task 14). An older server sends none.
+    #[serde(default)]
+    pub appeals: Vec<OwnAppeal>,
+    /// How many of the account's reports have an answer it has not seen.
+    #[serde(default)]
+    pub reports_news: u32,
 }
 
 impl Me {
@@ -101,7 +110,9 @@ impl Me {
 /// What `GET /me` said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeAnswer {
-    SignedIn(Me),
+    // Book ch. 15 (Box): an enum is as big as its largest variant. The
+    // account lives on the heap, so passing an answer around stays cheap.
+    SignedIn(Box<Me>),
     /// No session. `login_available` says whether the GitHub login works on
     /// this server.
     SignedOut {
@@ -266,10 +277,66 @@ pub fn claim_answer(status: u16, body: &str) -> Result<ClaimResult, ApiError> {
     }
 }
 
-/// Where "Download my data" points: the server answers with the JSON file
-/// as an attachment, so the browser saves it and the game stays open.
+/// Where "Download my data" gets its file. It is fetched, never opened: a
+/// refusal is told on the screen that asked, and the game stays.
 pub fn export_url(base: &str) -> String {
     format!("{base}/me/export")
+}
+
+/// The player's data, ready to be saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportFile {
+    pub name: String,
+    pub json: String,
+}
+
+/// Reads the answer of `GET /me/export`. The file has the name that
+/// `disposition` gives, the server's `Content-Disposition`. The browser
+/// hides that header from a page on another host than the server's; the file
+/// itself says which account it is about, which is what the name is made of.
+pub fn export_answer(
+    status: u16,
+    disposition: Option<&str>,
+    json: String,
+) -> Result<ExportFile, ApiError> {
+    // Book ch. 5 (structs): only the field we need is described;
+    // serde walks past the rest of the file without keeping it.
+    #[derive(Deserialize)]
+    struct Exported {
+        account: ExportedAccount,
+    }
+    #[derive(Deserialize)]
+    struct ExportedAccount {
+        id: i64,
+    }
+    if status != 200 {
+        return Err(ApiError::Status(status));
+    }
+    // Something on the way may answer 200 with a page of its own: that is
+    // not the player's data, and is not saved as if it were.
+    let file: Exported = serde_json::from_str(&json).map_err(|_| ApiError::BadBody)?;
+    let name = disposition
+        .and_then(file_name)
+        .unwrap_or_else(|| format!("lambdaria-export-{}.json", file.account.id));
+    Ok(ExportFile { name, json })
+}
+
+/// The file name in `attachment; filename="..."`.
+fn file_name(disposition: &str) -> Option<String> {
+    let (_, rest) = disposition.split_once("filename=\"")?;
+    let (name, _) = rest.split_once('"')?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The Fluent key for an export that did not come.
+pub fn export_error_key(error: ApiError) -> &'static str {
+    match error {
+        ApiError::Network => "account-export-offline",
+        ApiError::Status(401) => "account-export-signed-out",
+        ApiError::Status(403) => "account-export-refused",
+        ApiError::Status(503) => "account-export-busy",
+        ApiError::Status(_) | ApiError::BadBody => "account-export-failed",
+    }
 }
 
 /// Where a player's build-mode profile is, its incidents named in `lang`.
@@ -454,10 +521,11 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    appoint_moderator, build_post, build_project, claim_progress, decide_report, delete_account,
-    get_blocks, get_build, get_build_profile, get_held, get_history, get_me, get_moderators,
-    get_public, get_report, get_reports, hold_report, lift_sanction, offer_incident, remove_block,
-    remove_moderator, save_profile, sign_out,
+    appoint_moderator, build_post, build_project, claim_progress, decide_appeal, decide_report,
+    delete_account, get_appeals, get_blocks, get_build, get_build_profile, get_export, get_held,
+    get_history, get_me, get_moderators, get_own_reports, get_public, get_report, get_reports,
+    hold_report, lift_sanction, mark_reports_seen, offer_incident, remove_block, remove_moderator,
+    save_profile, send_appeal, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -470,14 +538,16 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
-    use crate::moderation::{Cursor, HeldAfter, ModError, Page, read, read_done};
+    use crate::moderation::{AppealsAfter, Cursor, HeldAfter, ModError, Page, read, read_done};
 
     use super::{
-        ApiError, AppointRequest, Appointment, BuildProfile, BuildRefusal, BuildScreen,
-        ClaimResult, DELETE_BODY, Decision, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer,
-        Lang, Me, MeAnswer, ModeratorView, OfferFailure, ProfileRefusal, ProjectView, ReportDetail,
-        ReportSummary, blocks_answer, build_answer, build_profile_answer, claim_answer, done,
-        me_answer, offer_answer, profile_refusal, project_answer,
+        ApiError, AppealDecision, AppealEntry, AppealOutcome, AppealRequest, AppointRequest,
+        Appointment, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, Decision,
+        ExportFile, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer, Lang, Me, MeAnswer,
+        ModeratorView, OfferFailure, OwnReport, ProfileRefusal, ProjectView, ReportDetail,
+        ReportSummary, SeenRequest, blocks_answer, build_answer, build_profile_answer,
+        claim_answer, done, export_answer, export_url, me_answer, offer_answer, profile_refusal,
+        project_answer,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -588,8 +658,8 @@ mod browser {
         done(status)
     }
 
-    /// How long a request of the moderation panel may take. Past it the panel
-    /// says so, and does not leave a button busy for ever.
+    /// How long a request of the moderation may take. Past it the page says
+    /// so, and does not leave a button busy for ever.
     const MOD_LIMIT: Duration = Duration::from_secs(15);
 
     /// One page of the moderation queue.
@@ -644,6 +714,50 @@ mod browser {
         read_done(status, &body)
     }
 
+    /// One page of the appeals that wait, for an owner.
+    pub async fn get_appeals(
+        base: &str,
+        page: Page<AppealsAfter>,
+    ) -> Result<Vec<AppealEntry>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/mod/appeals/{id}/decide`: keeps or lifts sanction `id`.
+    pub async fn decide_appeal(
+        base: &str,
+        id: i64,
+        outcome: AppealOutcome,
+    ) -> Result<(), ModError> {
+        let url = format!("{base}/mod/appeals/{id}/decide");
+        let decision = AppealDecision { outcome };
+        let body = serde_json::to_string(&decision).expect("a decision always serializes");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
+    /// `POST {base}/me/appeal`: the player's own appeal, also of a banned one.
+    pub async fn send_appeal(base: &str, request: &AppealRequest) -> Result<(), ModError> {
+        let url = format!("{base}/me/appeal");
+        let body = serde_json::to_string(request).expect("an appeal always serializes");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
+    /// `GET {base}/me/reports`: the reports the player made, newest first.
+    pub async fn get_own_reports(base: &str) -> Result<Vec<OwnReport>, ModError> {
+        let (status, body) = moderate("GET", &format!("{base}/me/reports"), None).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/me/reports/seen`: the player has read the answers of `ids`.
+    pub async fn mark_reports_seen(base: &str, ids: Vec<i64>) -> Result<(), ModError> {
+        let url = format!("{base}/me/reports/seen");
+        let body = serde_json::to_string(&SeenRequest { ids }).expect("ids always serialize");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
     /// The moderators, for an owner.
     pub async fn get_moderators(
         base: &str,
@@ -673,7 +787,7 @@ mod browser {
         read_done(status, &body)
     }
 
-    /// One request of the moderation panel, with the session cookie.
+    /// One request of the moderation, with the session cookie.
     async fn moderate(
         method: &str,
         url: &str,
@@ -711,8 +825,22 @@ mod browser {
         send(method, url, json, RequestCredentials::Include, None).await
     }
 
+    /// How long the export may take: the server gathers a whole account.
+    const EXPORT_LIMIT: Duration = Duration::from_secs(60);
+
+    /// `GET {base}/me/export`: the player's data as a file.
+    pub async fn get_export(base: &str) -> Result<ExportFile, ApiError> {
+        let url = export_url(base);
+        let credentials = RequestCredentials::Include;
+        // Kept until the end of the function: reading the body counts too.
+        let (response, _limit) = open("GET", &url, None, credentials, Some(EXPORT_LIMIT)).await?;
+        let name = response.headers().get("Content-Disposition").ok().flatten();
+        let body = text_of(&response).await?;
+        export_answer(response.status(), name.as_deref(), body)
+    }
+
     /// Aborts a request when its time is up, unless dropped before.
-    // Book ch. 15 (`Drop`): whichever way `send` returns, also through a
+    // Book ch. 15 (`Drop`): whichever way its owner returns, also through a
     // `?`, the timer goes with it.
     struct Limit(Option<TimeoutHandle>);
 
@@ -739,14 +867,34 @@ mod browser {
         credentials: RequestCredentials,
         limit: Option<Duration>,
     ) -> Result<(u16, String), ApiError> {
+        // Kept until the end of the function: reading the body counts too.
+        let (response, _limit) = open(method, url, json, credentials, limit).await?;
+        Ok((response.status(), text_of(&response).await?))
+    }
+
+    /// The whole body of an answer.
+    async fn text_of(response: &Response) -> Result<String, ApiError> {
+        let text = response.text().map_err(|_| ApiError::Network)?;
+        let text = JsFuture::from(text).await.map_err(|_| ApiError::Network)?;
+        Ok(text.as_string().unwrap_or_default())
+    }
+
+    /// Sends one request and waits for the start of its answer. The time
+    /// goes on running for as long as the caller keeps the [`Limit`].
+    async fn open(
+        method: &str,
+        url: &str,
+        json: Option<&str>,
+        credentials: RequestCredentials,
+        limit: Option<Duration>,
+    ) -> Result<(Response, Option<Limit>), ApiError> {
         let init = RequestInit::new();
         init.set_method(method);
         init.set_credentials(credentials);
         if let Some(json) = json {
             init.set_body(&JsValue::from_str(json));
         }
-        // Kept until the end of the function: reading the body counts too.
-        let _limit = match limit {
+        let limit = match limit {
             Some(after) => {
                 let controller = AbortController::new().map_err(|_| ApiError::Network)?;
                 init.set_signal(Some(&controller.signal()));
@@ -770,9 +918,7 @@ mod browser {
             .await
             .map_err(|_| ApiError::Network)?;
         let response: Response = response.dyn_into().map_err(|_| ApiError::Network)?;
-        let text = response.text().map_err(|_| ApiError::Network)?;
-        let text = JsFuture::from(text).await.map_err(|_| ApiError::Network)?;
-        Ok((response.status(), text.as_string().unwrap_or_default()))
+        Ok((response, limit))
     }
 }
 
@@ -826,7 +972,7 @@ mod tests {
             "track":null,"needs_profile":true,"login_available":true}"#;
         assert_eq!(
             me_answer(200, signed_in),
-            Ok(MeAnswer::SignedIn(Me {
+            Ok(MeAnswer::SignedIn(Box::new(Me {
                 login: "lia-dev".to_string(),
                 name: None,
                 lang: None,
@@ -835,17 +981,21 @@ mod tests {
                 ban: None,
                 mute: None,
                 role: None,
-            }))
+                appeals: Vec::new(),
+                reports_news: 0,
+            })))
         );
         // A banned account is answered as well, with why.
         let banned = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
             "ban":{"id":3,"kind":"ban","rule":"spam","message":"Pare.","ends_at":90},
-            "mute":null,"appeals":[]}"#;
+            "mute":null,
+            "appeals":[{"sanction":3,"kind":"ban","sent_at":60}],"reports_news":0}"#;
         let Ok(MeAnswer::SignedIn(me)) = me_answer(200, banned) else {
             panic!("a signed-in answer");
         };
         assert_eq!(me.ban.map(|ban| ban.ends_at), Some(90));
         assert_eq!(me.mute, None);
+        assert_eq!((me.appeals[0].sanction, me.appeals[0].outcome), (3, None));
         // A moderator's answer says so.
         let moderator = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
             "role":"moderator"}"#;
@@ -866,6 +1016,7 @@ mod tests {
             panic!("a signed-in answer");
         };
         assert_eq!(me.track(), None);
+        assert!(me.appeals.is_empty() && me.reports_news == 0);
         assert_eq!(
             me_answer(401, r#"{"login_available":false}"#),
             Ok(MeAnswer::SignedOut {
@@ -944,6 +1095,40 @@ mod tests {
             assert_eq!(profile_refusal(status, &body).key(), key, "{status} {body}");
         }
         assert_eq!(ProfileRefusal::Network.key(), "profile-error-network");
+    }
+
+    #[test]
+    fn the_export_keeps_the_name_the_server_gives() {
+        let json = r#"{"exported_at":"x","account":{"id":7,"lang":"pt"},"messages":[]}"#;
+        let name = |disposition: Option<&str>| {
+            let file = export_answer(200, disposition, json.to_string()).unwrap();
+            assert_eq!(file.json, json, "the file is saved as it came");
+            file.name
+        };
+        let given = r#"attachment; filename="other-9.json""#;
+        assert_eq!(name(Some(given)), "other-9.json");
+        // The browser hides the header, or it is of another shape.
+        for hidden in [None, Some("attachment"), Some(r#"a; filename="" "#)] {
+            assert_eq!(name(hidden), "lambdaria-export-7.json", "{hidden:?}");
+        }
+    }
+
+    #[test]
+    fn each_refused_export_has_its_text() {
+        let refused = |status, body: &str| {
+            export_error_key(export_answer(status, None, body.to_string()).unwrap_err())
+        };
+        assert_eq!(refused(401, ""), "account-export-signed-out");
+        assert_eq!(refused(403, ""), "account-export-refused");
+        assert_eq!(refused(500, ""), "account-export-failed");
+        assert_eq!(refused(503, ""), "account-export-busy");
+        assert_eq!(
+            export_error_key(ApiError::Network),
+            "account-export-offline"
+        );
+        // A page that is not the file is never saved.
+        assert_eq!(refused(200, "<html>"), "account-export-failed");
+        assert_eq!(refused(200, "{}"), "account-export-failed");
     }
 
     #[test]

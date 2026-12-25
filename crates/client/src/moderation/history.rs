@@ -1,7 +1,9 @@
 //! The history: what each entry says, and which sanction can be lifted from
 //! it.
 
-use lambdaria_shared::moderation::{HISTORY_PAGE, HistoryEntry, ModAction, Role, SanctionKind};
+use lambdaria_shared::moderation::{
+    HISTORY_PAGE, HistoryEntry, ModAction, Role, SanctionKind, SanctionView,
+};
 
 use super::pages::{Page, Row};
 use super::{ModError, Person, day_text, when_text};
@@ -139,17 +141,16 @@ pub fn dates_text(
 /// 14:30."
 pub fn sanction_text(
     lang: Lang,
-    entry: &HistoryEntry,
+    sanction: &SanctionView,
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
-) -> Option<String> {
-    let sanction = entry.sanction.as_ref()?;
+) -> String {
     let key = match sanction.kind {
         SanctionKind::ChatMute => "mod-lift-mute",
         SanctionKind::Ban => "mod-lift-ban",
     };
     let end = when_text(lang, sanction.ends_at, now, clock);
-    Some(t_text(lang, key, &[("end", &end)]))
+    t_text(lang, key, &[("end", &end)])
 }
 
 /// The Fluent key of why the sanction was not lifted, or may not have been.
@@ -163,7 +164,7 @@ pub(super) fn lift_error(error: ModError) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::moderation::{ReportCategory, SanctionView};
+    use lambdaria_shared::moderation::ReportCategory;
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
@@ -322,22 +323,28 @@ mod tests {
     fn a_sanction_says_when_it_ends_or_was_lifted() {
         let clock = clock_from((2026, 12, 20));
         let dates = |lang, entry: &HistoryEntry| dates_text(lang, entry, 0, &clock);
-        assert_eq!(dates(Lang::En, &entry(ModAction::Viewed)), "Dec 20");
+        assert_eq!(dates(Lang::En, &entry(ModAction::Viewed)), "Dec\u{a0}20");
         let ban = with_sanction(ModAction::Sanctioned, SanctionKind::Ban, None);
-        assert_eq!(dates(Lang::En, &ban), "Dec 20 · until Dec 27");
+        assert_eq!(dates(Lang::En, &ban), "Dec\u{a0}20 · until Dec\u{a0}27");
         assert_eq!(dates(Lang::Pt, &ban), "20/12 · até 27/12");
         // An hour of the same day: the day alone would say nothing.
         let mut hour = ban.clone();
         hour.sanction.as_mut().unwrap().ends_at = 60 * 60;
-        assert_eq!(dates(Lang::En, &hour), "Dec 20 · until Dec 20 · 1:00");
+        assert_eq!(
+            dates(Lang::En, &hour),
+            "Dec\u{a0}20 · until Dec\u{a0}20 · 1:00"
+        );
         let lifted = with_sanction(ModAction::Sanctioned, SanctionKind::Ban, Some(DAY));
-        assert_eq!(dates(Lang::En, &lifted), "Dec 20 · lifted on Dec 21");
+        assert_eq!(
+            dates(Lang::En, &lifted),
+            "Dec\u{a0}20 · lifted on Dec\u{a0}21"
+        );
         // The line of the lift is of its own day only.
         let lift = with_sanction(ModAction::Lifted, SanctionKind::Ban, Some(0));
-        assert_eq!(dates(Lang::En, &lift), "Dec 20");
+        assert_eq!(dates(Lang::En, &lift), "Dec\u{a0}20");
         assert_eq!(
-            sanction_text(Lang::En, &ban, 0, &clock).unwrap(),
-            "Banned until Dec 27 · 0:00."
+            sanction_text(Lang::En, ban.sanction.as_ref().unwrap(), 0, &clock),
+            "Banned until Dec\u{a0}27 · 0:00."
         );
     }
 }

@@ -12,7 +12,7 @@ use super::{ModState, Problem, TITLE_ID};
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Lang, t, t_text, t_with};
 use crate::moderation::{
-    Desk, Opened, Person, age_text, closed_reason, dismissed_text, kind_key, period_text,
+    Desk, Opened, Origin, Person, age_text, closed_reason, dismissed_text, kind_key, period_text,
     place_text, when_text,
 };
 use crate::sanction::date_line;
@@ -59,10 +59,10 @@ pub fn ReportView(
         })
     };
     // Where the report was opened does not change while it is on the screen.
-    let back = if desk.with_untracked(Desk::opened_from_held) {
-        "mod-held-back"
-    } else {
-        "mod-back"
+    let back = match desk.with_untracked(Desk::origin) {
+        Origin::Queue => "mod-back",
+        Origin::Held => "mod-held-back",
+        Origin::Appeals => "mod-appeals-back",
     };
     let content = move || match opened.get()? {
         // Asking again helps only when the server may answer otherwise.

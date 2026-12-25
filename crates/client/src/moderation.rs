@@ -14,6 +14,7 @@
 // `history` and `team` have what only those lists need. The desk, which holds
 // them all together, stays here.
 
+pub mod appeals;
 pub mod held;
 pub mod history;
 pub mod pages;
@@ -23,9 +24,10 @@ use std::collections::BTreeMap;
 
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
-    AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HeldSummary, HistoryEntry,
-    MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError, ModeratorView, REPORTS_PAGE, ReportDetail,
-    ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength, lengths,
+    AppealEntry, AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HeldSummary,
+    HistoryEntry, MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError, ModeratorView, REPORTS_PAGE,
+    ReportDetail, ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength,
+    lengths,
 };
 use lambdaria_shared::protocol::{ReportCategory, RoomKind, RoomName};
 use lambdaria_shared::text::clean_line;
@@ -38,6 +40,8 @@ use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
 use crate::sanction::date_line;
 use crate::ui::dock::island_place;
 
+use appeals::Appealing;
+pub use appeals::AppealsAfter;
 pub use held::HeldAfter;
 pub use pages::{Page, Pages, Row, Shown};
 use team::Team;
@@ -92,6 +96,8 @@ pub enum ModError {
     NotYours,
     /// The sanction is over, or was lifted.
     NotActive,
+    /// A player's own: they already appealed this sanction.
+    AlreadyAppealed,
     /// Nobody with this GitHub login has played.
     UnknownLogin,
     /// Two accounts have this GitHub login.
@@ -129,7 +135,7 @@ struct RefusalBody {
 impl ModError {
     /// Every error, for the tests.
     #[cfg(test)]
-    pub const ALL: [ModError; 28] = [
+    pub const ALL: [ModError; 29] = [
         ModError::Offline,
         ModError::SignedOut,
         ModError::NoRole,
@@ -145,6 +151,7 @@ impl ModError {
         ModError::LongerActive,
         ModError::NotYours,
         ModError::NotActive,
+        ModError::AlreadyAppealed,
         ModError::UnknownLogin,
         ModError::AmbiguousLogin,
         ModError::ProfileUnfinished,
@@ -181,6 +188,7 @@ impl ModError {
             "longer_active" => ModError::LongerActive,
             "not_yours" => ModError::NotYours,
             "not_active" => ModError::NotActive,
+            "already_appealed" => ModError::AlreadyAppealed,
             "unknown_login" => ModError::UnknownLogin,
             "ambiguous_login" => ModError::AmbiguousLogin,
             "profile_unfinished" => ModError::ProfileUnfinished,
@@ -219,6 +227,7 @@ impl ModError {
             ModError::LongerActive => "mod-error-longer-active",
             ModError::NotYours => "mod-error-not-yours",
             ModError::NotActive => "mod-error-not-active",
+            ModError::AlreadyAppealed => "appeal-error-already",
             ModError::UnknownLogin => "mod-team-unknown",
             ModError::AmbiguousLogin => "mod-team-ambiguous",
             ModError::ProfileUnfinished => "mod-team-unfinished",
@@ -599,6 +608,10 @@ pub enum Step {
     Appoint,
     /// Whether to remove a moderator.
     Remove,
+    /// The appeals that wait, for an owner.
+    Appeals,
+    /// Whether to keep or to lift the sanction of one.
+    Appeal,
     /// Only why the account can no longer moderate.
     Ended(ModError),
 }
@@ -611,6 +624,7 @@ impl Step {
             Step::Queue | Step::Held => Some(Tab::Queue),
             Step::History => Some(Tab::History),
             Step::Team => Some(Tab::Team),
+            Step::Appeals => Some(Tab::Appeals),
             _ => None,
         }
     }
@@ -622,6 +636,7 @@ pub enum Tab {
     Queue,
     History,
     Team,
+    Appeals,
 }
 
 impl Tab {
@@ -631,6 +646,7 @@ impl Tab {
             Tab::Queue => "mod-tab-queue",
             Tab::History => "mod-tab-history",
             Tab::Team => "mod-tab-team",
+            Tab::Appeals => "mod-tab-appeals",
         }
     }
 
@@ -639,14 +655,16 @@ impl Tab {
             Tab::Queue => Step::Queue,
             Tab::History => Step::History,
             Tab::Team => Step::Team,
+            Tab::Appeals => Step::Appeals,
         }
     }
 }
 
-/// The tabs of an account with `role`: the team is only for an owner.
+/// The tabs of an account with `role`: the team and the appeals are only for
+/// an owner.
 pub fn tabs(role: Option<Role>) -> &'static [Tab] {
     match role {
-        Some(Role::Owner) => &[Tab::Queue, Tab::History, Tab::Team],
+        Some(Role::Owner) => &[Tab::Queue, Tab::History, Tab::Team, Tab::Appeals],
         _ => &[Tab::Queue, Tab::History],
     }
 }
@@ -692,6 +710,7 @@ pub enum Ask {
     Held(Page<HeldAfter>),
     History(Page<i64>),
     Team(Page<()>),
+    Appeals(Page<AppealsAfter>),
     Report(AskReport),
 }
 
@@ -706,6 +725,12 @@ impl From<Page<Cursor>> for Ask {
 impl From<Page<HeldAfter>> for Ask {
     fn from(page: Page<HeldAfter>) -> Ask {
         Ask::Held(page)
+    }
+}
+
+impl From<Page<AppealsAfter>> for Ask {
+    fn from(page: Page<AppealsAfter>) -> Ask {
+        Ask::Appeals(page)
     }
 }
 
@@ -724,6 +749,25 @@ impl From<Page<i64>> for Ask {
 impl From<Page<()>> for Ask {
     fn from(page: Page<()>) -> Ask {
         Ask::Team(page)
+    }
+}
+
+/// The list a report was opened from: "Back" leads there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Origin {
+    #[default]
+    Queue,
+    Held,
+    Appeals,
+}
+
+impl Origin {
+    fn step(self) -> Step {
+        match self {
+            Origin::Queue => Step::Queue,
+            Origin::Held => Step::Held,
+            Origin::Appeals => Step::Appeals,
+        }
     }
 }
 
@@ -791,18 +835,23 @@ pub struct Desk {
     pub held: Pages<HeldSummary>,
     pub history: Pages<HistoryEntry>,
     pub team: Team,
+    /// The appeals that wait. They stay empty for a moderator.
+    pub appeals: Pages<AppealEntry>,
+    /// The appeal to decide. It stays after going back to the appeals, so the
+    /// focus finds its row.
+    appealing: Option<Appealing>,
     /// The entry whose sanction may be lifted. It stays after going back to
     /// the history, so the focus finds its row.
     lifting: Option<HistoryEntry>,
     /// The Fluent key of what went wrong with the last request, on the window
-    /// it belongs to: a hold, a release, or one of the history or the team. A
+    /// it belongs to: a hold, a release, or one of another tab. A
     /// decision has its own, in its form.
     problem: Option<&'static str>,
     /// The report opened last. It stays after going back to the queue, so
     /// the focus finds its row.
     at: Option<i64>,
-    /// That report was opened from the held ones, so the way back goes there.
-    opened_from_held: bool,
+    /// Where that report was opened, so the way back goes there.
+    origin: Origin,
     /// The held reports were just left for the queue, so the focus finds the
     /// button that opens them.
     left_held: bool,
@@ -844,9 +893,9 @@ impl Desk {
         self.report.as_ref()
     }
 
-    /// Whether the report was opened from the held ones.
-    pub fn opened_from_held(&self) -> bool {
-        self.opened_from_held
+    /// The list the report was opened from.
+    pub fn origin(&self) -> Origin {
+        self.origin
     }
 
     /// Whether the queue was reached by leaving the held reports.
@@ -877,11 +926,11 @@ impl Desk {
     }
 
     /// What a confirmation confirmed is on its way: a decision, a hold, a
-    /// release, a lift, or a change of the team.
+    /// release, a lift, a change of the team, or the end of an appeal.
     pub fn sending(&self) -> bool {
         let confirming = matches!(
             self.step,
-            Step::Hold | Step::Release | Step::Lift | Step::Appoint | Step::Remove
+            Step::Hold | Step::Release | Step::Lift | Step::Appoint | Step::Remove | Step::Appeal
         );
         self.form.as_ref().is_some_and(|form| form.sending) || (confirming && self.waiting)
     }
@@ -924,6 +973,27 @@ impl Desk {
         !self.kept.is_empty()
     }
 
+    /// The messages that wait for their reports, each with the report's
+    /// number. A lost session shows them, to be copied: the page has to be
+    /// loaded again, and only its memory has them.
+    // Book ch. 13 (iterators): the caller goes over the messages without a
+    // copy of them; `'_` says that they are borrowed from the desk.
+    pub fn kept_messages(&self) -> impl Iterator<Item = (i64, &str)> + '_ {
+        let messages = self.kept.iter();
+        let messages = messages.map(|(id, form)| (*id, form.message.trim()));
+        messages.filter(|(_, message)| !message.is_empty())
+    }
+
+    /// The Fluent key of why the account can no longer moderate, which is
+    /// `why`. A lost session with a message to save says so first.
+    pub fn ended_key(&self, why: ModError) -> &'static str {
+        if why == ModError::SignedOut && self.kept_messages().next().is_some() {
+            "mod-error-signed-out-draft"
+        } else {
+            why.key()
+        }
+    }
+
     /// The form leaves the screen, and what is written in it waits for its
     /// report.
     fn keep_draft(&mut self) {
@@ -940,10 +1010,12 @@ impl Desk {
         self.held.clear();
         self.history.clear();
         self.team.clear();
+        self.appeals.clear();
+        self.appealing = None;
         self.lifting = None;
         self.problem = None;
         self.at = None;
-        self.opened_from_held = false;
+        self.origin = Origin::Queue;
         self.left_held = false;
         self.report = None;
         self.form = None;
@@ -999,6 +1071,7 @@ impl Desk {
             Tab::Queue => self.queue.poll().map(Ask::Queue),
             Tab::History => self.history.poll().map(Ask::History),
             Tab::Team => self.team.list.poll().map(Ask::Team),
+            Tab::Appeals => self.appeals.poll().map(Ask::Appeals),
         }
     }
 
@@ -1019,16 +1092,21 @@ impl Desk {
             return None;
         }
         match self.step {
-            Step::Closed | Step::Queue | Step::History | Step::Team | Step::Ended(_) => {
+            Step::Closed
+            | Step::Queue
+            | Step::History
+            | Step::Team
+            | Step::Appeals
+            | Step::Ended(_) => {
                 self.close();
             }
             Step::Held => {
-                self.show_reports(false, None);
+                self.show_reports(Origin::Queue, None);
                 self.at = None;
                 self.left_held = true;
                 return self.queue.poll().map(Ask::Queue);
             }
-            Step::Report => self.show_reports(self.opened_from_held, None),
+            Step::Report => self.show_reports(self.origin, None),
             Step::Hold | Step::Release => self.show(Step::Report),
             Step::Decide => self.step = Step::Report,
             Step::Confirm => self.step = Step::Decide,
@@ -1038,6 +1116,7 @@ impl Desk {
                 self.show(Step::Team);
             }
             Step::Remove => self.show(Step::Team),
+            Step::Appeal => self.show(Step::Appeals),
         }
         None
     }
@@ -1062,7 +1141,8 @@ impl Desk {
             | Step::Release
             | Step::Lift
             | Step::Appoint
-            | Step::Remove => {
+            | Step::Remove
+            | Step::Appeal => {
                 self.back();
             }
             _ => self.close(),
@@ -1086,12 +1166,30 @@ impl Desk {
         self.form.as_ref().is_some_and(Form::is_written)
     }
 
-    /// Leaves the report for a list: the held ones, or the queue.
-    fn show_reports(&mut self, held: bool, notice: Option<Outcome>) {
-        self.show(if held { Step::Held } else { Step::Queue });
+    /// Leaves the report for the list `origin`.
+    fn show_reports(&mut self, origin: Origin, notice: Option<Outcome>) {
+        self.show(origin.step());
         self.report = None;
         self.form = None;
         self.notice = notice;
+    }
+
+    /// Where a report goes that changed lists: to the one it is in now, but
+    /// one opened from an appeal always leads back to the appeals.
+    fn list_after(&self, now_in: Origin) -> Origin {
+        match self.origin {
+            Origin::Appeals => Origin::Appeals,
+            Origin::Queue | Origin::Held => now_in,
+        }
+    }
+
+    /// Asks again for the list `origin`.
+    fn restart(&mut self, origin: Origin) -> Ask {
+        match origin {
+            Origin::Queue => self.queue.restart().into(),
+            Origin::Held => self.held.restart().into(),
+            Origin::Appeals => self.appeals.restart().into(),
+        }
     }
 
     /// "Refresh", or "Try again" where the queue should be.
@@ -1110,7 +1208,7 @@ impl Desk {
         let open = match self.step {
             Step::Queue => true,
             Step::Report | Step::Decide | Step::Confirm | Step::Hold | Step::Release => {
-                !self.opened_from_held
+                self.origin == Origin::Queue
             }
             _ => false,
         };
@@ -1179,13 +1277,13 @@ impl Desk {
 
     /// Opens report `id` of the queue.
     pub fn open_report(&mut self, id: i64) -> AskReport {
-        self.opened_from_held = false;
+        self.origin = Origin::Queue;
         self.ask_report(id)
     }
 
     /// Opens the held report `id`.
     pub fn open_held_report(&mut self, id: i64) -> AskReport {
-        self.opened_from_held = true;
+        self.origin = Origin::Held;
         self.ask_report(id)
     }
 
@@ -1214,7 +1312,7 @@ impl Desk {
         match answer {
             Ok(report) => {
                 // Another owner released it meanwhile.
-                let released = self.opened_from_held && !report.held;
+                let released = self.origin == Origin::Held && !report.held;
                 self.report = Some(Opened::Ready(Box::new(report)));
                 if released {
                     self.held.remove(id);
@@ -1222,15 +1320,22 @@ impl Desk {
                 }
             }
             Err(why) if why.ends_it() => self.end(why),
-            Err(ModError::NotFound) if self.opened_from_held => {
+            Err(ModError::NotFound) if self.origin == Origin::Held => {
                 self.held.remove(id);
-                self.show_reports(true, Some("mod-held-not-found".into()));
+                self.show_reports(Origin::Held, Some("mod-held-not-found".into()));
                 return Some(self.held.restart().into());
+            }
+            // The appeal may wait on without its report.
+            Err(ModError::NotFound) if self.origin == Origin::Appeals => {
+                self.show_reports(Origin::Appeals, Some("mod-appeal-report-gone".into()));
+                return Some(self.appeals.restart().into());
             }
             // Nothing to look at, and nothing to try again: the list says
             // why.
-            Err(why @ (ModError::NoHoldKey | ModError::CannotOpen)) if self.opened_from_held => {
-                self.show_reports(true, None);
+            Err(why @ (ModError::NoHoldKey | ModError::CannotOpen))
+                if self.origin != Origin::Queue =>
+            {
+                self.show_reports(self.origin, None);
                 self.problem = Some(why.key());
             }
             Err(why) => {
@@ -1323,7 +1428,7 @@ impl Desk {
                     self.keep_draft();
                 }
                 let id = self.at?;
-                if self.opened_from_held {
+                if self.origin == Origin::Held {
                     match answer {
                         // It stays held: only its status is another.
                         Ok(()) => self.held.change(id, |row| {
@@ -1337,14 +1442,20 @@ impl Desk {
                         Err(ModError::NotFound) => self.held.remove(id),
                         Err(_) => {}
                     }
-                    self.show_reports(true, Some(held::decided_key(notice).into()));
+                    self.show_reports(Origin::Held, Some(held::decided_key(notice).into()));
                     return Some(self.held.restart().into());
                 }
                 // One that waits for an owner is still open; the refresh
                 // brings it back.
                 self.queue.remove(id);
-                self.show_reports(false, Some(notice.into()));
-                Some(self.queue.restart().into())
+                // The queue's texts speak of the queue, and over the appeals
+                // those of the held reports, which only say "the list", fit.
+                let notice = match self.origin {
+                    Origin::Appeals => held::decided_key(notice),
+                    _ => notice,
+                };
+                self.show_reports(self.origin, Some(notice.into()));
+                Some(self.restart(self.origin))
             }
             After::Form(error) => {
                 form.unsure |= matches!(answer, Err(ModError::Offline | ModError::Broken));
@@ -1374,7 +1485,7 @@ impl Desk {
         if self.step != Step::Queue || role != Some(Role::Owner) {
             return None;
         }
-        self.show_reports(true, None);
+        self.show_reports(Origin::Held, None);
         self.at = None;
         self.left_held = false;
         self.held.poll()
@@ -1450,6 +1561,7 @@ impl Desk {
     }
 
     fn hold_came(&mut self, id: i64, answer: Result<(), ModError>) -> Ask {
+        let list = self.list_after(Origin::Queue);
         let notice = match answer {
             Ok(()) => Outcome::of_report("mod-held-done", id),
             Err(why @ ModError::NotFound) => why.key().into(),
@@ -1463,17 +1575,18 @@ impl Desk {
             Err(why) => {
                 self.show(Step::Report);
                 self.problem = Some(held::hold_error(why));
-                return self.queue.restart().into();
+                return self.restart(list);
             }
         };
         // What was written waits for the report among the held ones.
         self.keep_draft();
         self.queue.remove(id);
-        self.show_reports(false, Some(notice));
-        self.queue.restart().into()
+        self.show_reports(list, Some(notice));
+        self.restart(list)
     }
 
     fn release_came(&mut self, id: i64, answer: Result<(), ModError>) -> Ask {
+        let list = self.list_after(Origin::Held);
         let notice = match answer {
             Ok(()) => Outcome::of_report("mod-released-done", id),
             // There is nothing left to release.
@@ -1481,14 +1594,14 @@ impl Desk {
             Err(why) => {
                 self.show(Step::Report);
                 self.problem = Some(held::release_error(why));
-                return self.held.restart().into();
+                return self.restart(list);
             }
         };
         // What was written waits for the report in the queue.
         self.keep_draft();
         self.held.remove(id);
-        self.show_reports(true, Some(notice));
-        self.held.restart().into()
+        self.show_reports(list, Some(notice));
+        self.restart(list)
     }
 
     // ---- The history ----
@@ -1780,6 +1893,7 @@ pub fn day_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime)
 }
 
 /// The days a sanction lasted: "Dec 20–Dec 27", or one day for a short one.
+/// It never breaks at the end of a line.
 pub fn period_text(
     lang: Lang,
     starts_at: u64,
@@ -1794,7 +1908,10 @@ pub fn period_text(
     if first == last {
         first
     } else {
-        format!("{first}–{last}")
+        // U+2060 (word joiner) on both sides of the dash and U+00A0 (no-break
+        // space) inside the days: the text goes into a longer line, which may
+        // only break around the whole period.
+        format!("{first}\u{2060}–\u{2060}{last}").replace(' ', "\u{a0}")
     }
 }
 
@@ -2783,7 +2900,7 @@ pub mod tests {
     fn team_page_only_for_the_owner() {
         use Tab::*;
         for (role, offered) in [
-            (Some(Role::Owner), &[Queue, History, Team][..]),
+            (Some(Role::Owner), &[Queue, History, Team, Appeals][..]),
             (Some(Role::Moderator), &[Queue, History][..]),
             (None, &[Queue, History][..]),
         ] {
@@ -2843,7 +2960,7 @@ pub mod tests {
     fn the_queue_is_asked_for_only_where_it_is_shown() {
         let owner = Some(Role::Owner);
         let mut desk = with_queue();
-        for tab in [Tab::History, Tab::Team] {
+        for tab in [Tab::History, Tab::Team, Tab::Appeals] {
             desk.open_tab(tab, owner);
             assert_eq!(desk.poll(false), None, "{tab:?}");
         }
@@ -3326,7 +3443,10 @@ pub mod tests {
         assert_eq!(desk.step(), Step::Held);
         assert_eq!(desk.step().tab(), Some(Tab::Queue), "no tab of its own");
         assert_eq!(desk.held.shown(), Shown::Loading);
-        assert_eq!(tabs(OWNER).len(), 3);
+        assert_eq!(
+            tabs(OWNER),
+            [Tab::Queue, Tab::History, Tab::Team, Tab::Appeals]
+        );
     }
 
     #[test]
@@ -3387,7 +3507,7 @@ pub mod tests {
     fn back_goes_through_the_held_reports_to_the_queue() {
         let mut desk = on_held_report();
         assert_eq!(desk.poll(false), None);
-        assert!(desk.opened_from_held());
+        assert_eq!(desk.origin(), Origin::Held);
         assert_eq!(desk.back(), None);
         assert_eq!((desk.step(), desk.at()), (Step::Held, Some(2)));
         assert_eq!(desk.poll(false), None);
@@ -3395,7 +3515,8 @@ pub mod tests {
         assert_eq!(desk.step(), Step::Queue);
         assert!(desk.left_held());
         desk.open_report(1);
-        assert!(!desk.left_held() && !desk.opened_from_held());
+        assert!(!desk.left_held());
+        assert_eq!(desk.origin(), Origin::Queue);
         // The queue's own tab leads out too.
         let mut desk = on_held();
         assert!(desk.open_tab(Tab::Queue, OWNER).is_some());
@@ -3545,7 +3666,7 @@ pub mod tests {
         desk.report_came(ask.n, Err(ModError::Offline));
         assert_eq!(desk.report(), Some(&Opened::Failed(ModError::Offline)));
         assert_eq!(desk.reopen().map(|ask| ask.id), Some(2));
-        assert!(desk.opened_from_held());
+        assert_eq!(desk.origin(), Origin::Held);
     }
 
     /// The owner decides without releasing: the report stays held, and the
@@ -3744,6 +3865,7 @@ pub mod tests {
             (409, "longer_active", ModError::LongerActive),
             (403, "not_yours", ModError::NotYours),
             (409, "not_active", ModError::NotActive),
+            (409, "already_appealed", ModError::AlreadyAppealed),
             (404, "unknown_login", ModError::UnknownLogin),
             (409, "ambiguous_login", ModError::AmbiguousLogin),
             (409, "profile_unfinished", ModError::ProfileUnfinished),
@@ -3836,9 +3958,9 @@ pub mod tests {
     fn a_report_is_dated_in_the_minute_it_was_made() {
         let clock = |at| clock_from((2026, 12, 20))(at);
         let at = 18 * 3600 + 42 * 60 + 59;
-        assert_eq!(when_text(Lang::En, at, at, clock), "Dec 20 · 18:42");
+        assert_eq!(when_text(Lang::En, at, at, clock), "Dec\u{a0}20 · 18:42");
         assert_eq!(when_text(Lang::Pt, at, at, clock), "20/12 · 18:42");
-        assert_eq!(day_text(Lang::En, at, at, clock), "Dec 20");
+        assert_eq!(day_text(Lang::En, at, at, clock), "Dec\u{a0}20");
         assert_eq!(day_text(Lang::Pt, at, at, clock), "20/12");
     }
 
@@ -3846,12 +3968,13 @@ pub mod tests {
     fn a_past_sanction_says_its_days() {
         let clock = || clock_from((2026, 12, 20));
         let week = period_text(Lang::En, 0, 7 * 86_400, 0, clock());
-        assert_eq!(week, "Dec 20–Dec 27");
+        // No plain space, and no dash a line could break after.
+        assert_eq!(week, "Dec\u{a0}20\u{2060}–\u{2060}Dec\u{a0}27");
         assert_eq!(
             period_text(Lang::Pt, 0, 7 * 86_400, 0, clock()),
-            "20/12–27/12"
+            "20/12\u{2060}–\u{2060}27/12"
         );
-        assert_eq!(period_text(Lang::En, 0, 3_600, 0, clock()), "Dec 20");
+        assert_eq!(period_text(Lang::En, 0, 3_600, 0, clock()), "Dec\u{a0}20");
     }
 
     /// "Try again" is offered only where it may help.

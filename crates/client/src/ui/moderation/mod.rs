@@ -1,17 +1,19 @@
 //! The moderation panel (M9 Tasks 11 and 12), as in the approved reference
 //! `briefs/m9-moderation` (`d-queue`, `d-mod-report`, `d-decide-ban`,
 //! `d-confirm-ban`): the queue of open reports, one report, the decision and
-//! its confirmation; the history; and, for an owner, the moderators and the
-//! held reports. The rules are in `moderation.rs`, `styles/moderation.css`
-//! places it.
+//! its confirmation; the history; and, for an owner, the moderators, the
+//! appeals (`d-appeals`) and the held reports. The rules are in
+//! `moderation.rs`, `styles/moderation.css` places it.
 //!
-//! The queue, the history and the moderators are the tabs of one window
-//! ([`Lists`]). The held reports take the queue's place under its tab. A report
-//! has no tabs: "Back" leaves it, so no tab can take a written decision away.
+//! The queue, the history, the moderators and the appeals are the tabs of one
+//! window ([`Lists`]). The held reports take the queue's place under its tab.
+//! A report has no tabs: "Back" leaves it, so no tab can take a written
+//! decision away.
 // Book ch. 7 (modules): one file for each tab and window, `list` and `sure`
 // for what several of them draw, and this one for what all share. They are
 // private: the page only needs `Moderation` and `ModState`.
 
+mod appeals;
 mod decide;
 mod held;
 mod history;
@@ -32,7 +34,7 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
 use crate::api::{self, Me, MeAnswer, api_base};
-use crate::i18n::{Lang, t};
+use crate::i18n::{Lang, t, t_with};
 use crate::moderation::{Ask, Desk, Form, ModError, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
 use crate::ui::icon::{Glyph, Icon};
@@ -41,6 +43,7 @@ use crate::ui::report::keep_in_view;
 use crate::ui::sanction::keep_keys;
 use crate::ui::toast::{Toast, Toasts};
 
+use appeals::{AppealSure, AppealsView};
 use decide::{Confirm, Decide};
 use held::{HeldView, Hold, Release};
 use history::{HistoryView, Lift};
@@ -162,6 +165,11 @@ impl ModState {
                         let more = self.change(|desk| desk.held_came(page.n, answer));
                         more.flatten().map(Ask::Held)
                     }
+                    Ask::Appeals(page) => {
+                        let answer = api::get_appeals(&base, page).await;
+                        let more = self.change(|desk| desk.appeals_came(page.n, answer));
+                        more.flatten().map(Ask::Appeals)
+                    }
                     Ask::Report(ask) => {
                         let answer = api::get_report(&base, ask.id).await;
                         self.change(|desk| desk.report_came(ask.n, answer))
@@ -234,6 +242,23 @@ impl ModState {
         spawn_local(async move {
             let answer = api::lift_sanction(&api_base(SERVER_URL), send.id).await;
             self.ask(|desk| desk.lifted(send.n, answer));
+        });
+    }
+
+    /// The report of the appeal `id`, if it has one.
+    fn open_appeal_report(self, id: i64) {
+        self.ask(|desk| desk.open_appeal_report(id));
+    }
+
+    /// Keeps or lifts the sanction of the appeal on the screen, unless that
+    /// is already on its way.
+    fn decide_appeal(self) {
+        let Some(send) = self.change(Desk::decide_appeal).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = api::decide_appeal(&api_base(SERVER_URL), send.id, send.outcome).await;
+            self.ask(|desk| desk.appeal_decided(send.n, answer));
         });
     }
 
@@ -324,7 +349,7 @@ pub fn Moderation(
     });
     let window = move || match step.get() {
         Step::Closed => ().into_any(),
-        Step::Queue | Step::Held | Step::History | Step::Team => view! {
+        Step::Queue | Step::Held | Step::History | Step::Team | Step::Appeals => view! {
             <Window state=state class="report-box mod-wide" labelled=TITLE_ID>
                 <Lists lang=lang state=state island_name=island_name on_close=dismiss />
             </Window>
@@ -360,6 +385,12 @@ pub fn Moderation(
             </Window>
         }
         .into_any(),
+        Step::Appeal => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <AppealSure lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
         Step::Report => view! {
             <Window state=state class="report-box mod-wide" labelled=report::LABELLED>
                 <ReportView lang=lang state=state island_name=island_name on_close=dismiss />
@@ -380,7 +411,7 @@ pub fn Moderation(
         .into_any(),
         Step::Ended(why) => view! {
             <Window state=state class="report-box mod-small" labelled=TITLE_ID>
-                <Ended lang=lang why=why on_close=dismiss />
+                <Ended lang=lang state=state why=why on_close=dismiss />
             </Window>
         }
         .into_any(),
@@ -392,7 +423,8 @@ pub fn Moderation(
     }
 }
 
-/// The queue, the history and, for an owner, the moderators: one tab each.
+/// The queue, the history and, for an owner, the moderators and the appeals:
+/// one tab each.
 /// The held reports are under the queue's.
 #[component]
 fn Lists(
@@ -422,6 +454,7 @@ fn Lists(
         Step::Held => view! { <HeldView lang=lang state=state /> }.into_any(),
         Step::History => view! { <HistoryView lang=lang state=state /> }.into_any(),
         Step::Team => view! { <TeamView lang=lang state=state /> }.into_any(),
+        Step::Appeals => view! { <AppealsView lang=lang state=state /> }.into_any(),
         _ => view! { <QueueView lang=lang state=state island_name=island_name /> }.into_any(),
     };
     view! {
@@ -444,6 +477,7 @@ fn focus_at(desk: &Desk) -> Option<String> {
         Step::History => desk
             .lifting()
             .map(|entry| format!("#{}", history::lift_id(entry.id))),
+        Step::Appeals => appeals::back_at(desk).map(|id| format!("#{id}")),
         Step::Team => match desk.team.leaving() {
             Some(row) => Some(format!("#{}", team::remove_id(&row.handle))),
             // The login is still to be appointed, or was refused: its error
@@ -542,14 +576,43 @@ fn Problem(lang: RwSignal<Lang>, state: ModState) -> impl IntoView {
     }
 }
 
-/// The account can no longer moderate, and why.
+/// The account can no longer moderate, and why. When the page has to be loaded
+/// again, what was written is here to be copied.
 #[component]
-fn Ended(lang: RwSignal<Lang>, why: ModError, on_close: Callback<()>) -> impl IntoView {
+fn Ended(
+    lang: RwSignal<Lang>,
+    state: ModState,
+    why: ModError,
+    on_close: Callback<()>,
+) -> impl IntoView {
     let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    let written = move || {
+        let kept = state.desk.with(|desk| {
+            let messages = desk.kept_messages().filter(|_| why == ModError::SignedOut);
+            // Book ch. 13 (iterators): the list is owned, so nothing stays
+            // borrowed from the desk once it is on the page.
+            messages
+                .map(|(id, message)| (id, message.to_string()))
+                .collect::<Vec<_>>()
+        });
+        let lang = lang.get();
+        let one = |(id, message): (i64, String)| {
+            view! {
+                <p class="report-small">{t_with(lang, "mod-report-title", &[("n", id)])}</p>
+                <p class="mod-words mod-kept">{message}</p>
+            }
+        };
+        kept.into_iter().map(one).collect::<Vec<_>>()
+    };
     view! {
         <TitleBar title=label("mod-title") icon=Icon::Shield id=TITLE_ID
             close_label=label("dialog-close") on_close=on_close />
-        <p class="mod-line" id=NEWS_ID>{label(why.key())}</p>
+        <div class="ui-scroll mod-line">
+            <p id=NEWS_ID>
+                {move || t(lang.get(), state.desk.with(|desk| desk.ended_key(why)))}
+            </p>
+            {written}
+        </div>
         <div class="report-foot">
             <Button label=label("dialog-close") on_press=on_close />
         </div>
@@ -559,12 +622,14 @@ fn Ended(lang: RwSignal<Lang>, why: ModError, on_close: Callback<()>) -> impl In
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::moderation::{
-        Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction, ModeratorView,
-        ReportCategory, ReportDetail, ReportStatus, SanctionKind, SanctionLength, SanctionView,
+        AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry,
+        ModAction, ModeratorView, ReportCategory, ReportDetail, ReportStatus, SanctionKind,
+        SanctionLength, SanctionView,
     };
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
+    use crate::moderation::appeals::tests::appeal;
     use crate::moderation::tests::report;
     use crate::moderation::{Action, Opened};
 
@@ -743,13 +808,13 @@ mod tests {
         view! { <Lists lang=lang state=state island_name=island_name on_close=close() /> }.to_html()
     }
 
-    /// The owner has a tab more, and a list that is not here yet does not
+    /// The owner has two tabs more, and a list that is not here yet does not
     /// pass for an empty one.
     #[test]
     fn the_tabs_follow_the_role() {
         let owner = Owner::new();
         owner.set();
-        for (role, count) in [(Role::Owner, 3), (Role::Moderator, 2)] {
+        for (role, count) in [(Role::Owner, 4), (Role::Moderator, 2)] {
             for (lang, team) in [(Lang::Pt, "Moderadores"), (Lang::En, "Moderators")] {
                 let html = lists_html(lang, on_tab(role, Tab::History, |_, _| ()));
                 assert_eq!(html.matches("role=\"tab\"").count(), count, "{html}");
@@ -950,7 +1015,10 @@ mod tests {
             }
         }
         let html = html(Lang::En, ReportStatus::Open);
-        assert!(html.contains("Made Dec 20 · Held Dec 21"), "{html}");
+        assert!(
+            html.contains("Made Dec\u{a0}20 · Held Dec\u{a0}21"),
+            "{html}"
+        );
         // Its name also says which report.
         assert!(html.contains("Open · Report 37"), "{html}");
     }
@@ -989,7 +1057,7 @@ mod tests {
         });
         let html = html();
         assert!(html.contains("the rows"), "{html}");
-        assert!(html.contains("Couldn’t load the list."), "{html}");
+        assert!(html.contains("Could not load the list."), "{html}");
         assert_eq!(html.matches("Try again").count(), 1, "{html}");
         assert!(!html.contains("Show 30 more"), "{html}");
         assert!(!html.contains("may be out of date"), "{html}");
@@ -1027,6 +1095,137 @@ mod tests {
             let stale = t(lang.get_untracked(), "mod-history-stale");
             assert!(!html.contains(&stale), "{html}");
         }
+    }
+
+    /// An owner's panel on the appeals, as `came` answers.
+    fn on_appeals(came: Result<Vec<AppealEntry>, ModError>) -> ModState {
+        on_tab(Role::Owner, Tab::Appeals, |desk, ask| {
+            let Ask::Appeals(page) = ask else {
+                panic!("the appeals are asked for");
+            };
+            desk.appeals_came(page.n, came);
+        })
+    }
+
+    /// Whose appeal, which sanction, what was said and what the player wrote,
+    /// as text, with what can be done. "See the report" needs one.
+    #[test]
+    fn an_appeal_shows_what_is_needed_to_decide() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_appeals(Ok(Vec::new()));
+        let html = |lang, entry| {
+            let clock = clock_from((2026, 12, 20));
+            appeals::row_view(lang, state, entry, 86_400, clock).to_html()
+        };
+        for (lang, words) in [
+            (
+                Lang::Pt,
+                [
+                    "Ver a denúncia · Ana",
+                    "Manter · Ana",
+                    "Retirar punição · Ana",
+                ],
+            ),
+            (
+                Lang::En,
+                ["See the report · Ana", "Keep · Ana", "Lift sanction · Ana"],
+            ),
+        ] {
+            let html = html(lang, appeal(3));
+            for text in words
+                .into_iter()
+                .chain(["Foi uma piada.", "Leia as regras."])
+            {
+                assert!(html.contains(text), "{text}: {html}");
+            }
+        }
+        let evil = AppealEntry {
+            text: "<img src=x>".to_string(),
+            report_id: None,
+            name: String::new(),
+            ..appeal(3)
+        };
+        let html = html(Lang::En, evil);
+        assert!(!html.contains("<img"), "{html}");
+        assert!(!html.contains("See the report"), "{html}");
+        assert!(html.contains("Unnamed account"), "{html}");
+    }
+
+    /// Loading, empty and failed never pass for one another, and a moderator
+    /// is shown none of it.
+    #[test]
+    fn the_appeals_say_why_there_are_none() {
+        let owner = Owner::new();
+        owner.set();
+        for (lang, none, failed, again) in [
+            (
+                Lang::Pt,
+                "Nenhum recurso esperando.",
+                "Não deu para carregar a lista.",
+                "Tentar de novo",
+            ),
+            (
+                Lang::En,
+                "No appeals waiting.",
+                "Could not load the list.",
+                "Try again",
+            ),
+        ] {
+            let has = |state| {
+                let html = lists_html(lang, state);
+                [none, failed, again].map(|text| html.contains(text))
+            };
+            let loading = on_tab(Role::Owner, Tab::Appeals, |_, _| ());
+            assert_eq!(has(loading), [false; 3]);
+            let empty = on_appeals(Ok(Vec::new()));
+            assert_eq!(has(empty), [true, false, false]);
+            assert_eq!(has(on_appeals(Err(ModError::Offline))), [false, true, true]);
+            empty.role.set(Some(Role::Moderator));
+            assert_eq!(has(empty), [false; 3]);
+        }
+    }
+
+    /// Each answer to an appeal is confirmed with what it does.
+    #[test]
+    fn the_confirmation_of_an_appeal_says_what_ends() {
+        let owner = Owner::new();
+        owner.set();
+        for (outcome, words) in [
+            (
+                AppealOutcome::Kept,
+                ["Keep the sanction?", "sanction goes on as it is."],
+            ),
+            (
+                AppealOutcome::Lifted,
+                ["Lift the sanction?", "ban ends now."],
+            ),
+        ] {
+            let clock = clock_from((2026, 12, 20));
+            let html = appeals::sure_lines(Lang::En, &appeal(3), outcome, 0, clock).to_html();
+            for text in ["Ana", words[1], "Banned until", "The appeal ends here"] {
+                assert!(html.contains(text), "{text}: {html}");
+            }
+            let state = on_appeals(Ok(vec![appeal(3)]));
+            state.change(|desk| desk.ask_appeal(3, outcome));
+            assert_eq!(state.desk.with_untracked(Desk::step), Step::Appeal);
+            assert_eq!(t(Lang::En, appeals::title_key(outcome)), words[0]);
+            // The focus goes back to the button that was pressed.
+            state.back();
+            let button = appeals::button_id(outcome, 3);
+            assert_eq!(
+                state.desk.with_untracked(focus_at),
+                Some(format!("#{button}"))
+            );
+        }
+        let state = on_appeals(Ok(vec![appeal(3)]));
+        state.change(|desk| {
+            let ask = desk.open_appeal_report(3).expect("it has a report");
+            desk.report_came(ask.n, Ok(report(37)));
+        });
+        state.back();
+        let at = state.desk.with_untracked(focus_at);
+        assert_eq!(at.as_deref(), Some("#mod-appeal-report-3"));
     }
 
     /// A mute may be lifted under a ban that goes on, so neither text says
@@ -1115,7 +1314,7 @@ mod tests {
                 Lang::Pt,
                 "Guardar denúncia 7?",
                 "Liberar denúncia 7?",
-                "Para decidir, decida antes de liberar.",
+                "Se for decidir, decida antes de liberar.",
             ),
             (
                 Lang::En,
@@ -1215,6 +1414,59 @@ mod tests {
         assert_eq!(shown(), None);
     }
 
+    /// A lost session with a message says to copy it, and shows it. Without
+    /// one, or for another reason, there is nothing to copy.
+    #[test]
+    fn a_lost_session_shows_what_to_copy() {
+        let owner = Owner::new();
+        owner.set();
+        let html = |lang, message: &str, why| {
+            let state = ModState::new(RwSignal::new(Toasts::default()));
+            state.change(|desk| {
+                // The queue is there, so the next minute asks for it again.
+                let page = desk.open();
+                desk.page_came(page.n, Ok(Vec::new()));
+                let ask = desk.open_report(7);
+                desk.report_came(ask.n, Ok(report(7)));
+                desk.decide(Role::Moderator);
+                desk.edit(|form| {
+                    form.choose(Action::Mute);
+                    form.choose_length(SanctionLength::Hour1);
+                    form.rule = Some(ReportCategory::Spam);
+                    form.message = message.to_string();
+                });
+                let page = desk.poll(false).expect("the queue behind the form");
+                desk.page_came(page.n, Err(why));
+            });
+            let lang = RwSignal::new(lang);
+            view! { <Ended lang=lang state=state why=why on_close=close() /> }.to_html()
+        };
+        let lost = ModError::SignedOut;
+        for (lang, copy, report) in [
+            (
+                Lang::Pt,
+                "Sua sessão terminou. Copie o que escreveu antes de recarregar a página.",
+                "Denúncia 7",
+            ),
+            (
+                Lang::En,
+                "Your session is over. Copy what you wrote before you reload the page.",
+                "Report 7",
+            ),
+        ] {
+            let html = |message, why| html(lang, message, why);
+            let with = html("Read the rules.", lost);
+            assert!(with.contains(copy) && with.contains(report), "{with}");
+            assert!(with.contains("Read the rules."), "{with}");
+            for (message, why) in [("  ", lost), ("Read the rules.", ModError::NoRole)] {
+                let without = html(message, why);
+                assert!(without.contains(&t(lang, why.key())), "{without}");
+                assert!(!without.contains("Read the rules."), "{without}");
+                assert!(!without.contains(copy), "{without}");
+            }
+        }
+    }
+
     /// The role came back: the entry is there again, with what was written.
     /// Another account finds nothing.
     #[test]
@@ -1230,6 +1482,8 @@ mod tests {
             ban: None,
             mute: None,
             role: Some(Role::Moderator),
+            appeals: Vec::new(),
+            reports_news: 0,
         };
         let state = ModState::new(RwSignal::new(Toasts::default()));
         state.signed_in(&me("ana"));
