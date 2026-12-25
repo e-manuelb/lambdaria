@@ -206,6 +206,69 @@ api-2: 1001 a 2000, sem rede
 21 = "No JPA (Jakarta Persistence API, API de Persistência Jakarta) é o allocationSize do @SequenceGenerator. Reiniciar deixa buracos: num link, não importa."
 ```
 
+```go name=base62.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+const alfabeto = "0123456789" +
+	"abcdefghijklmnopqrstuvwxyz" +
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func codificar(n int64) string {
+	var b []byte
+	for {
+		b = append(b, alfabeto[n%62])
+		n /= 62
+		if n == 0 {
+			break
+		}
+	}
+	slices.Reverse(b)
+	return string(b)
+}
+
+var sequencia int64 = 1 // SEQUENCE no banco
+
+func reservar(tamanho int64) int64 {
+	ini := sequencia // 1 ida ao banco
+	sequencia += tamanho
+	return ini
+}
+
+func main() {
+	for _, id := range []int64{61, 62, 1_000_000} {
+		fmt.Println(id, "->", codificar(id))
+	}
+	a := reservar(1000)
+	b := reservar(1000)
+	fmt.Printf("api-1: %d a %d, sem rede\n", a, a+999)
+	fmt.Printf("api-2: %d a %d, sem rede\n", b, b+999)
+	total := int64(1)
+	for range 7 {
+		total *= 62
+	}
+	fmt.Println("62^7 =", total)
+}
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+15 = "O resto da divisão é o dígito menos significativo e sai primeiro: por isso o slices.Reverse."
+27 = "No Postgres, uma SEQUENCE com INCREMENT BY 1000 dá uma faixa por nextval. Buracos não importam."
+```
+
 ```panel
 kind = "list"
 title = "Por que faixa e não um id por link"
@@ -255,6 +318,21 @@ items = [
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
 6 = "No aiokafka, await send() devolve um futuro, e esperar esse futuro seria esperar o broker. Antes, o send() espera os metadados do tópico até request_timeout_ms (padrão 40.000 ms)."
+```
+
+```go name=ideia.md
+# Dois caminhos, um é o produto
+- **Criar** é raro: id da faixa, base62, grava.
+- **Redirecionar** é o produto: Redis primeiro e, na falta, o banco, com **TTL** (Time To Live, Tempo de Vida). É o cache-aside.
+- O 404 também vai ao cache, por pouco tempo.
+- **302**: todo acesso volta ao servidor. O 301 o navegador guarda.
+- O **clique** sai como evento, sem esperar.
+```
+
+```notes
+2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
+4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
+6 = "Em Go, o r.Context() é cancelado quando o handler retorna: o que publica o clique depois disso precisa de um contexto próprio, com prazo."
 ```
 
 ```panel
@@ -379,6 +457,50 @@ cache 95%, clique na fila:  6000
 ```notes
 9 = "Cada leitura vira uma escrita."
 19 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
+```go name=carga_no_banco.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+const (
+	ler   = 100_000
+	criar = 1_000
+)
+
+// operações no banco para ler redirecionamentos
+func banco(acerto float64, sincrono bool) int64 {
+	faltas := int64(math.Round(ler * (1 - acerto)))
+	var cliques int64
+	if sincrono {
+		cliques = ler
+	}
+	return faltas + cliques + criar
+}
+
+func main() {
+	fmt.Println("sem cache, clique síncrono:",
+		banco(0, true))
+	fmt.Println("cache 95%, clique síncrono:",
+		banco(0.95, true))
+	fmt.Println("cache 95%, clique na fila: ",
+		banco(0.95, false))
+}
+```
+
+```output
+sem cache, clique síncrono: 201000
+cache 95%, clique síncrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+18 = "Cada leitura vira uma escrita."
+29 = "O Kafka absorve, e o banco principal só vê faltas e criações."
 ```
 
 ## incidente-kafka.log
@@ -533,6 +655,55 @@ cache local 1 s, 50 pods:
 12 = "O preço: um link desativado segue redirecionando até o TTL vencer."
 ```
 
+```go name=chave_quente.go
+package main
+
+import (
+	"fmt"
+	"hash/fnv"
+)
+
+const rps = 200_000 // um link viral
+
+// a chave mora em um nó só: os outros ficam livres
+func noMaisCheio(nos int) int {
+	carga := make([]int, nos)
+	h := fnv.New32a()
+	h.Write([]byte("aZ3k9Qx"))
+	carga[h.Sum32()%uint32(nos)] = rps
+	maior := 0
+	for _, c := range carga {
+		maior = max(maior, c)
+	}
+	return maior
+}
+
+// cada instância busca no Redis 1 vez por TTL
+func redisVe(instancias, ttlSeg int) int {
+	return instancias / ttlSeg
+}
+
+func main() {
+	for _, nos := range []int{3, 12} {
+		fmt.Printf("%d nós: mais cheio %d req/s\n",
+			nos, noMaisCheio(nos))
+	}
+	fmt.Println("cache local 1 s, 50 pods:")
+	fmt.Printf("  Redis vê %d req/s\n", redisVe(50, 1))
+}
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+33 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -566,6 +737,18 @@ cache local 1 s, 50 pods:
 ```
 
 ```python name=fundo.md
+# Mais fundo
+- Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
+- Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
+- Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
+- Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
+```
+
+```notes
+3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
+```
+
+```go name=fundo.md
 # Mais fundo
 - Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
 - Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
