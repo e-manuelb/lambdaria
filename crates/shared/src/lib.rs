@@ -1,23 +1,24 @@
 //! Code shared by the Lambdaria server and client: today the protocol, the
 //! languages, the account and chat rules, the maps, path finding, the
 //! content ids, the lesson views, the progress rules, the review ladder,
-//! the study protocol's pieces, friendship lists, the solo boss battle, the places of the
-//! world with who may enter them, build mode's shapes and rules, the
-//! workshop's run outcome, the moderation rules and shapes, and URL encoding;
-//! more game rules come later. It must stay free of runtime-specific
+//! the study protocol's pieces, friendship lists, the solo boss battle, the quiz
+//! duel, the places of the world with who may enter them, build mode's shapes and
+//! rules, the workshop's run outcome, the moderation rules and shapes, and URL
+//! encoding; more game rules come later. It must stay free of runtime-specific
 //! dependencies.
 
 // Book ch. 7 (modules): declares the modules that live in `src/account.rs`,
 // `src/battle.rs`, `src/build.rs`, `src/chat.rs`, `src/content.rs`,
-// `src/friends.rs`, `src/lang.rs`, `src/lesson.rs`, `src/map.rs`, `src/moderation.rs`,
-// `src/path.rs`, `src/progress.rs`, `src/protocol.rs`, `src/report.rs`,
-// `src/review.rs`, `src/study.rs`, `src/text.rs`, `src/url.rs`, `src/walk.rs`,
+// `src/duel.rs`, `src/friends.rs`, `src/lang.rs`, `src/lesson.rs`, `src/map.rs`,
+// `src/moderation.rs`, `src/path.rs`, `src/progress.rs`, `src/protocol.rs`,
+// `src/report.rs`, `src/review.rs`, `src/study.rs`, `src/text.rs`, `src/url.rs`, `src/walk.rs`,
 // `src/workshop.rs` and `src/world.rs`.
 pub mod account;
 pub mod battle;
 pub mod build;
 pub mod chat;
 pub mod content;
+pub mod duel;
 pub mod friends;
 pub mod lang;
 pub mod lesson;
