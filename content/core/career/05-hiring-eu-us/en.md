@@ -197,6 +197,57 @@ resign 2026-03-02, earliest start 2026-06-02
 21 = "Calendar months, not 90 days."
 ```
 
+```go name=overlap.go
+package main
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata" // zones
+)
+
+var saoPaulo, _ = time.LoadLocation("America/Sao_Paulo")
+var berlin, _ = time.LoadLocation("Europe/Berlin")
+
+// Berlin: 09:00-17:00
+func day(d time.Time) {
+	start := time.Date(d.Year(), d.Month(), d.Day(),
+		9, 0, 0, 0, berlin)
+	s := start.In(saoPaulo)
+	e := s.Add(8 * time.Hour)
+	// you: 09:00-18:00
+	overlap := e.Hour() - 9
+	fmt.Printf("%s: their day is %s-%s in SP, overlap %d h\n",
+		d.Format(time.DateOnly), s.Format("15:04"),
+		e.Format("15:04"), overlap)
+}
+
+func date(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func main() {
+	day(date(2026, 1, 15)) // their winter
+	day(date(2026, 7, 15)) // their summer
+	// notice: 3 months
+	resign := date(2026, 3, 2)
+	fmt.Printf("resign %s, earliest start %s\n",
+		resign.Format(time.DateOnly),
+		resign.AddDate(0, 3, 0).Format(time.DateOnly))
+}
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+9 = "Named zone, not `time.FixedZone`: only their offset changes."
+36 = "Calendar months, not 90 days."
+```
+
 ```panel
 kind = "table"
 title = "Their clock vs São Paulo"
@@ -318,6 +369,55 @@ B: 240000 220000 220000 220000 160000
 ```notes
 13 = "Paid once; sometimes you pay it back if you leave before 1 year."
 14 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
+```
+
+```go name=years.go
+package main
+
+import "fmt"
+
+type offer struct {
+	name   string
+	base   int
+	signOn int
+	grant  int // 4-year package
+}
+
+// 4-year vesting, sign-on only in year 1
+func (o offer) year(y int) int {
+	total := o.base
+	if y == 1 {
+		total += o.signOn
+	}
+	if y <= 4 {
+		total += o.grant / 4
+	}
+	return total
+}
+
+func main() {
+	offers := []offer{
+		{"A", 180_000, 0, 0},
+		{"B", 160_000, 20_000, 240_000},
+	}
+	for _, o := range offers {
+		fmt.Print(o.name, ":")
+		for y := 1; y <= 5; y++ {
+			fmt.Print(" ", o.year(y))
+		}
+		fmt.Println()
+	}
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+15 = "Paid once; sometimes you pay it back if you leave before 1 year."
+18 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
 ```
 
 ```panel

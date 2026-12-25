@@ -1,0 +1,113 @@
+id = "cpp-associative-containers"
+order = 2
+techniques = ["cpp-ordered-map-when-order-matters", "cpp-sort-before-printing-unordered", "cpp-look-up-without-inserting"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1c1c1c"
+shirt = "#2e6f73"
+pants = "#3a3a3a"
+hat = "#5b3a8c"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-sequence-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "agenda_do_auditorio.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_leiloes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-sequence-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cadeiras.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-sequence-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pontos_de_fidelidade.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_catalogo.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-sequence-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tarifas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-sequence-containers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "idiomas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_formulario.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -1,4 +1,4 @@
 id = "cpp-stl-and-generics"
 order = 5
 atlas_regions = []
-bosses = []
+bosses = ["cpp-invalidated-iterator"]
