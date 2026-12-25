@@ -34,6 +34,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-1"
 
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "workers.py"
+role = "example"
+lang = "python"
+command = "python3 workers.py"
+
+[[chapters.variants.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-2"
+
 [[chapters]]
 index = 2
 
@@ -42,11 +62,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Probes.java"
 role = "example"
 lang = "java"
 command = "java Probes.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "sondas.py"
+command = "python3 sondas.py"
 
 [[chapters.files]]
 name = "incidente-liveness.log"
@@ -62,11 +91,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Desligamento.java"
 role = "example"
 lang = "java"
 command = "java Desligamento.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "desligamento.py"
+command = "python3 desligamento.py"
 
 [[chapters.files]]
 name = "armadilha.dockerfile"
@@ -113,6 +151,10 @@ slot = "c5-incident-1"
 name = "memoria-fora-do-heap.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-failover.log"

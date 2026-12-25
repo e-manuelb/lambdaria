@@ -51,6 +51,11 @@ role = "example"
 lang = "java"
 command = "java Outbox.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "outbox.py"
+command = "python3 outbox.py"
+
 [[chapters]]
 index = 3
 
@@ -58,6 +63,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -79,11 +88,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Traceparent.java"
 role = "example"
 lang = "java"
 command = "java Traceparent.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "traceparent.py"
+command = "python3 traceparent.py"
 
 [[chapters.files]]
 name = "incidente-lento.log"
