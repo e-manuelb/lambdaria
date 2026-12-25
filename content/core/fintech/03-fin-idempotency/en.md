@@ -634,16 +634,6 @@ items = [
   "A `dict` with `threading.Lock` covers one process only.",
 ]
 ```
-```panel
-kind = "list"
-track = "js-ts"
-title = "In Fastify"
-items = [
-  "A `headers` schema with `required: [\"idempotency-key\"]` on the route: with no key, Fastify answers 400.",
-  "The key goes into a unique column, in the same transaction as the entry.",
-  "A `Map` in the process only protects one instance.",
-]
-```
 
 # The payment only moves forward
 

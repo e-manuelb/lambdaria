@@ -634,16 +634,6 @@ items = [
   "`dict` com `threading.Lock` vale só num processo.",
 ]
 ```
-```panel
-kind = "list"
-track = "js-ts"
-title = "No Fastify"
-items = [
-  "Um schema de `headers` com `required: [\"idempotency-key\"]` na rota: sem a chave, o Fastify responde 400.",
-  "A chave vai para uma coluna única, na mesma transação do lançamento.",
-  "Um `Map` no processo só protege uma instância.",
-]
-```
 
 # O pagamento só anda para a frente
 
