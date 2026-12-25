@@ -1,420 +1,344 @@
-/* The dock (M4 Task 10, reference m4-world-islands, m4.css): the
-   destination panel, the catalog's panel sized to its list until the
-   world map pane comes (M4 Task 11). */
-.cat.dock {
-  width: min(900px, calc(100vw - 32px));
-  height: auto;
-  max-height: calc(100vh - 40px);
+/* ===== The dock (M4 Tasks 10 and 11, in the look of M4.6 Task 17):
+   src/ui/dock.rs builds the destination panel and src/ui/dock/map.rs its map,
+   from the parts of styles/parts.css, in the colours and sizes of
+   styles/tokens.css. A window in the middle of a wide screen, over the whole
+   of a phone. Its head, tabs and footer stay; the list and the map scroll. The
+   whole map is a second window over it. ===== */
+.dk-veil,
+.wm-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
 }
-.dock .cat-h .bk {
-  color: #8fd0ff;
+.dock,
+.wm {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 860px;
+  max-width: calc(100vw - 24px);
+  height: fit-content;
+  margin: auto;
 }
-.dk-b {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px 16px;
+/* They take the focus only to hand it on to the first Tab. */
+.dock:focus,
+.wm:focus {
+  outline: none;
 }
-.dk-list {
+/* The panel never scrolls itself: its two layers would scroll with it. */
+.dock > div,
+.wm > div {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  /* `dvh` is the height you really see: a phone's browser bars take some. */
+  max-height: calc(100vh - 24px);
+  max-height: calc(
+    100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  padding: var(--s4);
+}
+.dock > div {
+  /* The window keeps its size from tab to tab. */
+  height: 620px;
+}
+/* All of the panel. It scrolls only when the window is too low even for the
+   least height of the list, below. */
+.dk-in {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.dk-in > *,
+.wm > div > * {
+  flex: none;
+}
+.dock p,
+.dock h3,
+.wm p,
+.wm h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dk-msg {
+  margin: auto;
+}
+.dock [role="tablist"] {
+  margin-top: 6px;
+}
+/* The padding gives the focus rings their room, which a scrolling box would
+   cut, and the margin takes the same back. */
+.dock [role="tabpanel"] {
+  flex: 1 1 0;
+  /* Room for a row and a half: that there is more to scroll shows. */
+  min-height: 96px;
+  overflow: auto;
+  margin: var(--s2) calc(-1 * var(--s1)) 0;
+  padding: var(--s1);
+  scroll-padding: var(--s1);
+}
+.dock [role="tabpanel"]:focus-visible,
+.wm-c:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.dk-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s4);
+  align-items: start;
+}
+.dk-list {
+  display: grid;
   gap: 6px;
-  padding: 2px;
+  min-width: 0;
 }
-.dk-list h3 {
-  margin: 0 0 2px;
-  font: 800 15px/1.3 system-ui, sans-serif;
-  color: #fff3c4;
+.dk-list h3,
+.wm-lg h3 {
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.3 var(--font-title);
 }
+/* An island's row, and a track's card in "Other tracks". */
 .dk-isl {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s3);
   width: 100%;
-  min-height: 56px;
+  min-height: var(--touch);
   margin: 0;
-  padding: 6px 10px 6px 6px;
-  border-radius: 10px;
-  border: 2px solid #3a3346;
-  background: rgba(255, 255, 255, 0.03);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--field-edge);
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--fs-body) / var(--lh) var(--font-text);
   text-align: left;
   cursor: pointer;
-  color: #f4efe4;
+  -webkit-tap-highlight-color: transparent;
 }
-.dk-isl:hover {
-  border-color: #5a5168;
-}
-.dk-isl.sel {
-  border-color: #ffd75e;
-  background: rgba(255, 215, 94, 0.1);
-}
-.dk-isl .isl-n {
-  width: 30px;
-  height: 30px;
-  font-size: 14px;
-}
-.dk-isl.locked .isl-n,
-.dk-isl.planned .isl-n {
-  background: #4a4258;
-  color: #cfc8dc;
-}
-.dk-isl.locked {
-  background: transparent;
-  border-style: dashed;
-  cursor: default;
-}
-.dk-isl.planned {
-  background: transparent;
-  border-style: dotted;
-  cursor: default;
-  color: #cfc8dc;
-}
-/* The island you are on: shown, but not a destination. */
+.dk-isl.off,
 .dk-isl.here {
-  background: transparent;
+  border-color: var(--line);
   cursor: default;
 }
-.dk-isl.here:hover {
-  border-color: #3a3346;
+.dk-isl.off {
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .dk-isl:not(.off, .here):hover {
+    border-color: var(--edge);
+    background: var(--bg-hover);
+  }
+}
+/* The second pixel of the outline is a shadow, so the text stays put. */
+.dk-isl[aria-pressed="true"] {
+  border-color: var(--edge);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.dk-isl:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .dk-it {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Narrow enough, a guest's "Sign in" goes under the island's name. */
+.dk-isl.off .dk-it {
+  flex-basis: 150px;
 }
 .dk-it b {
   display: block;
-  font: 700 14px/1.25 system-ui, sans-serif;
+  font-weight: inherit;
 }
-.dk-it i {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  font: 600 12px/1.3 system-ui, sans-serif;
-  font-style: normal;
-  color: #cfc8dc;
-}
-.dk-it i svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.dk-st {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex: none;
-}
-.chip.qr {
-  background: rgba(143, 208, 255, 0.16);
-  color: #cfeaff;
-}
-.chip.here {
-  background: rgba(255, 106, 90, 0.18);
-  color: #ffd2cc;
-}
-.dk-isl .btn.small {
-  flex: none;
-  box-shadow: 0 2px 0 #8a6d1c;
-}
-.dk-trks {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.dk-trk {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  margin: 0;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 2px solid #3a3346;
-  background: rgba(255, 255, 255, 0.03);
-  text-align: left;
-  cursor: pointer;
-  color: #f4efe4;
-}
-.dk-trk .sw3 {
-  display: flex;
-  flex: none;
-}
-.dk-trk .sw3 i {
-  width: 10px;
-  height: 22px;
-}
-.dk-trk .t {
-  flex: 1;
-  min-width: 0;
-}
-.dk-trk b {
+.dk-it small {
   display: block;
-  font: 700 14px/1.25 system-ui, sans-serif;
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
-.dk-trk small {
-  display: block;
-  font: 600 11.5px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.dk-trk svg {
-  width: 18px;
-  height: 18px;
+.dk-sw {
+  display: flex;
   flex: none;
-  color: #cfc8dc;
+}
+.dk-sw i {
+  width: 8px;
+  height: 24px;
+}
+.dk-planned,
+.dk-note {
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
 .dk-note {
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
   align-items: flex-start;
-  margin: 8px 0 0;
-  font: 13px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.dk-note svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  color: #7fc8ff;
 }
 .dk-note b {
-  color: #f4efe4;
+  color: var(--text);
 }
-.dk-list > .banner {
-  margin-top: 8px;
-}
-.dk-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 16px 12px;
-  border-top: 1px solid #3a3346;
-  background: rgba(0, 0, 0, 0.18);
-}
-.dk-dest {
-  flex: 1;
-  min-width: 0;
-}
-.dk-dest .ey {
-  display: block;
-  font: 700 11.5px/1.2 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.dk-dest b {
-  display: block;
-  font: 800 16px/1.25 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.dk-dest small {
-  display: block;
-  font: 600 12px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.dk-foot .btn {
-  width: auto;
-  min-width: 168px;
-}
-/* The world map (M4 Task 11): its pane left of the island list, and
-   the whole map over the panel. Map pixels stay square at a whole
-   zoom (pixelated). */
-@media (min-width: 700px) {
-  .dock .dk-b {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 16px;
-    align-items: start;
-  }
-}
+/* The map's colours are its own (src/render/worldmap.rs); its frame is the
+   page's. Map pixels stay square at a whole zoom. */
 .dk-map {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  display: grid;
+  gap: var(--s2);
   min-width: 0;
 }
-.dk-map canvas,
-.wm-c canvas {
+.dk-frame,
+.wm-c {
+  box-sizing: border-box;
+  border: var(--bw) solid var(--edge);
+}
+.dk-frame {
+  width: fit-content;
+}
+.dk-frame canvas,
+.wm-c canvas,
+.wm-lg canvas {
   display: block;
   image-rendering: pixelated;
 }
-.dk-map canvas {
-  box-shadow: 0 0 0 2px #3a3346;
+.dock .wm-osm,
+.wm .wm-osm {
+  color: var(--muted);
+  font: 400 var(--fs-label) / var(--lh) var(--font-text);
 }
-.wm-osm {
-  margin: 0;
-  font: 600 11px/1.3 system-ui, sans-serif;
-  color: #cfc8dc;
+.dk-whole {
+  display: flex;
+  justify-content: flex-end;
 }
-.dk-map .wm-osm {
-  margin-top: -4px;
+/* The server's refusal, over the footer. */
+.dk-refused {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--danger-edge);
+  background: var(--danger-bg);
+  color: var(--danger);
 }
-/* Still a 44 px tap target, only its text is smaller. */
-.alink.sm {
-  min-height: 44px;
-  font-size: 13px;
+.dk-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
 }
-.wmlink {
-  margin-left: 0;
-  padding: 0 10px;
-  border: 2px solid #4a4258;
-  background: rgba(255, 255, 255, 0.04);
+.dk-dest {
+  flex: 1 1 200px;
+  min-width: 0;
 }
-.scrim.wm-scrim {
+.dk-dest > span {
+  color: var(--muted);
+}
+/* The whole map: 960 px of map at 2x, its frame and the window's padding. */
+.wm-veil {
   z-index: 11;
 }
-.cat.wm {
+.wm {
   z-index: 12;
-  width: auto;
-  height: auto;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
-  overflow-y: auto;
+  width: 996px;
 }
-.wm .cat-h .bk {
-  color: #8fd0ff;
+.wm > div {
+  gap: var(--s2);
+}
+/* All but the head, so "Close" stays in view. */
+.wm > div > .wm-in {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.wm-in > * {
+  flex: none;
 }
 .wm-w {
   position: relative;
   min-width: 0;
 }
 .wm-c {
-  padding: 10px 10px 6px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
 }
 .wm-pan {
+  position: absolute;
+  top: calc(50% - var(--touch) / 2);
+}
+.wm-pan[hidden] {
   display: none;
+}
+.wm-pan.l {
+  left: var(--s2);
+}
+.wm-pan.r {
+  right: var(--s2);
 }
 .wm-lg {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
-  padding: 4px 14px 12px;
-  font: 600 12.5px/1.2 system-ui, sans-serif;
-  color: #cfc8dc;
+  gap: 6px var(--s4);
+  font-size: var(--fs-small);
 }
-.wm-lg span {
+.wm-lg h3 {
+  flex: 1 0 100%;
+}
+.wm-lg > span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 .wm-lg canvas {
-  image-rendering: pixelated;
+  padding: 2px;
 }
-.wm-lg .wm-osm {
-  margin-left: auto;
-}
+/* The square of "your" tracks; its colours are the map's, set in Rust. */
 .wm-yours {
+  box-sizing: border-box;
   display: inline-block;
-  width: 14px;
-  height: 14px;
-  background: #ffd75e;
-  box-shadow: 0 0 0 2px #fff0a8;
+  width: 16px;
+  height: 16px;
+  border: 3px solid;
 }
-@media (max-width: 699px) {
-  .cat.wm {
-    inset: auto;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: calc(100vw - 16px);
-    border-width: 2px;
-    border-radius: 12px;
-    padding: 0;
-  }
-  .wm-c {
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    touch-action: pan-x pan-y;
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent);
-    mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent);
-  }
-  .wm-pan {
-    display: inline-flex;
-    position: absolute;
-    top: calc(50% - 22px);
-    width: 44px;
-    height: 44px;
-    align-items: center;
-    justify-content: center;
-    border: 2px solid #f6eed2;
-    border-radius: 50%;
-    background: rgba(24, 20, 33, 0.88);
-    color: #f6eed2;
-    padding: 0;
-    cursor: pointer;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  }
-  .wm-pan[hidden] {
-    display: none;
-  }
-  .wm-pan svg {
-    width: 22px;
-    height: 22px;
-  }
-  .wm-pan.l {
-    left: 6px;
-  }
-  .wm-pan.r {
-    right: 6px;
-  }
-  .dk-map {
-    margin-bottom: 12px;
+/* A phone, also on its side: one column that scrolls, the islands first. */
+@media (max-width: 859px), (max-height: 479px) {
+  .dk-cols {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 699px) {
-  .cat.dock {
+  .dock,
+  .wm {
+    inset: calc(6px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px))
+      calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
     width: auto;
+    max-width: none;
+  }
+  .dock {
+    height: auto;
+    margin: 0;
+  }
+  .dock > div {
+    height: 100%;
     max-height: none;
+    padding: var(--s3);
   }
-  .dk-b {
-    padding: 12px 12px 16px;
+  .wm > div {
+    padding: var(--s3);
   }
-  .dk-foot {
-    padding: 10px 12px 12px;
-  }
-  .dk-foot .btn {
-    min-width: 132px;
-  }
-  .dk-trks {
-    grid-template-columns: 1fr;
-  }
-  /* The tabs fit one line at 360 px, with no inner scroll: "Your
-     track" becomes a small star (its text still read aloud). */
-  .dock .tabs {
-    overflow: visible;
-    flex-wrap: wrap;
-    padding: 0 4px;
-    gap: 0;
-    justify-content: space-between;
-  }
-  .dock .tab {
-    padding: 0 7px;
-    font-size: 13.5px;
-    gap: 4px;
-    min-height: 48px;
-  }
-  .dock .tab .yt {
-    font-size: 0;
-    padding: 0;
-    width: 12px;
-    height: 12px;
-    border-radius: 0;
-    background: #ffd75e;
-    clip-path: polygon(
-      50% 0,
-      63% 35%,
-      100% 38%,
-      71% 61%,
-      80% 100%,
-      50% 78%,
-      20% 100%,
-      29% 61%,
-      0 38%,
-      37% 35%
-    );
+  .dk-foot > button {
+    flex: 1 1 auto;
   }
 }

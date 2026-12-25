@@ -298,9 +298,8 @@
   }
 }
 
-/* ===== M3 Task 15, in the look of that time: the panel that the backpack,
-   the boatman, the world map and the workshop still use (`.cat`), and the
-   master dialogue (a box at the bottom, a bottom sheet on a phone). ===== */
+/* ===== M3 Task 15, in the look of that time: the panel that the backpack
+   and the workshop still use (`.cat`), and the master dialogue (a box at the bottom, a bottom sheet on a phone). ===== */
 .cat,
 .dlgbox,
 .battle {
@@ -419,13 +418,6 @@
   color: #fff3c4;
   border-bottom-color: #ffd75e;
 }
-.tab .yt {
-  font: 700 10.5px/1 system-ui, sans-serif;
-  color: #1d1a24;
-  background: #ffd75e;
-  border-radius: 4px;
-  padding: 3px 5px;
-}
 .cat-b {
   flex: 1;
   min-height: 0;
@@ -519,10 +511,6 @@
 .chip svg {
   width: 13px;
   height: 13px;
-}
-.chip.open {
-  background: rgba(255, 215, 94, 0.16);
-  color: #ffe7a3;
 }
 .chip.locked {
   background: #3a3346;

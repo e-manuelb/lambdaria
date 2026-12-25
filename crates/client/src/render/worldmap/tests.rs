@@ -317,6 +317,46 @@ fn labels_do_not_overlap() {
     assert_eq!(go.sub, None);
 }
 
+/// `styles/tokens.css` is where the interface's colours are, and its pairs
+/// are checked there (`token_pairs_meet_contrast` in src/theme.rs). The map
+/// has a copy: a token that changes must change here too.
+#[test]
+fn names_wear_the_colours_of_the_theme() {
+    let css = crate::css::rules(&crate::css::read("styles/tokens.css"));
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Night, "night")] {
+        let colours = LabelColours::of(theme);
+        for (token, colour) in [
+            ("--bg", colours.plate),
+            ("--edge", colours.edge),
+            ("--text", colours.text),
+            ("--pri", colours.badge),
+            ("--on-pri", colours.badge_text),
+        ] {
+            let selector = format!("[data-theme=\"{name}\"]");
+            let value = crate::css::value(&css, "", &selector, token);
+            assert_eq!(value, Some(colour.css_hex().as_str()), "{name} {token}");
+        }
+    }
+}
+
+/// The plate and the badge as painted, not only as chosen.
+#[test]
+fn a_name_is_painted_in_the_colours_of_the_theme() {
+    let placed = banners(&java_progress(), 2, &names(false), &measure);
+    let java = placed.iter().find(|b| b.text == "Java").unwrap();
+    for theme in [Theme::Light, Theme::Night] {
+        let colours = LabelColours::of(theme);
+        let (w, h) = (java.w + 20, java.h + 20);
+        let mut px = Pixels::new(w, h, (0, 0));
+        java.paint(&mut px, &colours, 10, 10);
+        let at = |x: i32, y: i32| px.get(x, y);
+        assert_eq!(at(9, 14), GOLD, "the frame stays the track's");
+        assert_eq!(at(10, 14), colours.edge);
+        assert_eq!(at(12, 14), colours.plate);
+        assert_eq!(at(java.sub_x(10), 10 + java.h / 2), colours.badge);
+    }
+}
+
 /// How far each island near the boat is from it: the shortest straight
 /// line from one of its painted pixels to that island's land, by island.
 fn boat_distances(at: (i32, i32)) -> Vec<(usize, f32)> {

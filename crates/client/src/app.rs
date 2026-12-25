@@ -562,16 +562,18 @@ pub fn App() -> impl IntoView {
             ban.with(Ban::is_banned),
         )
     });
-    // `main` already set the theme for the first paint; this keeps it right
-    // while the page stays open.
-    Effect::new(move |_| {
+    // The theme on the page. The world map paints its names with it.
+    let look = Memo::new(move |_| {
         // While `GET /me` is on its way nobody knows yet, so the saved
         // choice stays.
         let known = screen.with(|s| matches!(s, Screen::Entry | Screen::Plaza));
         let no_account = known && account.with(Option::is_none);
         let choice = theme::choice_for(no_account, choice.get());
-        theme::show(theme_for(choice, night.get()));
+        theme_for(choice, night.get())
     });
+    // `main` already set it for the first paint; this keeps it right while
+    // the page stays open.
+    Effect::new(move |_| theme::show(look.get()));
     // The legal page open over everything, from the `#privacy` and
     // `#terms` links; `opened_here` says a link of this page opened it, so
     // "Back" can step back in the history instead of leaving the site.
@@ -2246,6 +2248,7 @@ pub fn App() -> impl IntoView {
         visited,
         refusal: sail_refusal,
         waiting: sail_waiting,
+        theme: look.into(),
     };
     let dock_actions = DockActions {
         close: Callback::new(move |()| {
@@ -3112,15 +3115,6 @@ pub fn App() -> impl IntoView {
                 Load::Ready(o) => Some(Rc::clone(o)),
                 _ => None,
             };
-            let ends = Signal::derive(move || {
-                let o = outline.with(names);
-                voyage.get().map_or_else(Default::default, |(from, to)| {
-                    (
-                        crossing::place_name(l, o.as_deref(), &from),
-                        crossing::place_name(l, o.as_deref(), &to),
-                    )
-                })
-            });
             let title = Signal::derive(move || {
                 let o = outline.with(names);
                 voyage.get().map_or_else(String::new, |(_, to)| {
@@ -3129,7 +3123,7 @@ pub fn App() -> impl IntoView {
             });
             let percent = Signal::derive(move || hud.with(|h| h.crossing.unwrap_or(100)));
             let aria = Signal::derive(move || crossing::route_aria(l, percent.get()));
-            view! { <CrossingBand title=title ends=ends percent=percent aria=aria /> }
+            view! { <CrossingBand title=title percent=percent aria=aria /> }
         })
     };
     // Another screen takes the page (a battle the server started, the notice

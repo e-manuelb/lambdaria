@@ -403,7 +403,7 @@ pub struct CatalogActions {
 // reactive closure per label.
 
 /// The loading line, or the error with "Try again", for the screens still in
-/// the old look (the battle, the backpack, the boatman, the workshop).
+/// the old look (the battle, the backpack, the workshop).
 pub fn load_message(lang: Lang, failed: bool, retry: Callback<()>) -> AnyView {
     if failed {
         view! {

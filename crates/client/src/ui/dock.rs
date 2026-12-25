@@ -6,9 +6,10 @@
 //! tracks and "Other tracks"; each tab lists its islands with their state,
 //! and the footer names the destination and has "Set sail".
 //!
-//! The world map (M4 Task 11, `dock/map.rs`) sits left of the list, with
+//! The world map (M4 Task 11, `dock/map.rs`) sits beside the list, with
 //! the chosen track outlined in gold, and opens whole with "See the whole
-//! map".
+//! map". The look is M4.6's: the parts of `ui/parts.rs`, in the colours and
+//! sizes of styles/tokens.css, and the panel's own rules in styles/dock.css.
 //!
 //! Every lock comes from `shared::world::may_enter` and the server's
 //! `Progress` frame, the same rule the server judges a `Sail` with; the
@@ -24,20 +25,29 @@ use lambdaria_shared::map::{Map, TilePos};
 use lambdaria_shared::progress::{Missing, Progress, guest_may_play, open_islands};
 use lambdaria_shared::protocol::SailRefusal;
 use lambdaria_shared::world::{Barred, Place, Visitor, may_enter, track_set_by};
+use leptos::html::Div;
 use leptos::prelude::*;
+// The content's `Track` takes the name of the signals' trait: `as _` brings
+// the trait's methods in without a name.
+use leptos::prelude::Track as _;
+use wasm_bindgen::JsCast;
+use web_sys::HtmlElement;
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::{Click, plan_click};
 use crate::render::worldmap::MapView;
 use crate::study::Study;
-use crate::ui::catalog::{LOCK_ICON, Load, load_message};
-use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::theme::Theme;
+use crate::ui::catalog::Load;
+use crate::ui::focus::wrap_focus;
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::{Button, ButtonKind, EmptyState, Mark, Panel, Tabs, TitleBar};
 use crate::ui::sanction::guest_text;
 use crate::visited::Visited;
 
 mod map;
 
-use map::{DockMap, WholeMap, here_on_map, map_names, map_reach};
+use map::{DockMap, WholeMap, focus_open_whole, here_on_map, map_island, map_names, map_reach};
 
 /// How many islands a track's curriculum has (spec 6.1): the islands the
 /// content does not have yet are "coming soon" up to this number.
@@ -69,7 +79,6 @@ pub const NEW_KEYS: &[&str] = &[
     "dock-locked-boss",
     "dock-guest-locked",
     "dock-planned",
-    "dock-planned-sub",
     "dock-dest",
     "dock-trip",
     "dock-sail",
@@ -82,6 +91,7 @@ pub const NEW_KEYS: &[&str] = &[
     "dock-refused-unknown",
     "dock-refused-not-at-dock",
     "dock-refused-slow-down",
+    "dock-no-other",
 ];
 
 /// A tab of the panel.
@@ -93,8 +103,7 @@ pub enum Tab {
     Other,
 }
 
-/// A tab as shown: which, and whether it is one of "your" tracks (the
-/// "Your track" badge).
+/// A tab as shown: which, and whether it is one of "your" tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TabView {
     pub tab: Tab,
@@ -192,7 +201,7 @@ pub fn first_tab(yours: &[Track]) -> Tab {
 /// An island as the panel shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IslandState {
-    /// Open, and visited from this browser: "Quick return".
+    /// Open, and visited from this browser.
     Visited,
     Open,
     /// The island the player is on: "You are here", not a destination.
@@ -216,12 +225,10 @@ impl IslandState {
     }
 }
 
-/// One island row: its key, its number in the track, its name (from the
-/// content) and its state.
+/// One island row: its key, its name (from the content) and its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IslandRow {
     pub island: IslandRef,
-    pub n: usize,
     pub name: String,
     pub state: IslandState,
 }
@@ -240,8 +247,8 @@ pub fn island_rows(
     let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
     islands.sort_by_key(|island| island.order);
     let open = open_islands(outline, progress);
-    // Book ch. 13 (iterators): `enumerate` numbers the islands and gives
-    // the one before each, for the lock's text.
+    // Book ch. 13 (iterators): `enumerate` counts the islands, to find the
+    // one before each for the lock's text.
     islands
         .iter()
         .enumerate()
@@ -271,7 +278,6 @@ pub fn island_rows(
             };
             IslandRow {
                 island: key.clone(),
-                n: i + 1,
                 name: island.name.clone(),
                 state,
             }
@@ -448,29 +454,6 @@ impl DockWatch {
 
 // --- The view ---
 
-/// An anchor: the panel's title.
-const ANCHOR_ICON: &str = concat!(
-    r#"<circle cx="12" cy="5" r="2"/><path d="M12 7v13"/><path d="M8 10.5h8"/>"#,
-    r#"<path d="M4.5 13.5a7.5 7.5 0 0 0 15 0"/><path d="M4.5 13.5 3 15.5M19.5 13.5l1.5 2"/>"#
-);
-/// A sailing boat: "Set sail".
-pub(crate) const SAIL_ICON: &str = concat!(
-    r#"<path d="M12 3v14"/><path d="M12 4.5 18.5 15H12"/><path d="M10 6.5 5.5 15H10"/>"#,
-    r#"<path d="M3.5 17.5h17l-2 3h-13z"/>"#
-);
-/// A flag: a visited island.
-const FLAG_ICON: &str = r#"<path d="M6 21V4"/><path d="M6 4.5h11l-2.5 3.5L17 11.5H6"/>"#;
-/// A map pin, for "You are here" (the reference has no pin icon: drawn in
-/// the same stroked style as the other row icons).
-const PIN_ICON: &str = r#"<path d="M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>"#;
-/// An "i" in a circle: the track switch note.
-const INFO_ICON: &str = concat!(
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
-    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
-);
-/// A chevron: open a track's tab.
-const RIGHT_ICON: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
-
 /// A track's three swatch colours in "Other tracks" (the reference's
 /// biome table: ground, sand, roof), drawn by rule: no logo.
 fn swatch(track: Track) -> [&'static str; 3] {
@@ -512,6 +495,8 @@ pub struct DockState {
     pub refusal: RwSignal<Option<SailRefusal>>,
     /// A `Sail` went out and its answer has not come yet.
     pub waiting: RwSignal<bool>,
+    /// The theme on the page: the map's names are painted in its colours.
+    pub theme: Signal<Theme>,
 }
 
 /// Where the panel was opened: the island the player is on (`None` at
@@ -520,6 +505,36 @@ pub struct DockState {
 pub struct DockPlace {
     pub here: Option<IslandRef>,
     pub night: bool,
+}
+
+/// Who opened the panel, and where. It does not change while it is open.
+#[derive(Clone, Copy)]
+struct Player {
+    guest: bool,
+    /// The account's track.
+    mine: Option<Track>,
+    place: StoredValue<DockPlace>,
+}
+
+impl Player {
+    fn visitor(self) -> Visitor {
+        if self.guest {
+            Visitor::Guest
+        } else {
+            Visitor::Account
+        }
+    }
+}
+
+/// What the player chose in the panel. `None` is "not yet": the first tab
+/// and the first island are worked out from the outline.
+#[derive(Clone, Copy)]
+struct Choice {
+    tab: RwSignal<Option<Tab>>,
+    pick: RwSignal<Option<IslandRef>>,
+    /// The track opened from "Other tracks". Its tab stays until another
+    /// one takes its place.
+    extra: RwSignal<Option<Track>>,
 }
 
 /// The dock panel. `title` is "Dock · <place>", `mine` the account's
@@ -535,31 +550,65 @@ pub fn DockPanel(
     actions: DockActions,
 ) -> impl IntoView {
     let close = actions.close;
-    // The tab and the pick, once the outline is here; `None` means "not
-    // chosen yet", so the first one is worked out from the outline.
-    let tab = RwSignal::new(None::<Tab>);
-    let pick = RwSignal::new(None::<IslandRef>);
-    // On an island, the plaza row picked instead (the way back, M4 Task 12).
-    let home = RwSignal::new(false);
+    let title = Signal::stored(title);
+    let player = Player {
+        guest,
+        mine,
+        place: StoredValue::new(place),
+    };
+    let choice = Choice {
+        tab: RwSignal::new(None),
+        pick: RwSignal::new(None),
+        extra: RwSignal::new(None),
+    };
     // "See the whole map": the map over the panel, until closed.
     let whole = RwSignal::new(false);
-    let place = StoredValue::new(place);
-    let body = move || match state.outline.get() {
-        Load::Loading => load_message(lang, false, actions.retry),
-        Load::Failed => load_message(lang, true, actions.retry),
-        Load::Ready(outline) => {
-            let ctx = PanelCtx {
-                lang,
-                guest,
-                mine,
-                place: place.get_value(),
-                whole,
-            };
-            panel_body(&ctx, &outline, state, actions, (tab, pick, home)).into_any()
+    let window = NodeRef::<Div>::new();
+    // As it opens, and when the button that had the focus goes away ("Try
+    // again" with the error), the focus stays in the window. A lost focus
+    // lands on the page's body.
+    Effect::new(move |opened: Option<bool>| {
+        state.outline.track();
+        let Some(window) = window.get() else {
+            return false;
+        };
+        let lost = document()
+            .active_element()
+            .is_none_or(|focused| focused.tag_name() == "BODY");
+        if (lost && !whole.get_untracked()) || opened != Some(true) {
+            let _ = window.focus();
         }
+        true
+    });
+    let body = move || match state.outline.get() {
+        Load::Loading => message(lang, title, close, Mark::Loading, "lessons-loading", None),
+        Load::Failed => message(
+            lang,
+            title,
+            close,
+            Mark::Icon(Icon::Warn),
+            "lessons-error",
+            Some(actions.retry),
+        ),
+        Load::Ready(outline) if outline.tracks.iter().all(|t| t.islands.is_empty()) => message(
+            lang,
+            title,
+            close,
+            Mark::Icon(Icon::Anchor),
+            "catalog-empty",
+            None,
+        ),
+        Load::Ready(outline) => view! {
+            <TitleBar title=title icon=Icon::Anchor id="dk-t"
+                close_label=t(lang, "dialog-close") on_close=close />
+            <Destinations lang=lang outline=outline player=player choice=choice whole=whole
+                state=state actions=actions />
+        }
+        .into_any(),
     };
-    // The whole map shows where you are and your tracks, with no tab
-    // chosen; it is built when it opens.
+    // The whole map shows where you are and your tracks, with no track
+    // chosen. It stands beside the panel and not inside, as the panel's
+    // shadow (a `filter`) would hold a `position: fixed` in its box.
     let whole_view = move || {
         if !whole.get() {
             return None;
@@ -567,295 +616,417 @@ pub fn DockPanel(
         let Load::Ready(outline) = state.outline.get() else {
             return None;
         };
-        let place = place.get_value();
-        let mut view = map_view(&outline, guest, mine, &place, state);
-        view.selected = None;
         let names = map_names(lang, &outline, !guest);
-        let close = Callback::new(move |()| whole.set(false));
-        Some(view! { <WholeMap lang=lang view=view names=names close=close /> })
+        let outline = StoredValue::new_local(outline);
+        let view = Memo::new(move |_| outline.with_value(|o| map_view(o, player, state)));
+        let close = Callback::new(move |()| {
+            whole.set(false);
+            // On the next frame, when the map is gone.
+            request_animation_frame(focus_open_whole);
+        });
+        Some(view! {
+            <WholeMap lang=lang view=view.into() names=names theme=state.theme close=close />
+        })
     };
     view! {
-        <div class="scrim" on:click=move |_| close.run(())></div>
-        {whole_view}
-        <div class="cat dock" role="dialog" aria-modal="true" aria-labelledby="dk-t">
-            <div class="cat-h">
-                <span class="bk"><Icon paths=ANCHOR_ICON /></span>
-                <h2 id="dk-t">{title}</h2>
-                <button class="icon-btn" type="button" aria-label=t(lang, "dialog-close")
-                    on:click=move |_| close.run(())>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            {body}
+        <div class="dk-veil" on:click=move |_| close.run(())></div>
+        <div class="dock" role="dialog" aria-modal="true" aria-labelledby="dk-t" tabindex="-1"
+            node_ref=window
+            on:keydown=move |e| {
+                // The game listens to the keys on the window, and the
+                // character must not walk behind the panel. Esc goes on: the
+                // app closes with it.
+                if e.key() != "Escape" {
+                    e.stop_propagation();
+                }
+                if e.key() == "Tab"
+                    && let Some(window) = window.get_untracked()
+                    && wrap_focus(&window, e.shift_key())
+                {
+                    e.prevent_default();
+                }
+            }>
+            <Panel><div class="dk-in ui-scroll">{body}</div></Panel>
         </div>
+        {whole_view}
     }
 }
 
-/// What the panel's body needs besides the outline and the signals.
-struct PanelCtx {
+/// The window with only a message: loading, failed or without islands.
+fn message(
     lang: Lang,
-    guest: bool,
-    mine: Option<Track>,
-    place: DockPlace,
-    whole: RwSignal<bool>,
+    title: Signal<String>,
+    close: Callback<()>,
+    mark: Mark,
+    key: &'static str,
+    retry: Option<Callback<()>>,
+) -> AnyView {
+    // Only a failure interrupts a screen reader.
+    let role = if retry.is_some() { "alert" } else { "status" };
+    view! {
+        <TitleBar title=title icon=Icon::Anchor id="dk-t"
+            close_label=t(lang, "dialog-close") on_close=close />
+        <div class="dk-msg">
+            <EmptyState mark=mark>
+                <div role=role>{t(lang, key)}</div>
+                {retry.map(|retry| view! {
+                    <Button label=t(lang, "lessons-retry") icon=Icon::Again
+                        kind=ButtonKind::Main on_press=retry />
+                })}
+            </EmptyState>
+        </div>
+    }
+    .into_any()
 }
 
 /// The map's view for this player: each island's state from the same
 /// rules as the list, "your" tracks, where you are and the hour.
-fn map_view(
-    outline: &Outline,
-    guest: bool,
-    mine: Option<Track>,
-    place: &DockPlace,
-    state: DockState,
-) -> MapView {
-    let visitor = if guest {
-        Visitor::Guest
-    } else {
-        Visitor::Account
-    };
+fn map_view(outline: &Outline, player: Player, state: DockState) -> MapView {
     let progress = state.study.with(|s| s.progress().clone());
-    let visited = state.visited.get();
-    let mut view = MapView::new(&map_reach(outline, &progress, visitor, &visited));
-    view.mine = your_tracks(outline, &progress, mine, guest);
-    view.here = here_on_map(outline, place.here.as_ref());
-    view.night = place.night;
+    let reach = state
+        .visited
+        .with(|visited| map_reach(outline, &progress, player.visitor(), visited));
+    let mut view = MapView::new(&reach);
+    view.mine = your_tracks(outline, &progress, player.mine, player.guest);
+    player.place.with_value(|place| {
+        view.here = here_on_map(outline, place.here.as_ref());
+        view.night = place.night;
+    });
     view
 }
 
-/// The tabs, the open tab's list and the footer, built again whenever the
-/// tab, the pick, the progress or the visited flags change.
-fn panel_body(
-    ctx: &PanelCtx,
-    outline: &Rc<Outline>,
+/// The track of the outline with this id, if the content has it.
+fn find_track(outline: &Outline, id: Track) -> Option<&TrackOutline> {
+    outline.tracks.iter().find(|t| t.track == id)
+}
+
+/// A tab's name. The core and the account's own track have the names of
+/// the lesson catalog's tabs; the others, the track's.
+fn tab_name(lang: Lang, outline: &Outline, view: &TabView, mine: Option<Track>) -> String {
+    match view.tab {
+        Tab::Track(Track::Core) => t(lang, "catalog-tab-core"),
+        Tab::Track(track) if view.yours && Some(track) == mine => t(lang, "catalog-your-track"),
+        Tab::Track(track) => {
+            find_track(outline, track).map_or_else(String::new, |t| t.name.clone())
+        }
+        Tab::Other => t(lang, "dock-tab-other"),
+    }
+}
+
+/// Puts the focus on the open tab: the card pressed in "Other tracks" is
+/// gone, with the list it was in.
+fn focus_open_tab() {
+    let tab = document().query_selector(".dock [role=tab][aria-selected=true]");
+    // Book ch. 6 (`if let`): with no tab found there is nothing to focus.
+    if let Some(tab) = tab
+        .ok()
+        .flatten()
+        .and_then(|tab| tab.dyn_into::<HtmlElement>().ok())
+    {
+        let _ = tab.focus();
+    }
+}
+
+/// The tabs, the open one's islands beside the map, and the footer.
+///
+/// Each part follows what it reads by itself, so picking an island changes
+/// its row in place and the focus stays on it.
+#[component]
+fn Destinations(
+    lang: Lang,
+    outline: Rc<Outline>,
+    player: Player,
+    choice: Choice,
+    whole: RwSignal<bool>,
     state: DockState,
     actions: DockActions,
-    (tab, pick, home): (
-        RwSignal<Option<Tab>>,
-        RwSignal<Option<IslandRef>>,
-        RwSignal<bool>,
-    ),
-) -> impl IntoView + use<> {
-    let (lang, guest, mine) = (ctx.lang, ctx.guest, ctx.mine);
-    let visitor = if guest {
-        Visitor::Guest
-    } else {
-        Visitor::Account
-    };
-    let progress = state.study.with(|s| s.progress().clone());
-    let yours = your_tracks(outline, &progress, mine, guest);
-    let open = tab.get().unwrap_or_else(|| first_tab(&yours));
-    let shown_track = match open {
-        Tab::Track(track) => outline.tracks.iter().find(|t| t.track == track),
-        Tab::Other => None,
-    };
-    let visited = state.visited.get();
-    let mut rows = shown_track
-        .map(|t| island_rows(outline, t, &progress, visitor, &visited))
-        .unwrap_or_default();
-    mark_here(&mut rows, ctx.place.here.as_ref());
-    // The way back (M4 Task 12): on an island, the plaza is a row of its
-    // own above the track's islands, picked instead of an island.
-    let to_plaza = ctx.place.here.is_some() && home.get();
-    let plaza_row = ctx.place.here.is_some().then(|| {
-        let class = if to_plaza { "dk-isl sel" } else { "dk-isl" };
-        view! {
-            <button class=class type="button" aria-pressed=to_plaza.to_string()
-                on:click=move |_| {
-                    state.refusal.set(None);
-                    home.set(true);
-                }>
-                <span class="isl-n" aria-hidden="true"><Icon paths=ANCHOR_ICON /></span>
-                <span class="dk-it">
-                    <b>{t(lang, "minimap-plaza")}</b>
-                    <i><Icon paths=FLAG_ICON />{t(lang, "wm-visited")}</i>
-                </span>
-                <span class="dk-st"><span class="chip qr">{t(lang, "dock-quick-return")}</span></span>
-            </button>
+) -> impl IntoView {
+    let names = map_names(lang, &outline, false);
+    // The outline stays here for the closures below. Each borrows it for a
+    // moment (`with_value`) and copies out only what it shows.
+    let outline = StoredValue::new_local(outline);
+    // Book ch. 13 (closures): a `Memo` runs its closure again when what it
+    // read changes, and wakes its own readers only when the result differs.
+    let progress = Memo::new(move |_| state.study.with(|s| s.progress().clone()));
+    let yours = Memo::new(move |_| {
+        outline.with_value(|o| {
+            progress.with(|progress| your_tracks(o, progress, player.mine, player.guest))
+        })
+    });
+    let open = Memo::new(move |_| {
+        let tab = choice
+            .tab
+            .get()
+            .unwrap_or_else(|| yours.with(|yours| first_tab(yours)));
+        match tab {
+            // A track the content does not have has no tab.
+            Tab::Track(id) if outline.with_value(|o| find_track(o, id).is_none()) => Tab::Other,
+            tab => tab,
         }
     });
-    // The first pick of a tab: its visited or first open island.
-    let picked = match pick.get() {
-        Some(p) if rows.iter().any(|r| r.island == p) => Some(p),
-        _ => default_pick(&rows),
-    };
-    // Book ch. 13 (closures): each handler below is a `move` closure that
-    // captures the signals it sets (they are `Copy`), and the tab or
-    // island it was built for.
+    let shown_tabs = Memo::new(move |_| {
+        let extra = choice.extra.get().map_or(Tab::Other, Tab::Track);
+        outline.with_value(|o| yours.with(|yours| tabs(o, yours, extra)))
+    });
+    let track = Memo::new(move |_| match open.get() {
+        Tab::Track(track) => Some(track),
+        Tab::Other => None,
+    });
+    let rows = Memo::new(move |_| {
+        let Some(track) = track.get() else {
+            return Vec::new();
+        };
+        let mut rows = outline.with_value(|o| {
+            find_track(o, track).map_or_else(Vec::new, |track| {
+                progress.with(|progress| {
+                    state
+                        .visited
+                        .with(|seen| island_rows(o, track, progress, player.visitor(), seen))
+                })
+            })
+        });
+        player
+            .place
+            .with_value(|place| mark_here(&mut rows, place.here.as_ref()));
+        rows
+    });
+    // The first pick of a tab is its visited or first open island.
+    let picked = Memo::new(move |_| {
+        rows.with(|rows| match choice.pick.get() {
+            Some(pick) if rows.iter().any(|r| r.island == pick) => Some(pick),
+            _ => default_pick(rows),
+        })
+    });
+    let ok = Memo::new(move |_| rows.with(|rows| picked.with(|p| can_sail(rows, p.as_ref()))));
+
+    // Pressing the open tab changes nothing, so the island picked stays.
     let choose_tab = move |next: Tab| {
-        state.refusal.set(None);
-        pick.set(None);
-        home.set(false);
-        tab.set(Some(next));
+        if open.get_untracked() != next {
+            state.refusal.set(None);
+            choice.pick.set(None);
+            choice.tab.set(Some(next));
+        }
     };
-    let tab_buttons = tabs(outline, &yours, open)
-        .into_iter()
-        .map(|view| {
-            let name = match view.tab {
-                Tab::Track(track) => outline
-                    .tracks
-                    .iter()
-                    .find(|t| t.track == track)
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default(),
-                Tab::Other => t(lang, "dock-tab-other"),
-            };
-            let badge = view
-                .yours
-                .then(|| view! { <span class="yt">{t(lang, "catalog-your-track")}</span> });
-            let selected = (view.tab == open).to_string();
+    let open_track = Callback::new(move |track: Track| {
+        choice.extra.set(Some(track));
+        choose_tab(Tab::Track(track));
+        // On the next frame, when the tab is there.
+        request_animation_frame(focus_open_tab);
+    });
+    let on_pick = Callback::new(move |island: IslandRef| {
+        state.refusal.set(None);
+        choice.pick.set(Some(island));
+    });
+
+    let list = move || match track.get() {
+        Some(id) => outline
+            .with_value(|o| {
+                find_track(o, id)
+                    .map(|track| track_list(lang, track, rows, picked.into(), on_pick, actions))
+            })
+            .into_any(),
+        None => outline.with_value(|o| yours.with(|yours| other_list(lang, o, yours, open_track))),
+    };
+    // The note on switching tracks, when this pick would switch it.
+    let switches = Memo::new(move |_| {
+        ok.get()
+            && picked.with(|pick| {
+                pick.as_ref()
+                    .is_some_and(|p| switches_track(p, player.mine, player.guest))
+            })
+    });
+    let note = move || {
+        switches.get().then(|| {
             view! {
-                <button class="tab" role="tab" type="button" aria-selected=selected
-                    on:click=move |_| choose_tab(view.tab)>
-                    {name}{badge}
+                <p class="dk-note">
+                    <Glyph icon=Icon::Info />
+                    <span><b>{t(lang, "dock-switch-title")}"."</b>" "{t(lang, "dock-switch-note")}</span>
+                </p>
+            }
+        })
+    };
+    let refused = move || {
+        state.refusal.get().map(|reason| {
+            let text = outline.with_value(|o| refusal_text(lang, Some(o), &reason));
+            view! {
+                <div class="dk-refused" role="alert"><Glyph icon=Icon::Lock /><span>{text}</span></div>
+            }
+        })
+    };
+
+    // The footer: the destination, the way back and "Set sail".
+    let dest = move || {
+        let place = rows.with(|rows| {
+            let picked = picked.get().filter(|_| ok.get())?;
+            let row = rows.iter().find(|r| r.island == picked)?;
+            Some(island_place(lang, &row.name))
+        });
+        let line = track.get().and_then(|id| {
+            outline.with_value(|o| find_track(o, id).map(|track| track_label(lang, track)))
+        });
+        match (place, line) {
+            (Some(place), Some(line)) => format!("{place} · {line}"),
+            _ => t(lang, "dock-sail-locked"),
+        }
+    };
+    let sail = Callback::new(move |()| {
+        if let Some(island) = picked.get_untracked().filter(|_| ok.get_untracked()) {
+            actions.sail.run(Place::Island(island));
+        }
+    });
+    // On an island, one press goes home, whatever the tab and the pick.
+    let home = player
+        .place
+        .with_value(|place| home_button(lang, place.here.as_ref(), state.waiting, actions.sail));
+
+    // The map: the chosen track outlined, the picked island ringed.
+    let base = Memo::new(move |_| outline.with_value(|o| map_view(o, player, state)));
+    let map = Memo::new(move |_| {
+        let mut view = base.get();
+        view.selected = track.get();
+        let pick = picked.get().filter(|_| ok.get());
+        view.pick = pick.and_then(|p| outline.with_value(|o| map_island(o, &p)));
+        view
+    });
+    let open_whole = Callback::new(move |()| whole.set(true));
+
+    // Built again only when a tab comes or goes; what is in it follows the
+    // open one.
+    let panel = move || {
+        let names_of_tabs: Vec<(Tab, Signal<String>)> = outline.with_value(|o| {
+            shown_tabs.with(|tabs| {
+                tabs.iter()
+                    .map(|view| {
+                        let name = tab_name(lang, o, view, player.mine);
+                        (view.tab, Signal::from(name))
+                    })
+                    .collect()
+            })
+        });
+        let names = names.clone();
+        view! {
+            <Tabs label=t(lang, "dock-tabs") tabs=names_of_tabs open=open
+                on_open=Callback::new(choose_tab)>
+                <div class="dk-cols">
+                    <div class="dk-list">{list}{note}</div>
+                    <DockMap lang=lang view=map.into() names=names theme=state.theme
+                        open_whole=open_whole />
+                </div>
+            </Tabs>
+        }
+    };
+    view! {
+        {panel}
+        {refused}
+        <div class="dk-foot">
+            <p class="dk-dest"><span>{t(lang, "dock-dest")}</span>" "<b>{dest}</b></p>
+            {home}
+            <Button label=t(lang, "dock-sail") icon=Icon::Boat kind=ButtonKind::Main
+                off=Signal::derive(move || !ok.get() || state.waiting.get()) on_press=sail />
+        </div>
+    }
+}
+
+/// What "Quick return" does from where the player is: sails to the plaza.
+/// `None` in the plaza, where there is nowhere to return to.
+fn quick_return(here: Option<&IslandRef>, sail: Callback<Place>) -> Option<Callback<()>> {
+    // Book ch. 6 (Option): `map` runs only when there is an island.
+    here.map(|_| Callback::new(move |()| sail.run(Place::Plaza)))
+}
+
+/// The "Quick return" button of the footer, if the player is on an island.
+fn home_button(
+    lang: Lang,
+    here: Option<&IslandRef>,
+    waiting: RwSignal<bool>,
+    sail: Callback<Place>,
+) -> Option<AnyView> {
+    quick_return(here, sail).map(|go_home| {
+        let label = t(lang, "dock-quick-return");
+        let name = format!("{label}: {}", t(lang, "minimap-plaza"));
+        view! { <Button label=label icon=Icon::Back off=waiting name=name on_press=go_home /> }
+            .into_any()
+    })
+}
+
+/// A track's islands in order, then how many are still to come.
+///
+/// The rows are built once for a track; each one follows its own state.
+fn track_list(
+    lang: Lang,
+    track: &TrackOutline,
+    rows: Memo<Vec<IslandRow>>,
+    picked: Signal<Option<IslandRef>>,
+    on_pick: Callback<IslandRef>,
+    actions: DockActions,
+) -> AnyView {
+    let islands = (0..track.islands.len())
+        .map(|i| {
+            let row = Memo::new(move |_| rows.with(|rows| rows.get(i).cloned()));
+            move || {
+                row.get()
+                    .map(|row| island_row(lang, &row, picked, on_pick, actions.sign_in))
+            }
+        })
+        .collect_view();
+    let planned = planned_count(track);
+    let planned = (planned > 0).then(|| {
+        let text = t_args(lang, "dock-planned", &[("count", Arg::Num(planned as i64))]);
+        view! { <p class="dk-planned">{text}</p> }
+    });
+    view! {
+        <h3>{track_label(lang, track)}</h3>
+        {islands}
+        {planned}
+    }
+    .into_any()
+}
+
+/// The tracks that are not yours: a card opens a track's own tab.
+fn other_list(
+    lang: Lang,
+    outline: &Outline,
+    yours: &[Track],
+    open_track: Callback<Track>,
+) -> AnyView {
+    let others = other_tracks(outline, yours);
+    if others.is_empty() {
+        return view! {
+            <EmptyState mark=Mark::Icon(Icon::Boat)>
+                <div>{t(lang, "dock-no-other")}</div>
+            </EmptyState>
+        }
+        .into_any();
+    }
+    let cards = others
+        .into_iter()
+        .map(|track| {
+            let id = track.track;
+            let label = format!("{} · {}", track.name, t(lang, "dock-track-go"));
+            let count = t_args(
+                lang,
+                "dock-track-islands",
+                &[("count", Arg::Num(track.islands.len() as i64))],
+            );
+            let colours = swatch(id)
+                .into_iter()
+                .map(|colour| view! { <i style:background=colour></i> })
+                .collect_view();
+            view! {
+                <button class="dk-isl" type="button" aria-label=label
+                    on:click=move |_| open_track.run(id)>
+                    <span class="dk-sw" aria-hidden="true">{colours}</span>
+                    <span class="dk-it"><b>{track.name.clone()}</b><small>{count}</small></span>
+                    <Glyph icon=Icon::Right />
                 </button>
             }
         })
         .collect_view();
-
-    let list = match shown_track {
-        Some(track) => {
-            let rows_view = rows
-                .iter()
-                .map(|row| {
-                    let picked = picked.as_ref().filter(|_| !to_plaza);
-                    island_row(lang, row, picked, (pick, home), state, actions)
-                })
-                .collect_view();
-            let planned = planned_count(track);
-            let planned_row = (planned > 0).then(|| {
-                let n = track.islands.len() + 1;
-                view! {
-                    <div class="dk-isl planned" role="note">
-                        <span class="isl-n" aria-hidden="true">{n}</span>
-                        <span class="dk-it">
-                            <b>{t_args(lang, "dock-planned", &[("count", Arg::Num(planned as i64))])}</b>
-                            <i>{t(lang, "dock-planned-sub")}</i>
-                        </span>
-                        <span class="dk-st"><span class="chip locked">{t(lang, "wm-planned")}</span></span>
-                    </div>
-                }
-            });
-            view! {
-                <h3>{track_label(lang, track)}</h3>
-                {rows_view}
-                {planned_row}
-            }
-            .into_any()
-        }
-        None => {
-            let cards = other_tracks(outline, &yours)
-                .into_iter()
-                .map(|track| {
-                    let id = track.track;
-                    let [ground, sand, roof] = swatch(id);
-                    let label = format!("{} · {}", track.name, t(lang, "dock-track-go"));
-                    let count = t_args(
-                        lang,
-                        "dock-track-islands",
-                        &[("count", Arg::Num(track.islands.len() as i64))],
-                    );
-                    view! {
-                        <button class="dk-trk" type="button" title=t(lang, "dock-track-go")
-                            aria-label=label on:click=move |_| choose_tab(Tab::Track(id))>
-                            <span class="sw3" aria-hidden="true">
-                                <i style:background=ground></i>
-                                <i style:background=sand></i>
-                                <i style:background=roof></i>
-                            </span>
-                            <span class="t"><b>{track.name.clone()}</b><small>{count}</small></span>
-                            <Icon paths=RIGHT_ICON />
-                        </button>
-                    }
-                })
-                .collect_view();
-            view! {
-                <h3>{t(lang, "dock-switch-title")}</h3>
-                <div class="dk-trks">{cards}</div>
-            }
-            .into_any()
-        }
-    };
-
-    // The note on switching tracks, when this pick would switch it.
-    let note = picked
-        .as_ref()
-        .filter(|_| !to_plaza)
-        .filter(|p| can_sail(&rows, Some(p)) && switches_track(p, mine, guest))
-        .map(|_| {
-            view! {
-                <p class="dk-note"><Icon paths=INFO_ICON />
-                    <span><b>{t(lang, "dock-switch-title")}"."</b>" "{t(lang, "dock-switch-note")}</span>
-                </p>
-            }
-        });
-    let refused = state.refusal.get().map(|reason| {
-        view! {
-            <div class="banner err" role="alert">
-                <Icon paths=LOCK_ICON /><span>{refusal_text(lang, Some(outline), &reason)}</span>
-            </div>
-        }
-    });
-
-    // The footer: the destination and "Set sail".
-    let ok = to_plaza || can_sail(&rows, picked.as_ref());
-    let dest = match (ok, picked.as_ref(), shown_track) {
-        _ if to_plaza => t(lang, "minimap-plaza"),
-        (true, Some(p), Some(track)) => {
-            let name = rows
-                .iter()
-                .find(|r| &r.island == p)
-                .map(|r| r.name.as_str())
-                .unwrap_or_default();
-            format!(
-                "{} · {}",
-                island_place(lang, name),
-                track_label(lang, track)
-            )
-        }
-        _ => t(lang, "dock-sail-locked"),
-    };
-    let trip = ok.then(|| {
-        view! { <small>{t_args(lang, "dock-trip", &[("s", Arg::Num(CROSSING_S))])}</small> }
-    });
-    let to = if to_plaza {
-        Some(Place::Plaza)
-    } else {
-        picked.clone().filter(|_| ok).map(Place::Island)
-    };
-    let disabled = !ok || state.waiting.get();
-    let sail = move |_| {
-        if let Some(place) = to.clone() {
-            actions.sail.run(place);
-        }
-    };
-    // The map pane: the chosen track outlined, the picked island ringed.
-    let mut map = map_view(outline, guest, mine, &ctx.place, state);
-    map.selected = shown_track.map(|t| t.track);
-    map.pick = picked
-        .as_ref()
-        .and_then(|p| map::map_island(outline, p))
-        .filter(|_| ok && !to_plaza);
-    let names = map_names(lang, outline, false);
-    let whole = ctx.whole;
-    let open_whole = Callback::new(move |()| whole.set(true));
     view! {
-        <div class="tabs" role="tablist" aria-label=t(lang, "dock-tabs")>{tab_buttons}</div>
-        <div class="dk-b" role="tabpanel">
-            <DockMap lang=lang view=map names=names open_whole=open_whole />
-            <div class="dk-list">{plaza_row}{list}{note}{refused}</div>
-        </div>
-        <div class="dk-foot">
-            <div class="dk-dest">
-                <span class="ey">{t(lang, "dock-dest")}</span>
-                <b>{dest}</b>
-                {trip}
-            </div>
-            <button class="btn primary" type="button" disabled=disabled on:click=sail>
-                <Icon paths=SAIL_ICON />{t(lang, "dock-sail")}
-            </button>
-        </div>
+        <h3>{t(lang, "dock-switch-title")}</h3>
+        {cards}
     }
+    .into_any()
 }
 
 /// One island's row: a button to pick it when one may sail there; a
@@ -863,107 +1034,83 @@ fn panel_body(
 fn island_row(
     lang: Lang,
     row: &IslandRow,
-    picked: Option<&IslandRef>,
-    (pick, home): (RwSignal<Option<IslandRef>>, RwSignal<bool>),
-    state: DockState,
-    actions: DockActions,
+    picked: Signal<Option<IslandRef>>,
+    on_pick: Callback<IslandRef>,
+    sign_in: Callback<()>,
 ) -> AnyView {
     let name = island_place(lang, &row.name);
-    let num = view! { <span class="isl-n" aria-hidden="true">{row.n}</span> };
-    let locked_chip = view! {
-        <span class="dk-st">
-            <span class="chip locked"><Icon paths=LOCK_ICON />{t(lang, "island-locked")}</span>
-        </span>
+    // "JVM Island: Locked · …", for screen readers.
+    let said = |state: &str| {
+        let args = [("place", Arg::Text(&name)), ("state", Arg::Text(state))];
+        t_args(lang, "dock-island-aria", &args)
     };
     match &row.state {
         IslandState::SignIn => {
-            let aria = t_args(
-                lang,
-                "dock-island-aria",
-                &[
-                    ("place", Arg::Text(&name)),
-                    ("state", Arg::Text(&t(lang, "island-locked"))),
-                ],
-            );
-            let sign_in = actions.sign_in;
+            let aria = said(&t(lang, "island-locked"));
             view! {
-                <div class="dk-isl locked" role="group" aria-label=aria>
-                    {num}
+                <div class="dk-isl off" role="group" aria-label=aria>
+                    <Glyph icon=Icon::Lock />
                     <span class="dk-it">
                         <b>{name}</b>
-                        <i><Icon paths=LOCK_ICON />{guest_text(lang, "dock-guest-locked")}</i>
+                        <small>{guest_text(lang, "dock-guest-locked")}</small>
                     </span>
-                    <button class="btn primary small" type="button" on:click=move |_| sign_in.run(())>
-                        {guest_text(lang, "chat-guest-sign-in")}
-                    </button>
+                    <Button label=guest_text(lang, "chat-guest-sign-in") on_press=sign_in />
                 </div>
             }
             .into_any()
         }
-        IslandState::Locked { before } => view! {
-            <button class="dk-isl locked" type="button" aria-disabled="true">
-                {num}
-                <span class="dk-it">
-                    <b>{name}</b>
-                    <i><Icon paths=LOCK_ICON />
-                        {t_args(lang, "dock-locked-boss", &[("island", Arg::Text(before))])}</i>
-                </span>
-                {locked_chip}
-            </button>
+        IslandState::Locked { before } => {
+            let why = t_args(lang, "dock-locked-boss", &[("island", Arg::Text(before))]);
+            let aria = said(&format!("{} · {why}", t(lang, "island-locked")));
+            view! {
+                <button class="dk-isl off" type="button" aria-disabled="true" aria-label=aria>
+                    <Glyph icon=Icon::Lock />
+                    <span class="dk-it"><b>{name}</b><small>{why}</small></span>
+                </button>
+            }
+            .into_any()
         }
-        .into_any(),
+        // Open by progress, but with no map to land on yet: only "Coming
+        // soon", so the row does not say "Open" too.
         IslandState::Soon => view! {
-            <div class="dk-isl planned">
-                {num}
-                // Open by progress, but with no map to land on yet: only
-                // "Coming soon", so the row does not say "Open" too.
-                <span class="dk-it"><b>{name}</b></span>
-                <span class="dk-st"><span class="chip locked">{t(lang, "wm-planned")}</span></span>
+            <div class="dk-isl off">
+                <Glyph icon=Icon::Clock />
+                <span class="dk-it"><b>{name}</b><small>{t(lang, "wm-planned")}</small></span>
             </div>
         }
         .into_any(),
-        // Where the player is: shown, but not a destination, so no handler
-        // and no "Quick return".
+        // Where the player is: shown, but not a destination, so no handler.
         IslandState::Here => view! {
             <button class="dk-isl here" type="button" aria-disabled="true">
-                {num}
-                <span class="dk-it">
-                    <b>{name}</b>
-                    <i><Icon paths=FLAG_ICON />{t(lang, "wm-visited")}</i>
-                </span>
-                <span class="dk-st">
-                    <span class="chip here"><Icon paths=PIN_ICON />{t(lang, "dock-here")}</span>
-                </span>
+                <Glyph icon=Icon::Dot />
+                <span class="dk-it"><b>{name}</b><small>{t(lang, "dock-here")}</small></span>
             </button>
         }
         .into_any(),
         IslandState::Visited | IslandState::Open => {
-            let visited = row.state == IslandState::Visited;
-            let selected = picked == Some(&row.island);
-            let class = if selected { "dk-isl sel" } else { "dk-isl" };
-            let island = row.island.clone();
-            let (sub, chip) = if visited {
-                (
-                    view! { <Icon paths=FLAG_ICON />{t(lang, "wm-visited")} }.into_any(),
-                    view! { <span class="chip qr">{t(lang, "dock-quick-return")}</span> }
-                        .into_any(),
-                )
+            let key = if row.state == IslandState::Visited {
+                "wm-visited"
             } else {
-                (
-                    t(lang, "island-open").into_any(),
-                    view! { <span class="chip open">{t(lang, "island-open")}</span> }.into_any(),
-                )
+                "island-open"
+            };
+            let word = t(lang, key);
+            let of_press = row.island.clone();
+            let island = row.island.clone();
+            let on = Memo::new(move |_| picked.with(|p| p.as_ref() == Some(&island)));
+            // The chosen one also says how long the trip is.
+            let sub = move || {
+                if on.get() {
+                    let trip = t_args(lang, "dock-trip", &[("s", Arg::Num(CROSSING_S))]);
+                    format!("{word} · {trip}")
+                } else {
+                    word.clone()
+                }
             };
             view! {
-                <button class=class type="button" aria-pressed=selected.to_string()
-                    on:click=move |_| {
-                        state.refusal.set(None);
-                        home.set(false);
-                        pick.set(Some(island.clone()));
-                    }>
-                    {num}
-                    <span class="dk-it"><b>{name}</b><i>{sub}</i></span>
-                    <span class="dk-st">{chip}</span>
+                <button class="dk-isl" type="button" aria-pressed=move || on.get().to_string()
+                    on:click=move |_| on_pick.run(of_press.clone())>
+                    <Glyph icon=Icon::Anchor />
+                    <span class="dk-it"><b>{name}</b><small>{sub}</small></span>
                 </button>
             }
             .into_any()
