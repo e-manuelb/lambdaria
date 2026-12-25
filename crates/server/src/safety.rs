@@ -17,7 +17,7 @@ use lambdaria_shared::report::ReportDetails;
 use sqlx::{PgExecutor, PgPool};
 use tokio::sync::mpsc;
 
-use crate::db;
+use crate::{db, friends};
 
 /// Who a room member is, for muting and blocking: an account, the same on
 /// every device, or a guest, known only by this connection's player id.
@@ -118,13 +118,39 @@ pub(crate) async fn apply(
         Change::Unblock => "DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2",
     };
     db::limited(pool, async |tx| {
+        // A block also ends the friendship and deletes the requests (ADR
+        // 055), in this same transaction. The lock first, so a request or an
+        // accept running now is over before, or sees the block.
+        if change == Change::Block {
+            friends::lock_pair(tx, by, of).await?;
+        }
         sqlx::query(sql)
             .bind(by)
             .bind(of)
             .execute(&mut **tx)
             .await?;
+        if change == Change::Block {
+            friends::sever(tx, by, of).await?;
+        }
         Ok(())
     })
+    .await
+}
+
+/// Whether either of the two accounts blocked the other.
+pub(crate) async fn blocked_between(
+    db: impl PgExecutor<'_>,
+    a: i64,
+    b: i64,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM blocks
+                        WHERE (blocker_id = $1 AND blocked_id = $2)
+                           OR (blocker_id = $2 AND blocked_id = $1))",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_one(db)
     .await
 }
 

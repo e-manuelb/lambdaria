@@ -17,6 +17,7 @@ use axum::response::Response;
 use futures_util::StreamExt;
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
 use lambdaria_server::config::Allowlist;
+use lambdaria_server::friends::{self, RequestLimit};
 use lambdaria_server::retention::Rule;
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::moderation::SanctionLength;
@@ -181,6 +182,22 @@ async fn world(pool: &PgPool) -> World {
             .await
             .unwrap();
     }
+    // A friendship of Ana and Bia, and requests between Ana and Caio
+    // (migration 0022).
+    sqlx::query("INSERT INTO friendships (low_id, high_id) VALUES ($1, $2)")
+        .bind(ana)
+        .bind(bia)
+        .execute(pool)
+        .await
+        .unwrap();
+    for (from, to) in [(ana, caio), (caio, ana)] {
+        sqlx::query("INSERT INTO friend_requests (sender_id, recipient_id) VALUES ($1, $2)")
+            .bind(from)
+            .bind(to)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
     // Ana's progress in the lessons (ADR 031).
     sqlx::query(
         "INSERT INTO progress_chapters (account_id, master_id, required_done) VALUES ($1, 'dns', 2)",
@@ -329,6 +346,14 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
             "mod_actions",
             "SELECT count(*) FROM mod_actions WHERE actor_id = $1 OR target_id = $1",
         ),
+        (
+            "friendships",
+            "SELECT count(*) FROM friendships WHERE low_id = $1 OR high_id = $1",
+        ),
+        (
+            "friend_requests",
+            "SELECT count(*) FROM friend_requests WHERE sender_id = $1 OR recipient_id = $1",
+        ),
     ] {
         found.push((table, count(pool, sql, id).await));
     }
@@ -417,6 +442,14 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(export["boss_victories"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"][0]["master_id"], "dns");
+
+    // Its friendships and requests (ADR 055).
+    assert_eq!(export["friendships"][0]["display_name"], "Bia");
+    assert_eq!(export["friend_requests_sent"][0]["display_name"], "Caio");
+    assert_eq!(
+        export["friend_requests_received"][0]["display_name"],
+        "Caio"
+    );
 }
 
 /// The `(report_id, message_id)` of every line in `export`'s
@@ -934,6 +967,9 @@ async fn delete_removes_rows_in_every_table(pool: PgPool) {
             "reports" => 1,
             // Her line in Ana's report went with that report.
             "report_messages" => 1,
+            // Her friendship with Ana went with Ana. The requests seeded
+            // are between Ana and Caio, so Bia had none.
+            "friendships" => 0,
             _ => *before,
         };
         assert_eq!(*after, expected, "{table}: {bia_after:?}");
@@ -1388,4 +1424,91 @@ async fn export_never_shows_a_ban_mark(pool: PgPool) {
     let (text, after) = export_of(&app, &ana_cookie).await;
     assert_eq!(after["sanctions"], before["sanctions"]);
     assert!(!text.contains("mark"), "{text}");
+}
+
+/// The export of each of the two accounts of a friendship and of a request
+/// (ADR 055): names and times, and for the sender nothing that tells a
+/// declined request from a waiting one.
+#[sqlx::test]
+async fn export_has_friends_and_requests_of_each_side(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (caio, caio_cookie) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let limit = RequestLimit::default();
+    for (from, to) in [(ana, bia), (bia, ana), (ana, caio)] {
+        friends::ask(&pool, &limit, from, to).await.unwrap();
+    }
+    let app = app_with(settings(), Some(pool.clone()));
+    let waiting = export_of(&app, &ana_cookie).await.1;
+
+    let handle = friends::list(&pool, caio).await.unwrap().received[0]
+        .handle
+        .clone();
+    assert!(friends::decline(&pool, caio, &handle).await.unwrap());
+
+    let (text, export) = export_of(&app, &ana_cookie).await;
+    for part in ["friendships", "friend_requests_sent"] {
+        assert_eq!(export[part], waiting[part], "{part}");
+    }
+    assert!(!text.contains("declined"), "{text}");
+    for (export, friend) in [
+        (export.clone(), "Bia"),
+        (export_of(&app, &bia_cookie).await.1, "Ana"),
+    ] {
+        let friendships = export["friendships"].as_array().unwrap();
+        assert_eq!(friendships.len(), 1);
+        assert_eq!(friendships[0]["display_name"], friend);
+        assert!(friendships[0]["since"].as_str().unwrap().ends_with('Z'));
+        // A name and a time: no id and no handle.
+        assert_eq!(friendships[0].as_object().unwrap().len(), 2);
+    }
+    let sent = export["friend_requests_sent"].as_array().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["display_name"], "Caio");
+    assert!(sent[0]["sent_at"].is_string());
+    assert_eq!(sent[0].as_object().unwrap().len(), 2);
+
+    let theirs = export_of(&app, &caio_cookie).await.1;
+    let received = theirs["friend_requests_received"].as_array().unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0]["display_name"], "Ana");
+    assert!(received[0]["declined_at"].is_string());
+    assert_eq!(received[0].as_object().unwrap().len(), 3);
+    assert_eq!(theirs["friend_requests_sent"].as_array().unwrap().len(), 0);
+}
+
+/// Deleting either account of a friendship, or of a request, takes it from
+/// the other too.
+#[sqlx::test]
+async fn deleting_either_account_removes_its_friendships_and_requests(pool: PgPool) {
+    let app = app_with(settings(), Some(pool.clone()));
+    for (names, first_goes) in [
+        (["Ana", "Bia", "Caio"], true),
+        (["Davi", "Eva", "Fred"], false),
+    ] {
+        let mut people = Vec::new();
+        for name in names {
+            people.push(account(&pool, name, Lang::Pt, 0).await);
+        }
+        let [(one, _), (two, _), (third, _)] = people[..] else {
+            panic!("three accounts");
+        };
+        let limit = RequestLimit::default();
+        // Friends, and a request from the third person to each of the two.
+        for (from, to) in [(one, two), (two, one), (third, one), (third, two)] {
+            friends::ask(&pool, &limit, from, to).await.unwrap();
+        }
+        let (gone, stays) = if first_goes { (0, 1) } else { (1, 0) };
+        let response = send(
+            &app,
+            delete_req(Some(&people[gone].1), Some(r#"{"confirm":true}"#)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(none_left(&rows_naming(&pool, people[gone].0).await));
+        let left = friends::list(&pool, people[stays].0).await.unwrap();
+        assert!(left.friends.is_empty());
+        assert_eq!(left.received.len(), 1);
+        assert_eq!(friends::list(&pool, third).await.unwrap().sent.len(), 1);
+    }
 }
