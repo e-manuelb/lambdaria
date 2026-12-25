@@ -91,7 +91,7 @@ impl Worker {
         }
         // Book ch. 4 (scope): the permit of `act` is given back when `act`
         // returns, so waiting for a slow connection below holds no turn.
-        for answer in self.act(action).await {
+        if let Some(answer) = self.act(action).await {
             // Book ch. 16 (channels): `send` waits while the channel is full,
             // so the queue of answers is bounded and none is lost.
             let _ = self.answers.send(answer).await;
