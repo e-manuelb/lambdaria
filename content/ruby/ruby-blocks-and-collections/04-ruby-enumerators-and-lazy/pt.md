@@ -240,6 +240,7 @@ p(Enumerator.produce(1) { it * 2 }.find { it > 100 })
 - Nada roda até alguém pedir resultados: `first`, `to_a`, `each`, `find`.
 - `first(n)` dá um array; a maioria dos outros passos, `take` inclusive, continua lazy.
 - `eager` transforma a cadeia lazy de volta num enumerator comum.
+- Compare com Rust: lá os iteradores já são preguiçosos, e nada roda até um consumidor como `collect` puxar.
 - Veja a documentação do Ruby, "Enumerator::Lazy".
 ```
 

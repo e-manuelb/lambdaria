@@ -232,7 +232,7 @@ p %w[a b c].zip([1, 2])
 - Uma classe que define `each`, cedendo seus itens, e diz `include Enumerable` ganha `map`, `select`, `sort`, `include?`, `first` e muitos outros.
 - Todos são feitos em cima do seu `each`.
 - `sort`, `min` e `max` comparam itens com `<=>`. Uma classe que define `<=>` e inclui `Comparable` ganha também `<`, `>` e `between?`.
-- Compare com Rust: o mestre "Iteradores e closures" mostra os adaptadores daquela linguagem.
+- Compare com Rust: o mestre "Iteradores e closures" mostra os adaptadores daquela linguagem, e `crates/content/src/run/mod.rs` encadeia `split`, `map` e `collect` para limpar a saída dos programas.
 - Veja a documentação do Ruby, "Enumerable" e "Comparable".
 ```
 
