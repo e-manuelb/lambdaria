@@ -1,7 +1,370 @@
-/* Build mode (M4.5 Task 10): the project screen, as in the approved reference
-   docs/superpowers/specs/assets/m4-5-build-mode/index.html. The
-   panel's colours are named once here, as in the reference. */
-.cat.bm {
+/* ===== The Workshop (M4.6 Task 18): src/ui/build.rs builds its window and
+   the "Your project" tab from the parts of styles/parts.css, in the colours
+   and sizes of styles/tokens.css. The head and the tabs stay; what does not
+   fit scrolls under them. ===== */
+.bm {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+.bm-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+.bm-win,
+.bm-ask {
+  position: absolute;
+  inset: 0;
+  width: 820px;
+  max-width: calc(100vw - 24px);
+  height: fit-content;
+  margin: auto;
+  color-scheme: var(--scheme);
+}
+.bm-ask {
+  width: 480px;
+}
+/* They take the focus only to hand it on to the first Tab. */
+.bm:focus,
+.bm-win:focus,
+.bm-ask:focus {
+  outline: none;
+}
+.bm-win > div,
+.bm-ask > div {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  /* `dvh` is the height you really see: a phone's browser bars take some
+     of it. */
+  max-height: calc(100vh - 24px);
+  max-height: calc(
+    100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  padding: var(--s4);
+}
+.bm-win > div > *,
+.bm-ask > div > * {
+  flex: none;
+}
+.bm-win [role="tablist"] {
+  margin-top: 6px;
+}
+/* The padding gives the focus rings their room, which a scrolling box would
+   cut, and the margin takes the same back. */
+.bm-win [role="tabpanel"],
+.bm-ask > div > .bm-ask-b {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: var(--s2) calc(-1 * var(--s1)) calc(-1 * var(--s1));
+  padding: var(--s1);
+  scroll-padding: var(--s1);
+}
+.bm-win [role="tabpanel"]:focus-visible {
+  outline-offset: -2px;
+}
+.bm-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+.bm-text,
+.bm-small,
+.bm-loss,
+.bm-note,
+.bm-box h3,
+.bm-stages-h h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.bm-text {
+  color: var(--text);
+}
+.bm-small {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.bm-box h3,
+.bm-stages-h h3 {
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+.bm-steps,
+.bm-stages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A box with a stepped outline, drawn as two layers behind the content. */
+.bm-box {
+  position: relative;
+  isolation: isolate;
+  margin-top: 10px;
+  padding: var(--s3);
+}
+.bm-box::before,
+.bm-box::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-panel);
+}
+.bm-box::before {
+  inset: 0;
+  background: var(--line);
+}
+.bm-box::after {
+  inset: 1px;
+  background: var(--bg);
+}
+.bm-done::before {
+  background: var(--edge);
+}
+.bm-done::after {
+  inset: 2px;
+  background: var(--bg-2);
+}
+.bm-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.bm-h > h3 {
+  min-width: 0;
+}
+.bm-box > .bm-text,
+.bm-box > .bm-small {
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+.bm-create {
+  margin-top: var(--s2);
+  text-decoration: none;
+}
+/* A link to GitHub: the whole line is tall enough for a finger. */
+.bm-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  color: var(--link);
+  text-underline-offset: 2px;
+}
+.bm-link > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bm-link:focus-visible,
+.bm-create:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.bm-box > .bm-link {
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+/* The field's own box steps aside, so the button stands in line with the
+   field and not with its label or its error. */
+.bm-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--s2);
+  margin-top: var(--s2);
+}
+.bm-link-row > div:first-child {
+  display: contents;
+}
+.bm-link-row > div:first-child > * {
+  grid-column: 1;
+}
+.bm-link-row > div:first-child > :last-child {
+  grid-column: 1 / -1;
+}
+.bm-link-row > button {
+  grid-area: 2 / 2;
+}
+.bm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+.bm-repo {
+  min-width: 0;
+}
+.bm-unlink {
+  flex: none;
+}
+.bm-stages-h {
+  margin: var(--s3) 0 6px;
+}
+.bm-stages > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: var(--s1);
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.bm-stages > li > * {
+  flex: none;
+}
+.bm-stages > li > .bm-stage {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.bm-stage > * {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.bm-stage > b {
+  color: var(--text);
+  font-weight: 700;
+}
+.bm-check {
+  justify-content: flex-start;
+  margin-top: var(--s3);
+}
+.bm-xp {
+  margin-top: var(--s2);
+}
+.bm-switch {
+  display: block;
+}
+.bm-switch > small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+/* Too soon (plain), GitHub busy (warning), or something to put right. */
+.bm-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--teal);
+  background: var(--teal-bg);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.bm-note > span:nth-child(2) {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.bm-note.bm-warn {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+.bm-note.bm-bad {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+}
+.bm-loss {
+  margin-top: var(--s2);
+  color: var(--danger);
+  font-weight: 700;
+}
+.bm-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: 14px;
+}
+@media (max-width: 699px) {
+  .bm-win {
+    inset: calc(6px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px))
+      calc(6px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
+    width: auto;
+    max-width: none;
+    height: auto;
+    margin: 0;
+  }
+  .bm-win > div {
+    height: 100%;
+    max-height: none;
+    padding: var(--s3);
+  }
+  /* On a phone the window is whole, and its body takes what is left. */
+  .bm-win [role="tabpanel"] {
+    flex: 1 1 0;
+  }
+  .bm-win [role="tablist"] {
+    justify-content: space-between;
+  }
+  .bm-win [role="tab"] {
+    font-size: 14px;
+  }
+  .bm-row:not(.bm-stages-h),
+  .bm-stages > li {
+    flex-wrap: wrap;
+  }
+  .bm-repo,
+  .bm-unlink,
+  .bm-unlink > button,
+  .bm-check > button,
+  .bm-acts > button {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .bm-create,
+  .bm-link-row > button {
+    width: 100%;
+  }
+  .bm-link-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bm-link-row > button {
+    grid-area: auto;
+    margin-top: var(--s2);
+  }
+  /* A stage's mark goes under its text. */
+  .bm-stages > li > .bm-stage {
+    flex-basis: calc(100% - 40px);
+  }
+  .bm-stages > li > :last-child {
+    margin: -6px 0 0 30px;
+  }
+}
+@media (max-width: 699px), (pointer: coarse) {
+  .bm-link,
+  .bm-create {
+    min-height: var(--touch);
+  }
+}
+/* A phone on its side: more room for the text. */
+@media (max-height: 479px) {
+  .bm-win > div,
+  .bm-ask > div {
+    padding: var(--s2) var(--s3);
+  }
+  .bm-win [role="tablist"] {
+    margin-top: 0;
+  }
+}
+
+/* ===== The older look (M4.5 Tasks 10, 17 and 20): the Bench and On call
+   tabs, on a dark plate, and the exercise's screen, until their own task.
+   The colours are named once here, for the plate and what is on it. ===== */
+.cat.bm-old {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  transform: none;
+  box-shadow: none;
+  overflow: visible;
+  color-scheme: dark;
   --line: #3a3346;
   --ink: #f4efe4;
   --muted: #cfc8dc;
@@ -14,14 +377,12 @@
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sb: env(safe-area-inset-bottom, 0px);
 }
-.bm .tchip-b {
-  display: inline-flex;
-  border: 0;
-  cursor: pointer;
+.bm-old > .cat-b {
+  overflow: visible;
 }
-.bm .tchip-b[aria-pressed="false"] {
-  color: #cfc8dc;
-  background: none;
+/* The download card covers the window, not a box of its own. */
+.cat.bm-dl {
+  display: contents;
 }
 .bm .cfm {
   border: 2px solid #3a3346;
@@ -37,16 +398,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-.cat.bm .cat-h .pxi {
-  flex: none;
-}
-.bm .trow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px 0;
-  flex: none;
 }
 :is(.bm, .ide) .tchip {
   display: inline-flex;
@@ -81,99 +432,9 @@
   font-weight: 600;
   color: var(--muted);
 }
-.bm .steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 680px;
-}
-.bm .stepc {
-  display: flex;
-  gap: 12px;
-  padding: 12px 14px 14px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 2px solid var(--line);
-  border-radius: 12px;
-}
-.bm .sn {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--acc);
-  color: var(--dark);
-  font: 800 15px/1 system-ui, sans-serif;
-  margin: 2px;
-}
-.bm .stb {
-  flex: 1;
-  min-width: 0;
-}
-.bm .stb h3 {
-  margin: 4px 0 4px;
-  font: 800 16px/1.25 system-ui, sans-serif;
-  color: var(--ink);
-}
-.bm .stb p {
-  margin: 0 0 10px;
-  font: 13px/1.45 system-ui, sans-serif;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.bm .stb .btn.gh {
-  width: auto;
-  display: inline-flex;
-}
 .bm .btn svg.pxi {
   width: auto;
   height: auto;
-}
-.bm .flabel {
-  display: block;
-  margin: 2px 0 6px;
-  font: 700 12px/1.3 system-ui, sans-serif;
-  color: var(--muted);
-}
-.bm .linkrow {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-}
-.bm .tin {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  margin: 0;
-  padding: 0 12px;
-  border: 2px solid #5a5168;
-  border-radius: 10px;
-  background: #120f18;
-  color: var(--ink);
-  font-size: 14px;
-}
-.bm .tin::placeholder {
-  color: #8a809a;
-}
-.bm .tin:focus {
-  outline: 3px solid var(--acc);
-  outline-offset: 1px;
-}
-.bm .tin.bad {
-  border-color: #ff6a5a;
-  background: #1f1215;
-}
-.bm .tin:disabled {
-  opacity: .7;
-}
-.bm .linkrow .lbtn {
-  width: auto;
-  flex: none;
-  min-width: 132px;
 }
 :is(.bm, .ide) .spin {
   display: inline-block;
@@ -199,9 +460,6 @@
   flex: none;
   color: var(--err);
   margin-top: 1px;
-}
-.bm .empty.dorm .pxi {
-  margin-bottom: 2px;
 }
 .bm .empty.oc {
   min-height: 0;
@@ -306,76 +564,6 @@
   background: #2a2335;
   padding: 1px 4px;
 }
-.bm .plk {
-  display: grid;
-  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
-  grid-template-areas: "head stages" "chk stages" "next stages" "opts stages" ". stages";
-  grid-template-rows: auto auto auto auto 1fr;
-  gap: 12px 18px;
-  align-items: start;
-}
-.bm .plk .rcard {
-  grid-area: head;
-}
-.bm .plk .chk {
-  grid-area: chk;
-}
-.bm .plk .next {
-  grid-area: next;
-}
-.bm .plk .stages {
-  grid-area: stages;
-}
-.bm .plk .opts2 {
-  grid-area: opts;
-}
-.bm .rcard {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 2px solid var(--line);
-  border-radius: 12px;
-  min-width: 0;
-}
-.bm .rcard.done {
-  border-color: #b8962e;
-  background: rgba(255, 215, 94, 0.07);
-}
-.bm .rico {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #2a2335;
-  color: var(--acc);
-  margin: 2px;
-  box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
-}
-.bm .rico svg {
-  width: 24px;
-  height: 24px;
-}
-.bm .pfw {
-  flex: none;
-}
-.bm .rinfo {
-  flex: 1;
-  min-width: 0;
-}
-.bm .ctitle {
-  margin: 0 0 2px;
-  font: 800 16px/1.25 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.bm .cbody {
-  margin: 6px 0 0;
-  font: 13px/1.45 system-ui, sans-serif;
-  color: var(--ink);
-}
 .bm .xlink {
   display: inline-flex;
   align-items: center;
@@ -400,121 +588,6 @@
 }
 .bm .xlink:hover {
   background: rgba(255, 255, 255, 0.06);
-}
-.bm .xlink.repo {
-  font: 700 14.5px/1.25 var(--mono);
-}
-.bm .rmeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 0;
-  font: 12.5px/1.3 system-ui, sans-serif;
-  color: var(--muted);
-}
-.bm .rmeta span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.bm .rmeta svg {
-  width: 14px;
-  height: 14px;
-}
-/* The game's terms checkbox is also `.chk`: undo what it sets. */
-.bm .chk {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  min-width: 0;
-  min-height: 0;
-  cursor: auto;
-}
-.bm .meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font: 12.5px/1.3 system-ui, sans-serif;
-  color: var(--muted);
-}
-.bm .meta svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.bm .meta.xp {
-  color: #ffe7a3;
-  font-weight: 700;
-}
-.bm .xpd {
-  width: 10px;
-  height: 10px;
-  margin: 0 3px;
-  background: var(--acc);
-  box-shadow: inset -2px -2px 0 #b8962e;
-}
-.bm .next {
-  padding: 12px 14px;
-  background: rgba(255, 215, 94, 0.07);
-  border-left: 4px solid var(--acc);
-  min-width: 0;
-}
-.bm .next h3 {
-  margin: 0 0 4px;
-  font: 800 14px/1.3 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.bm .next p {
-  margin: 0 0 2px;
-  font: 13px/1.45 system-ui, sans-serif;
-  color: var(--ink);
-}
-.bm .stages {
-  min-width: 0;
-}
-.bm .stages .sec-h {
-  margin: 2px 0 8px;
-}
-.bm .slist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.bm .srow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 6px 10px 6px 8px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 2px solid var(--line);
-}
-.bm .srow.ok {
-  background: rgba(127, 224, 138, 0.05);
-}
-.bm .srow.bad {
-  border-color: #8a3a34;
-  background: rgba(217, 83, 79, 0.08);
-}
-.bm .st {
-  flex: 1;
-  min-width: 0;
-}
-.bm .st b {
-  display: block;
-  font: 700 14px/1.25 system-ui, sans-serif;
-  color: var(--ink);
-}
-.bm .sis {
-  margin: 1px 0 0;
-  font: 12px/1.3 system-ui, sans-serif;
-  color: var(--muted);
 }
 .bm .smark {
   flex: none;
@@ -546,85 +619,6 @@
 .bm .smark.offer {
   color: var(--info);
 }
-.bm .opts2 {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.bm .opts2 .sw {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 56px;
-  margin: 0;
-  padding: 8px 12px;
-  border: 2px solid var(--line);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-  font: 600 14px/1.3 system-ui, sans-serif;
-}
-.bm .swt {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.bm .swt small {
-  font: 12px/1.35 system-ui, sans-serif;
-  color: var(--muted);
-}
-.bm .knob {
-  position: relative;
-  flex: none;
-  width: 44px;
-  height: 24px;
-  background: #3a3346;
-  box-shadow: inset 0 2px 0 var(--pxd);
-}
-.bm .knob::after {
-  content: "";
-  position: absolute;
-  left: 3px;
-  top: 3px;
-  width: 18px;
-  height: 18px;
-  background: #a59cb5;
-}
-.bm .sw[aria-checked="true"] .knob {
-  background: #3f7a4a;
-}
-.bm .sw[aria-checked="true"] .knob::after {
-  left: 23px;
-  background: var(--ok);
-}
-.bm .qdanger {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  min-height: 44px;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: #ff8a7a;
-  font: 700 13.5px/1 system-ui, sans-serif;
-  cursor: pointer;
-}
-.bm .qdanger svg {
-  width: 18px;
-  height: 18px;
-}
-.bm .qdanger:hover {
-  background: rgba(217, 83, 79, 0.12);
-}
 .bm .scrim2 {
   position: absolute;
   inset: 0;
@@ -654,14 +648,6 @@
   margin: 0 0 8px;
   font: 13.5px/1.45 system-ui, sans-serif;
   color: var(--ink);
-}
-.bm .cfm .cf-warn {
-  padding: 8px 10px;
-  border-left: 3px solid #d9534f;
-  border-radius: 4px;
-  background: rgba(217, 83, 79, 0.14);
-  color: #ffd2cb;
-  font-weight: 700;
 }
 .bm .dlh {
   display: flex;
@@ -712,14 +698,6 @@
   font: 700 12.5px/1.2 var(--mono)!important;
   color: var(--muted)!important;
 }
-.bm .banner.warn {
-  background: rgba(255, 194, 94, 0.10);
-  border-color: #a8822a;
-  color: #fff0cc;
-}
-.bm .banner.warn svg {
-  color: #ffc25e;
-}
 .bm .banner .btn.small {
   margin-left: auto;
   flex: none;
@@ -729,47 +707,7 @@
   flex: 1;
   min-width: 0;
 }
-.bm .empty.dorm .pxi {
-  margin-bottom: 2px;
-}
 @media (max-width: 699px) {
-  .bm .linkrow {
-    flex-direction: column;
-  }
-  .bm .linkrow .lbtn {
-    width: 100%;
-  }
-  .bm .stepc {
-    padding: 10px 10px 12px;
-    gap: 10px;
-  }
-  .bm .stb .btn.gh {
-    width: 100%;
-  }
-  .bm .plk {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "head" "chk" "next" "stages" "opts";
-    grid-template-rows: none;
-  }
-  .bm .srow {
-    gap: 10px;
-    padding: 6px 8px;
-  }
-  .bm .srow {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 10px;
-    row-gap: 4px;
-  }
-  .bm .srow .ins {
-    grid-row: span 2;
-    align-self: center;
-  }
-  .bm .srow .smark {
-    justify-self: start;
-    max-width: none;
-    text-align: left;
-  }
   .bm .irow {
     flex-wrap: wrap;
   }
@@ -797,23 +735,8 @@
     flex-direction: column-reverse;
   }
 }
-.bm .tin {
-  display: block;
-  height: auto;
-  width: auto;
-  font: 14px/1.4 var(--mono);
-}
-.bm .tin.bad,
-.bm .tin[aria-invalid="true"] {
-  border-color: #ff6a5a;
-}
 :is(.bm, .ide) .spin {
   animation: bm-spin 0.9s linear infinite;
-}
-@media (max-width: 699px) {
-  .bm .tin {
-    font-size: 16px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   :is(.bm, .ide) .spin {

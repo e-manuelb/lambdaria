@@ -1,55 +1,53 @@
-//! Build mode's panel (M4.5 Task 10): the Project tab, where a player
-//! links a GitHub repository made from the track's template and follows
-//! its stages, beside the Workshop tab (`ui/workshop.rs`) and the On call
-//! tab (`ui/incidents.rs`).
+//! Build mode's panel (M4.5 Task 10), in the look of the approved interface
+//! (M4.6 Task 18): the Project tab, where a player links a GitHub repository
+//! made from the track's template and follows its stages, beside the Bench
+//! tab (`ui/workshop.rs`) and the On call tab (`ui/incidents.rs`).
 //!
-//! The look follows the approved reference
-//! `docs/superpowers/specs/assets/m4-5-build-mode/index.html`
-//! (`?view=build&state=...`). What to show is decided in `crate::build`,
-//! tested on the host; this file only draws it and sends the requests.
+//! What to show is decided in `crate::build`, tested on the host; this file
+//! only draws it (`styles/build.css`) and sends the requests. The other two
+//! tabs keep their older look, on a dark plate, until their own task.
 
 use lambdaria_shared::build::{BuildScreen, CheckRefused, LinkRefused, ProjectView, StageView};
-use lambdaria_shared::content::Track;
+use lambdaria_shared::content::{IslandRef, Track};
+use leptos::ev::KeyboardEvent;
+use leptos::html::{Div, Input};
 use leptos::prelude::*;
+// `Track` above is a language's track; this is the trait with that name,
+// for `.track()` on a signal.
+use leptos::prelude::Track as _;
 use leptos::task::spawn_local;
+use wasm_bindgen::JsCast;
+use web_sys::{Element, HtmlElement, HtmlInputElement};
 
 use crate::api::{self, ApiError, BuildRefusal};
 use crate::build::{
     Mark, ProjectTab, check_retry_at, failure_key, generate_url, guide_file, guide_url,
     is_complete, last_check_text, link_refusal_key, local_time, next_stage, only, pick_track,
-    project_tab, project_xp, repo_url, retry_text, stages_done, template, tracks, unix_seconds,
-    with_checked, with_linked, with_shown, with_unlinked,
+    project_tab, project_xp, repo_url, retry_text, stage_line, stages_done, template, tracks,
+    unix_seconds, with_checked, with_linked, with_shown, with_unlinked,
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
 use crate::render::insignia;
+use crate::ui::focus::{hold_focus, wrap_focus};
+use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::workshop::exercise_view;
 use crate::ui::incidents::{
-    OfferPhase, incidents_view, no_project_view as oncall_no_project, take_focus,
+    OfferPhase, give_focus, incidents_view, no_project_view as oncall_no_project,
 };
 use crate::ui::legal::date_text;
-use crate::ui::pixel;
-use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::parts::{
+    Button, ButtonKind, Chip, EmptyState, Field, Mark as BigMark, Panel, Switch, Tabs, TitleBar,
+    Tone,
+};
 use crate::ui::workshop::{Workshop, card_view, workshop_view};
 
-/// "Opens in a new tab": an arrow out of a box.
-pub(super) const EXT_ICON: &str =
-    r#"<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/>"#;
-/// Two chain links, on the Link button.
-const LINK_ICON: &str = r#"<path d="M10 14a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 0 0-5-5L12 7"/><path d="M14 10a3.5 3.5 0 0 0-5 0l-3.5 3.5a3.5 3.5 0 0 0 5 5L12 17"/>"#;
-/// A round arrow, on "Check my CI".
-const AGAIN_ICON: &str = r#"<path d="M19 8a7.5 7.5 0 1 0 .8 6"/><path d="M19.5 3.5v5h-5"/>"#;
-const CLOCK_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>"#;
+// The three round marks of the older look, for the Bench and On call tabs.
 pub(super) const WARN_ICON: &str = r#"<path d="M12 3.8 21.2 19.5H2.8z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>"#;
 pub(super) const PASSED_ICON: &str =
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
 pub(super) const FAILED_ICON: &str =
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>"#;
-const NOT_CHECKED_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>"#;
-const WAITING_ICON: &str = r#"<path d="M7 3.5h10M7 20.5h10"/><path d="M8 3.5c0 4.5 8 4.5 8 8.5s-8 4-8 8.5M16 3.5c0 4.5-8 4.5-8 8.5s8 4 8 8.5"/>"#;
-const REPO_ICON: &str = r#"<path d="M5.5 4.5h11a2 2 0 0 1 2 2v13h-11a2 2 0 0 1-2-2z"/><path d="M5.5 17.5a2 2 0 0 1 2-2h11"/><path d="M9 8h6"/>"#;
-const BRANCH_ICON: &str = r#"<circle cx="7" cy="6" r="2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 8v8M17 10c0 4-10 2-10 6"/>"#;
-const UNLINK_ICON: &str = r#"<path d="M9.5 14.5 7 17a3 3 0 0 1-4.2-4.2l2.5-2.5M14.5 9.5 17 7a3 3 0 0 1 4.2 4.2l-2.5 2.5"/><path d="M8 4.5 9 7M4.5 8 7 9M16 19.5 15 17M19.5 16 17 15"/>"#;
 
 /// The panel's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,7 +72,7 @@ pub enum LinkPhase {
     Failed(ApiError),
 }
 
-/// Where the "Check my CI" request is.
+/// Where the "Check my tests" request is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum CheckPhase {
     #[default]
@@ -82,6 +80,26 @@ pub enum CheckPhase {
     Checking,
     Refused(CheckRefused),
     Failed(ApiError),
+}
+
+/// Where the Unlink request of one track is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+enum UnlinkPhase {
+    #[default]
+    Idle,
+    Unlinking,
+    Failed(ApiError),
+}
+
+/// Where the unlink of `track` is, in the list of the ones asked for.
+fn phase_of(unlinks: &[(Track, UnlinkPhase)], track: Track) -> UnlinkPhase {
+    // Book ch. 13 (iterators): there are only a few tracks, so a search in a
+    // list does. A track that is not in it is idle, the default.
+    unlinks
+        .iter()
+        .find(|(of, _)| *of == track)
+        .map(|(_, phase)| phase.clone())
+        .unwrap_or_default()
 }
 
 /// How the panel opens: on the Project tab with nothing typed, unless a
@@ -112,13 +130,19 @@ pub(super) struct Ctx {
     link: RwSignal<LinkPhase>,
     check: RwSignal<CheckPhase>,
     pub(super) offer: RwSignal<OfferPhase>,
-    confirm: RwSignal<bool>,
+    /// The track whose question before an unlink is open.
+    question: RwSignal<Option<Track>>,
+    /// Where each track's unlink is: the player may close the question of
+    /// one while it runs, and open another's.
+    unlinks: RwSignal<Vec<(Track, UnlinkPhase)>>,
+    /// The name of an island, once the lessons' list is here.
+    island_name: Callback<IslandRef, Option<String>>,
     /// The browser's clock, in minutes ahead of UTC.
     offset: i32,
     login: StoredValue<String>,
     /// The tracks with workshop exercises.
     workshop: Memo<Vec<Track>>,
-    /// The Workshop tab's own state.
+    /// The Bench tab's own state.
     ws: Workshop,
 }
 
@@ -143,18 +167,19 @@ fn when_time_comes(utc: &str, then: impl FnOnce() + 'static) {
 }
 
 /// A link to GitHub that opens in a new tab, read out as such.
-pub fn gh_link(lang: Lang, text: String, href: String, class: &'static str) -> impl IntoView {
-    let label = t_args(lang, "build-external", &[("label", Arg::Text(&text))]);
+fn link_out(l: Lang, text: String, href: String) -> AnyView {
+    let label = t_args(l, "build-external", &[("label", Arg::Text(&text))]);
     view! {
-        <a class=class href=href target="_blank" rel="noopener noreferrer" aria-label=label>
+        <a class="bm-link" href=href target="_blank" rel="noopener noreferrer" aria-label=label>
             <span>{text}</span>
-            <Icon paths=EXT_ICON />
+            <Glyph icon=Icon::External />
         </a>
     }
+    .into_any()
 }
 
-/// Build mode's panel, over the game: the scrim, the header, the tabs,
-/// the track and the open tab's body.
+/// Build mode's panel, over the game: the veil, the window with its tabs,
+/// and the question before an unlink.
 #[component]
 pub fn Build(
     lang: Lang,
@@ -169,6 +194,8 @@ pub fn Build(
     mine: Option<Track>,
     /// The account's GitHub login, for the "not yours" refusal.
     login: String,
+    /// The name of an island, `None` until the lessons' list is here.
+    island_name: Callback<IslandRef, Option<String>>,
     start: Start,
     on_close: Callback<()>,
 ) -> impl IntoView {
@@ -185,7 +212,9 @@ pub fn Build(
         link: RwSignal::new(start.link),
         check: RwSignal::new(start.check),
         offer: RwSignal::new(start.offer),
-        confirm: RwSignal::new(start.confirm),
+        question: RwSignal::new(first.filter(|_| start.confirm)),
+        unlinks: RwSignal::default(),
+        island_name,
         offset: utc_offset_minutes(),
         login: StoredValue::new(login),
         workshop,
@@ -207,7 +236,6 @@ pub fn Build(
     on_cleanup(move || {
         ws.step_back();
     });
-    let l = lang;
     // The tracks the chips offer, in the catalog's order.
     let all = Memo::new(move |_| {
         screen.with(|s| {
@@ -216,74 +244,134 @@ pub fn Build(
                 .unwrap_or_default()
         })
     });
-    let close = move |_| on_close.run(());
-    let tab_button = move |which: BuildTab, key: &'static str| {
-        view! {
-            <button id=key class="tab" role="tab" type="button"
-                aria-selected=move || (ctx.tab.get() == which).to_string()
-                on:click=move |_| ctx.tab.set(which)>
-                {t(l, key)}
-            </button>
-        }
-    };
-    let chips = move || {
-        let list = all.get();
-        let several = list.len() > 1;
-        list.into_iter()
-            .map(|track| track_chip(ctx, track, several))
-            .collect_view()
-    };
-    let panel = move || {
-        view! {
-        <div class="scrim" on:click=close></div>
-        <div class="cat bm" role="dialog" aria-modal="true" aria-labelledby="bm-t">
-            <div class="cat-h">
-                <span class="bk" inner_html=pixel::hammer(2)></span>
-                <h2 id="bm-t">{t(l, "build-title")}</h2>
-                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close") on:click=close>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            <div class="tabs" role="tablist" aria-label=t(l, "build-title")>
-                {tab_button(BuildTab::Project, "build-tab-project")}
-                {tab_button(BuildTab::Workshop, "build-tab-workshop")}
-                {tab_button(BuildTab::OnCall, "build-tab-oncall")}
-            </div>
-            <div class="trow">{chips}</div>
-            <div class="cat-b" role="tabpanel">{move || body(ctx, shown)}</div>
-            {move || ctx.confirm.get().then(|| confirm_view(ctx))}
-            {move || ws.card.get().map(|card| card_view(ws, l, card))}
-        </div>
-        }
-    };
     // An open exercise takes the panel's place.
     move || match ws.opened.get() {
-        Some(opened) => exercise_view(ws, l, opened),
-        None => panel().into_any(),
+        Some(opened) => exercise_view(ws, lang, opened),
+        None => window_view(ctx, shown, all, on_close),
     }
 }
 
-/// A track's chip: its colour band and name; a button when the player
-/// has several tracks to pick from.
-fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
-    if !several {
-        return track_mark(ctx.lang, track).into_any();
-    }
-    let (style, name, label) = chip_parts(ctx.lang, track);
+/// The veil and the window over it. The keyboard stays in what is on top:
+/// the window, or the download card.
+fn window_view(
+    ctx: Ctx,
+    shown: Memo<Option<(Track, BuildScreen)>>,
+    all: Memo<Vec<Track>>,
+    on_close: Callback<()>,
+) -> AnyView {
+    let l = ctx.lang;
+    let root = NodeRef::<Div>::new();
+    let window = NodeRef::<Div>::new();
+    // The window takes the focus as it opens, so the keyboard and the screen
+    // reader start inside it. An open question takes it by itself.
+    window.on_load(move |window| {
+        if ctx.question.get_untracked().is_none() {
+            let _ = window.focus();
+        }
+    });
+    hold_focus(root);
+    // Another tab, or another track, starts at its top.
+    Effect::new(move |_| {
+        ctx.tab.track();
+        ctx.track.track();
+        if let Some(panel) = find(r#".bm-win [role="tabpanel"]"#) {
+            panel.set_scroll_top(0);
+        }
+    });
+    let on_key = move |e: KeyboardEvent| {
+        // The app closes the window with Esc; the game gets no other key.
+        if e.key() == "Escape" {
+            return;
+        }
+        e.stop_propagation();
+        // What is on top: the Bench's download card, or a question.
+        let top = [".bm-dl .cfm", ".bm-ask", ".bm-win"]
+            .into_iter()
+            .find_map(find);
+        let top = top.and_then(|top| top.dyn_into::<HtmlElement>().ok());
+        if e.key() == "Tab" && top.is_some_and(|top| wrap_focus(&top, e.shift_key())) {
+            e.prevent_default();
+        }
+    };
+    let tabs = [
+        (BuildTab::Project, "build-tab-project"),
+        (BuildTab::Workshop, "build-tab-workshop"),
+        (BuildTab::OnCall, "build-tab-oncall"),
+    ];
+    let tabs = tabs
+        .into_iter()
+        .map(|(tab, key)| (tab, Signal::from(t(l, key))))
+        .collect();
+    // The tab the body last drew.
+    let drawn = StoredValue::new(ctx.tab.get_untracked());
+    let ws = ctx.ws;
     view! {
-        <button class="tchip tchip-b" type="button" aria-label=label
-            aria-pressed=move || (ctx.track.get() == Some(track)).to_string()
-            on:click=move |_| {
-                ctx.track.set(Some(track));
-                ctx.link.set(LinkPhase::Idle);
-                ctx.check.set(CheckPhase::Idle);
-                settle_offer(ctx);
-            }>
-            <i style=style></i>
-            {name}
-        </button>
+        <div class="bm" tabindex="-1" node_ref=root on:keydown=on_key>
+            <div class="bm-veil" on:click=move |_| on_close.run(())></div>
+            <div class="bm-win" role="dialog" aria-modal="true" aria-labelledby="bm-t"
+                tabindex="-1" node_ref=window>
+                <Panel>
+                    <TitleBar title=t(l, "build-title") icon=Icon::Hammer id="bm-t"
+                        close_label=t(l, "dialog-close") on_close=on_close />
+                    <Tabs label=t(l, "build-title") tabs=tabs open=ctx.tab
+                        on_open=Callback::new(move |tab| ctx.tab.set(tab))>
+                        {move || track_picker(ctx, all.get())}
+                        {move || body(ctx, shown, drawn)}
+                    </Tabs>
+                </Panel>
+            </div>
+            {move || ctx.question.get().map(|track| confirm_view(ctx, track))}
+            <div class="cat bm-old bm-dl">
+                {move || ws.card.get().map(|card| card_view(ws, l, card))}
+            </div>
+        </div>
     }
     .into_any()
+}
+
+/// The first element of the page that fits `selector`.
+fn find(selector: &str) -> Option<Element> {
+    document().query_selector(selector).ok().flatten()
+}
+
+/// The track on screen: its name, or a button for each when the player has
+/// several to pick from.
+fn track_picker(ctx: Ctx, all: Vec<Track>) -> AnyView {
+    let l = ctx.lang;
+    if all.is_empty() {
+        return ().into_any();
+    }
+    // Book ch. 19 (slice patterns): a list of exactly one track.
+    if let [track] = all.as_slice() {
+        let (_, _, label) = chip_parts(l, *track);
+        return view! { <div class="bm-pick"><Chip>{label}</Chip></div> }.into_any();
+    }
+    let buttons: Vec<_> = all
+        .into_iter()
+        .map(|track| {
+            let (_, name, _) = chip_parts(l, track);
+            view! {
+                <Button label=name
+                    pressed=Signal::derive(move || ctx.track.get() == Some(track))
+                    on_press=Callback::new(move |()| show_track(ctx, track)) />
+            }
+        })
+        .collect();
+    view! {
+        <div class="bm-pick" role="group" aria-label=t(l, "catalog-tracks")>{buttons}</div>
+    }
+    .into_any()
+}
+
+/// Shows another track. The one already open keeps what it says.
+fn show_track(ctx: Ctx, track: Track) {
+    if ctx.track.get_untracked() == Some(track) {
+        return;
+    }
+    ctx.track.set(Some(track));
+    ctx.link.set(LinkPhase::Idle);
+    ctx.check.set(CheckPhase::Idle);
+    settle_offer(ctx);
 }
 
 /// A track's chip that only names it.
@@ -317,71 +405,79 @@ fn settle_offer(ctx: Ctx) {
     }
 }
 
-/// The open tab's body, rebuilt when the screen, the track, the tab or a
-/// request's phase changes (not when the address is typed: the field
-/// keeps its focus).
-fn body(ctx: Ctx, shown: Memo<Option<(Track, BuildScreen)>>) -> AnyView {
+/// The open tab's body, rebuilt when the screen, the track or the tab
+/// changes. A request's phase and the typed address change only their own
+/// pieces, so the field and the buttons keep their focus.
+fn body(
+    ctx: Ctx,
+    shown: Memo<Option<(Track, BuildScreen)>>,
+    drawn: StoredValue<BuildTab>,
+) -> AnyView {
     // A copy of the screen, so the pieces below may read the signal again.
     let Some((track, screen)) = shown.get() else {
         return ().into_any();
     };
     let l = ctx.lang;
     let tab = ctx.tab.get();
-    if tab == BuildTab::Project {
+    // The On call tab looks after the focus by itself while it is open.
+    if tab == BuildTab::Project || tab != drawn.get_value() {
         keep_focus();
     }
-    let screen = &screen;
-    {
-        let name = t(l, &format!("track-{}", track.id()));
-        match tab {
-            BuildTab::Project => match tab_of(ctx, screen, track) {
-                ProjectTab::Linked(project) => linked_view(ctx, project).into_any(),
-                ProjectTab::NotLinked => {
-                    not_linked_view(ctx, track, &name, screen.retry_at.as_deref()).into_any()
-                }
-                ProjectTab::NoProject => view! {
-                    <div class="empty dorm">
-                        <span class="ins" inner_html=pixel::hammer(4)></span>
-                        <p>{t(l, "build-dormant-only")}</p>
-                    </div>
-                }
-                .into_any(),
-                ProjectTab::Dormant => view! {
-                    <div class="empty dorm">
-                        <span class="ins" inner_html=pixel::hammer(4)></span>
-                        <p>{t(l, "build-dormant")}</p>
-                        <button class="btn primary" type="button"
-                            on:click=move |_| ctx.tab.set(BuildTab::Workshop)>
-                            {t(l, "build-open-workshop")}
-                        </button>
-                    </div>
-                }
-                .into_any(),
-            },
-            BuildTab::Workshop => workshop_view(ctx.ws, l, track),
-            BuildTab::OnCall => match tab_of(ctx, screen, track) {
-                ProjectTab::Linked(project) => incidents_view(ctx, project),
-                _ => oncall_no_project(ctx),
-            },
+    drawn.set_value(tab);
+    let project = tab_of(ctx, &screen, track);
+    match (tab, project) {
+        (BuildTab::Project, ProjectTab::Linked(project)) => linked_view(ctx, project),
+        (BuildTab::Project, ProjectTab::NotLinked) => {
+            not_linked_view(ctx, track, screen.retry_at.clone())
         }
+        (BuildTab::Project, ProjectTab::NoProject) => view! {
+            <EmptyState mark=BigMark::Icon(Icon::Hammer)>
+                <p class="bm-text">{t(l, "build-dormant-only")}</p>
+            </EmptyState>
+        }
+        .into_any(),
+        (BuildTab::Project, ProjectTab::Dormant) => view! {
+            <EmptyState mark=BigMark::Icon(Icon::Hammer)>
+                <p class="bm-text">{t(l, "build-dormant")}</p>
+                <Button label=t(l, "build-open-workshop") kind=ButtonKind::Main
+                    on_press=Callback::new(move |()| ctx.tab.set(BuildTab::Workshop)) />
+            </EmptyState>
+        }
+        .into_any(),
+        (BuildTab::Workshop, _) => old_plate(workshop_view(ctx.ws, l, track)),
+        (BuildTab::OnCall, ProjectTab::Linked(project)) => old_plate(incidents_view(ctx, project)),
+        (BuildTab::OnCall, _) => old_plate(oncall_no_project(ctx)),
     }
 }
 
-/// Before the Project tab is redrawn: if the steps to link leave with the
-/// focus, it goes to the tab's button: that names what the player sees now,
-/// and the new content follows the tabs.
+/// The dark plate under the tabs that still have the older look, whose
+/// colours are readable only on it.
+fn old_plate(inside: AnyView) -> AnyView {
+    view! { <div class="cat bm-old"><div class="cat-b">{inside}</div></div> }.into_any()
+}
+
+/// The controls that are still there after the Project tab is redrawn.
+const KEPT: [&str; 3] = [".bm-check button", ".bm-unlink button", ".bm-show input"];
+
+/// Before the open tab is redrawn: if the focus is on something of it, that
+/// leaves with the old content. The same control of the new content gets it
+/// back, or else the open tab, which names what the player sees now.
 fn keep_focus() {
-    // The page still shows the old steps here. While linking, the field is
-    // disabled, and the browser already took the focus off it.
-    let held = document().query_selector(".bm .steps :focus, .bm #repo-url:disabled");
-    if !matches!(held, Ok(Some(_))) {
+    // The page still shows the old content here.
+    if find(r#".bm-win [role="tabpanel"] :focus"#).is_none() {
         return;
     }
-    request_animation_frame(|| {
-        if document().get_element_by_id("repo-url").is_none() {
-            take_focus("build-tab-project");
-        }
-    });
+    let held = KEPT
+        .into_iter()
+        .find(|control| find(&format!("{control}:focus")).is_some());
+    request_animation_frame(move || return_focus(held));
+}
+
+/// Gives the focus to `control`, if it is there, or to the open tab; only
+/// when nothing else has it.
+fn return_focus(control: Option<&str>) {
+    let open_tab = || find(r#".bm-win [role="tab"][aria-selected="true"]"#);
+    give_focus(control.and_then(find).or_else(open_tab));
 }
 
 /// The Project tab of `track` for this panel's account.
@@ -389,24 +485,30 @@ fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
     ctx.workshop.with(|w| project_tab(screen, track, w))
 }
 
-/// The "try again at" banner (too soon: blue; GitHub busy: amber).
-fn later_banner(ctx: Ctx, refused: &CheckRefused) -> AnyView {
+/// A message in a box of its own: an icon and the text, which says the same
+/// as the colour.
+fn note(class: &'static str, icon: Icon, text: String) -> AnyView {
+    view! { <p class=class><Glyph icon=icon /><span>{text}</span></p> }.into_any()
+}
+
+/// Why a request has to wait: its own refusal, or else GitHub busy for the
+/// whole screen until `busy_until`.
+fn wait_for(refused: Option<CheckRefused>, busy_until: Option<String>) -> Option<CheckRefused> {
+    refused.or_else(|| busy_until.map(|retry_at| CheckRefused::GitHubBusy { retry_at }))
+}
+
+/// Whether the Link button is off: there is something to wait for, or no
+/// address yet.
+fn link_is_off(later: Option<&CheckRefused>, url: &str) -> bool {
+    later.is_some() || url.trim().is_empty()
+}
+
+/// The "try again at" message: too soon, or GitHub is busy.
+fn later_note(ctx: Ctx, refused: &CheckRefused) -> AnyView {
     let text = retry_text(ctx.lang, refused, ctx.offset);
     match refused {
-        CheckRefused::TooSoon { .. } => view! {
-            <div class="banner info" role="status">
-                <Icon paths=CLOCK_ICON />
-                <span>{text}</span>
-            </div>
-        }
-        .into_any(),
-        _ => view! {
-            <div class="banner warn" role="status">
-                <Icon paths=WARN_ICON />
-                <span>{text}</span>
-            </div>
-        }
-        .into_any(),
+        CheckRefused::TooSoon { .. } => note("bm-note", Icon::Clock, text),
+        _ => note("bm-note bm-warn", Icon::Warn, text),
     }
 }
 
@@ -432,27 +534,30 @@ fn refusal_text(ctx: Ctx, track_name: &str, refused: &LinkRefused) -> String {
 }
 
 /// The Project tab before a link: create the repository, then paste its
-/// address.
-fn not_linked_view(ctx: Ctx, track: Track, track_name: &str, busy_until: Option<&str>) -> AnyView {
+/// address. `busy_until`: GitHub is busy for the whole screen.
+fn not_linked_view(ctx: Ctx, track: Track, busy_until: Option<String>) -> AnyView {
     let l = ctx.lang;
-    let phase = ctx.link.get();
-    let linking = phase == LinkPhase::Linking;
-    // GitHub busy for the whole screen (the answer of `GET /me/build`), or
-    // a link refused until a time.
-    let later = match (&phase, busy_until) {
-        (LinkPhase::Later(refused), _) => Some(refused.clone()),
-        (_, Some(at)) => Some(CheckRefused::GitHubBusy {
-            retry_at: at.to_string(),
-        }),
+    let linking = Signal::derive(move || ctx.link.get() == LinkPhase::Linking);
+    // Book ch. 13 (closures): each piece below reads the phase by itself, so
+    // a refusal redraws its own line and the field keeps its text and focus.
+    let later = Memo::new(move |_| {
+        let refused = match ctx.link.get() {
+            LinkPhase::Later(refused) => Some(refused),
+            _ => None,
+        };
+        wait_for(refused, busy_until.clone())
+    });
+    let error = Memo::new(move |_| match ctx.link.get() {
+        LinkPhase::Refused(refused) => {
+            let name = t(l, &format!("track-{}", track.id()));
+            Some(refusal_text(ctx, &name, &refused))
+        }
+        LinkPhase::Failed(error) => Some(t(l, failure_key(&error))),
         _ => None,
-    };
-    let blocked = later.is_some();
-    let error = match &phase {
-        LinkPhase::Refused(refused) => Some(refusal_text(ctx, track_name, refused)),
-        LinkPhase::Failed(error) => Some(t(l, failure_key(error))),
-        _ => None,
-    };
-    let bad = error.is_some();
+    });
+    let off = Signal::derive(move || {
+        later.with(|later| ctx.url.with(|url| link_is_off(later.as_ref(), url)))
+    });
     let create = t(l, "build-create-button");
     let create_label = t_args(l, "build-external", &[("label", Arg::Text(&create))]);
     let template = template(track);
@@ -461,69 +566,56 @@ fn not_linked_view(ctx: Ctx, track: Track, track_name: &str, busy_until: Option<
         "build-step-create-hint",
         &[("template", Arg::Text(&template))],
     );
-    let url = ctx.url;
-    let on_link = move |_| link(ctx, track);
+    let input = NodeRef::<Input>::new();
+    input.on_load(|input| {
+        // A web address: the phone's keyboard for one, and no capital letter.
+        for (name, value) in [
+            ("inputmode", "url"),
+            ("autocapitalize", "off"),
+            ("autocomplete", "off"),
+        ] {
+            let _ = input.set_attribute(name, value);
+        }
+    });
+    let on_input = Callback::new(move |url: String| {
+        // The address on its way stays as it was sent.
+        if !linking.get_untracked() {
+            ctx.url.set(url);
+        }
+    });
+    let on_enter = move |e: KeyboardEvent| {
+        let typing = e
+            .target()
+            .is_some_and(|target| target.dyn_ref::<HtmlInputElement>().is_some());
+        if e.key() == "Enter" && typing && !off.get_untracked() {
+            link(ctx, track);
+        }
+    };
     view! {
-        {later.map(|refused| later_banner(ctx, &refused))}
-        <p class="intro">{t(l, "build-intro")}</p>
-        <ol class="steps">
-            <li class="stepc">
-                <span class="sn" aria-hidden="true">"1"</span>
-                <div class="stb">
-                    <h3>{t(l, "build-step-create")}</h3>
-                    <p>{hint}</p>
-                    <a class="btn ghost gh" href=generate_url(track) target="_blank" rel="noopener noreferrer"
-                        aria-label=create_label>
-                        <span>{create}</span>
-                        <Icon paths=EXT_ICON />
-                    </a>
-                </div>
+        <p class="bm-text">{t(l, "build-intro")}</p>
+        <ol class="bm-steps">
+            <li class="bm-box">
+                <div class="bm-h"><Chip>"1"</Chip><h3>{t(l, "build-step-create")}</h3></div>
+                <p class="bm-small">{hint}</p>
+                <a class="ui-btn bm-create" href=generate_url(track) target="_blank"
+                    rel="noopener noreferrer" aria-label=create_label>
+                    <Glyph icon=Icon::External />
+                    <span>{create}</span>
+                </a>
             </li>
-            <li class="stepc">
-                <span class="sn" aria-hidden="true">"2"</span>
-                <div class="stb">
-                    <h3><label for="repo-url">{t(l, "build-step-link")}</label></h3>
-                    <span class="flabel" aria-hidden="true">{t(l, "build-link-label")}</span>
-                    <div class="linkrow">
-                        <input id="repo-url" class="tin mono" class:bad=bad type="url"
-                            inputmode="url" autocomplete="off" spellcheck="false"
-                            placeholder=t(l, "build-link-placeholder")
-                            aria-invalid=bad.then_some("true")
-                            aria-describedby=bad.then_some("link-err")
-                            disabled=linking
-                            prop:value=url.get_untracked()
-                            on:input=move |ev| url.set(event_target_value(&ev))
-                            on:keydown=move |ev| {
-                                if ev.key() == "Enter" && !blocked {
-                                    link(ctx, track);
-                                }
-                            } />
-                        <button class="btn primary lbtn" type="button"
-                            disabled=move || linking || blocked || url.with(|u| u.trim().is_empty())
-                            aria-busy=linking.then_some("true")
-                            on:click=on_link>
-                            {if linking {
-                                view! {
-                                    <span class="spin" aria-hidden="true"></span>
-                                    {t(l, "build-linking")}
-                                }
-                                .into_any()
-                            } else {
-                                view! {
-                                    <Icon paths=LINK_ICON />
-                                    {t(l, "build-link-button")}
-                                }
-                                .into_any()
-                            }}
-                        </button>
-                    </div>
-                    {error.map(|text| view! {
-                        <p class="ferr" id="link-err" role="alert">
-                            <Icon paths=FAILED_ICON />
-                            <span>{text}</span>
-                        </p>
-                    })}
+            <li class="bm-box">
+                <div class="bm-h"><Chip>"2"</Chip><h3>{t(l, "build-step-link")}</h3></div>
+                <div class="bm-link-row" spellcheck="false" on:keydown=on_enter>
+                    <Field label=t(l, "build-link-label") value=ctx.url on_input=on_input
+                        placeholder=t(l, "build-link-placeholder") error=error input_ref=input />
+                    <Button kind=ButtonKind::Main icon=Icon::Link busy=linking off=off
+                        label=Signal::derive(move || {
+                            t(l, if linking.get() { "build-linking" } else { "build-link-button" })
+                        })
+                        on_press=Callback::new(move |()| link(ctx, track)) />
                 </div>
+                // Always on the page, so a screen reader hears what it says.
+                <div role="status">{move || later.get().map(|why| later_note(ctx, &why))}</div>
             </li>
         </ol>
     }
@@ -538,7 +630,7 @@ fn link(ctx: Ctx, track: Track) {
     }
     ctx.link.set(LinkPhase::Linking);
     // Book ch. 17 (async): the request runs in the background; the panel
-    // shows "Linking…" meanwhile.
+    // shows it is busy meanwhile.
     spawn_local(async move {
         let body = api::link_body(track, &url);
         let answer = api::build_project(&api::api_base(SERVER_URL), "link", &body).await;
@@ -622,195 +714,219 @@ fn set_shown(ctx: Ctx, track: Track, show: bool) {
     });
 }
 
-/// `POST /me/build/unlink`, once confirmed.
-fn unlink(ctx: Ctx, track: Track) {
-    spawn_local(async move {
-        let body = api::track_body(track);
-        if api::build_post(&api::api_base(SERVER_URL), "unlink", &body)
-            .await
-            .is_ok()
-        {
-            ctx.screen.update(|s| {
-                if let Some(s) = s {
-                    with_unlinked(s, track);
-                }
-            });
-            ctx.link.set(LinkPhase::Idle);
-            ctx.check.set(CheckPhase::Idle);
-        }
-        ctx.confirm.set(false);
+/// Says where the unlink of `track` is; the other tracks keep theirs.
+fn set_unlink(ctx: Ctx, track: Track, phase: UnlinkPhase) {
+    ctx.unlinks.update(|unlinks| {
+        unlinks.retain(|(of, _)| *of != track);
+        unlinks.push((track, phase));
     });
 }
 
-/// The Project tab of a linked project: the repository, "Check my CI",
-/// the next stage, the stages and the options.
-fn linked_view(ctx: Ctx, project: &ProjectView) -> impl IntoView {
+/// Opens the question before the unlink of `track`.
+fn ask_unlink(ctx: Ctx, track: Track) {
+    let phase = ctx.unlinks.with_untracked(|all| phase_of(all, track));
+    if phase != UnlinkPhase::Unlinking {
+        set_unlink(ctx, track, UnlinkPhase::Idle);
+    }
+    ctx.question.set(Some(track));
+}
+
+/// Closes the question. The focus goes back to the Unlink button, or to the
+/// open tab once nothing is linked.
+fn close_question(ctx: Ctx) {
+    ctx.question.set(None);
+    request_animation_frame(|| return_focus(Some(".bm-unlink button")));
+}
+
+/// `POST /me/build/unlink`, once confirmed. If it fails, the question stays
+/// open and says so.
+fn unlink(ctx: Ctx, track: Track) {
+    let phase = ctx.unlinks.with_untracked(|all| phase_of(all, track));
+    if phase == UnlinkPhase::Unlinking {
+        return;
+    }
+    set_unlink(ctx, track, UnlinkPhase::Unlinking);
+    spawn_local(async move {
+        let body = api::track_body(track);
+        let answer = api::build_post(&api::api_base(SERVER_URL), "unlink", &body).await;
+        if unlink_answered(ctx, track, answer) {
+            close_question(ctx);
+        }
+    });
+}
+
+/// Takes in the answer to the unlink of `track`, and says whether the open
+/// question has to close: only when it is the one about that track.
+fn unlink_answered(ctx: Ctx, track: Track, answer: Result<(), ApiError>) -> bool {
+    if let Err(error) = answer {
+        set_unlink(ctx, track, UnlinkPhase::Failed(error));
+        return false;
+    }
+    ctx.screen.update(|s| {
+        if let Some(s) = s {
+            with_unlinked(s, track);
+        }
+    });
+    set_unlink(ctx, track, UnlinkPhase::Idle);
+    // `try_`: the player may have closed the panel, and these signals with
+    // it. Another track on screen keeps what its own requests say.
+    if ctx.track.try_get_untracked().flatten() == Some(track) {
+        ctx.link.set(LinkPhase::Idle);
+        ctx.check.set(CheckPhase::Idle);
+    }
+    ctx.question.try_get_untracked().flatten() == Some(track)
+}
+
+/// The Project tab of a linked project, from top to bottom: the repository,
+/// what comes next, the stages, "Check my tests" and the options.
+fn linked_view(ctx: Ctx, project: &ProjectView) -> AnyView {
     let l = ctx.lang;
     let track = project.track;
-    let complete = is_complete(&project.stages);
     let repo = format!("{}/{}", project.repo.owner, project.repo.name);
-    let branch = t_args(
+    let mut about = t_args(
         l,
         "build-branch",
         &[("branch", Arg::Text(&project.default_branch))],
     );
-    let linked_on = local_time(&project.linked_at, ctx.offset).map(|at| {
+    if let Some(at) = local_time(&project.linked_at, ctx.offset) {
         let date = date_text(l, (at.year, at.month, at.day));
-        t_args(l, "build-linked-on", &[("date", Arg::Text(&date))])
-    });
+        about.push_str(" · ");
+        about.push_str(&t_args(l, "build-linked-on", &[("date", Arg::Text(&date))]));
+    }
     let n = project.stages.len() as i64;
     let done = stages_done(&project.stages) as i64;
-    let head = view! {
-        <section class="rcard" class:done=complete>
-            {if complete {
-                view! { <span class="pfw ins" inner_html=insignia::portfolio_insignia(track, true, 2)></span> }
-                    .into_any()
-            } else {
-                view! { <span class="rico"><Icon paths=REPO_ICON /></span> }.into_any()
-            }}
-            <div class="rinfo">
-                {complete.then(|| view! { <h3 class="ctitle">{t(l, "build-complete-title")}</h3> })}
-                {gh_link(l, repo.clone(), repo_url(&project.repo), "xlink repo")}
-                <p class="rmeta">
-                    <span><Icon paths=BRANCH_ICON />{branch}</span>
-                    {linked_on.map(|text| view! { <span>{text}</span> })}
-                </p>
-                {complete.then(|| view! {
-                    <p class="cbody">{t_args(l, "build-complete-body", &[("n", Arg::Num(n))])}</p>
-                })}
-            </div>
-        </section>
+    let count = t_args(
+        l,
+        "build-stages-count",
+        &[("done", Arg::Num(done)), ("n", Arg::Num(n))],
+    );
+    let next = if is_complete(&project.stages) {
+        Some(complete_view(l, n))
+    } else {
+        next_stage(&project.stages).map(|stage| next_view(l, project, stage))
     };
-    let next = (!complete)
-        .then(|| next_stage(&project.stages).map(|stage| next_view(ctx, project, stage)))
-        .flatten();
-    let rows = project
+    let rows: Vec<_> = project
         .stages
         .iter()
-        .map(|stage| stage_row(l, track, stage))
-        .collect_view();
+        .map(|stage| stage_row(l, ctx.island_name, stage))
+        .collect();
     let shown = project.show_on_profile;
+    let hint = if shown {
+        "build-show-repo-on"
+    } else {
+        "build-show-repo-off"
+    };
     view! {
-        <div class="plk">
-            {head}
-            {check_view(ctx, project)}
-            {next}
-            <section class="stages">
-                <h3 class="sec-h">
-                    {t(l, "build-stages-title")}
-                    <span class="cnt">
-                        {t_args(l, "build-stages-count", &[("done", Arg::Num(done)), ("n", Arg::Num(n))])}
-                    </span>
-                </h3>
-                <ol class="slist">{rows}</ol>
-            </section>
-            <section class="opts2">
-                <button class="sw" type="button" role="switch" aria-checked=shown.to_string()
-                    on:click=move |_| set_shown(ctx, track, !shown)>
-                    <span class="swt">
-                        <span>{t(l, "build-show-repo")}</span>
-                        <small>{t(l, if shown { "build-show-repo-on" } else { "build-show-repo-off" })}</small>
-                    </span>
-                    <span class="knob" aria-hidden="true"></span>
-                </button>
-                <button class="qdanger" type="button" on:click=move |_| ctx.confirm.set(true)>
-                    <Icon paths=UNLINK_ICON />
-                    <span>{t(l, "build-unlink")}</span>
-                </button>
-            </section>
+        <div class="bm-row">
+            <div class="bm-repo">
+                {link_out(l, repo, repo_url(&project.repo))}
+                <p class="bm-small">{about}</p>
+            </div>
+            <div class="bm-unlink">
+                <Button label=t(l, "build-unlink") kind=ButtonKind::Danger icon=Icon::Unlink
+                    on_press=Callback::new(move |()| ask_unlink(ctx, track)) />
+            </div>
+        </div>
+        {next}
+        <div class="bm-row bm-stages-h">
+            <h3>{t(l, "build-stages-title")}</h3>
+            <Chip>{count}</Chip>
+        </div>
+        <ol class="bm-stages">{rows}</ol>
+        {check_view(ctx, project)}
+        <div class="bm-show">
+            <Switch on=shown on_change=Callback::new(move |show| set_shown(ctx, track, show))>
+                <span class="bm-switch">
+                    {t(l, "build-show-repo")}
+                    <small>{t(l, hint)}</small>
+                </span>
+            </Switch>
         </div>
     }
+    .into_any()
 }
 
-/// "Check my CI", its banner, the last check and the project XP.
-fn check_view(ctx: Ctx, project: &ProjectView) -> impl IntoView {
+/// "Check my tests", the last check, what came of this one and the project
+/// XP.
+fn check_view(ctx: Ctx, project: &ProjectView) -> AnyView {
     let l = ctx.lang;
     let track = project.track;
-    let phase = ctx.check.get();
-    let checking = phase == CheckPhase::Checking;
+    let checking = Signal::derive(move || ctx.check.get() == CheckPhase::Checking);
     // GitHub busy for the whole screen counts as a busy refusal.
     let busy_until = ctx
         .screen
         .with_untracked(|s| s.as_ref().and_then(|s| s.retry_at.clone()));
-    let refused = match (&phase, busy_until) {
-        (CheckPhase::Refused(refused), _) => Some(refused.clone()),
-        (_, Some(retry_at)) => Some(CheckRefused::GitHubBusy { retry_at }),
-        _ => None,
+    let refused = Memo::new(move |_| {
+        let refused = match ctx.check.get() {
+            CheckPhase::Refused(refused) => Some(refused),
+            _ => None,
+        };
+        wait_for(refused, busy_until.clone())
+    });
+    let later = move || match refused.get()? {
+        CheckRefused::Relink => None,
+        until => Some(later_note(ctx, &until)),
     };
-    let blocked = refused.is_some();
     let branch = project.default_branch.clone();
-    let banner = refused.map(|refused| match refused {
-        CheckRefused::Relink => {
+    let trouble = move || {
+        if let CheckPhase::Failed(error) = ctx.check.get() {
+            return Some(note(
+                "bm-note bm-bad",
+                Icon::Warn,
+                t(l, failure_key(&error)),
+            ));
+        }
+        (refused.get() == Some(CheckRefused::Relink)).then(|| {
             let text = t_args(l, "build-relink", &[("branch", Arg::Text(&branch))]);
             view! {
-                <div class="banner err" role="alert">
-                    <Icon paths=WARN_ICON />
+                <div class="bm-note bm-bad">
+                    <Glyph icon=Icon::Warn />
                     <span>{text}</span>
-                    <button class="btn small ghost" type="button" on:click=move |_| ctx.confirm.set(true)>
-                        {t(l, "build-relink-button")}
-                    </button>
+                    <Button label=t(l, "build-relink-button")
+                        on_press=Callback::new(move |()| ask_unlink(ctx, track)) />
                 </div>
             }
             .into_any()
-        }
-        other => later_banner(ctx, &other),
-    });
-    let failed = match &phase {
-        CheckPhase::Failed(error) => Some(t(l, failure_key(error))),
-        _ => None,
+        })
     };
     let last = project
         .last_check
         .as_deref()
         .and_then(|at| last_check_text(l, at, ctx.offset))
-        .map(|text| {
-            view! {
-                <p class="meta">
-                    <Icon paths=CLOCK_ICON />
-                    <span>{text}</span>
-                </p>
-            }
-        });
+        .map(|text| view! { <p class="bm-small">{text}</p> });
     let xp = i64::from(project_xp(project));
     view! {
-        <section class="chk">
-            {banner}
-            {failed.map(|text| view! {
-                <div class="banner err" role="alert">
-                    <Icon paths=WARN_ICON />
-                    <span>{text}</span>
-                </div>
-            })}
-            <button class="btn primary" type="button" disabled=checking || blocked
-                aria-busy=checking.then_some("true")
-                on:click=move |_| check(ctx, track)>
-                {if checking {
-                    view! {
-                        <span class="spin" aria-hidden="true"></span>
-                        {t(l, "build-checking")}
-                    }
-                    .into_any()
-                } else {
-                    view! {
-                        <Icon paths=AGAIN_ICON />
-                        {t(l, "build-check-button")}
-                    }
-                    .into_any()
-                }}
-            </button>
+        <div class="bm-row bm-check">
+            <Button kind=ButtonKind::Main icon=Icon::Again busy=checking
+                off=Signal::derive(move || refused.with(Option::is_some))
+                label=Signal::derive(move || {
+                    t(l, if checking.get() { "build-checking" } else { "build-check-button" })
+                })
+                on_press=Callback::new(move |()| check(ctx, track)) />
             {last}
-            <p class="meta xp">
-                <span class="xpd" aria-hidden="true"></span>
-                <span>{t_args(l, "build-xp", &[("xp", Arg::Num(xp))])}</span>
-            </p>
-        </section>
+        </div>
+        // Always on the page, so a screen reader hears what they say.
+        <div role="status">{later}</div>
+        <div role="alert">{trouble}</div>
+        <p class="bm-small bm-xp">{t_args(l, "build-xp", &[("xp", Arg::Num(xp))])}</p>
     }
+    .into_any()
 }
 
-/// The next stage to pass, with its guide in the repository once the
-/// island that teaches it is won.
-fn next_view(ctx: Ctx, project: &ProjectView, stage: &StageView) -> impl IntoView {
-    let l = ctx.lang;
+/// What stands in place of the next stage once all `n` have passed.
+fn complete_view(l: Lang, n: i64) -> AnyView {
+    view! {
+        <section class="bm-box bm-done">
+            <div class="bm-h"><Glyph icon=Icon::Trophy /><h3>{t(l, "build-complete-title")}</h3></div>
+            <p class="bm-small">{t_args(l, "build-complete-body", &[("n", Arg::Num(n))])}</p>
+        </section>
+    }
+    .into_any()
+}
+
+/// The next stage to pass: what it asks for and, once the island that
+/// teaches it is won, its guide in the repository.
+fn next_view(l: Lang, project: &ProjectView, stage: &StageView) -> AnyView {
     let title = format!(
         "{} · {}",
         t(l, "build-next-title"),
@@ -820,73 +936,424 @@ fn next_view(ctx: Ctx, project: &ProjectView, stage: &StageView) -> impl IntoVie
         // The label names the same file the link opens.
         let path = guide_file(path, l);
         let text = t_args(l, "build-open-guide", &[("path", Arg::Text(&path))]);
-        gh_link(l, text, guide_url(project, &path), "xlink")
+        link_out(l, text, guide_url(project, &path))
     });
+    let summary = stage.summary.clone();
     view! {
-        <section class="next">
+        <section class="bm-box">
             <h3>{title}</h3>
+            {summary.map(|text| view! { <p class="bm-text">{text}</p> })}
             {guide}
         </section>
     }
+    .into_any()
 }
 
-/// One stage: its insignia (in colour once passed), its number and its
-/// state.
-fn stage_row(lang: Lang, track: Track, stage: &StageView) -> impl IntoView {
+/// One stage: its number, its name, the island it goes with and its state.
+/// An older server sends neither name nor island: the number stands alone.
+fn stage_row(
+    l: Lang,
+    island_name: Callback<IslandRef, Option<String>>,
+    stage: &StageView,
+) -> AnyView {
     let mark = Mark::of(&stage.state);
-    let icon = match mark {
-        Mark::Passed => PASSED_ICON,
-        Mark::Failed => FAILED_ICON,
-        Mark::NotChecked => NOT_CHECKED_ICON,
-        Mark::Waiting => WAITING_ICON,
+    let (tone, icon) = match mark {
+        Mark::Passed => (Tone::Good, Icon::Check),
+        Mark::Failed => (Tone::Bad, Icon::X),
+        Mark::NotChecked => (Tone::Off, Icon::Clock),
+        Mark::Waiting => (Tone::Off, Icon::Lock),
     };
-    let earned = mark == Mark::Passed;
-    let class = format!("srow {}", mark.class());
-    let mark_class = format!("smark {}", mark.class());
+    let number = t_args(l, "build-stage-n", &[("n", Arg::Num(i64::from(stage.n)))]);
+    let name = match stage.title.clone() {
+        Some(title) => view! {
+            <span class="bm-small">{number}</span>
+            <b>{title}</b>
+        }
+        .into_any(),
+        None => view! { <b>{number}</b> }.into_any(),
+    };
+    // The names of the islands come with the lessons' list, maybe after the
+    // panel opened: this line follows by itself.
+    let (state, island) = (stage.state.clone(), stage.island.clone());
+    let line = move || {
+        let island = island_name.run(island.clone()?);
+        let text = stage_line(l, &state, island.as_deref())?;
+        Some(view! { <span class="bm-small">{text}</span> })
+    };
     view! {
-        <li class=class>
-            <span class="ins" inner_html=insignia::stage_insignia(track, stage.n, earned, 2)></span>
-            <div class="st">
-                <b>{t_args(lang, "build-stage-n", &[("n", Arg::Num(i64::from(stage.n)))])}</b>
-            </div>
-            <span class=mark_class>
-                <Icon paths=icon />
-                <span>{t(lang, mark.key())}</span>
-            </span>
+        <li>
+            <Glyph icon=Icon::Flag />
+            <div class="bm-stage">{name}{line}</div>
+            <Chip tone=tone><Glyph icon=icon />{t(l, mark.key())}</Chip>
         </li>
     }
+    .into_any()
 }
 
-/// "Unlink owner/name?": what goes, and what stays on GitHub.
-fn confirm_view(ctx: Ctx) -> impl IntoView {
+/// The question before the unlink of `track`, over the window.
+fn confirm_view(ctx: Ctx, track: Track) -> AnyView {
+    let ask = NodeRef::<Div>::new();
+    ask.on_load(|ask| {
+        let _ = ask.focus();
+    });
+    hold_focus(ask);
+    let on_key = move |e: KeyboardEvent| {
+        // Esc closes the question only, not the window under it.
+        e.stop_propagation();
+        match e.key().as_str() {
+            "Escape" => close_question(ctx),
+            "Tab" => {
+                let ask = ask.get_untracked();
+                if ask.is_some_and(|ask| wrap_focus(&ask, e.shift_key())) {
+                    e.prevent_default();
+                }
+            }
+            _ => {}
+        }
+    };
+    view! {
+        <div class="bm-veil" on:click=move |_| close_question(ctx)></div>
+        <div class="bm-ask" role="alertdialog" aria-modal="true" aria-labelledby="bm-ask-t"
+            aria-describedby="bm-ask-b bm-ask-w" tabindex="-1" node_ref=ask on:keydown=on_key>
+            {question_view(ctx, track)}
+        </div>
+    }
+    .into_any()
+}
+
+/// "Unlink owner/name?": what goes, what stays on GitHub, and how the unlink
+/// of this track is going.
+fn question_view(ctx: Ctx, track: Track) -> AnyView {
     let l = ctx.lang;
-    let track = ctx.track.get_untracked();
     let repo = ctx.screen.with_untracked(|s| {
         s.as_ref()
-            .and_then(|s| s.projects.iter().find(|p| Some(p.track) == track))
+            .and_then(|s| s.projects.iter().find(|p| p.track == track))
             .map(|p| format!("{}/{}", p.repo.owner, p.repo.name))
             .unwrap_or_default()
     });
-    let cancel = move |_| ctx.confirm.set(false);
+    let close = Callback::new(move |()| close_question(ctx));
+    let phase = move || ctx.unlinks.with(|all| phase_of(all, track));
+    let failed = move || match phase() {
+        UnlinkPhase::Failed(error) => Some(note(
+            "bm-note bm-bad",
+            Icon::Warn,
+            t(l, failure_key(&error)),
+        )),
+        _ => None,
+    };
     view! {
-        <div class="scrim2" on:click=cancel></div>
-        <div class="cfm" role="alertdialog" aria-modal="true" aria-labelledby="cf-t"
-            aria-describedby="cf-b cf-w">
-            <h3 id="cf-t">{t_args(l, "build-unlink-title", &[("repo", Arg::Text(&repo))])}</h3>
-            <p id="cf-b">{t(l, "build-unlink-body")}</p>
-            <p class="cf-warn" id="cf-w">{t(l, "build-unlink-loss")}</p>
-            <div class="row-btns">
-                <button class="btn ghost" type="button" on:click=cancel>{t(l, "build-cancel")}</button>
-                <button class="btn danger" type="button"
-                    on:click=move |_| {
-                        if let Some(track) = track {
-                            unlink(ctx, track);
-                        }
-                    }>
-                    <Icon paths=UNLINK_ICON />
-                    {t(l, "build-unlink")}
-                </button>
+        <Panel>
+            <TitleBar title=t_args(l, "build-unlink-title", &[("repo", Arg::Text(&repo))])
+                icon=Icon::Unlink id="bm-ask-t" close_label=t(l, "dialog-close")
+                on_close=close />
+            <div class="bm-ask-b">
+                <p class="bm-text" id="bm-ask-b">{t(l, "build-unlink-body")}</p>
+                <p class="bm-loss" id="bm-ask-w">{t(l, "build-unlink-loss")}</p>
+                <div role="alert">{failed}</div>
             </div>
-        </div>
+            <div class="bm-acts">
+                <Button label=t(l, "build-cancel") on_press=close />
+                <Button label=t(l, "build-unlink") kind=ButtonKind::Danger icon=Icon::Unlink
+                    busy=Signal::derive(move || phase() == UnlinkPhase::Unlinking)
+                    on_press=Callback::new(move |()| unlink(ctx, track)) />
+            </div>
+        </Panel>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::build::{RepoRef, StageState};
+
+    use super::*;
+    use crate::css;
+    use crate::workshop::panel::Kept;
+
+    /// Stage 2 as today's server sends it, or as one without the names.
+    fn stage(named: bool) -> StageView {
+        let text = |text: &str| named.then(|| text.to_string());
+        StageView {
+            n: 2,
+            state: StageState::NotChecked,
+            guide: Some("stages/2/README.md".into()),
+            title: text("Safe retries"),
+            summary: text("Let a client repeat a request."),
+            island: named.then(|| IslandRef::try_from("core/data".to_string()).unwrap()),
+        }
+    }
+
+    fn project(track: Track, stages: Vec<StageView>) -> ProjectView {
+        ProjectView {
+            track,
+            repo: RepoRef {
+                owner: "ana".into(),
+                name: format!("helpdesk-{}", track.id()),
+            },
+            default_branch: "main".into(),
+            linked_at: "2026-12-12T10:00:00Z".into(),
+            show_on_profile: false,
+            stages,
+            incidents: Vec::new(),
+            not_offered: Vec::new(),
+            last_check: None,
+        }
+    }
+
+    /// A panel with a Rust and a Java project linked, and Rust's on screen.
+    fn two_projects() -> Ctx {
+        let screen = BuildScreen {
+            projects: vec![
+                project(Track::Rust, vec![stage(true)]),
+                project(Track::Java, vec![stage(true)]),
+            ],
+            ..BuildScreen::default()
+        };
+        Ctx {
+            lang: Lang::En,
+            screen: RwSignal::new(Some(screen)),
+            track: RwSignal::new(Some(Track::Rust)),
+            tab: RwSignal::default(),
+            url: RwSignal::default(),
+            link: RwSignal::default(),
+            check: RwSignal::default(),
+            offer: RwSignal::default(),
+            question: RwSignal::default(),
+            unlinks: RwSignal::default(),
+            island_name: Callback::new(|_| None),
+            offset: 0,
+            login: StoredValue::new("ana".to_string()),
+            workshop: Memo::new(|_| Vec::new()),
+            ws: Workshop::with(Kept::default()),
+        }
+    }
+
+    /// The tracks still linked.
+    fn linked(ctx: Ctx) -> Vec<Track> {
+        ctx.screen.with_untracked(|s| {
+            s.iter()
+                .flat_map(|s| &s.projects)
+                .map(|p| p.track)
+                .collect()
+        })
+    }
+
+    const RETRY_AT: &str = "2026-12-21T17:34:00Z";
+
+    fn too_soon() -> CheckRefused {
+        CheckRefused::TooSoon {
+            retry_at: RETRY_AT.into(),
+        }
+    }
+
+    fn github_busy() -> CheckRefused {
+        CheckRefused::GitHubBusy {
+            retry_at: RETRY_AT.into(),
+        }
+    }
+
+    fn row(named: bool, island: Option<&'static str>) -> String {
+        let island_name = Callback::new(move |_: IslandRef| island.map(str::to_string));
+        stage_row(Lang::En, island_name, &stage(named)).to_html()
+    }
+
+    #[test]
+    fn a_stage_says_its_name_and_its_island() {
+        Owner::new().with(|| {
+            let html = row(true, Some("Data"));
+            for text in [
+                "Stage 2",
+                "<b>Safe retries</b>",
+                "Follows the Data island",
+                "Not checked",
+            ] {
+                assert!(html.contains(text), "{text}: {html}");
+            }
+            // The lessons' list is not here yet: no half of a sentence.
+            let html = row(true, None);
+            assert!(html.contains("<b>Safe retries</b>"), "{html}");
+            assert!(!html.contains("Follows"), "{html}");
+            // An older server: the number is the name.
+            let html = row(false, Some("Data"));
+            assert!(html.contains("<b>Stage 2</b>"), "{html}");
+            assert!(!html.contains("Follows"), "{html}");
+        });
+    }
+
+    #[test]
+    fn the_next_stage_says_what_it_asks_for() {
+        Owner::new().with(|| {
+            for named in [true, false] {
+                let stage = stage(named);
+                let project = project(Track::Rust, vec![stage.clone()]);
+                let html = next_view(Lang::En, &project, &stage).to_html();
+                let said = html.contains("Let a client repeat a request.");
+                assert_eq!(said, named, "{html}");
+                // An older server still gives the title and the guide.
+                for text in ["Next stage · Stage 2", "stages/2/README.md"] {
+                    assert!(html.contains(text), "{text}: {html}");
+                }
+            }
+        });
+    }
+
+    /// What a button that drops the presses has (`ui/parts.rs`).
+    const OFF: &str = r#"aria-disabled="true""#;
+    const BUSY: &str = r#"aria-busy="true""#;
+
+    #[test]
+    fn a_check_waits_when_it_is_too_soon_or_github_is_busy() {
+        Owner::new().with(|| {
+            let html = |ctx| check_view(ctx, &project(Track::Rust, Vec::new())).to_html();
+            let ctx = two_projects();
+            assert!(!html(ctx).contains(OFF), "{}", html(ctx));
+            for (refused, text) in [
+                (too_soon(), "You checked a moment ago."),
+                (github_busy(), "GitHub is busy right now."),
+            ] {
+                ctx.check.set(CheckPhase::Refused(refused));
+                let html = html(ctx);
+                assert!(html.contains(OFF) && html.contains(text), "{html}");
+            }
+            // Busy for the whole screen, before any press.
+            let ctx = two_projects();
+            ctx.screen.update(|s| {
+                if let Some(s) = s {
+                    s.retry_at = Some(RETRY_AT.into());
+                }
+            });
+            let html = html(ctx);
+            assert!(html.contains(OFF), "{html}");
+            assert!(html.contains("GitHub is busy right now."), "{html}");
+        });
+    }
+
+    #[test]
+    fn a_link_waits_for_the_time_and_for_an_address() {
+        let url = "https://github.com/ana/helpdesk";
+        assert!(!link_is_off(None, url));
+        assert!(link_is_off(None, "  "));
+        assert!(link_is_off(Some(&too_soon()), url));
+        assert!(link_is_off(Some(&github_busy()), url));
+    }
+
+    #[test]
+    fn a_refusal_comes_before_the_busy_screen() {
+        let busy_until = || Some(RETRY_AT.to_string());
+        assert_eq!(wait_for(None, None), None);
+        assert_eq!(wait_for(None, busy_until()), Some(github_busy()));
+        assert_eq!(wait_for(Some(too_soon()), None), Some(too_soon()));
+        assert_eq!(wait_for(Some(too_soon()), busy_until()), Some(too_soon()));
+    }
+
+    #[test]
+    fn a_failed_unlink_says_so_in_its_own_question() {
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            let html = |track| question_view(ctx, track).to_html();
+            let text = "Could not reach the server.";
+            assert!(!html(Track::Rust).contains(text));
+            ask_unlink(ctx, Track::Rust);
+            assert!(!unlink_answered(ctx, Track::Rust, Err(ApiError::Network)));
+            assert_eq!(ctx.question.get_untracked(), Some(Track::Rust));
+            assert!(html(Track::Rust).contains(text), "{}", html(Track::Rust));
+            assert!(!html(Track::Java).contains(text), "{}", html(Track::Java));
+            assert_eq!(linked(ctx), [Track::Rust, Track::Java]);
+            // Asked again, the question starts clean.
+            ask_unlink(ctx, Track::Rust);
+            assert!(!html(Track::Rust).contains(text), "{}", html(Track::Rust));
+        });
+    }
+
+    /// The player closes Rust's question while it unlinks, and opens Java's.
+    #[test]
+    fn an_unlink_leaves_the_question_of_another_track_alone() {
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            let html = |track| question_view(ctx, track).to_html();
+            set_unlink(ctx, Track::Rust, UnlinkPhase::Unlinking);
+            ctx.track.set(Some(Track::Java));
+            ask_unlink(ctx, Track::Java);
+            assert!(html(Track::Rust).contains(BUSY), "{}", html(Track::Rust));
+            assert!(!html(Track::Java).contains(BUSY), "{}", html(Track::Java));
+            ctx.check.set(CheckPhase::Refused(too_soon()));
+
+            // Rust's answer: Java's question stays, and what its tab says.
+            assert!(!unlink_answered(ctx, Track::Rust, Ok(())));
+            assert_eq!(linked(ctx), [Track::Java]);
+            assert_eq!(ctx.question.get_untracked(), Some(Track::Java));
+            assert_eq!(ctx.check.get_untracked(), CheckPhase::Refused(too_soon()));
+
+            // Java's own answer closes it.
+            assert!(unlink_answered(ctx, Track::Java, Ok(())));
+            assert_eq!(ctx.check.get_untracked(), CheckPhase::Idle);
+        });
+    }
+
+    /// Opening a question again while its unlink runs does not start it over.
+    #[test]
+    fn a_running_unlink_is_still_busy_when_asked_again() {
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            set_unlink(ctx, Track::Rust, UnlinkPhase::Unlinking);
+            ask_unlink(ctx, Track::Rust);
+            let html = question_view(ctx, Track::Rust).to_html();
+            assert!(html.contains(BUSY), "{html}");
+        });
+    }
+
+    fn sheet() -> String {
+        css::read("styles/build.css")
+    }
+
+    /// The panel's edge does not scroll, so an inner box does, and only it:
+    /// the title and the tabs stay in view on any screen.
+    #[test]
+    fn only_the_body_scrolls() {
+        let rules = css::rules(&sheet());
+        let body = r#".bm-win [role="tabpanel"]"#;
+        let question = ".bm-ask > div > .bm-ask-b";
+        for (selector, property, value) in [
+            (".bm-win > div", "display", "flex"),
+            (".bm-win > div", "flex-direction", "column"),
+            (".bm-win > div > *", "flex", "none"),
+            (".bm-ask > div > *", "flex", "none"),
+            (body, "flex", "0 1 auto"),
+            (body, "min-height", "0"),
+            (body, "overflow", "auto"),
+            (question, "min-height", "0"),
+            (question, "overflow", "auto"),
+            // The browser draws the scrollbar in the colours of the theme.
+            (".bm-win", "color-scheme", "var(--scheme)"),
+            (".bm-ask", "color-scheme", "var(--scheme)"),
+        ] {
+            let found = css::value(&rules, "", selector, property);
+            assert_eq!(found, Some(value), "{selector} {property}");
+        }
+    }
+
+    #[test]
+    fn a_link_is_tall_enough_for_a_finger() {
+        let rules = css::rules(&sheet());
+        // Also a phone on its side, which is wider than 699 px.
+        let touch = "@media (max-width:699px),(pointer:coarse)";
+        for selector in [".bm-link", ".bm-create"] {
+            let found = css::value(&rules, touch, selector, "min-height");
+            assert_eq!(found, Some("var(--touch)"), "{selector}");
+        }
+    }
+
+    /// Light and Night change the tokens, so a colour written by hand would
+    /// be wrong in one of them. The older look below still has its own.
+    #[test]
+    fn the_new_look_has_only_the_colours_of_the_tokens() {
+        let sheet = sheet();
+        let (new, _) = sheet
+            .split_once("/* ===== The older look")
+            .expect("the older look, until Task 19");
+        let new = css::without_comments(new);
+        for colour in ["#", "rgb", "hsl"] {
+            assert!(!new.contains(colour), "{colour}");
+        }
     }
 }

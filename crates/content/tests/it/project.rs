@@ -368,14 +368,39 @@ fn a_stage_without_text_tables_is_a_project_problem() {
     );
     let text = report.to_string();
     assert!(
-        text.contains("project: stage 3: the title in `pt` is missing or blank"),
+        text.contains("project: stage 3: the title in `pt` is missing or has no letter or digit"),
         "{text}"
     );
 }
 
 #[test]
-fn a_blank_stage_text_is_an_error() {
-    for blank in ["", "   ", "\\t", "\\n", "\u{a0}"] {
+fn a_stage_text_with_no_letter_or_digit_is_an_error() {
+    for blank in [
+        "",
+        "   ",
+        "\\t",
+        "\\n",
+        "\u{a0}",
+        // Characters that nobody sees, and that Unicode does not call space.
+        "\u{200b}",
+        "\u{2060}",
+        "\u{feff}",
+        "\u{2800}",
+        "\u{200c}",
+        "\u{200d}",
+        "\u{200e}",
+        "\u{200f}",
+        "\u{ad}",
+        // The Hangul fillers, which Unicode calls letters.
+        "\u{115f}",
+        "\u{1160}",
+        "\u{3164}",
+        "\u{ffa0}",
+        " \u{200b}\u{2800}\u{3164} ",
+        // Signs alone say nothing either.
+        "-",
+        "...",
+    ] {
         let root = copy("stage-text-blank");
         common::edit(
             &project_file(&root),
@@ -395,6 +420,22 @@ fn a_blank_stage_text_is_an_error() {
             ],
             "{blank:?}"
         );
+    }
+}
+
+#[test]
+fn a_stage_text_with_a_letter_or_a_digit_passes() {
+    for title in [
+        "Páginas e repetições seguras",
+        "Pages and safe retries",
+        "É",
+        "2",
+        "C++",
+    ] {
+        let root = copy("stage-text-readable");
+        common::edit(&project_file(&root), "Título 0", title);
+        let report = check::run(&root);
+        assert!(report.is_ok(), "{title}: {report}");
     }
 }
 
@@ -427,7 +468,11 @@ fn a_stage_text_has_a_limit_in_characters() {
 
 #[test]
 fn a_stage_text_is_one_line() {
-    for line_break in ["\\n", "\\r"] {
+    // TOML escapes. The last six are a tab, a vertical tab, a form feed, and
+    // Unicode's next line, line separator and paragraph separator.
+    for line_break in [
+        "\\n", "\\r", "\\t", "\\u000B", "\\f", "\\u0085", "\\u2028", "\\u2029",
+    ] {
         let root = copy("stage-text-lines");
         common::edit(
             &project_file(&root),

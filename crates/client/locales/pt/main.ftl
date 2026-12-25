@@ -648,16 +648,16 @@ crossing-to = Rumo à { $place }
 crossing-route-aria = Travessia: { $pct } %
 
 # M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
-# keys.md). The Workshop tab shows only its opening line until its own
-# task.
+# keys.md), with the texts of M4.6 Task 18. The keys `workshop-*` are the
+# Bench tab's.
 hud-build = Projeto
 build-title = Modo construção
 build-tab-project = Projeto
-build-tab-workshop = Oficina
+build-tab-workshop = Bancada
 build-tab-oncall = Plantão
 build-track = Trilha { $track }
 build-external = { $label } (abre o GitHub numa nova aba)
-build-intro = Seu projeto é um repositório seu no GitHub, criado a partir do modelo da trilha. Os testes rodam no seu GitHub Actions; o Lambdaria só lê o resultado e nunca roda o seu código.
+build-intro = Seu projeto é um repositório seu no GitHub, criado a partir do modelo da trilha. Os testes rodam no seu GitHub; o Lambdaria só lê o resultado e nunca roda o seu código.
 build-step-create = Crie seu projeto
 build-step-create-hint = Abre o GitHub no modelo { $template }. Dê um nome e deixe o repositório público.
 build-create-button = Criar meu projeto no GitHub
@@ -673,21 +673,23 @@ build-refused-not-yours = Esse repositório não é seu. O projeto precisa estar
 build-refused-wrong-template = Esse repositório não foi criado a partir de { $template }. Crie um novo no modelo com o botão “Use this template”.
 build-refused-already-linked = Você já tem um projeto de { $track } vinculado. Desvincule o atual antes de vincular outro.
 build-refused-no-project = A trilha { $track } ainda não tem projeto para vincular.
-build-dormant = O projeto desta trilha ainda não abriu. Enquanto isso, pratique na Oficina.
+build-dormant = O projeto desta trilha ainda não abriu. Enquanto isso, pratique na Bancada.
 build-dormant-only = O projeto desta trilha ainda não abriu.
-build-open-workshop = Abrir a Oficina
+build-open-workshop = Abrir a Bancada
 build-branch = branch { $branch }
 build-linked-on = vinculado em { $date }
 build-stages-title = Etapas
 build-stages-count = { $done } de { $n } com insígnia
 build-stage-n = Etapa { $n }
 build-stage-passed = Passou
-build-stage-failed = Falhou
+build-stage-failed = Os testes falharam
 build-stage-not-checked = Não verificada
 build-stage-waiting = Esperando a ilha
+build-stage-follows = Segue a ilha { $island }
+build-stage-waiting-hint = Passou; vença a ilha { $island } para ganhar a insígnia.
 build-next-title = Próxima etapa
 build-open-guide = Abrir o guia ({ $path })
-build-check-button = Verificar meu CI
+build-check-button = Conferir meus testes
 build-checking = Verificando…
 build-last-check = Última verificação: hoje { at-time }
 build-xp = XP de projeto: { $xp } · fora de rankings
@@ -712,7 +714,7 @@ workshop-count = { $done } de { $n } feitos
 workshop-exercise-n = Exercício { $n }
 workshop-done = Feito
 workshop-open = Abrir
-workshop-empty = Esta trilha ainda não tem exercícios na Oficina.
+workshop-empty = Esta trilha ainda não tem exercícios na Bancada.
 workshop-download-title = { $track }: { $size } MB, baixar uma vez?
 workshop-download-body = O navegador guarda o arquivo para as próximas vezes. Ele vem do servidor do próprio Lambdaria.
 workshop-download-mobile = Você está no celular: isso pode gastar seus dados móveis.
@@ -723,7 +725,7 @@ workshop-progress = { $got } de { $size } MB
 workshop-download-failed-title = O download falhou
 workshop-download-failed-body = Confira a conexão e tente de novo.
 workshop-retry = Tentar de novo
-workshop-ide-title = Oficina · { $title }
+workshop-ide-title = Bancada · { $title }
 workshop-statement = Enunciado
 workshop-editor-keys = Tab indenta o código. Para sair do campo pelo teclado, aperte Esc e depois Tab.
 workshop-mark-done = Marcar como feito

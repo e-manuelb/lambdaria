@@ -366,7 +366,7 @@ pub fn build_profile_answer(status: u16, body: &str) -> Result<Option<BuildProfi
     }
 }
 
-/// Why a link or a "Check my CI" gave no project view.
+/// Why a link or a "Check my tests" gave no project view.
 // Book ch. 6 (enums with data): the server's two refusal types and the
 // plain failures are one type, so the screen has a single `match`.
 #[derive(Debug, Clone, PartialEq, Eq)]

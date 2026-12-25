@@ -35,7 +35,7 @@ async fn win_networking(pool: &PgPool, account: i64) {
         .unwrap();
 }
 
-/// Runs "Check my CI" for the Rust track.
+/// Runs "Check my tests" for the Rust track.
 async fn check(app: &axum::Router, cookie: &str) -> (StatusCode, Value) {
     post(
         app,
@@ -348,6 +348,28 @@ async fn stages_speak_the_players_language(pool: PgPool) {
     let not_won = stage(&screen["projects"][0], 1);
     assert_eq!(not_won["title"], "Título 1");
     assert_eq!(not_won["summary"], "Resumo da etapa 1.");
+}
+
+/// An account with no language saved reads the stages in Portuguese.
+#[sqlx::test]
+async fn an_account_without_a_language_reads_portuguese(pool: PgPool) {
+    let (app, fake) = server(&pool).await;
+    // The test account starts in English, so Portuguese can only come from
+    // the default.
+    let (id, cookie) = account(&pool, "ana", 5_001).await;
+    serve_good_repo(&fake, 5_001);
+    let project = link_rust(&app, &cookie, "octo", "tickets").await;
+    assert_eq!(stage(&project, 1)["title"], "Title 1");
+
+    sqlx::query("UPDATE accounts SET lang = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, screen) = get(&app, Some(&cookie), "/me/build").await;
+    let stage = stage(&screen["projects"][0], 1);
+    assert_eq!(stage["title"], "Título 1");
+    assert_eq!(stage["summary"], "Resumo da etapa 1.");
 }
 
 /// A new server over content an older one imported: it starts, keeps the
