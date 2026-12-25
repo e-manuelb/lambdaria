@@ -166,5 +166,7 @@ mod tests {
             .expect("a link for the panel");
         assert!(link.contains(r#"data-target-path="moderation""#), "{link}");
         assert!(link.contains(r#"data-type="worker""#), "{link}");
+        // Without it the file has no exports, and `import` finds no `default`.
+        assert!(link.contains(r#"data-bindgen-target="web""#), "{link}");
     }
 }

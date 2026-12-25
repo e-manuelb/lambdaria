@@ -290,6 +290,12 @@ jobs:
             echo "::error::dist/index.html names a file of the moderation panel, so every player would download it"
             exit 1
           fi
+          # The page imports the panel's script, so it must be a module
+          # (data-bindgen-target="web" in index.html).
+          if ! grep -qE 'as default|export default' dist/moderation/moderation.js; then
+            echo "::error::dist/moderation/moderation.js exports nothing"
+            exit 1
+          fi
           # A text of locales/en/panel.ftl (mod-queue-intro). It must be in
           # the panel's file, or this check would prove nothing.
           text='Child safety first, then the oldest.'

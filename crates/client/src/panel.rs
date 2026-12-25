@@ -52,6 +52,13 @@ pub fn open_panel(say: Function) {
         .get_element_by_id(PLACE_ID)
         .expect("the page keeps a place for the panel");
     SAY.set(Some(say));
+    // Book ch. 9 (panic): WebAssembly has no unwinding, so after a panic the
+    // program stays as it was in the middle of its work, and JavaScript could
+    // go on calling it. The hook runs first, and the page lets go of it.
+    std::panic::set_hook(Box::new(|info| {
+        web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
+        tell_page(&ToPage::Broken);
+    }));
     let mounted = mount_to(place.unchecked_into::<HtmlElement>(), || {
         // In here, so they belong to the panel's root and live as long.
         let signals = Signals::new(Callback::new(|message: ToPage| tell_page(&message)));

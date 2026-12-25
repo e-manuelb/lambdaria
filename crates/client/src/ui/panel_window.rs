@@ -87,6 +87,14 @@ impl ModPanel {
             let islands = panel.islands();
             panel.tell(ToPanel::Islands { islands });
         });
+        // Only when it ends: the value before is what the last run returned.
+        Effect::new(move |before: Option<bool>| {
+            let may = player.get().may_open();
+            if before == Some(true) && !may {
+                panel.change(PanelDoor::barred);
+            }
+            may
+        });
         panel
     }
 

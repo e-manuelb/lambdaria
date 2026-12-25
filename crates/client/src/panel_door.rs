@@ -265,6 +265,7 @@ impl PanelDoor {
                 self.draft = kept;
                 Vec::new()
             }
+            ToPage::Broken => self.broke(load),
         }
     }
 
@@ -273,13 +274,27 @@ impl PanelDoor {
     pub fn signed_in(&mut self, login: &str, role: Option<Role>) -> Vec<Act> {
         let other = self.login != login;
         self.login = login.to_string();
-        if other || (role.is_none() && self.window.is_the_pages()) {
+        let mut acts = Vec::new();
+        if self.window.is_the_pages() && (other || role.is_none()) {
+            acts = self.cancel();
+        } else if other {
             self.window = Window::Shut;
         }
-        self.tell(ToPanel::Account {
+        acts.extend(self.tell(ToPanel::Account {
             login: login.to_string(),
             role,
-        })
+        }));
+        acts
+    }
+
+    /// The player may not open the panel any more, for a ban or a sign-out:
+    /// nothing waits for it, over the screen that says so. That screen has
+    /// the focus. An open panel hears it from the server and says why itself.
+    pub fn barred(&mut self) -> Vec<Act> {
+        if self.window.is_the_pages() {
+            self.window = Window::Shut;
+        }
+        Vec::new()
     }
 
     /// Another tab of the account plays now, and its notice has the focus.
@@ -545,6 +560,13 @@ mod tests {
         assert_eq!(door.look_again(), [], "the draft went with it");
         let again = [Act::Load(2), Act::Timer, Act::FocusDialog];
         assert_eq!(door.retry(MODERATOR, 1.0), again);
+        // The panel may be the one that tells, before the page's call to it
+        // fails too. The second news changes nothing.
+        let mut door = open();
+        assert_eq!(door.said(1, Ok(ToPage::Broken)), [Act::Forget]);
+        assert_eq!(door.window(), Window::Failed(Why::Broken));
+        assert_eq!(door.broke(1), []);
+        assert_eq!(door.window(), Window::Failed(Why::Broken));
     }
 
     #[test]
@@ -566,7 +588,7 @@ mod tests {
         let owner = Some(Role::Owner);
         // While it loads: the file is not for the new account to see open.
         let mut door = waiting();
-        assert_eq!(door.signed_in("bia", owner), []);
+        assert_eq!(door.signed_in("bia", owner), [Act::FocusAccount]);
         assert_eq!(door.window(), Window::Shut);
         assert_eq!(door.said(1, Ok(ToPage::Ready)), []);
         assert_eq!(door.window(), Window::Shut);
@@ -582,8 +604,26 @@ mod tests {
         assert_eq!(door.window(), Window::Open);
         // Unless it has no role now, and still waits.
         let mut door = waiting();
-        assert_eq!(door.signed_in("ana", None), []);
+        assert_eq!(door.signed_in("ana", None), [Act::FocusAccount]);
         assert_eq!(door.window(), Window::Shut);
+    }
+
+    /// A ban may come while the file is on its way.
+    #[test]
+    fn a_banned_player_finds_no_window() {
+        let mut door = waiting();
+        assert_eq!(door.barred(), [], "the ban screen has the focus");
+        assert_eq!(door.window(), Window::Shut);
+        assert_eq!(door.said(1, Ok(ToPage::Ready)), []);
+        assert_eq!(door.window(), Window::Shut);
+        let mut door = waiting();
+        door.broke(1);
+        door.barred();
+        assert_eq!(door.window(), Window::Shut);
+        // The panel says itself why it is over.
+        let mut door = open();
+        assert_eq!(door.barred(), []);
+        assert_eq!(door.window(), Window::Open);
     }
 
     #[test]

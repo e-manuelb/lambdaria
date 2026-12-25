@@ -100,6 +100,8 @@ pub enum ToPage {
     /// one does, the page keeps the panel and asks who plays before it opens
     /// the menu.
     Draft { kept: bool },
+    /// A panic: the program stopped, and hears nothing more.
+    Broken,
 }
 
 /// Why a message could not be read. Whoever gets one ignores the message or
@@ -234,6 +236,7 @@ mod tests {
         );
         travels(ToPage::RoleLost, json!({ "kind": "role_lost" }));
         travels(ToPage::SessionLost, json!({ "kind": "session_lost" }));
+        travels(ToPage::Broken, json!({ "kind": "broken" }));
         for kept in [true, false] {
             travels(
                 ToPage::Draft { kept },
