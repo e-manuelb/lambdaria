@@ -34,7 +34,7 @@ desc = "JSON ruim vira exceção em vez de um null calado."
 ```md
 # Cartas lacradas
 - A PSR-7, HTTP message interfaces, define `ServerRequestInterface` e `ResponseInterface`; o `nyholm/psr7` as implementa.
-- Elas são imutáveis: `withHeader`, `withStatus` e `withBody` devolvem uma cópia alterada.
+- Elas são imutáveis: `withHeader`, `withMethod`, `withStatus` e `withBody` devolvem uma cópia alterada.
 - `withHeader` define o valor de um header; `withAddedHeader` soma mais um valor a ele.
 - A PSR-17, HTTP Factories, as cria: `createServerRequest`, `createResponse`, `createStream`.
 - Nomes de header são comparados sem diferenciar maiúsculas.
@@ -120,7 +120,7 @@ criado
 - `RequestHandlerInterface` tem `handle($request)`, que devolve uma resposta.
 - `MiddlewareInterface` tem `process($request, $handler)`.
 - Um middleware pode chamar `$handler->handle(...)`, com esta requisição ou outra, ou responder sozinho.
-- Ele pode mudar o que segue: `withMethod`, `withHeader` e `withAttribute` montam a requisição a passar adiante.
+- O que ele passa adiante pode diferir do que recebeu, por exemplo com um valor a mais via `withAttribute`.
 - Os dois são objetos comuns: dá para chamá-los de um script, sem servidor web.
 ```
 
@@ -315,7 +315,7 @@ echo responder('GET', '/nada'), "\n";
 
 ```md
 # Lendo a carta
-- Sem flags, `json_decode` devolve `null` para entrada quebrada e não diz mais nada.
+- Sem flags, `json_decode` devolve `null` para entrada quebrada e não lança nada.
 - Com `JSON_THROW_ON_ERROR` ele lança uma `JsonException`.
 - JSON válido ainda pode ser um número, um texto ou uma lista: teste cada campo com `is_string`, `is_int`, `is_numeric`, `is_scalar` e afins.
 - JSON quebrado é 400; dado bem formado que quebra uma regra é 422.
@@ -353,7 +353,7 @@ function criarLivro(string $corpo): ResponseInterface
     try {
         $dados = json_decode($corpo, true, flags: JSON_THROW_ON_ERROR);
     } catch (JsonException) {
-        return json(400, ['erro' => 'o corpo nao e JSON']);
+        return json(400, ['erro' => 'o corpo não é JSON']);
     }
     $titulo = is_array($dados) ? ($dados['titulo'] ?? null) : null;
     if (!is_string($titulo)) {
@@ -371,7 +371,7 @@ foreach (['{"titulo":"Sertões"}', '{"titulo":5}', '{"titulo":'] as $corpo) {
 ```output
 201 {"titulo":"Sertões"}
 422 {"erro":"titulo deve ser um texto"}
-400 {"erro":"o corpo nao e JSON"}
+400 {"erro":"o corpo não é JSON"}
 ```
 
 ```notes
@@ -395,12 +395,12 @@ foreach (['{"titulo":"Sertões"}', '{"titulo":5}', '{"titulo":'] as $corpo) {
 - Um framework guarda uma tabela de rotas e uma pilha de middlewares.
 - Um container constrói objetos e lhes entrega as dependências; a PSR-11, Container Interface, define `get($id)` e `has($id)`.
 - Muitos containers guardam uma instância por id e entregam o mesmo objeto de novo.
-- Uma camada de erro, digamos `ErrorPages`, captura as exceções dos handlers que envolve e as transforma em respostas.
+- Uma camada de erro, digamos `ErrorPages`, é um middleware que captura exceções e as transforma em respostas.
 - O mesmo formato no Rust do Lambdaria: handlers e layers do Axum, em `crates/server/src/lib.rs`.
 ```
 
 ```notes
-3 = "Compartilhar poupa trabalho; o que fica guardado dentro também é compartilhado."
+3 = "Compartilhar poupa o custo de construir a mesma coisa outra vez."
 ```
 
 ## conteiner.php

@@ -34,7 +34,7 @@ desc = "Bad JSON becomes an exception instead of a silent null."
 ```md
 # Sealed letters
 - PSR-7, HTTP message interfaces, defines `ServerRequestInterface` and `ResponseInterface`; `nyholm/psr7` implements them.
-- They are immutable: `withHeader`, `withStatus` and `withBody` return a changed copy.
+- They are immutable: `withHeader`, `withMethod`, `withStatus` and `withBody` return a changed copy.
 - `withHeader` sets a header's value; `withAddedHeader` adds one more value to it.
 - PSR-17, HTTP Factories, creates them: `createServerRequest`, `createResponse`, `createStream`.
 - Header names are matched ignoring case.
@@ -120,7 +120,7 @@ created
 - `RequestHandlerInterface` has `handle($request)`, which returns a response.
 - `MiddlewareInterface` has `process($request, $handler)`.
 - A middleware may call `$handler->handle(...)`, with this request or another one, or answer by itself.
-- It can change what goes on: `withMethod`, `withHeader` and `withAttribute` build the request to pass in.
+- What it passes on may differ from what it received, for example with an added `withAttribute` value.
 - Both are plain objects: you can call them from a script, with no web server.
 ```
 
@@ -315,7 +315,7 @@ echo respond('GET', '/nothing'), "\n";
 
 ```md
 # Reading the letter
-- Without flags, `json_decode` returns `null` for broken input and says nothing else.
+- Without flags, `json_decode` returns `null` for broken input and raises nothing.
 - With `JSON_THROW_ON_ERROR` it throws a `JsonException` instead.
 - Valid JSON may still be a number, a string or a list: test each field with `is_string`, `is_int`, `is_numeric`, `is_scalar` and the like.
 - Broken JSON is a 400; well-formed data that breaks a rule is a 422.
@@ -395,12 +395,12 @@ foreach (['{"title":"Sertões"}', '{"title":5}', '{"title":'] as $body) {
 - A framework keeps a table of routes and a stack of middlewares.
 - A container builds objects and hands them their dependencies; PSR-11, Container Interface, defines `get($id)` and `has($id)`.
 - Many containers keep one instance per id and hand out the same object again.
-- An error layer, say `ErrorPages`, catches exceptions from the handlers it wraps and turns them into responses.
+- An error layer, say `ErrorPages`, is a middleware that catches exceptions and turns them into responses.
 - The same shape in Lambdaria's Rust: Axum handlers and layers, in `crates/server/src/lib.rs`.
 ```
 
 ```notes
-3 = "Sharing saves work; anything stored inside is shared too."
+3 = "Sharing saves the cost of building the same thing again."
 ```
 
 ## container.php

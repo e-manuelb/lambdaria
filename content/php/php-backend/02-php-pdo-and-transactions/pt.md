@@ -32,12 +32,12 @@ desc = "A operação inteira confirma ou desfaz junto."
 - `PDO::connect($dsn, $user, $password, $options)` devolve uma subclasse do driver, como `Pdo\Pgsql`.
 - Leia o DSN e a senha do ambiente, nunca do código.
 - `ERRMODE_EXCEPTION`, o padrão desde o PHP 8.0, transforma um comando que falha numa `PDOException`.
-- `ERRMODE_SILENT` só faz a chamada devolver `false`.
+- `ERRMODE_SILENT` não lança nada: a chamada devolve `false`.
 - Com `ATTR_EMULATE_PREPARES` desligado, o servidor, e não o PHP, preenche os valores.
 ```
 
 ```notes
-2 = "Veja o manual, \"PDO\", e a RFC \"PDO driver specific subclasses\"."
+2 = "Veja o manual, \"PDO\" e \"Pdo\\Pgsql\", e a RFC \"PDO driver specific subclasses\"."
 ```
 
 ## conectar.php
@@ -55,7 +55,7 @@ $db = PDO::connect(
 );
 
 echo $db::class, "\n";
-echo $db->getAttribute(PDO::ATTR_ERRMODE) === PDO::ERRMODE_EXCEPTION ? "lanca" : "cala", "\n";
+echo $db->getAttribute(PDO::ATTR_ERRMODE) === PDO::ERRMODE_EXCEPTION ? "lança" : "cala", "\n";
 
 try {
     $db->query('SELECT * FROM estantes');
@@ -66,7 +66,7 @@ try {
 
 ```output
 Pdo\Pgsql
-lanca
+lança
 SQLSTATE 42P01
 ```
 
@@ -93,10 +93,12 @@ SQLSTATE 42P01
 - `FETCH_ASSOC` dá arrays indexados pela coluna; mapeie-os à mão numa classe `readonly`.
 - `FETCH_CLASS` também monta objetos, mas preenche as propriedades pelo nome da coluna.
 - `FETCH_COLUMN` e `FETCH_KEY_PAIR` dão outros formatos às linhas.
+- Parâmetros ligados no Rust do Lambdaria, com `sqlx`: `crates/server/src/auth/session.rs`.
 ```
 
 ```notes
 2 = "Placeholders valem só para valores, nunca para nomes de tabela ou coluna."
+3 = "Veja o manual, \"Prepared statements and stored procedures\"."
 ```
 
 ## buscar.php
@@ -153,6 +155,7 @@ Emma 474
 ```
 
 ```notes
+2 = "Veja o manual, \"Transactions and auto-commit\"."
 3 = "Quem chama não consegue esquecer um passo."
 ```
 
@@ -203,7 +206,7 @@ fechada
 ```
 
 ```notes
-11 = "`Throwable` cobre erros de qualquer tipo."
+11 = "Primeiro desfaça, depois repasse a falha."
 ```
 
 ## estoque.php

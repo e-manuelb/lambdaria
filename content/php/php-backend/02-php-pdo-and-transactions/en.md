@@ -32,12 +32,12 @@ desc = "The whole operation commits or rolls back together."
 - `PDO::connect($dsn, $user, $password, $options)` returns a driver subclass, such as `Pdo\Pgsql`.
 - Read the DSN and the password from the environment, never from the code.
 - `ERRMODE_EXCEPTION`, the default since PHP 8.0, turns a failed statement into a `PDOException`.
-- `ERRMODE_SILENT` only makes the call return `false`.
+- `ERRMODE_SILENT` raises nothing: the call returns `false`.
 - `ATTR_EMULATE_PREPARES` off makes the server, not PHP, fill in the values.
 ```
 
 ```notes
-2 = "See the manual, \"PDO\" and the RFC \"PDO driver specific subclasses\"."
+2 = "See the manual, \"PDO\" and \"Pdo\\Pgsql\", and the RFC \"PDO driver specific subclasses\"."
 ```
 
 ## connect.php
@@ -93,10 +93,12 @@ SQLSTATE 42P01
 - `FETCH_ASSOC` gives arrays keyed by column; map them by hand into a `readonly` class.
 - `FETCH_CLASS` builds objects too, but fills properties by column name.
 - `FETCH_COLUMN` and `FETCH_KEY_PAIR` shape the rows in other ways.
+- Bound parameters in Lambdaria's Rust, with `sqlx`: `crates/server/src/auth/session.rs`.
 ```
 
 ```notes
 2 = "Placeholders stand for values only, never for table or column names."
+3 = "See the manual, \"Prepared statements and stored procedures\"."
 ```
 
 ## find.php
@@ -153,6 +155,7 @@ Emma 474
 ```
 
 ```notes
+2 = "See the manual, \"Transactions and auto-commit\"."
 3 = "The caller cannot forget a step."
 ```
 
@@ -203,7 +206,7 @@ closed
 ```
 
 ```notes
-11 = "`Throwable` covers errors of every kind."
+11 = "Undo first, then pass the failure on."
 ```
 
 ## stock.php
