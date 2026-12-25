@@ -1,8 +1,8 @@
 //! A spaced review inside the IDE frame (M3 Task 18), as the approved
 //! reference `m3-backpack-review` draws it (`backpack.html?screen=review`):
 //! no explorer, tabs, terminal or notes; the IDE's question card where the
-//! editor goes ("Question i of 3" with the blue review "?"); "Spaced
-//! review" and the main button at the bottom. Then one of its two endings:
+//! editor goes (the master who asks, "Spaced review" and "Question i of
+//! 3"); the main button at the bottom. Then one of its two endings:
 //! passed, with the next review and the 3 · 7 · 30 · 90 ladder, or not,
 //! with the master's chapters to pick from and "due again tomorrow".
 //!
@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use lambdaria_shared::content::Track;
 use lambdaria_shared::lesson::LessonView;
-use lambdaria_shared::protocol::ClientMsg;
+use lambdaria_shared::protocol::{ClientMsg, Look};
 use lambdaria_shared::review::LADDER_DAYS;
 use lambdaria_shared::study::{Pick, QuestionView, StudyRefusal};
 use leptos::prelude::*;
@@ -21,10 +21,11 @@ use leptos::prelude::*;
 use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::chapter::{ChapterPlay, Ended};
-use crate::ui::catalog::{LOCK_ICON, Load};
-use crate::ui::ide::{LAMBDA_BOOK, NEXT_ICON, action, clicked, clicked_n, html, icon, judge};
+use crate::ui::catalog::{Drawer, Load};
+use crate::ui::icon::{Icon, svg};
+use crate::ui::ide::question::{self, QuizHead};
+use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, judge, keep_snippet};
 use crate::ui::pixel;
-use crate::ui::player_card::CLOSE_ICON;
 
 /// A calendar: "due again tomorrow".
 const CAL_ICON: &str = r#"<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="M12 13.5v3h2.5"/>"#;
@@ -53,6 +54,9 @@ pub fn Review(
     lang: Lang,
     title: String,
     npc: String,
+    /// How `npc` looks, and what draws them.
+    look: Look,
+    draw: Drawer,
     /// The master's lesson: the failed ending lists its chapters.
     lesson: RwSignal<Load<Rc<LessonView>>, LocalStorage>,
     mine: Option<Track>,
@@ -68,28 +72,20 @@ pub fn Review(
     let ending = Memo::new(move |_| play.with(|p| p.as_ref().and_then(ChapterPlay::ending)));
 
     let header = {
-        let mut out = String::from(
-            r#"<svg class="lam" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">"#,
-        );
-        out.push_str(LAMBDA_BOOK);
-        out.push_str("</svg><h2 id=\"ide-t\">");
+        let mut out = svg(Icon::Book);
+        out.push_str("<h2 id=\"ide-t\">");
         html::text(
             &mut out,
             &t_args(l, "review-title", &[("master", Arg::Text(&title))]),
         );
         out.push_str("</h2>");
-        html::span(
-            &mut out,
-            "stp",
-            &t_args(l, "master-with", &[("npc", Arg::Text(&npc))]),
-        );
         out.push_str(
-            "<button class=\"btn ghost small\" type=\"button\" data-act=\"close\" aria-label=\"",
+            "<button class=\"ui-btn close\" type=\"button\" data-act=\"close\" aria-label=\"",
         );
         let close = t(l, "dialog-close");
         html::text(&mut out, &close);
         out.push_str("\">");
-        icon(&mut out, CLOSE_ICON);
+        out.push_str(&svg(Icon::Close));
         html::span(&mut out, "lbl", &close);
         out.push_str("</button>");
         out
@@ -97,6 +93,8 @@ pub fn Review(
 
     // The question as the server asked it, or the ending.
     let editor = move || {
+        keep_snippet();
+        question::keep_place();
         if let Some(ended) = ending.get() {
             return lesson.with(|lesson| match lesson {
                 Load::Ready(lesson) => ending_html(l, ended, Some(lesson), mine),
@@ -123,64 +121,35 @@ pub fn Review(
                 );
                 return;
             }
-            judge::quiz_html(&mut out, l, p, None);
+            judge::quiz_html(&mut out, l, p);
         });
         out
     };
 
-    // "Next question" or "Finish review" once the server said right;
-    // locked until then.
+    // "Answer", "Answer again", then "Next question" or "Finish review" once
+    // the server said right.
+    let marked = RwSignal::new(0u32);
+    let quiz_does = question::action_of(play, marked);
+    let answer = move || act(play, send, ChapterPlay::answer_chosen);
     let next_button = move || {
-        let (right, last) = play.with(|p| {
-            p.as_ref()
-                .map_or((false, false), |p| (p.quiz.right(), p.quiz.is_last()))
-        });
+        question::keep_place();
         let mut out = String::new();
-        if right {
-            let key = if last {
-                "review-finish"
-            } else {
-                "quiz-next-question"
-            };
-            action(
-                &mut out,
-                "pbtn go",
-                "next",
-                None,
-                &t(l, key),
-                Some(NEXT_ICON),
-                None,
-            );
-        } else {
-            let hint = t(l, "ide-next-locked");
-            action(
-                &mut out,
-                "pbtn locked",
-                "",
-                Some(LOCK_ICON),
-                &t(l, "ide-next"),
-                None,
-                Some(&hint),
-            );
-        }
+        judge::quiz_button(&mut out, l, quiz_does.get(), "review-finish");
         out
     };
     let footer = move || {
-        let mut out = String::from(
-            "<span class=\"where\"><span class=\"rev\" aria-hidden=\"true\">?</span><span>",
-        );
+        let mut out = String::from("<span class=\"where\">");
+        out.push_str(&svg(Icon::Again));
+        out.push_str("<b>");
         html::text(&mut out, &t(l, "review-kind"));
-        out.push_str("</span></span>");
+        out.push_str("</b></span>");
         out.push_str(&next_button());
         out
     };
 
-    // A tap on an option or on a line of a `bug` question answers it.
+    // A tap on a line of a `bug` question answers it; an option is only
+    // marked (`question::mark`).
     let on_editor = move |ev: web_sys::MouseEvent| {
-        if let Some(option) = clicked(&ev, "[data-opt]", "data-opt").and_then(|o| o.parse().ok()) {
-            act(play, send, move |p| p.answer(Pick::Option(option)));
-            return;
-        }
         if let Some(line) = clicked_n::<u16>(&ev, ".l") {
             let bug = play.with_untracked(|p| {
                 p.as_ref()
@@ -200,7 +169,9 @@ pub fn Review(
             return;
         }
         match clicked(&ev, "[data-act]", "data-act").as_deref() {
+            Some("next" | "again") if question::second_click(&ev) => {}
             Some("close") => on_close.run(()),
+            Some("answer") => answer(),
             Some("next") => act(play, send, ChapterPlay::next_question),
             Some("again") => play.update(|p| {
                 if let Some(p) = p {
@@ -211,15 +182,39 @@ pub fn Review(
         }
     };
     let ended = move || ending.with(Option::is_some);
+    // The master who asks, above the question: not above the ending, nor the
+    // notice of a review without questions.
+    let asking = Memo::new(move |_| {
+        !ended()
+            && play.with(|p| {
+                p.as_ref().is_some_and(|p| {
+                    !p.ending_soon() && p.refusal() != Some(StudyRefusal::AssessmentUnavailable)
+                })
+            })
+    });
+    let quiz_head = move || {
+        asking.get().then(|| {
+            view! { <QuizHead lang=l look=look npc=npc.clone() draw=draw play=play review=true /> }
+        })
+    };
     view! {
         <div class="scrim rv"></div>
-        <div class=move || if ended() { "ide rvw ending" } else { "ide rvw" }
-            role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act>
+        <div class=move || if ended() { "ide ide-les rvw ending" } else { "ide ide-les rvw" }
+            role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
+            on:keydown=move |ev| {
+                if question::quiz_key(&ev) {
+                    answer();
+                }
+            }>
             <div class="ide-h" inner_html=header></div>
             <div class="ide-body">
                 <div class="mid">
                     <div class="edw">
-                        <div class="ed" on:click=on_editor inner_html=editor></div>
+                        <div class=move || if ended() { "ed" } else { "ed quiz" }
+                            on:click=on_editor on:change=move |ev| question::mark(&ev, play, marked)>
+                            {quiz_head}
+                            <div class="ed-in" inner_html=editor></div>
+                        </div>
                     </div>
                 </div>
             </div>

@@ -5,7 +5,59 @@
    phone the explorer, notes and terminal are drawers over the
    editor, opened from a bottom bar. Every rule is under `.ide`, so
    its short class names (the reference's) touch nothing else. ===== */
+
+/* M4.6 Task 13 gave the lesson the new look. Its colours, below, are only
+   names of tokens (styles/tokens.css), so they follow Light and Night; the
+   rules that are the lesson's alone start with `.ide-les`. The screens after
+   them keep the old look until their own tasks, 14 to 18, and lose their
+   line of that list there. */
 .ide {
+  --ide-bg: var(--bg);
+  --ide-bar: var(--bg);
+  --ide-side: var(--bg);
+  --ed-bg: var(--bg-code);
+  --gut: var(--muted);
+  --pxl: var(--edge);
+  --pxd: var(--line);
+  /* The accent as a mark, then as text. */
+  --acc: var(--bar-fill);
+  --acc-t: var(--title);
+  --ink: var(--text);
+  --bold: var(--text);
+  --mono: var(--font-mono);
+  --txt: var(--font-text);
+  --err: var(--danger);
+  /* Code: plain, the highlighted line, then the kinds of
+     src/ui/ide/highlight.rs. */
+  --code: var(--text);
+  --sel: var(--ed-hl);
+  --sel-g: var(--ed-hl);
+  --chip: var(--bg);
+  --k: var(--syn-k);
+  --ty: var(--syn-ty);
+  --s: var(--syn-s);
+  --n: var(--syn-n);
+  --f: var(--syn-f);
+  --an: var(--syn-an);
+  --c: var(--syn-c);
+  --v: var(--syn-v);
+  --log-i: var(--lv-i);
+  --log-w: var(--lv-w);
+  --log-e: var(--lv-e);
+  --log-t: var(--ts);
+  /* A line to pick, then the wrong one and the right one. */
+  --pick: var(--bg-hover);
+  --pick-line: var(--line);
+  --bad: var(--danger-bg);
+  --bad-g: var(--danger-bg);
+  --bad-t: var(--danger);
+  --bad-e: var(--danger-edge);
+  --good: var(--ok-bg);
+  --good-g: var(--ok-bg);
+}
+.ide.ws,
+.ide .qz.end,
+.battle {
   --ide-bg: #1b1724;
   --ide-bar: #241e30;
   --ide-side: #1f1a29;
@@ -14,9 +66,18 @@
   --pxl: #5a5168;
   --pxd: #120f18;
   --acc: #ffd75e;
+  --acc-t: #ffd75e;
   --ink: #f4efe4;
+  --bold: #fff3c4;
   --muted: #cfc8dc;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --txt: system-ui, sans-serif;
+  --ok: #7fe08a;
+  --err: #ff8a7a;
+  --code: #e9e3f2;
+  --sel: rgba(255, 215, 94, 0.1);
+  --sel-g: #2a2420;
+  --chip: #2a2335;
   --k: #ff8f6b;
   --ty: #f2c14a;
   --s: #9ad67a;
@@ -24,7 +85,24 @@
   --f: #8fd0ff;
   --an: #ff8fc0;
   --c: #8b8299;
-  --ok: #7fe08a;
+  --v: #8fd0ff;
+  --log-i: #7fd8c4;
+  --log-w: #ffc25e;
+  --log-e: #ff7a6a;
+  --log-t: #8b8299;
+  --pick: rgba(255, 255, 255, 0.05);
+  --pick-line: #221c2c;
+  --bad: rgba(217, 83, 79, 0.3);
+  --bad-g: #3a2024;
+  --bad-t: #ffb3a8;
+  --bad-e: #ff6a5a;
+  --good: rgba(127, 224, 138, 0.18);
+  --good-g: #1e3324;
+}
+.ide.ws {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.ide {
   position: fixed;
   z-index: 10;
   inset: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
@@ -33,7 +111,7 @@
   flex-direction: column;
   background: var(--ide-bg);
   color: var(--ink);
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.4 var(--txt);
   /* The 2 px pixel border (light from the top left), a dark rim and
      a drop shadow. */
   box-shadow: 0 -2px 0 0 var(--pxl), -2px 0 0 0 var(--pxl), 2px 0 0 0 var(--pxd),
@@ -81,14 +159,14 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font: 800 16px/1.25 system-ui, sans-serif;
+  font: 800 16px/1.25 var(--txt);
   color: #fff3c4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ide-h .stp {
-  font: 700 12px/1 system-ui, sans-serif;
+  font: 700 12px/1 var(--txt);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -115,14 +193,13 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px 20px;
-  background: var(--ide-side);
   border-bottom: 2px solid var(--pxd);
 }
 .ide-sum li {
   position: relative;
   padding-left: 14px;
-  font: 13px/1.4 system-ui, sans-serif;
-  color: #e6e0d4;
+  font: 13px/1.4 var(--txt);
+  color: var(--ink);
 }
 .ide-sum li::before,
 .ide .pn li::before {
@@ -139,13 +216,13 @@
 .ide .pn .mc {
   font: 12px var(--mono);
   color: var(--f);
-  background: #2a2335;
+  background: var(--chip);
   padding: 1px 4px;
 }
 .ide-sum .mb,
 .ide .pn .mb {
   font-weight: 700;
-  color: #fff3c4;
+  color: var(--bold);
 }
 .ide-body {
   flex: 1;
@@ -349,7 +426,7 @@
   align-items: stretch;
   min-height: 22px;
   font: 13.5px/22px var(--mono);
-  color: #e9e3f2;
+  color: var(--code);
 }
 :is(.ide, .battle) .l .g {
   position: relative;
@@ -383,17 +460,17 @@
   word-break: normal;
 }
 :is(.ide, .battle) .l.sel {
-  background: rgba(255, 215, 94, 0.1);
+  background: var(--sel);
 }
 :is(.ide, .battle) .l.sel .g {
-  color: var(--acc);
-  background: #2a2420;
+  color: var(--acc-t);
+  background: var(--sel-g);
 }
 :is(.ide, .battle) .l.noted {
   cursor: pointer;
 }
 .ide .prose .l {
-  font: 15px/26px system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 15px/26px var(--txt);
   min-height: 26px;
 }
 .ide .prose .l .g {
@@ -412,23 +489,10 @@
 }
 .ide .skip {
   position: absolute;
+  top: auto;
   right: 12px;
   bottom: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 14px 0 10px;
-  border: 0;
-  background: rgba(36, 30, 48, 0.95);
-  color: #fff3c4;
-  font: 700 13px/1 system-ui, sans-serif;
-  cursor: pointer;
-}
-.ide .skip svg {
-  width: 18px;
-  height: 18px;
-  color: var(--acc);
+  font-size: 13px;
 }
 /* Syntax colours (the reference's own warm palette) and md lines. */
 :is(.ide, .battle) .k {
@@ -443,9 +507,11 @@
 :is(.ide, .battle) .n {
   color: var(--n);
 }
-:is(.ide, .battle) .f,
-:is(.ide, .battle) .v {
+:is(.ide, .battle) .f {
   color: var(--f);
+}
+:is(.ide, .battle) .v {
+  color: var(--v);
 }
 :is(.ide, .battle) .an {
   color: var(--an);
@@ -455,22 +521,22 @@
   font-style: italic;
 }
 .ide .lv-i {
-  color: #7fd8c4;
+  color: var(--log-i);
   font-weight: 700;
 }
 .ide .lv-w {
-  color: #ffc25e;
+  color: var(--log-w);
   font-weight: 700;
 }
 .ide .lv-e {
-  color: #ff7a6a;
+  color: var(--log-e);
   font-weight: 700;
 }
 .ide .ts {
-  color: #8b8299;
+  color: var(--log-t);
 }
 .ide .cx.mh1 {
-  color: var(--acc);
+  color: var(--acc-t);
   font-weight: 800;
   font-size: 18px;
 }
@@ -487,12 +553,12 @@
 }
 .ide .mb {
   font-weight: 800;
-  color: #fff3c4;
+  color: var(--bold);
 }
 :is(.ide, .battle) .mc {
   font: 13px/1 var(--mono);
   color: var(--f);
-  background: #2a2335;
+  background: var(--chip);
   padding: 2px 5px 3px;
 }
 .ide .mli {
@@ -511,7 +577,7 @@
   padding: 8px 10px;
   background: rgba(127, 200, 255, 0.08);
   border-left: 4px solid #4f6f8f;
-  font: 13px/1.4 system-ui, sans-serif;
+  font: 13px/1.4 var(--txt);
 }
 .ide .vnote svg {
   width: 18px;
@@ -578,7 +644,7 @@
 }
 .ide .term-b .idle {
   color: var(--c);
-  font-family: system-ui, sans-serif;
+  font-family: var(--txt);
 }
 /* Notes and panels. */
 .ide .side {
@@ -597,31 +663,28 @@
   margin-left: auto;
 }
 .ide .nnav span {
-  font: 700 11.5px/1 system-ui, sans-serif;
+  font: 700 11.5px/1 var(--txt);
   color: var(--muted);
   white-space: nowrap;
 }
-.ide .nnav .icon-btn {
+.ide .nnav button {
   width: 40px;
-  height: 40px;
-}
-.ide .nnav .icon-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
+  min-width: 40px;
+  min-height: 40px;
 }
 .ide .note {
   margin: 0 12px 12px;
   padding: 10px 12px;
-  background: #2a2335;
+  background: var(--bg-2);
   box-shadow: inset 4px 0 0 var(--acc);
-  font: 13.5px/1.45 system-ui, sans-serif;
+  font: 13.5px/1.45 var(--txt);
 }
 .ide .note .nl {
   display: inline-block;
   margin-bottom: 4px;
   font: 700 11.5px/1 var(--mono);
-  color: #1d1a24;
-  background: var(--acc);
+  color: var(--on-pri);
+  background: var(--pri);
   padding: 3px 6px;
 }
 .ide .note.empty {
@@ -639,7 +702,7 @@
   align-items: center;
   gap: 8px;
   margin: 0 0 8px;
-  font: 700 13px/1.3 system-ui, sans-serif;
+  font: 700 13px/1.3 var(--txt);
   color: #fff3c4;
 }
 .ide .pn h5 .pk {
@@ -649,12 +712,12 @@
 }
 .ide .pn .cap {
   margin: 8px 0 0;
-  font: 12px/1.4 system-ui, sans-serif;
+  font: 12px/1.4 var(--txt);
   color: var(--muted);
 }
 .ide .pn p {
   margin: 0 0 6px;
-  font: 13px/1.45 system-ui, sans-serif;
+  font: 13px/1.45 var(--txt);
   color: #e6e0d4;
 }
 .ide .pn ul {
@@ -666,7 +729,7 @@
   position: relative;
   padding-left: 14px;
   margin: 0 0 5px;
-  font: 13px/1.4 system-ui, sans-serif;
+  font: 13px/1.4 var(--txt);
   color: #e6e0d4;
 }
 .ide .flow {
@@ -677,10 +740,10 @@
 .ide .fstep {
   padding: 7px 10px;
   margin: 2px;
-  background: #2a2335;
-  font: 600 12.5px/1.3 system-ui, sans-serif;
+  background: var(--bg);
+  font: 600 12.5px/1.3 var(--txt);
   text-align: center;
-  box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2e2838, 0 2px 0 0 #2e2838;
+  box-shadow: 0 0 0 1px var(--edge);
 }
 /* The pixel arrow between two rows of a flow. */
 .ide .farr {
@@ -688,41 +751,38 @@
   width: 10px;
   height: 14px;
   margin: 3px 0;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 7' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h1v4h2v1H4v1H3v1H2V6H1V5H0V4h2z' fill='%23ffd75e'/%3E%3C/svg%3E")
-    center / 10px 14px no-repeat;
+  /* Cut out of a square, so its colour is the theme's: 2 px a pixel. */
+  background: var(--acc);
+  clip-path: path("M4 0h2v8h4v2h-2v2h-2v2h-2v-2h-2v-2h-2v-2h4z");
 }
 /* Steps that run in parallel, side by side between dashed rules. */
 .ide .fpar {
   display: flex;
   gap: 8px;
   padding: 8px 0;
-  border-top: 2px dashed #6e6680;
-  border-bottom: 2px dashed #6e6680;
+  border-top: 2px dashed var(--edge);
+  border-bottom: 2px dashed var(--edge);
 }
 .ide .fpar .fstep {
   flex: 1;
   min-width: 0;
-  background: #2e2640;
 }
 .ide .ptab {
   width: 100%;
   border-collapse: collapse;
-  font: 12.5px/1.35 system-ui, sans-serif;
+  font: 12.5px/1.35 var(--txt);
 }
 .ide .ptab th {
   text-align: left;
   padding: 5px 8px;
-  background: #2a2335;
-  color: #fff3c4;
+  background: var(--bg-hover);
+  color: var(--ink);
   font-weight: 700;
 }
 .ide .ptab td {
   padding: 5px 8px;
-  border-top: 1px solid #3a3346;
-  color: #e6e0d4;
-}
-.ide .ptab tr:nth-child(even) td {
-  background: rgba(255, 255, 255, 0.025);
+  border-top: 1px solid var(--line);
+  color: var(--ink);
 }
 .ide .bars {
   display: flex;
@@ -734,15 +794,15 @@
   grid-template-columns: minmax(0, 88px) 1fr auto;
   align-items: center;
   gap: 8px;
-  font: 12px/1.2 system-ui, sans-serif;
-  color: #e6e0d4;
+  font: 12px/1.2 var(--txt);
+  color: var(--ink);
 }
 .ide .bar .bt {
   position: relative;
   height: 12px;
-  background: #2a2335;
+  background: var(--bg-hover);
 }
-/* A simple bar is one colour, the gold (reference choice 21). */
+/* A simple bar is one colour (reference choice 21). */
 .ide .bar .bt i {
   position: absolute;
   left: 0;
@@ -760,7 +820,7 @@
   background: var(--ok);
 }
 .ide .bc-erro {
-  background: #ff7a6a;
+  background: var(--danger-edge);
 }
 .ide .bc-num {
   background: var(--n);
@@ -772,7 +832,7 @@
   background: var(--f);
 }
 .ide .bc-acento {
-  background: var(--acc);
+  background: var(--teal);
 }
 .ide .stack {
   display: flex;
@@ -782,12 +842,16 @@
   display: block;
   height: 100%;
 }
+/* Two parts of near colours still end where they end. */
+.ide .stack i + i {
+  border-left: 2px solid var(--bg-2);
+}
 .ide .legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
   margin-top: 8px;
-  font: 11.5px/1.2 system-ui, sans-serif;
+  font: 11.5px/1.2 var(--txt);
   color: var(--muted);
 }
 .ide .legend span {
@@ -836,7 +900,7 @@
   padding: 0 16px;
   border: 0;
   border-radius: 0;
-  font: 800 14.5px/1.15 system-ui, sans-serif;
+  font: 800 14.5px/1.15 var(--txt);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -886,7 +950,7 @@
   border: 0;
   background: none;
   color: var(--muted);
-  font: 700 10.5px/1 system-ui, sans-serif;
+  font: 700 10.5px/1 var(--txt);
   cursor: pointer;
 }
 .ide .tg svg {
@@ -905,10 +969,9 @@
 /* ===== M3 Task 17: the judged steps (reference m3-lessons-ide,
    lessons.html: trap, incident and quiz.sh). The strip that says
    what to find, lines to pick (red when wrong, green when right),
-   the question cards with their options, and the results. ===== */
-.ide {
-  --err: #ff8a7a;
-}
+   the question cards with their options, and the results. The rules for
+   `.qz.end` and `.battle` are the old look, which the ending of a review and
+   the battle still have; the lesson's own are in the M4.6 part below. ===== */
 .ide .ask {
   position: sticky;
   top: -8px;
@@ -918,34 +981,18 @@
   gap: 10px;
   margin: -8px 0 6px;
   padding: 10px 14px;
-  background: #2a2318;
-  border-bottom: 2px solid #b8962e;
-  color: #ffe7a3;
-  font: 700 14px/1.3 system-ui, sans-serif;
-}
-.ide .ask svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: var(--acc);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink);
+  font: 400 var(--fs-body) / 1.35 var(--txt);
 }
 .ide .ask.err {
-  background: #3a2420;
-  border-bottom-color: #c8683f;
-  color: #ffe2d2;
-  font-weight: 600;
-}
-.ide .ask.err svg {
-  color: #ff9a62;
+  border-bottom-color: var(--danger-edge);
+  background: var(--danger-bg);
 }
 .ide .ask.ok {
-  background: #1e3324;
-  border-bottom-color: #4f8f5a;
-  color: #e2f7e2;
-  font-weight: 600;
-}
-.ide .ask.ok svg {
-  color: var(--ok);
+  border-bottom-color: var(--ok);
+  background: var(--ok-bg);
 }
 .ide .ask .tx {
   flex: 1;
@@ -961,23 +1008,23 @@
   cursor: pointer;
 }
 :is(.ide, .battle) .pick .l:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--pick);
 }
 :is(.ide, .battle) .l.bad {
-  background: rgba(217, 83, 79, 0.3);
+  background: var(--bad);
   animation: ide-flash 0.65s steps(2, end) 3;
 }
 :is(.ide, .battle) .l.bad .g {
-  color: #ffb3a8;
-  background: #3a2024;
-  box-shadow: inset 4px 0 0 #ff6a5a;
+  color: var(--bad-t);
+  background: var(--bad-g);
+  box-shadow: inset 4px 0 0 var(--bad-e);
 }
 :is(.ide, .battle) .l.good {
-  background: rgba(127, 224, 138, 0.18);
+  background: var(--good);
 }
 :is(.ide, .battle) .l.good .g {
   color: var(--ok);
-  background: #1e3324;
+  background: var(--good-g);
   box-shadow: inset 4px 0 0 var(--ok);
 }
 @keyframes ide-flash {
@@ -990,7 +1037,8 @@
     animation: none;
   }
 }
-:is(.ide, .battle) .qz {
+.ide .qz.end,
+.battle .qz {
   margin: 12px 16px 8px;
   padding: 14px 14px 16px;
   background: #211b2b;
@@ -999,56 +1047,40 @@
   font-family: system-ui, sans-serif;
   white-space: normal;
 }
-:is(.ide, .battle) .qz .ey {
+.battle .qz .ey {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 10px;
   margin: 0 0 8px;
 }
-:is(.ide, .battle) .qz .ey .cmd {
-  font: 12.5px/1 var(--mono);
-  color: var(--c);
-}
-:is(.ide, .battle) .qz .ey b {
+.battle .qz .ey b {
   font: 800 12px/1 system-ui, sans-serif;
   color: var(--acc);
   letter-spacing: 0.2px;
 }
-:is(.ide, .battle) .pips {
+.battle .pips {
   display: flex;
   gap: 4px;
 }
-:is(.ide, .battle) .pips i {
+.battle .pips i {
   width: 10px;
   height: 10px;
   background: #4a4258;
 }
-:is(.ide, .battle) .pips i.d {
+.battle .pips i.d {
   background: var(--ok);
 }
-:is(.ide, .battle) .pips i.c {
+.battle .pips i.c {
   background: var(--acc);
 }
-.ide .again {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font: 700 12px/1 system-ui, sans-serif;
-  color: #ffcf8a;
-  background: rgba(255, 154, 98, 0.12);
-  padding: 4px 7px;
-}
-.ide .again svg {
-  width: 14px;
-  height: 14px;
-}
-:is(.ide, .battle) .qz h4 {
+.ide .qz.end h4,
+.battle .qz h4 {
   margin: 0 0 12px;
   font: 700 16px/1.45 system-ui, sans-serif;
   color: #fff3c4;
 }
-:is(.ide, .battle) .qz .sub {
+.battle .qz .sub {
   margin: -6px 0 10px;
   font: 13px/1.4 system-ui, sans-serif;
   color: var(--muted);
@@ -1060,6 +1092,16 @@
   box-shadow: 0 -2px 0 0 var(--pxd), -2px 0 0 0 var(--pxd), 2px 0 0 0 #2e2838,
     0 2px 0 0 #2e2838;
   overflow: hidden;
+}
+/* The code a choice is about: a long one scrolls here, above its options. */
+:is(.ide, .battle) .qcode.snip {
+  max-height: min(40vh, 264px);
+  margin-bottom: 12px;
+  overflow-y: auto;
+}
+:is(.ide, .battle) .qcode.snip:focus-visible {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
 }
 :is(.ide, .battle) .qblank {
   display: inline-block;
@@ -1076,12 +1118,12 @@
   box-shadow: none;
   font-weight: 700;
 }
-:is(.ide, .battle) .opts {
+.battle .opts {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-:is(.ide, .battle) .opt {
+.battle .opt {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1097,11 +1139,11 @@
   cursor: pointer;
   box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #4a4258, 0 2px 0 0 #4a4258;
 }
-:is(.ide, .battle) .opt:hover:not(:disabled) {
+.battle .opt:hover:not(:disabled) {
   box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc),
     0 2px 0 0 var(--acc);
 }
-:is(.ide, .battle) .opt .lt {
+.battle .opt .lt {
   flex: none;
   width: 28px;
   height: 28px;
@@ -1112,79 +1154,60 @@
   color: #fff3c4;
   font: 800 13px/1 system-ui, sans-serif;
 }
-:is(.ide, .battle) .opt .ot {
+.battle .opt .ot {
   flex: 1;
   min-width: 0;
 }
-:is(.ide, .battle) .opt.code .ot {
+.battle .opt.code .ot {
   font: 700 16px/1.2 var(--mono);
 }
-:is(.ide, .battle) .opt .om {
+.battle .opt .om {
   flex: none;
   width: 20px;
   height: 20px;
 }
-:is(.ide, .battle) .opt.wrong {
+.battle .opt.wrong {
   background: rgba(217, 83, 79, 0.18);
   box-shadow: 0 -2px 0 0 #d9534f, -2px 0 0 0 #d9534f, 2px 0 0 0 #d9534f, 0 2px 0 0 #d9534f;
 }
-:is(.ide, .battle) .opt.wrong .lt {
+.battle .opt.wrong .lt {
   background: #d9534f;
   color: #fff;
 }
-:is(.ide, .battle) .opt.wrong .om {
+.battle .opt.wrong .om {
   color: var(--err);
 }
-:is(.ide, .battle) .opt.right {
+.battle .opt.right {
   background: rgba(127, 224, 138, 0.16);
   box-shadow: 0 -2px 0 0 #4fae5a, -2px 0 0 0 #4fae5a, 2px 0 0 0 #4fae5a, 0 2px 0 0 #4fae5a;
 }
-:is(.ide, .battle) .opt.right .lt {
+.battle .opt.right .lt {
   background: var(--ok);
   color: #173a1c;
 }
-:is(.ide, .battle) .opt.right .om {
+.battle .opt.right .om {
   color: var(--ok);
 }
-:is(.ide, .battle) .opt:disabled {
+.battle .opt:disabled {
   cursor: not-allowed;
 }
-:is(.ide, .battle) .opts.off .opt {
+.battle .opts.off .opt {
   opacity: 0.42;
 }
-:is(.ide, .battle) .banner.ok {
+.battle .banner.ok {
   background: rgba(127, 224, 138, 0.1);
   border-color: #4f8f5a;
   color: #e2f7e2;
 }
-:is(.ide, .battle) .banner.ok svg {
+.battle .banner.ok svg {
   color: var(--ok);
-}
-:is(.ide, .battle) .qz .banner {
-  margin-top: 12px;
 }
 .ide .banner.lost {
   align-items: center;
-  margin: 0 0 12px;
 }
 /* The notices on top of the editor: a refusal, the connection. */
-.ide .ed > .banner {
+.ide :is(.ed, .ed-in) > .banner {
   margin: 0 12px 8px;
-}
-.ide .qacts {
-  display: flex;
-  margin-top: 10px;
-}
-.ide .qacts .btn {
-  width: auto;
-  min-height: 44px;
-  gap: 8px;
-  padding: 0 14px 0 10px;
-  font-size: 13.5px;
-}
-.ide .qacts .btn svg {
-  width: 18px;
-  height: 18px;
 }
 .ide .wait {
   color: var(--muted);
@@ -1249,23 +1272,14 @@
   }
   .ide .sumbtn {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 44px;
-    padding: 0 8px;
-    border: 0;
-    background: rgba(255, 255, 255, 0.06);
-    font: 700 12.5px/1 system-ui, sans-serif;
-    cursor: pointer;
     flex: none;
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 12.5px;
   }
   .ide .sumbtn svg {
     width: 16px;
     height: 16px;
-  }
-  .ide .sumbtn[aria-expanded="true"] {
-    background: rgba(255, 215, 94, 0.16);
-    color: #fff3c4;
   }
   .ide-sum {
     display: none;
@@ -1328,7 +1342,7 @@
   .ide .drw-h h3 {
     flex: 1;
     margin: 0;
-    font: 800 14px/1 system-ui, sans-serif;
+    font: 800 14px/1 var(--txt);
     color: #fff3c4;
   }
   .ide .drw-h .pbtn {
@@ -1336,9 +1350,9 @@
     padding: 0 12px;
     font-size: 13.5px;
   }
-  .ide .nnav .icon-btn {
+  .ide .nnav button {
     width: 44px;
-    height: 44px;
+    min-height: 44px;
   }
   .ide .dim {
     position: absolute;
@@ -1389,7 +1403,7 @@
      choice 12); the trap's result replaces its prompt. */
   :is(.ide, .battle) .pick .l {
     min-height: 44px;
-    border-bottom: 1px solid #221c2c;
+    border-bottom: 1px solid var(--pick-line);
   }
   :is(.ide, .battle) .pick .l .g,
   :is(.ide, .battle) .pick .l .cx {
@@ -1405,11 +1419,525 @@
   .ide .ask {
     padding: 10px 12px;
   }
-  :is(.ide, .battle) .qz {
+  .ide .qz.end,
+  .battle .qz {
     margin: 10px 10px 8px;
     padding: 12px 12px 14px;
   }
-  .ide .ed > .banner {
+  .ide :is(.ed, .ed-in) > .banner {
     margin: 0 10px 8px;
+  }
+}
+
+/* ===== M4.6 Task 13: the lesson in the new look. The older screens share
+   the rules above, so what only the lesson changes is here, after them.
+   Sizes and places stay those above: only the drawing changes. ===== */
+.ide-les {
+  isolation: isolate;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  filter: var(--shadow);
+  font-variant-ligatures: none;
+  color-scheme: var(--scheme);
+}
+/* The outline and the surface, as a `Panel` has them (styles/parts.css), but the
+   outline stands outside: the box keeps its size. */
+.ide-les::before,
+.ide-les::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: var(--step-panel);
+}
+.ide-les::before {
+  inset: calc(-1 * var(--bw));
+  background: var(--edge);
+}
+.ide-les::after {
+  inset: 0;
+  background: var(--bg);
+}
+/* The ending of a review keeps the old look (Task 15). */
+.ide-les .qz.end {
+  color: var(--ink);
+  color-scheme: normal;
+  font-variant-ligatures: normal;
+}
+.ide-les ::selection {
+  background: var(--pri);
+  color: var(--on-pri);
+}
+.ide-les :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ide-les button:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.ide-les .qz.end button:focus-visible {
+  outline: 3px solid var(--acc);
+}
+/* Code and output: a box with a field's edge. The ring goes inside, as the
+   boxes around these cut what leaves them. The code's is drawn over it by
+   `.edw`: the line numbers are a layer of their own and would hide it. */
+.ide-les .term-b {
+  outline: 1px solid var(--field-edge);
+  outline-offset: -1px;
+}
+.ide-les .edw::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 1px solid var(--field-edge);
+  pointer-events: none;
+}
+.ide-les .ed:focus-visible {
+  outline: none;
+}
+.ide-les .edw:has(> .ed:focus-visible)::after {
+  border: 2px solid var(--focus);
+}
+.ide-les .term-b:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.ide-les .fr:focus-visible,
+.ide-les .ft:focus-visible,
+.ide-les .tg:focus-visible {
+  outline-offset: -2px;
+}
+/* On a window too short for the terminal, what leaves the middle stops at the
+   footer, which has no background of its own to cover it. */
+.ide-les .ide-body {
+  overflow: clip;
+}
+/* Titles. */
+.ide-les .ide-h,
+.ide-les .ide-f {
+  background: none;
+}
+.ide-les .ide-h h2 {
+  font: 600 var(--fs-h3) / 1.25 var(--font-title);
+  color: var(--title);
+}
+.ide-les .close {
+  padding: 0 12px 0 8px;
+  font-size: 13px;
+}
+.ide-les .ide-h > svg,
+.ide-les .sec-h svg {
+  width: var(--icon-title);
+  height: var(--icon-title);
+}
+.ide-les .sec-h {
+  font: 600 var(--fs-h3) / 16px var(--font-title);
+  color: var(--title);
+  letter-spacing: 0;
+}
+/* Taller than its line: the row keeps the height it had. */
+.ide-les .sec-h svg {
+  margin: -4px 0;
+}
+.ide-les .side-h .nnav span {
+  margin: 0 4px;
+}
+/* Files and tabs. */
+.ide-les .exp,
+.ide-les .side {
+  background: var(--bg);
+}
+.ide-les .fr {
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.ide-les .fr.cur {
+  background: var(--bg-2);
+  border-left-color: var(--edge);
+  color: var(--title);
+}
+.ide-les .fr.view {
+  background: var(--bg-hover);
+}
+.ide-les .fr.locked,
+.ide-les .fr.locked .fs {
+  color: var(--muted);
+  --ico-line: var(--muted);
+}
+.ide-les .fr.done .fs {
+  --ico-line: var(--ok);
+}
+.ide-les .fr.cur .fs {
+  --ico-line: var(--title);
+  --ico-fill: var(--title);
+}
+@media (hover: hover) {
+  .ide-les .fr:not(.locked):hover,
+  .ide-les .ft:not([aria-selected="true"]):hover {
+    background: var(--bg-hover);
+  }
+}
+.ide-les .ftabs {
+  background: var(--bg);
+}
+.ide-les .ftw::before {
+  background: linear-gradient(90deg, var(--bg) 20%, transparent);
+}
+.ide-les .ftw::after {
+  background: linear-gradient(270deg, var(--bg) 20%, transparent);
+}
+.ide-les .ft {
+  background: var(--bg-2);
+}
+.ide-les .ft[aria-selected="true"] {
+  background: var(--ed-bg);
+  color: var(--title);
+}
+.ide-les .cx.mh2 {
+  color: var(--title);
+}
+.ide-les .mhm {
+  color: var(--muted);
+}
+/* Terminal. */
+.ide-les .term {
+  background: var(--ed-bg);
+}
+.ide-les .term-h {
+  background: var(--bg);
+  border-bottom-color: var(--line);
+}
+.ide-les .term-b,
+.ide-les .term-b .why {
+  color: var(--ink);
+}
+.ide-les .term-b .pr {
+  color: var(--acc-t);
+}
+.ide-les .term-b .hint {
+  color: var(--warn);
+}
+/* Panels and notices. */
+.ide-les .pn {
+  background: var(--bg-2);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.ide-les .pn h5 {
+  color: var(--title);
+}
+.ide-les .pn h5 .pk {
+  color: var(--muted);
+}
+.ide-les .pn p,
+.ide-les .pn li {
+  color: var(--ink);
+}
+.ide-les .pn .cap {
+  color: var(--muted);
+}
+.ide-les .pn .mc {
+  background: var(--ed-bg);
+}
+.ide-les .vnote {
+  background: var(--teal-bg);
+  border-left-color: var(--teal);
+  color: var(--ink);
+}
+.ide-les .vnote svg {
+  color: var(--teal);
+}
+.ide-les :is(.ed-in > .banner, .unav) {
+  border-color: var(--teal);
+  border-radius: 0;
+  background: var(--teal-bg);
+  color: var(--ink);
+}
+.ide-les .unav svg {
+  color: var(--teal);
+}
+.ide-les .ed-in > .banner.err {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+}
+.ide-les .ed-in > .banner.err svg {
+  color: var(--danger);
+}
+/* The shared buttons, with the space these had around them. */
+.ide-les :is(.ide-f, .ide-bar, .drw-h) button:not(.tg) {
+  margin: 2px;
+}
+/* Run again: still a button, no longer the next thing to do. */
+.ide-les .ran {
+  --ui-face: var(--bg);
+  --ico-line: var(--muted);
+  --ico-fill: var(--muted);
+  color: var(--muted);
+}
+.ide-les .tg svg {
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+}
+.ide-les .tg[aria-pressed="true"] {
+  background: var(--bg-hover);
+  color: var(--title);
+}
+.ide-les .tg[aria-disabled="true"] {
+  --ico-line: var(--off-text);
+  --ico-fill: transparent;
+  color: var(--off-text);
+  opacity: 1;
+}
+.ide-les .tg .dot {
+  background: var(--danger-edge);
+}
+/* ===== M4.6 Task 14: the questions of a chapter and of a review, and an
+   incident's. The box that scrolls is `.ed`: the master who asks and the
+   card go up together, and "Answer" stays in the bar below. ===== */
+/* The part of the editor that is written again; the box is `.ed`. */
+.ide .ed-in {
+  display: contents;
+}
+.ide-les .ed.quiz {
+  padding: var(--s4) var(--s4) var(--s5);
+  background: var(--bg);
+}
+/* No code here, so no field's edge around it. */
+.ide-les .edw:has(> .quiz)::after {
+  border-color: transparent;
+}
+.ide-les .quiz :is(.qz-by, .qz, .banner) {
+  max-width: 828px;
+  margin: 0 auto;
+}
+.ide-les .quiz .banner {
+  margin-bottom: var(--s3);
+}
+.ide-les .qz-by {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+.ide-les .qz-pic {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  width: 64px;
+  height: 100px;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  background: var(--bg-2);
+}
+.ide-les .qz-by h3 {
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-h2) / 1.25 var(--font-title);
+  overflow-wrap: anywhere;
+}
+.ide-les .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+.ide-les .qz {
+  color: var(--ink);
+  font: 400 var(--fs-body) / var(--lh) var(--txt);
+  white-space: normal;
+}
+/* It takes the focus only for a screen reader to start there. */
+.ide-les #quiz-card:focus {
+  outline: none;
+}
+.ide-les .qz.boxed {
+  max-width: 828px;
+  margin: var(--s3) var(--s4) var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.ide-les .qz .chips {
+  margin: 0;
+}
+.ide-les .qz:not(.end) h4 {
+  margin: var(--s3) 0;
+  color: var(--ink);
+  font: 400 16px / 1.45 var(--txt);
+  overflow-wrap: anywhere;
+}
+.ide-les .qz .sub,
+.ide-les .foot {
+  margin: 0 0 var(--s2);
+  color: var(--muted);
+  font: 400 var(--fs-small) / var(--lh) var(--txt);
+}
+.ide-les .foot {
+  margin: 14px 0 0;
+}
+.ide-les .qcode {
+  margin: var(--s3) 0 14px;
+  border: 1px solid var(--field-edge);
+  box-shadow: none;
+}
+.ide-les .qcode.snip:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.ide-les .qblank {
+  background: var(--bg-hover);
+}
+.ide-les .qblank.fill {
+  background: var(--ok);
+  color: var(--bg);
+}
+.ide-les .opts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+/* An answer that is code keeps its spaces, and still breaks. */
+.ide-les .ui-answer.code {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+}
+.ide-les .ui-face > .ui-glyph > .ui-ico {
+  margin-left: auto;
+}
+.ide-les .ui-right-answer .ui-glyph,
+.ide-les .opt.right .ui-glyph,
+.ide-les .res.ok {
+  --ico-line: var(--ok);
+}
+.ide-les .ui-wrong-answer .ui-glyph,
+.ide-les .opt.wrong .ui-glyph,
+.ide-les .res.err {
+  --ico-line: var(--danger);
+}
+/* An incident's options: buttons, as a tap on one is the answer. */
+.ide-les .opt {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  color: var(--ink);
+  font: 400 var(--fs-body) / var(--lh) var(--txt);
+  text-align: left;
+  cursor: pointer;
+}
+.ide-les .opt[aria-disabled="true"]:not(.right, .wrong) {
+  border-color: var(--off-edge);
+  background: var(--off-bg);
+  color: var(--off-text);
+}
+.ide-les .opt[aria-disabled="true"] {
+  cursor: default;
+}
+.ide-les .opt[aria-disabled="true"]:not(.right, .wrong) .ui-key {
+  border-color: var(--off-edge);
+  color: var(--off-text);
+}
+.ide-les .opt.right {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+.ide-les .opt.wrong {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px var(--danger-edge);
+}
+@media (hover: hover) {
+  .ide-les .opt:not([aria-disabled="true"], .right, .wrong):hover {
+    border-color: var(--edge);
+    background: var(--bg-hover);
+  }
+}
+/* The result: the mark, the word and why. */
+.ide-les .res {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.ide-les .res > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ide-les .res b {
+  color: var(--title);
+  font: 600 var(--fs-h3) / 20px var(--font-title);
+}
+.ide-les .res .mb {
+  font: inherit;
+  font-weight: 700;
+}
+.ide-les .res p {
+  margin: var(--s1) 0 0;
+}
+@media (max-width: 699px) {
+  .ide-les .ed.quiz {
+    padding: var(--s3) var(--s3) var(--s4);
+  }
+  .ide-les .qz.boxed {
+    margin: 10px 10px var(--s2);
+  }
+}
+/* A phone on its side: the question first. */
+@media (max-height: 479px) {
+  .ide-les .qz-pic {
+    display: none;
+  }
+}
+@media (max-width: 699px) {
+  /* The whole screen: no outline, no corners. */
+  .ide-les {
+    background: var(--bg);
+    overflow: hidden;
+    filter: none;
+  }
+  .ide-les::before,
+  .ide-les::after {
+    display: none;
+  }
+  /* No room for the book beside the title. */
+  .ide-les .ide-h > svg {
+    display: none;
+  }
+  .ide-les .ide-h h2 {
+    font-size: var(--fs-body);
+    line-height: 1.2;
+  }
+  .ide-les .close {
+    width: 44px;
+    padding: 0;
+  }
+  .ide-les .close .lbl {
+    display: none;
+  }
+  .ide-les .exp,
+  .ide-les .side,
+  .ide-les .term {
+    box-shadow: none;
+  }
+  .ide-les .drw-h {
+    border-bottom-color: var(--line);
+  }
+  /* 44 px and its space in a row of 48 that has a line under it. */
+  .ide-les .drw-h button:not(.tg) {
+    margin: 1px 2px 2px;
+  }
+  .ide-les .drw-h h3 {
+    font: 600 var(--fs-h3) / 1 var(--font-title);
+    color: var(--title);
+  }
+  .ide-les .dim {
+    background: var(--scrim);
+  }
+  .ide-les .ide-bar button:not(.tg) {
+    flex: 1;
+    min-width: 0;
+    margin-left: 6px;
+    padding: 0 10px;
+    white-space: normal;
   }
 }

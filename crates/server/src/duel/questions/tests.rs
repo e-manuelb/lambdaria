@@ -398,6 +398,78 @@ fn both_get_the_same_question_in_their_language_and_own_order() {
     assert!(differ, "the two orders never differed");
 }
 
+/// The code of question `id` in `lang`: not the same text in the two, and
+/// with an indent and a last line break that must arrive too.
+fn code_of(id: &str, lang: Lang) -> String {
+    let said = match lang {
+        Lang::Pt => "patas",
+        Lang::En => "legs",
+    };
+    format!("    int {said} = 4; // {id}\n    print({said});\n")
+}
+
+#[test]
+fn a_choice_brings_its_code_to_both_sides_and_a_plain_one_has_none() {
+    // The third question of each master names a language but has no code.
+    let plain = |id: &str| id.ends_with("-q3");
+    let masters = ["c1", "c2", "c3"];
+    let assessments = masters
+        .iter()
+        .map(|id| {
+            let mut master = three(id);
+            for question in &mut master.questions {
+                question.lang = Some("java".to_string());
+                if plain(question.id.as_str()) {
+                    continue;
+                }
+                // Book ch. 8 (maps): `iter_mut` lends each value to be
+                // changed in place; the keys stay as they are.
+                for (lang, text) in question.texts.iter_mut() {
+                    text.code = Some(code_of(question.id.as_str(), *lang));
+                }
+            }
+            master
+        })
+        .collect();
+    let topics = both(&bank(assessments), &masters);
+
+    // Each side reads each language once.
+    for langs in [[Lang::Pt, Lang::En], [Lang::En, Lang::Pt]] {
+        let rounds = draw(&topics, langs, &mut Rng::new(3)).unwrap();
+        // Seven of the nine questions: some of the six with code and some
+        // of the three without are always among them.
+        let (mut with_code, mut without) = (0, 0);
+        for round in &rounds {
+            for (side, lang) in [(Side::A, langs[0]), (Side::B, langs[1])] {
+                let view = round.view(side);
+                let json = serde_json::to_string(&view).unwrap();
+                let QuestionView::Choice {
+                    q: Some(q),
+                    snippet,
+                    lang: code_lang,
+                    ..
+                } = view
+                else {
+                    panic!("expected a choice, got {json}");
+                };
+                let id = q.rsplit(' ').next().unwrap();
+                if plain(id) {
+                    assert_eq!((snippet, code_lang), (None, None), "{json}");
+                    for key in ["\"snippet\"", "\"lang\""] {
+                        assert!(!json.contains(key), "{key} in {json}");
+                    }
+                    without += 1;
+                } else {
+                    assert_eq!(snippet, Some(code_of(id, lang)), "{json}");
+                    assert_eq!(code_lang.as_deref(), Some("java"), "{json}");
+                    with_code += 1;
+                }
+            }
+        }
+        assert!(with_code > 0 && without > 0, "{with_code} {without}");
+    }
+}
+
 #[test]
 fn debug_texts_hold_no_question_answer_or_option() {
     let bank = bank(vec![three("c1"), three("c2"), three("c3")]);

@@ -427,6 +427,13 @@ quiz-next-question = Next question
 quiz-finish = Finish chapter
 # The blank (____) of a "complete" question, read aloud.
 quiz-blank = blank
+# The block with the code a question is about, read aloud.
+quiz-snippet = Code
+# The question's main button, and the line under a question of a lesson or a
+# review. The boss's questions cost health, so they never show it.
+quiz-answer = Answer
+quiz-confirm = Pick one and confirm.
+quiz-no-health = A miss costs no health: the master explains why.
 connection-lost = Connection lost. Reconnecting…
 connection-restart = Reconnected. The chapter starts over, since nothing is saved until it is done.
 # Why the server refused a study message; nothing changed.

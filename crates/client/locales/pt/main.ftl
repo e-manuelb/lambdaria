@@ -431,6 +431,13 @@ quiz-next-question = Próxima pergunta
 quiz-finish = Concluir capítulo
 # The blank (____) of a "complete" question, read aloud.
 quiz-blank = lacuna
+# The block with the code a question is about, read aloud.
+quiz-snippet = Código
+# The question's main button, and the line under a question of a lesson or a
+# review. The boss's questions cost health, so they never show it.
+quiz-answer = Responder
+quiz-confirm = Escolha uma e confirme.
+quiz-no-health = Errar não tira vida: o mestre explica o porquê.
 connection-lost = Conexão perdida. Reconectando…
 connection-restart = Reconectado. O capítulo recomeça do início, porque nada é salvo antes de concluí-lo.
 # Why the server refused a study message; nothing changed.

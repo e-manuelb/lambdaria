@@ -73,6 +73,10 @@ pub struct Asked {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QuizPlay {
     pub asked: Option<Asked>,
+    /// The option marked and not sent yet: only "Answer" sends it.
+    // Book ch. 6 (`Option`): `None` is "nothing chosen", which no option
+    // number could say.
+    chosen: Option<u8>,
     /// `NextQuestion` is wanted (sent, or to send once started).
     wanted: bool,
     sent: Option<Pick>,
@@ -98,6 +102,16 @@ impl QuizPlay {
     /// The player may pick now: asked, not answered yet, nothing on its way.
     pub fn can_pick(&self) -> bool {
         self.asked.is_some() && self.verdict.is_none() && self.sent.is_none()
+    }
+
+    /// The option the player marked, by its place on the screen.
+    pub fn chosen(&self) -> Option<u8> {
+        self.chosen
+    }
+
+    /// The answer is on its way to the server.
+    pub fn waiting(&self) -> bool {
+        self.sent.is_some()
     }
 }
 
@@ -327,6 +341,35 @@ impl ChapterPlay {
         (self.started && !self.lost).then_some(ClientMsg::NextQuestion)
     }
 
+    /// Marks option `option` (as shown) of the question. Nothing goes to
+    /// the server, so the player may still change it. Returns whether it
+    /// changed anything.
+    pub fn choose(&mut self, option: u8) -> bool {
+        if self.blocked() || !self.quiz.can_pick() || self.quiz.chosen == Some(option) {
+            return false;
+        }
+        // Book ch. 6 (`match`): a `bug` question has lines and no options.
+        let count = match self.quiz.asked.as_ref().map(|asked| &asked.view) {
+            Some(QuestionView::Choice { options, .. } | QuestionView::Complete { options, .. }) => {
+                options.len()
+            }
+            Some(QuestionView::Bug { .. }) | None => 0,
+        };
+        if usize::from(option) >= count {
+            return false;
+        }
+        self.quiz.chosen = Some(option);
+        true
+    }
+
+    /// "Answer": sends the marked option, once. A refusal keeps the mark, so
+    /// the player can send it again.
+    pub fn answer_chosen(&mut self) -> Option<ClientMsg> {
+        // Book ch. 6 (`Option` and `?`): with nothing marked it ends here.
+        let option = self.quiz.chosen?;
+        self.answer(Pick::Option(option))
+    }
+
     /// An answer to the question shown: a line or an option as shown.
     pub fn answer(&mut self, pick: Pick) -> Option<ClientMsg> {
         if self.blocked() || !self.quiz.can_pick() {
@@ -349,6 +392,7 @@ impl ChapterPlay {
         match self.quiz.again.take() {
             Some(again) => {
                 self.quiz.asked = Some(again);
+                self.quiz.chosen = None;
                 self.quiz.verdict = None;
                 self.quiz.retry = true;
                 true
@@ -394,6 +438,9 @@ impl ChapterPlay {
             slot.sent = None;
         }
         self.quiz.sent = None;
+        // The server asks again from the start, perhaps in another order: a
+        // mark kept here could land on another answer.
+        self.quiz.chosen = None;
         self.finishing = false;
     }
 
@@ -649,7 +696,7 @@ mod tests {
             view: QuestionView::Choice {
                 q: Some("q".to_string()),
                 options: options.iter().map(|o| o.to_string()).collect(),
-                code: false,
+                snippet: None,
                 lang: None,
             },
         }
@@ -782,7 +829,7 @@ mod tests {
             QuestionView::Choice {
                 q: Some("q".to_string()),
                 options: vec!["c".to_string(), "a".to_string(), "b".to_string()],
-                code: false,
+                snippet: None,
                 lang: None,
             },
             "the server's new order"
@@ -797,6 +844,112 @@ mod tests {
                 pick: Pick::Option(1)
             })
         );
+    }
+
+    /// The first question, asked and not answered.
+    fn asked_first() -> ChapterPlay {
+        let mut play = started();
+        play.enter_quiz();
+        play.on_server(&choice("c1-q1", 1, &["a", "b", "c"]));
+        play
+    }
+
+    fn sends(option: u8) -> Option<ClientMsg> {
+        Some(ClientMsg::AnswerQuestion {
+            question: qid("c1-q1"),
+            pick: Pick::Option(option),
+        })
+    }
+
+    #[test]
+    fn choosing_sends_nothing() {
+        let mut play = asked_first();
+        assert_eq!(play.quiz.chosen(), None);
+        assert_eq!(play.answer_chosen(), None, "nothing marked");
+        // `choose` has no message to return; the machine is not waiting for
+        // a result either.
+        assert!(play.choose(1));
+        assert_eq!(play.quiz.chosen(), Some(1));
+        assert!(!play.quiz.waiting() && play.quiz.can_pick());
+        // An option that is not there marks nothing.
+        assert!(!play.choose(3));
+        assert_eq!(play.quiz.chosen(), Some(1));
+    }
+
+    #[test]
+    fn answer_sends_once() {
+        let mut play = asked_first();
+        play.choose(1);
+        assert_eq!(play.answer_chosen(), sends(1));
+        // A double click, or Enter and then a click.
+        assert_eq!(play.answer_chosen(), None);
+        assert!(!play.choose(2), "no change while it is on its way");
+        assert_eq!(play.quiz.chosen(), Some(1));
+        // The server judges what was sent.
+        play.on_server(&result("c1-q1", false, None));
+        assert_eq!(play.quiz.verdict.as_ref().unwrap().pick, Pick::Option(1));
+        assert_eq!(play.answer_chosen(), None, "judged already");
+        // Asked again: the old mark is gone.
+        play.on_server(&choice("c1-q1", 1, &["c", "a", "b"]));
+        assert!(play.answer_again());
+        assert_eq!(play.quiz.chosen(), None);
+        // The next question starts with no mark too.
+        play.choose(0);
+        assert_eq!(play.answer_chosen(), sends(0));
+        play.on_server(&result("c1-q1", true, None));
+        assert_eq!(play.next_question(), Some(ClientMsg::NextQuestion));
+        play.on_server(&choice("c1-q2", 2, &["a", "b"]));
+        assert_eq!(play.quiz.chosen(), None);
+    }
+
+    #[test]
+    fn choice_can_change_before_answering() {
+        let mut play = asked_first();
+        assert!(play.choose(0));
+        assert!(play.choose(2));
+        assert!(!play.choose(2), "marked already");
+        assert_eq!(play.answer_chosen(), sends(2), "the last one marked");
+    }
+
+    #[test]
+    fn lost_connection_clears_the_choice() {
+        let mut play = asked_first();
+        play.choose(1);
+        play.on_disconnect();
+        assert_eq!(play.quiz.chosen(), None);
+        assert!(!play.choose(0), "nothing to mark while it is down");
+        assert_eq!(play.answer_chosen(), None);
+    }
+
+    #[test]
+    fn refused_answer_keeps_the_choice() {
+        let mut play = asked_first();
+        play.choose(1);
+        play.answer_chosen();
+        play.on_server(&ServerMsg::StudyRefused {
+            reason: StudyRefusal::SlowDown,
+        });
+        assert_eq!(play.quiz.chosen(), Some(1));
+        assert_eq!(play.answer_chosen(), sends(1), "sent again");
+    }
+
+    #[test]
+    fn question_about_a_line_has_no_option_to_mark() {
+        let mut play = started();
+        play.enter_quiz();
+        play.on_server(&ServerMsg::QuestionAsked {
+            id: qid("c1-q1"),
+            n: 1,
+            of: 2,
+            view: QuestionView::Bug {
+                q: None,
+                code: "a\nb".to_string(),
+                lang: None,
+                nature: None,
+            },
+        });
+        assert!(!play.choose(0));
+        assert!(play.answer(Pick::Line(1)).is_some(), "a tap answers");
     }
 
     #[test]

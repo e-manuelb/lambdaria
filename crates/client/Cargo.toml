@@ -80,6 +80,9 @@ web-sys = { version = "0.3", features = [
   "Storage",
   "SubmitEvent",
   "TextMetrics",
+  # The count of a click, to leave out a double click's second one
+  # (src/ui/ide/question.rs).
+  "UiEvent",
   # The on-screen keyboard's height on iOS, for the chat sheet
   # (src/ui/chat.rs).
   "VisualViewport",

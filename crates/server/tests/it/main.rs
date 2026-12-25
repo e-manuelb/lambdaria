@@ -40,6 +40,7 @@ mod restore;
 mod retention;
 mod review;
 mod safety;
+mod snippets;
 mod study;
 mod study_refusals;
 mod study_variants;

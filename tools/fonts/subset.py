@@ -24,6 +24,11 @@ FONTS = [
     ("lambdaria-mono", "Lambdaria Mono", "400", None),
 ]
 
+# The characters a family draws, when not all it has. The digits of Pixelify Sans
+# are easy to misread (the 5 like an S, the 2 like an 8), so 0-9 are left out
+# and the browser draws them with the next font of the CSS list.
+UNICODE_RANGES = {"Pixelify Sans": "U+0000-002F, U+003A-10FFFF"}
+
 # Share Tech Mono's licence reserves the name "Share" (condition 3): a
 # modified copy may not use it, and a subset is a modified copy.
 RESERVED = "share"
@@ -89,6 +94,8 @@ def rename(font):
 
 
 def face(family, weight, file):
+    drawn = UNICODE_RANGES.get(family)
+    unicode_range = f"  unicode-range: {drawn};\n" if drawn else ""
     return (
         "@font-face {\n"
         f'  font-family: "{family}";\n'
@@ -96,6 +103,7 @@ def face(family, weight, file):
         f"  font-weight: {weight};\n"
         "  font-display: swap;\n"
         f'  src: url("/fonts/{file}") format("woff2");\n'
+        f"{unicode_range}"
         "}\n"
     )
 

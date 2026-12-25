@@ -1,0 +1,125 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+name = "The Lag Wraith"
+
+[lines]
+start = "Wait for me. Forever."
+phase2 = "You cut me short? Then answer this."
+defeat = "Three seconds... was all I had."
+victory = "Still waiting? Good."
+locked = "Learn to time a round trip first."
+
+[attacks.endless-spinner]
+name = "Endless Spinner"
+title = "Support · checkout page spins forever"
+text = "INC-4021 · SEV-2 · The checkout page spins for minutes when the payment service is slow."
+why = "Without a timeout the page waits forever; set one and show an error."
+
+[phase2.p2-1]
+q = "Which part of the RTT does a slow server add to?"
+options = [
+  "The wait for the reply",
+  "The DNS lookup",
+  "Neither",
+]
+why = "The server's work happens between the request arriving and the reply leaving."
+
+[phase2.p2-2]
+q = "What does this code print?"
+options = [
+  "60",
+  "-60",
+  "160",
+]
+code = '''
+    long sentAt = 100, replyAt = 160;
+    if (replyAt > sentAt) {
+        System.out.println(replyAt - sentAt);
+    }
+'''
+why = "The reply came 60 ms after the request was sent."
+
+[phase2.p2-3]
+q = "Every attempt times out. What does `call` do in the end?"
+options = [
+  "It waits forever",
+  "It throws `CallFailed`",
+  "It returns an empty reply",
+]
+code = '''
+public class RetryClient {
+    private static final int MAX_TRIES = 4;
+    private static final Duration FIRST_WAIT = Duration.ofMillis(200);
+
+    private final Client client;
+    private final Clock clock;
+
+    RetryClient(Client client, Clock clock) {
+        this.client = client;
+        this.clock = clock;
+    }
+
+    Reply call(Request request) throws CallFailed {
+        Duration wait = FIRST_WAIT;
+        for (int attempt = 1; attempt <= MAX_TRIES; attempt++) {
+            long sentAt = clock.millis();
+            try {
+                Reply reply = client.send(request.withDeadline(Duration.ofSeconds(2)).withHeader("X-Attempt", attempt));
+                log("round trip", clock.millis() - sentAt);
+                return reply;
+            } catch (TimeoutException late) {
+                if (attempt == MAX_TRIES) {
+                    throw new CallFailed("gave up after " + attempt, late);
+                }
+                pause(wait);
+                wait = wait.multipliedBy(2);
+            }
+        }
+        throw new IllegalStateException("unreachable");
+    }
+
+    private void pause(Duration wait) {
+        clock.sleep(wait);
+    }
+
+    private void log(String name, long ms) {
+        System.out.println(name + " <" + ms + " ms>");
+    }
+}
+'''
+why = "The fourth timeout is wrapped in an exception with the number of attempts."
+
+[phase2.p2-4]
+q = "Which line writes the area after its name?"
+options = [
+  'label = "total_px: " + w * h;',
+  'label = "total_px: " + "w * h";',
+  'label = "__total__" + w + h * 2;',
+  'label = "total_px: " + (w ** h);',
+]
+code = '''
+int w = 4;
+int h = 3;
+String label;
+'''
+why = "Only this line multiplies the two numbers and keeps the name before them."
+
+[phase2.p2-5]
+q = "Which piece sets the label once and goes on?"
+options = [
+  '''
+if (w > h) {
+    label = "wide";
+}
+''',
+  '''
+while (w > h) {
+    label = "wide";
+}
+''',
+]
+code = '''
+int w = 4;
+int h = 3;
+String label;
+'''
+why = "An `if` runs its block at most once."
