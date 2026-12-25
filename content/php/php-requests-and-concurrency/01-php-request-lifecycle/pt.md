@@ -35,6 +35,7 @@ desc = "Status e cabeçalhos são definidos antes de o primeiro byte do corpo sa
 - A próxima requisição não os enxerga, nem no mesmo processo worker.
 - O que precisa durar vai para um armazenamento: banco de dados, servidor de cache ou arquivo.
 - Em troca, uma requisição não deixa um objeto quebrado para a seguinte.
+- Compare com o Rust do Lambdaria: o servidor continua rodando e guarda o estado das salas na memória (`crates/server/src/room.rs`, ADR 010), o modelo oposto.
 ```
 
 ```panel
@@ -104,6 +105,7 @@ na memória 1, no armazém 2
 - `getmypid()` dá o número do processo (PID) de quem está rodando o script.
 - `pm.max_children` limita os workers; requisições a mais esperam numa fila.
 - Concorrência aqui é ter muitos processos lado a lado.
+- Veja o manual do PHP, "FastCGI Process Manager (FPM)" e "Server API".
 ```
 
 ```panel
@@ -168,6 +170,7 @@ busca: worker 1, de 2 a 3
 - `ob_start()` segura a saída num buffer, então os cabeçalhos ainda podem ser definidos.
 - `ob_get_contents()` lê o buffer e `ob_get_length()` dá o tamanho dele.
 - `ob_get_clean()` devolve o texto e descarta o buffer; `ob_get_flush()` devolve e envia.
+- Veja o manual do PHP, "Predefined Variables", "Output Control" e "header".
 ```
 
 ## requisicao.php

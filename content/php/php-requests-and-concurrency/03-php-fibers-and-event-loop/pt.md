@@ -28,6 +28,7 @@ desc = "Espera-se suspendendo, para as outras fibers continuarem rodando."
 - `throw($excecao)` a continua lançando a exceção onde ela suspendeu, então os blocos `finally` rodam.
 - `getReturn()` lê o resultado quando `isTerminated()` é verdadeiro.
 - Só uma fiber roda por vez: fiber não é thread.
+- Veja o manual do PHP, "Fibers", e a RFC "Fibers".
 ```
 
 ## passagem.php
@@ -139,6 +140,8 @@ pão 3
 - `EventLoop::repeat` roda a cada intervalo, até `EventLoop::cancel` receber o id dele.
 - `EventLoop::run()` trabalha até não sobrar nada a fazer.
 - `EventLoop::getSuspension()` deixa o código atual esperar um callback.
+- Veja a documentação do Revolt, "Event Loop".
+- Compare com `async` e `.await` no Tokio: o mestre de Rust "Async e await" e `crates/server/src/ws.rs` do Lambdaria.
 ```
 
 ## laco.php

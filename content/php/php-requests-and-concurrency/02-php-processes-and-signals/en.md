@@ -34,6 +34,7 @@ desc = "The signal sets a flag, and the worker finishes its job before leaving."
 - Read the pipes, close them, then `proc_close` returns the exit code.
 - 0 means success. Any other number is a failure the caller must notice.
 - `exit(3)` sets the code of your own script.
+- See the PHP manual, "proc_open".
 ```
 
 ## run_child.php
@@ -87,6 +88,7 @@ exit: 3
 - `pcntl_waitpid` waits for one child; `pcntl_wexitstatus` reads its code.
 - With the `WNOHANG` option it does not wait: it returns 0 while the child is still running.
 - A finished child stays listed as a zombie until its parent collects it.
+- See the PHP manual, "Process Control" and "pcntl_fork".
 ```
 
 ## workers.php
@@ -150,6 +152,8 @@ center: 6
 - `sleep($seconds)` asks the system to pause the script.
 - A deploy sends `SIGTERM`, waits for a grace period and then sends `SIGKILL`.
 - `posix_kill(posix_getpid(), SIGTERM)` lets a script signal itself.
+- See the PHP manual, "pcntl_signal".
+- Compare the core master "Processes and signals" (shell) and `tokio::signal` in Lambdaria's `crates/server/src/main.rs`.
 ```
 
 ## graceful.php

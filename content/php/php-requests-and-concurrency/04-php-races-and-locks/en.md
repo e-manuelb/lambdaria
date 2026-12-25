@@ -41,6 +41,7 @@ desc = "A repeated request carries the same key, and the database refuses to app
 - Each reads the value, computes in PHP and writes the result.
 - The second write is based on the old value and erases the first.
 - Testing alone does not show it: it needs two requests in the wrong order.
+- Compare the core masters "Transactions, ACID and isolation" and "Idempotency in payments".
 ```
 
 ```panel
@@ -117,6 +118,7 @@ points: 50
 - A second writer of that row waits for the first, then tests the condition again.
 - `rowCount()` returns 1 when it happened and 0 when the condition failed.
 - With 0, say so to the client: do not pretend it worked.
+- See the PHP manual, "PDOStatement::rowCount".
 ```
 
 ## atomic.php
@@ -179,6 +181,7 @@ Caio: full
 - With `SKIP LOCKED`, the query passes over the locked rows instead.
 - Optimistic locking holds no lock while you read and decide: the `UPDATE` asks for the version that was read.
 - If it changes 0 rows, read again and decide again.
+- See the PostgreSQL documentation, "Explicit Locking".
 ```
 
 ## row_lock.php
@@ -290,6 +293,7 @@ Bia: conflict
 - The default session handler locks the session file while the session is open.
 - So two requests of one user take turns.
 - A client that retries a POST sends the same key; a unique column accepts it only once.
+- See the PHP manual, "flock" and "Sessions".
 ```
 
 ## file_lock.php

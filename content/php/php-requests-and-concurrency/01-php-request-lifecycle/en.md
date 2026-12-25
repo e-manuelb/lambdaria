@@ -35,6 +35,7 @@ desc = "Status and headers are set before the first byte of the body leaves."
 - The next request cannot see them, even in the same worker process.
 - What must last goes to a store: a database, a cache server or a file.
 - In return, a request cannot leave a broken object for the next one.
+- Compare Lambdaria's Rust: its server stays running and keeps room state in memory (`crates/server/src/room.rs`, ADR 010), the opposite model.
 ```
 
 ```panel
@@ -104,6 +105,7 @@ in memory 1, in the store 2
 - `getmypid()` gives the process number (PID) of whoever is running the script.
 - `pm.max_children` caps the workers; extra requests wait in a queue.
 - Concurrency here means many processes side by side.
+- See the PHP manual, "FastCGI Process Manager (FPM)" and "Server API".
 ```
 
 ```panel
@@ -168,6 +170,7 @@ search: worker 1, from 2 to 3
 - `ob_start()` holds output in a buffer, so headers can still be set.
 - `ob_get_contents()` reads the buffer and `ob_get_length()` gives its size.
 - `ob_get_clean()` returns the text and discards the buffer; `ob_get_flush()` returns it and sends it.
+- See the PHP manual, "Predefined Variables", "Output Control" and "header".
 ```
 
 ## request.php

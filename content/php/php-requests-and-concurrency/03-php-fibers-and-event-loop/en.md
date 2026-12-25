@@ -28,6 +28,7 @@ desc = "Waiting is done by suspending, so that the other fibers keep running."
 - `throw($exception)` continues it by raising the exception where it suspended, so `finally` blocks run.
 - `getReturn()` reads the result once `isTerminated()` is true.
 - Only one fiber runs at a time: a fiber is not a thread.
+- See the PHP manual, "Fibers", and the RFC "Fibers".
 ```
 
 ## handoff.php
@@ -139,6 +140,8 @@ bread 3
 - `EventLoop::repeat` runs it at every interval, until `EventLoop::cancel` receives its id.
 - `EventLoop::run()` works until nothing is left to do.
 - `EventLoop::getSuspension()` lets the current code wait for a callback.
+- See the Revolt documentation, "Event Loop".
+- Compare `async` and `.await` on Tokio: the Rust master "Async and await" and Lambdaria's `crates/server/src/ws.rs`.
 ```
 
 ## loop.php

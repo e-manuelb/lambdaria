@@ -41,6 +41,7 @@ desc = "A requisição repetida leva a mesma chave, e o banco se recusa a aplic�
 - Cada uma lê o valor, calcula no PHP e grava o resultado.
 - A segunda escrita parte do valor velho e apaga a primeira.
 - Testar sozinho não mostra o problema: são precisas duas requisições na ordem errada.
+- Compare com os mestres do núcleo "Transações, ACID e isolamento" e "Idempotência em pagamentos".
 ```
 
 ```panel
@@ -117,6 +118,7 @@ pontos: 50
 - Um segundo escritor da linha espera o primeiro e então testa a condição de novo.
 - `rowCount()` devolve 1 quando aconteceu e 0 quando a condição falhou.
 - Com 0, diga isso ao cliente: não finja que deu certo.
+- Veja o manual do PHP, "PDOStatement::rowCount".
 ```
 
 ## atomico.php
@@ -179,6 +181,7 @@ Caio: lotado
 - Com `SKIP LOCKED`, a consulta pula as linhas travadas.
 - A trava otimista não segura trava durante a leitura e a decisão: o `UPDATE` exige a versão que foi lida.
 - Se mudar 0 linhas, leia de novo e decida de novo.
+- Veja a documentação do PostgreSQL, "Explicit Locking".
 ```
 
 ## trava.php
@@ -290,6 +293,7 @@ Bia: conflito
 - O handler padrão de sessão trava o arquivo da sessão enquanto ela está aberta.
 - Assim, duas requisições de um mesmo usuário se revezam.
 - O cliente que repete um POST envia a mesma chave; uma coluna única a aceita uma vez só.
+- Veja o manual do PHP, "flock" e "Sessions".
 ```
 
 ## trava_arquivo.php
