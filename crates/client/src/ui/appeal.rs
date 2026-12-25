@@ -133,18 +133,26 @@ pub fn AppealCard(
         let id = sanction.get()?;
         state.appeals.with(|appeals| appeals.status(id))
     });
+    let shown = Memo::new(move |_| status.with(Option::is_some));
+    let line = move || {
+        let status = status.get()?;
+        Some(status_line(lang.get(), status, unix_now(), local_time))
+    };
     // The region is on the page before the text, so an answer that comes
-    // while the player looks is read aloud.
+    // while the player looks is read aloud. The card takes the focus as the
+    // form goes, so it stays the same one while its words change.
     view! {
         <div role="status">
-            {move || {
-                status.get().map(|status| status_card(lang.get(), status, unix_now(), local_time))
-            }}
+            {move || shown.get().then(|| view! {
+                <div class="sanc-card appeal-card" id=STATUS_ID tabindex="-1">
+                    <Panel>{line}</Panel>
+                </div>
+            })}
         </div>
     }
 }
 
-fn status_card(lang: Lang, status: Status, now: u64, clock: impl Fn(u64) -> LocalTime) -> AnyView {
+fn status_line(lang: Lang, status: Status, now: u64, clock: impl Fn(u64) -> LocalTime) -> AnyView {
     // The icon goes with the words, which say it all.
     let icon = match status {
         Status::Sent(_) | Status::SentNow => Icon::Hourglass,
@@ -153,11 +161,7 @@ fn status_card(lang: Lang, status: Status, now: u64, clock: impl Fn(u64) -> Loca
     };
     let text = status.text(lang, now, clock);
     view! {
-        <div class="sanc-card appeal-card" id=STATUS_ID tabindex="-1">
-            <Panel>
-                <p><Glyph icon=icon /><span>{text}</span></p>
-            </Panel>
-        </div>
+        <p><Glyph icon=icon /><span>{text}</span></p>
     }
     .into_any()
 }
@@ -312,7 +316,7 @@ mod tests {
 
     #[test]
     fn a_status_has_an_icon_and_words() {
-        let card = |status| status_card(Lang::En, status, 0, clock_from((2026, 12, 20))).to_html();
+        let line = |status| status_line(Lang::En, status, 0, clock_from((2026, 12, 20))).to_html();
         for status in [
             Status::Sent(0),
             Status::SentNow,
@@ -320,8 +324,8 @@ mod tests {
             Status::Kept,
             Status::Lifted,
         ] {
-            assert!(card(status).contains("<svg"), "{status:?}");
+            assert!(line(status).contains("<svg"), "{status:?}");
         }
-        assert!(card(Status::Kept).contains("the decision stands"));
+        assert!(line(Status::Kept).contains("the decision stands"));
     }
 }

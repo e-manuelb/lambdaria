@@ -441,12 +441,6 @@ fn url_without_hash() -> String {
     )
 }
 
-/// Whether the focus is somewhere inside the element `selector` finds.
-fn focus_in(selector: &str) -> bool {
-    let active = document().active_element();
-    active.is_some_and(|el| el.closest(selector).ok().flatten().is_some())
-}
-
 /// Hands the focus on after the window that had it closed by itself: to the
 /// chat's field, to its row's button without one, or to the button that opens
 /// the chat. The next frame has the page without the window; a focus that is
@@ -2322,10 +2316,9 @@ pub fn App() -> impl IntoView {
     let shown_mute = Memo::new(move |_| kept_mute.get().or_else(|| mute.get()));
     let mute_window_open = move || sanction_window.get_untracked() == Some(SanctionWindow::Mute);
     let shut_mute_window = move || {
-        // The focus was in the window: it goes on in the chat.
-        if focus_in(".sanc") {
-            focus_the_chat();
-        }
+        // The focus goes on in the chat. The form may be gone already, and the
+        // focus with it, so where it is now says nothing.
+        focus_the_chat();
         sanction_window.set(None);
     };
     let close_why = move || {
