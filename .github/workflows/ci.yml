@@ -248,6 +248,18 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         run: tools/runtimes/check-sizes.sh crates/client/dist
 
+      # The built client of a pull request, so screens can be captured
+      # without compiling: `gh run download <run id>`. Only `dist/`; the
+      # artifact of a public repository is public too.
+      - name: Keep the client build
+        if: github.event_name == 'pull_request' && steps.scope.outputs.full == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-dist-${{ github.event.pull_request.head.sha }}
+          path: crates/client/dist/
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Report .wasm size
         if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
