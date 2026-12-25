@@ -282,6 +282,57 @@ minute turn: fixed=20 bucket=10 of 20
 32 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```typescript name=limiters.ts
+const LIMIT = 10; // per minute
+
+// fixed window: the counter resets at the turn
+function fixedWindow() {
+  let window = -1;
+  let count = 0;
+  return (t: number) => {
+    const current = Math.floor(t / 60_000);
+    if (current !== window) [window, count] = [current, 0];
+    if (count >= LIMIT) return false;
+    count++;
+    return true;
+  };
+}
+
+// bucket of 10 tokens, +1 token every 6 s
+function tokenBucket() {
+  let tokens = LIMIT;
+  let last = 0;
+  return (t: number) => {
+    tokens = Math.min(
+      LIMIT,
+      tokens + (t - last) / 6_000,
+    );
+    last = t;
+    if (tokens < 1) return false;
+    tokens--;
+    return true;
+  };
+}
+
+// 10 requests at t=59s and 10 at t=61s
+const arrivals = [
+  ...Array<number>(10).fill(59_000),
+  ...Array<number>(10).fill(61_000),
+];
+const fixed = arrivals.filter(fixedWindow()).length;
+const bucket = arrivals.filter(tokenBucket()).length;
+console.log(`minute turn: fixed=${fixed} bucket=${bucket} of 20`);
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+21 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+23 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 # One scoreboard for all instances
 
 - With N pods counting in memory, the quota becomes N × limit. An in-process limiter is per instance.
@@ -515,6 +566,48 @@ single scoreboard: 100 accepted
 43 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
 ```
 
+```typescript name=counting-pods.ts
+import fastify from "fastify";
+import rateLimit from "@fastify/rate-limit";
+
+// an app whose limit is counted in its own memory
+async function create() {
+  const app = fastify();
+  await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  app.get("/", () => "ok");
+  return app;
+}
+
+type App = Awaited<ReturnType<typeof create>>;
+const accepts = async (app: App) => (await app.inject("/")).statusCode === 200;
+
+// 12 pods, each with its own limiter
+const pods = await Promise.all(Array.from({ length: 12 }, create));
+let perPod = 0;
+for (let i = 0; i < 1_500; i++) {
+  if (await accepts(pods[i % 12])) perPod++; // round robin
+}
+console.log(`one per pod: ${perPod} accepted`);
+
+// a single scoreboard that every call consults
+const single = await create();
+let scoreboard = 0;
+for (let i = 0; i < 1_500; i++) {
+  if (await accepts(single)) scoreboard++;
+}
+console.log(`single scoreboard: ${scoreboard} accepted`);
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+19 = "Each pod only knows its own calls: 12 independent counters. Fastify's plugin, with its default store, counts per instance."
+24 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -568,6 +661,19 @@ The limit lives in the gateway or in a service middleware. On the client side it
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
 4 = "r.RemoteAddr is whoever opened the connection: behind a proxy, it is the proxy. In X-Forwarded-For, read from the right, skipping only your own hops; the client can forge the rest."
+```
+
+```typescript name=ideia.md
+# The edge in Node
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "Fastify's `trustProxy` lists your proxies: request.ip is the first address, from the right of X-Forwarded-For, outside the list. With `true`, it takes the first, forgeable."
 ```
 
 ```panel

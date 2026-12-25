@@ -42,6 +42,11 @@ track = "go"
 name = "noves.go"
 command = "go run noves.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "noves.ts"
+command = "node noves.ts"
+
 [[chapters.files]]
 name = "incidente-entrevista.txt"
 role = "incident"
@@ -77,6 +82,11 @@ track = "go"
 name = "estimativa.go"
 command = "go run estimativa.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "estimativa.ts"
+command = "node estimativa.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -111,6 +121,11 @@ command = "kotlinc gargalo.kt -include-runtime -d gargalo.jar && java -jar garga
 track = "go"
 name = "gargalo.go"
 command = "go run gargalo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "gargalo.ts"
+command = "node gargalo.ts"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -167,3 +182,8 @@ command = "kotlinc quorum.kt -include-runtime -d quorum.jar && java -jar quorum.
 track = "go"
 name = "quorum.go"
 command = "go run quorum.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "quorum.ts"
+command = "node quorum.ts"

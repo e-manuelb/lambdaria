@@ -269,6 +269,49 @@ api-2: 1001 to 2000, no network
 27 = "In Postgres, a SEQUENCE with INCREMENT BY 1000 gives one range per nextval. Gaps don't matter."
 ```
 
+```typescript name=base62.ts
+const A = "0123456789" +
+  "abcdefghijklmnopqrstuvwxyz" +
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+function encode(n: number): string {
+  const out: string[] = [];
+  do {
+    out.push(A.charAt(n % 62));
+    n = Math.floor(n / 62);
+  } while (n > 0);
+  return out.reverse().join("");
+}
+
+let sequence = 1; // SEQUENCE in the database
+function reserve(size: number) {
+  const start = sequence; // 1 trip to the database
+  sequence += size;
+  return start;
+}
+
+for (const id of [61, 62, 1_000_000]) console.log(`${id} -> ${encode(id)}`);
+const a = reserve(1000);
+const b = reserve(1000);
+console.log(`api-1: ${a} to ${a + 999}, no network`);
+console.log(`api-2: ${b} to ${b + 999}, no network`);
+console.log(`62^7 = ${62 ** 7}`);
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+8 = "The remainder of the division is the least significant digit and comes out first."
+17 = "In Postgres, a SEQUENCE with INCREMENT BY 1000 hands out one range per nextval. Gaps don't matter."
+```
+
 ```panel
 kind = "list"
 title = "Why a range and not one id per link"
@@ -333,6 +376,21 @@ items = [
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
 6 = "In Go, r.Context() is canceled when the handler returns: whatever publishes the click after that needs its own context, with a deadline."
+```
+
+```typescript name=ideia.md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "In KafkaJS, send() returns a promise that resolves after the broker's acknowledgment. Without `await`, attach .catch: an unhandled rejection takes Node down."
 ```
 
 ```panel
@@ -501,6 +559,33 @@ cache 95%, click queued:  6000
 ```notes
 18 = "Every read becomes a write."
 29 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+```typescript name=database-load.ts
+const READS = 100_000;
+const CREATES = 1_000;
+
+// database operations for READS redirects
+function database(hitRate: number, { sync }: { sync: boolean }) {
+  const misses = Math.round(READS * (1 - hitRate));
+  const clicks = sync ? READS : 0;
+  return misses + clicks + CREATES;
+}
+
+console.log(`no cache, sync click: ${database(0, { sync: true })}`);
+console.log(`cache 95%, sync click: ${database(0.95, { sync: true })}`);
+console.log(`cache 95%, click queued:  ${database(0.95, { sync: false })}`);
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+7 = "Every read becomes a write."
+13 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
 ## incidente-kafka.log
@@ -704,6 +789,40 @@ local cache 1 s, 50 pods:
 33 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
+```typescript name=hot-key.ts
+import { createHash } from "node:crypto";
+
+const RPS = 200_000; // a viral link
+
+// the key lives on one node only: the others stay free
+function busiestNode(nodes: number) {
+  const load = new Array<number>(nodes).fill(0);
+  const hash = createHash("md5").update("aZ3k9Qx").digest();
+  load[hash.readUInt32BE() % nodes] = RPS;
+  return Math.max(...load);
+}
+
+// each instance fetches from Redis once per TTL
+const redisSees = (instances: number, ttlSec: number) => instances / ttlSec;
+
+for (const nodes of [3, 12]) {
+  console.log(`${nodes} nodes: busiest ${busiestNode(nodes)} req/s`);
+}
+console.log("local cache 1 s, 50 pods:");
+console.log(`  Redis sees ${redisSees(50, 1)} req/s`);
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+14 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -749,6 +868,18 @@ local cache 1 s, 50 pods:
 ```
 
 ```go name=fundo.md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (a window with a grace period).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
+
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```typescript name=fundo.md
 # Going deeper
 - Two active regions and "last write wins": the alias goes to one of the two, silently.
 - Clicks count by event time, with tolerance for lateness (a window with a grace period).
