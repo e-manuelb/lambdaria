@@ -247,7 +247,7 @@ Sent
 - Levels: `Debug`, `Information`, `Warning`, `Error`.
 - If a method logs and rethrows, every layer above adds another copy of the same failure.
 - Pass the exception object to the logger, not only its message.
-- See the .NET docs, "Logging in .NET".
+- See the .NET docs, "Logging in .NET" and "High-performance logging".
 ```
 
 ```notes

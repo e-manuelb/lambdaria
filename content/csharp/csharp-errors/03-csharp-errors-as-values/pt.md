@@ -247,7 +247,7 @@ Enviado
 - Níveis: `Debug`, `Information`, `Warning`, `Error`.
 - Se um método registra e relança, cada camada acima acrescenta outra cópia da mesma falha.
 - Passe o objeto da exceção ao logger, não só a mensagem.
-- Veja a documentação do .NET, "Logging in .NET".
+- Veja a documentação do .NET, "Logging in .NET" e "High-performance logging".
 ```
 
 ```notes
