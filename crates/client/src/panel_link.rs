@@ -1,9 +1,14 @@
 //! What the page and the moderation panel say to each other. Plain Rust,
 //! tested on the host.
 //!
-//! The panel is about to become a second program on the same page, with a
-//! memory of its own. The two then share no signal, only these messages, as
-//! JSON text. Until that lands only [`PanelNotice`] is in use.
+//! The panel is a second program on the same page, with a memory of its own.
+//! The two share no signal, only these messages, as JSON text.
+//!
+//! The page may have been loaded before a deploy and the panel after it, so
+//! three things must stay as they are in every version, for an old page to
+//! learn from a new panel that the versions differ: the two functions of
+//! `bin/moderation.rs` (`start` and `hear`), the `v` of the envelope, and
+//! that the panel says something ([`ToPage::Ready`]) as it starts.
 
 use lambdaria_shared::Lang;
 use lambdaria_shared::content::IslandRef;

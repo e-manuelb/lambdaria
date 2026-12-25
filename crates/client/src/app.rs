@@ -34,14 +34,13 @@ use crate::chat_log::{ChatLog, Field, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
 #[cfg(debug_assertions)]
-use crate::debug::SanctionDemo;
+use crate::debug::{ModerationShown, SanctionDemo};
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
-use crate::mod_common::may_open;
-use crate::moderation::Desk;
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
+use crate::panel;
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
@@ -71,8 +70,8 @@ use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::minimap::{Minimap, focus_expand};
-use crate::ui::moderation::{ModState, Moderation};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
+use crate::ui::panel_window::{ModPanel, Page, PanelWindow};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
@@ -559,15 +558,6 @@ pub fn App() -> impl IntoView {
     let profile_state = ProfileState::new();
     let profile_open = profile_state.open;
     let account_button = NodeRef::<leptos::html::Button>::new();
-    // The moderation panel (M9 Task 11) and the role that opens it.
-    let mod_state = ModState::new(toast);
-    let moderates = Memo::new(move |_| {
-        may_open(
-            mod_state.role.get(),
-            account.with(Option::is_none),
-            ban.with(Ban::is_banned),
-        )
-    });
     // `main` already set the theme for the first paint; this keeps it right
     // while the page stays open.
     Effect::new(move |_| {
@@ -728,6 +718,19 @@ pub fn App() -> impl IntoView {
     let cache: StoredValue<ContentCache, LocalStorage> =
         StoredValue::new_local(ContentCache::default());
     let outline = RwSignal::new_local(Load::<Rc<Outline>>::Loading);
+    // The moderation panel (M9 Task 11), a program of its own that is
+    // downloaded when it is first opened, and who may open it.
+    let mod_panel = ModPanel::new(Page {
+        lang,
+        account,
+        ban,
+        outline,
+        toast,
+        account_button,
+    });
+    let moderates = Memo::new(move |_| mod_panel.may_open());
+    // Whether a text waits in the chat's field (`ui/chat.rs`).
+    let unsent = RwSignal::new(false);
     let lesson = RwSignal::new_local(Load::<Rc<LessonView>>::Loading);
     // The chapter going on in the IDE, judged by the server (M3 Task 17).
     let chapter_play = RwSignal::new(None::<ChapterPlay>);
@@ -1585,8 +1588,8 @@ pub fn App() -> impl IntoView {
         };
         set_timeout(step, std::time::Duration::from_millis(400));
     };
-    // `?moderation=` (debug.rs): the panel with made-up reports, or the
-    // account menu with its entry.
+    // `?moderation=` (debug.rs): the panel with made-up reports, the window
+    // that waits for it, or the account menu with its entry.
     #[cfg(debug_assertions)]
     let moderation_demo = move || {
         let query = window().location().search().unwrap_or_default();
@@ -1600,11 +1603,19 @@ pub fn App() -> impl IntoView {
                     login: crate::debug::ACCOUNT_LOGIN.to_string(),
                 }));
             }
-            mod_state.role.set(Some(demo.role));
+            mod_panel.play_with(demo.role);
             load_outline();
-            match demo.desk {
-                Some(desk) => mod_state.show(desk),
-                None => {
+            match demo.shown {
+                // The panel makes up its own reports (`panel.rs`).
+                ModerationShown::Panel(_) => mod_panel.press(),
+                ModerationShown::Loading {
+                    window,
+                    unsent: waits,
+                } => {
+                    unsent.set(waits);
+                    mod_panel.show(window);
+                }
+                ModerationShown::Menu => {
                     profile_state.reset();
                     profile_state
                         .rows
@@ -1752,7 +1763,7 @@ pub fn App() -> impl IntoView {
     let play_as = move |me: &Me| {
         ban.set(Ban::None);
         mute.set(me.mute.clone());
-        mod_state.signed_in(me);
+        mod_panel.signed_in(me);
         // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
         // GitHub login if the profile somehow has none.
         account.set(Some(Account {
@@ -2443,7 +2454,7 @@ pub fn App() -> impl IntoView {
         // Whether a report was answered since the page opened.
         look_me();
         // This menu is the way back to the moderation panel.
-        mod_state.look_again();
+        mod_panel.look_again();
         // The path needs the islands of the track.
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
@@ -2463,14 +2474,7 @@ pub fn App() -> impl IntoView {
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
         }
-        mod_state.open();
-    });
-    // Closed by the player. It was opened from the account menu, which is
-    // gone: the focus goes to the button of that menu.
-    let on_moderation_closed = Callback::new(move |()| {
-        if let Some(button) = account_button.get_untracked() {
-            let _ = button.focus();
-        }
+        mod_panel.press();
     });
     let on_undone = Callback::new(move |done: Toast| toast.update(|t| t.show(done)));
 
@@ -2754,6 +2758,7 @@ pub fn App() -> impl IntoView {
         map_open.set(false);
         request_animation_frame(focus_expand);
     });
+    let moderating = Memo::new(move |_| mod_panel.is_open());
     // What is over the game now; the rules are in `over.rs`.
     let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
     let over = Memo::new(move |_| Over {
@@ -2767,7 +2772,7 @@ pub fn App() -> impl IntoView {
         report: report.with(Option::is_some),
         legal: legal.with(Option::is_some),
         sanction: sanction_window.with(Option::is_some),
-        moderation: mod_state.is_open(),
+        moderation: moderating.get(),
     });
     // Esc closes the legal page first, then a sanction's window, then the
     // whole map; otherwise the moderation panel (one step of it), the card,
@@ -2807,11 +2812,8 @@ pub fn App() -> impl IntoView {
             Esc::Map => return close_map.run(()),
             Esc::Rest => {}
         }
-        if mod_state.desk.with_untracked(Desk::is_open) {
-            mod_state.escape();
-            if !mod_state.desk.with_untracked(Desk::is_open) {
-                on_moderation_closed.run(());
-            }
+        if moderating.get_untracked() {
+            mod_panel.escape();
             return;
         }
         // An open exercise or download card closes before its panel.
@@ -3024,16 +3026,6 @@ pub fn App() -> impl IntoView {
                     on_moderation=open_moderation reports=my_reports island_name=island_name
                     on_reports_read=on_reports_read
                     on_close=close_profile on_leave=on_leave on_toast=on_undone />
-            }
-        })
-    };
-    let moderating = Memo::new(move |_| mod_state.is_open());
-    let moderation_view = move || {
-        // Rebuilt only when the panel opens or closes.
-        moderating.get().then(|| {
-            view! {
-                <Moderation lang=lang state=mod_state island_name=island_name
-                    on_closed=on_moderation_closed />
             }
         })
     };
@@ -3355,7 +3347,7 @@ pub fn App() -> impl IntoView {
             profile_open.set(false);
             lessons.set(None);
             sanction_window.set(None);
-            mod_state.taken_over();
+            mod_panel.taken_over();
         }
     });
     let on_play_here = Callback::new(move |()| {
@@ -3425,7 +3417,8 @@ pub fn App() -> impl IntoView {
                     sanction_window.set(Some(SanctionWindow::Mute));
                     // Its appeal may have an answer by now.
                     look_me();
-                }) />
+                })
+                unsent=unsent />
         }
         .into_any(),
     };
@@ -3526,7 +3519,10 @@ pub fn App() -> impl IntoView {
             {profile_view}
             {place_map_view}
             {sanction_view}
-            {moderation_view}
+            <PanelWindow lang=lang panel=mod_panel unsent=unsent />
+            // The moderation panel draws itself in here. The page never
+            // touches what is inside, except to clear it.
+            <div id=panel::PLACE_ID></div>
             <ToastLine lang=lang toasts=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
                 max=max_shown.into()

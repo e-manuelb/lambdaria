@@ -13,7 +13,10 @@ doctest = false
 [dependencies]
 lambdaria-shared = { path = "../shared" }
 # UI framework: reactive signals and the `view!` macro, rendered in the
-# browser (`csr` = client-side rendering).
+# browser (`csr` = client-side rendering). Never turn on its `delegation`
+# feature: the moderation panel is a second Leptos program on the same page
+# (src/bin/moderation.rs), and with one shared listener per event on `window`
+# both programs would run the same handler.
 leptos = { version = "0.8", features = ["csr"] }
 # JSON for the account API (`src/api.rs`). Both are already compiled in
 # through `lambdaria-shared`, which uses them for the WebSocket protocol.

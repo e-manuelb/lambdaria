@@ -11,7 +11,8 @@
 //! decision away.
 // Book ch. 7 (modules): one file for each tab and window, `list` and `sure`
 // for what several of them draw, and this one for what all share. They are
-// private: the page only needs `Moderation` and `ModState`.
+// private: `panel.rs`, which puts the panel on the page, only needs
+// `Moderation` and `ModState`.
 
 mod appeals;
 mod decide;
@@ -34,17 +35,17 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-use crate::api::{self, Me, MeAnswer, api_base};
+use crate::api::api_base;
 use crate::i18n::Lang;
 use crate::i18n::panel::{t, t_with};
 use crate::mod_common::ModError;
 use crate::moderation::{Ask, Desk, Form, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
+use crate::panel_link::ToPage;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, Panel, Tabs, TitleBar};
 use crate::ui::report::keep_in_view;
 use crate::ui::sanction::keep_keys;
-use crate::ui::toast::{Toast, Toasts};
 
 use appeals::{AppealSure, AppealsView};
 use decide::{Confirm, Decide};
@@ -66,66 +67,96 @@ const NEWS_ID: &str = "mod-news";
 /// message (`decide::MESSAGE_ID`) and the login (`team::LOGIN_FIELD`).
 const FIELDS: &str = "#mod-message-field, .mod-login input";
 
-/// The panel's state. It belongs to the page: an answer may come after the
-/// panel is closed.
+/// The panel's state. It lives as long as its program, not as its window: an
+/// answer may come after the panel is closed.
 #[derive(Clone, Copy)]
 pub struct ModState {
     pub desk: RwSignal<Desk>,
-    /// The role of the account that plays. The account menu follows it.
+    /// The role of the account that plays, as the page told it.
     pub role: RwSignal<Option<Role>>,
-    /// The page's notices: how a decision went shows there, over the queue.
-    toasts: RwSignal<Toasts>,
+    /// Tells the page something: the page shows how a decision went, and has
+    /// the entry of the menu.
+    say: Callback<ToPage>,
+}
+
+/// What the page is told about when it changes.
+#[derive(Clone, Copy)]
+struct Seen {
+    open: bool,
+    draft: bool,
+    /// Why the account can no longer moderate.
+    ended: Option<ModError>,
+}
+
+impl Seen {
+    fn of(desk: &Desk) -> Seen {
+        Seen {
+            open: desk.is_open(),
+            draft: desk.keeps_a_draft(),
+            ended: match desk.step() {
+                Step::Ended(why) => Some(why),
+                _ => None,
+            },
+        }
+    }
 }
 
 impl ModState {
-    pub fn new(toasts: RwSignal<Toasts>) -> ModState {
+    pub fn new(say: Callback<ToPage>) -> ModState {
         ModState {
             desk: RwSignal::new(Desk::default()),
             role: RwSignal::new(None),
-            toasts,
+            say,
         }
     }
 
-    /// The account that plays, as the server tells it: its role, and what it
-    /// wrote before.
-    pub fn signed_in(self, me: &Me) {
-        self.change(|desk| desk.signed_in(&me.login));
-        self.role.set(me.role);
-    }
-
-    /// Asks who plays, when a written decision waits for the way back to it:
-    /// the session or the role may have come back since it was lost. If not,
-    /// nothing changes.
-    pub fn look_again(self) {
-        if !self.desk.with_untracked(Desk::keeps_a_draft) {
-            return;
-        }
-        spawn_local(async move {
-            if let Ok(MeAnswer::SignedIn(me)) = api::get_me(&api_base(SERVER_URL)).await {
-                self.signed_in(&me);
-            }
-        });
+    /// The account that plays, as the server told the page: its role, and
+    /// what it wrote before. Another account finds nothing.
+    pub fn account(self, login: &str, role: Option<Role>) {
+        self.change(|desk| desk.signed_in(login));
+        self.role.set(role);
     }
 
     pub fn is_open(self) -> bool {
         self.desk.with(Desk::is_open)
     }
 
-    /// Changes the desk. When that ends the moderation (the role is gone),
-    /// the entry in the menu goes too. What the change has to tell goes to
-    /// the notices.
+    /// Changes the desk and tells the page what it needs to know of it. When
+    /// the change ends the moderation (the role is gone), the entry in the
+    /// menu goes too.
     // Book ch. 10 (generics): `T` is whatever the change returns, most often
     // the request to send.
     fn change<T>(self, change: impl FnOnce(&mut Desk) -> T) -> Option<T> {
-        let (made, notice) = self
-            .desk
-            .try_update(|desk| (change(desk), desk.take_notice()))?;
+        // The page may answer at once, so nothing is said before the desk is
+        // free again.
+        let (made, before, now, notice) = self.desk.try_update(|desk| {
+            let before = Seen::of(desk);
+            let made = change(desk);
+            (made, before, Seen::of(desk), desk.take_notice())
+        })?;
         if let Some(outcome) = notice {
-            self.toasts
-                .update(|toasts| toasts.show(Toast::Moderation(outcome.notice())));
+            self.say.run(ToPage::Notice {
+                notice: outcome.notice(),
+            });
         }
-        if self.desk.with_untracked(Desk::is_over) {
+        if let Some(why) = now.ended
+            && self.role.get_untracked().is_some()
+        {
             self.role.set(None);
+            self.say.run(match why {
+                ModError::SignedOut => ToPage::SessionLost,
+                _ => ToPage::RoleLost,
+            });
+        }
+        if before.draft != now.draft {
+            self.say.run(ToPage::Draft { kept: now.draft });
+        }
+        if before.open != now.open {
+            self.say.run(if now.open {
+                ToPage::Opened
+            } else {
+                ToPage::Closed
+            });
         }
         Some(made)
     }
@@ -305,24 +336,25 @@ impl ModState {
     pub fn taken_over(self) {
         self.change(Desk::taken_over);
     }
+
+    /// The page wants it closed.
+    pub fn close(self) {
+        self.change(Desk::close);
+    }
 }
 
-/// The panel, over a veil. The page draws it only while it is open.
+/// The panel, over a veil. `panel.rs` draws it only while it is open.
 #[component]
 pub fn Moderation(
     lang: RwSignal<Lang>,
     state: ModState,
     /// An island's name, once the outline is here.
     island_name: Callback<IslandRef, Option<String>>,
-    /// The panel closed by a press; the page gives the focus back.
-    on_closed: Callback<()>,
 ) -> impl IntoView {
     let desk = state.desk;
+    // The page is told when that closes the panel, and takes the focus back.
     let leave = move |how: fn(&mut Desk)| {
         state.change(how);
-        if !desk.with_untracked(Desk::is_open) {
-            on_closed.run(());
-        }
     };
     let dismiss = Callback::new(move |()| leave(Desk::dismiss));
     // Another moderator may decide meanwhile. A tab in the background does
@@ -637,9 +669,22 @@ mod tests {
     use crate::moderation::tests::report;
     use crate::moderation::{Action, Opened, Outcome};
 
+    /// A panel that was just loaded, and what it told the page so far.
+    fn state_and_told() -> (ModState, StoredValue<Vec<ToPage>>) {
+        let told = StoredValue::new(Vec::new());
+        let say = Callback::new(move |message: ToPage| {
+            told.update_value(|told| told.push(message));
+        });
+        (ModState::new(say), told)
+    }
+
+    fn new_state() -> ModState {
+        state_and_told().0
+    }
+
     /// The panel on `detail`, as if the server had just sent it.
     fn opened(detail: ReportDetail) -> ModState {
-        let state = ModState::new(RwSignal::new(Toasts::default()));
+        let state = new_state();
         state.role.set(Some(Role::Moderator));
         state.change(|desk| {
             desk.open();
@@ -748,7 +793,7 @@ mod tests {
     /// The panel of an account with `role`, on `tab`, with its list as
     /// `came` answers it.
     fn on_tab(role: Role, tab: Tab, came: impl FnOnce(&mut Desk, Ask)) -> ModState {
-        let state = ModState::new(RwSignal::new(Toasts::default()));
+        let state = new_state();
         state.role.set(Some(role));
         state.change(|desk| {
             desk.open();
@@ -928,7 +973,7 @@ mod tests {
 
     /// An owner's panel on the held reports `rows`.
     fn on_held(rows: Vec<HeldSummary>) -> ModState {
-        let state = ModState::new(RwSignal::new(Toasts::default()));
+        let state = new_state();
         state.role.set(Some(Role::Owner));
         state.change(|desk| {
             desk.open();
@@ -961,7 +1006,7 @@ mod tests {
         owner.set();
         for (role, buttons) in [(Role::Owner, 1), (Role::Moderator, 0)] {
             for came in [None, Some(Ok(Vec::new())), Some(Err(ModError::Offline))] {
-                let state = ModState::new(RwSignal::new(Toasts::default()));
+                let state = new_state();
                 state.role.set(Some(role));
                 state.change(|desk| {
                     let page = desk.open();
@@ -1399,25 +1444,22 @@ mod tests {
     fn a_decided_report_shows_a_notice() {
         let owner = Owner::new();
         owner.set();
-        let state = opened(report(7));
-        let shown = move || state.toasts.with_untracked(|toasts| toasts.now().cloned());
-        assert_eq!(shown(), None);
+        let (state, told) = state_and_told();
+        state.role.set(Some(Role::Moderator));
         state.change(|desk| {
+            let ask = desk.open_report(7);
+            desk.report_came(ask.n, Ok(report(7)));
             desk.decide(Role::Moderator);
             desk.edit(|form| form.choose(Action::Dismiss));
             desk.review();
             let sent = desk.confirm().expect("a decision to send");
             desk.decided(sent.n, Err(ModError::AlreadyDecided));
         });
-        assert_eq!(
-            shown(),
-            Some(Toast::Moderation(
-                Outcome::from("mod-already-decided").notice()
-            ))
-        );
-        state.toasts.update(Toasts::hide);
+        let notice = Outcome::from("mod-already-decided").notice();
+        let notice = ToPage::Notice { notice };
+        assert_eq!(told.get_value(), [notice, ToPage::Opened]);
         state.change(Desk::refresh);
-        assert_eq!(shown(), None);
+        assert_eq!(told.get_value().len(), 2);
     }
 
     /// A lost session with a message says to copy it, and shows it. Without
@@ -1427,7 +1469,7 @@ mod tests {
         let owner = Owner::new();
         owner.set();
         let html = |lang, message: &str, why| {
-            let state = ModState::new(RwSignal::new(Toasts::default()));
+            let state = new_state();
             state.change(|desk| {
                 // The queue is there, so the next minute asks for it again.
                 let page = desk.open();
@@ -1479,20 +1521,9 @@ mod tests {
     fn a_role_that_came_back_finds_its_draft() {
         let owner = Owner::new();
         owner.set();
-        let me = |login: &str| Me {
-            login: login.to_string(),
-            name: None,
-            lang: None,
-            track: None,
-            needs_profile: false,
-            ban: None,
-            mute: None,
-            role: Some(Role::Moderator),
-            appeals: Vec::new(),
-            reports_news: 0,
-        };
-        let state = ModState::new(RwSignal::new(Toasts::default()));
-        state.signed_in(&me("ana"));
+        let role = Some(Role::Moderator);
+        let (state, told) = state_and_told();
+        state.account("ana", role);
         state.change(|desk| {
             desk.open();
             let ask = desk.open_report(7);
@@ -1514,11 +1545,16 @@ mod tests {
         assert_eq!(state.role.get_untracked(), None);
         assert!(keeps());
         state.back();
-        state.signed_in(&me("ana"));
-        assert_eq!(state.role.get_untracked(), Some(Role::Moderator));
+        state.account("ana", role);
+        assert_eq!(state.role.get_untracked(), role);
         assert!(keeps());
-        state.signed_in(&me("bia"));
+        state.account("bia", role);
         assert!(!keeps());
+        // The page knew when to ask who plays.
+        let drafts = told.get_value().into_iter();
+        let drafts = drafts.filter(|said| matches!(said, ToPage::Draft { .. }));
+        let kept = |kept| ToPage::Draft { kept };
+        assert_eq!(drafts.collect::<Vec<_>>(), [kept(true), kept(false)]);
     }
 
     /// The server says that the role is gone: the menu entry goes with it.
@@ -1526,16 +1562,56 @@ mod tests {
     fn a_lost_role_takes_the_entry_away() {
         let owner = Owner::new();
         owner.set();
-        let state = ModState::new(RwSignal::new(Toasts::default()));
-        state.role.set(Some(Role::Owner));
-        let ask = state.change(|desk| desk.open_report(7)).unwrap();
-        assert!(state.role.get_untracked().is_some());
-        state.change(|desk| desk.report_came(ask.n, Err(ModError::NoRole)));
-        assert_eq!(state.role.get_untracked(), None);
-        assert!(
-            state
-                .desk
-                .with_untracked(|desk| { !matches!(desk.report(), Some(Opened::Ready(_))) })
-        );
+        for (why, lost) in [
+            (ModError::NoRole, ToPage::RoleLost),
+            (ModError::SignedOut, ToPage::SessionLost),
+        ] {
+            let (state, told) = state_and_told();
+            state.role.set(Some(Role::Owner));
+            let ask = state.change(|desk| desk.open_report(7)).unwrap();
+            assert!(state.role.get_untracked().is_some());
+            state.change(|desk| desk.report_came(ask.n, Err(why)));
+            assert_eq!(state.role.get_untracked(), None);
+            assert!(
+                state
+                    .desk
+                    .with_untracked(|desk| { !matches!(desk.report(), Some(Opened::Ready(_))) })
+            );
+            // The window that says why is still the panel's.
+            assert_eq!(told.get_value(), [ToPage::Opened, lost.clone()]);
+            // It is told once.
+            state.change(Desk::refresh);
+            state.close();
+            assert_eq!(told.get_value(), [ToPage::Opened, lost, ToPage::Closed]);
+        }
+    }
+
+    /// The page hears when the panel opens and closes, whichever way, and
+    /// nothing while it stays as it is.
+    #[test]
+    fn the_page_hears_when_it_opens_and_closes() {
+        let owner = Owner::new();
+        owner.set();
+        let (state, told) = state_and_told();
+        let ways: [fn(ModState); 4] = [
+            ModState::close,
+            ModState::taken_over,
+            |state| state.account("bia", Some(Role::Owner)),
+            |state| {
+                state.change(Desk::dismiss);
+            },
+        ];
+        for close in ways {
+            state.account("ana", Some(Role::Moderator));
+            state.change(|desk| {
+                desk.open();
+            });
+            state.change(Desk::refresh);
+            assert_eq!(told.get_value(), [ToPage::Opened]);
+            close(state);
+            state.taken_over();
+            assert_eq!(told.get_value(), [ToPage::Opened, ToPage::Closed]);
+            told.set_value(Vec::new());
+        }
     }
 }

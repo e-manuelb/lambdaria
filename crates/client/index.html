@@ -26,6 +26,21 @@
     <link data-trunk rel="rust" data-bin="lambdaria-client" data-wasm-opt="z" data-keep-debug
       data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
       data-cargo-profile-release="wasm-release" />
+    <!-- The moderation panel, a second program (src/bin/moderation.rs) with a
+         .wasm of its own, so only a moderator who opens the panel downloads
+         it: src/panel_load.rs imports /moderation/moderation.js then.
+         - It is not a worker. `data-type="worker"` is Trunk's way to say
+           "build it, but put nothing in the page": with it, no script and no
+           preload is written here, which is what we want.
+         - `data-bindgen-target="web"` makes the .js a module that can be
+           imported; without it, Trunk builds a worker for a plain script.
+         - Trunk puts no hash in the names of a worker, so `_headers` has
+           browsers ask before each use. -->
+    <link data-trunk rel="rust" data-type="worker" data-bin="moderation"
+      data-bindgen-target="web" data-target-path="moderation"
+      data-wasm-opt="z" data-keep-debug
+      data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
+      data-cargo-profile-release="wasm-release" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, kept
          from the M1.5 art), the Worker's response headers and the list of
          files Wrangler must not upload. -->

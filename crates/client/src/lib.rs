@@ -1,13 +1,14 @@
-//! The Lambdaria browser client. It is a library, so that more than one
-//! program can be made of it: `main.rs`, the page, is the first.
+//! The Lambdaria browser client. It is a library, as two programs are made of
+//! it: `main.rs`, the page, and `bin/moderation.rs`, the moderation panel,
+//! which the page downloads only when a moderator opens it.
 
 // Each view is one type that holds the types of everything inside it, and the
 // workshop's is deeper than the 128 levels the compiler follows by default.
 #![recursion_limit = "256"]
 
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`. They are
-// private, but one: a program only needs the functions below, and the compiler
-// goes on pointing at whatever nothing uses.
+// private: a program only needs the functions below, and the compiler goes on
+// pointing at whatever nothing uses.
 mod api;
 mod app;
 mod appeal;
@@ -35,9 +36,10 @@ mod moderation;
 mod my_reports;
 mod net;
 mod over;
-// Not private: both programs will speak it, and until they do the compiler
-// would call the messages unused.
-pub mod panel_link;
+mod panel;
+mod panel_door;
+mod panel_link;
+mod panel_load;
 mod receipts;
 mod render;
 mod safety;
@@ -53,8 +55,11 @@ mod visited;
 mod workshop;
 mod world;
 
+pub use panel::{open_panel, tell_panel};
+
 /// Puts the game on the page.
 pub fn open_game() {
+    i18n::use_main_texts();
     ui::parts::set_id_prefix(ui::parts::PAGE_IDS);
     // Before anything is drawn, so no screen starts in the other theme.
     theme::show(theme::theme_for(

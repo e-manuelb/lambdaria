@@ -904,11 +904,6 @@ impl Desk {
         self.step = Step::Ended(why);
     }
 
-    /// Whether the panel only says that the account can no longer moderate.
-    pub fn is_over(&self) -> bool {
-        matches!(self.step, Step::Ended(_))
-    }
-
     /// Opens `tab`, if `role` has it, and asks for its list again: it may
     /// have changed while another one was open. There are tabs only on the
     /// lists, so no written decision is ever lost here; a login that was typed
