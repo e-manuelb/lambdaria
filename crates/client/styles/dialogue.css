@@ -63,10 +63,11 @@
   gap: var(--s1) var(--s2);
   min-height: var(--touch);
 }
-.mst-who > .ui-title {
+.mst-who > h2 {
   flex: 0 1 auto;
 }
-.mst-head > .ui-tipped {
+/* The "Close" button. */
+.mst-who + * {
   grid-area: close;
 }
 .mst-say {
@@ -89,7 +90,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* The names win over `.ui-scroll`'s margin and over `.mst-in > *`. */
+/* The names win over the part's margin and over `.mst-in > *`. */
 .mst-in > .mst-body {
   flex: 0 1 auto;
   min-height: 0;
@@ -100,13 +101,13 @@
   padding: 0;
   list-style: none;
 }
-.mst .ui-row .ui-ico {
+.mst-list button svg {
   width: 16px;
   height: 16px;
 }
 /* The state stands at the end of the title's line, or under a title that
    leaves it no room. */
-.mst .ui-row-text {
+.mst-row {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -126,7 +127,7 @@
   background: var(--bg-code);
   font: 400 0.92em / 1 var(--font-mono);
 }
-.mst .ui-chip .mc {
+.mst .mst-techs .mc {
   padding: 0;
   background: none;
   font-size: 1em;
@@ -144,7 +145,7 @@
   flex-wrap: wrap;
   gap: var(--s2);
 }
-.mst-techs > .ui-chip {
+.mst .mst-techs > * {
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -166,7 +167,7 @@
   min-height: var(--touch);
   font-size: var(--fs-small);
 }
-.mst-link .ui-ico {
+.mst-link svg {
   width: 16px;
   height: 16px;
 }

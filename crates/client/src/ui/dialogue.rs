@@ -474,9 +474,11 @@ fn chapter_row(
     view! {
         <li>
             <Row icon=icon state=state on_press=open>
-                <span class="mst-t" inner_html=title></span>
-                " "
-                <span class="mst-note">{note}</span>
+                <span class="mst-row">
+                    <span class="mst-t" inner_html=title></span>
+                    " "
+                    <span class="mst-note">{note}</span>
+                </span>
             </Row>
         </li>
     }
