@@ -282,6 +282,57 @@ virada do minuto: fixa=20 balde=10 de 20
 32 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```typescript name=limitadores.ts
+const LIMITE = 10; // por minuto
+
+// janela fixa: o contador zera na virada
+function janelaFixa() {
+  let janela = -1;
+  let cont = 0;
+  return (t: number) => {
+    const atual = Math.floor(t / 60_000);
+    if (atual !== janela) [janela, cont] = [atual, 0];
+    if (cont >= LIMITE) return false;
+    cont++;
+    return true;
+  };
+}
+
+// balde de 10 fichas, +1 ficha a cada 6 s
+function balde() {
+  let fichas = LIMITE;
+  let ult = 0;
+  return (t: number) => {
+    fichas = Math.min(
+      LIMITE,
+      fichas + (t - ult) / 6_000,
+    );
+    ult = t;
+    if (fichas < 1) return false;
+    fichas--;
+    return true;
+  };
+}
+
+// 10 pedidos em t=59s e 10 em t=61s
+const chegadas = [
+  ...Array<number>(10).fill(59_000),
+  ...Array<number>(10).fill(61_000),
+];
+const fixa = chegadas.filter(janelaFixa()).length;
+const deBalde = chegadas.filter(balde()).length;
+console.log(`virada do minuto: fixa=${fixa} balde=${deBalde} de 20`);
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+21 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+23 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 # Um placar para todas as instâncias
 
 - Com N pods contando em memória, a cota vira N × limite. Um limitador dentro do processo é por instância.
@@ -515,6 +566,48 @@ placar único: 100 aceitas
 43 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
 ```
 
+```typescript name=pods-contando.ts
+import fastify from "fastify";
+import rateLimit from "@fastify/rate-limit";
+
+// uma app cujo limite é contado na própria memória
+async function novo() {
+  const app = fastify();
+  await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  app.get("/", () => "ok");
+  return app;
+}
+
+type App = Awaited<ReturnType<typeof novo>>;
+const aceita = async (app: App) => (await app.inject("/")).statusCode === 200;
+
+// 12 pods, cada um com o seu limitador
+const pods = await Promise.all(Array.from({ length: 12 }, novo));
+let porPod = 0;
+for (let i = 0; i < 1_500; i++) {
+  if (await aceita(pods[i % 12])) porPod++; // rodízio
+}
+console.log(`um por pod: ${porPod} aceitas`);
+
+// um placar só, que toda chamada consulta
+const unico = await novo();
+let placar = 0;
+for (let i = 0; i < 1_500; i++) {
+  if (await aceita(unico)) placar++;
+}
+console.log(`placar único: ${placar} aceitas`);
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+19 = "Cada pod só conhece as próprias chamadas: 12 contadores independentes. O plugin do Fastify, com o armazenamento padrão, conta por instância."
+24 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -568,6 +661,19 @@ O limite mora no gateway ou num middleware do serviço. No cliente não adianta:
 ```notes
 3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
 4 = "O r.RemoteAddr é quem abriu a conexão: atrás de um proxy, é o proxy. No X-Forwarded-For, leia da direita, pulando só os seus saltos; o resto o cliente forja."
+```
+
+```typescript name=ideia.md
+# A borda em Node
+O limite mora no gateway ou num middleware do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real.
+- O plano do cliente define C e r.
+```
+
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
+4 = "O `trustProxy` do Fastify lista os seus proxies: request.ip é o primeiro endereço fora da lista, da direita do X-Forwarded-For. Com `true`, pega o primeiro, forjável."
 ```
 
 ```panel

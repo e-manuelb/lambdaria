@@ -241,6 +241,41 @@ func main() {
 10 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```typescript name=noves.ts
+// minutos fora do ar para uma meta de SLO
+const foraDoAr = (slo: number, minutos: number) => minutos * (1 - slo);
+
+function legivel(min: number): string {
+  if (min >= 60) return `${(min / 60).toFixed(1)} h`;
+  if (min >= 1) return `${min.toFixed(1)} min`;
+  return `${Math.round(min * 60)} s`;
+}
+
+const metas = [
+  ["99%", 0.99, "reinício automático"],
+  ["99.9%", 0.999, "redundância"],
+  ["99.99%", 0.9999, "várias zonas"],
+  ["99.999%", 0.99999, "várias regiões"],
+] as const;
+
+for (const [nome, slo, exige] of metas) {
+  const mes = legivel(foraDoAr(slo, 43_200));
+  const ano = legivel(foraDoAr(slo, 525_600));
+  console.log(`${nome}: ${mes}/mês, ${ano}/ano, ${exige}`);
+}
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+2 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -444,6 +479,39 @@ conclusão: leitura manda; cache na frente
 ```notes
 21 = "Dimensione por este número."
 28 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```typescript name=estimativa.ts
+const DIA = 86_400; // segundos
+
+const porSeg = (porDia: number, pico = 1) => Math.round((porDia / DIA) * pico);
+
+const dau = 10_000_000;
+const leituras = dau * 10; // por dia
+const escritas = dau / 10; // por dia
+const pico = 3;
+
+console.log(`leituras/s: ${porSeg(leituras)} média, ${porSeg(leituras, pico)} pico`);
+console.log(`escritas/s: ${porSeg(escritas)} média, ${porSeg(escritas, pico)} pico`);
+console.log(`leitura:escrita = ${(leituras / escritas).toFixed(0)}:1`);
+
+// 500 bytes, 5 anos, 3 réplicas
+const bytes = escritas * 500 * 365 * 5;
+console.log(`disco: ${((bytes * 3) / 1e12).toFixed(1)} TB`);
+console.log("conclusão: leitura manda; cache na frente");
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+8 = "Dimensione por este número."
+15 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```panel
@@ -731,6 +799,51 @@ pico 10x: 34720
 18 = "O banco só vê as faltas."
 ```
 
+```typescript name=gargalo.ts
+type Etapa = { nome: string; teto: number };
+
+function menor(api: number, acerto: number): Etapa {
+  const etapas = [
+    { nome: "API", teto: api * 2_000 },
+    { nome: "redis", teto: acerto > 0 ? 100_000 : 1e9 },
+    { nome: "banco", teto: 10_000 / (1 - acerto) },
+  ];
+  return etapas.reduce((m, e) => (e.teto < m.teto ? e : m));
+}
+
+function mostrar(cfg: string, api: number, acerto: number) {
+  const { teto, nome } = menor(api, acerto);
+  console.log(`${cfg}: ${Math.trunc(teto)} req/s, limita ${nome}`);
+}
+
+mostrar("sem cache, 10 API", 10, 0);
+mostrar("cache 90%, 10 API", 10, 0.9);
+mostrar("cache 90%, 40 API", 40, 0.9);
+mostrar("cache 80%, 40 API", 40, 0.8);
+const pico = 3_472 * 10;
+console.log(`pico 10x: ${pico}`);
+for (const n of [10, 20]) {
+  const { teto } = menor(n, 0.9);
+  const laudo = teto >= pico ? "aguenta" : "quebra";
+  console.log(`${n} API: ${laudo} (${Math.trunc(teto)})`);
+}
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+5 = "Vem de teste de carga ou da lei de Little (Usina): 200 pedidos de uma vez ÷ 0,1 s."
+7 = "O banco só vê as faltas."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -969,6 +1082,35 @@ R=1 W=3: R+W>N true, cruza true
 ```notes
 25 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 29 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+```
+
+```typescript name=quorum.ts
+const N = 3;
+
+// todo subconjunto das N réplicas, um bit por réplica
+const grupos = Array.from({ length: 1 << N }, (_, i) => i);
+const tamanho = (grupo: number) => grupo.toString(2).replaceAll("0", "").length;
+
+// toda leitura cruza toda escrita?
+const cruza = (r: number, w: number) =>
+  grupos
+    .filter((e) => tamanho(e) === w)
+    .every((e) => grupos.filter((l) => tamanho(l) === r).every((l) => (e & l) !== 0));
+
+for (const [r, w] of [[2, 2], [1, 1], [1, 3]] as const) {
+  console.log(`R=${r} W=${w}: R+W>N ${r + w > N}, cruza ${cruza(r, w)}`);
+}
+```
+
+```output
+R=2 W=2: R+W>N true, cruza true
+R=1 W=1: R+W>N false, cruza false
+R=1 W=3: R+W>N true, cruza true
+```
+
+```notes
+13 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+14 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 ```
 
 ```panel

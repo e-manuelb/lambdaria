@@ -269,6 +269,49 @@ api-2: 1001 a 2000, sem rede
 27 = "No Postgres, uma SEQUENCE com INCREMENT BY 1000 dá uma faixa por nextval. Buracos não importam."
 ```
 
+```typescript name=base62.ts
+const A = "0123456789" +
+  "abcdefghijklmnopqrstuvwxyz" +
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+function codificar(n: number): string {
+  const saida: string[] = [];
+  do {
+    saida.push(A.charAt(n % 62));
+    n = Math.floor(n / 62);
+  } while (n > 0);
+  return saida.reverse().join("");
+}
+
+let sequencia = 1; // SEQUENCE no banco
+function reservar(tamanho: number) {
+  const inicio = sequencia; // 1 ida ao banco
+  sequencia += tamanho;
+  return inicio;
+}
+
+for (const id of [61, 62, 1_000_000]) console.log(`${id} -> ${codificar(id)}`);
+const a = reservar(1000);
+const b = reservar(1000);
+console.log(`api-1: ${a} a ${a + 999}, sem rede`);
+console.log(`api-2: ${b} a ${b + 999}, sem rede`);
+console.log(`62^7 = ${62 ** 7}`);
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+8 = "O resto da divisão é o dígito menos significativo e sai primeiro."
+17 = "No Postgres, uma SEQUENCE com INCREMENT BY 1000 dá uma faixa por nextval. Buracos não importam."
+```
+
 ```panel
 kind = "list"
 title = "Por que faixa e não um id por link"
@@ -333,6 +376,21 @@ items = [
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
 6 = "Em Go, o r.Context() é cancelado quando o handler retorna: o que publica o clique depois disso precisa de um contexto próprio, com prazo."
+```
+
+```typescript name=ideia.md
+# Dois caminhos, um é o produto
+- **Criar** é raro: id da faixa, base62, grava.
+- **Redirecionar** é o produto: Redis primeiro e, na falta, o banco, com **TTL** (Time To Live, Tempo de Vida). É o cache-aside.
+- O 404 também vai ao cache, por pouco tempo.
+- **302**: todo acesso volta ao servidor. O 301 o navegador guarda.
+- O **clique** sai como evento, sem esperar.
+```
+
+```notes
+2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
+4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
+6 = "No KafkaJS, send() devolve uma promise que é rejeitada se a entrega falha: uma rejeição que ninguém trata derruba o Node."
 ```
 
 ```panel
@@ -501,6 +559,33 @@ cache 95%, clique na fila:  6000
 ```notes
 18 = "Cada leitura vira uma escrita."
 29 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
+```typescript name=carga-no-banco.ts
+const LER = 100_000;
+const CRIAR = 1_000;
+
+// operações no banco para LER redirecionamentos
+function banco(acerto: number, { sincrono }: { sincrono: boolean }) {
+  const faltas = Math.round(LER * (1 - acerto));
+  const cliques = sincrono ? LER : 0;
+  return faltas + cliques + CRIAR;
+}
+
+console.log(`sem cache, clique síncrono: ${banco(0, { sincrono: true })}`);
+console.log(`cache 95%, clique síncrono: ${banco(0.95, { sincrono: true })}`);
+console.log(`cache 95%, clique na fila:  ${banco(0.95, { sincrono: false })}`);
+```
+
+```output
+sem cache, clique síncrono: 201000
+cache 95%, clique síncrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+7 = "Cada leitura vira uma escrita."
+13 = "O Kafka absorve, e o banco principal só vê faltas e criações."
 ```
 
 ## incidente-kafka.log
@@ -704,6 +789,40 @@ cache local 1 s, 50 pods:
 33 = "O preço: um link desativado segue redirecionando até o TTL vencer."
 ```
 
+```typescript name=chave-quente.ts
+import { createHash } from "node:crypto";
+
+const RPS = 200_000; // um link viral
+
+// a chave mora em um nó só: os outros ficam livres
+function noMaisCheio(nos: number) {
+  const carga = new Array<number>(nos).fill(0);
+  const hash = createHash("md5").update("aZ3k9Qx").digest();
+  carga[hash.readUInt32BE() % nos] = RPS;
+  return Math.max(...carga);
+}
+
+// cada instância busca no Redis 1 vez por TTL
+const redisVe = (instancias: number, ttlSeg: number) => instancias / ttlSeg;
+
+for (const nos of [3, 12]) {
+  console.log(`${nos} nós: mais cheio ${noMaisCheio(nos)} req/s`);
+}
+console.log("cache local 1 s, 50 pods:");
+console.log(`  Redis vê ${redisVe(50, 1)} req/s`);
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+14 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -749,6 +868,18 @@ cache local 1 s, 50 pods:
 ```
 
 ```go name=fundo.md
+# Mais fundo
+- Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
+- Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
+- Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
+- Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
+```
+
+```notes
+3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
+```
+
+```typescript name=fundo.md
 # Mais fundo
 - Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
 - Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
