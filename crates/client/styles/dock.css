@@ -2,7 +2,7 @@
    src/ui/dock.rs builds the destination panel and src/ui/dock/map.rs its map,
    from the parts of styles/parts.css, in the colours and sizes of
    styles/tokens.css. A window in the middle of a wide screen, over the whole
-   of a phone. Its head, tabs and footer stay; what does not fit scrolls. The
+   of a phone. Its head, tabs and footer stay; the list and the map scroll. The
    whole map is a second window over it. ===== */
 .dk-veil,
 .wm-veil {
@@ -26,6 +26,7 @@
 .wm:focus {
   outline: none;
 }
+/* The panel never scrolls itself: its two layers would scroll with it. */
 .dock > div,
 .wm > div {
   box-sizing: border-box;
@@ -42,7 +43,16 @@
   /* The window keeps its size from tab to tab. */
   height: 620px;
 }
-.dock > div > *,
+/* All of the panel. It scrolls only when the window is too low even for the
+   least height of the list, below. */
+.dk-in {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.dk-in > *,
 .wm > div > * {
   flex: none;
 }
@@ -63,9 +73,9 @@
    cut, and the margin takes the same back. */
 .dock [role="tabpanel"] {
   flex: 1 1 0;
-  min-height: 0;
+  /* Room for a row and a half: that there is more to scroll shows. */
+  min-height: 96px;
   overflow: auto;
-  overscroll-behavior: contain;
   margin: var(--s2) calc(-1 * var(--s1)) 0;
   padding: var(--s1);
   scroll-padding: var(--s1);
@@ -240,8 +250,18 @@
 }
 .wm > div {
   gap: var(--s2);
-  overflow: auto;
+}
+/* All but the head, so "Close" stays in view. */
+.wm > div > .wm-in {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-height: 0;
   overscroll-behavior: contain;
+}
+.wm-in > * {
+  flex: none;
 }
 .wm-w {
   position: relative;
@@ -296,17 +316,6 @@
 @media (max-width: 859px), (max-height: 479px) {
   .dk-cols {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* On its side a phone is too low for a fixed footer: all of it scrolls. */
-@media (max-height: 479px) {
-  .dock > div {
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .dock [role="tabpanel"] {
-    flex: none;
-    overflow: visible;
   }
 }
 @media (max-width: 699px) {

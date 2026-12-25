@@ -646,7 +646,7 @@ pub fn DockPanel(
                     e.prevent_default();
                 }
             }>
-            <Panel>{body}</Panel>
+            <Panel><div class="dk-in ui-scroll">{body}</div></Panel>
         </div>
         {whole_view}
     }
@@ -875,14 +875,9 @@ fn Destinations(
         }
     });
     // On an island, one press goes home, whatever the tab and the pick.
-    let on_island = player.place.with_value(|place| place.here.is_some());
-    let home = on_island.then(|| {
-        view! {
-            <Button label=t(lang, "dock-quick-return") icon=Icon::Back off=state.waiting
-                name=format!("{}: {}", t(lang, "dock-quick-return"), t(lang, "minimap-plaza"))
-                on_press=Callback::new(move |()| actions.sail.run(Place::Plaza)) />
-        }
-    });
+    let home = player
+        .place
+        .with_value(|place| home_button(lang, place.here.as_ref(), state.waiting, actions.sail));
 
     // The map: the chosen track outlined, the picked island ringed.
     let base = Memo::new(move |_| outline.with_value(|o| map_view(o, player, state)));
@@ -930,6 +925,28 @@ fn Destinations(
                 off=Signal::derive(move || !ok.get() || state.waiting.get()) on_press=sail />
         </div>
     }
+}
+
+/// What "Quick return" does from where the player is: sails to the plaza.
+/// `None` in the plaza, where there is nowhere to return to.
+fn quick_return(here: Option<&IslandRef>, sail: Callback<Place>) -> Option<Callback<()>> {
+    // Book ch. 6 (Option): `map` runs only when there is an island.
+    here.map(|_| Callback::new(move |()| sail.run(Place::Plaza)))
+}
+
+/// The "Quick return" button of the footer, if the player is on an island.
+fn home_button(
+    lang: Lang,
+    here: Option<&IslandRef>,
+    waiting: RwSignal<bool>,
+    sail: Callback<Place>,
+) -> Option<AnyView> {
+    quick_return(here, sail).map(|go_home| {
+        let label = t(lang, "dock-quick-return");
+        let name = format!("{label}: {}", t(lang, "minimap-plaza"));
+        view! { <Button label=label icon=Icon::Back off=waiting name=name on_press=go_home /> }
+            .into_any()
+    })
 }
 
 /// A track's islands in order, then how many are still to come.

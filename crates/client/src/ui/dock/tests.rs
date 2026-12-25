@@ -7,6 +7,7 @@ use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::world::Visitor;
 
 use super::*;
+use crate::css;
 use crate::visited::Visited;
 
 fn m(id: &str) -> MasterId {
@@ -358,23 +359,68 @@ fn the_island_you_are_on_cannot_be_picked() {
     let mut locked = island_rows(&outline, java, &progress, Visitor::Account, &visited);
     mark_here(&mut locked, Some(&isl("java/spring")));
     assert!(matches!(locked[1].state, IslandState::Locked { .. }));
-    // The row as drawn: disabled, "You are here" with no "Quick return",
-    // and no handler to pick it.
+    // The row as drawn: disabled, "You are here", and no handler to pick it.
     let pick = RwSignal::new(None);
     let on_pick = Callback::new(move |island| pick.set(Some(island)));
     let sign_in = Callback::new(|()| ());
-    for (lang, here, quick) in [
-        (Lang::Pt, "Você está aqui", "Volta rápida"),
-        (Lang::En, "You are here", "Quick return"),
-    ] {
+    for (lang, here) in [(Lang::Pt, "Você está aqui"), (Lang::En, "You are here")] {
         let html = island_row(lang, &rows[0], pick.into(), on_pick, sign_in).to_html();
         assert!(html.contains(r#"aria-disabled="true""#), "{html}");
         assert!(html.contains("dk-isl here"), "{html}");
         assert!(html.contains(here), "{lang:?}: {html}");
-        assert!(!html.contains(quick), "{lang:?}: {html}");
         assert!(!html.contains("aria-pressed"), "not a pick: {html}");
     }
     assert_eq!(pick.get_untracked(), None);
+}
+
+#[test]
+fn quick_return_shows_on_an_island_and_sails_to_the_plaza() {
+    let jvm = isl("java/jvm");
+    let waiting = RwSignal::new(false);
+    let sailed = RwSignal::new(None);
+    let sail = Callback::new(move |place: Place| sailed.set(Some(place)));
+    for (lang, label) in [(Lang::Pt, "Volta rápida"), (Lang::En, "Quick return")] {
+        let button = home_button(lang, Some(&jvm), waiting, sail).expect("the button");
+        let html = button.to_html();
+        assert!(html.contains(label), "{lang:?}: {html}");
+        assert!(home_button(lang, None, waiting, sail).is_none(), "{lang:?}");
+    }
+    // Nothing sails before the press, and the press goes to the plaza.
+    let go_home = quick_return(Some(&jvm), sail).expect("a way home");
+    assert_eq!(sailed.get_untracked(), None);
+    go_home.run(());
+    assert_eq!(sailed.get_untracked(), Some(Place::Plaza));
+}
+
+/// The list and the map scroll between the tabs and the footer; in a window
+/// too low even for that, all inside the panel does. The panel itself never
+/// scrolls: its outline and its background would leave with the content.
+#[test]
+fn what_does_not_fit_scrolls() {
+    let rules = css::rules(&css::read("styles/dock.css"));
+    for panel in [".dock > div", ".wm > div"] {
+        let limit = css::value(&rules, "", panel, "max-height").unwrap();
+        assert!(limit.contains("100dvh"), "{panel}: {limit}");
+        for rule in css::rules_for(&rules, panel) {
+            assert_eq!(rule.value("overflow"), None, "{panel} in {:?}", rule.at);
+        }
+    }
+    // The boxes inside may shrink, and nothing takes away the scrolling that
+    // `ui-scroll` gives them.
+    for inner in [".dk-in", ".wm > div > .wm-in"] {
+        assert_eq!(css::value(&rules, "", inner, "min-height"), Some("0"));
+        assert_eq!(css::value(&rules, "", inner, "overflow"), None);
+    }
+    // The list scrolls at every size, and keeps a height one can use.
+    let list = ".dock [role=\"tabpanel\"]";
+    assert_eq!(css::value(&rules, "", list, "overflow"), Some("auto"));
+    assert_eq!(css::value(&rules, "", list, "min-height"), Some("96px"));
+    for rule in css::rules_for(&rules, list) {
+        assert!(rule.at.is_empty(), "the list changes in {}", rule.at);
+    }
+    let parts = css::rules(&css::read("styles/parts.css"));
+    let scroll = css::value(&parts, "", ".ui-scroll", "overflow");
+    assert_eq!(scroll, Some("auto"));
 }
 
 #[test]
@@ -480,6 +526,7 @@ fn osm_credit_visible_in_legend_and_panel() {
             pane.contains(credit),
             "{lang:?}: no credit in the pane: {pane}"
         );
+        assert!(whole.contains("class=\"wm-in ui-scroll\""), "{whole}");
         assert!(
             whole.contains(credit),
             "{lang:?}: no credit under the whole map: {whole}"

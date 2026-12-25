@@ -492,24 +492,26 @@ pub fn WholeMap(
             <Panel>
                 <TitleBar title=t(lang, "wm-title") icon=Icon::Map id="wm-t"
                     close_label=t(lang, "dialog-close") on_close=close />
-                <div class="wm-w">
-                    <div class="wm-c" node_ref=scroller tabindex="0" role="group"
-                        aria-label=t(lang, "wm-title") on:scroll=move |_| update()>
-                        <MapCanvas lang=lang view=view names=names frame=frame theme=theme />
+                <div class="wm-in ui-scroll">
+                    <div class="wm-w">
+                        <div class="wm-c" node_ref=scroller tabindex="0" role="group"
+                            aria-label=t(lang, "wm-title") on:scroll=move |_| update()>
+                            <MapCanvas lang=lang view=view names=names frame=frame theme=theme />
+                        </div>
+                        <div class="wm-pan l" hidden=move || !can_left.get()>
+                            <IconButton icon=Icon::Left label=t(lang, "wm-pan-left")
+                                on_press=Callback::new(move |()| pan(-1)) />
+                        </div>
+                        <div class="wm-pan r" hidden=move || !can_right.get()>
+                            <IconButton icon=Icon::Right label=t(lang, "wm-pan-right")
+                                on_press=Callback::new(move |()| pan(1)) />
+                        </div>
                     </div>
-                    <div class="wm-pan l" hidden=move || !can_left.get()>
-                        <IconButton icon=Icon::Left label=t(lang, "wm-pan-left")
-                            on_press=Callback::new(move |()| pan(-1)) />
+                    <p class="wm-osm">{t(lang, CREDIT_KEY)}</p>
+                    <div class="wm-lg" role="group" aria-labelledby="wm-lg-t">
+                        <h3 id="wm-lg-t">{t(lang, "wm-legend")}</h3>
+                        {legend}
                     </div>
-                    <div class="wm-pan r" hidden=move || !can_right.get()>
-                        <IconButton icon=Icon::Right label=t(lang, "wm-pan-right")
-                            on_press=Callback::new(move |()| pan(1)) />
-                    </div>
-                </div>
-                <p class="wm-osm">{t(lang, CREDIT_KEY)}</p>
-                <div class="wm-lg" role="group" aria-labelledby="wm-lg-t">
-                    <h3 id="wm-lg-t">{t(lang, "wm-legend")}</h3>
-                    {legend}
                 </div>
             </Panel>
         </div>
