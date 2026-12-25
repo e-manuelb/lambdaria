@@ -343,6 +343,84 @@ true
 
 {{quiz:c1-incident-4}}
 
+# Dinheiro não é number {track=js-ts}
+
+- number guarda frações em base 2: 0,1 vira dízima e 0.1 + 0.2 dá 0.30000000000000004.
+- Saldo em bigint de centavos; taxa como inteiro com escala.
+- Inteiro em number só é exato até 2^53 - 1: acima disso, vizinhos se confundem.
+
+## ideia.md
+
+```md
+# Dinheiro não é number
+- **number** guarda frações em base 2: 0,1 vira dízima, como 1/3 em decimal.
+- Saldo e lançamento: centavos em **bigint**. É exato e cabe num BIGINT.
+- Taxa: inteiro com escala. 0,033% é `33n` sobre `100_000n`.
+- Texto vira centavos lendo os dígitos, nunca por `Number(texto) * 100`.
+- `bigint` e `number` não se misturam numa conta: dá TypeError.
+```
+
+```notes
+2 = "A régua do number marca potências de 2. Um décimo não cai em marca nenhuma."
+3 = "`bigint` não tem o teto do number, mas a coluna BIGINT tem um: valide antes de gravar."
+```
+
+```panel
+kind = "table"
+title = "Qual tipo, para quê"
+header = ["Tipo", "Use para"]
+rows = [
+  ["`bigint` de centavos", "saldo, lançamento, valor de pagamento"],
+  ["inteiro com escala", "taxa, juros, câmbio, conta do meio"],
+  ["`number`", "nunca para valor; ok para métrica"],
+]
+```
+
+## dinheiro.ts
+
+```typescript
+console.log(0.1 + 0.2);
+console.log((0.1).toFixed(20));
+console.log(Number.MAX_SAFE_INTEGER);
+console.log(2 ** 53 + 1);
+console.log(9007199254740991n + 2n);
+
+function centavos(texto: string): bigint {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(texto);
+  if (!m) throw new Error("valor inválido: " + texto);
+  const resto = (m[2] ?? "").padEnd(2, "0");
+  return BigInt(m[1]!) * 100n + BigInt(resto);
+}
+
+console.log(new Set(["2.0", "2.00"]).size);
+const iguais = [centavos("2.0"), centavos("2.00")];
+console.log(new Set(iguais).size);
+```
+
+```output
+0.30000000000000004
+0.10000000000000000555
+9007199254740991
+9007199254740992
+9007199254740993n
+2
+1
+```
+
+```notes
+2 = "`toFixed(20)` mostra o valor guardado: o 0,1 chega torto da base 2."
+4 = "Passou de 2^53 - 1, o `number` pula inteiros: o último dígito se perde sem erro."
+16 = "Em `bigint`, 2.0 e 2.00 viram os mesmos 200 centavos. Como texto, são duas entradas."
+```
+
+## armadilha.ts
+
+{{quiz:c1-trap-5}}
+
+## incidente-recarga.log
+
+{{quiz:c1-incident-5}}
+
 # Arredondar uma vez, com a regra do contrato
 
 - Toda conta que cria casas pede escala e modo explícitos: divide sem escala numa dízima lança ArithmeticException.
@@ -672,6 +750,86 @@ func main() {
 
 {{quiz:c2-incident-4}}
 
+# Arredondar uma vez, com a regra do contrato {track=js-ts}
+
+- A divisão de bigint corta a fração: o modo de arredondamento é código seu, sobre o resto.
+- Meio para o par leva o empate ao dígito par. Um só arredondamento, no fim, com o modo do contrato.
+- toFixed arredonda o valor binário, não o decimal que você digitou.
+
+## ideia.md
+
+```md
+# Uma casa nova pede escala e modo
+- Divisão, taxa, juros e câmbio criam casas: diga sempre a **escala** e o **modo**.
+- **Meio para cima** leva todo empate para longe do zero e cria viés. **Meio para o par**, o do banqueiro, leva o empate ao dígito par: 2,345 vira 2,34 e 2,355 vira 2,36.
+- A divisão de `bigint` corta rumo a zero: o modo sai do quociente e do resto, num lugar só, com teste.
+- `toFixed` trabalha sobre o binário: `(1.005).toFixed(2)` dá "1.00".
+- Para exibir, `Intl.NumberFormat` tem a opção `roundingMode` e aceita o decimal como texto.
+- Arredonde **uma vez, no fim**: arredondar a cada passo faz o erro render.
+```
+
+```notes
+2 = "A escala é a unidade em que você guarda: centavos são duas casas."
+4 = "Cortar rumo a zero é o DOWN. O FLOOR desce até nos negativos: -2,345 vira -2,35."
+```
+
+## arredondar.ts
+
+```typescript
+type Modo = "up" | "even" | "down" | "floor";
+
+// d > 0: corta e arredonda o resto uma única vez
+function dividir(n: bigint, d: bigint, modo: Modo) {
+  let q = n / d; // corta em direção a zero
+  const r = n % d;
+  const sinal = n < 0n ? -1n : 1n;
+  const dobro = 2n * r * sinal;
+  const impar = q % 2n !== 0n;
+  if (modo === "floor" && r < 0n) q -= 1n;
+  if (modo === "up" && dobro >= d) q += sinal;
+  if (modo === "even"
+      && (dobro > d || (dobro === d && impar)))
+    q += sinal;
+  return q;
+}
+
+function texto(c: bigint) {
+  const s = c < 0n ? "-" : "";
+  const a = c < 0n ? -c : c;
+  const fim = String(a % 100n).padStart(2, "0");
+  return `${s}${a / 100n}.${fim}`;
+}
+
+const casos = [2345n, 2355n, -2345n]; // milésimos
+for (const v of casos) {
+  const r = (m: Modo) => texto(dividir(v, 10n, m));
+  console.log((Number(v) / 1000).toFixed(3)
+    + " UP=" + r("up") + " EVEN=" + r("even")
+    + " DOWN=" + r("down") + " FLOOR=" + r("floor"));
+}
+console.log(10n / 3n);
+console.log(texto(dividir(1000n, 3n, "even")));
+console.log((1.005).toFixed(2));
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+3n
+3.33
+1.00
+```
+
+```notes
+30 = "DOWN e FLOOR só se separam nos negativos: -2,345 dá -2,34 com DOWN e -2,35 com FLOOR."
+32 = "10/3 em `bigint` dá 3: o resto some sem aviso."
+```
+
+## incidente-estorno.log
+
+{{quiz:c2-incident-5}}
+
 # O centavo que sobra
 
 - Arredondar cada parte quase nunca fecha a soma: 100,00 em 3 dá 99,99.
@@ -995,6 +1153,69 @@ func main() {
 ```notes
 26 = "O SortStableFunc mantém a ordem original no empate de resto, então vence o menor índice. É o desempate fixo."
 66 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
+```
+
+```typescript name=rateio.ts
+function ratear(total: bigint, pesos: bigint[]) {
+  const soma = pesos.reduce((s, p) => s + p, 0n);
+  const parte = pesos.map((p) => (total * p) / soma);
+  const resto = pesos.map((p) => (total * p) % soma);
+  const dado = parte.reduce((s, p) => s + p, 0n);
+  const ordem = pesos.map((_, i) => i).sort(
+    (a, b) => Number(resto[b]! - resto[a]!));
+  for (let k = 0; k < Number(total - dado); k++)
+    parte[ordem[k]!]! += 1n;
+  return parte;
+}
+
+function texto(partes: bigint[]) {
+  const um = (c: bigint) =>
+    `${c / 100n}.${String(c % 100n).padStart(2, "0")}`;
+  return "[" + partes.map(um).join(", ") + "]";
+}
+
+function fecha(total: bigint, pesos: bigint[]) {
+  const p = ratear(total, pesos);
+  const soma = pesos.reduce((s, x) => s + x, 0n);
+  let s = 0n;
+  for (let i = 0; i < p.length; i++) {
+    const d = p[i]! * soma - total * pesos[i]!;
+    if (d >= soma || d <= -soma) return false;
+    s += p[i]!;
+  }
+  return s === total;
+}
+
+console.log(texto(ratear(10_000n, [1n, 1n, 1n])));
+console.log(texto(ratear(10_000n, [50n, 30n, 20n])));
+console.log(texto(ratear(1_999n, [85n, 10n, 5n])));
+
+let semente = 3;
+const sorteia = (n: number) => {
+  semente = (semente * 48271) % 2147483647;
+  return semente % n;
+};
+let ok = true;
+for (let t = 0; t < 100_000; t++) {
+  const total = BigInt(sorteia(10_000_000));
+  const pesos = Array.from(
+    { length: 1 + sorteia(12) },
+    () => BigInt(1 + sorteia(999)));
+  ok &&= fecha(total, pesos);
+}
+console.log("100 mil rateios: " + (ok ? "ok" : "FALHOU"));
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100 mil rateios: ok
+```
+
+```notes
+6 = "`sort` é estável: no empate de resto, ganha o menor índice. É o desempate fixo."
+35 = "Teste de propriedade: sorteia 100 mil casos, com semente fixa, e confere o invariante."
 ```
 
 # Valor tem moeda, e a borda devolve o double
@@ -1462,6 +1683,122 @@ EUR + BRL: moedas diferentes
 - No banco, `NUMERIC` ou `BIGINT` de centavos, com a moeda numa coluna ao lado. Com **pgx**, leia o BIGINT num int64.
 ```
 
+# Valor tem moeda, e a borda devolve o number {track=js-ts}
+
+- Valor sem moeda é número solto: a soma recusa moedas diferentes.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): pergunto ao Intl.NumberFormat, nunca × 100 fixo.
+- Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca FLOAT.
+
+## ideia.md
+
+```md
+# Valor tem moeda
+- **Money** = valor em unidade menor, um `bigint`, mais a moeda, juntos num tipo.
+- Cada moeda tem suas casas. Pergunte ao `Intl.NumberFormat`, nunca assuma 2.
+- Moedas diferentes não se somam: a função de soma recusa.
+- Casas demais também: 10,005 em EUR é recusado.
+```
+
+```panel
+kind = "table"
+title = "Casas por moeda"
+header = ["Moeda", "Casas"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## moeda.ts
+
+```typescript
+type Money = { menor: bigint; moeda: string };
+
+function casas(cod: string) {
+  const f = new Intl.NumberFormat("en",
+    { style: "currency", currency: cod });
+  return f.resolvedOptions().maximumFractionDigits!;
+}
+
+function de(valor: string, cod: string): Money {
+  const n = casas(cod);
+  const [int = "", frac = ""] = valor.split(".");
+  if (frac.length > n)
+    throw new Error("casas demais para " + cod);
+  const menor = BigInt(int + frac.padEnd(n, "0"));
+  return { menor, moeda: cod };
+}
+
+function mais(a: Money, b: Money): Money {
+  if (a.moeda !== b.moeda)
+    throw new Error("moedas diferentes");
+  return { ...a, menor: a.menor + b.menor };
+}
+
+function texto(m: Money) {
+  const n = casas(m.moeda);
+  const s = String(m.menor).padStart(n + 1, "0");
+  const corte = s.length - n;
+  const valor = n === 0 ? s
+    : s.slice(0, corte) + "." + s.slice(corte);
+  return valor + " " + m.moeda;
+}
+
+function tenta(rotulo: string, f: () => unknown) {
+  try {
+    f();
+  } catch (e) {
+    if (e instanceof Error)
+      console.log(rotulo + ": " + e.message);
+  }
+}
+
+console.log(texto(de("1500", "JPY"))
+  + " · " + texto(de("12.345", "KWD")));
+tenta("10.005 EUR", () => de("10.005", "EUR"));
+tenta("EUR + BRL",
+  () => mais(de("10", "EUR"), de("10", "BRL")));
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: casas demais para EUR
+EUR + BRL: moedas diferentes
+```
+
+```notes
+6 = "O `Intl.NumberFormat` conhece as casas de cada moeda."
+13 = "Recusar é melhor que arredondar calado: 10.005 em EUR perderia dinheiro."
+14 = "`BigInt` lê o texto dos dígitos: o valor nunca passa por `number`."
+```
+
+## incidente-exportacao.log
+
+{{quiz:c4-incident-5}}
+
+## bordas.md
+
+```md
+# Na borda, o number volta
+- Na **API** (Application Programming Interface, Interface de Programação de Aplicações), o valor vai como inteiro na unidade menor mais a moeda: `{"amount": 1999, "currency": "BRL"}`.
+- `JSON.parse` entrega número **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) como `number`: `19.99` chega em binário.
+- `JSON.stringify` recusa `bigint` com TypeError: mande o valor grande como string e leia com `BigInt`.
+- No banco, `NUMERIC` ou `BIGINT` de centavos, com a moeda numa coluna ao lado.
+```
+
+```panel
+kind = "table"
+title = "Na borda"
+header = ["Camada", "Faça", "Nunca"]
+rows = [
+  ["JSON", "`amount` inteiro + `currency`, ou string", "número 19.99"],
+  ["DTO", "`bigint` lido de string ou de inteiro conferido", "campo `number` com fração"],
+  ["Banco", "`NUMERIC(19,4)` ou `BIGINT` + moeda", "`FLOAT`"],
+]
+```
+
 # Mais fundo: juros, planilha e câmbio
 
 - Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
@@ -1727,3 +2064,71 @@ digitos no denominador: 236
 ## incidente-acumulo.txt
 
 {{quiz:c5-incident-4}}
+
+# Mais fundo: juros, planilha e câmbio {track=js-ts}
+
+- Juros simples são uma conta e um arredondamento. Nos compostos, o bigint guarda a potência exata até o fim.
+- Diferença contra a planilha: compare a regra antes do código e uma amostra antes do total.
+- Câmbio é fato histórico: guardo taxa, fonte e momento, e nunca recalculo com a taxa de hoje.
+
+## juros.md
+
+```md
+# Juros: uma conta, um arredondamento
+- **Simples**: principal × taxa diária × dias, e um arredondamento no fim.
+- **Compostos**: principal × (1 + taxa)^n. Arredondar a cada dia faz o erro render.
+- Com `bigint`, o `**` é exato: o número e a escala crescem a cada dia, e com eles o custo.
+- **Escala** são as casas depois da vírgula, e só entra no resultado.
+- **Câmbio** é fato histórico: guarde origem, destino, taxa, fonte e hora.
+```
+
+```notes
+2 = "A taxa entra como texto ou vem do banco como NUMERIC, nunca por `number`."
+6 = "O ledger lança as duas pernas, e a diferença vai para uma conta de ganho ou perda cambial."
+```
+
+## juros.ts
+
+```typescript
+// metade para o par, só para valores positivos
+function meioPar(n: bigint, d: bigint) {
+  const q = n / d;
+  const dobro = 2n * (n % d);
+  const sobe = dobro > d
+    || (dobro === d && q % 2n === 1n);
+  return sobe ? q + 1n : q;
+}
+
+const principal = 123456n; // centavos
+const taxa = 33n; // ao dia: 33 sobre a escala
+const escala = 100_000n;
+const dias = 47n;
+
+const simples = meioPar(
+  principal * taxa * dias, escala);
+const fator = (escala + taxa) ** dias;
+const base = escala ** dias;
+const composto = meioPar(
+  principal * (fator - base), base);
+
+const texto = (c: bigint) =>
+  `${c / 100n}.${String(c % 100n).padStart(2, "0")}`;
+console.log("simples:  " + texto(simples));
+console.log("composto: " + texto(composto));
+console.log("dígitos do divisor: "
+  + String(base).length);
+```
+
+```output
+simples:  19.15
+composto: 19.29
+dígitos do divisor: 236
+```
+
+```notes
+19 = "O modo vem do contrato, não do engenheiro."
+```
+
+## incidente-projecao.log
+
+{{quiz:c5-incident-5}}
