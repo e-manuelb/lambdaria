@@ -22,6 +22,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -36,11 +40,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "LeaseNaFila.java"
 role = "example"
 lang = "java"
 command = "java LeaseNaFila.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "lease_na_fila.py"
+command = "python3 lease_na_fila.py"
 
 [[chapters.files]]
 name = "incidente-meia-noite.log"
@@ -61,6 +74,11 @@ name = "FencingToken.java"
 role = "example"
 lang = "java"
 command = "java FencingToken.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "fencing_token.py"
+command = "python3 fencing_token.py"
 
 [[chapters.files]]
 name = "incidente-gc.log"
@@ -88,6 +106,11 @@ role = "example"
 lang = "java"
 command = "java Retencao.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "retencao.py"
+command = "python3 retencao.py"
+
 [[chapters]]
 index = 5
 extra = true
@@ -103,6 +126,11 @@ name = "HorarioDeVerao.java"
 role = "example"
 lang = "java"
 command = "java HorarioDeVerao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "horario_de_verao.py"
+command = "python3 horario_de_verao.py"
 
 [[chapters.files]]
 name = "ideia.md"
