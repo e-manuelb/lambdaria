@@ -12,6 +12,10 @@
 //! (`0..attacks` and `0..phase2`, in the order the server chose), and the
 //! server tells it whether each answer was right. That keeps it pure and
 //! safe to share with the client, and lets M8's group battle reuse it.
+//!
+//! [`Battle::with_coffees`], [`Battle::pass`], [`Battle::drop_phase2`] and
+//! [`Battle::drop_coffee`] exist for that group battle ([`crate::group`]);
+//! the solo fight never uses them directly.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -91,8 +95,33 @@ impl fmt::Display for CoffeeRefused {
 
 impl std::error::Error for CoffeeRefused {}
 
+/// Why an item was not dropped. Nothing changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropRefused {
+    /// It is the only item left: dropping it would win the fight.
+    LastItem,
+    /// No such item is in the phase 2 queue: it was answered right,
+    /// dropped before, or never existed.
+    NotWaiting,
+    /// The fight is over.
+    Over,
+}
+
+impl fmt::Display for DropRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            DropRefused::LastItem => "the last item of a fight cannot be dropped",
+            DropRefused::NotWaiting => "the item is not waiting in phase 2",
+            DropRefused::Over => "the fight is over",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for DropRefused {}
+
 /// One fight against one boss.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Battle {
     hp: u8,
     coffees: u8,
@@ -111,9 +140,15 @@ impl Battle {
     /// asked in index order (the server shuffles before it maps indexes to
     /// items).
     pub fn new(attacks: usize, phase2: usize) -> Battle {
+        Battle::with_coffees(attacks, phase2, COFFEES)
+    }
+
+    /// The same fight with another number of coffees: a group has one per
+    /// player.
+    pub fn with_coffees(attacks: usize, phase2: usize, coffees: u8) -> Battle {
         Battle {
             hp: HP,
-            coffees: COFFEES,
+            coffees,
             attacks: (0..attacks).collect(),
             phase2: (0..phase2).collect(),
             total: u32::try_from(attacks + phase2).unwrap_or(u32::MAX),
@@ -158,6 +193,51 @@ impl Battle {
                 Outcome::Hurt
             }
         }
+    }
+
+    /// Moves the current item to the end of its queue with no damage: its
+    /// player did not answer in time. Alone in its queue, it stays the
+    /// current one. Once the fight is over, nothing changes.
+    pub fn pass(&mut self) {
+        let queue = match self.current() {
+            Some(Turn::Attack(_)) => &mut self.attacks,
+            Some(Turn::Phase2(_)) => &mut self.phase2,
+            None => return,
+        };
+        // Book ch. 8 (VecDeque): turning the queue one place to the left
+        // puts the front item at the back. The queue holds the current
+        // item, so it is never empty here.
+        queue.rotate_left(1);
+    }
+
+    /// Takes a phase 2 item out of the fight for good, so the boss has one
+    /// life less, now and in its full life. The last item of the fight
+    /// always stays: only an answer can win.
+    ///
+    /// The battle does not know which items a player has already seen. If
+    /// `index` is the current item, the next one takes its place, so the
+    /// caller must not drop an item that is on the screen.
+    pub fn drop_phase2(&mut self, index: usize) -> Result<(), DropRefused> {
+        if self.current().is_none() {
+            return Err(DropRefused::Over);
+        }
+        // Book ch. 6 (let-else): keep the value if there is one, or leave
+        // the function.
+        let Some(place) = self.phase2.iter().position(|&i| i == index) else {
+            return Err(DropRefused::NotWaiting);
+        };
+        if self.attacks.len() + self.phase2.len() == 1 {
+            return Err(DropRefused::LastItem);
+        }
+        self.phase2.remove(place);
+        self.total = self.total.saturating_sub(1);
+        Ok(())
+    }
+
+    /// Takes one coffee away undrunk: its player left with it. With none
+    /// left, nothing changes.
+    pub fn drop_coffee(&mut self) {
+        self.coffees = self.coffees.saturating_sub(1);
     }
 
     /// Drinks a coffee: gives back up to [`COFFEE_HEAL`] health, never
@@ -329,6 +409,111 @@ mod tests {
         assert_eq!(battle.left_in_phase(), 3);
         battle.answer(true);
         assert_eq!(battle.left_in_phase(), 2);
+    }
+
+    #[test]
+    fn new_is_a_fight_with_the_solo_coffees() {
+        assert_eq!(Battle::new(3, 2), Battle::with_coffees(3, 2, 2));
+        assert_eq!(Battle::with_coffees(3, 2, 4).state().coffees, 4);
+    }
+
+    #[test]
+    fn pass_requeues_with_no_damage_in_each_phase() {
+        let mut battle = Battle::new(2, 2);
+        battle.pass();
+        assert_eq!(battle.current(), Some(Turn::Attack(1)));
+        assert_eq!(battle.answer(true), Outcome::Hit);
+        // The passed attack came back before phase 2 began.
+        assert_eq!(battle.current(), Some(Turn::Attack(0)));
+        assert_eq!(battle.answer(true), Outcome::Hit);
+        battle.pass();
+        assert_eq!(battle.current(), Some(Turn::Phase2(1)));
+        battle.pass();
+        assert_eq!(battle.current(), Some(Turn::Phase2(0)));
+        let state = battle.state();
+        assert_eq!((state.hp, state.boss_life, state.total), (HP, 2, 4));
+    }
+
+    #[test]
+    fn pass_keeps_an_item_alone_in_its_queue() {
+        let mut battle = Battle::new(1, 1);
+        battle.pass();
+        assert_eq!(battle.current(), Some(Turn::Attack(0)));
+        battle.answer(true);
+        battle.pass();
+        assert_eq!(battle.current(), Some(Turn::Phase2(0)));
+    }
+
+    #[test]
+    fn pass_changes_nothing_once_over() {
+        let mut lost = Battle::new(2, 0);
+        for _ in 0..4 {
+            lost.answer(false);
+        }
+        let before = lost.clone();
+        lost.pass();
+        assert_eq!(lost, before);
+
+        let mut won = Battle::new(1, 0);
+        won.answer(true);
+        won.pass();
+        assert_eq!(won.current(), None);
+    }
+
+    #[test]
+    fn drop_phase2_lowers_life_and_total() {
+        let mut battle = Battle::new(1, 3);
+        assert_eq!(battle.drop_phase2(1), Ok(()));
+        let state = battle.state();
+        assert_eq!((state.boss_life, state.total, state.hp), (3, 3, HP));
+        // Dropped once, it is no longer there to drop.
+        assert_eq!(battle.drop_phase2(1), Err(DropRefused::NotWaiting));
+        assert_eq!(battle.drop_phase2(9), Err(DropRefused::NotWaiting));
+        assert_eq!(battle.state(), state);
+        battle.answer(true);
+        assert_eq!(battle.current(), Some(Turn::Phase2(0)));
+        battle.answer(true);
+        assert_eq!(battle.current(), Some(Turn::Phase2(2)));
+    }
+
+    #[test]
+    fn dropping_the_current_item_moves_to_the_next() {
+        let mut battle = Battle::new(0, 2);
+        assert_eq!(battle.drop_phase2(0), Ok(()));
+        assert_eq!(battle.current(), Some(Turn::Phase2(1)));
+    }
+
+    #[test]
+    fn drop_phase2_never_ends_the_fight() {
+        let mut battle = Battle::new(0, 2);
+        assert_eq!(battle.drop_phase2(1), Ok(()));
+        assert_eq!(battle.drop_phase2(0), Err(DropRefused::LastItem));
+        assert_eq!(battle.current(), Some(Turn::Phase2(0)));
+        // One attack left as well: the phase 2 item is not the last.
+        let mut battle = Battle::new(1, 1);
+        assert_eq!(battle.drop_phase2(0), Ok(()));
+        assert_eq!(battle.answer(true), Outcome::Won);
+        assert_eq!(battle.drop_phase2(0), Err(DropRefused::Over));
+    }
+
+    #[test]
+    fn drop_phase2_refused_after_a_defeat() {
+        let mut battle = Battle::new(0, 2);
+        for _ in 0..4 {
+            battle.answer(false);
+        }
+        assert_eq!(battle.drop_phase2(0), Err(DropRefused::Over));
+        assert_eq!(battle.state().total, 2);
+    }
+
+    #[test]
+    fn drop_coffee_stops_at_none() {
+        let mut battle = Battle::with_coffees(1, 0, 1);
+        battle.drop_coffee();
+        assert_eq!(battle.state().coffees, 0);
+        battle.drop_coffee();
+        assert_eq!(battle.state().coffees, 0);
+        assert_eq!(battle.state().hp, HP);
     }
 
     #[test]
