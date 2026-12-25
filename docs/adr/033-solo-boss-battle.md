@@ -158,6 +158,13 @@ still travels only in `BossResult`, after the player answered.
   `crates/server/tests/fixtures/boss-items`), `crates/shared/src/study.rs`
   and `crates/server/src/boss.rs`.
 
+## Note (2026-12-25): the group battle
+
+The group battle of M8 has its own records: its rules in
+[ADR 061](061-group-battle-rules.md) and its task on the server in
+[ADR 062](062-group-battle-task.md). It wraps the machine described here.
+The rules of the solo fight do not change.
+
 ## Links
 
 - Spec, sections 3, 6.6, 7.3 and 11.
