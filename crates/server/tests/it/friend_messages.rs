@@ -46,6 +46,12 @@ async fn next_lists(client: &mut Client) -> FriendLists {
     }
 }
 
+/// Lists until they are empty: one with a friend's new place may be on its
+/// way still.
+async fn until_empty(client: &mut Client) {
+    while next_lists(client).await != FriendLists::default() {}
+}
+
 /// The next `FriendsHere`, skipping every other frame.
 async fn next_here(client: &mut Client) -> Vec<PlayerId> {
     loop {
@@ -357,8 +363,8 @@ async fn a_block_from_the_room_updates_both_lists(pool: PgPool) {
     let (mut first, ..) = settled(url, &ana).await;
     assert_eq!(next_here(&mut second.client).await, [first.id]);
     send(&mut first, ClientMsg::Block { id: second.id }).await;
-    assert_eq!(next_lists(&mut first.client).await, FriendLists::default());
-    assert_eq!(next_lists(&mut second.client).await, FriendLists::default());
+    until_empty(&mut first.client).await;
+    until_empty(&mut second.client).await;
 }
 
 #[sqlx::test]
@@ -388,8 +394,8 @@ async fn a_friend_elsewhere_can_be_muted_and_blocked_by_handle(pool: PgPool) {
     next_lists(&mut second.client).await;
 
     send(&mut first, ClientMsg::BlockFriend { handle }).await;
-    assert_eq!(next_lists(&mut first.client).await, FriendLists::default());
-    assert_eq!(next_lists(&mut second.client).await, FriendLists::default());
+    until_empty(&mut first.client).await;
+    until_empty(&mut second.client).await;
     assert_eq!(count(&pool, "SELECT count(*) FROM blocks").await, 1);
 }
 

@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::protocol::RoomName;
+
 /// One person in a list. Outside a room a person has no id, only the random
 /// `handle` of the row that names them (a friendship or a request).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,6 +13,13 @@ pub struct FriendEntry {
     /// `None` only for an account without a display name.
     pub name: Option<String>,
     pub handle: String,
+    /// The room a friend who is online is in (F7): the kind, the language,
+    /// the number and the island. `None` for a friend who is offline, and
+    /// always in the requests.
+    // Book ch. 6 (`Option`): "offline" is the absence of a place, so there
+    // is no second flag that could disagree with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<RoomName>,
 }
 
 /// Everything one account sees, each list newest first.
@@ -47,7 +56,7 @@ pub enum FriendRefusal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{ServerMsg, decode, encode};
+    use crate::protocol::{Lang, RoomKind, ServerMsg, decode, encode};
 
     #[test]
     fn the_wire_names_are_stable() {
@@ -60,5 +69,34 @@ mod tests {
         };
         assert!(encode(&refused).contains(r#""reason":"too_many_waiting""#));
         assert_eq!(decode::<ServerMsg>(&encode(&refused)), Ok(refused));
+    }
+
+    /// An offline friend has no `online` field; one online has the room.
+    #[test]
+    fn a_friend_online_is_sent_with_the_room() {
+        let entry = |online| FriendEntry {
+            name: None,
+            handle: "h".into(),
+            online,
+        };
+        let lists = ServerMsg::Friends(FriendLists {
+            friends: vec![
+                entry(None),
+                entry(Some(RoomName {
+                    key: RoomKind::StudyRoom,
+                    n: 2,
+                    lang: Lang::En,
+                    place: None,
+                })),
+            ],
+            ..FriendLists::default()
+        });
+        let wire = encode(&lists);
+        assert_eq!(wire.matches(r#""online""#).count(), 1);
+        assert!(
+            wire.contains(r#""online":{"key":"room-study","n":2"#),
+            "{wire}"
+        );
+        assert_eq!(decode::<ServerMsg>(&wire), Ok(lists));
     }
 }

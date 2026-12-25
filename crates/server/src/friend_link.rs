@@ -4,7 +4,8 @@
 //! - what the player asks for runs, one at a time, in a task of its own;
 //! - the lists are read in another task when something says they may have
 //!   changed, at most once per second, and sent only if they differ from what
-//!   the client has.
+//!   the client has. Where each friend is (F7) goes in the same list, so a
+//!   friend who moves brings a new read.
 //!
 //! None of it goes through the room's outbox, so a busy friends list never
 //! fills it (and a full outbox is what disconnects a player).
@@ -21,6 +22,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::friends::{self, Accepted, Asked, FriendError, RequestLimit};
+use crate::presence::{Presence, Watch};
 use crate::safety::{self, Change, Watchers, Who};
 
 /// The least time between two lists, and between two `FriendsHere`.
@@ -157,6 +159,14 @@ pub(crate) struct FriendLink {
     /// Gets a `()` when the lists may have changed.
     news: mpsc::Receiver<()>,
     reading: Option<JoinHandle<Read>>,
+    presence: Arc<Presence>,
+    /// This connection's registration in `presence`.
+    watch: Watch,
+    /// Gets a `()` when a friend went somewhere.
+    moves: mpsc::Receiver<()>,
+    /// The friendships changed while a read was under way, so what it read
+    /// may name someone who is no friend any more.
+    stale: bool,
     /// The friends, once the first read is in.
     friends: Option<HashSet<Who>>,
     /// A `Welcome` went by and its `Hidden`, the last frame of a join, has
@@ -178,8 +188,10 @@ impl FriendLink {
         watchers: Arc<Watchers>,
         limit: Arc<RequestLimit>,
         turns: Arc<Semaphore>,
+        presence: Arc<Presence>,
     ) -> FriendLink {
         let news = watchers.watch_friends(account);
+        let (watch, moves) = presence.watch();
         let (actions, mut waiting) = mpsc::channel(MAX_WAITING);
         let (answer, refusals) = mpsc::channel(MAX_WAITING);
         let worker = Worker {
@@ -209,6 +221,10 @@ impl FriendLink {
             refusals,
             news,
             reading: None,
+            presence,
+            watch,
+            moves,
+            stale: false,
             friends: None,
             welcomed: false,
             list_due: false,
@@ -252,7 +268,13 @@ impl FriendLink {
     pub(crate) async fn next(&mut self) -> Event {
         loop {
             tokio::select! {
-                Some(()) = self.news.recv() => self.list_due = true,
+                Some(()) = self.news.recv() => {
+                    self.list_due = true;
+                    self.stale |= self.reading.is_some();
+                }
+                // A move leaves a read under way good: its friends are
+                // still friends, and the next read has the new place.
+                Some(()) = self.moves.recv() => self.list_due = true,
                 Some(refusal) = self.refusals.recv() => return Event::Refused(refusal),
                 read = finished(&mut self.reading) => {
                     self.reading = None;
@@ -262,8 +284,11 @@ impl FriendLink {
                     if self.list_due && self.reading.is_none() =>
                 {
                     self.list_due = false;
+                    self.stale = false;
                     let (pool, turns) = (self.pool.clone(), self.turns.clone());
-                    self.reading = Some(tokio::spawn(read(pool, self.account, turns)));
+                    let (presence, watcher) = (Arc::clone(&self.presence), self.watch.id);
+                    let task = read(pool, self.account, turns, presence, watcher);
+                    self.reading = Some(tokio::spawn(task));
                 }
                 () = tokio::time::sleep_until(self.next_here),
                     if self.here_due && self.friends.is_some() =>
@@ -291,6 +316,15 @@ impl FriendLink {
                 return None;
             }
         };
+        // Removing and blocking cut presence at once: a list read before
+        // the news of one is never sent, but read again.
+        // Book ch. 16 (channels): `is_empty` sees news that waits in the
+        // channel and that the `select!` above has not taken yet.
+        if std::mem::take(&mut self.stale) || !self.news.is_empty() {
+            self.list_due = true;
+            self.next_list = Instant::now() + PAUSE;
+            return None;
+        }
         if self.friends.as_ref() != Some(&friends) {
             self.friends = Some(friends);
             self.here_due = true;
@@ -331,12 +365,27 @@ async fn finished(reading: &mut Option<JoinHandle<Read>>) -> Read {
     }
 }
 
-async fn read(pool: PgPool, account: i64, turns: Arc<Semaphore>) -> Read {
+async fn read(
+    pool: PgPool,
+    account: i64,
+    turns: Arc<Semaphore>,
+    presence: Arc<Presence>,
+    watcher: u64,
+) -> Read {
     let _turn = turns.acquire().await;
     // The ids first: if a friendship ends in between, the lists, read later,
     // are the newer of the two, and the news of it brings another read.
     let friends = friends::friend_ids(&pool, account).await?;
-    let lists = friends::list(&pool, account).await?;
+    // The places before the lists too: a friend removed in between is not in
+    // the lists, and one removed after them was a friend when the place was
+    // taken. So nobody gets a place from after a friendship ended.
+    let places = presence.look(watcher, &friends);
+    let (mut lists, of) = friends::list_with_ids(&pool, account).await?;
+    // Book ch. 13 (`zip`): the entries and their ids, side by side. Only the
+    // friends get a place, never the requests.
+    for (entry, id) in lists.friends.iter_mut().zip(of) {
+        entry.online = places.get(&id).cloned();
+    }
     Ok((lists, friends.into_iter().map(Who::Account).collect()))
 }
 
@@ -361,6 +410,7 @@ mod tests {
             Arc::default(),
             Arc::default(),
             Arc::new(Semaphore::new(1)),
+            Arc::default(),
         );
         let read = || Ok((FriendLists::default(), HashSet::new()));
         let ids = vec![PlayerId(7)];
@@ -384,5 +434,42 @@ mod tests {
         assert!(link.list_due && link.here_due);
         assert!(link.learn(read()).is_some());
         assert!(link.learn_here(ids).is_some());
+    }
+
+    /// A list read before the news of a removal or a block is not sent.
+    #[tokio::test]
+    async fn a_read_overtaken_by_news_is_dropped() {
+        // Never connected: nothing here reads the database.
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://lambdaria@127.0.0.1:1/lambdaria")
+            .unwrap();
+        let watchers = Arc::new(Watchers::default());
+        let mut link = FriendLink::new(
+            pool,
+            1,
+            Arc::clone(&watchers),
+            Arc::default(),
+            Arc::new(Semaphore::new(1)),
+            Arc::default(),
+        );
+        let read = || Ok((FriendLists::default(), HashSet::new()));
+
+        // News still waiting in the channel.
+        watchers.friends_changed(1);
+        assert!(link.learn(read()).is_none());
+        assert!(link.list_due);
+
+        // News the loop takes while a read is under way.
+        assert!(link.news.try_recv().is_ok());
+        link.reading = Some(tokio::spawn(std::future::pending()));
+        watchers.friends_changed(1);
+        // One poll: the loop takes the news, then waits.
+        let waiting = tokio::time::timeout(Duration::ZERO, link.next()).await;
+        assert!(waiting.is_err());
+        assert!(link.news.is_empty() && link.stale);
+        assert!(link.learn(read()).is_none());
+
+        // The read after it is sent.
+        assert!(link.learn(read()).is_some());
     }
 }
