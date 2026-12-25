@@ -194,11 +194,8 @@ main.front .chat-btn {
 .entry-terms {
   margin-top: var(--s2);
 }
-/* Links inside the text get a tap area about 40px high; the padding of an
-   inline element moves no line. */
-.entry-terms a {
-  padding: 12px 0;
-}
+/* No padding on the links here: when the sentence takes two lines, it would
+   cover the other line, and a tap meant for the box would open a page. */
 .entry-done {
   display: flex;
   align-items: center;
