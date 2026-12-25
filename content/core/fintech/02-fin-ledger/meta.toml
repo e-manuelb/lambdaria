@@ -41,6 +41,11 @@ track = "go"
 name = "ledger.go"
 command = "go run ledger.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ledger.ts"
+command = "node ledger.ts"
+
 [[chapters]]
 index = 2
 
@@ -75,6 +80,11 @@ command = "python3 livro_imutavel.py"
 track = "go"
 name = "livro_imutavel.go"
 command = "go run livro_imutavel.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "livro_imutavel.ts"
+command = "node livro_imutavel.ts"
 
 [[chapters.files]]
 name = "incidente-ajuste.log"
@@ -121,6 +131,12 @@ name = "ledger_jdbc.go"
 command = "go run ledger_jdbc.go"
 deps = ["pgx"]
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ledger_pg.ts"
+command = "node ledger_pg.ts"
+deps = ["pg"]
+
 [[chapters]]
 index = 4
 
@@ -149,6 +165,11 @@ command = "python3 reconciliacao.py"
 track = "go"
 name = "reconciliacao.go"
 command = "go run reconciliacao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "reconciliacao.ts"
+command = "node reconciliacao.ts"
 
 [[chapters.files]]
 name = "incidente-liquidacao.log"
