@@ -739,6 +739,15 @@ mod tests {
     }
 
     #[test]
+    fn code_block_has_a_name_in_both_languages() {
+        for (l, name) in [(Lang::En, "Code"), (Lang::Pt, "Código")] {
+            let mut out = String::new();
+            snippet_html(&mut out, l, Some("start();"), Some("java"));
+            assert!(out.contains(&format!("aria-label=\"{name}\"")), "{out}");
+        }
+    }
+
+    #[test]
     fn choice_without_code_has_no_block() {
         let plain = choice_card(&["a", "b"], None);
         assert!(!plain.contains("qcode"));
