@@ -49,6 +49,11 @@ lang = "java"
 command = "java Traceparent.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "traceparent.kt"
+command = "kotlinc traceparent.kt -include-runtime -d traceparent.jar && java -jar traceparent.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "traceparent.py"
 command = "python3 traceparent.py"
@@ -86,6 +91,11 @@ name = "Medidor.java"
 role = "example"
 lang = "java"
 command = "java Medidor.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "medidor.kt"
+command = "kotlinc medidor.kt -include-runtime -d medidor.jar && java -jar medidor.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -206,6 +216,33 @@ name = "incidente-banco-sumido.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-4"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "observacao.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc observacao.kt -include-runtime -d observacao.jar && java -jar observacao.jar"
+deps = ["coroutines"]
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-5"
+
+[[chapters.variants.files]]
+name = "incidente-trace-trocado.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-5"
 
 [[chapters]]
 index = 5

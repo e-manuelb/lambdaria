@@ -120,6 +120,49 @@ catalogo: atendido
 15 = "O release vai no finally, ou uma exceção vaza a vaga para sempre."
 ```
 
+```kotlin name=bulkhead.kt
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+
+val vagas = Semaphore(2)
+val antifraudeResponde = CompletableDeferred<Unit>()
+
+suspend fun antifraude(pedido: Int): String {
+    if (!vagas.tryAcquire()) return "$pedido: recusado, fallback"
+    try {
+        antifraudeResponde.await() // antifraude lento
+        return "$pedido: ok"
+    } finally {
+        vagas.release()
+    }
+}
+
+fun main() = runBlocking {
+    val presas = (1..2).map { n ->
+        // UNDISPATCHED: roda já, e 1 e 2 ocupam as vagas
+        async(start = CoroutineStart.UNDISPATCHED) { antifraude(n) }
+    }
+    println(antifraude(3))
+    println(antifraude(4))
+    println("catálogo: atendido")
+    antifraudeResponde.complete(Unit)
+    presas.awaitAll().forEach(::println)
+}
+```
+
+```output
+3: recusado, fallback
+4: recusado, fallback
+catálogo: atendido
+1: ok
+2: ok
+```
+
+```notes
+8 = "tryAcquire() não espera: sem vaga, devolve false e a 3ª chamada já é recusada."
+13 = "O release vai no finally, ou uma exceção vaza a vaga para sempre."
+```
+
 ```python name=bulkhead.py
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -396,6 +439,78 @@ t=16s ok                   FECHADO
 ```notes
 16 = "No Resilience4j, isto é uma CallNotPermittedException."
 27 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
+```
+
+```kotlin name=disjuntor.kt
+enum class Estado { FECHADO, ABERTO, MEIO_ABERTO }
+
+class Disjuntor {
+    private val janela = ArrayDeque<Boolean>()
+    private var abriuEm = 0
+    var estado = Estado.FECHADO
+        private set
+
+    fun chamar(t: Int, turbinaOk: Boolean): String {
+        if (estado == Estado.ABERTO) {
+            if (t - abriuEm < ESPERA) return "fallback, nem chamou"
+            estado = Estado.MEIO_ABERTO // testes
+        }
+        janela.addLast(turbinaOk)
+        val testando = estado == Estado.MEIO_ABERTO
+        val tamanho = if (testando) TESTES else JANELA
+        if (janela.size == tamanho) {
+            if (janela.count { !it } >= TAXA * tamanho) {
+                estado = Estado.ABERTO
+                abriuEm = t
+            } else {
+                estado = Estado.FECHADO
+            }
+            janela.clear()
+        }
+        return if (turbinaOk) "ok" else "falhou (timeout)"
+    }
+
+    private companion object {
+        const val JANELA = 4
+        const val TESTES = 2
+        const val TAXA = 0.5
+        const val ESPERA = 5 // segundos aberto
+    }
+}
+
+fun main() {
+    val disjuntor = Disjuntor()
+    // ok nos 2 primeiros segundos, cai, volta no 11
+    for (t in 0..16) {
+        val r = disjuntor.chamar(t, t < 2 || t >= 11)
+        println("t=%2ds %-20s %s".format(t, r, disjuntor.estado))
+    }
+}
+```
+
+```output
+t= 0s ok                   FECHADO
+t= 1s ok                   FECHADO
+t= 2s falhou (timeout)     FECHADO
+t= 3s falhou (timeout)     ABERTO
+t= 4s fallback, nem chamou ABERTO
+t= 5s fallback, nem chamou ABERTO
+t= 6s fallback, nem chamou ABERTO
+t= 7s fallback, nem chamou ABERTO
+t= 8s falhou (timeout)     MEIO_ABERTO
+t= 9s falhou (timeout)     ABERTO
+t=10s fallback, nem chamou ABERTO
+t=11s fallback, nem chamou ABERTO
+t=12s fallback, nem chamou ABERTO
+t=13s fallback, nem chamou ABERTO
+t=14s ok                   MEIO_ABERTO
+t=15s ok                   FECHADO
+t=16s ok                   FECHADO
+```
+
+```notes
+11 = "Com o circuito aberto, a resposta sai sem tocar na turbina. No Resilience4j, isto é uma CallNotPermittedException."
+18 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
 ```
 
 ```python name=disjuntor.py
@@ -775,6 +890,55 @@ tarefa 2 rodou em pool-1-thread-1
 24 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
 ```
 
+```kotlin name=senhas.kt
+import java.util.concurrent.*
+
+val solta = CountDownLatch(1)
+
+fun tarefa(n: Int, espera: Boolean = false) {
+    if (espera) solta.await()
+    println("tarefa $n rodou em ${Thread.currentThread().name}")
+}
+
+fun main() {
+    val fila = ArrayBlockingQueue<Int>(3)
+    for (pedido in 1..5) {
+        val aceito = fila.offer(pedido)
+        val resposta = if (aceito) "aceito" else "recusado, 503"
+        println("pedido $pedido: $resposta")
+    }
+
+    val pool = ThreadPoolExecutor(
+        1, 1, 0, TimeUnit.SECONDS,
+        ArrayBlockingQueue(1),
+        ThreadPoolExecutor.CallerRunsPolicy(),
+    )
+    for (n in 1..3) {
+        pool.execute { tarefa(n, espera = n == 1) }
+    }
+    solta.countDown()
+    pool.shutdown()
+    pool.awaitTermination(2, TimeUnit.SECONDS)
+}
+```
+
+```output
+pedido 1: aceito
+pedido 2: aceito
+pedido 3: aceito
+pedido 4: recusado, 503
+pedido 5: recusado, 503
+tarefa 3 rodou em main
+tarefa 1 rodou em pool-1-thread-1
+tarefa 2 rodou em pool-1-thread-1
+```
+
+```notes
+13 = "offer() devolve false na hora, sem esperar: é o descarte."
+20 = "O Executors.newFixedThreadPool põe uma LinkedBlockingQueue sem tamanho, que nunca enche. Aqui você escolhe a fila e a política de rejeição."
+21 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
+```
+
 ```python name=senhas.py
 import queue
 import threading
@@ -1023,6 +1187,44 @@ repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```notes
 9 = "Um soluço: no segundo 3 nada é atendido."
 16 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
+```
+
+```kotlin name=metaestavel.kt
+data class Pedido(val envio: Int, val tentativa: Int)
+
+fun rodar(maxTentativas: Int) {
+    val fila = ArrayDeque<Pedido>()
+    val uteis = mutableListOf<Int>()
+    for (segundo in 1..12) {
+        repeat(80) { fila.add(Pedido(segundo, 0)) }
+        val capacidade = if (segundo == 3) 0 else 100 // soluço
+        val atendidos = List(minOf(capacidade, fila.size)) {
+            fila.removeFirst()
+        }
+        uteis += atendidos.count { it.envio == segundo }
+        atendidos
+            // desistiu e tenta de novo
+            .filter { it.envio < segundo }
+            .filter { it.tentativa < maxTentativas }
+            .forEach { fila.add(Pedido(segundo, it.tentativa + 1)) }
+    }
+    println("repetições $maxTentativas: ${uteis.joinToString(" ")}")
+}
+
+fun main() {
+    rodar(5)
+    rodar(0)
+}
+```
+
+```output
+repetições 5: 80 80 0 20 0 0 0 0 0 0 0 0
+repetições 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+8 = "Um soluço: no segundo 3 nada é atendido."
+15 = "Resposta a pedido de um segundo anterior é desperdício: o cliente já foi embora."
 ```
 
 ```python name=metaestavel.py
