@@ -82,13 +82,24 @@ pub enum CheckPhase {
     Failed(ApiError),
 }
 
-/// Where the Unlink request is, while its question is open.
+/// Where the Unlink request of one track is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 enum UnlinkPhase {
     #[default]
     Idle,
     Unlinking,
     Failed(ApiError),
+}
+
+/// Where the unlink of `track` is, in the list of the ones asked for.
+fn phase_of(unlinks: &[(Track, UnlinkPhase)], track: Track) -> UnlinkPhase {
+    // Book ch. 13 (iterators): there are only a few tracks, so a search in a
+    // list does. A track that is not in it is idle, the default.
+    unlinks
+        .iter()
+        .find(|(of, _)| *of == track)
+        .map(|(_, phase)| phase.clone())
+        .unwrap_or_default()
 }
 
 /// How the panel opens: on the Project tab with nothing typed, unless a
@@ -119,9 +130,11 @@ pub(super) struct Ctx {
     link: RwSignal<LinkPhase>,
     check: RwSignal<CheckPhase>,
     pub(super) offer: RwSignal<OfferPhase>,
-    confirm: RwSignal<bool>,
-    /// How the question before an unlink is going.
-    unlink: RwSignal<UnlinkPhase>,
+    /// The track whose question before an unlink is open.
+    question: RwSignal<Option<Track>>,
+    /// Where each track's unlink is: the player may close the question of
+    /// one while it runs, and open another's.
+    unlinks: RwSignal<Vec<(Track, UnlinkPhase)>>,
     /// The name of an island, once the lessons' list is here.
     island_name: Callback<IslandRef, Option<String>>,
     /// The browser's clock, in minutes ahead of UTC.
@@ -199,8 +212,8 @@ pub fn Build(
         link: RwSignal::new(start.link),
         check: RwSignal::new(start.check),
         offer: RwSignal::new(start.offer),
-        confirm: RwSignal::new(start.confirm),
-        unlink: RwSignal::new(UnlinkPhase::Idle),
+        question: RwSignal::new(first.filter(|_| start.confirm)),
+        unlinks: RwSignal::default(),
         island_name,
         offset: utc_offset_minutes(),
         login: StoredValue::new(login),
@@ -252,7 +265,7 @@ fn window_view(
     // The window takes the focus as it opens, so the keyboard and the screen
     // reader start inside it. An open question takes it by itself.
     window.on_load(move |window| {
-        if !ctx.confirm.get_untracked() {
+        if ctx.question.get_untracked().is_none() {
             let _ = window.focus();
         }
     });
@@ -307,7 +320,7 @@ fn window_view(
                     </Tabs>
                 </Panel>
             </div>
-            {move || ctx.confirm.get().then(|| confirm_view(ctx))}
+            {move || ctx.question.get().map(|track| confirm_view(ctx, track))}
             <div class="cat bm-old bm-dl">
                 {move || ws.card.get().map(|card| card_view(ws, l, card))}
             </div>
@@ -478,6 +491,18 @@ fn note(class: &'static str, icon: Icon, text: String) -> AnyView {
     view! { <p class=class><Glyph icon=icon /><span>{text}</span></p> }.into_any()
 }
 
+/// Why a request has to wait: its own refusal, or else GitHub busy for the
+/// whole screen until `busy_until`.
+fn wait_for(refused: Option<CheckRefused>, busy_until: Option<String>) -> Option<CheckRefused> {
+    refused.or_else(|| busy_until.map(|retry_at| CheckRefused::GitHubBusy { retry_at }))
+}
+
+/// Whether the Link button is off: there is something to wait for, or no
+/// address yet.
+fn link_is_off(later: Option<&CheckRefused>, url: &str) -> bool {
+    later.is_some() || url.trim().is_empty()
+}
+
 /// The "try again at" message: too soon, or GitHub is busy.
 fn later_note(ctx: Ctx, refused: &CheckRefused) -> AnyView {
     let text = retry_text(ctx.lang, refused, ctx.offset);
@@ -515,11 +540,12 @@ fn not_linked_view(ctx: Ctx, track: Track, busy_until: Option<String>) -> AnyVie
     let linking = Signal::derive(move || ctx.link.get() == LinkPhase::Linking);
     // Book ch. 13 (closures): each piece below reads the phase by itself, so
     // a refusal redraws its own line and the field keeps its text and focus.
-    let later = Memo::new(move |_| match ctx.link.get() {
-        LinkPhase::Later(refused) => Some(refused),
-        _ => busy_until
-            .clone()
-            .map(|retry_at| CheckRefused::GitHubBusy { retry_at }),
+    let later = Memo::new(move |_| {
+        let refused = match ctx.link.get() {
+            LinkPhase::Later(refused) => Some(refused),
+            _ => None,
+        };
+        wait_for(refused, busy_until.clone())
     });
     let error = Memo::new(move |_| match ctx.link.get() {
         LinkPhase::Refused(refused) => {
@@ -530,7 +556,7 @@ fn not_linked_view(ctx: Ctx, track: Track, busy_until: Option<String>) -> AnyVie
         _ => None,
     });
     let off = Signal::derive(move || {
-        later.with(Option::is_some) || ctx.url.with(|url| url.trim().is_empty())
+        later.with(|later| ctx.url.with(|url| link_is_off(later.as_ref(), url)))
     });
     let create = t(l, "build-create-button");
     let create_label = t_args(l, "build-external", &[("label", Arg::Text(&create))]);
@@ -688,45 +714,67 @@ fn set_shown(ctx: Ctx, track: Track, show: bool) {
     });
 }
 
-/// Opens the question before an unlink.
-fn ask_unlink(ctx: Ctx) {
-    if ctx.unlink.get_untracked() != UnlinkPhase::Unlinking {
-        ctx.unlink.set(UnlinkPhase::Idle);
+/// Says where the unlink of `track` is; the other tracks keep theirs.
+fn set_unlink(ctx: Ctx, track: Track, phase: UnlinkPhase) {
+    ctx.unlinks.update(|unlinks| {
+        unlinks.retain(|(of, _)| *of != track);
+        unlinks.push((track, phase));
+    });
+}
+
+/// Opens the question before the unlink of `track`.
+fn ask_unlink(ctx: Ctx, track: Track) {
+    let phase = ctx.unlinks.with_untracked(|all| phase_of(all, track));
+    if phase != UnlinkPhase::Unlinking {
+        set_unlink(ctx, track, UnlinkPhase::Idle);
     }
-    ctx.confirm.set(true);
+    ctx.question.set(Some(track));
 }
 
 /// Closes the question. The focus goes back to the Unlink button, or to the
 /// open tab once nothing is linked.
 fn close_question(ctx: Ctx) {
-    ctx.confirm.set(false);
+    ctx.question.set(None);
     request_animation_frame(|| return_focus(Some(".bm-unlink button")));
 }
 
 /// `POST /me/build/unlink`, once confirmed. If it fails, the question stays
 /// open and says so.
 fn unlink(ctx: Ctx, track: Track) {
-    if ctx.unlink.get_untracked() == UnlinkPhase::Unlinking {
+    let phase = ctx.unlinks.with_untracked(|all| phase_of(all, track));
+    if phase == UnlinkPhase::Unlinking {
         return;
     }
-    ctx.unlink.set(UnlinkPhase::Unlinking);
+    set_unlink(ctx, track, UnlinkPhase::Unlinking);
     spawn_local(async move {
         let body = api::track_body(track);
-        match api::build_post(&api::api_base(SERVER_URL), "unlink", &body).await {
-            Ok(()) => {
-                ctx.screen.update(|s| {
-                    if let Some(s) = s {
-                        with_unlinked(s, track);
-                    }
-                });
-                ctx.link.set(LinkPhase::Idle);
-                ctx.check.set(CheckPhase::Idle);
-                ctx.unlink.set(UnlinkPhase::Idle);
-                close_question(ctx);
-            }
-            Err(error) => ctx.unlink.set(UnlinkPhase::Failed(error)),
+        let answer = api::build_post(&api::api_base(SERVER_URL), "unlink", &body).await;
+        if unlink_answered(ctx, track, answer) {
+            close_question(ctx);
         }
     });
+}
+
+/// Takes in the answer to the unlink of `track`, and says whether the open
+/// question has to close: only when it is the one about that track.
+fn unlink_answered(ctx: Ctx, track: Track, answer: Result<(), ApiError>) -> bool {
+    if let Err(error) = answer {
+        set_unlink(ctx, track, UnlinkPhase::Failed(error));
+        return false;
+    }
+    ctx.screen.update(|s| {
+        if let Some(s) = s {
+            with_unlinked(s, track);
+        }
+    });
+    set_unlink(ctx, track, UnlinkPhase::Idle);
+    // `try_`: the player may have closed the panel, and these signals with
+    // it. Another track on screen keeps what its own requests say.
+    if ctx.track.try_get_untracked().flatten() == Some(track) {
+        ctx.link.set(LinkPhase::Idle);
+        ctx.check.set(CheckPhase::Idle);
+    }
+    ctx.question.try_get_untracked().flatten() == Some(track)
 }
 
 /// The Project tab of a linked project, from top to bottom: the repository,
@@ -776,7 +824,7 @@ fn linked_view(ctx: Ctx, project: &ProjectView) -> AnyView {
             </div>
             <div class="bm-unlink">
                 <Button label=t(l, "build-unlink") kind=ButtonKind::Danger icon=Icon::Unlink
-                    on_press=Callback::new(move |()| ask_unlink(ctx)) />
+                    on_press=Callback::new(move |()| ask_unlink(ctx, track)) />
             </div>
         </div>
         {next}
@@ -808,11 +856,12 @@ fn check_view(ctx: Ctx, project: &ProjectView) -> AnyView {
     let busy_until = ctx
         .screen
         .with_untracked(|s| s.as_ref().and_then(|s| s.retry_at.clone()));
-    let refused = Memo::new(move |_| match ctx.check.get() {
-        CheckPhase::Refused(refused) => Some(refused),
-        _ => busy_until
-            .clone()
-            .map(|retry_at| CheckRefused::GitHubBusy { retry_at }),
+    let refused = Memo::new(move |_| {
+        let refused = match ctx.check.get() {
+            CheckPhase::Refused(refused) => Some(refused),
+            _ => None,
+        };
+        wait_for(refused, busy_until.clone())
     });
     let later = move || match refused.get()? {
         CheckRefused::Relink => None,
@@ -834,7 +883,7 @@ fn check_view(ctx: Ctx, project: &ProjectView) -> AnyView {
                     <Glyph icon=Icon::Warn />
                     <span>{text}</span>
                     <Button label=t(l, "build-relink-button")
-                        on_press=Callback::new(move |()| ask_unlink(ctx)) />
+                        on_press=Callback::new(move |()| ask_unlink(ctx, track)) />
                 </div>
             }
             .into_any()
@@ -941,16 +990,8 @@ fn stage_row(
     .into_any()
 }
 
-/// "Unlink owner/name?": what goes, and what stays on GitHub.
-fn confirm_view(ctx: Ctx) -> AnyView {
-    let l = ctx.lang;
-    let track = ctx.track.get_untracked();
-    let repo = ctx.screen.with_untracked(|s| {
-        s.as_ref()
-            .and_then(|s| s.projects.iter().find(|p| Some(p.track) == track))
-            .map(|p| format!("{}/{}", p.repo.owner, p.repo.name))
-            .unwrap_or_default()
-    });
+/// The question before the unlink of `track`, over the window.
+fn confirm_view(ctx: Ctx, track: Track) -> AnyView {
     let ask = NodeRef::<Div>::new();
     ask.on_load(|ask| {
         let _ = ask.focus();
@@ -970,8 +1011,29 @@ fn confirm_view(ctx: Ctx) -> AnyView {
             _ => {}
         }
     };
+    view! {
+        <div class="bm-veil" on:click=move |_| close_question(ctx)></div>
+        <div class="bm-ask" role="alertdialog" aria-modal="true" aria-labelledby="bm-ask-t"
+            aria-describedby="bm-ask-b bm-ask-w" tabindex="-1" node_ref=ask on:keydown=on_key>
+            {question_view(ctx, track)}
+        </div>
+    }
+    .into_any()
+}
+
+/// "Unlink owner/name?": what goes, what stays on GitHub, and how the unlink
+/// of this track is going.
+fn question_view(ctx: Ctx, track: Track) -> AnyView {
+    let l = ctx.lang;
+    let repo = ctx.screen.with_untracked(|s| {
+        s.as_ref()
+            .and_then(|s| s.projects.iter().find(|p| p.track == track))
+            .map(|p| format!("{}/{}", p.repo.owner, p.repo.name))
+            .unwrap_or_default()
+    });
     let close = Callback::new(move |()| close_question(ctx));
-    let failed = move || match ctx.unlink.get() {
+    let phase = move || ctx.unlinks.with(|all| phase_of(all, track));
+    let failed = move || match phase() {
         UnlinkPhase::Failed(error) => Some(note(
             "bm-note bm-bad",
             Icon::Warn,
@@ -980,30 +1042,22 @@ fn confirm_view(ctx: Ctx) -> AnyView {
         _ => None,
     };
     view! {
-        <div class="bm-veil" on:click=move |_| close.run(())></div>
-        <div class="bm-ask" role="alertdialog" aria-modal="true" aria-labelledby="bm-ask-t"
-            aria-describedby="bm-ask-b bm-ask-w" tabindex="-1" node_ref=ask on:keydown=on_key>
-            <Panel>
-                <TitleBar title=t_args(l, "build-unlink-title", &[("repo", Arg::Text(&repo))])
-                    icon=Icon::Unlink id="bm-ask-t" close_label=t(l, "dialog-close")
-                    on_close=close />
-                <div class="bm-ask-b">
-                    <p class="bm-text" id="bm-ask-b">{t(l, "build-unlink-body")}</p>
-                    <p class="bm-loss" id="bm-ask-w">{t(l, "build-unlink-loss")}</p>
-                    <div role="alert">{failed}</div>
-                </div>
-                <div class="bm-acts">
-                    <Button label=t(l, "build-cancel") on_press=close />
-                    <Button label=t(l, "build-unlink") kind=ButtonKind::Danger icon=Icon::Unlink
-                        busy=Signal::derive(move || ctx.unlink.get() == UnlinkPhase::Unlinking)
-                        on_press=Callback::new(move |()| {
-                            if let Some(track) = track {
-                                unlink(ctx, track);
-                            }
-                        }) />
-                </div>
-            </Panel>
-        </div>
+        <Panel>
+            <TitleBar title=t_args(l, "build-unlink-title", &[("repo", Arg::Text(&repo))])
+                icon=Icon::Unlink id="bm-ask-t" close_label=t(l, "dialog-close")
+                on_close=close />
+            <div class="bm-ask-b">
+                <p class="bm-text" id="bm-ask-b">{t(l, "build-unlink-body")}</p>
+                <p class="bm-loss" id="bm-ask-w">{t(l, "build-unlink-loss")}</p>
+                <div role="alert">{failed}</div>
+            </div>
+            <div class="bm-acts">
+                <Button label=t(l, "build-cancel") on_press=close />
+                <Button label=t(l, "build-unlink") kind=ButtonKind::Danger icon=Icon::Unlink
+                    busy=Signal::derive(move || phase() == UnlinkPhase::Unlinking)
+                    on_press=Callback::new(move |()| unlink(ctx, track)) />
+            </div>
+        </Panel>
     }
     .into_any()
 }
@@ -1014,6 +1068,7 @@ mod tests {
 
     use super::*;
     use crate::css;
+    use crate::workshop::panel::Kept;
 
     /// Stage 2 as today's server sends it, or as one without the names.
     fn stage(named: bool) -> StageView {
@@ -1025,6 +1080,75 @@ mod tests {
             title: text("Safe retries"),
             summary: text("Let a client repeat a request."),
             island: named.then(|| IslandRef::try_from("core/data".to_string()).unwrap()),
+        }
+    }
+
+    fn project(track: Track, stages: Vec<StageView>) -> ProjectView {
+        ProjectView {
+            track,
+            repo: RepoRef {
+                owner: "ana".into(),
+                name: format!("helpdesk-{}", track.id()),
+            },
+            default_branch: "main".into(),
+            linked_at: "2026-12-12T10:00:00Z".into(),
+            show_on_profile: false,
+            stages,
+            incidents: Vec::new(),
+            not_offered: Vec::new(),
+            last_check: None,
+        }
+    }
+
+    /// A panel with a Rust and a Java project linked, and Rust's on screen.
+    fn two_projects() -> Ctx {
+        let screen = BuildScreen {
+            projects: vec![
+                project(Track::Rust, vec![stage(true)]),
+                project(Track::Java, vec![stage(true)]),
+            ],
+            ..BuildScreen::default()
+        };
+        Ctx {
+            lang: Lang::En,
+            screen: RwSignal::new(Some(screen)),
+            track: RwSignal::new(Some(Track::Rust)),
+            tab: RwSignal::default(),
+            url: RwSignal::default(),
+            link: RwSignal::default(),
+            check: RwSignal::default(),
+            offer: RwSignal::default(),
+            question: RwSignal::default(),
+            unlinks: RwSignal::default(),
+            island_name: Callback::new(|_| None),
+            offset: 0,
+            login: StoredValue::new("ana".to_string()),
+            workshop: Memo::new(|_| Vec::new()),
+            ws: Workshop::with(Kept::default()),
+        }
+    }
+
+    /// The tracks still linked.
+    fn linked(ctx: Ctx) -> Vec<Track> {
+        ctx.screen.with_untracked(|s| {
+            s.iter()
+                .flat_map(|s| &s.projects)
+                .map(|p| p.track)
+                .collect()
+        })
+    }
+
+    const RETRY_AT: &str = "2026-12-21T17:34:00Z";
+
+    fn too_soon() -> CheckRefused {
+        CheckRefused::TooSoon {
+            retry_at: RETRY_AT.into(),
+        }
+    }
+
+    fn github_busy() -> CheckRefused {
+        CheckRefused::GitHubBusy {
+            retry_at: RETRY_AT.into(),
         }
     }
 
@@ -1061,20 +1185,7 @@ mod tests {
         Owner::new().with(|| {
             for named in [true, false] {
                 let stage = stage(named);
-                let project = ProjectView {
-                    track: Track::Rust,
-                    repo: RepoRef {
-                        owner: "ana".into(),
-                        name: "helpdesk".into(),
-                    },
-                    default_branch: "main".into(),
-                    linked_at: "2026-12-12T10:00:00Z".into(),
-                    show_on_profile: false,
-                    stages: vec![stage.clone()],
-                    incidents: Vec::new(),
-                    not_offered: Vec::new(),
-                    last_check: None,
-                };
+                let project = project(Track::Rust, vec![stage.clone()]);
                 let html = next_view(Lang::En, &project, &stage).to_html();
                 let said = html.contains("Let a client repeat a request.");
                 assert_eq!(said, named, "{html}");
@@ -1083,6 +1194,111 @@ mod tests {
                     assert!(html.contains(text), "{text}: {html}");
                 }
             }
+        });
+    }
+
+    /// What a button that drops the presses has (`ui/parts.rs`).
+    const OFF: &str = r#"aria-disabled="true""#;
+    const BUSY: &str = r#"aria-busy="true""#;
+
+    #[test]
+    fn a_check_waits_when_it_is_too_soon_or_github_is_busy() {
+        Owner::new().with(|| {
+            let html = |ctx| check_view(ctx, &project(Track::Rust, Vec::new())).to_html();
+            let ctx = two_projects();
+            assert!(!html(ctx).contains(OFF), "{}", html(ctx));
+            for (refused, text) in [
+                (too_soon(), "You checked a moment ago."),
+                (github_busy(), "GitHub is busy right now."),
+            ] {
+                ctx.check.set(CheckPhase::Refused(refused));
+                let html = html(ctx);
+                assert!(html.contains(OFF) && html.contains(text), "{html}");
+            }
+            // Busy for the whole screen, before any press.
+            let ctx = two_projects();
+            ctx.screen.update(|s| {
+                if let Some(s) = s {
+                    s.retry_at = Some(RETRY_AT.into());
+                }
+            });
+            let html = html(ctx);
+            assert!(html.contains(OFF), "{html}");
+            assert!(html.contains("GitHub is busy right now."), "{html}");
+        });
+    }
+
+    #[test]
+    fn a_link_waits_for_the_time_and_for_an_address() {
+        let url = "https://github.com/ana/helpdesk";
+        assert!(!link_is_off(None, url));
+        assert!(link_is_off(None, "  "));
+        assert!(link_is_off(Some(&too_soon()), url));
+        assert!(link_is_off(Some(&github_busy()), url));
+    }
+
+    #[test]
+    fn a_refusal_comes_before_the_busy_screen() {
+        let busy_until = || Some(RETRY_AT.to_string());
+        assert_eq!(wait_for(None, None), None);
+        assert_eq!(wait_for(None, busy_until()), Some(github_busy()));
+        assert_eq!(wait_for(Some(too_soon()), None), Some(too_soon()));
+        assert_eq!(wait_for(Some(too_soon()), busy_until()), Some(too_soon()));
+    }
+
+    #[test]
+    fn a_failed_unlink_says_so_in_its_own_question() {
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            let html = |track| question_view(ctx, track).to_html();
+            let text = "Could not reach the server.";
+            assert!(!html(Track::Rust).contains(text));
+            ask_unlink(ctx, Track::Rust);
+            assert!(!unlink_answered(ctx, Track::Rust, Err(ApiError::Network)));
+            assert_eq!(ctx.question.get_untracked(), Some(Track::Rust));
+            assert!(html(Track::Rust).contains(text), "{}", html(Track::Rust));
+            assert!(!html(Track::Java).contains(text), "{}", html(Track::Java));
+            assert_eq!(linked(ctx), [Track::Rust, Track::Java]);
+            // Asked again, the question starts clean.
+            ask_unlink(ctx, Track::Rust);
+            assert!(!html(Track::Rust).contains(text), "{}", html(Track::Rust));
+        });
+    }
+
+    /// The player closes Rust's question while it unlinks, and opens Java's.
+    #[test]
+    fn an_unlink_leaves_the_question_of_another_track_alone() {
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            let html = |track| question_view(ctx, track).to_html();
+            set_unlink(ctx, Track::Rust, UnlinkPhase::Unlinking);
+            ctx.track.set(Some(Track::Java));
+            ask_unlink(ctx, Track::Java);
+            assert!(html(Track::Rust).contains(BUSY), "{}", html(Track::Rust));
+            assert!(!html(Track::Java).contains(BUSY), "{}", html(Track::Java));
+            ctx.check.set(CheckPhase::Refused(too_soon()));
+
+            // Rust's answer: Java's question stays, and what its tab says.
+            assert!(!unlink_answered(ctx, Track::Rust, Ok(())));
+            assert_eq!(linked(ctx), [Track::Java]);
+            assert_eq!(ctx.question.get_untracked(), Some(Track::Java));
+            assert_eq!(ctx.check.get_untracked(), CheckPhase::Refused(too_soon()));
+
+            // Java's own answer closes it.
+            assert!(unlink_answered(ctx, Track::Java, Ok(())));
+            assert_eq!(ctx.check.get_untracked(), CheckPhase::Idle);
+        });
+    }
+
+    /// Opening a question again while its unlink runs does not start it over.
+    #[test]
+    fn a_running_unlink_is_still_busy_when_asked_again() {
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            set_unlink(ctx, Track::Rust, UnlinkPhase::Unlinking);
+            ask_unlink(ctx, Track::Rust);
+            let html = question_view(ctx, Track::Rust).to_html();
+            assert!(html.contains(BUSY), "{html}");
         });
     }
 

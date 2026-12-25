@@ -90,6 +90,11 @@ impl Workshop {
                 storage::warn("workshop marks not read", e);
                 Kept::default()
             });
+        Workshop::with(kept)
+    }
+
+    /// The workshop with these marks, and nothing fetched or typed yet.
+    pub(super) fn with(kept: Kept) -> Workshop {
         Workshop {
             shelves: RwSignal::default(),
             card: RwSignal::new(None),
