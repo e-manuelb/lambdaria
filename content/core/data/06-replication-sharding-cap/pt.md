@@ -692,7 +692,8 @@ items = [
 # Dois Database, uma escolha
 - O **Exposed** não escolhe o servidor por mim: guardo um `Database` para o **primário** e outro para a **réplica**.
 - `transaction(db, ...)` diz em qual deles o bloco roda.
-- A consulta montada com `selectAll()` só vai ao banco quando é percorrida.
+- `selectAll()` devolve um `Query`, que ainda aceita `where` e `orderBy`: não é a lista das linhas.
+- Um `transaction` aninhado que não pede outro `db` reaproveita a conexão do de fora, como visto nas transações.
 - `readOnly = true` pede ao **JDBC** (Java Database Connectivity) uma transação somente leitura; não escolhe servidor.
 - Duas funções, `leitura` e `escrita`, deixam a escolha num lugar só.
 - Quem não pediu leitura vai ao primário: errar para esse lado é só carga a mais.

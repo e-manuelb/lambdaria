@@ -476,10 +476,10 @@ fun show(s: String, o: Order) {
 fun main() {
     val mug = 4500L // cents
     // two clicks on "Add mug"
-    val r1 = db // findById of the 1st click
-    val r2 = db // findById of the 2nd click
-    db = r1.with("MUG-01", mug) // save
-    db = r2.with("MUG-01", mug) // save
+    val r1 = db // read of the 1st click
+    val r2 = db // read of the 2nd click
+    db = r1.with("MUG-01", mug) // write back
+    db = r2.with("MUG-01", mug) // write back
     show("whole save", db)
 
     db = fresh()
@@ -496,7 +496,7 @@ push+inc in the db: 5 items, R$ 207.30
 
 ```notes
 15 = "MongoDB guarantees this per document, no lock needed."
-31 = "It is the trap's `findById` + `save`: the 2nd save writes the copy read before the 1st. Expected: 5 items."
+31 = "It is the trap's read and write back: the 2nd write uses the copy read before the 1st. Expected: 5 items."
 ```
 
 ```python name=lost_item.py

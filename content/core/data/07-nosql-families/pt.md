@@ -476,10 +476,10 @@ fun mostrar(s: String, p: Pedido) {
 fun main() {
     val caneca = 4500L // centavos
     // dois cliques em "Adicionar caneca"
-    val r1 = banco // findById do 1º clique
-    val r2 = banco // findById do 2º clique
-    banco = r1.com("CAN-01", caneca) // save
-    banco = r2.com("CAN-01", caneca) // save
+    val r1 = banco // leitura do 1º clique
+    val r2 = banco // leitura do 2º clique
+    banco = r1.com("CAN-01", caneca) // regrava
+    banco = r2.com("CAN-01", caneca) // regrava
     mostrar("save inteiro", banco)
 
     banco = novo()
@@ -496,7 +496,7 @@ push+inc no banco: 5 itens, R$ 207,30
 
 ```notes
 15 = "O MongoDB garante isso por documento, sem você escrever lock."
-31 = "É o `findById` + `save` da armadilha: o 2º save grava a cópia lida antes do 1º. Esperado: 5 itens."
+31 = "É o ler e regravar da armadilha: a 2ª gravação usa a cópia lida antes da 1ª. Esperado: 5 itens."
 ```
 
 ```python name=item_perdido.py

@@ -692,7 +692,8 @@ items = [
 # Two Databases, one choice
 - **Exposed** does not pick the server for me: I keep one `Database` for the **primary** and one for the **replica**.
 - `transaction(db, ...)` says which of them the block runs on.
-- A query built with `selectAll()` only goes to the database when it is iterated.
+- `selectAll()` returns a `Query`, which still takes `where` and `orderBy`: it is not the list of rows.
+- A nested `transaction` that asks for no other `db` reuses the outer one's connection, as seen in transactions.
 - `readOnly = true` asks **JDBC** (Java Database Connectivity) for a read-only transaction; it does not choose a server.
 - Two functions, `read` and `write`, keep the choice in one place.
 - Whoever did not ask to read goes to the primary: erring that way only costs load.
