@@ -27,9 +27,9 @@ recipient changes this file in the same PR.
 | Controller | The Lambdaria project, as the policy names it. No person is named. Whether that is enough (GDPR Art. 13(1)(a), LGPD Art. 9): to confirm |
 | Contact | privacy@lambdaria.dev |
 | Representative (GDPR Art. 27), data protection officer (LGPD Art. 41) | None named. Whether one is needed: to confirm |
-| Purposes | Run the game and its accounts; save progress; room chat; safety and moderation; security; backups; answer requests |
+| Purposes | Run the game and its accounts; save progress; room chat; friends; safety and moderation; security; backups; answer requests |
 | Categories of people | Players with an account; guests; moderators and owners; people who write to the contact address |
-| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; linked GitHub project; chat and reports; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
+| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; linked GitHub project; chat and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
 | Recipients | See [Who else gets data](#who-else-gets-data) |
 | Transfers to other countries | The providers below work outside the player's country. The regions used and the safeguards (GDPR Arts. 44 to 49, LGPD Arts. 33 to 36): to confirm |
 | Erasure time limits | In each entry below |
@@ -132,12 +132,34 @@ Where a table has an account column, each of its rows is personal data.
 
 - Personal: `blocker_id`, `blocked_id`, `created_at`, `handle`
 - Other: none
-- Why: a player blocks another
+- Why: a player blocks another. A block also deletes the friendship and the friend requests between the two (ADR 055)
 - Basis: contract; legitimate interest (safety)
 - Kept: until undone or either account is deleted
 - Who: only the player who blocked
 - On deletion: cascade, both directions
 - Export: those the player made (`blocked_id`, `handle`, `created_at`)
+
+### `friendships`
+
+- Personal: `low_id`, `high_id` (the two accounts), `since`, `handle` (random id the client uses)
+- Other: none
+- Why: friends (ADR 055)
+- Basis: contract
+- Kept: until either of the two removes the friend or blocks the other, or either account is deleted. No period
+- Who: each of the two sees the other's name in the friends list, and which friends are in the same room. The owner of the database
+- On deletion: cascade, from either account
+- Export: the other person's display name and `since`
+
+### `friend_requests`
+
+- Personal: `sender_id`, `recipient_id`, `sent_at`, `declined_at`, `handle`
+- Other: none
+- Why: asking to be friends (ADR 055). A declined request stays, so the sender cannot tell a refusal from no answer
+- Basis: contract
+- Kept: deleted when the two become friends, when either blocks the other or when either account is deleted. Otherwise 30 days after `sent_at`, declined or not: from then on it counts for nothing, and the job deletes it
+- Who: the sender and the recipient see each other's name. A declined request leaves the recipient's list and stays in the sender's as waiting; the sender is never told of `declined_at`. The owner of the database
+- On deletion: cascade, from either account
+- Export: of requests sent, the recipient's display name and `sent_at`; of requests received, the sender's display name, `sent_at` and `declined_at`
 
 ### `reports`
 
@@ -321,7 +343,7 @@ No personal data: sqlx's list of the migrations already applied.
 | GitHub | Sign-in provider; public API for linked repositories | That the player signs in to Lambdaria; names of linked repositories |
 | The mailbox provider | Receives the forwarded mail | The mail |
 | Moderators and the owner | People of the project | As in the tables above |
-| Other players | | Name, look, chat messages |
+| Other players | | Name, look, chat messages. Friends, and the two sides of a friend request, see each other's name in their lists; friends also see which of them are in the same room |
 | Anyone, while the player is online | | Build mode badges and project XP; the repository name only if the player turned it on |
 
 No ads, analytics or tracking, and no data is sold. Data processing terms with
