@@ -831,13 +831,21 @@ mod tests {
     /// Each step says its own line, with the title of the player's track.
     #[test]
     fn speech_follows_the_step() {
-        let lesson = lesson();
+        let mut lesson = lesson();
+        lesson.chapters[1].variants = vec![ChapterView {
+            title: "Chapter 2 in Rust".to_string(),
+            track: Some(Track::Rust),
+            ..chapter(2, false)
+        }];
         let say = |now| speech(Lang::En, &lesson, now, None);
         assert_eq!(say(Step::Hello(1)), "Let's go.");
         assert_eq!(say(Step::After), "Well done.");
         assert!(say(Step::Chapters).contains('3'));
         let done = say(Step::Done(1));
         assert!(done.contains("Chapter 2"), "{done}");
+        assert!(!done.contains("in Rust"), "{done}");
+        let done = speech(Lang::En, &lesson, Step::Done(1), Some(Track::Rust));
+        assert!(done.contains("Chapter 2 in Rust"), "{done}");
     }
 
     /// The list as it is drawn: a state in words on every row, a lesson's
@@ -870,6 +878,8 @@ mod tests {
         });
         // A row is a `<li>`: the text after each one starts, up to the next.
         let rows: Vec<&str> = html.split("<li>").skip(1).collect();
+        // `ui-scroll` is the part's class that scrolls (see the test below).
+        assert!(html.contains("class=\"mst-body ui-scroll\""), "{html}");
         assert_eq!(rows.len(), 4, "{html}");
         let words = ["chapter-done", "chapter-current", "chapter-locked"];
         for (row, key) in rows.iter().zip(words) {
@@ -892,6 +902,11 @@ mod tests {
         let body = ".mst-in > .mst-body";
         assert_eq!(css::value(&rules, "", body, "min-height"), Some("0"));
         assert_eq!(css::value(&rules, "", body, "overflow"), None);
+        // The list only shrinks if the panel has a limit and the box between
+        // them may shrink too.
+        assert_eq!(css::value(&rules, "", ".mst-in", "min-height"), Some("0"));
+        let limit = css::value(&rules, "", ".mst > div", "max-height").unwrap();
+        assert!(limit.contains("100dvh"), "{limit}");
         let low = "@media (max-height:479px)";
         assert_eq!(css::value(&rules, low, ".mst-in", "overflow"), Some("auto"));
         assert_eq!(css::value(&rules, low, body, "overflow"), Some("visible"));
