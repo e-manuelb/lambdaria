@@ -101,6 +101,65 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 {{quiz:c1-incident-1}}
 
+# Python dentro do pod {track=python}
+
+- Imagem final: o runtime do Python e o ambiente virtual já instalado, rodando com UID numérico.
+- O GIL deixa uma thread por vez executar Python em cada processo: para usar mais CPU, rode mais de um processo.
+- Cada worker é um processo com memória própria: a conta do limite soma todos.
+- os.cpu_count e os.process_cpu_count não enxergam a cota de CPU do contêiner: diga o número de workers.
+
+## ideia.md
+
+```md
+# Python dentro do pod
+Build em estágios: a imagem final leva o Python e o **venv** (virtual environment, ambiente virtual) com as dependências, sem compilador nem cache do pip.
+Roda com **UID** (User ID, Identificador de Usuário) numérico: `USER 10001`, não root.
+O **GIL** (Global Interpreter Lock, Trava Global do Interpretador) limita cada processo a uma thread executando Python por vez: a escala de CPU vem de processos (workers).
+A cota de CPU do pod não aparece em `os.cpu_count()` nem em `os.process_cpu_count()`: defina `--workers` (ou `WEB_CONCURRENCY`, que o uvicorn lê) e, se o código conta CPUs, `PYTHON_CPU_COUNT`.
+Cada worker carrega a aplicação inteira: some a memória de todos antes de escolher o limite.
+Com `PYTHONUNBUFFERED=1` o log sai na hora, mesmo quando a saída é um pipe.
+```
+
+```notes
+2 = "Mudança de casa: a betoneira fica. O compilador fica no estágio de build."
+3 = "O `runAsNonRoot` só confere UID numérico. Com nome, o Kubernetes não consegue verificar."
+5 = "O `PYTHON_CPU_COUNT` existe desde o CPython 3.13. Sem limite e sem ele, o Python vê as CPUs do nó."
+```
+
+## workers.py
+
+```python
+LIMITE_MB = 768
+BASE_MB = 40     # valores de exemplo
+WORKER_MB = 130  # aplicacao carregada em um worker
+
+
+def memoria(workers: int) -> int:
+    return BASE_MB + workers * WORKER_MB
+
+
+for workers in (1, 2, 4, 8):
+    total = memoria(workers)
+    estado = "cabe" if total <= LIMITE_MB else "nao cabe"
+    print(f"{workers} workers: {total} MB, {estado}")
+
+maximo = (LIMITE_MB - BASE_MB) // WORKER_MB
+print(f"maximo de workers: {maximo}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+3 = "Meça o RSS (Resident Set Size, memória residente) de um worker real, sob carga."
+7 = "Memória cresce em linha reta com os workers."
+```
+
+## incidente-oom.log
+
+{{quiz:c1-incident-2}}
+
 # Liveness reinicia, readiness tira do tráfego
 
 - Liveness pergunta "este processo quebrou sem conserto?": falhou, o kubelet reinicia o contêiner. Readiness pergunta "devo receber tráfego agora?": falhou, o pod sai do Service e continua rodando.
@@ -121,6 +180,20 @@ O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Reg
 ```notes
 3 = "Condomínio: o porteiro (Service, readiness) barra visita na porta quebrada; o zelador (kubelet, liveness) conserta. Elevador quebrado não é motivo para arrombar todos os apartamentos."
 4 = "O `/actuator/health` sem sufixo agrega todos os indicadores, inclusive o do banco."
+```
+
+```python name=ideia.md
+# Três probes, três efeitos
+**Liveness** reinicia o contêiner. **Readiness** tira o pod do Service. **Startup** espera a subida.
+A liveness só olha o estado interno, nunca o PostgreSQL.
+No FastAPI quem escreve `/health/live` e `/health/ready` é você: duas rotas, duas perguntas.
+Uma chamada que bloqueia dentro de um handler `async def` trava o laço de eventos, e até a probe fica na fila.
+O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Registro de Decisão de Arquitetura).
+```
+
+```notes
+3 = "Porteiro (readiness) barra a visita; zelador (liveness) conserta."
+5 = "Driver bloqueante pede handler `def`."
 ```
 
 ```panel
@@ -187,11 +260,59 @@ out of Service 10 s to 40 s
 24 = "São essas 30 conexões que derrubam o primário recém-promovido."
 ```
 
+```python name=sondas.py
+PERIODO, LIMITE, POOL = 10, 3, 10
+FORA = 40  # banco fora de 0 a 40 s
+
+
+# segundo em que a liveness mata o pod, ou -1
+def morto_em(olha_o_banco: bool) -> int:
+    falhas = 0
+    for t in range(PERIODO, FORA + 1, PERIODO):
+        ok = not olha_o_banco or t >= FORA
+        falhas = 0 if ok else falhas + 1
+        if falhas == LIMITE:
+            return t
+    return -1
+
+
+print("A: a liveness consulta o banco")
+k = morto_em(True)
+for p in (1, 2, 3):
+    print(f"pod-{p} reiniciado em {k} s")
+print(f"em {k + 1} s: 3 pods x {POOL} conexoes = {3 * POOL} juntas")
+print("B: liveness interna, readiness consulta o banco")
+reinicios = 0 if morto_em(False) < 0 else 3
+print(f"reinicios: {reinicios}")
+print(f"fora do Service de {PERIODO} s a {FORA} s")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+8 = "Período x limite = 30 s até reiniciar."
+21 = "São essas 30 conexões que derrubam o primário recém-promovido."
+```
+
 ```panel
 kind = "text"
 title = "Modelo simplificado"
 lines = [
   "O manifesto tem outros números (liveness a cada 10 s, readiness a cada 5 s). Aqui só o efeito importa.",
+]
+```
+
+```panel
+kind = "table"
+track = "python"
+title = "Três probes no FastAPI"
+header = ["Probe", "Rota"]
+rows = [
+  ["Liveness", "/health/live"],
+  ["Readiness", "/health/ready"],
+  ["Startup", "/health/live"],
 ]
 ```
 
@@ -220,6 +341,21 @@ O `ENTRYPOINT ["java", ...]` na forma exec faz o java ser o **PID** (Process ID,
 
 ```notes
 4 = "Vale POR FASE: some os piores casos de todas."
+```
+
+```python name=ideia.md
+# Desligar em ordem
+Rolling update com `maxUnavailable: 0`: a capacidade nunca cai.
+Sair dos endpoints é assíncrono: o `preStop` dorme 10 s para o tráfego parar antes.
+Depois o **SIGTERM** (signal terminate, sinal de término): o uvicorn para de aceitar conexões, espera as requisições em andamento e roda o fim do `lifespan`, onde o relay e o consumidor param.
+`--timeout-graceful-shutdown 20` limita a espera; por padrão não há limite.
+O grace period conta desde o início do preStop: 60 s no manifesto (padrão 30). Passou, vem o **SIGKILL** (signal kill, sinal de morte imediata).
+`CMD ["uvicorn", ...]` na forma exec faz o uvicorn ser o **PID** (Process ID, Identificador de Processo) 1 e receber o sinal.
+```
+
+```notes
+4 = "A espera das requisições e o fim do lifespan vêm um depois do outro: some os dois."
+7 = "Vale para quem é PID 1: o processo que recebe o sinal precisa ser o servidor, ou repassá-lo."
 ```
 
 ```panel
@@ -275,6 +411,35 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```notes
 5 = "O grace conta desde o início, inclusive o preStop."
 9 = "Valor ilustrativo: no seu cluster, meça com k6."
+```
+
+```python name=desligamento.py
+def rodar(nome, pre, ep, req, tps, outros, grace):
+    sigterm = min(pre, grace)
+    drenado = sigterm + min(req, tps)
+    fim = drenado + outros
+    print(f"{nome}: ", end="")
+    if ep > sigterm:
+        print(f"recusadas entre {sigterm} s e {ep} s")
+    elif fim > grace:
+        print(f"SIGKILL em {grace} s, o fim precisava de {fim} s")
+    else:
+        print(f"SIGTERM {sigterm} s, fim {fim} s, "
+              f"sobram {grace - fim} s")
+
+
+rodar("manifesto", 10, 3, 2, 20, 3, 60)
+rodar("preStop 0", 0, 3, 2, 20, 3, 60)
+rodar("req 15, outros 25", 10, 3, 15, 20, 25, 45)
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+2 = "O grace conta desde o início, inclusive o preStop."
+14 = "Valores ilustrativos: no seu cluster, meça com k6."
 ```
 
 ## armadilha.dockerfile
@@ -364,6 +529,12 @@ Compare o working set do contêiner (`container_memory_working_set_bytes`) com o
 No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) detalha: Heap, Class, Thread, Code, GC, Other.
 ```
 
+```python name=ideia.md
+# Memória fora do heap
+Compare o working set do contêiner (`container_memory_working_set_bytes`) com o que o `tracemalloc` mostra.
+O `tracemalloc` conta o que passa pelo alocador do Python. Memória que uma biblioteca em C pede direto ao sistema não aparece.
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -372,6 +543,16 @@ items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",
   "Use uma imagem de depuração: o JRE não traz o jcmd.",
+]
+```
+
+```panel
+kind = "list"
+track = "python"
+title = "Comandos (Python)"
+items = [
+  "`PYTHONTRACEMALLOC=1` liga o rastreio desde o início.",
+  "`tracemalloc.take_snapshot().statistics(\"lineno\")` lista as linhas que mais alocam.",
 ]
 ```
 

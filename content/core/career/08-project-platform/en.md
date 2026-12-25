@@ -101,6 +101,65 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 {{quiz:c1-incident-1}}
 
+# Python inside the pod {track=python}
+
+- Final image: the Python runtime and the installed virtual environment, run as a numeric UID.
+- The GIL lets one thread at a time run Python in each process: to use more CPU, run more than one process.
+- Each worker is a process with its own memory: the limit has to add them all up.
+- os.cpu_count and os.process_cpu_count do not see the container CPU quota: state the number of workers.
+
+## ideia.md
+
+```md
+# Python inside the pod
+Multi-stage build: the final image holds Python and the **venv** (virtual environment) with the dependencies, with no compiler and no pip cache.
+It runs with a numeric **UID** (User ID): `USER 10001`, not root.
+The **GIL** (Global Interpreter Lock) limits each process to one thread running Python at a time: CPU scale comes from processes (workers).
+The pod CPU quota does not show in `os.cpu_count()` nor in `os.process_cpu_count()`: set `--workers` (or `WEB_CONCURRENCY`, which uvicorn reads) and, if the code counts CPUs, `PYTHON_CPU_COUNT`.
+Each worker loads the whole app: add up the memory of all of them before picking the limit.
+With `PYTHONUNBUFFERED=1` the log goes out at once, even when the output is a pipe.
+```
+
+```notes
+2 = "Moving house: the cement mixer stays behind. The compiler stays in the build stage."
+3 = "`runAsNonRoot` only checks a numeric UID. With a name, Kubernetes cannot verify it."
+5 = "`PYTHON_CPU_COUNT` exists since CPython 3.13. With no limit and without it, Python sees the node CPUs."
+```
+
+## workers.py
+
+```python
+LIMIT_MB = 768
+BASE_MB = 40     # example values
+WORKER_MB = 130  # the app loaded in one worker
+
+
+def memory(workers: int) -> int:
+    return BASE_MB + workers * WORKER_MB
+
+
+for workers in (1, 2, 4, 8):
+    total = memory(workers)
+    state = "fits" if total <= LIMIT_MB else "does not fit"
+    print(f"{workers} workers: {total} MB, {state}")
+
+most = (LIMIT_MB - BASE_MB) // WORKER_MB
+print(f"most workers: {most}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+3 = "Measure the RSS (Resident Set Size) of a real worker, under load."
+7 = "Memory grows in a straight line with the workers."
+```
+
+## incidente-oom.log
+
+{{quiz:c1-incident-2}}
+
 # Liveness restarts, readiness removes
 
 - Liveness asks "is this process broken beyond repair?": if it fails, the kubelet restarts the container. Readiness asks "should I get traffic now?": if it fails, the pod leaves the Service and keeps running.
@@ -121,6 +180,20 @@ The database in readiness is a choice for an **ADR** (Architecture Decision Reco
 ```notes
 3 = "Condo: the doorman (Service, readiness) stops visitors at a broken door; the caretaker (kubelet, liveness) fixes it. A broken elevator is no reason to break into every apartment."
 4 = "Plain `/actuator/health` aggregates every indicator, the database one included."
+```
+
+```python name=ideia.md
+# Three probes, three effects
+**Liveness** restarts the container. **Readiness** takes the pod out of the Service. **Startup** waits for the boot.
+Liveness only looks at internal state, never PostgreSQL.
+In FastAPI you write `/health/live` and `/health/ready` yourself: two routes, two questions.
+A blocking call inside an `async def` handler stalls the event loop, and even the probe waits in line.
+The database in readiness is a choice for an **ADR** (Architecture Decision Record).
+```
+
+```notes
+3 = "Condo: the doorman (Service, readiness) stops visitors at a broken door; the caretaker (kubelet, liveness) fixes it."
+5 = "Use `def` for a handler with a blocking driver: FastAPI runs it in a thread pool."
 ```
 
 ```panel
@@ -187,11 +260,59 @@ out of Service 10 s to 40 s
 24 = "These 30 connections are what knocks down the freshly promoted primary."
 ```
 
+```python name=probes.py
+PERIOD, LIMIT, POOL = 10, 3, 10
+DOWN = 40  # DB out from 0 to 40 s
+
+
+# second when liveness kills the pod, or -1
+def killed_at(looks_at_db: bool) -> int:
+    fails = 0
+    for t in range(PERIOD, DOWN + 1, PERIOD):
+        ok = not looks_at_db or t >= DOWN
+        fails = 0 if ok else fails + 1
+        if fails == LIMIT:
+            return t
+    return -1
+
+
+print("A: liveness checks the DB")
+k = killed_at(True)
+for p in (1, 2, 3):
+    print(f"pod-{p} restarted at {k} s")
+print(f"at {k + 1} s: 3 pods x {POOL} conns = {3 * POOL} at once")
+print("B: liveness internal, readiness checks the DB")
+restarts = 0 if killed_at(False) < 0 else 3
+print(f"restarts: {restarts}")
+print(f"out of Service {PERIOD} s to {DOWN} s")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+8 = "Period x threshold = 30 s until the restart."
+21 = "These 30 connections are what knocks down the freshly promoted primary."
+```
+
 ```panel
 kind = "text"
 title = "Simplified model"
 lines = [
   "The manifest has other numbers (liveness every 10 s, readiness every 5 s). Here only the effect matters.",
+]
+```
+
+```panel
+kind = "table"
+track = "python"
+title = "Three probes in FastAPI"
+header = ["Probe", "Route"]
+rows = [
+  ["Liveness", "/health/live"],
+  ["Readiness", "/health/ready"],
+  ["Startup", "/health/live"],
 ]
 ```
 
@@ -220,6 +341,21 @@ The grace period counts from the preStop start: 60 s in the manifest (default 30
 
 ```notes
 4 = "It is PER PHASE: add the worst cases of all phases."
+```
+
+```python name=ideia.md
+# Shutting down in order
+Rolling update with `maxUnavailable: 0`: capacity never drops.
+Leaving the endpoints is asynchronous: `preStop` sleeps 10 s so traffic stops first.
+Then **SIGTERM** (signal terminate): uvicorn stops accepting connections, waits for in-flight requests and runs the end of the `lifespan`, where the relay and the consumer stop.
+`--timeout-graceful-shutdown 20` bounds the wait; by default there is no limit.
+The grace period counts from the preStop start: 60 s in the manifest (default 30). Past it, **SIGKILL** (signal kill).
+`CMD ["uvicorn", ...]` in exec form makes uvicorn **PID** (Process ID) 1, so it receives the signal.
+```
+
+```notes
+4 = "The wait for requests and the end of the lifespan happen one after the other: add both."
+7 = "It goes for whoever is PID 1: the process that gets the signal must be the server, or pass it on."
 ```
 
 ```panel
@@ -275,6 +411,35 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```notes
 5 = "The grace period counts from the start, preStop included."
 9 = "Illustrative value: in your cluster, measure it with k6."
+```
+
+```python name=shutdown.py
+def run(name, pre, ep, req, tps, other, grace):
+    sigterm = min(pre, grace)
+    drained = sigterm + min(req, tps)
+    end = drained + other
+    print(f"{name}: ", end="")
+    if ep > sigterm:
+        print(f"refused between {sigterm} s and {ep} s")
+    elif end > grace:
+        print(f"SIGKILL at {grace} s, shutdown needed {end} s")
+    else:
+        print(f"SIGTERM {sigterm} s, done {end} s, "
+              f"{grace - end} s to spare")
+
+
+run("manifest", 10, 3, 2, 20, 3, 60)
+run("preStop 0", 0, 3, 2, 20, 3, 60)
+run("req 15, other 25", 10, 3, 15, 20, 25, 45)
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+2 = "The grace period counts from the start, preStop included."
+14 = "Illustrative values: in your cluster, measure it with k6."
 ```
 
 ## armadilha.dockerfile
@@ -364,6 +529,12 @@ Compare the container working set (`container_memory_working_set_bytes`) with th
 In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
 ```
 
+```python name=ideia.md
+# Memory outside the heap
+Compare the container working set (`container_memory_working_set_bytes`) with what `tracemalloc` shows.
+`tracemalloc` counts what goes through the Python allocator. Memory a C library asks the system for directly does not show up.
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -372,6 +543,16 @@ items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",
   "Use a debug image: the JRE does not ship jcmd.",
+]
+```
+
+```panel
+kind = "list"
+track = "python"
+title = "Commands (Python)"
+items = [
+  "`PYTHONTRACEMALLOC=1` turns tracing on from the start.",
+  "`tracemalloc.take_snapshot().statistics(\"lineno\")` lists the lines that allocate most.",
 ]
 ```
 

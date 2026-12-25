@@ -91,6 +91,28 @@ slower system, less load: the closed test looks fine
 10 = "The cycle is latency + sleep. This is the formula you complete in the quiz."
 ```
 
+```python name=open_vs_closed.py
+vus = 100    # closed: fixed VUs
+pause = 1.0  # seconds between requests
+rate = 100   # open: arrivals per second
+
+for latency in (0.005, 0.5, 2.0):
+    # a VU waits for its answer, then sleeps
+    closed = vus / (latency + pause)
+    print(f"latency {latency * 1000:4.0f} ms: "
+          f"closed {closed:5.1f}/s, open {rate}/s")
+
+print("slower system, less load: the closed test looks fine")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+7 = "The cycle of a VU is the response and then the pause."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -166,6 +188,46 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 18 = "150 ms holding the connection: 30 busy against 20 in the pool, so requests queue in Hikari. An HTTP call inside a transaction does this (ch. 3)."
 ```
 
+```python name=pool_math.py
+OTHERS, MAX_CONN = 15, 100
+
+
+def run(name: str, ms: int, hpa_max: int) -> None:
+    rps, pool, pods = 200, 10, 2
+    busy = rps * ms / 1000            # Little
+    peak = hpa_max * pool + OTHERS    # sum
+    usage = 100 * busy / (pods * pool)
+    state = "OK" if peak <= MAX_CONN else "OVER"
+    print(f"{name} busy {busy:2.0f} of {pods * pool} "
+          f"({usage:3.0f}%), peak {peak:3d}/{MAX_CONN} {state}")
+
+
+run("A  20 ms, HPA 4: ", 20, 4)
+run("B  20 ms, HPA 12:", 20, 12)
+run("C 150 ms, HPA 4: ", 150, 4)
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+7 = "Each pod opens the whole pool: 12 pods × 10 + 15 others = 135 > 100."
+14 = "With 150 ms holding the connection: 30 busy against a pool of 20, and requests queue up. An HTTP call inside the transaction does this (ch. 3)."
+```
+
+```panel
+kind = "table"
+track = "python"
+title = "SQLAlchemy defaults"
+header = ["Parameter", "Default"]
+rows = [
+  ["`pool_size`", "5"],
+  ["`max_overflow`", "10"],
+  ["`pool_timeout`", "30 s"],
+]
+```
+
 ## incidente-campanha.log
 
 {{quiz:c2-incident-1}}
@@ -194,6 +256,19 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 ```notes
 4 = "Spring RestTemplate: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
 5 = "If it must be synchronous: one short attempt and almost no retry."
+```
+
+```python name=ideia.md
+# A slow PSP, step by step
+**PSP** (Payment Service Provider): the budget math comes first. Retries on the synchronous path blow the p99.
+Take it off the synchronous path: outbox plus consumer, and alert on consumer lag.
+Retry only the transient (timeout, 5xx), with the idempotency key at the PSP, backoff and jitter. Timeouts: see the deadlines chapter of the port.
+**Circuit breaker**: opens on failures and on slowness, without counting 4xx.
+```
+
+```notes
+4 = "In httpx: `TimeoutException` covers the timeouts; `raise_for_status()` raises `HTTPStatusError`, and the status says 4xx or 5xx."
+5 = "If it must be synchronous: one short attempt and hardly any retry. The breaker comes from a library or a few lines of your own."
 ```
 
 ```panel
@@ -288,6 +363,86 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
 59 = "OPEN answers in microseconds: the PSP gets to breathe."
 ```
 
+```python name=resilient_psp.py
+import time
+from collections import deque
+
+calls = 0
+
+
+class CircuitOpen(Exception):
+    pass
+
+
+def psp() -> None:
+    global calls
+    calls += 1  # always times out
+    raise TimeoutError("PSP timeout")
+
+
+class Circuit:
+    def __init__(self) -> None:
+        self.window: deque[bool] = deque(maxlen=10)
+        self.is_open = False  # no half-open in this model
+
+    def call(self, function) -> None:
+        if self.is_open:
+            raise CircuitOpen()
+        try:
+            function()
+        except TimeoutError:
+            self.record(True)
+            raise
+        self.record(False)
+
+    def record(self, failed: bool) -> None:
+        self.window.append(failed)
+        full = len(self.window) == self.window.maxlen
+        if full and sum(self.window) * 2 >= len(self.window):
+            self.is_open = True
+
+
+def with_retry(function) -> None:
+    for attempt in (1, 2, 3):
+        try:
+            return function()
+        except TimeoutError:  # only the transient
+            if attempt == 3:
+                raise
+            time.sleep(0.01)
+
+
+for _ in range(20):
+    try:
+        with_retry(psp)
+    except TimeoutError:
+        pass
+print(f"retry only: PSP got {calls} calls for 20 orders")
+
+calls = 0
+refused = 0
+circuit = Circuit()
+for _ in range(20):
+    try:
+        with_retry(lambda: circuit.call(psp))
+    except CircuitOpen:
+        refused += 1
+    except TimeoutError:
+        pass
+print(f"retry + circuit: PSP got {calls} calls, "
+      f"{refused} orders refused instantly, "
+      f"open={circuit.is_open}")
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+43 = "Only the transient. `CircuitOpen` is not a `TimeoutError`, so it is not retried. In production, turn on jitter."
+63 = "Retry outside: each attempt counts in the circuit window."
+```
+
 # A pod dies under load
 
 - On delete, SIGTERM and removal from the Service endpoints start together: an app that closes at once gets connection refused.
@@ -307,6 +462,18 @@ Evidence first (error type, timing, log), then one change, repeated.
 
 ```notes
 3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
+```
+
+```python name=ideia.md
+# The shutdown race
+On delete, **SIGTERM** (Signal Terminate) and the endpoint update start together: the pod may close before traffic stops.
+A `preStop` with a `sleep` of a few seconds: the pod keeps serving while it leaves the endpoints.
+`terminationGracePeriodSeconds` must cover the sleep plus the uvicorn shutdown (`--timeout-graceful-shutdown`) and the end of the `lifespan`, or **SIGKILL** (Signal Kill) cuts it.
+Evidence first (error type, time, log), then one change, repeated.
+```
+
+```notes
+3 = "A distroless image has no `sleep` binary. Kubernetes 1.30+ has a native `lifecycle.preStop.sleep`; check your version."
 ```
 
 ```panel
@@ -361,6 +528,30 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 14 = "Before fixing, explain the number k6 counted."
 ```
 
+```python name=in_flight.py
+def deadline(pre_stop: int, drain: int, grace: int) -> None:
+    ok = pre_stop + drain <= grace
+    state = "OK" if ok else "SIGKILL mid-flight"
+    print(f"preStop {pre_stop} + drain {drain} "
+          f"vs grace {grace}: {state}")
+
+
+rps, latency_s, pods = 100, 0.05, 2
+# Little again: requests in flight on one pod
+in_flight = rps * latency_s / pods
+print(f"in flight on the dead pod: {in_flight} -> ~2 to 3 errors")
+deadline(5, 20, 30)
+deadline(10, 30, 30)
+```
+
+```output
+PENDING-OUTPUT
+```
+
+```notes
+10 = "Before fixing, explain the number k6 counted."
+```
+
 # The two-minute story
 
 - Call it a personal project ("I built this to close a gap"), never production.
@@ -375,6 +566,18 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 **S**: a small collections system, built to close gaps in what I knew. **STAR** (Situation, Task, Action, Result).
 **T**: three properties: no double charge, no lost notification, deploys that do not drop requests.
 **A**: one sentence of architecture: two Spring Boot services, Kafka with an outbox and an inbox, on a local Kubernetes.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "The brackets come from your docs/diario.md, not from this example."
+```
+
+```python name=ideia.md
+# The STAR skeleton of the project
+**S**: a small billing system, built to close gaps. **STAR** (Situation, Task, Action, Result).
+**T**: three properties: no double charge, no lost notification, deploys that drop no requests.
+**A**: one architecture sentence: two FastAPI services, Kafka with outbox and inbox, on a local Kubernetes.
 **R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
 ```
 

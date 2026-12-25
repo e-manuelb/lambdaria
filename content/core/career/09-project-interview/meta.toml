@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java OpenVsClosed.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "aberto_x_fechado.py"
+command = "python3 aberto_x_fechado.py"
+
 [[chapters.files]]
 name = "incidente-k6.log"
 role = "incident"
@@ -53,6 +58,11 @@ role = "example"
 lang = "java"
 command = "java PoolMath.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "conta_do_pool.py"
+command = "python3 conta_do_pool.py"
+
 [[chapters.files]]
 name = "incidente-campanha.log"
 role = "incident"
@@ -73,12 +83,21 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "PspResilient.java"
 role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" PspResilient.java"
 deps = ["io.github.resilience4j:resilience4j-core:2.4.0", "io.github.resilience4j:resilience4j-circuitbreaker:2.4.0", "io.github.resilience4j:resilience4j-retry:2.4.0", "org.slf4j:slf4j-api:2.0.17"]
+
+[[chapters.files.variants]]
+track = "python"
+name = "psp_resiliente.py"
+command = "python3 psp_resiliente.py"
 
 [[chapters]]
 index = 4
@@ -87,6 +106,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-delete.log"
@@ -100,6 +123,11 @@ role = "example"
 lang = "java"
 command = "java InFlight.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "em_voo.py"
+command = "python3 em_voo.py"
+
 [[chapters]]
 index = 5
 
@@ -107,6 +135,10 @@ index = 5
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-entrevista.txt"
