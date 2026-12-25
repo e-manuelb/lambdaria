@@ -134,7 +134,7 @@ fn stage_of(check_name: &str) -> Option<u8> {
     (n <= MAX_STAGE && stage_check_name(n) == check_name).then_some(n)
 }
 
-/// Where one stage stands, as of the last "Check my CI".
+/// Where one stage stands, as of the last "Check my tests".
 // Book ch. 6 (enums): each state carries only what it needs; only a
 // checked stage has the commit it was checked on.
 // `tag = "kind"` writes the variant in a `"kind"` field next to its data:

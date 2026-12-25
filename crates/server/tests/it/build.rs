@@ -35,7 +35,7 @@ async fn win_networking(pool: &PgPool, account: i64) {
         .unwrap();
 }
 
-/// Runs "Check my CI" for the Rust track.
+/// Runs "Check my tests" for the Rust track.
 async fn check(app: &axum::Router, cookie: &str) -> (StatusCode, Value) {
     post(
         app,
