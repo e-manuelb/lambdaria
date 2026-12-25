@@ -1101,7 +1101,7 @@ fun main() {
 
 ```notes
 4 = "Este CORS é à mão: recusar \"*\" com credenciais é tarefa sua."
-15 = "O sufixo guarda o ponto: sem ele, evilshop.example.com passaria."
+15 = "O sufixo guarda o ponto: sem ele, evilloja.com.br passaria."
 30 = "null quer dizer: sem Allow-Origin, o navegador esconde a resposta."
 ```
 
