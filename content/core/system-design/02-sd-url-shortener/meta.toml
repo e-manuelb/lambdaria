@@ -37,6 +37,11 @@ track = "kotlin"
 name = "base62.kt"
 command = "kotlinc base62.kt -include-runtime -d base62.jar && java -jar base62.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "base62.go"
+command = "go run base62.go"
+
 [[chapters.files]]
 name = "incidente-boletos.log"
 role = "incident"
@@ -53,6 +58,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "go"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -76,6 +85,11 @@ command = "python3 carga_no_banco.py"
 track = "kotlin"
 name = "carga_no_banco.kt"
 command = "kotlinc carga_no_banco.kt -include-runtime -d carga_no_banco.jar && java -jar carga_no_banco.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "carga_no_banco.go"
+command = "go run carga_no_banco.go"
 
 [[chapters.files]]
 name = "incidente-kafka.log"
@@ -113,6 +127,11 @@ track = "kotlin"
 name = "chave_quente.kt"
 command = "kotlinc chave_quente.kt -include-runtime -d chave_quente.jar && java -jar chave_quente.jar"
 
+[[chapters.files.variants]]
+track = "go"
+name = "chave_quente.go"
+command = "go run chave_quente.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -142,4 +161,8 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "python"
+name = "fundo.md"
+
+[[chapters.files.variants]]
+track = "go"
 name = "fundo.md"

@@ -51,6 +51,11 @@ track = "python"
 name = "sobreposicao.py"
 command = "python3 sobreposicao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "sobreposicao.go"
+command = "go run sobreposicao.go"
+
 [[chapters]]
 index = 3
 
@@ -75,6 +80,11 @@ command = "java Years.java"
 track = "python"
 name = "anos.py"
 command = "python3 anos.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "anos.go"
+command = "go run anos.go"
 
 [[chapters]]
 index = 4

@@ -89,6 +89,36 @@ leitura por escrita: 20x
 11 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
 ```
 
+```python name=custo_do_feed.py
+posts = 2_300  # posts por segundo
+aberturas = 46_000  # aberturas do feed/s
+seguidores = 200  # em média
+razao = aberturas // posts
+
+# push: o id vai para cada timeline
+push_escritas = posts * seguidores
+# pull: cada abertura busca cada seguido
+pull_leituras = aberturas * seguidores
+
+print(f"push: {push_escritas} escritas/s, "
+      f"{aberturas} leituras/s")
+print(f"pull: {posts} escritas/s, "
+      f"{pull_leituras} leituras/s")
+print(f"leitura por escrita: {razao}x")
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+4 = "Abrir o feed é 20x mais frequente que postar."
+7 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
 # A celebridade e o híbrido
 
 - O custo do push é proporcional aos seguidores: uma conta de 50 milhões vira 50 milhões de inserções.
@@ -170,6 +200,47 @@ ultimo fa, so push: 500 s
 27 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
 ```
 
+```python name=feed_hibrido.py
+LIMITE = 1_000_000
+VOLTA = 800_000
+RITMO = 100_000  # ins./s
+
+autores = {"ana": 200, "bia": 350, "cantora": 50_000_000}
+push = sum(autores.values())
+hibrido = sum(s for s in autores.values() if s < LIMITE)
+print(f"só push: {push}")
+print(f"híbrido: {hibrido}")
+print(f"último fã, só push: "
+      f"{autores['cantora'] // RITMO} s")
+
+# histerese: dois limites, sem pisca-pisca
+pull = False
+for s in (990_000, 1_010_000, 950_000,
+          1_001_000, 790_000):
+    if not pull and s > LIMITE:
+        pull = True
+    elif pull and s < VOLTA:
+        pull = False
+    print(f"{s} -> {'pull' if pull else 'push'}")
+```
+
+```output
+só push: 50000550
+híbrido: 550
+último fã, só push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+17 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+19 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -248,6 +319,39 @@ feed: [95, 90, 80, 70, 60]
 ```notes
 12 = "Juntar k listas ordenadas com um heap custa O(n log k), sem reordenar tudo."
 18 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o Set descarta o repetido."
+```
+
+```python name=juntar_feed.py
+from heapq import merge
+
+listas = [
+    [90, 70, 50, 30],  # timeline pronta
+    [95, 60],  # celebridade A
+    [80, 70],  # celebridade B
+]
+
+vistos: set[int] = set()
+feed: list[int] = []
+# merge preguiçoso: o id maior (mais novo) sai primeiro
+for post in merge(*listas, reverse=True):
+    if post in vistos:
+        print(f"repetido descartado: {post}")
+        continue
+    vistos.add(post)
+    feed.append(post)
+    if len(feed) == 5:
+        break
+print(f"feed: {feed}")
+```
+
+```output
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+12 = "O `heapq.merge` junta k listas ordenadas com um heap: cada item custa O(log k), sem reordenar tudo."
+13 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o set descarta o repetido."
 ```
 
 ## incidente-timeline.log
@@ -338,6 +442,42 @@ cursor: repetidos []
 ```notes
 26 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
 27 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimoVisto`. No Spring Data, `Slice<Post> findByIdLessThanOrderByIdDesc`, sem o COUNT que o Page faz."
+```
+
+```python name=pagina_offset.py
+# ids crescem com o tempo; o mais novo vem primeiro
+feed = list(range(100, 60, -1))
+
+
+def por_offset(off: int) -> list[int]:
+    return feed[off:off + 20]
+
+
+def por_cursor(ultimo: int) -> list[int]:
+    return [i for i in feed if i < ultimo][:20]
+
+
+def repetidos(a: list[int], b: list[int]) -> list[int]:
+    return [i for i in b if i in a]
+
+
+p1 = por_offset(0)
+for i in range(101, 104):
+    feed.insert(0, i)  # chegam 3 posts novos
+p2 = por_offset(20)
+c2 = por_cursor(p1[-1])
+print(f"offset: repetidos {repetidos(p1, p2)}")
+print(f"cursor: repetidos {repetidos(p1, c2)}")
+```
+
+```output
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
+```
+
+```notes
+20 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o offset 20 começa três posições antes."
+21 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto ORDER BY id DESC LIMIT 20`, sem COUNT."
 ```
 
 # Mais fundo: o que o entrevistador cava
