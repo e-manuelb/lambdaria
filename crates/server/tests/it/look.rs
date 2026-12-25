@@ -344,6 +344,41 @@ async fn only_a_finished_profile_from_the_game_may_change(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_change_refused_for_no_profile_does_not_use_the_turn(pool: PgPool) {
+    let (_, cookie) = without_profile(&pool).await;
+    let server = server(&pool, slow_changes()).await;
+    assert_eq!(
+        change(&server.app, &cookie, &json!(LAST)).await,
+        refused(StatusCode::FORBIDDEN, "profile")
+    );
+    assert_eq!(
+        save_profile(&server.app, &cookie, None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(change(&server.app, &cookie, &json!(LAST)).await, changed());
+}
+
+/// The account can be deleted between the read of the session and the
+/// write. A trigger that skips the update stands in for that moment.
+#[sqlx::test]
+async fn a_write_that_finds_no_account_is_not_a_success(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let server = server(&pool, slow_changes()).await;
+    for sql in [
+        "CREATE FUNCTION skip_row() RETURNS trigger LANGUAGE plpgsql
+         AS 'BEGIN RETURN NULL; END'",
+        "CREATE TRIGGER skip_row BEFORE UPDATE ON accounts
+         FOR EACH ROW EXECUTE FUNCTION skip_row()",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    assert_eq!(
+        change(&server.app, &cookie, &json!(LAST)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test]
 async fn one_change_per_account_within_the_wait(pool: PgPool) {
     let (ana, first) = account(&pool, "Ana", Lang::En, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::En, 0).await;

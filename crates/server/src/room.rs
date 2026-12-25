@@ -1682,6 +1682,20 @@ mod tests {
     }
 
     #[test]
+    fn a_look_the_member_already_has_is_not_announced() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).into_iter().next() else {
+            panic!("no welcome");
+        };
+        room.handle(Command::SetLook {
+            id: PlayerId(1),
+            look: players[0].look,
+        });
+        assert!(drain(&mut rx).is_empty());
+    }
+
+    #[test]
     fn a_member_who_hides_the_sender_gets_none_of_their_chat_or_gestures() {
         let mut room = room();
         let mut sender = join(&mut room, 1, 64);
