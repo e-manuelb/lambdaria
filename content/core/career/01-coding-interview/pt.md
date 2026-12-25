@@ -41,6 +41,22 @@ Silêncio não deixa nada para anotar.
 3 = "O guia oficial da Meta (2022) fala em dois problemas em 35 minutos de código: cerca de metade do tempo para cada."
 ```
 
+```go name=ideia.go
+// Pergunte antes de receitar
+package main
+
+// Um bom médico pergunta antes de receitar.
+// Ordem: esclarecer, exemplo pequeno, força bruta com Big-O,
+// gargalo e padrão, "Can I go ahead and code this?",
+// codar em voz alta, rodar à mão, tempo e espaço.
+// Não ordenada: um map do Go. Ordenada: dois ponteiros.
+// Travou aos 12 minutos? Code bem a força bruta.
+```
+
+```notes
+5 = "O guia oficial da Meta (2022) fala em dois problemas em 35 minutos de código: cerca de metade do tempo para cada."
+```
+
 ```panel
 kind = "table"
 title = "Para onde vão os minutos"
@@ -149,6 +165,52 @@ n=100000 dicionário: 100000 buscas
 11 = "Busque antes de guardar."
 ```
 
+```go name=soma_dois.go
+package main
+
+import "fmt"
+
+// força bruta: todos os pares, O(n^2)
+func totalPares(n int) int {
+	return n * (n - 1) / 2
+}
+
+// uma passada, O(n): procure o complemento
+// ANTES de guardar o valor atual
+func somaDois(nums []int, alvo int) []int {
+	vistos := map[int]int{}
+	for i, x := range nums {
+		if j, ok := vistos[alvo-x]; ok {
+			return []int{j, i}
+		}
+		vistos[x] = i
+	}
+	return nil // nenhum par
+}
+
+func main() {
+	nums := []int{5, 9, 3, 7}
+	fmt.Println("exemplo:", somaDois(nums, 10))
+	// caso de borda: o 5 não pode fazer par consigo mesmo
+	fmt.Println("borda:", somaDois([]int{5, 1}, 10))
+	n := 100_000
+	fmt.Println("n =", n, "força bruta:", totalPares(n), "pares")
+	fmt.Println("n =", n, "mapa:", n, "buscas")
+}
+```
+
+```output
+exemplo: [2 3]
+borda: []
+n = 100000 força bruta: 4999950000 pares
+n = 100000 mapa: 100000 buscas
+```
+
+```notes
+7 = "Diga este número em voz alta: é a sua base de comparação."
+15 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
+```
+
 ```panel
 kind = "list"
 title = "Perguntas que mudam o algoritmo"
@@ -248,6 +310,75 @@ topo: 10
 6 = "Conta em uma linha, sem testar se a chave existe."
 8 = "`nsmallest` guarda só k itens num heap: O(m log k)."
 11 = "`key` diz pelo que ordenar. Não há subtração de comparador, e `int` não estoura."
+```
+
+```go name=mais_vendidos.go
+package main
+
+import (
+	"cmp"
+	"container/heap"
+	"fmt"
+)
+
+type item struct {
+	nome  string
+	total int
+}
+
+// a raiz do heap é o pior dos melhores
+type piorPrimeiro []item
+
+func (h piorPrimeiro) Len() int      { return len(h) }
+func (h piorPrimeiro) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h piorPrimeiro) Less(i, j int) bool {
+	// empate pelo nome, saída estável
+	return cmp.Or(cmp.Compare(h[i].total, h[j].total),
+		cmp.Compare(h[j].nome, h[i].nome)) < 0
+}
+func (h *piorPrimeiro) Push(x any) { *h = append(*h, x.(item)) }
+func (h *piorPrimeiro) Pop() any {
+	antigo := *h
+	ultimo := antigo[len(antigo)-1]
+	*h = antigo[:len(antigo)-1]
+	return ultimo
+}
+
+func maisVendidos(vendas []string, k int) []string {
+	contagens := map[string]int{}
+	for _, p := range vendas {
+		contagens[p]++
+	}
+	h := &piorPrimeiro{}
+	for nome, total := range contagens {
+		heap.Push(h, item{nome, total})
+		if h.Len() > k {
+			heap.Pop(h)
+		}
+	}
+	topo := make([]string, h.Len())
+	for i := len(topo) - 1; i >= 0; i-- {
+		topo[i] = heap.Pop(h).(item).nome
+	}
+	return topo
+}
+
+func main() {
+	vendas := []string{"pao", "cafe", "pao", "leite",
+		"cafe", "pao", "cafe", "suco"}
+	fmt.Println(maisVendidos(vendas, 2))
+}
+```
+
+```output
+[cafe pao]
+```
+
+```notes
+15 = "O `container/heap` mantém no índice 0 o item que o `Less` põe primeiro."
+21 = "`cmp.Compare`, não a - b: a subtração pode estourar e inverter a ordem."
+35 = "Uma chave ausente é lida como 0, então uma linha conta."
+40 = "O heap nunca passa de k: O(m log k)."
 ```
 
 ```panel
@@ -353,6 +484,40 @@ inicio avançou 2 posições no total (<= n = 7)
 7 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
 ```
 
+```go name=janela.go
+package main
+
+import "fmt"
+
+func main() {
+	ids := []int{7, 3, 7, 2, 5, 3, 8}
+	ultima := map[int]int{}
+	inicio, melhor, andou := 0, 0, 0
+	for fim, id := range ids {
+		if vista, ok := ultima[id]; ok && vista >= inicio {
+			andou += vista + 1 - inicio
+			inicio = vista + 1
+		}
+		ultima[id] = fim
+		melhor = max(melhor, fim-inicio+1)
+	}
+	fmt.Println("mais longa:", melhor)
+	fmt.Printf("inicio avançou %d posições no total (<= n = %d)\n",
+		andou, len(ids))
+}
+```
+
+```output
+mais longa: 5
+inicio avançou 2 posições no total (<= n = 7)
+```
+
+```notes
+10 = "Uma chave ausente dá 0, uma posição válida: teste o `ok`. A segunda checagem impede o início de voltar."
+12 = "O início só anda para frente: no máximo n na execução toda, então O(n), não O(n²)."
+15 = "O invariante: [inicio, fim] nunca tem repetição."
+```
+
 ```panel
 kind = "list"
 title = "Diga em voz alta"
@@ -430,6 +595,27 @@ fila = deque()
 # assistente de IA (relatos não oficiais da Meta):
 # leia o código pelos testes, decomponha antes de pedir,
 # revise em voz alta o que a IA gera, prove com teste.
+```
+
+```go name=detalhes_go.go
+// Detalhes de Go que reparam
+package main
+
+// map: O(1) em média, não é promessa. Cada map faz o hash
+// com a própria semente aleatória, e desde o Go 1.24 é uma
+// Swiss Table. A ordem de iteração é aleatória de propósito.
+var vistos map[int]int // nil: ler funciona, escrever dá panic
+
+// slice: append e corte no FIM são O(1) amortizado.
+// Os itens ficam lado a lado na memória: boa localidade.
+var pilha []int
+
+// container/list aloca um nó por item.
+
+// Formatos mudam: pergunte ao recrutador. Em rodadas com
+// assistente de IA (relatos não oficiais da Meta):
+// leia o código pelos testes, decomponha antes de pedir,
+// revise em voz alta o que a IA gera, prove com teste.
 ```
 
 ```panel

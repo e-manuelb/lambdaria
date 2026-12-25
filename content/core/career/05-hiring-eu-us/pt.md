@@ -197,6 +197,57 @@ demissão 2026-03-02, início mais cedo 2026-06-02
 21 = "Meses de calendário, não 90 dias."
 ```
 
+```go name=sobreposicao.go
+package main
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata" // fusos
+)
+
+var saoPaulo, _ = time.LoadLocation("America/Sao_Paulo")
+var berlin, _ = time.LoadLocation("Europe/Berlin")
+
+// Berlim: 09:00-17:00
+func dia(d time.Time) {
+	inicio := time.Date(d.Year(), d.Month(), d.Day(),
+		9, 0, 0, 0, berlin)
+	s := inicio.In(saoPaulo)
+	e := s.Add(8 * time.Hour)
+	// você: 09:00-18:00
+	comum := e.Hour() - 9
+	fmt.Printf("%s: their day is %s-%s in SP, overlap %d h\n",
+		d.Format(time.DateOnly), s.Format("15:04"),
+		e.Format("15:04"), comum)
+}
+
+func data(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func main() {
+	dia(data(2026, 1, 15)) // inverno deles
+	dia(data(2026, 7, 15)) // verão deles
+	// aviso: 3 meses
+	saida := data(2026, 3, 2)
+	fmt.Printf("resign %s, earliest start %s\n",
+		saida.Format(time.DateOnly),
+		saida.AddDate(0, 3, 0).Format(time.DateOnly))
+}
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+9 = "Zona com nome, não `time.FixedZone`: só o offset deles muda."
+36 = "Meses de calendário, não 90 dias."
+```
+
 ```panel
 kind = "table"
 title = "O relógio deles contra São Paulo"
@@ -318,6 +369,55 @@ B: 240000 220000 220000 220000 160000
 ```notes
 13 = "Pago uma vez; às vezes você devolve se sair antes de 1 ano."
 14 = "Sem refresh, o ano 5 despenca: pergunte se há refresh e como é decidido."
+```
+
+```go name=anos.go
+package main
+
+import "fmt"
+
+type oferta struct {
+	nome  string
+	base  int
+	bonus int
+	acoes int // pacote de 4 anos
+}
+
+// vesting de 4 anos, bônus de entrada só no ano 1
+func (o oferta) ano(y int) int {
+	soma := o.base
+	if y == 1 {
+		soma += o.bonus
+	}
+	if y <= 4 {
+		soma += o.acoes / 4
+	}
+	return soma
+}
+
+func main() {
+	ofertas := []oferta{
+		{"A", 180_000, 0, 0},
+		{"B", 160_000, 20_000, 240_000},
+	}
+	for _, o := range ofertas {
+		fmt.Print(o.nome, ":")
+		for y := 1; y <= 5; y++ {
+			fmt.Print(" ", o.ano(y))
+		}
+		fmt.Println()
+	}
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+15 = "Paga uma vez; às vezes devolve se sair antes de 1 ano."
+18 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
 ```
 
 ```panel

@@ -154,6 +154,69 @@ number in Result: True
 25 = "A number, or a fact someone can check."
 ```
 
+```go name=star_check.go
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+func words(text string) []string {
+	return regexp.MustCompile(`\w+`).
+		FindAllString(strings.ToLower(text), -1)
+}
+
+func main() {
+	story := []struct{ step, text string }{
+		{"S", "Our nightly billing job took 6 hours."},
+		{"T", "I owned the job and had to fix it."},
+		{"A", "I profiled it and found one query per" +
+			" row. I rewrote the hot path with batch" +
+			" reads and paired with a junior on the" +
+			" tests."},
+		{"R", "The run dropped from 6 hours to 40" +
+			" minutes."},
+	}
+	total := 0
+	for _, p := range story {
+		total += len(words(p.text))
+	}
+	for _, p := range story {
+		n := len(words(p.text))
+		fmt.Printf("%s %2d words %3d%%\n",
+			p.step, n, 100*n/total)
+	}
+	fmt.Printf("~%d s at 140 words/min\n", total*60/140)
+	we := 0
+	for _, w := range words(story[2].text) {
+		if w == "we" {
+			we++
+		}
+	}
+	fmt.Println("'we' in Action:", we)
+	hasNumber := regexp.MustCompile(`\d`).
+		MatchString(story[3].text)
+	fmt.Println("number in Result:", hasNumber)
+}
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+34 = "Speaking in a second language is slower: record yourself and measure your own pace."
+43 = "A number, or a fact someone can check."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -312,6 +375,83 @@ beyond the team: 2
 8 = "A senior needs at least one story with another team or the whole company."
 ```
 
+```go name=story_bank.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type story struct {
+	id      string
+	year    int
+	reach   string
+	answers []string
+}
+
+func main() {
+	bank := []story{
+		{"kafka-vs-polling", 2025, "team",
+			[]string{"conflict", "disagreement"}},
+		{"boleto-deploy", 2024, "team",
+			[]string{"failure", "deadline"}},
+		{"db-proxy-limit", 2025, "company",
+			[]string{"influence", "conflict"}},
+		{"partner-503", 2025, "company",
+			[]string{"ambiguity", "failure"}},
+		{"pr-reviews", 2021, "team",
+			[]string{"conflict", "disagreement"}},
+		{"pix-launch", 2024, "team",
+			[]string{"ambiguity", "deadline"}},
+	}
+	for _, q := range []string{"conflict", "failure",
+		"influence", "ambiguity", "mentoring",
+		"deadline", "disagreement"} {
+		n := 0
+		for _, s := range bank {
+			if slices.Contains(s.answers, q) {
+				n++
+			}
+		}
+		warning := ""
+		if n < 2 {
+			warning = "  <- need 2"
+		}
+		fmt.Printf("%s: %d%s\n", q, n, warning)
+	}
+	var old []string
+	wide := 0
+	for _, s := range bank {
+		if s.year < 2023 {
+			old = append(old, s.id)
+		}
+		if s.reach != "team" {
+			wide++
+		}
+	}
+	fmt.Println("older than 3 years:", old)
+	fmt.Println("beyond the team:", wide)
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [pr-reviews]
+beyond the team: 2
+```
+
+```notes
+10 = "\"Do you have a more recent example?\" is a common probe."
+11 = "A senior needs at least one story with another team or the whole company."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -410,6 +550,41 @@ after-hours: 5 -> 1
 ```notes
 6 = "Ties the drop to its cause."
 9 = "Rules out seasonality."
+```
+
+```go name=measure.go
+package main
+
+import "fmt"
+
+func main() {
+	before, after := 11, 4 // pages per week
+	fixed := 7             // noisy alerts fixed
+	lastYear := 10         // same weeks, last year
+	drop := before - after
+	fmt.Println("drop:", drop, "pages/week")
+	fmt.Println("explained by fixed sources:",
+		min(fixed, drop), "of", drop)
+	season := ""
+	if lastYear >= before-2 {
+		season = " -> not a quiet season"
+	}
+	fmt.Printf("same weeks last year: %d%s\n",
+		lastYear, season)
+	fmt.Println("after-hours: 5 -> 1")
+}
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+12 = "Ties the drop to its cause."
+14 = "Equivalent period: not seasonality."
 ```
 
 ```panel
