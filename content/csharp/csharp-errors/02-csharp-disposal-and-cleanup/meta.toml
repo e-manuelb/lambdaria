@@ -1,0 +1,128 @@
+id = "csharp-disposal-and-cleanup"
+order = 2
+techniques = ["csharp-using-right-after-acquiring", "csharp-await-using-for-async-resources", "csharp-never-throw-from-dispose"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#4a2c1d"
+shirt = "#2f7f8f"
+pants = "#2f2f38"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-exceptions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cozinha.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Bloco.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-catalogo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Encoberto.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Duplo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-envio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Diario.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Sessao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-cardapio.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-extrato.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Caderno.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Emprestado.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Voltas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-gateway.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
