@@ -69,7 +69,10 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+size: 0
+same block: true
+size: 5
+grew: true
 ```
 
 ```notes
@@ -119,7 +122,28 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+=================================================================
+==N==ERROR: AddressSanitizer: heap-use-after-free on address 0x0 at pc 0x0 bp 0x0 sp 0x0
+READ of size 1 at 0x0 thread T0
+    ...
+    #4 0x0 in std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>::starts_with[abi:nqe230108](char const*) const $LLVM/bin/../include/c++/v1/string:2010:12
+    #5 0x0 in main playlist.cpp:8:17
+    ...
+
+0x0 is located 24 bytes inside of 48-byte region [0x0,0x0)
+freed by thread T0 here:
+    ...
+    #9 0x0 in std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>, std::__1::allocator<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>>::push_back[abi:nqe230108](std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>&&) $LLVM/bin/../include/c++/v1/__vector/vector.h:466:90
+    #10 0x0 in main playlist.cpp:9:19
+    ...
+
+previously allocated by thread T0 here:
+    ...
+    #8 0x0 in std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>, std::__1::allocator<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>>::vector[abi:nqe230108](std::initializer_list<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>) $LLVM/bin/../include/c++/v1/__vector/vector.h:276:5
+    #9 0x0 in main playlist.cpp:6:30
+    ...
+
+SUMMARY: AddressSanitizer: heap-use-after-free playlist.cpp:8:17 in main
 ```
 
 ```notes
@@ -171,7 +195,7 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+no such floor
 ```
 
 ## hardened.cpp
@@ -190,7 +214,8 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+reading 3
+Illegal instruction
 ```
 
 ```notes
@@ -244,7 +269,8 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+3 Vera Dave
+3 2
 ```
 
 ```notes
@@ -287,7 +313,7 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+false false true
 ```
 
 ```notes

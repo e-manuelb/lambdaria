@@ -63,7 +63,9 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+12
+2
+48
 ```
 
 ```notes
@@ -116,7 +118,8 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+Gal
+Edu
 ```
 
 ```notes
@@ -164,7 +167,13 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+pronto
+testa 1
+testa 2
+saiu 4
+testa 3
+testa 4
+saiu 8
 ```
 
 ```notes
@@ -211,7 +220,8 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+comp_ref_type.h:47: libc++ Hardening assertion !__comp_(__l, __r) failed: Comparator does not induce a strict weak ordering
+Aborted
 ```
 
 ```notes
@@ -258,7 +268,10 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+menor_preco.cpp:9:24: error: indirection requires pointer operand ('borrowed_iterator_t<std::vector<int, std::allocator<int>>>' (aka 'dangling') invalid)
+    9 |     std::println("{}", *menor);
+      |                        ^~~~~~
+1 error generated.
 ```
 
 ```notes

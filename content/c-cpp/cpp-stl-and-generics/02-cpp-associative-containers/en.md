@@ -63,7 +63,11 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+9h class
+14h rehearsal
+19h show
+after 10: rehearsal
+halls: 2
 ```
 
 ```notes
@@ -129,7 +133,8 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+1 60
+2 40
 ```
 
 ```notes
@@ -178,7 +183,10 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+false
+false 12
+balance 12
+accounts: 1
 ```
 
 ```notes
@@ -228,7 +236,11 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+10 4
+15 5
+20 6
+30 9
+10
 ```
 
 # Heterogeneous lookup and collisions
@@ -267,7 +279,7 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+hello
 ```
 
 ```notes

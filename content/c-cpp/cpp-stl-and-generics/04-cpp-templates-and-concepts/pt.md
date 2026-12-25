@@ -60,7 +60,9 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+9
+2.5
+gaveta: selos
 ```
 
 ```notes
@@ -103,7 +105,9 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+1
+2
+1
 ```
 
 ```notes
@@ -161,7 +165,7 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+9
 ```
 
 ```notes
@@ -216,7 +220,7 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+9
 ```
 
 ```notes
@@ -260,7 +264,10 @@ int main() {
 ```
 
 ```output
-PENDING-OUTPUT
+3 presentes
+- Lia
+- Rui
+- 7
 ```
 
 ```notes
