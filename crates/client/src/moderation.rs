@@ -22,23 +22,20 @@ pub mod team;
 
 use std::collections::BTreeMap;
 
-use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
     AppealEntry, AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HeldSummary,
     HistoryEntry, MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError, ModeratorView, REPORTS_PAGE,
-    ReportDetail, ReportPlace, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength,
-    lengths,
+    ReportDetail, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength, lengths,
 };
-use lambdaria_shared::protocol::{ReportCategory, RoomKind, RoomName};
+use lambdaria_shared::protocol::ReportCategory;
 use lambdaria_shared::text::clean_line;
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
 
-use crate::api::ApiError;
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
-use crate::sanction::date_line;
-use crate::ui::dock::island_place;
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_args, t_text, t_with};
+use crate::mod_common::{ModError, day_text};
+use crate::panel_link::PanelNotice;
+use crate::sanction::date_line_by;
 
 use appeals::Appealing;
 pub use appeals::AppealsAfter;
@@ -55,159 +52,12 @@ pub fn should_poll(open: bool, page_hidden: bool) -> bool {
     open && !page_hidden
 }
 
-/// Whether the account menu shows "Moderation": only to an account with a
-/// role that is playing as itself. A guest has none, and a banned player who
-/// plays as a guest is one.
-pub fn may_open(role: Option<Role>, guest: bool, banned: bool) -> bool {
-    role.is_some() && !guest && !banned
-}
-
 // ---- What went wrong ----
 
-/// Why a request of the panel did not work, as the panel needs to know it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModError {
-    /// No answer: offline, the server is down, or it took too long.
-    Offline,
-    /// The session is over.
-    SignedOut,
-    /// The account no longer has a role.
-    NoRole,
-    /// The account itself is banned.
-    Banned,
-    /// Only an owner may do this.
-    OwnerOnly,
-    /// The role does not allow this length.
-    LengthNotAllowed,
-    /// The report is about the account that decides.
-    OwnAccount,
-    /// The report is about an owner.
-    TargetIsOwner,
-    /// The report is about a moderator, and only an owner decides that.
-    TargetIsModerator,
-    /// The report is gone, or not for this account to see.
-    NotFound,
-    AlreadyDecided,
-    /// The reported account was deleted.
-    AccountGone,
-    /// Someone else gave a sanction that ends later.
-    LongerActive,
-    /// The sanction was given by someone else, and only an owner lifts it.
-    NotYours,
-    /// The sanction is over, or was lifted.
-    NotActive,
-    /// A player's own: they already appealed this sanction.
-    AlreadyAppealed,
-    /// Nobody with this GitHub login has played.
-    UnknownLogin,
-    /// Two accounts have this GitHub login.
-    AmbiguousLogin,
-    /// The account has not finished its first login.
-    ProfileUnfinished,
-    /// The account to appoint is banned.
-    TargetBanned,
-    AlreadyModerator,
-    /// The server has no key to encrypt or open held reports.
-    NoHoldKey,
-    /// The held report does not open: the wrong key, or damaged content.
-    CannotOpen,
-    /// The report could not be encrypted.
-    CannotSeal,
-    /// The report to hold is already held.
-    AlreadyHeld,
-    /// The report to release is no longer held.
-    NotHeld,
-    /// The server is up but cannot do this now.
-    Busy,
-    /// The server did not take the request: this page is older than it, or
-    /// has a defect.
-    Refused,
-    /// The server failed in the middle, or its answer makes no sense.
-    Broken,
-}
-
-/// The body of a refusal the server explains.
-#[derive(Deserialize)]
-struct RefusalBody {
-    reason: String,
-}
-
+// Book ch. 7 (paths): the error itself is in `mod_common.rs`, as the players'
+// requests end in it too. A type may have an `impl` in any module of its
+// crate, and what only the panel says of one is here.
 impl ModError {
-    /// Every error, for the tests.
-    #[cfg(test)]
-    pub const ALL: [ModError; 29] = [
-        ModError::Offline,
-        ModError::SignedOut,
-        ModError::NoRole,
-        ModError::Banned,
-        ModError::OwnerOnly,
-        ModError::LengthNotAllowed,
-        ModError::OwnAccount,
-        ModError::TargetIsOwner,
-        ModError::TargetIsModerator,
-        ModError::NotFound,
-        ModError::AlreadyDecided,
-        ModError::AccountGone,
-        ModError::LongerActive,
-        ModError::NotYours,
-        ModError::NotActive,
-        ModError::AlreadyAppealed,
-        ModError::UnknownLogin,
-        ModError::AmbiguousLogin,
-        ModError::ProfileUnfinished,
-        ModError::TargetBanned,
-        ModError::AlreadyModerator,
-        ModError::NoHoldKey,
-        ModError::CannotOpen,
-        ModError::CannotSeal,
-        ModError::AlreadyHeld,
-        ModError::NotHeld,
-        ModError::Busy,
-        ModError::Refused,
-        ModError::Broken,
-    ];
-
-    /// The error in an answer whose status is not a success. The body counts
-    /// only when it has a `reason` this page knows; a refusal without one
-    /// (a proxy's, or the server's own 500) is told by its status.
-    fn from_answer(status: u16, body: &str) -> ModError {
-        let reason = serde_json::from_str::<RefusalBody>(body).map(|refusal| refusal.reason);
-        // Book ch. 6 (match): the reason as `&str`, or "" without one, so
-        // both go through the same arms.
-        match reason.as_deref().unwrap_or_default() {
-            "no_role" => ModError::NoRole,
-            "banned" => ModError::Banned,
-            "owner_only" => ModError::OwnerOnly,
-            "length_not_allowed" => ModError::LengthNotAllowed,
-            "own_account" => ModError::OwnAccount,
-            "target_is_owner" => ModError::TargetIsOwner,
-            "target_is_moderator" => ModError::TargetIsModerator,
-            "not_found" => ModError::NotFound,
-            "already_decided" => ModError::AlreadyDecided,
-            "account_gone" => ModError::AccountGone,
-            "longer_active" => ModError::LongerActive,
-            "not_yours" => ModError::NotYours,
-            "not_active" => ModError::NotActive,
-            "already_appealed" => ModError::AlreadyAppealed,
-            "unknown_login" => ModError::UnknownLogin,
-            "ambiguous_login" => ModError::AmbiguousLogin,
-            "profile_unfinished" => ModError::ProfileUnfinished,
-            "target_banned" => ModError::TargetBanned,
-            "already_moderator" => ModError::AlreadyModerator,
-            "no_hold_key" => ModError::NoHoldKey,
-            "cannot_open" => ModError::CannotOpen,
-            "cannot_seal" => ModError::CannotSeal,
-            "already_held" => ModError::AlreadyHeld,
-            "not_held" => ModError::NotHeld,
-            _ => match status {
-                401 => ModError::SignedOut,
-                429 | 503 => ModError::Busy,
-                400..=499 => ModError::Refused,
-                _ => ModError::Broken,
-            },
-        }
-    }
-
     /// The Fluent key of the text about it. A decision that may have been
     /// stored has other texts: see [`after`].
     pub fn key(self) -> &'static str {
@@ -268,35 +118,6 @@ impl ModError {
             self,
             ModError::SignedOut | ModError::NoRole | ModError::Banned
         )
-    }
-}
-
-impl From<ApiError> for ModError {
-    fn from(error: ApiError) -> ModError {
-        match error {
-            ApiError::Network => ModError::Offline,
-            ApiError::Status(status) => ModError::from_answer(status, ""),
-            ApiError::BadBody => ModError::Broken,
-        }
-    }
-}
-
-/// Reads the answer of a `GET` as a `T`, or why there is none.
-// Book ch. 10 (generics): one function reads a page of any list and a
-// report; the caller's return type says which.
-pub fn read<T: DeserializeOwned>(status: u16, body: &str) -> Result<T, ModError> {
-    match status {
-        200 => serde_json::from_str(body).map_err(|_| ModError::Broken),
-        _ => Err(ModError::from_answer(status, body)),
-    }
-}
-
-/// Reads the answer of a decision, a hold, a lift or a removal: any success is one,
-/// without a body.
-pub fn read_done(status: u16, body: &str) -> Result<(), ModError> {
-    match status {
-        200..=299 => Ok(()),
-        _ => Err(ModError::from_answer(status, body)),
     }
 }
 
@@ -689,6 +510,40 @@ impl Outcome {
             ..Outcome::from(key)
         }
     }
+
+    /// The text in `lang`, with the player's name or the report's number
+    /// where there is one.
+    fn text(&self, lang: Lang) -> String {
+        match (&self.name, self.report) {
+            (Some(name), _) => t_text(lang, self.key, &[("name", name)]),
+            (None, Some(id)) => t_with(lang, self.key, &[("n", id)]),
+            (None, None) => t(lang, self.key),
+        }
+    }
+
+    /// Whether it is about something done as asked, not about why it was
+    /// not, or something that lost its protection.
+    fn is_done(&self) -> bool {
+        matches!(
+            self.key,
+            "mod-decided"
+                | "mod-held-done"
+                | "mod-lifted"
+                | "mod-team-added"
+                | "mod-team-removed"
+                | "mod-appeal-kept-done"
+                | "mod-appeal-lifted-done"
+        )
+    }
+
+    /// The notice the page shows.
+    pub fn notice(&self) -> PanelNotice {
+        PanelNotice {
+            done: self.is_done(),
+            pt: self.text(Lang::Pt),
+            en: self.text(Lang::En),
+        }
+    }
 }
 
 // Book ch. 10 (traits): most outcomes are only a text, and with `From` a key
@@ -1047,11 +902,6 @@ impl Desk {
         self.keep_draft();
         self.clear();
         self.step = Step::Ended(why);
-    }
-
-    /// Whether the panel only says that the account can no longer moderate.
-    pub fn is_over(&self) -> bool {
-        matches!(self.step, Step::Ended(_))
     }
 
     /// Opens `tab`, if `role` has it, and asks for its list again: it may
@@ -1879,17 +1729,23 @@ pub fn confirm_text(lang: Lang, decision: &Decision, person: &Person) -> String 
     }
 }
 
+/// The panel's text `key`, which holds the date and hour of `at`.
+pub fn date_text(
+    lang: Lang,
+    key: &str,
+    at: u64,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> String {
+    // The minute it happened in: `date_line_by` rounds an end up.
+    date_line_by(t_args, lang, key, at / 60 * 60, now, clock)
+}
+
 /// The day and hour of `at`: "Dec 20 · 18:42".
 // Book ch. 13 (closures as arguments): `clock` is the browser's in the game
 // and a made-up one in the tests.
 pub fn when_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime) -> String {
-    // The minute it happened in: `date_line` rounds an end up.
-    date_line(lang, "mod-date-time", at / 60 * 60, now, clock)
-}
-
-/// The day of `at`: "Dec 20".
-pub fn day_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime) -> String {
-    date_line(lang, "sanction-date", at / 60 * 60, now, clock)
+    date_text(lang, "mod-date-time", at, now, clock)
 }
 
 /// The days a sanction lasted: "Dec 20–Dec 27", or one day for a short one.
@@ -1915,39 +1771,6 @@ pub fn period_text(
     }
 }
 
-/// Where it happened: "Study room 2 · EN". `island_name` gives an island's
-/// name once the outline is here.
-pub fn place_text(
-    lang: Lang,
-    place: &ReportPlace,
-    island_name: impl Fn(&IslandRef) -> Option<String>,
-) -> String {
-    let ReportPlace::Room { name } = place else {
-        return t(lang, "mod-room-other");
-    };
-    let RoomName { key, n, place, .. } = name;
-    let number = i64::from(*n);
-    let island = || {
-        let name = place.as_ref().and_then(&island_name);
-        let island = match name {
-            Some(name) => island_place(lang, &name),
-            None => t(lang, "mod-room-island"),
-        };
-        format!("{island} {n}")
-    };
-    let room = match key {
-        RoomKind::Plaza => t_with(lang, "room-plaza", &[("n", number)]),
-        RoomKind::StudyRoom => t_with(lang, "room-study", &[("n", number)]),
-        RoomKind::Island => island(),
-        RoomKind::Arena => t_args(lang, "place-arena", &[("place", Arg::Text(&island()))]),
-    };
-    let spoken = match name.lang {
-        Lang::Pt => "chat-lang-pt",
-        Lang::En => "chat-lang-en",
-    };
-    format!("{room} · {}", t(lang, spoken))
-}
-
 /// "3 of their reports dismissed in 30 days".
 pub fn dismissed_text(lang: Lang, count: u32) -> String {
     t_with(
@@ -1967,7 +1790,7 @@ pub fn age_text(lang: Lang, days: u32) -> String {
 
 #[cfg(test)]
 pub mod tests {
-    use lambdaria_shared::moderation::{ModAction, ReportedPlayer, SanctionView};
+    use lambdaria_shared::moderation::{ModAction, ReportPlace, ReportedPlayer, SanctionView};
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
@@ -2242,15 +2065,6 @@ pub mod tests {
         let page = desk.open();
         desk.page_came(page.n, Err(ModError::NoRole));
         assert_eq!(desk.poll(false), None);
-    }
-
-    #[test]
-    fn only_an_account_with_a_role_has_the_entry() {
-        assert!(may_open(Some(Role::Moderator), false, false));
-        assert!(may_open(Some(Role::Owner), false, false));
-        assert!(!may_open(None, false, false));
-        assert!(!may_open(Some(Role::Owner), true, false), "as a guest");
-        assert!(!may_open(Some(Role::Owner), false, true), "banned");
     }
 
     // ---- The decision ----
@@ -3846,62 +3660,6 @@ pub mod tests {
 
     // ---- The answers ----
 
-    #[test]
-    fn answers_become_errors_by_reason_and_then_by_status() {
-        let refused = |status, reason: &str| {
-            read_done(status, &format!(r#"{{"reason":"{reason}"}}"#)).unwrap_err()
-        };
-        for (status, reason, error) in [
-            (403, "no_role", ModError::NoRole),
-            (403, "banned", ModError::Banned),
-            (403, "owner_only", ModError::OwnerOnly),
-            (403, "length_not_allowed", ModError::LengthNotAllowed),
-            (403, "own_account", ModError::OwnAccount),
-            (403, "target_is_owner", ModError::TargetIsOwner),
-            (403, "target_is_moderator", ModError::TargetIsModerator),
-            (404, "not_found", ModError::NotFound),
-            (409, "already_decided", ModError::AlreadyDecided),
-            (409, "account_gone", ModError::AccountGone),
-            (409, "longer_active", ModError::LongerActive),
-            (403, "not_yours", ModError::NotYours),
-            (409, "not_active", ModError::NotActive),
-            (409, "already_appealed", ModError::AlreadyAppealed),
-            (404, "unknown_login", ModError::UnknownLogin),
-            (409, "ambiguous_login", ModError::AmbiguousLogin),
-            (409, "profile_unfinished", ModError::ProfileUnfinished),
-            (409, "target_banned", ModError::TargetBanned),
-            (409, "already_moderator", ModError::AlreadyModerator),
-            // No text of their own, and never "already decided".
-            (400, "bad_request", ModError::Refused),
-            (400, "not_available", ModError::Refused),
-            (409, "something_new", ModError::Refused),
-            (503, "no_hold_key", ModError::NoHoldKey),
-            (500, "cannot_open", ModError::CannotOpen),
-            (500, "cannot_seal", ModError::CannotSeal),
-            (409, "already_held", ModError::AlreadyHeld),
-            (409, "not_held", ModError::NotHeld),
-        ] {
-            assert_eq!(refused(status, reason), error, "{status} {reason}");
-        }
-        for (status, error) in [
-            (401, ModError::SignedOut),
-            (403, ModError::Refused),
-            (429, ModError::Busy),
-            (500, ModError::Broken),
-            (502, ModError::Broken),
-            (503, ModError::Busy),
-        ] {
-            assert_eq!(read_done(status, "<html>"), Err(error), "{status}");
-        }
-        assert_eq!(read_done(204, ""), Ok(()));
-        assert_eq!(read::<Vec<ReportSummary>>(200, "[]"), Ok(Vec::new()));
-        assert_eq!(
-            read::<Vec<ReportSummary>>(200, "<html>"),
-            Err(ModError::Broken)
-        );
-        assert_eq!(ModError::from(ApiError::Network), ModError::Offline);
-    }
-
     /// Each refusal has its own words, and only a lost connection says there
     /// is none.
     #[test]
@@ -3921,6 +3679,34 @@ pub mod tests {
     }
 
     // ---- The texts ----
+
+    /// How things went, as the page's notice says it.
+    #[test]
+    fn a_notice_is_a_finished_text_with_its_mark() {
+        let decided = Outcome::from("mod-already-decided").notice();
+        assert_eq!(
+            decided.text(Lang::En),
+            "Someone else already decided this report. The queue was updated."
+        );
+        assert_eq!(decided.text(Lang::Pt), t(Lang::Pt, "mod-already-decided"));
+        assert!(!decided.done);
+        // One about the team says the name.
+        let added = Outcome {
+            name: Some("Ana".to_string()),
+            ..Outcome::from("mod-team-added")
+        };
+        assert_eq!(added.notice().text(Lang::En), "Ana is now a moderator.");
+        assert!(added.notice().done);
+        // One about a held report says its number.
+        for (key, text, done) in [
+            ("mod-held-done", "Report 37 is held.", true),
+            ("mod-released-done", "Report 37 was released.", false),
+        ] {
+            let notice = Outcome::of_report(key, 37).notice();
+            assert_eq!(notice.text(Lang::En), text);
+            assert_eq!(notice.done, done, "{key}");
+        }
+    }
 
     #[test]
     fn counts_of_none_one_and_more() {
@@ -3985,37 +3771,6 @@ pub mod tests {
             Vec::from_iter(passing),
             [ModError::Offline, ModError::Busy, ModError::Broken]
         );
-    }
-
-    #[test]
-    fn every_place_has_its_text() {
-        let named = |_: &IslandRef| Some("JVM".to_string());
-        let place = ReportPlace::from_key;
-        for (key, pt, en) in [
-            ("plaza:pt:2", "Praça 2 · PT", "Plaza 2 · PT"),
-            (
-                "study:en:12",
-                "Sala de estudo 12 · EN",
-                "Study room 12 · EN",
-            ),
-            (
-                "island:java/jvm:pt:1",
-                "Ilha JVM 1 · PT",
-                "JVM Island 1 · PT",
-            ),
-            (
-                "arena:java/jvm:pt:1",
-                "Arena · Ilha JVM 1 · PT",
-                "Arena · JVM Island 1 · PT",
-            ),
-            ("?", "outro lugar", "somewhere else"),
-        ] {
-            assert_eq!(place_text(Lang::Pt, &place(key), named), pt);
-            assert_eq!(place_text(Lang::En, &place(key), named), en);
-        }
-        // The outline is not here: an island, without saying which.
-        let island = place("island:java/jvm:pt:1");
-        assert_eq!(place_text(Lang::En, &island, |_| None), "Island 1 · PT");
     }
 
     #[test]

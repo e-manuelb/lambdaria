@@ -14,6 +14,7 @@
 // the signal, the part reads it and says what the player did through a
 // callback, and the caller decides what that means.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use leptos::ev;
@@ -31,6 +32,44 @@ fn next_id() -> u32 {
     // program, and an atomic one can change without `unsafe`.
     static NEXT: AtomicU32 = AtomicU32::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// How the ids of the page's own parts start.
+pub const PAGE_IDS: &str = "ui";
+
+static ID_PREFIX: OnceLock<&str> = OnceLock::new();
+
+/// Says how the ids of this program's parts start. Two programs on one page
+/// each count from zero, so each needs a start of its own, or a field of one
+/// would be tied to the label of the other. It counts once, before anything
+/// is drawn.
+pub fn set_id_prefix(prefix: &'static str) {
+    // Book ch. 9 (ignoring a `Result`): `set` refuses a second start, and the
+    // first one stays, as parts may already be on the page with it.
+    let _ = ID_PREFIX.set(prefix);
+}
+
+/// How the ids start: the page's way when nobody said, as in the tests.
+fn id_prefix() -> &'static str {
+    ID_PREFIX.get().copied().unwrap_or(PAGE_IDS)
+}
+
+/// The id of tab `n` of the row `set`.
+fn tab_id(prefix: &str, set: u32, n: usize) -> String {
+    format!("{prefix}-tab-{set}-{n}")
+}
+
+/// The id of what the row `set` shows.
+fn tabpanel_id(prefix: &str, set: u32) -> String {
+    format!("{prefix}-tabpanel-{set}")
+}
+
+/// The id of the field `n`, and the one of its error.
+fn field_ids(prefix: &str, n: u32) -> (String, String) {
+    (
+        format!("{prefix}-field-{n}"),
+        format!("{prefix}-field-{n}-error"),
+    )
 }
 
 /// A panel with stepped corners. Its outline and its background are layers
@@ -442,8 +481,9 @@ where
 {
     // A number per row of tabs, so two rows on one page share no id.
     let set = next_id();
-    let tab_id = move |n: usize| format!("ui-tab-{set}-{n}");
-    let panel_id = format!("ui-tabpanel-{set}");
+    let prefix = id_prefix();
+    let tab_id = move |n: usize| tab_id(prefix, set, n);
+    let panel_id = tabpanel_id(prefix, set);
     let keys: Vec<T> = tabs.iter().map(|(tab, _)| *tab).collect();
     // Which tab the keyboard stops on. An `open` that is not in the list
     // shows none as open, but the first one can still be reached.
@@ -558,9 +598,7 @@ pub fn Field(
     #[prop(optional)]
     input_ref: NodeRef<html::Input>,
 ) -> impl IntoView {
-    let n = next_id();
-    let input_id = format!("ui-field-{n}");
-    let error_id = format!("ui-field-{n}-error");
+    let (input_id, error_id) = field_ids(id_prefix(), next_id());
     let described_by = error_id.clone();
     let has_error = Memo::new(move |_| error.get().is_some());
     let typed = move |e| {
@@ -832,6 +870,30 @@ mod tests {
 
     fn nothing<T: 'static>() -> Callback<T> {
         Callback::new(|_| ())
+    }
+
+    /// The page's ids are what they always were, and two programs with the
+    /// same numbers share none.
+    #[test]
+    fn two_programs_on_a_page_share_no_id() {
+        let ids = |prefix| {
+            let (field, error) = field_ids(prefix, 3);
+            [tab_id(prefix, 3, 0), tabpanel_id(prefix, 3), field, error]
+        };
+        let page = ids(PAGE_IDS);
+        assert_eq!(
+            page,
+            [
+                "ui-tab-3-0",
+                "ui-tabpanel-3",
+                "ui-field-3",
+                "ui-field-3-error"
+            ]
+        );
+        let panel = ids("mod-ui");
+        assert!(page.iter().all(|id| !panel.contains(id)), "{panel:?}");
+        // Nothing in the tests sets a start, and the page's is the default.
+        assert_eq!(id_prefix(), PAGE_IDS);
     }
 
     #[test]

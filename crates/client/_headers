@@ -21,6 +21,14 @@
 /fonts/*.woff2
   Cache-Control: public, max-age=31536000, immutable
 
+# The moderation panel, a second program that only a moderator downloads:
+# /moderation/moderation.js and its .wasm. Trunk puts no hash in these names,
+# so the browser keeps them but asks before each use, and a deploy reaches
+# the next opening. Not `immutable`: the names do not change with a build,
+# and a rule here also reaches the 404 of a missing file.
+/moderation/*
+  Cache-Control: no-cache
+
 # The page names the current hashed files, so it must always be checked.
 /
   Cache-Control: no-cache

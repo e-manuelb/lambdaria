@@ -14,7 +14,7 @@ use lambdaria_shared::text::clean_line;
 
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Lang, t, t_with};
-use crate::moderation::ModError;
+use crate::mod_common::ModError;
 use crate::sanction::date_line;
 
 /// Why a sanction takes no appeal any more: it ended, or it is not there.

@@ -35,6 +35,7 @@ pub mod minimap;
 pub mod moderation;
 pub mod notices;
 pub mod npc;
+pub mod panel_window;
 // The HUD uses the panel, the buttons, the badge, the bar and the notice;
 // the other parts wait for their screens (M4.6, Tasks 6 to 20). `expect` is
 // on the whole module because `#[component]` does not pass it on to the

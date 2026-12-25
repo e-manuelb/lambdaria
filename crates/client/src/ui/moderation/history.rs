@@ -8,7 +8,8 @@ use super::ModState;
 use super::list::{Listing, Texts};
 use super::sure::Sure;
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_text};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_text};
 use crate::moderation::history::{
     action_text, dates_text, may_lift, sanction_text, target, who_text,
 };

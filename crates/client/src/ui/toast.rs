@@ -6,14 +6,14 @@
 
 use leptos::prelude::*;
 
-use crate::i18n::{Lang, t, t_text, t_with};
-use crate::moderation::Outcome;
+use crate::i18n::{Lang, t, t_text};
+use crate::panel_link::PanelNotice;
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Mark, Notice};
 
 /// A notice to show.
 // Book ch. 6 (enums): the notices about a player carry their name; the
-// report's carry nothing. `key` matches on each one.
+// report's carry nothing. `text` matches on each one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Toast {
     /// "You muted Gabi and no longer see their messages."
@@ -32,7 +32,7 @@ pub enum Toast {
     /// The player's own appeal was accepted: the mute or the ban is over.
     SanctionLifted,
     /// How something went in the moderation panel.
-    Moderation(Outcome),
+    Moderation(PanelNotice),
 }
 
 /// How long a notice stays, as in the reference.
@@ -42,22 +42,6 @@ pub const TOAST_MS: u64 = 2_500;
 const MODERATION_MS: u64 = 6_000;
 
 impl Toast {
-    /// The Fluent key of the text.
-    pub fn key(&self) -> &'static str {
-        match self {
-            Toast::Muted(_) => "toast-muted",
-            Toast::MutedVisit(_) => "toast-muted-visit",
-            Toast::Unmuted(_) => "toast-unmuted",
-            Toast::Blocked(_) => "toast-blocked",
-            Toast::Unblocked(_) => "toast-unblocked",
-            Toast::Reported => "toast-reported",
-            Toast::ReportFailed => "toast-report-failed",
-            Toast::ReportedNotMuted(_) => "toast-reported-not-muted",
-            Toast::SanctionLifted => "sanction-lifted",
-            Toast::Moderation(outcome) => outcome.key,
-        }
-    }
-
     fn icon(&self) -> Icon {
         match self {
             Toast::Muted(_) | Toast::MutedVisit(_) => Icon::Mute,
@@ -65,16 +49,8 @@ impl Toast {
             Toast::Blocked(_) => Icon::Block,
             Toast::Unblocked(_) | Toast::Reported | Toast::SanctionLifted => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
-            Toast::Moderation(outcome) => match outcome.key {
-                "mod-decided"
-                | "mod-held-done"
-                | "mod-lifted"
-                | "mod-team-added"
-                | "mod-team-removed"
-                | "mod-appeal-kept-done"
-                | "mod-appeal-lifted-done" => Icon::Check,
-                _ => Icon::Info,
-            },
+            Toast::Moderation(notice) if notice.done => Icon::Check,
+            Toast::Moderation(_) => Icon::Info,
         }
     }
 
@@ -86,28 +62,25 @@ impl Toast {
         }
     }
 
-    /// The text in `lang`, with the player's name or the report's
-    /// number where there is one.
+    /// The text in `lang`, with the player's name where there is one.
     pub fn text(&self, lang: Lang) -> String {
-        // Book ch. 6 (match with bindings): `|` joins the variants that
-        // carry a name, and binds it once for all of them.
-        match self {
-            Toast::Muted(name)
-            | Toast::MutedVisit(name)
-            | Toast::Unmuted(name)
-            | Toast::Blocked(name)
-            | Toast::Unblocked(name)
-            | Toast::ReportedNotMuted(name)
-            | Toast::Moderation(Outcome {
-                name: Some(name), ..
-            }) => t_text(lang, self.key(), &[("name", name)]),
-            Toast::Moderation(Outcome {
-                report: Some(id), ..
-            }) => t_with(lang, self.key(), &[("n", *id)]),
-            Toast::Reported
-            | Toast::ReportFailed
-            | Toast::SanctionLifted
-            | Toast::Moderation(_) => t(lang, self.key()),
+        // Book ch. 6 (match): each arm gives the Fluent key and the name; the
+        // panel's notice comes as a finished text and returns at once.
+        let (key, name) = match self {
+            Toast::Moderation(notice) => return notice.text(lang).to_string(),
+            Toast::Muted(name) => ("toast-muted", Some(name)),
+            Toast::MutedVisit(name) => ("toast-muted-visit", Some(name)),
+            Toast::Unmuted(name) => ("toast-unmuted", Some(name)),
+            Toast::Blocked(name) => ("toast-blocked", Some(name)),
+            Toast::Unblocked(name) => ("toast-unblocked", Some(name)),
+            Toast::ReportedNotMuted(name) => ("toast-reported-not-muted", Some(name)),
+            Toast::Reported => ("toast-reported", None),
+            Toast::ReportFailed => ("toast-report-failed", None),
+            Toast::SanctionLifted => ("sanction-lifted", None),
+        };
+        match name {
+            Some(name) => t_text(lang, key, &[("name", name)]),
+            None => t(lang, key),
         }
     }
 }
@@ -140,12 +113,6 @@ impl Toasts {
     /// Takes the notice off the screen.
     pub fn hide(&mut self) {
         self.now = None;
-    }
-
-    /// The notice on screen.
-    #[cfg(test)]
-    pub fn now(&self) -> Option<&Toast> {
-        self.now.as_ref().map(|s| &s.toast)
     }
 
     /// The number of the notice on screen.
@@ -235,40 +202,26 @@ mod tests {
 
     #[test]
     fn a_moderation_notice_stays_long_enough_to_read() {
-        let decided = Toast::Moderation("mod-already-decided".into());
+        let notice = |done| PanelNotice {
+            done,
+            pt: "A fila foi atualizada.".to_string(),
+            en: "The queue was updated.".to_string(),
+        };
+        let decided = Toast::Moderation(notice(false));
         assert_eq!(decided.stay_ms(TOAST_MS), 6_000);
         assert_eq!(decided.stay_ms(60_000), 60_000, "a debug view");
         assert_eq!(Toast::Reported.stay_ms(TOAST_MS), TOAST_MS);
-        assert_eq!(
-            decided.text(Lang::En),
-            "Someone else already decided this report. The queue was updated."
-        );
+        // The panel's own texts and marks are tested in `moderation.rs`.
+        assert_eq!(decided.text(Lang::En), "The queue was updated.");
+        assert_eq!(decided.text(Lang::Pt), "A fila foi atualizada.");
         assert_eq!(decided.icon(), Icon::Info);
+        assert_eq!(Toast::Moderation(notice(true)).icon(), Icon::Check);
         // An accepted appeal is as long to read, wherever the player is.
         assert_eq!(Toast::SanctionLifted.stay_ms(TOAST_MS), 6_000);
         assert_eq!(
             Toast::SanctionLifted.text(Lang::En),
             "Your sanction was lifted."
         );
-        // One about the team says the name.
-        let added = Toast::Moderation(Outcome {
-            name: Some("Ana".to_string()),
-            ..Outcome::from("mod-team-added")
-        });
-        assert_eq!(added.text(Lang::En), "Ana is now a moderator.");
-        assert_eq!(added.icon(), Icon::Check);
-        // One about a held report says its number.
-        for (key, text, icon) in [
-            ("mod-held-done", "Report 37 is held.", Icon::Check),
-            ("mod-released-done", "Report 37 was released.", Icon::Info),
-        ] {
-            let toast = Toast::Moderation(Outcome {
-                report: Some(37),
-                ..Outcome::from(key)
-            });
-            assert_eq!(toast.text(Lang::En), text);
-            assert_eq!(toast.icon(), icon, "{key}");
-        }
     }
 
     #[test]

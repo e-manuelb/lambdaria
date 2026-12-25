@@ -7,7 +7,8 @@ use leptos::prelude::*;
 
 use super::sure::Sure;
 use super::{ModState, News, TITLE_ID};
-use crate::i18n::{Lang, t, t_with};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_with};
 use crate::moderation::{Action, Desk, Form, Opened, Person, confirm_text, counter, length_key};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, TitleBar};

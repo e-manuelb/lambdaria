@@ -1,5 +1,5 @@
 //! Views for screenshots and design review, compiled only into debug builds
-//! (`trunk serve`): `main.rs` loads this module under
+//! (`trunk serve`): `lib.rs` loads this module under
 //! `#[cfg(debug_assertions)]`, so the release build has none of it.
 //!
 //! - `?sheet`: the characters in every facing, walk frame and pose, and
@@ -67,7 +67,11 @@
 //!   made-up reports (30 in the queue, a report, one of a deleted account and
 //!   its form, a ban or a mute being written, a decision that found no
 //!   connection, the confirmation, a report someone else decided, a role that
-//!   is gone), or with `entry` the account menu that opens it. As an owner,
+//!   is gone), or with `entry` the account menu that opens it. The page
+//!   downloads the panel as in the game, and the panel makes up the reports
+//!   itself; `load-wait`, `load-fail`, `load-stale` and `load-stale-draft`
+//!   show the page's own window without a download: on its way, did not come,
+//!   and another version, also with a text waiting in the chat. As an owner,
 //!   or with `&role=moderator` as a moderator. In the plaza, also without a
 //!   server (`?map=plaza`). What is pressed goes to the real server, and so
 //!   does the refresh of each minute: take the picture before the first one.
@@ -229,8 +233,10 @@ use lambdaria_shared::Lang;
 use crate::api::{HiddenKind, HiddenRow};
 use crate::appeal::Appeals;
 use crate::masters::{IslandMaster, Marker};
-use crate::moderation::{Action, Ask, Desk, ModError, Step, Tab};
+use crate::mod_common::ModError;
+use crate::moderation::{Action, Ask, Desk, Step, Tab};
 use crate::my_reports::MyReports;
+use crate::panel_door::{Why, Window as PanelWindow};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -531,15 +537,50 @@ fn made_up_own_reports(now: u64) -> Vec<OwnReport> {
         .collect()
 }
 
-/// What `?moderation=` shows: the panel as `desk`, or without one the
-/// account menu.
+/// What `?moderation=` shows. Both programs read it: the page opens the menu,
+/// its own window or the panel, and the panel draws the desk.
 pub struct ModerationDemo {
     pub role: Role,
-    pub desk: Option<Desk>,
+    pub shown: ModerationShown,
+}
+
+pub enum ModerationShown {
+    /// The account menu, with the entry of the panel.
+    Menu,
+    /// The page's own window, while there is no panel, and whether a text
+    /// waits in the chat.
+    Loading { window: PanelWindow, unsent: bool },
+    /// The panel. Book ch. 15 (`Box`): a desk is far larger than the other
+    /// two, and every value of an enum takes the room of its largest.
+    Panel(Box<Desk>),
+}
+
+impl ModerationDemo {
+    /// What the panel draws, if this is about the panel.
+    pub fn desk(self) -> Option<Desk> {
+        match self.shown {
+            ModerationShown::Panel(desk) => Some(*desk),
+            _ => None,
+        }
+    }
 }
 
 /// The number of the report `?moderation=` opens.
 const DEMO_REPORT: i64 = 37;
+
+/// The page's own window for the `load-` words, as the Designer's reference
+/// names them.
+fn loading_demo(word: &str) -> Option<ModerationShown> {
+    let failed = PanelWindow::Failed;
+    let (window, unsent) = match word {
+        "load-wait" => (PanelWindow::Waiting { since: 0.0 }, false),
+        "load-fail" => (failed(Why::Broken), false),
+        "load-stale" => (failed(Why::OtherVersion), false),
+        "load-stale-draft" => (failed(Why::OtherVersion), true),
+        _ => return None,
+    };
+    Some(ModerationShown::Loading { window, unsent })
+}
 
 /// `?moderation=`: the panel, taken to the state asked for by the same steps
 /// as in the game, with made-up answers.
@@ -549,11 +590,20 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         Some("moderator") => Role::Moderator,
         _ => Role::Owner,
     };
-    let done = |desk| Some(ModerationDemo { role, desk });
+    if word == "entry" {
+        let shown = ModerationShown::Menu;
+        return Some(ModerationDemo { role, shown });
+    }
+    if let Some(shown) = loading_demo(word) {
+        return Some(ModerationDemo { role, shown });
+    }
+    let done = |desk| {
+        let shown = ModerationShown::Panel(Box::new(desk));
+        Some(ModerationDemo { role, shown })
+    };
     let mut desk = Desk::default();
     let page = desk.open();
     let answer = match word {
-        "entry" => return done(None),
         "empty" => Ok(Vec::new()),
         "failed" => Err(ModError::Offline),
         "ended" => Err(ModError::NoRole),
@@ -561,23 +611,23 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
     };
     desk.page_came(page.n, answer);
     if matches!(word, "queue" | "empty" | "failed" | "ended") {
-        return done(Some(desk));
+        return done(desk);
     }
     if word.starts_with("history") || word.starts_with("lift") {
         history_demo(&mut desk, word, role, now)?;
-        return done(Some(desk));
+        return done(desk);
     }
     if word.starts_with("team") {
         team_demo(&mut desk, word, role, now)?;
-        return done(Some(desk));
+        return done(desk);
     }
     if word.starts_with("appeal") {
         appeals_demo(&mut desk, word, role, now)?;
-        return done(Some(desk));
+        return done(desk);
     }
     if word.starts_with("held") || word.starts_with("release") {
         held_demo(&mut desk, word, role, now)?;
-        return done(Some(desk));
+        return done(desk);
     }
 
     let mut report = made_up_report(now);
@@ -587,16 +637,16 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
     let ask = desk.open_report(DEMO_REPORT);
     desk.report_came(ask.n, Ok(report));
     if matches!(word, "report" | "gone") {
-        return done(Some(desk));
+        return done(desk);
     }
     if word.starts_with("hold") {
         hold_demo(&mut desk, word, role, now)?;
-        return done(Some(desk));
+        return done(desk);
     }
 
     desk.decide(role);
     if word == "gone-form" {
-        return done(Some(desk));
+        return done(desk);
     }
     desk.edit(|form| {
         form.choose(if word == "mute" {
@@ -609,12 +659,12 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         form.message = SANCTION_TEXT.to_string();
     });
     if matches!(word, "ban" | "mute") {
-        return done(Some(desk));
+        return done(desk);
     }
 
     desk.review();
     if word == "confirm" {
-        return done(Some(desk));
+        return done(desk);
     }
     let answer = match word {
         "offline" => Err(ModError::Offline),
@@ -628,7 +678,7 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         rows.retain(|row| row.id != DEMO_REPORT);
         desk.page_came(page.n, Ok(rows));
     }
-    done(Some(desk))
+    done(desk)
 }
 
 /// Takes `desk` to the state `word` of the history.
@@ -3339,7 +3389,7 @@ mod tests {
         let now = 1_797_000_000;
         let step = |word: &str| {
             let demo = moderation_demo(&format!("?moderation={word}"), now)?;
-            demo.desk.map(|desk| desk.step())
+            demo.desk().map(|desk| desk.step())
         };
         for (word, window) in [
             ("queue", Step::Queue),
@@ -3435,8 +3485,28 @@ mod tests {
             "hold-other",
             "release-other",
             "appeal-other",
+            "load-other",
         ] {
-            assert_eq!(step(word), None, "{word}");
+            let demo = moderation_demo(&format!("?moderation={word}"), now);
+            assert!(demo.is_none(), "{word}");
+        }
+        for (word, shown) in [
+            ("load-wait", (PanelWindow::Waiting { since: 0.0 }, false)),
+            ("load-fail", (PanelWindow::Failed(Why::Broken), false)),
+            (
+                "load-stale",
+                (PanelWindow::Failed(Why::OtherVersion), false),
+            ),
+            (
+                "load-stale-draft",
+                (PanelWindow::Failed(Why::OtherVersion), true),
+            ),
+        ] {
+            let demo = moderation_demo(&format!("?moderation={word}"), now).unwrap();
+            let ModerationShown::Loading { window, unsent } = demo.shown else {
+                panic!("{word} is not the page's own window");
+            };
+            assert_eq!((window, unsent), shown, "{word}");
         }
         for word in ["team", "held", "held-report", "hold", "release", "appeals"] {
             let query = format!("?moderation={word}&role=moderator");
@@ -3451,8 +3521,9 @@ mod tests {
             assert!(history.is_sorted_by_key(|row| std::cmp::Reverse(row.id)));
         }
         let entry = moderation_demo("?moderation=entry&role=moderator", now).unwrap();
-        assert!(entry.desk.is_none() && entry.role == Role::Moderator);
-        let decided = moderation_demo("?moderation=decided", now).unwrap().desk;
+        assert!(matches!(entry.shown, ModerationShown::Menu));
+        assert_eq!(entry.role, Role::Moderator);
+        let decided = moderation_demo("?moderation=decided", now).unwrap().desk();
         assert_eq!(
             decided.unwrap().take_notice(),
             Some("mod-already-decided".into())

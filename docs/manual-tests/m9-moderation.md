@@ -240,6 +240,35 @@ the owner and bob the player; ban and mute him from the panel as before.
   and in landscape, with the on-screen keyboard open: the field and the
   buttons can be reached, the text scrolls and the buttons stay at the end.
 
+## The panel's own file
+
+The panel is downloaded the first time a moderator opens it. Keep the network
+tab open, filtered by `/moderation/`.
+
+- [ ] **P45 Who downloads it.** A guest, and a player without a role, enter,
+  open every menu and "My reports": no request. A moderator does the same
+  without opening the panel: no request. "Moderation" then asks for
+  `moderation.js` and `moderation_bg.wasm`, once; closed and opened again, it
+  asks for neither.
+- [ ] **P46 On its way.** With the network throttled, press "Moderation": the
+  window is there at once with "Loading…", and the keys do not move the
+  player. When the panel comes it takes its place and has the focus. Closed
+  before that (the close button, Escape, a tap outside), nothing opens later,
+  and the focus is on the account button.
+- [ ] **P47 It did not come.** Block `/moderation/*` and press it: "Could not
+  load the panel." with "Try again". Allow it again and press the button: both
+  files are asked for again, with `?again=2`, and the panel opens. With only
+  the `.wasm` blocked, the same. When nothing comes for 30 seconds, the same
+  text shows.
+- [ ] **P48 One press, one request.** In the panel, one press on "Refresh" or
+  on "Confirm" makes one request, and the notice shows over the panel. Change
+  the language in the page and open the panel: it follows.
+- [ ] **P49 A newer panel.** Load the page, raise `VERSION` in
+  `crates/client/src/panel_link.rs`, build again and open the panel without a
+  reload of the page: "The game was updated" with "Reload the page", and no
+  "Try again". With a text in the chat's field, one more line says that it
+  will be lost. Undo the change after.
+
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at
 the top of `crates/client/src/debug.rs`. The appeal of a ban is at

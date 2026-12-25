@@ -23,24 +23,76 @@ use std::{env, fs};
 // The reading itself, in a file of its own because the tests use it too.
 mod build_texts;
 
+/// The messages of `main.ftl` that the moderation panel shows too. It is a
+/// program of its own, without the rest of that file. The ones these name
+/// come with them. A test of `src/i18n.rs` finds what is missing here.
+const SHARED: [&str; 25] = [
+    "account-hidden-loading",
+    "account-no-name",
+    "appeal-error-already",
+    "chat-lang-en",
+    "chat-lang-pt",
+    "dialog-cancel",
+    "dialog-close",
+    "lessons-retry",
+    "mod-cat-child-safety",
+    "mod-cat-harassment",
+    "mod-cat-hate",
+    "mod-cat-name",
+    "mod-cat-other",
+    "mod-cat-personal-info",
+    "mod-cat-sexual",
+    "mod-cat-spam",
+    "mod-room-island",
+    "mod-room-other",
+    "mod-title",
+    "place-arena",
+    "place-island",
+    "room-plaza",
+    "room-study",
+    "sanction-date",
+    "sanction-message",
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_texts.rs");
     println!("cargo:rerun-if-changed=locales");
     // Two checkouts that share one `target` folder share this script's output
     // as well, and going from one to the other changes no date in `locales`.
-    // `touch src/main.rs` compiles the crate again there; this line makes it
+    // `touch src/lib.rs` compiles the crate again there; this line makes it
     // read the texts again too.
-    println!("cargo:rerun-if-changed=src/main.rs");
+    println!("cargo:rerun-if-changed=src/lib.rs");
     // Cargo gives a build script a folder for what it writes.
     let out = env::var("OUT_DIR").expect("Cargo sets OUT_DIR");
     for lang in ["pt", "en"] {
-        let path = format!("locales/{lang}/main.ftl");
-        let source = fs::read_to_string(&path).expect("the locale file is there");
-        // Book ch. 9 (`panic!` or `Result`): a build script has nobody to
-        // hand an error to, so a wrong file stops the build with its reason.
-        let texts =
-            build_texts::messages(&source).unwrap_or_else(|reason| panic!("{path}: {reason}"));
-        fs::write(Path::new(&out).join(format!("{lang}.txt")), texts).expect("OUT_DIR is ours");
+        let read = |file: &str| {
+            fs::read_to_string(format!("locales/{lang}/{file}")).expect("the locale file is there")
+        };
+        let (main, panel) = (read("main.ftl"), read("panel.ftl"));
+        // Three tables: the page has the first and the panel the others.
+        for (file, name, texts) in [
+            (
+                "main.ftl",
+                format!("{lang}.txt"),
+                build_texts::messages(&main),
+            ),
+            (
+                "panel.ftl",
+                format!("panel-{lang}.txt"),
+                build_texts::messages_beside(&panel, &main),
+            ),
+            (
+                "main.ftl",
+                format!("shared-{lang}.txt"),
+                build_texts::only(&main, &SHARED),
+            ),
+        ] {
+            // Book ch. 9 (`panic!` or `Result`): a build script has nobody to
+            // hand an error to, so a wrong file stops the build with its
+            // reason.
+            let texts = texts.unwrap_or_else(|reason| panic!("locales/{lang}/{file}: {reason}"));
+            fs::write(Path::new(&out).join(name), texts).expect("OUT_DIR is ours");
+        }
     }
 }

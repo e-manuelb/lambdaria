@@ -11,7 +11,7 @@ use leptos::task::spawn_local;
 use crate::api::{self, api_base};
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Lang, t, t_text, t_with};
-use crate::moderation::{ModError, day_text, place_text};
+use crate::mod_common::{ModError, day_text, place_text};
 use crate::my_reports::{MyReports, Rows};
 use crate::net::SERVER_URL;
 use crate::ui::chat::{local_time, unix_now};

@@ -194,6 +194,19 @@ pub fn date_line(
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
 ) -> String {
+    date_line_by(t_args, lang, key, at, now, clock)
+}
+
+/// The same with the texts `translate` knows: the panel has a table of its
+/// own.
+pub fn date_line_by(
+    translate: impl Fn(Lang, &str, &[(&str, Arg)]) -> String,
+    lang: Lang,
+    key: &str,
+    at: u64,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> String {
     // Rounded up to the minute, so it is over when the clock shows it.
     let end = clock(at.div_ceil(60).saturating_mul(60));
     let (year, month, day) = end.date;
@@ -202,7 +215,7 @@ pub fn date_line(
     } else {
         year.to_string()
     };
-    t_args(
+    translate(
         lang,
         key,
         &[
