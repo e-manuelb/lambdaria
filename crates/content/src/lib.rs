@@ -11,6 +11,7 @@ pub mod bundle;
 pub mod check;
 pub mod copied;
 pub mod cross;
+pub mod duel;
 pub mod error;
 pub mod gaps;
 pub mod ids;

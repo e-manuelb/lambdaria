@@ -707,7 +707,7 @@ fn per_lang<F, T, U>(
         .collect()
 }
 
-fn master_assessment(master: &QuizMaster) -> MasterAssessment {
+pub(crate) fn master_assessment(master: &QuizMaster) -> MasterAssessment {
     let texts = &master.texts;
     MasterAssessment {
         master: master.master.clone(),
