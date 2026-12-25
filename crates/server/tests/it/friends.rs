@@ -490,6 +490,27 @@ async fn the_hundredth_friend_is_the_last(pool: PgPool) {
     }
 }
 
+/// A friendship is stored with the smaller id first: here the full account is
+/// the second of every pair.
+#[sqlx::test]
+async fn friends_with_older_accounts_count_too(pool: PgPool) {
+    let older: [i64; MAX_FRIENDS as usize] = people(&pool).await;
+    let [full, bia] = people(&pool).await;
+    for other in older {
+        sqlx::query("INSERT INTO friendships (low_id, high_id) VALUES ($1, $2)")
+            .bind(other)
+            .bind(full)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    ask(&pool, bia, full).await;
+    let handle = request_to(&pool, full).await;
+    let is_full = Accepted::Refused(Refusal::ListFull);
+    assert_eq!(accept(&pool, full, &handle).await, is_full);
+    assert_eq!(friendships(&pool).await, MAX_FRIENDS);
+}
+
 #[sqlx::test]
 async fn two_accepts_at_once_do_not_pass_a_hundred(pool: PgPool) {
     for _ in 0..5 {
@@ -550,6 +571,89 @@ async fn an_expired_request_the_other_way_does_not_make_friends(pool: PgPool) {
     age(&pool, ana, bia, THIRTY_DAYS + 1).await;
     assert_eq!(ask(&pool, bia, ana).await, Asked::Pending);
     assert_eq!(friendships(&pool).await, 0);
+}
+
+/// Each of the three lists starts with the newest. The dates are set by hand,
+/// in an order that is neither the one of the rows nor its reverse.
+#[sqlx::test]
+async fn each_list_is_newest_first(pool: PgPool) {
+    let [ana] = people(&pool).await;
+    for (name, days) in [("middle", 2), ("oldest", 3), ("newest", 1)] {
+        let friend = person(&pool, &format!("friend {name}")).await;
+        ask(&pool, ana, friend).await;
+        ask(&pool, friend, ana).await;
+        sqlx::query(
+            "UPDATE friendships SET since = now() - make_interval(days => $2)
+             WHERE high_id = $1",
+        )
+        .bind(friend)
+        .bind(days)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let asker = person(&pool, &format!("asker {name}")).await;
+        ask(&pool, asker, ana).await;
+        age(&pool, asker, ana, i64::from(days) * 60).await;
+
+        let asked = person(&pool, &format!("asked {name}")).await;
+        ask(&pool, ana, asked).await;
+        age(&pool, ana, asked, i64::from(days) * 60).await;
+    }
+    let got = lists(&pool, ana).await;
+    assert_eq!(
+        names(&got.friends),
+        ["friend newest", "friend middle", "friend oldest"]
+    );
+    assert_eq!(
+        names(&got.received),
+        ["asker newest", "asker middle", "asker oldest"]
+    );
+    assert_eq!(
+        names(&got.sent),
+        ["asked newest", "asked middle", "asked oldest"]
+    );
+}
+
+/// Two tabs remove the same friend: only one of them does it.
+#[sqlx::test]
+async fn two_removes_at_once_remove_once(pool: PgPool) {
+    let [ana, bia] = people(&pool).await;
+    ask(&pool, ana, bia).await;
+    ask(&pool, bia, ana).await;
+    let handle = lists(&pool, ana).await.friends[0].handle.clone();
+    let (one, two) = (pool.clone(), pool.clone());
+    let (first, second) = (handle.clone(), handle);
+    let (a, b) = at_once(
+        &pool,
+        &[ana, bia],
+        async move { remove(&one, ana, &first).await },
+        async move { remove(&two, ana, &second).await },
+    )
+    .await;
+    assert!(
+        matches!((a, b), (Some(other), None) | (None, Some(other)) if other == bia),
+        "{a:?} {b:?}"
+    );
+    assert_eq!(friendships(&pool).await, 0);
+}
+
+/// Two tabs decline the same request: only one of them does it.
+#[sqlx::test]
+async fn two_declines_at_once_decline_once(pool: PgPool) {
+    let [ana, bia] = people(&pool).await;
+    ask(&pool, ana, bia).await;
+    let handle = request_to(&pool, bia).await;
+    let (one, two) = (pool.clone(), pool.clone());
+    let (first, second) = (handle.clone(), handle);
+    let (a, b) = at_once(
+        &pool,
+        &[ana, bia],
+        async move { decline(&one, bia, &first).await },
+        async move { decline(&two, bia, &second).await },
+    )
+    .await;
+    assert!(a != b, "{a} {b}");
 }
 
 /// The block a player makes from the room, over the real connection.

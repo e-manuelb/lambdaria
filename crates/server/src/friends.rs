@@ -592,6 +592,18 @@ mod tests {
         assert_eq!(count(&pool, FRIENDSHIPS).await, 1);
     }
 
+    #[sqlx::test]
+    async fn an_unblock_ends_nothing(pool: PgPool) {
+        let (ana, bia) = (person(&pool).await, person(&pool).await);
+        ask_once(&pool, ana, bia).await;
+        ask_once(&pool, bia, ana).await;
+        // Nobody was blocked: there is nothing to undo, and nothing to lose.
+        safety::apply(&pool, Change::Unblock, ana, bia)
+            .await
+            .unwrap();
+        assert_eq!(count(&pool, FRIENDSHIPS).await, 1);
+    }
+
     /// The block and what it deletes are one transaction.
     #[sqlx::test]
     async fn a_block_that_cannot_end_the_friendship_is_not_stored(pool: PgPool) {
