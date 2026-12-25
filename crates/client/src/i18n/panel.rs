@@ -3,8 +3,9 @@
 //! screen of a player that asked for one would show its bare key.
 //!
 //! The functions are the ones of `i18n.rs` by the same names. They look for a
-//! key here first and then in the main table, for the texts the panel shares
-//! with the rest of the game ("Cancel", the problems of a report, the dates).
+//! key here first and then among the few texts of the main file that the panel
+//! shares with the rest of the game ("Cancel", the problems of a report, the
+//! dates). `build.rs` lists those: the panel's program has no other.
 
 use super::{Arg, Lang, Table, translate};
 
@@ -13,6 +14,13 @@ pub(super) const PT_TEXTS: &str = include_str!(concat!(env!("OUT_DIR"), "/panel-
 pub(super) const EN_TEXTS: &str = include_str!(concat!(env!("OUT_DIR"), "/panel-en.txt"));
 
 static PANEL: Table = Table::new(PT_TEXTS, EN_TEXTS);
+
+/// The texts of the main file that the panel shows too, as `build.rs` picked
+/// them.
+pub(super) const SHARED_PT: &str = include_str!(concat!(env!("OUT_DIR"), "/shared-pt.txt"));
+pub(super) const SHARED_EN: &str = include_str!(concat!(env!("OUT_DIR"), "/shared-en.txt"));
+
+static SHARED: Table = Table::new(SHARED_PT, SHARED_EN);
 
 /// The files themselves, for the tests of `i18n.rs`.
 #[cfg(test)]
@@ -23,7 +31,6 @@ pub(super) const EN_SOURCE: &str = include_str!("../../locales/en/panel.ftl");
 /// Every key of the panel's own. A test checks each one exists in both files.
 #[cfg(test)]
 pub(super) const KEYS: &[&str] = &[
-    "mod-title",
     "mod-refresh",
     "mod-queue-intro",
     "mod-queue-empty",
@@ -228,8 +235,15 @@ pub(super) const KEYS: &[&str] = &[
 ];
 
 /// The text of `key`, still with its braces.
-fn message(lang: Lang, key: &str) -> Option<&'static str> {
-    PANEL.find(lang, key).or_else(|| super::message(lang, key))
+pub(super) fn message(lang: Lang, key: &str) -> Option<&'static str> {
+    PANEL.find(lang, key).or_else(|| SHARED.find(lang, key))
+}
+
+/// Makes the functions of `i18n.rs` read these texts: in the panel's program,
+/// what it shares with the page has no others. Called before anything is
+/// drawn.
+pub fn use_texts() {
+    super::TEXTS.set(message);
 }
 
 /// Translates `key` with no arguments.

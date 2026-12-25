@@ -1,7 +1,6 @@
 # The texts only the moderation panel shows (M9 Task 11). A text here may name
 # one of `main.ftl`; one there cannot name one of these, and no key is in both.
 
-mod-title = Moderation
 # The queue of open reports.
 mod-refresh = Refresh
 mod-queue-intro = Child safety first, then the oldest.

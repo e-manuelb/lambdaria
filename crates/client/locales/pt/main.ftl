@@ -795,6 +795,12 @@ mod-report-needs-category = Escolha o problema para enviar.
 # screens show too: the entry of the account menu, and the places that have no
 # better name, also in "My reports".
 mod-open = Moderação
+# The window that waits for the panel, which is downloaded when it is opened,
+# and says why it did not come.
+mod-title = Moderação
+mod-panel-failed = Não deu para carregar o painel.
+mod-panel-reload = Recarregar a página
+mod-panel-draft-lost = O texto que você não enviou no chat vai se perder.
 mod-room-other = outro lugar
 # An island whose name is not known yet.
 mod-room-island = Ilha

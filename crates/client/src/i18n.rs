@@ -3,11 +3,17 @@
 //! only the moderation panel shows are in `panel.ftl` beside them, and only
 //! [`panel`] reads those.
 //!
+//! The page and the panel are two programs, each with texts of its own inside.
+//! The code both use (a date, the name of a room) asks [`t`] all the same, and
+//! each program says at its start where that looks: [`use_main_texts`] or
+//! [`panel::use_texts`].
+//!
 //! Nothing here touches browser APIs, so the tests run on the host with
 //! `cargo test -p lambdaria-client`.
 
 pub mod panel;
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 
 /// The texts of `locales/<lang>/main.ftl`, as `build.rs` wrote them: a line
@@ -166,6 +172,10 @@ const KEYS: &[&str] = &[
     "mod-note-player",
     "mod-report-needs-category",
     "mod-open",
+    "mod-title",
+    "mod-panel-failed",
+    "mod-panel-reload",
+    "mod-panel-draft-lost",
     "mod-room-other",
     "mod-room-island",
     "sanction-appeal",
@@ -639,10 +649,32 @@ pub enum Arg<'a> {
 /// Translates `key`, filling in numbers and texts together, such as
 /// `$k`, `$n` and `$title` in "Chapter 1 of 3 done, next is …".
 pub fn t_args(lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
-    translate(message, lang, key, args)
+    translate(TEXTS.get(), lang, key, args)
 }
 
-/// The text of `key`, still with its braces.
+// Book ch. 16 (threads): a `thread_local!` value belongs to one thread, so it
+// can be a plain `Cell`. The browser runs each program on a single one, and
+// every test has its own.
+thread_local! {
+    /// The texts of this program.
+    static TEXTS: Cell<Find> = const { Cell::new(AT_FIRST) };
+}
+
+/// Where a text is looked for until the program says it. Naming the main table
+/// here would put it inside the panel's program too, so there is nothing yet.
+#[cfg(not(test))]
+const AT_FIRST: Find = |_, _| None;
+/// The tests are about the page, unless they say otherwise.
+#[cfg(test)]
+const AT_FIRST: Find = message;
+
+/// Makes the functions here read the page's texts. Called before anything is
+/// drawn.
+pub fn use_main_texts() {
+    TEXTS.set(message);
+}
+
+/// The text of `key` in the main table, still with its braces.
 fn message(lang: Lang, key: &str) -> Option<&'static str> {
     MAIN.find(lang, key)
 }
@@ -687,7 +719,7 @@ impl Table {
 }
 
 /// How the text of a key is found: in the main table, or in the panel's and
-/// then the main one.
+/// then among the ones both have.
 // Book ch. 20 (function pointers): `fn` is the type of a plain function, so
 // the code that fills texts in serves both.
 type Find = fn(Lang, &str) -> Option<&'static str>;
@@ -786,10 +818,13 @@ fn is_one(lang: Lang, n: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashSet};
+    use std::fs;
+    use std::path::Path;
 
     use fluent_syntax::ast::Entry;
 
     use super::*;
+    use crate::css;
     use crate::sanction::guest_key;
 
     #[test]
@@ -1060,8 +1095,9 @@ mod tests {
         for key in &mine {
             assert_eq!(t(Lang::En, key), *key);
         }
+        // One of the main file that both have, and one only the page needs.
         assert_eq!(panel::t(Lang::En, "mod-title"), "Moderation");
-        assert_eq!(panel::t(Lang::En, "mod-open"), "Moderation");
+        assert_eq!(panel::t(Lang::En, "mod-open"), "mod-open");
         assert_eq!(panel::t(Lang::Pt, "no-such-key"), "no-such-key");
         // A text of the panel that holds one of the main file.
         let args = [
@@ -1072,6 +1108,97 @@ mod tests {
         ];
         let date = panel::t_text(Lang::Pt, "mod-date-time", &args);
         assert!(date.ends_with(" · 18:42") && !date.contains("sanction-date"));
+    }
+
+    /// The panel's program holds only the texts of the main file that
+    /// `build.rs` lists, as they are there.
+    #[test]
+    fn the_shared_texts_are_the_main_ones() {
+        for (shared, main) in [(panel::SHARED_PT, PT_TEXTS), (panel::SHARED_EN, EN_TEXTS)] {
+            let main: HashSet<&str> = main.lines().collect();
+            for line in shared.lines() {
+                assert!(main.contains(line), "{line}");
+            }
+            assert!(shared.lines().count() < 40, "the panel holds too much");
+        }
+    }
+
+    /// Every key of the main file written in the panel's code is a text the
+    /// panel's program has. One that is missing here goes in the list of
+    /// `build.rs`.
+    #[test]
+    fn the_panel_has_every_text_it_names() {
+        let mut files = vec![
+            "src/panel.rs".to_string(),
+            "src/moderation.rs".to_string(),
+            "src/mod_common.rs".to_string(),
+        ];
+        for folder in ["src/moderation", "src/ui/moderation"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
+            for entry in fs::read_dir(path).expect("the folder is there") {
+                let name = entry.expect("a file").file_name();
+                files.push(format!("{folder}/{}", name.to_string_lossy()));
+            }
+        }
+        assert!(files.len() > 15, "{files:?}");
+        let main = keys(EN_SOURCE);
+        for file in files {
+            let code = css::read(&file);
+            // The tests at the end of a file are not in the program.
+            let code = code.split("mod tests {").next().unwrap_or_default();
+            for key in main
+                .iter()
+                .filter(|key| code.contains(&format!("\"{key}\"")))
+            {
+                assert!(
+                    panel::message(Lang::En, key).is_some(),
+                    "{file} shows {key}, which the panel does not have"
+                );
+            }
+        }
+    }
+
+    /// The code both programs use says the same in each of them.
+    #[test]
+    fn shared_code_says_the_same_in_the_panel() {
+        use lambdaria_shared::moderation::ReportPlace;
+        use lambdaria_shared::protocol::ReportCategory;
+
+        use crate::chat_wait::tests::clock_from;
+        use crate::mod_common::{day_text, place_text};
+        use crate::ui::report::category_key;
+
+        let texts = || {
+            let mut said = Vec::new();
+            for lang in [Lang::Pt, Lang::En] {
+                // This year and another one.
+                for now in [0, 400 * 86_400] {
+                    said.push(day_text(lang, 0, now, clock_from((2026, 12, 20))));
+                }
+                said.extend(ReportCategory::ALL.map(|category| t(lang, category_key(category))));
+                for key in [
+                    "plaza:pt:2",
+                    "study:en:12",
+                    "island:java/jvm:pt:1",
+                    "arena:java/jvm:pt:1",
+                    "?",
+                ] {
+                    let place = ReportPlace::from_key(key);
+                    said.push(place_text(lang, &place, |_| None));
+                    said.push(place_text(lang, &place, |_| Some("JVM".to_string())));
+                }
+            }
+            said
+        };
+        let on_the_page = texts();
+        panel::use_texts();
+        let in_the_panel = texts();
+        let of_the_page_only = t(Lang::En, "hud-alone");
+        // Another test may run on this thread.
+        use_main_texts();
+        assert_eq!(in_the_panel, on_the_page);
+        assert_eq!(of_the_page_only, "hud-alone", "the main table is not used");
+        assert_ne!(t(Lang::En, "hud-alone"), "hud-alone");
     }
 
     /// Every text of both languages, with every kind of argument, is the

@@ -36,6 +36,39 @@ pub fn messages_beside(source: &str, main: &str) -> Result<String, String> {
         .collect())
 }
 
+/// Only the messages `keys` of a file, and the ones their texts name: what a
+/// program without the whole file needs of it. A key that is not there is an
+/// error.
+pub fn only(source: &str, keys: &[&str]) -> Result<String, String> {
+    let lines = read(source)?;
+    let texts: BTreeMap<&str, &str> = lines.iter().map(|(key, text)| (*key, &**text)).collect();
+    // Book ch. 8 (vectors): a `Vec` as the list of what is still to be looked
+    // at, which grows while it is read.
+    let mut wanted: Vec<&str> = keys.to_vec();
+    let mut chosen: BTreeMap<&str, &str> = BTreeMap::new();
+    while let Some(key) = wanted.pop() {
+        let Some((&key, &text)) = texts.get_key_value(key) else {
+            return Err(format!("{key} is not there"));
+        };
+        if chosen.insert(key, text).is_none() {
+            wanted.extend(named(text));
+        }
+    }
+    Ok(chosen
+        .iter()
+        .map(|(key, text)| format!("{key}={text}\n"))
+        .collect())
+}
+
+/// The messages a text names. A text holds no brace of its own, so each `{`
+/// starts a name; the ones with a `$` are arguments.
+fn named(text: &str) -> impl Iterator<Item = &str> {
+    let braces = text.split('{').skip(1);
+    braces
+        .filter(|inside| !inside.starts_with('$'))
+        .map(|inside| inside.split('}').next().unwrap_or(inside))
+}
+
 /// The key and the text of every message of a file, in the order of the keys.
 fn read(source: &str) -> Result<Vec<(&str, String)>, String> {
     let resource =
@@ -69,11 +102,7 @@ fn read(source: &str) -> Result<Vec<(&str, String)>, String> {
 // name off again before it gives the `Vec` back.
 fn follow<'a>(texts: &BTreeMap<&'a str, &'a str>, path: &mut Vec<&'a str>) -> Result<(), String> {
     let key = path[path.len() - 1];
-    // A text holds no brace of its own, so each `{` starts a name; the ones
-    // with a `$` are arguments.
-    let braces = texts[key].split('{').skip(1);
-    for inside in braces.filter(|inside| !inside.starts_with('$')) {
-        let name = inside.split('}').next().unwrap_or(inside);
+    for name in named(texts[key]) {
         if !texts.contains_key(name) {
             return Err(format!("{key} names {{ {name} }}, which is not there"));
         }
@@ -257,6 +286,18 @@ mod tests {
         // What is wrong in one file alone is still refused.
         assert_eq!(refusal("a = { a }\n"), "a goes round: a > a");
         assert!(refusal("a = x { \"text\" }\n").contains("does not fill in"));
+    }
+
+    /// The messages a text names come with it, and theirs too.
+    #[test]
+    fn a_part_of_a_file_has_all_it_names() {
+        let source = "a = { b }\nb = { $n ->\n    [one] { c }\n   *[other] x\n }\nc = C\nd = D\n";
+        assert_eq!(
+            only(source, &["a"]).unwrap(),
+            "a={b}\nb={$n|one={c}|*=x}\nc=C\n"
+        );
+        assert_eq!(only(source, &["d", "c", "d"]).unwrap(), "c=C\nd=D\n");
+        assert_eq!(only(source, &["gone"]).unwrap_err(), "gone is not there");
     }
 
     #[test]

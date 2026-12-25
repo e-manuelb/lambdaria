@@ -23,6 +23,37 @@ use std::{env, fs};
 // The reading itself, in a file of its own because the tests use it too.
 mod build_texts;
 
+/// The messages of `main.ftl` that the moderation panel shows too. It is a
+/// program of its own, without the rest of that file. The ones these name
+/// come with them. A test of `src/i18n.rs` finds what is missing here.
+const SHARED: [&str; 25] = [
+    "account-hidden-loading",
+    "account-no-name",
+    "appeal-error-already",
+    "chat-lang-en",
+    "chat-lang-pt",
+    "dialog-cancel",
+    "dialog-close",
+    "lessons-retry",
+    "mod-cat-child-safety",
+    "mod-cat-harassment",
+    "mod-cat-hate",
+    "mod-cat-name",
+    "mod-cat-other",
+    "mod-cat-personal-info",
+    "mod-cat-sexual",
+    "mod-cat-spam",
+    "mod-room-island",
+    "mod-room-other",
+    "mod-title",
+    "place-arena",
+    "place-island",
+    "room-plaza",
+    "room-study",
+    "sanction-date",
+    "sanction-message",
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_texts.rs");
@@ -39,7 +70,7 @@ fn main() {
             fs::read_to_string(format!("locales/{lang}/{file}")).expect("the locale file is there")
         };
         let (main, panel) = (read("main.ftl"), read("panel.ftl"));
-        // Two tables, as only the moderation panel needs the second.
+        // Three tables: the page has the first and the panel the others.
         for (file, name, texts) in [
             (
                 "main.ftl",
@@ -50,6 +81,11 @@ fn main() {
                 "panel.ftl",
                 format!("panel-{lang}.txt"),
                 build_texts::messages_beside(&panel, &main),
+            ),
+            (
+                "main.ftl",
+                format!("shared-{lang}.txt"),
+                build_texts::only(&main, &SHARED),
             ),
         ] {
             // Book ch. 9 (`panic!` or `Result`): a build script has nobody to
