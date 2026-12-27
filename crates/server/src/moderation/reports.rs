@@ -13,8 +13,9 @@
 //! old reports (`retention.rs`) takes no account, but follows the rest.
 
 use lambdaria_shared::moderation::{
-    ContextLineView, Decision, ModAction, REPORTS_PAGE, ReportCategory, ReportDetail, ReportPlace,
-    ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView, may_sanction,
+    ContextLineView, Decision, ModAction, ModMessage, REPORTS_PAGE, ReportCategory, ReportDetail,
+    ReportPlace, ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionView,
+    may_sanction,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
 use sqlx::{AssertSqlSafe, Connection};
@@ -26,6 +27,7 @@ use super::seal::HoldKeys;
 use super::{holding, role_of};
 use crate::auth::AuthError;
 use crate::config::Owners;
+use crate::guest;
 use crate::retention::DISMISSED_REPORT;
 
 /// The SQL condition for "the actor may see this row of `reports`". Its
@@ -56,7 +58,7 @@ pub(super) struct Cursor {
 
 /// The category stored as `id`. A report without one, and one of a newer
 /// server that this one does not know, both have none to show.
-fn category(id: Option<String>) -> Option<ReportCategory> {
+pub(super) fn category(id: Option<String>) -> Option<ReportCategory> {
     // Book ch. 6 (Option): `and_then` runs only on `Some`, and what it
     // returns, itself an `Option`, is the result.
     id.and_then(|id| ReportCategory::from_id(&id))
@@ -427,7 +429,7 @@ async fn close(
 }
 
 /// Decides report `id`, all in `tx`, and returns the account whose sanctions
-/// changed, if any. An owner decides a held one too: it stays held, and
+/// or name changed, if any. An owner decides a held one too: it stays held, and
 /// nothing is opened. Nothing is stored until the caller commits: dropping
 /// `tx` after an error leaves the report open.
 pub(super) async fn decide(
@@ -441,7 +443,7 @@ pub(super) async fn decide(
     // has a status here.
     let status = match &decision {
         Decision::Dismiss => ReportStatus::Dismissed,
-        Decision::ResetName { .. } => return Err(ModError::NotAvailable),
+        Decision::ResetName { .. } => ReportStatus::Acted,
         Decision::Sanction { kind, length, .. } => {
             if !may_sanction(actor.role, *kind, *length) {
                 return Err(ModError::LengthNotAllowed);
@@ -472,8 +474,6 @@ pub(super) async fn decide(
     }
 
     match decision {
-        // Refused above, before anything was locked.
-        Decision::ResetName { .. } => Err(ModError::NotAvailable),
         Decision::Dismiss => {
             let dismissed = Action {
                 kind: ModAction::Dismissed,
@@ -491,13 +491,7 @@ pub(super) async fn decide(
             rule,
             message,
         } => {
-            let target = target.ok_or(ModError::AccountGone)?;
-            if target == actor.account {
-                return Err(ModError::OwnAccount);
-            }
-            if target_role == Some(Role::Owner) {
-                return Err(ModError::TargetIsOwner);
-            }
+            let target = may_act_on(actor, target, target_role)?;
             let new = NewSanction {
                 target,
                 report,
@@ -514,7 +508,68 @@ pub(super) async fn decide(
             }
             Ok(Some(target))
         }
+        Decision::ResetName { message } => {
+            let target = may_act_on(actor, target, target_role)?;
+            reset_name(tx, target, &message).await?;
+            let reset = Action {
+                kind: ModAction::NameReset,
+                actor: actor.account,
+                target: Some(target),
+                report,
+                sanction: None,
+            };
+            history::record(tx, reset).await?;
+            Ok(Some(target))
+        }
     }
+}
+
+/// The reported account, when `actor` may sanction it or reset its name:
+/// it still exists, and is neither their own nor an owner's. That a moderator
+/// does not act on another one is checked for every decision.
+fn may_act_on(
+    actor: Actor,
+    target: Option<i64>,
+    target_role: Option<Role>,
+) -> Result<i64, ModError> {
+    // Book ch. 9 (`?` on Result): `ok_or` turns the missing account into the
+    // refusal, and `?` returns it.
+    let target = target.ok_or(ModError::AccountGone)?;
+    if target == actor.account {
+        return Err(ModError::OwnAccount);
+    }
+    if target_role == Some(Role::Owner) {
+        return Err(ModError::TargetIsOwner);
+    }
+    Ok(target)
+}
+
+/// Replaces the name of `target` by a neutral one, with the message the player
+/// reads until they save another (`auth::name`). The caller holds the lock of
+/// the account.
+///
+/// The old name is overwritten, and not even the history has it. Only a
+/// report held before keeps it, sealed (ADR 054). Names may repeat, as those
+/// of guests do. If they had to be unique, this would need another try for a
+/// taken one: `guest::name` has 1,260 of them.
+///
+/// `profile_done_at` stays, so the wait of a new account does not start again.
+async fn reset_name(
+    tx: &mut PgTransaction<'_>,
+    target: i64,
+    message: &ModMessage,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE accounts SET
+             display_name = $2, name_reset_at = clock_timestamp(), name_reset_message = $3
+         WHERE id = $1",
+    )
+    .bind(target)
+    .bind(guest::name())
+    .bind(message.as_str())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// A banned moderator is no longer one (ADR 046), and does not become one

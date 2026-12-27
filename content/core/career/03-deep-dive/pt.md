@@ -152,6 +152,40 @@ in flight at p99: 69.4
 17 = "O fator de pico vem do dashboard, não de um chute."
 ```
 
+```typescript name=conferir-numeros.ts
+const DIA = 86_400; // segundos
+
+// "aguentava 10 mil requisições por segundo"
+const clientes = 2_000_000;
+const porDia = 10_000 * DIA;
+console.log("chamadas/dia:", porDia);
+console.log("por cliente/dia:", porDia / clientes);
+
+// números que você defende: vêm do painel
+const eventosPorDia = 3_000_000;
+const media = eventosPorDia / DIA;
+const pico = media * 5; // fator de pico
+// Little: em andamento = taxa x tempo (80 ms)
+const emAndamento = pico * 0.080;
+console.log(`média ${media.toFixed(1)} rps, ` +
+  `pico ${pico.toFixed(1)}, ` +
+  `em andamento ${emAndamento.toFixed(1)}`);
+const noP99 = pico * 0.400; // p99: 400 ms
+console.log(`em andamento no p99: ${noP99.toFixed(1)}`);
+```
+
+```output
+chamadas/dia: 864000000
+por cliente/dia: 432
+média 34.7 rps, pico 173.6, em andamento 13.9
+em andamento no p99: 69.4
+```
+
+```notes
+7 = "É a conta que o entrevistador faz de cabeça enquanto você fala."
+12 = "O fator de pico vem do painel, não de um chute."
+```
+
 ```python name=conta_sanidade.py
 DIA = 86_400  # segundos
 
@@ -283,6 +317,22 @@ Correção 3, só depois: um pooler (PgBouncer) ou réplicas, se a leitura cresc
 5 = "Limita quantas threads podem estar na chamada ao parceiro ao mesmo tempo."
 ```
 
+```typescript name=conexoes.ts
+// Little diz quantas. Depois: segurando o quê?
+
+// Uma requisição que segura uma conexão numa chamada HTTP
+// externa dimensiona o pool pela latência do parceiro.
+// A 10x, em voo x10. Réplicas de leitura não ajudam.
+// Correção 1: conexão só em volta do trabalho no banco.
+// Correção 2: timeout e bulkhead na chamada ao parceiro.
+// Correção 3, só então: um pooler ou réplicas.
+```
+
+```notes
+6 = "Em Node, não faça chamada HTTP entre o `BEGIN` e o `COMMIT`."
+7 = "O bulkhead limita quantas requisições podem estar na chamada ao parceiro ao mesmo tempo."
+```
+
 ```go name=conexoes.go
 // Little diz quantas. Depois: segurando o quê?
 package main
@@ -357,6 +407,39 @@ pool total: 30
 
 ```notes
 16 = "W é quanto tempo o recurso fica preso, não quanto o request demora."
+```
+
+```typescript name=pool-preso.ts
+const BANCO = 0.008;    // s de consulta
+const PARCEIRO = 0.072; // s esperando
+const POOL = 30;
+
+// Little: em uso = taxa x tempo PRESO
+function emUso(rps: number, w: number): number {
+  return rps * w;
+}
+
+for (const x of [1, 10]) {
+  const rps = 170 * x;
+  const largo = emUso(rps, BANCO + PARCEIRO);
+  const curto = emUso(rps, BANCO);
+  console.log(`${x}x, parceiro: ~${largo.toFixed(1)}`);
+  console.log(`${x}x, só banco: ~${curto.toFixed(1)}`);
+}
+console.log("total do pool:", POOL);
+```
+
+```output
+1x, parceiro: ~13.6
+1x, só banco: ~1.4
+10x, parceiro: ~136.0
+10x, só banco: ~13.6
+total do pool: 30
+```
+
+```notes
+3 = "Em Node, o `pg.Pool` guarda o pool; a opção `max` define o teto, 10 por padrão."
+12 = "W é quanto tempo o recurso fica preso, não quanto a requisição demora."
 ```
 
 ```python name=pool_preso.py

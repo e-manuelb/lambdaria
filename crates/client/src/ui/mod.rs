@@ -9,6 +9,7 @@
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
 pub mod account_menu;
+pub mod appeal;
 pub mod backpack;
 pub mod battle;
 pub mod build;
@@ -19,6 +20,7 @@ pub mod crossing;
 pub mod dialogue;
 pub mod dock;
 pub mod entry;
+pub mod export;
 pub mod first_login;
 pub mod focus;
 pub mod hud;
@@ -31,6 +33,7 @@ pub mod minimap;
 pub mod moderation;
 pub mod notices;
 pub mod npc;
+pub mod panel_window;
 // The HUD uses the panel, the buttons, the badge, the bar and the notice;
 // the other parts wait for their screens (M4.6, Tasks 6 to 20). `expect` is
 // on the whole module because `#[component]` does not pass it on to the
@@ -41,6 +44,7 @@ pub mod pixel;
 pub mod place_map;
 pub mod player_card;
 pub mod profile;
+pub mod rename;
 pub mod replaced;
 pub mod report;
 pub mod review;
@@ -58,9 +62,9 @@ use crate::ui::icon::{Glyph, Icon};
 use crate::ui::report::Quoted;
 
 /// What the page shows over the canvas.
-// Book ch. 6 (enums): each screen is one variant; only the first-login
-// card carries data, the account it is for. A `match` on a `Screen` must
-// handle all five, so a new screen cannot be forgotten in the view.
+// Book ch. 6 (enums): each screen is one variant; only the two forms carry
+// data, the account they are for. A `match` on a `Screen` must handle all
+// six, so a new screen cannot be forgotten in the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
     /// Waiting for `GET /me`: the page's plain background, nothing else.
@@ -70,19 +74,25 @@ pub enum Screen {
     /// This browser's account is banned (M9): why, until when, and what
     /// the player can still do.
     Ban,
+    /// A moderator reset the account's name (M9 Task 15): the message, and
+    /// the form for a new one.
+    Rename(Box<Me>),
     /// Signed in, but the profile (name, language, track, terms) is not
     /// done yet.
-    FirstLogin(Me),
+    FirstLogin(Box<Me>),
     /// Playing: the HUD over the game.
     Plaza,
 }
 
 /// The screen for the answer of `GET /me`. A failed request shows the
 /// entry screen, as for a signed-out player, while `start.rs` asks again.
-/// A ban goes before the first login: a banned account cannot do that.
+/// A ban goes before the two forms: a banned account can send neither. A
+/// name reset goes before the first login, which would save a name too, and
+/// the moderator's message would never be read.
 pub fn screen_for(answer: &Result<MeAnswer, ApiError>) -> Screen {
     match answer {
         Ok(MeAnswer::SignedIn(me)) if me.ban.is_some() => Screen::Ban,
+        Ok(MeAnswer::SignedIn(me)) if me.name_reset.is_some() => Screen::Rename(me.clone()),
         Ok(MeAnswer::SignedIn(me)) if me.needs_profile => Screen::FirstLogin(me.clone()),
         Ok(MeAnswer::SignedIn(_)) => Screen::Plaza,
         Ok(MeAnswer::SignedOut { .. }) | Err(_) => Screen::Entry,
@@ -484,8 +494,8 @@ mod tests {
     use super::*;
     use crate::css;
 
-    fn me(needs_profile: bool) -> Me {
-        Me {
+    fn me(needs_profile: bool) -> Box<Me> {
+        Box::new(Me {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
@@ -494,7 +504,10 @@ mod tests {
             ban: None,
             mute: None,
             role: None,
-        }
+            appeals: Vec::new(),
+            reports_news: 0,
+            name_reset: None,
+        })
     }
 
     #[test]
@@ -552,6 +565,13 @@ mod tests {
         assert_eq!(screen_for(&no_profile), Screen::FirstLogin(me(true)));
         let profile = Ok(MeAnswer::SignedIn(me(false)));
         assert_eq!(screen_for(&profile), Screen::Plaza);
+        // A reset name goes before the first login, and a ban before both.
+        let mut reset = me(true);
+        reset.name_reset = Some("Pick another.".to_string());
+        let answer = Ok(MeAnswer::SignedIn(reset.clone()));
+        assert_eq!(screen_for(&answer), Screen::Rename(reset.clone()));
+        reset.ban = Some(crate::sanction::tests::ban(90));
+        assert_eq!(screen_for(&Ok(MeAnswer::SignedIn(reset))), Screen::Ban);
         // The account API failing shows the entry screen all the same.
         assert_eq!(screen_for(&Err(ApiError::Network)), Screen::Entry);
         assert_eq!(screen_for(&Err(ApiError::Status(500))), Screen::Entry);

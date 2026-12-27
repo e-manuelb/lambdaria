@@ -28,6 +28,11 @@ lang = "java"
 command = "java Disponibilidade.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "disponibilidade.kt"
+command = "kotlinc disponibilidade.kt -include-runtime -d disponibilidade.jar && java -jar disponibilidade.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "disponibilidade.py"
 command = "python3 disponibilidade.py"
@@ -69,6 +74,11 @@ lang = "java"
 command = "java Fronteiras.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "fronteiras.kt"
+command = "kotlinc fronteiras.kt -include-runtime -d fronteiras.jar && java -jar fronteiras.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "fronteiras.py"
 command = "python3 fronteiras.py"
@@ -102,6 +112,11 @@ name = "Fachada.java"
 role = "example"
 lang = "java"
 command = "java Fachada.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fachada.kt"
+command = "kotlinc fachada.kt -include-runtime -d fachada.jar && java -jar fachada.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -138,6 +153,11 @@ name = "ParallelRun.java"
 role = "example"
 lang = "java"
 command = "java ParallelRun.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "parallel_run.kt"
+command = "kotlinc parallel_run.kt -include-runtime -d parallel_run.jar && java -jar parallel_run.jar"
 
 [[chapters.files.variants]]
 track = "python"

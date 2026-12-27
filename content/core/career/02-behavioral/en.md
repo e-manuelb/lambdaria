@@ -154,6 +154,54 @@ number in Result: True
 25 = "A number, or a fact someone can check."
 ```
 
+```typescript name=star-check.ts
+function words(text: string): string[] {
+  return text.toLowerCase().match(/\w+/g) ?? [];
+}
+
+const story: Record<string, string> = {
+  S: "Our nightly billing job took 6 hours.",
+  T: "I owned the job and had to fix it.",
+  A: "I profiled it and found one query per"
+    + " row. I rewrote the hot path with batch"
+    + " reads and paired with a junior on the"
+    + " tests.",
+  R: "The run dropped from 6 hours to 40"
+    + " minutes.",
+};
+let total = 0;
+for (const text of Object.values(story))
+  total += words(text).length;
+for (const [step, text] of Object.entries(story)) {
+  const n = words(text).length;
+  const share = Math.trunc((100 * n) / total);
+  console.log(`${step} ${String(n).padStart(2)} words `
+    + `${String(share).padStart(3)}%`);
+}
+const seconds = Math.trunc((total * 60) / 140);
+console.log(`~${seconds} s at 140 words/min`);
+const we = words(story.A)
+  .filter((p) => p === "we").length;
+console.log("'we' in Action:", we);
+const hasNumber = /\d/.test(story.R);
+console.log("number in Result:", hasNumber);
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+24 = "Speaking in a second language is slower: record yourself and measure your own pace."
+29 = "A number, or a fact someone can check."
+```
+
 ```go name=star_check.go
 package main
 
@@ -375,6 +423,66 @@ beyond the team: 2
 8 = "A senior needs at least one story with another team or the whole company."
 ```
 
+```typescript name=story-bank.ts
+type Story = {
+  name: string;
+  year: number;
+  reach: string;
+  answers: Set<string>;
+};
+
+function story(name: string, year: number,
+  reach: string, ...themes: string[]): Story {
+  return { name, year, reach, answers: new Set(themes) };
+}
+
+const bank = [
+  story("kafka-vs-polling", 2025, "team",
+    "conflict", "disagreement"),
+  story("boleto-deploy", 2024, "team",
+    "failure", "deadline"),
+  story("db-proxy-limit", 2025, "company",
+    "influence", "conflict"),
+  story("partner-503", 2025, "company",
+    "ambiguity", "failure"),
+  story("pr-reviews", 2021, "team",
+    "conflict", "disagreement"),
+  story("pix-launch", 2024, "team",
+    "ambiguity", "deadline"),
+];
+for (const theme of ["conflict", "failure",
+  "influence", "ambiguity", "mentoring",
+  "deadline", "disagreement"]) {
+  const n = bank
+    .filter((h) => h.answers.has(theme)).length;
+  const warning = n < 2 ? "  <- need 2" : "";
+  console.log(`${theme}: ${n}${warning}`);
+}
+const old = bank.filter((h) => h.year < 2023)
+  .map((h) => h.name);
+console.log("older than 3 years:", old);
+const wide = bank
+  .filter((h) => h.reach !== "team").length;
+console.log("beyond the team:", wide);
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [ 'pr-reviews' ]
+beyond the team: 2
+```
+
+```notes
+3 = "\"Do you have a more recent example?\" is a common probe."
+4 = "A senior needs at least one story with another team or the whole company."
+```
+
 ```go name=story_bank.go
 package main
 
@@ -550,6 +658,32 @@ after-hours: 5 -> 1
 ```notes
 6 = "Ties the drop to its cause."
 9 = "Rules out seasonality."
+```
+
+```typescript name=measure.ts
+const before = 11, after = 4; // pages per week
+const fixed = 7; // noisy alerts fixed
+const lastYear = 10; // same weeks, last year
+const drop = before - after;
+console.log(`drop: ${drop} pages/week`);
+console.log("explained by fixed sources:",
+  `${Math.min(fixed, drop)} of ${drop}`);
+const season = lastYear >= before - 2
+  ? " -> not a quiet season" : "";
+console.log(`same weeks last year: ${lastYear}${season}`);
+console.log("after-hours: 5 -> 1");
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+4 = "Ties the drop to its cause."
+8 = "Compare with an equivalent period: it rules out seasonality."
 ```
 
 ```go name=measure.go

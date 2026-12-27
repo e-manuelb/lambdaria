@@ -1,8 +1,9 @@
 # M9 moderation: manual test script
 
 The moderation panel (M9 Tasks 11 and 12): the queue of reports, one report and
-the decision, the history, the moderators and the held reports. Run it on this machine with three
-dev users.
+the decision, the history, the moderators and the held reports; then the
+appeals, of the player and of the owner, and "My reports" (Task 14); and the
+reset of a name (Task 15). Run it on this machine with three dev users, and a fourth, `dora`, for P40.
 
 ## Set up
 
@@ -72,7 +73,8 @@ server without a key.
 - [ ] **P5 One report.** It shows the problem, the time, the room, the details
   and the conversation, with the reported line marked. A link or a tag in the
   text stays text. "Back to the queue" puts the focus on the same report.
-- [ ] **P6 The form.** "Dismiss" asks for nothing else. "Pause chat" offers
+- [ ] **P6 The form.** "Dismiss" asks for nothing else, and "Reset the
+  name" only for the message. "Pause chat" offers
   1 hour, 24 hours and 7 days; "Ban" 1, 7 and 30 days, and 1 year only for an
   owner. "Review decision" waits for the length, the rule and the message, and
   the line above it says which one is missing.
@@ -177,6 +179,134 @@ except where a step says otherwise. Bob has no sanction: lift what P7 gave.
   with an owner in each. Release it in one and then in the other: the second
   says why it can't, and its list no longer has the report.
 
+Appeals, "My reports" and the ban screen's downloads (M9 Task 14). Alice is
+the owner and bob the player; ban and mute him from the panel as before.
+
+- [ ] **P33 Appeal a ban.** As bob, banned, the main button is "Appeal". The
+  form takes the place of the facts and the text field has the focus. "Send
+  appeal" on an empty text says so and sends nothing; 501 characters turn the
+  counter red (an emoji counts as one) and do not leave either. Write a text
+  and send it: the ban screen is back with "Appeal sent on" and the date, and
+  the button is gone. Reload: the same. Ban him again, and lift it from the
+  history while he writes: within five minutes the form says that the sanction
+  is over, his text stays and "Send appeal" does nothing any more. "Cancel"
+  enters the game. With the form empty or closed, the game starts by itself.
+- [ ] **P34 Appeal a mute.** As bob, muted, open "See why" and press "Appeal".
+  Escape goes back to the reason and a second Escape closes the window. Send
+  it: the same window shows that it was sent. Mute him again, and lift it from
+  the history while he writes: the window stays with his text and says that the
+  sanction is over, "Send appeal" does nothing any more, and "Cancel" closes
+  it. With the form empty, or on the reason, the window closes by itself.
+- [ ] **P35 The text is kept.** Write half an appeal of a mute, close the
+  window, walk through a door and open it again: the text is there. Stop the
+  server and send: the form says that it is not known if it arrived, and keeps
+  the text. Start the server and send again. Reload the page with a text half
+  written: it is gone, and the browser's storage has nothing of it.
+- [ ] **P36 Two tabs.** Open bob's ban in two tabs with the form open in both.
+  Send in one, then in the other: the second says that it was already
+  appealed, or shows it as sent, and has no form.
+- [ ] **P37 The owner's appeals.** As alice, "Appeals" lists both, in the
+  order of the sanctions, each with the message bob got, his text and "See the
+  report", which leads back here. Carla, a moderator, has no such tab.
+- [ ] **P38 Decide them.** "Keep" and "Lift sanction" ask once more. Keep the
+  mute: bob opens "See why" again and reads that the decision stands. Lift the ban: within five
+  minutes bob's page enters the game by itself, with "Your sanction was
+  lifted." The history of alice has both. An appeal of a sanction that ended
+  with the list open can still be pressed: the server's answer says that it is
+  over, whatever the clock of alice's computer says.
+- [ ] **P39 A mute lifted.** Mute bob again, let him appeal and lift it: his
+  chat opens and the same notice shows, without a reload. A mute that ends by
+  its time shows no notice. Once more, with "See why" or the profile opened as
+  the mute ends: the notice still shows, once.
+- [ ] **P40 My reports.** As dora, report bob, and as alice decide the report.
+  Reload dora's page: the account button has a mark, and the entry "My
+  reports" says how many are new. Open it: the category and the day (the place,
+  when a report has no category any more), what dora wrote, "new" on that row
+  and "we took action", with no word on the sanction or on who decided. The
+  mark on the button is gone, also after a reload; "new" stays on the row until
+  the window closes. A dismissed report says "no broken rule" and one not
+  decided "being reviewed".
+- [ ] **P41 My reports, the rest.** A player with no reports reads that there
+  are none. Stop the server and open it: it says that it could not load, with
+  "Try again", and the mark stays. Escape goes back to the profile, and a
+  second one closes it.
+- [ ] **P42 Download my data.** On the ban screen, "Download my data" saves the
+  file. Stop the server and press it: the page stays and says why.
+  With the network throttled, press it and open the appeal form, or another
+  tab of the profile, and come back: the button still waits, and then says how
+  it went.
+- [ ] **P43 A slow start.** With the network throttled, the first screen says
+  that it connects, and does not stay empty.
+- [ ] **P44 Small screens.** Do P33, P34 and P40 at 390x844, 360x800, 320 wide
+  and in landscape, with the on-screen keyboard open: the field and the
+  buttons can be reached, the text scrolls and the buttons stay at the end.
+
+## The reset of a name
+
+Bob has no sanction, and a name that is easy to tell apart.
+
+- [ ] **P50 The reset.** As alice, open a report of bob and choose "Reset the
+  name": only the message is asked for, and "Review decision" waits for it.
+  Choose "Ban" and then the reset again: the message is still there. The
+  confirmation says "Reset bob’s name." After "Confirm" the report leaves the
+  queue. In carla's browser bob has a neutral name, an animal and a number, over
+  the character and in the chat's next line; bob's page reconnects by itself,
+  and his account button follows. The history has the reset, and no old name.
+- [ ] **P51 The form.** Reload bob's page: "Choose a new name" opens before the
+  game, with the neutral name, the moderator's message and an empty field, which
+  has the focus. "Later" starts the game under the neutral name; a reload opens
+  the form again.
+- [ ] **P52 A name it does not take.** One letter, 17 letters, two spaces in a
+  row and "hi!" each have their own text under the field, and "Save name" is
+  off. A word of the filter is refused after "Save name", also under the field,
+  and the text stays there. All of it in both languages.
+- [ ] **P53 No connection.** Write a name, stop the server and press "Save
+  name": "Could not reach the server" shows over the buttons and the text
+  stays. Start the server and press it again: the game starts under the new
+  name, and a reload does not open the form.
+- [ ] **P54 A ban meanwhile.** Reset bob's name and leave the form open. As
+  alice, ban bob, and then press "Save name" as bob: the ban screen shows, with
+  the reason. Lift the ban: the form comes back, with the name that was written
+  and no word about the ban.
+- [ ] **P55 The data.** With a reset waiting, "Download my data" has its date
+  and message in bob's file; after a new name, neither.
+- [ ] **P56 Small screens.** Do P51 at 390x844, 360x800, 320 wide and in
+  landscape, by day and at night, with a message of 300 characters and with the
+  on-screen keyboard open: the text scrolls, and both buttons stay at the end.
+
+## The panel's own file
+
+The panel is downloaded the first time a moderator opens it. Keep the network
+tab open, filtered by `/moderation/`.
+
+- [ ] **P45 Who downloads it.** A guest, and a player without a role, enter,
+  open every menu and "My reports": no request. A moderator does the same
+  without opening the panel: no request. "Moderation" then asks for
+  `moderation.js` and `moderation_bg.wasm`, once; closed and opened again, it
+  asks for neither.
+- [ ] **P46 On its way.** With the network throttled, press "Moderation": the
+  window is there at once with "Loading…", and the keys do not move the
+  player. When the panel comes it takes its place and has the focus. Closed
+  before that (the close button, Escape, a tap outside), nothing opens later,
+  and the focus is on the account button.
+- [ ] **P47 It did not come.** Block `/moderation/*` and press it: "Could not
+  load the panel." with "Try again". Allow it again and press the button: both
+  files are asked for again, with `?again=2`, and the panel opens. With only
+  the `.wasm` blocked, the same. When nothing comes for 30 seconds, the same
+  text shows.
+- [ ] **P48 One press, one request.** In the panel, one press on "Refresh" or
+  on "Confirm" makes one request, and the notice shows over the panel. Change
+  the language in the page and open the panel: it follows.
+- [ ] **P49 A newer panel.** Load the page, raise `VERSION` in
+  `crates/client/src/panel_link.rs`, build again and open the panel without a
+  reload of the page: "The game was updated" with "Reload the page", and no
+  "Try again". With a text in the chat's field, one more line says that it
+  will be lost. Undo the change after.
+
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at
-the top of `crates/client/src/debug.rs`.
+the top of `crates/client/src/debug.rs`. The appeal of a ban is at
+`http://127.0.0.1:8081/?sanction=ban&appeal=<state>`, and the form for a new
+name at `http://127.0.0.1:8081/?rename=<state>`. The appeal of a mute
+(`?sanction=why&appeal=<state>`) and "My reports"
+(`?social&account&reports=<state>`) need the server, for the plaza.

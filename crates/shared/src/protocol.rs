@@ -4,6 +4,7 @@
 //! The server is the judge, so it decodes every client frame with [`decode`]
 //! and never trusts a message it cannot parse.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::friends::{FriendLists, FriendRefusal};
@@ -14,14 +15,15 @@ use crate::duel;
 
 pub use crate::battle::BattleState;
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
+pub use crate::circle::{CircleMember, CircleRefusal, StudyStep};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 pub use crate::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 pub use crate::progress::{Missing, ProgressView};
 pub use crate::study::{
-    BossLines, BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
-    StudyRefusal, TicketView,
+    BossLines, BossPick, BossRefusal, BossView, GroupRefusal, Pick, QuestionView, Receipt,
+    ReceiptKind, SlotView, StudyRefusal, TicketView,
 };
 pub use crate::world::{Barred, Place};
 
@@ -66,6 +68,12 @@ pub use crate::world::{Barred, Place};
 /// M6 adds the duel: [`ClientMsg::JoinDuelQueue`] and the other duel
 /// messages, and [`ServerMsg::DuelQueue`] and the rest, all of them new
 /// messages with `duel` in their type, so again with no bump.
+/// M7 adds the lesson circle: [`ClientMsg::JoinCircle`] and the other circle
+/// messages, [`ServerMsg::Circle`] and the rest, and an optional `studying`
+/// in [`PlayerView`], left out of the JSON when empty.
+/// M8 adds the group fight in the same way: [`ClientMsg::OpenGroup`],
+/// [`ServerMsg::GroupSigns`] and the rest, each with `group` in its type
+/// (ADR 061 and 062).
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
@@ -231,6 +239,11 @@ pub struct PlayerView {
     /// not know, still reads a seated one (ADR 020).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<Seat>,
+    /// The master whose lesson the player is studying, `None` for someone
+    /// who is not, or who studies unseen (M7). Left out of the JSON then,
+    /// like `seat`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studying: Option<MasterId>,
 }
 
 /// A kind of room. On the wire it is the Fluent key of its name, such as
@@ -465,6 +478,26 @@ pub enum ClientMsg {
     DuelGesture { gesture: Gesture },
     /// Give up the duel. A forfeit at any time, bans and picks included.
     LeaveDuel,
+
+    // Studying together (M7): the lesson circle.
+    /// Join the circle of `master`'s lesson; sent again when the chapter
+    /// changes. Nobody is shown as studying without it. `chapter` (from 1)
+    /// is missing for someone who only came to help.
+    JoinCircle {
+        master: MasterId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
+    },
+    /// Leave the circle.
+    LeaveCircle,
+    /// A chat line for the circle, checked like [`ClientMsg::Say`].
+    SayInCircle { text: String },
+    /// Ask the others for help. It carries nothing: the server knows the
+    /// step from the chapter going on.
+    AskForHelp,
+    /// "Got it": end your request for help.
+    HelpDone,
+
     // Friendships (M5, ADR 055). Accounts only; answered by a fresh
     // [`ServerMsg::Friends`] when something changes for the sender, or by
     // [`ServerMsg::FriendRefused`].
@@ -480,6 +513,35 @@ pub enum ClientMsg {
     MuteFriend { handle: String },
     /// [`ClientMsg::Block`] for a friend, wherever they are.
     BlockFriend { handle: String },
+    // The group fight (M8, ADR 061 and 062). A connection is in one group at
+    // most, so only joining names the group. A refused message changes
+    // nothing and is answered by [`ServerMsg::GroupRefused`].
+    /// Open a group against `boss`, in the arena of its island, and lead it.
+    /// Answered by [`ServerMsg::GroupState`].
+    OpenGroup { boss: BossId },
+    /// Join the group of a [`ServerMsg::GroupSign`]. Answered by
+    /// [`ServerMsg::GroupState`].
+    JoinGroup { group: GroupId },
+    /// The leader only, before the start: take `player` out. That player is
+    /// told with [`GroupRefusal::Removed`].
+    RemoveFromGroup { player: PlayerId },
+    /// The leader only: start the fight, with two players or more. Everyone
+    /// gets [`ServerMsg::BossStarted`] and the first
+    /// [`ServerMsg::GroupTurn`].
+    StartGroup,
+    /// Answer turn number `turn`, when it is yours. The turn is named
+    /// because the clock may pass it while the answer is on its way; without
+    /// the number, the answer would be judged against another item.
+    GroupAnswer { turn: u32, pick: BossPick },
+    /// Take one wrong option away from the player of turn number `turn`,
+    /// who is never oneself. The server draws which one.
+    GroupHelp { turn: u32 },
+    /// Drink your coffee: +50 health for the group, up to 100, at any time.
+    GroupCoffee,
+    /// "Continue": you have read the result of turn number `turn`.
+    GroupReady { turn: u32 },
+    /// Leave the group, before, during or after the fight.
+    LeaveGroup,
 }
 
 /// How many answered questions a connection can still report.
@@ -766,6 +828,66 @@ pub enum ServerMsg {
         opponent_here: bool,
         stage: DuelStage,
     },
+
+    // Studying together (M7): the lesson circle.
+    /// The circle you joined, you included. `n` numbers the group (from 1)
+    /// and is never shown.
+    Circle {
+        master: MasterId,
+        n: u32,
+        members: Vec<CircleMember>,
+    },
+    /// Someone joined your circle.
+    CircleJoined { member: CircleMember },
+    /// Someone left your circle. With your own `id`, the server dropped
+    /// you from it (a full channel).
+    CircleLeft { id: PlayerId },
+    /// A member is in another chapter now, or in none.
+    CircleMoved {
+        id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
+    },
+    /// A chat line of the circle, as [`ServerMsg::Said`].
+    CircleSaid {
+        id: PlayerId,
+        msg: MessageId,
+        text: String,
+        at: u64,
+    },
+    /// A member asked for help on `step`; a missing `step` means the request
+    /// is over. `told`, sent only to the asker, is how many people were
+    /// told.
+    CircleHelp {
+        id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<StudyStep>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        told: Option<u8>,
+    },
+    /// Your last circle message was refused.
+    CircleRefused { reason: CircleRefusal },
+    /// A player in your room is studying `master`, or, with no `master`, no
+    /// longer is.
+    Studying {
+        id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        master: Option<MasterId>,
+    },
+    /// How many people study each master of the island you are on. A master
+    /// that is not listed has nobody.
+    // Book ch. 8 (maps): a `BTreeMap` keeps its keys sorted, so the same
+    // counts are always written the same way.
+    StudyCounts { counts: BTreeMap<MasterId, u32> },
+    /// Someone in your room asks for help with `master`; a missing `chapter`
+    /// means the request is over.
+    HelpWanted {
+        id: PlayerId,
+        master: MasterId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
+    },
+
     // Friendships (M5, ADR 055), to accounts only.
     /// The whole list: after each [`ServerMsg::Welcome`] and after every
     /// change, at most one per second.
@@ -780,6 +902,99 @@ pub enum ServerMsg {
     /// (`POST /me/look`, ADR 060). An older client drops it and keeps
     /// drawing the old look until it joins a room again.
     LookChanged { id: PlayerId, look: Look },
+    // The group fight (M8, ADR 061 and 062). The signs go to the arena; the
+    // rest only to the group's members, each in a frame of their own, since
+    // `you`, `can_help` and `counted` are about the receiver.
+    // [`ServerMsg::BossStarted`] is reused for the boss's lines.
+    /// Every sign in the arena the player entered, after its
+    /// [`ServerMsg::Welcome`]. It replaces the ones before.
+    GroupSigns { signs: Vec<GroupSign> },
+    /// A sign is new, or changed: it replaces the one with the same id.
+    GroupSign { sign: GroupSign },
+    /// The sign of `group` is gone.
+    GroupSignGone { group: GroupId },
+    /// Your group as it is now: after every change of members, helps,
+    /// coffees or who the victory already counts for. `members` are those
+    /// still here, in the order they joined, which is the order of the
+    /// turns. `state` is there during a fight only: a player who leaves
+    /// takes their coffee and some questions away, so it changes too.
+    GroupState {
+        group: GroupId,
+        boss: BossId,
+        leader: PlayerId,
+        you: PlayerId,
+        members: Vec<GroupMember>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<BattleState>,
+    },
+    /// Turn number `turn` (from 1, never repeated in a fight) began:
+    /// `target` answers `view`, and everyone sees the same options in the
+    /// same places. `n`, `of` and `phase` count the item as in
+    /// [`ServerMsg::BossTurn`]. `can_help` says whether the receiver may
+    /// help in this turn, never which option would go.
+    GroupTurn {
+        turn: u32,
+        target: PlayerId,
+        /// Seconds to answer. `None` when only one player is left: there is
+        /// no clock then.
+        seconds: Option<u32>,
+        view: BossView,
+        n: u8,
+        of: u8,
+        phase: u8,
+        can_help: bool,
+    },
+    /// `by` helped the player of turn number `turn`. `removed` is a wrong
+    /// option, always: it keeps its place, and picking it is
+    /// [`GroupRefusal::InvalidPick`]. `can_help` is the receiver's, now.
+    GroupHelped {
+        turn: u32,
+        by: PlayerId,
+        removed: BossPick,
+        can_help: bool,
+    },
+    /// `by` answered turn number `turn` with `pick`. As in
+    /// [`ServerMsg::BossResult`], `reveal` is the right one and `why` the
+    /// explanation, and this is the first message to carry either.
+    GroupResult {
+        turn: u32,
+        by: PlayerId,
+        pick: BossPick,
+        right: bool,
+        reveal: BossPick,
+        why: String,
+        state: BattleState,
+    },
+    /// The clock ran out on `by`, in turn number `turn`. The item comes back
+    /// later, so its answer is not told.
+    GroupPassed { turn: u32, by: PlayerId },
+    /// `by` drank their coffee. The turn is the same.
+    GroupCoffeeDrunk { by: PlayerId, state: BattleState },
+    /// The result of turn number `turn` is being read. `ready` are the
+    /// players who already pressed "Continue"; the next turn waits for the
+    /// others, for [`crate::group::RESULT_SECS`] at most.
+    GroupWaiting { turn: u32, ready: Vec<PlayerId> },
+    /// The fight is over; the group stays together. `counted` says whether
+    /// the victory counts for the receiver, who needs a right answer of
+    /// their own. A guest it counts for also gets the signed `receipt`.
+    GroupOver {
+        won: bool,
+        counted: bool,
+        state: BattleState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<Receipt>,
+    },
+    /// The last group message was refused and changed nothing, or you are
+    /// out of the group: the leader took you out ([`GroupRefusal::Removed`])
+    /// or you missed too many turns ([`GroupRefusal::Away`]). At the end of a
+    /// fight, [`GroupRefusal::ServerError`] says that your victory was not
+    /// saved. `line` is the boss's `locked` line, as in
+    /// [`ServerMsg::BossRefused`].
+    GroupRefused {
+        reason: GroupRefusal,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<String>,
+    },
 }
 
 /// Why a [`ClientMsg::ReportQuestion`] was refused. Written as `"guest"`,
@@ -1026,6 +1241,42 @@ pub enum DuelRefusal {
     Unknown,
 }
 
+/// A group's id: random, and valid only while the group lives (ADR 062).
+// Book ch. 5 (structs, the newtype pattern): like `DuelId`, so a group can
+// never be passed where a player's id is expected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GroupId(pub u32);
+
+/// A group's sign in the arena, over its leader.
+// Book ch. 10 (traits): `derive` writes the `Serialize` and `Deserialize`
+// implementations. It can, because the type of every field has them too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupSign {
+    pub group: GroupId,
+    pub leader: PlayerId,
+    pub boss: BossId,
+    /// How many players are in it: at most [`crate::group::MAX_PLAYERS`],
+    /// and then it is full.
+    pub players: u8,
+    /// `true` in the lobby, also when the group is full; `false` while it
+    /// fights.
+    pub open: bool,
+}
+
+/// One member of a group, as everyone in it sees them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupMember {
+    pub id: PlayerId,
+    pub name: String,
+    pub look: Look,
+    /// Helps left in this fight, from [`crate::group::HELPS`] down to 0.
+    pub helps: u8,
+    /// Whether they still have their coffee.
+    pub coffee: bool,
+    /// Whether they gave a right answer, so a victory counts for them.
+    pub counted: bool,
+}
+
 /// Why the server rejected a client frame, or could not serve the client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1116,6 +1367,7 @@ pub fn decode<T: DeserializeOwned>(text: &str) -> Result<T, DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::study::{AttackFormat, Nature};
 
     fn pos(x: u16, y: u16) -> TilePos {
         TilePos { x, y }
@@ -1136,6 +1388,7 @@ mod tests {
             },
             pos: pos(19, 14),
             seat: None,
+            studying: None,
         }
     }
 
@@ -2719,6 +2972,469 @@ mod tests {
             ] {
                 assert_eq!(DuelEnding::seen_by(ending, you), seen);
             }
+        }
+    }
+
+    fn bia() -> PlayerId {
+        PlayerId(9)
+    }
+
+    fn golem() -> BossId {
+        BossId::new("jvm-golem").unwrap()
+    }
+
+    /// The right answer to `attack()`: the word to look for in the frames.
+    const RIGHT_TECHNIQUE: &str = "warm-up-before-ready";
+
+    fn technique(id: &str) -> BossPick {
+        BossPick::Technique(TechniqueId::new(id).unwrap())
+    }
+
+    /// A ticket: the attack with the most fields.
+    fn attack() -> BossView {
+        BossView::Attack {
+            id: "cold-start".to_string(),
+            format: AttackFormat::Ticket,
+            name: "Cold Start".to_string(),
+            title: "Slow after each deploy".to_string(),
+            text: "INC-1 - SEV-2 - The first calls time out.".to_string(),
+            options: [RIGHT_TECHNIQUE, "set-timeouts", "add-an-index"]
+                .map(|id| TechniqueId::new(id).unwrap())
+                .to_vec(),
+            ticket: Some(TicketView {
+                id: Some("INC-1".to_string()),
+                severity: Some("SEV-2".to_string()),
+                body: "The first calls time out.".to_string(),
+            }),
+        }
+    }
+
+    fn group_state() -> BattleState {
+        BattleState {
+            hp: 75,
+            coffees: 2,
+            boss_life: 14,
+            total: 15,
+            phase: 1,
+        }
+    }
+
+    fn group_sign() -> GroupSign {
+        GroupSign {
+            group: GroupId(5),
+            leader: PlayerId(7),
+            boss: golem(),
+            players: 2,
+            open: true,
+        }
+    }
+
+    fn group_turn(view: BossView) -> ServerMsg {
+        ServerMsg::GroupTurn {
+            turn: 3,
+            target: bia(),
+            seconds: Some(120),
+            view,
+            n: 2,
+            of: 8,
+            phase: 1,
+            can_help: true,
+        }
+    }
+
+    /// A turn with an attack, and one with each kind of question.
+    fn group_turns() -> Vec<ServerMsg> {
+        let questions = [
+            QuestionView::Choice {
+                q: Some("What does it print?".to_string()),
+                options: vec!["1".to_string(), "2".to_string()],
+                snippet: Some("print(1)".to_string()),
+                lang: Some("java".to_string()),
+            },
+            QuestionView::Bug {
+                q: None,
+                code: "a();\nb();".to_string(),
+                lang: None,
+                nature: Some(Nature::Security),
+            },
+            QuestionView::Complete {
+                q: None,
+                code: "let x = ____;".to_string(),
+                lang: None,
+                options: vec!["1".to_string(), "2".to_string()],
+            },
+        ];
+        // Book ch. 13 (iterators): one turn per view, the attack first.
+        std::iter::once(attack())
+            .chain(questions.map(|view| BossView::Question {
+                id: QuestionId::new("p2-1").unwrap(),
+                view,
+            }))
+            .map(group_turn)
+            .collect()
+    }
+
+    fn group_helped() -> ServerMsg {
+        ServerMsg::GroupHelped {
+            turn: 3,
+            by: PlayerId(7),
+            removed: technique("set-timeouts"),
+            can_help: false,
+        }
+    }
+
+    fn group_client_messages() -> Vec<ClientMsg> {
+        vec![
+            ClientMsg::OpenGroup { boss: golem() },
+            ClientMsg::JoinGroup { group: GroupId(5) },
+            ClientMsg::RemoveFromGroup { player: bia() },
+            ClientMsg::StartGroup,
+            ClientMsg::GroupAnswer {
+                turn: 3,
+                pick: technique(RIGHT_TECHNIQUE),
+            },
+            ClientMsg::GroupHelp { turn: 3 },
+            ClientMsg::GroupCoffee,
+            ClientMsg::GroupReady { turn: 3 },
+            ClientMsg::LeaveGroup,
+        ]
+    }
+
+    /// Every group message a member can get while an item is still to
+    /// answer: all but `GroupResult` and `GroupOver`.
+    fn group_messages_before_a_result() -> Vec<ServerMsg> {
+        let mut msgs = group_turns();
+        msgs.extend([
+            ServerMsg::GroupSigns {
+                signs: vec![group_sign()],
+            },
+            ServerMsg::GroupSign { sign: group_sign() },
+            ServerMsg::GroupSignGone { group: GroupId(5) },
+            ServerMsg::GroupState {
+                group: GroupId(5),
+                boss: golem(),
+                leader: PlayerId(7),
+                you: bia(),
+                members: vec![GroupMember {
+                    id: PlayerId(7),
+                    name: "Ana".to_string(),
+                    look: ana().look,
+                    helps: 1,
+                    coffee: true,
+                    counted: false,
+                }],
+                state: Some(group_state()),
+            },
+            group_helped(),
+            ServerMsg::GroupPassed { turn: 3, by: bia() },
+            ServerMsg::GroupCoffeeDrunk {
+                by: bia(),
+                state: group_state(),
+            },
+            ServerMsg::GroupWaiting {
+                turn: 3,
+                ready: vec![bia()],
+            },
+            ServerMsg::GroupRefused {
+                reason: GroupRefusal::NotAvailable,
+                line: None,
+            },
+        ]);
+        msgs
+    }
+
+    fn group_messages_with_a_result() -> Vec<ServerMsg> {
+        vec![
+            ServerMsg::GroupResult {
+                turn: 3,
+                by: bia(),
+                pick: technique("add-an-index"),
+                right: false,
+                reveal: technique(RIGHT_TECHNIQUE),
+                why: "Warm it up first.".to_string(),
+                state: group_state(),
+            },
+            ServerMsg::GroupOver {
+                won: true,
+                counted: true,
+                state: group_state(),
+                receipt: Some(Receipt {
+                    kind: ReceiptKind::Boss { boss: golem() },
+                    issued_at: 1_700_000_000,
+                    mac: "00".to_string(),
+                }),
+            },
+        ]
+    }
+
+    fn group_server_messages() -> Vec<ServerMsg> {
+        let mut msgs = group_messages_before_a_result();
+        msgs.extend(group_messages_with_a_result());
+        msgs
+    }
+
+    #[test]
+    fn every_group_message_round_trips() {
+        for msg in group_client_messages() {
+            assert_eq!(decode::<ClientMsg>(&encode(&msg)), Ok(msg));
+        }
+        for msg in group_server_messages() {
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+        }
+    }
+
+    #[test]
+    fn group_wire_format() {
+        pinned(
+            ClientMsg::JoinGroup { group: GroupId(5) },
+            r#"{"v":2,"msg":{"type":"join_group","group":5}}"#,
+        );
+        pinned(
+            ClientMsg::GroupAnswer {
+                turn: 3,
+                pick: BossPick::Answer(Pick::Option(1)),
+            },
+            r#"{"v":2,"msg":{"type":"group_answer","turn":3,"pick":{"answer":{"option":1}}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupSign { sign: group_sign() },
+            r#"{"v":2,"msg":{"type":"group_sign","sign":{"group":5,"leader":7,"boss":"jvm-golem","players":2,"open":true}}}"#,
+        );
+        pinned(
+            group_helped(),
+            r#"{"v":2,"msg":{"type":"group_helped","turn":3,"by":7,"removed":{"technique":"set-timeouts"},"can_help":false}}"#,
+        );
+        // The last player left has no clock.
+        pinned(
+            ServerMsg::GroupTurn {
+                turn: 4,
+                target: bia(),
+                seconds: None,
+                view: BossView::Question {
+                    id: QuestionId::new("p2-1").unwrap(),
+                    view: choice(),
+                },
+                n: 1,
+                of: 4,
+                phase: 2,
+                can_help: false,
+            },
+            r#"{"v":2,"msg":{"type":"group_turn","turn":4,"target":9,"seconds":null,"view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":"How many legs?","options":["two","four"]}},"n":1,"of":4,"phase":2,"can_help":false}}"#,
+        );
+        // Without a receipt or a line, the JSON has no such field.
+        pinned(
+            ServerMsg::GroupOver {
+                won: false,
+                counted: false,
+                state: group_state(),
+                receipt: None,
+            },
+            r#"{"v":2,"msg":{"type":"group_over","won":false,"counted":false,"state":{"hp":75,"coffees":2,"boss_life":14,"total":15,"phase":1}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupRefused {
+                reason: GroupRefusal::Removed,
+                line: None,
+            },
+            r#"{"v":2,"msg":{"type":"group_refused","reason":{"kind":"removed"}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupRefused {
+                reason: GroupRefusal::Away,
+                line: None,
+            },
+            r#"{"v":2,"msg":{"type":"group_refused","reason":{"kind":"away"}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupRefused {
+                reason: GroupRefusal::Locked {
+                    missing: Missing::Masters(vec![master()]),
+                },
+                line: Some("Not yet.".to_string()),
+            },
+            r#"{"v":2,"msg":{"type":"group_refused","reason":{"kind":"locked","missing":{"masters":["round-trip-time"]}},"line":"Not yet."}}"#,
+        );
+    }
+
+    /// ADR 020, as for the duel: a peer from before M8 cannot decode a group
+    /// message, so a client drops it and a server answers `BadMessage`. No
+    /// older type has `group` in it, so none is taken for a known one.
+    #[test]
+    fn peers_without_m8_skip_every_group_message() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            BossCoffee { healed: u8, state: BattleState },
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldClientMsg {
+            BossAnswer { pick: BossPick },
+        }
+        for msg in group_server_messages() {
+            let kind = json(&msg)["type"].as_str().unwrap().to_string();
+            assert!(kind.contains("group"), "{kind}");
+            assert!(matches!(
+                decode::<OldServerMsg>(&encode(&msg)),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        for msg in group_client_messages() {
+            let kind = json(&msg)["type"].as_str().unwrap().to_string();
+            assert!(kind.contains("group"), "{kind}");
+            assert!(matches!(
+                decode::<OldClientMsg>(&encode(&msg)),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        assert_eq!(PROTOCOL_VERSION, 2);
+    }
+
+    /// Every field a turn has, however deep, over an attack and each kind of
+    /// question. A new one fails here and has to be judged: could it tell
+    /// the right answer?
+    #[test]
+    fn a_group_turn_has_no_field_for_the_right_answer() {
+        let mut names = std::collections::BTreeSet::new();
+        for turn in group_turns() {
+            field_names(&json(&turn), &mut names);
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            [
+                "body", "can_help", "code", "format", "id", "kind", "lang", "n", "name", "nature",
+                "of", "options", "phase", "q", "seconds", "severity", "snippet", "target", "text",
+                "ticket", "title", "turn", "type", "view",
+            ]
+        );
+        // The right technique is there once: among the options.
+        let turn = json(&group_turn(attack()));
+        assert_eq!(turn.to_string().matches(RIGHT_TECHNIQUE).count(), 1);
+        assert_eq!(turn["view"]["options"][0], RIGHT_TECHNIQUE);
+    }
+
+    /// A help names one option, the one it took away, and nothing else that
+    /// could be an answer.
+    #[test]
+    fn a_group_help_has_no_field_for_the_right_answer() {
+        let helped = json(&group_helped());
+        assert_eq!(keys(&helped), ["by", "can_help", "removed", "turn", "type"]);
+        assert_eq!(keys(&helped["removed"]), ["technique"]);
+    }
+
+    /// What a result adds is in no group message before it.
+    #[test]
+    fn only_a_group_result_tells_the_answer() {
+        let mut names = std::collections::BTreeSet::new();
+        for msg in group_messages_before_a_result() {
+            field_names(&json(&msg), &mut names);
+        }
+        for told in ["pick", "right", "reveal", "why"] {
+            assert!(!names.contains(told), "{told} before the result");
+        }
+        assert_eq!(
+            keys(&json(&group_messages_with_a_result()[0])),
+            [
+                "by", "pick", "reveal", "right", "state", "turn", "type", "why"
+            ]
+        );
+    }
+
+    /// In the lobby there is no fight to tell about.
+    #[test]
+    fn a_group_state_has_the_fight_only_during_one() {
+        let group = |state| ServerMsg::GroupState {
+            group: GroupId(5),
+            boss: golem(),
+            leader: PlayerId(7),
+            you: bia(),
+            members: Vec::new(),
+            state,
+        };
+        let lobby = group(None);
+        assert_eq!(
+            keys(&json(&lobby)),
+            ["boss", "group", "leader", "members", "type", "you"]
+        );
+        assert_eq!(decode::<ServerMsg>(&encode(&lobby)), Ok(lobby));
+        assert_eq!(
+            keys(&json(&group(Some(group_state())))),
+            ["boss", "group", "leader", "members", "state", "type", "you"]
+        );
+    }
+
+    #[test]
+    fn every_group_refusal_round_trips() {
+        for reason in [
+            GroupRefusal::Locked {
+                missing: Missing::UnknownBoss,
+            },
+            GroupRefusal::Locked {
+                missing: Missing::Bosses(vec![golem()]),
+            },
+            GroupRefusal::SignInToPlay,
+            GroupRefusal::AssessmentUnavailable,
+            GroupRefusal::NotInArena,
+            GroupRefusal::NotAvailable,
+            GroupRefusal::Removed,
+            GroupRefusal::TooManyGroups,
+            GroupRefusal::NeedTwo,
+            GroupRefusal::NotLeader,
+            GroupRefusal::NotYourTurn,
+            GroupRefusal::CannotHelp,
+            GroupRefusal::NoCoffee,
+            GroupRefusal::InvalidPick,
+            GroupRefusal::NoGroup,
+            GroupRefusal::SlowDown,
+            GroupRefusal::ServerError,
+            GroupRefusal::Away,
+            GroupRefusal::Unknown,
+        ] {
+            let msg = ServerMsg::GroupRefused { reason, line: None };
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+        }
+    }
+
+    #[test]
+    fn a_newer_group_refusal_reads_as_unknown() {
+        for reason in [
+            r#"{"kind":"from_the_future"}"#,
+            r#"{"kind":"from_the_future","secs":9,"missing":{"masters":[]}}"#,
+        ] {
+            let wire = format!(r#"{{"v":2,"msg":{{"type":"group_refused","reason":{reason}}}}}"#);
+            assert_eq!(
+                decode::<ServerMsg>(&wire),
+                Ok(ServerMsg::GroupRefused {
+                    reason: GroupRefusal::Unknown,
+                    line: None,
+                }),
+                "{reason}"
+            );
+        }
+    }
+
+    /// Nothing a client sends in a group is free text: an id or a pick that
+    /// is not one does not decode.
+    #[test]
+    fn forged_group_messages_are_malformed() {
+        for msg in [
+            r#"{"type":"open_group","boss":"Not An Id"}"#,
+            r#"{"type":"join_group","group":-1}"#,
+            r#"{"type":"join_group","group":4294967296}"#,
+            r#"{"type":"group_answer","turn":3}"#,
+            r#"{"type":"group_answer","turn":3,"pick":{"technique":"Not An Id"}}"#,
+            r#"{"type":"group_answer","turn":3,"pick":{"answer":{"option":256}}}"#,
+            r#"{"type":"group_help"}"#,
+        ] {
+            let wire = format!(r#"{{"v":2,"msg":{msg}}}"#);
+            assert_eq!(
+                decode::<ClientMsg>(&wire),
+                Err(DecodeError::Malformed),
+                "{msg}"
+            );
         }
     }
 

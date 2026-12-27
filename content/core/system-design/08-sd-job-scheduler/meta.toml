@@ -27,6 +27,10 @@ track = "python"
 name = "ideia.md"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
 
@@ -49,6 +53,10 @@ track = "python"
 name = "ideia.md"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
 
@@ -62,6 +70,11 @@ command = "java LeaseNaFila.java"
 track = "python"
 name = "lease_na_fila.py"
 command = "python3 lease_na_fila.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "lease-na-fila.ts"
+command = "node lease-na-fila.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -92,6 +105,11 @@ command = "java FencingToken.java"
 track = "python"
 name = "fencing_token.py"
 command = "python3 fencing_token.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fencing-token.ts"
+command = "node fencing-token.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -130,6 +148,11 @@ name = "retencao.py"
 command = "python3 retencao.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "retencao.ts"
+command = "node retencao.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "retencao.go"
 command = "go run retencao.go"
@@ -154,6 +177,11 @@ command = "java HorarioDeVerao.java"
 track = "python"
 name = "horario_de_verao.py"
 command = "python3 horario_de_verao.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "horario-de-verao.ts"
+command = "node horario-de-verao.ts"
 
 [[chapters.files.variants]]
 track = "go"

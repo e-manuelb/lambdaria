@@ -1,8 +1,8 @@
-/* The entry screen and the first-login card (src/ui/entry.rs,
-   src/ui/first_login.rs, and the logo, the language choice and the notice of
-   src/ui/mod.rs; M4.6 Task 20): one card on the page's plain background,
-   built from the shared parts (styles/parts.css). The end of the file is the
-   old look of other screens. */
+/* The entry screen, the first-login card and the form for a new name
+   (src/ui/entry.rs, src/ui/first_login.rs, src/ui/rename.rs, and the logo,
+   the language choice and the notice of src/ui/mod.rs; M4.6 Task 20): one
+   card on the page's plain background, built from the shared parts
+   (styles/parts.css). The end of the file is the old look of other screens. */
 
 /* While one of them shows, the HUD is hidden; the chat too, behind the
    takeover notice of ADR 039 (the only card shown while playing). */
@@ -56,6 +56,10 @@ main.front .chat-btn {
   margin: var(--s2) 0 14px;
   color: var(--muted);
   text-align: center;
+}
+/* "Connecting…", alone on the page while the first answer is late. */
+.entry-wait {
+  margin: auto;
 }
 .entry-small {
   margin: var(--s2) 0 0;
@@ -217,6 +221,28 @@ main.front .chat-btn {
   margin: 0 0 var(--s2);
 }
 
+/* ---- A new name after a reset (M9 Task 15) ----
+   The first sign-in's card, with the moderator's message over the field and
+   two buttons sharing the foot. */
+.rename-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  color: var(--title);
+}
+.entry-fields .sanc-label {
+  margin-top: var(--s3);
+}
+.rename-why {
+  margin-bottom: var(--s3);
+}
+.rename-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s2);
+}
+
 /* On a phone the card starts at the top, where the keyboard does not reach. */
 @media (max-width: 699px) {
   .entry-card {
@@ -262,6 +288,9 @@ main.front .chat-btn {
   flex: none;
 }
 .btn.primary {
+  /* The lines of a mark of the new set take the text's colour, by day and at
+     night. */
+  --ico-line: #1d1a24;
   background: #ffd75e;
   color: #1d1a24;
   border-color: #b8962e;
