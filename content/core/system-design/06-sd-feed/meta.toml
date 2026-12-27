@@ -31,6 +31,11 @@ track = "python"
 name = "custo_do_feed.py"
 command = "python3 custo_do_feed.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "custo_do_feed.go"
+command = "go run custo_do_feed.go"
+
 [[chapters]]
 index = 2
 
@@ -49,6 +54,11 @@ command = "java FeedHibrido.java"
 track = "python"
 name = "feed_hibrido.py"
 command = "python3 feed_hibrido.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "feed_hibrido.go"
+command = "go run feed_hibrido.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -74,6 +84,11 @@ command = "java JuntarFeed.java"
 track = "python"
 name = "juntar_feed.py"
 command = "python3 juntar_feed.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "juntar_feed.go"
+command = "go run juntar_feed.go"
 
 [[chapters.files]]
 name = "incidente-timeline.log"
@@ -105,6 +120,11 @@ command = "java PaginaOffset.java"
 track = "python"
 name = "pagina_offset.py"
 command = "python3 pagina_offset.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pagina_offset.go"
+command = "go run pagina_offset.go"
 
 [[chapters]]
 index = 5
