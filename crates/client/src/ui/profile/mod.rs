@@ -738,7 +738,7 @@ mod tests {
         );
         assert_eq!(
             t(Lang::Pt, "account-export-hint"),
-            "Um arquivo com sua conta, escolhas, quem você silenciou e bloqueou e suas mensagens."
+            "Um arquivo com sua conta, acessos, mensagens, progresso, projetos, amizades, quem você silenciou e bloqueou e suas denúncias, punições e recursos."
         );
     }
 

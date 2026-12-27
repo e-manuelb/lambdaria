@@ -77,7 +77,7 @@ Where a table has an account column, each of its rows is personal data.
 
 - Personal: `id`, `display_name`, `lang`, `track`, `look`, `age_confirmed_at`, `terms_version`, `terms_accepted_at`, `profile_done_at`, `name_reset_at`, `name_reset_message`, `created_at`
 - Other: none
-- Why: the account, the profile, and proof of the age and terms confirmation. `name_reset_at` and `name_reset_message` are when a moderator reset an offensive name and what they wrote to the player; the old name is not kept, except in a report held before the reset, with its sealed content
+- Why: the account, the profile, and proof of the age and terms confirmation; an account whose `terms_version` is not the current one is asked to accept again. `name_reset_at` and `name_reset_message` are when a moderator reset an offensive name and what they wrote to the player; the old name is not kept, except in a report held before the reset, with its sealed content
 - Basis: contract
 - Kept: until the player deletes the account. No period for unused accounts. `name_reset_at` and `name_reset_message` are erased when the player saves a new name
 - Who: the player; other players see the name and look; moderators see the name, and the account's age in days in a report
@@ -305,7 +305,7 @@ No personal data: sqlx's list of the migrations already applied.
 | Container logs | Server, database, backup and Caddy output. The server mostly logs counts and fixed texts, but some error lines carry the database's own message, which can quote stored values (`crates/server/src/ws.rs`; comment in `crates/server/src/moderation/routes.rs`). PostgreSQL's own log can quote values and statements too; the repository sets no log option for it. Caddy has no access log; its error lines can include the IP address and request headers | By size only: 3 files of 10 MB per container, no time limit; gone when a container is recreated | The owner |
 | Session cookie | `__Host-lambdaria_session` | 30 days | The player's browser |
 | Sign-in cookie | `__Host-lambdaria_oauth`: state, 16+ confirmation, language | 10 minutes | The player's browser |
-| Browser storage | `lambdaria.guest.receipts.v1` (signed proofs of a guest's progress, valid 30 days), `lambdaria.theme.v1`, `lambdaria.visited.v1`, `lambdaria.workshop.done.v1`, `lambdaria.workshop.runtime.v1` | Until the player clears the site's data | The player's browser; receipts are sent to the server when claimed |
+| Browser storage | `lambdaria.guest.receipts.v1` (signed proofs of a guest's progress, valid 30 days), `lambdaria.policy.v1` (the date of the last privacy policy the player was told of), `lambdaria.theme.v1`, `lambdaria.visited.v1`, `lambdaria.workshop.done.v1`, `lambdaria.workshop.runtime.v1` | Until the player clears the site's data | The player's browser; receipts are sent to the server when claimed |
 | Guests | Random name and look, in the server's memory | While connected | Players in the room |
 | Sign-in in progress | Pending sign-ins, in the server's memory | Minutes | The server |
 | GitHub token | Used once to read the id and login, never stored; no permission scopes are asked | Not kept | The server |

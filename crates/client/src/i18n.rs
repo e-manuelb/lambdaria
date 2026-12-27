@@ -603,6 +603,14 @@ const KEYS: &[&str] = &[
     "rename-lead",
     "rename-save",
     "rename-later",
+    // New terms, and a new privacy policy (M9 Task 19).
+    "terms-changed-title",
+    "terms-changed-lead",
+    "terms-summary-contact",
+    "terms-accept",
+    "terms-guest",
+    "policy-changed-notice",
+    "policy-read",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's

@@ -1,6 +1,7 @@
 /* The entry screen, the first-login card and the form for a new name
-   (src/ui/entry.rs, src/ui/first_login.rs, src/ui/rename.rs, and the logo,
-   the language choice and the notice of src/ui/mod.rs; M4.6 Task 20): one
+   (src/ui/entry.rs, src/ui/first_login.rs, src/ui/rename.rs,
+   src/ui/terms.rs, and the logo, the language choice and the notice of
+   src/ui/mod.rs; M4.6 Task 20): one
    card on the page's plain background, built from the shared parts
    (styles/parts.css). The end of the file is the old look of other screens. */
 
@@ -241,6 +242,26 @@ main.front .chat-btn {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s2);
+}
+/* "Play as a guest" beside the main button, on a phone 320 wide. */
+.rename-acts > button {
+  min-width: 0;
+  white-space: normal;
+}
+
+/* ---- New terms (M9 Task 19) ----
+   The same card, with the documents and the account's two rights. */
+/* They hold the focus only so a screen reader reads the card. */
+.entry:focus,
+.entry h1:focus {
+  outline: none;
+}
+.terms-summary {
+  margin: var(--s2) 0 0;
+  padding-left: var(--s4);
+}
+.entry-card .prof-ask {
+  overflow-wrap: anywhere;
 }
 
 /* On a phone the card starts at the top, where the keyboard does not reach. */

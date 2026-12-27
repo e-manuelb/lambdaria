@@ -216,7 +216,9 @@ account-open = Open your account
 account-title = Your account
 account-via-github = via GitHub · @{ $login }
 account-export = Download my data
-account-export-hint = One file with your account, settings, mutes, blocks and messages.
+# The groups of `Export` in crates/server/src/privacy.rs: a new one there comes
+# here too.
+account-export-hint = One file with your account, sign-ins, messages, progress, projects, friends, mutes, blocks and your reports, sanctions and appeals.
 account-export-running = Preparing the file…
 account-export-done = Your file is ready. Look in your downloads.
 account-export-offline = The file did not come. Check your connection and try again.
@@ -909,3 +911,14 @@ rename-title = Choose a new name
 rename-lead = Moderation reset your name. For now you are { $name }.
 rename-save = Save name
 rename-later = Later
+
+# Moderation (M9 Task 19, reference m9-moderation, `d-terms`): the terms changed
+# since the account accepted them. The summary says only what the terms cover.
+terms-changed-title = The terms changed
+terms-changed-lead = Read what changed to keep using your account. Nothing you did is lost.
+terms-summary-contact = How to reach the person who runs the game.
+terms-accept = I have read and accept
+terms-guest = Until then, you play as a guest.
+# A new privacy policy is told, not accepted.
+policy-changed-notice = The privacy policy changed.
+policy-read = Read

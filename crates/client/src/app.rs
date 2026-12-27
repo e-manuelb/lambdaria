@@ -41,12 +41,15 @@ use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
+use crate::policy;
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
 use crate::sanction::{Ban, ask_again_ms, is_someone_else};
 use crate::scene::{self, Scene, SceneHud};
-use crate::start::{FIRST_ANSWER_MS, Step, after_rename, ask_me, next_step, sleep_ms};
+use crate::start::{
+    FIRST_ANSWER_MS, Step, after_rename, after_terms, ask_me, next_step, sleep_ms, starts_over,
+};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
@@ -83,6 +86,7 @@ use crate::ui::review::Review;
 use crate::ui::sanction::{
     BanScreen, BannedAccount, BannedGuest, MuteDialog, Window as SanctionWindow,
 };
+use crate::ui::terms::{Terms, TermsForm};
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{
@@ -477,6 +481,12 @@ pub fn App() -> impl IntoView {
     let screen = RwSignal::new(Screen::Loading);
     // The form for a new name after a reset (M9 Task 15).
     let rename = RwSignal::new(RenameForm::default());
+    // "I have read and accept" (M9 Task 19), and whether this player visits
+    // as a guest with old terms: "Sign in" then leads back to that screen.
+    let terms = RwSignal::new(TermsForm::default());
+    let old_terms = StoredValue::new(false);
+    // The player accepted the documents on this page: no news of the policy.
+    let policy_known = StoredValue::new(false);
     let notice = RwSignal::new(take_login_notice());
     let login_available = RwSignal::new(true);
 
@@ -1749,7 +1759,17 @@ pub fn App() -> impl IntoView {
         }
         playing.set_value(true);
         lang.set(chosen);
+        old_terms.set_value(screen.with_untracked(|now| *now == Screen::Terms));
         screen.set(Screen::Plaza);
+        // A new privacy policy is told once (ADR 049, `policy.rs`). An
+        // account that visits as a guest hears of it when it plays again.
+        let visits = old_terms.get_value() || ban.with_untracked(Ban::is_banned);
+        if !visits
+            && !policy_known.get_value()
+            && policy::news(account.with_untracked(Option::is_some))
+        {
+            tell(Progressed::PolicyChanged);
+        }
         // The chat starts open on a wide screen, collapsed on a phone.
         let wide = window()
             .inner_width()
@@ -2147,6 +2167,16 @@ pub fn App() -> impl IntoView {
                 screen.set(Screen::Rename(me));
                 return;
             }
+            // `?terms=form`: the screen of the new terms, no server.
+            #[cfg(debug_assertions)]
+            if let Some((form, step)) =
+                crate::debug::terms_demo(&window().location().search().unwrap_or_default())
+            {
+                terms.set(form);
+                delete_banned.step.set(step);
+                screen.set(Screen::Terms);
+                return;
+            }
             // `?start=connecting`: the server that never answers.
             #[cfg(debug_assertions)]
             if crate::debug::stays_connecting(&window().location().search().unwrap_or_default()) {
@@ -2305,6 +2335,9 @@ pub fn App() -> impl IntoView {
         // back to its ban.
         if ban.with_untracked(Ban::is_banned) {
             on_leave.run(Notice::Banned);
+        } else if old_terms.get_value() {
+            // Signed in already: a fresh page asks for the terms again.
+            let _ = window().location().reload();
         } else {
             go_sign_in(lang.get_untracked());
         }
@@ -2331,12 +2364,10 @@ pub fn App() -> impl IntoView {
             let Some(MeAnswer::SignedIn(me)) = ask_me(&base, still, |_| {}).await else {
                 return;
             };
-            match (signed_in, me.ban) {
-                (true, Some(_)) => on_leave.run(Notice::Banned),
-                (false, None) => {
-                    let _ = window().location().reload();
-                }
-                _ => {}
+            if signed_in && me.ban.is_some() {
+                on_leave.run(Notice::Banned);
+            } else if starts_over(signed_in, &me) {
+                let _ = window().location().reload();
             }
         });
     });
@@ -2704,6 +2735,10 @@ pub fn App() -> impl IntoView {
         NoticeAction::OpenBackpack => open_backpack(Tab::Techniques),
         NoticeAction::OpenLessons => open_catalog(),
         NoticeAction::SignIn => on_sign_in.run(()),
+        // As the links do; `on_hash` below opens the page.
+        NoticeAction::ReadPolicy => {
+            let _ = window().location().set_hash("privacy");
+        }
         // The extra chapter of the lesson just played (still loaded).
         NoticeAction::TakeExtra(master, chapter) => {
             let here = lesson.with_untracked(|l| matches!(l, Load::Ready(l) if l.master == master));
@@ -3406,12 +3441,25 @@ pub fn App() -> impl IntoView {
             ask_who();
         }
     });
-    let on_saved = Callback::new(move |me: Me| play_as(&me));
-    // The form for a new name closed, saved or left for later.
-    let on_named = Callback::new(move |me: Me| match after_rename(me) {
+    // The first sign-in and the new terms link the policy beside them.
+    let policy_read = move || {
+        policy::remember();
+        policy_known.set_value(true);
+    };
+    let on_saved = Callback::new(move |me: Me| {
+        policy_read();
+        play_as(&me);
+    });
+    let go_on = move |step: Step| match step {
         Step::Join(me) => play_as(&me),
         Step::Show(next) => screen.set(next),
         Step::Guest => play(lang.get_untracked()),
+    };
+    // The form for a new name closed, saved or left for later.
+    let on_named = Callback::new(move |me: Me| go_on(after_rename(me)));
+    let on_accepted = Callback::new(move |me: Me| {
+        policy_read();
+        go_on(after_terms(me));
     });
     // Banned meanwhile: `/me` says why, and the ban screen shows it.
     let on_banned = Callback::new(move |()| ask_who());
@@ -3434,6 +3482,12 @@ pub fn App() -> impl IntoView {
             <BanScreen lang=lang ban=ban waiting=wants_guest silent=silent on_guest=on_guest
                 delete=delete_banned on_leave=on_leave
                 download=profile_state.download appeals=appeals on_appeal=on_appeal />
+        }
+        .into_any(),
+        Screen::Terms => view! {
+            <Terms lang=lang form=terms on_accepted=on_accepted on_guest=on_guest
+                on_signed_out=on_signed_out on_banned=on_banned delete=delete_banned
+                on_leave=on_leave download=profile_state.download />
         }
         .into_any(),
         Screen::Rename(me) => view! {
