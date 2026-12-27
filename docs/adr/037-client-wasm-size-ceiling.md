@@ -30,8 +30,8 @@ chose one fixed limit instead.
   tried and goes to the Tech Lead, who takes it to the owner.
 - Rule: every client PR reports the `gzip -9` size and, for a big jump,
   why. New dependencies still justify their weight (spec 16).
-- CI only reports the size today (`.github/workflows/ci.yml`, "Report .wasm
-  size"); it does not enforce the ceiling. Review does.
+- CI measures the size (`.github/workflows/ci.yml`, "Report .wasm size") and
+  fails above the limit, since the note of 2026-12-25 below.
 
 - **What keeps the client small (2026-12-24).** The client reached 981,516 B
   on `main` and 1,047,885 B with the next two PRs. These choices took it back
@@ -49,6 +49,18 @@ chose one fixed limit instead.
     are about 14 KB.
   - The world map's outlines are stored as steps from corner to corner
     (`worldmap::fill_shape`).
+
+## Note (2026-12-25, decided by the owner): files downloaded on demand
+
+- The ceiling of 1,048,576 B is for the game's file, the one every player
+  downloads.
+- A file that is downloaded only when it is used has a limit of its own:
+  **307,200 B** each, `gzip -9`. The moderation panel is the first
+  ([ADR 063](063-panel-on-demand.md)); the workshop and the battles may
+  follow.
+- A limit may rise if it must: first split what can be split, and only then
+  take the smallest increase that solves it, measured, explained in the PR
+  and noted here.
 
 ## Links
 

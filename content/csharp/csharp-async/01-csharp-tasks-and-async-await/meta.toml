@@ -1,0 +1,128 @@
+id = "csharp-tasks-and-async-await"
+order = 1
+techniques = ["csharp-async-all-the-way", "csharp-async-task-not-void", "csharp-await-every-task-you-start", "csharp-when-all-for-independent-work"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1f1a17"
+shirt = "#2f6f9f"
+pants = "#3b3b46"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-delegates-lambdas-and-iterators", "csharp-disposal-and-cleanup"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Forno.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Entregas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-recibo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Retorno.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Fundo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cotacoes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Falhas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-vitrine.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bloqueio.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Solta.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-aviso.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Despensa.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-envio.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

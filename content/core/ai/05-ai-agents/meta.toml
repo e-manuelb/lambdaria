@@ -24,6 +24,11 @@ role = "example"
 lang = "java"
 command = "java RunBudget.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "orcamento_rodada.py"
+command = "python3 orcamento_rodada.py"
+
 [[chapters.files]]
 name = "incidente-passos.log"
 role = "incident"
@@ -44,6 +49,11 @@ name = "Memory.java"
 role = "example"
 lang = "java"
 command = "java Memory.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "memoria.py"
+command = "python3 memoria.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -72,6 +82,11 @@ role = "example"
 lang = "java"
 command = "java Fusion.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "fusao.py"
+command = "python3 fusao.py"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -92,6 +107,11 @@ name = "SemanticCache.java"
 role = "example"
 lang = "java"
 command = "java SemanticCache.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cache_semantico.py"
+command = "python3 cache_semantico.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -119,6 +139,11 @@ name = "FeedbackCases.java"
 role = "example"
 lang = "java"
 command = "java FeedbackCases.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "casos_de_feedback.py"
+command = "python3 casos_de_feedback.py"
 
 [[chapters.files]]
 name = "incidente-painel.log"

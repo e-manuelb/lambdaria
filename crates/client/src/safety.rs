@@ -1195,6 +1195,7 @@ mod tests {
             },
             pos: TilePos { x: 1, y: 1 },
             seat: None,
+            studying: None,
         };
         for here in [true, false] {
             let mut s = Safety::default();
