@@ -167,7 +167,7 @@ func rodadas(tamanho, janela int) int {
 }
 
 func main() {
-	fmt.Println("bytes   conexao nova      conexao quente")
+	fmt.Println("bytes   conexão nova      conexão quente")
 	for _, tamanho := range []int{8_000, 14_000, 15_000, 60_000, 200_000} {
 		fria := rodadas(tamanho, janelaInicial)
 		quente := rodadas(tamanho, janelaQuente)
@@ -179,7 +179,7 @@ func main() {
 ```
 
 ```output
-bytes   conexao nova      conexao quente
+bytes   conexão nova      conexão quente
 8000    1 RTT, 150 ms      1 RTT,  50 ms
 14000   1 RTT, 150 ms      1 RTT,  50 ms
 15000   2 RTT, 200 ms      1 RTT,  50 ms
@@ -571,7 +571,7 @@ const (
 )
 
 func main() {
-	fmt.Println("rtt     janela precisa   vazao")
+	fmt.Println("rtt     janela precisa   vazão")
 	for _, rtt := range []int{1, 20, 80, 150} {
 		segundos := float64(rtt) / 1000
 		precisa := enlaceMbit * 1e6 / 8 * segundos
@@ -583,7 +583,7 @@ func main() {
 ```
 
 ```output
-rtt     janela precisa   vazao
+rtt     janela precisa   vazão
   1 ms       122 KB      524.3 Mbit/s
  20 ms      2441 KB       26.2 Mbit/s
  80 ms      9766 KB        6.6 Mbit/s
