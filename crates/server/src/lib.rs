@@ -12,12 +12,6 @@ pub mod clock;
 pub mod config;
 pub mod content;
 pub mod db;
-// Nothing asks for a duel's questions until the duel task exists (M6 Task
-// 6), which must remove this line.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the duel task (M6 Task 6)")
-)]
 mod duel;
 mod export_places;
 mod filter;
@@ -50,6 +44,7 @@ use axum::middleware;
 use axum::routing::get;
 use axum::{Json, response::IntoResponse};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::duel::{PAUSE_SECS, ROUND_SECS, STEP_SECS};
 use lambdaria_shared::map::MapSet;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
@@ -62,6 +57,7 @@ use crate::clock::Clock;
 use crate::config::{Allowlist, HoldKeys, Owners};
 use crate::content::ContentState;
 use crate::content::store::Catalog;
+pub use crate::duel::{DuelHandle, StartError};
 use crate::export_places::ExportPlaces;
 use crate::limit::ChatBuckets;
 use crate::receipt::KeyStore;
@@ -146,6 +142,12 @@ pub struct Settings {
     /// (`LAMBDARIA_REVIEW_DAY_SECS`; 24 h). QA shortens it locally to see
     /// a master become due in minutes (ADR 031).
     pub review_day: Duration,
+    /// How long a duel's round stays open for answers.
+    pub duel_round: Duration,
+    /// The pause between two rounds of a duel.
+    pub duel_pause: Duration,
+    /// The time for one ban or pick.
+    pub duel_step: Duration,
     /// Where reviews read the time of day: the system clock, or a manual
     /// one in tests.
     pub clock: Clock,
@@ -190,6 +192,9 @@ impl Default for Settings {
             chat_window: Duration::from_secs(10),
             last_lines: Duration::from_secs(2),
             review_day: config::DEFAULT_REVIEW_DAY,
+            duel_round: Duration::from_secs(ROUND_SECS),
+            duel_pause: Duration::from_secs(PAUSE_SECS),
+            duel_step: Duration::from_secs(STEP_SECS),
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
             github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),
@@ -316,6 +321,29 @@ pub fn app_and_notifier(
     pool: Option<PgPool>,
     catalog: Option<Arc<Catalog>>,
 ) -> (Router, Notifier) {
+    let state = state(settings, pool, catalog);
+    let notifier = Notifier(Arc::clone(&state.rooms));
+    (router(state), notifier)
+}
+
+/// [`app_with_content`], plus the [`DuelHandle`] of its duels: the server
+/// ends them when it shuts down, and the tests start them.
+pub fn app_and_duels(
+    settings: Settings,
+    pool: Option<PgPool>,
+    catalog: Option<Arc<Catalog>>,
+) -> (Router, DuelHandle) {
+    let state = state(settings, pool, catalog);
+    let duels = DuelHandle {
+        rooms: Arc::clone(&state.rooms),
+        pool: state.pool.clone(),
+        catalog: state.catalog.clone(),
+    };
+    (router(state), duels)
+}
+
+/// The shared state of one server, saying in the log what is turned off.
+fn state(settings: Settings, pool: Option<PgPool>, catalog: Option<Arc<Catalog>>) -> AppState {
     if pool.is_none() {
         tracing::info!("no DATABASE_URL: accounts are off, guests only");
     }
@@ -330,8 +358,11 @@ pub fn app_and_notifier(
     // Book ch. 16 (Arc): every connection needs the same plaza directory.
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
-    let state = AppState::new(settings, pool, catalog);
-    let notifier = Notifier(Arc::clone(&state.rooms));
+    AppState::new(settings, pool, catalog)
+}
+
+/// Every route, over `state`.
+fn router(state: AppState) -> Router {
     // CORS on the account and content routes; the WebSocket and `/health`
     // don't need it.
     let account_routes = auth::routes::router().layer(middleware::from_fn_with_state(
@@ -356,7 +387,7 @@ pub fn app_and_notifier(
         state.clone(),
         content::routes::cors,
     ));
-    let router = Router::new()
+    Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws::upgrade))
         .merge(account_routes)
@@ -372,8 +403,7 @@ pub fn app_and_notifier(
         // Outside the check above, so that its refusals under `/mod` are
         // marked too.
         .layer(middleware::from_fn(moderation::routes::no_store))
-        .with_state(state);
-    (router, notifier)
+        .with_state(state)
 }
 
 /// `GET /health`: liveness check for the deploy, with the versions running,

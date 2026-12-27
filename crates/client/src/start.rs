@@ -44,9 +44,12 @@ pub fn next_step(answer: &Result<MeAnswer, ApiError>, now: &Screen, wants_guest:
         (Ok(MeAnswer::SignedIn(me)), Screen::Plaza) => Step::Join(me.clone()),
         // A guest for sure: nobody is signed in.
         (Ok(_), Screen::Entry) if wants_guest => Step::Guest,
-        // A banned account visits as a guest, asked on the ban screen: from
-        // anywhere else, the player reads of the ban first.
-        (Ok(_), Screen::Ban) if wants_guest && *now == Screen::Ban => Step::Guest,
+        // A banned account, or one with old terms, visits as a guest, asked on
+        // the screen that says why: from anywhere else, the player reads that
+        // first.
+        (Ok(_), screen @ (Screen::Ban | Screen::Terms)) if wants_guest && *now == screen => {
+            Step::Guest
+        }
         (Ok(_), screen) => Step::Show(screen),
     }
 }
@@ -59,6 +62,20 @@ pub fn after_rename(me: Me) -> Step {
     } else {
         Step::Join(Box::new(me))
     }
+}
+
+/// The step after the player accepted the new terms, with the account as the
+/// server saved it: whatever would have come without them.
+pub fn after_terms(me: Me) -> Step {
+    next_step(&Ok(MeAnswer::SignedIn(Box::new(me))), &Screen::Terms, false)
+}
+
+/// Whether the page starts over when the room takes the player for somebody
+/// else than the page does (`signed_in`), and the server says it is `me`: the
+/// player signed in on another tab, or the terms changed while the page was
+/// open. A ban has its own way to start over.
+pub fn starts_over(signed_in: bool, me: &Me) -> bool {
+    me.ban.is_none() && (!signed_in || me.needs_terms)
 }
 
 /// What the page says after `waited` milliseconds without the first answer:
@@ -132,6 +149,7 @@ mod tests {
             lang: None,
             track: None,
             needs_profile,
+            needs_terms: false,
             ban: banned.then(|| ban(90)),
             mute: None,
             role: None,
@@ -218,6 +236,74 @@ mod tests {
             after_rename(*reset(true, false)),
             Step::Show(Screen::FirstLogin(reset(true, false)))
         );
+    }
+
+    /// M9 Task 19: one thing at a time, each once the one before is done.
+    #[test]
+    fn new_terms_come_after_a_ban_and_before_the_forms() {
+        let mut account = me(true, true);
+        account.needs_terms = true;
+        account.name_reset = Some("Escolha outro nome.".to_string());
+        let next = |account: &Me, now: Screen| {
+            let answer = Ok(MeAnswer::SignedIn(Box::new(account.clone())));
+            next_step(&answer, &now, false)
+        };
+        assert_eq!(next(&account, Screen::Loading), Step::Show(Screen::Ban));
+        account.ban = None;
+        assert_eq!(next(&account, Screen::Ban), Step::Show(Screen::Terms));
+        // Accepted: the server's new answer leads on.
+        account.needs_terms = false;
+        let form = Step::Show(Screen::Rename(account.clone()));
+        assert_eq!(after_terms((*account).clone()), form);
+        account.name_reset = None;
+        let first = Step::Show(Screen::FirstLogin(account.clone()));
+        assert_eq!(after_terms((*account).clone()), first);
+        account.needs_profile = false;
+        assert_eq!(after_terms((*account).clone()), Step::Join(account));
+    }
+
+    #[test]
+    fn old_terms_play_as_a_guest_only_from_their_own_screen() {
+        let mut account = me(false, false);
+        account.needs_terms = true;
+        let answer = Ok(MeAnswer::SignedIn(account));
+        assert_eq!(next_step(&answer, &Screen::Terms, true), Step::Guest);
+        // Pressed on the entry screen: the player reads of the terms first.
+        for now in [Screen::Loading, Screen::Entry, Screen::Ban] {
+            assert_eq!(
+                next_step(&answer, &now, true),
+                Step::Show(Screen::Terms),
+                "{now:?}"
+            );
+        }
+        assert_eq!(
+            next_step(&answer, &Screen::Terms, false),
+            Step::Show(Screen::Terms)
+        );
+        // No answer: nobody is a guest yet, and the screen stays.
+        let failed = Err(ApiError::Network);
+        assert_eq!(
+            next_step(&failed, &Screen::Terms, true),
+            Step::Show(Screen::Terms)
+        );
+    }
+
+    #[test]
+    fn a_page_that_took_the_player_for_somebody_else_starts_over() {
+        // Signed in on another tab.
+        assert!(starts_over(false, &me(false, false)));
+        // The room and the page only disagree for a moment.
+        assert!(!starts_over(true, &me(false, false)));
+        // The terms changed under an open page.
+        let mut old_terms = me(false, false);
+        old_terms.needs_terms = true;
+        assert!(starts_over(true, &old_terms));
+        // A ban leaves with its own notice.
+        for signed_in in [false, true] {
+            let mut banned = me(false, true);
+            banned.needs_terms = true;
+            assert!(!starts_over(signed_in, &banned));
+        }
     }
 
     #[test]

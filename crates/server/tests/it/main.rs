@@ -27,6 +27,7 @@ mod circle;
 mod content;
 mod db;
 mod deadlines;
+mod duel;
 mod friend_messages;
 mod friends;
 mod health;

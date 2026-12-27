@@ -104,6 +104,8 @@ pub(super) const KEYS: &[&str] = &[
     "mod-error-signed-out-draft",
     "mod-error-no-role",
     "mod-error-banned",
+    "mod-error-terms",
+    "mod-error-terms-draft",
     "mod-error-owner-only",
     "mod-error-length",
     "mod-error-own-account",

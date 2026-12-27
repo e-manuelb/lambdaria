@@ -147,6 +147,34 @@ sistema mais lento, menos carga: o teste fechado parece bem
 7 = "O ciclo de um VU é a resposta e depois a pausa."
 ```
 
+```typescript name=aberto-fechado.ts
+const vus = 100; // fechado: VUs fixos
+const pausa = 1.0; // segundos entre requisições
+const chegada = 100; // aberto: chegadas por segundo
+
+for (const lat of [0.005, 0.5, 2.0]) {
+  // o VU espera a resposta e depois pausa
+  const fechado = vus / (lat + pausa);
+  console.log(
+    `latência ${(lat * 1000).toFixed(0).padStart(4)} ms:`,
+    `fechado ${fechado.toFixed(1).padStart(5)}/s,`,
+    `aberto ${chegada}/s`);
+}
+console.log("sistema mais lento, menos carga:",
+  "o teste fechado parece bom");
+```
+
+```output
+latência    5 ms: fechado  99.5/s, aberto 100/s
+latência  500 ms: fechado  66.7/s, aberto 100/s
+latência 2000 ms: fechado  33.3/s, aberto 100/s
+sistema mais lento, menos carga: o teste fechado parece bom
+```
+
+```notes
+7 = "O ciclo é latência + pausa: o VU só começa a próxima requisição depois das duas."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -169,6 +197,19 @@ sistema mais lento, menos carga: o teste fechado parece bem
 **Little**: conexões ocupadas = taxa × tempo com a conexão.
 Cada pod abre o próprio pool: o banco vê **pool × pods**, até o máximo do **HPA** (Horizontal Pod Autoscaler, Escalonador Horizontal de Pods).
 Mais pods dividem a carga: nada de pool maior por pod.
+Tempo longo com a conexão esgota o pool: conserte por aí primeiro.
+```
+
+```notes
+2 = "Little dá a média; picos curtos pedem folga, por isso alertar acima de ~50% de uso do pool."
+```
+
+```typescript name=ideia.md
+# Little para o pool, soma entre pods
+**Little**: conexões ocupadas = taxa × tempo com a conexão.
+Cada processo Node abre o próprio `pg.Pool`, com `max` 10 por padrão: o banco vê **max × processos × pods**, até o máximo do **HPA** (Horizontal Pod Autoscaler, Escalonador Horizontal de Pods).
+Sem `connectionTimeoutMillis`, uma query espera uma conexão livre pelo tempo que for.
+Mais pods dividem a carga: nada de pool maior por processo.
 Tempo longo com a conexão esgota o pool: conserte por aí primeiro.
 ```
 
@@ -308,6 +349,41 @@ C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
 16 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
+```typescript name=conta-pool.ts
+const OUTROS = 15;
+const MAX_CONEX = 100;
+
+function rodar(nome: string, ms: number, hpaMax: number): void {
+  const rps = 200;
+  const max = 10; // pg.Pool por processo
+  const pods = 2;
+  const ocupadas = (rps * ms) / 1000; // Little
+  const pico = hpaMax * max + OUTROS; // soma
+  const estado = pico > MAX_CONEX ? "ESTOURA" : "OK";
+  const fatia = (100 * ocupadas) / (pods * max);
+  console.log(
+    `${nome} ocupa ${String(ocupadas).padStart(2)}`,
+    `de ${pods * max}`,
+    `(${fatia.toFixed(0).padStart(3)}%),`,
+    `pico ${String(pico).padStart(3)}/${MAX_CONEX} ${estado}`);
+}
+
+rodar("A  20 ms, HPA 4: ", 20, 4);
+rodar("B  20 ms, HPA 12:", 20, 12);
+rodar("C 150 ms, HPA 4: ", 150, 4);
+```
+
+```output
+A  20 ms, HPA 4:  ocupa  4 de 20 ( 20%), pico  55/100 OK
+B  20 ms, HPA 12: ocupa  4 de 20 ( 20%), pico 135/100 ESTOURA
+C 150 ms, HPA 4:  ocupa 30 de 20 (150%), pico  55/100 OK
+```
+
+```notes
+9 = "Cada pod pode abrir o pool inteiro: 12 pods × 10 + 15 de outros = 135 > 100."
+21 = "Com 150 ms segurando a conexão são 30 ocupadas para 20 no pool, e as queries fazem fila no `pg.Pool`. Chamada HTTP dentro da transação faz isso (cap. 3)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c2-incident-1}}
@@ -370,6 +446,19 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 ```notes
 4 = "No httpx: `TimeoutException` cobre os timeouts; `raise_for_status()` levanta `HTTPStatusError`, e o status diz se é 4xx ou 5xx."
 5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry. O breaker vem de uma biblioteca ou de poucas linhas suas."
+```
+
+```typescript name=ideia.md
+# Um PSP lento, passo a passo
+**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
+Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
+Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
+**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+```
+
+```notes
+4 = "Com `fetch`, ponha o prazo com `AbortSignal.timeout(ms)`. Um 4xx ou 5xx não rejeita a promise: confira `res.status`."
+5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
 ```
 
 ```panel
@@ -644,6 +733,85 @@ retry + circuito: o PSP levou 10 chamadas, 17 pedidos recusados na hora, aberto=
 61 = "Retry por fora: cada tentativa conta na janela do circuito."
 ```
 
+```typescript name=psp-resiliente.ts
+import { setTimeout as esperar } from "node:timers/promises";
+
+class TempoEsgotado extends Error {}
+class Aberto extends Error {}
+type Chamada = () => Promise<void>;
+
+let chamadas = 0;
+let recusados = 0;
+const psp: Chamada = async () => {
+  chamadas++; // sempre estoura o tempo
+  throw new TempoEsgotado();
+};
+
+// 3 tentativas, só para o passageiro
+async function retentar(op: Chamada): Promise<void> {
+  for (let vez = 1; ; vez++) {
+    try {
+      return await op();
+    } catch (err) {
+      if (!(err instanceof TempoEsgotado) || vez === 3) {
+        throw err;
+      }
+      await esperar(10);
+    }
+  }
+}
+
+// janela de 10, 50% de falhas; uma chamada por vez
+const janela: boolean[] = [];
+let abertoAte = 0;
+const estaAberto = () => Date.now() < abertoAte;
+
+async function protegida(op: Chamada): Promise<void> {
+  if (estaAberto()) throw new Aberto();
+  let falhou = true;
+  try {
+    await op();
+    falhou = false;
+  } finally {
+    janela.push(falhou);
+    if (janela.length > 10) janela.shift();
+    const falhas = janela.filter(Boolean).length;
+    if (janela.length === 10 && falhas >= 5) {
+      abertoAte = Date.now() + 10_000;
+    }
+  }
+}
+
+for (let i = 0; i < 20; i++) {
+  await retentar(psp).catch(() => {});
+}
+console.log(`só retry: o PSP levou ${chamadas} chamadas`,
+  "em 20 pedidos");
+
+chamadas = 0;
+// retry por fora: cada tentativa bate no circuito
+for (let i = 0; i < 20; i++) {
+  await retentar(() => protegida(psp)).catch((err) => {
+    if (err instanceof Aberto) recusados++;
+  });
+}
+console.log(`retry + circuito: PSP levou ${chamadas} chamadas,`,
+  `${recusados} pedidos recusados na hora,`,
+  estaAberto() ? "OPEN" : "CLOSED");
+```
+
+```output
+só retry: o PSP levou 60 chamadas em 20 pedidos
+retry + circuito: PSP levou 10 chamadas, 17 pedidos recusados na hora, OPEN
+```
+
+```notes
+20 = "Só o passageiro. Circuito aberto é outro erro, então não há retry. Em produção, some jitter; o exemplo omite para ser determinístico."
+29 = "Um esboço à mão: sem estado half-open."
+34 = "OPEN responde sem chamar: o PSP ganha tempo para respirar."
+58 = "Retry por fora: cada tentativa conta na janela do circuito."
+```
+
 # Um pod morre sob carga
 
 - No delete, o SIGTERM e a saída dos endpoints do Service começam juntos: app que fecha na hora leva connection refused.
@@ -701,6 +869,18 @@ delete pod:
 4. SIGTERM (o uvicorn termina o que está em andamento)
 5. SIGKILL (só se passar do grace period)
 Fechar a loja: tira a placa, espera quem está na porta, depois tranca.
+```
+
+```notes
+3 = "Imagem distroless não tem o binário `sleep`. O Kubernetes 1.30+ tem `lifecycle.preStop.sleep` nativo; confira a sua versão."
+```
+
+```typescript name=ideia.md
+# A corrida do desligamento
+No delete, o **SIGTERM** (Signal Terminate, Sinal de Término) e a atualização dos endpoints começam juntos: o pod pode fechar antes de o tráfego parar.
+O `preStop` com um `sleep` de alguns segundos: o pod segue atendendo enquanto sai dos endpoints.
+O `terminationGracePeriodSeconds` precisa cobrir o sleep mais o `app.close()` e o resto do seu desligamento, ou o **SIGKILL** (Signal Kill, Sinal de Encerramento) corta.
+Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repetida.
 ```
 
 ```notes
@@ -822,6 +1002,37 @@ preStop 10 + drain 30 vs grace 30: SIGKILL no meio
 10 = "Antes de consertar, explique o número que o k6 contou."
 ```
 
+```typescript name=em-voo.ts
+function prazo(preStop: number, dreno: number,
+  graca: number): void {
+  const estado = preStop + dreno > graca
+    ? "SIGKILL no meio"
+    : "OK";
+  console.log(`preStop ${preStop} + dreno ${dreno}`,
+    `vs graça ${graca}: ${estado}`);
+}
+
+const rps = 100;
+const latencia = 0.05;
+const pods = 2;
+// Little de novo: requisições em voo num pod
+const emVoo = (rps * latencia) / pods;
+console.log("em voo no pod morto:",
+  emVoo, "-> ~2 a 3 erros");
+prazo(5, 20, 30);
+prazo(10, 30, 30);
+```
+
+```output
+em voo no pod morto: 2.5 -> ~2 a 3 erros
+preStop 5 + dreno 20 vs graça 30: OK
+preStop 10 + dreno 30 vs graça 30: SIGKILL no meio
+```
+
+```notes
+14 = "Antes de corrigir, explique o número que o k6 contou."
+```
+
 # A história de dois minutos
 
 - Diga que é projeto pessoal ("I built this to close a gap"), nunca produção.
@@ -869,6 +1080,18 @@ pod gave [Y] errors of [Z]; after [change],
 **S**: um sistema de cobrança para fechar lacunas. **STAR** (Situation, Task, Action, Result: Situação, Tarefa, Ação, Resultado).
 **T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem quedas.
 **A**: uma frase de arquitetura: dois serviços FastAPI, Kafka com outbox e inbox, num Kubernetes local.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "Colchetes: do seu docs/diario.md, não daqui."
+```
+
+```typescript name=ideia.md
+# O esqueleto STAR do projeto
+**S**: um sistema de cobrança para fechar lacunas. **STAR** (Situation, Task, Action, Result).
+**T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem derrubar pedidos.
+**A**: uma frase de arquitetura: dois serviços Fastify, Kafka com outbox e inbox, num Kubernetes local.
 **R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
 ```
 

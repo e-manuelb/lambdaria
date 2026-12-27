@@ -13,6 +13,7 @@ mod appeal_logs;
 mod build_logs;
 mod chat_logs;
 mod circle_logs;
+mod duel_logs;
 mod import;
 mod login_logs;
 mod moderation_logs;
