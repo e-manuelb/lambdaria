@@ -115,6 +115,51 @@ sessão u-42: A v2
 24 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
 ```
 
+```kotlin name=sessao_replicas.kt
+data class Replica(val nome: String, val versao: Int)
+
+// o primário já tem a v2 do endereço
+val reps = listOf(
+    Replica("A", 2),  // em dia
+    Replica("B", 1))  // atrasada
+var vez = 0
+
+// balanceador: cada leitura vai a uma réplica
+fun roundRobin() =
+    reps[vez++ % reps.size]
+
+// sessão fixa: mesmo usuário, mesma réplica
+fun daSessao(userId: String) =
+    reps[userId.hashCode().mod(reps.size)]
+
+var visto = 0
+fun ler(como: String, r: Replica) {
+    val aviso = if (r.versao < visto)
+        "  <- voltou no tempo" else ""
+    visto = r.versao
+    println("$como: ${r.nome} v${r.versao}$aviso")
+}
+
+fun main() {
+    repeat(2) { ler("round-robin", roundRobin()) }
+    visto = 0
+    repeat(2) { ler("sessão u-42", daSessao("u-42")) }
+}
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- voltou no tempo
+sessão u-42: A v2
+sessão u-42: A v2
+```
+
+```notes
+11 = "O balanceador ignora o usuário: o 2º refresh cai na réplica atrasada."
+15 = "Presa em B, leria v1 duas vezes: velho, mas sem voltar."
+19 = "Outra saída: lembrar a última versão vista e ler só de réplica em dia. A Biblioteca fez isso com o **WAL** (Write-Ahead Log, Log de Escrita Antecipada)."
+```
+
 ```python name=sessao_replicas.py
 from itertools import cycle
 from typing import NamedTuple
@@ -398,6 +443,70 @@ W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
 ```notes
 28 = "A leitura começa pelas réplicas atrasadas: é o pior caso. Com R + W > N, ainda assim alcança uma que tem a v2."
 65 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
+```
+
+```kotlin name=quorum_replicas.kt
+data class Guardado(val versao: Int, val valor: String)
+
+class Replica(var noAr: Boolean = true) {
+    var dado = Guardado(1, "frete=R$ 20")
+}
+
+// grava em ordem até W réplicas confirmarem
+fun escrever(rs: List<Replica>, w: Int): Boolean {
+    val confirmadas = rs.filter { it.noAr }.take(w)
+    confirmadas.forEach {
+        it.dado = Guardado(2, "frete=R$ 25")
+    }
+    return confirmadas.size == w
+}
+
+// pior caso: começa pelas atrasadas, no fim
+fun ler(rs: List<Replica>, r: Int): Guardado {
+    val responderam = rs.asReversed()
+        .filter { it.noAr }.take(r)
+    check(responderam.size == r) { "sem quórum de leitura" }
+    return responderam.map { it.dado }.maxBy { it.versao }
+}
+
+fun caso(w: Int, r: Int, r3NoAr: Boolean = true) {
+    val rs = List(3) { Replica() }
+    rs[2].noAr = r3NoAr // r3 está no ar?
+    val ok = escrever(rs, w)
+    val lido = ler(rs, r)
+    val sinal = if (r + w > 3) ">" else "<="
+    val recusa = if (ok) "" else "escrita RECUSADA, "
+    val idade = if (lido.versao == 2) "novo" else "VELHO"
+    println("W=$w R=$r (R+W $sinal N): " +
+        "$recusa${lido.valor} $idade")
+}
+
+fun main() {
+    println("N=3, grava v2, lê:")
+    caso(1, 1)
+    caso(2, 1)
+    caso(2, 2)
+    caso(1, 3)
+    println("r3 fora do ar:")
+    caso(2, 2, r3NoAr = false)
+    caso(3, 1, r3NoAr = false)
+}
+```
+
+```output
+N=3, grava v2, lê:
+W=1 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=1 (R+W <= N): frete=R$ 20 VELHO
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=1 R=3 (R+W > N): frete=R$ 25 novo
+r3 fora do ar:
+W=2 R=2 (R+W > N): frete=R$ 25 novo
+W=3 R=1 (R+W > N): escrita RECUSADA, frete=R$ 25 novo
+```
+
+```notes
+18 = "A leitura começa pelas réplicas atrasadas: é o pior caso. Com R + W > N, ainda assim alcança uma que tem a v2."
+30 = "Escrita RECUSADA, mas r1 e r2 já gravaram a v2, e a leitura acha. Quórum não é transação."
 ```
 
 ```python name=replicas_quorum.py
@@ -708,6 +817,65 @@ b e c: b antes de c
 ```notes
 4 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
 50 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
+```
+
+```kotlin name=relogio_vetorial.kt
+// um contador por réplica
+data class VC(val v: List<Int>) {
+    fun tick(i: Int) = VC(v.mapIndexed { k, n ->
+        if (k == i) n + 1 else n
+    })
+
+    fun merge(o: VC, i: Int) =
+        VC(v.zip(o.v) { x, y -> maxOf(x, y) }).tick(i)
+
+    // nenhuma posição maior e uma menor
+    fun antesDe(o: VC) =
+        v.indices.none { v[it] > o.v[it] } &&
+            v.indices.any { v[it] < o.v[it] }
+
+    override fun toString() = "$v"
+}
+
+fun mostrar(na: String, a: VC, nb: String, b: VC) {
+    val relacao = when {
+        a.antesDe(b) -> "$na antes de $nb"
+        b.antesDe(a) -> "$nb antes de $na"
+        else -> "CONCORRENTES: conflito"
+    }
+    println("$na e $nb: $relacao")
+}
+
+fun main() {
+    val zero = VC(listOf(0, 0))
+    // réplica 0 grava "1 camiseta"
+    val base = zero.tick(0)
+    // réplica 1 recebe essa escrita
+    val r1 = base.merge(zero, 1)
+    val a = base.tick(0) // 0: põe um boné
+    val b = r1.tick(1)   // 1: tira a camiseta
+    println("a (boné)     = $a")
+    println("b (camiseta) = $b")
+    mostrar("a", a, "b", b)
+    val c = a.merge(b, 0) // junta as duas
+    println("c (junta)    = $c")
+    mostrar("a", a, "c", c)
+    mostrar("b", b, "c", c)
+}
+```
+
+```output
+a (boné)     = [2, 0]
+b (camiseta) = [1, 2]
+a e b: CONCORRENTES: conflito
+c (junta)    = [3, 2]
+a e c: a antes de c
+b e c: b antes de c
+```
+
+```notes
+2 = "O relógio de Lamport é um contador só: se a causou b, L(a) < L(b). A recíproca não vale, então ele não acha concorrência."
+22 = "Cada um tem uma posição maior: nenhum viu o outro. Pelo relógio de parede, um deles sumiria em silêncio."
 ```
 
 ```python name=relogio_vetorial.py
@@ -1028,6 +1196,69 @@ n1 vê o mandato 3: vira seguidor
 50 = "Não discute: atualiza o mandato e vira seguidor."
 ```
 
+```kotlin name=votacao.kt
+fun maioria(n: Int) = n / 2 + 1
+
+// fim do log: mandato e índice da última
+data class No(val id: String, val mandato: Int,
+              val indice: Int)
+
+// n1, o líder, caiu. A entrada 3 está em
+// n0, n1 e n2: maioria, logo confirmada.
+val vivos = listOf(
+    No("n0", 1, 3), No("n2", 1, 3),
+    No("n3", 1, 2), No("n4", 1, 2))
+
+// regra do voto: o log do candidato está
+// pelo menos tão em dia quanto o meu?
+fun emDia(cand: No, eu: No) = compareValuesBy(
+    cand, eu, No::mandato, No::indice) >= 0
+
+fun eleicao(cand: No, mandato: Int) {
+    val (sim, nao) = (vivos - cand)
+        .partition { emDia(cand, it) }
+    for (eu in nao) println("  ${eu.id} nega: " +
+        "log de ${cand.id} atrasado")
+    val votos = sim.size + 1 // vota em si mesmo
+    val resultado =
+        if (votos >= maioria(5)) "LÍDER" else "perde"
+    println("mandato $mandato: ${cand.id} tem $votos " +
+        "de 5 -> $resultado")
+}
+
+fun main() {
+    for (n in 3..5)
+        println("N=$n: maioria ${maioria(n)}, " +
+            "aguenta ${n - maioria(n)} queda(s)")
+    eleicao(vivos[3], mandato = 2) // n4, sem a entrada 3
+    eleicao(vivos[0], mandato = 3) // n0, em dia
+
+    // n1 volta achando que lidera o mandato 1
+    val meu = 1
+    val daMensagem = 3
+    if (daMensagem > meu)
+        println("n1 vê o mandato $daMensagem: " +
+            "vira seguidor")
+}
+```
+
+```output
+N=3: maioria 2, aguenta 1 queda(s)
+N=4: maioria 3, aguenta 1 queda(s)
+N=5: maioria 3, aguenta 2 queda(s)
+  n0 nega: log de n4 atrasado
+  n2 nega: log de n4 atrasado
+mandato 2: n4 tem 2 de 5 -> perde
+mandato 3: n0 tem 4 de 5 -> LÍDER
+n1 vê o mandato 3: vira seguidor
+```
+
+```notes
+19 = "No Raft, o voto também é um só por mandato; aqui ficou de fora. A simulação completa está na página."
+33 = "N=4 aguenta 1 queda, igual a N=3: o quarto nó só soma latência."
+40 = "Não discute: atualiza o mandato e vira seguidor."
+```
+
 ```python name=votacao.py
 from typing import NamedTuple
 
@@ -1342,6 +1573,56 @@ RECUSADO: A veio com 33, já vi 34
 ```notes
 5 = "Na vida real, o etcd concede, e o revision da chave serve de token."
 16 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
+```
+
+```kotlin name=token_de_cerca.kt
+class LockService {
+    private var proximo = 33L
+
+    fun conceder(quem: String): Long {
+        val token = proximo++ // cresce
+        println("lock para $quem, token $token")
+        return token
+    }
+}
+
+// a cerca mora no recurso, não no lock
+class Armazem {
+    private var maiorVisto = 0L
+
+    fun gravar(quem: String, token: Long) {
+        if (token >= maiorVisto) {
+            maiorVisto = token
+            println("$quem gravou o lote com $token")
+        } else {
+            println("RECUSADO: $quem veio com " +
+                "$token, já vi $maiorVisto")
+        }
+    }
+}
+
+fun main() {
+    val lock = LockService()
+    val armazem = Armazem()
+    val a = lock.conceder("A")
+    println("A pausa 41 s: o lock expira")
+    val b = lock.conceder("B")
+    armazem.gravar("B", b)
+    armazem.gravar("A", a) // A acorda e tenta
+}
+```
+
+```output
+lock para A, token 33
+A pausa 41 s: o lock expira
+lock para B, token 34
+B gravou o lote com 34
+RECUSADO: A veio com 33, já vi 34
+```
+
+```notes
+5 = "Cada concessão recebe um número maior que o da anterior."
+16 = "O `>=` deixa o dono atual gravar de novo. Um número menor vem de uma concessão antiga."
 ```
 
 ```python name=token_de_cerca.py
