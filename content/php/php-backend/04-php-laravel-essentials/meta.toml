@@ -1,0 +1,117 @@
+id = "php-laravel-essentials"
+order = 4
+techniques = ["php-constructor-injection", "php-eager-loading", "php-fillable-allowlist", "php-validated-data-only"]
+topic = "backend"
+
+[npc_look]
+skin = "#f0c8a0"
+hair = "#a0522d"
+shirt = "#8a5a2b"
+pants = "#3a3a4a"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-psr-http-and-middleware", "php-pdo-and-transactions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "app-tree.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "BookController.php"
+role = "example"
+lang = "php"
+deps = ["laravel"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "container.php"
+role = "example"
+lang = "php"
+deps = ["laravel"]
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "eloquent.php"
+role = "example"
+lang = "php"
+deps = ["laravel"]
+
+[[chapters.files]]
+name = "fill.php"
+role = "example"
+lang = "php"
+deps = ["laravel"]
+
+[[chapters.files]]
+name = "account.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-members.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incident-catalog.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rules.php"
+role = "example"
+lang = "php"
+deps = ["laravel"]
+
+[[chapters.files]]
+name = "incident-booking.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-mailing.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

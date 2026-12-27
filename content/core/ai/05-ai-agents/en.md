@@ -123,6 +123,124 @@ wandering: stopped: step cap
 15 = "The key is tool plus arguments: other arguments make a new call."
 ```
 
+```python name=run_budget.py
+from typing import NamedTuple
+
+
+class Call(NamedTuple):
+    tool: str
+    arg: str
+    tokens: int
+
+
+MAX_STEPS = 5
+MAX_TOKENS = 900
+
+
+def run(script: list[Call]) -> str:
+    seen: set[tuple[str, str]] = set()
+    spent = 0
+    for step, call in enumerate(script, start=1):
+        if step > MAX_STEPS:
+            return "stopped: step cap"
+        key = (call.tool, call.arg)
+        if key in seen:
+            return f"stopped at step {step}: repeated call"
+        seen.add(key)
+        spent += call.tokens
+        if spent > MAX_TOKENS:
+            return f"stopped at step {step}: token budget, spent {spent}"
+    return f"finished, spent {spent}"
+
+
+steady = [Call("search", "warranty", 200), Call("read", "doc-7", 300)]
+looping = [Call("search", "part", 150)] * 3
+heavy = [Call("search", "terms", 300), Call("read", "doc-1", 400),
+         Call("read", "doc-2", 500)]
+wandering = [Call("a", str(n), 50) for n in range(1, 7)]
+print(f"steady:    {run(steady)}")
+print(f"looping:   {run(looping)}")
+print(f"heavy:     {run(heavy)}")
+print(f"wandering: {run(wandering)}")
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+21 = "The key is tool plus arguments: other arguments make a new call."
+```
+
+```go name=run_budget.go
+package main
+
+import "fmt"
+
+type Call struct {
+	Tool, Arg string
+	Tokens    int
+}
+
+const (
+	maxSteps  = 5
+	maxTokens = 900
+)
+
+func run(script []Call) string {
+	seen := map[[2]string]bool{}
+	spent := 0
+	for i, call := range script {
+		step := i + 1
+		if step > maxSteps {
+			return "stopped: step cap"
+		}
+		key := [2]string{call.Tool, call.Arg}
+		if seen[key] {
+			return fmt.Sprintf(
+				"stopped at step %d: repeated call", step)
+		}
+		seen[key] = true
+		spent += call.Tokens
+		if spent > maxTokens {
+			return fmt.Sprintf(
+				"stopped at step %d: token budget, spent %d",
+				step, spent)
+		}
+	}
+	return fmt.Sprintf("finished, spent %d", spent)
+}
+
+func main() {
+	steady := []Call{{"search", "warranty", 200},
+		{"read", "doc-7", 300}}
+	looping := []Call{{"search", "part", 150}, {"search", "part", 150},
+		{"search", "part", 150}}
+	heavy := []Call{{"search", "terms", 300}, {"read", "doc-1", 400},
+		{"read", "doc-2", 500}}
+	wandering := []Call{{"a", "1", 50}, {"a", "2", 50}, {"a", "3", 50},
+		{"a", "4", 50}, {"a", "5", 50}, {"a", "6", 50}}
+	fmt.Println("steady:   ", run(steady))
+	fmt.Println("looping:  ", run(looping))
+	fmt.Println("heavy:    ", run(heavy))
+	fmt.Println("wandering:", run(wandering))
+}
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+23 = "The key is tool plus arguments: other arguments make a new call."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -212,6 +330,102 @@ ana, post: []
 17 = "The owner filter runs on every read, not only on write."
 ```
 
+```python name=memory.py
+from typing import NamedTuple
+
+
+class Note(NamedTuple):
+    owner: str
+    text: str
+    day: int
+
+
+TTL_DAYS = 30
+store: list[Note] = []
+
+
+def remember(owner: str, text: str, day: int) -> None:
+    store.append(Note(owner, text, day))
+
+
+def recall(owner: str, word: str, today: int) -> list[str]:
+    return [n.text for n in store
+            if n.owner == owner
+            and today - n.day <= TTL_DAYS
+            and word in n.text]
+
+
+remember("ana", "prefers invoices by email", 10)
+remember("ana", "prefers short answers", 70)
+remember("bia", "prefers invoices by post", 75)
+print(f"ana, prefers: {recall('ana', 'prefers', 80)}")
+print(f"bia, invoices: {recall('bia', 'invoices', 80)}")
+print(f"ana, post: {recall('ana', 'post', 80)}")
+```
+
+```output
+ana, prefers: ['prefers short answers']
+bia, invoices: ['prefers invoices by post']
+ana, post: []
+```
+
+```notes
+20 = "The owner filter runs on every read, not only on write."
+```
+
+```go name=memory.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Note struct {
+	Owner, Text string
+	Day         int
+}
+
+const ttlDays = 30
+
+var store []Note
+
+func remember(owner, text string, day int) {
+	store = append(store, Note{owner, text, day})
+}
+
+func recall(owner, word string, today int) []string {
+	var out []string
+	for _, n := range store {
+		mine := n.Owner == owner
+		fresh := today-n.Day <= ttlDays
+		if mine && fresh && strings.Contains(n.Text, word) {
+			out = append(out, n.Text)
+		}
+	}
+	return out
+}
+
+func main() {
+	remember("ana", "prefers invoices by email", 10)
+	remember("ana", "prefers short answers", 70)
+	remember("bia", "prefers invoices by post", 75)
+	fmt.Println("ana, prefers:", recall("ana", "prefers", 80))
+	fmt.Println("bia, invoices:", recall("bia", "invoices", 80))
+	fmt.Println("ana, post:", recall("ana", "post", 80))
+}
+```
+
+```output
+ana, prefers: [prefers short answers]
+bia, invoices: [prefers invoices by post]
+ana, post: []
+```
+
+```notes
+24 = "The owner filter runs on every read, not only on write."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -296,6 +510,90 @@ kb-05 0.0159
 
 ```notes
 21 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```python name=fusion.py
+K = 60
+
+
+def fuse(rankings: list[list[str]]) -> dict[str, float]:
+    score: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, doc in enumerate(ranking, start=1):
+            score[doc] = score.get(doc, 0.0) + 1 / (K + rank)
+    return score
+
+
+vector = ["kb-02", "kb-17", "kb-05"]
+keyword = ["kb-17", "kb-31", "kb-02"]
+print(f"vector first:  {vector[0]}")
+print(f"keyword first: {keyword[0]}")
+fused = fuse([vector, keyword])
+for doc in sorted(fused, key=fused.get, reverse=True):
+    print(f"{doc} {fused[doc]:.4f}")
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+17 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```go name=fusion.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+const k = 60
+
+func fuse(rankings ...[]string) map[string]float64 {
+	score := map[string]float64{}
+	for _, ranking := range rankings {
+		for i, doc := range ranking {
+			score[doc] += 1.0 / float64(k+i+1)
+		}
+	}
+	return score
+}
+
+func main() {
+	vector := []string{"kb-02", "kb-17", "kb-05"}
+	keyword := []string{"kb-17", "kb-31", "kb-02"}
+	fmt.Println("vector first: ", vector[0])
+	fmt.Println("keyword first:", keyword[0])
+	score := fuse(vector, keyword)
+	docs := slices.SortedFunc(maps.Keys(score), func(a, b string) int {
+		return cmp.Or(cmp.Compare(score[b], score[a]), cmp.Compare(a, b))
+	})
+	for _, doc := range docs {
+		fmt.Printf("%s %.4f\n", doc, score[doc])
+	}
+}
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+28 = "kb-17 wins by being high in both lists, not by topping one."
 ```
 
 ## armadilha.java
@@ -404,6 +702,132 @@ new prompt version: miss
 36 = "Different intent, similar words: the vectors sit close, as real ones can."
 ```
 
+```python name=semantic_cache.py
+from math import hypot, sumprod
+from typing import NamedTuple
+
+
+class Entry(NamedTuple):
+    tenant: str
+    version: int
+    vec: tuple[float, ...]
+    answer: str
+
+
+cache: list[Entry] = []
+
+
+def cos(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    return sumprod(a, b) / (hypot(*a) * hypot(*b))
+
+
+def lookup(tenant: str, version: int,
+           q: tuple[float, ...], threshold: float) -> str:
+    best, top = "miss", threshold
+    for e in cache:
+        if (e.tenant, e.version) != (tenant, version):
+            continue
+        score = cos(e.vec, q)
+        if score >= top:
+            best, top = "hit", score
+    return best
+
+
+cache.append(Entry("acme", 3, (0.90, 0.40, 0.10), "cancel an order"))
+same = (0.88, 0.42, 0.12)  # cancel an order
+other = (0.90, 0.10, 0.40)  # cancel a plan
+print(f"similarity same={cos(cache[0].vec, same):.3f} "
+      f"other={cos(cache[0].vec, other):.3f}")
+for t in (0.85, 0.95):
+    print(f"threshold {t}: same {lookup('acme', 3, same, t)}, "
+          f"other {lookup('acme', 3, other, t)}")
+print(f"another tenant: {lookup('zeta', 3, same, 0.95)}")
+print(f"new prompt version: {lookup('acme', 4, same, 0.95)}")
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+33 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
+```go name=semantic_cache.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Entry struct {
+	Tenant  string
+	Version int
+	Vec     []float64
+	Answer  string
+}
+
+var cache []Entry
+
+func cos(a, b []float64) float64 {
+	var dot, na, nb float64
+	for i := range a {
+		dot += a[i] * b[i]
+		na += a[i] * a[i]
+		nb += b[i] * b[i]
+	}
+	return dot / math.Sqrt(na*nb)
+}
+
+func lookup(tenant string, version int,
+	q []float64, threshold float64) string {
+	best, top := "miss", threshold
+	for _, e := range cache {
+		if e.Tenant != tenant || e.Version != version {
+			continue
+		}
+		if score := cos(e.Vec, q); score >= top {
+			best, top = "hit", score
+		}
+	}
+	return best
+}
+
+func main() {
+	cache = append(cache, Entry{"acme", 3,
+		[]float64{0.90, 0.40, 0.10}, "cancel an order"})
+	same := []float64{0.88, 0.42, 0.12}  // cancel an order
+	other := []float64{0.90, 0.10, 0.40} // cancel a plan
+	fmt.Printf("similarity same=%.3f other=%.3f\n",
+		cos(cache[0].Vec, same), cos(cache[0].Vec, other))
+	for _, t := range []float64{0.85, 0.95} {
+		fmt.Printf("threshold %v: same %s, other %s\n", t,
+			lookup("acme", 3, same, t),
+			lookup("acme", 3, other, t))
+	}
+	fmt.Println("another tenant:", lookup("zeta", 3, same, 0.95))
+	fmt.Println("new prompt version:",
+		lookup("acme", 4, same, 0.95))
+}
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+45 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -491,6 +915,100 @@ eval case from t4: change delivery address
 
 ```notes
 23 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```python name=feedback_cases.py
+import re
+from typing import NamedTuple
+
+
+class Trace(NamedTuple):
+    trace_id: str
+    question: str
+    thumbs_down: bool = False
+    re_asked: bool = False
+    escalated: bool = False
+
+
+traces = [
+    Trace("t1", "Where is my invoice?"),
+    Trace("t2", "How do I export the report?", thumbs_down=True),
+    Trace("t3", "how do I export the report ?", re_asked=True),
+    Trace("t4", "Change delivery address", escalated=True),
+    Trace("t5", "Opening hours?"),
+]
+
+seen: set[str] = set()
+for t in traces:
+    bad = t.thumbs_down or t.re_asked or t.escalated
+    key = re.sub(r"[^a-z0-9]+", " ", t.question.lower()).strip()
+    if bad and key not in seen:
+        seen.add(key)
+        print(f"eval case from {t.trace_id}: {key}")
+print(f"{len(seen)} new cases from {len(traces)} traces")
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+24 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```go name=feedback_cases.go
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+type Trace struct {
+	ID, Question                  string
+	ThumbsDown, ReAsked, Escalate bool
+}
+
+var separators = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+
+func main() {
+	traces := []Trace{
+		{ID: "t1", Question: "Where is my invoice?"},
+		{ID: "t2", Question: "How do I export the report?",
+			ThumbsDown: true},
+		{ID: "t3", Question: "how do I export the report ?",
+			ReAsked: true},
+		{ID: "t4", Question: "Change delivery address",
+			Escalate: true},
+		{ID: "t5", Question: "Opening hours?"},
+	}
+
+	seen := map[string]bool{}
+	for _, t := range traces {
+		bad := t.ThumbsDown || t.ReAsked || t.Escalate
+		lower := strings.ToLower(t.Question)
+		clean := separators.ReplaceAllString(lower, " ")
+		key := strings.TrimSpace(clean)
+		if bad && !seen[key] {
+			seen[key] = true
+			fmt.Printf("eval case from %s: %s\n", t.ID, key)
+		}
+	}
+	fmt.Println(len(seen), "new cases from", len(traces), "traces")
+}
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+33 = "Normalizing merges one complaint written two ways into one case."
 ```
 
 ## incidente-painel.log

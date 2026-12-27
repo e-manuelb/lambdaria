@@ -41,6 +41,11 @@ track = "go"
 name = "prioridade.go"
 command = "go run prioridade.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "prioridade.ts"
+command = "node prioridade.ts"
+
 [[chapters.files]]
 name = "incidente-preferencias.log"
 role = "incident"
@@ -82,6 +87,11 @@ track = "go"
 name = "claim.go"
 command = "go run claim.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "claim.ts"
+command = "node claim.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -111,6 +121,11 @@ command = "kotlinc retentativa.kt -include-runtime -d retentativa.jar && java -j
 track = "go"
 name = "retentativa.go"
 command = "go run retentativa.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "retentativa.ts"
+command = "node retentativa.ts"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -147,6 +162,11 @@ command = "kotlinc campanha.kt -include-runtime -d campanha.jar && java -jar cam
 track = "go"
 name = "campanha.go"
 command = "go run campanha.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "campanha.ts"
+command = "node campanha.ts"
 
 [[chapters.files]]
 name = "incidente-8h.log"

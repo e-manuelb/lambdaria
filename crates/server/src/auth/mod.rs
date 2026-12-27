@@ -7,8 +7,12 @@
 //! - [`github`]: the GitHub provider (Task 7).
 //! - [`oauth_state`]: the single-use OAuth `state` of a login in progress.
 //! - `profile`: `POST /me/profile`, the first-login profile (Task 8).
+//! - `name`: `POST /me/name`, a new name after a moderator reset it (M9
+//!   Task 15).
 //! - `blocks`: `GET /me/blocks` and `POST /me/blocks/{handle}/remove`, the
 //!   account's own mutes and blocks (Task 17b).
+//! - `look`: `POST /me/look`, a new look for a finished profile (M5 Task 1,
+//!   ADR 060).
 //! - `claim`: `POST /me/progress/claim`, a guest's receipts becoming the
 //!   account's progress (M3 Task 11, ADR 031).
 //! - `moderation`: `POST /me/appeal`, `GET /me/reports` and
@@ -21,7 +25,9 @@
 mod blocks;
 mod claim;
 pub mod github;
+pub(crate) mod look;
 mod moderation;
+mod name;
 pub mod oauth_state;
 mod profile;
 pub mod provider;
@@ -225,6 +231,9 @@ pub(crate) struct Account {
     /// The user name at the identity provider (ADR 026).
     pub login: String,
     pub display_name: Option<String>,
+    /// What a moderator wrote when they reset the name, until the player
+    /// saves one (M9 Task 15). Read with the name, so the two always match.
+    pub name_reset_message: Option<String>,
     pub lang: Option<String>,
     pub track: Option<String>,
     /// The `Look` as JSON text (`look::text`), so no sqlx JSON feature is
@@ -248,7 +257,7 @@ impl Account {
         // to fail. Only a constant is put into the text; the id is bound.
         let sql = format!(
             "SELECT a.id, i.login,
-                    a.display_name, a.lang, a.track, a.look::text AS look,
+                    a.display_name, a.name_reset_message, a.lang, a.track, a.look::text AS look,
                     a.profile_done_at IS NOT NULL AS profile_done,
                     EXISTS (
                         SELECT 1 FROM sanctions

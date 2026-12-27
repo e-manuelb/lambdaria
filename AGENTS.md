@@ -57,9 +57,9 @@ cargo tree -p lambdaria-shared -e normal   # purity: must not list the crates ab
   `// Book ch. N (topic): ...`, for example
   `// Book ch. 6 (enums): ...`. Do not comment the obvious.
 - **No hard-coded text:** every visible string is a Fluent key in
-  `crates/client/locales/<lang>/main.ftl`. Portuguese (`pt`) and English
-  (`en`) must have the same keys; the `locales_have_same_keys` test checks
-  it.
+  `crates/client/locales/<lang>/main.ftl`, or in `panel.ftl` beside it when
+  only the moderation panel shows it. Portuguese (`pt`) and English (`en`)
+  must have the same keys; the `locales_have_same_keys` test checks it.
 - **The server is the judge:** never trust the client for answers, scores,
   positions or permissions. Answers never reach the client
   ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).

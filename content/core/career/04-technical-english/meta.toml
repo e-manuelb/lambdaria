@@ -75,6 +75,11 @@ track = "go"
 name = "soma_dois_falada.go"
 command = "go run soma_dois_falada.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "soma-dois-falada.ts"
+command = "node soma-dois-falada.ts"
+
 [[chapters.files]]
 name = "incidente-tela.txt"
 role = "incident"

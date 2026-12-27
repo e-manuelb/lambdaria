@@ -103,6 +103,96 @@ bytes   conexao nova      conexao quente
 13 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
 ```
 
+```python name=inicio_lento.py
+MSS = 1460
+JANELA_INICIAL = 10
+JANELA_QUENTE = 64
+RTT_MS = 50
+RTTS_DE_ABERTURA = 2
+
+
+def rodadas(tamanho: int, janela: int) -> int:
+    total = 0
+    enviado = 0
+    while enviado < tamanho:
+        enviado += janela * MSS
+        janela *= 2
+        total += 1
+    return total
+
+
+print("bytes   conexao nova      conexao quente")
+for tamanho in (8_000, 14_000, 15_000, 60_000, 200_000):
+    fria = rodadas(tamanho, JANELA_INICIAL)
+    quente = rodadas(tamanho, JANELA_QUENTE)
+    print(f"{tamanho:<7} {fria} RTT, {(RTTS_DE_ABERTURA + fria) * RTT_MS:3} ms"
+          f"      {quente} RTT, {quente * RTT_MS:3} ms")
+```
+
+```output
+bytes   conexao nova      conexao quente
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "A primeira rajada: 10 segmentos de 1.460 bytes, uns 14.600 bytes."
+5 = "Handshake do TCP mais o do TLS 1.3: duas idas e voltas antes do pedido."
+13 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
+```
+
+```go name=inicio_lento.go
+package main
+
+import "fmt"
+
+const (
+	mss           = 1460
+	janelaInicial = 10
+	janelaQuente  = 64
+	rttMs         = 50
+	rttsAbertura  = 2
+)
+
+func rodadas(tamanho, janela int) int {
+	n := 0
+	for enviado := 0; enviado < tamanho; janela *= 2 {
+		enviado += janela * mss
+		n++
+	}
+	return n
+}
+
+func main() {
+	fmt.Println("bytes   conexão nova      conexão quente")
+	for _, tamanho := range []int{8_000, 14_000, 15_000, 60_000, 200_000} {
+		fria := rodadas(tamanho, janelaInicial)
+		quente := rodadas(tamanho, janelaQuente)
+		fmt.Printf("%-7d %d RTT, %3d ms      %d RTT, %3d ms\n",
+			tamanho, fria, (rttsAbertura+fria)*rttMs,
+			quente, quente*rttMs)
+	}
+}
+```
+
+```output
+bytes   conexão nova      conexão quente
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+7 = "A primeira rajada: 10 segmentos de 1.460 bytes, uns 14.600 bytes."
+10 = "Handshake do TCP mais o do TLS 1.3: duas idas e voltas antes do pedido."
+15 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -185,6 +275,121 @@ C         79 ms      36 ms
 18 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
 27 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
 30 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
+```
+
+```python name=cabeca_de_fila.py
+from dataclasses import dataclass
+
+IDA_MS = 25
+RTT_MS = 50
+
+
+@dataclass(frozen=True)
+class Pacote:
+    fluxo: str
+    enviado_em: int
+    perdido: bool
+
+    @property
+    def chegada(self) -> int:
+        reenvio = RTT_MS if self.perdido else 0
+        return self.enviado_em + IDA_MS + reenvio
+
+
+fio: list[Pacote] = []
+for seq in range(1, 5):
+    for fluxo in "ABC":
+        perdido = fluxo == "B" and seq == 2
+        fio.append(Pacote(fluxo, len(fio), perdido))
+
+uma_fila: dict[str, int] = {}
+por_fluxo: dict[str, int] = {}
+corrente = 0
+for p in fio:
+    corrente = max(corrente, p.chegada)
+    uma_fila[p.fluxo] = corrente
+    por_fluxo[p.fluxo] = max(por_fluxo.get(p.fluxo, 0), p.chegada)
+
+print("fluxo   uma fila  fila por fluxo")
+for f in sorted(uma_fila):
+    print(f"{f}       {uma_fila[f]:4} ms    {por_fluxo[f]:4} ms")
+```
+
+```output
+fluxo   uma fila  fila por fluxo
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+22 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
+29 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
+31 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
+```
+
+```go name=cabeca_de_fila.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+const (
+	idaMs = 25
+	rttMs = 50
+)
+
+type pacote struct {
+	fluxo     rune
+	enviadoEm int
+	perdido   bool
+}
+
+func (p pacote) chegada() int {
+	if p.perdido {
+		return p.enviadoEm + idaMs + rttMs
+	}
+	return p.enviadoEm + idaMs
+}
+
+func main() {
+	var fio []pacote
+	for seq := 1; seq <= 4; seq++ {
+		for _, fluxo := range "ABC" {
+			perdido := fluxo == 'B' && seq == 2
+			fio = append(fio, pacote{fluxo, len(fio), perdido})
+		}
+	}
+	umaFila := map[rune]int{}
+	porFluxo := map[rune]int{}
+	corrente := 0
+	for _, p := range fio {
+		corrente = max(corrente, p.chegada())
+		umaFila[p.fluxo] = corrente
+		porFluxo[p.fluxo] = max(porFluxo[p.fluxo], p.chegada())
+	}
+	fmt.Println("fluxo   uma fila  fila por fluxo")
+	for _, f := range slices.Sorted(maps.Keys(umaFila)) {
+		fmt.Printf("%c       %4d ms    %4d ms\n",
+			f, umaFila[f], porFluxo[f])
+	}
+}
+```
+
+```output
+fluxo   uma fila  fila por fluxo
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+31 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
+39 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
+41 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
 ```
 
 ## incidente-celular.log
@@ -328,6 +533,66 @@ rtt     janela precisa   vazao
 ```notes
 4 = "Ilustrativo: uma janela fixa de 64 KB."
 12 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
+```
+
+```python name=janela.py
+JANELA_BYTES = 65_536
+ENLACE_MBIT = 1_000
+
+print("rtt     janela precisa   vazao")
+for rtt in (1, 20, 80, 150):
+    precisa = ENLACE_MBIT * 1e6 / 8 * rtt / 1000
+    limite = JANELA_BYTES * 8 / (rtt / 1000) / 1e6
+    print(f"{rtt:3} ms  {precisa / 1024:8.0f} KB     "
+          f"{min(ENLACE_MBIT, limite):6.1f} Mbit/s")
+```
+
+```output
+rtt     janela precisa   vazao
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Ilustrativo: uma janela fixa de 64 KB."
+7 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
+```
+
+```go name=janela.go
+package main
+
+import "fmt"
+
+const (
+	janelaBytes = 65_536
+	enlaceMbit  = 1_000.0
+)
+
+func main() {
+	fmt.Println("rtt     janela precisa   vazão")
+	for _, rtt := range []int{1, 20, 80, 150} {
+		segundos := float64(rtt) / 1000
+		precisa := enlaceMbit * 1e6 / 8 * segundos
+		limite := janelaBytes * 8 / segundos / 1e6
+		fmt.Printf("%3d ms  %8.0f KB     %6.1f Mbit/s\n",
+			rtt, precisa/1024, min(enlaceMbit, limite))
+	}
+}
+```
+
+```output
+rtt     janela precisa   vazão
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+6 = "Ilustrativo: uma janela fixa de 64 KB."
+15 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
 ```
 
 ## incidente-replicacao.log

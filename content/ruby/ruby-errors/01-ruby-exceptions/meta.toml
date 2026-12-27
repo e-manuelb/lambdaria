@@ -1,0 +1,107 @@
+id = "ruby-exceptions"
+order = 1
+techniques = ["rescue-narrowest-class", "never-rescue-exception", "rescue-where-you-can-act"]
+topic = "errors"
+
+[npc_look]
+skin = "#c98d68"
+hair = "#4a2c22"
+shirt = "#a14b3a"
+pants = "#3b3430"
+hat = "#d9a05b"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-control-flow-and-pattern-matching"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "barril.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "familia.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "sem_classe.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-fila.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-operario.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mare.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-cupom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "carta.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-saudacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "boia.rb"
+role = "example"
+lang = "ruby"

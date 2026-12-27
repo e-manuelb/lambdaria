@@ -97,7 +97,8 @@ pub(super) fn release_error(error: ModError) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, t, t_text, t_with};
+    use crate::i18n::Lang;
+    use crate::i18n::panel::{t, t_text, t_with};
 
     fn row(status: ReportStatus, release_deletes: bool) -> HeldSummary {
         HeldSummary {

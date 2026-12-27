@@ -14,6 +14,7 @@ pub mod github;
 pub mod locks;
 pub mod moderation;
 pub mod study;
+pub mod temp;
 pub mod world;
 
 use std::collections::HashMap;

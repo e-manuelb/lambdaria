@@ -763,25 +763,31 @@ fn own_report_shapes_as_json() {
 
     let own = OwnReport {
         id: 3,
+        category: Some(ReportCategory::Spam),
         reported_at: 1_000,
         place: ReportPlace::Other,
         details: Some("again".to_string()),
         outcome: ReportOutcome::NotActed,
+        new: true,
     };
     assert_json(
         own.clone(),
         json!({
             "id": 3,
+            "category": "spam",
             "reported_at": 1_000,
             "place": {"type": "other"},
             "details": "again",
             "outcome": "not_acted",
+            "new": true,
         }),
     );
     assert_json(
         OwnReport {
+            category: None,
             details: None,
             outcome: ReportOutcome::Open,
+            new: false,
             ..own
         },
         json!({
@@ -789,6 +795,7 @@ fn own_report_shapes_as_json() {
             "reported_at": 1_000,
             "place": {"type": "other"},
             "outcome": "open",
+            "new": false,
         }),
     );
     assert_json(SeenRequest { ids: vec![3, 1] }, json!({"ids": [3, 1]}));
@@ -796,6 +803,55 @@ fn own_report_shapes_as_json() {
         let read = serde_json::from_value::<SeenRequest>(odd.clone());
         assert!(read.is_err(), "{odd}");
     }
+}
+
+/// The page and the server are not updated in the same second: each side
+/// reads what the other sent before the category and the mark existed.
+#[test]
+fn own_report_reads_across_versions() {
+    /// The report as it was before.
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Before {
+        id: i64,
+        reported_at: u64,
+        place: ReportPlace,
+        #[serde(default)]
+        details: Option<String>,
+        outcome: ReportOutcome,
+    }
+    let sent_before = json!({
+        "id": 3,
+        "reported_at": 1_000,
+        "place": {"type": "other"},
+        "outcome": "acted",
+    });
+    let read: OwnReport = serde_json::from_value(sent_before).unwrap();
+    let expected = OwnReport {
+        id: 3,
+        category: None,
+        reported_at: 1_000,
+        place: ReportPlace::Other,
+        details: None,
+        outcome: ReportOutcome::Acted,
+        new: false,
+    };
+    assert_eq!(read, expected);
+
+    let sent_now = OwnReport {
+        category: Some(ReportCategory::Hate),
+        new: true,
+        ..expected
+    };
+    let json = serde_json::to_string(&sent_now).unwrap();
+    let read: Before = serde_json::from_str(&json).unwrap();
+    let expected = Before {
+        id: 3,
+        reported_at: 1_000,
+        place: ReportPlace::Other,
+        details: None,
+        outcome: ReportOutcome::Acted,
+    };
+    assert_eq!(read, expected);
 }
 
 /// A category is a JSON string and nothing else, on its own and as the
@@ -826,4 +882,124 @@ fn a_category_is_only_ever_a_string() {
     for other in [json!("rude"), json!(["spam"]), json!(5), json!(null)] {
         assert!(decision(other.clone()).is_err(), "{other}");
     }
+}
+
+/// Only the ids are read, and only as strings.
+#[test]
+fn question_ids_are_a_closed_list() {
+    let categories = QuestionCategory::ALL.map(QuestionCategory::id);
+    assert_eq!(categories, ["wrong_answer", "unclear", "typo", "other"]);
+    for category in QuestionCategory::ALL {
+        assert_json(category, json!(category.id()));
+    }
+    let places = QuestionPlace::ALL.map(QuestionPlace::id);
+    assert_eq!(places, ["chapter", "review", "boss"]);
+    for place in QuestionPlace::ALL {
+        assert_json(place, json!(place.id()));
+    }
+    for other in [
+        json!("rude"),
+        json!("Typo"),
+        json!("Boss"),
+        json!({ "typo": null }),
+        json!({ "boss": null }),
+        json!(null),
+        json!(0),
+    ] {
+        assert!(
+            serde_json::from_value::<QuestionCategory>(other.clone()).is_err(),
+            "{other}"
+        );
+        assert!(
+            serde_json::from_value::<QuestionPlace>(other.clone()).is_err(),
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn question_reports_json() {
+    let report = QuestionReportView {
+        id: 7,
+        place: QuestionPlace::Chapter,
+        category: QuestionCategory::Typo,
+        reported_at: 1_790_000_000,
+        text: Some("A letter is missing.".to_string()),
+        same_version: true,
+    };
+    let bare = QuestionReportView {
+        id: 9,
+        place: QuestionPlace::Review,
+        text: None,
+        same_version: false,
+        ..report.clone()
+    };
+    assert_json(
+        QuestionReports {
+            groups: vec![
+                QuestionGroup {
+                    source: "round-trip-time".to_string(),
+                    question: "c1-q1".to_string(),
+                    variant: Some("rust".to_string()),
+                    lang: Lang::En,
+                    open: 2,
+                    reports: vec![report, bare.clone()],
+                },
+                QuestionGroup {
+                    source: "lag-wraith".to_string(),
+                    question: "p2-1".to_string(),
+                    variant: None,
+                    lang: Lang::Pt,
+                    open: 3,
+                    reports: vec![QuestionReportView {
+                        place: QuestionPlace::Boss,
+                        ..bare
+                    }],
+                },
+            ],
+            more: false,
+        },
+        json!({
+            "groups": [
+                {
+                    "source": "round-trip-time",
+                    "question": "c1-q1",
+                    "variant": "rust",
+                    "lang": "en",
+                    "open": 2,
+                    "reports": [
+                        {
+                            "id": 7,
+                            "place": "chapter",
+                            "category": "typo",
+                            "reported_at": 1_790_000_000,
+                            "text": "A letter is missing.",
+                            "same_version": true,
+                        },
+                        {
+                            "id": 9,
+                            "place": "review",
+                            "category": "typo",
+                            "reported_at": 1_790_000_000,
+                            "same_version": false,
+                        },
+                    ],
+                },
+                {
+                    "source": "lag-wraith",
+                    "question": "p2-1",
+                    "lang": "pt",
+                    "open": 3,
+                    "reports": [{
+                        "id": 9,
+                        "place": "boss",
+                        "category": "typo",
+                        "reported_at": 1_790_000_000,
+                        "same_version": false,
+                    }],
+                },
+            ],
+            "more": false,
+        }),
+    );
 }

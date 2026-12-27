@@ -216,6 +216,23 @@ async fn world(pool: &PgPool) -> World {
         .execute(pool)
         .await
         .unwrap();
+    // Ana reported a question, still open, and another, since closed
+    // (migration 0023).
+    for (question, closed) in [("c1-q1", false), ("c1-q2", true)] {
+        sqlx::query(
+            "INSERT INTO question_reports
+                 (account_id, place, source, question, variant, lang, quiz_digest, category,
+                  details, closed_at)
+             VALUES ($1, 'chapter', 'dns', $2, 'rust', 'pt', 'abc', 'typo', 'ana saw a typo',
+                     CASE WHEN $3 THEN now() END)",
+        )
+        .bind(ana)
+        .bind(question)
+        .bind(closed)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     // Ana's build project (migration 0016).
     build_rows(pool, ana).await;
     // Moderation (migration 0017): Ana is a moderator, was once muted by
@@ -319,6 +336,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
             "SELECT count(*) FROM held_reports WHERE reporter_id = $1 OR reported_id = $1",
         ),
         (
+            "question_reports",
+            "SELECT count(*) FROM question_reports WHERE account_id = $1",
+        ),
+        (
             "progress_chapters",
             "SELECT count(*) FROM progress_chapters WHERE account_id = $1",
         ),
@@ -388,6 +409,9 @@ async fn export_contains_every_table(pool: PgPool) {
     assert!(account["age_confirmed_at"].is_string());
     assert_eq!(account["terms_version"], "test");
     assert!(account["terms_accepted_at"].is_string());
+    // Nobody reset the name.
+    assert!(account["name_reset_at"].is_null());
+    assert!(account["name_reset_message"].is_null());
     assert!(account["created_at"].as_str().unwrap().ends_with('Z'));
 
     // Its login identities.
@@ -450,6 +474,60 @@ async fn export_contains_every_table(pool: PgPool) {
         export["friend_requests_received"][0]["display_name"],
         "Caio"
     );
+}
+
+/// Task 23: every column of a question report but the account's own id is in
+/// the copy, and the deletion takes open and closed reports alike.
+#[sqlx::test]
+async fn export_and_deletion_cover_it(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, export) = export_of(&app, &w.ana_cookie).await;
+    let sent = export["question_reports"].as_array().unwrap();
+    let questions: Vec<_> = sent.iter().map(|one| &one["question"]).collect();
+    assert_eq!(questions, ["c1-q1", "c1-q2"]);
+    for (column, expected) in [
+        ("place", "chapter"),
+        ("source", "dns"),
+        ("variant", "rust"),
+        ("lang", "pt"),
+        ("quiz_digest", "abc"),
+        ("category", "typo"),
+        ("details", "ana saw a typo"),
+    ] {
+        assert_eq!(sent[0][column], expected, "{column}");
+    }
+    assert!(sent[0]["created_at"].as_str().unwrap().ends_with('Z'));
+    assert!(sent[0]["closed_at"].is_null());
+    assert!(sent[1]["closed_at"].as_str().unwrap().ends_with('Z'));
+    // A column added later has to be put in the copy too.
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'question_reports'
+           AND column_name <> 'account_id'
+         ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let mut given: Vec<&String> = sent[0].as_object().unwrap().keys().collect();
+    given.sort();
+    assert_eq!(given, columns.iter().collect::<Vec<_>>());
+    // Somebody else's copy has none of them.
+    let (text, export) = export_of(&app, &w.bia_cookie).await;
+    assert_eq!(export["question_reports"], serde_json::json!([]));
+    assert!(!text.contains("ana saw a typo"));
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(w.ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM question_reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 /// The `(report_id, message_id)` of every line in `export`'s
@@ -1405,6 +1483,24 @@ async fn export_shows_sanctions_without_moderator_or_reporter(pool: PgPool) {
     for secret in ["Ana", "Bia", "ana spammed", "Please slow down."] {
         assert!(!text.contains(secret), "{secret}: {text}");
     }
+}
+
+/// What the player was told about their name is theirs to export. Saving a
+/// name, or deleting the account, is what removes it.
+#[sqlx::test]
+async fn export_shows_a_name_reset(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Panda 42", Lang::Pt, 0).await;
+    run(
+        &pool,
+        "UPDATE accounts SET name_reset_at = '2026-01-01T10:00:00Z',
+                             name_reset_message = 'Pick another.' WHERE id = $1",
+        ana,
+    )
+    .await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, export) = export_of(&app, &cookie).await;
+    assert_eq!(export["account"]["name_reset_at"], "2026-01-01T10:00:00Z");
+    assert_eq!(export["account"]["name_reset_message"], "Pick another.");
 }
 
 /// A mark is only on a ban whose account is gone, but even one stored early

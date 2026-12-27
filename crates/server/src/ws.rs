@@ -2,13 +2,13 @@
 //! connection joins a plaza, passes the guest's moves, doors, seats and
 //! gestures to the room after the rate limit, checks and stores chat
 //! messages before the room broadcasts them (ADR 025), applies mutes and
-//! blocks and stores reports (ADR 027), sends an account its progress
-//! after each `Welcome` (ADR 031), runs the player's study session
-//! (ADR 030) and an account's spaced reviews, signs a guest's finished
-//! chapters and reads its receipts back (ADR 031), runs the player's solo
-//! boss fight (ADR 033), judges where the player may sail and whether an
-//! island's arena door opens (ADR 040), and forwards what the room sends
-//! back.
+//! blocks and stores reports (ADR 027), also those of a question (ADR
+//! 050), sends an account its progress after each `Welcome` (ADR 031),
+//! runs the player's study session (ADR 030) and an account's spaced
+//! reviews, signs a guest's finished chapters and reads its receipts back
+//! (ADR 031), runs the player's solo boss fight (ADR 033), judges where the
+//! player may sail and whether an island's arena door opens (ADR 040), and
+//! forwards what the room sends back.
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
@@ -24,14 +24,14 @@ use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::duel::rating;
 use lambdaria_shared::friends::FriendRefusal;
-use lambdaria_shared::moderation::ReportCategory;
+use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
-    ChatAccess, ChatRefusal, ClientMsg, DecodeError, DuelId, DuelRefusal, ErrorCode, Lang, Look,
-    MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView,
-    QuestionId, Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg, SlotId,
-    StudyRefusal, decode, encode,
+    ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelId,
+    DuelRefusal, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION,
+    Pick, PlayerId, ProgressView, QuestionId, QuestionReportRefusal, Receipt, ReceiptKind,
+    RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -40,14 +40,16 @@ use sqlx::PgPool;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::auth::{self, AuthError};
+use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
+use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
 use crate::duel::queue::{self, Accept, Joiner};
 use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::RequestLimit;
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
+use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
 use crate::receipt::{self, KeyStore};
 use crate::room::{Command, DoorRefused};
@@ -432,6 +434,22 @@ async fn read_hides(pool: &PgPool, account: i64) -> Result<HashSet<Who>, SafetyE
     .await
 }
 
+/// The account's name as it is now, or `None` for an account without one, or
+/// that is gone. With the time limit of [`db::limited`], for a join.
+async fn read_name(pool: &PgPool, account: i64) -> Result<Option<String>, sqlx::Error> {
+    db::limited(pool, async |tx| {
+        let name: Option<Option<String>> =
+            sqlx::query_scalar("SELECT display_name FROM accounts WHERE id = $1")
+                .bind(account)
+                .fetch_optional(&mut **tx)
+                .await?;
+        // Book ch. 6 (Option): the outer one is the row, the inner one the
+        // column, and `flatten` makes them one.
+        Ok(name.flatten())
+    })
+    .await
+}
+
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol. The
 /// `Origin` check has already run (`auth::routes::check_origin`).
 // Book ch. 16 (Arc): axum hands every request a clone of the state, so all
@@ -568,6 +586,8 @@ struct Session {
     /// The account's place in the duel queue, while it has one.
     queue: Option<queue::Place>,
     study: Study,
+    /// The lesson circle this connection is in (M7).
+    circle: CircleLink,
     /// What this connection did in the world, logged when it ends.
     world: WorldCounts,
     /// The server sent its Close frame, so the closing handshake must be
@@ -593,6 +613,8 @@ struct Study {
     /// The boss fight going on, if any (ADR 033). Starting a chapter or a
     /// review ends it, and starting a fight ends the chapter.
     fight: Option<boss::Fight>,
+    /// The questions answered here that the player may report (ADR 050).
+    judged: Judged,
     /// A guest's progress on this connection: what its valid receipts
     /// (`GuestProgress`) and the chapters it finished here say. Empty and
     /// unused for an account, whose progress is `Session::progress`.
@@ -601,6 +623,24 @@ struct Study {
     keys: Arc<KeyStore>,
     limit: RateLimit,
     counts: StudyCounts,
+}
+
+impl Study {
+    /// Keeps the question the server just judged an answer to, so that the
+    /// player may report it. It is written down now, not when the report
+    /// comes: by then the chapter may be over, or their track another one.
+    fn remember(&mut self, served: Option<study::Served>) {
+        let catalog = self.catalog.as_ref();
+        let quiz_digest = catalog.and_then(|catalog| catalog.quiz_digest());
+        // Book ch. 6 (`if let`): a version of the content with questions
+        // always has a digest, so nothing is lost here.
+        if let (Some(served), Some(quiz_digest)) = (served, quiz_digest) {
+            self.judged.record(JudgedQuestion {
+                served,
+                quiz_digest: quiz_digest.to_string(),
+            });
+        }
+    }
 }
 
 /// A study message, once decoded.
@@ -1113,6 +1153,14 @@ enum Request {
         details: Option<String>,
         also_mute: bool,
     },
+    /// A report of a question (ADR 050).
+    ReportQuestion {
+        place: QuestionPlace,
+        source: String,
+        question: QuestionId,
+        category: QuestionCategory,
+        text: Option<String>,
+    },
 }
 
 /// Runs one client session until it disconnects or must be closed.
@@ -1154,8 +1202,8 @@ async fn handle(
     let (member, writer, progress, notices, friends) = match player {
         Player::Guest { lang } => (rooms.join(lang), None, None, None, None),
         Player::Account {
-            name,
-            look,
+            mut name,
+            mut look,
             lang,
             mut writer,
             requests,
@@ -1202,6 +1250,29 @@ async fn handle(
                     return;
                 }
             }
+            // The same for the name: a moderator may have reset it since
+            // `upgrade` read it, and the notice of that found no seat. Closed
+            // on failure too, or the room could see the old name.
+            match read_name(&writer.pool, writer.account).await {
+                Ok(Some(now)) => name = now,
+                // Nothing newer. The seat of a deleted account ends by itself.
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("reading the name at join failed, closing: {error}");
+                    refuse_join(socket, seat, write_timeout).await;
+                    return;
+                }
+            }
+            // Read again after the seat too: `upgrade`'s look is older than
+            // a change whose notice found no seat of this connection.
+            match look::stored(&writer.pool, writer.account).await {
+                Ok(stored) => look = stored.unwrap_or(look),
+                Err(error) => {
+                    tracing::error!("reading the look at join failed, closing: {error}");
+                    refuse_join(socket, seat, write_timeout).await;
+                    return;
+                }
+            }
             // Read before joining, so the snapshot is ready for the
             // `Welcome`. Closed on failure, as above: an empty snapshot
             // would tell the player their progress is gone.
@@ -1222,6 +1293,7 @@ async fn handle(
                 hides.watchers.clone(),
                 requests,
                 rooms.friend_turns(),
+                rooms.presence(),
             );
             (member, Some(writer), Some(progress), notices, Some(friends))
         }
@@ -1231,9 +1303,11 @@ async fn handle(
         account: writer.account,
         turns: rooms.check_turns(),
     });
+    let circle = CircleLink::new(rooms.circles(), &settings);
     let mut session = Session {
         socket,
         member,
+        circle,
         check: Check::new(checker, settings.sanctions_check),
         limit: RateLimit::new(
             settings.moves_per_second,
@@ -1265,6 +1339,7 @@ async fn handle(
             track: player_track,
             current: None,
             fight: None,
+            judged: Judged::default(),
             guest_progress: Progress::default(),
             keys,
             limit: RateLimit::with_burst(
@@ -1312,6 +1387,7 @@ async fn handle(
             }
             // The database answered about the message being stored.
             answer = session.lines.next() => session.on_stored(answer).await,
+            msg = session.circle.next() => session.send(&msg).await,
             // Friendships: a refusal, a list that was read, or the room to
             // ask about.
             event = next_friends(&mut session.friends) => session.on_friends(event).await,
@@ -1346,6 +1422,8 @@ async fn handle(
             break;
         }
     }
+    // Out of the lesson circle before anything else waits.
+    session.circle.leave();
     // Whoever the server closes is done talking. A player who left is not: a
     // "bye" just before the tab is closed is still heard.
     if !session.closing {
@@ -1405,6 +1483,11 @@ impl Session {
             Ended::Banned => {
                 tracing::info!("closing a connection of a banned account");
                 self.close(CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED).await;
+            }
+            Ended::Renamed => {
+                // Not 4001: the client reconnects by itself.
+                tracing::info!("closing a connection whose name was reset");
+                self.close(close_code::AGAIN, "name reset").await;
             }
         }
         Next::Close
@@ -1496,6 +1579,22 @@ impl Session {
                 },
                 false,
             ),
+            Ok(ClientMsg::ReportQuestion {
+                place,
+                source,
+                question,
+                category,
+                text,
+            }) => (
+                Request::ReportQuestion {
+                    place,
+                    source,
+                    question,
+                    category,
+                    text,
+                },
+                false,
+            ),
             // Study messages have their own limit and answers.
             Ok(ClientMsg::StartChapter { master, chapter }) => {
                 return self.on_study(StudyRequest::Start { master, chapter }).await;
@@ -1551,6 +1650,26 @@ impl Session {
             Ok(ClientMsg::DeclineDuel { duel }) => {
                 return self.on_queue(QueueRequest::Decline(duel)).await;
             }
+            Ok(ClientMsg::JoinCircle { master, chapter }) => {
+                return self.on_join_circle(master, chapter).await;
+            }
+            Ok(ClientMsg::LeaveCircle) => return self.on_leave_circle().await,
+            // Chat and help in a circle are not served yet (M7 Tasks 6, 7).
+            Ok(ClientMsg::SayInCircle { .. } | ClientMsg::AskForHelp | ClientMsg::HelpDone) => {
+                return self.reply_error(ErrorCode::BadMessage).await;
+            }
+            // The group fight is not served yet (M8 Task 6 serves it).
+            Ok(
+                ClientMsg::OpenGroup { .. }
+                | ClientMsg::JoinGroup { .. }
+                | ClientMsg::RemoveFromGroup { .. }
+                | ClientMsg::StartGroup
+                | ClientMsg::GroupAnswer { .. }
+                | ClientMsg::GroupHelp { .. }
+                | ClientMsg::GroupCoffee
+                | ClientMsg::GroupReady { .. }
+                | ClientMsg::LeaveGroup,
+            ) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -1570,6 +1689,16 @@ impl Session {
         };
         match limit.check(Instant::now()) {
             Verdict::Allow => {}
+            // A report of a question always has an answer: the player waits
+            // for it. The bucket has a token again within a second.
+            Verdict::Drop if matches!(request, Request::ReportQuestion { .. }) => {
+                let reason = QuestionReportRefusal::SlowDown {
+                    retry_after_secs: 1,
+                };
+                return self
+                    .send(&ServerMsg::QuestionReportRefused { reason })
+                    .await;
+            }
             Verdict::Drop => return Next::Continue,
             Verdict::Close => {
                 tracing::info!(
@@ -1596,6 +1725,17 @@ impl Session {
             } => {
                 return self
                     .on_report(id, msg, category, details.as_deref(), also_mute)
+                    .await;
+            }
+            Request::ReportQuestion {
+                place,
+                source,
+                question,
+                category,
+                text,
+            } => {
+                return self
+                    .on_question_report(place, &source, &question, category, text.as_deref())
                     .await;
             }
         }
@@ -2097,6 +2237,64 @@ impl Session {
         self.send(&ServerMsg::ChatRefused { reason }).await
     }
 
+    /// A report of a question the player answered on this connection (ADR
+    /// 050). Always answers: `QuestionReported` once stored, or
+    /// `QuestionReportRefused` with the reason. One over the rate limit is
+    /// answered `slow_down` before it gets here. The text, the category and
+    /// the question are never logged.
+    async fn on_question_report(
+        &mut self,
+        place: QuestionPlace,
+        source: &str,
+        question: &QuestionId,
+        category: QuestionCategory,
+        text: Option<&str>,
+    ) -> Next {
+        let stored = self
+            .store_question_report(place, source, question, category, text)
+            .await;
+        // Book ch. 9 (`Result`): the refusals all leave through one `Err`,
+        // so none of them can be left without an answer.
+        self.send(&match stored {
+            Ok(()) => ServerMsg::QuestionReported,
+            Err(reason) => ServerMsg::QuestionReportRefused { reason },
+        })
+        .await
+    }
+
+    // `&mut self` changes nothing here. The future of a `&self` could only
+    // move between threads if a socket could be shared by them, and it
+    // cannot (Book ch. 16, `Send` and `Sync`); a `&mut self` is never shared.
+    async fn store_question_report(
+        &mut self,
+        place: QuestionPlace,
+        source: &str,
+        question: &QuestionId,
+        category: QuestionCategory,
+        text: Option<&str>,
+    ) -> Result<(), QuestionReportRefusal> {
+        let writer = self.chat.writer.as_ref();
+        let writer = writer.ok_or(QuestionReportRefusal::Guest)?;
+        let details = clean_details(text).ok_or(QuestionReportRefusal::TooLong)?;
+        // What the client says only finds the entry; the entry is stored.
+        let judged = self.study.judged.find(place, source, question);
+        let judged = judged.ok_or(QuestionReportRefusal::NotAnswered)?;
+        let (pool, account) = (&writer.pool, writer.account);
+        questions::report(pool, account, judged, category, details.as_ref())
+            .await
+            .map_err(|error| match error {
+                QuestionReportError::AlreadyOpen => QuestionReportRefusal::AlreadyOpen,
+                QuestionReportError::OverLimit { retry_after_secs } => {
+                    QuestionReportRefusal::SlowDown { retry_after_secs }
+                }
+                // The error names the failure only.
+                QuestionReportError::Db(_) => {
+                    tracing::error!("{error}");
+                    QuestionReportRefusal::Failed
+                }
+            })
+    }
+
     /// Reads the account's stored mutes and blocks again, after a change. If
     /// the read fails or takes too long, the player would go on hearing
     /// someone just muted or blocked, so the connection ends
@@ -2135,6 +2333,8 @@ impl Session {
             id: self.member.id,
             hides: self.hides.all(),
         });
+        // The lesson circle filters by the same list.
+        self.circle.set_hides(self.hides.all());
     }
 
     /// Handles one chat message (ADR 025): checks it and puts it in the row of
@@ -2367,12 +2567,96 @@ impl Session {
         }
     }
 
+    /// `JoinCircle`, the only way into a lesson circle: the client says
+    /// when it has a lesson on screen.
+    async fn on_join_circle(&mut self, master: MasterId, chapter: Option<u8>) -> Next {
+        // Another lesson is on screen, whatever becomes of this request.
+        self.circle.leave_other(&master);
+        match self.circle.check_limit() {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_circle(CircleRefusal::SlowDown).await,
+            Verdict::Close => return self.close_over_circle_limit().await,
+        }
+        if !self.may_join_circle(&master, chapter).await {
+            self.circle.leave();
+            return self.refuse_circle(CircleRefusal::NotAllowed).await;
+        }
+        let view = CircleMember {
+            id: self.member.id,
+            name: self.member.name.clone(),
+            look: self.member.look,
+            chapter,
+            help: None,
+        };
+        // The language is the plaza's: a door or a voyage keeps it.
+        let lang = self.member.room().lang;
+        let hides = self.hides.all();
+        self.circle.join(lang, master, view, self.member.who, hides);
+        Next::Continue
+    }
+
+    /// Whether this player may study `master`, and the lesson has `chapter`.
+    async fn may_join_circle(&mut self, master: &MasterId, chapter: Option<u8>) -> bool {
+        let Some(catalog) = self.study.catalog.clone() else {
+            return false;
+        };
+        let Some(outline) = catalog.rules_outline() else {
+            return false;
+        };
+        let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+        let Some(lesson) = catalog.lesson_view(master, lang) else {
+            return false;
+        };
+        if chapter.is_some_and(|n| lesson.chapters.iter().all(|view| view.index != n)) {
+            return false;
+        }
+        self.reload_progress().await;
+        study::may_study(outline, master, self.player()).is_ok()
+    }
+
+    /// Who is studying on this connection, with their progress.
+    fn player(&self) -> study::Player<'_> {
+        match &self.progress {
+            Some(view) => study::Player::Account {
+                progress: &view.progress,
+                track: self.study.track,
+            },
+            None => study::Player::Guest(&self.study.guest_progress),
+        }
+    }
+
+    async fn on_leave_circle(&mut self) -> Next {
+        // Leaving is never refused; the limit only stops a flood.
+        self.circle.leave();
+        match self.circle.check_limit() {
+            Verdict::Allow | Verdict::Drop => Next::Continue,
+            Verdict::Close => self.close_over_circle_limit().await,
+        }
+    }
+
+    async fn refuse_circle(&mut self, reason: CircleRefusal) -> Next {
+        self.send(&ServerMsg::CircleRefused { reason }).await
+    }
+
+    async fn close_over_circle_limit(&mut self) -> Next {
+        tracing::info!(
+            dropped = self.circle.dropped(),
+            "closing a client over the circle rate limit"
+        );
+        self.close(close_code::POLICY, "rate limit").await;
+        Next::Close
+    }
+
     /// Handles one study message (ADR 030), after the study rate limit:
     /// over it, the message is dropped with `SlowDown`, and a connection
     /// that keeps going is closed with 1008, as for moves. Everything is
     /// judged by the session in `study.rs`; only starting and finishing
     /// a chapter touch the database here. Nothing is logged but counts.
     async fn on_study(&mut self, request: StudyRequest) -> Next {
+        // Closing the lesson leaves its circle, even over the rate limit.
+        if matches!(request, StudyRequest::Leave) {
+            self.circle.leave();
+        }
         match self.study.limit.check(Instant::now()) {
             Verdict::Allow => {}
             Verdict::Drop => return self.refuse_study(StudyRefusal::SlowDown).await,
@@ -2392,6 +2676,10 @@ impl Session {
         );
         if starts && self.in_duel() {
             return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        // A review takes the lesson's place on screen.
+        if matches!(request, StudyRequest::StartReview(_)) {
+            self.circle.leave();
         }
         let answer = match request {
             StudyRequest::Start { master, chapter } => self
@@ -2420,7 +2708,14 @@ impl Session {
                 .with_session(|session| session.next_question())
                 .map(|msg| vec![msg]),
             StudyRequest::AnswerQuestion(question, pick) => {
-                self.with_session(|session| session.answer_question(&question, pick))
+                let judged = self.with_session(|session| session.answer_question(&question, pick));
+                // Before the answers go: a review may be over with them.
+                if judged.is_ok() {
+                    let current = self.study.current.as_ref();
+                    let served = current.and_then(study::Session::served);
+                    self.study.remember(served);
+                }
+                judged
             }
         };
         if starts && answer.is_ok() && matches!(self.leave_queue().await, Next::Close) {
@@ -2605,18 +2900,11 @@ impl Session {
         // An account's progress is read again: another tab may have
         // finished a chapter since this connection opened.
         self.reload_progress().await;
-        let player = match &self.progress {
-            Some(view) => study::Player::Account {
-                progress: &view.progress,
-                track: self.study.track,
-            },
-            None => study::Player::Guest(&self.study.guest_progress),
-        };
         let session = study::start(
             outline,
             &lesson,
             master_assessment,
-            player,
+            self.player(),
             lang,
             chapter,
             study::Rng::new(shuffle_seed()),
@@ -2803,6 +3091,10 @@ impl Session {
         {
             return self.refuse_duel(DuelRefusal::InDuel).await;
         }
+        // So does a boss fight.
+        if matches!(request, BossRequest::Start(_)) {
+            self.circle.leave();
+        }
         match request {
             BossRequest::Start(boss) => match self.start_boss(&boss).await {
                 Ok(msgs) => {
@@ -2904,6 +3196,7 @@ impl Session {
             Ok(answered) => answered,
             Err(reason) => return self.refuse_boss(reason).await,
         };
+        self.study.remember(answered.question);
         if let Next::Close = self.send(&answered.result).await {
             return Next::Close;
         }
@@ -3019,6 +3312,30 @@ impl Session {
                 self.join_duel(true).await;
                 Next::Continue
             }
+            Notice::Renamed => self.end(Ended::Renamed).await,
+            Notice::Look => {
+                self.reload_look().await;
+                Next::Continue
+            }
+        }
+    }
+
+    /// Reads the account's stored look and hands it to the room. Door and
+    /// sail are awaited by this same loop, so the command reaches the room
+    /// the player is in, and later rooms get the look from there.
+    async fn reload_look(&mut self) {
+        let Some(writer) = &self.chat.writer else {
+            return;
+        };
+        match look::stored(&writer.pool, writer.account).await {
+            Ok(Some(look)) => self.member.send(Command::SetLook {
+                id: self.member.id,
+                look,
+            }),
+            // A deleted account: its connections are being closed.
+            Ok(None) => {}
+            // The room keeps the old look until the next connection.
+            Err(error) => tracing::error!("reading a changed look failed: {error}"),
         }
     }
 
@@ -3297,12 +3614,14 @@ mod tests {
             notices: None,
             duel: None,
             queue: None,
+            circle: CircleLink::new(rooms.circles(), &settings),
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,
                 track: None,
                 current: None,
                 fight: None,
+                judged: Judged::default(),
                 guest_progress: Progress::default(),
                 keys: Arc::new(KeyStore::new(None)),
                 limit: RateLimit::with_burst(
@@ -3512,6 +3831,92 @@ mod tests {
             .unwrap();
         let told = access_at_join(&pool, ana, Some(Wait::from(hold))).await;
         assert_eq!(told, ChatAccess::Open);
+    }
+
+    /// A name reset after the account was looked up, but before the
+    /// connection takes the seat, sends a notice nobody hears: `handle` reads
+    /// the name itself, so nobody in the room sees the old one.
+    #[sqlx::test]
+    async fn the_name_is_read_after_taking_the_seat(pool: PgPool) {
+        let account = new_account(&pool).await;
+        sqlx::query("UPDATE accounts SET display_name = 'Panda 42' WHERE id = $1")
+            .bind(account)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        // The lookup of this helper saw "Ana".
+        let (mut client, task) = start_account(&pool, &rooms, &buckets, account, None).await;
+        let name = loop {
+            if let ServerMsg::Welcome { you, players, .. } = next_msg(&mut client).await {
+                let me = players.into_iter().find(|player| player.id == you);
+                break me.expect("the player is in the room").name;
+            }
+        };
+        assert_eq!(name, "Panda 42");
+        // Gone before the test ends, so its database can be dropped.
+        drop(client);
+        task.await.unwrap();
+    }
+
+    /// A look changed after `upgrade` read it, but before the connection
+    /// took the seat, sends a notice nobody hears. So `handle` reads the
+    /// look itself once it holds the seat.
+    #[sqlx::test]
+    async fn the_look_is_read_after_taking_the_seat(pool: PgPool) {
+        let stored = Look {
+            hair: 3,
+            hair_color: 5,
+            skin: 7,
+            shirt: 7,
+            cap: true,
+            glasses: true,
+            beard: true,
+        };
+        let (ana,): (i64,) =
+            sqlx::query_as("INSERT INTO accounts (look) VALUES ($1::jsonb) RETURNING id")
+                .bind(serde_json::to_string(&stored).unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let (socket, mut client) = socket_pair().await;
+        let player = Player::Account {
+            name: "Ana".to_string(),
+            look: Look {
+                hair: 0,
+                cap: false,
+                ..stored
+            },
+            lang: Lang::Pt,
+            track: None,
+            requests: Arc::default(),
+            writer: Writer {
+                account: ana,
+                pool: pool.clone(),
+                mute: None,
+                wait: None,
+                needs_lesson: false,
+            },
+        };
+        let task = tokio::spawn(handle(
+            socket,
+            Arc::new(Rooms::new(Settings::default())),
+            Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+            Arc::default(),
+            None,
+            Arc::new(KeyStore::new(None)),
+            player,
+        ));
+        let players = loop {
+            if let ServerMsg::Welcome { players, .. } = next_msg(&mut client).await {
+                break players;
+            }
+        };
+        assert_eq!(players[0].look, stored);
+        // Gone before the test ends, so its database can be dropped.
+        drop(client);
+        task.await.unwrap();
     }
 
     /// The chat access a new connection of `account` is told, when `seen`
@@ -4600,7 +5005,13 @@ mod tests {
         let account = new_account(&small).await;
         let first = connection(&small).await;
         // The last two are the first and the last read of the progress.
-        for table in ["mutes", "sanctions", "reviews", "boss_victories"] {
+        for table in [
+            "mutes",
+            "sanctions",
+            "accounts",
+            "reviews",
+            "boss_victories",
+        ] {
             let held = hold_table(&pool, table).await;
             let (mut client, task) = start_account(&small, &rooms, &buckets, account, None).await;
             let refused = async {
@@ -5745,6 +6156,30 @@ mod tests {
         assert_eq!(count_of(&pool, "reports").await, 0);
         safety::report(&pool, &new).await.unwrap();
         assert_eq!(count_of(&pool, "reports").await, 1);
+    }
+
+    /// The answer says that it failed, never that it is stored, and nothing
+    /// is: a retry goes through.
+    #[sqlx::test]
+    async fn a_question_report_ends_under_a_lock(pool: PgPool) {
+        let account = new_account(&pool).await;
+        let judged = JudgedQuestion {
+            served: study::Served {
+                place: QuestionPlace::Chapter,
+                source: "round-trip-time".to_string(),
+                question: QuestionId::new("c1-q1").unwrap(),
+                variant: None,
+                lang: ContentLang::Pt,
+            },
+            quiz_digest: "d".to_string(),
+        };
+        let report = async |pool: &PgPool| {
+            questions::report(pool, account, &judged, QuestionCategory::Typo, None).await
+        };
+        stopped_by_a_lock(&pool, "question_reports", async |small| report(small).await).await;
+        assert_eq!(count_of(&pool, "question_reports").await, 0);
+        report(&pool).await.unwrap();
+        assert_eq!(count_of(&pool, "question_reports").await, 1);
     }
 
     /// The first load of the receipts key. Those who wait for the load of

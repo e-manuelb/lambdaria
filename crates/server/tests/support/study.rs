@@ -3,9 +3,8 @@
 //! records every frame it gets, to check what was sent when.
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::content::import;
@@ -22,24 +21,26 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::chat::{Client, FRAME_WAIT, join};
 use super::content::fixtures;
+use super::temp::{TempDir, TempSubdir};
 
 /// The content and quiz trees of the study tests, in a new temporary
 /// directory: the content crate's fixtures plus
 /// `tests/fixtures/study` (a second core island, Algorithms, with the
 /// master `sorting`).
-pub fn study_trees() -> (PathBuf, PathBuf) {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "lambdaria-study-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+///
+/// The directory is removed when both values are dropped, so keep them
+/// for as long as something reads the files.
+pub fn study_trees() -> (TempSubdir, TempSubdir) {
+    let root = Arc::new(TempDir::new("lambdaria-study"));
     let extra = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/study");
     for tree in ["content", "quiz"] {
         copy_tree(&fixtures().join(tree), &root.join(tree));
         copy_tree(&extra.join(tree), &root.join(tree));
     }
-    (root.join("content"), root.join("quiz"))
+    (
+        TempSubdir::new(&root, "content"),
+        TempSubdir::new(&root, "quiz"),
+    )
 }
 
 /// Copies `from` into `to`, merging with what is there (a file already
@@ -167,7 +168,8 @@ impl Recorder {
 }
 
 /// The study, review and boss frames, the progress snapshot that follows
-/// `ChapterDone`, `ReviewDone` and a won `BossOver`, and `IslandOpened`.
+/// `ChapterDone`, `ReviewDone` and a won `BossOver`, `IslandOpened`, and the
+/// answers to a question report.
 pub fn is_study(msg: &ServerMsg) -> bool {
     matches!(
         msg,
@@ -188,6 +190,8 @@ pub fn is_study(msg: &ServerMsg) -> bool {
             | ServerMsg::BossOver { .. }
             | ServerMsg::BossRefused { .. }
             | ServerMsg::IslandOpened { .. }
+            | ServerMsg::QuestionReported
+            | ServerMsg::QuestionReportRefused { .. }
     )
 }
 
@@ -219,6 +223,24 @@ pub const RTT_Q3_RIGHT: &str = "-";
 pub const RTT_Q3_WRONG: &str = "+";
 /// The completed line of `c1-q3`.
 pub const RTT_Q3_FILLED: &str = "long rtt = replyAt - sentAt;";
+
+/// The pick for the question `asked` of chapter 1 of `round-trip-time`, right
+/// or wrong, and the question's id.
+pub fn pick_for(asked: &ServerMsg, right: bool) -> (QuestionId, Pick) {
+    let ServerMsg::QuestionAsked { id, .. } = asked else {
+        panic!("expected a question, got {asked:?}");
+    };
+    let pick = match (id.as_str(), right) {
+        ("c1-q1", true) => Pick::Option(shown_at(asked, RTT_Q1_RIGHT)),
+        ("c1-q1", false) => Pick::Option(shown_at(asked, RTT_Q1_WRONG)),
+        ("c1-q2", true) => Pick::Line(RTT_Q2_LINE),
+        ("c1-q2", false) => Pick::Line(1),
+        ("c1-q3", true) => Pick::Option(shown_at(asked, RTT_Q3_RIGHT)),
+        ("c1-q3", false) => Pick::Option(shown_at(asked, RTT_Q3_WRONG)),
+        (other, _) => panic!("round-trip-time asked {other}"),
+    };
+    (id.clone(), pick)
+}
 
 /// Plays chapter 1 of `round-trip-time` to the end, with one wrong answer
 /// to the trap and to each question with options on the way, and finishes

@@ -103,6 +103,96 @@ bytes   new connection   warm connection
 13 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
 ```
 
+```python name=slow_start.py
+MSS = 1460
+INIT_WINDOW = 10
+WARM_WINDOW = 64
+RTT_MS = 50
+SETUP_RTTS = 2
+
+
+def rounds(size: int, window: int) -> int:
+    count = 0
+    sent = 0
+    while sent < size:
+        sent += window * MSS
+        window *= 2
+        count += 1
+    return count
+
+
+print("bytes   new connection   warm connection")
+for size in (8_000, 14_000, 15_000, 60_000, 200_000):
+    cold = rounds(size, INIT_WINDOW)
+    warm = rounds(size, WARM_WINDOW)
+    print(f"{size:<7} {cold} RTT, {(SETUP_RTTS + cold) * RTT_MS:3} ms"
+          f"      {warm} RTT, {warm * RTT_MS:3} ms")
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+5 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+13 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
+```go name=slow_start.go
+package main
+
+import "fmt"
+
+const (
+	mss        = 1460
+	initWindow = 10
+	warmWindow = 64
+	rttMs      = 50
+	setupRTTs  = 2
+)
+
+func rounds(size, window int) int {
+	n := 0
+	for sent := 0; sent < size; window *= 2 {
+		sent += window * mss
+		n++
+	}
+	return n
+}
+
+func main() {
+	fmt.Println("bytes   new connection   warm connection")
+	for _, size := range []int{8_000, 14_000, 15_000, 60_000, 200_000} {
+		cold := rounds(size, initWindow)
+		warm := rounds(size, warmWindow)
+		fmt.Printf("%-7d %d RTT, %3d ms      %d RTT, %3d ms\n",
+			size, cold, (setupRTTs+cold)*rttMs,
+			warm, warm*rttMs)
+	}
+}
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+7 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+10 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+15 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -185,6 +275,121 @@ C         79 ms      36 ms
 18 = "Only the second packet of stream B is lost. It arrives one RTT late."
 27 = "One queue: nothing is delivered before everything sent earlier has arrived."
 30 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
+```python name=head_of_line.py
+from dataclasses import dataclass
+
+ONE_WAY_MS = 25
+RTT_MS = 50
+
+
+@dataclass(frozen=True)
+class Packet:
+    stream: str
+    sent_at: int
+    lost: bool
+
+    @property
+    def arrival(self) -> int:
+        resend = RTT_MS if self.lost else 0
+        return self.sent_at + ONE_WAY_MS + resend
+
+
+wire: list[Packet] = []
+for seq in range(1, 5):
+    for stream in "ABC":
+        lost = stream == "B" and seq == 2
+        wire.append(Packet(stream, len(wire), lost))
+
+one_queue: dict[str, int] = {}
+per_stream: dict[str, int] = {}
+running = 0
+for p in wire:
+    running = max(running, p.arrival)
+    one_queue[p.stream] = running
+    per_stream[p.stream] = max(per_stream.get(p.stream, 0), p.arrival)
+
+print("stream  one queue  queue per stream")
+for s in sorted(one_queue):
+    print(f"{s}       {one_queue[s]:4} ms    {per_stream[s]:4} ms")
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+22 = "Only the second packet of stream B is lost. It arrives one RTT late."
+29 = "One queue: nothing is delivered before everything sent earlier has arrived."
+31 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
+```go name=head_of_line.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+const (
+	oneWayMs = 25
+	rttMs    = 50
+)
+
+type packet struct {
+	stream rune
+	sentAt int
+	lost   bool
+}
+
+func (p packet) arrival() int {
+	if p.lost {
+		return p.sentAt + oneWayMs + rttMs
+	}
+	return p.sentAt + oneWayMs
+}
+
+func main() {
+	var wire []packet
+	for seq := 1; seq <= 4; seq++ {
+		for _, stream := range "ABC" {
+			lost := stream == 'B' && seq == 2
+			wire = append(wire, packet{stream, len(wire), lost})
+		}
+	}
+	oneQueue := map[rune]int{}
+	perStream := map[rune]int{}
+	running := 0
+	for _, p := range wire {
+		running = max(running, p.arrival())
+		oneQueue[p.stream] = running
+		perStream[p.stream] = max(perStream[p.stream], p.arrival())
+	}
+	fmt.Println("stream  one queue  queue per stream")
+	for _, s := range slices.Sorted(maps.Keys(oneQueue)) {
+		fmt.Printf("%c       %4d ms    %4d ms\n",
+			s, oneQueue[s], perStream[s])
+	}
+}
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+31 = "Only the second packet of stream B is lost. It arrives one RTT late."
+39 = "One queue: nothing is delivered before everything sent earlier has arrived."
+41 = "One queue per stream: wait only for this stream's earlier packets."
 ```
 
 ## incidente-celular.log
@@ -328,6 +533,66 @@ rtt     needed window   throughput
 ```notes
 4 = "Illustrative: a fixed 64 KB window."
 12 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```python name=window.py
+WINDOW_BYTES = 65_536
+LINK_MBIT = 1_000
+
+print("rtt     needed window   throughput")
+for rtt in (1, 20, 80, 150):
+    needed = LINK_MBIT * 1e6 / 8 * rtt / 1000
+    limit = WINDOW_BYTES * 8 / (rtt / 1000) / 1e6
+    print(f"{rtt:3} ms  {needed / 1024:8.0f} KB     "
+          f"{min(LINK_MBIT, limit):6.1f} Mbit/s")
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Illustrative: a fixed 64 KB window."
+7 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```go name=window.go
+package main
+
+import "fmt"
+
+const (
+	windowBytes = 65_536
+	linkMbit    = 1_000.0
+)
+
+func main() {
+	fmt.Println("rtt     needed window   throughput")
+	for _, rtt := range []int{1, 20, 80, 150} {
+		seconds := float64(rtt) / 1000
+		needed := linkMbit * 1e6 / 8 * seconds
+		limit := windowBytes * 8 / seconds / 1e6
+		fmt.Printf("%3d ms  %8.0f KB     %6.1f Mbit/s\n",
+			rtt, needed/1024, min(linkMbit, limit))
+	}
+}
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+6 = "Illustrative: a fixed 64 KB window."
+15 = "Window / RTT: the ceiling of one connection, whatever the link."
 ```
 
 ## incidente-replicacao.log

@@ -1,4 +1,4 @@
-//! The Workshop tab (M4.5 Task 17): a track's short exercises, the
+//! The Bench tab (M4.5 Task 17): a track's short exercises, the
 //! download prompt, and the state they share with the exercise's screen
 //! (`ui/ide/workshop.rs`). The rules are in `crate::workshop::panel`.
 //!
@@ -90,6 +90,11 @@ impl Workshop {
                 storage::warn("workshop marks not read", e);
                 Kept::default()
             });
+        Workshop::with(kept)
+    }
+
+    /// The workshop with these marks, and nothing fetched or typed yet.
+    pub(super) fn with(kept: Kept) -> Workshop {
         Workshop {
             shelves: RwSignal::default(),
             card: RwSignal::new(None),
@@ -347,7 +352,7 @@ fn log_load_failure(why: &str) {
     web_sys::console::warn_1(&format!("workshop runtime did not load: {why}").into());
 }
 
-/// The Workshop tab for `track`.
+/// The Bench tab for `track`.
 pub(super) fn workshop_view(ws: Workshop, lang: Lang, track: Track) -> AnyView {
     let list = match ws.shelf(track, lang) {
         Shelf::Loading | Shelf::Retrying => {

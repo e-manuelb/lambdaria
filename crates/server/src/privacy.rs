@@ -166,6 +166,9 @@ pub(crate) struct Export {
     /// it filed (kept as long as that report), each with the id
     /// of its report in `reports_filed`.
     pub report_context_lines: Vec<ContextLine>,
+    /// What it reported about the questions (migration 0023), without the
+    /// answers, which are not stored.
+    pub question_reports: Vec<QuestionReportRow>,
     /// Its progress in the lessons, one row per master (ADR 031).
     pub progress: Vec<ProgressRow>,
     pub boss_victories: Vec<BossVictoryRow>,
@@ -208,6 +211,9 @@ pub(crate) struct AccountRow {
     terms_version: Option<String>,
     terms_accepted_at: Option<String>,
     profile_done_at: Option<String>,
+    /// While a name reset by moderation waits for a new one (migration 0025).
+    name_reset_at: Option<String>,
+    name_reset_message: Option<String>,
     created_at: String,
 }
 
@@ -217,6 +223,23 @@ pub(crate) struct IdentityRow {
     provider_user_id: String,
     login: String,
     created_at: String,
+}
+
+/// A report about a question (ADR 050), as stored. `variant` is empty for
+/// the original question.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct QuestionReportRow {
+    id: i64,
+    place: String,
+    source: String,
+    question: String,
+    variant: String,
+    lang: String,
+    quiz_digest: String,
+    category: String,
+    details: Option<String>,
+    created_at: String,
+    closed_at: Option<String>,
 }
 
 /// A session's start and end; the token stays out.
@@ -405,7 +428,7 @@ where
         .await
 }
 
-/// The limits of the export and of the deletion. The first reads some 18
+/// The limits of the export and of the deletion. The first reads some 19
 /// tables and all the messages of an account, and the second removes them in
 /// one statement, so on a big account they may honestly need longer than the
 /// other routes. They still end, 25 seconds at most with the wait for a
@@ -451,6 +474,8 @@ async fn read_export(
                 terms_version,
                 to_char(terms_accepted_at AT TIME ZONE 'UTC', $2) AS terms_accepted_at,
                 to_char(profile_done_at AT TIME ZONE 'UTC', $2) AS profile_done_at,
+                to_char(name_reset_at AT TIME ZONE 'UTC', $2) AS name_reset_at,
+                name_reset_message,
                 to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
          FROM accounts WHERE id = $1",
         account,
@@ -590,6 +615,15 @@ async fn read_export(
             account,
         )
         .await?,
+        question_reports: rows(
+            tx,
+            "SELECT id, place, source, question, variant, lang, quiz_digest, category, details,
+                    to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
+                    to_char(closed_at AT TIME ZONE 'UTC', $2) AS closed_at
+             FROM question_reports WHERE account_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
         friendships: rows(
             tx,
             "SELECT a.display_name, to_char(f.since AT TIME ZONE 'UTC', $2) AS since
@@ -658,9 +692,9 @@ async fn read_export(
 ///   and blocks (both directions), the reports it filed with their
 ///   context copies, its progress and boss victories (migration 0011),
 ///   its reviews (migration 0013), its build projects, whose results
-///   cascade in turn (migration 0016), and its moderator role (migration
-///   0017), and its friendships and friend requests, both ways (migration
-///   0022);
+///   cascade in turn (migration 0016), its moderator role (migration 0017),
+///   its friendships and friend requests, both ways (migration 0022), and
+///   its question reports, open or closed (migration 0023);
 /// - the sealed copy of a held report has no link to the report's row, so it
 ///   stays until the owner releases it, whoever deletes their account; its
 ///   links to the accounts are nulled (migration 0020, ADR 054);

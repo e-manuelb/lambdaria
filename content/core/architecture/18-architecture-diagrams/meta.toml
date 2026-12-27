@@ -54,6 +54,11 @@ role = "example"
 lang = "java"
 command = "java DiagramAsCode.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "diagrama_como_codigo.go"
+command = "go run diagrama_como_codigo.go"
+
 [[chapters.files]]
 name = "incident-drift.txt"
 role = "incident"
