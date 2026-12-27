@@ -3391,6 +3391,9 @@ pub fn App() -> impl IntoView {
             lessons.set(None);
             sanction_window.set(None);
             mod_panel.taken_over();
+            // The dock keeps Tab inside its window: left open, it would hold
+            // the focus away from the notice's button.
+            dock_open.set(false);
         }
     });
     let on_play_here = Callback::new(move |()| {

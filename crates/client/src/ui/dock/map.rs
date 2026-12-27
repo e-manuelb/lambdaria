@@ -508,10 +508,12 @@ pub fn WholeMap(
                                 on_press=Callback::new(move |()| pan(1)) />
                         </div>
                     </div>
-                    <p class="wm-osm">{t(lang, CREDIT_KEY)}</p>
-                    <div class="wm-lg" role="group" aria-labelledby="wm-lg-t">
-                        <h3 id="wm-lg-t">{t(lang, "wm-legend")}</h3>
-                        {legend}
+                    <div class="wm-foot">
+                        <p class="wm-osm">{t(lang, CREDIT_KEY)}</p>
+                        <div class="wm-lg" role="group" aria-labelledby="wm-lg-t">
+                            <h3 id="wm-lg-t">{t(lang, "wm-legend")}</h3>
+                            {legend}
+                        </div>
                     </div>
                 </div>
             </Panel>

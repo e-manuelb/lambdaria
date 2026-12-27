@@ -263,6 +263,10 @@
 .wm-in > * {
   flex: none;
 }
+.wm-foot {
+  display: grid;
+  gap: var(--s2);
+}
 .wm-w {
   position: relative;
   min-width: 0;
@@ -274,8 +278,37 @@
   touch-action: pan-x pan-y;
 }
 /* With room for both, the map gives way so the legend is always in view. A
-   phone on its side is too low for that: there the window scrolls. */
+   phone on its side is too low for that: there the window scrolls. The legend,
+   its name and the credit share their lines, and the window goes nearer to the
+   edges, so 1000x800 shows the whole of the map. */
 @media (min-width: 700px) and (min-height: 600px) {
+  .wm {
+    width: 980px;
+    max-width: calc(100vw - 16px);
+  }
+  .wm > div {
+    max-height: calc(100vh - 16px);
+    max-height: calc(
+      100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+    padding: var(--s2);
+  }
+  .wm-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--s4);
+  }
+  .wm-foot .wm-lg {
+    display: contents;
+  }
+  .wm-foot .wm-lg h3 {
+    flex: none;
+  }
+  .wm-foot .wm-osm {
+    order: 1;
+    margin-left: auto;
+  }
   .wm-in > .wm-w {
     flex: 0 1 auto;
     display: flex;
