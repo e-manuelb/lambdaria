@@ -129,6 +129,24 @@ impl PanelDoor {
         self.window == Window::Open || (self.draft && player.may_open())
     }
 
+    /// The role to go by when the server tells that `login` has `told`, and
+    /// `now` is the one so far. With old terms an account has no role, but a
+    /// text that waits here keeps it: "Moderation" is the only way back to the
+    /// text, and the panel then says why it ends and shows it, to be copied.
+    pub fn role_after(
+        &self,
+        now: Option<Role>,
+        login: &str,
+        told: Option<Role>,
+        old_terms: bool,
+    ) -> Option<Role> {
+        if old_terms && self.draft && self.login == login {
+            now
+        } else {
+            told
+        }
+    }
+
     /// "Moderation" was pressed in the account menu. Nothing else starts a
     /// download.
     pub fn press(&mut self, player: Player, now: f64) -> Vec<Act> {
@@ -668,6 +686,21 @@ mod tests {
         assert!(door.holds_writing(MODERATOR));
         door.said(1, Ok(ToPage::Draft { kept: false }));
         assert!(!door.holds_writing(MODERATOR));
+    }
+
+    /// The account menu asks who plays, and old terms take the role away.
+    #[test]
+    fn old_terms_leave_the_way_back_to_a_draft() {
+        let role = MODERATOR.role;
+        let mut door = closed();
+        assert_eq!(door.role_after(role, "ana", None, true), None);
+        door.said(1, Ok(ToPage::Draft { kept: true }));
+        assert_eq!(door.role_after(role, "ana", None, true), role);
+        // The panel said why it ended: the role does not come back.
+        assert_eq!(door.role_after(None, "ana", None, true), None);
+        // The role is gone for good, or somebody else plays.
+        assert_eq!(door.role_after(role, "ana", None, false), None);
+        assert_eq!(door.role_after(role, "bia", None, true), None);
     }
 
     #[test]
