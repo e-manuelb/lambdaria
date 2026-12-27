@@ -39,8 +39,8 @@ desc = "Um tempo limite e o token do pedido impedem que uma consulta segure a co
 - `OpenConnectionAsync` empresta uma conexão; descartá-la a devolve.
 - `await using` descarta no fim do bloco, mesmo quando sai uma exceção.
 - `ExecuteNonQueryAsync` para comandos, `ExecuteReaderAsync` para linhas.
-- `ExecuteScalarAsync` devolve o primeiro valor como `object`, com o tipo .NET que corresponde ao da coluna: o de `count` é `long`.
-- Em uma API, `builder.Services.AddSingleton(NpgsqlDataSource.Create(texto))` deixa o data source disponível aos handlers.
+- `ExecuteScalarAsync` devolve o primeiro valor como `object`, contendo o tipo .NET que corresponde ao tipo PostgreSQL da coluna.
+- Em uma API, `construtor.Services.AddSingleton(NpgsqlDataSource.Create(texto))` deixa o data source disponível aos handlers.
 - Referência: documentação do Npgsql, "Basic usage".
 ```
 
