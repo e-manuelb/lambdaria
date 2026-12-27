@@ -558,6 +558,12 @@
 .battle .opt .kc {
   margin-right: -4px;
 }
+/* An option may be one line of code: its spaces stay, and a long name
+   breaks inside its button. */
+.battle .opt .ot {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .battle .opt.code .ot {
   font: 600 13.5px/1.4 var(--mono);
   white-space: pre-wrap;

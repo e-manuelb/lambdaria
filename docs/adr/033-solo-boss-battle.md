@@ -136,7 +136,8 @@ decode.
 - A phase 2 `QuestionView::Choice` gains `code: bool` and `lang`: `true`,
   with the item's code language, when the choice comes with code (the
   quiz's `choice` with a `code` text, converted from the Atlas `codigo`).
-  Chapter questions leave both empty.
+  Chapter questions leave both empty. (Replaced on 2026-12-25; see "The
+  code of a choice" below.)
 
 None of these is an answer. The lines are the boss's taunts; the counters
 are positions in the queues, which the player sees anyway; the ticket's id
@@ -157,6 +158,39 @@ still travels only in `BossResult`, after the player answered.
   `crates/server/tests/it/boss.rs` (with the fixtures in
   `crates/server/tests/fixtures/boss-items`), `crates/shared/src/study.rs`
   and `crates/server/src/boss.rs`.
+
+## The code of a choice (2026-12-25)
+
+### Context
+
+A `choice` may come with code, and its question then asks about it. The
+server never sent that code: a chapter and a review sent nothing, and a boss
+battle sent only `code: true`, which drew the options as code. The player had
+to answer without the text the question was about.
+
+### Decision
+
+- `QuestionView::Choice` gains `snippet: Option<String>`, the code as the
+  content has it, and `lang` is now that code's language. The server fills
+  both in one place (`Question::view`), for chapters, reviews, boss battles
+  and duel rounds (ADR 056). Without code neither is in the JSON, even if the question's meta
+  names a language.
+- `code: bool` is gone. An older client reads the missing flag as `false`
+  and ignores `snippet`; a new client ignores an older server's flag. The
+  protocol version stays (ADR 020).
+- The client draws the snippet between the question and the options. It is
+  read, never picked, and a long one scrolls inside its own block.
+- Options are drawn as code only when one of them has a line break, in
+  `lang` or else in the boss's track's language. The snippet does not decide
+  it: many of these questions have words or printed output as options.
+
+The snippet is not an answer: it is what the question is about.
+
+### Consequences
+
+- A boss option that is a single line of code is now drawn as plain text.
+  If that reads badly, the server can mark such options from the content;
+  "it has a snippet, so its options are code" stays rejected.
 
 ## Links
 
