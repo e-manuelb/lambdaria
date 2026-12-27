@@ -128,6 +128,61 @@ volta atras:     ImpostoAntigo -> 4800
 32 = "Quem chama passa pela interface e nunca cita uma classe."
 ```
 
+```python name=troca_imposto.py
+from typing import Protocol
+
+
+class CalculoImposto(Protocol):
+    def imposto_em_centavos(self, liquido: int) -> int: ...
+
+
+# o código antigo, ainda o padrão
+class ImpostoAntigo:
+    def imposto_em_centavos(self, liquido: int) -> int:
+        return liquido * 20 // 100
+
+
+# a substituta, feita atrás da mesma interface
+class ImpostoPorTabela:
+    aliquotas = {"padrão": 20}
+
+    def imposto_em_centavos(self, liquido: int) -> int:
+        return liquido * self.aliquotas["padrão"] // 100
+
+
+usar_nova = False
+
+
+# quem chama só conhece a interface; uma chave escolhe o código
+def atual() -> CalculoImposto:
+    return ImpostoPorTabela() if usar_nova else ImpostoAntigo()
+
+
+def total_da_nota(liquido: int) -> int:
+    return liquido + atual().imposto_em_centavos(liquido)
+
+
+nome = type(atual()).__name__
+print(f"chave desligada: {nome} -> {total_da_nota(4000)}")
+usar_nova = True
+nome = type(atual()).__name__
+print(f"chave ligada:    {nome} -> {total_da_nota(4000)}")
+usar_nova = False
+nome = type(atual()).__name__
+print(f"volta atrás:     {nome} -> {total_da_nota(4000)}")
+```
+
+```output
+chave desligada: ImpostoAntigo -> 4800
+chave ligada:    ImpostoPorTabela -> 4800
+volta atrás:     ImpostoAntigo -> 4800
+```
+
+```notes
+27 = "A chave é o único lugar que conhece as duas implementações."
+31 = "Quem chama passa pela interface e nunca cita uma classe."
+```
+
 ## armadilha-ramo.txt
 
 {{quiz:c1-trap-1}}
@@ -229,6 +284,63 @@ fidelidade viu: [A1:25]
 35 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
 ```
 
+```python name=gancho_fidelidade.py
+from typing import Protocol
+
+
+class RegistradorPedido(Protocol):
+    def registrar(self, pedido_id: str, centavos: int) -> str: ...
+
+
+# o código do próprio monólito, intocado
+class RegistradorMonolito:
+    def registrar(self, pedido_id: str, centavos: int) -> str:
+        return f"registrado {pedido_id}"
+
+
+fidelidade_no_ar = True
+log_fidelidade: list[str] = []
+
+
+def servico_fidelidade(pedido_id: str, centavos: int) -> None:
+    if not fidelidade_no_ar:
+        raise RuntimeError("fidelidade fora do ar")
+    log_fidelidade.append(f"{pedido_id}:{centavos // 100}")
+
+
+# o decorador repassa primeiro, depois avisa o serviço novo
+class DecoradorFidelidade:
+    def __init__(self, interno: RegistradorPedido) -> None:
+        self.interno = interno
+
+    def registrar(self, pedido_id: str, centavos: int) -> str:
+        resultado = self.interno.registrar(pedido_id, centavos)
+        try:
+            servico_fidelidade(pedido_id, centavos)
+        except Exception as erro:
+            print(f"  pulou {pedido_id}: {erro}")
+        return resultado
+
+
+registrador = DecoradorFidelidade(RegistradorMonolito())
+print(registrador.registrar("A1", 2500))
+fidelidade_no_ar = False
+print(registrador.registrar("A2", 1800))
+print(f"fidelidade viu: {log_fidelidade}")
+```
+
+```output
+registrado A1
+  pulou A2: fidelidade fora do ar
+registrado A2
+fidelidade viu: ['A1:25']
+```
+
+```notes
+30 = "O original roda primeiro e o resultado dele é mantido."
+33 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -317,6 +429,60 @@ diferencas: 2 de 5
 18 = "O que quem chama recebe sempre vem do código antigo."
 21 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
 25 = "Uma falha no código novo é registrada e nunca chega a quem chama."
+```
+
+```python name=compara_sombra.py
+from typing import NamedTuple
+
+
+class Cotacao(NamedTuple):
+    taxa_centavos: int
+    calculada_em_ms: int
+
+
+def cotacao_antiga(gramas: int) -> Cotacao:
+    return Cotacao((gramas * 3 + 50) // 100, 1000)
+
+
+def cotacao_nova(gramas: int) -> Cotacao:
+    return Cotacao(gramas * 3 // 100, 1007)
+
+
+diferencas = 0
+
+
+# quem chama sempre recebe a resposta antiga; a nova só é comparada
+def atender(gramas: int) -> Cotacao:
+    global diferencas
+    entregue = cotacao_antiga(gramas)
+    try:
+        sombra = cotacao_nova(gramas)
+        if entregue.taxa_centavos != sombra.taxa_centavos:
+            diferencas += 1
+            print(f"DIFF gramas={gramas} antiga={entregue.taxa_centavos} "
+                  f"nova={sombra.taxa_centavos}")
+    except Exception as erro:
+        print(f"sombra falhou: {erro}")
+    return entregue
+
+
+entradas = [100, 250, 1000, 333, 840]
+total = sum(atender(gramas).taxa_centavos for gramas in entradas)
+print(f"total entregue: {total}")
+print(f"diferenças: {diferencas} de {len(entradas)}")
+```
+
+```output
+DIFF gramas=250 antiga=8 nova=7
+DIFF gramas=333 antiga=10 nova=9
+total entregue: 76
+diferenças: 2 de 5
+```
+
+```notes
+23 = "O que quem chama recebe sempre vem do código antigo."
+26 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
+30 = "Uma falha no código novo é registrada e nunca chega a quem chama."
 ```
 
 ## armadilha-sombra.txt

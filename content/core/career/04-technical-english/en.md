@@ -180,6 +180,30 @@ public class TwoSum {
 10 = "Say: \"otherwise, map dot put, nums of i, i\"."
 ```
 
+```typescript name=two-sum-aloud.ts
+function twoSum(nums: number[], target: number): number[] {
+  const seen = new Map<number, number>();
+  for (let i = 0; i < nums.length; i++) {
+    const j = seen.get(target - nums[i]);
+    if (j !== undefined) return [j, i];
+    seen.set(nums[i], i);
+  }
+  return [];
+}
+
+console.log(twoSum([2, 7, 11, 15], 9));
+```
+
+```output
+[ 0, 1 ]
+```
+
+```notes
+3 = "Say: \"for i from zero to nums dot length\"."
+4 = "Say: \"j equals seen dot get of target minus nums of i\"."
+6 = "Say: \"otherwise, seen dot set, nums of i, i\"."
+```
+
 ```python name=two_sum.py
 def two_sum(nums, target):
     seen = {}

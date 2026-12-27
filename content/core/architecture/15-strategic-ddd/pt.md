@@ -151,6 +151,63 @@ login                GENERIC    -> buy or adopt
 17 = "Só uma área central chega a esta linha. O histórico é a segunda pergunta, não a primeira."
 ```
 
+```python name=escolher_padrao.py
+from dataclasses import dataclass
+from enum import Enum
+
+
+class Tipo(Enum):
+    CENTRAL = "central"
+    SUPORTE = "suporte"
+    GENERICO = "genérico"
+
+
+@dataclass(frozen=True)
+class Area:
+    nome: str
+    tipo: Tipo
+    regras_ricas: bool
+    precisa_historico: bool
+
+
+# a árvore de decisão: o tipo do subdomínio vem primeiro
+def escolher(area: Area) -> str:
+    match area.tipo:
+        case Tipo.GENERICO:
+            return "comprar ou adotar"
+        case Tipo.SUPORTE:
+            return ("active record" if area.regras_ricas
+                    else "transaction script")
+        case Tipo.CENTRAL:
+            # central: o histórico completo decide entre os dois últimos
+            return ("modelo orientado a eventos" if area.precisa_historico
+                    else "modelo de domínio")
+
+
+areas = [
+    Area("planejar rotas", Tipo.CENTRAL, True, False),
+    Area("custódia do pacote", Tipo.CENTRAL, True, True),
+    Area("cadastro de entregador", Tipo.SUPORTE, False, False),
+    Area("avisos de entrega", Tipo.SUPORTE, True, False),
+    Area("login", Tipo.GENERICO, True, False),
+]
+for area in areas:
+    print(f"{area.nome:<22} {area.tipo.value:<8} -> {escolher(area)}")
+```
+
+```output
+planejar rotas         central  -> modelo de domínio
+custódia do pacote     central  -> modelo orientado a eventos
+cadastro de entregador suporte  -> transaction script
+avisos de entrega      suporte  -> active record
+login                  genérico -> comprar ou adotar
+```
+
+```notes
+21 = "O tipo é a primeira pergunta."
+27 = "Só área central chega aqui, e então pesa o histórico."
+```
+
 ## incident-pricing.txt
 
 {{quiz:c2-incident-1}}
@@ -272,6 +329,75 @@ Parcel[stage=DELIVERED, kilos=2.3]
 12 = "Esta é a única classe que conhece os códigos de fora."
 19 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
 22 = "As unidades mudam aqui também: gramas entram, quilos saem."
+```
+
+```python name=anticorrupcao.py
+from dataclasses import dataclass
+from enum import Enum, auto
+
+
+# modelo do upstream: o feed de uma transportadora antiga, como chega
+@dataclass(frozen=True)
+class LinhaTransportadora:
+    codigo: str
+    gramas: str
+
+
+# o nosso modelo, com as nossas palavras
+class Etapa(Enum):
+    COLETADO = auto()
+    EM_TRANSITO = auto()
+    ENTREGUE = auto()
+
+
+@dataclass(frozen=True)
+class Pacote:
+    etapa: Etapa
+    quilos: float
+
+
+# a camada anticorrupção: a única classe que conhece o feed
+class Tradutor:
+    ETAPAS = {
+        "07": Etapa.COLETADO,
+        "12": Etapa.EM_TRANSITO,
+        "13": Etapa.EM_TRANSITO,
+        "40": Etapa.ENTREGUE,
+    }
+
+    def traduzir(self, linha: LinhaTransportadora) -> Pacote:
+        etapa = self.ETAPAS.get(linha.codigo)
+        if etapa is None:
+            raise ValueError(f"código desconhecido {linha.codigo}")
+        return Pacote(etapa, int(linha.gramas) / 1000)
+
+
+camada = Tradutor()
+remessas = [
+    LinhaTransportadora("07", "2300"),
+    LinhaTransportadora("13", "850"),
+    LinhaTransportadora("99", "400"),
+    LinhaTransportadora("40", "2300"),
+]
+for linha in remessas:
+    try:
+        pacote = camada.traduzir(linha)
+        print(f"{pacote.etapa.name} {pacote.quilos} kg")
+    except ValueError as erro:
+        print(f"barrado na fronteira: {erro}")
+```
+
+```output
+COLETADO 2.3 kg
+EM_TRANSITO 0.85 kg
+barrado na fronteira: código desconhecido 99
+ENTREGUE 2.3 kg
+```
+
+```notes
+26 = "Esta é a única classe que conhece os códigos de fora."
+37 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
+38 = "As unidades mudam aqui também: gramas entram, quilos saem."
 ```
 
 ## incident-vendor.txt

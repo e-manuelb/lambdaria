@@ -39,6 +39,11 @@ role = "example"
 lang = "java"
 command = "java SwapAdapter.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "trocar_adaptador.py"
+command = "python3 trocar_adaptador.py"
+
 [[chapters.files]]
 name = "incident-slow-tests.txt"
 role = "incident"
@@ -86,6 +91,11 @@ name = "Substituicao.java"
 role = "example"
 lang = "java"
 command = "java Substituicao.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "substituicao.py"
+command = "python3 substituicao.py"
 
 [[chapters.files]]
 name = "armadilha-solid.java"

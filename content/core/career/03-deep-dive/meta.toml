@@ -57,6 +57,11 @@ track = "go"
 name = "conferir_numeros.go"
 command = "go run conferir_numeros.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "conferir-numeros.ts"
+command = "node conferir-numeros.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -89,6 +94,10 @@ lang = "md"
 track = "go"
 name = "conexoes.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "conexoes.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -110,6 +119,11 @@ command = "python3 pool_preso.py"
 track = "go"
 name = "pool_preso.go"
 command = "go run pool_preso.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pool-preso.ts"
+command = "node pool-preso.ts"
 
 [[chapters]]
 index = 5
