@@ -444,6 +444,7 @@ async fn nothing_else_starts_beside_a_duel(pool: PgPool) {
         ClientMsg::StartReview { master },
         ClientMsg::StartBoss { boss },
         ClientMsg::AcceptDuel { duel: DuelId(1) },
+        ClientMsg::JoinDuelQueue,
     ] {
         a.send(msg).await;
         assert_eq!(a.next().await, in_duel);
@@ -523,4 +524,279 @@ async fn a_shutdown_cancels_the_duels(pool: PgPool) {
         table.duels.start(accounts, true).await,
         Err(StartError::ShuttingDown)
     );
+}
+
+// The queue (M6 Task 7).
+
+const WAITING: ServerMsg = ServerMsg::DuelQueue { waiting: true };
+const OUT: ServerMsg = ServerMsg::DuelQueue { waiting: false };
+
+/// A server and the named accounts, connected, each with the given number
+/// of finished masters.
+async fn lobby<const N: usize>(
+    pool: &PgPool,
+    settings: Settings,
+    who: [(&str, usize); N],
+) -> (SocketAddr, DuelHandle, [Entrant; N], [Dueler; N]) {
+    let catalog = duel_catalog(pool).await;
+    let mut entrants = Vec::new();
+    for (name, masters) in who {
+        entrants.push(entrant(pool, name, Lang::En, masters).await);
+    }
+    let (addr, duels) = duel_server(settings, pool, catalog).await;
+    let mut players = Vec::new();
+    for entrant in &entrants {
+        players.push(Dueler::join(addr, entrant).await);
+    }
+    let (Ok(entrants), Ok(players)) = (entrants.try_into(), players.try_into()) else {
+        panic!("one entrant and one connection for each name");
+    };
+    (addr, duels, entrants, players)
+}
+
+/// Waits until this many accounts have a place in the queue.
+async fn queued(duels: &DuelHandle, expected: usize) {
+    tokio::time::timeout(FRAME_WAIT, async {
+        while duels.queued() != expected {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the queue reaches the expected size");
+}
+
+async fn hide(pool: &PgPool, sql: &'static str, by: i64, of: i64) {
+    sqlx::query(sql)
+        .bind(by)
+        .bind(of)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+const BLOCK: &str = "INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)";
+const MUTE: &str = "INSERT INTO mutes (muter_id, muted_id) VALUES ($1, $2)";
+
+#[sqlx::test]
+async fn the_queue_names_nobody_until_the_duel_starts(pool: PgPool) {
+    let who = [("Ana", 3), ("Bruno", 3)];
+    let (_addr, duels, _, [mut a, mut b]) = lobby(&pool, duel_settings(), who).await;
+    a.queue().await;
+    a.queue().await;
+    assert_eq!(duels.queued(), 1, "joining twice is one place");
+    b.queue().await;
+    let duel = a.found().await;
+    assert_eq!(b.found().await, duel);
+
+    // The frame itself: the type, the duel and the seconds, nothing else.
+    for player in [&a, &b] {
+        let frame = player.frames.last().unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(frame).unwrap();
+        let fields = envelope["msg"].as_object().unwrap();
+        assert_eq!(fields.len(), 3, "{frame}");
+        assert_eq!(fields["seconds"], 15);
+        assert!(fields.contains_key("duel"), "{frame}");
+        assert!(
+            !frame.contains("Ana") && !frame.contains("Bruno"),
+            "{frame}"
+        );
+    }
+
+    a.send(ClientMsg::AcceptDuel { duel }).await;
+    b.send(ClientMsg::AcceptDuel { duel }).await;
+    for (player, opponent) in [(&mut a, "Bruno"), (&mut b, "Ana")] {
+        match player.next().await {
+            ServerMsg::DuelStarted {
+                duel: started,
+                opponent: card,
+                rated,
+                ..
+            } => assert_eq!((started, card.name.as_str(), rated), (duel, opponent, true)),
+            msg => panic!("expected DuelStarted, got {msg:?}"),
+        }
+    }
+    assert_eq!((duels.players(), duels.queued()), (2, 0));
+}
+
+#[sqlx::test]
+async fn six_accounts_are_paired_by_topics_mutes_and_blocks(pool: PgPool) {
+    // Ratings are all the first one until Task 13; the queue's unit tests
+    // cover the differences.
+    let who = [
+        ("Ana", 6),
+        ("Bruno", 6),
+        ("Carla", 2),
+        ("Daniela", 6),
+        ("Eduardo", 6),
+        ("Fabiana", 3),
+    ];
+    let (addr, duels, entrants, mut players) = lobby(&pool, duel_settings(), who).await;
+    let [ana, bruno, _, daniela, ..] = entrants.each_ref().map(|entrant| entrant.id);
+    hide(&pool, BLOCK, ana, bruno).await;
+    hide(&pool, MUTE, daniela, ana).await;
+    // A connection reads the stored lists when it opens.
+    for i in [0, 1, 3] {
+        players[i] = Dueler::join(addr, &entrants[i]).await;
+    }
+    let [a, b, c, d, e, f] = &mut players;
+    // Blocked by Ana, and too few topics: nobody is paired yet.
+    a.queue().await;
+    b.queue().await;
+    c.queue().await;
+    // Daniela mutes Ana, so she meets Bruno.
+    d.queue().await;
+    let first = d.found().await;
+    assert_eq!(b.found().await, first);
+    // Eduardo passes over Carla and meets Ana at the front.
+    e.queue().await;
+    let second = e.found().await;
+    assert_eq!(a.found().await, second);
+    assert_ne!(first, second);
+    f.queue().await;
+    assert_eq!(duels.queued(), 6);
+}
+
+#[sqlx::test]
+async fn a_block_given_after_the_offer_stops_the_duel(pool: PgPool) {
+    let who = [("Ana", 3), ("Bruno", 3)];
+    let (_addr, duels, entrants, [mut a, mut b]) = lobby(&pool, duel_settings(), who).await;
+    a.queue().await;
+    b.queue().await;
+    let duel = a.found().await;
+    b.found().await;
+    hide(&pool, BLOCK, entrants[1].id, entrants[0].id).await;
+    a.send(ClientMsg::AcceptDuel { duel }).await;
+    b.send(ClientMsg::AcceptDuel { duel }).await;
+    // Both only read that they wait again.
+    assert_eq!(a.next().await, WAITING);
+    assert_eq!(b.next().await, WAITING);
+    assert_eq!((duels.players(), duels.queued()), (0, 2));
+}
+
+#[sqlx::test]
+async fn declining_leaves_and_the_two_are_not_offered_again_at_once(pool: PgPool) {
+    let who = [("Ana", 3), ("Bruno", 3), ("Carla", 3)];
+    let (_addr, duels, _, [mut a, mut b, mut c]) = lobby(&pool, duel_settings(), who).await;
+    a.queue().await;
+    b.queue().await;
+    let duel = a.found().await;
+    b.found().await;
+    a.send(ClientMsg::AcceptDuel { duel }).await;
+    // A second join changes nothing, and its answer shows that the accept
+    // was read before Bruno declines.
+    a.queue().await;
+    b.send(ClientMsg::DeclineDuel { duel }).await;
+    assert_eq!(b.next().await, OUT);
+    assert_eq!(a.next().await, WAITING);
+    assert_eq!(duels.queued(), 1);
+
+    // Back at once, Bruno is not offered to Ana: she meets the next one.
+    b.queue().await;
+    c.queue().await;
+    let next = c.found().await;
+    assert_eq!(a.found().await, next);
+    // An old offer can no longer be answered.
+    b.send(ClientMsg::AcceptDuel { duel }).await;
+    let refused = ServerMsg::DuelRefused {
+        reason: DuelRefusal::NotAvailable,
+    };
+    assert_eq!(b.next().await, refused);
+}
+
+#[sqlx::test]
+async fn who_does_not_accept_in_time_leaves(pool: PgPool) {
+    let settings = Settings {
+        // Time for one player to accept on a slow machine.
+        duel_accept: Duration::from_secs(5),
+        duel_rematch: Duration::from_secs(1),
+        ..duel_settings()
+    };
+    let who = [("Ana", 3), ("Bruno", 3)];
+    let (_addr, duels, _, [mut a, mut b]) = lobby(&pool, settings, who).await;
+    a.queue().await;
+    b.queue().await;
+    let duel = a.found().await;
+    b.found().await;
+    a.send(ClientMsg::AcceptDuel { duel }).await;
+    assert_eq!(a.next().await, WAITING);
+    assert_eq!(b.next().await, OUT);
+    assert_eq!(duels.queued(), 1);
+    b.send(ClientMsg::AcceptDuel { duel }).await;
+    let refused = ServerMsg::DuelRefused {
+        reason: DuelRefusal::NotAvailable,
+    };
+    assert_eq!(b.next().await, refused);
+
+    // After the pause the same two are offered to each other again.
+    b.queue().await;
+    let again = a.found().await;
+    assert_eq!(b.found().await, again);
+    assert_ne!(again, duel);
+}
+
+#[sqlx::test]
+async fn leaving_a_lesson_and_a_lost_connection_give_up_the_place(pool: PgPool) {
+    // Two topics only, so nobody is paired.
+    let who = [("Ana", 2), ("Bruno", 2)];
+    let (addr, duels, entrants, [mut a, b]) = lobby(&pool, duel_settings(), who).await;
+
+    a.queue().await;
+    a.send(ClientMsg::LeaveDuelQueue).await;
+    assert_eq!(a.next().await, OUT);
+    assert_eq!(duels.queued(), 0);
+
+    a.queue().await;
+    a.send(ClientMsg::StartChapter {
+        master: m("round-trip-time"),
+        chapter: 1,
+    })
+    .await;
+    assert_eq!(a.next().await, OUT);
+    assert_eq!(duels.queued(), 0);
+    a.send(ClientMsg::JoinDuelQueue).await;
+    let busy = ServerMsg::DuelRefused {
+        reason: DuelRefusal::Busy,
+    };
+    assert_eq!(a.next().await, busy);
+
+    let mut b = b;
+    b.queue().await;
+    drop(b);
+    queued(&duels, 0).await;
+
+    // A newer connection ends the older one, and its place with it.
+    let mut b = Dueler::join(addr, &entrants[1]).await;
+    b.queue().await;
+    let _newer = Dueler::join(addr, &entrants[1]).await;
+    queued(&duels, 0).await;
+}
+
+#[sqlx::test]
+async fn a_lost_connection_during_an_offer_keeps_the_other_waiting(pool: PgPool) {
+    let who = [("Ana", 3), ("Bruno", 3)];
+    let (_addr, duels, _, [mut a, mut b]) = lobby(&pool, duel_settings(), who).await;
+    a.queue().await;
+    b.queue().await;
+    a.found().await;
+    b.found().await;
+    drop(b);
+    assert_eq!(a.next().await, WAITING);
+    assert_eq!(duels.queued(), 1);
+}
+
+#[sqlx::test]
+async fn a_guest_cannot_join_the_queue(pool: PgPool) {
+    let catalog = duel_catalog(&pool).await;
+    let (addr, duels) = duel_server(duel_settings(), &pool, catalog).await;
+    let guest = join(addr, None, Lang::En).await;
+    let mut guest = Dueler {
+        client: guest.client,
+        frames: Vec::new(),
+    };
+    guest.send(ClientMsg::JoinDuelQueue).await;
+    let refused = ServerMsg::DuelRefused {
+        reason: DuelRefusal::SignInToPlay,
+    };
+    assert_eq!(guest.next().await, refused);
+    assert_eq!(duels.queued(), 0);
 }

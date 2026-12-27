@@ -145,6 +145,14 @@ pub struct Settings {
     pub duel_pause: Duration,
     /// The time for one ban or pick.
     pub duel_step: Duration,
+    /// How long both players have to accept what the queue found.
+    pub duel_accept: Duration,
+    /// How often the rating difference the queue allows grows.
+    pub duel_widen: Duration,
+    /// How long two players are not offered to each other again.
+    pub duel_rematch: Duration,
+    /// How often the queue looks at its clocks.
+    pub duel_queue_tick: Duration,
     /// Where reviews read the time of day: the system clock, or a manual
     /// one in tests.
     pub clock: Clock,
@@ -189,6 +197,10 @@ impl Default for Settings {
             duel_round: Duration::from_secs(ROUND_SECS),
             duel_pause: Duration::from_secs(PAUSE_SECS),
             duel_step: Duration::from_secs(STEP_SECS),
+            duel_accept: duel::queue::ACCEPT,
+            duel_widen: duel::queue::WIDEN,
+            duel_rematch: duel::queue::REMATCH,
+            duel_queue_tick: duel::queue::TICK,
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
             github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),

@@ -22,12 +22,13 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::duel::rating;
 use lambdaria_shared::friends::FriendRefusal;
 use lambdaria_shared::moderation::ReportCategory;
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
-    ChatAccess, ChatRefusal, ClientMsg, DecodeError, DuelRefusal, ErrorCode, Lang, Look,
+    ChatAccess, ChatRefusal, ClientMsg, DecodeError, DuelId, DuelRefusal, ErrorCode, Lang, Look,
     MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView,
     QuestionId, Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg, SlotId,
     StudyRefusal, decode, encode,
@@ -42,6 +43,7 @@ use tokio::task::JoinHandle;
 use crate::auth::{self, AuthError};
 use crate::chat::Stored;
 use crate::content::store::{Catalog, lang_of};
+use crate::duel::queue::{self, Accept, Joiner};
 use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::RequestLimit;
@@ -563,6 +565,8 @@ struct Session {
     notices: Option<mpsc::UnboundedReceiver<Notice>>,
     /// The way to the account's duel, while there is one (ADR 057).
     duel: Option<duel::Link>,
+    /// The account's place in the duel queue, while it has one.
+    queue: Option<queue::Place>,
     study: Study,
     /// What this connection did in the world, logged when it ends.
     world: WorldCounts,
@@ -612,6 +616,14 @@ enum StudyRequest {
     Leave,
     GuestProgress(Vec<Receipt>),
     StartReview(MasterId),
+}
+
+/// A message about the duel queue, once decoded.
+enum QueueRequest {
+    Join,
+    Leave,
+    Accept(DuelId),
+    Decline(DuelId),
 }
 
 /// A boss message, once decoded (ADR 033).
@@ -1246,6 +1258,7 @@ async fn handle(
         progress,
         notices,
         duel: None,
+        queue: None,
         study: Study {
             catalog,
             lang: player_lang,
@@ -1313,6 +1326,8 @@ async fn handle(
             notice = next_notice(&mut session.notices) => session.on_notice(notice).await,
             // The duel, while there is one.
             msg = duel::next(&mut session.duel) => session.on_duel_message(msg).await,
+            // The queue, while the account has a place in it.
+            msg = queue::next(&mut session.queue) => session.on_queue_message(msg).await,
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
@@ -1349,9 +1364,12 @@ async fn handle(
         member,
         check,
         duel,
+        queue,
         closing,
         ..
     } = session;
+    // A lost connection leaves the queue at once.
+    drop(queue);
     // The duel goes on without this connection, and its task hears of it
     // now.
     drop(duel);
@@ -1516,23 +1534,23 @@ impl Session {
             Ok(ClientMsg::Sail { to }) => return self.on_sail(to).await,
             // The duel has its own answers and limit.
             Ok(ClientMsg::DuelDraft { step, topic }) => {
-                return self.on_duel(Some(Play::Draft { step, topic })).await;
+                return self.on_duel(Play::Draft { step, topic }).await;
             }
             Ok(ClientMsg::DuelAnswer { round, pick }) => {
-                return self.on_duel(Some(Play::Answer { round, pick })).await;
+                return self.on_duel(Play::Answer { round, pick }).await;
             }
             Ok(ClientMsg::DuelGesture { gesture }) => {
-                return self.on_duel(Some(Play::Gesture(gesture))).await;
+                return self.on_duel(Play::Gesture(gesture)).await;
             }
-            Ok(ClientMsg::LeaveDuel) => return self.on_duel(Some(Play::Leave)).await,
-            Ok(ClientMsg::AcceptDuel { .. }) => return self.on_duel(None).await,
-            // The queue is not served yet: answered as by a server without
-            // these messages (ADR 020).
-            Ok(
-                ClientMsg::JoinDuelQueue
-                | ClientMsg::LeaveDuelQueue
-                | ClientMsg::DeclineDuel { .. },
-            ) => return self.reply_error(ErrorCode::BadMessage).await,
+            Ok(ClientMsg::LeaveDuel) => return self.on_duel(Play::Leave).await,
+            Ok(ClientMsg::JoinDuelQueue) => return self.on_queue(QueueRequest::Join).await,
+            Ok(ClientMsg::LeaveDuelQueue) => return self.on_queue(QueueRequest::Leave).await,
+            Ok(ClientMsg::AcceptDuel { duel }) => {
+                return self.on_queue(QueueRequest::Accept(duel)).await;
+            }
+            Ok(ClientMsg::DeclineDuel { duel }) => {
+                return self.on_queue(QueueRequest::Decline(duel)).await;
+            }
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -1584,48 +1602,148 @@ impl Session {
         Next::Continue
     }
 
-    /// A duel message. `None` is `AcceptDuel`: nothing offers a duel yet,
-    /// so it only says why it cannot be accepted. A gesture shares the
-    /// limit of gestures, the rest that of moves.
-    async fn on_duel(&mut self, play: Option<Play>) -> Next {
-        let gesture = matches!(play, Some(Play::Gesture(_)));
+    /// The limit of the duel's messages: a gesture shares that of
+    /// gestures, the rest that of moves. `Some` says the message goes no
+    /// further.
+    async fn over_duel_limit(&mut self, gesture: bool) -> Option<Next> {
         let limit = if gesture {
             &mut self.gesture_limit
         } else {
             &mut self.limit
         };
         match limit.check(Instant::now()) {
-            Verdict::Allow => {}
+            Verdict::Allow => None,
             // Book ch. 6 (match guards): a lost wave needs no answer.
-            Verdict::Drop if gesture => return Next::Continue,
-            Verdict::Drop => return self.refuse_duel(DuelRefusal::SlowDown).await,
+            Verdict::Drop if gesture => Some(Next::Continue),
+            Verdict::Drop => Some(self.refuse_duel(DuelRefusal::SlowDown).await),
             Verdict::Close => {
                 tracing::info!(
                     dropped = limit.dropped(),
                     "closing a client over the rate limit"
                 );
                 self.close(close_code::POLICY, "rate limit").await;
-                return Next::Close;
+                Some(Next::Close)
             }
         }
-        let Some(play) = play else {
-            let busy = self.study.current.is_some() || self.study.fight.is_some();
-            let reason = if self.member.seat.is_none() {
-                DuelRefusal::SignInToPlay
-            } else if self.in_duel() {
-                DuelRefusal::InDuel
-            } else if busy {
-                DuelRefusal::Busy
-            } else {
-                DuelRefusal::NotAvailable
-            };
-            return self.refuse_duel(reason).await;
-        };
+    }
+
+    /// A message of a duel going on.
+    async fn on_duel(&mut self, play: Play) -> Next {
+        let gesture = matches!(play, Play::Gesture(_));
+        if let Some(next) = self.over_duel_limit(gesture).await {
+            return next;
+        }
         let Some(link) = &self.duel else {
             return self.refuse_duel(DuelRefusal::NotAvailable).await;
         };
         link.play(play).await;
         Next::Continue
+    }
+
+    /// A message about the queue.
+    async fn on_queue(&mut self, request: QueueRequest) -> Next {
+        if let Some(next) = self.over_duel_limit(false).await {
+            return next;
+        }
+        if let QueueRequest::Leave = request {
+            self.queue = None;
+            return self.send(&ServerMsg::DuelQueue { waiting: false }).await;
+        }
+        let Some(account) = self.member.seat.as_ref().map(|seat| seat.account) else {
+            return self.refuse_duel(DuelRefusal::SignInToPlay).await;
+        };
+        if let QueueRequest::Decline(duel) = request {
+            let declined = self.queue.as_ref().is_some_and(|place| place.decline(duel));
+            if !declined {
+                return self.refuse_duel(DuelRefusal::NotAvailable).await;
+            }
+            self.queue = None;
+            return self.send(&ServerMsg::DuelQueue { waiting: false }).await;
+        }
+        if self.in_duel() {
+            return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        if self.study.current.is_some() || self.study.fight.is_some() {
+            return self.refuse_duel(DuelRefusal::Busy).await;
+        }
+        match request {
+            QueueRequest::Join => self.join_queue(account).await,
+            QueueRequest::Accept(duel) => self.accept_duel(duel).await,
+            // Both answered above.
+            QueueRequest::Leave | QueueRequest::Decline(_) => Next::Continue,
+        }
+    }
+
+    async fn join_queue(&mut self, account: i64) -> Next {
+        // Another tab may have finished a master.
+        self.reload_progress().await;
+        let catalog =
+            self.study.catalog.clone().filter(|catalog| {
+                catalog.rules_outline().is_some() && catalog.duel_bank().is_some()
+            });
+        let Some(catalog) = catalog else {
+            return self.refuse_duel(DuelRefusal::NotAvailable).await;
+        };
+        let Some(progress) = self.progress.as_ref().map(|view| view.progress.clone()) else {
+            return self.refuse_duel(DuelRefusal::NotAvailable).await;
+        };
+        let joiner = Joiner {
+            account,
+            // Every rating is the first one until it is stored (M6 Task 13).
+            rating: rating::START,
+            progress,
+            track: self.study.track,
+            hidden: self.hidden_accounts(),
+        };
+        self.queue = Some(self.rooms.duels().queue().join(joiner));
+        // Sent before the queue's own messages are read, so it comes first.
+        let next = self.send(&ServerMsg::DuelQueue { waiting: true }).await;
+        queue::advance(&self.rooms, &catalog);
+        next
+    }
+
+    async fn accept_duel(&mut self, duel: DuelId) -> Next {
+        let accept = self.queue.as_ref().map(|place| place.accept(duel));
+        match accept {
+            None | Some(Accept::Refused) => self.refuse_duel(DuelRefusal::NotAvailable).await,
+            Some(Accept::Waiting) => Next::Continue,
+            Some(Accept::Ready(starting)) => {
+                let pool = self.chat.writer.as_ref().map(|writer| writer.pool.clone());
+                // Without them `starting` is dropped, which puts both back.
+                if let (Some(pool), Some(catalog)) = (pool, self.study.catalog.clone()) {
+                    starting.run(&self.rooms, &pool, &catalog).await;
+                }
+                Next::Continue
+            }
+        }
+    }
+
+    /// The accounts this connection does not hear.
+    fn hidden_accounts(&self) -> HashSet<i64> {
+        self.hides
+            .all()
+            .into_iter()
+            .filter_map(Who::account)
+            .collect()
+    }
+
+    /// A lesson, a review or a boss fight that started gives the place up.
+    async fn leave_queue(&mut self) -> Next {
+        if self.queue.take().is_none() {
+            return Next::Continue;
+        }
+        self.send(&ServerMsg::DuelQueue { waiting: false }).await
+    }
+
+    /// A message of the queue, or the end of the place in it.
+    async fn on_queue_message(&mut self, msg: Option<ServerMsg>) -> Next {
+        match msg {
+            Some(msg) => self.send(&msg).await,
+            None => {
+                self.queue = None;
+                Next::Continue
+            }
+        }
     }
 
     /// Whether this connection's account is in a duel.
@@ -1657,6 +1775,7 @@ impl Session {
         // nothing of it was saved yet.
         self.study.current = None;
         self.study.fight = None;
+        self.queue = None;
         self.duel = Some(link);
     }
 
@@ -1994,6 +2113,9 @@ impl Session {
             }
         }
         self.send_hides();
+        if let Some(place) = &self.queue {
+            place.set_hidden(self.hidden_accounts());
+        }
         Next::Continue
     }
 
@@ -2301,6 +2423,9 @@ impl Session {
                 self.with_session(|session| session.answer_question(&question, pick))
             }
         };
+        if starts && answer.is_ok() && matches!(self.leave_queue().await, Next::Close) {
+            return Next::Close;
+        }
         match answer {
             Ok(msgs) => {
                 for msg in &msgs {
@@ -2681,6 +2806,9 @@ impl Session {
         match request {
             BossRequest::Start(boss) => match self.start_boss(&boss).await {
                 Ok(msgs) => {
+                    if let Next::Close = self.leave_queue().await {
+                        return Next::Close;
+                    }
                     for msg in &msgs {
                         if let Next::Close = self.send(msg).await {
                             return Next::Close;
@@ -3168,6 +3296,7 @@ mod tests {
             progress: None,
             notices: None,
             duel: None,
+            queue: None,
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,
