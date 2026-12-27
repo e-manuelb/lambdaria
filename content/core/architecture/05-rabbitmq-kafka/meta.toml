@@ -26,6 +26,11 @@ lang = "java"
 command = "java FilaELog.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "fila_e_log.kt"
+command = "kotlinc fila_e_log.kt -include-runtime -d fila_e_log.jar && java -jar fila_e_log.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "fila_e_log.py"
 command = "python3 fila_e_log.py"
@@ -63,6 +68,11 @@ name = "Topico.java"
 role = "example"
 lang = "java"
 command = "java Topico.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "topico.kt"
+command = "kotlinc topico.kt -include-runtime -d topico.jar && java -jar topico.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -104,6 +114,11 @@ lang = "java"
 command = "java Particoes.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "particoes.kt"
+command = "kotlinc particoes.kt -include-runtime -d particoes.jar && java -jar particoes.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "particoes.py"
 command = "python3 particoes.py"
@@ -141,6 +156,11 @@ name = "Lote.java"
 role = "example"
 lang = "java"
 command = "java Lote.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "lote.kt"
+command = "kotlinc lote.kt -include-runtime -d lote.jar && java -jar lote.jar"
 
 [[chapters.files.variants]]
 track = "python"
