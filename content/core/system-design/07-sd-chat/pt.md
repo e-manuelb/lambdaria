@@ -123,6 +123,45 @@ lease por gateway: 3 escritas/s
 13 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
 ```
 
+```typescript name=capacidade.ts
+const ativos = 50_000_000;
+const porUsuario = 40; // mensagens por dia
+const media = Math.floor((ativos * porUsuario) / 86_400);
+const pico = media * 2;
+const online = ativos / 5; // 20% online
+const gateways = online / 100_000;
+console.log(`msgs/s: média ${media}, pico ${pico}`);
+console.log(
+  `${online} conexões, ${gateways} gateways`,
+);
+
+// heartbeat por usuário: online / intervalo
+const porSegundo = (segundos: number, emissores: number): number =>
+  Math.floor(emissores / segundos);
+for (const s of [30, 5]) {
+  console.log(
+    `heartbeat ${s} s: ${porSegundo(s, online)} escritas/s`,
+  );
+}
+// lease: uma escrita por gateway e intervalo
+console.log(
+  `lease por gateway: ${porSegundo(30, gateways)} escritas/s`,
+);
+```
+
+```output
+msgs/s: média 23148, pico 46296
+10000000 conexões, 100 gateways
+heartbeat 30 s: 333333 escritas/s
+heartbeat 5 s: 2000000 escritas/s
+lease por gateway: 3 escritas/s
+```
+
+```notes
+15 = "O gateway já sabe que a conexão vive pelo ping/pong do WebSocket: não precisa de escrita por usuário."
+22 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
+```
+
 ```go name=capacidade.go
 package main
 
@@ -389,6 +428,77 @@ sync: ['1:oi', '2:tudo bem?', '3:almoço?', '4:12h30']
 37 = "Mostra só o que fecha o buraco; o resto fica esperando."
 ```
 
+```typescript name=ordem-mensagens.ts
+type Msg = { seq: number; id: string; txt: string };
+
+class Conversa {
+  readonly log: Msg[] = [];
+  readonly porId = new Map<string, Msg>();
+
+  receber(id: string, txt: string): Msg {
+    return this.porId.getOrInsertComputed(id, () => {
+      const m = { seq: this.log.length + 1, id, txt };
+      this.log.push(m);
+      return m;
+    });
+  }
+
+  desde(seq: number): Msg[] {
+    return this.log.filter((m) => m.seq > seq);
+  }
+}
+
+class Tela {
+  readonly mostra: string[] = [];
+  readonly espera = new Map<number, Msg>();
+  ultima = 0;
+
+  chegou(m: Msg): void {
+    if (m.seq <= this.ultima) return;
+    this.espera.set(m.seq, m);
+    let p: Msg | undefined;
+    while ((p = this.espera.get(this.ultima + 1))) {
+      this.espera.delete(p.seq);
+      this.mostra.push(`${p.seq}:${p.txt}`);
+      this.ultima = p.seq;
+    }
+  }
+}
+
+const c = new Conversa();
+const b = new Tela();
+const m1 = c.receber("a-1", "oi");
+const re = c.receber("a-1", "oi"); // reenvio
+console.log(`reenvio: seq ${re.seq}, log ${c.log.length}`);
+b.chegou(m1);
+const m2 = c.receber("a-2", "tudo bem?");
+const m3 = c.receber("a-3", "almoço?");
+b.chegou(m3); // adiantada
+const presas = [...b.espera.keys()].join(", ");
+console.log(
+  `buraco: ${b.mostra.join(", ")}; espera ${presas}`,
+);
+b.chegou(m2);
+b.chegou(m3); // duplicada
+console.log(b.mostra.join(" | "));
+c.receber("a-4", "12h30"); // B estava offline
+for (const m of c.desde(b.ultima)) b.chegou(m);
+console.log(`sync: ${b.mostra.join(" | ")}`);
+```
+
+```output
+reenvio: seq 1, log 1
+buraco: 1:oi; espera 3
+1:oi | 2:tudo bem? | 3:almoço?
+sync: 1:oi | 2:tudo bem? | 3:almoço? | 4:12h30
+```
+
+```notes
+8 = "Mesmo id de cliente, mesma seq: o reenvio não cria mensagem."
+16 = "É o mesmo pedido de quem volta do túnel: tudo depois da última seq vista."
+29 = "Mostra só o que fecha o buraco; o resto fica esperando."
+```
+
 ```go name=ordem_mensagens.go
 package main
 
@@ -570,6 +680,29 @@ lido: {'celular': 2, 'notebook': 2}
 ```notes
 4 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
 7 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
+```
+
+```typescript name=cursores.ts
+// cursores de B, por aparelho
+const entregue = { celular: 2, notebook: 0 };
+console.log("entregue:", entregue);
+const maior = Math.max(...Object.values(entregue));
+console.log(`A vê ✓✓ até a seq ${maior}`);
+const lido = { ...entregue };
+// o celular leu: o cursor vai ao notebook
+lido.notebook = lido.celular;
+console.log("lido:", lido);
+```
+
+```output
+entregue: { celular: 2, notebook: 0 }
+A vê ✓✓ até a seq 2
+lido: { celular: 2, notebook: 2 }
+```
+
+```notes
+4 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
+8 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
 ```
 
 ```go name=cursores.go

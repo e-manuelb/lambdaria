@@ -81,8 +81,8 @@ pt = "Avisando os outros"
 en = "Telling others"
 
 [stage.summary]
-pt = "Publique cada mudança de chamado como um evento, sem perder nenhum. Aceite eventos repetidos ou fora de ordem."
-en = "Publish every ticket change as an event, without losing any. Accept events that arrive twice or out of order."
+pt = "Publique cada mudança de chamado como um evento, sem perder nenhum. Os eventos que você recebe podem vir repetidos ou fora de ordem."
+en = "Publish every ticket change as an event, without losing any. The events you receive may come twice or out of order."
 
 [[stage]]
 n = 6
