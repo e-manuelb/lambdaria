@@ -3590,7 +3590,7 @@ pub fn App() -> impl IntoView {
             {arrival_view}
             {pop_view}
             {report_view}
-        {question_view}
+            {question_view}
             {profile_view}
             {place_map_view}
             {sanction_view}
