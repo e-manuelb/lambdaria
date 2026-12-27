@@ -26,6 +26,11 @@ lang = "java"
 command = "java NotificacaoVsEstado.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "notificacao_vs_estado.kt"
+command = "kotlinc notificacao_vs_estado.kt -include-runtime -d notificacao_vs_estado.jar && java -jar notificacao_vs_estado.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "notificacao_vs_estado.py"
 command = "python3 notificacao_vs_estado.py"
@@ -59,6 +64,11 @@ name = "OrdemEIdempotencia.java"
 role = "example"
 lang = "java"
 command = "java OrdemEIdempotencia.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ordem_e_idempotencia.kt"
+command = "kotlinc ordem_e_idempotencia.kt -include-runtime -d ordem_e_idempotencia.jar && java -jar ordem_e_idempotencia.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -96,6 +106,11 @@ lang = "java"
 command = "java Compat.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "compat.kt"
+command = "kotlinc compat.kt -include-runtime -d compat.jar && java -jar compat.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "compat.py"
 command = "python3 compat.py"
@@ -131,6 +146,11 @@ lang = "java"
 command = "java Onboarding.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "onboarding.kt"
+command = "kotlinc onboarding.kt -include-runtime -d onboarding.jar && java -jar onboarding.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "onboarding.py"
 command = "python3 onboarding.py"
@@ -164,6 +184,11 @@ name = "UmSoEscritor.java"
 role = "example"
 lang = "java"
 command = "java UmSoEscritor.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "um_so_escritor.kt"
+command = "kotlinc um_so_escritor.kt -include-runtime -d um_so_escritor.jar && java -jar um_so_escritor.jar"
 
 [[chapters.files.variants]]
 track = "python"
