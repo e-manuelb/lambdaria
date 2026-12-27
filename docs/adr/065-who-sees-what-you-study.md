@@ -13,6 +13,8 @@ Accepted by the owner on 2026-12-22 (change 1):
 
 - **"Study on my own"**, a switch in the lesson, off by default and remembered in that browser. With it on, nobody sees which lesson you are in, and you have no lesson chat and no help button.
 
+Change 2 (who hears a request for help beyond the lesson, accepted by the owner on 2026-12-22) is in [ADR 064](064-lesson-circles.md).
+
 Decided by the Tech Lead on 2026-12-22:
 
 - **Friends see the lesson (decision 4).** Accepted friends see "studying" with the lesson's title, unless the switch is on. This changes F7 of ADR 055.
@@ -27,7 +29,6 @@ Decided by the Tech Lead on 2026-12-24 (R7 of the screen reference):
 Alternatives that lost:
 
 - No switch: everyone at a master would be seen, also those who do not want to be.
-- Hiding by default: players would rarely find each other.
 
 ## Consequences
 

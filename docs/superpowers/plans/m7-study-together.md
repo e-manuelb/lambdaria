@@ -184,7 +184,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 - [ ] Joining checks the same island rule as `study::start`, through one shared function.
 - [ ] The language is the plaza's. Going through a door or sailing keeps the circle; changing to a plaza of the other language leaves it.
 - [ ] Every way out of "Settled here" removes the member, also when the connection's task ends without a goodbye.
-- [ ] A full channel also removes the member; the connection lets the client know, so it can show `circle-down` and join again (note under Task 9).
+- [ ] A full channel also removes the member; the connection sends `CircleLeft` with the player's own id, so the client can show `circle-down` and join again (note under Task 9).
 - [ ] A new mute or block takes effect at once, through the `Watchers` that already reload the connection's list.
 - [ ] Tests with real sockets: two plazas, one circle; PT and EN apart; two chapters; a locked island; a guest inside and outside the first islands; 21 people; mute one way and block both ways; a slow socket; a device taking over; 50 joins and leaves at once leave no circle behind.
 
