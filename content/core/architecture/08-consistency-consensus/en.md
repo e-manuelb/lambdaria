@@ -115,6 +115,51 @@ session u-42: A v2
 24 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
 ```
 
+```kotlin name=replica_session.kt
+data class Replica(val name: String, val version: Int)
+
+// the primary already has v2 of the address
+val replicas = listOf(
+    Replica("A", 2),  // up to date
+    Replica("B", 1))  // behind
+var turn = 0
+
+// load balancer: each read goes to one replica
+fun roundRobin() =
+    replicas[turn++ % replicas.size]
+
+// pinned session: same user, same replica
+fun ofSession(userId: String) =
+    replicas[userId.hashCode().mod(replicas.size)]
+
+var seen = 0
+fun read(how: String, r: Replica) {
+    val warning = if (r.version < seen)
+        "  <- went back in time" else ""
+    seen = r.version
+    println("$how: ${r.name} v${r.version}$warning")
+}
+
+fun main() {
+    repeat(2) { read("round-robin", roundRobin()) }
+    seen = 0
+    repeat(2) { read("session u-42", ofSession("u-42")) }
+}
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- went back in time
+session u-42: A v2
+session u-42: A v2
+```
+
+```notes
+11 = "The balancer ignores the user: the 2nd refresh lands on the lagging replica."
+15 = "Pinned to B, it would read v1 twice: stale, but not going back."
+19 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
+```
+
 ```python name=replica_session.py
 from itertools import cycle
 from typing import NamedTuple
@@ -398,6 +443,70 @@ W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
 ```notes
 28 = "The read starts with the lagging replicas: it is the worst case. With R + W > N, it still reaches one that has v2."
 65 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
+```
+
+```kotlin name=quorum_replicas.kt
+data class Stored(val version: Int, val value: String)
+
+class Replica(var up: Boolean = true) {
+    var data = Stored(1, "shipping=R$ 20")
+}
+
+// writes in order until W replicas acknowledge
+fun write(rs: List<Replica>, w: Int): Boolean {
+    val acked = rs.filter { it.up }.take(w)
+    acked.forEach {
+        it.data = Stored(2, "shipping=R$ 25")
+    }
+    return acked.size == w
+}
+
+// worst case: starts with the lagging ones, at the end
+fun read(rs: List<Replica>, r: Int): Stored {
+    val answered = rs.asReversed()
+        .filter { it.up }.take(r)
+    check(answered.size == r) { "no read quorum" }
+    return answered.map { it.data }.maxBy { it.version }
+}
+
+fun scenario(w: Int, r: Int, r3Up: Boolean = true) {
+    val rs = List(3) { Replica() }
+    rs[2].up = r3Up // is r3 up?
+    val ok = write(rs, w)
+    val got = read(rs, r)
+    val sign = if (r + w > 3) ">" else "<="
+    val refused = if (ok) "" else "write REFUSED, "
+    val age = if (got.version == 2) "new" else "OLD"
+    println("W=$w R=$r (R+W $sign N): " +
+        "$refused${got.value} $age")
+}
+
+fun main() {
+    println("N=3, writes v2, reads:")
+    scenario(1, 1)
+    scenario(2, 1)
+    scenario(2, 2)
+    scenario(1, 3)
+    println("r3 down:")
+    scenario(2, 2, r3Up = false)
+    scenario(3, 1, r3Up = false)
+}
+```
+
+```output
+N=3, writes v2, reads:
+W=1 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=1 R=3 (R+W > N): shipping=R$ 25 new
+r3 down:
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
+```
+
+```notes
+18 = "The read starts with the lagging replicas: it is the worst case. With R + W > N, it still reaches one that has v2."
+30 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
 ```
 
 ```python name=quorum_replicas.py
@@ -708,6 +817,65 @@ b and c: b before c
 ```notes
 4 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
 50 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
+```
+
+```kotlin name=vector_clock.kt
+// one counter per replica
+data class VC(val v: List<Int>) {
+    fun tick(i: Int) = VC(v.mapIndexed { k, n ->
+        if (k == i) n + 1 else n
+    })
+
+    fun merge(o: VC, i: Int) =
+        VC(v.zip(o.v) { x, y -> maxOf(x, y) }).tick(i)
+
+    // no position greater and one smaller
+    fun isBefore(o: VC) =
+        v.indices.none { v[it] > o.v[it] } &&
+            v.indices.any { v[it] < o.v[it] }
+
+    override fun toString() = "$v"
+}
+
+fun show(na: String, a: VC, nb: String, b: VC) {
+    val relation = when {
+        a.isBefore(b) -> "$na before $nb"
+        b.isBefore(a) -> "$nb before $na"
+        else -> "CONCURRENT: conflict"
+    }
+    println("$na and $nb: $relation")
+}
+
+fun main() {
+    val zero = VC(listOf(0, 0))
+    // replica 0 writes "1 T-shirt"
+    val base = zero.tick(0)
+    // replica 1 receives that write
+    val r1 = base.merge(zero, 1)
+    val a = base.tick(0) // 0: adds a cap
+    val b = r1.tick(1)   // 1: removes the T-shirt
+    println("a (cap)      = $a")
+    println("b (T-shirt)  = $b")
+    show("a", a, "b", b)
+    val c = a.merge(b, 0) // merges both
+    println("c (merge)    = $c")
+    show("a", a, "c", c)
+    show("b", b, "c", c)
+}
+```
+
+```output
+a (cap)      = [2, 0]
+b (T-shirt)  = [1, 2]
+a and b: CONCURRENT: conflict
+c (merge)    = [3, 2]
+a and c: a before c
+b and c: b before c
+```
+
+```notes
+2 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
+22 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
 ```
 
 ```python name=vector_clock.py
@@ -1028,6 +1196,69 @@ n1 sees term 3: becomes follower
 50 = "No arguing: updates the term and becomes a follower."
 ```
 
+```kotlin name=voting.kt
+fun majority(n: Int) = n / 2 + 1
+
+// end of the log: term and index of the last
+data class Node(val id: String, val term: Int,
+                val index: Int)
+
+// n1, the leader, went down. Entry 3 is in
+// n0, n1 and n2: majority, so committed.
+val alive = listOf(
+    Node("n0", 1, 3), Node("n2", 1, 3),
+    Node("n3", 1, 2), Node("n4", 1, 2))
+
+// election rule: is the candidate's log at
+// least as up to date as mine?
+fun upToDate(cand: Node, me: Node) = compareValuesBy(
+    cand, me, Node::term, Node::index) >= 0
+
+fun election(cand: Node, term: Int) {
+    val (yes, no) = (alive - cand)
+        .partition { upToDate(cand, it) }
+    for (me in no) println("  ${me.id} denies: " +
+        "${cand.id}'s log is behind")
+    val votes = yes.size + 1 // votes for itself
+    val result =
+        if (votes >= majority(5)) "LEADER" else "loses"
+    println("term $term: ${cand.id} has $votes " +
+        "of 5 -> $result")
+}
+
+fun main() {
+    for (n in 3..5)
+        println("N=$n: majority ${majority(n)}, " +
+            "tolerates ${n - majority(n)} failure(s)")
+    election(alive[3], term = 2) // n4, without entry 3
+    election(alive[0], term = 3) // n0, up to date
+
+    // n1 comes back thinking it leads term 1
+    val mine = 1
+    val fromMessage = 3
+    if (fromMessage > mine)
+        println("n1 sees term $fromMessage: " +
+            "becomes follower")
+}
+```
+
+```output
+N=3: majority 2, tolerates 1 failure(s)
+N=4: majority 3, tolerates 1 failure(s)
+N=5: majority 3, tolerates 2 failure(s)
+  n0 denies: n4's log is behind
+  n2 denies: n4's log is behind
+term 2: n4 has 2 of 5 -> loses
+term 3: n0 has 4 of 5 -> LEADER
+n1 sees term 3: becomes follower
+```
+
+```notes
+19 = "In Raft, the vote is also one per term; omitted here. The full simulation is on the page."
+33 = "N=4 tolerates 1 failure, same as N=3: the fourth node only adds latency."
+40 = "No arguing: updates the term and becomes a follower."
+```
+
 ```python name=voting.py
 from typing import NamedTuple
 
@@ -1328,6 +1559,56 @@ public class FencingToken {
         storage.write("B", b);
         storage.write("A", a); // A wakes up and tries
     }
+}
+```
+
+```output
+lock for A, token 33
+A pauses 41 s: the lock expires
+lock for B, token 34
+B wrote the batch with 34
+REFUSED: A came with 33, already saw 34
+```
+
+```notes
+5 = "In real life, etcd grants it, and the key's revision serves as the token."
+16 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
+```
+
+```kotlin name=fencing_token.kt
+class LockService {
+    private var next = 33L
+
+    fun grant(who: String): Long {
+        val token = next++ // grows
+        println("lock for $who, token $token")
+        return token
+    }
+}
+
+// the fence lives in the resource, not in the lock
+class Storage {
+    private var highestSeen = 0L
+
+    fun write(who: String, token: Long) {
+        if (token >= highestSeen) {
+            highestSeen = token
+            println("$who wrote the batch with $token")
+        } else {
+            println("REFUSED: $who came with " +
+                "$token, already saw $highestSeen")
+        }
+    }
+}
+
+fun main() {
+    val lock = LockService()
+    val storage = Storage()
+    val a = lock.grant("A")
+    println("A pauses 41 s: the lock expires")
+    val b = lock.grant("B")
+    storage.write("B", b)
+    storage.write("A", a) // A wakes up and tries
 }
 ```
 

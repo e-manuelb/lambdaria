@@ -132,6 +132,69 @@ P3 2/2 Cartão R$ 50 -> invalidas
 31 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
 ```
 
+```kotlin name=separar.kt
+data class Item(val tipo: String, val nome: String)
+data class Mensagem(val h: Map<String, Any>, val corpo: Item)
+
+// splitter: uma mensagem por item
+fun splitter(id: String, itens: List<Item>): List<Mensagem> =
+    itens.mapIndexed { i, item ->
+        Mensagem(mapOf(
+            "correlationId" to id,
+            "sequenceNumber" to i + 1,
+            "sequenceSize" to itens.size),
+            item)
+    }
+
+val invalidas = mutableListOf<Mensagem>()
+
+fun canal(nome: String): (Mensagem) -> Unit =
+    { mostrar(it, nome) }
+
+val rotas = mapOf(
+    "fisico" to canal("cd"),
+    "digital" to canal("licencas"),
+    "servico" to canal("agenda"))
+
+// roteador por conteúdo: lê o tipo do item
+fun roteador(m: Mensagem) {
+    val enviar = rotas[m.corpo.tipo]
+    if (enviar != null) enviar(m) else invalidas += m
+}
+
+fun mostrar(m: Mensagem, c: String) {
+    println("${m.h["correlationId"]} " +
+        "${m.h["sequenceNumber"]}/${m.h["sequenceSize"]} " +
+        "${m.corpo.nome} -> $c")
+}
+
+fun main() {
+    val p1 = splitter("P1", listOf(
+        Item("fisico", "Notebook"),
+        Item("digital", "Antivírus"),
+        Item("servico", "Instalação")))
+    val p3 = splitter("P3", listOf(
+        Item("digital", "E-book"),
+        Item("vale-presente", "Cartão R$ 50")))
+    p1.forEach(::roteador)
+    p3.forEach(::roteador)
+    invalidas.forEach { mostrar(it, "invalidas") }
+}
+```
+
+```output
+P1 1/3 Notebook -> cd
+P1 2/3 Antivírus -> licencas
+P1 3/3 Instalação -> agenda
+P3 1/2 E-book -> licencas
+P3 2/2 Cartão R$ 50 -> invalidas
+```
+
+```notes
+8 = "O agregador só consegue juntar porque o splitter disse de onde veio e quantas partes esperar."
+27 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
+```
+
 ```python name=separar.py
 from dataclasses import dataclass
 
@@ -457,6 +520,71 @@ conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
 21 = "`add` devolve false se o id já estava: a reentrega não conta duas vezes."
 27 = "Contar não distingue duas respostas da mesma resposta duas vezes: duas cadeiras, nenhuma mesa."
 37 = "Aqui, à mão; no Spring Integration, é o `groupTimeout`."
+```
+
+```kotlin name=agregador.kt
+data class Resposta(val pedido: String, val itemId: String,
+    val total: Int, val corpo: String)
+
+class Grupo(val total: Int) {
+    val itens = mutableSetOf<String>()
+    val corpos = mutableListOf<String>()
+}
+
+val grupos = linkedMapOf<String, Grupo>()
+var porConjunto = false
+
+fun receber(r: Resposta) {
+    val g = grupos.getOrPut(r.pedido) { Grupo(r.total) }
+    if (porConjunto && !g.itens.add(r.itemId)) {
+        log("duplicada ${r.itemId} ignorada")
+        return
+    }
+    g.corpos += r.corpo
+    val n = if (porConjunto) g.itens.size else g.corpos.size
+    if (n == g.total) {
+        log("${r.pedido} COMPLETO -> ${g.corpos}")
+        grupos.remove(r.pedido)
+    }
+}
+
+// venceu o timeout do grupo: solta o parcial
+fun expirarGrupos() {
+    for ((p, g) in grupos) {
+        log("$p PARCIAL por timeout " +
+            "(${g.corpos.size} de ${g.total}) -> ${g.corpos}")
+    }
+    grupos.clear()
+}
+
+fun log(s: String) {
+    println((if (porConjunto) "conjunto: " else "contador: ") + s)
+}
+
+fun main() {
+    // P2 = Cadeira + Mesa. A Mesa segue no cd;
+    // o broker entrega a Cadeira duas vezes.
+    val cadeira = Resposta("P2", "P2-1", 2, "cd:Cadeira")
+    for (c in listOf(false, true)) {
+        porConjunto = c
+        receber(cadeira)
+        receber(cadeira)
+        expirarGrupos()
+    }
+}
+```
+
+```output
+contador: P2 COMPLETO -> [cd:Cadeira, cd:Cadeira]
+conjunto: duplicada P2-1 ignorada
+conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
+```
+
+```notes
+9 = "Este mapa só agrupa o que este processo recebe. No Kafka, a mesma chave vai sempre à mesma partição, lida por um só consumidor do grupo."
+14 = "`add` devolve false se o id já estava: a reentrega não conta duas vezes."
+19 = "Contar não distingue duas respostas da mesma resposta duas vezes: duas cadeiras, nenhuma mesa."
+28 = "Aqui, à mão; no Spring Integration, é o `groupTimeout`."
 ```
 
 ```python name=agregador.py
@@ -791,6 +919,59 @@ auditoria: 3 mensagens
 42 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
 ```
 
+```kotlin name=fronteira.kt
+import java.math.BigDecimal
+
+// o evento canônico, que os serviços conhecem
+data class NotaFiscalEmitida(val numero: String,
+    val clienteId: String, val valor: BigDecimal,
+    val cidade: String? = null)
+
+val cadastro = mapOf("C-42" to "Recife", "C-7" to "Natal")
+val auditoria = mutableListOf<String>()
+
+// tradutor: formato do ERP -> canônico
+fun traduzir(linha: String): NotaFiscalEmitida {
+    val (numero, cliente, bruto) = linha.split(";")
+    val valor = BigDecimal(bruto.replace(',', '.'))
+    return NotaFiscalEmitida(numero, cliente, valor)
+}
+
+// enriquecedor: completa com outra fonte
+fun enriquecer(n: NotaFiscalEmitida): NotaFiscalEmitida? =
+    cadastro[n.clienteId]?.let { n.copy(cidade = it) }
+
+fun main() {
+    // adaptador: o arquivo que o ERP deixou
+    val arquivo = """
+        NF-881;C-42;150,00
+        NF-882;C-7;89,90
+        NF-883;C-99;42,00
+    """.trimIndent()
+    // splitter: uma mensagem por linha
+    for (linha in arquivo.lines()) {
+        auditoria += linha // wire tap
+        val n = enriquecer(traduzir(linha))
+        println(if (n == null) "inválida: $linha"
+            else "${n.numero} ${n.valor} ${n.cidade}")
+    }
+    println("auditoria: ${auditoria.size} mensagens")
+}
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+inválida: NF-883;C-99;42,00
+auditoria: 3 mensagens
+```
+
+```notes
+14 = "Dinheiro nunca em double: `BigDecimal` guarda 89,90 exato."
+20 = "A linha do ERP só traz o id do cliente; o enriquecedor busca a cidade no cadastro."
+31 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
+```
+
 ```python name=fronteira.py
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -1071,6 +1252,62 @@ public class RequestReply {
 20 = "`null` = ninguém mais espera esta correlação."
 36 = "O erro para o cliente não cancela nada no crédito."
 37 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
+```
+
+```kotlin name=request_reply.kt
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeoutException
+
+val pendentes =
+    ConcurrentHashMap<String, CompletableFuture<String>>()
+var agora = 0 // relógio lógico, em s
+
+// o pedido sai com replyTo e correlationId
+fun pedir(corr: String) {
+    val f = CompletableFuture<String>()
+    f.whenComplete { r, e ->
+        log(corr + if (e == null) " $r: cliente ok"
+            else ": cliente recebe erro")
+    }
+    pendentes[corr] = f
+}
+
+// chega na fila de resposta, com a correlação
+fun responder(corr: String, r: String) {
+    val f = pendentes.remove(corr)
+    if (f != null) f.complete(r)
+    else log("$corr $r chegou tarde: descartada")
+}
+
+fun expirar(corr: String) {
+    pendentes.remove(corr)
+        ?.completeExceptionally(TimeoutException())
+}
+
+fun log(s: String) = println("[$agora s] $s")
+
+fun main() {
+    pedir("C-1")
+    pedir("C-2")
+    agora = 2; responder("C-1", "APROVADO")
+    agora = 5; expirar("C-2") // prazo de 5 s
+    agora = 7; responder("C-2", "APROVADO")
+    log("mas o crédito de C-2 foi aprovado")
+}
+```
+
+```output
+[2 s] C-1 APROVADO: cliente ok
+[5 s] C-2: cliente recebe erro
+[7 s] C-2 APROVADO chegou tarde: descartada
+[7 s] mas o crédito de C-2 foi aprovado
+```
+
+```notes
+21 = "`null` = ninguém mais espera esta correlação."
+37 = "O erro para o cliente não cancela nada no crédito."
+38 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
 ```
 
 ```python name=pedido_resposta.py

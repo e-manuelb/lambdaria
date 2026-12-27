@@ -898,3 +898,10 @@ sanction-projects-failed = Não deu certo. Tente de novo.
 sanction-no-reason = Não deu para carregar o motivo. Tentando de novo…
 # After "Play as guest", while the server has not said who this browser is.
 entry-no-answer = O servidor não respondeu. Tentando de novo…
+
+# Moderation (M9 Task 15, reference m9-moderation, `d-rename`): the form for a
+# new name, after a moderator reset the old one.
+rename-title = Escolha um novo nome
+rename-lead = A moderação trocou seu nome. Por enquanto você é { $name }.
+rename-save = Salvar nome
+rename-later = Depois

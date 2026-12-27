@@ -907,6 +907,19 @@ impl World {
             | ServerMsg::Studying { .. }
             | ServerMsg::StudyCounts { .. }
             | ServerMsg::HelpWanted { .. } => {}
+            // The group fight's frames (M8 Tasks 8 and 9); nothing to draw.
+            ServerMsg::GroupSigns { .. }
+            | ServerMsg::GroupSign { .. }
+            | ServerMsg::GroupSignGone { .. }
+            | ServerMsg::GroupState { .. }
+            | ServerMsg::GroupTurn { .. }
+            | ServerMsg::GroupHelped { .. }
+            | ServerMsg::GroupResult { .. }
+            | ServerMsg::GroupPassed { .. }
+            | ServerMsg::GroupCoffeeDrunk { .. }
+            | ServerMsg::GroupWaiting { .. }
+            | ServerMsg::GroupOver { .. }
+            | ServerMsg::GroupRefused { .. } => {}
             // Friendship (M5): this client has no friends screen yet.
             ServerMsg::Friends(_)
             | ServerMsg::FriendsHere { .. }

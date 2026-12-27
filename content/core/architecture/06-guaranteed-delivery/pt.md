@@ -117,6 +117,44 @@ cobranças com id: 1
 19 = "Valor final: a 2ª escrita não muda nada."
 ```
 
+```kotlin name=reentrega.kt
+data class Msg(val id: String, val pedido: String)
+
+fun main() {
+    // caiu antes do ack: a mesma mensagem
+    // chega duas vezes (at-least-once)
+    val msg = Msg("msg-7f3a", "1001")
+    val entregas = listOf(msg, msg)
+
+    var saldo = 500    // efeito como delta
+    var status = "NOVO" // valor absoluto
+    val feitas = mutableSetOf<String>()
+    var cobrancas = 0  // com o id marcado
+
+    for (m in entregas) {
+        saldo -= 120
+        status = "PAGO"
+        if (feitas.add(m.id)) cobrancas++
+    }
+    println("entregas: ${entregas.size}")
+    println("saldo - 120: $saldo (esperado 380)")
+    println("status = PAGO: $status")
+    println("cobranças com id: $cobrancas")
+}
+```
+
+```output
+entregas: 2
+saldo - 120: 260 (esperado 380)
+status = PAGO: PAGO
+cobranças com id: 1
+```
+
+```notes
+15 = "Delta: cada entrega subtrai de novo."
+16 = "Valor final: a 2ª escrita não muda nada."
+```
+
 ```python name=reentrega.py
 from dataclasses import dataclass
 
@@ -368,6 +406,68 @@ public class ConsumidorIdempotente {
 24 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
 ```
 
+```kotlin name=consumidor_idempotente.kt
+data class Msg(val id: String, val pedido: String)
+
+// banco: a transação só aparece no COMMIT
+data class Banco(
+    val cobrancas: List<String> = emptyList(),
+    val processadas: Set<String> = emptySet())
+
+class Consumidor(private val idempotente: Boolean) {
+    var banco = Banco()
+        private set
+    // broker: só sai da fila com o ack
+    private val fila = ArrayDeque(
+        listOf(Msg("msg-7f3a", "pedido 1001")))
+
+    fun consumir(cair: Boolean) {
+        val m = fila.first()
+        if (idempotente && m.id in banco.processadas) {
+            println("  ${m.id} já processada:" +
+                " ignora e só confirma")
+        } else {
+            banco = Banco(banco.cobrancas + "${m.pedido} R$ 120",
+                banco.processadas + m.id) // COMMIT
+        }
+        if (cair) {
+            println("  caiu antes do ack")
+            return
+        }
+        fila.removeFirst() // ack
+    }
+}
+
+fun cenario(titulo: String, idempotente: Boolean) {
+    println(titulo)
+    val consumidor = Consumidor(idempotente)
+    consumidor.consumir(cair = true)  // cobra, cai
+    consumidor.consumir(cair = false) // volta
+    println("  cobranças: ${consumidor.banco.cobrancas}")
+}
+
+fun main() {
+    cenario("1. ack depois, sem idempotência:", false)
+    cenario("2. ack depois, idempotente:", true)
+}
+```
+
+```output
+1. ack depois, sem idempotência:
+  caiu antes do ack
+  cobranças: [pedido 1001 R$ 120, pedido 1001 R$ 120]
+2. ack depois, idempotente:
+  caiu antes do ack
+  msg-7f3a já processada: ignora e só confirma
+  cobranças: [pedido 1001 R$ 120]
+```
+
+```notes
+17 = "Esta checagem faz o papel do `INSERT ... ON CONFLICT DO NOTHING`. Num banco real, quem faz isso é a chave única, dentro da transação."
+22 = "O `Banco` novo leva a cobrança e a marca juntas: entram as duas, ou nenhuma."
+24 = "A janela do at-least-once: o efeito já está gravado, o ack ainda não saiu."
+```
+
 ```python name=consumidor_idempotente.py
 import sqlite3
 from collections import deque
@@ -595,6 +695,22 @@ items = [
 4 = "O `aggregate_id` vira a chave Kafka: os eventos do mesmo pedido ficam em ordem na partição."
 ```
 
+```kotlin name=ideia.md
+# Gravar e avisar: dual write e outbox
+- Salvar o pedido e publicar o evento são **duas escritas** sem transação comum. O `transaction { }` do Exposed cobre o banco, não o Kafka.
+- **Dual write** falha nos dois sentidos: pedido sem evento ou evento fantasma de pedido desfeito.
+- **Outbox**: o evento entra numa tabela `outbox` **na mesma transação** do pedido.
+- Um **relay** separado lê as pendentes, publica, espera o ack e marca.
+- O relay lê por polling ou por **CDC** (Change Data Capture, Captura de Mudanças de Dados), que lê o **WAL** (Write-Ahead Log, Log de Escrita Antecipada).
+- O relay também cai entre publicar e marcar: é **at-least-once até o broker**. O consumidor do cap. 2 continua obrigatório.
+```
+
+```notes
+2 = "Por que não 2PC (two-phase commit, commit em duas fases)? O Kafka não participa dele, e o 2PC é lento e põe um coordenador como ponto único."
+3 = "Publicar depois do bloco `transaction` ainda perde o evento se o processo cair logo depois do COMMIT."
+4 = "O `aggregate_id` vira a chave Kafka: os eventos do mesmo pedido ficam em ordem na partição."
+```
+
 ```python name=ideia.md
 # Gravar e avisar: dual write e outbox
 - Salvar o pedido e publicar o evento são **duas escritas** sem transação comum. `with session.begin():` cobre o banco, não o Kafka.
@@ -698,6 +814,63 @@ public class OutboxRelay {
 19 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
 27 = "Pelo estado, não por cursor de id: o COMMIT não sai na ordem dos ids, e o cursor pularia a linha atrasada."
 29 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
+```
+
+```kotlin name=outbox_relay.kt
+class Linha(val evento: String, var publicada: Boolean = false)
+
+val pedidos = mutableListOf<String>()
+val outbox = mutableListOf<Linha>()
+val topico = mutableListOf<String>()
+
+fun dualWrite(pedido: String, brokerNoAr: Boolean) {
+    pedidos += pedido               // COMMIT
+    check(brokerNoAr) { "broker fora" }
+    topico += "ev-00"               // envio
+}
+
+fun criarComOutbox(pedido: String, evento: String) {
+    pedidos += pedido
+    outbox += Linha(evento)
+}
+
+// lê pelo estado, publica e só depois marca
+fun relay(cairAntesDeMarcar: Boolean) {
+    for (linha in outbox.filterNot { it.publicada }) {
+        topico += linha.evento      // envio + ack
+        if (cairAntesDeMarcar) return
+        linha.publicada = true
+    }
+}
+
+fun main() {
+    runCatching {
+        dualWrite("pedido 1001", brokerNoAr = false)
+    }
+    println("1. dual write: banco $pedidos " +
+        "| tópico $topico")
+    println("   → pedido existe, evento perdido")
+
+    criarComOutbox("pedido 1002", "ev-02")
+    relay(cairAntesDeMarcar = true)
+    relay(cairAntesDeMarcar = false) // ainda pendente
+    println("2. outbox: tópico $topico")
+    println("   → consumidor aplicou " +
+        "${topico.distinct().size} vez")
+}
+```
+
+```output
+1. dual write: banco [pedido 1001] | tópico []
+   → pedido existe, evento perdido
+2. outbox: tópico [ev-02, ev-02]
+   → consumidor aplicou 1 vez
+```
+
+```notes
+14 = "BEGIN; INSERT pedidos; INSERT outbox; COMMIT: tudo ou nada."
+20 = "Pelo estado, não por cursor de id: o COMMIT não sai na ordem dos ids, e o cursor pularia a linha atrasada."
+22 = "Caiu aqui: a linha segue pendente e sai de novo na próxima rodada."
 ```
 
 ```python name=relay_outbox.py
@@ -925,6 +1098,18 @@ console.log(`   → consumidor aplicou ${vezes} vez`);
 3 = "No `application.yml`: `transaction-id-prefix: faturamento-tx-`, `isolation-level: read_committed` e `enable-auto-commit: false`."
 ```
 
+```kotlin name=ideia.md
+# Exactly-once: até onde o Kafka vai
+- **Produtor idempotente** (padrão desde o 3.0): o broker descarta a repetição dos retries dele mesmo.
+- **Transação** + `read_committed`: `beginTransaction`, `send` e `sendOffsetsToTransaction` terminam num commit só.
+- Isso é exactly-once **de Kafka para Kafka**, como no Kafka Streams com `exactly_once_v2`.
+- Banco, provedor e e-mail ficam fora. Para eles: at-least-once + idempotência (**effectively once**).
+```
+
+```notes
+3 = "No cliente: `transactional.id` no produtor; `isolation.level=read_committed` e `enable.auto.commit=false` no consumidor."
+```
+
 ```python name=ideia.md
 # Exactly-once: até onde o Kafka vai
 - **Produtor idempotente** (`enable_idempotence=True`; desligado por padrão no aiokafka): o broker descarta a repetição dos próprios retries.
@@ -993,6 +1178,43 @@ banco: [cobrança 1001, cobrança 1001] → repetiu
 
 ```notes
 13 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
+```
+
+```kotlin name=fronteira.kt
+val topicoB = mutableListOf<String>()
+val banco = mutableListOf<String>()
+var offsetA = 0
+
+// lê de A, cobra no banco, escreve em B
+fun ciclo(msg: String, cair: Boolean) {
+    // transação Kafka: B e o offset de A
+    val pendentes = listOf("nota-$msg")
+    banco += "cobrança $msg" // fora dela
+    if (cair) {
+        println("caiu antes do commit")
+        return                // a transação aborta
+    }
+    topicoB += pendentes      // commit: os dois
+    offsetA++                 // juntos ou nenhum
+}
+
+fun main() {
+    val topicoA = listOf("1001")
+    ciclo(topicoA[offsetA], cair = true)
+    ciclo(topicoA[offsetA], cair = false) // volta
+    println("tópico B: $topicoB → uma vez")
+    println("banco: $banco → repetiu")
+}
+```
+
+```output
+caiu antes do commit
+tópico B: [nota-1001] → uma vez
+banco: [cobrança 1001, cobrança 1001] → repetiu
+```
+
+```notes
+9 = "O banco não entra na transação do Kafka: quando ela aborta, a cobrança fica."
 ```
 
 ```python name=fronteira.py

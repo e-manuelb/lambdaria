@@ -91,6 +91,37 @@ slower system, less load: the closed test looks fine
 10 = "O ciclo é latência + sleep. É a fórmula que você completa no quiz."
 ```
 
+```go name=aberto_x_fechado.go
+package main
+
+import "fmt"
+
+func main() {
+	vus := 100     // fechado: VUs fixos
+	pausa := 1.0   // segundos entre requisições
+	chegada := 100 // aberto: chegadas por segundo
+	for _, lat := range []float64{0.005, 0.5, 2.0} {
+		// o VU espera a resposta e depois pausa
+		fechado := float64(vus) / (lat + pausa)
+		fmt.Printf("latência %4.0f ms: fechado %5.1f/s,"+
+			" aberto %d/s\n", lat*1000, fechado, chegada)
+	}
+	fmt.Println("sistema mais lento, menos carga:" +
+		" o teste fechado parece bom")
+}
+```
+
+```output
+latência    5 ms: fechado  99.5/s, aberto 100/s
+latência  500 ms: fechado  66.7/s, aberto 100/s
+latência 2000 ms: fechado  33.3/s, aberto 100/s
+sistema mais lento, menos carga: o teste fechado parece bom
+```
+
+```notes
+11 = "O ciclo é latência + pausa: o VU só começa a próxima requisição depois das duas."
+```
+
 ```python name=aberto_x_fechado.py
 vus = 100    # fechado: VUs fixos
 pausa = 1.0  # segundos entre pedidos
@@ -155,6 +186,18 @@ rows = [
 ]
 ```
 
+```panel
+kind = "table"
+track = "go"
+title = "Padrões de pool em Go"
+caption = "NumCPU conta as CPUs do nó, não o limite de CPU."
+header = ["Peça", "Padrão"]
+rows = [
+  ["pgxpool", "`MaxConns` é o maior entre 4 e NumCPU; o `Acquire` espera até o context acabar"],
+  ["database/sql", "sem limite de conexões abertas até `SetMaxOpenConns`"],
+]
+```
+
 ## PoolMath.java
 
 ```java
@@ -189,6 +232,44 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
 18 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e o Hikari enfileira. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+```
+
+```go name=conta_do_pool.go
+package main
+
+import "fmt"
+
+const outros, maxConex = 15, 100
+
+func rodar(nome string, ms float64, hpaMax int) {
+	rps, pool, pods := 200.0, 10, 2
+	ocupadas := rps * ms / 1000  // Little
+	pico := hpaMax*pool + outros // soma
+	estado := "OK"
+	if pico > maxConex {
+		estado = "ESTOURA"
+	}
+	fmt.Printf("%s ocupa %2.0f de %d (%3.0f%%),"+
+		" pico %3d/%d %s\n", nome, ocupadas, pods*pool,
+		100*ocupadas/float64(pods*pool), pico, maxConex, estado)
+}
+
+func main() {
+	rodar("A  20 ms, HPA 4: ", 20, 4)
+	rodar("B  20 ms, HPA 12:", 20, 12)
+	rodar("C 150 ms, HPA 4: ", 150, 4)
+}
+```
+
+```output
+A  20 ms, HPA 4:  ocupa  4 de 20 ( 20%), pico  55/100 OK
+B  20 ms, HPA 12: ocupa  4 de 20 ( 20%), pico 135/100 ESTOURA
+C 150 ms, HPA 4:  ocupa 30 de 20 (150%), pico  55/100 OK
+```
+
+```notes
+10 = "Cada pod pode abrir o pool inteiro: 12 pods × 10 + 15 de outros = 135 > 100."
+23 = "Com 150 ms segurando a conexão são 30 ocupadas para 20 no pool, e as requisições esperam no Acquire. Chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
 ```python name=conta_do_pool.py
@@ -255,6 +336,27 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 ```notes
 4 = "No RestTemplate do Spring: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
 5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
+```
+
+```go name=ideia.go
+// Um PSP lento, passo a passo
+package main
+
+// PSP (Payment Service Provider, Provedor de Serviços
+// de Pagamento): a conta do orçamento vem primeiro.
+// Retries no caminho síncrono estouram o p99.
+// Tire do caminho síncrono: outbox mais consumidor,
+// e alerte no consumer lag.
+// Repita só o transitório (timeout, 5xx), com a chave
+// de idempotência no PSP, backoff e jitter. Timeouts:
+// veja o capítulo de prazos do porto.
+// Circuit breaker: abre por falhas e por lentidão,
+// sem contar 4xx.
+```
+
+```notes
+8 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
+9 = "O http.Client do Go devolve erro nil em 4xx e 5xx: olhe resp.StatusCode. Timeout, sim, volta como erro."
 ```
 
 ```python name=ideia.md
@@ -362,6 +464,105 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
 59 = "OPEN responde em microssegundos: o PSP respira."
 ```
 
+```go name=psp_resiliente.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var errAberto = errors.New("circuito aberto")
+var chamadas, recusados int
+
+func psp() error {
+	chamadas++ // sempre estoura o tempo
+	return context.DeadlineExceeded
+}
+
+// 3 tentativas, só para o passageiro
+func retentar(op func() error) (err error) {
+	for tentativa := range 3 {
+		if tentativa > 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		err = op()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+	}
+	return err
+}
+
+// janela de 10, 50% de falhas; uma goroutine só
+type disjuntor struct {
+	janela    []bool
+	abertoAte time.Time
+}
+
+func (d *disjuntor) aberto() bool {
+	return time.Now().Before(d.abertoAte)
+}
+
+func (d *disjuntor) chamar(op func() error) error {
+	if d.aberto() {
+		return errAberto
+	}
+	err := op()
+	d.janela = append(d.janela, err != nil)
+	d.janela = d.janela[max(0, len(d.janela)-10):]
+	falhas := 0
+	for _, f := range d.janela {
+		if f {
+			falhas++
+		}
+	}
+	if len(d.janela) == 10 && falhas >= 5 {
+		d.abertoAte = time.Now().Add(10 * time.Second)
+	}
+	return err
+}
+
+func main() {
+	for range 20 {
+		retentar(psp)
+	}
+	fmt.Printf("só retry: o PSP levou %d chamadas"+
+		" em 20 pedidos\n", chamadas)
+
+	chamadas = 0
+	var cb disjuntor
+	// retry por fora: cada tentativa bate no circuito
+	for range 20 {
+		err := retentar(func() error { return cb.chamar(psp) })
+		if errors.Is(err, errAberto) {
+			recusados++
+		}
+	}
+	estado := "CLOSED"
+	if cb.aberto() {
+		estado = "OPEN"
+	}
+	fmt.Printf("retry + circuito: PSP levou %d chamadas, "+
+		"%d pedidos recusados na hora, %s\n",
+		chamadas, recusados, estado)
+}
+```
+
+```output
+só retry: o PSP levou 60 chamadas em 20 pedidos
+retry + circuito: PSP levou 10 chamadas, 17 pedidos recusados na hora, OPEN
+```
+
+```notes
+25 = "Só o passageiro. Circuito aberto é outro erro, então não há retry. Em produção, some jitter; o exemplo omite para ser determinístico."
+33 = "Um esboço à mão: sem estado half-open e sem lock."
+44 = "OPEN responde sem chamar: o PSP ganha tempo para respirar."
+72 = "Retry por fora: cada tentativa conta na janela do circuito."
+```
+
 ```python name=psp_resiliente.py
 import time
 from collections import deque
@@ -464,6 +665,29 @@ Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repeti
 3 = "Imagem distroless não tem o binário `sleep`. O Kubernetes 1.30+ tem `lifecycle.preStop.sleep` nativo; confira a sua versão."
 ```
 
+```go name=ideia.go
+// A corrida do desligamento
+package main
+
+// No delete, SIGTERM (Signal Terminate, Sinal de
+// Término) e a saída dos endpoints começam
+// juntos: o pod pode fechar cedo demais.
+// O preStop com um sleep de alguns segundos: o pod segue
+// atendendo enquanto sai dos endpoints.
+// O terminationGracePeriodSeconds precisa cobrir o sleep
+// mais o Server.Shutdown e o resto, ou o SIGKILL (Signal
+// Kill, Sinal de Encerramento) corta.
+// Antes a evidência (erro, hora, log);
+// depois uma mudança, repetida.
+// Ordem: delete; preStop de 5 s; endpoints;
+// SIGTERM e Shutdown; SIGKILL só depois
+// do grace period.
+```
+
+```notes
+7 = "Distroless não tem `sleep`; use o `lifecycle.preStop.sleep` (Kubernetes 1.30+); confira a sua versão."
+```
+
 ```python name=ideia.md
 # A corrida do desligamento
 No delete, o **SIGTERM** (Signal Terminate, Sinal de Término) e a atualização dos endpoints começam juntos: o pod pode fechar antes de o tráfego parar.
@@ -536,6 +760,42 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 14 = "Antes de consertar, explique o número que o k6 contou."
 ```
 
+```go name=em_voo.go
+package main
+
+import "fmt"
+
+func prazo(preStop, dreno, graca int) {
+	estado := "OK"
+	if preStop+dreno > graca {
+		estado = "SIGKILL no meio"
+	}
+	fmt.Printf("preStop %d + dreno %d vs graça %d: %s\n",
+		preStop, dreno, graca, estado)
+}
+
+func main() {
+	rps, latencia := 100.0, 0.05
+	pods := 2.0
+	// Little de novo: requisições em voo num pod
+	emVoo := rps * latencia / pods
+	fmt.Println("em voo no pod morto:",
+		emVoo, "-> ~2 a 3 erros")
+	prazo(5, 20, 30)
+	prazo(10, 30, 30)
+}
+```
+
+```output
+em voo no pod morto: 2.5 -> ~2 a 3 erros
+preStop 5 + dreno 20 vs graça 30: OK
+preStop 10 + dreno 30 vs graça 30: SIGKILL no meio
+```
+
+```notes
+18 = "Antes de corrigir, explique o número que o k6 contou."
+```
+
 ```python name=em_voo.py
 def prazo(pre_stop: int, drenagem: int, grace: int) -> None:
     ok = pre_stop + drenagem <= grace
@@ -581,6 +841,27 @@ preStop 10 + drain 30 vs grace 30: SIGKILL no meio
 
 ```notes
 5 = "Os colchetes vêm do seu docs/diario.md, não deste exemplo."
+```
+
+```go name=ideia.go
+// O esqueleto STAR do projeto
+package main
+
+/* S: um pequeno sistema de cobrança para
+fechar minhas lacunas. STAR (Situation,
+Task, Action, Result).
+T: três propriedades: sem cobrança dupla,
+sem notificação perdida, deploy sem perdas.
+A: em uma frase:
+dois serviços Go, Kafka
+com outbox e inbox, num Kubernetes local.
+R: "[N] req/s, p99 [X] ms with two pods; killing a
+pod gave [Y] errors of [Z]; after [change],
+[new number]." */
+```
+
+```notes
+12 = "Números do seu docs/diario.md."
 ```
 
 ```python name=ideia.md

@@ -2,8 +2,8 @@
 
 The moderation panel (M9 Tasks 11 and 12): the queue of reports, one report and
 the decision, the history, the moderators and the held reports; then the
-appeals, of the player and of the owner, and "My reports" (Task 14). Run it on
-this machine with three dev users, and a fourth, `dora`, for P40.
+appeals, of the player and of the owner, and "My reports" (Task 14); and the
+reset of a name (Task 15). Run it on this machine with three dev users, and a fourth, `dora`, for P40.
 
 ## Set up
 
@@ -73,7 +73,8 @@ server without a key.
 - [ ] **P5 One report.** It shows the problem, the time, the room, the details
   and the conversation, with the reported line marked. A link or a tag in the
   text stays text. "Back to the queue" puts the focus on the same report.
-- [ ] **P6 The form.** "Dismiss" asks for nothing else. "Pause chat" offers
+- [ ] **P6 The form.** "Dismiss" asks for nothing else, and "Reset the
+  name" only for the message. "Pause chat" offers
   1 hour, 24 hours and 7 days; "Ban" 1, 7 and 30 days, and 1 year only for an
   owner. "Review decision" waits for the length, the rule and the message, and
   the line above it says which one is missing.
@@ -240,6 +241,39 @@ the owner and bob the player; ban and mute him from the panel as before.
   and in landscape, with the on-screen keyboard open: the field and the
   buttons can be reached, the text scrolls and the buttons stay at the end.
 
+## The reset of a name
+
+Bob has no sanction, and a name that is easy to tell apart.
+
+- [ ] **P50 The reset.** As alice, open a report of bob and choose "Reset the
+  name": only the message is asked for, and "Review decision" waits for it.
+  Choose "Ban" and then the reset again: the message is still there. The
+  confirmation says "Reset bob’s name." After "Confirm" the report leaves the
+  queue. In carla's browser bob has a neutral name, an animal and a number, over
+  the character and in the chat's next line; bob's page reconnects by itself,
+  and his account button follows. The history has the reset, and no old name.
+- [ ] **P51 The form.** Reload bob's page: "Choose a new name" opens before the
+  game, with the neutral name, the moderator's message and an empty field, which
+  has the focus. "Later" starts the game under the neutral name; a reload opens
+  the form again.
+- [ ] **P52 A name it does not take.** One letter, 17 letters, two spaces in a
+  row and "hi!" each have their own text under the field, and "Save name" is
+  off. A word of the filter is refused after "Save name", also under the field,
+  and the text stays there. All of it in both languages.
+- [ ] **P53 No connection.** Write a name, stop the server and press "Save
+  name": "Could not reach the server" shows over the buttons and the text
+  stays. Start the server and press it again: the game starts under the new
+  name, and a reload does not open the form.
+- [ ] **P54 A ban meanwhile.** Reset bob's name and leave the form open. As
+  alice, ban bob, and then press "Save name" as bob: the ban screen shows, with
+  the reason. Lift the ban: the form comes back, with the name that was written
+  and no word about the ban.
+- [ ] **P55 The data.** With a reset waiting, "Download my data" has its date
+  and message in bob's file; after a new name, neither.
+- [ ] **P56 Small screens.** Do P51 at 390x844, 360x800, 320 wide and in
+  landscape, by day and at night, with a message of 300 characters and with the
+  on-screen keyboard open: the text scrolls, and both buttons stay at the end.
+
 ## The panel's own file
 
 The panel is downloaded the first time a moderator opens it. Keep the network
@@ -272,6 +306,7 @@ tab open, filtered by `/moderation/`.
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at
 the top of `crates/client/src/debug.rs`. The appeal of a ban is at
-`http://127.0.0.1:8081/?sanction=ban&appeal=<state>`. The appeal of a mute
+`http://127.0.0.1:8081/?sanction=ban&appeal=<state>`, and the form for a new
+name at `http://127.0.0.1:8081/?rename=<state>`. The appeal of a mute
 (`?sanction=why&appeal=<state>`) and "My reports"
 (`?social&account&reports=<state>`) need the server, for the plaza.
