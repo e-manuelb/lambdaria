@@ -32,6 +32,11 @@ track = "go"
 name = "aberto_x_fechado.go"
 command = "go run aberto_x_fechado.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "aberto_x_fechado.py"
+command = "python3 aberto_x_fechado.py"
+
 [[chapters.files]]
 name = "incidente-k6.log"
 role = "incident"
@@ -63,6 +68,11 @@ track = "go"
 name = "conta_do_pool.go"
 command = "go run conta_do_pool.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "conta_do_pool.py"
+command = "python3 conta_do_pool.py"
+
 [[chapters.files]]
 name = "incidente-campanha.log"
 role = "incident"
@@ -87,6 +97,10 @@ lang = "md"
 track = "go"
 name = "ideia.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "PspResilient.java"
 role = "example"
@@ -99,6 +113,11 @@ track = "go"
 name = "psp_resiliente.go"
 command = "go run psp_resiliente.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "psp_resiliente.py"
+command = "python3 psp_resiliente.py"
+
 [[chapters]]
 index = 4
 
@@ -110,6 +129,10 @@ lang = "md"
 [[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-delete.log"
@@ -128,6 +151,11 @@ track = "go"
 name = "em_voo.go"
 command = "go run em_voo.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "em_voo.py"
+command = "python3 em_voo.py"
+
 [[chapters]]
 index = 5
 
@@ -139,6 +167,10 @@ lang = "md"
 [[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-entrevista.txt"

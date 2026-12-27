@@ -241,6 +241,41 @@ func main() {
 10 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```typescript name=nines.ts
+// minutes of downtime for an SLO target
+const downtime = (slo: number, minutes: number) => minutes * (1 - slo);
+
+function readable(min: number): string {
+  if (min >= 60) return `${(min / 60).toFixed(1)} h`;
+  if (min >= 1) return `${min.toFixed(1)} min`;
+  return `${Math.round(min * 60)} s`;
+}
+
+const targets = [
+  ["99%", 0.99, "automatic restart"],
+  ["99.9%", 0.999, "redundancy"],
+  ["99.99%", 0.9999, "multiple zones"],
+  ["99.999%", 0.99999, "multiple regions"],
+] as const;
+
+for (const [name, slo, requires] of targets) {
+  const month = readable(downtime(slo, 43_200));
+  const year = readable(downtime(slo, 525_600));
+  console.log(`${name}: ${month}/month, ${year}/year, ${requires}`);
+}
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+2 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -444,6 +479,39 @@ conclusion: reads rule; cache in front
 ```notes
 21 = "Size for this number."
 28 = "Only writes accumulate; reads take no disk."
+```
+
+```typescript name=estimate.ts
+const DAY = 86_400; // seconds
+
+const perSec = (perDay: number, peak = 1) => Math.round((perDay / DAY) * peak);
+
+const dau = 10_000_000;
+const reads = dau * 10; // per day
+const writes = dau / 10; // per day
+const peak = 3;
+
+console.log(`reads/s: ${perSec(reads)} average, ${perSec(reads, peak)} peak`);
+console.log(`writes/s: ${perSec(writes)} average, ${perSec(writes, peak)} peak`);
+console.log(`read:write = ${(reads / writes).toFixed(0)}:1`);
+
+// 500 bytes, 5 years, 3 replicas
+const bytes = writes * 500 * 365 * 5;
+console.log(`disk: ${((bytes * 3) / 1e12).toFixed(1)} TB`);
+console.log("conclusion: reads rule; cache in front");
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+8 = "Size for this number."
+15 = "Only writes accumulate; reads take no disk."
 ```
 
 ```panel
@@ -731,6 +799,51 @@ peak 10x: 34720
 18 = "The database only sees the misses."
 ```
 
+```typescript name=bottleneck.ts
+type Stage = { name: string; cap: number };
+
+function smallest(api: number, hit: number): Stage {
+  const stages = [
+    { name: "API", cap: api * 2_000 },
+    { name: "redis", cap: hit > 0 ? 100_000 : 1e9 },
+    { name: "database", cap: 10_000 / (1 - hit) },
+  ];
+  return stages.reduce((m, s) => (s.cap < m.cap ? s : m));
+}
+
+function show(cfg: string, api: number, hit: number) {
+  const { cap, name } = smallest(api, hit);
+  console.log(`${cfg}: ${Math.trunc(cap)} req/s, limited by ${name}`);
+}
+
+show("no cache, 10 API", 10, 0);
+show("cache 90%, 10 API", 10, 0.9);
+show("cache 90%, 40 API", 40, 0.9);
+show("cache 80%, 40 API", 40, 0.8);
+const peak = 3_472 * 10;
+console.log(`peak 10x: ${peak}`);
+for (const n of [10, 20]) {
+  const { cap } = smallest(n, 0.9);
+  const verdict = cap >= peak ? "holds" : "breaks";
+  console.log(`${n} API: ${verdict} (${Math.trunc(cap)})`);
+}
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+5 = "It comes from load testing or from Little's law (Plant): 200 requests at once ÷ 0.1 s."
+7 = "The database only sees the misses."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -969,6 +1082,35 @@ R=1 W=3: R+W>N true, crosses true
 ```notes
 25 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 29 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```typescript name=quorum.ts
+const N = 3;
+
+// every subset of the N replicas, one bit per replica
+const sets = Array.from({ length: 1 << N }, (_, i) => i);
+const size = (set: number) => set.toString(2).replaceAll("0", "").length;
+
+// does every read cross every write?
+const crosses = (r: number, w: number) =>
+  sets
+    .filter((ws) => size(ws) === w)
+    .every((ws) => sets.filter((rs) => size(rs) === r).every((rs) => (ws & rs) !== 0));
+
+for (const [r, w] of [[2, 2], [1, 1], [1, 3]] as const) {
+  console.log(`R=${r} W=${w}: R+W>N ${r + w > N}, crosses ${crosses(r, w)}`);
+}
+```
+
+```output
+R=2 W=2: R+W>N true, crosses true
+R=1 W=1: R+W>N false, crosses false
+R=1 W=3: R+W>N true, crosses true
+```
+
+```notes
+13 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+14 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 ```
 
 ```panel

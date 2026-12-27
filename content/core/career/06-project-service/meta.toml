@@ -25,6 +25,10 @@ lang = "md"
 track = "go"
 name = "ideia.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-boleto.log"
 role = "incident"
@@ -42,6 +46,11 @@ track = "go"
 name = "cobrancas.go"
 command = "go run cobrancas.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cobrancas.py"
+command = "python3 cobrancas.py"
+
 [[chapters]]
 index = 2
 
@@ -53,6 +62,10 @@ lang = "md"
 [[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -95,6 +108,11 @@ track = "go"
 name = "duas_fases.go"
 command = "go run duas_fases.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "duas_fases.py"
+command = "python3 duas_fases.py"
+
 [[chapters]]
 index = 4
 
@@ -107,6 +125,10 @@ lang = "md"
 track = "go"
 name = "ideia.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "VerFalhar.java"
 role = "example"
@@ -117,6 +139,11 @@ command = "java VerFalhar.java"
 track = "go"
 name = "ver_falhar.go"
 command = "go run ver_falhar.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ver_falhar.py"
+command = "python3 ver_falhar.py"
 
 [[chapters.files]]
 name = "incidente-ci.log"
@@ -148,6 +175,20 @@ name = "incidente-lembretes.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-3"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "incidente-alembic.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
 
 [[chapters.variants.files]]
 name = "ideia.md"

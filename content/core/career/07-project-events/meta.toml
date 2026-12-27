@@ -60,6 +60,11 @@ track = "go"
 name = "outbox.go"
 command = "go run outbox.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "outbox.py"
+command = "python3 outbox.py"
+
 [[chapters]]
 index = 3
 
@@ -71,6 +76,10 @@ lang = "md"
 [[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -96,6 +105,10 @@ lang = "md"
 track = "go"
 name = "ideia.go"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Traceparent.java"
 role = "example"
@@ -106,6 +119,11 @@ command = "java Traceparent.java"
 track = "go"
 name = "traceparent.go"
 command = "go run traceparent.go"
+
+[[chapters.files.variants]]
+track = "python"
+name = "traceparent.py"
+command = "python3 traceparent.py"
 
 [[chapters.files]]
 name = "incidente-lento.log"

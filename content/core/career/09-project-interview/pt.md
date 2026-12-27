@@ -122,6 +122,31 @@ sistema mais lento, menos carga: o teste fechado parece bom
 11 = "O ciclo é latência + pausa: o VU só começa a próxima requisição depois das duas."
 ```
 
+```python name=aberto_x_fechado.py
+vus = 100    # fechado: VUs fixos
+pausa = 1.0  # segundos entre pedidos
+taxa = 100   # aberto: chegadas por segundo
+
+for latencia in (0.005, 0.5, 2.0):
+    # um VU espera a resposta e depois dorme
+    fechado = vus / (latencia + pausa)
+    print(f"latência {latencia * 1000:4.0f} ms: "
+          f"fechado {fechado:5.1f}/s, aberto {taxa}/s")
+
+print("sistema mais lento, menos carga: o teste fechado parece bem")
+```
+
+```output
+latência    5 ms: fechado  99.5/s, aberto 100/s
+latência  500 ms: fechado  66.7/s, aberto 100/s
+latência 2000 ms: fechado  33.3/s, aberto 100/s
+sistema mais lento, menos carga: o teste fechado parece bem
+```
+
+```notes
+7 = "O ciclo de um VU é a resposta e depois a pausa."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -206,7 +231,7 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
-18 = "Com 150 ms com a conexão: 30 ocupadas contra 20 do pool, e o Hikari enfileira. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+18 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e o Hikari enfileira. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
 ```go name=conta_do_pool.go
@@ -277,6 +302,42 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
 ```
 
+```python name=conta_do_pool.py
+OUTROS, MAX_CONN = 15, 100
+
+
+def rodar(nome: str, ms: int, hpa_max: int) -> None:
+    rps, pool, pods = 200, 10, 2
+    ocupadas = rps * ms / 1000      # Little
+    pico = hpa_max * pool + OUTROS  # soma
+    uso = 100 * ocupadas / (pods * pool)
+    estado = "OK" if pico <= MAX_CONN else "ESTOURA"
+    print(f"{nome} ocupadas {ocupadas:2.0f} de {pods * pool} "
+          f"({uso:3.0f}%), pico {pico:3d}/{MAX_CONN} {estado}")
+
+
+rodar("A  20 ms, HPA 4: ", 20, 4)
+rodar("B  20 ms, HPA 12:", 20, 12)
+rodar("C 150 ms, HPA 4: ", 150, 4)
+
+
+# Padrões do SQLAlchemy:
+# - pool_size: 5
+# - max_overflow: 10
+# - pool_timeout: 30 s
+```
+
+```output
+A  20 ms, HPA 4:  ocupadas  4 de 20 ( 20%), pico  55/100 OK
+B  20 ms, HPA 12: ocupadas  4 de 20 ( 20%), pico 135/100 ESTOURA
+C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
+```
+
+```notes
+7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
+16 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+```
+
 ```go name=ideia.go
 // Um PSP lento, passo a passo
 package main
@@ -296,6 +357,19 @@ package main
 ```notes
 8 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
 9 = "O http.Client do Go devolve erro nil em 4xx e 5xx: olhe resp.StatusCode. Timeout, sim, volta como erro."
+```
+
+```python name=ideia.md
+# Um PSP lento, passo a passo
+**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
+Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
+Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
+**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+```
+
+```notes
+4 = "No httpx: `TimeoutException` cobre os timeouts; `raise_for_status()` levanta `HTTPStatusError`, e o status diz se é 4xx ou 5xx."
+5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry. O breaker vem de uma biblioteca ou de poucas linhas suas."
 ```
 
 ```panel
@@ -489,6 +563,87 @@ retry + circuito: PSP levou 10 chamadas, 17 pedidos recusados na hora, OPEN
 72 = "Retry por fora: cada tentativa conta na janela do circuito."
 ```
 
+```python name=psp_resiliente.py
+import time
+from collections import deque
+
+chamadas = 0
+
+
+class CircuitoAberto(Exception):
+    pass
+
+
+def psp() -> None:
+    global chamadas
+    chamadas += 1  # sempre estoura o tempo
+    raise TimeoutError("timeout no PSP")
+
+
+class Circuito:
+    def __init__(self) -> None:
+        self.janela: deque[bool] = deque(maxlen=10)
+        self.aberto = False  # sem meio-aberto neste modelo
+
+    def chamar(self, funcao) -> None:
+        if self.aberto:
+            raise CircuitoAberto()
+        try:
+            funcao()
+        except TimeoutError:
+            self.registrar(True)
+            raise
+        self.registrar(False)
+
+    def registrar(self, falhou: bool) -> None:
+        self.janela.append(falhou)
+        cheia = len(self.janela) == self.janela.maxlen
+        if cheia and sum(self.janela) * 2 >= len(self.janela):
+            self.aberto = True
+
+
+def com_retry(funcao) -> None:
+    for tentativa in (1, 2, 3):
+        try:
+            return funcao()
+        except TimeoutError:  # só o transitório
+            if tentativa == 3:
+                raise
+            time.sleep(0.01)
+
+
+for _ in range(20):
+    try:
+        com_retry(psp)
+    except TimeoutError:
+        pass
+print(f"só retry: o PSP levou {chamadas} chamadas para 20 pedidos")
+
+chamadas = 0
+recusados = 0
+circuito = Circuito()
+for _ in range(20):
+    try:
+        com_retry(lambda: circuito.chamar(psp))
+    except CircuitoAberto:
+        recusados += 1
+    except TimeoutError:
+        pass
+print(f"retry + circuito: o PSP levou {chamadas} chamadas, "
+      f"{recusados} pedidos recusados na hora, "
+      f"aberto={circuito.aberto}")
+```
+
+```output
+só retry: o PSP levou 60 chamadas para 20 pedidos
+retry + circuito: o PSP levou 10 chamadas, 17 pedidos recusados na hora, aberto=True
+```
+
+```notes
+43 = "Só o transitório. `CircuitoAberto` não é um `TimeoutError`, então não é repetido. Em produção, ligue o jitter."
+61 = "Retry por fora: cada tentativa conta na janela do circuito."
+```
+
 # Um pod morre sob carga
 
 - No delete, o SIGTERM e a saída dos endpoints do Service começam juntos: app que fecha na hora leva connection refused.
@@ -533,8 +688,28 @@ package main
 7 = "Distroless não tem `sleep`; use o `lifecycle.preStop.sleep` (Kubernetes 1.30+)."
 ```
 
+```python name=ideia.md
+# A corrida do desligamento
+No delete, o **SIGTERM** (Signal Terminate, Sinal de Término) e a atualização dos endpoints começam juntos: o pod pode fechar antes de o tráfego parar.
+O `preStop` com um `sleep` de alguns segundos: o pod segue atendendo enquanto sai dos endpoints.
+O `terminationGracePeriodSeconds` precisa cobrir o sleep mais o desligamento do uvicorn (`--timeout-graceful-shutdown`) e o fim do `lifespan`, ou o **SIGKILL** (Signal Kill, Sinal de Encerramento) corta.
+Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repetida.
+delete pod:
+1. delete pod
+2. preStop: sleep 5 s (continua atendendo)
+3. endpoints atualizados (o kube-proxy para de mandar)
+4. SIGTERM (o uvicorn termina o que está em andamento)
+5. SIGKILL (só se passar do grace period)
+Fechar a loja: tira a placa, espera quem está na porta, depois tranca.
+```
+
+```notes
+3 = "Imagem distroless não tem o binário `sleep`. O Kubernetes 1.30+ tem `lifecycle.preStop.sleep` nativo; confira a sua versão."
+```
+
 ```panel
 kind = "flow"
+track = "java"
 title = "delete pod"
 caption = "Fechar a loja: tira a placa, espera quem está na porta, depois tranca."
 steps = [
@@ -621,6 +796,32 @@ preStop 10 + dreno 30 vs graça 30: SIGKILL no meio
 18 = "Antes de corrigir, explique o número que o k6 contou."
 ```
 
+```python name=em_voo.py
+def prazo(pre_stop: int, drenagem: int, grace: int) -> None:
+    ok = pre_stop + drenagem <= grace
+    estado = "OK" if ok else "SIGKILL no meio"
+    print(f"preStop {pre_stop} + drain {drenagem} "
+          f"vs grace {grace}: {estado}")
+
+
+rps, latencia_s, pods = 100, 0.05, 2
+# Little de novo: pedidos em voo em um pod
+em_voo = rps * latencia_s / pods
+print(f"em voo no pod morto: {em_voo} -> ~2 a 3 erros")
+prazo(5, 20, 30)
+prazo(10, 30, 30)
+```
+
+```output
+em voo no pod morto: 2.5 -> ~2 a 3 erros
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL no meio
+```
+
+```notes
+10 = "Antes de consertar, explique o número que o k6 contou."
+```
+
 # A história de dois minutos
 
 - Diga que é projeto pessoal ("I built this to close a gap"), nunca produção.
@@ -661,6 +862,18 @@ package main
 
 ```notes
 12 = "Números do seu docs/diario.md."
+```
+
+```python name=ideia.md
+# STAR do projeto
+**S**: um sistema de cobrança para fechar lacunas. **STAR** (Situation, Task, Action, Result: Situação, Tarefa, Ação, Resultado).
+**T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem quedas.
+**A**: uma frase de arquitetura: dois serviços FastAPI, Kafka com outbox e inbox, num Kubernetes local.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "Colchetes: do seu docs/diario.md, não daqui."
 ```
 
 ```panel

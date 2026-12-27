@@ -68,6 +68,20 @@ package main
 16 = "json.Marshal sorts map keys; struct fields keep declaration order. maps.Keys gives an iterator, slices.Collect a slice."
 ```
 
+```python name=ideia.md
+# One intent, one charge
+Like the reference number at a notary's office: same number, same receipt.
+The **API** (Application Programming Interface) client sends a **UUID** (Universally Unique Identifier) per user intent, in the `Idempotency-Key` header of the **HTTP** (Hypertext Transfer Protocol) request. It is an **IETF** (Internet Engineering Task Force) draft, not a standard yet.
+Next to the key I store the state, status and response, and the **SHA**-256 (Secure Hash Algorithm) of the body as **JSON** (JavaScript Object Notation) with sorted fields.
+Same key, four possible answers: see the table.
+Keys are per client and expire after about 24 h; a job deletes them.
+```
+
+```notes
+4 = "Fields in order and no spaces. Python's `hash()` of a `str` changes from one process to the next, so never store it."
+6 = "Two clients can generate the same key by chance. The expiry limits the table size."
+```
+
 ```panel
 kind = "table"
 title = "Same key, which answer?"
@@ -230,6 +244,69 @@ charges in DB: 1
 53 = "Reordered fields, same hash: replay."
 ```
 
+```python name=charges.py
+import hashlib
+import json
+
+keys: dict[str, tuple[str, str | None]] = {}
+rows = 0
+
+
+# SHA-256 of the body with sorted fields
+def body_hash(body: dict) -> str:
+    canon = json.dumps(body, sort_keys=True,
+                       separators=(",", ":"))
+    return hashlib.sha256(canon.encode()).hexdigest()
+
+
+# phase 1: short commit, key IN_PROGRESS
+def phase1(body: dict) -> str:
+    digest = body_hash(body)
+    mine = (digest, None)
+    stored = keys.setdefault("k1", mine)
+    if stored is mine:
+        return "owner"
+    old_digest, answer = stored
+    if old_digest != digest:
+        return "422"
+    return "409" if answer is None else f"replay {answer}"
+
+
+# phase 2: charge + outbox + key DONE, one commit
+def phase2() -> str:
+    global rows
+    rows += 1
+    answer = f"201 id={rows}"
+    keys["k1"] = (keys["k1"][0], answer)
+    return answer
+
+
+body = {"debtor": "d-42", "cents": 159}
+swapped = {"cents": 159, "debtor": "d-42"}
+other = {"debtor": "d-42", "cents": 999}
+print("first: ", phase1(body))
+print("click2:", phase1(body))
+print("commit:", phase2())
+print("retry: ", phase1(swapped))
+print("other: ", phase1(other))
+print("charges in DB:", rows)
+```
+
+```output
+first:  owner
+click2: 409
+commit: 201 id=1
+retry:  replay 201 id=1
+other:  422
+charges in DB: 1
+```
+
+```notes
+10 = "`sort_keys` also sorts the nested objects."
+19 = "The dict plays the database unique key. In chapter 2 this becomes INSERT ... ON CONFLICT."
+39 = "Money as integer cents: a `float` cannot hold 0.10 exactly."
+```
+
 # The database breaks the tie
 
 - Check-then-insert has a race window; the unique key and INSERT ... ON CONFLICT DO NOTHING close it.
@@ -272,6 +349,19 @@ package main
 
 ```notes
 10 = "In pgx, RowsAffected() of the Exec result says 1 or 0."
+```
+
+```python name=ideia.md
+# The database breaks the tie
+Between the **SQL** (Structured Query Language) SELECT and the INSERT there is a window: two requests pass together. Sequential tests pass; a double click fails.
+The primary key is (client_id, key). `INSERT ... ON CONFLICT DO NOTHING` reports the affected rows.
+1 row: I own the key and process. 0 rows: I read the existing row and answer 409, 422 or replay.
+Saving the key only after processing duplicates too: both process, and the second only fails at the end.
+A lock or map in the app protects one process; only the database sees every replica.
+```
+
+```notes
+3 = "In SQLAlchemy, `insert()` from `sqlalchemy.dialects.postgresql` has `on_conflict_do_nothing()`, and the result's `rowcount` is 1 or 0."
 ```
 
 ```panel
@@ -487,6 +577,67 @@ charges: 2
 26 = "Removes only my row, on every return; else 409 forever."
 ```
 
+```python name=two_phases.py
+import asyncio
+from collections import Counter
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Row:
+    done: bool
+
+
+keys: dict[str, Row] = {}
+charges = 0
+
+
+async def create(key: str, fail: bool) -> int:
+    global charges
+    mine = Row(done=False)
+    old = keys.setdefault(key, mine)
+    if old is not mine:
+        return 201 if old.done else 409
+    try:
+        await asyncio.sleep(0.05)  # PSP call, no transaction
+        if fail:
+            raise ConnectionError("PSP down")
+        charges += 1
+        keys[key] = Row(done=True)
+        return 201
+    except ConnectionError:
+        return 503
+    finally:
+        if keys.get(key) is mine:
+            del keys[key]
+
+
+async def main() -> None:
+    codes = await asyncio.gather(
+        *(create("k1", False) for _ in range(20)))
+    print(dict(sorted(Counter(codes).items())))
+    print("charges:", charges)
+    print("phase 2 fails:", await create("k2", True))
+    print("retry, same key:", await create("k2", False))
+    print("charges:", charges)
+
+
+asyncio.run(main())
+```
+
+```output
+{201: 1, 409: 19}
+charges: 1
+phase 2 fails: 503
+retry, same key: 201
+charges: 2
+```
+
+```notes
+18 = "Phase 1: a short transaction, already committed. There is no `await` before it, so no other task gets in between."
+30 = "Deletes only if the row is still mine and unfinished. Without it, the client gets 409 forever."
+```
+
 # Prove it against real PostgreSQL
 
 - I test against PostgreSQL in Testcontainers because ON CONFLICT and locking are database behavior; H2 can pass while production fails.
@@ -533,6 +684,21 @@ package main
 ```notes
 7 = "Start it once, in TestMain."
 12 = "Late arrivals get a replay."
+```
+
+```python name=ideia.md
+# Prove it against the real database
+I test with PostgreSQL in Testcontainers, not SQLite: ON CONFLICT, unique keys under concurrency and the migrations are PostgreSQL behavior.
+In pytest, a session-scoped fixture starts the container, and the app gets its URL from it.
+The test: 20 concurrent threads, one key, released together by a barrier; then count the rows in the database.
+I assert the invariant (one row, one charge id), not how many 409s: that depends on timing.
+Then I make the test fail on the naive version. A test I never saw fail proves nothing.
+What broke, with the numbers, goes in docs/diario.md: that is the interview story.
+```
+
+```notes
+3 = "`PostgresContainer` comes from the `testcontainers` package; override the FastAPI dependency that opens the session."
+5 = "Whoever arrives after the first finished gets a replay, not 409."
 ```
 
 ```panel
@@ -667,6 +833,61 @@ atomic: rows = 1
 28 = "SELECT then INSERT of chapter 2: the pair is unsafe."
 ```
 
+```python name=see_it_fail.py
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+
+
+def run(operation: Callable[[list[int]], None]) -> int:
+    rows: list[int] = []
+    gate = threading.Barrier(20)
+
+    def worker() -> None:
+        gate.wait()  # all leave together
+        operation(rows)
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        for _ in range(20):
+            pool.submit(worker)
+    return len(rows)
+
+
+naive_keys: dict[str, object] = {}
+
+
+def naive(rows: list[int]) -> None:
+    if "k" not in naive_keys:  # check...
+        time.sleep(0.02)  # the race window
+        naive_keys["k"] = True  # ...then insert
+        rows.append(1)
+
+
+safe_keys: dict[str, object] = {}
+
+
+def atomic(rows: list[int]) -> None:
+    mine = object()
+    if safe_keys.setdefault("k", mine) is mine:
+        rows.append(1)
+
+
+print("naive: duplicates found" if run(naive) > 1
+      else "naive: no duplicate")
+print(f"atomic: rows={run(atomic)}")
+```
+
+```output
+naive: duplicates found
+atomic: rows=1
+```
+
+```notes
+12 = "All wait here and leave together. Without it, the first finish before the last start."
+25 = "This is the lookup followed by the insert from chapter 2."
+```
+
 ## incidente-ci.log
 
 {{quiz:c4-incident-1}}
@@ -733,5 +954,38 @@ rows = [
   ["the image to golang:1.27", "the go line in go.mod"],
   ["the go line in go.mod", "module versions in require"],
   ["a file in migrations/", "the database, until code applies it"],
+]
+```
+
+# Deeper: upgrades, Alembic and what the interviewer digs {track=python}
+
+- Pydantic 2 is a rewrite: names and validation rules changed, so old payloads need tests.
+- Alembic keeps the schema history in versioned scripts; SQLAlchemy models alone do not change an existing database.
+- I answer what changed in an upgrade with the thing that bit me, not a list.
+
+## incidente-alembic.log
+
+{{quiz:c5-incident-2}}
+
+## ideia.md
+
+```md
+# Upgrades that bite, with one story
+Pydantic 2 changes rules and names: `.dict()` became `model_dump()`.
+In FastAPI, `lifespan` replaces the deprecated `on_event`.
+**Alembic** keeps one script per schema change; `alembic upgrade head` applies the pending ones.
+`alembic revision --autogenerate` compares models and database and writes a draft: read it before using it.
+In an interview, answer with the thing that bit you, not a list.
+```
+
+```panel
+kind = "table"
+title = "Pydantic 1 → 2"
+header = ["Pydantic 1", "Pydantic 2"]
+rows = [
+  [".dict()", "model_dump()"],
+  ["@validator", "@field_validator"],
+  ["orm_mode", "from_attributes"],
+  ["BaseSettings in pydantic", "the pydantic-settings package"],
 ]
 ```
