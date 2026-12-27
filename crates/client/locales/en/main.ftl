@@ -427,6 +427,8 @@ quiz-next-question = Next question
 quiz-finish = Finish chapter
 # The blank (____) of a "complete" question, read aloud.
 quiz-blank = blank
+# The block with the code a question is about, read aloud.
+quiz-snippet = Code
 connection-lost = Connection lost. Reconnecting…
 connection-restart = Reconnected. The chapter starts over, since nothing is saved until it is done.
 # Why the server refused a study message; nothing changed.

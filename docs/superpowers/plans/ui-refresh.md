@@ -393,12 +393,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Visual.** Starts after Task 4.
 
-**Files:** modify `src/ui/ide/{mod,editor,panels,terminal,mdline,html}.rs`, `styles/ide.css`, both `main.ftl`.
+**Files:** modify `src/ui/ide/{mod,panels}.rs`, `src/{css,theme}.rs`, `styles/ide.css`; for the digits of titles, `tools/fonts/subset.py` and `styles/{fonts,tokens}.css`.
 
-- [ ] Frame, file list, editor, notes, terminal and the phone's drawers in the new style. The editor's own variables (`--ide-*`) take their values from `tokens.css`.
-- [ ] **Light has its own syntax colours**, each at least 4.5:1 on the code's background, also on a highlighted line. `ui/ide/highlight.rs` keeps its classes; only the styles change.
-- [ ] Diagrams and panels of the lessons (`bc-*`, tables, diffs) are readable in Light.
-- [ ] Layout, scrolling, typing effect and keyboard stay as they are.
+- [x] Frame, file list, editor, notes, terminal and the phone's drawers in the new style. The editor's own variables (`--ide-*`) take their values from `tokens.css`.
+- [x] **Light has its own syntax colours**, each at least 4.5:1 on the code's background, also on a highlighted line. `ui/ide/highlight.rs` keeps its classes; only the styles change.
+- [x] Diagrams and panels of the lessons (`bc-*`, tables; no lesson has a diff today) are readable in Light.
+- [x] Layout, scrolling, typing effect and keyboard stay as they are.
 
 **Tests (host):** Task 3's contrast test covers the syntax colours on both backgrounds.
 
