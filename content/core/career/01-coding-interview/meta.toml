@@ -19,6 +19,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
 [[chapters.files]]
 name = "incidente-silencio.txt"
 role = "incident"
@@ -36,6 +40,11 @@ track = "python"
 name = "soma_dois.py"
 command = "python3 soma_dois.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "soma_dois.go"
+command = "go run soma_dois.go"
+
 [[chapters]]
 index = 2
 
@@ -49,6 +58,11 @@ command = "java TopK.java"
 track = "python"
 name = "top_k.py"
 command = "python3 top_k.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mais_vendidos.go"
+command = "go run mais_vendidos.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -69,6 +83,11 @@ command = "java Window.java"
 track = "python"
 name = "janela.py"
 command = "python3 janela.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "janela.go"
+command = "go run janela.go"
 
 [[chapters.files]]
 name = "incidente-oraculo.log"
@@ -99,3 +118,7 @@ lang = "md"
 [[chapters.files.variants]]
 track = "python"
 name = "detalhes_python.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "detalhes_go.go"

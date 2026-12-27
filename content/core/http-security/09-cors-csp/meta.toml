@@ -42,6 +42,11 @@ track = "js-ts"
 name = "origem.ts"
 command = "node origem.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "origem.kt"
+command = "kotlinc origem.kt -include-runtime -d origem.jar && java -jar origem.jar"
+
 [[chapters.files]]
 name = "incidente-frete.log"
 role = "incident"
@@ -132,6 +137,27 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-3"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "preflight.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc preflight.kt -include-runtime -d preflight.jar && java -jar preflight.jar"
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.variants.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-5"
+
 [[chapters]]
 index = 3
 
@@ -169,6 +195,11 @@ track = "js-ts"
 name = "credenciais.ts"
 command = "node credenciais.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "credenciais.kt"
+command = "kotlinc credenciais.kt -include-runtime -d credenciais.jar && java -jar credenciais.jar"
+
 [[chapters]]
 index = 4
 
@@ -198,6 +229,11 @@ track = "js-ts"
 name = "nonce.ts"
 command = "node nonce.ts"
 deps = ["fastify"]
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "nonce.kt"
+command = "kotlinc nonce.kt -include-runtime -d nonce.jar && java -jar nonce.jar"
 
 [[chapters.files]]
 name = "incidente-painel.log"

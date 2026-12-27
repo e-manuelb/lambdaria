@@ -335,6 +335,74 @@ diego 13c6f0a4 f59b09b53c… ok
 38 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
 ```
 
+```kotlin name=salt_contra_tabela.kt
+import java.security.MessageDigest
+
+fun sha(s: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(s.toByteArray())
+        .toHexString()
+
+fun mostra(
+    u: String, extra: String, h: String,
+    tabela: Map<String, String>,
+) {
+    val achou = tabela[h]
+        ?.let { "QUEBRADA: $it" } ?: "ok"
+    println("$u $extra${h.take(10)}… $achou")
+}
+
+fun main() {
+    // o atacante calcula antes, uma vez só
+    val comuns = listOf(
+        "123456", "123456789", "senha", "qwerty",
+        "password", "111111", "brasil", "abc123",
+    )
+    val tabela = comuns.associateBy(::sha)
+    println("tabela: ${tabela.size} hashes pré-calculados")
+
+    val usuarios = mapOf(
+        "ana" to "123456", "bruno" to "brasil",
+        "carla" to "123456", "diego" to "T3rra-Vermelha!42",
+    )
+
+    println("\n-- sem salt --")
+    for ((u, s) in usuarios) mostra(u, "", sha(s), tabela)
+
+    println("\n-- com salt --")
+    // fixos p/ repetir; em produção: SecureRandom
+    val salts = mapOf(
+        "ana" to "9f2c71e0", "bruno" to "4ab8d311",
+        "carla" to "e07d5c92", "diego" to "13c6f0a4",
+    )
+    for ((u, s) in usuarios) {
+        val salt = salts.getValue(u)
+        mostra(u, "$salt ", sha(salt + s), tabela)
+    }
+}
+```
+
+```output
+tabela: 8 hashes pré-calculados
+
+-- sem salt --
+ana 8d969eef6e… QUEBRADA: 123456
+bruno b08b0a5c88… QUEBRADA: brasil
+carla 8d969eef6e… QUEBRADA: 123456
+diego 83eaeb0a78… ok
+
+-- com salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 dbf0db7000… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+14 = "Ana e carla saem com o mesmo hash: quem olha a base já sabe que as duas usam a mesma senha."
+42 = "O salt não deixa o SHA-256 lento: a tabela morre, o chute por usuário continua bilionário."
+```
+
 ## incidente-code-review.txt
 
 {{quiz:c1-incident-1}}
@@ -608,6 +676,64 @@ confere pix#2026? false
 ```notes
 14 = "Dá para subir as iterações sem quebrar os hashes antigos."
 23 = "O tempo não revela onde os bytes diferem; tamanhos diferentes lançam erro."
+```
+
+```kotlin name=pbkdf2_na_mao.kt
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import kotlin.io.encoding.Base64
+
+const val ITER = 600_000 // OWASP
+val sorteio = SecureRandom()
+
+// algoritmo, iterações, salt e hash juntos
+fun gerar(senha: CharArray): String {
+    val salt = ByteArray(16).also(sorteio::nextBytes)
+    val hash = pbkdf2(senha, salt, ITER)
+    return listOf(
+        "pbkdf2-sha256", ITER,
+        Base64.encode(salt), Base64.encode(hash),
+    ).joinToString("$")
+}
+
+fun conferir(senha: CharArray, g: String): Boolean {
+    val (_, iter, salt, esperado) = g.split('$')
+    val calc = pbkdf2(
+        senha, Base64.decode(salt), iter.toInt())
+    return MessageDigest.isEqual(
+        Base64.decode(esperado), calc)
+}
+
+fun pbkdf2(s: CharArray, salt: ByteArray, it: Int): ByteArray =
+    SecretKeyFactory
+        .getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(PBEKeySpec(s, salt, it, 256))
+        .encoded
+
+fun main() {
+    val senha = "Pix#2026".toCharArray()
+    val g1 = gerar(senha)
+    val g2 = gerar(senha)
+    println(g1.take(21))
+    println("mesma senha, valores iguais? ${g1 == g2}")
+    println("confere a certa? ${conferir(senha, g1)}")
+    println("confere pix#2026? " +
+        conferir("pix#2026".toCharArray(), g1))
+}
+```
+
+```output
+pbkdf2-sha256$600000$
+mesma senha, valores iguais? false
+confere a certa? true
+confere pix#2026? false
+```
+
+```notes
+15 = "Dá para subir as iterações sem quebrar os hashes antigos."
+24 = "Percorre todos os bytes sempre: o tempo não revela onde parou."
 ```
 
 ## armadilha.java
@@ -899,6 +1025,67 @@ depois: 600000$fbf557c1c368…
 21 = "Só aqui a senha existe em claro."
 ```
 
+```kotlin name=cofre.kt
+import java.security.MessageDigest
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+const val ATUAL = 600_000
+
+// sal fixo só para a saída repetir; em produção
+// são 16 bytes de SecureRandom por usuário
+val SAL = "sal-da-ana-2026!".toByteArray()
+
+fun pbkdf2(s: String, iter: Int): ByteArray =
+    SecretKeyFactory
+        .getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(
+            PBEKeySpec(s.toCharArray(), SAL, iter, 256))
+        .encoded
+
+class Cofre(senha: String, private var iter: Int) {
+    private var hash = pbkdf2(senha, iter)
+
+    fun login(senha: String): String {
+        val h = pbkdf2(senha, iter)
+        // percorre tudo: não vaza onde parou
+        if (!MessageDigest.isEqual(h, hash))
+            return "recusada"
+        if (iter < ATUAL) {
+            // só aqui a senha existe em claro
+            hash = pbkdf2(senha, ATUAL)
+            iter = ATUAL
+            return "aceita, rehash para $ATUAL"
+        }
+        return "aceita, hash já atual"
+    }
+
+    fun guardado() =
+        "$iter$${hash.toHexString(0, 6)}…"
+}
+
+fun main() {
+    val cofre = Cofre("Pix#2026", 310_000)
+    println("antes:  ${cofre.guardado()}")
+    for (s in listOf("pix#2026", "Pix#2026", "Pix#2026"))
+        println("$s → ${cofre.login(s)}")
+    println("depois: ${cofre.guardado()}")
+}
+```
+
+```output
+antes:  310000$7119b5cc74f3…
+pix#2026 → recusada
+Pix#2026 → aceita, rehash para 600000
+Pix#2026 → aceita, hash já atual
+depois: 600000$fbf557c1c368…
+```
+
+```notes
+26 = "Isto é o `upgradeEncoding` do Spring."
+28 = "Só aqui a senha existe em claro."
+```
+
 ## SenhaConfig.java
 
 ```java
@@ -1159,6 +1346,79 @@ precisa refazer: true
 40 = "Algoritmo ou parâmetros antigos: o hash velho ainda confere e é refeito no próximo login."
 ```
 
+```kotlin name=senha_config.kt
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+data class Encoder(val algoritmo: String, val iter: Int)
+
+val encoders = mapOf(
+    "pbkdf2-sha256" to Encoder("PBKDF2WithHmacSHA256", 310_000),
+    "pbkdf2-sha512" to Encoder("PBKDF2WithHmacSHA512", 220_000),
+)
+
+const val ATUAL = "pbkdf2-sha512"
+
+fun derivar(
+    e: Encoder, senha: String, salt: ByteArray, n: Int,
+): ByteArray =
+    SecretKeyFactory.getInstance(e.algoritmo)
+        .generateSecret(
+            PBEKeySpec(senha.toCharArray(), salt, n, 256))
+        .encoded
+
+// {id}iterações$salt$hash
+fun encode(id: String, senha: String): String {
+    val e = encoders.getValue(id)
+    val salt = ByteArray(16).also(SecureRandom()::nextBytes)
+    val h = derivar(e, senha, salt, e.iter)
+    return "{$id}${e.iter}$" +
+        "${salt.toHexString()}$${h.toHexString()}"
+}
+
+fun matches(senha: String, guardado: String): Boolean {
+    val id = guardado.substringAfter('{').substringBefore('}')
+    val (n, salt, esperado) =
+        guardado.substringAfter('}').split('$')
+    val calc = derivar(
+        encoders.getValue(id), senha,
+        salt.hexToByteArray(), n.toInt(),
+    )
+    return MessageDigest.isEqual(
+        esperado.hexToByteArray(), calc)
+}
+
+fun upgradeEncoding(guardado: String): Boolean {
+    val id = guardado.substringAfter('{').substringBefore('}')
+    val n = guardado.substringAfter('}')
+        .substringBefore('$').toInt()
+    return id != ATUAL || n < encoders.getValue(id).iter
+}
+
+fun main() {
+    val novo = encode(ATUAL, "Pix#2026")
+    println(novo.take("{pbkdf2-sha512}220000$".length))
+
+    val velho = encode("pbkdf2-sha256", "Pix#2026")
+    println("matches {pbkdf2-sha256}: " +
+        matches("Pix#2026", velho))
+    println("upgradeEncoding: ${upgradeEncoding(velho)}")
+}
+```
+
+```output
+{pbkdf2-sha512}220000$
+matches {pbkdf2-sha256}: true
+upgradeEncoding: true
+```
+
+```notes
+8 = "O JDK não traz Argon2id nem bcrypt (vêm de biblioteca, como a `spring-security-crypto`). O prefixo funciona igual com PBKDF2."
+48 = "Algoritmo antigo ou menos iterações: o hash velho ainda confere e é refeito no próximo login."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -1242,6 +1502,37 @@ senha passa de 72 bytes: recusada
 ```notes
 12 = "O limite é em bytes, em UTF-8 (Unicode Transformation Format): \"ç\" ocupa 2."
 15 = "O pacote `bcrypt` lança `ValueError` sozinho desde o 5.0; antes, ignorava o resto em silêncio."
+```
+
+```kotlin name=bcrypt72.kt
+const val LIMITE = 72 // bytes que o bcrypt lê
+
+fun conferirTamanho(senha: String) =
+    require(senha.encodeToByteArray().size <= LIMITE) {
+        "senha passa de $LIMITE bytes: recusada"
+    }
+
+fun main() {
+    val frase = "ação, paixão, coração, " +
+        "emoção, açúcar, não, são, já, até é só"
+    val bytes = frase.encodeToByteArray().size
+    println("${frase.length} caracteres, $bytes bytes")
+    try {
+        conferirTamanho(frase)
+    } catch (e: IllegalArgumentException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+61 caracteres, 76 bytes
+senha passa de 72 bytes: recusada
+```
+
+```notes
+4 = "O limite é em bytes, em UTF (Unicode Transformation Format, Formato de Transformação Unicode) 8: \"ç\" ocupa 2."
+14 = "A conferência aqui é minha. O `BCryptPasswordEncoder` do Spring lança `IllegalArgumentException` acima de 72 bytes desde a 6.3.8 e a 6.4.4."
 ```
 
 ```panel

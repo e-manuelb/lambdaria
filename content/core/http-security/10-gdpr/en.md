@@ -280,6 +280,54 @@ hmac: usr_aa94d3de92 (same token)
 22 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
+```kotlin name=pseudonym.kt
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+fun sha256(email: String) = MessageDigest.getInstance("SHA-256")
+    .digest(email.toByteArray())
+    .toHexString().take(10)
+
+// same email, same token; without the secret,
+// you can't get back to the email. Still personal.
+fun pseudonym(email: String, s: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(s.toByteArray(), "HmacSHA256"))
+    val h = mac.doFinal(email.lowercase().toByteArray())
+    return "usr_" + h.toHexString().take(10)
+}
+
+fun main() {
+    val known = listOf("bia@example.com",
+        "ana@example.com", "caio@example.com")
+    val vault = "secret-in-vault"
+
+    val h = sha256("ana@example.com")
+    for (e in known)
+        if (sha256(e) == h) println("sha256: re-identified $e")
+
+    val t = pseudonym("ana@example.com", vault)
+    val found = known.find { pseudonym(it, "guess") == t }
+        ?: "none"
+    println("hmac without secret: $found")
+    val same = t == pseudonym("ANA@example.com", vault)
+    println("hmac: $t" + if (same) " (same token)" else "")
+}
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+5 = "With a list of emails, anyone recomputes the hash."
+12 = "Still personal data: the controller has the secret."
+28 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -569,6 +617,59 @@ order 2 stays: R$ 55, anon-42@invalid
 ```notes
 23 = "The deadline comes from the retention policy: 90 days."
 38 = "Inactive for 2 years becomes anon-42@invalid; the order stays."
+```
+
+```kotlin name=retention.kt
+import java.time.LocalDate
+
+data class Order(val id: Int, val customerId: Int,
+    val amount: Int, val address: String?,
+    val phone: String?, val delivery: LocalDate)
+data class Customer(val id: Int, val email: String,
+    val lastAccess: LocalDate)
+
+fun main() {
+    val today = LocalDate.of(2026, 11, 12)
+    val orders = mutableListOf(
+        Order(1, 41, 80, "A Street, 10", "1199-0001",
+            LocalDate.of(2026, 11, 1)),
+        Order(2, 42, 55, "B Street, 20", "1199-0002",
+            LocalDate.of(2024, 3, 9)))
+    val customers = mutableListOf(
+        Customer(41, "ana@example.com",
+            LocalDate.of(2026, 10, 1)),
+        Customer(42, "bia@example.com",
+            LocalDate.of(2024, 3, 9)))
+
+    var addresses = 0
+    var accounts = 0
+    orders.replaceAll { o ->
+        if (o.address != null &&
+            o.delivery < today.minusDays(90)) {
+            addresses++
+            o.copy(address = null, phone = null)
+        } else o
+    }
+    customers.replaceAll { c ->
+        if (c.lastAccess < today.minusYears(2)) {
+            accounts++
+            c.copy(email = "anon-${c.id}@invalid")
+        } else c
+    }
+    println("retention: $addresses address, $accounts account")
+    println("order 2 stays: R$ ${orders[1].amount}, " +
+        customers[1].email)
+}
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+26 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
+32 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
 ```
 
 ```panel
@@ -915,6 +1016,72 @@ bytes in backup: 41
 37 = "It removes the key and leaves the backup alone. The copies become meaningless bytes."
 ```
 
+```kotlin name=key_erasure.kt
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+// one key per data subject; in production, in the KMS,
+// away from the database and the backups
+val keys = mutableMapOf<String, SecretKey>()
+val random = SecureRandom()
+
+class Encrypted(val iv: ByteArray, val data: ByteArray)
+
+fun newKey(): SecretKey = KeyGenerator.getInstance("AES")
+    .apply { init(256) }
+    .generateKey()
+
+fun gcm(mode: Int, k: SecretKey, iv: ByteArray): Cipher {
+    val c = Cipher.getInstance("AES/GCM/NoPadding")
+    c.init(mode, k, GCMParameterSpec(128, iv))
+    return c
+}
+
+fun encrypt(id: String, text: String): Encrypted {
+    val k = keys.getOrPut(id) { newKey() }
+    val iv = ByteArray(12)
+    random.nextBytes(iv) // fresh IV for each encryption
+    val c = gcm(Cipher.ENCRYPT_MODE, k, iv)
+    return Encrypted(iv, c.doFinal(text.toByteArray()))
+}
+
+fun decrypt(id: String, x: Encrypted): String {
+    val k = keys[id] ?: return "(unreadable: no key)"
+    val c = gcm(Cipher.DECRYPT_MODE, k, x.iv)
+    return c.doFinal(x.data).decodeToString()
+}
+
+fun main() {
+    val db = encrypt("customer-42",
+        "Ana Souza, 123.456.789-09")
+    val backup = Encrypted(db.iv.copyOf(), db.data.copyOf())
+    println("before, backup: " +
+        decrypt("customer-42", backup))
+    keys.remove("customer-42")
+    println("after, database: " +
+        decrypt("customer-42", db))
+    println("after, backup: " +
+        decrypt("customer-42", backup))
+    println("bytes in backup: ${backup.data.size}")
+}
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+9 = "The data subject's key stays in the KMS, apart from the database and backups."
+27 = "Fresh IV for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
+44 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
+```
+
 # It leaked: the clock and the border
 
 - A leak with risk: notify the authority within 72 h of awareness, weekends included.
@@ -1154,6 +1321,51 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 14 = "`Temporal` ships in Node 26, no library needed; the time zone goes inside the text."
 15 = "Late? Notify with the reasons."
 28 = "The count decides the risk and the notice to data subjects."
+```
+
+```kotlin name=deadline.kt
+import java.time.DayOfWeek
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+fun businessDays(t: ZonedDateTime, n: Int): ZonedDateTime =
+    generateSequence(t.plusDays(1)) { it.plusDays(1) }
+        .filter {
+            it.dayOfWeek != DayOfWeek.SATURDAY &&
+                it.dayOfWeek != DayOfWeek.SUNDAY
+        }
+        .elementAt(n - 1)
+
+fun main() {
+    val awareness = ZonedDateTime.of(2026, 11, 13,
+        22, 0, 0, 0, ZoneId.of("Europe/Lisbon"))
+    println("GDPR 72 h: " +
+        awareness.plusHours(72).toLocalDateTime())
+    println("ANPD 3 business days: " +
+        businessDays(awareness, 3).toLocalDateTime())
+
+    // external IP and data subject of each GET in the bucket
+    val log = listOf("203.0.113.9 cust-7",
+        "10.0.0.5 cust-7", "203.0.113.9 cust-9",
+        "198.51.100.2 cust-7", "198.51.100.2 cust-12")
+    val subjects = log.map { it.split(" ") }
+        .filterNot { (ip, _) -> ip.startsWith("10.") }
+        .map { (_, subject) -> subject }
+        .toSortedSet()
+    println("exposed data subjects: " +
+        "${subjects.size} $subjects")
+}
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+17 = "When possible: if late, you notify with the reasons for the delay."
+30 = "This count decides whether the risk is high and whether the data subjects are notified too."
 ```
 
 # Going deeper: what the interviewer digs into
