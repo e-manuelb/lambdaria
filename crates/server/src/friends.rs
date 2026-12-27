@@ -11,8 +11,13 @@
 use std::fmt;
 use std::time::Duration;
 
+pub use lambdaria_shared::friends::FriendEntry as Entry;
+use lambdaria_shared::friends::FriendRefusal;
 use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
+
+/// What an account sees: the same shape that goes to its client.
+pub use lambdaria_shared::friends::FriendLists as Lists;
 
 use crate::db;
 use crate::limit::ChatBuckets;
@@ -69,6 +74,19 @@ pub enum Refusal {
     TooManyWaiting,
     /// Over [`REQUESTS_PER_WINDOW`].
     SlowDown { retry_after_secs: u32 },
+}
+
+// Book ch. 10 (traits): with `From`, `refusal.into()` gives the name the
+// client is told.
+impl From<Refusal> for FriendRefusal {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::NotAvailable => FriendRefusal::NotAvailable,
+            Refusal::ListFull => FriendRefusal::ListFull,
+            Refusal::TooManyWaiting => FriendRefusal::TooManyWaiting,
+            Refusal::SlowDown { retry_after_secs } => FriendRefusal::SlowDown { retry_after_secs },
+        }
+    }
 }
 
 /// What became of [`ask`].
@@ -357,6 +375,49 @@ pub async fn decline(pool: &PgPool, account: i64, handle: &str) -> Result<bool, 
     .await
 }
 
+/// The friend of `account` in the friendship named by `handle`, if it is one
+/// of its own.
+pub(crate) async fn friend_of(
+    pool: &PgPool,
+    account: i64,
+    handle: &str,
+) -> Result<Option<i64>, FriendError> {
+    let Some(handle) = Handle::parse(handle) else {
+        return Ok(None);
+    };
+    db::limited(pool, async |tx| Ok(friend_in(tx, account, &handle).await?)).await
+}
+
+async fn friend_in(
+    tx: &mut PgTransaction<'_>,
+    account: i64,
+    handle: &Handle,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT CASE WHEN low_id = $2 THEN high_id ELSE low_id END FROM friendships
+         WHERE handle = $1::uuid AND (low_id = $2 OR high_id = $2)",
+    )
+    .bind(handle.as_str())
+    .bind(account)
+    .fetch_optional(&mut **tx)
+    .await
+}
+
+/// The accounts that are friends of `account`.
+pub(crate) async fn friend_ids(pool: &PgPool, account: i64) -> Result<Vec<i64>, FriendError> {
+    db::limited(pool, async |tx| {
+        let ids = sqlx::query_scalar(
+            "SELECT CASE WHEN low_id = $1 THEN high_id ELSE low_id END FROM friendships
+             WHERE low_id = $1 OR high_id = $1",
+        )
+        .bind(account)
+        .fetch_all(&mut **tx)
+        .await?;
+        Ok(ids)
+    })
+    .await
+}
+
 /// `account` ends the friendship named by `handle`, and gets back who the
 /// friend was. `None` when it has no such friendship.
 pub async fn remove(pool: &PgPool, account: i64, handle: &str) -> Result<Option<i64>, FriendError> {
@@ -364,14 +425,7 @@ pub async fn remove(pool: &PgPool, account: i64, handle: &str) -> Result<Option<
         return Ok(None);
     };
     db::limited(pool, async |tx| {
-        let found: Option<i64> = sqlx::query_scalar(
-            "SELECT CASE WHEN low_id = $2 THEN high_id ELSE low_id END FROM friendships
-             WHERE handle = $1::uuid AND (low_id = $2 OR high_id = $2)",
-        )
-        .bind(handle.as_str())
-        .bind(account)
-        .fetch_optional(&mut **tx)
-        .await?;
+        let found = friend_in(tx, account, &handle).await?;
         let Some(other) = found else {
             return Ok(None);
         };
@@ -383,24 +437,6 @@ pub async fn remove(pool: &PgPool, account: i64, handle: &str) -> Result<Option<
         Ok((removed.rows_affected() == 1).then_some(other))
     })
     .await
-}
-
-/// One person in a list: a name and the handle of the row, never an id.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
-    /// `None` only for an account without a display name.
-    pub name: Option<String>,
-    pub handle: String,
-}
-
-/// What an account sees, each list newest first.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Lists {
-    pub friends: Vec<Entry>,
-    /// Requests waiting for this account's answer.
-    pub received: Vec<Entry>,
-    /// Requests it sent that have not expired, declined or not.
-    pub sent: Vec<Entry>,
 }
 
 /// The lists of `account`.

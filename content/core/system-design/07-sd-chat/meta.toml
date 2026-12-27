@@ -37,6 +37,11 @@ track = "js-ts"
 name = "capacidade.ts"
 command = "node capacidade.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "capacidade.go"
+command = "go run capacidade.go"
+
 [[chapters]]
 index = 2
 
@@ -81,6 +86,11 @@ track = "js-ts"
 name = "ordem-mensagens.ts"
 command = "node ordem-mensagens.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ordem_mensagens.go"
+command = "go run ordem_mensagens.go"
+
 [[chapters]]
 index = 4
 
@@ -104,6 +114,11 @@ command = "python3 cursores.py"
 track = "js-ts"
 name = "cursores.ts"
 command = "node cursores.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cursores.go"
+command = "go run cursores.go"
 
 [[chapters]]
 index = 5
