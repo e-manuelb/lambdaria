@@ -174,6 +174,56 @@ notifications sent=2
 36 = "No banco é INSERT ... ON CONFLICT DO NOTHING, no mesmo COMMIT da notificação."
 ```
 
+```python name=outbox.py
+outbox: list[str] = []
+topico: list[str] = []
+inbox: set[str] = set()
+pendentes = 0  # o gauge
+kafka_no_ar = False
+
+
+# relay por polling: uma rodada
+def relay(morrer_apos_ack: bool) -> None:
+    global pendentes
+    for ev in list(outbox):
+        if not kafka_no_ar:
+            break
+        topico.append(ev)  # ack do broker
+        if morrer_apos_ack:
+            break  # linha não marcada
+        outbox.remove(ev)
+    pendentes = len(outbox)
+
+
+# mesmo commit das duas cobranças
+outbox.append("ev-1")
+outbox.append("ev-2")
+relay(False)
+print(f"kafka fora: pendentes={pendentes}")
+kafka_no_ar = True
+relay(True)
+relay(False)
+print(f"topico={topico} pendentes={pendentes}")
+enviadas = 0
+for ev in topico:
+    if ev not in inbox:  # dedupe por id
+        inbox.add(ev)
+        enviadas += 1
+print(f"notificações enviadas={enviadas}")
+```
+
+```output
+kafka fora: pendentes=2
+topico=['ev-1', 'ev-1', 'ev-2'] pendentes=0
+notificações enviadas=2
+```
+
+```notes
+14 = "Ack: salvo no Kafka, ainda não marcado."
+16 = "Nasce a duplicata: o ev-1 sai de novo."
+33 = "No banco: ON CONFLICT DO NOTHING, mesmo COMMIT."
+```
+
 # A mensagem que não melhora
 
 - Erro transitório (banco fora) melhora com retry e backoff. Erro permanente (JSON inválido, versão de evento desconhecida) vai direto para a DLT.
@@ -196,6 +246,21 @@ A desserialização falha antes do listener: coloque o ErrorHandlingDeserializer
 3 = "FixedBackOff(0, 9) são 10 tentativas: a primeira e 9 retentativas, sem intervalo."
 4 = "A DLT usa a mesma partição do registro original, então crie com pelo menos as mesmas partições."
 5 = "O contrato do evento tem eventId e versao. Versão desconhecida é erro permanente."
+```
+
+```python name=ideia.md
+# A mensagem que não melhora
+Erros transitórios melhoram esperando. Os permanentes não.
+Em Python, o laço do consumidor Kafka é seu: nada repete nem manda para a DLT (Dead Letter Topic, Tópico de Mensagens Mortas) se você não escrever.
+Confirme o offset só depois do sucesso ou depois do envio à DLT.
+Erro permanente vai direto para a DLT, com os headers e a exceção, para inspecionar e reprocessar. Alerte sobre a DLT e sobre o lag.
+Erro transitório: retry com limite e backoff.
+A desserialização também falha: trate registro por registro, para um dado ruim não derrubar o laço.
+```
+
+```notes
+3 = "O kafka-python e o confluent-kafka só entregam os registros. A política de erro fica com você."
+5 = "Versão desconhecida no contrato do evento também é erro permanente."
 ```
 
 ```panel
@@ -240,6 +305,25 @@ Log em JSON com traceId e spanId, sem dados pessoais: logo o id do devedor, não
 ```notes
 3 = "KafkaTemplate ou RestClient criado à mão (RestClient.create()) não propaga. Use o injetado."
 5 = "10% explica \"só alguns traces aparecem\", não um trace partido em dois."
+```
+
+```python name=ideia.md
+# Um trace de ponta a ponta
+O trace viaja no header traceparent (W3C Trace Context).
+O OpenTelemetry instrumenta por biblioteca. Sem a do seu cliente Kafka, você chama propagate.inject ao enviar e propagate.extract ao consumir.
+A outbox traz um salto a mais: guarde o traceparent na linha e restaure no relay antes do send. Um ContextVar da requisição não chega ao relay.
+O SDK amostra tudo por padrão: em produção, escolha a razão.
+Métricas: pendentes na outbox (gauge num número em memória, nunca count(*)), eventos na DLT e lag do consumidor. Id nunca vai em label.
+Log em JSON com trace_id e span_id, sem dados pessoais: logo o id do devedor, não o CPF nem o e-mail (LGPD, Lei Geral de Proteção de Dados).
+Em Python:
+- `propagate.inject(headers)` ao gravar a linha da outbox.
+- No relay, `propagate.extract(...)` e o span do envio com esse contexto.
+- `ContextVar` vale dentro do contexto atual, não em outro processo.
+```
+
+```notes
+3 = "Um header montado à mão ou um cliente sem instrumentação não propaga nada."
+5 = "OTEL_TRACES_SAMPLER=parentbased_traceidratio com OTEL_TRACES_SAMPLER_ARG=0.1 amostra 10%."
 ```
 
 ```panel
@@ -305,6 +389,55 @@ restored: same trace = true
 ```notes
 19 = "Quatro campos: versão, trace-id, parent-id, flags. A flag 01 = amostrado."
 24 = "O span atual do relay não tem nada a ver com a requisição."
+```
+
+```python name=traceparent.py
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
+from uuid import uuid4
+
+linha: dict[str, str] = {}  # faz o papel da linha da outbox
+atual: ContextVar[str] = ContextVar("atual", default="")
+
+
+def trace_id(tp: str) -> str:
+    return tp.split("-")[1]
+
+
+def atual_ou_novo() -> str:
+    return atual.get() or f"00-{uuid4().hex}-b7ad6b7169203331-01"
+
+
+def mostrar(rotulo: str, a: str, b: str) -> None:
+    mesmo = trace_id(a) == trace_id(b)
+    print(f"{rotulo}: mesmo trace = {mesmo}")
+
+
+# thread da requisição: span atual, e depois salvo
+tp = ("00-4bf92f3577b34da6"
+      "a3ce929d0e0e4736-00f067aa0ba902b7-01")
+atual.set(tp)
+linha["traceparent"] = tp
+
+with ThreadPoolExecutor(max_workers=1) as relay:
+    # outra thread: o contexto da requisição não vai junto
+    novo = relay.submit(atual_ou_novo).result()
+    mostrar("sem restaurar", tp, novo)
+
+    guardado = relay.submit(linha.get, "traceparent").result()
+    mostrar("restaurado", tp, guardado)
+    print(guardado)  # o header
+```
+
+```output
+sem restaurar: mesmo trace = False
+restaurado: mesmo trace = True
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+23 = "Quatro campos: versão, trace-id, parent-id, flags. A flag 01 = amostrado."
+30 = "A thread do relay não herda o ContextVar de quem fez o submit."
 ```
 
 ```panel
