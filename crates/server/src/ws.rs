@@ -1615,6 +1615,18 @@ impl Session {
                 | ClientMsg::AskForHelp
                 | ClientMsg::HelpDone,
             ) => return self.reply_error(ErrorCode::BadMessage).await,
+            // Nor is the group fight (M8 Task 6 serves it).
+            Ok(
+                ClientMsg::OpenGroup { .. }
+                | ClientMsg::JoinGroup { .. }
+                | ClientMsg::RemoveFromGroup { .. }
+                | ClientMsg::StartGroup
+                | ClientMsg::GroupAnswer { .. }
+                | ClientMsg::GroupHelp { .. }
+                | ClientMsg::GroupCoffee
+                | ClientMsg::GroupReady { .. }
+                | ClientMsg::LeaveGroup,
+            ) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
