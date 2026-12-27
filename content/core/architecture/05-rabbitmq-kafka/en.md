@@ -106,6 +106,47 @@ log invoice still reads [p2, p3, p4]
 22 = "A new group at offset 0 is earliest. The default would start at the end."
 ```
 
+```kotlin name=queue_and_log.kt
+fun main() {
+    val msgs = listOf("p1", "p2", "p3", "p4")
+
+    // queue: consumers compete
+    val queue = ArrayDeque(msgs)
+    val consumers = listOf("billing", "invoice")
+    var turn = 0
+    while (queue.isNotEmpty()) {
+        val msg = queue.removeFirst() // ack: deletes
+        println("queue $msg -> ${consumers[turn++ % 2]}")
+    }
+    println("queue after: $queue")
+
+    // log: reading does not erase; offset per group
+    val offsets = sortedMapOf(
+        "billing" to 4, "invoice" to 1)
+    offsets["antifraud"] = 0 // new group
+    for ((group, offset) in offsets) {
+        println("log $group still reads " +
+            "${msgs.drop(offset)}")
+    }
+}
+```
+
+```output
+queue p1 -> billing
+queue p2 -> invoice
+queue p3 -> billing
+queue p4 -> invoice
+queue after: []
+log antifraud still reads [p1, p2, p3, p4]
+log billing still reads []
+log invoice still reads [p2, p3, p4]
+```
+
+```notes
+9 = "Here `removeFirst` delivers and acks in one go. On a broker they are two steps."
+17 = "A new group at offset 0 is earliest. The default would start at the end."
+```
+
 ```python name=queue_and_log.py
 from collections import deque
 from itertools import cycle
@@ -351,6 +392,48 @@ stock.low.mg -> discarded
 ```notes
 24 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
 34 = "No binding matched: the exchange discards it, and the producer never finds out."
+```
+
+```kotlin name=topic.kt
+// * = exactly one word; # = zero or more
+fun matches(p: List<String>, k: List<String>): Boolean =
+    when (p.firstOrNull()) {
+        null -> k.isEmpty()
+        "#" -> (0..k.size).any {
+            matches(p.drop(1), k.drop(it))
+        }
+        else -> k.isNotEmpty() &&
+            (p[0] == "*" || p[0] == k[0]) &&
+            matches(p.drop(1), k.drop(1))
+    }
+
+fun main() {
+    val bindings = mapOf(
+        "order.created.*" to "q.invoicing",
+        "*.*.sp" to "q.sp",
+        "payment.#" to "q.reconciliation",
+        "order.#" to "q.audit")
+    val keys = listOf("order.created.sp",
+        "order.created", "stock.low.mg")
+    for (rk in keys) {
+        val queues = bindings.filterKeys {
+            matches(it.split("."), rk.split("."))
+        }.values
+        println("$rk -> " + if (queues.isEmpty())
+            "discarded" else "$queues")
+    }
+}
+```
+
+```output
+order.created.sp -> [q.invoicing, q.sp, q.audit]
+order.created -> [q.audit]
+stock.low.mg -> discarded
+```
+
+```notes
+5 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
+26 = "No binding matched: the exchange discards it, and the producer never finds out."
 ```
 
 ```python name=topic.py
@@ -621,6 +704,55 @@ from 3 to 6 partitions: 5 of 10 keys changed
 ```notes
 5 = "The real producer uses murmur2 on the key bytes, and there order-1001 lands on P0. The idea is the same."
 42 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
+```
+
+```kotlin name=partitions.kt
+fun partition(key: String, n: Int) =
+    key.hashCode().mod(n)
+
+// Range: P / C consecutive partitions per
+// consumer; the first ones take one extra
+fun range(parts: Int,
+          consumers: Int): Map<String, List<Int>> {
+    var next = 0
+    return (0..<consumers).associate { i ->
+        val extra = if (i < parts % consumers) 1 else 0
+        val size = parts / consumers + extra
+        "C${i + 1}" to List(size) { next++ }
+    }
+}
+
+fun main() {
+    val order = "order-1001"
+    for (ev in listOf("created", "paid", "shipped"))
+        println("$order $ev -> P${partition(order, 3)}")
+
+    val changed = (1001..1010).count {
+        val k = "order-$it"
+        partition(k, 3) != partition(k, 6)
+    }
+    println("from 3 to 6 partitions: " +
+        "$changed of 10 keys changed")
+
+    for (c in 1..4)
+        println("$c consumer(s): ${range(3, c)}")
+}
+```
+
+```output
+order-1001 created -> P2
+order-1001 paid -> P2
+order-1001 shipped -> P2
+from 3 to 6 partitions: 5 of 10 keys changed
+1 consumer(s): {C1=[0, 1, 2]}
+2 consumer(s): {C1=[0, 1], C2=[2]}
+3 consumer(s): {C1=[0], C2=[1], C3=[2]}
+4 consumer(s): {C1=[0], C2=[1], C3=[2], C4=[]}
+```
+
+```notes
+2 = "The real producer uses murmur2 on the key bytes: there order-1001 lands on P0. Same idea, with `mod` giving 0 to n-1."
+28 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
 ```
 
 ```python name=partitions.py
@@ -920,6 +1052,42 @@ timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
 ```notes
 2 = "It is the default max.poll.interval.ms: the maximum time between two poll() calls."
 17 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
+```
+
+```kotlin name=batch.kt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+
+val LIMIT = 5.minutes
+
+fun batch(name: String, records: Int,
+          perRecord: Duration) {
+    val total = perRecord * records
+    val verdict =
+        if (total > LIMIT) "KICKED OUT" else "ok"
+    println("$name: $records x " +
+        "${perRecord.inWholeMilliseconds} ms = " +
+        "${total.inWholeSeconds} s -> $verdict")
+}
+
+fun main() {
+    batch("default", 500, 700.milliseconds)
+    batch("smaller batch", 50, 700.milliseconds)
+    // read timeout of 1 s: the worst case
+    batch("timeout only", 500, 1000.milliseconds)
+}
+```
+
+```output
+default: 500 x 700 ms = 350 s -> KICKED OUT
+smaller batch: 50 x 700 ms = 35 s -> ok
+timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
+```
+
+```notes
+5 = "It is the default max.poll.interval.ms: the maximum time between two poll() calls."
+21 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
 ```
 
 ```python name=batch.py
