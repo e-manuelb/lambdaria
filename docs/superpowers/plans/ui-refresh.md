@@ -381,9 +381,9 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{dialogue,npc}.rs`, `styles/lessons.css`, both `main.ftl`.
 
-- [ ] Portrait, name, speech in quotes, the chapter list with its states, the extra chapter, the techniques gained, further reading and "Abrir no Atlas".
+- [x] Portrait, name, speech in quotes, the chapter list with its states, the extra chapter, the techniques gained, further reading and "Abrir no Atlas".
 - [ ] The boatman's and the other characters' dialogues use the same panel.
-- [ ] The steps and their order do not change.
+- [x] The steps and their order do not change.
 
 **Done when:** today's tests pass; a first visit, a return, a finished master and a due review were seen on two tracks.
 
