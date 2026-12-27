@@ -77,7 +77,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25
         ]
     );
 }
@@ -90,7 +90,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25
         ]
     );
 }
@@ -111,7 +111,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 9999
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 9999
         ]
     );
 
@@ -210,7 +210,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25
         ]
     );
 

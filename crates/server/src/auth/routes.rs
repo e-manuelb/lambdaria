@@ -27,7 +27,8 @@ use crate::moderation::routes::object_from;
 use crate::moderation::sanctions::{self, ActiveSanctions};
 use crate::privacy::{self, PrivacyError};
 
-/// `GET /me`, `POST /me/profile`, `GET /me/export`, `POST /me/delete`,
+/// `GET /me`, `POST /me/profile`, `POST /me/name`, `GET /me/export`,
+/// `POST /me/delete`,
 /// `GET /me/blocks`, `POST /me/blocks/{handle}/remove`, `POST /me/appeal`,
 /// `GET /me/reports`, `POST /me/reports/seen`, `POST /me/progress/claim`,
 /// `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and
@@ -37,6 +38,7 @@ pub(crate) fn router() -> Router<AppState> {
     let router = Router::new()
         .route("/me", get(me))
         .route("/me/profile", post(super::profile::save))
+        .route("/me/name", post(super::name::save))
         .route("/me/export", get(export))
         .route("/me/delete", post(delete))
         .route("/me/blocks", get(super::blocks::list))
@@ -64,6 +66,10 @@ pub(crate) struct MeView {
     /// the first-login screen suggests a name.
     login: String,
     name: Option<String>,
+    /// The moderator's message, while the name is one they reset and the
+    /// player has not saved another: the client then asks for one. `null`
+    /// otherwise. An older client ignores it.
+    name_reset: Option<String>,
     lang: Option<String>,
     track: Option<String>,
     /// The first-login screen is due: no profile yet, or a track that is
@@ -124,6 +130,7 @@ impl MeView {
             id: account.id,
             login: account.login,
             name: account.display_name,
+            name_reset: account.name_reset_message,
             lang: account.lang,
             track: account.track,
             needs_profile,
@@ -538,6 +545,7 @@ mod tests {
                 id: 1,
                 login: "ana".to_string(),
                 display_name: None,
+                name_reset_message: None,
                 lang: None,
                 track: None,
                 look: None,

@@ -388,6 +388,9 @@ async fn export_contains_every_table(pool: PgPool) {
     assert!(account["age_confirmed_at"].is_string());
     assert_eq!(account["terms_version"], "test");
     assert!(account["terms_accepted_at"].is_string());
+    // Nobody reset the name.
+    assert!(account["name_reset_at"].is_null());
+    assert!(account["name_reset_message"].is_null());
     assert!(account["created_at"].as_str().unwrap().ends_with('Z'));
 
     // Its login identities.
@@ -1405,6 +1408,24 @@ async fn export_shows_sanctions_without_moderator_or_reporter(pool: PgPool) {
     for secret in ["Ana", "Bia", "ana spammed", "Please slow down."] {
         assert!(!text.contains(secret), "{secret}: {text}");
     }
+}
+
+/// What the player was told about their name is theirs to export. Saving a
+/// name, or deleting the account, is what removes it.
+#[sqlx::test]
+async fn export_shows_a_name_reset(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Panda 42", Lang::Pt, 0).await;
+    run(
+        &pool,
+        "UPDATE accounts SET name_reset_at = '2026-01-01T10:00:00Z',
+                             name_reset_message = 'Pick another.' WHERE id = $1",
+        ana,
+    )
+    .await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, export) = export_of(&app, &cookie).await;
+    assert_eq!(export["account"]["name_reset_at"], "2026-01-01T10:00:00Z");
+    assert_eq!(export["account"]["name_reset_message"], "Pick another.");
 }
 
 /// A mark is only on a ban whose account is gone, but even one stored early
