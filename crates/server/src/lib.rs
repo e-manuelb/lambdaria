@@ -7,6 +7,7 @@ pub mod auth;
 mod boss;
 pub mod build;
 pub mod chat;
+mod circle;
 pub mod clock;
 pub mod config;
 pub mod content;
