@@ -162,7 +162,7 @@ out_of_range 403
 - Define `from_json` and `to_json` next to your struct, and the library converts with `get<Transfer>()` or assignment.
 - A conversion checks little: a number with a fraction becomes an `int` by cutting it off, and an integer too big for `int` loses its high bits. A floating-point number outside the range of `int` is undefined behavior.
 - After parsing, check that each field is there, has the right type and is in the allowed range.
-- `contains`, `is_null`, `is_string` and `is_number_integer` answer those questions without throwing.
+- `contains`, `is_null`, `is_string`, `is_number` and `is_number_integer` answer those questions without throwing.
 - `operator[]` on a key that is missing creates a null in a value you can change; on a `const` value it is a mistake that `at` would have reported.
 ```
 

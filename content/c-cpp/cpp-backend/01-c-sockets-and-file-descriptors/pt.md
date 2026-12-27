@@ -376,7 +376,7 @@ chegou tudo: 1
 ```
 
 ```notes
-43 = "Um `write` maior que o espaço livre leva o que cabe e diz quanto."
+43 = "Sem bloquear (`O_NONBLOCK`), um `write` maior que o espaço livre leva o que cabe e diz quanto."
 ```
 
 ## interrompida.c
