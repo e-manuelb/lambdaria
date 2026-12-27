@@ -334,7 +334,7 @@ créditos: ficou de fora
 - Um validator recebe dados e regras como `required`, `integer` ou `between:1,8`.
 - `between` olha o número quando o campo também tem `integer`; numa string simples, olha o tamanho.
 - `validate()` lança `ValidationException` se falhar e devolve os campos conferidos se passar.
-- Chaves sem regra ficam fora desse resultado, então passe-o adiante no lugar da requisição inteira.
+- Chaves do primeiro nível sem regra ficam fora desse resultado, então passe-o adiante no lugar da requisição inteira.
 - As mensagens vêm de um translator, um conjunto por idioma.
 - A validação confere a forma da entrada; não decide se este usuário pode fazer a ação.
 ```

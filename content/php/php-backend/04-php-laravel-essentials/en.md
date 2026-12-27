@@ -334,7 +334,7 @@ credits: left out
 - A validator takes data and rules such as `required`, `integer` or `between:1,8`.
 - `between` looks at the number when the field also has `integer`; on a plain string it looks at the length.
 - `validate()` throws `ValidationException` on failure and returns the checked fields on success.
-- Keys without a rule are left out of that result, so pass it on instead of the whole request.
+- Top-level keys without a rule are left out of that result, so pass it on instead of the whole request.
 - The messages come from a translator, one set per language.
 - Validation checks the shape of the input; it does not decide whether this user may do the action.
 ```
