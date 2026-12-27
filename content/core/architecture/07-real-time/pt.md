@@ -54,7 +54,7 @@ desc = "Conexão longa troca ping (: ping no SSE, ping/pong no WebSocket) em int
 
 ```notes
 2 = "Espera média de metade do intervalo: o evento cai em qualquer ponto entre duas perguntas. O intervalo inteiro é o pior caso."
-3 = "No Ktor o handler é uma função `suspend`: espera o evento sem segurar uma thread."
+3 = "No Ktor o handler `suspend` espera o evento sem segurar uma thread."
 ```
 
 ```python name=ideia.md
@@ -88,7 +88,7 @@ rows = [
 
 ```java
 public class Canais {
-    // os cinco eventos do laboratório, em ms
+    // eventos, em ms
     static int[] EV = {2300, 7100, 7400,
                        15800, 24000};
     static int D = 100;     // uma ida pela rede
@@ -138,7 +138,7 @@ SSE/WebSocket   100 ms  só a conexão inicial
 
 ```notes
 14 = "O evento espera a próxima pergunta, mais a volta: 2,3 s espera até 5,2 s."
-27 = "Uma requisição por evento ou por timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
+27 = "Uma requisição por evento ou timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
 37 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
 ```
 
@@ -181,7 +181,7 @@ fun longPolling() {
         while (pendentes.isNotEmpty()
                 && pendentes.first() <= resposta)
             total += resposta + D - pendentes.removeFirst()
-        t = resposta + D // pergunta de novo na hora
+        t = resposta + D
     }
     mostrar("long polling", total, pedidos)
 }
@@ -492,7 +492,7 @@ data: entregue
 - `call.respondTextWriter(ContentType.Text.EventStream)` mantém a resposta aberta enquanto o bloco roda.
 - `flush()` envia o que foi escrito; sem ele, o evento pode ficar no buffer.
 - Ao reconectar, o EventSource manda **Last-Event-ID**, lido de `call.request.headers`.
-- Eventos ao vivo: um `Channel` por conexão, registrado no começo e removido no `finally`.
+- Eventos ao vivo: um `Channel` por conexão, guardado em `inscritos` e removido no `finally`.
 - Espere com uma chamada de suspensão: a corrotina libera a thread. Uma chamada bloqueante a segura.
 ```
 
@@ -993,9 +993,9 @@ val CONEXOES = mapOf(
     "B" to listOf("Bruno", "Eva"),
     "C" to listOf("Carla"))
 
-// o registro do Kafka caiu em uma instância só
+// registro caiu numa instância
 fun receber(instancia: String, canalLigado: Boolean) {
-    // no canal, toda instância ouve
+    // todas ouvem
     val alvos =
         if (canalLigado) CONEXOES.keys
         else setOf(instancia)
@@ -1167,7 +1167,7 @@ com canal: 5 de 5 receberam [Ana, Davi, Bruno, Eva, Carla]
 # Cada conexão custa
 - Socket, memória e descritor de arquivo: dimensione por **conexões simultâneas**, não por req/s.
 - Com handler `suspend`, o limite é memória e `ulimit -n`, não threads.
-- Proxy corta o ocioso: heartbeat abaixo dele. `: ping` no SSE, ping/pong no WebSocket.
+- Proxy corta o ocioso: heartbeat abaixo dele (`pingPeriod` em `WebSockets`). `: ping` no SSE.
 - Deploy derruba todos juntos: backoff exponencial com jitter, deploy gradual e limite de conexões novas por segundo.
 - HTTP/1.1: no máximo 6 conexões por domínio, e seis abas com SSE travam o site. O HTTP/2 multiplexa.
 ```

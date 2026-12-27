@@ -45,7 +45,7 @@ desc = "A long connection exchanges pings (: ping in SSE, ping/pong in WebSocket
 
 ```kotlin name=ideia.md
 # Four ways to know about your package
-- **Short polling**: going down to the front desk every half hour. Plain HTTP (Hypertext Transfer Protocol).
+- **Short polling**: a trip to the front desk every half hour. Plain HTTP (Hypertext Transfer Protocol).
 - **Long polling**: sitting at the front desk until the package arrives, then going down again.
 - **SSE** (Server-Sent Events): the intercom left on; only the doorman talks.
 - **WebSocket**: a two-way radio; both talk whenever they want.
@@ -53,8 +53,8 @@ desc = "A long connection exchanges pings (: ping in SSE, ping/pong in WebSocket
 ```
 
 ```notes
-2 = "Average wait is half the interval: the event lands anywhere between two questions. The full interval is the worst case."
-3 = "In Ktor the handler is a `suspend` function: it can wait for the event without holding a thread."
+2 = "Average wait: half the interval, since the event lands between two questions. Worst case: all of it."
+3 = "In Ktor a `suspend` handler can wait for the event without holding a thread."
 ```
 
 ```python name=ideia.md
@@ -91,11 +91,11 @@ public class Channels {
     // the lab's five events, in ms
     static int[] EVENTS = {2300, 7100, 7400,
                            15800, 24000};
-    static int D = 100;     // one trip over the network
+    static int D = 100;     // one trip
     static int N = 100_000; // clients
 
     public static void main(String[] a) {
-        // short polling: asks every 5 s
+        // short polling, every 5 s
         int reqs = 0, sum = 0, i = 0;
         for (int t = 0; t < 30_000; t += 5_000) {
             reqs++;
@@ -104,7 +104,7 @@ public class Channels {
         }
         show("polling 5 s", sum, reqs);
 
-        // long polling: holds until the event
+        // long polling: holds
         reqs = 0; sum = 0; i = 0;
         for (int t = 0; t < 30_000; ) {
             reqs++;
@@ -117,7 +117,7 @@ public class Channels {
         }
         show("long polling", sum, reqs);
 
-        // SSE and WebSocket: connection already open
+        // SSE/WebSocket: already open
         System.out.println("SSE/WebSocket   "
             + D + " ms  only the initial connection");
     }
@@ -143,7 +143,7 @@ SSE/WebSocket   100 ms  only the initial connection
 ```
 
 ```kotlin name=channels.kt
-// the five events of the lab, in ms
+// lab events, ms
 val EVENTS = listOf(2300, 7100, 7400, 15800, 24000)
 const val TRIP = 100        // one trip over the network
 const val CLIENTS = 100_000
@@ -181,7 +181,7 @@ fun longPolling() {
         while (pending.isNotEmpty()
                 && pending.first() <= reply)
             total += reply + TRIP - pending.removeFirst()
-        t = reply + TRIP // asks again right away
+        t = reply + TRIP
     }
     show("long polling", total, requests)
 }
@@ -203,7 +203,7 @@ SSE/WebSocket   100 ms  only the initial connection
 
 ```notes
 20 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
-35 = "`coerceIn` holds the reply between the arrival of the request and the timeout. It is one request per event or timeout, not per interval."
+35 = "`coerceIn` holds the reply between the request's arrival and the timeout. One request per event or timeout, not per interval."
 49 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
 ```
 
@@ -492,7 +492,7 @@ data: delivered
 - `call.respondTextWriter(ContentType.Text.EventStream)` keeps the response open while its block runs.
 - `flush()` sends what was written; without it, the event can sit in the buffer.
 - On reconnect, EventSource sends **Last-Event-ID**, read from `call.request.headers`.
-- Live events: one `Channel` per connection, registered at the start and removed in `finally`.
+- Live events: one `Channel` per connection, kept in `subscribers` and removed in `finally`.
 - Wait with a suspending call: the coroutine releases the thread. A blocking call holds it.
 ```
 
@@ -995,7 +995,7 @@ val CONNECTIONS = mapOf(
 
 // the Kafka record landed on one instance only
 fun receive(instance: String, channelOn: Boolean) {
-    // on the channel, every instance hears it
+    // all hear the channel
     val targets =
         if (channelOn) CONNECTIONS.keys
         else setOf(instance)
@@ -1167,7 +1167,7 @@ with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
 # Each connection costs
 - Socket, memory and file descriptor: size by **simultaneous connections**, not by req/s.
 - With a `suspend` handler, the limit is memory and `ulimit -n`, not threads.
-- A proxy cuts the idle ones: heartbeat below it. `: ping` in SSE, ping/pong in WebSocket.
+- A proxy cuts the idle ones: heartbeat below it (`pingPeriod` in `WebSockets`). `: ping` in SSE.
 - A deploy drops everyone together: exponential backoff with jitter, gradual deploy and a limit on new connections per second.
 - HTTP/1.1: at most 6 connections per domain, and six tabs with SSE freeze the site. HTTP/2 multiplexes.
 ```
