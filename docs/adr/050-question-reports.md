@@ -5,7 +5,7 @@
 
 ## Context
 
-M3 left a "report this question" button for M9. The assessment is private (ADR 004), so a report must not copy or reveal an answer. Nothing here is built yet: M9 Tasks 22 to 24 will build it.
+M3 left a "report this question" button for M9. The assessment is private (ADR 004), so a report must not copy or reveal an answer. M9 Task 23 builds the server's side and Task 24 the client's.
 
 A question id is not enough to find a question. `c<chapter>-q<n>` is unique only inside its master, and a boss's `p2-<n>` only inside its boss. A track variant has the same id as its original, and each text exists in PT and EN.
 
@@ -15,9 +15,9 @@ A question id is not enough to find a question. `c<chapter>-q<n>` is unique only
 - **Moderators and the owner** read and close these reports.
 - Accounts only.
 - One open report per account, `source` and `question`, whatever the variant or language. This is on purpose, to keep it simple. 10 per hour, counted apart from player reports.
-- The panel groups reports by `source`, `question`, `variant` and `lang`, with a count and the texts, without names and without the question's text. For each report it lists the place, the date and whether its `quiz_digest` is the one the server is serving.
+- The panel groups reports by `source`, `question`, `variant` and `lang`, with the number of open reports and the texts, without names and without the question's text. For each report it lists its id (the one the close route takes), the place, the date and whether its `quiz_digest` is the one the server is serving.
 - A report is the account's own data: `ON DELETE CASCADE`, and in the export.
-- Purged 90 days after closing, or a year after sending.
+- Purged 90 days after closing, or a year after sending if nobody closed it. A closed report counts from its closing only.
 - The button appears only after the answer, and not for guests (Task 24).
 
 ### What the client holds
@@ -25,8 +25,10 @@ A question id is not enough to find a question. `c<chapter>-q<n>` is unique only
 | Place | Client holds | Only the server knows |
 |---|---|---|
 | Chapter | master, chapter, question id | variant served, quiz digest |
-| Review | master, question id (the chapter only after answering) | variant served, quiz digest, chapter until the answer |
+| Review | master, question id | variant served, quiz digest |
 | Boss, phase 2 (solo) | boss, question id | variant served, quiz digest |
+
+A chapter's question id, `c<chapter>-q<n>`, names its chapter, so in a review too the client knows the chapter as soon as the question is asked.
 
 The client also knows its language and track, but the report takes them from the server. There is no group battle yet; M8 must give its questions the same fields.
 
@@ -90,7 +92,14 @@ Only questions can be reported. Traps, incidents and a boss's phase 1 attacks ha
 
 The server judges this too. A connection keeps a list, in memory, of the questions it has judged an answer to: one entry per `place`, `source` and `question`, with `variant`, `lang` and `quiz_digest`. A new judgement replaces the old entry. The list holds the last 50; an older question is refused. The list outlives the chapter, review or fight, which the server drops when it ends. So a report is a message on the game's WebSocket, not an HTTP request: the server accepts it only if `place`, `source` and `question` match an entry. After a reconnect the list is empty and the report is refused.
 
-A refusal says why: the question is not in the list, it already has an open report from this account, or the hourly limit. In the first case the client tells the player to answer the question again.
+A refusal says why. The server checks in this order:
+
+1. `guest`: the player has no account.
+2. `too_long`: the text has more than 300 characters.
+3. `not_answered`: the question is not in the list. The client tells the player to answer it again.
+4. `slow_down`: 10 reports in the last hour, with the seconds to wait. It is also the answer, before any other check, when the connection sends messages too fast (the limit it shares with moves). The hourly one comes before the next one, so an account over the limit gets it for a question it already reported too.
+5. `already_open`: the account's report of this question is still open.
+6. `failed`: the database failed or took too long. It never says that the report was stored. In the rare case that it was (the time ran out while the database was confirming it), a retry gets `already_open`.
 
 ### From a report to the file
 
@@ -112,7 +121,8 @@ No other content version is stored. The database keeps only two versions, so an 
 
 ## Consequences
 
-- **Rule:** no response about a question report may carry an answer. What the server stores about the question is ids, a language, a hash of the whole quiz and a time. The free text is the player's own, shown only to moderators, the owner and, in the export, its author.
+- **Rule:** no response about a question report may carry an answer. What the server stores about the question is ids, a language, a hash of the whole quiz and a time. The free text is the player's own, with filtered words masked before it is stored, as in the details of a player report. It is shown only to moderators, the owner and, in the export, its author.
+- Closing does not store who closed, and is not in the moderation history: the privacy policy does not say so. Closing closes every report of the group that is open when it reads the group. That includes reports the moderator has not read: those that came after they loaded the list, and those beyond its 200. Only a report sent after that read stays open.
 - A player who reconnects before reporting loses the chance until they answer that question again.
 - Task 23 touches the shared protocol and the WebSocket handler.
 - **The slice can be cut** without touching the rest of M9.
