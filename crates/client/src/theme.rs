@@ -468,12 +468,12 @@ mod tests {
         (".legend", &[".pn"]),
         (".ask", &["=", ".ask.err", ".ask.ok"]),
         (".qz-by h3", &[".ed.quiz"]),
-        (".qz", &[".ed.quiz", ".qz.boxed", ".res"]),
+        (".qz", &[".ed.quiz", ".qz.boxed", ".qz .res"]),
         (".foot", &[".ed.quiz"]),
         (".qz .sub", &[".ed.quiz"]),
         (".qblank.fill", &["="]),
         (".opt", &[".qz.boxed", ".opt.right", ".opt.wrong"]),
-        (".res b", &[".res"]),
+        (".qz .res b", &[".qz .res"]),
     ];
 
     /// Marks and drawings: a note's square, a step's outline, a bar.
