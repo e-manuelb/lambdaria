@@ -33,6 +33,7 @@ mod look;
 mod moderation;
 mod moderation_store;
 mod plaza;
+mod presence;
 mod privacy;
 mod profile;
 mod progress;

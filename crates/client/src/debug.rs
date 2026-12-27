@@ -62,12 +62,18 @@
 //!   `busy`, `offline`, `broken` and `refused`, and how it stands: `sent-now`,
 //!   `already`, `sent`, `kept` and `lifted`. What is pressed goes to the real
 //!   server.
+//! - `?rename=form|long|short|filtered|sending|offline|busy|age` (M9
+//!   Task 15): the form for a new name after a reset, with a made-up message:
+//!   empty, with the longest message, with a name too short, one the server
+//!   refused, one on its way, and each other refusal. No server needed; what
+//!   is pressed goes to the real one, and "Later" starts the game.
 //! - `?moderation=queue|empty|failed|report|gone|gone-form|ban|mute|offline|
-//!   confirm|decided|ended|entry` (M9 Task 11): the moderation panel with
-//!   made-up reports (30 in the queue, a report, one of a deleted account and
-//!   its form, a ban or a mute being written, a decision that found no
-//!   connection, the confirmation, a report someone else decided, a role that
-//!   is gone), or with `entry` the account menu that opens it. The page
+//!   confirm|reset|confirm-reset|decided|ended|entry` (M9 Task 11; the name
+//!   reset is Task 15): the moderation panel with made-up reports (30 in the
+//!   queue, a report, one of a deleted account and its form, a ban, a mute or
+//!   a name reset being written, a decision that found no connection, the
+//!   confirmation of a ban and of a reset, a report someone else decided, a
+//!   role that is gone), or with `entry` the account menu that opens it. The page
 //!   downloads the panel as in the game, and the panel makes up the reports
 //!   itself; `load-wait`, `load-fail`, `load-stale` and `load-stale-draft`
 //!   show the page's own window without a download: on its way, did not come,
@@ -150,7 +156,7 @@
 //!   19 to happen for real). Nothing is sent to the server.
 //!
 //! - `?start=connecting`: the page before the server's first answer, for
-//!   good: the dark, then "Connecting…" after a second.
+//!   good: the page's plain background, then "Connecting…" after a second.
 //!
 //! - `?map=<id>` (M4 Task 9): draws any built-in map (`plaza`,
 //!   `study_room`, `island_jvm`, `arena_jvm`, `island_generic`,
@@ -213,13 +219,15 @@
 
 pub mod ui_sheet;
 
+use lambdaria_shared::account::NameError;
 use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::moderation::{
-    AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction,
-    ModeratorView, OwnAppeal, OwnReport, OwnSanction, ReportDetail, ReportOutcome, ReportPlace,
-    ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionLength, SanctionView,
+    AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry,
+    MAX_MOD_MESSAGE_CHARS, ModAction, ModeratorView, OwnAppeal, OwnReport, OwnSanction,
+    ReportDetail, ReportOutcome, ReportPlace, ReportStatus, ReportSummary, ReportedPlayer, Role,
+    SanctionKind, SanctionLength, SanctionView,
 };
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
@@ -231,7 +239,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use lambdaria_shared::Lang;
 
-use crate::api::{HiddenKind, HiddenRow};
+use crate::api::{HiddenKind, HiddenRow, Me, ProfileRefusal};
 use crate::appeal::Appeals;
 use crate::masters::{IslandMaster, Marker};
 use crate::mod_common::ModError;
@@ -250,6 +258,7 @@ use crate::render::topdown::{TILE, night};
 use crate::sanction::Ban;
 use crate::typing::SEND_EVERY_MS;
 use crate::ui::profile::ProfileTab;
+use crate::ui::rename::RenameForm;
 use crate::world::World;
 
 /// Which debug view the URL asks for.
@@ -394,6 +403,47 @@ pub fn ban_demo(query: &str, now: u64) -> Option<Ban> {
         "ban-silent" => Some(Ban::Untold),
         _ => None,
     }
+}
+
+/// The form of `?rename=`, taken to the state asked for as in the game.
+pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
+    let word = param(query, "rename")?;
+    let mut form = RenameForm::default();
+    // The name in the field, and how the server refused it.
+    let (name, refusal) = match word {
+        "form" | "long" => ("", None),
+        "short" => ("L", None),
+        "sending" => ("Lia", None),
+        "filtered" => ("Lia", Some(ProfileRefusal::Name(NameError::Filtered))),
+        "offline" => ("Lia", Some(ProfileRefusal::Network)),
+        "busy" => ("Lia", Some(ProfileRefusal::Unexpected)),
+        "age" => ("Lia", Some(ProfileRefusal::Age)),
+        _ => return None,
+    };
+    form.typed(name.to_string());
+    // Nothing to send in the first three.
+    form.start();
+    if let Some(why) = refusal {
+        form.refused(why);
+    }
+    let message = match word {
+        "long" => "Escolha outro nome. ".repeat(MAX_MOD_MESSAGE_CHARS / 20),
+        _ => "Seu nome ofendia outras pessoas. Escolha outro.".to_string(),
+    };
+    let me = Me {
+        login: ACCOUNT_LOGIN.to_string(),
+        name: Some("Panda 42".to_string()),
+        lang: None,
+        track: None,
+        needs_profile: false,
+        ban: None,
+        mute: None,
+        role: None,
+        appeals: Vec::new(),
+        reports_news: 0,
+        name_reset: Some(message),
+    };
+    Some((Box::new(me), form))
 }
 
 /// What `?sanction=` shows over the plaza.
@@ -650,21 +700,21 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         return done(desk);
     }
     desk.edit(|form| {
-        form.choose(if word == "mute" {
-            Action::Mute
-        } else {
-            Action::Ban
+        form.choose(match word {
+            "mute" => Action::Mute,
+            "reset" | "confirm-reset" => Action::ResetName,
+            _ => Action::Ban,
         });
         form.choose_length(SanctionLength::Days7);
         form.rule = Some(ReportCategory::Harassment);
         form.message = SANCTION_TEXT.to_string();
     });
-    if matches!(word, "ban" | "mute") {
+    if matches!(word, "ban" | "mute" | "reset") {
         return done(desk);
     }
 
     desk.review();
-    if word == "confirm" {
+    if matches!(word, "confirm" | "confirm-reset") {
         return done(desk);
     }
     let answer = match word {
@@ -3441,6 +3491,7 @@ pub fn InsigniaSheet() -> impl leptos::IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::name_error_key;
     use crate::moderation::Step;
 
     #[test]
@@ -3454,6 +3505,34 @@ mod tests {
         assert_eq!(at(map::ARENA_JVM, ""), t(5, 7), "in front of the door");
         assert_eq!(at(map::ISLAND_JVM, "?map=island_jvm&at=24,19"), t(24, 19));
         assert_eq!(at(map::ARENA_JVM, "?at=99,1"), t(5, 7), "off the map");
+    }
+
+    /// Each word of `?rename=` shows its state.
+    #[test]
+    fn rename_demos_show_their_state() {
+        let demo = |word: &str| rename_demo(&format!("?rename={word}"));
+        let refused = "name-error-filtered";
+        for (word, problem, banner) in [
+            ("form", None, None),
+            ("long", None, None),
+            ("short", Some("name-error-too-short"), None),
+            ("sending", None, None),
+            ("filtered", Some(refused), None),
+            ("offline", None, Some("profile-error-network")),
+            ("busy", None, Some("profile-error-generic")),
+            ("age", None, Some("profile-error-age")),
+        ] {
+            let (_, form) = demo(word).unwrap();
+            assert_eq!(form.problem().map(name_error_key), problem, "{word}");
+            assert_eq!(form.banner(), banner, "{word}");
+            // What is on its way cannot be sent again.
+            assert_eq!(form.can_save(), banner.is_some(), "{word}");
+        }
+        let (long, _) = demo("long").unwrap();
+        let message = long.name_reset.unwrap();
+        assert_eq!(message.chars().count(), MAX_MOD_MESSAGE_CHARS);
+        assert!(demo("other").is_none());
+        assert!(rename_demo("?map=plaza").is_none());
     }
 
     /// Each word of `?moderation=` reaches the window it is for.
@@ -3475,6 +3554,8 @@ mod tests {
             ("mute", Step::Decide),
             ("offline", Step::Decide),
             ("confirm", Step::Confirm),
+            ("reset", Step::Decide),
+            ("confirm-reset", Step::Confirm),
             ("decided", Step::Queue),
             ("ended", Step::Ended(ModError::NoRole)),
             ("history", Step::History),

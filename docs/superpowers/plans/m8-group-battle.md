@@ -188,10 +188,10 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] From the client: `OpenGroup { boss }`, `JoinGroup { group }`, `RemoveFromGroup { player }`, `StartGroup`, `GroupAnswer { turn, pick }`, `GroupHelp { turn }`, `GroupCoffee`, `GroupReady { turn }`, `LeaveGroup`.
 - [ ] From the server:
   - `GroupSigns { signs }` when entering an arena, `GroupSign { sign }` on a change and `GroupSignGone { group }`. A sign has the group's id, the leader's `PlayerId`, the boss, the number of players and `open`;
-  - `GroupState { group, boss, leader, you, members }` after every change of members, helps or coffees. A member has the `PlayerId`, name, look, helps, coffee and whether the victory already counts;
+  - `GroupState { group, boss, leader, you, members, state }` after every change of members, helps or coffees. `state` is the battle's, during a fight only: a player who leaves changes the coffees and the boss's life for everyone. A member has the `PlayerId`, name, look, helps, coffee and whether the victory already counts;
   - `GroupTurn { turn, target, seconds, view, n, of, phase, can_help }`, `GroupHelped { turn, by, removed, can_help }`, `GroupResult { turn, by, pick, right, reveal, why, state }`, `GroupPassed { turn, by }`, `GroupCoffeeDrunk { by, state }`, `GroupWaiting { turn, ready }`;
   - `GroupOver { won, counted, state, receipt }` and `GroupRefused { reason, line }`.
-- [ ] `BossStarted` is reused for the boss's lines. `GroupRefusal`: `Locked { missing }`, `SignInToPlay`, `AssessmentUnavailable`, `NotInArena`, `NotAvailable`, `Removed` (the leader took the player out), `TooManyGroups`, `NeedTwo`, `NotLeader`, `NotYourTurn`, `CannotHelp`, `NoCoffee`, `InvalidPick`, `NoGroup`, `SlowDown`, `ServerError`, and a last `#[serde(other)] Unknown`, so a later reason does not break this client. That needs an internally tagged enum (`#[serde(tag = "kind")]`), unlike `BossRefusal`.
+- [ ] `BossStarted` is reused for the boss's lines. `GroupRefusal`: `Locked { missing }`, `SignInToPlay`, `AssessmentUnavailable`, `NotInArena`, `NotAvailable`, `Removed` (the leader took the player out: sent when it happens and again if they try to join that same group; a group that is full or already fighting is `NotAvailable`), `TooManyGroups`, `NeedTwo`, `NotLeader`, `NotYourTurn`, `CannotHelp`, `NoCoffee`, `InvalidPick`, `NoGroup`, `SlowDown`, `ServerError`, `Away` (this player missed two of their own turns in a row and is out: sent to them only, when it happens; the others see `GroupPassed` and the new `GroupState`), and a last `#[serde(other)] Unknown`, so a later reason does not break this client. That needs an internally tagged enum (`#[serde(tag = "kind")]`), unlike `BossRefusal`.
 - [ ] Tests: each message round-trips; a client without M8 skips every new one (ADR 020); no field of `GroupTurn` or `GroupHelped` can hold the right answer other than among the options.
 
 **Rust Book:** ch. 6 (enums), ch. 10 (traits, `serde`).
@@ -227,7 +227,7 @@ Technical choices settled here, so no task has to reopen them:
 
 - [ ] A registry inside `Rooms`: group id to the task's inbox. An entry is removed when its task ends, by any path.
 - [ ] `OpenGroup`: the connection must be in the arena of the boss's island. It reloads its progress and applies the same check as `StartBoss` (`boss_available`, the guest rule), then ends any chapter, review or solo fight, and starts the task.
-- [ ] `JoinGroup`: same arena room, same check with the joiner's own progress, then the group checks places, state and hides in both directions. The leader may remove a player before the start; that player cannot join the same group again.
+- [ ] `JoinGroup`: same arena room, same check with the joiner's own progress, then the group checks places, state and hides in both directions. The leader may remove a player before the start; that player gets `Removed`, and gets it again if they try to join the same group. A group that is full or already fighting refuses with `NotAvailable`.
 - [ ] The connection's `select!` loop gains one branch: messages from its group.
 - [ ] Leaving happens in one place, called when the player leaves the group, goes through a door, sails, starts a chapter, a review or a solo fight, or disconnects. The oldest member becomes the leader; an empty group ends.
 - [ ] The room keeps the signs, sends them after `Welcome` and on a change, and skips players who hide the leader or whom the leader hides, reading the hides it already has. A ninth open group is `TooManyGroups`.
@@ -249,7 +249,7 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] The end: each member still there gets `counted`. A connection whose victory counts runs the code the solo victory uses today (save, `Progress`, `IslandOpened`, or the guest's receipt). A failed save is `ServerError` for that player only.
 - [ ] After the end the members stay in the lobby, so the leader can start again. The sign opens again too, if there is room.
 - [ ] Counts of the constraints section, with a log test like the existing `*_logs.rs`.
-- [ ] Tests with 2, 3 and 4 sockets: a full win, a full defeat, a pass, two passes, a late answer, two helps at the same moment, a slow member taken out while the others go on, one player left, a member with no right answer (`counted: false`, nothing stored), a second win that changes nothing, and a scan of every frame before each result for the right answer marked in any way.
+- [ ] Tests with 2, 3 and 4 sockets: a full win, a full defeat, a pass, two passes (the player who is out gets `Away`, and no other member does), a late answer, two helps at the same moment, a slow member taken out while the others go on, one player left, a member with no right answer (`counted: false`, nothing stored), a second win that changes nothing, and a scan of every frame before each result for the right answer marked in any way.
 
 **Rust Book:** ch. 17 (timers, `select!`), ch. 9 (errors), ch. 11 (integration tests).
 
@@ -283,6 +283,8 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] **Reuse M4.6's stage** (`render/battle_stage.rs`), which already takes one to four players: everyone still in the fight on the near platform, from behind, with the look that `GroupState` brings. No second drawing of the stage.
 - [ ] **On the stage:** a name tag over each player; "VEZ" on the one whose turn it is, and the boss's blow goes to them; ✓ on who already earned the victory; one plate, "Vida do grupo", in place of the player's. A mistake shakes the player who answered. Whoever leaves steps off the platform, and the others keep their places until the next turn.
 - [ ] Reuse the solo screen's parts: card, options, boss life, result. Add whose turn, the clock, help, removed options, "who is still reading", the helps and coffee of each one, and the endings.
+- [ ] The text of `GroupRefusal::Removed` is `group-removed-by-leader`, in both languages, unless Task 8 already added it with the other refusals.
+- [ ] The text of `GroupRefusal::Away` is `group-out-for-missed-turns`, in both languages, unless Task 8 already added it. PT: "Você saiu do grupo: perdeu dois turnos seguidos." EN: "You are out of the group: you missed two turns in a row."
 - [ ] The tags and the check are also text for screen readers: the stage is a picture, and nothing is told by it alone.
 - [ ] The clock is drawn from the seconds the server sent; at zero the client waits for the server and never passes the turn by itself.
 - [ ] Your turn, a help and the last 20 seconds are announced to screen readers once each, not every second. Reduced motion is respected. Everything works by keyboard.
