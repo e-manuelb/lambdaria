@@ -31,6 +31,12 @@ lang = "java"
 command = "java Bulkhead.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "bulkhead.kt"
+command = "kotlinc bulkhead.kt -include-runtime -d bulkhead.jar && java -jar bulkhead.jar"
+deps = ["coroutines"]
+
+[[chapters.files.variants]]
 track = "python"
 name = "bulkhead.py"
 command = "python3 bulkhead.py"
@@ -64,6 +70,11 @@ name = "Disjuntor.java"
 role = "example"
 lang = "java"
 command = "java Disjuntor.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "disjuntor.kt"
+command = "kotlinc disjuntor.kt -include-runtime -d disjuntor.jar && java -jar disjuntor.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -125,6 +136,11 @@ lang = "java"
 command = "java Senhas.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "senhas.kt"
+command = "kotlinc senhas.kt -include-runtime -d senhas.jar && java -jar senhas.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "senhas.py"
 command = "python3 senhas.py"
@@ -158,6 +174,11 @@ name = "Metaestavel.java"
 role = "example"
 lang = "java"
 command = "java Metaestavel.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "metaestavel.kt"
+command = "kotlinc metaestavel.kt -include-runtime -d metaestavel.jar && java -jar metaestavel.jar"
 
 [[chapters.files.variants]]
 track = "python"

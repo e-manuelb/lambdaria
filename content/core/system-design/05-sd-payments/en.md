@@ -42,6 +42,20 @@ desc = "The endpoint verifies, writes the event to the inbox and replies 2xx rig
 6 = "It's Little's law from the Plant: threads ÷ wait time."
 ```
 
+```go name=ideia.md
+# Payments: the problem is correctness
+- 10 million a day is ~116/s. At a 5x peak, ~580/s. Postgres can take it.
+- A payment in 3 s is acceptable. A duplicate charge or a lost record is not.
+- The ceiling comes from outside: the **PSP** (Payment Service Provider) quota is per account.
+- The PSP stores the card and gives you a token. That takes you out of most of **PCI DSS** (Payment Card Industry Data Security Standard).
+- The **API** (Application Programming Interface) saturates first: 200 calls to the PSP in flight ÷ 0.5 s = 400/s per instance.
+```
+
+```notes
+2 = "That is 30 million ledger entries a day, kept for years by tax requirement."
+6 = "It's Little's law from the Plant: calls in flight ÷ wait time. In Go, `Transport.MaxConnsPerHost` can cap the connections to the PSP."
+```
+
 ```panel
 kind = "table"
 title = "Must have x can give up"
@@ -104,6 +118,108 @@ headroom over peak: sync 15%, with queue 57%
 ```notes
 22 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
 23 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
+```python name=psp_capacity.py
+# assumptions from the page (illustrative)
+THREADS = 200
+WAIT = 0.5  # s at the PSP
+QUOTA = 1_000  # req/s
+OTHERS = 0.5  # per pay.
+PEAK = 5
+
+
+def p(name: str, v: float) -> None:
+    print(f"{name:<28} {v:4.0f} pay/s")
+
+
+average = 10_000_000 / 86_400
+peak = average * PEAK
+p("average", average)
+p("peak", peak)
+# Little's law: threads / wait
+p("API, per instance", THREADS / WAIT)
+# computed: quota / PSP calls
+# per payment at peak
+sync = QUOTA / (1 + OTHERS)
+queue = QUOTA / (1 + OTHERS / PEAK)
+p("PSP ceiling, all synchronous", sync)
+p("PSP ceiling, rest on queue", queue)
+# 8 writes per payment, 10 thousand/s
+p("database", 10_000 / 8)
+print(f"headroom over peak: "
+      f"sync {sync / peak - 1:.0%}, "
+      f"with queue {queue / peak - 1:.0%}")
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+21 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+22 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
+```go name=psp_capacity.go
+package main
+
+import "fmt"
+
+// assumptions from the page (illustrative)
+const (
+	inFlight   = 200.0 // calls to the PSP
+	wait       = 0.5   // s at the PSP
+	quota      = 1_000.0
+	others     = 0.5 // per pay.
+	peakFactor = 5.0
+)
+
+func p(name string, v float64) {
+	fmt.Printf("%-28s %4.0f pay/s\n", name, v)
+}
+
+func main() {
+	average := 10_000_000 / 86_400.0
+	peak := average * peakFactor
+	p("average", average)
+	p("peak", peak)
+	// Little's law: in flight / wait
+	p("API, per instance", inFlight/wait)
+	// computed: quota / PSP calls
+	// per payment at peak
+	allSync := quota / (1 + others)
+	queued := quota / (1 + others/peakFactor)
+	p("PSP ceiling, all synchronous", allSync)
+	p("PSP ceiling, rest on queue", queued)
+	// 8 writes per payment, 10 thousand/s
+	p("database", 10_000/8.0)
+	fmt.Printf("headroom over peak: "+
+		"sync %.0f%%, with queue %.0f%%\n",
+		(allSync/peak-1)*100,
+		(queued/peak-1)*100)
+}
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+27 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+28 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
 ```
 
 ```panel
@@ -224,6 +340,168 @@ charge
 32 = "The different body is checked before the state: the same key with another request is a client error."
 ```
 
+```python name=key_at_psp.py
+from typing import NamedTuple
+
+psp: dict[str, str] = {}
+charges = 0
+
+
+def new_charge() -> str:
+    global charges
+    charges += 1
+    return f"ch_{charges}"
+
+
+# PSP that honors the key: repeated, returns the charge
+def charge(key: str | None) -> str:
+    if key is None:
+        return new_charge()
+    if key not in psp:
+        psp[key] = new_charge()
+    return psp[key]
+
+
+def scenario(name: str, key: str | None) -> None:
+    global charges
+    charges = 0
+    psp.clear()
+    charge(key)  # timeout
+    retry = charge(key)  # service retries
+    print(f"{name}: charges {charges}, retry {retry}")
+
+
+class Key(NamedTuple):
+    body: str
+    ready: bool
+
+
+keys: dict[str, Key] = {}
+
+
+def receive(k: str, body: str) -> str:
+    new = Key(body, False)
+    before = keys.setdefault(k, new)
+    if before is new:
+        return "charge"
+    if before.body != body:
+        return "422"
+    return "201 stored" if before.ready else "409"
+
+
+scenario("no key", None)
+scenario("with paymentId", "pay_81")
+print(receive("k1", "100"))
+print(receive("k1", "100"))
+keys["k1"] = Key("100", True)
+print(receive("k1", "100"))
+print(receive("k1", "999"))
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+41 = "In the database, it's `INSERT ... ON CONFLICT DO NOTHING`: zero rows inserted means it lost the race."
+44 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
+```go name=key_at_psp.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+var (
+	psp     = map[string]string{}
+	charges int
+)
+
+func newCharge() string {
+	charges++
+	return fmt.Sprintf("ch_%d", charges)
+}
+
+// PSP that honors the key: repeated, returns the charge
+func chargeOnce(key string) string {
+	if key == "" {
+		return newCharge()
+	}
+	if _, ok := psp[key]; !ok {
+		psp[key] = newCharge()
+	}
+	return psp[key]
+}
+
+func scenario(name, key string) {
+	charges = 0
+	clear(psp)
+	chargeOnce(key)          // timeout
+	retry := chargeOnce(key) // service retries
+	fmt.Printf("%s: charges %d, retry %s\n",
+		name, charges, retry)
+}
+
+type record struct {
+	payload string
+	ready   bool
+}
+
+var (
+	mu   sync.Mutex
+	keys = map[string]record{}
+)
+
+func receive(k, payload string) string {
+	mu.Lock()
+	defer mu.Unlock()
+	before, seen := keys[k]
+	if !seen {
+		keys[k] = record{payload: payload}
+		return "charge"
+	}
+	if before.payload != payload {
+		return "422"
+	}
+	if before.ready {
+		return "201 stored"
+	}
+	return "409"
+}
+
+func main() {
+	scenario("no key", "")
+	scenario("with paymentId", "pay_81")
+	fmt.Println(receive("k1", "100"))
+	fmt.Println(receive("k1", "100"))
+	keys["k1"] = record{"100", true}
+	fmt.Println(receive("k1", "100"))
+	fmt.Println(receive("k1", "999"))
+}
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+51 = "The mutex makes lookup and write one step. In the database, `INSERT ... ON CONFLICT DO NOTHING` does that: the primary key picks the winner."
+56 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -242,6 +520,19 @@ charge
 2. Call the PSP, with no transaction open.
 3. Short transaction: write payment, ledger, outbox and response together.
 The PSP's **HTTP** (Hypertext Transfer Protocol) client decides the outcome by the exception.
+Inside the transaction, a slow PSP holds pool connections. And the rollback doesn't undo the charge.
+```
+
+```notes
+2 = "The payment is born before the call: if the service dies, recovery finds the paymentId and knows which key to repeat."
+```
+
+```go name=ideia.md
+# Three steps, and the PSP in the middle
+1. Short transaction: lock the key and create the payment `CREATED`.
+2. Call the PSP, with no transaction open.
+3. Short transaction: write payment, ledger, outbox and response together.
+The PSP's **HTTP** (Hypertext Transfer Protocol) client decides the outcome by the returned error.
 Inside the transaction, a slow PSP holds pool connections. And the rollback doesn't undo the charge.
 ```
 
@@ -308,6 +599,95 @@ Unknown      PENDING 202 IN_PROGRESS
 ```notes
 15 = "Nothing left: releasing the key lets the customer try again."
 17 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
+```python name=outcome.py
+class Approved: pass
+class Declined: pass
+class NotSent: pass
+class Unknown: pass
+
+
+PspResult = Approved | Declined | NotSent | Unknown
+
+
+# payment status, HTTP, key state
+def handle(r: PspResult) -> str:
+    match r:
+        case Approved():
+            return "CAPTURED 201 COMPLETED"
+        case Declined():
+            return "FAILED 402 COMPLETED"
+        case NotSent():
+            return "CANCELED error, key deleted"
+        case Unknown():
+            return "PENDING 202 IN_PROGRESS"
+
+
+for r in (Approved(), Declined(), NotSent(),
+          Unknown()):
+    print(f"{type(r).__name__:<12} {handle(r)}")
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+17 = "Nothing left: releasing the key lets the customer try again."
+19 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
+```go name=outcome.go
+package main
+
+import "fmt"
+
+type result string
+
+const (
+	approved result = "Approved"
+	declined result = "Declined"
+	notSent  result = "NotSent"
+	unknown  result = "Unknown"
+)
+
+// payment status, HTTP, key state
+func handle(r result) string {
+	switch r {
+	case approved:
+		return "CAPTURED 201 COMPLETED"
+	case declined:
+		return "FAILED 402 COMPLETED"
+	case notSent:
+		return "CANCELED error, key deleted"
+	default: // unknown, and anything new
+		return "PENDING 202 IN_PROGRESS"
+	}
+}
+
+func main() {
+	all := []result{
+		approved, declined, notSent, unknown}
+	for _, r := range all {
+		fmt.Printf("%-12s %s\n", r, handle(r))
+	}
+}
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+21 = "Nothing left: releasing the key lets the customer try again."
+23 = "The PSP decides: retry with the same key, webhook or reconciliation."
 ```
 
 ```panel
@@ -409,6 +789,108 @@ webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```notes
 26 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
 31 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```python name=recovery.py
+psp: dict[str, str] = {}
+charges = 3  # ch_1 to ch_3 exist
+status = "PENDING"
+
+
+def charge(key: str) -> str:
+    global charges
+    if key not in psp:
+        charges += 1
+        psp[key] = f"ch_{charges}"
+    return psp[key]
+
+
+# UPDATE payment SET status = :new
+#   WHERE id = :id AND status = :expected
+def transition(expected: str, new: str) -> int:
+    global status
+    if status != expected:
+        return 0
+    status = new
+    return 1
+
+
+psp["pay_3"] = "ch_3"  # charged and crashed
+# job: same call, same key
+ch = charge("pay_3")
+transition("PENDING", "CAPTURED")
+print(f"recovered: pay_3 -> {ch} (no new charge)")
+# late webhook: AUTHORIZED
+rows = transition("PENDING", "AUTHORIZED")
+print(f"webhook AUTHORIZED: {rows} rows, "
+      f"status stays {status}")
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+26 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+30 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```go name=recovery.go
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+var (
+	psp     = map[string]string{}
+	charges = 3 // ch_1 to ch_3 exist
+	status  atomic.Value
+)
+
+func chargeKey(key string) string {
+	if _, ok := psp[key]; !ok {
+		charges++
+		psp[key] = fmt.Sprintf("ch_%d", charges)
+	}
+	return psp[key]
+}
+
+// UPDATE payment SET status = :new
+//
+//	WHERE id = :id AND status = :expected
+func transition(expected, next string) int {
+	if status.CompareAndSwap(expected, next) {
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	status.Store("PENDING")
+	psp["pay_3"] = "ch_3" // charged and crashed
+	// job: same call, same key
+	ch := chargeKey("pay_3")
+	transition("PENDING", "CAPTURED")
+	fmt.Printf("recovered: pay_3 -> %s"+
+		" (no new charge)\n", ch)
+	// late webhook: AUTHORIZED
+	rows := transition("PENDING", "AUTHORIZED")
+	fmt.Printf("webhook AUTHORIZED: %d rows, "+
+		"status stays %v\n", rows, status.Load())
+}
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+36 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+41 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
 ```
 
 # The ledger doesn't lock by itself

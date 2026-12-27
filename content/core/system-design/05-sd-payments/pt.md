@@ -42,6 +42,20 @@ desc = "O endpoint verifica, grava o evento na inbox e responde 2xx na hora; wor
 6 = "É a lei de Little da Usina: threads ÷ tempo de espera."
 ```
 
+```go name=ideia.md
+# Pagamentos: o problema é correção
+- 10 milhões por dia dão ~116/s. No pico de 5x, ~580/s. O Postgres aguenta.
+- Pagamento em 3 s é aceitável. Cobrança duplicada ou registro perdido, não.
+- O teto vem de fora: a cota do **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento) é por conta.
+- O PSP guarda o cartão e te dá um token. Isso tira você da maior parte do **PCI DSS** (Payment Card Industry Data Security Standard, Padrão de Segurança de Dados da Indústria de Cartões).
+- A **API** (Application Programming Interface, Interface de Programação de Aplicações) satura antes: 200 chamadas ao PSP em voo ÷ 0,5 s = 400/s por instância.
+```
+
+```notes
+2 = "São 30 milhões de lançamentos por dia no ledger, guardados por anos por exigência fiscal."
+6 = "É a lei de Little da Usina: chamadas em voo ÷ tempo de espera. Em Go, o `Transport.MaxConnsPerHost` pode limitar as conexões com o PSP."
+```
+
 ```panel
 kind = "table"
 title = "Precisa x pode ceder"
@@ -104,6 +118,108 @@ folga sobre o pico: sincrono 15%, com fila 57%
 ```notes
 22 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
 23 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
+```python name=capacidade_psp.py
+# premissas da página (ilustrativas)
+THREADS = 200
+ESPERA = 0.5  # s no PSP
+COTA = 1_000  # req/s
+OUTRAS = 0.5  # por pag.
+PICO = 5
+
+
+def p(nome: str, v: float) -> None:
+    print(f"{nome:<28} {v:4.0f} pag/s")
+
+
+media = 10_000_000 / 86_400
+pico = media * PICO
+p("média", media)
+p("pico", pico)
+# lei de Little: threads / espera
+p("API, por instância", THREADS / ESPERA)
+# calculado: cota / chamadas ao PSP
+# por pagamento no pico
+sinc = COTA / (1 + OUTRAS)
+fila = COTA / (1 + OUTRAS / PICO)
+p("teto pelo PSP, tudo síncrono", sinc)
+p("teto pelo PSP, resto na fila", fila)
+# 8 escritas por pagamento, 10 mil/s
+p("banco", 10_000 / 8)
+print(f"folga sobre o pico: "
+      f"síncrono {sinc / pico - 1:.0%}, "
+      f"com fila {fila / pico - 1:.0%}")
+```
+
+```output
+média                         116 pag/s
+pico                          579 pag/s
+API, por instância            400 pag/s
+teto pelo PSP, tudo síncrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: síncrono 15%, com fila 57%
+```
+
+```notes
+21 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+22 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
+```go name=capacidade_psp.go
+package main
+
+import "fmt"
+
+// premissas da página (ilustrativas)
+const (
+	emVoo     = 200.0 // chamadas ao PSP
+	espera    = 0.5   // s no PSP
+	cota      = 1_000.0
+	outras    = 0.5 // por pag.
+	fatorPico = 5.0
+)
+
+func p(nome string, v float64) {
+	fmt.Printf("%-28s %4.0f pag/s\n", nome, v)
+}
+
+func main() {
+	media := 10_000_000 / 86_400.0
+	pico := media * fatorPico
+	p("media", media)
+	p("pico", pico)
+	// lei de Little: em voo / espera
+	p("API, por instancia", emVoo/espera)
+	// calculado: cota / chamadas ao PSP
+	// por pagamento no pico
+	sinc := cota / (1 + outras)
+	fila := cota / (1 + outras/fatorPico)
+	p("teto pelo PSP, tudo sincrono", sinc)
+	p("teto pelo PSP, resto na fila", fila)
+	// 8 escritas por pagamento, 10 mil/s
+	p("banco", 10_000/8.0)
+	fmt.Printf("folga sobre o pico: "+
+		"sincrono %.0f%%, com fila %.0f%%\n",
+		(sinc/pico-1)*100,
+		(fila/pico-1)*100)
+}
+```
+
+```output
+media                         116 pag/s
+pico                          579 pag/s
+API, por instancia            400 pag/s
+teto pelo PSP, tudo sincrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: sincrono 15%, com fila 57%
+```
+
+```notes
+27 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+28 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
 ```
 
 ```panel
@@ -224,6 +340,168 @@ cobra
 32 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
 ```
 
+```python name=chave_no_psp.py
+from typing import NamedTuple
+
+psp: dict[str, str] = {}
+cobrancas = 0
+
+
+def nova_cobranca() -> str:
+    global cobrancas
+    cobrancas += 1
+    return f"ch_{cobrancas}"
+
+
+# PSP que honra a chave: repetiu, devolve a cobrança
+def cobrar(chave: str | None) -> str:
+    if chave is None:
+        return nova_cobranca()
+    if chave not in psp:
+        psp[chave] = nova_cobranca()
+    return psp[chave]
+
+
+def cenario(nome: str, chave: str | None) -> None:
+    global cobrancas
+    cobrancas = 0
+    psp.clear()
+    cobrar(chave)  # timeout
+    retry = cobrar(chave)  # o serviço repete
+    print(f"{nome}: cobranças {cobrancas}, retry {retry}")
+
+
+class Chave(NamedTuple):
+    corpo: str
+    pronta: bool
+
+
+chaves: dict[str, Chave] = {}
+
+
+def receber(k: str, corpo: str) -> str:
+    nova = Chave(corpo, False)
+    antes = chaves.setdefault(k, nova)
+    if antes is nova:
+        return "cobra"
+    if antes.corpo != corpo:
+        return "422"
+    return "201 guardado" if antes.pronta else "409"
+
+
+cenario("sem chave", None)
+cenario("com paymentId", "pay_81")
+print(receber("k1", "100"))
+print(receber("k1", "100"))
+chaves["k1"] = Chave("100", True)
+print(receber("k1", "100"))
+print(receber("k1", "999"))
+```
+
+```output
+sem chave: cobranças 2, retry ch_2
+com paymentId: cobranças 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+41 = "No banco, é `INSERT ... ON CONFLICT DO NOTHING`: zero linhas inseridas significa que perdeu a corrida."
+44 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
+```go name=chave_no_psp.go
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+var (
+	psp       = map[string]string{}
+	cobrancas int
+)
+
+func novaCobranca() string {
+	cobrancas++
+	return fmt.Sprintf("ch_%d", cobrancas)
+}
+
+// PSP que honra a chave: repetiu, devolve a cobrança
+func cobrar(chave string) string {
+	if chave == "" {
+		return novaCobranca()
+	}
+	if _, ok := psp[chave]; !ok {
+		psp[chave] = novaCobranca()
+	}
+	return psp[chave]
+}
+
+func cenario(nome, chave string) {
+	cobrancas = 0
+	clear(psp)
+	cobrar(chave)          // timeout
+	retry := cobrar(chave) // serviço repete
+	fmt.Printf("%s: cobrancas %d, retry %s\n",
+		nome, cobrancas, retry)
+}
+
+type registro struct {
+	conteudo string
+	pronta   bool
+}
+
+var (
+	mu     sync.Mutex
+	chaves = map[string]registro{}
+)
+
+func receber(k, conteudo string) string {
+	mu.Lock()
+	defer mu.Unlock()
+	antes, visto := chaves[k]
+	if !visto {
+		chaves[k] = registro{conteudo: conteudo}
+		return "cobra"
+	}
+	if antes.conteudo != conteudo {
+		return "422"
+	}
+	if antes.pronta {
+		return "201 guardado"
+	}
+	return "409"
+}
+
+func main() {
+	cenario("sem chave", "")
+	cenario("com paymentId", "pay_81")
+	fmt.Println(receber("k1", "100"))
+	fmt.Println(receber("k1", "100"))
+	chaves["k1"] = registro{"100", true}
+	fmt.Println(receber("k1", "100"))
+	fmt.Println(receber("k1", "999"))
+}
+```
+
+```output
+sem chave: cobrancas 2, retry ch_2
+com paymentId: cobrancas 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+51 = "O mutex faz da consulta e da escrita um passo só. No banco, o `INSERT ... ON CONFLICT DO NOTHING` faz isso: a chave primária escolhe o vencedor."
+56 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -242,6 +520,19 @@ cobra
 2. Chama o PSP, sem transação aberta.
 3. Transação curta: grava pagamento, ledger, outbox e resposta juntos.
 O cliente **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) do PSP decide o desfecho pela exceção.
+Dentro da transação, o PSP lento prende conexões do pool. E o rollback não desfaz a cobrança.
+```
+
+```notes
+2 = "O pagamento nasce antes da chamada: se o serviço cair, a recuperação acha o paymentId e sabe qual chave repetir."
+```
+
+```go name=ideia.md
+# Três passos, e o PSP no meio
+1. Transação curta: trava a chave e cria o pagamento `CREATED`.
+2. Chama o PSP, sem transação aberta.
+3. Transação curta: grava pagamento, ledger, outbox e resposta juntos.
+O cliente **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) do PSP decide o desfecho pelo erro devolvido.
 Dentro da transação, o PSP lento prende conexões do pool. E o rollback não desfaz a cobrança.
 ```
 
@@ -308,6 +599,95 @@ Desconhecido PENDING 202 IN_PROGRESS
 ```notes
 15 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
 17 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
+```python name=desfecho.py
+class Aprovado: pass
+class Recusado: pass
+class NaoEnviado: pass
+class Desconhecido: pass
+
+
+ResultadoPsp = Aprovado | Recusado | NaoEnviado | Desconhecido
+
+
+# status do pagamento, HTTP, estado da chave
+def tratar(r: ResultadoPsp) -> str:
+    match r:
+        case Aprovado():
+            return "CAPTURED 201 COMPLETED"
+        case Recusado():
+            return "FAILED 402 COMPLETED"
+        case NaoEnviado():
+            return "CANCELED erro, chave apagada"
+        case Desconhecido():
+            return "PENDING 202 IN_PROGRESS"
+
+
+for r in (Aprovado(), Recusado(), NaoEnviado(),
+          Desconhecido()):
+    print(f"{type(r).__name__:<12} {tratar(r)}")
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+17 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+19 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
+```go name=desfecho.go
+package main
+
+import "fmt"
+
+type resultado string
+
+const (
+	aprovado     resultado = "Aprovado"
+	recusado     resultado = "Recusado"
+	naoEnviado   resultado = "NaoEnviado"
+	desconhecido resultado = "Desconhecido"
+)
+
+// status do pagamento, HTTP, estado da chave
+func tratar(r resultado) string {
+	switch r {
+	case aprovado:
+		return "CAPTURED 201 COMPLETED"
+	case recusado:
+		return "FAILED 402 COMPLETED"
+	case naoEnviado:
+		return "CANCELED erro, chave apagada"
+	default: // desconhecido, e o que for novo
+		return "PENDING 202 IN_PROGRESS"
+	}
+}
+
+func main() {
+	todos := []resultado{
+		aprovado, recusado, naoEnviado, desconhecido}
+	for _, r := range todos {
+		fmt.Printf("%-12s %s\n", r, tratar(r))
+	}
+}
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+21 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+23 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
 ```
 
 ```panel
@@ -409,6 +789,108 @@ webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```notes
 26 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
 31 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```python name=recuperacao.py
+psp: dict[str, str] = {}
+cobrancas = 3  # ch_1 a ch_3 existem
+status = "PENDING"
+
+
+def cobrar(chave: str) -> str:
+    global cobrancas
+    if chave not in psp:
+        cobrancas += 1
+        psp[chave] = f"ch_{cobrancas}"
+    return psp[chave]
+
+
+# UPDATE payment SET status = :novo
+#   WHERE id = :id AND status = :esperado
+def transicao(esperado: str, novo: str) -> int:
+    global status
+    if status != esperado:
+        return 0
+    status = novo
+    return 1
+
+
+psp["pay_3"] = "ch_3"  # cobrou e caiu
+# job: mesma chamada, mesma chave
+ch = cobrar("pay_3")
+transicao("PENDING", "CAPTURED")
+print(f"recuperado: pay_3 -> {ch} (sem cobrança nova)")
+# webhook atrasado: AUTHORIZED
+linhas = transicao("PENDING", "AUTHORIZED")
+print(f"webhook AUTHORIZED: {linhas} linhas, "
+      f"status segue {status}")
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobrança nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+26 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+30 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```go name=recuperacao.go
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+)
+
+var (
+	psp       = map[string]string{}
+	cobrancas = 3 // ch_1 a ch_3 existem
+	status    atomic.Value
+)
+
+func cobrar(chave string) string {
+	if _, ok := psp[chave]; !ok {
+		cobrancas++
+		psp[chave] = fmt.Sprintf("ch_%d", cobrancas)
+	}
+	return psp[chave]
+}
+
+// UPDATE payment SET status = :novo
+//
+//	WHERE id = :id AND status = :esperado
+func transicao(esperado, novo string) int {
+	if status.CompareAndSwap(esperado, novo) {
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	status.Store("PENDING")
+	psp["pay_3"] = "ch_3" // cobrou e caiu
+	// job: mesma chamada, mesma chave
+	ch := cobrar("pay_3")
+	transicao("PENDING", "CAPTURED")
+	fmt.Printf("recuperado: pay_3 -> %s"+
+		" (sem cobranca nova)\n", ch)
+	// webhook atrasado: AUTHORIZED
+	linhas := transicao("PENDING", "AUTHORIZED")
+	fmt.Printf("webhook AUTHORIZED: %d linhas, "+
+		"status segue %v\n", linhas, status.Load())
+}
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobranca nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+36 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+41 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
 ```
 
 # O ledger não trava sozinho

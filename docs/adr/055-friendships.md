@@ -1,6 +1,6 @@
 # 055. Friendships: ask from the room, decline in silence, block ends all
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [065](065-who-sees-what-you-study.md)
 - **Date:** 2026-12-24
 
 ## Context
@@ -28,6 +28,8 @@ The choices F1 to F7 of the M5 plan:
   and a declined one counts until it expires.
 - **F7.** Friends see the place (plaza, study room, island or arena), never
   the tile, the lesson or the result of a fight. Only accepted friends see it.
+  *Amended 2026-12-27 by [ADR 065](065-who-sees-what-you-study.md):* M7 also
+  shows friends the lesson being studied, unless "Study on my own" is on.
 
 How the server keeps them:
 

@@ -304,6 +304,67 @@ impostor:    false
 22 = "Isto é o CertificateVerify: prova a posse da chave privada."
 ```
 
+```kotlin name=aperto.kt
+import java.security.*
+import javax.crypto.KeyAgreement
+
+fun par(alg: String): KeyPair =
+    KeyPairGenerator.getInstance(alg).generateKeyPair()
+
+fun acordo(meu: KeyPair, dele: PublicKey): ByteArray =
+    KeyAgreement.getInstance("X25519").run {
+        init(meu.private)
+        doPhase(dele, true)
+        generateSecret()
+    }
+
+fun confere(
+    p: KeyPair, dados: ByteArray, ass: ByteArray,
+): Boolean =
+    Signature.getInstance("Ed25519").run {
+        initVerify(p.public)
+        update(dados)
+        verify(ass)
+    }
+
+fun main() {
+    // ECDHE: um par novo para cada lado
+    val cli = par("X25519")
+    val srv = par("X25519")
+    val sc = acordo(cli, srv.public)
+    val ss = acordo(srv, cli.public)
+    println("segredos iguais? ${sc.contentEquals(ss)}" +
+        " (${sc.size} bytes)")
+
+    // o par fixo do certificado só assina
+    val cert = par("Ed25519")
+    val conversa =
+        "ClientHello|ServerHello|...".toByteArray()
+    val ass = Signature.getInstance("Ed25519").run {
+        initSign(cert.private)
+        update(conversa)
+        sign()
+    }
+
+    val impostor = par("Ed25519")
+    println("certificado: ${confere(cert, conversa, ass)}")
+    println("impostor:    " +
+        confere(impostor, conversa, ass))
+}
+```
+
+```output
+segredos iguais? true (32 bytes)
+certificado: true
+impostor:    false
+```
+
+```notes
+25 = "Par novo por conexão = efêmero."
+27 = "Daqui sai a chave AES-GCM. Um bit trocado e o decifrar lança `AEADBadTagException`."
+37 = "Isto é o CertificateVerify: prova a posse da chave privada."
+```
+
 ## incidente-mitm.log
 
 {{quiz:c1-incident-1}}
@@ -566,6 +627,61 @@ dia 201:  vencido: api.loja.com.br
 ```notes
 14 = "É isso que o PKIX faz: monta o caminho, de emissor em emissor, até uma raiz do truststore."
 20 = "O cliente TLS do Node confere o nome por padrão: não há o que ligar."
+```
+
+```kotlin name=linhagem.kt
+data class Cert(
+    val nome: String,
+    val emissor: String,
+    val san: List<String>,
+    val venceDia: Int,
+)
+
+// o guarda só conhece a raiz (truststore)
+val truststore = setOf("Raiz R4")
+
+fun validar(
+    enviada: List<Cert>, host: String, hoje: Int,
+): String {
+    val folha = enviada.first()
+    val emissor = enviada.drop(1)
+        .fold(folha.emissor) { atual, c ->
+            if (c.nome == atual) c.emissor else atual
+        }
+    val vencido = enviada.firstOrNull { hoje > it.venceDia }
+    return when {
+        emissor !in truststore ->
+            "PKIX: não chega a uma raiz"
+        vencido != null -> "vencido: ${vencido.nome}"
+        host !in folha.san -> "nome fora do SAN: $host"
+        else -> "ok, cadeia até $emissor"
+    }
+}
+
+fun main() {
+    val h = "api.loja.com.br"
+    val folha = Cert(h, "WE1", listOf(h), 200)
+    val inter = Cert("WE1", "Raiz R4", emptyList(), 900)
+    val tudo = listOf(folha, inter)
+    println("completa: " + validar(tudo, h, 100))
+    println("só folha: " + validar(listOf(folha), h, 100))
+    println("pelo IP:  " +
+        validar(tudo, "10.0.3.17", 100))
+    println("dia 201:  " + validar(tudo, h, 201))
+}
+```
+
+```output
+completa: ok, cadeia até Raiz R4
+só folha: PKIX: não chega a uma raiz
+pelo IP:  nome fora do SAN: 10.0.3.17
+dia 201:  vencido: api.loja.com.br
+```
+
+```notes
+12 = "No Ktor, a cadeia enviada vem do `KeyStore` dado ao `sslConnector`."
+16 = "O PKIX faz essa subida: monta o caminho, de emissor em emissor, até uma raiz do truststore."
+24 = "Na JVM, confiar na cadeia não basta: num `SSLSocket` puro, o nome só é conferido se você ligar o `endpointIdentificationAlgorithm` \"HTTPS\"."
 ```
 
 ## incidente-parceiro.log

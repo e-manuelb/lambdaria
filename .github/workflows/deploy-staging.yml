@@ -148,6 +148,12 @@ jobs:
       # nobody is one. An id too large for the server, in either list, would
       # stop it at start, so it stops the deploy here too.
       #
+      # GitHub does not document the shape of an OAuth app's client id and
+      # secret (ids seen: 20 characters, today's and `Iv1.` ones; secrets: 40
+      # hex digits), so only the characters and a generous length are checked.
+      # The server sets no limit on how many ids a list has; 1000 only stops
+      # a wrong paste.
+      #
       # The backup's R2 settings are checked here too. R2 issues the account
       # id and both keys as hex; the patterns allow any letters and digits
       # there, and a bucket name is lowercase letters, digits and hyphens.
@@ -176,10 +182,16 @@ jobs:
               exit 1
             fi
           }
-          # check_id_size <env var> <secret name>: each id must fit the
+          # check_id_size <env var> <secret name>: at most 1000 ids, and each must fit the
           # server's i64. Compared as text, without the leading zeros: as
           # numbers, Perl would round them.
           check_id_size() {
+            # shellcheck disable=SC2016 # Perl code, not shell.
+            if ! perl -e '@ids = ($ENV{$ARGV[0]} // "") =~ /[0-9]+/g;
+                exit 1 if @ids > 1000;' "$1"; then
+              echo "::error::$2 has too many ids; nothing was changed"
+              exit 1
+            fi
             # shellcheck disable=SC2016 # Perl code, not shell.
             if ! perl -e '$max = "9223372036854775807";
                 for (($ENV{$ARGV[0]} // "") =~ /[0-9]+/g) {
@@ -191,8 +203,8 @@ jobs:
               exit 1
             fi
           }
-          check GH_CLIENT_ID '[A-Za-z0-9._-]*' STAGING_GITHUB_CLIENT_ID
-          check GH_CLIENT_SECRET '[A-Za-z0-9]*' STAGING_GITHUB_CLIENT_SECRET
+          check GH_CLIENT_ID '[A-Za-z0-9._-]{0,64}' STAGING_GITHUB_CLIENT_ID
+          check GH_CLIENT_SECRET '[A-Za-z0-9]{0,128}' STAGING_GITHUB_CLIENT_SECRET
           check LOGIN_ALLOWLIST '[ \t]*(?:\*|[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_LOGIN_ALLOWLIST
           check OWNERS '[ \t]*(?:[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_OWNERS
           check_id_size LOGIN_ALLOWLIST STAGING_LOGIN_ALLOWLIST
