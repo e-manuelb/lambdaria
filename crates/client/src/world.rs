@@ -880,6 +880,9 @@ impl World {
             ServerMsg::IslandOpened { .. }
             | ServerMsg::SailRefused { .. }
             | ServerMsg::DoorRefused { .. } => {}
+            // The answers to a report of a question; the window that sends
+            // one is M9 Task 24's.
+            ServerMsg::QuestionReported | ServerMsg::QuestionReportRefused { .. } => {}
             // The duel screen's frames (M6 Task 9); nothing to draw.
             ServerMsg::DuelQueue { .. }
             | ServerMsg::DuelFound { .. }
@@ -893,6 +896,17 @@ impl World {
             | ServerMsg::DuelOver { .. }
             | ServerMsg::DuelRefused { .. }
             | ServerMsg::DuelSnapshot { .. } => {}
+            // Studying together (M7 Tasks 9 and 10); nothing to draw yet.
+            ServerMsg::Circle { .. }
+            | ServerMsg::CircleJoined { .. }
+            | ServerMsg::CircleLeft { .. }
+            | ServerMsg::CircleMoved { .. }
+            | ServerMsg::CircleSaid { .. }
+            | ServerMsg::CircleHelp { .. }
+            | ServerMsg::CircleRefused { .. }
+            | ServerMsg::Studying { .. }
+            | ServerMsg::StudyCounts { .. }
+            | ServerMsg::HelpWanted { .. } => {}
             // Friendship (M5): this client has no friends screen yet.
             ServerMsg::Friends(_)
             | ServerMsg::FriendsHere { .. }
@@ -1226,6 +1240,7 @@ mod tests {
             },
             pos,
             seat: None,
+            studying: None,
         }
     }
 

@@ -57,6 +57,10 @@ main.front .chat-btn {
   color: var(--muted);
   text-align: center;
 }
+/* "Connecting…", alone on the page while the first answer is late. */
+.entry-wait {
+  margin: auto;
+}
 .entry-small {
   margin: var(--s2) 0 0;
   color: var(--muted);
@@ -262,6 +266,9 @@ main.front .chat-btn {
   flex: none;
 }
 .btn.primary {
+  /* The lines of a mark of the new set take the text's colour, by day and at
+     night. */
+  --ico-line: #1d1a24;
   background: #ffd75e;
   color: #1d1a24;
   border-color: #b8962e;

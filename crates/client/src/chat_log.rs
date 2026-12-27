@@ -679,6 +679,7 @@ mod tests {
             },
             pos: TilePos { x: 1, y: 1 },
             seat: None,
+            studying: None,
         }
     }
 

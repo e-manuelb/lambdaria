@@ -6,10 +6,17 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lib]
+# The comments hold no example to run as a test.
+doctest = false
+
 [dependencies]
 lambdaria-shared = { path = "../shared" }
 # UI framework: reactive signals and the `view!` macro, rendered in the
-# browser (`csr` = client-side rendering).
+# browser (`csr` = client-side rendering). Never turn on its `delegation`
+# feature: the moderation panel is a second Leptos program on the same page
+# (src/bin/moderation.rs), and with one shared listener per event on `window`
+# both programs would run the same handler.
 leptos = { version = "0.8", features = ["csr"] }
 # JSON for the account API (`src/api.rs`). Both are already compiled in
 # through `lambdaria-shared`, which uses them for the WebSocket protocol.
@@ -26,6 +33,9 @@ web-sys = { version = "0.3", features = [
   "AbortController",
   "AbortSignal",
   "BinaryType",
+  # The player's data, handed over as a file (src/ui/export.rs).
+  "Blob",
+  "BlobPropertyBag",
   "CanvasRenderingContext2d",
   "CloseEvent",
   # The safe areas of a phone, read from the page's style (src/app.rs).
@@ -83,6 +93,8 @@ web-sys = { version = "0.3", features = [
   # The count of a click, to leave out a double click's second one
   # (src/ui/ide/question.rs).
   "UiEvent",
+  # The address of a file made here, while it is saved (src/ui/export.rs).
+  "Url",
   # The on-screen keyboard's height on iOS, for the chat sheet
   # (src/ui/chat.rs).
   "VisualViewport",

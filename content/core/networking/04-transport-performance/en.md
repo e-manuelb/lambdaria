@@ -103,6 +103,47 @@ bytes   new connection   warm connection
 13 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
 ```
 
+```python name=slow_start.py
+MSS = 1460
+INIT_WINDOW = 10
+WARM_WINDOW = 64
+RTT_MS = 50
+SETUP_RTTS = 2
+
+
+def rounds(size: int, window: int) -> int:
+    count = 0
+    sent = 0
+    while sent < size:
+        sent += window * MSS
+        window *= 2
+        count += 1
+    return count
+
+
+print("bytes   new connection   warm connection")
+for size in (8_000, 14_000, 15_000, 60_000, 200_000):
+    cold = rounds(size, INIT_WINDOW)
+    warm = rounds(size, WARM_WINDOW)
+    print(f"{size:<7} {cold} RTT, {(SETUP_RTTS + cold) * RTT_MS:3} ms"
+          f"      {warm} RTT, {warm * RTT_MS:3} ms")
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+5 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+13 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -185,6 +226,57 @@ C         79 ms      36 ms
 18 = "Only the second packet of stream B is lost. It arrives one RTT late."
 27 = "One queue: nothing is delivered before everything sent earlier has arrived."
 30 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
+```python name=head_of_line.py
+from dataclasses import dataclass
+
+ONE_WAY_MS = 25
+RTT_MS = 50
+
+
+@dataclass(frozen=True)
+class Packet:
+    stream: str
+    sent_at: int
+    lost: bool
+
+    @property
+    def arrival(self) -> int:
+        resend = RTT_MS if self.lost else 0
+        return self.sent_at + ONE_WAY_MS + resend
+
+
+wire: list[Packet] = []
+for seq in range(1, 5):
+    for stream in "ABC":
+        lost = stream == "B" and seq == 2
+        wire.append(Packet(stream, len(wire), lost))
+
+one_queue: dict[str, int] = {}
+per_stream: dict[str, int] = {}
+running = 0
+for p in wire:
+    running = max(running, p.arrival)
+    one_queue[p.stream] = running
+    per_stream[p.stream] = max(per_stream.get(p.stream, 0), p.arrival)
+
+print("stream  one queue  queue per stream")
+for s in sorted(one_queue):
+    print(f"{s}       {one_queue[s]:4} ms    {per_stream[s]:4} ms")
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+22 = "Only the second packet of stream B is lost. It arrives one RTT late."
+29 = "One queue: nothing is delivered before everything sent earlier has arrived."
+31 = "One queue per stream: wait only for this stream's earlier packets."
 ```
 
 ## incidente-celular.log
@@ -328,6 +420,31 @@ rtt     needed window   throughput
 ```notes
 4 = "Illustrative: a fixed 64 KB window."
 12 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```python name=window.py
+WINDOW_BYTES = 65_536
+LINK_MBIT = 1_000
+
+print("rtt     needed window   throughput")
+for rtt in (1, 20, 80, 150):
+    needed = LINK_MBIT * 1e6 / 8 * rtt / 1000
+    limit = WINDOW_BYTES * 8 / (rtt / 1000) / 1e6
+    print(f"{rtt:3} ms  {needed / 1024:8.0f} KB     "
+          f"{min(LINK_MBIT, limit):6.1f} Mbit/s")
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Illustrative: a fixed 64 KB window."
+7 = "Window / RTT: the ceiling of one connection, whatever the link."
 ```
 
 ## incidente-replicacao.log

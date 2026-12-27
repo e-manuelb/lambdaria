@@ -318,6 +318,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 - **Format:** 2 to 4 players fight a boss together, with shared health.
 - **Help:** each boss attack targets one player; the others can spend a "help" to remove one wrong option for them.
 - **Bosses:** the Atlas bosses, plus at least one per new track.
+- **Rules in detail (M8):** see the [plan](../plans/m8-group-battle.md) and ADRs [061](../../adr/061-group-battle-rules.md) and [062](../../adr/062-group-battle-task.md), which hold the answers to its ten questions, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review.
 
 ## 9. Moderation, safety and privacy
 - **Player tools:** block, mute, report a message.

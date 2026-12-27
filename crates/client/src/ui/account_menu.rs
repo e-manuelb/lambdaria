@@ -8,6 +8,7 @@ use leptos::prelude::*;
 
 use crate::i18n::{Lang, t};
 use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::Badge;
 
 /// The signed-in account, as its profile shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,15 @@ pub fn Avatar(name: String, #[prop(optional)] big: bool) -> impl IntoView {
     view! { <span class="av" class:big=big aria-hidden="true">{face}</span> }
 }
 
+/// What a screen reader says for the button: the mark has no name of its own.
+fn button_name(lang: Lang, news: u32) -> String {
+    let name = t(lang, "account-open");
+    if news == 0 {
+        return name;
+    }
+    format!("{name}. {}", t(lang, "my-reports-news"))
+}
+
 /// The HUD button that opens the profile, with the player's initial.
 #[component]
 pub fn AccountButton(
@@ -53,14 +63,18 @@ pub fn AccountButton(
     on_open: Callback<()>,
     /// For the caller, which gives the focus back when the profile closes.
     button: NodeRef<html::Button>,
+    /// Answers to the player's reports not read yet (M9 Task 14).
+    #[prop(optional, into)]
+    news: Signal<u32>,
 ) -> impl IntoView {
     view! {
         <button class="acct" type="button" node_ref=button aria-haspopup="dialog"
             aria-expanded=move || open.get().to_string()
-            aria-label=move || t(lang.get(), "account-open")
+            aria-label=move || button_name(lang.get(), news.get())
             title=move || t(lang.get(), "account-title")
             on:click=move |_| on_open.run(())>
             <Avatar name=name />
+            {move || (news.get() > 0).then(|| view! { <Badge>{news.get()}</Badge> })}
         </button>
     }
 }
@@ -82,6 +96,27 @@ mod tests {
         // Nothing to show: the button shows the person icon instead.
         assert_eq!(initial(""), None);
         assert_eq!(initial("   "), None);
+    }
+
+    #[test]
+    fn the_button_says_that_a_report_was_answered() {
+        let owner = Owner::new();
+        owner.set();
+        let html = |news: u32| {
+            view! {
+                <AccountButton lang=RwSignal::new(Lang::En) name="lia".to_string()
+                    open=Signal::derive(|| false) on_open=Callback::new(|()| ())
+                    button=NodeRef::new() news=Signal::derive(move || news) />
+            }
+            .to_html()
+        };
+        assert!(!html(0).contains("ui-badge"), "{}", html(0));
+        assert!(html(2).contains("ui-badge"), "{}", html(2));
+        // The mark is not told by the colour, nor to the eye alone.
+        let name = button_name(Lang::En, 2);
+        assert!(name.starts_with(&t(Lang::En, "account-open")), "{name}");
+        assert!(name.contains("There is a new answer"), "{name}");
+        assert_eq!(button_name(Lang::En, 0), t(Lang::En, "account-open"));
     }
 
     #[test]
