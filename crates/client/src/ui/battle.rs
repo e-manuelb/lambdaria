@@ -35,6 +35,7 @@ use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
 use crate::ui::ide::judge::{INFO_ICON, WARN_ICON, snippet_html};
+use crate::ui::ide::question::line_key;
 use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, keep_snippet};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
@@ -1066,6 +1067,7 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
             let marks = Marks {
                 bad: result.filter(|r| !r.right).and_then(|r| line_of(&r.pick)),
                 good: result.and_then(|r| line_of(&r.reveal)),
+                pick: play.can_pick(),
                 ..Marks::default()
             };
             out.push_str(&lines_html(&lines, &Default::default(), marks));
@@ -1791,7 +1793,7 @@ pub enum BattleKey {
     Nothing,
     /// C: a coffee.
     Coffee,
-    /// Enter: start, go on, or answer the focused line.
+    /// Enter: start or go on.
     Enter,
     /// 1–8: pick the option with that number (if the turn has it).
     Pick,
@@ -2124,6 +2126,10 @@ pub fn Battle(
     // The keys: 1–8 pick, C drinks, Enter goes on.
     let on_key = window_event_listener(leptos::ev::keydown, move |e| {
         use wasm_bindgen::JsCast;
+        // A focused line of a `bug` question takes its keys first.
+        if line_key(&e) {
+            return;
+        }
         if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
             return;
         }
@@ -2139,16 +2145,6 @@ pub fn Battle(
                 let target = e
                     .target()
                     .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
-                // A focused line of a `bug` question answers it.
-                if let Some(line) = target
-                    .as_ref()
-                    .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
-                    .and_then(|el| el.get_attribute("data-n"))
-                    .and_then(|n| n.parse::<u16>().ok())
-                {
-                    act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
-                    return;
-                }
                 // A focused button does its own thing.
                 if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
                     return;
@@ -2531,6 +2527,17 @@ mod tests {
     /// The screen of a phase 2 choice with these options and this code, for
     /// a boss of the Java track.
     fn choice_screen(options: &[&str], snippet: Option<&str>, lang: Option<&str>) -> String {
+        let view = QuestionView::Choice {
+            q: Some("Which one?".to_string()),
+            options: options.iter().map(|o| o.to_string()).collect(),
+            snippet: snippet.map(str::to_string),
+            lang: lang.map(str::to_string),
+        };
+        question_screen(view, None)
+    }
+
+    /// The screen of a phase 2 question, after the player's `pick` if any.
+    fn question_screen(view: QuestionView, pick: Option<Pick>) -> String {
         let boss = BossId::new("jvm-golem").unwrap();
         let (mut play, _) = BattlePlay::start(boss.clone());
         play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
@@ -2547,18 +2554,16 @@ mod tests {
         play.on_server(&lambdaria_shared::protocol::ServerMsg::BossTurn {
             view: BossView::Question {
                 id: lambdaria_shared::content::QuestionId::new("q1").unwrap(),
-                view: QuestionView::Choice {
-                    q: Some("Which one?".to_string()),
-                    options: options.iter().map(|o| o.to_string()).collect(),
-                    snippet: snippet.map(str::to_string),
-                    lang: lang.map(str::to_string),
-                },
+                view,
             },
             n: 1,
             of: 2,
             phase: 2,
         });
         play.begin();
+        if let Some(pick) = pick {
+            assert!(play.answer(BossPick::Answer(pick)).is_some());
+        }
         let info = BattleInfo {
             boss,
             name: "JVM Golem".to_string(),
@@ -2581,6 +2586,22 @@ mod tests {
             opened: None,
         };
         screen_html(&c, &play)
+    }
+
+    #[test]
+    fn bug_lines_take_the_focus_until_one_is_sent() {
+        let stops = |pick| {
+            let view = QuestionView::Bug {
+                q: None,
+                code: "a();\nb();".to_string(),
+                lang: None,
+                nature: None,
+            };
+            let html = question_screen(view, pick);
+            html.matches("tabindex=\"0\" role=\"button\"").count()
+        };
+        assert_eq!(stops(None), 2);
+        assert_eq!(stops(Some(Pick::Line(1))), 0, "on its way");
     }
 
     #[test]

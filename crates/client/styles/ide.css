@@ -1010,6 +1010,26 @@
 :is(.ide, .battle) .pick .l:hover {
   background: var(--pick);
 }
+/* The ring is drawn inside the line and over its number, which is a layer of
+   its own. The battle is dark in both themes, so it has its own colour. */
+:is(.ide, .battle) .pick .l:focus-visible {
+  position: relative;
+  outline: none;
+}
+:is(.ide, .battle) .pick .l:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--focus);
+  pointer-events: none;
+}
+/* Going up, a line stops below the trap's strip, not behind it. */
+.ide .edi.pick .l:focus-visible {
+  scroll-margin-top: 80px;
+}
+.battle .pick .l:focus-visible::after {
+  border-color: var(--acc);
+}
 :is(.ide, .battle) .l.bad {
   background: var(--bad);
   animation: ide-flash 0.65s steps(2, end) 3;

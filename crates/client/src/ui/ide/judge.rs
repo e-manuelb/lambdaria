@@ -147,6 +147,7 @@ pub fn trap_html(out: &mut String, l: Lang, file: &FileData, slot: &SlotPlay, ca
             .filter(|v| !v.right)
             .and_then(|v| picked_line(v.pick)),
         good: verdict.filter(|v| v.right).and_then(|v| v.line),
+        pick: can_pick,
         ..Marks::default()
     };
     out.push_str(&lines_html(&file.lines, &file.notes, marks));
@@ -544,6 +545,7 @@ pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay) {
                 good: verdict
                     .filter(|v| v.right)
                     .and_then(|v| picked_line(v.pick)),
+                pick: can_pick,
                 ..Marks::default()
             };
             out.push_str(&lines_html(&lines, &Default::default(), marks));
@@ -707,7 +709,8 @@ mod tests {
         slot.verdict = Some(verdict(Pick::Line(1), false, "Look again", None));
         let mut out = String::new();
         trap_html(&mut out, Lang::En, &file, &slot, true);
-        assert!(out.contains("class=\"l bad\" data-n=\"1\""));
+        // Wrong: its lines can be picked again.
+        assert!(out.contains("class=\"l bad\" data-n=\"1\" tabindex=\"0\""));
         assert!(out.contains("Line 1: not this one."));
         assert!(out.contains("Hint: Look again"));
         let term = trap_term(Lang::En, "Wait.java", Some(&slot));
@@ -720,6 +723,27 @@ mod tests {
         assert!(out.contains("class=\"l good\" data-n=\"2\""));
         assert!(out.contains("Found it! Line 2."));
         assert!(out.contains("<div class=\"edi\">"), "no more picking");
+        assert!(!out.contains("tabindex"));
+    }
+
+    #[test]
+    fn bug_lines_take_the_focus_until_one_is_sent() {
+        let mut play = asked(
+            1,
+            QuestionView::Bug {
+                q: None,
+                code: "a();\nb();".to_string(),
+                lang: Some("java".to_string()),
+                nature: None,
+            },
+        );
+        let stops = |play: &ChapterPlay| card(play).matches("tabindex=\"0\"").count();
+        assert_eq!(stops(&play), 2);
+        assert!(play.answer(Pick::Line(1)).is_some());
+        assert_eq!(stops(&play), 0, "on its way");
+        assert!(play.answer(Pick::Line(1)).is_none(), "sent once");
+        judge(&mut play, false);
+        assert_eq!(stops(&play), 0, "answered");
     }
 
     #[test]
