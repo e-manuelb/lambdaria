@@ -31,11 +31,20 @@ lang = "md"
 track = "go"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Invites.java"
 role = "example"
 lang = "java"
 command = "java Invites.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "convites.py"
+command = "python3 convites.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -62,6 +71,11 @@ name = "Membership.java"
 role = "example"
 lang = "java"
 command = "java Membership.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "mensalidade.py"
+command = "python3 mensalidade.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -103,6 +117,11 @@ name = "Rental.java"
 role = "example"
 lang = "java"
 command = "java Rental.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "aluguel.py"
+command = "python3 aluguel.py"
 
 [[chapters.files.variants]]
 track = "go"

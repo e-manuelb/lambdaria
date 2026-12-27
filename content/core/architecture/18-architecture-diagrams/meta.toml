@@ -55,6 +55,11 @@ lang = "java"
 command = "java DiagramAsCode.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "diagrama_como_codigo.py"
+command = "python3 diagrama_como_codigo.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "diagrama_como_codigo.go"
 command = "go run diagrama_como_codigo.go"
