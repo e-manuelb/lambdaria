@@ -24,7 +24,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use lambdaria_shared::moderation::{
     AppealDecision, AppealEntry, AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry,
-    ModAction, ModeratorView, ReportDetail, ReportStatus, ReportSummary, Role,
+    ModAction, ModeratorView, QuestionReports, ReportDetail, ReportStatus, ReportSummary, Role,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -35,7 +35,7 @@ use super::history::{self, Action};
 use super::reports::Cursor;
 use super::sanctions::{self, SanctionError};
 use super::seal::SealError;
-use super::{appeals, holding, moderators, reports, role_of};
+use super::{appeals, holding, moderators, questions, reports, role_of};
 use crate::AppState;
 use crate::auth::{AuthError, Refusal, signed_in};
 use crate::config::Owners;
@@ -57,6 +57,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/mod/sanctions/{id}/lift", post(lift))
         .route("/mod/appeals", get(list_appeals))
         .route("/mod/appeals/{id}/decide", post(decide_appeal))
+        .route("/mod/questions", get(list_questions))
+        .route("/mod/questions/{id}/close", post(close_question))
         .route("/mod/history", get(history))
         .route("/mod/moderators", get(list_moderators).post(appoint))
         .route("/mod/moderators/{handle}/remove", post(remove_moderator))
@@ -159,6 +161,8 @@ pub(crate) enum ModError {
     AlreadyDecided,
     /// The report is held already.
     AlreadyHeld,
+    /// The question's report was closed first.
+    AlreadyClosed,
     /// The report is there, and nobody holds it.
     NotHeld,
     /// A held report could not be encrypted or decrypted.
@@ -260,6 +264,7 @@ impl IntoResponse for ModError {
             ModError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ModError::AlreadyDecided => (StatusCode::CONFLICT, "already_decided"),
             ModError::AlreadyHeld => (StatusCode::CONFLICT, "already_held"),
+            ModError::AlreadyClosed => (StatusCode::CONFLICT, "already_closed"),
             ModError::NotHeld => (StatusCode::CONFLICT, "not_held"),
             ModError::Seal(error) => {
                 // Book ch. 19 (nested patterns): this error has three causes,
@@ -438,6 +443,36 @@ async fn decide(
     })
     .await?;
     tracing::info!("a report was decided");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /mod/questions`: the open reports about questions, by question
+/// ([`QuestionReports`]). It never says who sent one.
+async fn list_questions(
+    _: Actor,
+    State(state): State<AppState>,
+) -> Result<Json<QuestionReports>, ModError> {
+    let catalog = state.catalog.as_ref();
+    let quiz_digest = catalog.and_then(|catalog| catalog.quiz_digest());
+    let page = db::limited(pool(&state)?, async |tx| {
+        questions::open(tx, quiz_digest).await
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+/// `POST /mod/questions/{id}/close`: closes the report and the rest of its
+/// group. 204 when it did, 409 when it was closed before. It leaves no trace
+/// of who closed: neither in the table nor in the history, which is about
+/// what is done to players.
+async fn close_question(
+    _: Actor,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let closed = db::limited(pool(&state)?, async |tx| questions::close(tx, id).await).await?;
+    tracing::info!(closed, "question reports were closed");
     Ok(StatusCode::NO_CONTENT)
 }
 

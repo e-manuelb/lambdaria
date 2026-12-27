@@ -116,6 +116,10 @@ pub enum Notice {
     Sanctions,
     /// A duel of the account started: the connection links to it.
     Duel,
+    /// `POST /me/look` stored a new look (ADR 060): the connection reads it
+    /// and shows it to its room. No look travels in the notice, for the same
+    /// reason as above.
+    Look,
 }
 
 /// Every account's seat: who plays it now, and the accounts deleted.
