@@ -14,9 +14,10 @@
 //! answer: the boss's lines (`BossStarted`, and the `locked` line of a
 //! `Locked` refusal), the turn's counters and a ticket's header.
 //!
-//! What a fight does with an item is in plain functions, so that another
-//! kind of fight can call them too: [`attacks`] and [`question`] build
-//! items, [`shuffle`] and [`view`] show one, and [`judge`] judges an answer.
+//! The group fight (M8, `boss/group.rs`) has other rules and the same
+//! items. What both do with an item is in plain functions here: [`attacks`]
+//! and [`question`] build items, [`shuffle`] and [`view`] show one, and
+//! [`judge`] judges an answer.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -31,10 +32,22 @@ use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::{self, Missing};
 use lambdaria_shared::protocol::ServerMsg;
 use lambdaria_shared::study::{
-    AttackFormat, BossLines, BossPick, BossRefusal, BossView, TicketView,
+    AttackFormat, BossLines, BossPick, BossRefusal, BossView, Pick, TicketView,
 };
 
 use crate::study::{self, Player, Question, Rng};
+
+// Book ch. 7 (modules): a child module, in `src/boss/group.rs`. It can use
+// the private items of this file, its parent, so the functions both fights
+// share are not opened to the rest of the crate.
+//
+// Nothing starts a group fight until the group task exists (M8 Tasks 6 and
+// 7), which must remove this attribute.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the group task (M8 Tasks 6 and 7)")
+)]
+pub mod group;
 
 /// The most technique buttons an attack offers (the Atlas
 /// `MAX_TECNICAS`); the right one is always among them.
@@ -105,6 +118,9 @@ struct Shown {
     /// The order of a phase 2 item's options (see [`Rng::order`]). Empty
     /// for an attack and for a question without options.
     order: Vec<u8>,
+    /// The places of the choices a help took away, which can no longer be
+    /// picked. The others keep their places. Always empty in a solo fight.
+    removed: Vec<u8>,
 }
 
 /// What a judged answer says. Only for after the answer: it has the right
@@ -439,13 +455,21 @@ fn judge(item: Item<'_>, shown: &Shown, pick: &BossPick) -> Option<Verdict> {
     Some(verdict)
 }
 
-/// Whether `pick` is one of the choices `item` showed: one of the attack's
-/// technique buttons, or an option or line of the phase 2 question in this
-/// asking. A pick of the other phase's kind is not.
+/// Whether `pick` is one of the choices `item` still shows: one of the
+/// attack's technique buttons, or an option or line of the phase 2 question
+/// in this asking, and not one a help removed. A pick of the other phase's
+/// kind is not.
 fn offers(item: Item<'_>, shown: &Shown, pick: &BossPick) -> bool {
     match (item, pick) {
-        (Item::Attack(_), BossPick::Technique(id)) => shown.offered.contains(id),
-        (Item::Question(question), BossPick::Answer(pick)) => question.offers(&shown.order, *pick),
+        // Book ch. 13 (iterators): `zip` pairs each button with its place,
+        // counted from 0.
+        (Item::Attack(_), BossPick::Technique(id)) => (0u8..)
+            .zip(&shown.offered)
+            .any(|(place, offered)| offered == id && !shown.removed.contains(&place)),
+        (Item::Question(question), BossPick::Answer(pick)) => {
+            let removed = matches!(pick, Pick::Option(place) if shown.removed.contains(place));
+            question.offers(&shown.order, *pick) && !removed
+        }
         _ => false,
     }
 }

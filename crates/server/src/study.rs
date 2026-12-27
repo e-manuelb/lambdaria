@@ -404,7 +404,7 @@ pub fn start_review(
 /// the chapters have fewer; never the same one twice.
 // Book ch. 10 (generics): the draw only moves the questions around, so it
 // works for any `T` that can be cloned. A review draws pairs of a chapter's
-// index and a question.
+// index and a question; the group fight (`boss/group.rs`), plain references.
 pub(crate) fn draw_questions<T: Clone>(chapters: &[Vec<T>], count: usize, rng: &mut Rng) -> Vec<T> {
     // Book ch. 8 (vectors): one queue of questions per chapter, each
     // shuffled, and the queues shuffled too.
