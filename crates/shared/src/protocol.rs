@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use crate::friends::{FriendLists, FriendRefusal};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -452,6 +453,21 @@ pub enum ClientMsg {
     DuelGesture { gesture: Gesture },
     /// Give up the duel. A forfeit at any time, bans and picks included.
     LeaveDuel,
+    // Friendships (M5, ADR 055). Accounts only; answered by a fresh
+    // [`ServerMsg::Friends`] when something changes for the sender, or by
+    // [`ServerMsg::FriendRefused`].
+    /// Ask the player `id` in the sender's room to be friends.
+    AskFriend { id: PlayerId },
+    /// Accept the request received under `handle`.
+    AcceptFriend { handle: String },
+    /// Decline it, silently: its sender is told nothing.
+    DeclineFriend { handle: String },
+    /// End the friendship under `handle`.
+    RemoveFriend { handle: String },
+    /// [`ClientMsg::Mute`] for a friend, wherever they are.
+    MuteFriend { handle: String },
+    /// [`ClientMsg::Block`] for a friend, wherever they are.
+    BlockFriend { handle: String },
 }
 
 /// How many answered questions a connection can still report.
@@ -738,6 +754,16 @@ pub enum ServerMsg {
         opponent_here: bool,
         stage: DuelStage,
     },
+    // Friendships (M5, ADR 055), to accounts only.
+    /// The whole list: after each [`ServerMsg::Welcome`] and after every
+    /// change, at most one per second.
+    Friends(FriendLists),
+    /// The players in this room who are your friends: after each
+    /// [`ServerMsg::Welcome`] and when that changes by a friend arriving or a
+    /// friendship starting or ending. It replaces the one before.
+    FriendsHere { ids: Vec<PlayerId> },
+    /// The last friendship message did nothing.
+    FriendRefused { reason: FriendRefusal },
 }
 
 /// Why a [`ClientMsg::ReportQuestion`] was refused. Written as `"guest"`,
