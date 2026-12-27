@@ -123,6 +123,58 @@ vagando: parou: teto de passos
 15 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
 ```
 
+```python name=orcamento_rodada.py
+from typing import NamedTuple
+
+
+class Chamada(NamedTuple):
+    tool: str
+    arg: str
+    tokens: int
+
+
+MAX_PASSOS = 5
+MAX_TOKENS = 900
+
+
+def rodar(roteiro: list[Chamada]) -> str:
+    vistas: set[tuple[str, str]] = set()
+    gasto = 0
+    for passo, chamada in enumerate(roteiro, start=1):
+        if passo > MAX_PASSOS:
+            return "parou: teto de passos"
+        chave = (chamada.tool, chamada.arg)
+        if chave in vistas:
+            return f"parou no passo {passo}: chamada repetida"
+        vistas.add(chave)
+        gasto += chamada.tokens
+        if gasto > MAX_TOKENS:
+            return f"parou no passo {passo}: orcamento de tokens, gasto {gasto}"
+    return f"terminou, gasto {gasto}"
+
+
+estavel = [Chamada("buscar", "garantia", 200), Chamada("ler", "doc-7", 300)]
+em_laco = [Chamada("buscar", "peca", 150)] * 3
+pesado = [Chamada("buscar", "termos", 300), Chamada("ler", "doc-1", 400),
+          Chamada("ler", "doc-2", 500)]
+vagando = [Chamada("a", str(n), 50) for n in range(1, 7)]
+print(f"estavel: {rodar(estavel)}")
+print(f"em laco: {rodar(em_laco)}")
+print(f"pesado:  {rodar(pesado)}")
+print(f"vagando: {rodar(vagando)}")
+```
+
+```output
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orcamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+21 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -212,6 +264,49 @@ ana, correio: []
 17 = "O filtro de dono roda em toda leitura, não só na escrita."
 ```
 
+```python name=memoria.py
+from typing import NamedTuple
+
+
+class Nota(NamedTuple):
+    dono: str
+    texto: str
+    dia: int
+
+
+VALIDADE_DIAS = 30
+repositorio: list[Nota] = []
+
+
+def lembrar(dono: str, texto: str, dia: int) -> None:
+    repositorio.append(Nota(dono, texto, dia))
+
+
+def recuperar(dono: str, palavra: str, hoje: int) -> list[str]:
+    return [n.texto for n in repositorio
+            if n.dono == dono
+            and hoje - n.dia <= VALIDADE_DIAS
+            and palavra in n.texto]
+
+
+lembrar("ana", "prefere fatura por email", 10)
+lembrar("ana", "prefere respostas curtas", 70)
+lembrar("bia", "prefere fatura por correio", 75)
+print(f"ana, prefere: {recuperar('ana', 'prefere', 80)}")
+print(f"bia, fatura: {recuperar('bia', 'fatura', 80)}")
+print(f"ana, correio: {recuperar('ana', 'correio', 80)}")
+```
+
+```output
+ana, prefere: ['prefere respostas curtas']
+bia, fatura: ['prefere fatura por correio']
+ana, correio: []
+```
+
+```notes
+20 = "O filtro de dono roda em toda leitura, não só na escrita."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -296,6 +391,40 @@ kb-05 0.0159
 
 ```notes
 21 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+```python name=fusao.py
+K = 60
+
+
+def fundir(listas: list[list[str]]) -> dict[str, float]:
+    nota: dict[str, float] = {}
+    for lista in listas:
+        for posicao, doc in enumerate(lista, start=1):
+            nota[doc] = nota.get(doc, 0.0) + 1 / (K + posicao)
+    return nota
+
+
+vetor = ["kb-02", "kb-17", "kb-05"]
+palavra = ["kb-17", "kb-31", "kb-02"]
+print(f"vetor primeiro:   {vetor[0]}")
+print(f"palavra primeiro: {palavra[0]}")
+fundidas = fundir([vetor, palavra])
+for doc in sorted(fundidas, key=fundidas.get, reverse=True):
+    print(f"{doc} {fundidas[doc]:.4f}")
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+17 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
 ```
 
 ## armadilha.java
@@ -404,6 +533,61 @@ nova versao do prompt: falha
 36 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
 ```
 
+```python name=cache_semantico.py
+from math import hypot, sumprod
+from typing import NamedTuple
+
+
+class Entrada(NamedTuple):
+    tenant: str
+    versao: int
+    vet: tuple[float, ...]
+    resposta: str
+
+
+cache: list[Entrada] = []
+
+
+def cos(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    return sumprod(a, b) / (hypot(*a) * hypot(*b))
+
+
+def consultar(tenant: str, versao: int,
+              q: tuple[float, ...], limite: float) -> str:
+    melhor, topo = "falha", limite
+    for e in cache:
+        if (e.tenant, e.versao) != (tenant, versao):
+            continue
+        nota = cos(e.vet, q)
+        if nota >= topo:
+            melhor, topo = "acerto", nota
+    return melhor
+
+
+cache.append(Entrada("acme", 3, (0.90, 0.40, 0.10), "cancelar um pedido"))
+igual = (0.88, 0.42, 0.12)  # cancelar um pedido
+outra = (0.90, 0.10, 0.40)  # cancelar um plano
+print(f"similaridade igual={cos(cache[0].vet, igual):.3f} "
+      f"outra={cos(cache[0].vet, outra):.3f}")
+for t in (0.85, 0.95):
+    print(f"limite {t}: igual {consultar('acme', 3, igual, t)}, "
+          f"outra {consultar('acme', 3, outra, t)}")
+print(f"outro tenant: {consultar('zeta', 3, igual, 0.95)}")
+print(f"nova versao do prompt: {consultar('acme', 4, igual, 0.95)}")
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versao do prompt: falha
+```
+
+```notes
+33 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -491,6 +675,47 @@ caso de avaliacao de t4: mudar endereco de entrega
 
 ```notes
 23 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
+```
+
+```python name=casos_de_feedback.py
+import re
+from typing import NamedTuple
+
+
+class Trace(NamedTuple):
+    trace_id: str
+    pergunta: str
+    polegar_baixo: bool = False
+    repergunta: bool = False
+    escalou: bool = False
+
+
+traces = [
+    Trace("t1", "Cade minha fatura?"),
+    Trace("t2", "Como exporto o relatorio?", polegar_baixo=True),
+    Trace("t3", "como exporto o relatorio ?", repergunta=True),
+    Trace("t4", "Mudar endereco de entrega", escalou=True),
+    Trace("t5", "Horario de atendimento?"),
+]
+
+vistos: set[str] = set()
+for t in traces:
+    ruim = t.polegar_baixo or t.repergunta or t.escalou
+    chave = re.sub(r"[^a-z0-9]+", " ", t.pergunta.lower()).strip()
+    if ruim and chave not in vistos:
+        vistos.add(chave)
+        print(f"caso de avaliacao de {t.trace_id}: {chave}")
+print(f"{len(vistos)} casos novos de {len(traces)} traces")
+```
+
+```output
+caso de avaliacao de t2: como exporto o relatorio
+caso de avaliacao de t4: mudar endereco de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+24 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
 ```
 
 ## incidente-painel.log

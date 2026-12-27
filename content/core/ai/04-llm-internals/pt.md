@@ -125,6 +125,58 @@ xqzv: 4 tokens [x, q, z, v]
 55 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
 ```
 
+```python name=tokens.py
+# cola todo par vizinho (a, b) em um pedaco so
+def juntar(palavra: list[str], a: str, b: str) -> None:
+    i = 0
+    while i + 1 < len(palavra):
+        if (palavra[i], palavra[i + 1]) == (a, b):
+            palavra[i:i + 2] = [a + b]
+        i += 1
+
+
+# texto de treino: palavra -> quantas vezes aparece
+corpus = {"order": 5, "orders": 4, "ordered": 3, "reorder": 2, "border": 1}
+palavras = {p: list(p) for p in corpus}
+
+regras = []
+for numero in range(1, 7):
+    # conta cada par vizinho, pesado pela frequencia da palavra
+    pares: dict[tuple[str, str], int] = {}
+    for palavra, pedacos in palavras.items():
+        for par in zip(pedacos, pedacos[1:]):
+            pares[par] = pares.get(par, 0) + corpus[palavra]
+    # ordena antes: max fica com o primeiro de um empate
+    a, b = melhor = max(sorted(pares), key=pares.get)
+    regras.append(melhor)
+    for pedacos in palavras.values():
+        juntar(pedacos, a, b)
+    print(f"regra {numero}: {a} + {b} -> {a + b} ({pares[melhor]}x)")
+
+# as mesmas regras, na mesma ordem, em palavras novas
+for palavra in ("ordering", "reordered", "xqzv"):
+    pedacos = list(palavra)
+    for a, b in regras:
+        juntar(pedacos, a, b)
+    print(f"{palavra}: {len(pedacos)} tokens {pedacos}")
+```
+
+```output
+regra 1: d + e -> de (15x)
+regra 2: de + r -> der (15x)
+regra 3: o + r -> or (15x)
+regra 4: or + der -> order (15x)
+regra 5: order + s -> orders (4x)
+regra 6: e + d -> ed (3x)
+ordering: 4 tokens ['order', 'i', 'n', 'g']
+reordered: 4 tokens ['r', 'e', 'order', 'ed']
+xqzv: 4 tokens ['x', 'q', 'z', 'v']
+```
+
+```notes
+29 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -225,6 +277,52 @@ vetor novo: [0.47, 0.39]
 44 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
 ```
 
+```python name=atencao.py
+from math import exp, sqrt, sumprod
+
+
+def softmax(notas: list[float]) -> list[float]:
+    saida = [exp(n) for n in notas]
+    total = sum(saida)
+    return [v / total for v in saida]
+
+
+palavras = ["o", "reembolso", "falhou"]
+# uma chave e um valor por token (escolhidos a mao, 2 numeros)
+chaves = [(0.1, 0.2), (1.0, 0.5), (0.9, 0.9)]
+valores = [(0.0, 0.1), (1.0, 0.0), (0.2, 0.8)]
+# a consulta do ultimo token: o que ele procura
+consulta = (1.0, 1.0)
+
+# nota = consulta . chave, dividida por raiz(largura)
+pesos = softmax([sumprod(consulta, c) / sqrt(2) for c in chaves])
+
+mistura = [0.0, 0.0]
+for palavra, peso, valor in zip(palavras, pesos, valores, strict=True):
+    print(f"{palavra:<9} peso {peso:.2f}")
+    mistura = [m + peso * v for m, v in zip(mistura, valor)]
+print(f"vetor novo: [{mistura[0]:.2f}, {mistura[1]:.2f}]")
+
+# cada token so olha para tras: n(n+1)/2 pares por cabeca
+for n in (1_000, 2_000, 4_000):
+    print(f"{n} tokens: {n * (n + 1) // 2} pares")
+```
+
+```output
+o         peso 0.16
+reembolso peso 0.38
+falhou    peso 0.46
+vetor novo: [0.47, 0.39]
+1000 tokens: 500500 pares
+2000 tokens: 2001000 pares
+4000 tokens: 8002000 pares
+```
+
+```notes
+18 = "Dividir pela raiz da largura mantém as notas pequenas, e o softmax não se concentra num token só."
+26 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -301,6 +399,43 @@ incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
 9 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
 ```
 
+```python name=amostrador.py
+# guarda os tokens mais provaveis ate a soma chegar em p
+def nucleo(ordenadas: list[float], p: float) -> int:
+    total = 0.0
+    for i, chance in enumerate(ordenadas, start=1):
+        total += chance
+        if total >= p:
+            return i
+    return len(ordenadas)
+
+
+def mostrar(rotulo: str, ordenadas: list[float], p: float) -> None:
+    ficam = ordenadas[:nucleo(ordenadas, p)]
+    total = sum(ficam)
+    fatias = " ".join(f"{chance / total:.2f}" for chance in ficam)
+    print(f"{rotulo} p={p}: guarda {len(ficam)} de {len(ordenadas)}, "
+          f"renormalizado: {fatias}")
+
+
+# probabilidades ja ordenadas, da maior para a menor
+certo = [0.90, 0.05, 0.02, 0.01, 0.01, 0.01]
+incerto = [0.40, 0.25, 0.15, 0.10, 0.06, 0.04]
+mostrar("certo   ", certo, 0.85)
+mostrar("incerto ", incerto, 0.85)
+mostrar("incerto ", incerto, 0.5)
+```
+
+```output
+certo    p=0.85: guarda 1 de 6, renormalizado: 1.00
+incerto  p=0.85: guarda 4 de 6, renormalizado: 0.44 0.28 0.17 0.11
+incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
+```
+
+```notes
+6 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -361,6 +496,33 @@ por token: 128 KiB
 
 ```notes
 10 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
+```
+
+```python name=cache_kv.py
+# modelo ilustrativo, nao e um produto real
+camadas, cabecas_kv, largura_cabeca, tamanho_bytes = 32, 8, 128, 2
+
+# uma chave e um valor, por camada, por cabeca, por token
+por_token = 2 * camadas * cabecas_kv * largura_cabeca * tamanho_bytes
+print(f"por token: {por_token // 1024} KiB")
+
+livre_gib = 24  # memoria que sobra depois dos pesos
+for tokens in (1_000, 8_000, 32_000):
+    chat_gib = por_token * tokens / 1024**3
+    usuarios = int(livre_gib / chat_gib)
+    print(f"{tokens} tokens: {chat_gib:.2f} GiB por chat, "
+          f"cabem {usuarios} chats")
+```
+
+```output
+por token: 128 KiB
+1000 tokens: 0.12 GiB por chat, cabem 196 chats
+8000 tokens: 0.98 GiB por chat, cabem 24 chats
+32000 tokens: 3.91 GiB por chat, cabem 6 chats
+```
+
+```notes
+8 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
 ```
 
 ## incident-oom.log
@@ -450,6 +612,45 @@ com cache: 0.0031
 ```notes
 5 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
 23 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
+```
+
+```python name=servindo.py
+# ilustrativo: um passo de decode le os pesos uma vez
+passo_base, passo_por_chat = 20.0, 0.5  # ms
+for lote in (1, 8, 32, 64):
+    passo = passo_base + passo_por_chat * lote
+    print(f"lote {lote:2}: {1000 / passo:.0f} tokens/s por chat, "
+          f"{lote * 1000 / passo:.0f} no total")
+
+# pesos de um modelo de 8 bilhoes de parametros
+for bits in (16, 8, 4):
+    print(f"{bits} bits: {8_000_000_000 * bits // 8 // 10**9} GB")
+
+# preco ilustrativo por milhao de tokens
+preco_entrada, preco_cache, preco_saida = 1.00, 0.10, 4.00
+prefixo, novos, resposta = 5_000, 1_000, 400
+sem = (prefixo + novos) * preco_entrada / 1e6 + resposta * preco_saida / 1e6
+com = (prefixo * preco_cache / 1e6 + novos * preco_entrada / 1e6
+       + resposta * preco_saida / 1e6)
+print(f"sem cache: {sem:.4f}")
+print(f"com cache: {com:.4f}")
+```
+
+```output
+lote  1: 49 tokens/s por chat, 49 no total
+lote  8: 42 tokens/s por chat, 333 no total
+lote 32: 28 tokens/s por chat, 889 no total
+lote 64: 19 tokens/s por chat, 1231 no total
+16 bits: 16 GB
+8 bits: 8 GB
+4 bits: 4 GB
+sem cache: 0.0076
+com cache: 0.0031
+```
+
+```notes
+1 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
+16 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
 ```
 
 ## trap-prompt.java

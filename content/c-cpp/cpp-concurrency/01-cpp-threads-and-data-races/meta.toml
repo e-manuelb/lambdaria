@@ -1,0 +1,113 @@
+id = "cpp-threads-and-data-races"
+order = 1
+techniques = ["cpp-jthread-so-no-thread-is-forgotten", "cpp-run-tests-under-thread-sanitizer", "cpp-share-data-read-only"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b2b2b"
+shirt = "#7a3b2e"
+pants = "#2f3b52"
+hat = "#d9a441"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-views-and-lifetimes", "processes-and-signals"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fornos.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "sem_join.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "remessas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_relatorio.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_desligamento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vendas.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=thread -o app vendas.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_contagem.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "orcamento.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_fatias.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-views-and-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mesa.c"
+role = "example"
+lang = "c"
