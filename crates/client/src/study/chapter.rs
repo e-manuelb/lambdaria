@@ -649,7 +649,7 @@ mod tests {
             view: QuestionView::Choice {
                 q: Some("q".to_string()),
                 options: options.iter().map(|o| o.to_string()).collect(),
-                code: false,
+                snippet: None,
                 lang: None,
             },
         }
@@ -782,7 +782,7 @@ mod tests {
             QuestionView::Choice {
                 q: Some("q".to_string()),
                 options: vec!["c".to_string(), "a".to_string(), "b".to_string()],
-                code: false,
+                snippet: None,
                 lang: None,
             },
             "the server's new order"
