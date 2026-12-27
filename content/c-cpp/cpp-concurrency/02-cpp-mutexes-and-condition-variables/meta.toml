@@ -44,6 +44,7 @@ lang = "md"
 name = "inversao.cpp"
 role = "example"
 lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=thread -o app inversao.cpp && ./app"
 
 [[chapters.files]]
 name = "transferencia.cpp"

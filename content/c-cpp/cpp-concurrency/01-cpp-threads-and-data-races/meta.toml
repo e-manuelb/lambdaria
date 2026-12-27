@@ -69,6 +69,7 @@ lang = "md"
 name = "vendas.cpp"
 role = "example"
 lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=thread -o app vendas.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente_contagem.log"
