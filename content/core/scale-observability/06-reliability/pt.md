@@ -98,6 +98,42 @@ orçamento a 99,9%: 86.400 erros
 18 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
 ```
 
+```kotlin name=orcamento.kt
+import java.util.Locale
+import kotlin.math.pow
+
+val br: Locale = Locale.of("pt", "BR")
+
+fun mostrar(formato: String, vararg valores: Any) =
+    println(formato.format(br, *valores))
+
+fun main() {
+    val minMes = 30 * 24 * 60 // 43.200
+    for (slo in listOf(99.0, 99.9, 99.99)) {
+        val fora = (100 - slo) / 100 * minMes
+        mostrar("SLO %.2f%%: %.1f min/mês", slo, fora)
+    }
+
+    val requisicoes = 2000L * minMes // 2.000 req/min
+    mostrar("orçamento a 99,9%%: %,.0f erros", requisicoes * 0.001)
+
+    val serie = 0.999.pow(3)
+    mostrar("3 dependências: %.2f%%", serie * 100)
+}
+```
+
+```output
+SLO 99,00%: 432,0 min/mês
+SLO 99,90%: 43,2 min/mês
+SLO 99,99%: 4,3 min/mês
+orçamento a 99,9%: 86.400 erros
+3 dependências: 99,70%
+```
+
+```notes
+19 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
+```
+
 ```python name=orcamento.py
 MINUTOS_NO_MES = 30 * 24 * 60  # 43.200
 
@@ -283,6 +319,50 @@ orçamento: 43,2 min/mês
 ```notes
 13 = "As duas janelas precisam concordar."
 25 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
+```
+
+```kotlin name=queima.kt
+import java.util.Locale
+
+val br: Locale = Locale.of("pt", "BR")
+const val ORCAMENTO = 1 - 0.999 // 0,1%
+
+fun queima(erro: Double) = erro / ORCAMENTO
+
+fun decidir(umaHora: Double, cincoMin: Double): String {
+    val agora = queima(umaHora) >= 14.4 && queima(cincoMin) >= 14.4
+    return if (agora) "acorda o plantão" else "não acorda ninguém"
+}
+
+fun main() {
+    val minMes = 30 * 24 * 60
+    println("orçamento: %.1f min/mês".format(br, ORCAMENTO * minMes))
+    // erro na última 1 h e nos últimos 5 min
+    val casos = listOf(
+        0.020 to 0.030,  // queda acontecendo
+        0.020 to 0.0005, // queda já passou
+        0.004 to 0.004,  // lenta: vira ticket
+    )
+    for ((h1, m5) in casos) {
+        val linha = "1h %4.1fx, 5min %4.1fx: %s"
+        println(linha.format(br, queima(h1), queima(m5), decidir(h1, m5)))
+    }
+    // fração do orçamento do mês gasta em 1 h
+    println("1 h a 14,4x gasta %.0f%%".format(14.4 / (30 * 24) * 100))
+}
+```
+
+```output
+orçamento: 43,2 min/mês
+1h 20,0x, 5min 30,0x: acorda o plantão
+1h 20,0x, 5min  0,5x: não acorda ninguém
+1h  4,0x, 5min  4,0x: não acorda ninguém
+1 h a 14,4x gasta 2%
+```
+
+```notes
+9 = "As duas janelas precisam concordar."
+19 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
 ```
 
 ```python name=queima.py
@@ -567,6 +647,51 @@ planoB=true
 21 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
 ```
 
+```kotlin name=experimento.kt
+const val LIMITE_MS = 200
+const val ESTOQUE_MS = 40 + 300 // 300 injetados
+
+// um checkout com o serviço de estoque lento
+fun checkout(planoB: Boolean): Boolean =
+    ESTOQUE_MS <= LIMITE_MS || planoB // o estoque em cache responde
+
+fun rodar(planoB: Boolean) {
+    println("planoB=$planoB")
+    for (porcento in listOf(1, 5, 25)) {
+        val usuarios = 1000 * porcento / 100
+        val ok = (1..usuarios).count { checkout(planoB) }
+        val taxa = 100 * ok / usuarios
+        println("  $usuarios usuários: $taxa% ok")
+        if (taxa < 99) {
+            println("  pare: tire o atraso")
+            return
+        }
+    }
+    println("  hipótese se manteve")
+}
+
+fun main() {
+    rodar(false)
+    rodar(true)
+}
+```
+
+```output
+planoB=false
+  10 usuários: 0% ok
+  pare: tire o atraso
+planoB=true
+  10 usuários: 100% ok
+  50 usuários: 100% ok
+  250 usuários: 100% ok
+  hipótese se manteve
+```
+
+```notes
+10 = "1%, depois 5%, depois 25% de 1.000 usuários: cada passo só roda depois que o anterior passou."
+15 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
+```
+
 ```python name=experimento.py
 import asyncio
 
@@ -823,6 +948,42 @@ public class Capacidade {
 ```notes
 9 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
 18 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
+```
+
+```kotlin name=capacidade.kt
+// um degrau do teste de carga de uma só instância
+data class Degrau(val rps: Int, val p99Ms: Int)
+
+fun capacidadeUtil(teste: List<Degrau>, sloMs: Int): Int =
+    teste.filter { it.p99Ms <= sloMs }.maxOfOrNull { it.rps } ?: 0
+
+fun main() {
+    val app = listOf(
+        Degrau(100, 80), Degrau(200, 95),
+        Degrau(300, 140), Degrau(400, 900),
+    )
+    val porApp = capacidadeUtil(app, sloMs = 300)
+    val banco = 1400 // req/s que aguenta, mesmo teste
+    println("útil por app: $porApp")
+    for (n in listOf(4, 6, 12)) {
+        val apps = n * porApp
+        val gargalo = if (apps < banco) "apps" else "banco"
+        println("%2d apps: sistema %d (%s)"
+            .format(n, minOf(apps, banco), gargalo))
+    }
+}
+```
+
+```output
+útil por app: 300
+ 4 apps: sistema 1200 (apps)
+ 6 apps: sistema 1400 (banco)
+12 apps: sistema 1400 (banco)
+```
+
+```notes
+10 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
+13 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
 ```
 
 ```python name=capacidade.py
