@@ -23,6 +23,7 @@ use super::color::Rgba;
 use super::paint::Paint;
 use super::topdown::art::{INK, Pixels, hash};
 use super::worldmap_outlines as baked;
+use crate::theme::Theme;
 
 /// The map's size in map pixels; it is shown at a whole-number zoom.
 pub const MAP_W: i32 = 480;
@@ -31,9 +32,11 @@ const N: usize = (MAP_W * MAP_H) as usize;
 /// The plaza, in the middle of the caldera.
 const PLAZA: (i32, i32) = (240, 160);
 
-const SEA: Rgba = Rgba::hex(0x2f6f9e);
+/// The deep sea, also behind the legend's small pictures.
+pub const SEA: Rgba = Rgba::hex(0x2f6f9e);
 const FOAM: Rgba = Rgba::hex(0xd6eef7);
-const GOLD: Rgba = Rgba::hex(0xffd75e);
+/// What is yours: the frame and the routes of your tracks.
+pub const GOLD: Rgba = Rgba::hex(0xffd75e);
 
 // --- The baked shapes ---
 
@@ -1726,7 +1729,8 @@ impl LegendItem {
         }
     }
 
-    /// Its small picture at 1× (none for "Your track", a CSS swatch).
+    /// Its small picture at 1× (none for "Your track", a swatch of the
+    /// view's).
     pub fn picture(self) -> Option<Pixels> {
         let c = Rgba::hex;
         Some(match self {
@@ -1814,14 +1818,54 @@ pub struct Names {
     pub your: Option<String>,
 }
 
+/// The colours of the names on the map: the interface's, not the map's, so
+/// they are read as well as any other text in Light and in Night. A canvas
+/// cannot read `styles/tokens.css`, so they are written here again and a
+/// test compares the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelColours {
+    /// `--bg`: the plate behind a name.
+    pub plate: Rgba,
+    /// `--edge`: the plate's thin outline.
+    pub edge: Rgba,
+    /// `--text`: the name.
+    pub text: Rgba,
+    /// `--pri` and `--on-pri`: the "Your track" badge and its words.
+    pub badge: Rgba,
+    pub badge_text: Rgba,
+}
+
+impl LabelColours {
+    pub const fn of(theme: Theme) -> LabelColours {
+        // Book ch. 6 (`match`): a third theme would not compile until its
+        // colours are written here.
+        match theme {
+            Theme::Light => LabelColours {
+                plate: Rgba::hex(0xfffbf2),
+                edge: Rgba::hex(0xbf7e1e),
+                text: Rgba::hex(0x2b2620),
+                badge: Rgba::hex(0xf0b85a),
+                badge_text: Rgba::hex(0x2a1c05),
+            },
+            Theme::Night => LabelColours {
+                plate: Rgba::hex(0x101524),
+                edge: Rgba::hex(0xf0b85a),
+                text: Rgba::hex(0xf1ead9),
+                badge: Rgba::hex(0xf0b85a),
+                badge_text: Rgba::hex(0x1a1710),
+            },
+        }
+    }
+}
+
 /// A banner placed on the map, in screen pixels at zoom `z` (the
 /// reference's `mapLabels`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Banner {
     pub text: String,
-    /// "Your track", in a gold badge after the name.
+    /// "Your track", in a badge after the name.
     pub sub: Option<String>,
-    /// The inner box (the dark plate); the frame is 2 px around it.
+    /// The inner box (the plate); the frame is 2 px around it.
     pub x: i32,
     pub y: i32,
     pub w: i32,
@@ -1856,8 +1900,10 @@ impl Banner {
         )
     }
 
-    /// Paints the frame, tails, plate and badge (not the text).
-    pub fn paint(&self, p: &mut impl Paint, x: i32, y: i32) {
+    /// Paints the frame, tails, plate and badge (not the text). The frame
+    /// and the tails keep the track's own colour, which is part of the map;
+    /// the rest follows the theme.
+    pub fn paint(&self, p: &mut impl Paint, colours: &LabelColours, x: i32, y: i32) {
         let fr = self.frame;
         let fd = fr.shade(-0.35);
         let (w, h, tail) = (self.w, self.h, self.tail);
@@ -1876,29 +1922,18 @@ impl Banner {
         }
         p.fill_rect(x - 2, y - 2, w + 4, h + 4, fr);
         p.fill_rect(x - 2, y - 2, w + 4, 2, fr.shade(0.35));
-        let plate = if self.small {
-            Rgba::hex(0x2a1e14).alpha(235)
-        } else {
-            Rgba::hex(0x3a2a1c)
-        };
-        p.fill_rect(x, y, w, h, plate);
+        // The thin outline parts the plate from a frame of nearly its own
+        // colour (gold on Light's cream, say).
+        p.fill_rect(x, y, w, h, colours.edge);
+        p.fill_rect(x + 1, y + 1, w - 2, h - 2, colours.plate);
         if self.sub.is_some() {
-            p.fill_rect(self.sub_x(x), y + 3, self.sub_w - 4, h - 6, GOLD);
+            p.fill_rect(self.sub_x(x), y + 3, self.sub_w - 4, h - 6, colours.badge);
         }
     }
 
     /// Where the badge starts, for a banner drawn at `x`.
     pub fn sub_x(&self, x: i32) -> i32 {
         x + 6 + self.text_w + 6
-    }
-
-    /// The name's colour.
-    pub fn text_colour(&self) -> Rgba {
-        if self.small {
-            Rgba::hex(0xf4efe4)
-        } else {
-            Rgba::hex(0xfff3c4)
-        }
     }
 
     /// Where a banner placed at (`x`, `y`) in the whole map lands in a view
