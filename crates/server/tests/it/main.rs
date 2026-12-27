@@ -23,6 +23,7 @@ mod build_incidents;
 mod build_store;
 mod chat;
 mod chat_mute;
+mod circle;
 mod content;
 mod db;
 mod deadlines;
