@@ -43,15 +43,13 @@ Silence leaves nothing to write.
 
 ```typescript name=ideia.md
 # Ask before you prescribe
-A good doctor asks before prescribing.
-Order: clarify, small example, brute force with Big-O, bottleneck and pattern, "Can I go ahead and code this?", code aloud, trace by hand, time and space.
+Before coding, ask: "Can I go ahead and code this?"
 Each answer changes the algorithm: unsorted means a JavaScript Map, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
-Stuck at minute 12? Say you will code the brute force well and point where you would optimize.
-Silence leaves nothing to write.
+Stuck at minute 12? Code the brute force well and show where you would optimize.
 ```
 
 ```notes
-3 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
+4 = "Meta's 2022 guide: two problems in 35 minutes of coding."
 ```
 
 ```go name=ideia.go
@@ -213,9 +211,9 @@ n=100000 Map: 100000 lookups
 ```
 
 ```notes
-3 = "Say this number out loud: it is your baseline."
+3 = "Your baseline: say it."
 12 = "Test against `undefined`: index 0 is a valid position, and it is falsy."
-13 = "Look up before storing, or 5 pairs with itself."
+13 = "Store first, and 5 pairs with itself."
 ```
 
 ```go name=two_sum.go

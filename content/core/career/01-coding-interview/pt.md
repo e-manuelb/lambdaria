@@ -43,15 +43,13 @@ Silêncio não deixa nada para anotar.
 
 ```typescript name=ideia.md
 # Pergunte antes de receitar
-Um bom médico pergunta antes de receitar.
-Ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, "Can I go ahead and code this?", codar em voz alta, rodar à mão, tempo e espaço.
+Antes de codar, pergunte: "Can I go ahead and code this?"
 Cada resposta muda o algoritmo: não ordenado pede um Map do JavaScript, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
-Travou aos 12 minutos? Diga que codará bem a força bruta e aponte onde otimizaria.
-Silêncio não deixa nada para anotar.
+Travou aos 12 minutos? Code bem a força bruta e mostre onde otimizaria.
 ```
 
 ```notes
-3 = "O guia oficial da Meta (2022) fala em dois problemas em 35 minutos de código: cerca de metade do tempo para cada."
+4 = "Guia da Meta (2022): dois problemas em 35 minutos de código."
 ```
 
 ```go name=ideia.go
@@ -213,9 +211,9 @@ n=100000 Map: 100000 buscas
 ```
 
 ```notes
-3 = "Diga este número em voz alta: é a sua base de comparação."
+3 = "Sua linha de base: diga."
 12 = "Teste contra `undefined`: o índice 0 é uma posição válida, e é falso num `if`."
-13 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
+13 = "Guarde antes, e o 5 forma par consigo."
 ```
 
 ```go name=soma_dois.go
