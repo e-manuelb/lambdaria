@@ -531,11 +531,11 @@ mod tests {
 
     #[test]
     fn each_page_has_its_own_date() {
-        assert_eq!(Doc::Privacy.updated(), (2026, 12, 23));
+        assert_eq!(Doc::Privacy.updated(), (2026, 12, 27));
         assert_eq!(Doc::Terms.updated(), (2026, 12, 22));
         assert_eq!(
             date_text(Lang::En, Doc::Privacy.updated()),
-            "December 23, 2026"
+            "December 27, 2026"
         );
     }
 
