@@ -692,16 +692,16 @@ const valores = [10, 20, 30, 40, 50, 60];
 rodar(valores, 4);                           // queda depois do offset 4
 console.log(`recomeça da posição ${confirmada}`);
 rodar(valores, -1);
-console.log(`só acrescenta    : ${destinoAnexo.length} créditos`);
-console.log(`chave do offset  : ${destinoUpsert.size} créditos`);
-console.log(`chave da execução: ${destinoAleatorio.size} créditos`);
+console.log(`só acrescenta      : ${destinoAnexo.length} créditos`);
+console.log(`chave do offset    : ${destinoUpsert.size} créditos`);
+console.log(`chave por tentativa: ${destinoAleatorio.size} créditos`);
 ```
 
 ```output
 recomeça da posição 3
-só acrescenta    : 8 créditos
-chave do offset  : 6 créditos
-chave da execução: 8 créditos
+só acrescenta      : 8 créditos
+chave do offset    : 6 créditos
+chave por tentativa: 8 créditos
 ```
 
 ```notes
