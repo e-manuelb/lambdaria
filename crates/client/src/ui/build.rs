@@ -400,7 +400,10 @@ fn chip_parts(l: Lang, track: Track) -> (String, String, String) {
 /// Forgets how the last offer ended. One still running stays: it settles
 /// by itself, and until then no other may start.
 fn settle_offer(ctx: Ctx) {
-    if ctx.offer.get_untracked() != OfferPhase::Offering {
+    // `try_`: the answer to "Check my tests" may come after the player
+    // closed the panel, and these signals went with it.
+    let phase = ctx.offer.try_get_untracked();
+    if phase.is_some_and(|phase| phase != OfferPhase::Offering) {
         ctx.offer.set(OfferPhase::Idle);
     }
 }
@@ -1263,6 +1266,22 @@ mod tests {
             ask_unlink(ctx, Track::Rust);
             assert!(!html(Track::Rust).contains(text), "{}", html(Track::Rust));
         });
+    }
+
+    #[test]
+    fn settling_an_offer_after_the_panel_closed_does_nothing() {
+        let panel = Owner::new();
+        let ctx = panel.with(two_projects);
+        ctx.offer.set(OfferPhase::NoneLeft);
+        settle_offer(ctx);
+        assert_eq!(ctx.offer.get_untracked(), OfferPhase::Idle);
+        ctx.offer.set(OfferPhase::Offering);
+        settle_offer(ctx);
+        assert_eq!(ctx.offer.get_untracked(), OfferPhase::Offering);
+        // The panel closes, and its signals go with it.
+        panel.cleanup();
+        assert_eq!(ctx.offer.try_get_untracked(), None);
+        settle_offer(ctx);
     }
 
     /// The player closes Rust's question while it unlinks, and opens Java's.
