@@ -105,6 +105,50 @@ parallel: 37 ms
 24 = "Two replicas only go down together if both fail. Assumes independent failures: replicas in one zone or with the same bug go down together."
 ```
 
+```kotlin name=availability.kt
+import java.util.Locale
+
+const val MIN_MONTH = 30 * 24 * 60.0
+
+// in series: only works if ALL of them work
+fun series(vararg parts: Double): Double =
+    parts.fold(1.0) { a, p -> a * p }
+
+fun show(name: String, a: Double) {
+    println("%-13s %8.4f%% %6.1f min/month down".format(
+        Locale.US, name, a * 100, (1 - a) * MIN_MONTH))
+}
+
+fun main() {
+    val s = 0.999
+    show("monolith", s)
+    show("3 in series", series(s, s, s))
+    show("6 in series", series(s, s, s, s, s, s))
+    val par = 1 - (1 - s) * (1 - s)
+    show("3 w/ replica", series(par, par, par))
+
+    // latency: series adds up, parallel is the worst one
+    val order = 12
+    val inventory = 18
+    val payment = 25
+    println("series:   ${order + inventory + payment} ms")
+    println("parallel: ${order + maxOf(inventory, payment)} ms")
+}
+```
+
+```output
+monolith       99.9000%   43.2 min/month down
+3 in series    99.7003%  129.5 min/month down
+6 in series    99.4015%  258.6 min/month down
+3 w/ replica   99.9997%    0.1 min/month down
+series:   55 ms
+parallel: 37 ms
+```
+
+```notes
+19 = "Two replicas only go down together if both fail. This assumes independent failures: replicas in the same zone or with the same bug fall together."
+```
+
 ```python name=availability.py
 import math
 
@@ -372,6 +416,70 @@ wrong          6      3       3
 37 = "A call between modules in different services is network: latency and one more point of failure."
 47 = "A service with two teams: every deploy is a negotiation. In the monolith, the four teams share one deploy."
 57 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
+```
+
+```kotlin name=boundaries.kt
+val MODULES = listOf("orders", "payment", "inventory",
+    "shipping", "catalog", "customers", "invoice")
+val TEAM = listOf("Checkout", "Checkout", "Logistics",
+    "Logistics", "Catalog", "Registration",
+    "Registration")
+
+// synchronous calls from checkout
+val CHECKOUT = listOf(
+    "orders customers", "orders catalog",
+    "orders inventory", "orders shipping",
+    "orders payment", "shipping inventory",
+    "payment customers")
+
+// modules that each feature changes
+val FEATURES = listOf(
+    "orders payment catalog", // coupon
+    "shipping",         // new carrier
+    "payment",          // Pix in installments (Brazil's instant payment)
+    "inventory orders", // 15 min reservation
+    "invoice customers", // new invoice
+    "shipping orders")  // free shipping
+
+// how many services these modules land in
+fun services(map: String, mods: String): Int =
+    mods.split(" ")
+        .map { map[MODULES.indexOf(it)] }
+        .toSet().size
+
+fun cut(name: String, map: String) {
+    val network = CHECKOUT.count { services(map, it) > 1 }
+    val coord = FEATURES.count { services(map, it) > 1 }
+    val twoTeams = MODULES.indices
+        .groupBy({ map[it] }, { TEAM[it] })
+        .values
+        .count { it.toSet().size > 1 }
+    println("%-11s %4d %6d %7d".format(
+        name, network, coord, twoTeams))
+}
+
+fun main() {
+    println("cut          net  coord  2 teams")
+    // digit i = service of module i
+    cut("monolith", "1111111")
+    cut("entity", "1234567")
+    cut("capability", "1122344")
+    cut("wrong", "1221334")
+}
+```
+
+```output
+cut          net  coord  2 teams
+monolith       0      0       1
+entity         7      4       0
+capability     5      3       0
+wrong          6      3       3
+```
+
+```notes
+30 = "A call between modules of different services becomes network: latency and one more point of failure."
+35 = "A service with two owning teams: every deploy turns into a negotiation. In the monolith, the four teams share one deploy."
+44 = "By entity: 7 calls at checkout and 4 of 6 features with a coordinated deploy."
 ```
 
 ```python name=boundaries.py
@@ -671,6 +779,47 @@ public class Facade {
 31 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
 ```
 
+```kotlin name=facade.kt
+val ROUTES = mapOf(
+    "/" to "monolith",
+    "/api/payments/" to "payments")
+
+var paymentsInNew = true
+
+fun destination(path: String): String {
+    val best = ROUTES.keys
+        .filter { path.startsWith(it) }
+        .maxBy { it.length }
+    val target = ROUTES.getValue(best)
+    return if (target == "payments" && !paymentsInNew)
+        "monolith" else target
+}
+
+fun route(path: String) {
+    println("%-20s -> %s".format(path, destination(path)))
+}
+
+fun main() {
+    route("/api/payments/42")
+    route("/api/orders/7")
+    route("/home")
+    paymentsInNew = false // it went wrong
+    route("/api/payments/42")
+}
+```
+
+```output
+/api/payments/42     -> payments
+/api/orders/7        -> monolith
+/home                -> monolith
+/api/payments/42     -> monolith
+```
+
+```notes
+10 = "Longest prefix wins: `/api/payments/42` matches both `/` and `/api/payments/`, and the more specific one takes it."
+24 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
+```
+
 ```python name=facade.py
 ROUTES = {
     "/": "monolith",
@@ -890,6 +1039,46 @@ divergences: 1 of 5
 3 = "GitHub published this pattern as the Scientist library."
 20 = "In a real facade, the comparison runs in the background."
 24 = "Whoever answers the user is always the monolith. The new one is only compared."
+```
+
+```kotlin name=parallel_run.kt
+// 1st installment in cents: the remainder goes in it
+fun monolith(total: Long, n: Int): Long =
+    total / n + total % n
+
+// new service: the remainder stayed in the last one
+fun newService(total: Long, n: Int): Long = total / n
+
+val divergences = mutableListOf<String>()
+
+fun facade(total: Long, n: Int): Long {
+    val response = monolith(total, n)
+    val shadow = newService(total, n)
+    if (response != shadow) {
+        divergences += "$total in ${n}x: " +
+            "monolith $response, new $shadow"
+    }
+    return response
+}
+
+fun main() {
+    val orders = listOf(9000L to 3, 12000L to 4,
+        10000L to 3, 5990L to 1, 25000L to 5)
+    for ((total, n) in orders) facade(total, n)
+    println("divergences: ${divergences.size} of ${orders.size}")
+    divergences.forEach(::println)
+}
+```
+
+```output
+divergences: 1 of 5
+10000 in 3x: monolith 3334, new 3333
+```
+
+```notes
+12 = "GitHub published this pattern as the Scientist library."
+13 = "In a real facade, the comparison runs in the background."
+17 = "The one answering the user is always the monolith. The new one is only compared."
 ```
 
 ```python name=parallel_run.py
