@@ -98,6 +98,42 @@ budget at 99.9%: 86,400 errors
 18 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
 ```
 
+```kotlin name=budget.kt
+import java.util.Locale
+import kotlin.math.pow
+
+val us: Locale = Locale.US
+
+fun show(format: String, vararg values: Any) =
+    println(format.format(us, *values))
+
+fun main() {
+    val minutes = 30 * 24 * 60 // 43,200
+    for (slo in listOf(99.0, 99.9, 99.99)) {
+        val down = (100 - slo) / 100 * minutes
+        show("SLO %.2f%%: %.1f min/month", slo, down)
+    }
+
+    val requests = 2000L * minutes // 2,000 req/min
+    show("budget at 99.9%%: %,.0f errors", requests * 0.001)
+
+    val series = 0.999.pow(3)
+    show("3 dependencies: %.2f%%", series * 100)
+}
+```
+
+```output
+SLO 99.00%: 432.0 min/month
+SLO 99.90%: 43.2 min/month
+SLO 99.99%: 4.3 min/month
+budget at 99.9%: 86,400 errors
+3 dependencies: 99.70%
+```
+
+```notes
+19 = "Without a fallback, checkout promises no more than the product of its dependencies: 0.999³."
+```
+
 ```python name=budget.py
 MINUTES_PER_MONTH = 30 * 24 * 60  # 43,200
 
@@ -283,6 +319,50 @@ budget: 43.2 min/month
 ```notes
 13 = "Both windows must agree."
 25 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
+```
+
+```kotlin name=burn.kt
+import java.util.Locale
+
+val us: Locale = Locale.US
+const val BUDGET = 1 - 0.999 // 0.1%
+
+fun burn(error: Double) = error / BUDGET
+
+fun decide(oneHour: Double, fiveMin: Double): String {
+    val now = burn(oneHour) >= 14.4 && burn(fiveMin) >= 14.4
+    return if (now) "wakes the on-call" else "wakes nobody"
+}
+
+fun main() {
+    val minutes = 30 * 24 * 60
+    println("budget: %.1f min/month".format(us, BUDGET * minutes))
+    // error in the last 1 h and the last 5 min
+    val cases = listOf(
+        0.020 to 0.030,  // outage happening
+        0.020 to 0.0005, // outage already over
+        0.004 to 0.004,  // slow: becomes a ticket
+    )
+    for ((h1, m5) in cases) {
+        val line = "1h %4.1fx, 5min %4.1fx: %s"
+        println(line.format(us, burn(h1), burn(m5), decide(h1, m5)))
+    }
+    // share of the month's budget spent in 1 h
+    println("1 h at 14.4x spends %.0f%%".format(14.4 / (30 * 24) * 100))
+}
+```
+
+```output
+budget: 43.2 min/month
+1h 20.0x, 5min 30.0x: wakes the on-call
+1h 20.0x, 5min  0.5x: wakes nobody
+1h  4.0x, 5min  4.0x: wakes nobody
+1 h at 14.4x spends 2%
+```
+
+```notes
+9 = "Both windows must agree."
+19 = "The hour still carries the spike, the 5 min already recovered: nobody wakes for nothing."
 ```
 
 ```python name=burn.py
@@ -567,6 +647,51 @@ fallback=true
 21 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
 ```
 
+```kotlin name=experiment.kt
+const val LIMIT_MS = 200
+const val STOCK_MS = 40 + 300 // 300 injected
+
+// one checkout while the stock service is slow
+fun checkout(fallback: Boolean): Boolean =
+    STOCK_MS <= LIMIT_MS || fallback // cached stock answers
+
+fun experiment(fallback: Boolean) {
+    println("fallback=$fallback")
+    for (percent in listOf(1, 5, 25)) {
+        val users = 1000 * percent / 100
+        val ok = (1..users).count { checkout(fallback) }
+        val rate = 100 * ok / users
+        println("  $users users: $rate% ok")
+        if (rate < 99) {
+            println("  stop: remove the delay")
+            return
+        }
+    }
+    println("  hypothesis held")
+}
+
+fun main() {
+    experiment(false)
+    experiment(true)
+}
+```
+
+```output
+fallback=false
+  10 users: 0% ok
+  stop: remove the delay
+fallback=true
+  10 users: 100% ok
+  50 users: 100% ok
+  250 users: 100% ok
+  hypothesis held
+```
+
+```notes
+10 = "1%, then 5%, then 25% of 1,000 users: each step runs only after the previous one passed."
+15 = "The stop rule was written beforehand: below 99% of checkouts, remove the delay."
+```
+
 ```python name=experiment.py
 import asyncio
 
@@ -823,6 +948,42 @@ usable per app: 300
 ```notes
 9 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
 18 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
+```
+
+```kotlin name=capacity.kt
+// one load-test step of a single instance
+data class Step(val rps: Int, val p99Ms: Int)
+
+fun usable(test: List<Step>, sloMs: Int): Int =
+    test.filter { it.p99Ms <= sloMs }.maxOfOrNull { it.rps } ?: 0
+
+fun main() {
+    val app = listOf(
+        Step(100, 80), Step(200, 95),
+        Step(300, 140), Step(400, 900),
+    )
+    val perApp = usable(app, sloMs = 300)
+    val database = 1400 // req/s it sustains, same test
+    println("usable per app: $perApp")
+    for (n in listOf(4, 6, 12)) {
+        val apps = n * perApp
+        val limit = if (apps < database) "apps" else "database"
+        println("%2d apps: system %d (%s)"
+            .format(n, minOf(apps, database), limit))
+    }
+}
+```
+
+```output
+usable per app: 300
+ 4 apps: system 1200 (apps)
+ 6 apps: system 1400 (database)
+12 apps: system 1400 (database)
+```
+
+```notes
+10 = "The 400 req/s step still answers, but in 900 ms: past the SLO, it is not usable capacity."
+13 = "The database was measured in the same test. Above 1,400, more copies of the app change nothing."
 ```
 
 ```python name=capacity.py
