@@ -128,6 +128,65 @@ volta atras:     ImpostoAntigo -> 4800
 32 = "Quem chama passa pela interface e nunca cita uma classe."
 ```
 
+```go name=troca_imposto.go
+package main
+
+import "fmt"
+
+type CalculoImposto interface {
+	ImpostoEmCentavos(liquido int) int
+}
+
+// o código antigo, ainda o padrão
+type ImpostoAntigo struct{}
+
+func (ImpostoAntigo) ImpostoEmCentavos(liquido int) int {
+	return liquido * 20 / 100
+}
+
+// a substituta, feita atrás da mesma interface
+type ImpostoPorTabela struct {
+	aliquotas map[string]int
+}
+
+func (i ImpostoPorTabela) ImpostoEmCentavos(liquido int) int {
+	return liquido * i.aliquotas["padrao"] / 100
+}
+
+var usarNova = false
+
+// quem chama só conhece a interface; uma chave escolhe o código
+func atual() CalculoImposto {
+	if usarNova {
+		return ImpostoPorTabela{map[string]int{"padrao": 20}}
+	}
+	return ImpostoAntigo{}
+}
+
+func totalDaNota(liquido int) int {
+	return liquido + atual().ImpostoEmCentavos(liquido)
+}
+
+func main() {
+	fmt.Printf("chave desligada: %T -> %d\n", atual(), totalDaNota(4000))
+	usarNova = true
+	fmt.Printf("chave ligada:     %T -> %d\n", atual(), totalDaNota(4000))
+	usarNova = false
+	fmt.Printf("volta atrás:     %T -> %d\n", atual(), totalDaNota(4000))
+}
+```
+
+```output
+chave desligada: main.ImpostoAntigo -> 4800
+chave ligada:     main.ImpostoPorTabela -> 4800
+volta atrás:     main.ImpostoAntigo -> 4800
+```
+
+```notes
+28 = "A chave é o único lugar que escolhe entre as duas implementações."
+36 = "Quem chama passa pela interface e nunca cita uma implementação."
+```
+
 ```python name=troca_imposto.py
 from typing import Protocol
 
@@ -284,6 +343,70 @@ fidelidade viu: [A1:25]
 35 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
 ```
 
+```go name=gancho_fidelidade.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type RegistradorPedido interface {
+	Registrar(pedidoID string, centavos int) string
+}
+
+// o código do próprio monólito, intocado
+type RegistradorMonolito struct{}
+
+func (RegistradorMonolito) Registrar(pedidoID string, centavos int) string {
+	return "registrado " + pedidoID
+}
+
+var fidelidadeNoAr = true
+var logFidelidade []string
+
+func servicoFidelidade(pedidoID string, centavos int) error {
+	if !fidelidadeNoAr {
+		return errors.New("fidelidade fora do ar")
+	}
+	logFidelidade = append(logFidelidade, fmt.Sprintf("%s:%d", pedidoID, centavos/100))
+	return nil
+}
+
+// o decorador repassa primeiro, depois avisa o serviço novo
+type DecoradorFidelidade struct {
+	interno RegistradorPedido
+}
+
+func (d DecoradorFidelidade) Registrar(pedidoID string, centavos int) string {
+	resultado := d.interno.Registrar(pedidoID, centavos)
+	if err := servicoFidelidade(pedidoID, centavos); err != nil {
+		fmt.Printf("  pulou %s: %v\n", pedidoID, err)
+	}
+	return resultado
+}
+
+func main() {
+	registrador := DecoradorFidelidade{RegistradorMonolito{}}
+	fmt.Println(registrador.Registrar("A1", 2500))
+	fidelidadeNoAr = false
+	fmt.Println(registrador.Registrar("A2", 1800))
+	fmt.Println("fidelidade viu:", logFidelidade)
+}
+```
+
+```output
+registrado A1
+  pulou A2: fidelidade fora do ar
+registrado A2
+fidelidade viu: [A1:25]
+```
+
+```notes
+36 = "O original roda primeiro e o resultado dele é mantido."
+37 = "O erro do serviço novo é registrado e não sobe: o pedido é registrado de qualquer jeito."
+```
+
 ```python name=gancho_fidelidade.py
 from typing import Protocol
 
@@ -429,6 +552,71 @@ diferencas: 2 de 5
 18 = "O que quem chama recebe sempre vem do código antigo."
 21 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
 25 = "Uma falha no código novo é registrada e nunca chega a quem chama."
+```
+
+```go name=compara_sombra.go
+package main
+
+import "fmt"
+
+type Cotacao struct {
+	TaxaCentavos  int
+	CalculadaEmMs int64
+}
+
+func cotacaoAntiga(gramas int) Cotacao {
+	return Cotacao{(gramas*3 + 50) / 100, 1000}
+}
+
+func cotacaoNova(gramas int) Cotacao {
+	return Cotacao{gramas * 3 / 100, 1007}
+}
+
+var diferencas = 0
+
+func comparar(gramas int, entregue Cotacao) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("sombra falhou:", r)
+		}
+	}()
+	sombra := cotacaoNova(gramas)
+	if entregue.TaxaCentavos != sombra.TaxaCentavos {
+		diferencas++
+		fmt.Printf("DIFF gramas=%d antiga=%d nova=%d\n",
+			gramas, entregue.TaxaCentavos, sombra.TaxaCentavos)
+	}
+}
+
+// quem chama sempre recebe a resposta antiga; a nova só é comparada
+func atender(gramas int) Cotacao {
+	entregue := cotacaoAntiga(gramas)
+	comparar(gramas, entregue)
+	return entregue
+}
+
+func main() {
+	entradas := []int{100, 250, 1000, 333, 840}
+	total := 0
+	for _, gramas := range entradas {
+		total += atender(gramas).TaxaCentavos
+	}
+	fmt.Println("total entregue:", total)
+	fmt.Println("diferenças:", diferencas, "de", len(entradas))
+}
+```
+
+```output
+DIFF gramas=250 antiga=8 nova=7
+DIFF gramas=333 antiga=10 nova=9
+total entregue: 76
+diferenças: 2 de 5
+```
+
+```notes
+22 = "Um `panic` no código novo é recuperado aqui e não chega a quem chama."
+27 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
+38 = "O que quem chama recebe sempre vem do código antigo."
 ```
 
 ```python name=compara_sombra.py
