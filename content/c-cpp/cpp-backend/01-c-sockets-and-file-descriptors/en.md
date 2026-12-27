@@ -121,18 +121,23 @@ int main(void) {
     for (int i = 0; i < 5; i++) {
         held[i] = open("/dev/null", O_RDONLY);
     }
-    printf("one write took it all: %d\n", count_open_fds() - before);
-    for (int i = 0; i < 5; i++) {
+    printf("open after 5 opens: %d\n", count_open_fds() - before);
+    for (int i = 0; i < 2; i++) {
         close(held[i]);
     }
-    printf("everything arrived: %d\n", count_open_fds() - before);
+    printf("left open after 2 closes: %d\n", count_open_fds() - before);
+    for (int i = 2; i < 5; i++) {
+        close(held[i]);
+    }
+    printf("open after closing all: %d\n", count_open_fds() - before);
     return 0;
 }
 ```
 
 ```output
-one write took it all: 5
-everything arrived: 0
+open after 5 opens: 5
+left open after 2 closes: 3
+open after closing all: 0
 ```
 
 ```notes

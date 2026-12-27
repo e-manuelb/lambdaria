@@ -121,18 +121,23 @@ int main(void) {
     for (int i = 0; i < 5; i++) {
         guardados[i] = open("/dev/null", O_RDONLY);
     }
-    printf("um write levou tudo: %d\n", contar_descritores() - antes);
-    for (int i = 0; i < 5; i++) {
+    printf("abertos depois de 5 aberturas: %d\n", contar_descritores() - antes);
+    for (int i = 0; i < 2; i++) {
         close(guardados[i]);
     }
-    printf("chegou tudo: %d\n", contar_descritores() - antes);
+    printf("ainda abertos depois de fechar 2: %d\n", contar_descritores() - antes);
+    for (int i = 2; i < 5; i++) {
+        close(guardados[i]);
+    }
+    printf("abertos depois de fechar todos: %d\n", contar_descritores() - antes);
     return 0;
 }
 ```
 
 ```output
-um write levou tudo: 5
-chegou tudo: 0
+abertos depois de 5 aberturas: 5
+ainda abertos depois de fechar 2: 3
+abertos depois de fechar todos: 0
 ```
 
 ```notes
