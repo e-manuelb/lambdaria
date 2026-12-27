@@ -128,6 +128,61 @@ rollback: LegacyTax -> 4800
 32 = "The caller goes through the interface and never names a class."
 ```
 
+```python name=tax_switch.py
+from typing import Protocol
+
+
+class TaxCalc(Protocol):
+    def tax_cents(self, net_cents: int) -> int: ...
+
+
+# the old code, still the default
+class LegacyTax:
+    def tax_cents(self, net_cents: int) -> int:
+        return net_cents * 20 // 100
+
+
+# the replacement, built behind the same interface
+class RateTableTax:
+    rates = {"standard": 20}
+
+    def tax_cents(self, net_cents: int) -> int:
+        return net_cents * self.rates["standard"] // 100
+
+
+use_new = False
+
+
+# callers know only the interface; one flag picks the code
+def current() -> TaxCalc:
+    return RateTableTax() if use_new else LegacyTax()
+
+
+def invoice_total(net_cents: int) -> int:
+    return net_cents + current().tax_cents(net_cents)
+
+
+name = type(current()).__name__
+print(f"flag off: {name} -> {invoice_total(4000)}")
+use_new = True
+name = type(current()).__name__
+print(f"flag on:  {name} -> {invoice_total(4000)}")
+use_new = False
+name = type(current()).__name__
+print(f"rollback: {name} -> {invoice_total(4000)}")
+```
+
+```output
+flag off: LegacyTax -> 4800
+flag on:  RateTableTax -> 4800
+rollback: LegacyTax -> 4800
+```
+
+```notes
+27 = "The flag is the only place that knows both implementations."
+31 = "The caller goes through the interface and never names a class."
+```
+
 ## armadilha-ramo.txt
 
 {{quiz:c1-trap-1}}
@@ -229,6 +284,63 @@ loyalty saw: [A1:25]
 35 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
 ```
 
+```python name=loyalty_hook.py
+from typing import Protocol
+
+
+class OrderPlacer(Protocol):
+    def place(self, order_id: str, cents: int) -> str: ...
+
+
+# the monolith's own code, untouched
+class MonolithPlacer:
+    def place(self, order_id: str, cents: int) -> str:
+        return f"placed {order_id}"
+
+
+loyalty_up = True
+loyalty_log: list[str] = []
+
+
+def loyalty_service(order_id: str, cents: int) -> None:
+    if not loyalty_up:
+        raise RuntimeError("loyalty is down")
+    loyalty_log.append(f"{order_id}:{cents // 100}")
+
+
+# the decorator forwards first, then tells the new service
+class LoyaltyDecorator:
+    def __init__(self, inner: OrderPlacer) -> None:
+        self.inner = inner
+
+    def place(self, order_id: str, cents: int) -> str:
+        result = self.inner.place(order_id, cents)
+        try:
+            loyalty_service(order_id, cents)
+        except Exception as error:
+            print(f"  skipped {order_id}: {error}")
+        return result
+
+
+placer = LoyaltyDecorator(MonolithPlacer())
+print(placer.place("A1", 2500))
+loyalty_up = False
+print(placer.place("A2", 1800))
+print(f"loyalty saw: {loyalty_log}")
+```
+
+```output
+placed A1
+  skipped A2: loyalty is down
+placed A2
+loyalty saw: ['A1:25']
+```
+
+```notes
+30 = "The original runs first and its result is kept."
+33 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -317,6 +429,60 @@ diffs: 2 of 5
 18 = "What the caller receives always comes from the old code."
 21 = "Only the fee is compared. The computation time differs in every request and is left out."
 25 = "A crash in the new code is logged and never reaches the caller."
+```
+
+```python name=shadow_compare.py
+from typing import NamedTuple
+
+
+class Quote(NamedTuple):
+    fee_cents: int
+    computed_at_ms: int
+
+
+def old_quote(grams: int) -> Quote:
+    return Quote((grams * 3 + 50) // 100, 1000)
+
+
+def new_quote(grams: int) -> Quote:
+    return Quote(grams * 3 // 100, 1007)
+
+
+diffs = 0
+
+
+# the caller always gets the old answer; the new one is only compared
+def serve(grams: int) -> Quote:
+    global diffs
+    served = old_quote(grams)
+    try:
+        shadow = new_quote(grams)
+        if served.fee_cents != shadow.fee_cents:
+            diffs += 1
+            print(f"DIFF grams={grams} old={served.fee_cents} "
+                  f"new={shadow.fee_cents}")
+    except Exception as error:
+        print(f"shadow failed: {error}")
+    return served
+
+
+inputs = [100, 250, 1000, 333, 840]
+total = sum(serve(grams).fee_cents for grams in inputs)
+print(f"served total: {total}")
+print(f"diffs: {diffs} of {len(inputs)}")
+```
+
+```output
+DIFF grams=250 old=8 new=7
+DIFF grams=333 old=10 new=9
+served total: 76
+diffs: 2 of 5
+```
+
+```notes
+23 = "What the caller receives always comes from the old code."
+26 = "Only the fee is compared. The computation time differs in every request and is left out."
+30 = "A crash in the new code is logged and never reaches the caller."
 ```
 
 ## armadilha-sombra.txt

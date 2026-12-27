@@ -19,6 +19,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -27,6 +31,11 @@ name = "Canais.java"
 role = "example"
 lang = "java"
 command = "java Canais.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "canais.kt"
+command = "kotlinc canais.kt -include-runtime -d canais.jar && java -jar canais.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -69,6 +78,27 @@ name = "armadilha.java"
 role = "trap"
 lang = "java"
 slot = "c2-trap-1"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "retomar.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc retomar.kt -include-runtime -d retomar.jar && java -jar retomar.jar"
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-5"
 
 [[chapters.variants]]
 track = "python"
@@ -152,6 +182,11 @@ lang = "java"
 command = "java Fanout.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "fanout.kt"
+command = "kotlinc fanout.kt -include-runtime -d fanout.jar && java -jar fanout.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "fanout.py"
 command = "python3 fanout.py"
@@ -173,6 +208,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "python"
@@ -204,6 +243,10 @@ slot = "c5-incident-1"
 name = "seguranca.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "seguranca.md"
 
 [[chapters.files.variants]]
 track = "python"

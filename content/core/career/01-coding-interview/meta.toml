@@ -20,6 +20,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
 
@@ -41,6 +45,11 @@ name = "soma_dois.py"
 command = "python3 soma_dois.py"
 
 [[chapters.files.variants]]
+track = "js-ts"
+name = "soma-dois.ts"
+command = "node soma-dois.ts"
+
+[[chapters.files.variants]]
 track = "go"
 name = "soma_dois.go"
 command = "go run soma_dois.go"
@@ -58,6 +67,11 @@ command = "java TopK.java"
 track = "python"
 name = "top_k.py"
 command = "python3 top_k.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "mais-vendidos.ts"
+command = "node mais-vendidos.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -83,6 +97,11 @@ command = "java Window.java"
 track = "python"
 name = "janela.py"
 command = "python3 janela.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "janela.ts"
+command = "node janela.ts"
 
 [[chapters.files.variants]]
 track = "go"
@@ -118,6 +137,10 @@ lang = "md"
 [[chapters.files.variants]]
 track = "python"
 name = "detalhes_python.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "detalhes-ts.ts"
 
 [[chapters.files.variants]]
 track = "go"

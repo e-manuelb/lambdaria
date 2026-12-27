@@ -27,11 +27,20 @@ name = "idea.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Invites.java"
 role = "example"
 lang = "java"
 command = "java Invites.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "convites.go"
+command = "go run convites.go"
 
 [[chapters.files]]
 name = "incident-booking.log"
@@ -53,6 +62,11 @@ name = "Membership.java"
 role = "example"
 lang = "java"
 command = "java Membership.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "mensalidade.go"
+command = "go run mensalidade.go"
 
 [[chapters.files]]
 name = "incident-currency.txt"
@@ -89,6 +103,11 @@ name = "Rental.java"
 role = "example"
 lang = "java"
 command = "java Rental.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "aluguel.go"
+command = "go run aluguel.go"
 
 [[chapters.files]]
 name = "Shipping.java"

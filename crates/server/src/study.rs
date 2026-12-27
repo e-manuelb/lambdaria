@@ -22,6 +22,7 @@
 //! answers.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use lambdaria_content::bundle::{
     AnswerKey, IncidentItemText, MasterAssessment, QuestionItem, QuestionItemText, TrapItemText,
@@ -161,7 +162,6 @@ enum SlotItem {
 
 /// A chapter question (or a boss's phase 2 item, `boss.rs`), its key and
 /// its text in the player's language.
-#[derive(Debug)]
 pub(crate) struct Question {
     id: QuestionId,
     /// In a review, the master's chapter the question came from.
@@ -189,6 +189,16 @@ pub struct Served {
     /// `None` for the original question.
     pub variant: Option<Track>,
     pub lang: Lang,
+}
+
+// Book ch. 10 (traits): written by hand instead of derived, so printing a
+// fight or a session never shows a question's key or its explanation.
+impl fmt::Debug for Question {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Question")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The question asked now.
@@ -384,42 +394,20 @@ pub fn start_review(
     mut rng: Rng,
 ) -> Result<Session, StudyRefusal> {
     let assessment = assessment.ok_or(StudyRefusal::AssessmentUnavailable)?;
-    let required: Vec<_> = lesson
+    // Each question keeps the index of its chapter, for the review's results.
+    let chapters: Vec<Vec<(u8, QuestionItem)>> = lesson
         .chapters
         .iter()
         .filter(|chapter| !chapter.extra)
+        .map(|chapter| {
+            assessment
+                .chapter_questions(chapter, track)
+                .into_iter()
+                .map(|item| (chapter.index, item))
+                .collect()
+        })
         .collect();
-    // Book ch. 8 (vectors): one queue of questions per required chapter,
-    // each shuffled, and the queues shuffled too. Each question keeps the
-    // index of its chapter, for the review's results.
-    let mut queues: Vec<Vec<(u8, QuestionItem)>> = Vec::new();
-    for i in rng.order(required.len()) {
-        let chapter = required[usize::from(i)];
-        let items = assessment.chapter_questions(chapter, track);
-        let queue: Vec<(u8, QuestionItem)> = rng
-            .order(items.len())
-            .into_iter()
-            .map(|j| (chapter.index, items[usize::from(j)].clone()))
-            .collect();
-        if !queue.is_empty() {
-            queues.push(queue);
-        }
-    }
-    let mut drawn: Vec<&(u8, QuestionItem)> = Vec::new();
-    // Book ch. 3 (loops): each round takes the next question of every
-    // queue that still has one; the loop ends with enough questions, or
-    // when a round finds none left.
-    let mut round = 0;
-    while drawn.len() < review::REVIEW_QUESTIONS {
-        let next: Vec<&(u8, QuestionItem)> =
-            queues.iter().filter_map(|queue| queue.get(round)).collect();
-        if next.is_empty() {
-            break;
-        }
-        let room = review::REVIEW_QUESTIONS - drawn.len();
-        drawn.extend(next.into_iter().take(room));
-        round += 1;
-    }
+    let drawn = draw_questions(&chapters, review::REVIEW_QUESTIONS, &mut rng);
     if drawn.is_empty() {
         return Err(StudyRefusal::AssessmentUnavailable);
     }
@@ -428,8 +416,8 @@ pub fn start_review(
         .map(|(chapter, item)| {
             let variant = assessment.variant_track(&item.id, track);
             Ok(Question {
-                chapter: Some(*chapter),
-                ..question(item, lang, variant)?
+                chapter: Some(chapter),
+                ..question(&item, lang, variant)?
             })
         })
         .collect::<Result<Vec<Question>, StudyRefusal>>()?;
@@ -445,6 +433,46 @@ pub fn start_review(
         asked: None,
         rng,
     })
+}
+
+/// Up to `count` questions from `chapters`, one chapter at a time: the
+/// chapters in a random order, each with its questions in a random order,
+/// then one question from each in turn until there are enough. Fewer when
+/// the chapters have fewer; never the same one twice.
+// Book ch. 10 (generics): the draw only moves the questions around, so it
+// works for any `T` that can be cloned. A review draws pairs of a chapter's
+// index and a question; the group fight (`boss/group.rs`), plain references.
+pub(crate) fn draw_questions<T: Clone>(chapters: &[Vec<T>], count: usize, rng: &mut Rng) -> Vec<T> {
+    // Book ch. 8 (vectors): one queue of questions per chapter, each
+    // shuffled, and the queues shuffled too.
+    let mut queues: Vec<Vec<&T>> = Vec::new();
+    for i in rng.order(chapters.len()) {
+        let items = &chapters[usize::from(i)];
+        let queue = rng
+            .order(items.len())
+            .into_iter()
+            .map(|j| &items[usize::from(j)])
+            .collect();
+        queues.push(queue);
+    }
+    let mut drawn: Vec<T> = Vec::new();
+    // Book ch. 3 (loops): each round takes the next question of every
+    // queue that still has one; the loop ends with enough questions, or
+    // when a round finds none left.
+    let mut round = 0;
+    while drawn.len() < count {
+        let next: Vec<&T> = queues
+            .iter()
+            .filter_map(|queue| queue.get(round).copied())
+            .collect();
+        if next.is_empty() {
+            break;
+        }
+        let room = count - drawn.len();
+        drawn.extend(next.into_iter().take(room).cloned());
+        round += 1;
+    }
+    drawn
 }
 
 /// A question with its key and its text in `lang` (or Portuguese). `item`
@@ -1740,6 +1768,25 @@ mod tests {
             start_review(&lesson, None, Lang::En, None, 0, Rng::new(0)).unwrap_err(),
             StudyRefusal::AssessmentUnavailable
         );
+    }
+
+    /// The exact questions and option places of one seed: moving the draw
+    /// to `draw_questions` kept every call to the random generator.
+    #[test]
+    fn a_seeded_review_is_always_the_same() {
+        let (lesson, assessment) = review_master(&[2, 3, 1, 2]);
+        let mut session =
+            start_review(&lesson, Some(&assessment), Lang::En, None, 0, Rng::new(5)).unwrap();
+        let mut asked = Vec::new();
+        while let Ok(msg) = session.next_question() {
+            let ServerMsg::QuestionAsked { id, .. } = &msg else {
+                panic!("expected a question, got {msg:?}");
+            };
+            let place = index_of(&shown(&msg), "right");
+            asked.push(format!("{id} {place}"));
+            session.answer_question(id, Pick::Option(place)).unwrap();
+        }
+        assert_eq!(asked, ["c1-q1 0", "c4-q1 1", "c2-q1 0",]);
     }
 
     #[test]

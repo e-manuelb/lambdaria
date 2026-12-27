@@ -431,6 +431,22 @@ async fn read_hides(pool: &PgPool, account: i64) -> Result<HashSet<Who>, SafetyE
     .await
 }
 
+/// The account's name as it is now, or `None` for an account without one, or
+/// that is gone. With the time limit of [`db::limited`], for a join.
+async fn read_name(pool: &PgPool, account: i64) -> Result<Option<String>, sqlx::Error> {
+    db::limited(pool, async |tx| {
+        let name: Option<Option<String>> =
+            sqlx::query_scalar("SELECT display_name FROM accounts WHERE id = $1")
+                .bind(account)
+                .fetch_optional(&mut **tx)
+                .await?;
+        // Book ch. 6 (Option): the outer one is the row, the inner one the
+        // column, and `flatten` makes them one.
+        Ok(name.flatten())
+    })
+    .await
+}
+
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol. The
 /// `Origin` check has already run (`auth::routes::check_origin`).
 // Book ch. 16 (Arc): axum hands every request a clone of the state, so all
@@ -1171,7 +1187,7 @@ async fn handle(
     let (member, writer, progress, notices, friends) = match player {
         Player::Guest { lang } => (rooms.join(lang), None, None, None, None),
         Player::Account {
-            name,
+            mut name,
             mut look,
             lang,
             mut writer,
@@ -1219,6 +1235,19 @@ async fn handle(
                     return;
                 }
             }
+            // The same for the name: a moderator may have reset it since
+            // `upgrade` read it, and the notice of that found no seat. Closed
+            // on failure too, or the room could see the old name.
+            match read_name(&writer.pool, writer.account).await {
+                Ok(Some(now)) => name = now,
+                // Nothing newer. The seat of a deleted account ends by itself.
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("reading the name at join failed, closing: {error}");
+                    refuse_join(socket, seat, write_timeout).await;
+                    return;
+                }
+            }
             // Read again after the seat too: `upgrade`'s look is older than
             // a change whose notice found no seat of this connection.
             match look::stored(&writer.pool, writer.account).await {
@@ -1249,6 +1278,7 @@ async fn handle(
                 hides.watchers.clone(),
                 requests,
                 rooms.friend_turns(),
+                rooms.presence(),
             );
             (member, Some(writer), Some(progress), notices, Some(friends))
         }
@@ -1426,6 +1456,11 @@ impl Session {
                 tracing::info!("closing a connection of a banned account");
                 self.close(CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED).await;
             }
+            Ended::Renamed => {
+                // Not 4001: the client reconnects by itself.
+                tracing::info!("closing a connection whose name was reset");
+                self.close(close_code::AGAIN, "name reset").await;
+            }
         }
         Next::Close
     }
@@ -1588,6 +1623,18 @@ impl Session {
             Ok(ClientMsg::SayInCircle { .. } | ClientMsg::AskForHelp | ClientMsg::HelpDone) => {
                 return self.reply_error(ErrorCode::BadMessage).await;
             }
+            // The group fight is not served yet (M8 Task 6 serves it).
+            Ok(
+                ClientMsg::OpenGroup { .. }
+                | ClientMsg::JoinGroup { .. }
+                | ClientMsg::RemoveFromGroup { .. }
+                | ClientMsg::StartGroup
+                | ClientMsg::GroupAnswer { .. }
+                | ClientMsg::GroupHelp { .. }
+                | ClientMsg::GroupCoffee
+                | ClientMsg::GroupReady { .. }
+                | ClientMsg::LeaveGroup,
+            ) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -3003,6 +3050,7 @@ impl Session {
                 let access = self.chat.access();
                 self.tell_access(access).await
             }
+            Notice::Renamed => self.end(Ended::Renamed).await,
             Notice::Look => {
                 self.reload_look().await;
                 Next::Continue
@@ -3514,6 +3562,33 @@ mod tests {
             .unwrap();
         let told = access_at_join(&pool, ana, Some(Wait::from(hold))).await;
         assert_eq!(told, ChatAccess::Open);
+    }
+
+    /// A name reset after the account was looked up, but before the
+    /// connection takes the seat, sends a notice nobody hears: `handle` reads
+    /// the name itself, so nobody in the room sees the old one.
+    #[sqlx::test]
+    async fn the_name_is_read_after_taking_the_seat(pool: PgPool) {
+        let account = new_account(&pool).await;
+        sqlx::query("UPDATE accounts SET display_name = 'Panda 42' WHERE id = $1")
+            .bind(account)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let buckets = Arc::new(ChatBuckets::new(5, Duration::from_secs(10)));
+        // The lookup of this helper saw "Ana".
+        let (mut client, task) = start_account(&pool, &rooms, &buckets, account, None).await;
+        let name = loop {
+            if let ServerMsg::Welcome { you, players, .. } = next_msg(&mut client).await {
+                let me = players.into_iter().find(|player| player.id == you);
+                break me.expect("the player is in the room").name;
+            }
+        };
+        assert_eq!(name, "Panda 42");
+        // Gone before the test ends, so its database can be dropped.
+        drop(client);
+        task.await.unwrap();
     }
 
     /// A look changed after `upgrade` read it, but before the connection
@@ -4661,7 +4736,13 @@ mod tests {
         let account = new_account(&small).await;
         let first = connection(&small).await;
         // The last two are the first and the last read of the progress.
-        for table in ["mutes", "sanctions", "reviews", "boss_victories"] {
+        for table in [
+            "mutes",
+            "sanctions",
+            "accounts",
+            "reviews",
+            "boss_victories",
+        ] {
             let held = hold_table(&pool, table).await;
             let (mut client, task) = start_account(&small, &rooms, &buckets, account, None).await;
             let refused = async {

@@ -151,7 +151,8 @@ pub(crate) async fn save(
              display_name = $2, lang = $3, track = $4,
              look = COALESCE(look, $5::jsonb),
              terms_version = $6, terms_accepted_at = now(),
-             profile_done_at = COALESCE(profile_done_at, now())
+             profile_done_at = COALESCE(profile_done_at, now()),
+             name_reset_at = NULL, name_reset_message = NULL
          WHERE id = $1 AND age_confirmed_at IS NOT NULL",
     )
     .bind(account.id)

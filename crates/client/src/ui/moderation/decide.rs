@@ -96,6 +96,10 @@ pub fn Decide(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> 
     let allowed = Memo::new(move |_| desk.with(lengths));
     let is_sanction =
         Memo::new(move |_| desk.with(|desk| desk.form().is_some_and(Form::is_sanction)));
+    // Its own memo: the field, with what is typed in it, stays when the action
+    // changes from one that needs a message to another.
+    let needs_message =
+        Memo::new(move |_| desk.with(|desk| desk.form().is_some_and(Form::needs_message)));
     let count = Memo::new(move |_| desk.with(|desk| desk.form().map_or(0, Form::count)));
     let too_long = move || missing.get() == Some("mod-message-too-long");
     let message = move || {
@@ -148,6 +152,12 @@ pub fn Decide(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> 
                         choose_rule,
                     )}
                 </fieldset>
+            }
+        })
+    };
+    let to_the_player = move || {
+        needs_message.get().then(|| {
+            view! {
                 <label class="ui-label mod-field" for=MESSAGE_ID>{label("mod-message")}</label>
                 <div class="ui-input report-text">
                     // No `maxlength`: the browser counts an emoji as two and
@@ -187,6 +197,7 @@ pub fn Decide(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> 
                 }}
             </fieldset>
             {sanction}
+            {to_the_player}
             <p class="report-small" id=NEEDS_ID hidden=move || missing.get().is_none()>
                 {move || missing.get().map(|key| t(lang.get(), key))}
             </p>
