@@ -305,9 +305,11 @@ UPDATE accounts SET terms_version = '2000-01-01' WHERE display_name = 'Lia';
   screen. Confirm it: the account is gone.
 - [ ] **P62 The order.** Give one account a ban, old terms and a name reset: the
   ban screen comes first, then the terms, then the form for a new name.
-- [ ] **P63 A moderator.** With old terms and the panel open, "Refresh" is
-  refused. After the reload the account menu has no "Moderation" until the terms
-  are accepted.
+- [ ] **P63 A moderator.** With the panel open and a message written in a
+  report, run the SQL and press "Refresh": the queue goes, and the panel says
+  that the terms changed and shows the message, to be copied. Reload: the screen
+  of the terms comes. As a guest there is no account menu; once the terms are
+  accepted, the menu has "Moderation" again.
 - [ ] **P64 The policy.** Signed in, with current terms, set `lambdaria.policy.v1`
   in the browser's local storage to `2000-01-01` and reload: "The privacy policy
   changed." shows once, and "Read" opens it. Reload: nothing. As a guest in a

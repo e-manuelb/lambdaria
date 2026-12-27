@@ -218,7 +218,7 @@ account-via-github = via GitHub · @{ $login }
 account-export = Download my data
 # The groups of `Export` in crates/server/src/privacy.rs: a new one there comes
 # here too.
-account-export-hint = One file with your account, sign-ins, messages, progress, projects, friends, mutes, blocks and your reports, sanctions and appeals.
+account-export-hint = One file with your account, sign-ins, messages, progress, projects, friends, mutes, blocks, your reports, sanctions and appeals, and what you did as a moderator.
 account-export-running = Preparing the file…
 account-export-done = Your file is ready. Look in your downloads.
 account-export-offline = The file did not come. Check your connection and try again.
