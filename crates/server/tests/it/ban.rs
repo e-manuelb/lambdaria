@@ -564,6 +564,7 @@ fn routes() -> Vec<Row> {
             OpenToABan(StatusCode::BAD_REQUEST),
         ),
         row("POST", "/me/profile", &profile_body(), Closed),
+        row("POST", "/me/look", "{}", Closed),
         row("GET", "/me/blocks", "", Closed),
         row("POST", "/me/blocks/{handle}/remove", "{}", Closed),
         // Without a sanction, so nothing is appealed here.
@@ -606,6 +607,8 @@ fn routes() -> Vec<Row> {
         row("GET", "/mod/appeals", "", Closed),
         row("POST", "/mod/appeals/{id}/decide", "{}", Closed),
         row("GET", "/mod/history", "", Closed),
+        row("GET", "/mod/questions", "", Closed),
+        row("POST", "/mod/questions/{id}/close", "", Closed),
         row("GET", "/mod/moderators", "", Closed),
         row("POST", "/mod/moderators", "{}", Closed),
         row("POST", "/mod/moderators/{handle}/remove", "{}", Closed),
