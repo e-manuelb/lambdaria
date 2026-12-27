@@ -174,6 +174,56 @@ notifications sent=2
 36 = "In the database this is INSERT ... ON CONFLICT DO NOTHING, in the same COMMIT as the notification."
 ```
 
+```python name=outbox.py
+outbox: list[str] = []
+topic: list[str] = []
+inbox: set[str] = set()
+pending = 0  # the gauge
+kafka_up = False
+
+
+# polling relay: one round
+def relay(die_after_ack: bool) -> None:
+    global pending
+    for ev in list(outbox):
+        if not kafka_up:
+            break
+        topic.append(ev)  # broker ack
+        if die_after_ack:
+            break  # row not marked
+        outbox.remove(ev)
+    pending = len(outbox)
+
+
+# same commit as the two charges
+outbox.append("ev-1")
+outbox.append("ev-2")
+relay(False)
+print(f"kafka down: pending={pending}")
+kafka_up = True
+relay(True)
+relay(False)
+print(f"topic={topic} pending={pending}")
+sent = 0
+for ev in topic:
+    if ev not in inbox:  # dedupe by id
+        inbox.add(ev)
+        sent += 1
+print(f"notifications sent={sent}")
+```
+
+```output
+kafka down: pending=2
+topic=['ev-1', 'ev-1', 'ev-2'] pending=0
+notifications sent=2
+```
+
+```notes
+14 = "Broker ack: the event is safe in Kafka. But the row is not marked yet."
+16 = "This is where the duplicate is born. The next round publishes ev-1 again."
+33 = "In the database it is INSERT ... ON CONFLICT DO NOTHING, in the same COMMIT as the notification."
+```
+
 # The message that never gets better
 
 - A transient error (DB down) gets better with retry and backoff. A permanent one (invalid JSON, unknown event version) goes straight to the DLT.
@@ -196,6 +246,21 @@ Deserialization fails before the listener: wrap the real deserializer in an Erro
 3 = "FixedBackOff(0, 9) means 10 attempts: the first plus 9 retries, no interval."
 4 = "The DLT uses the same partition as the original record, so create it with at least as many partitions."
 5 = "The event contract has eventId and versao. An unknown version is a permanent error."
+```
+
+```python name=ideia.md
+# The message that never gets better
+Transient errors get better by waiting. Permanent ones do not.
+In Python, the Kafka consumer loop is yours: nothing retries or sends to the DLT (Dead Letter Topic) unless you write it.
+Commit the offset only after success or after the send to the DLT.
+A permanent error goes straight to the DLT, with the headers and the exception, to inspect and reprocess. Alert on the DLT and on lag.
+Transient error: bounded retry with backoff.
+Deserialization fails too: handle it record by record, so one bad payload does not take the loop down.
+```
+
+```notes
+3 = "kafka-python and confluent-kafka hand you the records. The error policy is yours."
+5 = "An unknown version in the event contract is a permanent error too."
 ```
 
 ```panel
@@ -240,6 +305,25 @@ JSON logs with traceId and spanId, no personal data: log the debtor id, not the 
 ```notes
 3 = "A KafkaTemplate or RestClient built by hand (RestClient.create()) does not propagate. Use the injected one."
 5 = "10% explains \"only some traces show up\", not a trace split in two."
+```
+
+```python name=ideia.md
+# One trace, end to end
+The trace travels in the traceparent header (W3C Trace Context).
+OpenTelemetry instruments library by library. Without one for your Kafka client, you call propagate.inject on send and propagate.extract on consume.
+The outbox adds one hop: store traceparent in the row and restore it in the relay before the send. A request ContextVar never reaches the relay.
+The SDK samples everything by default: in production, choose a ratio.
+Metrics: pending in the outbox (a gauge over a number in memory, never count(*)), events in the DLT and consumer lag. An id never goes in a label.
+JSON log with trace_id and span_id, no personal data: log the debtor id, not the tax number or the e-mail (LGPD, the Brazilian data protection law).
+In Python:
+- `propagate.inject(headers)` when writing the outbox row.
+- In the relay, `propagate.extract(...)` and the send span under that context.
+- `ContextVar` holds inside the current context, not in another process.
+```
+
+```notes
+3 = "A hand-built header or a client without instrumentation propagates nothing."
+5 = "OTEL_TRACES_SAMPLER=parentbased_traceidratio with OTEL_TRACES_SAMPLER_ARG=0.1 samples 10%."
 ```
 
 ```panel
@@ -305,6 +389,55 @@ restored: same trace = true
 ```notes
 19 = "Four fields: version, trace-id, parent-id, flags. Flag 01 means sampled."
 24 = "The relay's current span has nothing to do with the request."
+```
+
+```python name=traceparent.py
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
+from uuid import uuid4
+
+row: dict[str, str] = {}  # plays the outbox row
+current: ContextVar[str] = ContextVar("current", default="")
+
+
+def trace_id(tp: str) -> str:
+    return tp.split("-")[1]
+
+
+def current_or_new() -> str:
+    return current.get() or f"00-{uuid4().hex}-b7ad6b7169203331-01"
+
+
+def show(label: str, a: str, b: str) -> None:
+    same = trace_id(a) == trace_id(b)
+    print(f"{label}: same trace = {same}")
+
+
+# request thread: current span, then save it
+tp = ("00-4bf92f3577b34da6"
+      "a3ce929d0e0e4736-00f067aa0ba902b7-01")
+current.set(tp)
+row["traceparent"] = tp
+
+with ThreadPoolExecutor(max_workers=1) as relay:
+    # other thread: the request context does not go along
+    fresh = relay.submit(current_or_new).result()
+    show("without restore", tp, fresh)
+
+    kept = relay.submit(row.get, "traceparent").result()
+    show("restored", tp, kept)
+    print(kept)  # the header
+```
+
+```output
+without restore: same trace = False
+restored: same trace = True
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+23 = "Four fields: version, trace-id, parent-id, flags. Flag 01 = sampled."
+30 = "The relay thread does not inherit the ContextVar of whoever submitted."
 ```
 
 ```panel

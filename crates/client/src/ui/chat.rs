@@ -252,6 +252,9 @@ pub fn ChatPanel(
     #[prop(into)]
     why: Signal<bool>,
     on_why: Callback<()>,
+    /// Set to whether a text waits in the field: loading the page again
+    /// would lose it.
+    unsent: RwSignal<bool>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
     let list = NodeRef::<Ol>::new();
@@ -274,6 +277,10 @@ pub fn ChatPanel(
         Some((gate.with(Gate::notes), icon))
     });
     let draft = RwSignal::new(String::new());
+    // A memo, so the page hears only when the answer changes, not each key.
+    let waits = Memo::new(move |_| draft.with(|text| !text.trim().is_empty()));
+    Effect::new(move |_| unsent.set(waits.get()));
+    on_cleanup(move || unsent.set(false));
     let focus_field = move || {
         // After the panel is shown, so the field can take the focus. `try_`:
         // the chat may be gone before that frame, and its nodes with it.
