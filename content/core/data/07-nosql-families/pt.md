@@ -152,6 +152,52 @@ a tela mostra 5 e lê 3906 KB
 24 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
 ```
 
+```kotlin name=avaliacoes.kt
+const val KB = 1024L
+const val MB = KB * KB
+
+fun main() {
+    val porAval = 200L   // bytes (suposição)
+    var doc = 500L       // produto sem avaliações
+    var embutido = 0L
+    var separado = 0L
+    for (n in 1..20_000) {
+        doc += porAval
+        embutido += doc        // regrava tudo
+        separado += porAval    // 1 doc novo
+        if (n == 1_000 || n == 20_000) {
+            println("$n avaliações:")
+            println("  documento: ${doc / KB} KB")
+            println("  embutido gravou ${embutido / MB} MB")
+            println("  separado gravou ${separado / KB} KB")
+        }
+    }
+    val teto = 16 * MB   // 16 MiB por documento
+    val max = (teto - 500) / porAval
+    println("teto: $max avaliações")
+    println("a tela mostra 5 e lê ${doc / KB} KB")
+}
+```
+
+```output
+1000 avaliações:
+  documento: 195 KB
+  embutido gravou 95 MB
+  separado gravou 195 KB
+20000 avaliações:
+  documento: 3906 KB
+  embutido gravou 38158 MB
+  separado gravou 3906 KB
+teto: 83883 avaliações
+a tela mostra 5 e lê 3906 KB
+```
+
+```notes
+11 = "Cada `$push` regrava o documento inteiro: o custo de uma avaliação nova cresce com o tamanho do produto."
+20 = "16 MiB é o limite do BSON (Binary JSON, JSON Binário), o formato do documento. A lentidão chega muito antes."
+23 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
+```
+
 ```python name=avaliacoes.py
 KB = 1024
 MB = KB * KB
@@ -400,6 +446,57 @@ push+inc no banco: 5 itens, R$ 207,30
 ```notes
 21 = "É o `findById` + `save` da armadilha: o 2º save grava a cópia lida antes do 1º. Esperado: 5 itens."
 32 = "O MongoDB garante isso por documento, sem você escrever lock."
+```
+
+```kotlin name=item_perdido.kt
+data class Pedido(
+    val itens: List<String>, val total: Long,
+) {
+    fun com(item: String, v: Long) =
+        Pedido(itens + item, total + v)
+}
+
+fun novo() = Pedido(
+    listOf("CAF-500 x2", "FIL-103", "CAN-01"), 11730)
+
+var banco = novo() // o documento 981
+
+// updateOne com $push e $inc: o servidor
+// aplica a mudança na versão atual
+@Synchronized
+fun pushInc(item: String, v: Long) {
+    banco = banco.com(item, v)
+}
+
+fun mostrar(s: String, p: Pedido) {
+    println("$s: ${p.itens.size} itens, " +
+        "R$ ${p.total / 100},${p.total % 100}")
+}
+
+fun main() {
+    val caneca = 4500L // centavos
+    // dois cliques em "Adicionar caneca"
+    val r1 = banco // leitura do 1º clique
+    val r2 = banco // leitura do 2º clique
+    banco = r1.com("CAN-01", caneca) // regrava
+    banco = r2.com("CAN-01", caneca) // regrava
+    mostrar("save inteiro", banco)
+
+    banco = novo()
+    pushInc("CAN-01", caneca)
+    pushInc("CAN-01", caneca)
+    mostrar("push+inc no banco", banco)
+}
+```
+
+```output
+save inteiro: 4 itens, R$ 162,30
+push+inc no banco: 5 itens, R$ 207,30
+```
+
+```notes
+15 = "O MongoDB garante isso por documento, sem você escrever lock."
+31 = "É o ler e regravar da armadilha: a 2ª gravação usa a cópia lida antes da 1ª. Esperado: 5 itens."
 ```
 
 ```python name=item_perdido.py
@@ -657,6 +754,57 @@ public class WriteConcernReplicaSet {
 20 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
 25 = "Na vida real, quem tem o oplog mais novo vence porque os outros recusam o voto a quem está atrás."
 33 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
+```
+
+```kotlin name=write_concern_replica_set.kt
+data class No(val nome: String) {
+    val oplog = mutableListOf("980")
+    override fun toString() = "$nome$oplog"
+}
+
+fun cenario(majority: Boolean) {
+    println(if (majority) "== w: majority" else "== w: 1")
+    val (a, b, c) = listOf(No("A"), No("B"), No("C"))
+    a.oplog += "990" // grava no primário
+    if (majority) b.oplog += "990"
+    println("1. OK ao cliente: ${listOf(a, b, c)}")
+    // 2. A cai antes de replicar mais
+    // 3. eleição entre B e C
+    val eleito = if (b.oplog.size >= c.oplog.size) b else c
+    println("3. eleito: $eleito")
+    // 4. o pedido 991 entra no novo primário
+    eleito.oplog += "991"
+    // 5. A volta e compara com o primário
+    val desfeito = a.oplog - eleito.oplog.toSet()
+    println("5. rollback em A: " +
+        desfeito.ifEmpty { "nada" })
+    val existe = "990" in eleito.oplog
+    println("6. pedido 990 existe? $existe")
+}
+
+fun main() {
+    cenario(majority = false)
+    cenario(majority = true)
+}
+```
+
+```output
+== w: 1
+1. OK ao cliente: [A[980, 990], B[980], C[980]]
+3. eleito: B[980]
+5. rollback em A: [990]
+6. pedido 990 existe? false
+== w: majority
+1. OK ao cliente: [A[980, 990], B[980, 990], C[980]]
+3. eleito: B[980, 990]
+5. rollback em A: nada
+6. pedido 990 existe? true
+```
+
+```notes
+10 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
+14 = "Na vida real, quem tem o oplog mais novo vence porque os outros recusam o voto a quem está atrás."
+19 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
 ```
 
 ```python name=write_concern_replica_set.py
@@ -953,6 +1101,46 @@ public class Fila {
 ```notes
 18 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
 24 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
+```
+
+```kotlin name=fila.kt
+const val MORTO = "tombstone"
+
+// n jobs inseridos, processados e apagados;
+// 1 job novo espera na cabeça da fila
+fun ler(n: Int) {
+    val particao = sortedMapOf<Int, String>()
+    for (id in 0..<n) {
+        particao[id] = "job" // INSERT
+        particao[id] = MORTO // DELETE
+    }
+    particao[n] = "job"
+    var mortos = 0
+    for (v in particao.values) {
+        if (v != MORTO) break
+        if (++mortos > 100_000) {
+            println("$n: ERROR consulta abortada")
+            return
+        }
+    }
+    val nivel = if (mortos > 1_000) "WARN" else "ok"
+    println("$n: $nivel 1 vivo, $mortos tombstones")
+}
+
+fun main() {
+    listOf(500, 50_000, 150_000).forEach(::ler)
+}
+```
+
+```output
+500: ok 1 vivo, 500 tombstones
+50000: WARN 1 vivo, 50000 tombstones
+150000: ERROR consulta abortada
+```
+
+```notes
+9 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
+15 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
 ```
 
 ```python name=fila.py
