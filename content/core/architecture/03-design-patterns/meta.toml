@@ -32,6 +32,11 @@ lang = "java"
 command = "java Estrategia.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "estrategia.kt"
+command = "kotlinc estrategia.kt -include-runtime -d estrategia.jar && java -jar estrategia.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "estrategia.py"
 command = "python3 estrategia.py"
@@ -61,6 +66,11 @@ lang = "java"
 command = "java Impostos.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "impostos.kt"
+command = "kotlinc impostos.kt -include-runtime -d impostos.jar && java -jar impostos.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "impostos.py"
 command = "python3 impostos.py"
@@ -88,6 +98,11 @@ name = "Cobranca.java"
 role = "example"
 lang = "java"
 command = "java Cobranca.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cobranca.kt"
+command = "kotlinc cobranca.kt -include-runtime -d cobranca.jar && java -jar cobranca.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -125,6 +140,11 @@ lang = "java"
 command = "java Embrulho.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "embrulho.kt"
+command = "kotlinc embrulho.kt -include-runtime -d embrulho.jar && java -jar embrulho.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "embrulho.py"
 command = "python3 embrulho.py"
@@ -158,6 +178,11 @@ name = "Criacao.java"
 role = "example"
 lang = "java"
 command = "java Criacao.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "criacao.kt"
+command = "kotlinc criacao.kt -include-runtime -d criacao.jar && java -jar criacao.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -195,6 +220,11 @@ lang = "java"
 command = "java Cadeia.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "cadeia.kt"
+command = "kotlinc cadeia.kt -include-runtime -d cadeia.jar && java -jar cadeia.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "cadeia.py"
 command = "python3 cadeia.py"
@@ -214,6 +244,11 @@ name = "FluxoPedido.java"
 role = "example"
 lang = "java"
 command = "java FluxoPedido.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fluxo_pedido.kt"
+command = "kotlinc fluxo_pedido.kt -include-runtime -d fluxo_pedido.jar && java -jar fluxo_pedido.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -251,6 +286,11 @@ lang = "java"
 command = "java Regras.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "regras.kt"
+command = "kotlinc regras.kt -include-runtime -d regras.jar && java -jar regras.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "regras.py"
 command = "python3 regras.py"
@@ -270,6 +310,11 @@ name = "TelaInicial.java"
 role = "example"
 lang = "java"
 command = "java TelaInicial.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tela_inicial.kt"
+command = "kotlinc tela_inicial.kt -include-runtime -d tela_inicial.jar && java -jar tela_inicial.jar"
 
 [[chapters.files.variants]]
 track = "python"

@@ -141,6 +141,75 @@ código repetido: PIX
 39 = "Sem o merge, o toMap já lança IllegalStateException com chave duplicada; o merge só deixa a mensagem clara. Falha na subida, não às 3h."
 ```
 
+```kotlin name=estrategia.kt
+interface Meio {
+    val codigo: String
+    fun taxa(centavos: Long): Long
+}
+
+object Pix : Meio {
+    override val codigo = "PIX"
+    override fun taxa(centavos: Long) = 0L
+}
+
+object Boleto : Meio {
+    override val codigo = "BOLETO"
+    override fun taxa(centavos: Long) = 350L
+}
+
+object Cartao : Meio {
+    override val codigo = "CARTAO"
+    override fun taxa(centavos: Long) =
+        centavos * 299 / 10_000 // 2,99%
+}
+
+// meio novo: uma classe nova, nada mais muda
+class PixParcelado(private val n: Int) : Meio {
+    override val codigo = "PIX_3X"
+    override fun taxa(centavos: Long) =
+        centavos * 149 / 10_000 * n // 1,49%
+}
+
+// escolhe o meio pelo código
+class Pagamentos(meios: List<Meio>) {
+    val porCodigo: Map<String, Meio> = buildMap {
+        for (m in meios) {
+            val antigo = put(m.codigo, m)
+            check(antigo == null) { "código repetido: ${m.codigo}" }
+        }
+    }
+}
+
+fun main() {
+    val p = Pagamentos(
+        listOf(Pix, Boleto, Cartao, PixParcelado(3)))
+    val pedido = 25_000L // R$ 250,00
+    for (m in p.porCodigo.values) {
+        val t = m.taxa(pedido)
+        println("%-7s taxa R$ %d,%02d".format(
+            m.codigo, t / 100, t % 100))
+    }
+    try {
+        Pagamentos(listOf(Pix, Pix))
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+30 = "O Spring injeta todos os beans que implementam a interface; o meio novo entra só por existir."
+33 = "`associateBy` ficaria calado com o último; o `put` devolve o valor anterior, então a duplicata falha na subida, não às 3h."
+```
+
 ```python name=estrategia.py
 from typing import Protocol
 
@@ -444,6 +513,46 @@ Cartao imposto 500 dias 30
 19 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
 ```
 
+```kotlin name=impostos.kt
+sealed interface Pagamento { val v: Long }
+data class Pix(override val v: Long) : Pagamento
+data class Boleto(override val v: Long) : Pagamento
+data class Cartao(override val v: Long) : Pagamento
+
+// alíquotas ilustrativas, em centavos
+fun imposto(p: Pagamento): Long = when (p) {
+    is Pix -> 0
+    is Boleto -> p.v * 2 / 100
+    is Cartao -> p.v * 5 / 100
+}
+
+// operação nova: uma função, nenhuma classe muda
+fun diasParaCompensar(p: Pagamento): Int = when (p) {
+    is Pix -> 0
+    is Boleto -> 2
+    is Cartao -> 30
+}
+
+fun main() {
+    val ps = listOf(Pix(10_000), Boleto(10_000), Cartao(10_000))
+    for (p in ps) {
+        println("%-6s imposto %3d dias %d".format(
+            p::class.simpleName, imposto(p), diasParaCompensar(p)))
+    }
+}
+```
+
+```output
+Pix    imposto   0 dias 0
+Boleto imposto 200 dias 2
+Cartao imposto 500 dias 30
+```
+
+```notes
+7 = "Sem `else`. Acrescente uma subclasse `Debito` e o compilador acusa este `when` até ele tratá-la."
+14 = "Com Strategy, esta operação seria um método novo na interface e em cada uma das classes."
+```
+
 ```python name=impostos.py
 from dataclasses import dataclass
 
@@ -622,6 +731,16 @@ items = [
 ]
 ```
 
+```panel
+kind = "list"
+track = "kotlin"
+title = "Experimente"
+items = [
+  "Apague `is Cartao -> p.v * 5 / 100` de `imposto` e compile: `impostos.kt:7:35: error: 'when' expression must be exhaustive. Add the 'is Cartao' branch or an 'else' branch.`.",
+  "Com `else`, o tipo novo passa batido.",
+]
+```
+
 # Montar e receber objetos
 
 - Factory esconde qual classe nasce; cada @Bean é uma.
@@ -708,6 +827,41 @@ build() recusou: valor deve ser positivo
 ```notes
 6 = "Roda em todo new, inclusive o do build(): nenhuma Cobranca nasce inválida."
 21 = "Padrão no builder: só muda quem precisa."
+```
+
+```kotlin name=cobranca.kt
+import java.time.LocalDate
+
+data class Cobranca(
+    val pedido: String,
+    val valor: Long,
+    val meio: String = "PIX",
+    val vencimento: LocalDate? = null,
+) {
+    init {
+        require(valor > 0) { "valor deve ser positivo" }
+    }
+}
+
+fun main() {
+    println(Cobranca(pedido = "P-1", valor = 1990))
+    try {
+        Cobranca(pedido = "P-2", valor = 0)
+    } catch (e: IllegalArgumentException) {
+        println("recusada: ${e.message}")
+    }
+}
+```
+
+```output
+Cobranca(pedido=P-1, valor=1990, meio=PIX, vencimento=null)
+recusada: valor deve ser positivo
+```
+
+```notes
+6 = "Padrão no construtor: só muda quem precisa."
+9 = "O `init` roda em toda construção: nenhuma Cobranca nasce inválida."
+15 = "Argumentos nomeados e valores padrão fazem o que o builder faz no Java."
 ```
 
 ```python name=cobranca.py
@@ -986,6 +1140,88 @@ cobranças efetivas: [CB-1 (P-8)]
 ```notes
 27 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
 59 = "Cada camada tem a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
+```
+
+```kotlin name=embrulho.kt
+interface Gateway {
+    fun cobrar(pedido: String, centavos: Long): String
+}
+
+// cobra e perde a 1ª resposta no caminho
+class GatewayInstavel(private val respeitaChave: Boolean) : Gateway {
+    val efetivas = mutableListOf<String>()
+    private val porChave = mutableMapOf<String, String>()
+    private var chamadas = 0
+
+    override fun cobrar(pedido: String, centavos: Long): String {
+        chamadas++
+        if (respeitaChave) porChave[pedido]?.let { return it }
+        val id = "CB-${efetivas.size + 1}"
+        efetivas += "$id ($pedido)"
+        porChave[pedido] = id
+        if (chamadas == 1)
+            throw RuntimeException("timeout lendo a resposta")
+        return id
+    }
+}
+
+class ComLog(private val alvo: Gateway) : Gateway {
+    override fun cobrar(pedido: String, centavos: Long): String {
+        println("  log: $pedido")
+        val r = alvo.cobrar(pedido, centavos)
+        println("  log: ok $r")
+        return r
+    }
+}
+
+class ComRetry(
+    private val alvo: Gateway,
+    private val tentativas: Int,
+) : Gateway {
+    override fun cobrar(pedido: String, centavos: Long): String {
+        var i = 1
+        while (true) {
+            try {
+                return alvo.cobrar(pedido, centavos)
+            } catch (e: RuntimeException) {
+                println("  retry: $i falhou")
+                if (i++ == tentativas) throw e
+            }
+        }
+    }
+}
+
+fun rodar(pedido: String, chave: Boolean) {
+    val gw = GatewayInstavel(chave)
+    val g: Gateway = ComLog(ComRetry(gw, 3))
+    g.cobrar(pedido, 19_990)
+    println("cobranças efetivas: ${gw.efetivas}")
+}
+
+fun main() {
+    println("== sem chave")
+    rodar("P-7", false)
+    println("== com chave")
+    rodar("P-8", true)
+}
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7), CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+17 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+35 = "Cada camada tem a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 ```
 
 ```python name=embrulho.py
@@ -1356,6 +1592,41 @@ rasa:  [data, custo]
 19 = "A mesma lista nos dois objetos: a armadilha do protótipo."
 ```
 
+```kotlin name=criacao.kt
+data class Dinheiro(val centavos: Long) {
+    companion object {
+        // fábrica estática: nome e unidade
+        fun deReais(reais: Long) = Dinheiro(reais * 100)
+    }
+}
+
+data class Relatorio(val colunas: MutableList<String>) {
+    fun copiaRasa() = copy() // protótipo
+    fun copiaFunda() = copy(colunas = colunas.toMutableList())
+}
+
+fun main() {
+    println(Dinheiro.deReais(3))
+    val base = Relatorio(mutableListOf("data"))
+    val segura = base.copiaFunda()
+    segura.colunas += "taxa"
+    println("funda: ${base.colunas}")
+    val arriscada = base.copiaRasa()
+    arriscada.colunas += "custo"
+    println("rasa:  ${base.colunas}")
+}
+```
+
+```output
+Dinheiro(centavos=300)
+funda: [data]
+rasa:  [data, custo]
+```
+
+```notes
+9 = "O `copy()` é raso: a mesma lista nos dois objetos, a armadilha do protótipo."
+```
+
 ```python name=criacao.py
 import copy
 from dataclasses import dataclass
@@ -1576,6 +1847,66 @@ log depois da autenticação
 
 ```notes
 39 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
+```
+
+```kotlin name=cadeia.kt
+data class Requisicao(val usuario: String?, val rota: String,
+    val chamadas: Int)
+
+typealias Proximo = (Requisicao) -> String
+
+fun interface Elo {
+    fun tratar(r: Requisicao, proximo: Proximo): String
+}
+
+val AUTENTICACAO = Elo { r, proximo ->
+    if (r.usuario == null) "401" else proximo(r)
+}
+val LIMITE = Elo { r, proximo ->
+    if (r.chamadas > 100) "429" else proximo(r)
+}
+val LOG = Elo { r, proximo ->
+    val status = proximo(r)
+    println("  log ${r.rota} $status")
+    status
+}
+
+fun rodar(elos: List<Elo>, r: Requisicao): String {
+    val fim: Proximo = { "200" }
+    val cadeia = elos.foldRight(fim) { elo, proximo ->
+        { elo.tratar(it, proximo) }
+    }
+    return cadeia(r)
+}
+
+fun main() {
+    val anonimo = Requisicao(null, "/saldo", 1)
+    val guloso = Requisicao("bia", "/saldo", 101)
+    println("log na frente")
+    val a = listOf(LOG, AUTENTICACAO, LIMITE)
+    println(rodar(a, anonimo))
+    println(rodar(a, guloso))
+    println("log depois da autenticação")
+    val b = listOf(AUTENTICACAO, LOG, LIMITE)
+    println(rodar(b, anonimo))
+    println(rodar(b, guloso))
+}
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+34 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
 ```python name=cadeia.py
@@ -1826,6 +2157,57 @@ recusado: ENVIADO -> CANCELADO
 ```notes
 18 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 25 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+```kotlin name=fluxo_pedido.kt
+enum class Estado {
+    CRIADO, PAGO, ENVIADO, CANCELADO;
+
+    fun seguintes(): Set<Estado> = when (this) {
+        CRIADO -> setOf(PAGO, CANCELADO)
+        PAGO -> setOf(ENVIADO, CANCELADO)
+        ENVIADO, CANCELADO -> emptySet()
+    }
+}
+
+// o comando é só dado: cabe numa fila
+data class Comando(val pedido: String, val alvo: Estado)
+
+val pedidos = mutableMapOf<String, Estado>()
+
+fun executar(c: Comando): String {
+    val atual = pedidos.getValue(c.pedido)
+    if (atual == c.alvo) return "repetido, ignorado"
+    if (c.alvo !in atual.seguintes())
+        return "recusado: $atual -> ${c.alvo}"
+    pedidos[c.pedido] = c.alvo
+    return "ok: $atual -> ${c.alvo}"
+}
+
+fun main() {
+    pedidos["P1"] = Estado.CRIADO
+    val fila = ArrayDeque(listOf(
+        Comando("P1", Estado.ENVIADO),
+        Comando("P1", Estado.PAGO),
+        Comando("P1", Estado.PAGO),
+        Comando("P1", Estado.ENVIADO),
+        Comando("P1", Estado.CANCELADO)))
+    while (fila.isNotEmpty())
+        println(executar(fila.removeFirst()))
+}
+```
+
+```output
+recusado: CRIADO -> ENVIADO
+ok: CRIADO -> PAGO
+repetido, ignorado
+ok: PAGO -> ENVIADO
+recusado: ENVIADO -> CANCELADO
+```
+
+```notes
+12 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+18 = "Entrega repetida: já está no alvo, então não há nada a fazer."
 ```
 
 ```python name=fluxo_pedido.py
@@ -2101,6 +2483,53 @@ todas() vazia: true
 42 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
+```kotlin name=regras.kt
+data class Carrinho(val centavos: Int, val primeiraCompra: Boolean,
+    val uf: String)
+
+fun interface Regra {
+    fun vale(c: Carrinho): Boolean
+}
+
+// folhas
+fun minimo(v: Int) = Regra { it.centavos >= v }
+fun naUf(uf: String) = Regra { it.uf == uf }
+val NOVATO = Regra { it.primeiraCompra }
+
+// compostos: também são Regra
+fun todas(vararg partes: Regra) = Regra { c ->
+    partes.all { it.vale(c) }
+}
+fun alguma(vararg partes: Regra) = Regra { c ->
+    partes.any { it.vale(c) }
+}
+
+fun main() {
+    val freteGratis = alguma(
+        minimo(20_000),
+        todas(NOVATO, naUf("SP")))
+    val carrinhos = listOf(
+        Carrinho(25_000, false, "BA"),
+        Carrinho(5_000, true, "SP"),
+        Carrinho(5_000, true, "BA"))
+    for (c in carrinhos)
+        println("${c.uf} ${c.centavos} ${freteGratis.vale(c)}")
+    println("todas() vazia: ${todas().vale(carrinhos[2])}")
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+todas() vazia: true
+```
+
+```notes
+14 = "Um grupo devolve a mesma interface da folha: dá para pôr grupo dentro de grupo."
+31 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
+```
+
 ```python name=regras.py
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -2337,6 +2766,43 @@ Resposta[saudacao=Oi, Lia, abertos=2, sugestoes=[]]
 
 ```notes
 26 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
+```kotlin name=tela_inicial.kt
+data class Resposta(val saudacao: String, val abertos: Int,
+    val sugestoes: List<String>)
+
+class Fachada(
+    private val perfil: () -> String,
+    private val pedidos: () -> List<String>,
+    private val vitrine: () -> List<String>,
+) {
+    fun inicial(): Resposta {
+        val sugestoes = try {
+            vitrine()
+        } catch (e: IllegalStateException) {
+            emptyList() // opcional
+        }
+        return Resposta("Oi, ${perfil()}",
+            pedidos().size, sugestoes)
+    }
+}
+
+fun main() {
+    val fachada = Fachada(
+        perfil = { "Lia" },
+        pedidos = { listOf("P7", "P9") },
+        vitrine = { error("fora") })
+    println(fachada.inicial())
+}
+```
+
+```output
+Resposta(saudacao=Oi, Lia, abertos=2, sugestoes=[])
+```
+
+```notes
+13 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
 ```
 
 ```python name=tela_inicial.py
