@@ -3,7 +3,7 @@
 //! reach the client, and why the server refuses a study message. Also a
 //! guest's signed receipts and the claim on login (M3 Task 11, ADR 031),
 //! and the solo boss battle's picks, views and refusals (M3 Task 14,
-//! ADR 033).
+//! ADR 033), and why a group fight refuses a message (M8 Task 4, ADR 061).
 //!
 //! The server is the judge. These views carry what the player must see to
 //! answer, one item at a time, and nothing more: no type here has a field
@@ -12,7 +12,8 @@
 //! (`ServerMsg::SlotResult`, `ServerMsg::QuestionResult`) are the only
 //! place an explanation or a filled line appears, and only after a right
 //! answer for the key itself. A boss's right technique or answer appears
-//! only in `ServerMsg::BossResult`, after the player answered.
+//! only in `ServerMsg::BossResult`, or a group's `ServerMsg::GroupResult`,
+//! after the player answered.
 
 use std::collections::BTreeMap;
 
@@ -387,6 +388,71 @@ pub enum BossRefusal {
     // decode a frame with it (there is no catch-all variant) and drops the
     // frame, as it does for any unknown message.
     InvalidPick,
+}
+
+/// Why a group message was refused, which changed nothing on the server.
+/// [`GroupRefusal::Removed`] and [`GroupRefusal::Away`] also reach a player
+/// who sent nothing, and so does [`GroupRefusal::ServerError`] when a victory
+/// cannot be saved.
+// Book ch. 6 (enums): `Locked` carries data and the others do not. serde
+// writes each as an object with its name in `"kind"`: `{"kind":"removed"}`,
+// `{"kind":"locked","missing":...}`. `BossRefusal` writes plain strings
+// instead, which leaves an older client no way to read a newer reason.
+// Book ch. 10 (traits): no `Copy` here, because `Missing` holds a `Vec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GroupRefusal {
+    /// The boss is locked for this player, as in [`BossRefusal::Locked`].
+    Locked { missing: Missing },
+    /// Guests fight only the bosses of the first island of each track.
+    SignInToPlay,
+    /// The content was imported without the quiz: nothing can be judged.
+    AssessmentUnavailable,
+    /// Not in the arena of the boss's island.
+    NotInArena,
+    /// The group or the player named cannot be had: gone, full, already
+    /// fighting, or a mute or a block between two players. It never says
+    /// which, so a mute or a block is not revealed (ADR 027). Also for
+    /// starting the fight, or taking a player out, when it already began.
+    NotAvailable,
+    /// The leader took this player out. Sent when it happens, before the
+    /// start, and again if the player tries to join that same group. A
+    /// group that is full or already fighting is `NotAvailable`.
+    Removed,
+    /// The arena has all the open groups it can take.
+    TooManyGroups,
+    /// A fight in a group starts with two players or more.
+    NeedTwo,
+    /// Only the leader starts the fight or takes a player out.
+    NotLeader,
+    /// An answer in another player's turn, or an answer or a "Continue" for
+    /// a turn that is not the current one.
+    NotYourTurn,
+    /// This player cannot help in this turn: it is their own or it ended,
+    /// they already helped in it, they have no help left, or no other
+    /// option can go.
+    CannotHelp,
+    /// This player's coffee was drunk, or health is already full.
+    NoCoffee,
+    /// A pick the item does not offer, or an option a help took away. It
+    /// costs nothing, and the item is still to answer.
+    InvalidPick,
+    /// Not in a group.
+    NoGroup,
+    /// Over the study rate limit, which group messages share; the message
+    /// was dropped.
+    SlowDown,
+    /// The server could not read or save this player's progress (a database
+    /// error). The other players are not affected.
+    ServerError,
+    /// This player missed [`crate::group::PASSES_BEFORE_OUT`] of their own
+    /// turns in a row and is out of the group. Sent to them only: the others
+    /// see `GroupPassed`, then a `GroupState` without them.
+    Away,
+    /// A reason added by a newer server.
+    // `serde(other)`: see `DuelRefusal::Unknown`. A unit variant, and last.
+    #[serde(other)]
+    Unknown,
 }
 
 #[cfg(test)]

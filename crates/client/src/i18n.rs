@@ -600,6 +600,11 @@ const KEYS: &[&str] = &[
     "sanction-projects-none",
     "sanction-projects-failed",
     "entry-no-answer",
+    // A name reset by moderation (M9 Task 15).
+    "rename-title",
+    "rename-lead",
+    "rename-save",
+    "rename-later",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -937,6 +942,7 @@ mod tests {
             [
                 ProfileRefusal::Terms,
                 ProfileRefusal::Age,
+                ProfileRefusal::Banned,
                 ProfileRefusal::Lang,
                 ProfileRefusal::Track,
                 ProfileRefusal::SignedOut,

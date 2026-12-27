@@ -1,5 +1,6 @@
 //! The first-login profile: `POST /me/profile` and what the WebSocket does
-//! before and after it (M2 Task 8).
+//! before and after it (M2 Task 8). At the end, `POST /me/name`: a new name
+//! after a moderator reset it (M9 Task 15).
 //!
 //! These tests need a PostgreSQL through `DATABASE_URL`, as in
 //! `tests/it/db.rs`; each gets a fresh database with the migrations applied.
@@ -79,7 +80,17 @@ async fn post_profile_from(
     body: &Value,
     origin: &str,
 ) -> (StatusCode, Value) {
-    let request = Request::post("/me/profile")
+    post_from(pool, "/me/profile", cookie, body, origin).await
+}
+
+async fn post_from(
+    pool: &PgPool,
+    uri: &str,
+    cookie: &str,
+    body: &Value,
+    origin: &str,
+) -> (StatusCode, Value) {
+    let request = Request::post(uri)
         .header(header::ORIGIN, origin)
         .header(header::COOKIE, cookie)
         .header(header::CONTENT_TYPE, "application/json")
@@ -521,4 +532,160 @@ async fn ws_after_profile_joins_with_name_and_lang_plaza(pool: PgPool) {
     assert_eq!(name, "Ana Clara");
     assert_eq!(lang, Lang::En);
     assert_eq!(joined_look, look);
+}
+
+// ---------------------------------------------------------------------------
+// A new name after a reset
+// ---------------------------------------------------------------------------
+
+/// An account whose name a moderator reset, as `moderation/reports.rs` does;
+/// returns its cookie.
+async fn reset_account(pool: &PgPool) -> String {
+    let cookie = signed_in_account(pool, true).await;
+    let (status, _) = post_profile(pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::OK);
+    reset(pool).await;
+    cookie
+}
+
+async fn reset(pool: &PgPool) {
+    sqlx::query(
+        "UPDATE accounts SET display_name = 'Panda 42', name_reset_at = now(),
+                             name_reset_message = 'Pick another.'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn post_name(pool: &PgPool, cookie: &str, name: &str) -> (StatusCode, Value) {
+    let body = json!({ "name": name });
+    post_from(pool, "/me/name", cookie, &body, CLIENT_ORIGIN).await
+}
+
+/// The name, and whether each of the two columns of a reset is set.
+async fn stored_name(pool: &PgPool) -> (String, bool, bool) {
+    sqlx::query_as(
+        "SELECT display_name, name_reset_at IS NOT NULL, name_reset_message IS NOT NULL
+         FROM accounts",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Saving a name is what ends a reset, from this form or from the profile's.
+/// The first one stores the name and nothing else.
+#[sqlx::test]
+async fn saving_clears_the_reset(pool: PgPool) {
+    let cookie = reset_account(&pool).await;
+    let seen = me(&pool, &cookie).await;
+    assert_eq!(seen["name"], "Panda 42");
+    assert_eq!(seen["name_reset"], "Pick another.");
+    // The player may go on under the neutral name.
+    assert_eq!(seen["needs_profile"], false);
+
+    let others = "SELECT to_jsonb(a) - 'display_name' - 'name_reset_at' - 'name_reset_message'
+                  FROM accounts a";
+    let before: Value = sqlx::query_scalar(others).fetch_one(&pool).await.unwrap();
+    let (status, saved) = post_name(&pool, &cookie, " Anita ").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["name"], "Anita");
+    assert_eq!(saved["name_reset"], Value::Null);
+    assert_eq!(saved, me(&pool, &cookie).await);
+    assert_eq!(
+        stored_name(&pool).await,
+        ("Anita".to_string(), false, false)
+    );
+    let after: Value = sqlx::query_scalar(others).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+
+    // Sent again, because the first answer was lost: the same.
+    assert_eq!(
+        post_name(&pool, &cookie, "Anita").await,
+        (StatusCode::OK, saved)
+    );
+
+    reset(&pool).await;
+    let (status, saved) = post_profile(&pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["name_reset"], Value::Null);
+    assert_eq!(
+        stored_name(&pool).await,
+        ("Ana Clara".to_string(), false, false)
+    );
+}
+
+/// The rules are the profile's, each with its own reason, and a refused name
+/// leaves the reset as it was.
+#[sqlx::test]
+async fn refused_name_keeps_the_reset(pool: PgPool) {
+    let cookie = reset_account(&pool).await;
+    let long = "a".repeat(100);
+    let reset = ("Panda 42".to_string(), true, true);
+    for name in [
+        "",
+        "a",
+        long.as_str(),
+        "Ana <b>",
+        "idiota",
+        "Ota\u{0301}rio",
+    ] {
+        // The profile's own answer is the one expected here.
+        let mut body = profile();
+        body["name"] = json!(name);
+        let expected = post_profile(&pool, &cookie, &body).await;
+        assert_eq!(expected.0, StatusCode::BAD_REQUEST, "{name}");
+        assert!(expected.1["reason"].is_string(), "{name}");
+        assert_eq!(post_name(&pool, &cookie, name).await, expected, "{name}");
+        assert_eq!(stored_name(&pool).await, reset, "{name}");
+    }
+    let (_, reply) = post_name(&pool, &cookie, "idiota").await;
+    assert_eq!(reply["reason"], "name_filtered");
+    assert_eq!(me(&pool, &cookie).await["name_reset"], "Pick another.");
+}
+
+#[sqlx::test]
+async fn name_needs_session_origin_age_and_an_object(pool: PgPool) {
+    let cookie = reset_account(&pool).await;
+    let reset = ("Panda 42".to_string(), true, true);
+    let (status, _) = post_name(&pool, "", "Anita").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let body = json!({ "name": "Anita" });
+    let (status, _) = post_from(&pool, "/me/name", &cookie, &body, OTHER_ORIGIN).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // The value in order, without its name.
+    let array = json!(["Anita"]);
+    let (status, _) = post_from(&pool, "/me/name", &cookie, &array, CLIENT_ORIGIN).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(stored_name(&pool).await, reset);
+
+    sqlx::query("UPDATE accounts SET age_confirmed_at = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, reply) = post_name(&pool, &cookie, "Anita").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(reply["reason"], "age");
+    assert_eq!(stored_name(&pool).await, reset);
+}
+
+/// As `profile_does_not_wait_for_a_locked_row`.
+#[sqlx::test]
+async fn name_does_not_wait_for_a_locked_row(pool: PgPool) {
+    let cookie = reset_account(&pool).await;
+    let small = pool_of(&pool, 1);
+    let first = connection(&small).await;
+    let before = stored_account(&pool).await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM accounts FOR UPDATE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let answer = tokio::time::timeout(LIMIT, post_name(&small, &cookie, "Anita")).await;
+    assert_eq!(answer, Ok(FAILED));
+    assert_eq!(connection(&small).await, first);
+    held.rollback().await.unwrap();
+    assert_eq!(stored_account(&pool).await, before);
+    small.close().await;
 }

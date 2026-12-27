@@ -39,6 +39,7 @@ use crate::support::moderation::{
 mod deadlines;
 mod holding;
 mod moderators;
+mod name_reset;
 mod questions;
 
 /// Far above any wait in these tests, and below the 30 seconds after which
@@ -231,6 +232,10 @@ fn sanction(kind: &str, length: &str) -> Value {
     })
 }
 
+fn reset() -> Value {
+    json!({"type": "reset_name", "message": "Pick another."})
+}
+
 fn refused(status: u16, reason: &str) -> (StatusCode, Value) {
     let status = StatusCode::from_u16(status).unwrap();
     (status, json!({"reason": reason}))
@@ -258,6 +263,19 @@ async fn assert_untouched(pool: &PgPool, report: i64) {
     )
     .await;
     assert_eq!((sanctions, actions), (0, 0));
+}
+
+/// The stored name, and the message of a reset the player has not answered.
+async fn name_and_message(pool: &PgPool, account: i64) -> (String, Option<String>) {
+    sqlx::query_as("SELECT display_name, name_reset_message FROM accounts WHERE id = $1")
+        .bind(account)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn not_reset(name: &str) -> (String, Option<String>) {
+    (name.to_string(), None)
 }
 
 /// The kinds in the history, oldest first.
@@ -807,7 +825,7 @@ async fn reported_moderator_cannot_see_it(pool: PgPool) {
             let missing = refused(404, "not_found");
             let uri = format!("/mod/reports/{id}");
             assert_eq!(get(&c.app, &uri, &c.moderator).await, missing);
-            for decision in [dismiss(), sanction("ban", "day1")] {
+            for decision in [dismiss(), sanction("ban", "day1"), reset()] {
                 let answer = decide(&c.app, &c.moderator, id, &decision).await;
                 assert_eq!(answer, missing);
             }
@@ -892,6 +910,10 @@ async fn bad_decision_stores_nothing(pool: PgPool) {
         message("a".repeat(301)),
         // The values in order, without their names.
         json!(["dismiss"]).to_string(),
+        // A reset without its message, or with one that breaks the rules.
+        json!({"type": "reset_name"}).to_string(),
+        json!({"type": "reset_name", "message": " "}).to_string(),
+        json!({"type": "reset_name", "message": "a".repeat(301)}).to_string(),
         json!(["sanction", "ban", "day1", "spam", "Stop."]).to_string(),
         // Above axum's own limit for a body.
         message("a".repeat(3 << 20)),
@@ -899,10 +921,8 @@ async fn bad_decision_stores_nothing(pool: PgPool) {
         let answer = call(&c.app, "POST", &uri, Some(&c.moderator.cookie), &body).await;
         assert_eq!(answer, refused(400, "bad_request"));
     }
-    let reset = json!({"type": "reset_name", "message": "Pick another."});
-    let answer = decide(&c.app, &c.owner, id, &reset).await;
-    assert_eq!(answer, refused(400, "not_available"));
     assert_untouched(&pool, id).await;
+    assert_eq!(name_and_message(&pool, c.ana.id).await, not_reset("Ana"));
 }
 
 #[sqlx::test]
@@ -966,7 +986,7 @@ async fn cannot_act_on_self_owner_or_moderator(pool: PgPool) {
     let c = cast(&pool).await;
     // A moderator on another moderator: not even a dismissal.
     let about_moderator = report(&pool, c.bia.id, c.other.id).await;
-    for decision in [dismiss(), sanction("chat_mute", "hour1")] {
+    for decision in [dismiss(), sanction("chat_mute", "hour1"), reset()] {
         let answer = decide(&c.app, &c.moderator, about_moderator, &decision).await;
         assert_eq!(answer, refused(403, "target_is_moderator"));
     }
@@ -974,8 +994,10 @@ async fn cannot_act_on_self_owner_or_moderator(pool: PgPool) {
 
     // The owner on themself, and on another owner.
     let about_owner = report(&pool, c.bia.id, c.owner.id).await;
-    let answer = decide(&c.app, &c.owner, about_owner, &sanction("ban", "day1")).await;
-    assert_eq!(answer, refused(403, "own_account"));
+    for decision in [sanction("ban", "day1"), reset()] {
+        let answer = decide(&c.app, &c.owner, about_owner, &decision).await;
+        assert_eq!(answer, refused(403, "own_account"));
+    }
     let settings = Settings {
         owners: [
             github_id(&pool, c.owner.id).await,
@@ -987,14 +1009,14 @@ async fn cannot_act_on_self_owner_or_moderator(pool: PgPool) {
     };
     let two_owners = app_with(settings, Some(pool.clone()));
     let about_second = report(&pool, c.bia.id, c.ana.id).await;
-    let answer = decide(
-        &two_owners,
-        &c.owner,
-        about_second,
-        &sanction("ban", "day1"),
-    )
-    .await;
-    assert_eq!(answer, refused(403, "target_is_owner"));
+    for decision in [sanction("ban", "day1"), reset()] {
+        let answer = decide(&two_owners, &c.owner, about_second, &decision).await;
+        assert_eq!(answer, refused(403, "target_is_owner"));
+    }
+    for (account, name) in [(&c.other, "Nadia"), (&c.owner, "Olga"), (&c.ana, "Ana")] {
+        let stored = name_and_message(&pool, account.id).await;
+        assert_eq!(stored, not_reset(name));
+    }
     assert_untouched(&pool, about_owner).await;
     assert_untouched(&pool, about_second).await;
 
@@ -1105,8 +1127,10 @@ async fn deleted_target_only_dismiss(pool: PgPool) {
     let id = report(&pool, c.bia.id, c.ana.id).await;
     run(&pool, DELETE_ACCOUNT, c.ana.id).await;
     for who in [&c.moderator, &c.owner] {
-        let answer = decide(&c.app, who, id, &sanction("ban", "day1")).await;
-        assert_eq!(answer, refused(409, "account_gone"));
+        for decision in [sanction("ban", "day1"), reset()] {
+            let answer = decide(&c.app, who, id, &decision).await;
+            assert_eq!(answer, refused(409, "account_gone"));
+        }
     }
     assert_untouched(&pool, id).await;
     assert_eq!(decide(&c.app, &c.moderator, id, &dismiss()).await, DONE);
@@ -1117,7 +1141,16 @@ async fn deleted_target_only_dismiss(pool: PgPool) {
 /// already would leave the two waiting for each other.
 #[sqlx::test]
 async fn decision_racing_a_deletion(pool: PgPool) {
-    let c = cast(&pool).await;
+    race_a_deletion(&pool, sanction("ban", "day1")).await;
+}
+
+#[sqlx::test]
+async fn name_reset_racing_a_deletion(pool: PgPool) {
+    race_a_deletion(&pool, reset()).await;
+}
+
+async fn race_a_deletion(pool: &PgPool, decision: Value) {
+    let c = cast(pool).await;
     // Who is deleted, and what the decision then answers.
     for (deleted, answer) in [
         (c.ana.id, refused(409, "account_gone")),
@@ -1129,15 +1162,10 @@ async fn decision_racing_a_deletion(pool: PgPool) {
             id if id == c.ana.id => (c.bia.id, c.ana.id),
             id => (id, c.other.id),
         };
-        let id = report(&pool, reporter, target).await;
+        let id = report(pool, reporter, target).await;
         if target == c.other.id {
             // Not a moderator any more, or the decision would stop there.
-            run(
-                &pool,
-                "DELETE FROM moderators WHERE account_id = $1",
-                target,
-            )
-            .await;
+            run(pool, "DELETE FROM moderators WHERE account_id = $1", target).await;
         }
         let mut deletion = pool.begin().await.unwrap();
         // Bia's account is not one the decision locks: there it is the
@@ -1152,8 +1180,8 @@ async fn decision_racing_a_deletion(pool: PgPool) {
             .execute(&mut *deletion)
             .await
             .unwrap();
-        let running = start_decide(&c.app, &c.moderator, id, sanction("ban", "day1"));
-        until_waiting(&pool, 1).await;
+        let running = start_decide(&c.app, &c.moderator, id, decision.clone());
+        until_waiting(pool, 1).await;
         sqlx::query(DELETE_ACCOUNT)
             .bind(deleted)
             .execute(&mut *deletion)
@@ -1162,10 +1190,10 @@ async fn decision_racing_a_deletion(pool: PgPool) {
         deletion.commit().await.unwrap();
         assert_eq!(finish(running).await, answer);
         assert_eq!(
-            scalar::<i64>(&pool, "SELECT count(*) FROM sanctions").await,
+            scalar::<i64>(pool, "SELECT count(*) FROM sanctions").await,
             0
         );
-        assert!(kinds(&pool).await.is_empty());
+        assert!(kinds(pool).await.is_empty());
     }
 }
 
@@ -1204,7 +1232,7 @@ async fn lose_role(tx: &mut PgTransaction<'_>, account: i64, by_a_ban: bool) {
 async fn role_lost_while_deciding(pool: PgPool) {
     let c = cast(&pool).await;
     for (who, by_a_ban, reason) in [(&c.moderator, false, "no_role"), (&c.other, true, "banned")] {
-        for decision in [dismiss(), sanction("ban", "day1")] {
+        for decision in [dismiss(), sanction("ban", "day1"), reset()] {
             // The role back, for the second decision.
             for sql in [
                 "UPDATE sanctions SET lifted_at = now() WHERE account_id = $1",

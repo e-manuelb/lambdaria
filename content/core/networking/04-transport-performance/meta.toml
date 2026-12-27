@@ -31,6 +31,11 @@ track = "python"
 name = "inicio_lento.py"
 command = "python3 inicio_lento.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "inicio_lento.go"
+command = "go run inicio_lento.go"
+
 [[chapters.files]]
 name = "incidente-relatorio.log"
 role = "incident"
@@ -56,6 +61,11 @@ command = "java HeadOfLine.java"
 track = "python"
 name = "cabeca_de_fila.py"
 command = "python3 cabeca_de_fila.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cabeca_de_fila.go"
+command = "go run cabeca_de_fila.go"
 
 [[chapters.files]]
 name = "incidente-celular.log"
@@ -119,6 +129,11 @@ command = "java Window.java"
 track = "python"
 name = "janela.py"
 command = "python3 janela.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "janela.go"
+command = "go run janela.go"
 
 [[chapters.files]]
 name = "incidente-replicacao.log"

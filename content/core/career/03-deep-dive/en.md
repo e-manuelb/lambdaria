@@ -152,6 +152,40 @@ in flight at p99: 69.4
 17 = "The peak factor comes from the dashboard, not from a guess."
 ```
 
+```typescript name=sanity-check.ts
+const DAY = 86_400; // seconds
+
+// "it handled 10k requests per second"
+const customers = 2_000_000;
+const perDay = 10_000 * DAY;
+console.log("calls/day:", perDay);
+console.log("per customer/day:", perDay / customers);
+
+// numbers you can defend: from the dashboard
+const eventsPerDay = 3_000_000;
+const avg = eventsPerDay / DAY;
+const peak = avg * 5; // peak factor
+// Little: in flight = rate x time (80 ms)
+const inFlight = peak * 0.080;
+console.log(`avg ${avg.toFixed(1)} rps, ` +
+  `peak ${peak.toFixed(1)}, ` +
+  `in flight ${inFlight.toFixed(1)}`);
+const atP99 = peak * 0.400; // p99: 400 ms
+console.log(`in flight at p99: ${atP99.toFixed(1)}`);
+```
+
+```output
+calls/day: 864000000
+per customer/day: 432
+avg 34.7 rps, peak 173.6, in flight 13.9
+in flight at p99: 69.4
+```
+
+```notes
+7 = "It is the sum the interviewer does in his head while you talk."
+12 = "The peak factor comes from the dashboard, not from a guess."
+```
+
 ```python name=sanity_check.py
 DAY = 86_400  # seconds
 
@@ -283,6 +317,22 @@ Fix 3, only then: a pooler (PgBouncer) or replicas, if reads grow.
 5 = "A bulkhead limits how many threads can be in the partner call at once."
 ```
 
+```typescript name=connections.ts
+// Little says how many. Next: holding what?
+
+// A request that holds a connection during an external
+// HTTP call sizes the pool by the partner latency.
+// At 10x, in flight x10. Read replicas do not help.
+// Fix 1: take the connection only around database work.
+// Fix 2: timeout and bulkhead on the partner call.
+// Fix 3, only then: a pooler or replicas.
+```
+
+```notes
+6 = "In Node, make no HTTP call between `BEGIN` and `COMMIT`."
+7 = "A bulkhead limits how many requests can be in the partner call at once."
+```
+
 ```go name=connections.go
 // Little says how many. Next: holding what?
 package main
@@ -357,6 +407,39 @@ pool total: 30
 
 ```notes
 16 = "W is how long the resource stays held, not how long the request takes."
+```
+
+```typescript name=held-pool.ts
+const DB = 0.008;      // s of query
+const PARTNER = 0.072; // s waiting
+const POOL = 30;
+
+// Little: in use = rate x time HELD
+function inUse(rps: number, w: number): number {
+  return rps * w;
+}
+
+for (const x of [1, 10]) {
+  const rps = 170 * x;
+  const wide = inUse(rps, DB + PARTNER);
+  const narrow = inUse(rps, DB);
+  console.log(`${x}x, partner: ~${wide.toFixed(1)}`);
+  console.log(`${x}x, DB only: ~${narrow.toFixed(1)}`);
+}
+console.log("pool total:", POOL);
+```
+
+```output
+1x, partner: ~13.6
+1x, DB only: ~1.4
+10x, partner: ~136.0
+10x, DB only: ~13.6
+pool total: 30
+```
+
+```notes
+3 = "In Node, `pg.Pool` keeps the pool; its `max` option caps it, 10 by default."
+12 = "W is how long the resource stays held, not how long the request takes."
 ```
 
 ```python name=held_pool.py

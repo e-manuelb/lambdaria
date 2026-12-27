@@ -111,6 +111,68 @@ start, recorded=2
 22 = "The crash comes after two recorded steps."
 ```
 
+```go name=resume.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var (
+	history  []string
+	position int
+)
+
+func step(name string, activity func() string) string {
+	if position < len(history) {
+		position++
+		return history[position-1]
+	}
+	fmt.Println("  runs", name)
+	result := activity()
+	history = append(history, result)
+	position++
+	return result
+}
+
+func enroll(crash bool) error {
+	position = 0
+	account := step("create-account", func() string { return "a-7" })
+	mailbox := step("create-mailbox", func() string { return account + "@school" })
+	if crash {
+		return errors.New("power cut")
+	}
+	step("welcome", func() string { return "sent to " + mailbox })
+	return nil
+}
+
+func main() {
+	for _, crash := range []bool{true, false} {
+		fmt.Printf("start, recorded=%d\n", len(history))
+		if err := enroll(crash); err != nil {
+			fmt.Println(" ", err)
+		}
+	}
+	fmt.Println(history)
+}
+```
+
+```output
+start, recorded=0
+  runs create-account
+  runs create-mailbox
+  power cut
+start, recorded=2
+  runs welcome
+[a-7 a-7@school sent to a-7@school]
+```
+
+```notes
+16 = "Already recorded: returns without calling the activity."
+30 = "The crash comes after two recorded steps."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -168,6 +230,45 @@ diverged at step 2: recorded morning-note, asked evening-note
 14 = "The clock picks the activity: replayed in the afternoon, the path changes."
 ```
 
+```go name=drift.go
+package main
+
+import "fmt"
+
+func replay(history, asked []string) string {
+	for i := range history {
+		if asked[i] != history[i] {
+			return fmt.Sprintf("diverged at step %d: recorded %s, asked %s",
+				i+1, history[i], asked[i])
+		}
+	}
+	return "ok"
+}
+
+func order(hour int) []string {
+	notice := "evening-note"
+	if hour < 12 {
+		notice = "morning-note"
+	}
+	return []string{"reserve", notice, "charge"}
+}
+
+func main() {
+	history := []string{"reserve", "morning-note"}
+	fmt.Println(replay(history, order(11)))
+	fmt.Println(replay(history, order(15)))
+}
+```
+
+```output
+ok
+diverged at step 2: recorded morning-note, asked evening-note
+```
+
+```notes
+17 = "The clock picks the activity: replayed in the afternoon, the path changes."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -221,6 +322,38 @@ attempt 2: deliveries=2 recorded=true
 
 ```notes
 5 = "The effect leaves your process before the engine knows."
+```
+
+```go name=failure_gap.go
+package main
+
+import "fmt"
+
+var deliveries int
+
+func attempt(number int) bool {
+	deliveries++           // the effect on the world
+	recorded := number > 1 // the 1st dies before saving
+	fmt.Printf("attempt %d: deliveries=%d recorded=%t\n",
+		number, deliveries, recorded)
+	return recorded
+}
+
+func main() {
+	number := 1
+	for !attempt(number) {
+		number++
+	}
+}
+```
+
+```output
+attempt 1: deliveries=1 recorded=false
+attempt 2: deliveries=2 recorded=true
+```
+
+```notes
+8 = "The effect leaves your process before the engine knows."
 ```
 
 ## incidente-video.log
