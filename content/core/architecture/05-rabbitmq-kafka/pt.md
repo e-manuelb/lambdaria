@@ -751,7 +751,7 @@ de 3 para 6 partições: 6 de 10 chaves mudaram
 ```
 
 ```notes
-2 = "O produtor real usa murmur2 nos bytes da chave: ali o pedido-1001 cai na P0. A mesma ideia, com o `mod` dando de 0 a n-1."
+2 = "O produtor real usa murmur2 nos bytes da chave: ali o pedido-1001 cai na P0. Aqui o `mod` dá de 0 a n-1."
 28 = "Com 4 consumidores e 3 partições, o C4 recebe [] e fica ocioso no grupo."
 ```
 

@@ -751,7 +751,7 @@ from 3 to 6 partitions: 5 of 10 keys changed
 ```
 
 ```notes
-2 = "The real producer uses murmur2 on the key bytes: there order-1001 lands on P0. Same idea, with `mod` giving 0 to n-1."
+2 = "The real producer uses murmur2 on the key bytes: there order-1001 lands on P0. Here `mod` gives 0 to n-1."
 28 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
 ```
 
