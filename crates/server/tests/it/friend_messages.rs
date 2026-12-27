@@ -549,6 +549,25 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
         handle: NOTHING.to_string(),
     };
     send(&mut first, msg).await;
+    let until_one = async {
+        while waiting(&pool).await < 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), until_one)
+        .await
+        .expect("the action waits for the lock");
+    // The connection that asked answers before its action does.
+    // Checked now: the statement timeout ends the action after two seconds,
+    // and a slow machine takes longer than that to let four more people in.
+    send(&mut first, ClientMsg::Ping { nonce: 5 }).await;
+    loop {
+        match next_frame(&mut first.client).await {
+            ServerMsg::Pong { nonce: 5 } => break,
+            msg @ ServerMsg::FriendRefused { .. } => panic!("{msg:?} before the pong"),
+            _ => {}
+        }
+    }
     let mut others = Vec::new();
     for name in ["Bia", "Caio", "Duda", "Edu"] {
         others.push(enter(url, &person(&pool, name).await).await);
@@ -564,14 +583,5 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
     // Time for any query over the limit to arrive too.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(waiting(&pool).await, 2);
-    // The connection that asked answers before its action does.
-    send(&mut first, ClientMsg::Ping { nonce: 5 }).await;
-    loop {
-        match next_frame(&mut first.client).await {
-            ServerMsg::Pong { nonce: 5 } => break,
-            msg @ ServerMsg::FriendRefused { .. } => panic!("{msg:?} before the pong"),
-            _ => {}
-        }
-    }
     held.rollback().await.unwrap();
 }
