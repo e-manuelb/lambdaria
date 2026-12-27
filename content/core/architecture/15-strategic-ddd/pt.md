@@ -204,8 +204,8 @@ login                  generico -> buy or adopt
 ```
 
 ```notes
-21 = "A primeira pergunta é o tipo. O tamanho das regras vem depois."
-27 = "Só uma área central chega a este ramo. O histórico é a segunda pergunta, não a primeira."
+21 = "O tipo é a primeira pergunta."
+27 = "Só área central chega aqui, e então pesa o histórico."
 ```
 
 ## incident-pricing.txt

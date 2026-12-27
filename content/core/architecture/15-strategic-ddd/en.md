@@ -204,8 +204,8 @@ login                  generic    -> buy or adopt
 ```
 
 ```notes
-21 = "The first question is the type. The size of the rules comes after it."
-27 = "Only a core area reaches this branch. History is the second question, not the first."
+21 = "The type is the first question."
+27 = "Only a core area gets here, and then history counts."
 ```
 
 ## incident-pricing.txt
