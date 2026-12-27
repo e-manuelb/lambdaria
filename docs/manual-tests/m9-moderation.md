@@ -266,7 +266,8 @@ Bob has no sanction, and a name that is easy to tell apart.
   name, and a reload does not open the form.
 - [ ] **P54 A ban meanwhile.** Reset bob's name and leave the form open. As
   alice, ban bob, and then press "Save name" as bob: the ban screen shows, with
-  the reason. Lift the ban: the form comes back.
+  the reason. Lift the ban: the form comes back, with the name that was written
+  and no word about the ban.
 - [ ] **P55 The data.** With a reset waiting, "Download my data" has its date
   and message in bob's file; after a new name, neither.
 - [ ] **P56 Small screens.** Do P51 at 390x844, 360x800, 320 wide and in
