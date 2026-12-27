@@ -85,6 +85,16 @@ rows = [
 - O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Java, um `record`.
 ```
 
+```go name=ideia.md
+# Inchaços
+- **Método longo**: quando você escreve um comentário para abrir um bloco, extraia o bloco e use o comentário como nome.
+- **Tipo grande** (a *god class* de outras linguagens): métodos que usam campos diferentes e mudam por pedidos diferentes pertencem a tipos diferentes.
+- **Lista longa de parâmetros**: no quarto argumento, pergunte quais andam juntos.
+- **Grupo de dados**: os mesmos três campos em várias assinaturas pedem um tipo.
+- **Obsessão por primitivos**: e-mail como `string`, dinheiro como `float64`. O compilador deixa passar um onde se queria o outro.
+- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Go, um struct com campos não exportados e uma função construtora que devolve um `error`.
+```
+
 ```panel
 kind = "table"
 title = "Sinal e saída"
@@ -134,6 +144,53 @@ email invalido: Lia Prado
 4 = "A regra do formato mora no tipo."
 17 = "Duas String trocadas: compila e sai errado."
 19 = "Com o tipo, o texto errado nem vira Email."
+```
+
+```go name=convites.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Email struct{ valor string }
+
+func NovoEmail(valor string) (Email, error) {
+	if !strings.Contains(valor, "@") {
+		return Email{}, fmt.Errorf("e-mail inválido: %s", valor)
+	}
+	return Email{valor}, nil
+}
+
+func convidar(nome, email string) string {
+	return "convite para " + email + " (" + nome + ")"
+}
+
+func convidarTipado(nome string, email Email) string {
+	return "convite para " + email.valor + " (" + nome + ")"
+}
+
+func main() {
+	fmt.Println(convidar("lia@clube.org", "Lia Prado"))
+	email, err := NovoEmail("Lia Prado")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(convidarTipado("lia@clube.org", email))
+}
+```
+
+```output
+convite para Lia Prado (lia@clube.org)
+e-mail inválido: Lia Prado
+```
+
+```notes
+11 = "A regra do formato mora no construtor."
+26 = "Duas strings trocadas: compila e sai errado."
+27 = "Com o construtor, o texto errado é recusado."
 ```
 
 ## incidente-reserva.log
@@ -199,6 +256,41 @@ depois: 13500
 4 = "A conta usa os campos do próprio plano."
 10 = "Inveja: três leituras de outro objeto."
 17 = "Mesmo resultado, com um só dono."
+```
+
+```go name=mensalidade.go
+package main
+
+import "fmt"
+
+type Plano struct{ Base, PorAulaExtra, AulasInclusas int }
+
+func (p Plano) ValorDoMes(aulas int) int {
+	return p.Base + max(0, aulas-p.AulasInclusas)*p.PorAulaExtra
+}
+
+// antes: a fatura abre o plano e faz a conta dele
+func valorNaFatura(plano Plano, aulas int) int {
+	extras := max(0, aulas-plano.AulasInclusas)
+	return plano.Base + extras*plano.PorAulaExtra
+}
+
+func main() {
+	plano := Plano{Base: 9000, PorAulaExtra: 1500, AulasInclusas: 8}
+	fmt.Println("antes: ", valorNaFatura(plano, 11))
+	fmt.Println("depois:", plano.ValorDoMes(11))
+}
+```
+
+```output
+antes:  13500
+depois: 13500
+```
+
+```notes
+8 = "A conta usa os campos do próprio plano."
+13 = "Inveja: três leituras dos dados de outro tipo."
+20 = "Mesmo resultado, com um só dono."
 ```
 
 ## incidente-moeda.txt
@@ -300,6 +392,57 @@ palco 3h: 295 = 295
 7 = "Cada variante responde pelo próprio preço."
 14 = "O antigo fica até a comparação passar."
 21 = "Compara os dois antes de apagar o velho."
+```
+
+```go name=aluguel.go
+package main
+
+import "fmt"
+
+// método minúsculo: outro pacote não escreve a própria sala
+type Sala interface {
+	preco(horas int) int
+}
+
+type Ensaio struct{}
+
+func (Ensaio) preco(horas int) int { return horas * 40 }
+
+type Palco struct{}
+
+func (Palco) preco(horas int) int { return horas*90 + 25 }
+
+func antigo(tipo string, horas int) int {
+	if tipo == "ENSAIO" {
+		return horas * 40
+	}
+	return horas*90 + 25
+}
+
+func comparar(nome, tipo string, sala Sala, horas int) {
+	fmt.Printf("%s %dh: %d = %d\n",
+		nome, horas, antigo(tipo, horas), sala.preco(horas))
+}
+
+func main() {
+	for _, horas := range []int{1, 3} {
+		comparar("ensaio", "ENSAIO", Ensaio{}, horas)
+		comparar("palco", "PALCO", Palco{}, horas)
+	}
+}
+```
+
+```output
+ensaio 1h: 40 = 40
+palco 1h: 115 = 115
+ensaio 3h: 120 = 120
+palco 3h: 295 = 295
+```
+
+```notes
+12 = "Cada variante responde pelo próprio preço."
+18 = "O antigo fica até a comparação passar."
+27 = "Compara os dois antes de apagar o velho."
 ```
 
 ## Frete.java

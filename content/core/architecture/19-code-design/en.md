@@ -85,6 +85,16 @@ rows = [
 - The fix is a small type that validates at birth, the **value object** from DDD. In Java, a `record`.
 ```
 
+```go name=ideia.md
+# Bloaters
+- **Long method**: when you write a comment to open a block, extract the block and use the comment as its name.
+- **Large type** (the *god class* of other languages): methods that use different fields and change for different requests belong to different types.
+- **Long parameter list**: at the fourth argument, ask which ones travel together.
+- **Data clump**: the same three fields in several signatures ask for a type.
+- **Primitive obsession**: an e-mail as a `string`, money as a `float64`. The compiler lets you pass one where another was meant.
+- The fix is a small type that validates at birth, the **value object** from DDD. In Go, a struct with unexported fields and a constructor function that returns an `error`.
+```
+
 ```panel
 kind = "table"
 title = "Signal and way out"
@@ -134,6 +144,53 @@ invalid email: Lia Prado
 4 = "The format rule lives in the type."
 17 = "Two swapped Strings: it compiles and comes out wrong."
 19 = "With the type, the wrong text never becomes an Email."
+```
+
+```go name=invites.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Email struct{ value string }
+
+func NewEmail(value string) (Email, error) {
+	if !strings.Contains(value, "@") {
+		return Email{}, fmt.Errorf("invalid email: %s", value)
+	}
+	return Email{value}, nil
+}
+
+func invite(name, email string) string {
+	return "invite for " + email + " (" + name + ")"
+}
+
+func inviteTyped(name string, email Email) string {
+	return "invite for " + email.value + " (" + name + ")"
+}
+
+func main() {
+	fmt.Println(invite("lia@club.org", "Lia Prado"))
+	email, err := NewEmail("Lia Prado")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(inviteTyped("lia@club.org", email))
+}
+```
+
+```output
+invite for Lia Prado (lia@club.org)
+invalid email: Lia Prado
+```
+
+```notes
+11 = "The format rule lives in the constructor."
+26 = "Two swapped strings: it compiles and comes out wrong."
+27 = "With the constructor, the wrong text is refused."
 ```
 
 ## incident-booking.log
@@ -199,6 +256,41 @@ after:  13500
 4 = "The math uses the plan's own fields."
 10 = "Envy: three reads from another object."
 17 = "Same result, with a single owner."
+```
+
+```go name=membership.go
+package main
+
+import "fmt"
+
+type Plan struct{ Base, PerExtraClass, IncludedClasses int }
+
+func (p Plan) MonthlyPrice(classes int) int {
+	return p.Base + max(0, classes-p.IncludedClasses)*p.PerExtraClass
+}
+
+// before: the invoice opens the plan and does its math
+func priceInInvoice(plan Plan, classes int) int {
+	extra := max(0, classes-plan.IncludedClasses)
+	return plan.Base + extra*plan.PerExtraClass
+}
+
+func main() {
+	plan := Plan{Base: 9000, PerExtraClass: 1500, IncludedClasses: 8}
+	fmt.Println("before:", priceInInvoice(plan, 11))
+	fmt.Println("after: ", plan.MonthlyPrice(11))
+}
+```
+
+```output
+before: 13500
+after:  13500
+```
+
+```notes
+8 = "The math uses the plan's own fields."
+13 = "Envy: three reads from another type's data."
+20 = "Same result, with a single owner."
 ```
 
 ## incident-currency.txt
@@ -300,6 +392,57 @@ stage 3h: 295 = 295
 7 = "Each variant answers for its own price."
 14 = "The old one stays until the comparison passes."
 21 = "Compare the two before deleting the old one."
+```
+
+```go name=rental.go
+package main
+
+import "fmt"
+
+// a lowercase method: another package cannot write its own room
+type Room interface {
+	price(hours int) int
+}
+
+type Rehearsal struct{}
+
+func (Rehearsal) price(hours int) int { return hours * 40 }
+
+type Stage struct{}
+
+func (Stage) price(hours int) int { return hours*90 + 25 }
+
+func legacy(kind string, hours int) int {
+	if kind == "REHEARSAL" {
+		return hours * 40
+	}
+	return hours*90 + 25
+}
+
+func compare(name, kind string, room Room, hours int) {
+	fmt.Printf("%s %dh: %d = %d\n",
+		name, hours, legacy(kind, hours), room.price(hours))
+}
+
+func main() {
+	for _, hours := range []int{1, 3} {
+		compare("rehearsal", "REHEARSAL", Rehearsal{}, hours)
+		compare("stage", "STAGE", Stage{}, hours)
+	}
+}
+```
+
+```output
+rehearsal 1h: 40 = 40
+stage 1h: 115 = 115
+rehearsal 3h: 120 = 120
+stage 3h: 295 = 295
+```
+
+```notes
+12 = "Each variant answers for its own price."
+18 = "The old one stays until the comparison passes."
+27 = "Compare the two before deleting the old one."
 ```
 
 ## Shipping.java
