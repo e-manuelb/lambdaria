@@ -107,7 +107,8 @@ async fn two_plazas_one_circle_in_two_chapters(pool: PgPool) {
     // Another chapter of the same lesson keeps the place in the circle.
     ask(&mut b, OPEN, Some(1)).await;
     expect_moved(&mut a, b.id, 1).await;
-    expect_moved(&mut b, b.id, 1).await;
+    let id = b.id;
+    expect_moved(&mut b, id, 1).await;
 
     send(&mut b, ClientMsg::LeaveCircle).await;
     expect_left(&mut a, b.id).await;
@@ -192,18 +193,21 @@ async fn a_mute_hides_one_way_and_a_block_both(pool: PgPool) {
     send(&mut a, ClientMsg::Mute { id: b.id }).await;
     expect_left(&mut a, b.id).await;
     ask(&mut b, OPEN, Some(2)).await;
-    expect_moved(&mut b, b.id, 2).await;
+    let id = b.id;
+    expect_moved(&mut b, id, 2).await;
     expect_moved(&mut c, b.id, 2).await;
     // The circle has handled Bia's move, so Caio's comes after it: it is
     // the next thing Ana hears.
     ask(&mut c, OPEN, Some(2)).await;
     expect_moved(&mut a, c.id, 2).await;
     expect_moved(&mut b, c.id, 2).await;
-    expect_moved(&mut c, c.id, 2).await;
+    let id = c.id;
+    expect_moved(&mut c, id, 2).await;
     ask(&mut a, OPEN, Some(2)).await;
     expect_moved(&mut b, a.id, 2).await;
     expect_moved(&mut c, a.id, 2).await;
-    expect_moved(&mut a, a.id, 2).await;
+    let id = a.id;
+    expect_moved(&mut a, id, 2).await;
 
     // Caio blocks Bia: neither sees the other.
     send(&mut c, ClientMsg::Block { id: b.id }).await;
