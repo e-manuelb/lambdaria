@@ -82,7 +82,7 @@ OK (2 tests, 2 assertions)
 ```
 
 ```notes
-23 = "Expected first, actual second."
+20 = "Expected first, actual second."
 ```
 
 ## BoxCountTest.php
@@ -161,7 +161,7 @@ Tests: 1, Assertions: 1, Failures: 1.
 ```
 
 ```notes
-20 = "This test is wrong about the code, or the code is wrong: the diff shows which value differs."
+21 = "This test is wrong about the code, or the code is wrong: the diff shows which value differs."
 ```
 
 ## SeatTest.php
@@ -290,7 +290,7 @@ OK (3 tests, 3 assertions)
 ```
 
 ```notes
-25 = "The limit itself has a case of its own."
+23 = "The limit itself has a case of its own."
 ```
 
 ## incident-discount.log

@@ -84,7 +84,7 @@ foreach (['2.0.9', '2.1.0', '2.8.3', '3.0.0'] as $version) {
 ```
 
 ```notes
-12 = "These bounds are what `^2.1` stands for."
+11 = "These bounds are what `^2.1` stands for."
 ```
 
 ## incident-logger.log
@@ -257,5 +257,5 @@ composer audit
 ```
 
 ```notes
-10 = "Read only when this is the root project: apps must repeat it."
+8 = "Read only when this is the root project: apps must repeat it."
 ```

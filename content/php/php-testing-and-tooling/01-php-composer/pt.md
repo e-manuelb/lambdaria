@@ -84,7 +84,7 @@ foreach (['2.0.9', '2.1.0', '2.8.3', '3.0.0'] as $versao) {
 ```
 
 ```notes
-12 = "Esses limites são o que `^2.1` representa."
+11 = "Esses limites são o que `^2.1` representa."
 ```
 
 ## incidente-logger.log
@@ -135,7 +135,7 @@ composer install --no-dev --optimize-autoloader
 
 ```md
 # Onde estão as caixas
-- Com `"App\\": "src/"`, a classe `App\Billing\Invoice` é procurada em `src/Billing/Invoice.php`.
+- Com `"App\\": "src/"`, a classe `App\Cobranca\Fatura` é procurada em `src/Cobranca/Fatura.php`.
 - Depois de editar a seção `autoload`, rode `composer dump-autoload`.
 - `--classmap-authoritative` consulta só o mapa de classes montado antes: uma classe criada depois não é encontrada.
 - `"php": "^8.5"` e `"ext-pdo_pgsql": "*"` são requisitos de plataforma: a instalação confere a máquina.
@@ -257,5 +257,5 @@ composer audit
 ```
 
 ```notes
-10 = "Só é lido quando este é o projeto raiz: os apps precisam repetir."
+8 = "Só é lido quando este é o projeto raiz: os apps precisam repetir."
 ```

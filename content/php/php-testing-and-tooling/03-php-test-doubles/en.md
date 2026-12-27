@@ -98,7 +98,7 @@ OK (1 test, 1 assertion)
 ```
 
 ```notes
-31 = "The class asks for the interface, so the array version fits."
+28 = "The class asks for the interface, so the array version fits."
 ```
 
 # Stubs and mocks
@@ -242,7 +242,7 @@ good afternoon
 ```
 
 ```notes
-24 = "Noon is asked for directly, with no waiting."
+25 = "Noon is asked for directly, with no waiting."
 ```
 
 ## seeded_draw.php
@@ -271,7 +271,7 @@ bool(true)
 ```
 
 ```notes
-12 = "The same seed gives the same three numbers."
+14 = "The same seed gives the same three numbers."
 ```
 
 ## incident-midnight.log
@@ -346,7 +346,7 @@ OK (1 test, 1 assertion)
 ```
 
 ```notes
-35 = "No port and no web server."
+31 = "No port and no web server."
 ```
 
 ## CitiesTest.php
@@ -406,7 +406,7 @@ OK (1 test, 1 assertion)
 ```
 
 ```notes
-34 = "The database exists only while this connection does."
+31 = "The database exists only while this connection does."
 ```
 
 ## incident-column.log

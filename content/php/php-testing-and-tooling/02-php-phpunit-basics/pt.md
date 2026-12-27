@@ -82,7 +82,7 @@ OK (2 tests, 2 assertions)
 ```
 
 ```notes
-23 = "Primeiro o esperado, depois o obtido."
+20 = "Primeiro o esperado, depois o obtido."
 ```
 
 ## ContagemCaixasTest.php
@@ -161,7 +161,7 @@ Tests: 1, Assertions: 1, Failures: 1.
 ```
 
 ```notes
-20 = "Ou o teste está errado sobre o código, ou o código está errado: o diff mostra qual valor difere."
+21 = "Ou o teste está errado sobre o código, ou o código está errado: o diff mostra qual valor difere."
 ```
 
 ## AssentoTest.php
@@ -290,7 +290,7 @@ OK (3 tests, 3 assertions)
 ```
 
 ```notes
-25 = "O próprio limite tem um caso só dele."
+23 = "O próprio limite tem um caso só dele."
 ```
 
 ## incidente-desconto.log

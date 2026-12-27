@@ -98,7 +98,7 @@ OK (1 test, 1 assertion)
 ```
 
 ```notes
-31 = "A classe pede a interface, então a versão em array serve."
+28 = "A classe pede a interface, então a versão em array serve."
 ```
 
 # Stubs e mocks
@@ -242,7 +242,7 @@ boa tarde
 ```
 
 ```notes
-24 = "O meio-dia é pedido direto, sem esperar."
+25 = "O meio-dia é pedido direto, sem esperar."
 ```
 
 ## sorteio_semeado.php
@@ -271,7 +271,7 @@ bool(true)
 ```
 
 ```notes
-12 = "A mesma semente dá os mesmos três números."
+14 = "A mesma semente dá os mesmos três números."
 ```
 
 ## incidente-meia-noite.log
@@ -288,7 +288,7 @@ bool(true)
 ```md
 # Uma sala de ensaio pequena
 - Monte uma requisição PSR-7, chame `handle` e confira o status e o corpo: não precisa de servidor.
-- `(string) $response->getBody()` lê o corpo inteiro desde o começo.
+- `(string) $resposta->getBody()` lê o corpo inteiro desde o começo.
 - Um repositório contém SQL, então execute-o: o SQLite em memória dá um banco novo a cada teste.
 - SQLite e PostgreSQL diferem. Mantenha alguns testes no banco de produção.
 ```
@@ -311,7 +311,7 @@ use PHPUnit\Framework\TestCase;
 
 final class Saude implements RequestHandlerInterface
 {
-    public function handle(ServerRequestInterface $request): ResponseInterface
+    public function handle(ServerRequestInterface $requisicao): ResponseInterface
     {
         $resposta = new Psr17Factory()->createResponse(200);
         $resposta->getBody()->write('no ar');
@@ -346,7 +346,7 @@ OK (1 test, 1 assertion)
 ```
 
 ```notes
-35 = "Sem porta e sem servidor web."
+31 = "Sem porta e sem servidor web."
 ```
 
 ## CidadesTest.php
@@ -406,7 +406,7 @@ OK (1 test, 1 assertion)
 ```
 
 ```notes
-34 = "O banco existe só enquanto esta conexão existir."
+31 = "O banco existe só enquanto esta conexão existir."
 ```
 
 ## incidente-coluna.log
