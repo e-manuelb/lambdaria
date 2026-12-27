@@ -1,0 +1,108 @@
+id = "php-web-security"
+order = 3
+techniques = ["php-escape-on-output", "php-hash-equals", "php-regenerate-session-id", "php-password-hash-and-rehash"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2a1d16"
+shirt = "#7a2e2e"
+pants = "#2f3326"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-pdo-and-transactions", "password-hashing", "owasp", "session-token-jwt"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "search.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-search.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comment.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "session.php"
+role = "example"
+lang = "php"
+command = "php -d session.use_strict_mode=1 session.php"
+
+[[chapters.files]]
+name = "confirm.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-account.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "password.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-backup.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "object.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-import.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

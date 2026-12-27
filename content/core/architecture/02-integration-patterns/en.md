@@ -132,6 +132,69 @@ P3 2/2 Card R$ 50 -> invalid
 31 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
 ```
 
+```kotlin name=split.kt
+data class Item(val type: String, val name: String)
+data class Message(val h: Map<String, Any>, val body: Item)
+
+// splitter: one message per item
+fun splitter(id: String, items: List<Item>): List<Message> =
+    items.mapIndexed { i, item ->
+        Message(mapOf(
+            "correlationId" to id,
+            "sequenceNumber" to i + 1,
+            "sequenceSize" to items.size),
+            item)
+    }
+
+val invalid = mutableListOf<Message>()
+
+fun channel(name: String): (Message) -> Unit =
+    { show(it, name) }
+
+val routes = mapOf(
+    "physical" to channel("warehouse"),
+    "digital" to channel("licenses"),
+    "service" to channel("schedule"))
+
+// content router: reads the item type
+fun router(m: Message) {
+    val send = routes[m.body.type]
+    if (send != null) send(m) else invalid += m
+}
+
+fun show(m: Message, c: String) {
+    println("${m.h["correlationId"]} " +
+        "${m.h["sequenceNumber"]}/${m.h["sequenceSize"]} " +
+        "${m.body.name} -> $c")
+}
+
+fun main() {
+    val p1 = splitter("P1", listOf(
+        Item("physical", "Laptop"),
+        Item("digital", "Antivirus"),
+        Item("service", "Installation")))
+    val p3 = splitter("P3", listOf(
+        Item("digital", "E-book"),
+        Item("gift-card", "Card R$ 50")))
+    p1.forEach(::router)
+    p3.forEach(::router)
+    invalid.forEach { show(it, "invalid") }
+}
+```
+
+```output
+P1 1/3 Laptop -> warehouse
+P1 2/3 Antivirus -> licenses
+P1 3/3 Installation -> schedule
+P3 1/2 E-book -> licenses
+P3 2/2 Card R$ 50 -> invalid
+```
+
+```notes
+8 = "The aggregator can only join because the splitter said where each part came from and how many to expect."
+27 = "A type nobody planned for lands in invalid, with an alert. The gift card neither vanishes nor blocks the rest of the order."
+```
+
 ```python name=split.py
 from dataclasses import dataclass
 
@@ -457,6 +520,71 @@ set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
 21 = "`add` returns false if the id was already in: the redelivery doesn't count twice."
 27 = "Counting can't tell two responses apart from the same response twice: two chairs, no table."
 37 = "Here, by hand; in Spring Integration, it's the `groupTimeout`."
+```
+
+```kotlin name=aggregator.kt
+data class Response(val order: String, val itemId: String,
+    val total: Int, val body: String)
+
+class Group(val total: Int) {
+    val items = mutableSetOf<String>()
+    val bodies = mutableListOf<String>()
+}
+
+val groups = linkedMapOf<String, Group>()
+var bySet = false
+
+fun receive(r: Response) {
+    val g = groups.getOrPut(r.order) { Group(r.total) }
+    if (bySet && !g.items.add(r.itemId)) {
+        log("duplicate ${r.itemId} ignored")
+        return
+    }
+    g.bodies += r.body
+    val n = if (bySet) g.items.size else g.bodies.size
+    if (n == g.total) {
+        log("${r.order} COMPLETE -> ${g.bodies}")
+        groups.remove(r.order)
+    }
+}
+
+// group timeout expired: release the partial
+fun expireGroups() {
+    for ((p, g) in groups) {
+        log("$p PARTIAL on timeout " +
+            "(${g.bodies.size} of ${g.total}) -> ${g.bodies}")
+    }
+    groups.clear()
+}
+
+fun log(s: String) {
+    println((if (bySet) "set: " else "counter: ") + s)
+}
+
+fun main() {
+    // P2 = Chair + Table. The Table is still in the warehouse;
+    // the broker delivers the Chair twice.
+    val chair = Response("P2", "P2-1", 2, "warehouse:Chair")
+    for (c in listOf(false, true)) {
+        bySet = c
+        receive(chair)
+        receive(chair)
+        expireGroups()
+    }
+}
+```
+
+```output
+counter: P2 COMPLETE -> [warehouse:Chair, warehouse:Chair]
+set: duplicate P2-1 ignored
+set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
+```
+
+```notes
+9 = "This map only groups what this process receives. In Kafka, the same key always goes to the same partition, read by a single consumer of the group."
+14 = "`add` returns false if the id was already there: the redelivery does not count twice."
+19 = "Counting cannot tell two replies from the same reply twice: two chairs, no table."
+28 = "Here it is by hand; in Spring Integration it is the `groupTimeout`."
 ```
 
 ```python name=aggregator.py
@@ -791,6 +919,59 @@ audit: 3 messages
 42 = "A copy of each message for audit: the main flow doesn't change."
 ```
 
+```kotlin name=boundary.kt
+import java.math.BigDecimal
+
+// the canonical event, which the services know
+data class InvoiceIssued(val number: String,
+    val customerId: String, val amount: BigDecimal,
+    val city: String? = null)
+
+val registrations = mapOf("C-42" to "Recife", "C-7" to "Natal")
+val audit = mutableListOf<String>()
+
+// translator: ERP format -> canonical
+fun translate(line: String): InvoiceIssued {
+    val (number, customer, raw) = line.split(";")
+    val amount = BigDecimal(raw.replace(',', '.'))
+    return InvoiceIssued(number, customer, amount)
+}
+
+// enricher: completes with another source
+fun enrich(n: InvoiceIssued): InvoiceIssued? =
+    registrations[n.customerId]?.let { n.copy(city = it) }
+
+fun main() {
+    // adapter: the file the ERP left behind
+    val file = """
+        NF-881;C-42;150,00
+        NF-882;C-7;89,90
+        NF-883;C-99;42,00
+    """.trimIndent()
+    // splitter: one message per line
+    for (line in file.lines()) {
+        audit += line // wire tap
+        val n = enrich(translate(line))
+        println(if (n == null) "invalid: $line"
+            else "${n.number} ${n.amount} ${n.city}")
+    }
+    println("audit: ${audit.size} messages")
+}
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+invalid: NF-883;C-99;42,00
+audit: 3 messages
+```
+
+```notes
+14 = "Money is never a double: `BigDecimal` keeps 89.90 exact."
+20 = "The ERP line only brings the customer id; the enricher fetches the city from the registry."
+31 = "A copy of every message for auditing: the main flow does not change."
+```
+
 ```python name=boundary.py
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -1071,6 +1252,62 @@ public class RequestReply {
 20 = "`null` = nobody is waiting for this correlation anymore."
 36 = "The error to the client doesn't cancel anything in the credit system."
 37 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
+```
+
+```kotlin name=request_reply.kt
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeoutException
+
+val pending =
+    ConcurrentHashMap<String, CompletableFuture<String>>()
+var now = 0 // logical clock, in s
+
+// the request goes out with replyTo and correlationId
+fun request(corr: String) {
+    val f = CompletableFuture<String>()
+    f.whenComplete { r, e ->
+        log(corr + if (e == null) " $r: client ok"
+            else ": client gets error")
+    }
+    pending[corr] = f
+}
+
+// arrives on the reply queue, with the correlation
+fun respond(corr: String, r: String) {
+    val f = pending.remove(corr)
+    if (f != null) f.complete(r)
+    else log("$corr $r arrived late: discarded")
+}
+
+fun expire(corr: String) {
+    pending.remove(corr)
+        ?.completeExceptionally(TimeoutException())
+}
+
+fun log(s: String) = println("[$now s] $s")
+
+fun main() {
+    request("C-1")
+    request("C-2")
+    now = 2; respond("C-1", "APPROVED")
+    now = 5; expire("C-2") // 5 s deadline
+    now = 7; respond("C-2", "APPROVED")
+    log("but C-2's credit was approved")
+}
+```
+
+```output
+[2 s] C-1 APPROVED: client ok
+[5 s] C-2: client gets error
+[7 s] C-2 APPROVED arrived late: discarded
+[7 s] but C-2's credit was approved
+```
+
+```notes
+21 = "`null` = nobody is waiting for this correlation anymore."
+37 = "The error sent to the client cancels nothing on the credit side."
+38 = "The late reply still counts: save it in the order state. With an idempotency key, whoever retries gets the decision already made."
 ```
 
 ```python name=request_reply.py
