@@ -522,8 +522,8 @@ package main
 // O terminationGracePeriodSeconds precisa cobrir o sleep
 // mais o Server.Shutdown e o resto, ou o SIGKILL (Signal
 // Kill, Sinal de Encerramento) corta.
-// Primeiro a evidência, depois
-// uma mudança, repetida.
+// Antes a evidência (erro, hora, log);
+// depois uma mudança, repetida.
 // Ordem: delete; preStop de 5 s; endpoints;
 // SIGTERM e Shutdown; SIGKILL só depois
 // do grace period.
