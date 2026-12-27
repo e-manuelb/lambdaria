@@ -26,6 +26,7 @@ mod chat_mute;
 mod content;
 mod db;
 mod deadlines;
+mod friend_messages;
 mod friends;
 mod health;
 mod moderation;
