@@ -125,10 +125,11 @@ pub fn trap_ask(out: &mut String, l: Lang, slot: &SlotPlay) {
         // The result: shown on a small screen (the terminal has it on a
         // larger one, as the reference does).
         out.push_str(if verdict.right {
-            "<div class=\"ask ok res\" role=\"status\">"
+            "<div class=\"ask ok res\" role=\"status\""
         } else {
-            "<div class=\"ask err res\" role=\"status\">"
+            "<div class=\"ask err res\" role=\"status\""
         });
+        out.push_str(old_result(slot));
         out.push_str(&result_icon(verdict.right));
         out.push_str("<span class=\"tx\"><b>");
         let (lead, more) = trap_texts(l, verdict);
@@ -210,7 +211,8 @@ pub fn trap_term(l: Lang, name: &str, slot: Option<&SlotPlay>) -> String {
     };
     out.push_str("<div class=\"");
     out.push_str(lead_class);
-    out.push_str("\">");
+    out.push('"');
+    out.push_str(slot.map_or(">", old_result));
     out.push_str(mark);
     html::text(&mut out, &lead);
     out.push_str("</div>");
@@ -220,6 +222,18 @@ pub fn trap_term(l: Lang, name: &str, slot: Option<&SlotPlay>) -> String {
         html::close(&mut out, "div");
     }
     out
+}
+
+/// The end of the tag around a trap's result: busy while a new pick is on its
+/// way. The same wrong line gives the same words, and a page part is written
+/// again only when its HTML changes: without this step in between, a screen
+/// reader would say nothing the second time.
+fn old_result(slot: &SlotPlay) -> &'static str {
+    if slot.waiting() {
+        " aria-busy=\"true\">"
+    } else {
+        ">"
+    }
 }
 
 /// The mark of a result; its words always stand beside it.
@@ -735,6 +749,48 @@ mod tests {
         assert!(ask.contains("Found it! Line 2."));
         assert!(out.contains("<div class=\"edi\">"), "no more picking");
         assert!(!out.contains("tabindex"));
+    }
+
+    /// The same wrong line twice gives the same words, so the HTML has to
+    /// change in between, or nothing is written and nothing is read aloud.
+    #[test]
+    fn the_same_wrong_line_is_told_again() {
+        let id = SlotId::new("c1-trap-1").unwrap();
+        let mut play = asked(1, choice(&["a"], None));
+        play.on_server(&ServerMsg::SlotOpened {
+            slot: id.clone(),
+            view: SlotView::Trap {
+                code: "a();\nb();".to_string(),
+                lang: "java".to_string(),
+                nature: None,
+                panels: Vec::new(),
+                name: None,
+            },
+        });
+        let wrong = ServerMsg::SlotResult {
+            slot: id.clone(),
+            right: false,
+            text: Some("Look again".to_string()),
+            line: None,
+        };
+        let shown = |play: &ChapterPlay| {
+            let slot = play.slot(&id).unwrap();
+            let mut ask = String::new();
+            trap_ask(&mut ask, Lang::En, slot);
+            (ask, trap_term(Lang::En, "Wait.java", Some(slot)))
+        };
+        assert!(play.pick_line(&id, 1).is_some());
+        play.on_server(&wrong);
+        let first = shown(&play);
+        assert!(!first.0.contains("aria-busy") && !first.1.contains("aria-busy"));
+
+        assert!(play.pick_line(&id, 1).is_some());
+        let between = shown(&play);
+        assert!(between.0.contains("role=\"status\" aria-busy=\"true\">"));
+        assert!(between.1.contains("<div class=\"bad\" aria-busy=\"true\">"));
+
+        play.on_server(&wrong);
+        assert_eq!(shown(&play), first);
     }
 
     #[test]
