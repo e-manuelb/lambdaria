@@ -274,6 +274,54 @@ cobranças: 1
 28 = "Resposta vazia: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
 ```
 
+```typescript name=idempotencia.ts
+import { createHash } from "node:crypto";
+
+// sem resposta = ainda em andamento
+type Reg = { hash: string; resposta?: string };
+const chaves = new Map<string, Reg>();
+let cobrancas = 0;
+
+async function pagar(chave: string, corpo: string) {
+  const hash = createHash("sha256")
+    .update(corpo).digest("hex");
+  const r = chaves.get(chave);
+  if (r) {
+    if (r.hash !== hash) return "422 outro corpo";
+    if (!r.resposta) return "409 em andamento";
+    return "200 " + r.resposta + " (replay)";
+  }
+  // grava a chave ANTES do efeito, sem await no meio
+  chaves.set(chave, { hash });
+  // efeito: cobrar
+  const resposta = await Promise.resolve(
+    "ch_" + (++cobrancas));
+  chaves.set(chave, { hash, resposta });
+  return "201 " + resposta;
+}
+
+// a chave nasce uma vez, antes da 1ª tentativa
+const chave = "k-123";
+console.log(await pagar(chave, "valor=4990"));
+console.log(await pagar(chave, "valor=4990"));
+console.log(await pagar(chave, "valor=9990"));
+console.log("cobranças: " + cobrancas);
+export {};
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 outro corpo
+cobranças: 1
+```
+
+```notes
+9 = "O hash é SHA-256 (Secure Hash Algorithm). Em produção, sobre o corpo canônico."
+14 = "Sem resposta: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
+18 = "Sem `await` entre o `get` e o `set`, nenhum outro pedido entra no meio. Vale para um processo só."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -517,6 +565,52 @@ cobranças no adquirente: 1
 ```notes
 17 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
 30 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
+```
+
+```typescript name=queda_no_meio.ts
+const adquirente = new Map<string, string>();
+const respostas = new Map<string, string>();
+let cobrancas = 0;
+
+// o adquirente deduplica pela chave
+function cobrar(chave: string) {
+  let ch = adquirente.get(chave);
+  if (ch === undefined) {
+    ch = "ch_" + (++cobrancas);
+    adquirente.set(chave, ch);
+  }
+  return ch;
+}
+
+function pagar(chave: string, cai: boolean) {
+  const antes = respostas.get(chave);
+  if (antes) return "200 " + antes + " (replay)";
+  // novo, ou em andamento de uma cópia que caiu
+  respostas.set(chave, "");
+  const ch = cobrar(chave);
+  if (cai) throw new Error("caiu");
+  respostas.set(chave, ch);
+  return "201 " + ch;
+}
+
+try {
+  pagar("k-1", true);
+} catch {
+  console.log("1ª tentativa: caiu depois de cobrar");
+}
+console.log("retry: " + pagar("k-1", false));
+console.log("cobranças no adquirente: " + cobrancas);
+```
+
+```output
+1ª tentativa: caiu depois de cobrar
+retry: 201 ch_1
+cobranças no adquirente: 1
+```
+
+```notes
+7 = "Sem repassar a chave, o adquirente cobra de novo e o total é 2."
+20 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo do lock já venceu; antes dele, 409."
 ```
 
 ```panel
@@ -814,6 +908,57 @@ AUTORIZADO → ESTORNADO ilegal
 9 = "Nada sai de FALHOU ou ESTORNADO. O Go não acusa um estado fora deste mapa."
 22 = "Em produção, quem garante é o banco, com o UPDATE condicional."
 25 = "Isso torna o webhook duplicado inofensivo."
+```
+
+```typescript name=pagamento.ts
+type Status = "CRIADO" | "AUTORIZADO" | "CAPTURADO"
+  | "FALHOU" | "ESTORNADO";
+
+const PROXIMOS: Record<Status, readonly Status[]> = {
+  CRIADO: ["AUTORIZADO", "FALHOU"],
+  AUTORIZADO: ["CAPTURADO", "FALHOU"],
+  CAPTURADO: ["ESTORNADO"],
+  FALHOU: [],
+  ESTORNADO: [],
+};
+
+class Pagamento {
+  status: Status = "CRIADO";
+  versao = 0;
+
+  mudar(novo: Status): boolean {
+    if (this.status === novo) return false;
+    if (!PROXIMOS[this.status].includes(novo))
+      throw new Error(
+        `${this.status} → ${novo} ilegal`);
+    this.status = novo;
+    this.versao++;
+    return true;
+  }
+}
+
+const p = new Pagamento();
+console.log("CRIADO → AUTORIZADO: "
+  + p.mudar("AUTORIZADO"));
+console.log("de novo: " + p.mudar("AUTORIZADO")
+  + ", versão " + p.versao);
+try {
+  p.mudar("ESTORNADO");
+} catch (e) {
+  if (e instanceof Error) console.log(e.message);
+}
+```
+
+```output
+CRIADO → AUTORIZADO: true
+de novo: false, versão 1
+AUTORIZADO → ESTORNADO ilegal
+```
+
+```notes
+4 = "`Record<Status, ...>`: estado sem linha não compila."
+16 = "Em produção, o UPDATE condicional garante isso."
+17 = "É isto que torna o webhook duplicado inofensivo."
 ```
 
 ## incidente-webhook.log

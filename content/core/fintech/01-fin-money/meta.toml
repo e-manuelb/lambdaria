@@ -117,6 +117,32 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-4"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "dinheiro.ts"
+role = "example"
+lang = "typescript"
+command = "node dinheiro.ts"
+
+[[chapters.variants.files]]
+name = "armadilha.ts"
+role = "trap"
+lang = "typescript"
+slot = "c1-trap-5"
+
+[[chapters.variants.files]]
+name = "incidente-recarga.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-5"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -198,6 +224,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-4"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "arredondar.ts"
+role = "example"
+lang = "typescript"
+command = "node arredondar.ts"
+
+[[chapters.variants.files]]
+name = "incidente-estorno.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-5"
+
 [[chapters]]
 index = 3
 
@@ -232,6 +278,11 @@ command = "python3 rateio.py"
 track = "go"
 name = "rateio.go"
 command = "go run rateio.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rateio.ts"
+command = "node rateio.ts"
 
 [[chapters]]
 index = 4
@@ -334,6 +385,31 @@ name = "bordas.md"
 role = "idea"
 lang = "md"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "moeda.ts"
+role = "example"
+lang = "typescript"
+command = "node moeda.ts"
+
+[[chapters.variants.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-5"
+
+[[chapters.variants.files]]
+name = "bordas.md"
+role = "idea"
+lang = "md"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -415,3 +491,23 @@ name = "incidente-acumulo.txt"
 role = "incident"
 lang = "text"
 slot = "c5-incident-4"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "juros.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "juros.ts"
+role = "example"
+lang = "typescript"
+command = "node juros.ts"
+
+[[chapters.variants.files]]
+name = "incidente-projecao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-5"

@@ -46,6 +46,11 @@ track = "go"
 name = "cobranca.go"
 command = "go run cobranca.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cobranca.ts"
+command = "node cobranca.ts"
+
 [[chapters]]
 index = 2
 
@@ -74,6 +79,11 @@ command = "python3 checkout.py"
 track = "go"
 name = "checkout.go"
 command = "go run checkout.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "checkout.ts"
+command = "node checkout.ts"
 
 [[chapters.files]]
 name = "incidente-conversao.log"
@@ -111,6 +121,11 @@ track = "go"
 name = "vop.go"
 command = "go run vop.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "vop.ts"
+command = "node vop.ts"
+
 [[chapters.files]]
 name = "incidente-madrugada.log"
 role = "incident"
@@ -145,6 +160,11 @@ command = "python3 regulacao.py"
 track = "go"
 name = "regulacao.go"
 command = "go run regulacao.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "regulacao.ts"
+command = "node regulacao.ts"
 
 [[chapters.files]]
 name = "incidente-nuvem.log"
@@ -182,6 +202,11 @@ command = "python3 iso20022.py"
 track = "go"
 name = "iso20022.go"
 command = "go run iso20022.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "iso20022.ts"
+command = "node iso20022.ts"
 
 [[chapters.files]]
 name = "pci-v4.md"
