@@ -212,6 +212,21 @@ impl ChapterPlay {
         }
     }
 
+    pub fn master(&self) -> &MasterId {
+        &self.master
+    }
+
+    /// Whether this is a spaced review instead of a chapter.
+    pub fn is_review(&self) -> bool {
+        self.review
+    }
+
+    /// "Finish review" was pressed: the ending, here or on its way, takes
+    /// the question's place.
+    pub fn ending_asked(&self) -> bool {
+        self.show_end
+    }
+
     /// The review's ending, once the player asked for it and the server
     /// sent it.
     pub fn ending(&self) -> Option<Ended> {

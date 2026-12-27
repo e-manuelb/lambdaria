@@ -44,6 +44,7 @@ pub mod pixel;
 pub mod place_map;
 pub mod player_card;
 pub mod profile;
+pub mod question;
 pub mod replaced;
 pub mod report;
 pub mod review;

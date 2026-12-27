@@ -29,6 +29,7 @@ use web_sys::HtmlCanvasElement;
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::is_typing_target;
+use crate::question_report::{Seen, Spot};
 use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
 use crate::sanction::guest_key;
 use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
@@ -39,6 +40,7 @@ use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, keep_snippet};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
 use crate::ui::player_card::CLOSE_ICON;
+use crate::ui::question::{QuestionDesk, spot_html};
 use crate::ui::sanction::{guest_text, is_banned_guest};
 
 const SWORD_ICON: &str =
@@ -453,6 +455,8 @@ pub struct Ctx<'a> {
     pub missing: Vec<&'a MasterOutline>,
     /// The island the victory opened, as the server's progress shows it.
     pub opened: Option<&'a str>,
+    /// What stands under a question's result (M9 Task 24).
+    pub report: Spot,
 }
 
 /// A boss canvas at `zoom` (`class` is `boss-cv` for the figure or
@@ -1434,7 +1438,10 @@ fn turn_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
                 card_html(out, c.l, &card);
                 techniques_html(out, c, play, options);
             }
-            Some(BossView::Question { view, .. }) => question_html(out, c, play, view),
+            Some(BossView::Question { view, .. }) => {
+                question_html(out, c, play, view);
+                spot_html(out, c.l, c.report);
+            }
             None => html::rich_in(out, "p", "cat-msg", &t(c.l, "lessons-loading")),
         },
     }
@@ -1822,6 +1829,8 @@ pub fn Battle(
     techniques: RwSignal<Load<Rc<Vec<TechniqueView>>>, LocalStorage>,
     play: RwSignal<Option<BattlePlay>>,
     send: Callback<ClientMsg, bool>,
+    /// The reports of questions (M9 Task 24).
+    questions: QuestionDesk,
     guest: bool,
     /// The player's track (`None` for a guest).
     mine: Option<Track>,
@@ -1993,6 +2002,7 @@ pub fn Battle(
                         technique: &technique,
                         missing,
                         opened: p.opened(),
+                        report: questions.spot(Seen::Fight(p)),
                     };
                     el.set_class_name(panel_class(&c, p));
                     keep_snippet();
@@ -2111,6 +2121,11 @@ pub fn Battle(
             }),
             Some("coffee") => act(&BattlePlay::drink),
             Some("again") => again.with_value(|again| again()),
+            Some("question") => play.with_untracked(|p| {
+                if let Some(p) = p {
+                    questions.open(Seen::Fight(p));
+                }
+            }),
             _ => {}
         }
     };
@@ -2124,7 +2139,8 @@ pub fn Battle(
     // The keys: 1–8 pick, C drinks, Enter goes on.
     let on_key = window_event_listener(leptos::ev::keydown, move |e| {
         use wasm_bindgen::JsCast;
-        if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
+        // With the dialog of a report open, the keys are its own.
+        if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() || questions.is_open() {
             return;
         }
         let key = e.key();
@@ -2579,6 +2595,7 @@ mod tests {
             },
             missing: Vec::new(),
             opened: None,
+            report: Spot::Nothing,
         };
         screen_html(&c, &play)
     }
@@ -2702,6 +2719,7 @@ mod tests {
                 },
                 missing: Vec::new(),
                 opened: None,
+                report: Spot::Nothing,
             };
             let html = screen_html(&c, &play);
             assert!(html.contains("<div class=\"bt-say line\""), "wide {wide}");
@@ -2889,6 +2907,7 @@ mod tests {
                 },
                 missing: vec![&master],
                 opened: None,
+                report: Spot::Nothing,
             };
             let mut out = String::new();
             lock_list_html(&mut out, &c, &Missing::Masters(vec![master.id.clone()]));
@@ -2932,6 +2951,7 @@ mod tests {
             },
             missing: Vec::new(),
             opened: None,
+            report: Spot::Nothing,
         };
         let mut bar = String::new();
         bar_html(&mut bar, &c, &play);

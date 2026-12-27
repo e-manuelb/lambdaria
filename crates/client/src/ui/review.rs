@@ -20,6 +20,7 @@ use leptos::prelude::*;
 
 use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::question_report::Seen;
 use crate::study::chapter::{ChapterPlay, Ended};
 use crate::ui::catalog::{LOCK_ICON, Load};
 use crate::ui::ide::{
@@ -28,6 +29,7 @@ use crate::ui::ide::{
 };
 use crate::ui::pixel;
 use crate::ui::player_card::CLOSE_ICON;
+use crate::ui::question::{QuestionDesk, spot_html};
 
 /// A calendar: "due again tomorrow".
 const CAL_ICON: &str = r#"<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="M12 13.5v3h2.5"/>"#;
@@ -61,6 +63,8 @@ pub fn Review(
     mine: Option<Track>,
     play: RwSignal<Option<ChapterPlay>>,
     send: Callback<ClientMsg, bool>,
+    /// The reports of questions (M9 Task 24).
+    questions: QuestionDesk,
     on_close: Callback<()>,
     /// Opens chapter `index` of the master (the failed ending).
     on_chapter: Callback<u8>,
@@ -128,6 +132,7 @@ pub fn Review(
                 return;
             }
             judge::quiz_html(&mut out, l, p, None);
+            spot_html(&mut out, l, questions.spot(Seen::Lesson(p)));
         });
         out
     };
@@ -209,6 +214,11 @@ pub fn Review(
             Some("again") => play.update(|p| {
                 if let Some(p) = p {
                     p.answer_again();
+                }
+            }),
+            Some("question") => play.with_untracked(|p| {
+                if let Some(p) = p {
+                    questions.open(Seen::Lesson(p));
                 }
             }),
             _ => {}

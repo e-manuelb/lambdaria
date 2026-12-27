@@ -46,11 +46,12 @@ fn moves_or_presses(key: &str) -> bool {
 /// where it goes on and says so. Anywhere else the browser moves it, in the
 /// order of the page.
 pub(super) fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
-    let Ok(found) = window.query_selector_all("button, [tabindex='0']") else {
+    let Ok(found) = window.query_selector_all("button:not(:disabled), [tabindex='0']") else {
         return false;
     };
-    // What Tab stops at: not the closed tabs (`tabindex="-1"`), nor what is
-    // hidden, such as the closed list of islands on a phone.
+    // What Tab stops at: not a disabled button, nor the closed tabs
+    // (`tabindex="-1"`), nor what is hidden, such as the closed list of
+    // islands on a phone.
     let stops: Vec<HtmlElement> = (0..found.length())
         .filter_map(|n| found.item(n)?.dyn_into().ok())
         .filter(|stop: &HtmlElement| stop.tab_index() >= 0 && stop.offset_parent().is_some())

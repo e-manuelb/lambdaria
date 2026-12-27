@@ -25,6 +25,9 @@ pub enum Toast {
     Unblocked(String),
     /// "Report sent. Thank you!"
     Reported,
+    /// The report of a question arrived, and the question is no longer on
+    /// the screen to say so under it.
+    QuestionReported,
     /// The report got no answer, or was refused: "try again".
     ReportFailed,
     /// The report was stored, but the mute that came with it was not.
@@ -47,7 +50,10 @@ impl Toast {
             Toast::Muted(_) | Toast::MutedVisit(_) => Icon::Mute,
             Toast::Unmuted(_) => Icon::Sound,
             Toast::Blocked(_) => Icon::Block,
-            Toast::Unblocked(_) | Toast::Reported | Toast::SanctionLifted => Icon::Check,
+            Toast::Unblocked(_)
+            | Toast::Reported
+            | Toast::QuestionReported
+            | Toast::SanctionLifted => Icon::Check,
             Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
             Toast::Moderation(notice) if notice.done => Icon::Check,
             Toast::Moderation(_) => Icon::Info,
@@ -75,6 +81,7 @@ impl Toast {
             Toast::Unblocked(name) => ("toast-unblocked", Some(name)),
             Toast::ReportedNotMuted(name) => ("toast-reported-not-muted", Some(name)),
             Toast::Reported => ("toast-reported", None),
+            Toast::QuestionReported => ("question-sent", None),
             Toast::ReportFailed => ("toast-report-failed", None),
             Toast::SanctionLifted => ("sanction-lifted", None),
         };
@@ -242,6 +249,10 @@ mod tests {
             "Você silenciou Gabi até sair do jogo."
         );
         assert_eq!(Toast::Reported.text(Lang::En), "Report sent. Thank you!");
+        assert_eq!(
+            Toast::QuestionReported.text(Lang::Pt),
+            "Aviso enviado. Obrigado."
+        );
         assert_eq!(
             Toast::ReportFailed.text(Lang::Pt),
             "Não deu para enviar a denúncia. Tente de novo."

@@ -44,8 +44,10 @@ use leptos::prelude::*;
 
 use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::question_report::Seen;
 use crate::study::chapter::{ChapterPlay, refusal_key};
 use crate::ui::icon::{Glyph, Icon, svg};
+use crate::ui::question::{QuestionDesk, spot_html};
 use crate::ui::sanction::guest_text;
 
 use editor::{Line, Marks, TYPE_TICK_MS, Typing, lay_out, lines_html};
@@ -710,6 +712,7 @@ fn act(
 }
 
 /// The IDE on chapter `chapter` of `lesson`.
+#[allow(clippy::too_many_arguments)]
 #[component]
 pub fn Ide(
     lang: Lang,
@@ -722,6 +725,8 @@ pub fn Ide(
     play: RwSignal<Option<ChapterPlay>>,
     /// Sends a study message to the server.
     send: Callback<ClientMsg, bool>,
+    /// The reports of questions (M9 Task 24).
+    questions: QuestionDesk,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let l = lang;
@@ -1093,8 +1098,11 @@ pub fn Ide(
                 // file, or a file to read.
                 match f.get(viewing) {
                     None => match p.filter(|p| !p.unavailable()) {
-                        Some(p) => quiz_name
-                            .with_value(|name| judge::quiz_html(&mut out, l, p, Some(name))),
+                        Some(p) => {
+                            quiz_name
+                                .with_value(|name| judge::quiz_html(&mut out, l, p, Some(name)));
+                            spot_html(&mut out, l, questions.spot(Seen::Lesson(p)));
+                        }
                         None => placeholder(&mut out, l),
                     },
                     Some(file) if file.slot.is_some() => {
@@ -1360,6 +1368,11 @@ pub fn Ide(
             "again" => play.update(|p| {
                 if let Some(p) = p {
                     p.answer_again();
+                }
+            }),
+            "question" => play.with_untracked(|p| {
+                if let Some(p) = p {
+                    questions.open(Seen::Lesson(p));
                 }
             }),
             "dim" => state.update(|s| s.open = None),
