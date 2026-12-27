@@ -123,6 +123,45 @@ lease per gateway: 3 writes/s
 13 = "If the gateway dies, the lease expires and all its users go offline at once."
 ```
 
+```typescript name=capacity.ts
+const active = 50_000_000;
+const perUser = 40; // messages per day
+const avg = Math.floor((active * perUser) / 86_400);
+const peak = avg * 2;
+const online = active / 5; // 20% online
+const gateways = online / 100_000;
+console.log(`msgs/s: avg ${avg}, peak ${peak}`);
+console.log(
+  `${online} connections, ${gateways} gateways`,
+);
+
+// heartbeat per user: online / interval
+const perSecond = (seconds: number, senders: number): number =>
+  Math.floor(senders / seconds);
+for (const s of [30, 5]) {
+  console.log(
+    `heartbeat ${s} s: ${perSecond(s, online)} writes/s`,
+  );
+}
+// lease: one write per gateway and interval
+console.log(
+  `lease per gateway: ${perSecond(30, gateways)} writes/s`,
+);
+```
+
+```output
+msgs/s: avg 23148, peak 46296
+10000000 connections, 100 gateways
+heartbeat 30 s: 333333 writes/s
+heartbeat 5 s: 2000000 writes/s
+lease per gateway: 3 writes/s
+```
+
+```notes
+15 = "The gateway already knows the connection is alive from the WebSocket ping/pong: it needs no write per user."
+22 = "If the gateway dies, the lease expires and all its users go offline at once."
+```
+
 ```panel
 kind = "bars"
 title = "Presence writes per second"
@@ -350,6 +389,77 @@ sync: ['1:hi', '2:how are you?', '3:lunch?', '4:12:30']
 37 = "It shows only what closes the gap; the rest keeps waiting."
 ```
 
+```typescript name=message-order.ts
+type Msg = { seq: number; id: string; text: string };
+
+class Conversation {
+  readonly log: Msg[] = [];
+  readonly byId = new Map<string, Msg>();
+
+  receive(id: string, text: string): Msg {
+    return this.byId.getOrInsertComputed(id, () => {
+      const m = { seq: this.log.length + 1, id, text };
+      this.log.push(m);
+      return m;
+    });
+  }
+
+  since(seq: number): Msg[] {
+    return this.log.filter((m) => m.seq > seq);
+  }
+}
+
+class Screen {
+  readonly shown: string[] = [];
+  readonly waiting = new Map<number, Msg>();
+  last = 0;
+
+  arrived(m: Msg): void {
+    if (m.seq <= this.last) return;
+    this.waiting.set(m.seq, m);
+    let p: Msg | undefined;
+    while ((p = this.waiting.get(this.last + 1))) {
+      this.waiting.delete(p.seq);
+      this.shown.push(`${p.seq}:${p.text}`);
+      this.last = p.seq;
+    }
+  }
+}
+
+const c = new Conversation();
+const b = new Screen();
+const m1 = c.receive("a-1", "hi");
+const re = c.receive("a-1", "hi"); // resend
+console.log(`resend: seq ${re.seq}, log ${c.log.length}`);
+b.arrived(m1);
+const m2 = c.receive("a-2", "how are you?");
+const m3 = c.receive("a-3", "lunch?");
+b.arrived(m3); // early
+const held = [...b.waiting.keys()].join(", ");
+console.log(
+  `gap: ${b.shown.join(", ")}; waiting ${held}`,
+);
+b.arrived(m2);
+b.arrived(m3); // duplicate
+console.log(b.shown.join(" | "));
+c.receive("a-4", "12:30"); // B was offline
+for (const m of c.since(b.last)) b.arrived(m);
+console.log(`sync: ${b.shown.join(" | ")}`);
+```
+
+```output
+resend: seq 1, log 1
+gap: 1:hi; waiting 3
+1:hi | 2:how are you? | 3:lunch?
+sync: 1:hi | 2:how are you? | 3:lunch? | 4:12:30
+```
+
+```notes
+8 = "Same client id, same seq: the resend creates no message."
+16 = "It's the same request as someone coming out of a tunnel: everything after the last seq seen."
+29 = "It shows only what closes the gap; the rest keeps waiting."
+```
+
 # History and seen per device
 
 - History is wide-column: partition by conversation and time bucket, ordered by seq. "After seq X" becomes a range read on a single partition.
@@ -433,6 +543,29 @@ read: {'phone': 2, 'laptop': 2}
 ```notes
 4 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
 7 = "The read cursor becomes an event for the other devices and cancels pending pushes."
+```
+
+```typescript name=cursors.ts
+// B's cursors, per device
+const delivered = { phone: 2, laptop: 0 };
+console.log("delivered:", delivered);
+const highest = Math.max(...Object.values(delivered));
+console.log(`A sees ✓✓ up to seq ${highest}`);
+const read = { ...delivered };
+// phone read it: the cursor goes to the laptop
+read.laptop = read.phone;
+console.log("read:", read);
+```
+
+```output
+delivered: { phone: 2, laptop: 0 }
+A sees ✓✓ up to seq 2
+read: { phone: 2, laptop: 2 }
+```
+
+```notes
+4 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
+8 = "The read cursor becomes an event for the other devices and cancels pending pushes."
 ```
 
 # Going deeper: what the interviewer digs into

@@ -119,6 +119,38 @@ leitura por escrita: 20x
 9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
 ```
 
+```typescript name=custo-do-feed.ts
+const posts = 2_300; // posts por segundo
+const aberturas = 46_000; // aberturas do feed/s
+const seguidores = 200; // em média
+const razao = Math.floor(aberturas / posts);
+
+// push: o id vai para cada timeline
+const pushEscritas = posts * seguidores;
+// pull: cada abertura busca cada seguido
+const pullLeituras = aberturas * seguidores;
+
+console.log(
+  `push: ${pushEscritas} escritas/s, ${aberturas} leituras/s`,
+);
+console.log(
+  `pull: ${posts} escritas/s, ${pullLeituras} leituras/s`,
+);
+console.log(`leitura por escrita: ${razao}x`);
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+4 = "Abrir o feed é 20x mais frequente que postar."
+7 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
 # A celebridade e o híbrido
 
 - O custo do push é proporcional aos seguidores: uma conta de 50 milhões vira 50 milhões de inserções.
@@ -241,6 +273,53 @@ híbrido: 550
 19 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
 ```
 
+```typescript name=feed-hibrido.ts
+const LIMITE = 1_000_000;
+const VOLTA = 800_000;
+const RITMO = 100_000; // ins./s
+
+const autores = new Map([
+  ["ana", 200],
+  ["bia", 350],
+  ["cantora", 50_000_000],
+]);
+const contagens = [...autores.values()];
+const somar = (xs: number[]): number =>
+  xs.reduce((total, x) => total + x, 0);
+console.log(`só push: ${somar(contagens)}`);
+const comuns = contagens.filter((n) => n < LIMITE);
+console.log(`híbrido: ${somar(comuns)}`);
+const ultimo = autores.get("cantora")! / RITMO;
+console.log(`último fã, só push: ${ultimo} s`);
+
+// histerese: dois limites, sem pisca-pisca
+let pull = false;
+for (const s of [
+  990_000, 1_010_000, 950_000, 1_001_000, 790_000,
+]) {
+  if (!pull && s > LIMITE) pull = true;
+  else if (pull && s < VOLTA) pull = false;
+  console.log(`${s} -> ${pull ? "pull" : "push"}`);
+}
+```
+
+```output
+só push: 50000550
+híbrido: 550
+último fã, só push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+24 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+25 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -352,6 +431,53 @@ feed: [95, 90, 80, 70, 60]
 ```notes
 12 = "O `heapq.merge` junta k listas ordenadas com um heap: cada item custa O(log k), sem reordenar tudo."
 13 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o set descarta o repetido."
+```
+
+```typescript name=juntar-feed.ts
+const listas = [
+  [90, 70, 50, 30], // timeline pronta
+  [95, 60], // celebridade A
+  [80, 70], // celebridade B
+];
+
+// merge preguiçoso: o id maior (mais novo) sai primeiro
+function* juntar(fontes: number[][]): Generator<number> {
+  const proximo = fontes.map(() => 0);
+  const frente = (i: number): number =>
+    fontes[i][proximo[i]] ?? -Infinity;
+  while (true) {
+    let maior = 0;
+    for (let i = 1; i < fontes.length; i++) {
+      if (frente(i) > frente(maior)) maior = i;
+    }
+    if (frente(maior) === -Infinity) return;
+    yield frente(maior);
+    proximo[maior]++;
+  }
+}
+
+const vistos = new Set<number>();
+const feed: number[] = [];
+for (const post of juntar(listas)) {
+  if (vistos.has(post)) {
+    console.log(`repetido descartado: ${post}`);
+    continue;
+  }
+  vistos.add(post);
+  feed.push(post);
+  if (feed.length === 5) break;
+}
+console.log(`feed: ${feed.join(", ")}`);
+```
+
+```output
+repetido descartado: 70
+feed: 95, 90, 80, 70, 60
+```
+
+```notes
+14 = "O JavaScript não tem heap pronto. Olhar k frentes custa O(k) por item, bom para ~10 listas; com muitas, use um heap: O(log k)."
+26 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o Set descarta o repetido."
 ```
 
 ## incidente-timeline.log
@@ -478,6 +604,43 @@ cursor: repetidos []
 ```notes
 20 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o offset 20 começa três posições antes."
 21 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto ORDER BY id DESC LIMIT 20`, sem COUNT."
+```
+
+```typescript name=pagina-offset.ts
+// ids crescem com o tempo; o mais novo vem primeiro
+const feed = Array.from({ length: 40 }, (_, i) => 100 - i);
+
+const porOffset = (off: number): number[] =>
+  feed.slice(off, off + 20);
+const porCursor = (ultimo: number): number[] =>
+  feed.filter((id) => id < ultimo).slice(0, 20);
+const repetidos = (a: number[], b: number[]): number[] => {
+  const primeira = new Set(a);
+  return b.filter((id) => primeira.has(id));
+};
+
+const p1 = porOffset(0);
+for (const id of [101, 102, 103]) {
+  feed.unshift(id); // chegam 3 posts novos
+}
+const p2 = porOffset(20);
+const c2 = porCursor(p1.at(-1)!);
+console.log(
+  `offset: repetidos ${JSON.stringify(repetidos(p1, p2))}`,
+);
+console.log(
+  `cursor: repetidos ${JSON.stringify(repetidos(p1, c2))}`,
+);
+```
+
+```output
+offset: repetidos [83,82,81]
+cursor: repetidos []
+```
+
+```notes
+17 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o offset 20 começa três posições antes."
+18 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < $1 ORDER BY id DESC LIMIT 20`, sem COUNT."
 ```
 
 # Mais fundo: o que o entrevistador cava

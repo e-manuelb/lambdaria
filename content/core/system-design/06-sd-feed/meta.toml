@@ -31,6 +31,11 @@ track = "python"
 name = "custo_do_feed.py"
 command = "python3 custo_do_feed.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "custo-do-feed.ts"
+command = "node custo-do-feed.ts"
+
 [[chapters]]
 index = 2
 
@@ -49,6 +54,11 @@ command = "java FeedHibrido.java"
 track = "python"
 name = "feed_hibrido.py"
 command = "python3 feed_hibrido.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "feed-hibrido.ts"
+command = "node feed-hibrido.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -74,6 +84,11 @@ command = "java JuntarFeed.java"
 track = "python"
 name = "juntar_feed.py"
 command = "python3 juntar_feed.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "juntar-feed.ts"
+command = "node juntar-feed.ts"
 
 [[chapters.files]]
 name = "incidente-timeline.log"
@@ -105,6 +120,11 @@ command = "java PaginaOffset.java"
 track = "python"
 name = "pagina_offset.py"
 command = "python3 pagina_offset.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pagina-offset.ts"
+command = "node pagina-offset.ts"
 
 [[chapters]]
 index = 5

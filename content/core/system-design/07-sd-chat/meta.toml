@@ -32,6 +32,11 @@ track = "python"
 name = "capacidade.py"
 command = "python3 capacidade.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "capacidade.ts"
+command = "node capacidade.ts"
+
 [[chapters]]
 index = 2
 
@@ -71,6 +76,11 @@ track = "python"
 name = "ordem_mensagens.py"
 command = "python3 ordem_mensagens.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ordem-mensagens.ts"
+command = "node ordem-mensagens.ts"
+
 [[chapters]]
 index = 4
 
@@ -89,6 +99,11 @@ command = "java Cursores.java"
 track = "python"
 name = "cursores.py"
 command = "python3 cursores.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cursores.ts"
+command = "node cursores.ts"
 
 [[chapters]]
 index = 5

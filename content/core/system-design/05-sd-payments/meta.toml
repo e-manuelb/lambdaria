@@ -21,6 +21,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "CapacidadePsp.java"
 role = "example"
@@ -31,6 +35,11 @@ command = "java CapacidadePsp.java"
 track = "python"
 name = "capacidade_psp.py"
 command = "python3 capacidade_psp.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "capacidade-psp.ts"
+command = "node capacidade-psp.ts"
 
 [[chapters.files]]
 name = "incidente-blackfriday.log"
@@ -63,6 +72,11 @@ track = "python"
 name = "chave_no_psp.py"
 command = "python3 chave_no_psp.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "chave-no-psp.ts"
+command = "node chave-no-psp.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -94,6 +108,11 @@ track = "python"
 name = "desfecho.py"
 command = "python3 desfecho.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "desfecho.ts"
+command = "node desfecho.ts"
+
 [[chapters.files]]
 name = "incidente-pool.log"
 role = "incident"
@@ -124,6 +143,11 @@ command = "java Recuperacao.java"
 track = "python"
 name = "recuperacao.py"
 command = "python3 recuperacao.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "recuperacao.ts"
+command = "node recuperacao.ts"
 
 [[chapters]]
 index = 5

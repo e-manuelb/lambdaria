@@ -58,6 +58,21 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
 ```
 
+```typescript name=ideia.md
+# Agendador: o pico manda, não a média
+- Perto da hora, segundos de atraso sim, minutos não. Nenhum job perdido. Cobrar uma vez.
+- 100 milhões de execuções por dia dão 1,16 mil/s. Mas 5 milhões de renovações às 00:00, cobradas em 10 min, pedem 8,3 mil/s: fator 7,2.
+- O pico bate no banco, nos workers e no **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento). Desfaça-o: espalhe o `run_at` com um deslocamento aleatório.
+- A tabela é cadastro e fila. O despachante lê o índice parcial `(run_at) where status = 'SCHEDULED'`.
+- Vários despachantes pegam lotes com `FOR UPDATE SKIP LOCKED`. Um job por consulta trava em ~200/s; lote de 500 dá ~5 mil/s.
+```
+
+```notes
+3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
+5 = "Tabela e despachante valem com milhões de jobs de hora própria. Para poucos, cada pod arma um `setTimeout`, e um lock compartilhado escolhe um."
+6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
+```
+
 ```panel
 kind = "bars"
 title = "Execuções por segundo"
@@ -102,6 +117,19 @@ items = [
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
 - Durante a execução, um **heartbeat** renova o lease. No asyncio, uma exceção que escapa do laço encerra a task do heartbeat, e ninguém é avisado até alguém dar await nela: use try/except.
+```
+
+```notes
+3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
+```
+
+```typescript name=ideia.md
+# O prazo nasce no claim
+- Ciclo: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. Se falha, volta com novo `run_at` (backoff). Sem tentativas, vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas).
+- `QUEUED` não tem lease: no pico, o job espera minutos na fila.
+- O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
+- A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
+- Durante a execução, um **heartbeat** renova o lease. No Node, uma rejeição sem tratamento no callback do `setInterval` derruba o processo inteiro por padrão: use try/catch.
 ```
 
 ```notes
@@ -195,6 +223,46 @@ lease no claim: 0 vencem
 ```notes
 3 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
 17 = "O lease mede 200 ms de execução, não minutos de fila."
+```
+
+```typescript name=lease-na-fila.ts
+const jobs = 5_000_000; // vencem 00:00
+const janelaS = 600; // aceito: 10 min
+const media = Math.floor(100_000_000 / 86_400);
+const precisa = Math.ceil(jobs / janelaS);
+const drenaMin = Math.floor(jobs / media / 60);
+console.log(
+  `média: ${media}/s, drena em ${drenaMin} min`,
+);
+console.log(`para 10 min: ${precisa}/s`);
+
+// lease de 5 min desde o enfileiramento
+const lease = 300;
+for (const taxa of [media, precisa]) {
+  const aTempo = Math.min(jobs, taxa * lease);
+  console.log(
+    `a ${taxa}/s, vencem na fila: ${jobs - aTempo}`,
+  );
+}
+
+// lease no claim: mede só a execução
+const execMs = 200;
+const leaseMs = 60_000;
+const vencidos = execMs > leaseMs ? jobs : 0;
+console.log(`lease no claim: ${vencidos} vencem`);
+```
+
+```output
+média: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
+```
+
+```notes
+5 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
+23 = "O lease mede 200 ms de execução, não minutos de fila."
 ```
 
 ## incidente-meia-noite.log
@@ -375,6 +443,80 @@ cobranças: ['R$ 39,90 de 4521']
 48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
 ```
 
+```typescript name=fencing-token.ts
+let ultimoToken = 0;
+let venceEm = 0;
+let maiorToken = 0;
+let dono: string | undefined;
+const escritas: string[] = [];
+
+// lock com lease: token crescente por concessão
+function adquirir(quem: string, agora: number): number | null {
+  if (dono && agora < venceEm) return null;
+  dono = quem;
+  venceEm = agora + 10_000;
+  return ++ultimoToken;
+}
+
+function escrever(
+  token: number,
+  v: string,
+  fencing: boolean,
+): boolean {
+  if (fencing && token < maiorToken) return false;
+  maiorToken = Math.max(maiorToken, token);
+  escritas.push(`${v} (token ${token})`);
+  return true;
+}
+
+function pausaDeGc(fencing: boolean): void {
+  dono = undefined;
+  ultimoToken = 32;
+  maiorToken = 0;
+  escritas.length = 0;
+  const a = adquirir("A", 0)!;
+  // t=1s: A entra numa pausa de GC de 15 s
+  const b = adquirir("B", 11_000)!;
+  escrever(b, "fatura por B", fencing);
+  // t=16s: A acorda achando que ainda tem o lock
+  const ok = escrever(a, "fatura por A", fencing);
+  const estado = fencing ? "ligado" : "desligado";
+  const resultado = ok ? "aceita" : "RECUSADA";
+  console.log(`fencing ${estado}: A ${resultado}`);
+  console.log(escritas.join("; "));
+}
+
+pausaDeGc(false);
+pausaDeGc(true);
+const chavesNoPsp = new Set<string>();
+const cobrancas: string[] = [];
+const chave = "9912001:2026-11-01T03:00:00Z";
+for (const w of ["worker-1", "worker-2"]) {
+  const nova = !chavesNoPsp.has(chave);
+  chavesNoPsp.add(chave);
+  if (nova) cobrancas.push("R$ 39,90 de 4521");
+  console.log(
+    `${w}: ${nova ? "cobrança nova" : "PSP devolve a original"}`,
+  );
+}
+console.log(`cobranças: ${cobrancas.join("; ")}`);
+```
+
+```output
+fencing desligado: A aceita
+fatura por B (token 34); fatura por A (token 33)
+fencing ligado: A RECUSADA
+fatura por B (token 34)
+worker-1: cobrança nova
+worker-2: PSP devolve a original
+cobranças: R$ 39,90 de 4521
+```
+
+```notes
+20 = "Quem recusa é quem guarda o dado, não o cliente."
+50 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -468,6 +610,28 @@ limpeza por DROP: +0
 5 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
 ```
 
+```typescript name=retencao.ts
+const jobsPorDia = 100_000_000;
+// QUEUED, RUNNING, DONE e 1 heartbeat
+const mudancas = 4;
+const mortas = jobsPorDia * mudancas;
+const porDelete = jobsPorDia; // limpa os DONE
+console.log(`versões mortas por dia: ${mortas}`);
+console.log(`limpeza por DELETE: +${porDelete}`);
+console.log("limpeza por DROP: +0");
+```
+
+```output
+versões mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
+```
+
+```notes
+3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
+5 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - O lag é o SLI (Service Level Indicator, Indicador de Nível de Serviço) e o SLO (Service Level Objective, Objetivo de Nível de Serviço) é p99 abaixo de 5 s. Ponto cego: se nada executa, não há amostra.
@@ -545,6 +709,50 @@ overlap 2a: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00+00:00
 ```notes
 14 = "No **DST** (Daylight Saving Time, Horário de Verão), 1:30 não existe na primavera: o Python aceita, e a ida e volta por UTC mostra 2:30."
 18 = "No outono, 1:30 acontece duas vezes. `fold=0`, o padrão, é a primeira; `fold=1` é a segunda."
+```
+
+```typescript name=horario-de-verao.ts
+const lisboa = "Europe/Lisbon";
+type Parede = {
+  year: number; month: number; day: number;
+  hour: number; minute: number;
+};
+
+function mostra(
+  nome: string,
+  parede: Parede,
+  disambiguation: "compatible" | "later" = "compatible",
+): void {
+  const z = Temporal.ZonedDateTime.from(
+    { ...parede, timeZone: lisboa },
+    { disambiguation },
+  );
+  const local = z.toPlainDateTime().toString();
+  console.log(
+    `${nome}: ${local}${z.offset} = ${z.toInstant()}`,
+  );
+}
+
+const gap = {
+  year: 2026, month: 3, day: 29, hour: 1, minute: 30,
+};
+mostra("gap", gap);
+const overlap = {
+  year: 2026, month: 10, day: 25, hour: 1, minute: 30,
+};
+mostra("overlap 1a", overlap);
+mostra("overlap 2a", overlap, "later");
+```
+
+```output
+gap: 2026-03-29T02:30:00+01:00 = 2026-03-29T01:30:00Z
+overlap 1a: 2026-10-25T01:30:00+01:00 = 2026-10-25T00:30:00Z
+overlap 2a: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00Z
+```
+
+```notes
+25 = "No **DST** (Daylight Saving Time, Horário de Verão), 1:30 não existe na primavera: com \"compatible\", o padrão, o Temporal empurra para 2:30."
+30 = "No outono, 1:30 acontece duas vezes. \"compatible\" fica com a primeira; \"later\" pega a segunda."
 ```
 
 ## ideia.md

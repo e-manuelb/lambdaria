@@ -119,6 +119,38 @@ reads per write: 20x
 9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
 ```
 
+```typescript name=feed-cost.ts
+const posts = 2_300; // posts per second
+const opens = 46_000; // feed opens/s
+const followers = 200; // on average
+const ratio = Math.floor(opens / posts);
+
+// push: the id goes to each timeline
+const pushWrites = posts * followers;
+// pull: each open fetches each followed account
+const pullReads = opens * followers;
+
+console.log(
+  `push: ${pushWrites} writes/s, ${opens} reads/s`,
+);
+console.log(
+  `pull: ${posts} writes/s, ${pullReads} reads/s`,
+);
+console.log(`reads per write: ${ratio}x`);
+```
+
+```output
+push: 460000 writes/s, 46000 reads/s
+pull: 2300 writes/s, 9200000 reads/s
+reads per write: 20x
+```
+
+```notes
+4 = "Opening the feed is 20x more frequent than posting."
+7 = "Push: 2,300 × 200 = 460 thousand inserts/s, on the rare side."
+9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
+```
+
 # The celebrity and the hybrid
 
 - The cost of push is proportional to followers: an account with 50 million becomes 50 million inserts.
@@ -241,6 +273,53 @@ last fan, push only: 500 s
 19 = "It goes back to push only below 800 thousand, not 1 million."
 ```
 
+```typescript name=hybrid-feed.ts
+const LIMIT = 1_000_000;
+const BACK = 800_000;
+const RATE = 100_000; // ins./s
+
+const authors = new Map([
+  ["ana", 200],
+  ["bia", 350],
+  ["singer", 50_000_000],
+]);
+const counts = [...authors.values()];
+const sum = (xs: number[]): number =>
+  xs.reduce((total, x) => total + x, 0);
+console.log(`push only: ${sum(counts)}`);
+const ordinary = counts.filter((n) => n < LIMIT);
+console.log(`hybrid: ${sum(ordinary)}`);
+const last = authors.get("singer")! / RATE;
+console.log(`last fan, push only: ${last} s`);
+
+// hysteresis: two limits, no flicker
+let pull = false;
+for (const s of [
+  990_000, 1_010_000, 950_000, 1_001_000, 790_000,
+]) {
+  if (!pull && s > LIMIT) pull = true;
+  else if (pull && s < BACK) pull = false;
+  console.log(`${s} -> ${pull ? "pull" : "push"}`);
+}
+```
+
+```output
+push only: 50000550
+hybrid: 550
+last fan, push only: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
+24 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
+25 = "It goes back to push only below 800 thousand, not 1 million."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -352,6 +431,53 @@ feed: [95, 90, 80, 70, 60]
 ```notes
 12 = "`heapq.merge` joins k sorted lists with a heap: each item costs O(log k), with no full re-sort."
 13 = "The post pushed before the mode switch can also arrive through the celebrity: the set drops the duplicate."
+```
+
+```typescript name=merge-feed.ts
+const lists = [
+  [90, 70, 50, 30], // ready timeline
+  [95, 60], // celebrity A
+  [80, 70], // celebrity B
+];
+
+// lazy merge: the larger id (newer) comes out first
+function* merge(sources: number[][]): Generator<number> {
+  const next = sources.map(() => 0);
+  const head = (i: number): number =>
+    sources[i][next[i]] ?? -Infinity;
+  while (true) {
+    let best = 0;
+    for (let i = 1; i < sources.length; i++) {
+      if (head(i) > head(best)) best = i;
+    }
+    if (head(best) === -Infinity) return;
+    yield head(best);
+    next[best]++;
+  }
+}
+
+const seen = new Set<number>();
+const feed: number[] = [];
+for (const post of merge(lists)) {
+  if (seen.has(post)) {
+    console.log(`duplicate dropped: ${post}`);
+    continue;
+  }
+  seen.add(post);
+  feed.push(post);
+  if (feed.length === 5) break;
+}
+console.log(`feed: ${feed.join(", ")}`);
+```
+
+```output
+duplicate dropped: 70
+feed: 95, 90, 80, 70, 60
+```
+
+```notes
+14 = "JavaScript has no built-in heap. Scanning k heads costs O(k) per item, fine for ~10 lists; with many, use a heap: O(log k)."
+26 = "The post pushed before the mode switch can also arrive through the celebrity: the Set drops the duplicate."
 ```
 
 ## incidente-timeline.log
@@ -478,6 +604,43 @@ cursor: repeated []
 ```notes
 20 = "Page 1 has the ids 100 to 81. With 3 new posts on top, offset 20 starts three positions earlier."
 21 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen ORDER BY id DESC LIMIT 20`, with no COUNT."
+```
+
+```typescript name=offset-page.ts
+// ids grow over time; the newest comes first
+const feed = Array.from({ length: 40 }, (_, i) => 100 - i);
+
+const byOffset = (off: number): number[] =>
+  feed.slice(off, off + 20);
+const byCursor = (last: number): number[] =>
+  feed.filter((id) => id < last).slice(0, 20);
+const repeated = (a: number[], b: number[]): number[] => {
+  const first = new Set(a);
+  return b.filter((id) => first.has(id));
+};
+
+const p1 = byOffset(0);
+for (const id of [101, 102, 103]) {
+  feed.unshift(id); // 3 new posts arrive
+}
+const p2 = byOffset(20);
+const c2 = byCursor(p1.at(-1)!);
+console.log(
+  `offset: repeated ${JSON.stringify(repeated(p1, p2))}`,
+);
+console.log(
+  `cursor: repeated ${JSON.stringify(repeated(p1, c2))}`,
+);
+```
+
+```output
+offset: repeated [83,82,81]
+cursor: repeated []
+```
+
+```notes
+17 = "Page 1 has the ids 100 to 81. With 3 new posts on top, offset 20 starts three positions earlier."
+18 = "In **SQL** (Structured Query Language): `WHERE id < $1 ORDER BY id DESC LIMIT 20`, with no COUNT."
 ```
 
 # Going deeper: what the interviewer digs into

@@ -42,6 +42,20 @@ desc = "O endpoint verifica, grava o evento na inbox e responde 2xx na hora; wor
 6 = "É a lei de Little da Usina: threads ÷ tempo de espera."
 ```
 
+```typescript name=ideia.md
+# Pagamentos: o problema é correção
+- 10 milhões por dia dão ~116/s. No pico de 5x, ~580/s. O Postgres aguenta.
+- Pagamento em 3 s é aceitável. Cobrança duplicada ou registro perdido, não.
+- O teto vem de fora: a cota do **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento) é por conta.
+- O PSP guarda o cartão e te dá um token. Isso tira você da maior parte do **PCI DSS** (Payment Card Industry Data Security Standard, Padrão de Segurança de Dados da Indústria de Cartões).
+- A **API** (Application Programming Interface, Interface de Programação de Aplicações) satura antes: 200 conexões ao PSP ÷ 0,5 s = 400/s por instância.
+```
+
+```notes
+2 = "São 30 milhões de lançamentos por dia no ledger, guardados por anos por exigência fiscal."
+6 = "É a lei de Little da Usina: chamadas em andamento ÷ tempo de espera. O Node não tem thread por requisição: aqui o teto são as conexões."
+```
+
 ```panel
 kind = "table"
 title = "Precisa x pode ceder"
@@ -136,6 +150,57 @@ p("banco", 10_000 / 8)
 print(f"folga sobre o pico: "
       f"síncrono {sinc / pico - 1:.0%}, "
       f"com fila {fila / pico - 1:.0%}")
+```
+
+```output
+média                         116 pag/s
+pico                          579 pag/s
+API, por instância            400 pag/s
+teto pelo PSP, tudo síncrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: síncrono 15%, com fila 57%
+```
+
+```notes
+21 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+22 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
+```typescript name=capacidade-psp.ts
+// premissas da página (ilustrativas)
+const CONNECTIONS = 200; // para o PSP, por instância
+const ESPERA = 0.5; // s no PSP
+const COTA = 1_000; // req/s
+const OUTRAS = 0.5; // por pag.
+const PICO = 5;
+
+const mostra = (nome: string, v: number): void => {
+  const value = v.toFixed(0).padStart(4);
+  console.log(`${nome.padEnd(28)} ${value} pag/s`);
+};
+
+const media = 10_000_000 / 86_400;
+const pico = media * PICO;
+mostra("média", media);
+mostra("pico", pico);
+// lei de Little: em voo / espera
+mostra("API, por instância", CONNECTIONS / ESPERA);
+// calculado: cota / chamadas ao PSP
+// por pagamento no pico
+const sinc = COTA / (1 + OUTRAS);
+const fila = COTA / (1 + OUTRAS / PICO);
+mostra("teto pelo PSP, tudo síncrono", sinc);
+mostra("teto pelo PSP, resto na fila", fila);
+// 8 escritas por pagamento, 10 mil/s
+mostra("banco", 10_000 / 8);
+
+const folga = (teto: number): string =>
+  `${Math.round((teto / pico - 1) * 100)}%`;
+console.log(
+  `folga sobre o pico: síncrono ${folga(sinc)}, ` +
+    `com fila ${folga(fila)}`,
+);
 ```
 
 ```output
@@ -343,6 +408,63 @@ cobra
 44 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
 ```
 
+```typescript name=chave-no-psp.ts
+const psp = new Map<string, string>();
+let cobrancas = 0;
+const novaCobranca = (): string => `ch_${++cobrancas}`;
+
+// PSP que honra a chave: repetiu, devolve a cobrança
+function cobrar(chave?: string): string {
+  if (chave === undefined) return novaCobranca();
+  return psp.getOrInsertComputed(chave, novaCobranca);
+}
+
+function cenario(nome: string, chave?: string): void {
+  cobrancas = 0;
+  psp.clear();
+  cobrar(chave); // timeout
+  const retry = cobrar(chave); // o serviço repete
+  console.log(
+    `${nome}: cobranças ${cobrancas}, retry ${retry}`,
+  );
+}
+
+type Chave = { corpo: string; pronta: boolean };
+const chaves = new Map<string, Chave>();
+
+function receber(k: string, corpo: string): string {
+  const antes = chaves.get(k);
+  if (!antes) {
+    chaves.set(k, { corpo, pronta: false });
+    return "cobra";
+  }
+  if (antes.corpo !== corpo) return "422";
+  return antes.pronta ? "201 guardado" : "409";
+}
+
+cenario("sem chave");
+cenario("com paymentId", "pay_81");
+console.log(receber("k1", "100"));
+console.log(receber("k1", "100"));
+chaves.set("k1", { corpo: "100", pronta: true });
+console.log(receber("k1", "100"));
+console.log(receber("k1", "999"));
+```
+
+```output
+sem chave: cobranças 2, retry ch_2
+com paymentId: cobranças 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+25 = "Sem `await` entre o `get` e o `set`: nada roda no meio neste processo. No banco, é `INSERT ... ON CONFLICT DO NOTHING`."
+30 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -467,6 +589,50 @@ Desconhecido PENDING 202 IN_PROGRESS
 ```notes
 17 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
 19 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
+```typescript name=desfecho.ts
+type ResultadoPsp =
+  | { kind: "Aprovado" }
+  | { kind: "Recusado" }
+  | { kind: "NaoEnviado" }
+  | { kind: "Desconhecido" };
+
+// status do pagamento, HTTP, estado da chave
+function tratar(r: ResultadoPsp): string {
+  switch (r.kind) {
+    case "Aprovado":
+      return "CAPTURED 201 COMPLETED";
+    case "Recusado":
+      return "FAILED 402 COMPLETED";
+    case "NaoEnviado":
+      return "CANCELED erro, chave apagada";
+    case "Desconhecido":
+      return "PENDING 202 IN_PROGRESS";
+  }
+}
+
+const todos: ResultadoPsp[] = [
+  { kind: "Aprovado" },
+  { kind: "Recusado" },
+  { kind: "NaoEnviado" },
+  { kind: "Desconhecido" },
+];
+for (const r of todos) {
+  console.log(`${r.kind.padEnd(12)} ${tratar(r)}`);
+}
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+15 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+17 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
 ```
 
 ```panel
@@ -613,6 +779,47 @@ webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```notes
 26 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
 30 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```typescript name=recuperacao.ts
+const psp = new Map<string, string>();
+let cobrancas = 3; // ch_1 a ch_3 existem
+
+const cobrar = (chave: string): string =>
+  psp.getOrInsertComputed(chave, () => `ch_${++cobrancas}`);
+
+type Status = "PENDING" | "AUTHORIZED" | "CAPTURED";
+const pagamento: { status: Status } = { status: "PENDING" };
+
+// UPDATE payment SET status = :novo
+//   WHERE id = :id AND status = :esperado
+function transicao(esperado: Status, novo: Status): number {
+  if (pagamento.status !== esperado) return 0;
+  pagamento.status = novo;
+  return 1;
+}
+
+psp.set("pay_3", "ch_3"); // cobrou e caiu
+// job: mesma chamada, mesma chave
+const ch = cobrar("pay_3");
+transicao("PENDING", "CAPTURED");
+console.log(`recuperado: pay_3 -> ${ch} (sem cobrança nova)`);
+// webhook atrasado: AUTHORIZED
+const linhas = transicao("PENDING", "AUTHORIZED");
+console.log(
+  `webhook AUTHORIZED: ${linhas} linhas, ` +
+    `status segue ${pagamento.status}`,
+);
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobrança nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+20 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+24 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
 ```
 
 # O ledger não trava sozinho
