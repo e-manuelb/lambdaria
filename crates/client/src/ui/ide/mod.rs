@@ -922,11 +922,13 @@ pub fn Ide(
     let marked = RwSignal::new(0u32);
     let quiz_does = question::action_of(play, marked);
     let answer = move || act(play, send, ChapterPlay::answer_chosen);
-    let on_line = move |line: u16| {
+    let on_line = move |line: u16, again: bool| {
         // A trap's line, or a `bug` question's, is an answer.
         match judged_step() {
             Some(Some((Some(slot), true))) => {
-                act(play, send, move |p| p.pick_line(&slot, line));
+                if !again {
+                    act(play, send, move |p| p.pick_line(&slot, line));
+                }
                 return;
             }
             Some(None) => {
@@ -935,7 +937,7 @@ pub fn Ide(
                         .and_then(|p| p.quiz.asked.as_ref())
                         .is_some_and(|a| matches!(a.view, QuestionView::Bug { .. }))
                 });
-                if bug {
+                if bug && !again {
                     act(play, send, move |p| p.answer(Pick::Line(line)));
                 }
                 return;
@@ -953,16 +955,20 @@ pub fn Ide(
     };
     // A click on an incident's option answers; on a line, picks its note
     // (or answers a trap or a `bug` question); anywhere else in the editor
-    // skips the typing.
+    // skips the typing. The second click of a double click is not one more
+    // answer: the first may have been judged wrong already.
     let on_editor = move |ev: web_sys::MouseEvent| {
+        let again = question::second_click(&ev);
         if let Some(option) =
             clicked(&ev, "button[data-opt]", "data-opt").and_then(|o| o.parse().ok())
         {
-            choose(option);
+            if !again {
+                choose(option);
+            }
             return;
         }
         match clicked_n::<u16>(&ev, ".l") {
-            Some(line) => on_line(line),
+            Some(line) => on_line(line, again),
             None => skip(),
         }
     };

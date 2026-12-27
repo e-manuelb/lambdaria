@@ -213,7 +213,8 @@ pub(crate) fn quiz_key(ev: &web_sys::KeyboardEvent) -> bool {
 }
 
 /// Whether a click is the second of a double click. "Answer", "Answer again"
-/// and "Next question" take turns in one place, so it would skip a result.
+/// and "Next question" take turns in one place, so it would skip a result; on
+/// a line it would answer twice. A key's click counts 0, so it is never one.
 pub(crate) fn second_click(ev: &web_sys::MouseEvent) -> bool {
     ev.detail() > 1
 }

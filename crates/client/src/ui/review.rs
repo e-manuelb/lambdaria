@@ -156,7 +156,7 @@ pub fn Review(
                     .and_then(|p| p.quiz.asked.as_ref())
                     .is_some_and(|a| matches!(a.view, QuestionView::Bug { .. }))
             });
-            if bug {
+            if bug && !question::second_click(&ev) {
                 act(play, send, move |p| p.answer(Pick::Line(line)));
             }
         }

@@ -35,7 +35,7 @@ use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
 use crate::ui::ide::judge::{INFO_ICON, WARN_ICON, snippet_html};
-use crate::ui::ide::question::line_key;
+use crate::ui::ide::question::{line_key, second_click};
 use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, keep_snippet};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
@@ -2128,6 +2128,9 @@ pub fn Battle(
             return;
         }
         if let Some(line) = clicked_n::<u16>(&ev, ".qcode.pick .l") {
+            if second_click(&ev) {
+                return;
+            }
             act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
             return;
         }
