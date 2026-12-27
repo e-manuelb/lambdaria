@@ -498,7 +498,8 @@ data: delivered
 
 ```notes
 2 = "The block is a `suspend` function: it can wait for the next event inside it."
-5 = "The producer uses `trySend`, which never waits. Choose the buffer size of each channel."
+3 = "Inside the block, `try`/`finally` works as in any function."
+5 = "The producer finds the channels in the `subscribers` map and uses `trySend`, which never waits. Choose the buffer size of each channel."
 ```
 
 ```panel
@@ -1017,7 +1018,7 @@ with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
 ```
 
 ```notes
-9 = "With the channel on, the record reaches every instance, and each one delivers to the connections it holds. With one group id per instance, each reads all the records, and every instance processes 100% of the topic."
+9 = "With the channel, the record reaches every instance. With one group id per instance, each reads all the records and processes 100% of the topic."
 ```
 
 ```python name=fanout.py

@@ -498,7 +498,8 @@ data: entregue
 
 ```notes
 2 = "O bloco é uma função `suspend`: dá para esperar o próximo evento dentro dele."
-5 = "O produtor usa `trySend`, que nunca espera. Escolha o tamanho do buffer de cada canal."
+3 = "Dentro do bloco, `try`/`finally` funciona como em qualquer função."
+5 = "O produtor acha os canais no mapa `inscritos` e usa `trySend`, que nunca espera. Escolha o tamanho do buffer de cada canal."
 ```
 
 ```panel
@@ -1017,7 +1018,7 @@ com canal: 5 de 5 receberam [Ana, Davi, Bruno, Eva, Carla]
 ```
 
 ```notes
-9 = "Com o canal ligado, o registro chega a todas as instâncias, e cada uma entrega às conexões que ela guarda. Num group id por instância, cada uma lê todos os registros, e cada instância processa 100% do tópico."
+9 = "Com o canal, o registro chega a todas as instâncias. Com um group id por instância, cada uma lê todos os registros e processa 100% do tópico."
 ```
 
 ```python name=fanout.py
