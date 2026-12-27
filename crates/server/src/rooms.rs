@@ -47,6 +47,9 @@ pub struct Rooms {
     check_turns: Arc<Semaphore>,
     /// The duels going on, found by account (ADR 057).
     duels: Duels,
+    /// Whose turn it is to work on friendships ([`FRIEND_TURNS`]). Shared by
+    /// every connection of the server.
+    friend_turns: Arc<Semaphore>,
 }
 
 /// How many checks of sanctions read the database at the same time, over the
@@ -55,6 +58,11 @@ pub struct Rooms {
 /// connections (`db.rs`), so however slow the checks are, the rest stays free
 /// for messages and joins.
 pub(crate) const CHECKS_AT_ONCE: usize = 2;
+
+/// How many reads and actions of friendship use the database at the same time,
+/// over the whole server, for the same reason: after a deploy every account
+/// connects at once, and each asks for its lists.
+pub(crate) const FRIEND_TURNS: usize = 2;
 
 /// How long after an account's last connection ended a new one counts as
 /// a reconnect rather than an arrival: the chat does not announce it
@@ -226,6 +234,7 @@ impl Rooms {
             next_seat: AtomicU64::new(1),
             check_turns: Arc::new(Semaphore::new(CHECKS_AT_ONCE)),
             duels: Duels::default(),
+            friend_turns: Arc::new(Semaphore::new(FRIEND_TURNS)),
         }
     }
 
@@ -236,6 +245,11 @@ impl Rooms {
 
     pub(crate) fn duels(&self) -> &Duels {
         &self.duels
+    }
+
+    /// The turns of the friendship queries: one permit each.
+    pub(crate) fn friend_turns(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.friend_turns)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -703,6 +717,14 @@ impl Membership {
         self.send(Command::Identify { id, reply });
         // `Err`: the room task ended; nobody to identify.
         answer.await.ok().flatten()
+    }
+
+    /// Which players of this room are among `accounts`.
+    pub(crate) async fn among(&self, accounts: HashSet<Who>) -> Vec<PlayerId> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Among { accounts, reply });
+        // A room that is gone has nobody in it.
+        answer.await.unwrap_or_default()
     }
 
     /// Asks the room to let this guest through the door they stand on, and

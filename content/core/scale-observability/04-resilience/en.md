@@ -120,6 +120,49 @@ catalog: served
 15 = "The release goes in the finally, or an exception leaks the slot forever."
 ```
 
+```kotlin name=bulkhead.kt
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+
+val slots = Semaphore(2)
+val antiFraudAnswers = CompletableDeferred<Unit>()
+
+suspend fun antiFraud(order: Int): String {
+    if (!slots.tryAcquire()) return "$order: refused, fallback"
+    try {
+        antiFraudAnswers.await() // slow anti-fraud
+        return "$order: ok"
+    } finally {
+        slots.release()
+    }
+}
+
+fun main() = runBlocking {
+    val held = (1..2).map { n ->
+        // UNDISPATCHED: runs now, so 1 and 2 hold the slots
+        async(start = CoroutineStart.UNDISPATCHED) { antiFraud(n) }
+    }
+    println(antiFraud(3))
+    println(antiFraud(4))
+    println("catalog: served")
+    antiFraudAnswers.complete(Unit)
+    held.awaitAll().forEach(::println)
+}
+```
+
+```output
+3: refused, fallback
+4: refused, fallback
+catalog: served
+1: ok
+2: ok
+```
+
+```notes
+8 = "tryAcquire() does not wait: with no slot it returns false, and the 3rd call is already refused."
+13 = "The release goes in the finally, or an exception leaks the slot forever."
+```
+
 ```python name=bulkhead.py
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -396,6 +439,78 @@ t=16s ok                   CLOSED
 ```notes
 16 = "In Resilience4j, this is a CallNotPermittedException."
 27 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
+```
+
+```kotlin name=circuitBreaker.kt
+enum class State { CLOSED, OPEN, HALF_OPEN }
+
+class Breaker {
+    private val window = ArrayDeque<Boolean>()
+    private var openedAt = 0
+    var state = State.CLOSED
+        private set
+
+    fun call(t: Int, turbineOk: Boolean): String {
+        if (state == State.OPEN) {
+            if (t - openedAt < WAIT) return "fallback, not called"
+            state = State.HALF_OPEN // tests
+        }
+        window.addLast(turbineOk)
+        val testing = state == State.HALF_OPEN
+        val size = if (testing) TESTS else WINDOW
+        if (window.size == size) {
+            if (window.count { !it } >= RATE * size) {
+                state = State.OPEN
+                openedAt = t
+            } else {
+                state = State.CLOSED
+            }
+            window.clear()
+        }
+        return if (turbineOk) "ok" else "failed (timeout)"
+    }
+
+    private companion object {
+        const val WINDOW = 4
+        const val TESTS = 2
+        const val RATE = 0.5
+        const val WAIT = 5 // seconds open
+    }
+}
+
+fun main() {
+    val breaker = Breaker()
+    // ok for the first 2 seconds, drops, back at 11
+    for (t in 0..16) {
+        val r = breaker.call(t, t < 2 || t >= 11)
+        println("t=%2ds %-20s %s".format(t, r, breaker.state))
+    }
+}
+```
+
+```output
+t= 0s ok                   CLOSED
+t= 1s ok                   CLOSED
+t= 2s failed (timeout)     CLOSED
+t= 3s failed (timeout)     OPEN
+t= 4s fallback, not called OPEN
+t= 5s fallback, not called OPEN
+t= 6s fallback, not called OPEN
+t= 7s fallback, not called OPEN
+t= 8s failed (timeout)     HALF_OPEN
+t= 9s failed (timeout)     OPEN
+t=10s fallback, not called OPEN
+t=11s fallback, not called OPEN
+t=12s fallback, not called OPEN
+t=13s fallback, not called OPEN
+t=14s ok                   HALF_OPEN
+t=15s ok                   CLOSED
+t=16s ok                   CLOSED
+```
+
+```notes
+11 = "With the circuit open, the answer goes out without touching the turbine. In Resilience4j, this is a CallNotPermittedException."
+18 = "It is not \"consecutive failures\": 2 of 4 already opens. That is what happened at the 3rd second."
 ```
 
 ```python name=circuit_breaker.py
@@ -775,6 +890,55 @@ task 2 ran on pool-1-thread-1
 24 = "The sender runs the task: backpressure without losing a task."
 ```
 
+```kotlin name=tickets.kt
+import java.util.concurrent.*
+
+val release = CountDownLatch(1)
+
+fun task(n: Int, waits: Boolean = false) {
+    if (waits) release.await()
+    println("task $n ran on ${Thread.currentThread().name}")
+}
+
+fun main() {
+    val backlog = ArrayBlockingQueue<Int>(3)
+    for (request in 1..5) {
+        val accepted = backlog.offer(request)
+        val reply = if (accepted) "accepted" else "refused, 503"
+        println("request $request: $reply")
+    }
+
+    val pool = ThreadPoolExecutor(
+        1, 1, 0, TimeUnit.SECONDS,
+        ArrayBlockingQueue(1),
+        ThreadPoolExecutor.CallerRunsPolicy(),
+    )
+    for (n in 1..3) {
+        pool.execute { task(n, waits = n == 1) }
+    }
+    release.countDown()
+    pool.shutdown()
+    pool.awaitTermination(2, TimeUnit.SECONDS)
+}
+```
+
+```output
+request 1: accepted
+request 2: accepted
+request 3: accepted
+request 4: refused, 503
+request 5: refused, 503
+task 3 ran on main
+task 1 ran on pool-1-thread-1
+task 2 ran on pool-1-thread-1
+```
+
+```notes
+13 = "offer() returns false at once, without waiting: that is shedding."
+20 = "Executors.newFixedThreadPool puts in a LinkedBlockingQueue with no size, which never fills. Here you choose the queue and the rejection policy."
+21 = "The submitter runs the task: backpressure without losing a task."
+```
+
 ```python name=tickets.py
 import queue
 import threading
@@ -1023,6 +1187,44 @@ retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
 ```notes
 9 = "A blip: during second 3 nothing is served."
 16 = "An answer for a request older than this second is wasted: the caller left."
+```
+
+```kotlin name=metastable.kt
+data class Request(val sent: Int, val attempt: Int)
+
+fun run(maxRetries: Int) {
+    val waiting = ArrayDeque<Request>()
+    val useful = mutableListOf<Int>()
+    for (second in 1..12) {
+        repeat(80) { waiting.add(Request(second, 0)) }
+        val capacity = if (second == 3) 0 else 100 // a blip
+        val served = List(minOf(capacity, waiting.size)) {
+            waiting.removeFirst()
+        }
+        useful += served.count { it.sent == second }
+        served
+            // gave up and tries again
+            .filter { it.sent < second }
+            .filter { it.attempt < maxRetries }
+            .forEach { waiting.add(Request(second, it.attempt + 1)) }
+    }
+    println("retries $maxRetries: ${useful.joinToString(" ")}")
+}
+
+fun main() {
+    run(5)
+    run(0)
+}
+```
+
+```output
+retries 5: 80 80 0 20 0 0 0 0 0 0 0 0
+retries 0: 80 80 0 20 40 60 80 80 80 80 80 80
+```
+
+```notes
+8 = "A blip: in second 3 nothing is served."
+15 = "A reply to a request from an earlier second is waste: the client is already gone."
 ```
 
 ```python name=metastable.py
