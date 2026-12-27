@@ -1621,8 +1621,8 @@ REFUSED: A came with 33, already saw 34
 ```
 
 ```notes
-5 = "Each grant gets a number greater than the one before."
-16 = "`>=` lets the current holder write again. A smaller number comes from an older grant."
+5 = "In real life, etcd grants it, and the key's revision serves as the token."
+16 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
 ```
 
 ```python name=fencing_token.py

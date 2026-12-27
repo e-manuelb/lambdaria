@@ -1576,7 +1576,7 @@ RECUSADO: A veio com 33, já vi 34
 ```
 
 ```kotlin name=token_de_cerca.kt
-class LockService {
+class ServicoDeLock {
     private var proximo = 33L
 
     fun conceder(quem: String): Long {
@@ -1602,7 +1602,7 @@ class Armazem {
 }
 
 fun main() {
-    val lock = LockService()
+    val lock = ServicoDeLock()
     val armazem = Armazem()
     val a = lock.conceder("A")
     println("A pausa 41 s: o lock expira")
@@ -1621,8 +1621,8 @@ RECUSADO: A veio com 33, já vi 34
 ```
 
 ```notes
-5 = "Cada concessão recebe um número maior que o da anterior."
-16 = "O `>=` deixa o dono atual gravar de novo. Um número menor vem de uma concessão antiga."
+5 = "Na vida real, o etcd concede, e o revision da chave serve de token."
+16 = "No banco: UPDATE ... SET token_visto = :token WHERE id = :id AND token_visto <= :token. Zero linhas afetadas: perdi a posse."
 ```
 
 ```python name=token_de_cerca.py

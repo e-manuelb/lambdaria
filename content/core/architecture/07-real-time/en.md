@@ -202,9 +202,9 @@ SSE/WebSocket   100 ms  only the initial connection
 ```
 
 ```notes
+7 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
 20 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
 35 = "`coerceIn` holds the reply between the request's arrival and the timeout. One request per event or timeout, not per interval."
-49 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
 ```
 
 ```python name=channels.py
@@ -492,7 +492,7 @@ data: delivered
 - `call.respondTextWriter(ContentType.Text.EventStream)` keeps the response open while its block runs.
 - `flush()` sends what was written; without it, the event can sit in the buffer.
 - On reconnect, EventSource sends **Last-Event-ID**, read from `call.request.headers`.
-- Live events: one `Channel` per connection, kept in `subscribers` and removed in `finally`.
+- Live events: one `Channel` per connection; the producer publishes to each.
 - Wait with a suspending call: the coroutine releases the thread. A blocking call holds it.
 ```
 
@@ -1017,7 +1017,7 @@ with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
 ```
 
 ```notes
-9 = "With the channel on, the record reaches every instance, and each one delivers to the connections it holds."
+9 = "With the channel on, the record reaches every instance, and each one delivers to the connections it holds. With one group id per instance, each reads all the records, and every instance processes 100% of the topic."
 ```
 
 ```python name=fanout.py
