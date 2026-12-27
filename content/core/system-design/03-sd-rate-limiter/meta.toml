@@ -41,6 +41,11 @@ track = "go"
 name = "limitadores.go"
 command = "go run limitadores.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "limitadores.ts"
+command = "node limitadores.ts"
+
 [[chapters]]
 index = 2
 
@@ -72,6 +77,12 @@ track = "go"
 name = "pods_contando.go"
 command = "go run pods_contando.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pods-contando.ts"
+command = "node pods-contando.ts"
+deps = ["fastify-rate-limit"]
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -98,6 +109,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "go"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters]]

@@ -216,6 +216,37 @@ e a campanha segue no tópico dela
 10 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```typescript name=prioridade.ts
+type Lote = { tipo: "campanha" | "otp"; qtd: number };
+const ENVIOS_POR_SEG = 3_333;
+
+// segundos até o worker chegar no OTP
+function esperaDoOtp(fila: readonly Lote[]) {
+  const otp = fila.findIndex((lote) => lote.tipo === "otp");
+  const antes = fila.slice(0, otp).reduce((soma, l) => soma + l.qtd, 0);
+  return Math.floor(antes / ENVIOS_POR_SEG);
+}
+
+const s = esperaDoOtp([
+  { tipo: "campanha", qtd: 8_000_000 },
+  { tipo: "otp", qtd: 1 },
+]);
+console.log(`um tópico só: OTP espera ${s} s (${Math.floor(s / 60)} min)`);
+
+console.log(`tópico próprio: espera ${esperaDoOtp([{ tipo: "otp", qtd: 1 }])} s`);
+console.log("e a campanha segue no tópico dela");
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+2 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```panel
 kind = "bars"
 title = "Espera do OTP"
@@ -468,6 +499,44 @@ t=200 reentrega: ALREADY_SENT
 41 = "SENT só depois do 200 do provedor."
 ```
 
+```typescript name=claim.ts
+type Status = "PENDING" | "SENDING" | "SENT";
+
+const entrega = { status: "PENDING" as Status, leaseAte: 0 };
+
+// UPDATE ... WHERE PENDING
+//   OR (SENDING AND lease_until < agora)
+function claim(agora: number) {
+  if (entrega.status === "SENT") return "ALREADY_SENT";
+  if (entrega.status === "SENDING" && entrega.leaseAte >= agora) {
+    return "IN_FLIGHT";
+  }
+  entrega.status = "SENDING";
+  entrega.leaseAte = agora + 120; // 2 minutos
+  return "CLAIMED";
+}
+
+const ver = (quem: string, t: number) => console.log(`t=${t} ${quem}: ${claim(t)}`);
+
+ver("worker A", 0); // A morre
+ver("reentrega", 30);
+ver("worker B", 121);
+entrega.status = "SENT"; // SENT só depois do 200
+ver("reentrega", 200);
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+6 = "O UPDATE condicional é atômico no banco: só um worker vence."
+22 = "SENT só depois do 200 do provedor."
+```
+
 ```panel
 kind = "text"
 title = "O UPDATE do claim"
@@ -704,6 +773,54 @@ email-D esgota: DLT em t=15
 
 ```notes
 17 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```typescript name=retentativa.ts
+type Msg = { id: string; falhas: number };
+
+// até 5 tentativas; espera 1, 2, 4 e 8 s
+function tentar({ falhas }: Msg, t = 0) {
+  for (let i = 0; i < 5; i++) {
+    if (i >= falhas) return { enviada: true, t };
+    if (i < 4) t += 1 << i;
+  }
+  return { enviada: false, t };
+}
+
+const fila: Msg[] = [
+  { id: "email-A", falhas: 3 },
+  { id: "otp-B", falhas: 0 },
+  { id: "otp-C", falhas: 0 },
+];
+
+console.log("-- retenta na partição");
+let t = 0;
+for (const m of fila) {
+  t = tentar(m, t).t; // a partição espera
+  console.log(`${m.id} sai em t=${t}`);
+}
+console.log("-- tópicos de retry");
+for (const m of fila) { // cada uma no seu
+  console.log(`${m.id} sai em t=${tentar(m).t}`);
+}
+const d = tentar({ id: "email-D", falhas: 9 });
+console.log(`email-D esgota: ${d.enviada ? "enviada" : "DLT"} em t=${d.t}`);
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+7 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -977,6 +1094,60 @@ do zero: repetidas=65 recebidas=100 puladas=0
 ```notes
 18 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
 34 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```typescript name=campanha.ts
+const TOTAL = 100;
+const PAGINA = 10;
+
+function disparo() {
+  const unicas = new Set<string>();
+  let repetidas = 0;
+
+  // chave única: campanha + usuário + canal
+  function publicar(usuario: number) {
+    const chave = `c7:${usuario}:push`;
+    if (unicas.has(chave)) repetidas++; // vira no-op
+    unicas.add(chave);
+  }
+
+  // roda páginas de inicio; cai no usuário "cai"
+  function rodar(inicio: number, cai = -1) {
+    let checkpoint = inicio;
+    for (let p = inicio; p < TOTAL; p += PAGINA) {
+      for (let u = p; u < p + PAGINA; u++) {
+        if (u === cai) return checkpoint;
+        publicar(u);
+      }
+      checkpoint = p + PAGINA; // a cada página
+    }
+    return checkpoint;
+  }
+
+  return { rodar, saldo: () => ({ repetidas, recebidas: unicas.size }) };
+}
+
+function caso(nome: string, doZero: boolean) {
+  const { rodar, saldo } = disparo();
+  const checkpoint = rodar(0, 65);
+  rodar(doZero ? 0 : checkpoint);
+  const { repetidas, recebidas } = saldo();
+  console.log(`${nome}: repetidas=${repetidas} recebidas=${recebidas} ` +
+    `puladas=${TOTAL - recebidas}`);
+}
+
+caso("do checkpoint", false);
+caso("do zero", true);
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+11 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+23 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
 ## incidente-8h.log
