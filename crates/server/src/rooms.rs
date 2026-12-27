@@ -23,6 +23,7 @@ use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::circle::Circles;
+use crate::duel::Duels;
 use crate::presence::Presence;
 use crate::room::{self, Command, DoorRefused, Exit};
 use crate::safety::Who;
@@ -46,6 +47,8 @@ pub struct Rooms {
     /// Whose turn it is to read an account's sanctions again
     /// ([`CHECKS_AT_ONCE`]). Shared by every connection of the server.
     check_turns: Arc<Semaphore>,
+    /// The duels going on, found by account (ADR 057).
+    duels: Duels,
     /// Whose turn it is to work on friendships ([`FRIEND_TURNS`]). Shared by
     /// every connection of the server.
     friend_turns: Arc<Semaphore>,
@@ -120,6 +123,8 @@ pub enum Notice {
     /// notice carries none of them, so what counts is always what the
     /// database says.
     Sanctions,
+    /// A duel of the account started: the connection links to it.
+    Duel,
     /// A moderator reset the account's name (M9 Task 15). A room knows each
     /// player by the name they joined with, so the connection ends, and the
     /// next one reads the name again.
@@ -248,6 +253,7 @@ impl Rooms {
             seats: Mutex::default(),
             next_seat: AtomicU64::new(1),
             check_turns: Arc::new(Semaphore::new(CHECKS_AT_ONCE)),
+            duels: Duels::default(),
             friend_turns: Arc::new(Semaphore::new(FRIEND_TURNS)),
             circles: Arc::default(),
             presence: Arc::default(),
@@ -257,6 +263,10 @@ impl Rooms {
     /// The turns of the sanctions checks: one permit each.
     pub(crate) fn check_turns(&self) -> Arc<Semaphore> {
         Arc::clone(&self.check_turns)
+    }
+
+    pub(crate) fn duels(&self) -> &Duels {
+        &self.duels
     }
 
     /// The turns of the friendship queries: one permit each.
@@ -831,6 +841,12 @@ impl Membership {
 }
 
 impl Seat {
+    /// The order of this connection among all seats: a higher number is a
+    /// newer connection.
+    pub(crate) fn number(&self) -> u64 {
+        self.number
+    }
+
     /// The receiver of this account's [`Notice`]s, once: the connection
     /// keeps it next to the seat, so it can wait on both at once.
     pub fn take_notices(&mut self) -> Option<mpsc::UnboundedReceiver<Notice>> {
