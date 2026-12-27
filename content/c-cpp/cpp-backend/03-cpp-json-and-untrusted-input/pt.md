@@ -32,7 +32,7 @@ desc = "Capture o erro de leitura, ou peça que não haja exceção, e diga ao c
 ```md
 # Ler e escrever JSON
 - nlohmann/json é um único cabeçalho, `json.hpp`, e o tipo é `nlohmann::json`. Esta ilha usa a versão 3.12.
-- `json::parse(texto)` monta um valor que pode ser objeto, lista, texto, número, booleano ou nulo.
+- `json::parse(texto)` monta um valor que pode ser objeto, lista, texto, número, booleano ou nulo (`null`).
 - `at("codigo")` lê um campo e lança exceção se ele não existe; `value("nota", "nenhuma")` dá um padrão no lugar.
 - `contains("codigo")` pergunta se um campo existe.
 - `get<T>()` converte um valor para um tipo de C++.
