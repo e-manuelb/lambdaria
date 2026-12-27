@@ -48,7 +48,9 @@ impl Choice {
 }
 
 /// The look on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Book ch. 8 (hash maps): `Hash` lets it be part of a cache's key, as in the
+// world map's pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Theme {
     Light,
     Night,

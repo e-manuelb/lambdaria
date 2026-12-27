@@ -28,12 +28,14 @@ pub struct Over {
     pub moderation: bool,
 }
 
-/// What Esc closes, when it is one of the first three.
+/// What Esc closes, when it is one of the first four.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Esc {
     Legal,
     Sanction,
     Map,
+    /// The dock panel, or first the whole map open over it.
+    Dock,
     /// None of them: whatever else is open.
     Rest,
 }
@@ -73,6 +75,12 @@ impl Over {
         self.lessons || map_open
     }
 
+    /// Whether the dock is open with no window over it.
+    pub fn dock_in_front(self) -> bool {
+        let covered = self.legal || self.sanction || self.moderation || self.profile || self.report;
+        self.dock && !covered
+    }
+
     /// Who takes Esc.
     pub fn esc(self, map_open: bool) -> Esc {
         if self.legal {
@@ -81,6 +89,10 @@ impl Over {
             Esc::Sanction
         } else if map_open {
             Esc::Map
+        } else if self.dock && !(self.moderation || self.profile || self.report) {
+            // These stand over the dock's panel, so they go first. It can
+            // open under them, when the walk to the boat ends.
+            Esc::Dock
         } else {
             Esc::Rest
         }
@@ -180,6 +192,7 @@ mod tests {
             let (with_map, without) = match name {
                 "legal" => (Esc::Legal, Esc::Legal),
                 "sanction" => (Esc::Sanction, Esc::Sanction),
+                "dock" => (Esc::Map, Esc::Dock),
                 _ => (Esc::Map, Esc::Rest),
             };
             assert_eq!(over.esc(true), with_map, "{name}");
@@ -191,5 +204,32 @@ mod tests {
             ..NONE
         };
         assert_eq!(both.esc(true), Esc::Legal);
+    }
+
+    #[test]
+    fn dock_is_in_front_until_a_window_covers_it() {
+        assert_eq!(when(Over::dock_in_front), ["dock"]);
+        for (name, over) in EACH {
+            let with_dock = Over { dock: true, ..over };
+            let covers = ["profile", "report", "legal", "sanction", "moderation"];
+            assert_eq!(with_dock.dock_in_front(), !covers.contains(&name), "{name}");
+        }
+    }
+
+    #[test]
+    fn esc_closes_what_stands_over_the_dock_first() {
+        let dock = Over { dock: true, ..NONE };
+        assert_eq!(dock.esc(false), Esc::Dock);
+        let legal = Over {
+            legal: true,
+            ..dock
+        };
+        assert_eq!(legal.esc(false), Esc::Legal);
+        for (name, over) in EACH {
+            if ["moderation", "profile", "report"].contains(&name) {
+                let with_dock = Over { dock: true, ..over };
+                assert_eq!(with_dock.esc(false), Esc::Rest, "{name}");
+            }
+        }
     }
 }
