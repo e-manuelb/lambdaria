@@ -92,4 +92,18 @@ mod tests {
              <span class=\"mc\">&lt;i&gt;</span></li>"
         );
     }
+
+    #[test]
+    fn literal_asterisks_reach_the_page() {
+        let mut out = String::new();
+        rich(
+            &mut out,
+            "Allow /a/** and /b/**, hide ******, **never** skip.",
+        );
+        assert_eq!(
+            out,
+            "<span class=\"\">Allow /a/** and /b/**, hide ******, </span>\
+             <span class=\"mb\">never</span><span class=\"\"> skip.</span>"
+        );
+    }
 }
