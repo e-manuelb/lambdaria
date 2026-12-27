@@ -93,6 +93,52 @@ left open: 0
 25 = "The number is free from this line on."
 ```
 
+## leak.c
+
+```c
+#define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static int count_open_fds(void) {
+    DIR* folder = opendir("/proc/self/fd");
+    if (folder == nullptr) {
+        return -1;
+    }
+    int total = 0;
+    while (readdir(folder) != nullptr) {
+        total++;
+    }
+    closedir(folder);
+    return total;
+}
+
+int main(void) {
+    int before = count_open_fds();
+    int held[5];
+    for (int i = 0; i < 5; i++) {
+        held[i] = open("/dev/null", O_RDONLY);
+    }
+    printf("one write took it all: %d\n", count_open_fds() - before);
+    for (int i = 0; i < 5; i++) {
+        close(held[i]);
+    }
+    printf("everything arrived: %d\n", count_open_fds() - before);
+    return 0;
+}
+```
+
+```output
+one write took it all: 5
+everything arrived: 0
+```
+
+```notes
+8 = "Every entry of this folder is one open descriptor, plus `.` and `..`: compare before and after."
+```
+
 ## incident_proxy.log
 
 {{quiz:c1-incident-1}}
@@ -254,6 +300,78 @@ kept: PAID
 ```notes
 16 = "Only `EINTR` is retried."
 32 = "A count smaller than asked is normal."
+```
+
+## write_all.c
+
+```c
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static char data[1 << 22];
+static size_t arrived;
+
+static void* drain(void* arg) {
+    int fd = *(int*)arg;
+    char chunk[4096];
+    ssize_t n;
+    while ((n = read(fd, chunk, sizeof chunk)) > 0) {
+        arrived += (size_t)n;
+    }
+    return nullptr;
+}
+
+static bool write_all(int fd, const char* from, size_t size) {
+    size_t sent = 0;
+    while (sent < size) {
+        ssize_t n = write(fd, from + sent, size - sent);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0) {
+            return false;
+        }
+        sent += (size_t)n;
+    }
+    return true;
+}
+
+int main(void) {
+    int ends[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends) != 0 ||
+        fcntl(ends[0], F_SETFL, O_NONBLOCK) != 0) {
+        return 1;
+    }
+    ssize_t first = write(ends[0], data, sizeof data);
+    if (first < 0 || fcntl(ends[0], F_SETFL, 0) != 0) {
+        return 1;
+    }
+    printf("one write took it all: %d\n", (size_t)first == sizeof data);
+    pthread_t reader;
+    if (pthread_create(&reader, nullptr, drain, &ends[1]) != 0) {
+        return 1;
+    }
+    bool ok = write_all(ends[0], data + first, sizeof data - (size_t)first);
+    close(ends[0]);
+    pthread_join(reader, nullptr);
+    close(ends[1]);
+    printf("everything arrived: %d\n", ok && arrived == sizeof data);
+    return 0;
+}
+```
+
+```output
+one write took it all: 0
+everything arrived: 1
+```
+
+```notes
+43 = "One `write` on a full buffer takes what fits and says how much."
 ```
 
 ## interrupted.c

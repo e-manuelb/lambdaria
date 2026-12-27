@@ -26,6 +26,11 @@ role = "example"
 lang = "c"
 
 [[chapters.files]]
+name = "vazamento.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
 name = "incidente_proxy.log"
 role = "incident"
 lang = "log"
@@ -56,6 +61,11 @@ lang = "md"
 
 [[chapters.files]]
 name = "ler_tudo.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "escrever_tudo.c"
 role = "example"
 lang = "c"
 

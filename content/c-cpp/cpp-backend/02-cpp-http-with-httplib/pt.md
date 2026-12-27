@@ -178,7 +178,7 @@ int main() {
 # Limites e relógios
 - O servidor guarda o corpo inteiro na memória antes de o seu handler rodar.
 - Nesta versão, o limite padrão é de 100 MB por pedido. Defina o seu com `set_payload_max_length`; um corpo maior recebe 413.
-- `set_read_timeout` e `set_write_timeout` limitam cada leitura e escrita da conexão; `set_keep_alive_timeout` limita a espera pelo próximo pedido.
+- `set_read_timeout` e `set_write_timeout` limitam cada leitura e escrita da conexão; `set_keep_alive_timeout` limita a espera até um pedido começar na conexão, inclusive o primeiro.
 - O cliente tem os próprios limites, e também precisa deles.
 - Um resultado verdadeiro só diz que uma resposta chegou.
 ```

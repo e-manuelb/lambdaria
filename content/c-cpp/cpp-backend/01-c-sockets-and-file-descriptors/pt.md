@@ -93,6 +93,52 @@ ficaram abertos: 0
 25 = "O número fica livre a partir desta linha."
 ```
 
+## vazamento.c
+
+```c
+#define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static int contar_descritores(void) {
+    DIR* pasta = opendir("/proc/self/fd");
+    if (pasta == nullptr) {
+        return -1;
+    }
+    int total = 0;
+    while (readdir(pasta) != nullptr) {
+        total++;
+    }
+    closedir(pasta);
+    return total;
+}
+
+int main(void) {
+    int antes = contar_descritores();
+    int guardados[5];
+    for (int i = 0; i < 5; i++) {
+        guardados[i] = open("/dev/null", O_RDONLY);
+    }
+    printf("um write levou tudo: %d\n", contar_descritores() - antes);
+    for (int i = 0; i < 5; i++) {
+        close(guardados[i]);
+    }
+    printf("chegou tudo: %d\n", contar_descritores() - antes);
+    return 0;
+}
+```
+
+```output
+um write levou tudo: 5
+chegou tudo: 0
+```
+
+```notes
+8 = "Cada entrada desta pasta é um descritor aberto, mais `.` e `..`: compare antes e depois."
+```
+
 ## incidente_proxy.log
 
 {{quiz:c1-incident-1}}
@@ -254,6 +300,78 @@ ficou: PAGO
 ```notes
 16 = "Só o `EINTR` é repetido."
 32 = "Uma contagem menor que a pedida é normal."
+```
+
+## escrever_tudo.c
+
+```c
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static char dados[1 << 22];
+static size_t chegaram;
+
+static void* esvaziar(void* arg) {
+    int fd = *(int*)arg;
+    char pedaco[4096];
+    ssize_t n;
+    while ((n = read(fd, pedaco, sizeof pedaco)) > 0) {
+        chegaram += (size_t)n;
+    }
+    return nullptr;
+}
+
+static bool escrever_tudo(int fd, const char* origem, size_t tamanho) {
+    size_t enviados = 0;
+    while (enviados < tamanho) {
+        ssize_t n = write(fd, origem + enviados, tamanho - enviados);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0) {
+            return false;
+        }
+        enviados += (size_t)n;
+    }
+    return true;
+}
+
+int main(void) {
+    int pontas[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pontas) != 0 ||
+        fcntl(pontas[0], F_SETFL, O_NONBLOCK) != 0) {
+        return 1;
+    }
+    ssize_t primeira = write(pontas[0], dados, sizeof dados);
+    if (primeira < 0 || fcntl(pontas[0], F_SETFL, 0) != 0) {
+        return 1;
+    }
+    printf("um write levou tudo: %d\n", (size_t)primeira == sizeof dados);
+    pthread_t leitor;
+    if (pthread_create(&leitor, nullptr, esvaziar, &pontas[1]) != 0) {
+        return 1;
+    }
+    bool certo = escrever_tudo(pontas[0], dados + primeira, sizeof dados - (size_t)primeira);
+    close(pontas[0]);
+    pthread_join(leitor, nullptr);
+    close(pontas[1]);
+    printf("chegou tudo: %d\n", certo && chegaram == sizeof dados);
+    return 0;
+}
+```
+
+```output
+um write levou tudo: 0
+chegou tudo: 1
+```
+
+```notes
+43 = "Um `write` com o buffer cheio leva o que cabe e diz quanto."
 ```
 
 ## interrompida.c

@@ -178,7 +178,7 @@ int main() {
 # Limits and clocks
 - A server holds the whole body in memory before your handler runs.
 - In this version, the default limit is 100 MB per request. Set your own with `set_payload_max_length`; a larger body gets 413.
-- `set_read_timeout` and `set_write_timeout` limit each read and write on a connection; `set_keep_alive_timeout` limits the wait for the next request.
+- `set_read_timeout` and `set_write_timeout` limit each read and write on a connection; `set_keep_alive_timeout` limits the wait for a request to start on a connection, the first one included.
 - The client has its own timeouts, and needs them too.
 - A result that is true only says that a response came.
 ```
