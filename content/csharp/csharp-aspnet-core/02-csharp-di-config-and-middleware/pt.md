@@ -34,7 +34,7 @@ desc = "Dê um rate limit às rotas públicas, com um status que manda o cliente
 
 ```md
 # Serviços e tempos de vida
-- Registre um tipo em `builder.Services`; peça-o num construtor ou num parâmetro do handler.
+- Registre um tipo em `construtor.Services`; peça-o num construtor ou num parâmetro do handler.
 - Só tipos registrados podem ser injetados.
 - `AddSingleton`: uma instância para o app inteiro.
 - `AddScoped`: uma instância por escopo.
@@ -149,7 +149,7 @@ class Visita(Balcao balcao)
 # A dependência cativa
 - Um singleton que recebe um serviço scoped fica com essa instância pela vida toda do app.
 - `ValidateScopes` recusa isso; `ValidateOnBuild` confere todo registro no `Build`.
-- O builder liga os dois sozinho só no ambiente Development.
+- O construtor liga os dois sozinho só no ambiente Development.
 - Um singleton que precisa de um serviço scoped recebe `IServiceScopeFactory` e abre um escopo por tarefa.
 - Um serviço hospedado (`AddHostedService`), que roda em segundo plano, é um singleton.
 - `AddDbContext`, do EF Core, registra o contexto de banco como scoped.
