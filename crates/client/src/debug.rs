@@ -1450,6 +1450,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
             look: look(2, 1, 4, 3, NONE),
             pos,
             seat: None,
+            studying: None,
         });
     let mut players = vec![PlayerView {
         id: you,
@@ -1457,6 +1458,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
         look: look(1, 1, 2, 3, NONE),
         pos: at,
         seat: None,
+        studying: None,
     }];
     players.extend(others);
     ServerMsg::Welcome {
@@ -1713,6 +1715,7 @@ impl Demo {
                 look,
                 pos,
                 seat,
+                studying: None,
             };
             world.apply(
                 ServerMsg::Joined {
@@ -2246,6 +2249,7 @@ impl Social {
                 look,
                 pos,
                 seat: None,
+                studying: None,
             });
         }
         out
