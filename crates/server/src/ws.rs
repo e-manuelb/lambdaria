@@ -1572,6 +1572,14 @@ impl Session {
                 | ClientMsg::DuelGesture { .. }
                 | ClientMsg::LeaveDuel,
             ) => return self.reply_error(ErrorCode::BadMessage).await,
+            // The lesson circle is not served yet (M7 Task 4).
+            Ok(
+                ClientMsg::JoinCircle { .. }
+                | ClientMsg::LeaveCircle
+                | ClientMsg::SayInCircle { .. }
+                | ClientMsg::AskForHelp
+                | ClientMsg::HelpDone,
+            ) => return self.reply_error(ErrorCode::BadMessage).await,
             // Nor is the group fight (M8 Task 6 serves it).
             Ok(
                 ClientMsg::OpenGroup { .. }

@@ -458,7 +458,14 @@ fn text_in(texts: &BTreeMap<Lang, NameText>, lang: Lang) -> &NameText {
 
 #[cfg(test)]
 mod tests {
-    use super::shown_command;
+    use super::{BUNDLE_FORMAT_VERSION, shown_command};
+
+    /// A new number makes every server import its content again, so it
+    /// changes on purpose: with a line in the constant's doc, and here.
+    #[test]
+    fn the_bundle_format_version_is_pinned() {
+        assert_eq!(BUNDLE_FORMAT_VERSION, 11);
+    }
 
     #[test]
     fn shown_command_uses_the_language_file_name() {

@@ -46,7 +46,8 @@ fn moves_or_presses(key: &str) -> bool {
 /// where it goes on and says so. Anywhere else the browser moves it, in the
 /// order of the page.
 pub(super) fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
-    let Ok(found) = window.query_selector_all("button, [tabindex='0']") else {
+    let stops = "a[href], button:not(:disabled), input:not(:disabled), [tabindex='0']";
+    let Ok(found) = window.query_selector_all(stops) else {
         return false;
     };
     // What Tab stops at: not the closed tabs (`tabindex="-1"`), nor what is

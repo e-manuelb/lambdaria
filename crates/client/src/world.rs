@@ -896,6 +896,17 @@ impl World {
             | ServerMsg::DuelOver { .. }
             | ServerMsg::DuelRefused { .. }
             | ServerMsg::DuelSnapshot { .. } => {}
+            // Studying together (M7 Tasks 9 and 10); nothing to draw yet.
+            ServerMsg::Circle { .. }
+            | ServerMsg::CircleJoined { .. }
+            | ServerMsg::CircleLeft { .. }
+            | ServerMsg::CircleMoved { .. }
+            | ServerMsg::CircleSaid { .. }
+            | ServerMsg::CircleHelp { .. }
+            | ServerMsg::CircleRefused { .. }
+            | ServerMsg::Studying { .. }
+            | ServerMsg::StudyCounts { .. }
+            | ServerMsg::HelpWanted { .. } => {}
             // The group fight's frames (M8 Tasks 8 and 9); nothing to draw.
             ServerMsg::GroupSigns { .. }
             | ServerMsg::GroupSign { .. }
@@ -1242,6 +1253,7 @@ mod tests {
             },
             pos,
             seat: None,
+            studying: None,
         }
     }
 

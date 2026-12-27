@@ -264,22 +264,77 @@ jobs:
         if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         # Written to the job summary and to the log (`tee`), so the numbers
-        # can also be read from the API.
+        # can also be read from the API. A file over its limit fails the job,
+        # after both sizes are written: ADR 037 for the game, and for the
+        # panel the 300 KiB it may grow to.
         run: |
           # nullglob: no match gives an empty list, not the literal pattern.
           shopt -s nullglob
-          wasm=(dist/*.wasm)
-          if [ "${#wasm[@]}" -ne 1 ]; then
-            echo "::error::expected exactly one .wasm in dist, found ${#wasm[@]}"
+          # The game, which every player downloads, and the moderation panel,
+          # which only a moderator does.
+          game=(dist/*.wasm)
+          panel=(dist/moderation/*.wasm)
+          if [ "${#game[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .wasm in dist, found ${#game[@]}"
             exit 1
           fi
+          if [ "${#panel[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .wasm in dist/moderation, found ${#panel[@]}"
+            exit 1
+          fi
+          game_size=$(gzip -9c "${game[0]}" | wc -c)
+          panel_size=$(gzip -9c "${panel[0]}" | wc -c)
+          game_limit=1048576
+          panel_limit=307200
           {
-            echo "### Client .wasm size"
+            echo "### Client .wasm sizes"
             echo '```'
-            echo "$(basename "${wasm[0]}"): $(stat -c %s "${wasm[0]}") bytes"
-            echo "gzip -9: $(gzip -9c "${wasm[0]}" | wc -c) bytes"
+            echo "${game[0]#dist/}: $(stat -c %s "${game[0]}") bytes"
+            echo "gzip -9: $game_size bytes (limit $game_limit)"
+            echo "${panel[0]#dist/}: $(stat -c %s "${panel[0]}") bytes"
+            echo "gzip -9: $panel_size bytes (limit $panel_limit)"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          over=0
+          if [ "$game_size" -gt "$game_limit" ]; then
+            echo "::error::the game's .wasm is $game_size bytes after gzip -9, over its limit of $game_limit (ADR 037)"
+            over=1
+          fi
+          if [ "$panel_size" -gt "$panel_limit" ]; then
+            echo "::error::the moderation panel's .wasm is $panel_size bytes after gzip -9, over its limit of $panel_limit"
+            over=1
+          fi
+          exit "$over"
+
+      # The panel is worth a file of its own only while players do not
+      # download it, so nothing of it may come back into the page or the game.
+      - name: Check that the panel stays out of the game
+        if: steps.scope.outputs.full == 'true'
+        working-directory: crates/client
+        run: |
+          # The address of the panel, not `/styles/moderation-<hash>.css`.
+          # Comments of index.html stay in dist, so they must not name it.
+          if grep -nE 'moderation/|moderation(_bg)?\.(js|wasm)' dist/index.html; then
+            echo "::error::dist/index.html names a file of the moderation panel, so every player would download it"
+            exit 1
+          fi
+          # The page imports the panel's script, so it must be a module
+          # (data-bindgen-target="web" in index.html).
+          if ! grep -qE 'as default|export default' dist/moderation/moderation.js; then
+            echo "::error::dist/moderation/moderation.js exports nothing"
+            exit 1
+          fi
+          # A text of locales/en/panel.ftl (mod-queue-intro). It must be in
+          # the panel's file, or this check would prove nothing.
+          text='Child safety first, then the oldest.'
+          if ! grep -aqF "$text" dist/moderation/*.wasm; then
+            echo "::error::the panel's .wasm does not have the text \"$text\": did mod-queue-intro change?"
+            exit 1
+          fi
+          if grep -aqF "$text" dist/*.wasm; then
+            echo "::error::the game's .wasm has a text of the moderation panel"
+            exit 1
+          fi
 
   # The debug build of the client, for screen captures: the test screens
   # (`?map=plaza` and the like) exist only with debug assertions. A job of its
