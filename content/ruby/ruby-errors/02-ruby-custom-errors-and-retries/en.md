@@ -36,7 +36,7 @@ desc = "The interruption cuts the exchange halfway. Use the library's own timeou
 - An error class of your own is one line: `class Error < StandardError; end`, inside the library's module.
 - Specific failures inherit from that base. The caller chooses: one child, or the base to catch them all.
 - With no class of its own, `raise "text"` raises `RuntimeError`, and the caller only has a class that is far too wide.
-- In Lambdaria's Rust an error `enum` plays a similar role: see `crates/content/src/error.rs`. For Ruby, see the docs of "Exception".
+- In Lambdaria's Rust an error `enum` plays a similar role: see `crates/content/src/error.rs`. For Ruby, see the docs of "Exception", "Kernel" (`catch`, `throw`) and "Timeout".
 ```
 
 ## billing.rb

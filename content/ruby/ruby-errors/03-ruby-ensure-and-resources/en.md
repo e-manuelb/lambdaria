@@ -198,7 +198,7 @@ stop requested: true
 ```md
 # Log, then re-raise
 - `log = Logger.new($stdout)` writes records, as in `log.error(text)`. A `formatter`, such as `proc { |level, _, _, text| "#{level} #{text}\n" }`, decides the shape of each line.
-- In Ruby 4.0, `logger` is a gem: declare it in the `Gemfile`. The example below uses `puts`, to run with no gem.
+- In Ruby 4.0, `logger` is a gem: declare it in the `Gemfile`. The example below uses `puts`, to run with no gem. See "Logger".
 - The line must say which item failed and why: id, class and message. A bare "error" is useless.
 - Each record has a level: `info`, `warn` or `error`. With `log.level = Logger::WARN`, anything less severe is dropped.
 - After logging, use `raise`: the caller still decides what to do.
@@ -255,8 +255,10 @@ left for later
 ## notice.rb
 
 ```ruby
+def farewell = proc { puts "finalized" }
+
 def mark(object)
-  ObjectSpace.define_finalizer(object, proc { puts "finalized" })
+  ObjectSpace.define_finalizer(object, farewell)
 end
 
 bucket = Object.new
@@ -274,5 +276,5 @@ finalized
 ```
 
 ```notes
-2 = "The `proc` must not hold the object."
+1 = "The `proc` must not hold the object."
 ```

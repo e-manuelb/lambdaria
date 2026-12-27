@@ -36,7 +36,7 @@ desc = "A interrupção corta a troca no meio. Use o prazo da própria bibliotec
 - Uma classe de erro própria é uma linha: `class Erro < StandardError; end`, dentro do módulo da biblioteca.
 - As falhas específicas herdam dessa base. Quem chama escolhe: uma filha, ou a base para pegar todas.
 - Sem classe própria, `raise "texto"` lança `RuntimeError`, e quem chama só tem uma classe larga demais.
-- No Rust do Lambdaria, o papel parecido é de um `enum` de erro: veja `crates/content/src/error.rs`. No Ruby, veja a documentação de "Exception".
+- No Rust do Lambdaria, o papel parecido é de um `enum` de erro: veja `crates/content/src/error.rs`. No Ruby, veja a documentação de "Exception", "Kernel" (`catch`, `throw`) e "Timeout".
 ```
 
 ## cobranca.rb

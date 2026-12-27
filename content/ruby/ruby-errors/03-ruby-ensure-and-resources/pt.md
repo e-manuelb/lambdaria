@@ -198,7 +198,7 @@ pedido de parada: true
 ```md
 # Registrar e relançar
 - `log = Logger.new($stdout)` escreve registros, como em `log.error(texto)`. Um `formatter`, como `proc { |nivel, _, _, texto| "#{nivel} #{texto}\n" }`, decide o desenho de cada linha.
-- No Ruby 4.0, `logger` é uma gem: declare-a no `Gemfile`. O exemplo abaixo usa `puts`, para rodar sem gem.
+- No Ruby 4.0, `logger` é uma gem: declare-a no `Gemfile`. O exemplo abaixo usa `puts`, para rodar sem gem. Veja "Logger".
 - A linha precisa dizer qual item falhou e por quê: id, classe e mensagem. Só "erro" não serve.
 - Cada registro tem um nível: `info`, `warn` ou `error`. Com `log.level = Logger::WARN`, o que for menos grave é descartado.
 - Depois de registrar, use `raise`: quem chama ainda decide o que fazer.
@@ -255,8 +255,10 @@ fica para depois
 ## aviso.rb
 
 ```ruby
+def despedida = proc { puts "finalizado" }
+
 def marcar(objeto)
-  ObjectSpace.define_finalizer(objeto, proc { puts "finalizado" })
+  ObjectSpace.define_finalizer(objeto, despedida)
 end
 
 balde = Object.new
@@ -274,5 +276,5 @@ finalizado
 ```
 
 ```notes
-2 = "O `proc` não pode segurar o objeto."
+1 = "O `proc` não pode segurar o objeto."
 ```
