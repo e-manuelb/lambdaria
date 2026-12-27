@@ -272,36 +272,6 @@ C 150 ms, HPA 4:  ocupa 30 de 20 (150%), pico  55/100 OK
 23 = "Com 150 ms segurando a conexão são 30 ocupadas para 20 no pool, e as requisições esperam no Acquire. Chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
-## incidente-campanha.log
-
-{{quiz:c2-incident-1}}
-
-# Quando o provedor fica lento
-
-- Chamada externa dentro da transação segura uma conexão: um PSP lento esgota o pool de todos os endpoints.
-- 3 tentativas de 1 s passam de 3 s, acima de um p99 de 500 ms: tire o PSP do POST (outbox + consumidor, alerta no lag).
-- Retry só para timeout e 5xx, com a SUA chave de idempotência (o id da cobrança), backoff e jitter.
-- Retry multiplica a carga; o circuit breaker abre por falhas e lentidão e responde na hora.
-
-## incidente-checkout.log
-
-{{quiz:c3-incident-1}}
-
-## ideia.md
-
-```md
-# Um PSP lento, passo a passo
-**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
-Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
-Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
-**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
-```
-
-```notes
-4 = "No RestTemplate do Spring: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
-5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
-```
-
 ```python name=conta_do_pool.py
 OUTROS, MAX_CONN = 15, 100
 
@@ -336,6 +306,36 @@ C 150 ms, HPA 4:  ocupadas 30 de 20 (150%), pico  55/100 OK
 ```notes
 7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
 16 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e os pedidos fazem fila. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+```
+
+## incidente-campanha.log
+
+{{quiz:c2-incident-1}}
+
+# Quando o provedor fica lento
+
+- Chamada externa dentro da transação segura uma conexão: um PSP lento esgota o pool de todos os endpoints.
+- 3 tentativas de 1 s passam de 3 s, acima de um p99 de 500 ms: tire o PSP do POST (outbox + consumidor, alerta no lag).
+- Retry só para timeout e 5xx, com a SUA chave de idempotência (o id da cobrança), backoff e jitter.
+- Retry multiplica a carga; o circuit breaker abre por falhas e lentidão e responde na hora.
+
+## incidente-checkout.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# Um PSP lento, passo a passo
+**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
+Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
+Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
+**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+```
+
+```notes
+4 = "No RestTemplate do Spring: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
+5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
 ```
 
 ```go name=ideia.go
