@@ -1,6 +1,7 @@
 //! The thin layer over the browser's `localStorage` (spec 12.1): a few
-//! small values kept in this browser, today only a guest's signed receipts
-//! (`receipts.rs`).
+//! small values kept in this browser, such as a guest's signed receipts
+//! (`receipts.rs`) and the date of the privacy policy last told about
+//! (`policy.rs`).
 //!
 //! Storage is a nice-to-have, never a must: a browser may block it
 //! (private mode, settings), it may be full, or what it holds may be

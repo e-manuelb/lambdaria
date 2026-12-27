@@ -82,6 +82,20 @@ Keys are per client and expire after about 24 h; a job deletes them.
 6 = "Two clients can generate the same key by chance. The expiry limits the table size."
 ```
 
+```typescript name=ideia.md
+# One intent, one charge
+Like the reference number at a notary's office: same number, same receipt.
+The **API** (Application Programming Interface) client sends a **UUID** (Universally Unique Identifier) per user intent, in the `Idempotency-Key` header of the **HTTP** (Hypertext Transfer Protocol) request. It is an **IETF** (Internet Engineering Task Force) draft, not a standard yet.
+Next to the key I store the state, status and response, and the **SHA**-256 (Secure Hash Algorithm) of the body as **JSON** (JavaScript Object Notation) with sorted fields.
+Same key, four possible answers: see the table.
+Keys are per client and expire after about 24 h; a job deletes them.
+```
+
+```notes
+4 = "`JSON.stringify` writes keys in the order the object holds them, not in alphabetical order. Keep money in integer cents, and check which JavaScript type each database column arrives as."
+6 = "Two clients can generate the same key by chance. The expiry limits the table size."
+```
+
 ```panel
 kind = "table"
 title = "Same key, which answer?"
@@ -307,6 +321,71 @@ charges in DB: 1
 39 = "Money as integer cents: a `float` cannot hold 0.10 exactly."
 ```
 
+```typescript name=cobrancas.ts
+import { createHash } from "node:crypto";
+
+type Entry = { hash: string; resp?: string };
+type Body = Record<string, unknown>;
+
+const keys = new Map<string, Entry>();
+let rows = 0;
+
+// SHA-256 of the body with its fields sorted
+function bodyHash(raw: string): string {
+  const body = JSON.parse(raw) as Body;
+  const names = Object.keys(body).sort();
+  const canon = names.map((n) => [n, body[n]]);
+  return createHash("sha256")
+    .update(JSON.stringify(canon))
+    .digest("hex");
+}
+
+// phase 1: short commit, key IN_PROGRESS
+function phase1(raw: string): string {
+  const hash = bodyHash(raw);
+  const old = keys.get("k1");
+  if (!old) {
+    keys.set("k1", { hash });
+    return "owner";
+  }
+  if (old.hash !== hash) return "422";
+  if (!old.resp) return "409";
+  return `replay ${old.resp}`;
+}
+
+// phase 2: charge + outbox + DONE key, one commit
+function phase2(): string {
+  rows++;
+  const resp = `201 id=${rows}`;
+  keys.get("k1")!.resp = resp;
+  return resp;
+}
+
+const body = `{"debtor":"d-42","cents":159}`;
+const swapped = `{"cents":159,"debtor":"d-42"}`;
+const other = `{"debtor":"d-42","cents":999}`;
+console.log("first:  ", phase1(body));
+console.log("click2: ", phase1(body));
+console.log("commit: ", phase2());
+console.log("retry:  ", phase1(swapped));
+console.log("other:  ", phase1(other));
+console.log("charges in DB:", rows);
+```
+
+```output
+first:   owner
+click2:  409
+commit:  201 id=1
+retry:   replay 201 id=1
+other:   422
+charges in DB: 1
+```
+
+```notes
+12 = "Sorted pairs: the order the client used no longer matters. This body is flat."
+36 = "The `!` only silences the compiler: phase 1 created the key."
+```
+
 # The database breaks the tie
 
 - Check-then-insert has a race window; the unique key and INSERT ... ON CONFLICT DO NOTHING close it.
@@ -362,6 +441,19 @@ A lock or map in the app protects one process; only the database sees every repl
 
 ```notes
 3 = "In SQLAlchemy, `insert()` from `sqlalchemy.dialects.postgresql` has `on_conflict_do_nothing()`, and the result's `rowcount` is 1 or 0."
+```
+
+```typescript name=ideia.md
+# The database breaks the tie
+Between the **SQL** (Structured Query Language) SELECT and the INSERT there is a window: two requests pass together. Sequential tests pass; a double click fails.
+The primary key is (client_id, key). `INSERT ... ON CONFLICT DO NOTHING` reports the affected rows.
+1 row: I own the key and process. 0 rows: I read the existing row and answer 409, 422 or replay.
+Saving the key only after processing duplicates too: both process, and the second only fails at the end.
+A lock or map in the app protects one process; only the database sees every replica.
+```
+
+```notes
+3 = "With `pg`, the affected rows come in `result.rowCount`: 1 or 0."
 ```
 
 ```panel
@@ -638,6 +730,63 @@ charges: 2
 30 = "Deletes only if the row is still mine and unfinished. Without it, the client gets 409 forever."
 ```
 
+```typescript name=duas-fases.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+const keys = new Map<string, "IN_PROGRESS" | "DONE">();
+let charges = 0;
+let pspDown = false;
+
+async function callPsp(): Promise<boolean> {
+  await sleep(5);
+  return !pspDown;
+}
+
+async function create(key: string): Promise<number> {
+  // phase 1: atomic on one thread, no await inside
+  if (keys.has(key)) {
+    return keys.get(key) === "DONE" ? 201 : 409;
+  }
+  keys.set(key, "IN_PROGRESS");
+  // between: the provider call, no transaction open
+  if (!(await callPsp())) {
+    keys.delete(key); // free the key so a retry can run
+    return 503;
+  }
+  // phase 2: charge + outbox + DONE, one commit
+  charges++;
+  keys.set(key, "DONE");
+  return 201;
+}
+
+const clicks = Array.from({ length: 20 }, () => create("k1"));
+const count: Record<number, number> = {};
+for (const status of await Promise.all(clicks)) {
+  count[status] = (count[status] ?? 0) + 1;
+}
+console.log(count);
+console.log("charges:", charges);
+
+pspDown = true;
+console.log("phase 2 fails:", await create("k2"));
+pspDown = false;
+console.log("retry, same key:", await create("k2"));
+console.log("charges:", charges);
+```
+
+```output
+{ '201': 1, '409': 19 }
+charges: 1
+phase 2 fails: 503
+retry, same key: 201
+charges: 2
+```
+
+```notes
+14 = "No `await` between the check and the write, so no other request runs in between. This holds inside one process only."
+20 = "A failed call must not leave the key stuck."
+```
+
 # Prove it against real PostgreSQL
 
 - I test against PostgreSQL in Testcontainers because ON CONFLICT and locking are database behavior; H2 can pass while production fails.
@@ -698,6 +847,21 @@ What broke, with the numbers, goes in docs/diario.md: that is the interview stor
 
 ```notes
 3 = "`PostgresContainer` comes from the `testcontainers` package; override the FastAPI dependency that opens the session."
+5 = "Whoever arrives after the first finished gets a replay, not 409."
+```
+
+```typescript name=ideia.md
+# Prove it against the real database
+I test with PostgreSQL in Testcontainers, not an in-memory stand-in: ON CONFLICT, unique keys under concurrency and the migrations are PostgreSQL behavior.
+`PostgreSqlContainer` starts it, and the app gets its connection URL.
+The test: 20 concurrent requests, one key, sent together; then count the rows in the database.
+I assert the invariant (one row, one charge id), not how many 409s: that depends on timing.
+Then I make the test fail on the naive version. A test I never saw fail proves nothing.
+What broke, with the numbers, goes in docs/diario.md: that is the interview story.
+```
+
+```notes
+3 = "It comes from `@testcontainers/postgresql`; `getConnectionUri()` goes to `new pg.Pool`."
 5 = "Whoever arrives after the first finished gets a replay, not 409."
 ```
 
@@ -888,6 +1052,52 @@ atomic: rows=1
 25 = "This is the lookup followed by the insert from chapter 2."
 ```
 
+```typescript name=ver-falhar.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+// each request checks the key, then saves it
+async function naive(seen: Set<string>): Promise<number> {
+  if (seen.has("k1")) return 0;
+  await sleep(1); // the database round trip
+  seen.add("k1");
+  return 1; // one row written
+}
+
+// check and write in one step, like ON CONFLICT
+async function atomic(seen: Set<string>): Promise<number> {
+  const before = seen.size;
+  seen.add("k1");
+  const wrote = seen.size - before;
+  await sleep(1);
+  return wrote;
+}
+
+type Create = (seen: Set<string>) => Promise<number>;
+
+async function fire(create: Create): Promise<number> {
+  const seen = new Set<string>();
+  const calls = Array.from({ length: 20 }, () => create(seen));
+  const rows = await Promise.all(calls);
+  return rows.reduce((sum, n) => sum + n, 0);
+}
+
+const dirty = (await fire(naive)) > 1;
+console.log(dirty
+  ? "naive: duplicates found" : "naive: ok");
+const single = await fire(atomic);
+console.log(`atomic: rows=${single}`);
+```
+
+```output
+naive: duplicates found
+atomic: rows=1
+```
+
+```notes
+6 = "Every request checks before any of them writes."
+13 = "No `await` until the write is done: one step, as far as other requests can tell."
+```
+
 ## incidente-ci.log
 
 {{quiz:c4-incident-1}}
@@ -987,5 +1197,38 @@ rows = [
   ["@validator", "@field_validator"],
   ["orm_mode", "from_attributes"],
   ["BaseSettings in pydantic", "the pydantic-settings package"],
+]
+```
+
+# Deeper: types at runtime and what the interviewer digs {track=js-ts}
+
+- Node 26 runs a .ts file by erasing the types: nothing is checked there, so type checking is a separate CI step.
+- Node only erases: TypeScript syntax that would need new JavaScript makes it refuse the file.
+- At runtime the body is whatever the client sent: give each route a JSON Schema.
+- A validator has options of its own: send a bad body and look at what the handler gets.
+
+## incidente-ts.log
+
+{{quiz:c5-incident-4}}
+
+## ideia.md
+
+```md
+# Types are gone, data is not
+Node 26 runs a `.ts` file by stripping the types: none of them is checked while it runs.
+`tsc` and Node answer different questions, so **CI** (Continuous Integration) runs `tsc --noEmit` too.
+A type on the request body is a promise nobody checks. A JSON Schema on the route is checked on every request.
+By default Fastify's validator edits what it validates. Send it wrong values in a test and read what the handler really gets.
+In an interview, answer with the thing that bit you, not a list.
+```
+
+```panel
+kind = "table"
+title = "Who looks at the types"
+header = ["Step", "What it does with types"]
+rows = [
+  ["the editor and `tsc`", "checks them"],
+  ["Node running a .ts file", "erases them"],
+  ["a JSON Schema on the route", "checks the data, at runtime"],
 ]
 ```
