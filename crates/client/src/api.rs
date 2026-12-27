@@ -1,5 +1,6 @@
-//! The account API over HTTP (ADR 023): `GET /me`, `POST /me/profile`, and
-//! the profile's calls (M2 Task 18): `POST /auth/logout`,
+//! The account API over HTTP (ADR 023): `GET /me`, `POST /me/profile`,
+//! `POST /me/name` (a new name after a reset, M9 Task 15), and the profile's
+//! calls (M2 Task 18): `POST /auth/logout`,
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
@@ -57,7 +58,8 @@ pub fn github_start_url(base: &str, lang: Lang) -> String {
     format!("{base}/auth/github/start?age=1&lang={}", lang.tag())
 }
 
-/// The signed-in account, as `GET /me` (and `POST /me/profile`) send it.
+/// The signed-in account, as `GET /me` (and `POST /me/profile` and
+/// `POST /me/name`) send it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Me {
     /// The user name at GitHub, from which the first-login card suggests a
@@ -91,6 +93,10 @@ pub struct Me {
     /// How many of the account's reports have an answer it has not seen.
     #[serde(default)]
     pub reports_news: u32,
+    /// The moderator's message, while the name is a neutral one that a reset
+    /// gave (M9 Task 15). An older server sends none.
+    #[serde(default)]
+    pub name_reset: Option<String>,
 }
 
 impl Me {
@@ -178,7 +184,19 @@ pub fn profile_body(name: &str, lang: Lang, track: Track) -> String {
     serde_json::to_string(&form).expect("a struct of strings always serializes")
 }
 
-/// Why `POST /me/profile` did not save the profile, as the player is told.
+/// The body of `POST /me/name`.
+#[derive(Debug, Serialize)]
+struct NameForm<'a> {
+    name: &'a str,
+}
+
+/// The JSON body of a new display name.
+pub fn name_body(name: &str) -> String {
+    serde_json::to_string(&NameForm { name }).expect("a struct of strings always serializes")
+}
+
+/// Why `POST /me/profile` or `POST /me/name` did not save, as the player is
+/// told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileRefusal {
     /// The name breaks a rule, or the word filter caught it.
@@ -187,6 +205,8 @@ pub enum ProfileRefusal {
     Terms,
     /// The account has no 16+ confirmation.
     Age,
+    /// The account was banned since the page asked `/me`.
+    Banned,
     /// The language is not one the server knows.
     Lang,
     /// The track is not one the server knows.
@@ -207,8 +227,8 @@ struct RefusalBody {
     reason: String,
 }
 
-/// Maps the answer of a failed `POST /me/profile` to what the player is
-/// told. Only a JSON `{"reason": ...}` with a known code is read; any other
+/// Maps the answer of a failed `POST /me/profile` or `POST /me/name` to what
+/// the player is told. Only a JSON `{"reason": ...}` with a known code is read; any other
 /// body (axum's plain-text rejections, for one) is ignored.
 pub fn profile_refusal(status: u16, body: &str) -> ProfileRefusal {
     match status {
@@ -222,6 +242,7 @@ pub fn profile_refusal(status: u16, body: &str) -> ProfileRefusal {
             match refusal.reason.as_str() {
                 "terms" => ProfileRefusal::Terms,
                 "age" => ProfileRefusal::Age,
+                "banned" => ProfileRefusal::Banned,
                 "lang" => ProfileRefusal::Lang,
                 "track" => ProfileRefusal::Track,
                 other => NameError::from_reason(other)
@@ -239,6 +260,7 @@ impl ProfileRefusal {
             ProfileRefusal::Name(error) => name_error_key(error),
             ProfileRefusal::Terms => "profile-error-terms",
             ProfileRefusal::Age => "profile-error-age",
+            ProfileRefusal::Banned => "sanction-ban-title",
             ProfileRefusal::Lang => "profile-error-lang",
             ProfileRefusal::Track => "profile-error-track",
             ProfileRefusal::SignedOut => "signed-out-expired",
@@ -521,7 +543,7 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 pub use browser::{
     build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
     get_build_profile, get_export, get_me, get_own_reports, get_public, mark_reports_seen,
-    moderate, offer_incident, remove_block, save_profile, send_appeal, sign_out,
+    moderate, offer_incident, remove_block, save_name, save_profile, send_appeal, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -560,7 +582,19 @@ mod browser {
     /// `POST {base}/me/profile` with `body` (see `profile_body`). The
     /// account as it is now, or why it was refused.
     pub async fn save_profile(base: &str, body: &str) -> Result<Me, ProfileRefusal> {
-        let answer = request("POST", &format!("{base}/me/profile"), Some(body)).await;
+        saved(request("POST", &format!("{base}/me/profile"), Some(body)).await)
+    }
+
+    /// `POST {base}/me/name` with `body` (see `name_body`). No answer within
+    /// [`ME_LIMIT`] is `Network`: the form waits with both its buttons off.
+    pub async fn save_name(base: &str, body: &str) -> Result<Me, ProfileRefusal> {
+        let url = format!("{base}/me/name");
+        let credentials = RequestCredentials::Include;
+        saved(send("POST", &url, Some(body), credentials, Some(ME_LIMIT)).await)
+    }
+
+    /// The account as the server saved it, or why it did not.
+    fn saved(answer: Result<(u16, String), ApiError>) -> Result<Me, ProfileRefusal> {
         let (status, text) = answer.map_err(|_| ProfileRefusal::Network)?;
         if status != 200 {
             return Err(profile_refusal(status, &text));
@@ -875,6 +909,7 @@ mod tests {
                 role: None,
                 appeals: Vec::new(),
                 reports_news: 0,
+                name_reset: None,
             })))
         );
         // A banned account is answered as well, with why.
@@ -895,6 +930,13 @@ mod tests {
             panic!("a signed-in answer");
         };
         assert_eq!(me.role, Some(Role::Moderator));
+        // After a reset, the moderator's message comes too.
+        let reset = r#"{"login":"lia-dev","name":"Panda 42","lang":"pt","needs_profile":false,
+            "name_reset":"Escolha outro nome."}"#;
+        let Ok(MeAnswer::SignedIn(me)) = me_answer(200, reset) else {
+            panic!("a signed-in answer");
+        };
+        assert_eq!(me.name_reset.as_deref(), Some("Escolha outro nome."));
         // A done profile carries the track, which the catalog reads.
         let done = r#"{"id":7,"login":"lia-dev","name":"Lia","lang":"en",
             "track":"js-ts","needs_profile":false,"login_available":true}"#;
@@ -935,8 +977,13 @@ mod tests {
         assert_eq!(json["accept_terms"], TERMS_VERSION);
     }
 
-    /// Every answer `POST /me/profile` can give maps to a translated text;
-    /// no server text is ever shown.
+    #[test]
+    fn name_body_carries_the_name_alone() {
+        assert_eq!(name_body("Lia \"x\""), r#"{"name":"Lia \"x\""}"#);
+    }
+
+    /// Every answer `POST /me/profile` and `POST /me/name` can give maps to a
+    /// translated text; no server text is ever shown.
     #[test]
     fn profile_error_maps_every_status_to_key() {
         let reason = |code: &str| format!(r#"{{"reason":"{code}"}}"#);
@@ -944,6 +991,7 @@ mod tests {
             // The server's own refusals, with a reason.
             (400, reason("terms"), "profile-error-terms"),
             (403, reason("age"), "profile-error-age"),
+            (403, reason("banned"), "sanction-ban-title"),
             (400, reason("lang"), "profile-error-lang"),
             (400, reason("track"), "profile-error-track"),
             (400, reason("name_too_short"), "name-error-too-short"),

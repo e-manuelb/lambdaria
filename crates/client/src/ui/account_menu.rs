@@ -3,6 +3,7 @@
 //! letter of the player's name and is called "Open your account", the way
 //! the privacy policy and the terms describe.
 
+use lambdaria_shared::protocol::{PlayerId, PlayerView};
 use leptos::html;
 use leptos::prelude::*;
 
@@ -17,6 +18,16 @@ pub struct Account {
     pub name: String,
     /// The user name at GitHub, for "via GitHub · @login".
     pub login: String,
+}
+
+impl Account {
+    /// The name the server gives the player `you` among the `players` of a
+    /// room, if it is not the one here: a moderator reset it while they
+    /// played (M9 Task 15).
+    pub fn new_name(&self, you: PlayerId, players: &[PlayerView]) -> Option<String> {
+        let mine = players.iter().find(|player| player.id == you)?;
+        (mine.name != self.name).then(|| mine.name.clone())
+    }
 }
 
 /// The letter on the account button: the name's first character in
@@ -81,6 +92,8 @@ pub fn AccountButton(
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::protocol::{Look, TilePos};
+
     use super::*;
 
     #[test]
@@ -96,6 +109,36 @@ mod tests {
         // Nothing to show: the button shows the person icon instead.
         assert_eq!(initial(""), None);
         assert_eq!(initial("   "), None);
+    }
+
+    #[test]
+    fn a_name_reset_while_playing_is_the_accounts_new_name() {
+        let player = |id: u32, name: &str| PlayerView {
+            id: PlayerId(id),
+            name: name.to_string(),
+            look: Look {
+                hair: 0,
+                hair_color: 0,
+                skin: 0,
+                shirt: 0,
+                cap: false,
+                glasses: false,
+                beard: false,
+            },
+            pos: TilePos { x: 1, y: 1 },
+            seat: None,
+        };
+        let account = Account {
+            name: "Ana".to_string(),
+            login: "ana-dev".to_string(),
+        };
+        let players = [player(1, "Bia"), player(2, "Panda 42")];
+        assert_eq!(
+            account.new_name(PlayerId(2), &players).as_deref(),
+            Some("Panda 42")
+        );
+        assert_eq!(account.new_name(PlayerId(2), &[player(2, "Ana")]), None);
+        assert_eq!(account.new_name(PlayerId(3), &players), None);
     }
 
     #[test]

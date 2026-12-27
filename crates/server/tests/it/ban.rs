@@ -564,6 +564,7 @@ fn routes() -> Vec<Row> {
             OpenToABan(StatusCode::BAD_REQUEST),
         ),
         row("POST", "/me/profile", &profile_body(), Closed),
+        row("POST", "/me/name", r#"{"name": "Ana"}"#, Closed),
         row("POST", "/me/look", "{}", Closed),
         row("GET", "/me/blocks", "", Closed),
         row("POST", "/me/blocks/{handle}/remove", "{}", Closed),
