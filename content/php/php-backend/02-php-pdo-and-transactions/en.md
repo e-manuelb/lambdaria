@@ -71,7 +71,7 @@ SQLSTATE 42P01
 ```
 
 ```notes
-17 = "`getCode` gives the SQLSTATE; 42P01 is a missing table."
+18 = "`getCode` gives the SQLSTATE; 42P01 is a missing table."
 ```
 
 ## incident-signup.log
@@ -156,7 +156,7 @@ Emma 474
 
 ```notes
 2 = "See the manual, \"Transactions and auto-commit\"."
-3 = "The caller cannot forget a step."
+4 = "The caller cannot forget a step."
 ```
 
 ## transfer.php
@@ -298,7 +298,7 @@ queries: 2
 ```
 
 ```notes
-3 = "A green test on SQLite is not a promise about PostgreSQL."
+4 = "A green test on SQLite is not a promise about PostgreSQL."
 ```
 
 ## memory.php

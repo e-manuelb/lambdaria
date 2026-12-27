@@ -71,7 +71,7 @@ SQLSTATE 42P01
 ```
 
 ```notes
-17 = "`getCode` dá o SQLSTATE; 42P01 é uma tabela que falta."
+18 = "`getCode` dá o SQLSTATE; 42P01 é uma tabela que falta."
 ```
 
 ## incident-signup.log
@@ -156,7 +156,7 @@ Emma 474
 
 ```notes
 2 = "Veja o manual, \"Transactions and auto-commit\"."
-3 = "Quem chama não consegue esquecer um passo."
+4 = "Quem chama não consegue esquecer um passo."
 ```
 
 ## transferir.php
@@ -298,7 +298,7 @@ consultas: 2
 ```
 
 ```notes
-3 = "Um teste verde no SQLite não promete nada sobre o PostgreSQL."
+4 = "Um teste verde no SQLite não promete nada sobre o PostgreSQL."
 ```
 
 ## memoria.php

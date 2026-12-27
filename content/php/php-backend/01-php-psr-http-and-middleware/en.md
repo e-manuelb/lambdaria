@@ -125,7 +125,7 @@ created
 ```
 
 ```notes
-5 = "That makes them easy to test in-process."
+7 = "That makes them easy to test in-process."
 ```
 
 ## pipeline.php
@@ -199,8 +199,8 @@ handler runs
 ```
 
 ```notes
-43 = "Answering here means the handler never runs."
-58 = "The first layer is the outermost."
+41 = "Answering here means the handler never runs."
+56 = "The first layer is the outermost."
 ```
 
 ## store.php
@@ -400,7 +400,7 @@ foreach (['{"title":"Sertões"}', '{"title":5}', '{"title":'] as $body) {
 ```
 
 ```notes
-3 = "Sharing saves the cost of building the same thing again."
+4 = "Sharing saves the cost of building the same thing again."
 ```
 
 ## container.php

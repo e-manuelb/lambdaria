@@ -125,7 +125,7 @@ criado
 ```
 
 ```notes
-5 = "Isso facilita testá-los no próprio processo."
+7 = "Isso facilita testá-los no próprio processo."
 ```
 
 ## esteira.php
@@ -199,8 +199,8 @@ handler roda
 ```
 
 ```notes
-43 = "Responder aqui faz o handler nunca rodar."
-58 = "A primeira camada é a mais externa."
+41 = "Responder aqui faz o handler nunca rodar."
+56 = "A primeira camada é a mais externa."
 ```
 
 ## loja.php
@@ -400,7 +400,7 @@ foreach (['{"titulo":"Sertões"}', '{"titulo":5}', '{"titulo":'] as $corpo) {
 ```
 
 ```notes
-3 = "Compartilhar poupa o custo de construir a mesma coisa outra vez."
+4 = "Compartilhar poupa o custo de construir a mesma coisa outra vez."
 ```
 
 ## conteiner.php
