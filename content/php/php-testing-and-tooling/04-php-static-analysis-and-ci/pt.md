@@ -170,6 +170,7 @@ echo lugares(['lugares' => 4]), "\n";
 - Ele é uma dívida: só deve diminuir. Código novo não ganha entrada.
 - Uma depreciação avisa que algo vai mudar ou sair. Relate todos os erros (`E_ALL`) no CI.
 - O PHPUnit pode ser configurado para falhar em depreciações, e não só listá-las.
+- O seu código pode disparar uma mensagem com `trigger_error`, no nível que escolher: `E_USER_NOTICE`, `E_USER_WARNING` ou `E_USER_DEPRECATED`.
 - Veja a documentação do PHPStan, "The Baseline".
 ```
 

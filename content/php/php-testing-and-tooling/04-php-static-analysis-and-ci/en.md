@@ -170,6 +170,7 @@ echo seats(['seats' => 4]), "\n";
 - It is a debt: it should only shrink. New code gets no entry.
 - A deprecation warns that something will change or go. Report all errors (`E_ALL`) in CI.
 - PHPUnit can be told to fail on deprecations, not only to list them.
+- Your code can raise a message with `trigger_error`, at a level it picks: `E_USER_NOTICE`, `E_USER_WARNING` or `E_USER_DEPRECATED`.
 - See the PHPStan docs, "The Baseline".
 ```
 
