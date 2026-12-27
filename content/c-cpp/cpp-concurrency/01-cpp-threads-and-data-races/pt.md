@@ -5,7 +5,7 @@ hello = [
   "Toda roda desta tecelagem gira sozinha. O trabalho é saber quando cada uma para.",
   "Quem solta um fio sem segurar a ponta volta para desfazer nó.",
 ]
-after = "Agora cada fio tem dono, e duas nunca mexem no mesmo ponto sem acordo."
+after = "Agora cada fio tem dono, e nunca dois mexem no mesmo ponto sem acordo."
 
 [techniques.cpp-jthread-so-no-thread-is-forgotten]
 name = "`jthread` para não esquecer thread"
