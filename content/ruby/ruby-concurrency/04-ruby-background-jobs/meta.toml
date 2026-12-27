@@ -1,0 +1,106 @@
+id = "ruby-background-jobs"
+order = 4
+techniques = ["ruby-idempotent-jobs", "ruby-retry-jobs-with-limit", "ruby-skip-locked-job-table"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#a06a45"
+hair = "#d9d2c5"
+shirt = "#2e5c8a"
+pants = "#1f2a36"
+hat = "#c75c3a"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-threads-and-the-gvl"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reentrega.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "boas_vindas.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails"]
+
+[[chapters.files]]
+name = "armadilha-recibo.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cobranca.rb"
+role = "example"
+lang = "ruby"
+deps = ["pg"]
+
+[[chapters.files]]
+name = "incidente-cobranca.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pegar.rb"
+role = "example"
+lang = "ruby"
+deps = ["pg"]
+
+[[chapters.files]]
+name = "incidente-dobro.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desligar.rb"
+role = "example"
+lang = "ruby"
+deps = ["concurrent"]
