@@ -880,6 +880,9 @@ impl World {
             ServerMsg::IslandOpened { .. }
             | ServerMsg::SailRefused { .. }
             | ServerMsg::DoorRefused { .. } => {}
+            // The answers to a report of a question; the window that sends
+            // one is M9 Task 24's.
+            ServerMsg::QuestionReported | ServerMsg::QuestionReportRefused { .. } => {}
             // The duel screen's frames (M6 Task 9); nothing to draw.
             ServerMsg::DuelQueue { .. }
             | ServerMsg::DuelFound { .. }

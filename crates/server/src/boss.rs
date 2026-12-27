@@ -29,13 +29,14 @@ use lambdaria_content::quiz;
 use lambdaria_shared::battle::{Battle, Outcome, Turn};
 use lambdaria_shared::content::{BossId, IslandRef, Lang, TechniqueId, Track};
 use lambdaria_shared::lesson::Outline;
+use lambdaria_shared::moderation::QuestionPlace;
 use lambdaria_shared::progress::{self, Missing};
 use lambdaria_shared::protocol::ServerMsg;
 use lambdaria_shared::study::{
     AttackFormat, BossLines, BossPick, BossRefusal, BossView, Pick, TicketView,
 };
 
-use crate::study::{self, Player, Question, Rng};
+use crate::study::{self, Player, Question, Rng, Served};
 
 // Book ch. 7 (modules): a child module, in `src/boss/group.rs`. It can use
 // the private items of this file, its parent, so the functions both fights
@@ -145,6 +146,9 @@ struct Fighter {
 pub struct Answered {
     pub result: ServerMsg,
     pub outcome: Outcome,
+    /// The question that was answered, for a report about it (ADR 050);
+    /// `None` for an attack, which is no question.
+    pub question: Option<Served>,
 }
 
 /// Starts a fight against `boss` for `player`, or says why not.
@@ -309,7 +313,9 @@ fn question(
     track: Option<Track>,
     lang: Lang,
 ) -> Result<Question, BossRefusal> {
-    study::question(&item.for_track(track), lang).map_err(|_| BossRefusal::AssessmentUnavailable)
+    let variant = item.variant_for(track).map(|variant| variant.track);
+    study::question(&item.for_track(track), lang, variant)
+        .map_err(|_| BossRefusal::AssessmentUnavailable)
 }
 
 /// Attack `i` of `item`, with its text in `lang` (or Portuguese).
@@ -528,6 +534,12 @@ impl Fight {
         let turn = self.battle.current().ok_or(BossRefusal::NoBattle)?;
         let item = item_of(turn, &self.attacks, &self.questions);
         let verdict = judge(item, &self.shown, pick).ok_or(BossRefusal::InvalidPick)?;
+        let question = match item {
+            Item::Attack(_) => None,
+            Item::Question(question) => {
+                Some(question.served(QuestionPlace::Boss, self.boss.as_str()))
+            }
+        };
         let outcome = self.battle.answer(verdict.right);
         Ok(Answered {
             result: ServerMsg::BossResult {
@@ -537,6 +549,7 @@ impl Fight {
                 state: self.battle.state(),
             },
             outcome,
+            question,
         })
     }
 

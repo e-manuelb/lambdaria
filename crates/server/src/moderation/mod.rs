@@ -4,6 +4,7 @@
 //! change. `appeals` also has what a player reads about their own reports,
 //! `ban_mark` keeps a ban when its account is deleted, and `holding` keeps a
 //! serious report, encrypted (`seal`), until the owner releases it.
+//! `questions` is about reports of the content, not of players.
 //!
 //! The panel gives and lifts sanctions; the rest of the server enforces
 //! them. The chat refuses a message from an account under one
@@ -19,6 +20,7 @@ pub(crate) mod ban_mark;
 mod history;
 mod holding;
 mod moderators;
+pub(crate) mod questions;
 mod reports;
 pub(crate) mod routes;
 pub mod sanctions;

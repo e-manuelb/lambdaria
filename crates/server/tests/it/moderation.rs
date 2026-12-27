@@ -39,6 +39,7 @@ use crate::support::moderation::{
 mod deadlines;
 mod holding;
 mod moderators;
+mod questions;
 
 /// Far above any wait in these tests, and below the 30 seconds after which
 /// a connection reads its sanctions without being told.
@@ -327,6 +328,13 @@ async fn player_and_guest_get_403_and_401(pool: PgPool) {
             StatusCode::FORBIDDEN,
             StatusCode::BAD_REQUEST,
         ),
+        ("GET", "/mod/questions", ok, ok),
+        (
+            "POST",
+            "/mod/questions/999/close",
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND,
+        ),
         ("GET", "/mod/moderators", StatusCode::FORBIDDEN, ok),
         (
             "POST",
@@ -427,6 +435,7 @@ async fn other_origin_refused(pool: PgPool) {
         "/mod/appeals/1/decide".to_string(),
         "/mod/moderators".to_string(),
         "/mod/moderators/1/remove".to_string(),
+        "/mod/questions/1/close".to_string(),
     ] {
         let answer = call_from(&c.app, evil, "POST", &uri, cookie, &body).await;
         assert_eq!(answer, (StatusCode::FORBIDDEN, Value::Null), "{uri}");
