@@ -43,6 +43,20 @@ desc = "A long connection exchanges pings (: ping in SSE, ping/pong in WebSocket
 3 = "In Spring it is a `DeferredResult`: it frees the servlet thread until someone calls `setResult`."
 ```
 
+```kotlin name=ideia.md
+# Four ways to know about your package
+- **Short polling**: a trip to the front desk every half hour. Plain HTTP (Hypertext Transfer Protocol).
+- **Long polling**: sitting at the front desk until the package arrives, then going down again.
+- **SSE** (Server-Sent Events): the intercom left on; only the doorman talks.
+- **WebSocket**: a two-way radio; both talk whenever they want.
+**Rule of thumb**: the client only listens, SSE. Both talk all the time, WebSocket. It changes little and can be late, polling.
+```
+
+```notes
+2 = "Average wait: half the interval, since the event lands between two questions. Worst case: all of it."
+3 = "In Ktor a `suspend` handler can wait for the event without holding a thread."
+```
+
 ```python name=ideia.md
 # Four ways to know about your package
 - **Short polling**: going down to the front desk every half hour. Plain HTTP (Hypertext Transfer Protocol).
@@ -126,6 +140,71 @@ SSE/WebSocket   100 ms  only the initial connection
 14 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
 27 = "One request per event or timeout, not per interval. With rare events, only the timeout one remains."
 37 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
+```
+
+```kotlin name=channels.kt
+// lab events, ms
+val EVENTS = listOf(2300, 7100, 7400, 15800, 24000)
+const val TRIP = 100        // one trip over the network
+const val CLIENTS = 100_000
+
+fun show(name: String, total: Int, requests: Int) {
+    val rps = requests * CLIENTS / 30 // = N / interval
+    println("%-13s %5d ms  %d req  %d/s".format(
+        name, total / EVENTS.size, requests, rps))
+}
+
+// short polling: asks every 5 s
+fun shortPolling() {
+    val pending = ArrayDeque(EVENTS)
+    var total = 0
+    val asks = (0..<30_000 step 5_000).toList()
+    for (t in asks)
+        while (pending.isNotEmpty()
+                && pending.first() <= t + TRIP)
+            total += t + 2 * TRIP -
+                pending.removeFirst()
+    show("polling 5 s", total, asks.size)
+}
+
+// long polling: holds until the event
+fun longPolling() {
+    val pending = ArrayDeque(EVENTS)
+    var total = 0
+    var requests = 0
+    var t = 0
+    while (t < 30_000) {
+        requests++
+        val timeout = t + TRIP + 20_000
+        val reply = pending.firstOrNull()
+            ?.coerceIn(t + TRIP, timeout) ?: timeout
+        while (pending.isNotEmpty()
+                && pending.first() <= reply)
+            total += reply + TRIP - pending.removeFirst()
+        t = reply + TRIP
+    }
+    show("long polling", total, requests)
+}
+
+fun main() {
+    shortPolling()
+    longPolling()
+    // SSE and WebSocket: connection already open
+    println("SSE/WebSocket   " +
+        "$TRIP ms  only the initial connection")
+}
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  only the initial connection
+```
+
+```notes
+7 = "6 questions in 30 s is one every 5 s: 100 thousand ÷ 5 = 20 thousand req/s, almost all empty."
+20 = "The event waits for the next question plus the way back: 2.3 s waits until 5.2 s."
+35 = "`coerceIn` holds the reply between the request's arrival and the timeout. One request per event or timeout, not per interval."
 ```
 
 ```python name=channels.py
@@ -398,6 +477,125 @@ data: delivered
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
+
+# SSE in Ktor: resuming where it stopped {track=kotlin}
+
+- SSE is text: id, event and data blocks, separated by a blank line, in a response that never ends.
+- On reconnect, EventSource sends Last-Event-ID, and the server resends what came after it, if it kept a history.
+- In Ktor, `respondTextWriter` with the `text/event-stream` content type keeps the response open, and the code writes each event.
+- While it suspends waiting, the connection holds no thread, but it holds a coroutine, a socket and a file descriptor.
+
+## ideia.md
+
+```md
+# SSE in Ktor
+- `call.respondTextWriter(ContentType.Text.EventStream)` keeps the response open while its block runs.
+- `flush()` sends what was written; without it, the event can sit in the buffer.
+- On reconnect, EventSource sends **Last-Event-ID**, read from `call.request.headers`.
+- Live events: one `Channel` per connection; the producer publishes to each.
+- Wait with a suspending call: the coroutine releases the thread. A blocking call holds it.
+```
+
+```notes
+2 = "The block is a `suspend` function: it can wait for the next event inside it."
+3 = "Inside the block, `try`/`finally` works as in any function."
+5 = "The producer finds the channels in the `subscribers` map and uses `trySend`, which never waits. Choose the buffer size of each channel."
+```
+
+```panel
+kind = "text"
+title = "What goes over the wire"
+caption = "A line starting with `:` is a comment and works as a heartbeat. Without a flush, the event stays in the buffer."
+lines = [
+  "`id: 7`",
+  "`event: status`",
+  "`data: {\"order\":1001,\"status\":\"OUT_FOR_DELIVERY\"}`",
+  "(a blank line closes the event)",
+  "`: ping`",
+]
+```
+
+## resume.kt
+
+```kotlin
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.server.response.respondTextWriter
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+
+data class Event(val id: Int, val data: String) {
+    // one event in the text/event-stream format
+    fun toSse() = "id: $id\ndata: $data\n\n"
+}
+
+val history = mutableListOf<Event>()
+
+fun publish(data: String) {
+    history += Event(history.size + 1, data)
+}
+
+fun main() = testApplication {
+    routing {
+        get("/events") {
+            val lastId = call.request
+                .headers["Last-Event-ID"]?.toInt() ?: 0
+            call.respondTextWriter(
+                    ContentType.Text.EventStream) {
+                // rereads what came after that id
+                history.filter { it.id > lastId }
+                    .forEach { write(it.toSse()) }
+                flush()
+            }
+        }
+    }
+
+    suspend fun connect(lastId: Int) {
+        println("> GET /events Last-Event-ID: $lastId")
+        val response = client.get("/events") {
+            header("Last-Event-ID", lastId)
+        }
+        print(response.bodyAsText())
+    }
+
+    publish("out for delivery")
+    publish("on your street")
+    connect(0)
+    // the connection drops; two events arrive
+    publish("arriving")
+    publish("delivered")
+    // EventSource reconnects with the last id
+    connect(2)
+}
+```
+
+```output
+> GET /events Last-Event-ID: 0
+id: 1
+data: out for delivery
+
+id: 2
+data: on your street
+
+> GET /events Last-Event-ID: 2
+id: 3
+data: arriving
+
+id: 4
+data: delivered
+```
+
+```notes
+15 = "Without a stored history, there is nothing to reread: the server only sends the new."
+29 = "The id is the last one the client ALREADY has: strictly greater."
+```
+
+## armadilha.kt
+
+{{quiz:c2-trap-5}}
 
 # SSE in FastAPI: resuming where it stopped {track=python}
 
@@ -789,6 +987,40 @@ with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
 10 = "With one group id per instance, each reads all the records. The cost is every instance processing 100% of the topic."
 ```
 
+```kotlin name=fanout.kt
+// connections in each instance's memory
+val CONNECTIONS = mapOf(
+    "A" to listOf("Ana", "Davi"),
+    "B" to listOf("Bruno", "Eva"),
+    "C" to listOf("Carla"))
+
+// the Kafka record landed on one instance only
+fun receive(instance: String, channelOn: Boolean) {
+    // all hear the channel
+    val targets =
+        if (channelOn) CONNECTIONS.keys
+        else setOf(instance)
+    val got = targets.flatMap(CONNECTIONS::getValue)
+    val how = if (channelOn) "with" else "without"
+    println("$how channel: ${got.size} of 5 " +
+        "received $got")
+}
+
+fun main() {
+    receive("A", channelOn = false)
+    receive("A", channelOn = true)
+}
+```
+
+```output
+without channel: 2 of 5 received [Ana, Davi]
+with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
+```
+
+```notes
+9 = "With the channel, the record reaches every instance. With one group id per instance, each reads all the records and processes 100% of the topic."
+```
+
 ```python name=fanout.py
 # connections in each instance's memory
 CONNECTIONS = {"A": ["Ana", "Davi"],
@@ -932,6 +1164,20 @@ with channel: 5 of 5 received [Ana, Davi, Bruno, Eva, Carla]
 4 = "Behind Nginx: `proxy_buffering off` or the `X-Accel-Buffering: no` header, or the events get stuck."
 ```
 
+```kotlin name=ideia.md
+# Each connection costs
+- Socket, memory and file descriptor: size by **simultaneous connections**, not by req/s.
+- With a `suspend` handler, the limit is memory and `ulimit -n`, not threads.
+- A proxy cuts the idle ones: heartbeat below it (`pingPeriod` in `WebSockets`). `: ping` in SSE.
+- A deploy drops everyone together: exponential backoff with jitter, gradual deploy and a limit on new connections per second.
+- HTTP/1.1: at most 6 connections per domain, and six tabs with SSE freeze the site. HTTP/2 multiplexes.
+```
+
+```notes
+3 = "A blocking call holds its thread: move it to `Dispatchers.IO`."
+4 = "Behind Nginx: `proxy_buffering off` or the `X-Accel-Buffering: no` header, or the events get stuck."
+```
+
 ```python name=ideia.md
 # Each connection costs
 - Socket, memory and file descriptor: size by **simultaneous connections**, not by req/s.
@@ -992,6 +1238,20 @@ items = [
 ```notes
 3 = "The ticket comes from an authenticated call and is valid for a few seconds."
 4 = "Spring accepts only the same origin by default; `setAllowedOriginPatterns` widens it."
+```
+
+```kotlin name=seguranca.md
+# Authenticating and watching the connection
+- The browser's WebSocket does not let you send `Authorization` in the handshake.
+- Ways: a session cookie, a short single-use ticket in the query, or a token in the first message (with STOMP, the CONNECT frame), validated before anything else.
+- With a cookie, check `Origin`: WebSocket does not follow CORS (Cross-Origin Resource Sharing). The attack is cross-site WebSocket hijacking.
+- A long token in the query string ends up in the access log.
+- The connection outlives the token: keep the expiry per session and close it, or ask for a renewed token. The same record closes everything on logout.
+```
+
+```notes
+3 = "The ticket comes from an authenticated call and is valid for a few seconds."
+4 = "The `webSocket` route does not check `Origin`: compare `call.request.headers[\"Origin\"]` and close before reading anything."
 ```
 
 ```python name=seguranca.md
