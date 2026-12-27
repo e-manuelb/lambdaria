@@ -269,6 +269,70 @@ xqzv: 4 tokens [x q z v]
 65 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
 ```
 
+```typescript name=tokens.ts
+// cola todo par vizinho (a, b) em um pedaço só
+function juntar(pedacos: string[], a: string, b: string): void {
+  for (let i = 0; i + 1 < pedacos.length; i++) {
+    if (pedacos[i] === a && pedacos[i + 1] === b) {
+      pedacos.splice(i, 2, a + b);
+    }
+  }
+}
+
+// texto de treino: cada palavra e quantas vezes aparece
+const corpus = new Map([
+  ["order", 5], ["orders", 4], ["ordered", 3],
+  ["reorder", 2], ["border", 1],
+]);
+const palavras = [...corpus].map(([texto, vezes]) => ({
+  vezes,
+  pedacos: [...texto],
+}));
+
+const regras: [string, string][] = [];
+for (let rodada = 1; rodada <= 6; rodada++) {
+  // conta cada par vizinho, pesado pela frequência da palavra
+  const pares = new Map<string, number>();
+  for (const { vezes, pedacos } of palavras) {
+    pedacos.slice(1).forEach((direita, i) => {
+      const par = `${pedacos[i]} ${direita}`;
+      pares.set(par, (pares.get(par) ?? 0) + vezes);
+    });
+  }
+  // o Map guarda a ordem de inserção: o próprio par desempata
+  const [[melhor, quantas]] = [...pares].toSorted(
+    ([p, m], [q, n]) => n - m || (p < q ? -1 : 1),
+  ) as [[string, number]];
+  const [a, b] = melhor.split(" ") as [string, string];
+  regras.push([a, b]);
+  for (const { pedacos } of palavras) juntar(pedacos, a, b);
+  console.log(`regra ${rodada}: ${a} + ${b} -> ${a + b} (${quantas}x)`);
+}
+
+// as mesmas regras, na mesma ordem, em palavras novas
+for (const texto of ["ordering", "reordered", "xqzv"]) {
+  const pedacos = [...texto];
+  for (const [a, b] of regras) juntar(pedacos, a, b);
+  console.log(`${texto}: ${pedacos.length} tokens`, pedacos);
+}
+```
+
+```output
+regra 1: d + e -> de (15x)
+regra 2: de + r -> der (15x)
+regra 3: o + r -> or (15x)
+regra 4: or + der -> order (15x)
+regra 5: order + s -> orders (4x)
+regra 6: e + d -> ed (3x)
+ordering: 4 tokens [ 'order', 'i', 'n', 'g' ]
+reordered: 4 tokens [ 'r', 'e', 'order', 'ed' ]
+xqzv: 4 tokens [ 'x', 'q', 'z', 'v' ]
+```
+
+```notes
+40 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -487,6 +551,60 @@ vetor novo: [0.47, 0.39]
 52 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
 ```
 
+```typescript name=atencao.ts
+const escalar = (a: number[], b: number[]): number =>
+  a.reduce((soma, x, i) => soma + x * (b[i] ?? 0), 0);
+
+function softmax(notas: number[]): number[] {
+  const saida = notas.map(Math.exp);
+  const total = saida.reduce((soma, v) => soma + v, 0);
+  return saida.map((v) => v / total);
+}
+
+// uma chave e um valor por token (escolhidos à mão, 2 números)
+const tokens = [
+  { palavra: "o", chave: [0.1, 0.2], valor: [0.0, 0.1] },
+  { palavra: "reembolso", chave: [1.0, 0.5], valor: [1.0, 0.0] },
+  { palavra: "falhou", chave: [0.9, 0.9], valor: [0.2, 0.8] },
+];
+// a consulta do último token: o que ele procura
+const consulta = [1.0, 1.0];
+
+// nota = consulta . chave, dividida por raiz(largura)
+const pesos = softmax(
+  tokens.map(({ chave }) =>
+    escalar(consulta, chave) / Math.sqrt(consulta.length)),
+);
+
+const mistura = [0, 0];
+for (const [i, { palavra, valor }] of tokens.entries()) {
+  const peso = pesos[i] ?? 0;
+  console.log(`${palavra.padEnd(9)} peso ${peso.toFixed(2)}`);
+  valor.forEach((v, d) => (mistura[d] = (mistura[d] ?? 0) + peso * v));
+}
+console.log(`vetor novo: [${mistura.map((v) => v.toFixed(2)).join(", ")}]`);
+
+// cada token só olha para trás: n(n+1)/2 pares por cabeça
+for (const n of [1_000, 2_000, 4_000]) {
+  console.log(`${n} tokens: ${(n * (n + 1)) / 2} pares`);
+}
+```
+
+```output
+o         peso 0.16
+reembolso peso 0.38
+falhou    peso 0.46
+vetor novo: [0.47, 0.39]
+1000 tokens: 500500 pares
+2000 tokens: 2001000 pares
+4000 tokens: 8002000 pares
+```
+
+```notes
+22 = "Dividir pela raiz da largura mantém as notas pequenas, e o softmax não se concentra num token só."
+35 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -654,6 +772,40 @@ incerto p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
 13 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
 ```
 
+```typescript name=amostrador.ts
+// guarda os tokens mais prováveis até a soma chegar em p
+function nucleo(ordenadas: number[], p: number): number[] {
+  let soma = 0;
+  const ultimo = ordenadas.findIndex((chance) => (soma += chance) >= p);
+  return ultimo === -1 ? ordenadas : ordenadas.slice(0, ultimo + 1);
+}
+
+function mostrar(rotulo: string, ordenadas: number[], p: number): void {
+  const ficam = nucleo(ordenadas, p);
+  const total = ficam.reduce((soma, chance) => soma + chance, 0);
+  const fatias = ficam.map((c) => (c / total).toFixed(2)).join(" ");
+  console.log(`${rotulo.padEnd(7)} p=${p}: guarda ${ficam.length} ` +
+    `de ${ordenadas.length}, renormalizado: ${fatias}`);
+}
+
+// probabilidades já ordenadas, da maior para a menor
+const certo = [0.9, 0.05, 0.02, 0.01, 0.01, 0.01];
+const incerto = [0.4, 0.25, 0.15, 0.1, 0.06, 0.04];
+mostrar("certo", certo, 0.85);
+mostrar("incerto", incerto, 0.85);
+mostrar("incerto", incerto, 0.5);
+```
+
+```output
+certo   p=0.85: guarda 1 de 6, renormalizado: 1.00
+incerto p=0.85: guarda 4 de 6, renormalizado: 0.44 0.28 0.17 0.11
+incerto p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
+```
+
+```notes
+4 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -774,6 +926,33 @@ por token: 128 KiB
 
 ```notes
 13 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
+```
+
+```typescript name=cache_kv.ts
+// modelo ilustrativo, não é um produto real
+const camadas = 32, cabecasKv = 8, larguraCabeca = 128, tamanhoBytes = 2;
+
+// uma chave e um valor, por camada, por cabeça, por token
+const porToken = 2 * camadas * cabecasKv * larguraCabeca * tamanhoBytes;
+console.log(`por token: ${porToken / 1024} KiB`);
+
+const livreGiB = 24; // memória que sobra depois dos pesos
+for (const tokens of [1_000, 8_000, 32_000]) {
+  const chatGiB = (porToken * tokens) / 1024 ** 3;
+  console.log(`${tokens} tokens: ${chatGiB.toFixed(2)} GiB por chat, ` +
+    `cabem ${Math.floor(livreGiB / chatGiB)} chats`);
+}
+```
+
+```output
+por token: 128 KiB
+1000 tokens: 0.12 GiB por chat, cabem 196 chats
+8000 tokens: 0.98 GiB por chat, cabem 24 chats
+32000 tokens: 3.91 GiB por chat, cabem 6 chats
+```
+
+```notes
+8 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
 ```
 
 ## incident-oom.log
@@ -950,6 +1129,49 @@ com cache: 0.0031
 ```notes
 7 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
 24 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
+```
+
+```typescript name=servindo.ts
+// ilustrativo: um passo de decode lê os pesos uma vez
+const passoBase = 20, passoPorChat = 0.5; // ms
+for (const lote of [1, 8, 32, 64]) {
+  const passo = passoBase + passoPorChat * lote;
+  console.log(`lote ${String(lote).padStart(2)}: ` +
+    `${(1000 / passo).toFixed(0)} tokens/s por chat, ` +
+    `${((lote * 1000) / passo).toFixed(0)} no total`);
+}
+
+// pesos de um modelo de 8 bilhões de parâmetros
+for (const bits of [16, 8, 4]) {
+  console.log(`${bits} bits: ${(8e9 * bits) / 8 / 1e9} GB`);
+}
+
+// preço ilustrativo por milhão de tokens
+const preco = { entrada: 1.0, emCache: 0.1, saida: 4.0 };
+const prefixo = 5_000, novos = 1_000, resposta = 400;
+const custoSaida = (resposta * preco.saida) / 1e6;
+const sem = ((prefixo + novos) * preco.entrada) / 1e6 + custoSaida;
+const com = (prefixo * preco.emCache) / 1e6 +
+  (novos * preco.entrada) / 1e6 + custoSaida;
+console.log(`sem cache: ${sem.toFixed(4)}`);
+console.log(`com cache: ${com.toFixed(4)}`);
+```
+
+```output
+lote  1: 49 tokens/s por chat, 49 no total
+lote  8: 42 tokens/s por chat, 333 no total
+lote 32: 28 tokens/s por chat, 889 no total
+lote 64: 19 tokens/s por chat, 1231 no total
+16 bits: 16 GB
+8 bits: 8 GB
+4 bits: 4 GB
+sem cache: 0.0076
+com cache: 0.0031
+```
+
+```notes
+2 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
+20 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
 ```
 
 ## trap-prompt.java
