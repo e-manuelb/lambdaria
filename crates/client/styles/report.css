@@ -203,21 +203,18 @@
 }
 /* Under the question's card, lined up with it. */
 .question-spot {
-  margin: 10px 16px 8px;
   font-family: var(--font-mono);
   white-space: normal;
+}
+.ide-les .question-spot {
+  max-width: 828px;
+  margin: var(--s3) auto 0;
 }
 .battle .question-spot {
   margin: 4px 2px 2px;
 }
-.ide.rvw .question-spot {
-  box-sizing: border-box;
-  width: calc(100% - 32px);
-  max-width: 820px;
-  margin: 10px auto 8px;
-}
-/* The review and the fight are dark in both themes, and give their light
-   text to what is in them; the button has its own background. */
+/* The fight is dark in both themes, and gives its light text to what is in
+   it; the button has its own background. */
 .question-spot > button {
   color: var(--text);
 }
@@ -249,13 +246,6 @@
   }
   .report-narrow {
     width: 100%;
-  }
-  .question-spot {
-    margin: 10px 10px 8px;
-  }
-  .ide.rvw .question-spot {
-    width: auto;
-    margin: 10px 10px 8px;
   }
 }
 /* A phone on its side: two columns, so the text field is in sight too. */

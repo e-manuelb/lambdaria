@@ -82,7 +82,13 @@ impl QuestionDesk {
             return;
         };
         if !self.send.run(note) {
-            self.notes.update(QuestionNotes::not_sent);
+            // A moment later, so that a second try takes the first one's
+            // words off the page before it writes the same ones: a screen
+            // reader only reads out a change.
+            set_timeout(
+                move || self.notes.update(QuestionNotes::not_sent),
+                Duration::from_millis(50),
+            );
             return;
         }
         // Should only the ping be lost, the time below ends the wait.

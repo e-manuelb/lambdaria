@@ -35,6 +35,9 @@ pub const TOPICS_TO_PICK: usize = 6;
 pub const MAX_WORDS: usize = 60;
 /// Rounds in a row without an answer that lose the duel.
 pub const MISSED_IN_A_ROW: u8 = 3;
+/// When a player reaches [`MISSED_IN_A_ROW`], an opponent silent for at
+/// least this many rounds in a row is not playing either.
+const ALSO_SILENT: u8 = MISSED_IN_A_ROW - 1;
 
 /// Points for a right answer, before the bonus for speed.
 const RIGHT_POINTS: u32 = 100;
@@ -176,6 +179,8 @@ pub struct Draft {
     // The topic taken by each step done so far. Its length is therefore
     // the number of the current step, and the two can never disagree.
     taken: Vec<usize>,
+    // Who gave the duel up during the bans and picks.
+    left: Option<Side>,
 }
 
 impl Draft {
@@ -188,11 +193,15 @@ impl Draft {
         Ok(Draft {
             topics,
             taken: Vec::new(),
+            left: None,
         })
     }
 
-    /// The step to play, or `None` once the draft is done.
+    /// The step to play, or `None` once the draft is done or given up.
     pub fn current(&self) -> Option<Step> {
+        if self.left.is_some() {
+            return None;
+        }
         let &(side, action) = STEPS.get(self.taken.len())?;
         Some(Step {
             number: self.taken.len() as u8,
@@ -201,7 +210,17 @@ impl Draft {
         })
     }
 
-    /// Whether all six steps are done.
+    /// `side` gives the duel up during the bans and picks. Returns the
+    /// ending this call caused, or `None` if no step was left to play.
+    pub fn leave(&mut self, side: Side) -> Option<Ending> {
+        self.current()?;
+        self.left = Some(side);
+        Some(Ending::Forfeit {
+            winner: side.other(),
+        })
+    }
+
+    /// Whether no step is left to play.
     pub fn is_done(&self) -> bool {
         self.current().is_none()
     }
@@ -265,8 +284,8 @@ pub enum Ending {
     Draw,
     /// The other player left, or missed [`MISSED_IN_A_ROW`] rounds.
     Forfeit { winner: Side },
-    /// Both missed their [`MISSED_IN_A_ROW`]th round at once: the duel
-    /// counts for nobody.
+    /// The duel counts for nobody: both stopped playing, or the server
+    /// called it off.
     Cancelled,
 }
 
@@ -497,6 +516,37 @@ impl Duel {
         Some(ending)
     }
 
+    /// The server calls the duel off, in a round or in a pause. Returns the
+    /// ending this call caused, or `None` if the duel was already over.
+    pub fn cancel(&mut self) -> Option<Ending> {
+        if self.ending().is_some() {
+            return None;
+        }
+        self.stage = Stage::Over(Ending::Cancelled);
+        self.ending()
+    }
+
+    /// Call it right after a closed round, with who is connected (A, then
+    /// B). A duel that round ended counts for nobody when both are gone,
+    /// or when the winner by the other's silence is gone. Returns the
+    /// ending that holds, if the duel is over.
+    ///
+    /// Not for [`Duel::leave`]: whoever leaves loses, whatever the other's
+    /// connection does.
+    pub fn settle(&mut self, connected: [bool; 2]) -> Option<Ending> {
+        let ending = self.ending()?;
+        // Book ch. 6 (`match` guards): the guard adds a condition to an arm.
+        let nobody_to_win = match ending {
+            Ending::Forfeit { winner } => !connected[winner.index()],
+            Ending::Won(_) | Ending::Draw if connected == [false, false] => true,
+            Ending::Won(_) | Ending::Draw | Ending::Cancelled => false,
+        };
+        if nobody_to_win {
+            self.stage = Stage::Over(Ending::Cancelled);
+        }
+        self.ending()
+    }
+
     /// Checks that `round` is the one open for answers.
     fn open_round(&self, round: u8) -> Result<(), AnswerRefused> {
         if self.ending().is_some() {
@@ -542,11 +592,13 @@ impl Duel {
     /// The stage that follows the round just counted.
     fn after_round(&self) -> Stage {
         // Book ch. 6 (matching a tuple): both players at once.
+        let [a, b] = self.silent;
         let gone = self.silent.map(|missed| missed >= MISSED_IN_A_ROW);
         match (gone[0], gone[1]) {
-            (true, true) => Stage::Over(Ending::Cancelled),
-            (true, false) => Stage::Over(Ending::Forfeit { winner: Side::B }),
-            (false, true) => Stage::Over(Ending::Forfeit { winner: Side::A }),
+            // Neither is playing: the other one has been silent too.
+            (true, _) | (_, true) if a.min(b) >= ALSO_SILENT => Stage::Over(Ending::Cancelled),
+            (true, _) => Stage::Over(Ending::Forfeit { winner: Side::B }),
+            (_, true) => Stage::Over(Ending::Forfeit { winner: Side::A }),
             (false, false) if self.round + 1 < ROUNDS => Stage::Pause,
             (false, false) => {
                 // Book ch. 6 (`match` on a comparison): `cmp` answers with
@@ -1030,6 +1082,125 @@ mod tests {
     }
 
     #[test]
+    fn a_third_miss_cancels_when_the_other_was_silent_for_two_rounds() {
+        // Decision 10: the other player answers until `other_silent`
+        // rounds before the third miss, and nothing after.
+        for late in [Side::A, Side::B] {
+            for (other_silent, cancelled) in [(1, false), (2, true), (3, true)] {
+                let mut duel = duel();
+                let mut report = None;
+                for round in 0..3 {
+                    let other = (round < 3 - other_silent).then_some(true);
+                    let (a, b) = match late {
+                        Side::A => (None, other),
+                        Side::B => (other, None),
+                    };
+                    report = Some(play(&mut duel, a, b));
+                    if duel.ending().is_none() {
+                        duel.next_round().unwrap();
+                    }
+                }
+                let ending = if cancelled {
+                    Ending::Cancelled
+                } else {
+                    Ending::Forfeit {
+                        winner: late.other(),
+                    }
+                };
+                assert_eq!(report.and_then(|r| r.ending), Some(ending));
+            }
+        }
+    }
+
+    #[test]
+    fn one_player_silent_for_two_rounds_alone_ends_nothing() {
+        let mut duel = duel();
+        for _ in 0..2 {
+            play_on(&mut duel, None, None);
+        }
+        assert_eq!(duel.ending(), None);
+    }
+
+    /// A duel that B's silence just ended: A wins by forfeit.
+    fn forfeited() -> Duel {
+        let mut duel = duel();
+        for _ in 0..3 {
+            play_on(&mut duel, Some(true), None);
+        }
+        duel
+    }
+
+    #[test]
+    fn a_forfeit_by_silence_is_cancelled_when_the_winner_is_gone() {
+        let won = Some(Ending::Forfeit { winner: Side::A });
+        // The silent one's connection does not matter.
+        assert_eq!(forfeited().settle([true, true]), won);
+        assert_eq!(forfeited().settle([true, false]), won);
+        let cancelled = Some(Ending::Cancelled);
+        assert_eq!(forfeited().settle([false, true]), cancelled);
+        assert_eq!(forfeited().settle([false, false]), cancelled);
+    }
+
+    #[test]
+    fn an_ending_on_points_is_cancelled_only_when_both_are_gone() {
+        let finished = || {
+            let mut duel = duel();
+            for _ in 0..ROUNDS {
+                play_on(&mut duel, Some(true), Some(false));
+            }
+            duel
+        };
+        let won = Some(Ending::Won(Side::A));
+        assert_eq!(finished().settle([true, false]), won);
+        assert_eq!(finished().settle([false, true]), won);
+        assert_eq!(finished().settle([false, false]), Some(Ending::Cancelled));
+    }
+
+    #[test]
+    fn a_duel_going_on_is_not_settled() {
+        let mut duel = duel();
+        play(&mut duel, Some(true), Some(true));
+        assert_eq!(duel.settle([false, false]), None);
+        assert!(duel.between_rounds());
+    }
+
+    #[test]
+    fn the_server_can_cancel_a_duel_once() {
+        let mut duel = duel();
+        assert_eq!(duel.cancel(), Some(Ending::Cancelled));
+        assert_eq!(duel.cancel(), None);
+        assert_eq!(duel.leave(Side::A), None);
+        let mut left = self::duel();
+        left.leave(Side::A);
+        assert_eq!(left.cancel(), None);
+    }
+
+    #[test]
+    fn leaving_during_the_bans_and_picks_forfeits() {
+        for side in [Side::A, Side::B] {
+            // Before each of the six steps, on the player's turn or not.
+            for done in 0..6 {
+                let mut draft = Draft::new(6).unwrap();
+                for step in 0..done {
+                    draft.time_out(step, 0).unwrap();
+                }
+                let ending = Ending::Forfeit {
+                    winner: side.other(),
+                };
+                assert_eq!(draft.leave(side), Some(ending));
+                assert_eq!(draft.leave(side.other()), None);
+                assert_eq!(draft.current(), None);
+                assert_eq!(draft.time_out(done, 0), Err(DraftRefused::Finished));
+            }
+        }
+        let mut done = Draft::new(6).unwrap();
+        for step in 0..6 {
+            done.time_out(step, 0).unwrap();
+        }
+        assert_eq!(done.leave(Side::A), None);
+    }
+
+    #[test]
     fn leaving_forfeits_at_any_moment() {
         let mut open = duel();
         open.answer(Side::A, 0, true, secs(0)).unwrap();
@@ -1106,6 +1277,15 @@ mod tests {
                 assert_eq!(rating::after(b, 1500, mirrored), (new_b, new_a));
             }
         }
+    }
+
+    #[test]
+    fn at_the_floor_the_winner_still_gains_the_whole_amount() {
+        use rating::Outcome::Won;
+        // The loser cannot go down, the winner is paid as usual.
+        assert_eq!(rating::after(1500, 100, Won(Side::A)), (1500, 100));
+        assert_eq!(rating::after(100, 100, Won(Side::B)), (100, 116));
+        assert_eq!(rating::after(400, 100, Won(Side::A)), (405, 100));
     }
 
     #[test]

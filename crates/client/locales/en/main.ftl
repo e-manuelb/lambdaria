@@ -438,6 +438,11 @@ quiz-finish = Finish chapter
 quiz-blank = blank
 # The block with the code a question is about, read aloud.
 quiz-snippet = Code
+# The question's main button, and the line under a question of a lesson or a
+# review. The boss's questions cost health, so they never show it.
+quiz-answer = Answer
+quiz-confirm = Pick one and confirm.
+quiz-no-health = A miss costs no health: the master explains why.
 connection-lost = Connection lost. Reconnecting…
 connection-restart = Reconnected. The chapter starts over, since nothing is saved until it is done.
 # Why the server refused a study message; nothing changed.
@@ -620,7 +625,6 @@ dock-planned =
         [one] 1 more island coming soon
        *[other] { $count } more islands coming soon
     }
-dock-planned-sub = A track curriculum has 8 islands.
 dock-dest = Destination
 dock-trip = About a { $s } s crossing
 dock-sail = Set sail
@@ -635,6 +639,8 @@ dock-refused-no-map = This island is not ready for visitors yet.
 dock-refused-unknown = There is no such island.
 dock-refused-not-at-dock = Stand by the boat to set sail.
 dock-refused-slow-down = Slow down. Wait a moment and try again.
+# No track is left to switch to.
+dock-no-other = There are no other tracks for now.
 
 # M4 Task 11: the world map in the dock panel (same reference). The map's
 # outlines come from OpenStreetMap, so its credit shows wherever the map does.

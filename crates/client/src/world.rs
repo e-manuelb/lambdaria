@@ -923,7 +923,10 @@ impl World {
             // Friendship (M5): this client has no friends screen yet.
             ServerMsg::Friends(_)
             | ServerMsg::FriendsHere { .. }
-            | ServerMsg::FriendRefused { .. } => {}
+            | ServerMsg::FriendRefused { .. }
+            | ServerMsg::Invited { .. }
+            | ServerMsg::InviteSent { .. }
+            | ServerMsg::InviteRefused { .. } => {}
             // Drawn with the appearance editor (M5 Task 2): until then
             // `Session::on_text` does not hand it over.
             ServerMsg::LookChanged { .. } => {}

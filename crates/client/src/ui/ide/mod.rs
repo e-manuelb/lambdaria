@@ -28,6 +28,7 @@ pub(crate) mod html;
 pub mod judge;
 pub mod mdline;
 pub mod panels;
+pub(crate) mod question;
 pub mod terminal;
 pub mod workshop;
 
@@ -45,13 +46,17 @@ use leptos::prelude::*;
 use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::question_report::Seen;
-use crate::study::chapter::{ChapterPlay, refusal_key};
+use crate::study::chapter::{ChapterPlay, SlotPlay, refusal_key};
+use crate::ui::catalog::Drawer as PortraitDrawer;
 use crate::ui::icon::{Glyph, Icon, svg};
+use crate::ui::npc::portrait_look;
 use crate::ui::question::{QuestionDesk, spot_html};
 use crate::ui::sanction::guest_text;
 
 use editor::{Line, Marks, TYPE_TICK_MS, Typing, lay_out, lines_html};
+use judge::{INFO_ICON, QuizAction};
 use panels::panel_html;
+use question::QuizHead;
 use terminal::{RUN_TICK_MS, Run, term_html};
 
 /// A tick: done.
@@ -63,14 +68,6 @@ pub(crate) const NOTES_ICON: &str =
     r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
 pub(crate) const TERM_ICON: &str =
     r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
-use judge::INFO_ICON;
-/// The pixel λ-book of the title bar (12×12 grid).
-pub(crate) const LAMBDA_BOOK: &str = concat!(
-    r##"<path d="M1 2h4v1h1v1h0v7H5v-1H1z" fill="#ffd75e"/>"##,
-    r##"<path d="M7 3h1V2h3v8H7v1H6V4h1z" fill="#d8a93a"/><path d="M6 4h0v7" stroke="#120f18"/>"##,
-    r##"<path d="M2 4h2v1H2zM2 6h2v1H2zM8 4h2v1H8zM8 6h2v1H8z" fill="#8a6d1c"/>"##
-);
-
 /// One IDE file, ready to show: its lines laid out once, when the chapter
 /// opens.
 #[derive(Debug, Clone, PartialEq)]
@@ -258,9 +255,21 @@ impl Frame {
         }
     }
 
+    /// The current step is `quiz.sh`.
+    pub fn on_quiz(self) -> bool {
+        self.current + 1 == self.steps
+    }
+
+    /// The editor shows a question, and not a file or a notice.
+    pub fn shows_quiz(self) -> bool {
+        self.viewing + 1 == self.steps && !self.blank
+    }
+
     pub fn editor_class(self) -> &'static str {
         if self.blank {
             "ed blank"
+        } else if self.shows_quiz() {
+            "ed quiz"
         } else if self.prose {
             "ed prose"
         } else {
@@ -622,29 +631,6 @@ pub(crate) fn clicked(ev: &web_sys::MouseEvent, selector: &str, attr: &str) -> O
     found.get_attribute(attr)
 }
 
-/// Whether a key pressed on a choice's code block stays there: the arrows
-/// scroll the block instead of walking, and Enter does not open the chat.
-/// Tab, Escape and the letters go on as anywhere else.
-fn snippet_keeps(key: &str) -> bool {
-    matches!(
-        key,
-        "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Enter"
-    )
-}
-
-/// Keeps the keys of a focused code block (`judge::snippet_html`) from the
-/// game, which listens on the window. For the dialog's `on:keydown`.
-pub(crate) fn snippet_keys(ev: &web_sys::KeyboardEvent) {
-    use wasm_bindgen::JsCast;
-    let on_snippet = ev
-        .target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .is_some_and(|el| el.matches(".snip").unwrap_or(false));
-    if on_snippet && snippet_keeps(&ev.key()) {
-        ev.stop_propagation();
-    }
-}
-
 /// Call before a question card's HTML is replaced: once the new one is
 /// there, the same code is scrolled where it was, and focused if it was.
 pub(crate) fn keep_snippet() {
@@ -734,9 +720,12 @@ pub fn Ide(
     send: Callback<ClientMsg, bool>,
     /// The reports of questions (M9 Task 24).
     questions: QuestionDesk,
+    /// Draws the master who asks the questions.
+    draw: PortraitDrawer,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let l = lang;
+    let (npc, look) = (lesson.npc.clone(), portrait_look(lesson.npc_look.as_ref()));
     // Book ch. 9 (`?` on `Option`): an unknown chapter draws nothing.
     let chapter = lesson.chapters.iter().find(|c| c.index == chapter)?;
     let chapter = pick_chapter(chapter, mine);
@@ -938,17 +927,23 @@ pub fn Ide(
             })
         })
     };
-    // A tap on an option: the incident's or the question's.
-    let choose = move |option: u8| match judged_step() {
-        Some(Some((Some(slot), false))) => act(play, send, move |p| p.pick_option(&slot, option)),
-        Some(None) => act(play, send, move |p| p.answer(Pick::Option(option))),
-        _ => {}
+    // A tap on an option of an incident answers it. A question's options are
+    // radio buttons: they only mark one, and "Answer" sends it.
+    let choose = move |option: u8| {
+        if let Some(Some((Some(slot), false))) = judged_step() {
+            act(play, send, move |p| p.pick_option(&slot, option));
+        }
     };
-    let on_line = move |line: u16| {
+    let marked = RwSignal::new(0u32);
+    let quiz_does = question::action_of(play, marked);
+    let answer = move || act(play, send, ChapterPlay::answer_chosen);
+    let on_line = move |line: u16, again: bool| {
         // A trap's line, or a `bug` question's, is an answer.
         match judged_step() {
             Some(Some((Some(slot), true))) => {
-                act(play, send, move |p| p.pick_line(&slot, line));
+                if !again {
+                    act(play, send, move |p| p.pick_line(&slot, line));
+                }
                 return;
             }
             Some(None) => {
@@ -957,7 +952,7 @@ pub fn Ide(
                         .and_then(|p| p.quiz.asked.as_ref())
                         .is_some_and(|a| matches!(a.view, QuestionView::Bug { .. }))
                 });
-                if bug {
+                if bug && !again {
                     act(play, send, move |p| p.answer(Pick::Line(line)));
                 }
                 return;
@@ -973,16 +968,22 @@ pub fn Ide(
             }
         })
     };
-    // A click on an option answers; on a line, picks its note (or
-    // answers a trap or a `bug` question); anywhere else in the editor
-    // skips the typing.
+    // A click on an incident's option answers; on a line, picks its note
+    // (or answers a trap or a `bug` question); anywhere else in the editor
+    // skips the typing. The second click of a double click is not one more
+    // answer: the first may have been judged wrong already.
     let on_editor = move |ev: web_sys::MouseEvent| {
-        if let Some(option) = clicked(&ev, "[data-opt]", "data-opt").and_then(|o| o.parse().ok()) {
-            choose(option);
+        let again = question::second_click(&ev);
+        if let Some(option) =
+            clicked(&ev, "button[data-opt]", "data-opt").and_then(|o| o.parse().ok())
+        {
+            if !again {
+                choose(option);
+            }
             return;
         }
         match clicked_n::<u16>(&ev, ".l") {
-            Some(line) => on_line(line),
+            Some(line) => on_line(line, again),
             None => skip(),
         }
     };
@@ -1097,6 +1098,7 @@ pub fn Ide(
     // shows it, or a placeholder.
     let editor = move || {
         keep_snippet();
+        question::keep_place();
         let _ = filled.get();
         let (viewing, marks) = marks.get();
         let current = frame.with(|fr| fr.current);
@@ -1110,8 +1112,7 @@ pub fn Ide(
                 match f.get(viewing) {
                     None => match p.filter(|p| !p.unavailable()) {
                         Some(p) => {
-                            quiz_name
-                                .with_value(|name| judge::quiz_html(&mut out, l, p, Some(name)));
+                            judge::quiz_html(&mut out, l, p);
                             spot_html(&mut out, l, questions.spot(Seen::Lesson(p)));
                         }
                         None => placeholder(&mut out, l),
@@ -1120,6 +1121,26 @@ pub fn Ide(
                         judged_file(&mut out, l, file, p, marks, viewing == current)
                     }
                     Some(file) => read_file(&mut out, l, file, marks),
+                }
+            })
+        });
+        out
+    };
+    // What to find in a trap, and its result, above the editor.
+    let ask = move || {
+        let _ = filled.get();
+        let viewing = frame.with(|fr| fr.viewing);
+        let mut out = String::new();
+        play.with(|p| {
+            files.with_value(|f| {
+                let (Some(p), Some(file)) = (p, f.get(viewing)) else {
+                    return;
+                };
+                if p.unavailable() || file.role != FileRoleView::Trap {
+                    return;
+                }
+                if let Some(slot) = shown_slot(file, p) {
+                    judge::trap_ask(&mut out, l, slot);
                 }
             })
         });
@@ -1229,7 +1250,17 @@ pub fn Ide(
         button(out, class, "run", &play, &t(l, "ide-run"), "", None);
     };
     let next_button = move |out: &mut String, fr: Frame| {
-        if fr.done {
+        question::keep_place();
+        if fr.on_quiz() {
+            let action = quiz_does.get();
+            // Another file covers the question: its button waits with it.
+            let action = match action {
+                QuizAction::Next(_) => action,
+                _ if fr.viewing == fr.current => action,
+                _ => QuizAction::Locked,
+            };
+            judge::quiz_button(out, l, action, NextLabel::Finish.key());
+        } else if fr.done {
             let label = t(l, fr.label.key());
             let arrow = svg(Icon::Next);
             button(out, "ui-btn ui-main", "next", "", &label, &arrow, None);
@@ -1372,10 +1403,17 @@ pub fn Ide(
         let Some(act) = clicked(&ev, "[data-act]", "data-act") else {
             return;
         };
+        if state.with_untracked(IdeState::on_quiz)
+            && matches!(act.as_str(), "next" | "again")
+            && question::second_click(&ev)
+        {
+            return;
+        }
         match act.as_str() {
             "sum" => state.update(|s| s.summary = !s.summary),
             "run" => run(),
             "next" => next(),
+            "answer" => answer(),
             "again" => play.update(|p| {
                 if let Some(p) = p {
                     p.answer_again();
@@ -1403,6 +1441,7 @@ pub fn Ide(
         Part::Header => header(),
         Part::Explorer => explorer_box(),
         Part::Tabs => tabs(),
+        Part::Ask => ask(),
         Part::Editor => editor(),
         Part::TermHead => term_head(),
         Part::Terminal => terminal(),
@@ -1411,11 +1450,23 @@ pub fn Ide(
         Part::Bar => phone_bar(),
     };
     let part = move |part: Part| move || write(part);
+    // The master who asks, above the question; not with the notice shown when
+    // there is no quiz.
+    let asking = Memo::new(move |_| frame.with(|fr| fr.shows_quiz()));
+    let quiz_head = move || {
+        asking.get().then(|| {
+            view! { <QuizHead lang=l look=look npc=npc.clone() draw=draw play=play /> }
+        })
+    };
 
     Some(view! {
         <div class=move || if frame.get().summary { "ide ide-les sum-open" } else { "ide ide-les" }
             role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
-            on:keydown=move |ev| snippet_keys(&ev)
+            on:keydown=move |ev| {
+                if question::quiz_key(&ev) {
+                    answer();
+                }
+            }
             data-open=move || frame.get().open.map(Drawer::name)>
             <div class="ide-h" inner_html=part(Part::Header)></div>
             <ul class="ide-sum" aria-label=t(l, "ide-summary") inner_html=summary></ul>
@@ -1432,8 +1483,12 @@ pub fn Ide(
                             inner_html=part(Part::Tabs)></div>
                     </div>
                     <div class="edw">
+                        <div class="ed-ask" inner_html=part(Part::Ask)></div>
                         <div class=move || frame.get().editor_class() node_ref=editor_box
-                            on:click=on_editor inner_html=part(Part::Editor)></div>
+                            on:click=on_editor on:change=move |ev| question::mark(&ev, play, marked)>
+                            {quiz_head}
+                            <div class="ed-in" inner_html=part(Part::Editor)></div>
+                        </div>
                         {skip_button}
                     </div>
                     <section class="term" aria-label=t(l, "ide-terminal")>
@@ -1456,6 +1511,7 @@ enum Part {
     Header,
     Explorer,
     Tabs,
+    Ask,
     Editor,
     TermHead,
     Terminal,
@@ -1477,28 +1533,6 @@ fn note_arrow(out: &mut String, label: &str, by: &str, disabled: bool, mark: Ico
     out.push('>');
     out.push_str(&svg(mark));
     out.push_str("</button>");
-}
-
-/// Writes a pixel button in the old look, with outline icons: the review's
-/// (M4.6 Task 15 gives it the new one).
-pub(crate) fn action(
-    out: &mut String,
-    class: &str,
-    act: &str,
-    lead: Option<&str>,
-    text: &str,
-    trail: Option<&str>,
-    hint: Option<&str>,
-) {
-    let draw = |paths: Option<&str>| {
-        let mut svg = String::new();
-        // Book ch. 6 (`if let`): no icon, no text.
-        if let Some(paths) = paths {
-            icon(&mut svg, paths);
-        }
-        svg
-    };
-    button(out, class, act, &draw(lead), text, &draw(trail), hint);
 }
 
 /// Writes a button of the footer and the phone bar: Run, Next, or Next
@@ -1600,6 +1634,14 @@ pub(crate) fn notices(
     }
 }
 
+/// The trap or incident of `file`, once the server showed it.
+fn shown_slot<'a>(file: &FileData, play: &'a ChapterPlay) -> Option<&'a SlotPlay> {
+    // Book ch. 10 (lifetimes): `'a` says the result borrows from `play`, not
+    // from `file`, so the caller may let go of the file.
+    play.slot(file.slot.as_ref()?)
+        .filter(|slot| slot.view.is_some() && !file.lines.is_empty())
+}
+
 /// A trap or an incident: as the server showed it, or a placeholder until
 /// it comes (or when the content has no quiz).
 fn judged_file(
@@ -1615,15 +1657,12 @@ fn judged_file(
     let Some(play) = play.filter(|p| !p.unavailable()) else {
         return placeholder(out, l);
     };
-    let Some(slot) = file.slot.as_ref().and_then(|id| play.slot(id)) else {
+    let Some(slot) = shown_slot(file, play) else {
         return waiting(out, l);
     };
-    if slot.view.is_none() || file.lines.is_empty() {
-        return waiting(out, l);
-    }
     let can_pick = current && !play.is_lost() && !slot.waiting() && !slot.solved();
     match file.role {
-        FileRoleView::Trap => judge::trap_html(out, l, file, slot, can_pick),
+        FileRoleView::Trap => judge::trap_html(out, file, slot, can_pick),
         _ => {
             out.push_str("<div class=\"edi\">");
             out.push_str(&lines_html(&file.lines, &file.notes, marks));
@@ -1740,16 +1779,6 @@ mod tests {
     use lambdaria_shared::lesson::{CodeVariant, FileView};
 
     use super::*;
-
-    #[test]
-    fn code_block_keeps_only_its_scroll_keys_and_enter() {
-        for key in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"] {
-            assert!(snippet_keeps(key), "{key}");
-        }
-        for key in ["Tab", "Escape", "1", "c", "w"] {
-            assert!(!snippet_keeps(key), "{key}");
-        }
-    }
 
     fn file(role: FileRoleView, code: &str, notes: &[(u16, &str)]) -> FileView {
         let variants = match role {
