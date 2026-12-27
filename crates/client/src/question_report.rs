@@ -139,6 +139,11 @@ impl Trouble {
                 QuestionReportRefusal::TooLong => "question-too-long",
                 QuestionReportRefusal::NotAnswered => "question-not-answered",
                 QuestionReportRefusal::AlreadyOpen => "question-already-open",
+                // Messages sent too fast: over at once, so no minute is named.
+                // Book ch. 19 (patterns): `0..=5` matches a range of values.
+                QuestionReportRefusal::SlowDown {
+                    retry_after_secs: 0..=5,
+                } => "study-slow-down",
                 QuestionReportRefusal::SlowDown { .. } => "question-slow-down",
                 QuestionReportRefusal::Failed => "question-failed",
             },
@@ -693,7 +698,10 @@ pub(crate) mod tests {
         let slow = |retry_after_secs| {
             Trouble::Refused(QuestionReportRefusal::SlowDown { retry_after_secs }).text(Lang::En)
         };
-        assert!(slow(0).ends_with("in 1 minute."), "{}", slow(0));
+        for secs in [0, 1, 5] {
+            assert_eq!(slow(secs), t(Lang::En, "study-slow-down"));
+        }
+        assert!(slow(6).ends_with("in 1 minute."), "{}", slow(6));
         assert!(slow(60).ends_with("in 1 minute."));
         assert!(slow(61).ends_with("in 2 minutes."));
         let long = Trouble::Refused(QuestionReportRefusal::TooLong).text(Lang::Pt);

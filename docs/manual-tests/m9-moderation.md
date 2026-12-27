@@ -322,7 +322,8 @@ testing, run `DELETE FROM question_reports;`.
   question and no answer, on the page or in the network tab. Alice sees the
   same.
 - [ ] **P80 Close.** "Close note" on a group takes all of it away, with a
-  notice. Bob can report that question again. Open the tab in two profiles, as
+  notice. Bob's page still shows the thanks; after he reloads it and answers
+  that question again, he can report it again. Open the tab in two profiles, as
   alice and as carla, and close the same group in both: the second says that it
   was already closed. Stop the server and press it: the group stays, with why
   on it, and works after the server is back.
