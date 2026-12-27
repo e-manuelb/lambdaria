@@ -126,6 +126,68 @@ cadastro fora do ar:
 19 = "Só os campos que o frete usa, não a tabela inteira."
 ```
 
+```kotlin name=notificacao_vs_estado.kt
+// o serviço de cadastro, dono dos dados
+class Cadastro {
+    val cidades = mutableMapOf<String, String>()
+    var noAr = true
+    var chamadas = 0
+        private set
+
+    fun buscarPorApi(id: String): String {
+        chamadas++ // como um GET /clientes/{id}
+        check(noAr) { "cadastro fora do ar" }
+        return cidades.getValue(id)
+    }
+}
+
+data class ClienteAlterado(val clienteId: String)
+data class ClienteComDados(
+    val clienteId: String,
+    val cidade: String,
+)
+
+val cad = Cadastro()
+val copia = mutableMapOf<String, String>()
+
+fun porNotificacao(e: ClienteAlterado): String = try {
+    "recalcula frete para ${cad.buscarPorApi(e.clienteId)}"
+} catch (ex: IllegalStateException) {
+    "FALHOU (${ex.message})"
+}
+
+fun porEstado(e: ClienteComDados): String {
+    copia[e.clienteId] = e.cidade
+    return "recalcula frete para " +
+        "${copia[e.clienteId]} (cópia local)"
+}
+
+fun main() {
+    cad.cidades["c-1"] = "Recife"
+    repeat(3) { porNotificacao(ClienteAlterado("c-1")) }
+    println("chamadas de volta ao cadastro: ${cad.chamadas}")
+
+    cad.noAr = false
+    println("cadastro fora do ar:")
+    println("  notificação: " +
+        porNotificacao(ClienteAlterado("c-2")))
+    println("  estado: " + porEstado(
+        ClienteComDados("c-2", "Porto Alegre")))
+}
+```
+
+```output
+chamadas de volta ao cadastro: 3
+cadastro fora do ar:
+  notificação: FALHOU (cadastro fora do ar)
+  estado: recalcula frete para Porto Alegre (cópia local)
+```
+
+```notes
+9 = "Como um GET no HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto): uma chamada de volta por evento, por consumidor."
+18 = "Só os campos que o frete usa, não a tabela inteira."
+```
+
 ```python name=notificacao_vs_estado.py
 from dataclasses import dataclass
 
@@ -474,6 +536,86 @@ PAGO duas vezes, deduplicando:
 ```notes
 20 = "A chave errada: o id do evento espalha o mesmo pedido por partições. Publicar sem chave dá no mesmo."
 36 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
+```
+
+```kotlin name=ordem_e_idempotencia.kt
+data class Evento(
+    val id: String, val pedido: String, val tipo: String)
+
+const val PARTICOES = 3
+// o status exigido antes de cada transição
+val ANTES = mapOf(
+    "CRIADO" to "-", "PAGO" to "CRIADO",
+    "ENVIADO" to "PAGO")
+
+// a partição de número maior é lida primeiro:
+// consumidores andam em ritmos diferentes
+fun ler(evs: List<Evento>, chavePedido: Boolean) =
+    evs.groupBy {
+        val chave = if (chavePedido) it.pedido else it.id
+        chave.hashCode().mod(PARTICOES)
+    }.toSortedMap(reverseOrder()).values.flatten()
+
+fun aplicar(
+    lidos: List<Evento>, deduplicar: Boolean,
+): String {
+    var status = "-"
+    var comissoes = 0
+    var recusados = 0
+    val processados = mutableSetOf<String>()
+    for (e in lidos) {
+        if (deduplicar && !processados.add(e.id)) continue
+        val t = e.tipo
+        // repetir o status atual é aceito
+        if (ANTES[t] != status && t != status) {
+            recusados++
+            continue
+        }
+        status = t
+        if (t == "PAGO") comissoes++
+    }
+    return "status = $status, comissões = " +
+        "$comissoes, recusados = $recusados"
+}
+
+fun tipos(l: List<Evento>) = l.map { it.tipo }
+
+fun main() {
+    val fluxo = listOf(
+        Evento("ev-1", "pedido-7", "CRIADO"),
+        Evento("ev-2", "pedido-7", "PAGO"),
+        Evento("ev-3", "pedido-7", "ENVIADO"))
+    val errado = ler(fluxo, chavePedido = false)
+    println("chave = id do evento: ${tipos(errado)}")
+    println("  " + aplicar(errado, true))
+    val certo = ler(fluxo, chavePedido = true)
+    println("chave = id do pedido: ${tipos(certo)}")
+    println("  " + aplicar(certo, true))
+
+    // rebalance: o PAGO chega de novo
+    val repetido = certo.toMutableList()
+    repetido.add(1, fluxo[1])
+    println("PAGO duas vezes, sem deduplicar:")
+    println("  " + aplicar(repetido, false))
+    println("PAGO duas vezes, deduplicando:")
+    println("  " + aplicar(repetido, true))
+}
+```
+
+```output
+chave = id do evento: [PAGO, CRIADO, ENVIADO]
+  status = CRIADO, comissões = 0, recusados = 2
+chave = id do pedido: [CRIADO, PAGO, ENVIADO]
+  status = ENVIADO, comissões = 1, recusados = 0
+PAGO duas vezes, sem deduplicar:
+  status = ENVIADO, comissões = 2, recusados = 0
+PAGO duas vezes, deduplicando:
+  status = ENVIADO, comissões = 1, recusados = 0
+```
+
+```notes
+14 = "A chave errada: o id do evento espalha o mesmo pedido por partições. Publicar sem chave dá no mesmo."
+24 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
 ```
 
 ```python name=ordem_e_idempotencia.py
@@ -882,6 +1024,56 @@ FORWARD + remover cupom sem padrão: recusado
 13 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
 ```
 
+```kotlin name=compat.kt
+// schema: campo -> tem valor padrão?
+typealias Schema = Map<String, Boolean>
+
+fun le(leitor: Schema, dado: Schema) = leitor.all {
+    (campo, padrao) -> campo in dado || padrao
+}
+
+fun checar(modo: String, velho: Schema, novo: Schema): String {
+    val ok = when (modo) {
+        // leitor novo, dado velho
+        "BACKWARD" -> le(novo, velho)
+        // leitor velho, dado novo
+        "FORWARD" -> le(velho, novo)
+        else -> le(novo, velho) && le(velho, novo) // FULL
+    }
+    return if (ok) "aceito" else "recusado"
+}
+
+fun main() {
+    val v1 = mapOf("pedidoId" to false, "cupom" to false)
+    val comPadrao = v1 + ("canal" to true)
+    val semPadrao = v1 + ("canal" to false)
+    val semCupom = v1 - "cupom"
+
+    println("BACKWARD + canal com padrão: " +
+        checar("BACKWARD", v1, comPadrao))
+    println("BACKWARD + canal sem padrão: " +
+        checar("BACKWARD", v1, semPadrao))
+    val quebra = if (le(v1, semCupom)) ""
+        else " (consumidor antigo quebra)"
+    println("BACKWARD + remover cupom: " +
+        checar("BACKWARD", v1, semCupom) + quebra)
+    println("FORWARD + remover cupom sem padrão: " +
+        checar("FORWARD", v1, semCupom))
+}
+```
+
+```output
+BACKWARD + canal com padrão: aceito
+BACKWARD + canal sem padrão: recusado
+BACKWARD + remover cupom: aceito (consumidor antigo quebra)
+FORWARD + remover cupom sem padrão: recusado
+```
+
+```notes
+4 = "Simplificado: o registry real também confere tipos."
+8 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
+```
+
 ```python name=compat.py
 # schema: campo -> tem valor padrão?
 def le(
@@ -1194,6 +1386,77 @@ incluir o CRM, quem muda:
 47 = "O id de correlação vai em todo evento: é ele que deixa o trace atravessar o broker."
 51 = "Ninguém recebe erro: a mensagem só espera. O sinal é o consumer lag, se houver alerta."
 56 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
+```
+
+```kotlin name=onboarding.kt
+val foraDoAr = setOf("antifraude")
+
+// coreografia: serviço -> evento que assina
+val assina = mapOf(
+    "antifraude" to "ClienteCadastrado",
+    "contas" to "ClienteAprovado",
+    "boas-vindas" to "ContaAberta")
+val filas = sortedMapOf<String, MutableList<String>>()
+var erros = 0
+
+fun publicar(evento: String, corr: String) {
+    // o broker aceita: quem publica não vê erro
+    assina.filter { (s, e) -> e == evento && s in foraDoAr }
+        .keys.forEach {
+            filas.getOrPut(it) { mutableListOf() }
+                .add("$evento $corr")
+        }
+}
+
+// orquestração: o fluxo escrito num lugar só
+val passos = listOf("antifraude", "contas", "boas-vindas")
+
+fun orquestrar(cliente: String): String {
+    val p = passos.firstOrNull { it in foraDoAr }
+        ?: return "$cliente concluído"
+    return "$cliente parado em $p: timeout 30 s, retry 1/3"
+}
+
+fun <V> mudou(a: Map<String, V>, d: Map<String, V>) =
+    d.keys.filter { d[it] != a[it] }.sorted()
+
+fun main() {
+    publicar("ClienteCadastrado", "onb-123")
+    println("coreografia:")
+    println("  erros vistos: $erros")
+    println("  onde está o 123? ninguém sabe")
+    println("  fila: $filas")
+    println("orquestração:")
+    println("  " + orquestrar("123"))
+
+    val cor = assina + ("crm" to "ClienteAprovado")
+    val orq = mapOf("orquestrador" to passos)
+    val orq2 = mapOf(
+        "orquestrador" to listOf("antifraude",
+            "crm", "contas", "boas-vindas"),
+        "crm" to listOf("CriarLead"))
+    println("incluir o CRM, quem muda:")
+    println("  coreografia: ${mudou(assina, cor)}")
+    println("  orquestração: ${mudou(orq, orq2)}")
+}
+```
+
+```output
+coreografia:
+  erros vistos: 0
+  onde está o 123? ninguém sabe
+  fila: {antifraude=[ClienteCadastrado onb-123]}
+orquestração:
+  123 parado em antifraude: timeout 30 s, retry 1/3
+incluir o CRM, quem muda:
+  coreografia: [crm]
+  orquestração: [crm, orquestrador]
+```
+
+```notes
+16 = "O id de correlação vai em todo evento: é ele que deixa o trace atravessar o broker."
+14 = "Ninguém recebe erro: a mensagem só espera. O sinal é o consumer lag, se houver alerta."
+41 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
 ```
 
 ```python name=onboarding.py
@@ -1538,6 +1801,45 @@ um só escritor:
 ```notes
 19 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
 28 = "Um dono numera 2 e depois 3: toda cópia termina igual."
+```
+
+```kotlin name=um_so_escritor.kt
+data class PrecoMudou(val versao: Int, val centavos: Int)
+
+fun copia(eventos: List<PrecoMudou>) = eventos
+    .fold(PrecoMudou(0, 0)) { atual, e ->
+        if (e.versao > atual.versao) e else atual
+    }.centavos
+
+fun main() {
+    // dois escritores, cada um com o seu contador
+    val catalogo = PrecoMudou(2, 900)
+    val promo = PrecoMudou(2, 700)
+    println("dois escritores:")
+    println("  busca:    ${copia(listOf(catalogo, promo))}")
+    println("  carrinho: ${copia(listOf(promo, catalogo))}")
+
+    // um escritor: a promoção manda um comando
+    val primeiro = PrecoMudou(2, 900)
+    val segundo = PrecoMudou(3, 700)
+    println("um só escritor:")
+    println("  busca:    ${copia(listOf(primeiro, segundo))}")
+    println("  carrinho: ${copia(listOf(segundo, primeiro))}")
+}
+```
+
+```output
+dois escritores:
+  busca:    900
+  carrinho: 700
+um só escritor:
+  busca:    700
+  carrinho: 700
+```
+
+```notes
+11 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
+18 = "Um dono numera 2 e depois 3: toda cópia termina igual."
 ```
 
 ```python name=um_so_escritor.py
