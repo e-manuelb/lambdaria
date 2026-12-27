@@ -212,7 +212,7 @@ async fn a_reload_reads_the_duel_as_it_is(pool: PgPool) {
         duel_pause: Duration::from_secs(120),
         ..duel_settings()
     };
-    let mut table = table(&pool, settings, 6).await;
+    let table = table(&pool, settings, 6).await;
     let [mut a, mut b] = table.players;
     let state = a.draft_state().await;
     b.draft_state().await;
@@ -285,7 +285,7 @@ async fn a_reload_reads_the_duel_as_it_is(pool: PgPool) {
 
 #[sqlx::test]
 async fn another_device_takes_the_duel_over(pool: PgPool) {
-    let mut table = table(&pool, duel_settings(), 3).await;
+    let table = table(&pool, duel_settings(), 3).await;
     let [mut first, mut other] = table.players;
     first.question().await;
     other.question().await;
@@ -319,7 +319,7 @@ async fn a_player_gone_for_three_rounds_loses(pool: PgPool) {
         duel_round: Duration::from_secs(5),
         ..duel_settings()
     };
-    let mut table = table(&pool, settings, 3).await;
+    let table = table(&pool, settings, 3).await;
     let [mut a, mut b] = table.players;
     let mut question = a.question().await;
     b.question().await;
@@ -338,9 +338,38 @@ async fn a_player_gone_for_three_rounds_loses(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_winner_who_is_gone_cancels_the_duel(pool: PgPool) {
+    let settings = Settings {
+        // Time to answer and leave before the silent player's time ends.
+        duel_round: Duration::from_secs(5),
+        ..duel_settings()
+    };
+    let table = table(&pool, settings, 3).await;
+    let [mut a, mut b] = table.players;
+    let mut question = a.question().await;
+    b.question().await;
+    // `b` stays connected and never answers.
+    for _ in 0..2 {
+        a.send(answer(&question, true)).await;
+        assert_eq!(b.next().await, ServerMsg::DuelAnswered);
+        a.closed_round().await;
+        b.closed_round().await;
+        question = a.question().await;
+        b.question().await;
+    }
+    // `a` answered every round, and leaves before the third one closes.
+    a.send(answer(&question, true)).await;
+    assert_eq!(b.next().await, ServerMsg::DuelAnswered);
+    drop(a);
+    b.closed_round().await;
+    assert_eq!(over(&mut b).await.0, DuelEnding::Cancelled);
+    assert_eq!(table.duels.players(), 0);
+}
+
+#[sqlx::test]
 async fn a_duel_with_both_players_gone_is_forgotten(pool: PgPool) {
     let settings = Settings {
-        duel_round: Duration::from_millis(300),
+        duel_round: Duration::from_secs(2),
         ..duel_settings()
     };
     let table = table(&pool, settings, 3).await;
@@ -352,10 +381,10 @@ async fn a_duel_with_both_players_gone_is_forgotten(pool: PgPool) {
 #[sqlx::test]
 async fn the_server_chooses_for_a_player_who_lets_the_time_pass(pool: PgPool) {
     let settings = Settings {
-        duel_step: Duration::from_secs(1),
+        duel_step: Duration::from_secs(2),
         ..duel_settings()
     };
-    let mut table = table(&pool, settings, 6).await;
+    let table = table(&pool, settings, 6).await;
     let [mut a, b] = table.players;
     drop(b);
     let mut steps = Vec::new();
