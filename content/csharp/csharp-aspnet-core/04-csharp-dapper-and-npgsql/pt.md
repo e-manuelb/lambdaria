@@ -41,6 +41,7 @@ desc = "Um tempo limite e o token do pedido impedem que uma consulta segure a co
 - `ExecuteNonQueryAsync` para comandos, `ExecuteReaderAsync` para linhas.
 - `ExecuteScalarAsync` devolve o primeiro valor como `object`, contendo o tipo .NET que corresponde ao tipo PostgreSQL da coluna.
 - Em uma API, `construtor.Services.AddSingleton(NpgsqlDataSource.Create(texto))` deixa o data source disponível aos handlers.
+- Na sua máquina, um app de um arquivo supõe AOT nativo, que o Dapper não suporta: acrescente `#:property PublishAot=false`. O jogo já faz isso.
 - Referência: documentação do Npgsql, "Basic usage".
 ```
 

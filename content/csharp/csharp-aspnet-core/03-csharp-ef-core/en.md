@@ -40,8 +40,9 @@ desc = "A `DbContext` is short-lived and single-flow: never shared between tasks
 - `Add` only takes note in the context; `SaveChangesAsync` sends the SQL.
 - `EnsureCreatedAsync` creates the tables in a database that has none yet: fine for examples and tests, it does not update a schema.
 - In a real project, the schema evolves with migrations, C# files kept in version control.
+- On your machine, a single-file app assumes native AOT, which EF Core does not support: add `#:property PublishAot=false`. The game already does.
 - Reference: .NET docs, "Entity Framework Core overview"; and the Npgsql EF Core provider docs.
-- Compare: Lambdaria's `crates/server/src/db.rs` and `crates/server/migrations/`; in the Java track, "Spring Data JPA".
+- Compare: Lambdaria's `crates/server/src/db.rs` and `crates/server/migrations/`; in the Java track, "Spring Data JPA in depth".
 ```
 
 ```notes

@@ -41,6 +41,7 @@ desc = "A timeout and the request's token keep a query from holding a connection
 - `ExecuteNonQueryAsync` for commands, `ExecuteReaderAsync` for rows.
 - `ExecuteScalarAsync` returns the first value as `object`, holding the .NET type that matches the column's PostgreSQL type.
 - In an API, `builder.Services.AddSingleton(NpgsqlDataSource.Create(text))` makes the data source available to handlers.
+- On your machine, a single-file app assumes native AOT, which Dapper does not support: add `#:property PublishAot=false`. The game already does.
 - Reference: Npgsql docs, "Basic usage".
 ```
 

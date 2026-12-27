@@ -40,8 +40,9 @@ desc = "Um `DbContext` é curto, de um só fluxo: nunca compartilhado entre tare
 - `Add` só anota no contexto; `SaveChangesAsync` manda o SQL.
 - `EnsureCreatedAsync` cria as tabelas num banco que ainda não tem nenhuma: serve para exemplos e testes, não atualiza um esquema.
 - Em um projeto de verdade, o esquema evolui com migrações, arquivos C# que entram no controle de versão.
+- Na sua máquina, um app de um arquivo supõe AOT nativo, que o EF Core não suporta: acrescente `#:property PublishAot=false`. O jogo já faz isso.
 - Referência: documentação do .NET, "Entity Framework Core overview"; e a do provedor Npgsql para EF Core.
-- Compare: `crates/server/src/db.rs` e `crates/server/migrations/` do Lambdaria; na trilha Java, "Spring Data JPA".
+- Compare: `crates/server/src/db.rs` e `crates/server/migrations/` do Lambdaria; na trilha Java, "Spring Data JPA a fundo".
 ```
 
 ```notes
