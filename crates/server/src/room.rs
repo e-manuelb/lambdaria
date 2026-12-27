@@ -42,6 +42,11 @@ pub enum Command {
         /// player is only back (see `rooms::announces_arrival`).
         announce: bool,
     },
+    /// Sends the member `id` the room's `Welcome` and hidden list again,
+    /// as on arrival. Nothing moves and the others hear nothing.
+    Resync {
+        id: PlayerId,
+    },
     /// The guest's connection closed.
     Leave {
         id: PlayerId,
@@ -424,6 +429,11 @@ impl Room {
                 };
                 self.join(view, outbox, who, hides, announce);
             }
+            Command::Resync { id } => {
+                if self.members.contains_key(&id) {
+                    self.welcome(id);
+                }
+            }
             Command::Leave { id } => self.leave(id),
             Command::MoveTo { id, to } => self.move_to(id, to, now),
             Command::Step { id, to, seq } => self.step(id, to, seq, now),
@@ -507,16 +517,7 @@ impl Room {
             hides,
         };
         self.members.insert(id, member);
-        let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
-        // `HashMap` has no fixed order; sorting makes the snapshot stable.
-        players.sort_by_key(|p| p.id);
-        let welcome = ServerMsg::Welcome {
-            you: id,
-            room: self.name.clone(),
-            players,
-        };
-        self.send_to(id, welcome);
-        self.send_hidden(id);
+        self.welcome(id);
         // Members who do not hear the newcomer get a fresh list naming
         // them too.
         let hiding: Vec<PlayerId> = self
@@ -528,6 +529,21 @@ impl Room {
         for other in hiding {
             self.send_hidden(other);
         }
+    }
+
+    /// Sends the member `id` the room as it is now: `Welcome`, then who in
+    /// it they do not hear.
+    fn welcome(&mut self, id: PlayerId) {
+        let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
+        // `HashMap` has no fixed order; sorting makes the snapshot stable.
+        players.sort_by_key(|p| p.id);
+        let welcome = ServerMsg::Welcome {
+            you: id,
+            room: self.name.clone(),
+            players,
+        };
+        self.send_to(id, welcome);
+        self.send_hidden(id);
     }
 
     /// Sends `Hidden` to the member `id`: the players in this room whose

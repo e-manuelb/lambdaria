@@ -362,6 +362,21 @@ impl CircleLink {
         self.joined = None;
     }
 
+    /// Leaves if the circle is not in `lang`, the language of the plaza the
+    /// player is in now. Returns what tells the client: `CircleLeft` with
+    /// the player's own id, as when a slow member is dropped, so it may join
+    /// again, now in `lang` (ADR 064).
+    // Book ch. 6 (Option): `?` returns `None` when there is no circle.
+    pub(crate) fn leave_other_language(&mut self, lang: Lang) -> Option<ServerMsg> {
+        let joined = self.joined.as_ref()?;
+        if joined.key.0 == lang {
+            return None;
+        }
+        let id = joined.id;
+        self.leave();
+        Some(ServerMsg::CircleLeft { id })
+    }
+
     /// Leaves unless the circle is `master`'s.
     pub(crate) fn leave_other(&mut self, master: &MasterId) {
         if self.joined.as_ref().is_some_and(|j| j.key.1 != *master) {

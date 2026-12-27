@@ -518,7 +518,10 @@ pub enum ClientMsg {
     /// [`ServerMsg::InviteSent`] or [`ServerMsg::InviteRefused`].
     InviteFriend { handle: String, kind: InviteKind },
     /// Accept the invite received as `invite`. The server moves the player
-    /// (a new `Welcome`) or answers [`ServerMsg::InviteRefused`].
+    /// (a new `Welcome`) or answers [`ServerMsg::InviteRefused`]. A player
+    /// already in the friend's room gets the `Welcome` of that room again.
+    /// A move to a plaza of the other language also leaves the lesson
+    /// circle ([`ServerMsg::CircleLeft`] with the player's own id).
     AcceptInvite { invite: InviteId },
     /// Put the invite away. Nobody is told.
     DismissInvite { invite: InviteId },

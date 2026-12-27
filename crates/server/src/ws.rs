@@ -2020,16 +2020,31 @@ impl Session {
         let way = self
             .rooms
             .reserve(&self.member, invite.from, |place| self.judge(place))?;
-        // `None`: already in the friend's room.
-        if let Some(way) = way {
-            let place = way.place();
-            if !self.member.travel(way).await {
-                return Err(InviteRefusal::NotAvailable);
+        // Book ch. 6 (match): `None` is already being in the friend's room.
+        match way {
+            Some(way) => {
+                let place = way.place();
+                if !self.member.travel(way).await {
+                    return Err(InviteRefusal::NotAvailable);
+                }
+                // A circle is for one language (ADR 064), and a friend's
+                // plaza may be in the other one.
+                let lang = self.member.room().lang;
+                if let Some(left) = self.circle.leave_other_language(lang) {
+                    // A dead socket closes at the next send; the move is done.
+                    let _ = self.send(&left).await;
+                }
+                // The boat crossing to a track's island sets the track, as
+                // a sail does.
+                if let Some(track) = place.as_ref().and_then(world::track_set_by) {
+                    self.switch_track(track).await;
+                }
             }
-            // The boat crossing to a track's island sets the track, as a
-            // sail does.
-            if let Some(track) = place.as_ref().and_then(world::track_set_by) {
-                self.switch_track(track).await;
+            // Nobody moves, but the accept is still answered: the room says
+            // again where the player is.
+            None => {
+                let id = self.member.id;
+                self.member.send(Command::Resync { id });
             }
         }
         self.rooms.invites().close(id, me);
@@ -2478,7 +2493,8 @@ impl Session {
             chapter,
             help: None,
         };
-        // The language is the plaza's: a door or a voyage keeps it.
+        // The language is the plaza's: a door or a voyage keeps it, and an
+        // invite that changes it leaves the circle (`accept_invite`).
         let lang = self.member.room().lang;
         let hides = self.hides.all();
         self.circle.join(lang, master, view, self.member.who, hides);

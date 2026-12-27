@@ -18,6 +18,7 @@ use lambdaria_shared::protocol::{
 use lambdaria_shared::world::{Barred, Place};
 use sqlx::PgPool;
 
+use crate::circle::{ask, circle_msg, expect_joined, expect_left};
 use crate::support::chat::{
     FRAME_WAIT, Player, account, hold_the_clock, join, next_frame, next_msg, pause_clock, send,
     settings, spawn_server,
@@ -232,11 +233,60 @@ async fn accepting_goes_into_the_study_room(pool: PgPool) {
     assert_eq!(study.key, RoomKind::StudyRoom);
     still_at(&mut ana).await;
 
-    // Already there: nothing moves, and the invite is used up.
+    // Already there: the accept is answered with the same room, nobody
+    // moves, and the invite is used up.
     let again = call(&mut bia, &mut ana, &handle).await;
-    send(&mut ana, ClientMsg::AcceptInvite { invite: again }).await;
+    let before = (ana.id, ana.pos);
+    assert_eq!(accept(&mut ana, again).await, study);
+    assert_eq!((ana.id, ana.pos), before);
     still_at(&mut ana).await;
     assert_eq!(refused(&mut ana, again).await, InviteRefusal::Expired);
+}
+
+/// An invite into a plaza of the other language leaves the lesson circle;
+/// one in the same language keeps it.
+#[sqlx::test]
+async fn the_circle_is_left_when_the_language_changes(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let (ana_id, ana_cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let (bia_id, bia_cookie) = account(&pool, "Bia", Lang::En, 0).await;
+    let (_, caio_cookie) = account(&pool, "Caio", Lang::En, 0).await;
+    let (duda_id, duda_cookie) = account(&pool, "Duda", Lang::Pt, 0).await;
+    let with_bia = befriend(&pool, ana_id, bia_id).await;
+    let with_duda = befriend(&pool, ana_id, duda_id).await;
+    let settings = roomy(world_settings());
+    let url = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let mut ana = join(url, Some(&ana_cookie), Lang::En).await;
+    let mut bia = join(url, Some(&bia_cookie), Lang::En).await;
+    let mut caio = join(url, Some(&caio_cookie), Lang::En).await;
+    let mut duda = join(url, Some(&duda_cookie), Lang::Pt).await;
+
+    for player in [&mut ana, &mut caio] {
+        ask(player, JVM_MASTER, Some(1)).await;
+        let msg = circle_msg(player).await;
+        assert!(matches!(msg, ServerMsg::Circle { .. }), "{msg:?}");
+    }
+    expect_joined(&mut ana, caio.id).await;
+
+    // The control: a voyage to a friend in the same language keeps it.
+    sail_from_dock(&mut bia, jvm()).await;
+    let id = call(&mut bia, &mut ana, &with_bia).await;
+    accept(&mut ana, id).await;
+    ask(&mut caio, JVM_MASTER, None).await;
+    let moved = ServerMsg::CircleMoved {
+        id: caio.id,
+        chapter: None,
+    };
+    for player in [&mut ana, &mut caio] {
+        assert_eq!(circle_msg(player).await, moved);
+    }
+
+    let id = call(&mut duda, &mut ana, &with_duda).await;
+    send(&mut ana, ClientMsg::AcceptInvite { invite: id }).await;
+    let ana_in_game = ana.id;
+    expect_left(&mut ana, ana_in_game).await;
+    assert_eq!(welcomed(&mut ana).await, duda.room);
+    expect_left(&mut caio, ana_in_game).await;
 }
 
 #[sqlx::test]
