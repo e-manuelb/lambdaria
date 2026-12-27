@@ -1,0 +1,140 @@
+id = "csharp-threads-locks-and-shared-state"
+order = 3
+techniques = ["csharp-lock-or-interlocked", "csharp-semaphore-around-await", "csharp-concurrent-collections", "csharp-one-lock-order"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#2b1b10"
+shirt = "#4f6b3a"
+pants = "#33333d"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-tasks-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Balcao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Parcelas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-ingressos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cofre.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Senha.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-placar.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fabrica.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "UmaVez.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-estante.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-cpu.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Proibido.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Proibido.cs"
+
+[[chapters.files]]
+name = "Fila.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Impasse.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-transferencia.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Versao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-configuracao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

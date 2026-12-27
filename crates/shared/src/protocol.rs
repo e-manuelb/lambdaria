@@ -17,7 +17,7 @@ pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
-pub use crate::moderation::ReportCategory;
+pub use crate::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 pub use crate::progress::{Missing, ProgressView};
 pub use crate::study::{
     BossLines, BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
@@ -53,10 +53,13 @@ pub use crate::world::{Barred, Place};
 /// [`RoomName`] left out of the JSON for the plaza and the study room,
 /// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
 /// [`ServerMsg::DoorRefused`]. M9 adds [`ChatAccess::Muted`],
-/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`].
-/// All are new
-/// messages an older client cannot decode and drops, and an older server
-/// answers with [`ErrorCode::BadMessage`] and keeps the connection.
+/// [`ChatRefusal::Muted`] and [`ChatRefusal::NotSent`], and reports of a
+/// question ([`ClientMsg::ReportQuestion`], [`ServerMsg::QuestionReported`]
+/// and [`ServerMsg::QuestionReportRefused`], ADR 050). M5 adds
+/// [`ServerMsg::LookChanged`] (ADR 060).
+/// All are new messages an older client cannot decode and drops, and an
+/// older server answers with [`ErrorCode::BadMessage`] and keeps the
+/// connection.
 /// M9 also adds an optional `category` to [`ClientMsg::Report`], a message
 /// that already existed: an older server ignores the field and stores the
 /// report.
@@ -199,6 +202,16 @@ impl Look {
     pub const SKIN_TONES: u8 = 8;
     /// How many shirt colours there are.
     pub const SHIRT_COLORS: u8 = 8;
+
+    /// Whether every index is below its count. A look from outside is
+    /// checked here before it is stored or shown to others.
+    // Book ch. 5 (methods): `self` by value is fine, as `Look` is `Copy`.
+    pub fn in_range(self) -> bool {
+        self.hair < Look::HAIR_STYLES
+            && self.hair_color < Look::HAIR_COLORS
+            && self.skin < Look::SKIN_TONES
+            && self.shirt < Look::SHIRT_COLORS
+    }
 }
 
 /// What everyone in the room knows about one player.
@@ -414,6 +427,22 @@ pub enum ClientMsg {
     /// answers by moving the player (a new `Welcome`) or with
     /// [`ServerMsg::SailRefused`].
     Sail { to: Place },
+    /// Accounts only: say that something is wrong with a question (ADR
+    /// 050). The question must be one of the last
+    /// [`MAX_JUDGED_QUESTIONS`] whose answer the server judged on this
+    /// connection; the server knows by itself which version, language and
+    /// variant it showed. `text` is optional, cleaned as in
+    /// [`ClientMsg::Report`]. Answered by [`ServerMsg::QuestionReported`]
+    /// or [`ServerMsg::QuestionReportRefused`].
+    ReportQuestion {
+        place: QuestionPlace,
+        /// The master's id, or the boss's for [`QuestionPlace::Boss`].
+        source: String,
+        question: QuestionId,
+        category: QuestionCategory,
+        #[serde(default)]
+        text: Option<String>,
+    },
     /// Wait in the Arena queue for an opponent. Accounts only; joining
     /// twice is one place. Answered by [`ServerMsg::DuelQueue`] or
     /// [`ServerMsg::DuelRefused`].
@@ -452,6 +481,9 @@ pub enum ClientMsg {
     /// [`ClientMsg::Block`] for a friend, wherever they are.
     BlockFriend { handle: String },
 }
+
+/// How many answered questions a connection can still report.
+pub const MAX_JUDGED_QUESTIONS: usize = 50;
 
 /// Messages the server sends to the client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -676,6 +708,10 @@ pub enum ServerMsg {
     /// The door the player tried (the arena's) stays shut; `reason` says
     /// what is missing, which the door shows (ADR 040).
     DoorRefused { reason: Barred },
+    /// The last [`ClientMsg::ReportQuestion`] was stored.
+    QuestionReported,
+    /// The last [`ClientMsg::ReportQuestion`] was refused.
+    QuestionReportRefused { reason: QuestionReportRefusal },
     /// Whether you have a place in the duel queue now.
     DuelQueue { waiting: bool },
     /// The queue found an opponent: accept within `seconds`.
@@ -740,6 +776,35 @@ pub enum ServerMsg {
     FriendsHere { ids: Vec<PlayerId> },
     /// The last friendship message did nothing.
     FriendRefused { reason: FriendRefusal },
+    /// The player `id`, who may be the receiver, changed their look
+    /// (`POST /me/look`, ADR 060). An older client drops it and keeps
+    /// drawing the old look until it joins a room again.
+    LookChanged { id: PlayerId, look: Look },
+}
+
+/// Why a [`ClientMsg::ReportQuestion`] was refused. Written as `"guest"`,
+/// `"too_long"`, `"not_answered"`, `"already_open"`,
+/// `{"slow_down": {"retry_after_secs": 60}}` or `"failed"`. None of them
+/// says anything about the question's right answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionReportRefusal {
+    /// Only an account can report.
+    Guest,
+    /// The text is over [`crate::report::MAX_REPORT_DETAILS_CHARS`].
+    TooLong,
+    /// The question is not in the connection's list: it was never answered
+    /// here, or [`MAX_JUDGED_QUESTIONS`] others were answered since.
+    NotAnswered,
+    /// The account's report of this question is still open.
+    AlreadyOpen,
+    /// Over the reports of questions an account may send in an hour, or over
+    /// the messages a connection may send in a second.
+    SlowDown { retry_after_secs: u32 },
+    /// The database gave an error or did not answer in time. The report is
+    /// most likely not stored, but the server cannot promise that: a retry
+    /// then answers [`QuestionReportRefusal::AlreadyOpen`].
+    Failed,
 }
 
 /// Why a [`ClientMsg::Sail`] was refused: a [`Barred`] reason, with the
@@ -1796,6 +1861,106 @@ mod tests {
     }
 
     #[test]
+    fn question_report_wire_format() {
+        let question = QuestionId::new("c1-q1").unwrap();
+        pinned(
+            ClientMsg::ReportQuestion {
+                place: QuestionPlace::Chapter,
+                source: "round-trip-time".to_string(),
+                question: question.clone(),
+                category: QuestionCategory::WrongAnswer,
+                text: Some("Two are right.".to_string()),
+            },
+            r#"{"v":2,"msg":{"type":"report_question","place":"chapter","source":"round-trip-time","question":"c1-q1","category":"wrong_answer","text":"Two are right."}}"#,
+        );
+        // The text may be left out, but not the category.
+        assert_eq!(
+            decode::<ClientMsg>(
+                r#"{"v":2,"msg":{"type":"report_question","place":"boss","source":"lag-wraith","question":"c1-q1","category":"typo"}}"#
+            ),
+            Ok(ClientMsg::ReportQuestion {
+                place: QuestionPlace::Boss,
+                source: "lag-wraith".to_string(),
+                question,
+                category: QuestionCategory::Typo,
+                text: None,
+            })
+        );
+        for bad in [
+            r#""place":"chapter","source":"a","question":"c1-q1""#,
+            r#""place":"chapter","source":"a","question":"c1-q1","category":"rude""#,
+            r#""place":"plaza","source":"a","question":"c1-q1","category":"typo""#,
+        ] {
+            let text = format!(r#"{{"v":2,"msg":{{"type":"report_question",{bad}}}}}"#);
+            assert!(decode::<ClientMsg>(&text).is_err(), "{text}");
+        }
+        pinned(
+            ServerMsg::QuestionReported,
+            r#"{"v":2,"msg":{"type":"question_reported"}}"#,
+        );
+        for (reason, wire) in [
+            (QuestionReportRefusal::Guest, r#""guest""#),
+            (QuestionReportRefusal::TooLong, r#""too_long""#),
+            (QuestionReportRefusal::NotAnswered, r#""not_answered""#),
+            (QuestionReportRefusal::AlreadyOpen, r#""already_open""#),
+            (
+                QuestionReportRefusal::SlowDown {
+                    retry_after_secs: 60,
+                },
+                r#"{"slow_down":{"retry_after_secs":60}}"#,
+            ),
+            (QuestionReportRefusal::Failed, r#""failed""#),
+        ] {
+            pinned(
+                ServerMsg::QuestionReportRefused { reason },
+                &format!(r#"{{"v":2,"msg":{{"type":"question_report_refused","reason":{wire}}}}}"#),
+            );
+        }
+    }
+
+    /// A tab opened before the deploy skips the answers, and a server from
+    /// before it answers the report with `BadMessage`, as for the typing
+    /// indicator below.
+    #[test]
+    fn question_reports_are_malformed_for_older_peers() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldServerMsg {
+            Reported,
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldClientMsg {
+            LeaveStudy,
+        }
+        for new in [
+            ServerMsg::QuestionReported,
+            ServerMsg::QuestionReportRefused {
+                reason: QuestionReportRefusal::Guest,
+            },
+        ] {
+            assert!(matches!(
+                decode::<OldServerMsg>(&encode(&new)),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        let report = encode(&ClientMsg::ReportQuestion {
+            place: QuestionPlace::Review,
+            source: "round-trip-time".to_string(),
+            question: QuestionId::new("c1-q1").unwrap(),
+            category: QuestionCategory::Other,
+            text: None,
+        });
+        assert!(matches!(
+            decode::<OldClientMsg>(&report),
+            Err(DecodeError::Malformed)
+        ));
+        // What those peers do know still reads.
+        assert!(decode::<OldServerMsg>(&encode(&ServerMsg::Reported)).is_ok());
+        assert!(decode::<OldClientMsg>(&encode(&ClientMsg::LeaveStudy)).is_ok());
+    }
+
+    #[test]
     fn typing_wire_format() {
         pinned(
             ClientMsg::ChatTyping,
@@ -1846,6 +2011,67 @@ mod tests {
             decode::<OldClientMsg>(&chat_typing),
             Err(DecodeError::Malformed)
         ));
+    }
+
+    #[test]
+    fn look_changed_wire_format() {
+        pinned(
+            ServerMsg::LookChanged {
+                id: PlayerId(7),
+                look: Look {
+                    hair: 1,
+                    hair_color: 2,
+                    skin: 3,
+                    shirt: 4,
+                    cap: true,
+                    glasses: false,
+                    beard: true,
+                },
+            },
+            r#"{"v":2,"msg":{"type":"look_changed","id":7,"look":{"hair":1,"hair_color":2,"skin":3,"shirt":4,"cap":true,"glasses":false,"beard":true}}}"#,
+        );
+    }
+
+    /// A client from before M5 has no `LookChanged`: the frame does not
+    /// decode and it drops it, keeping the connection (ADR 020).
+    #[test]
+    fn look_changed_is_malformed_for_older_clients() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            Left { id: PlayerId },
+        }
+        let changed = encode(&ServerMsg::LookChanged {
+            id: PlayerId(7),
+            look: ana().look,
+        });
+        assert!(matches!(
+            decode::<OldServerMsg>(&changed),
+            Err(DecodeError::Malformed)
+        ));
+    }
+
+    /// Each index of a look: its last value is in range, one past is not.
+    #[test]
+    fn look_in_range_stops_at_each_count() {
+        let base = ana().look;
+        // Book ch. 20 (function pointers): each closure captures nothing,
+        // so it is a plain `fn` that writes one field.
+        type Set = fn(&mut Look, u8);
+        let fields: [(u8, Set); 4] = [
+            (Look::HAIR_STYLES, |l, v| l.hair = v),
+            (Look::HAIR_COLORS, |l, v| l.hair_color = v),
+            (Look::SKIN_TONES, |l, v| l.skin = v),
+            (Look::SHIRT_COLORS, |l, v| l.shirt = v),
+        ];
+        for (count, set) in fields {
+            let mut look = base;
+            set(&mut look, count - 1);
+            assert!(look.in_range(), "{look:?}");
+            set(&mut look, count);
+            assert!(!look.in_range(), "{look:?}");
+        }
     }
 
     #[test]
