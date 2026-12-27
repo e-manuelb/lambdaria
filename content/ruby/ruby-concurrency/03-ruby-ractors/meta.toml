@@ -1,0 +1,102 @@
+id = "ruby-ractors"
+order = 3
+techniques = ["ruby-share-before-sending-to-ractor", "ruby-ractors-for-cpu", "ruby-results-through-ports"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#d9a579"
+hair = "#6b3a1f"
+shirt = "#6a4c93"
+pants = "#2b2440"
+hat = "#f2c14e"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-threads-and-the-gvl"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "isolado.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travessia.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-movido.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "chegadas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-esteira.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "visitas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-precos.rb"
+role = "trap"
+lang = "ruby"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "filho.rb"
+role = "example"
+lang = "ruby"
