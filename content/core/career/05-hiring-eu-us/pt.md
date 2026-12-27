@@ -173,8 +173,8 @@ dia("2026-01-15"); // inverno de lá
 dia("2026-07-15"); // verão de lá
 // o contrato pede 3 meses de aviso
 const aviso = Temporal.PlainDate.from("2026-03-02");
-const volta = aviso.add({ months: 3 });
-console.log(`demissão ${aviso}, início mais cedo ${volta}`);
+const primeiro = aviso.add({ months: 3 });
+console.log(`demissão ${aviso}, início mais cedo ${primeiro}`);
 ```
 
 ```output

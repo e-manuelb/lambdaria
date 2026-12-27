@@ -368,7 +368,7 @@ type Entrada = [nome: string, total: number];
 
 // negativo: a vende pior que b
 function comparar(a: Entrada, b: Entrada): number {
-  if (a[1] !== b[1]) return a[1] - b[1];
+  if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
   return a[0] < b[0] ? 1 : -1; // empate pelo nome, saída estável
 }
 
@@ -425,7 +425,7 @@ console.log(maisVendidos(vendas, 2));
 ```
 
 ```notes
-5 = "Um number do JS não dá a volta como um int de tamanho fixo, então `a - b` serve aqui. O alerta de estouro vale para inteiros de tamanho fixo."
+5 = "Um number do JS não dá a volta como um int; comparar ainda segue a regra acima."
 10 = "O menor segundo `comparar` fica no índice 0: o pior dos melhores."
 41 = "Uma chave ausente é lida como `undefined`, e o `?? 0` começa a contagem."
 45 = "O heap nunca passa de k: O(m log k)."

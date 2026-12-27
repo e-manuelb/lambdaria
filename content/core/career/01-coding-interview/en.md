@@ -368,7 +368,7 @@ type Entry = [name: string, count: number];
 
 // negative: a is a worse seller than b
 function compare(a: Entry, b: Entry): number {
-  if (a[1] !== b[1]) return a[1] - b[1];
+  if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
   return a[0] < b[0] ? 1 : -1; // ties by name, stable output
 }
 
@@ -425,7 +425,7 @@ console.log(topK(sales, 2));
 ```
 
 ```notes
-5 = "A JS number does not wrap around like a fixed-size int, so `a - b` works here. The overflow warning is about fixed-size integers."
+5 = "A JS number does not wrap like an int; comparing still follows the rule above."
 10 = "The smallest by `compare` stays at index 0: the worst of the best."
 41 = "A missing key reads as `undefined`, so `?? 0` starts the count."
 45 = "The heap never holds more than k: O(m log k)."
