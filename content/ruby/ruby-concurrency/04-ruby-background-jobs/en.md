@@ -138,6 +138,7 @@ gave up: mail server is down
 - Choose a key that names the work, such as the order number, and give it a `PRIMARY KEY` or `UNIQUE` column.
 - `INSERT ... ON CONFLICT DO NOTHING` adds no row when the key is already there, and `cmd_tuples` says how many were added.
 - Record the key and the effect together, in one transaction, whenever the effect is in the same database.
+- Compare with Lambdaria's core master on idempotency, the `idempotency-key` technique, if you have it.
 ```
 
 ## charge.rb
@@ -237,6 +238,7 @@ took job 2
 - `Concurrent::Promises.future { }` runs a block and keeps what came of it: `value` for the result, `reason` for the error, such as an `ArgumentError`.
 - A graceful shutdown stops taking new work, gives the running jobs some time and puts the unfinished ones back.
 - Sidekiq (Redis, LGPL license) and Solid Queue (a database, the Rails 8 default) are two queues built on these ideas.
+- See the concurrent-ruby docs, "Thread Pools".
 ```
 
 ## shutdown.rb

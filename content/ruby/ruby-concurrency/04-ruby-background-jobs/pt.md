@@ -138,6 +138,7 @@ desistiu: o servidor de e-mail caiu
 - Escolha uma chave que dê nome ao trabalho, como o número do pedido, numa coluna `PRIMARY KEY` ou `UNIQUE`.
 - `INSERT ... ON CONFLICT DO NOTHING` não grava linha quando a chave já existe, e `cmd_tuples` diz quantas entraram.
 - Grave a chave e o efeito juntos, na mesma transação, sempre que o efeito estiver no mesmo banco.
+- Compare com o mestre de idempotência do núcleo do Lambdaria, a técnica `idempotency-key`, se você já o tiver.
 ```
 
 ## cobranca.rb
@@ -237,6 +238,7 @@ pegou o job 2
 - `Concurrent::Promises.future { }` roda um bloco e guarda o que saiu: `value` para o resultado, `reason` para o erro, como um `ArgumentError`.
 - Um desligamento gentil para de pegar trabalho novo, dá um tempo aos jobs em andamento e devolve à fila os inacabados.
 - Sidekiq (Redis, licença LGPL) e Solid Queue (um banco de dados, padrão do Rails 8) são duas filas feitas sobre essas ideias.
+- Veja a documentação do concurrent-ruby, "Thread Pools".
 ```
 
 ## desligar.rb
