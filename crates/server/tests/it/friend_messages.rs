@@ -579,8 +579,11 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
         others.push(enter(url, who).await);
     }
     wait_for(&pool, 2).await;
-    // Time for any query over the limit to arrive too.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(waiting(&pool).await, 2);
+    // Time for any query over the limit to arrive too. "At most", as there is
+    // a moment with one: when a query's 2 seconds end and the next one starts.
+    for _ in 0..30 {
+        assert!(waiting(&pool).await <= 2);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     held.rollback().await.unwrap();
 }
