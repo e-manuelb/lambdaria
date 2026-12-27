@@ -1702,6 +1702,7 @@
   background: var(--bg);
 }
 /* No code here, so no field's edge around it. */
+.ide-les.ending .edw::after,
 .ide-les .edw:has(> .quiz)::after {
   border-color: transparent;
 }
@@ -1710,7 +1711,7 @@
   margin: 0 auto;
 }
 .ide-les .quiz .banner {
-  margin-bottom: var(--s3);
+  margin-block: var(--s3);
 }
 .ide-les .qz-by {
   display: flex;
@@ -1848,8 +1849,9 @@
     background: var(--bg-hover);
   }
 }
-/* The result: the mark, the word and why. */
-.ide-les .res {
+/* The result: the mark, the word and why. A trap's strip is an
+   `.ask.res`, which these rules leave alone. */
+.ide-les .qz .res {
   display: flex;
   gap: var(--s2);
   margin-top: var(--s3);
@@ -1857,19 +1859,19 @@
   border: 1px solid var(--line);
   background: var(--bg-2);
 }
-.ide-les .res > div {
+.ide-les .qz .res > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ide-les .res b {
+.ide-les .qz .res b {
   color: var(--title);
   font: 600 var(--fs-h3) / 20px var(--font-title);
 }
-.ide-les .res .mb {
+.ide-les .qz .res .mb {
   font: inherit;
   font-weight: 700;
 }
-.ide-les .res p {
+.ide-les .qz .res p {
   margin: var(--s1) 0 0;
 }
 @media (max-width: 699px) {
