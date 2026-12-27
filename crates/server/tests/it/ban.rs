@@ -551,8 +551,9 @@ fn routes() -> Vec<Row> {
         body: body.to_string(),
         access,
     };
-    // axum checks a typed body before the handler runs, so the profile needs
-    // one it accepts.
+    // axum checks a typed body before the handler runs, so the profile and
+    // the terms need one it accepts.
+    let terms = json!({"version": TERMS_VERSION}).to_string();
     vec![
         row("GET", "/me", "", OpenToABan(StatusCode::OK)),
         row("GET", "/me/export", "", OpenToABan(StatusCode::OK)),
@@ -565,6 +566,7 @@ fn routes() -> Vec<Row> {
         ),
         row("POST", "/me/profile", &profile_body(), Closed),
         row("POST", "/me/name", r#"{"name": "Ana"}"#, Closed),
+        row("POST", "/me/terms", &terms, Closed),
         row("GET", "/me/blocks", "", Closed),
         row("POST", "/me/blocks/{handle}/remove", "{}", Closed),
         // Without a sanction, so nothing is appealed here.

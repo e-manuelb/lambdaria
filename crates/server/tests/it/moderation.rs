@@ -1609,6 +1609,33 @@ async fn me(app: &Router, method: &str, uri: &str, who: &Who, body: &str) -> Val
     serde_json::from_slice(&bytes).unwrap()
 }
 
+/// Under old terms a moderator plays as a guest, and so does the owner:
+/// neither has a panel until they accept the new ones (M9 Task 19).
+#[sqlx::test]
+async fn old_terms_close_the_panel(pool: PgPool) {
+    let c = cast(&pool).await;
+    sqlx::query("UPDATE accounts SET terms_version = 'old'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let accept = json!({ "version": TERMS_VERSION }).to_string();
+    for (who, role) in [(&c.owner, "owner"), (&c.moderator, "moderator")] {
+        let view = me(&c.app, "GET", "/me", who, "").await;
+        assert_eq!(view.get("role"), Some(&Value::Null), "{role}");
+        assert_eq!(view["needs_terms"], true, "{role}");
+        let answer = get(&c.app, "/mod/history", who).await;
+        assert_eq!(answer, refused(403, "terms"), "{role}");
+
+        let view = me(&c.app, "POST", "/me/terms", who, &accept).await;
+        assert_eq!(view["role"], role);
+        let (status, _) = get(&c.app, "/mod/history", who).await;
+        assert_eq!(status, StatusCode::OK, "{role}");
+    }
+    // Who has no role learns nothing about the panel's own rule.
+    let answer = get(&c.app, "/mod/history", &c.ana).await;
+    assert_eq!(answer, refused(403, "no_role"));
+}
+
 #[sqlx::test]
 async fn me_tells_the_role(pool: PgPool) {
     let c = cast(&pool).await;

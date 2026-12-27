@@ -27,8 +27,8 @@ use crate::moderation::routes::object_from;
 use crate::moderation::sanctions::{self, ActiveSanctions};
 use crate::privacy::{self, PrivacyError};
 
-/// `GET /me`, `POST /me/profile`, `POST /me/name`, `GET /me/export`,
-/// `POST /me/delete`,
+/// `GET /me`, `POST /me/profile`, `POST /me/name`, `POST /me/terms`,
+/// `GET /me/export`, `POST /me/delete`,
 /// `GET /me/blocks`, `POST /me/blocks/{handle}/remove`, `POST /me/appeal`,
 /// `GET /me/reports`, `POST /me/reports/seen`, `POST /me/progress/claim`,
 /// `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and
@@ -39,6 +39,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/me", get(me))
         .route("/me/profile", post(super::profile::save))
         .route("/me/name", post(super::name::save))
+        .route("/me/terms", post(super::terms::accept))
         .route("/me/export", get(export))
         .route("/me/delete", post(delete))
         .route("/me/blocks", get(super::blocks::list))
@@ -75,6 +76,10 @@ pub(crate) struct MeView {
     /// The first-login screen is due: no profile yet, or a track that is
     /// no track any more (`POST /me/profile`).
     needs_profile: bool,
+    /// The terms changed since the account accepted them, and its profile is
+    /// otherwise done (`POST /me/terms`). Until then it plays as a guest. An
+    /// older client ignores it.
+    needs_terms: bool,
     /// Whether the GitHub login works on this server.
     login_available: bool,
     /// The ban the account is under, with its rule and the message to the
@@ -111,13 +116,16 @@ impl MeView {
             let appeals = appeals::own(&mut **tx, account.id).await?;
             // A banned player can open neither the list nor the panel, so
             // there is no news and no role to show.
-            let (reports_news, role) = if account.banned {
-                (0, None)
+            let reports_news = if account.banned {
+                0
             } else {
-                (
-                    appeals::reports_news(&mut **tx, account.id).await?,
-                    role_of(&mut **tx, owners, account.id).await?,
-                )
+                appeals::reports_news(&mut **tx, account.id).await?
+            };
+            // The panel is closed under old terms too (`Actor`).
+            let role = if account.banned || !account.accepted_terms() {
+                None
+            } else {
+                role_of(&mut **tx, owners, account.id).await?
             };
             Ok::<_, AuthError>((active, appeals, reports_news, role))
         })
@@ -126,6 +134,7 @@ impl MeView {
         // Book ch. 4 (ownership): asked before the fields below move out
         // of `account`.
         let needs_profile = account.needs_profile();
+        let needs_terms = account.needs_terms();
         Ok(MeView {
             id: account.id,
             login: account.login,
@@ -134,6 +143,7 @@ impl MeView {
             lang: account.lang,
             track: account.track,
             needs_profile,
+            needs_terms,
             login_available,
             ban,
             mute,
@@ -550,6 +560,7 @@ mod tests {
                 track: None,
                 look: None,
                 profile_done: false,
+                terms_version: None,
                 banned: false,
             };
             let owners = Owners::default();

@@ -8,6 +8,7 @@ use axum::http::header;
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
 use lambdaria_server::{Notifier, Settings, app_and_notifier};
+use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::protocol::{
     ChatAccess, ClientMsg, Lang, Look, PlayerId, ProgressView, RoomName, ServerMsg, TilePos,
     decode, encode,
@@ -57,7 +58,7 @@ pub async fn account(pool: &PgPool, name: &str, lang: Lang, done_secs_ago: u64) 
              INSERT INTO accounts (display_name, lang, track, look,
                                    age_confirmed_at, terms_version, terms_accepted_at,
                                    profile_done_at)
-             VALUES ($2, $3, 'rust', $4::jsonb, now(), 'test', now(),
+             VALUES ($2, $3, 'rust', $4::jsonb, now(), $6, now(),
                      now() - make_interval(secs => $5))
              RETURNING id
          )
@@ -70,6 +71,7 @@ pub async fn account(pool: &PgPool, name: &str, lang: Lang, done_secs_ago: u64) 
     .bind(lang.tag())
     .bind(serde_json::to_string(&look).unwrap())
     .bind(done_secs_ago as f64)
+    .bind(TERMS_VERSION)
     .fetch_one(pool)
     .await
     .unwrap();

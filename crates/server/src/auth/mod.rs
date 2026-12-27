@@ -9,6 +9,8 @@
 //! - `profile`: `POST /me/profile`, the first-login profile (Task 8).
 //! - `name`: `POST /me/name`, a new name after a moderator reset it (M9
 //!   Task 15).
+//! - `terms`: `POST /me/terms`, accepting the terms after they changed (M9
+//!   Task 19, ADR 049).
 //! - `blocks`: `GET /me/blocks` and `POST /me/blocks/{handle}/remove`, the
 //!   account's own mutes and blocks (Task 17b).
 //! - `claim`: `POST /me/progress/claim`, a guest's receipts becoming the
@@ -30,12 +32,14 @@ mod profile;
 pub mod provider;
 pub(crate) mod routes;
 pub mod session;
+mod terms;
 
 use std::fmt;
 
 use axum::Json;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::content::Track;
 use lambdaria_shared::protocol::{Lang, Look};
 use serde::Serialize;
@@ -237,6 +241,8 @@ pub(crate) struct Account {
     /// needed.
     pub look: Option<String>,
     pub profile_done: bool,
+    /// The version of the terms it accepted last, if any.
+    pub terms_version: Option<String>,
     /// A ban is active right now, by the database's clock.
     pub banned: bool,
 }
@@ -256,6 +262,7 @@ impl Account {
             "SELECT a.id, i.login,
                     a.display_name, a.name_reset_message, a.lang, a.track, a.look::text AS look,
                     a.profile_done_at IS NOT NULL AS profile_done,
+                    a.terms_version,
                     EXISTS (
                         SELECT 1 FROM sanctions
                         WHERE account_id = a.id AND kind = 'ban' AND {ACTIVE_SQL}
@@ -285,10 +292,25 @@ impl Account {
         !self.profile_done || track.is_none()
     }
 
+    /// Whether the account accepted the terms as they are now.
+    pub fn accepted_terms(&self) -> bool {
+        // Book ch. 6 (Option): `as_deref` lends the `String` as `&str`, so an
+        // account that never accepted any (`None`) is simply not equal.
+        self.terms_version.as_deref() == Some(TERMS_VERSION)
+    }
+
+    /// Whether the client asks for the new terms on a screen of their own
+    /// (ADR 049). Not while the profile is asked for: its form has the same
+    /// question, and nobody is asked twice.
+    pub fn needs_terms(&self) -> bool {
+        !self.needs_profile() && !self.accepted_terms()
+    }
+
     /// The name, look and language the account plays with, once the
-    /// first-login profile is done; `None` before (the player is a guest).
+    /// first-login profile is done and the current terms are accepted;
+    /// `None` before (the player is a guest).
     pub fn player(&self) -> Option<(String, Look, Lang)> {
-        if !self.profile_done {
+        if !self.profile_done || !self.accepted_terms() {
             return None;
         }
         // Book ch. 9 (? on Option): `?` returns `None` early if any part
