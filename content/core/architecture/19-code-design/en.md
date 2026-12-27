@@ -95,6 +95,16 @@ rows = [
 - The fix is a small type that validates at birth, the **value object** from DDD. In Go, a struct with unexported fields and a constructor function that returns an `error`.
 ```
 
+```python name=ideia.md
+# Bloaters
+- **Long method**: when you write a comment to open a block, extract the block and use the comment as its name.
+- **Large class** (*god class*): methods that use different fields and change for different requests are different classes.
+- **Long parameter list**: at the fourth argument, ask which ones travel together.
+- **Data clump**: the same three fields in several signatures ask for a type.
+- **Primitive obsession**: an e-mail as a `str`, money as a `float`. Python runs with one passed where another was meant.
+- The fix is a small type that validates at birth, the **value object** from DDD. In Python, a `@dataclass(frozen=True)` that checks in `__post_init__`. Type hints are not enforced at run time: a checker such as mypy reads them.
+```
+
 ```panel
 kind = "table"
 title = "Signal and way out"
@@ -191,6 +201,45 @@ invalid email: Lia Prado
 11 = "The format rule lives in the constructor."
 26 = "Two swapped strings: it compiles and comes out wrong."
 27 = "With the constructor, the wrong text is refused."
+```
+
+```python name=invites.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Email:
+    value: str
+
+    def __post_init__(self) -> None:
+        if "@" not in self.value:
+            raise ValueError(f"invalid email: {self.value}")
+
+
+def invite(name: str, email: str) -> str:
+    return f"invite for {email} ({name})"
+
+
+def invite_typed(name: str, email: Email) -> str:
+    return f"invite for {email.value} ({name})"
+
+
+print(invite("lia@club.org", "Lia Prado"))
+try:
+    print(invite_typed("lia@club.org", Email("Lia Prado")))
+except ValueError as error:
+    print(error)
+```
+
+```output
+invite for Lia Prado (lia@club.org)
+invalid email: Lia Prado
+```
+
+```notes
+9 = "The format rule lives in the type: it runs when the object is built."
+21 = "Two swapped strings: it runs and comes out wrong."
+23 = "With the type, the wrong text never becomes an Email."
 ```
 
 ## incident-booking.log
@@ -291,6 +340,43 @@ after:  13500
 8 = "The math uses the plan's own fields."
 13 = "Envy: three reads from another type's data."
 20 = "Same result, with a single owner."
+```
+
+```python name=membership.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Plan:
+    base: int
+    per_extra_class: int
+    included_classes: int
+
+    def monthly_price(self, classes: int) -> int:
+        extra = max(0, classes - self.included_classes)
+        return self.base + extra * self.per_extra_class
+
+
+# before: the invoice opens the plan and does its math
+def price_in_invoice(plan: Plan, classes: int) -> int:
+    extra = max(0, classes - plan.included_classes)
+    return plan.base + extra * plan.per_extra_class
+
+
+plan = Plan(base=9000, per_extra_class=1500, included_classes=8)
+print("before:", price_in_invoice(plan, 11))
+print("after: ", plan.monthly_price(11))
+```
+
+```output
+before: 13500
+after:  13500
+```
+
+```notes
+11 = "The math uses the plan's own fields."
+17 = "Envy: three reads from another object."
+23 = "Same result, with a single owner."
 ```
 
 ## incident-currency.txt
@@ -443,6 +529,55 @@ stage 3h: 295 = 295
 12 = "Each variant answers for its own price."
 18 = "The old one stays until the comparison passes."
 27 = "Compare the two before deleting the old one."
+```
+
+```python name=rental.py
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class Room(Protocol):
+    def price(self, hours: int) -> int: ...
+
+
+@dataclass(frozen=True)
+class Rehearsal:
+    def price(self, hours: int) -> int:
+        return hours * 40
+
+
+@dataclass(frozen=True)
+class Stage:
+    def price(self, hours: int) -> int:
+        return hours * 90 + 25
+
+
+def legacy(kind: str, hours: int) -> int:
+    if kind == "REHEARSAL":
+        return hours * 40
+    return hours * 90 + 25
+
+
+def compare(name: str, kind: str, room: Room, hours: int) -> None:
+    print(f"{name} {hours}h: {legacy(kind, hours)} = {room.price(hours)}")
+
+
+for hours in (1, 3):
+    compare("rehearsal", "REHEARSAL", Rehearsal(), hours)
+    compare("stage", "STAGE", Stage(), hours)
+```
+
+```output
+rehearsal 1h: 40 = 40
+stage 1h: 115 = 115
+rehearsal 3h: 120 = 120
+stage 3h: 295 = 295
+```
+
+```notes
+12 = "Each variant answers for its own price."
+21 = "The old one stays until the comparison passes."
+28 = "Compare the two before deleting the old one."
 ```
 
 ## Shipping.java

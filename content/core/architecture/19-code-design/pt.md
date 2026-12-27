@@ -95,6 +95,16 @@ rows = [
 - O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Go, um struct com campos não exportados e uma função construtora que devolve um `error`.
 ```
 
+```python name=ideia.md
+# Inchaços
+- **Método longo**: ao escrever um comentário para abrir um bloco, extraia o bloco e use o comentário como nome.
+- **Classe grande** (*god class*): métodos que usam campos diferentes e mudam por pedidos diferentes são classes diferentes.
+- **Lista longa de parâmetros**: no quarto argumento, pergunte quais andam juntos.
+- **Grupo de dados** (*data clump*): os mesmos três campos em várias assinaturas pedem um tipo.
+- **Obsessão por primitivos**: e-mail como `str`, dinheiro como `float`. Um passa pelo outro sem erro.
+- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Python, um `@dataclass(frozen=True)` que confere no `__post_init__`. Quem lê os type hints é o mypy, não a execução.
+```
+
 ```panel
 kind = "table"
 title = "Sinal e saída"
@@ -191,6 +201,45 @@ e-mail inválido: Lia Prado
 11 = "A regra do formato mora no construtor."
 26 = "Duas strings trocadas: compila e sai errado."
 27 = "Com o construtor, o texto errado é recusado."
+```
+
+```python name=convites.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Email:
+    valor: str
+
+    def __post_init__(self) -> None:
+        if "@" not in self.valor:
+            raise ValueError(f"email invalido: {self.valor}")
+
+
+def convidar(nome: str, email: str) -> str:
+    return f"convite para {email} ({nome})"
+
+
+def convidar_tipado(nome: str, email: Email) -> str:
+    return f"convite para {email.valor} ({nome})"
+
+
+print(convidar("lia@clube.org", "Lia Prado"))
+try:
+    print(convidar_tipado("lia@clube.org", Email("Lia Prado")))
+except ValueError as erro:
+    print(erro)
+```
+
+```output
+convite para Lia Prado (lia@clube.org)
+email invalido: Lia Prado
+```
+
+```notes
+9 = "A regra do formato mora no tipo: roda quando o objeto é criado."
+21 = "Duas strings trocadas: roda e sai errado."
+23 = "Com o tipo, o texto errado nem vira Email."
 ```
 
 ## incidente-reserva.log
@@ -291,6 +340,43 @@ depois: 13500
 8 = "A conta usa os campos do próprio plano."
 13 = "Inveja: três leituras dos dados de outro tipo."
 20 = "Mesmo resultado, com um só dono."
+```
+
+```python name=mensalidade.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Plano:
+    base: int
+    por_aula_extra: int
+    aulas_inclusas: int
+
+    def valor_do_mes(self, aulas: int) -> int:
+        extras = max(0, aulas - self.aulas_inclusas)
+        return self.base + extras * self.por_aula_extra
+
+
+# antes: a fatura abre o plano e faz a conta dele
+def valor_na_fatura(plano: Plano, aulas: int) -> int:
+    extras = max(0, aulas - plano.aulas_inclusas)
+    return plano.base + extras * plano.por_aula_extra
+
+
+plano = Plano(base=9000, por_aula_extra=1500, aulas_inclusas=8)
+print("antes: ", valor_na_fatura(plano, 11))
+print("depois:", plano.valor_do_mes(11))
+```
+
+```output
+antes:  13500
+depois: 13500
+```
+
+```notes
+11 = "A conta usa os campos do próprio plano."
+17 = "Inveja: três leituras de outro objeto."
+23 = "Mesmo resultado, com um só dono."
 ```
 
 ## incidente-moeda.txt
@@ -443,6 +529,55 @@ palco 3h: 295 = 295
 12 = "Cada variante responde pelo próprio preço."
 18 = "O antigo fica até a comparação passar."
 27 = "Compara os dois antes de apagar o velho."
+```
+
+```python name=aluguel.py
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class Sala(Protocol):
+    def preco(self, horas: int) -> int: ...
+
+
+@dataclass(frozen=True)
+class Ensaio:
+    def preco(self, horas: int) -> int:
+        return horas * 40
+
+
+@dataclass(frozen=True)
+class Palco:
+    def preco(self, horas: int) -> int:
+        return horas * 90 + 25
+
+
+def antigo(tipo: str, horas: int) -> int:
+    if tipo == "ENSAIO":
+        return horas * 40
+    return horas * 90 + 25
+
+
+def comparar(nome: str, tipo: str, sala: Sala, horas: int) -> None:
+    print(f"{nome} {horas}h: {antigo(tipo, horas)} = {sala.preco(horas)}")
+
+
+for horas in (1, 3):
+    comparar("ensaio", "ENSAIO", Ensaio(), horas)
+    comparar("palco", "PALCO", Palco(), horas)
+```
+
+```output
+ensaio 1h: 40 = 40
+palco 1h: 115 = 115
+ensaio 3h: 120 = 120
+palco 3h: 295 = 295
+```
+
+```notes
+12 = "Cada variante responde pelo próprio preço."
+21 = "O antigo fica até a comparação passar."
+28 = "Compara os dois antes de apagar o velho."
 ```
 
 ## Frete.java
