@@ -206,7 +206,7 @@ código repetido: PIX
 ```
 
 ```notes
-30 = "O Spring injeta todos os beans que implementam a interface; o meio novo entra só por existir."
+30 = "Aqui não há contêiner: quem monta a aplicação passa a lista; meio novo é um item a mais nela."
 33 = "`associateBy` ficaria calado com o último; o `put` devolve o valor anterior, então a duplicata falha na subida, não às 3h."
 ```
 

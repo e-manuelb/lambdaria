@@ -206,7 +206,7 @@ duplicate code: PIX
 ```
 
 ```notes
-30 = "Spring injects every bean that implements the interface; the new method joins just by existing."
+30 = "No container here: whoever assembles the app passes the list; a new method is one more item in it."
 33 = "`associateBy` would silently keep the last one; `put` returns the previous value, so the duplicate fails at startup, not at 3 a.m."
 ```
 
