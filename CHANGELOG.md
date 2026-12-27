@@ -16,6 +16,12 @@ The project has no releases yet; entries are grouped by delivery (see the
   from our own origin (ADRs 051 and 052). The screens still have their old
   look and change one at a time.
 
+#### Fixed
+
+- A choice question that comes with code now shows it, between the question
+  and its options, in lessons, reviews and boss battles. In a boss battle,
+  options are drawn as code only when one of them has a line break.
+
 ### M4.5 · Build mode
 
 #### Added

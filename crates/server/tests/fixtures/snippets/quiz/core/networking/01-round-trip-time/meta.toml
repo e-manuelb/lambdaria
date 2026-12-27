@@ -1,0 +1,46 @@
+# Synthetic test fixture: invented questions, none from the Atlas (ADR 004).
+master = "round-trip-time"
+
+# A choice with a short piece of code, indented from its first line.
+[[questions]]
+id = "c1-q1"
+chapter = 1
+type = "choice"
+answer = 0
+lang = "java"
+tag = "java"
+
+# A choice with a long one, with a line far wider than a phone.
+[[questions]]
+id = "c1-q2"
+chapter = 1
+type = "choice"
+answer = 1
+lang = "java"
+tag = "java"
+
+# A choice that names a language and has no code: it reaches the player
+# without either.
+[[questions]]
+id = "c1-q3"
+chapter = 1
+type = "choice"
+answer = 1
+lang = "java"
+tag = "java"
+
+[[questions]]
+id = "c2-q1"
+chapter = 2
+type = "choice"
+answer = 2
+tag = "neutral"
+
+[[traps]]
+slot = "c1-trap-1"
+line = 3
+nature = "practice"
+
+[[incidents]]
+slot = "c2-incident-1"
+answer = 0
