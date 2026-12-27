@@ -99,7 +99,7 @@ struct RefusalBody {
 impl ModError {
     /// Every error, for the tests.
     #[cfg(test)]
-    pub const ALL: [ModError; 30] = [
+    pub const ALL: [ModError; 31] = [
         ModError::Offline,
         ModError::SignedOut,
         ModError::NoRole,
