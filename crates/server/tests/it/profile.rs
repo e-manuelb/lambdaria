@@ -1,9 +1,12 @@
 //! The first-login profile: `POST /me/profile` and what the WebSocket does
 //! before and after it (M2 Task 8). At the end, `POST /me/name`: a new name
-//! after a moderator reset it (M9 Task 15).
+//! after a moderator reset it (M9 Task 15). The terms after a change are in
+//! `terms`.
 //!
 //! These tests need a PostgreSQL through `DATABASE_URL`, as in
 //! `tests/it/db.rs`; each gets a fresh database with the migrations applied.
+
+mod terms;
 
 use crate::support;
 use crate::support::chat::{FRAME_WAIT, try_connect};

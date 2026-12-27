@@ -6,13 +6,15 @@
 //!   time); a master done, an extra chapter and an island opened have a
 //!   button and stay 6 s; the guest notice stays until it is closed or
 //!   "Sign in" is pressed.
+//! - "The privacy policy changed." (M9 Task 19) stays long enough to be
+//!   noticed as the game opens, with "Read" and a close button.
 //! - Several at once stack upwards, the newest at the bottom (where the M2
 //!   notice sits): at most 3 on a wide screen, 2 on a phone and 1 on a
 //!   phone held sideways ([`max_notices`]). The rest wait in line and show
 //!   when one goes.
 //!
-//! Every notice comes from a server frame (the server is the judge); the
-//! queue is plain Rust, tested on the host.
+//! Every notice but that last one comes from a server frame (the server is
+//! the judge); the queue is plain Rust, tested on the host.
 
 use lambdaria_shared::content::MasterId;
 use leptos::prelude::*;
@@ -27,6 +29,9 @@ use crate::ui::sanction::guest_text;
 pub const PLAIN_MS: u64 = 2_500;
 /// How long a notice with a button stays.
 pub const ACTION_MS: u64 = 6_000;
+/// How long the notice of a new policy stays: the page has just opened, and
+/// it comes only once.
+pub const POLICY_MS: u64 = 20_000;
 /// The most notices shown at once on a wide screen, on a phone, and on a
 /// phone held sideways.
 pub const MAX_WIDE: usize = 3;
@@ -66,6 +71,8 @@ pub enum Notice {
     Guest,
     /// The guest's receipts became the account's progress.
     Moved,
+    /// The privacy policy changed (ADR 049); with "Read".
+    PolicyChanged,
 }
 
 /// What a notice's button does.
@@ -76,6 +83,7 @@ pub enum NoticeAction {
     TakeExtra(MasterId, u8),
     OpenLessons,
     SignIn,
+    ReadPolicy,
 }
 
 impl Notice {
@@ -83,6 +91,7 @@ impl Notice {
     pub fn stay_ms(&self) -> Option<u64> {
         match self {
             Notice::Guest => None,
+            Notice::PolicyChanged => Some(POLICY_MS),
             Notice::MasterDone { .. } | Notice::Extra { .. } | Notice::IslandOpen { .. } => {
                 Some(ACTION_MS)
             }
@@ -103,6 +112,11 @@ impl Notice {
         guest_toast_visible(*self == Notice::Guest, panel_open)
     }
 
+    /// Whether it has a close button: it may be on screen for long.
+    fn closes(&self) -> bool {
+        matches!(self, Notice::Guest | Notice::PolicyChanged)
+    }
+
     fn icon(&self) -> Icon {
         match self {
             Notice::ChapterDone { .. } | Notice::Moved => Icon::Check,
@@ -112,6 +126,7 @@ impl Notice {
             Notice::IslandOpen { .. } => Icon::Boat,
             Notice::BossBeaten { .. } => Icon::Trophy,
             Notice::Guest => Icon::Info,
+            Notice::PolicyChanged => Icon::Doc,
         }
     }
 
@@ -156,6 +171,7 @@ impl Notice {
             ),
             Notice::Guest => (guest_text(l, "toast-guest"), None),
             Notice::Moved => (t(l, "toast-progress-moved"), None),
+            Notice::PolicyChanged => (t(l, "policy-changed-notice"), None),
         }
     }
 
@@ -171,6 +187,7 @@ impl Notice {
             )),
             Notice::IslandOpen { .. } => Some(("backpack-open-lessons", NoticeAction::OpenLessons)),
             Notice::Guest => Some(("chat-guest-sign-in", NoticeAction::SignIn)),
+            Notice::PolicyChanged => Some(("policy-read", NoticeAction::ReadPolicy)),
             Notice::ChapterDone { .. } | Notice::BossBeaten { .. } | Notice::Moved => None,
         }
     }
@@ -365,8 +382,8 @@ pub fn NoticeStack(
     }
 }
 
-/// One notice: its icon, text, and button (and, for the guest's, a close
-/// button).
+/// One notice: its icon, text, and button (and, for one that may stay for
+/// long, a close button).
 fn notice_view(
     l: Lang,
     queued: Queued,
@@ -383,7 +400,7 @@ fn notice_view(
         });
         view! { <Button label=Signal::derive(move || guest_text(l, key)) on_press=on_press /> }
     });
-    let close = (queued.notice == Notice::Guest).then(|| {
+    let close = queued.notice.closes().then(|| {
         view! {
             <IconButton icon=Icon::Close label=Signal::derive(move || t(l, "dialog-close"))
                 on_press=Callback::new(move |()| dismiss()) />
@@ -568,6 +585,14 @@ mod tests {
             Notice::Guest.action().map(|(key, _)| key),
             Some("chat-guest-sign-in")
         );
+        let policy = Notice::PolicyChanged;
+        assert_eq!(policy.text(Lang::En).0, "The privacy policy changed.");
+        assert_eq!(
+            policy.action(),
+            Some(("policy-read", NoticeAction::ReadPolicy))
+        );
+        assert_eq!(policy.stay_ms(), Some(POLICY_MS));
+        assert!(policy.closes() && Notice::Guest.closes() && !Notice::Moved.closes());
         assert_eq!(
             Notice::Moved.text(Lang::Pt).0,
             "O progresso deste navegador passou para a sua conta."

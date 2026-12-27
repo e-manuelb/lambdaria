@@ -34,6 +34,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -46,6 +50,11 @@ name = "Valores.java"
 role = "example"
 lang = "java"
 command = "java Valores.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "valores.kt"
+command = "kotlinc valores.kt -include-runtime -d valores.jar && java -jar valores.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -97,6 +106,11 @@ lang = "java"
 command = "java AgregadoAssinatura.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "agregado_assinatura.kt"
+command = "kotlinc agregado_assinatura.kt -include-runtime -d agregado_assinatura.jar && java -jar agregado_assinatura.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "agregado_assinatura.py"
 command = "python3 agregado_assinatura.py"
@@ -120,6 +134,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -138,6 +156,11 @@ name = "CamadaAnticorrupcao.java"
 role = "example"
 lang = "java"
 command = "java CamadaAnticorrupcao.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "camada_anticorrupcao.kt"
+command = "kotlinc camada_anticorrupcao.kt -include-runtime -d camada_anticorrupcao.jar && java -jar camada_anticorrupcao.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -175,6 +198,11 @@ name = "RegraTransferencia.java"
 role = "example"
 lang = "java"
 command = "java RegraTransferencia.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "regra_transferencia.kt"
+command = "kotlinc regra_transferencia.kt -include-runtime -d regra_transferencia.jar && java -jar regra_transferencia.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -220,6 +248,11 @@ lang = "java"
 command = "java AgregadoInteiro.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "agregado_inteiro.kt"
+command = "kotlinc agregado_inteiro.kt -include-runtime -d agregado_inteiro.jar && java -jar agregado_inteiro.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "agregado_inteiro.py"
 command = "python3 agregado_inteiro.py"
@@ -249,6 +282,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -257,6 +294,11 @@ name = "NascerECarregar.java"
 role = "example"
 lang = "java"
 command = "java NascerECarregar.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "nascer_e_carregar.kt"
+command = "kotlinc nascer_e_carregar.kt -include-runtime -d nascer_e_carregar.jar && java -jar nascer_e_carregar.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -299,6 +341,11 @@ name = "ReservaDeEmail.java"
 role = "example"
 lang = "java"
 command = "java ReservaDeEmail.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "reserva_de_email.kt"
+command = "kotlinc reserva_de_email.kt -include-runtime -d reserva_de_email.jar && java -jar reserva_de_email.jar"
 
 [[chapters.files.variants]]
 track = "python"

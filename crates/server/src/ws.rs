@@ -88,9 +88,9 @@ impl WsQuery {
     }
 }
 
-/// Who joins the plaza: a signed-in account with a finished profile plays
-/// with its own name, look and language, and may chat; anyone else is a
-/// guest.
+/// Who joins the plaza: a signed-in account with a finished profile that
+/// accepted the current terms plays with its own name, look and language, and
+/// may chat; anyone else is a guest.
 #[derive(Debug)]
 enum Player {
     Guest {
@@ -507,8 +507,10 @@ pub async fn upgrade(
                     }
                 }
             }
-            // Signed in, but the first-login profile is not done yet (a
-            // signed-in account always comes with a database).
+            // Signed in, but the first-login profile is not done yet, or the
+            // terms changed and are not accepted (ADR 049). Asked once, here:
+            // a connection that is open when they change goes on. (A
+            // signed-in account always comes with a database.)
             _ => Player::Guest { lang: query.lang() },
         },
         // A banned account plays as a guest until the ban ends: the answer

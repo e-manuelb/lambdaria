@@ -29,6 +29,10 @@ name = "ideia.go"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-boleto.log"
 role = "incident"
@@ -51,6 +55,11 @@ track = "python"
 name = "cobrancas.py"
 command = "python3 cobrancas.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cobrancas.ts"
+command = "node cobrancas.ts"
+
 [[chapters]]
 index = 2
 
@@ -65,6 +74,10 @@ name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -113,6 +126,11 @@ track = "python"
 name = "duas_fases.py"
 command = "python3 duas_fases.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "duas-fases.ts"
+command = "node duas-fases.ts"
+
 [[chapters]]
 index = 4
 
@@ -127,6 +145,10 @@ name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -144,6 +166,11 @@ command = "go run ver_falhar.go"
 track = "python"
 name = "ver_falhar.py"
 command = "python3 ver_falhar.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ver-falhar.ts"
+command = "node ver-falhar.ts"
 
 [[chapters.files]]
 name = "incidente-ci.log"
@@ -189,6 +216,20 @@ name = "incidente-alembic.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-2"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "incidente-ts.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-4"
 
 [[chapters.variants.files]]
 name = "ideia.md"
