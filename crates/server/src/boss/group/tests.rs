@@ -177,18 +177,42 @@ fn a_small_reserve_gives_what_it_has() {
     assert_eq!(turns.len(), 12);
 }
 
+/// Real masters all name their questions `c1-q1`, `c1-q2` and so on, so
+/// the same id in two masters is two questions, and both can be drawn.
 #[test]
-fn an_id_never_comes_twice() {
+fn masters_that_share_ids_lend_all_their_questions() {
     let mut assessment = assessment();
-    // Both masters have the same ids, and one is also the boss's.
-    let mut same = nine("same").questions;
-    same[0].id = QuestionId::new("p2-2").unwrap();
-    assessment.masters[0].questions = same.clone();
-    assessment.masters[1].questions = same;
+    for (master, name) in assessment.masters.iter_mut().zip(["alpha-", "beta-"]) {
+        for item in &mut master.questions {
+            let id = item.id.as_str().trim_start_matches(name).to_string();
+            item.id = QuestionId::new(id).unwrap();
+        }
+        // This one has an id of the boss's.
+        master.questions[0].id = QuestionId::new("p2-2").unwrap();
+    }
+    let drawn = extras(
+        &assessment,
+        &assessment.bosses[0],
+        lesson,
+        &[None; 5],
+        &mut Rng::new(1),
+    );
+    // Five players would want 12. Each master has six in its required
+    // chapters, less the boss's id.
+    assert_eq!(drawn.len(), 10);
+    // The text still names the master, so it tells the questions apart.
+    let texts: BTreeSet<&str> = drawn
+        .iter()
+        .filter_map(|item| item.texts[&Lang::Pt].q.as_deref())
+        .collect();
+    assert_eq!(texts.len(), 10, "no question twice");
+    let ids: BTreeSet<&str> = drawn.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids.len(), 5);
+    assert!(!ids.contains("p2-2"));
+
+    // The biggest group gets all it wants.
     let turns = play_all(&mut fight_of(4, &assessment));
-    // Six ids in the required chapters, less the boss's.
-    assert_eq!(turns.len(), 12 + 5);
-    assert_eq!(ids(&turns).len(), turns.len());
+    assert_eq!(turns.len(), 12 + 9);
 }
 
 /// A question that only one player's version of a chapter asks is not for
@@ -221,12 +245,14 @@ fn extras_are_questions_every_track_is_asked() {
         .map(id)
         .collect()
     };
-    // Three players want six, and `alpha` has six.
+    // Three players want six. A Rust player is asked one question in
+    // chapter 1 and three in chapter 2.
     let rust = drawn(&[Some(Track::Rust); 3]);
-    assert_eq!(rust.len(), 6);
+    assert_eq!(rust.len(), 4);
     assert!(rust.contains("alpha-c1-q1"));
+    // No question of chapter 1 is asked in both its versions.
     let mixed = drawn(&[None, Some(Track::Rust), None]);
-    assert_eq!(mixed.len(), 5);
+    assert_eq!(mixed.len(), 3);
     assert!(!mixed.contains("alpha-c1-q1"));
 }
 

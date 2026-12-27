@@ -391,8 +391,10 @@ fn seat(fighter: Fighter, phase2: &[&QuestionItem], lang: Lang) -> Result<Seat, 
 
 /// The extra questions: [`EXTRA_PER_PLAYER`] for each player after the
 /// first, or as many as there are. They are drawn like a review's, from the
-/// required chapters of every master the boss requires, and no id is one of
-/// the boss's or comes twice. `tracks` has one entry per player.
+/// required chapters of every master the boss requires. No question comes
+/// twice and no id is one of the boss's, but two questions may share an id:
+/// it is unique only inside its master, and most masters start at `c1-q1`.
+/// `tracks` has one entry per player.
 // Book ch. 10 (lifetimes): the questions are borrowed from the assessment,
 // and `'a` says so; the other arguments can go away before them.
 fn extras<'a>(
@@ -402,6 +404,8 @@ fn extras<'a>(
     tracks: &[Option<Track>],
     rng: &mut Rng,
 ) -> Vec<&'a QuestionItem> {
+    // Book ch. 8 (sets): a set answers "is this id in it?" directly.
+    let used: BTreeSet<&QuestionId> = boss.phase2.iter().map(|item| &item.id).collect();
     let mut chapters: Vec<Vec<&QuestionItem>> = Vec::new();
     for id in &boss.requires {
         let master = assessment
@@ -413,21 +417,13 @@ fn extras<'a>(
             continue;
         };
         for chapter in lesson.chapters.iter().filter(|chapter| !chapter.extra) {
-            chapters.push(asked_of_all(master, chapter, tracks));
+            let mut questions = asked_of_all(master, chapter, tracks);
+            questions.retain(|item| !used.contains(&item.id));
+            chapters.push(questions);
         }
     }
     let wanted = EXTRA_PER_PLAYER * tracks.len().saturating_sub(1);
-    let all: usize = chapters.iter().map(Vec::len).sum();
-    // An id is unique only inside its master, so two masters may share one.
-    // Everything is drawn first and repeated ids dropped after: this way no
-    // master is preferred for coming first in the list.
-    let mut used: BTreeSet<&QuestionId> = boss.phase2.iter().map(|item| &item.id).collect();
-    study::draw_questions(&chapters, all, rng)
-        .into_iter()
-        // Book ch. 8 (sets): `insert` says whether the id was new.
-        .filter(|item| used.insert(&item.id))
-        .take(wanted)
-        .collect()
+    study::draw_questions(&chapters, wanted, rng)
 }
 
 /// The questions of `chapter` that a player on any of `tracks` is asked, so
