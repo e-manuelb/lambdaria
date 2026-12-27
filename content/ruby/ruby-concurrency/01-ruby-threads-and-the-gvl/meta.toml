@@ -1,0 +1,107 @@
+id = "ruby-threads-and-the-gvl"
+order = 1
+techniques = ["ruby-join-every-thread", "ruby-gvl-is-not-thread-safety", "ruby-mutex-guards-the-data", "ruby-queue-not-shared-array", "ruby-sizedqueue-bounds-work"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#b9805c"
+hair = "#2a1c18"
+shirt = "#a8482f"
+pants = "#2f2a2a"
+hat = "#e0b25a"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-ensure-and-resources"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "chas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "saida.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esperando.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedagio.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-acessos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "padaria.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "portao.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-rotas.rb"
+role = "trap"
+lang = "ruby"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-miniaturas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

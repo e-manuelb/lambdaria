@@ -150,6 +150,67 @@ C broker: [PedidoFechado 42] | banco: [Pedido 42]
 32 = "Mesmo commit: os dois ou nenhum."
 ```
 
+```kotlin name=escrita_dupla.kt
+data class Estado(
+    val banco: List<String> = emptyList(),
+    val outbox: List<String> = emptyList(),
+)
+
+var estado = Estado()
+val broker = mutableListOf<String>()
+
+// a transação: o estado novo só vale no COMMIT
+fun tx(commitOk: Boolean, bloco: (Estado) -> Estado) {
+    val novo = bloco(estado)
+    if (commitOk) estado = novo // senão, ROLLBACK
+}
+
+fun main() {
+    val pedido = "Pedido 42"
+    val evento = "PedidoFechado 42"
+
+    // A: publica antes do commit
+    tx(commitOk = false) {
+        broker += evento
+        it.copy(banco = it.banco + pedido)
+    }
+    println("A broker: $broker | banco: ${estado.banco}")
+
+    broker.clear()
+    // B: evento na outbox, mesma transação
+    tx(commitOk = false) {
+        it.copy(
+            banco = it.banco + pedido,
+            outbox = it.outbox + evento,
+        )
+    }
+    println("B outbox: ${estado.outbox}" +
+        " | banco: ${estado.banco}")
+
+    // C: o commit passa; o relay publica depois
+    tx(commitOk = true) {
+        it.copy(
+            banco = it.banco + pedido,
+            outbox = it.outbox + evento,
+        )
+    }
+    broker += estado.outbox // relay
+    estado = estado.copy(outbox = emptyList())
+    println("C broker: $broker | banco: ${estado.banco}")
+}
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+21 = "Publicado antes do commit: o mundo já ouviu, e o rollback não alcança o broker."
+31 = "Mesmo commit: os dois ou nenhum."
+```
+
 ```python name=escrita_dupla.py
 from collections.abc import Callable
 
@@ -469,6 +530,94 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 14 = "É o lock de linha do banco, preso até a fase 2."
 38 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
 59 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
+```
+
+```kotlin name=dois_pc_bloqueado.kt
+import java.util.concurrent.TimeUnit.MILLISECONDS
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+
+enum class Estado { ATIVO, PREPARADO, CONFIRMADO, DESFEITO }
+
+class Participante(val nome: String) {
+    val lockDaLinha = ReentrantLock()
+    var estado = Estado.ATIVO
+        private set
+
+    fun preparar(): Boolean { // fase 1
+        lockDaLinha.lock()
+        estado = Estado.PREPARADO
+        diz("$nome: $estado, vota SIM" +
+            " e segura o lock da linha")
+        return true
+    }
+
+    fun decidir(commit: Boolean) { // fase 2
+        estado = if (commit) Estado.CONFIRMADO
+            else Estado.DESFEITO
+        lockDaLinha.unlock()
+        diz("$nome: $estado, lock liberado")
+    }
+}
+
+fun diz(s: String) = println("  $s")
+
+// outra transação quer a mesma linha
+fun outraTenta(p: Participante) {
+    thread {
+        val lock = p.lockDaLinha
+        val pegou = lock.tryLock(300, MILLISECONDS)
+        val fim = if (pegou) "conseguiu o lock"
+            else "esperou 300 ms e desistiu" +
+                " (linha travada, estado ${p.estado})"
+        diz("outra transação em ${p.nome}: $fim")
+        if (pegou) lock.unlock()
+    }.join()
+}
+
+fun main() {
+    val estoque = Participante("estoque-db")
+    val pagto = Participante("pagamentos-db")
+    val participantes = listOf(estoque, pagto)
+    val logDuravel = mutableListOf<String>()
+    println("Fase 1 (prepare):")
+    val votos = participantes.map { it.preparar() }
+    logDuravel +=
+        if (votos.all { it }) "COMMIT" else "ABORT"
+    diz("coordenador grava a decisão no log: " +
+        "$logDuravel")
+    println("Coordenador CAI antes de mandar a fase 2.")
+    participantes.forEach(::outraTenta)
+    diz("os participantes não podem desfazer " +
+        "sozinhos: o coordenador pode ter " +
+        "decidido COMMIT")
+    val d = logDuravel.first()
+    println("Coordenador volta, lê o " +
+        "log e termina a fase 2: $d")
+    participantes.forEach { it.decidir(d == "COMMIT") }
+    outraTenta(estoque)
+}
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+8 = "É o lock de linha do banco, preso até a fase 2."
+34 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
+50 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
 ```
 
 ```python name=dois_pc_bloqueado.py
@@ -867,6 +1016,48 @@ desfaz: cancela o pedido
 26 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
 ```
 
+```kotlin name=saga.kt
+data class Etapa(val faz: String, val desfaz: String)
+
+fun main() {
+    val etapas = listOf(
+        Etapa("cria pedido PENDENTE", "cancela o pedido"),
+        Etapa("reserva 2 unidades", "libera a reserva"),
+        Etapa("cobra R$ 180,00", "estorna R$ 180,00"),
+        Etapa("agenda a entrega", "cancela a coleta"),
+    )
+    val feitas = ArrayDeque<Etapa>()
+    var falhou = false
+    for (etapa in etapas) {
+        if (etapa.faz.startsWith("agenda")) {
+            println("FALHOU: endereço sem transportadora")
+            falhou = true
+            break
+        }
+        println("ok: ${etapa.faz}")
+        feitas.addLast(etapa)
+    }
+    // da última feita para a primeira
+    if (falhou) feitas.asReversed().forEach {
+        println("desfaz: ${it.desfaz}")
+    }
+}
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+22 = "Do fim para o começo: desfaz primeiro a etapa mais recente."
+```
+
 ```python name=saga.py
 from dataclasses import dataclass
 
@@ -1199,6 +1390,88 @@ em 2026-10-04: 380.00
 59 = "Só acrescenta. Nada se edita nem se apaga."
 ```
 
+```kotlin name=event_sourcing_conta.kt
+import java.math.BigDecimal
+import java.time.LocalDate
+
+sealed interface Evento {
+    val conta: String
+    val data: LocalDate
+}
+data class ContaAberta(
+    override val conta: String,
+    override val data: LocalDate,
+) : Evento
+data class Depositado(
+    override val conta: String,
+    override val data: LocalDate,
+    val valor: BigDecimal,
+) : Evento
+data class PixEnviado(
+    override val conta: String,
+    override val data: LocalDate,
+    val valor: BigDecimal,
+) : Evento
+data class PixEstornado(
+    override val conta: String,
+    override val data: LocalDate,
+    val valor: BigDecimal,
+) : Evento
+
+data class Conta(val saldo: BigDecimal = BigDecimal.ZERO) {
+    fun aplicar(e: Evento): Conta = when (e) {
+        is ContaAberta -> Conta()
+        is Depositado -> Conta(saldo + e.valor)
+        is PixEnviado -> Conta(saldo - e.valor)
+        is PixEstornado -> Conta(saldo + e.valor)
+    }
+}
+
+val eventStore = mutableListOf<Evento>()
+
+fun carregar(id: String, ate: LocalDate = LocalDate.MAX) =
+    eventStore
+        .filter { it.conta == id && it.data <= ate }
+        .fold(Conta(), Conta::aplicar)
+
+fun enviarPix(id: String, dia: LocalDate, valor: String) {
+    val conta = carregar(id)
+    val v = valor.toBigDecimal()
+    if (conta.saldo < v) {
+        println("recusado: Pix de $valor" +
+            " com saldo ${conta.saldo}")
+        return
+    }
+    eventStore += PixEnviado(id, dia, v)
+}
+
+fun main() {
+    val d1 = LocalDate.of(2026, 10, 1)
+    eventStore += ContaAberta("c-77", d1)
+    eventStore +=
+        Depositado("c-77", d1, "500.00".toBigDecimal())
+    enviarPix("c-77", d1.plusDays(2), "120.00")
+    enviarPix("c-77", d1.plusDays(4), "900.00")
+    eventStore += PixEstornado(
+        "c-77", d1.plusDays(5), "120.00".toBigDecimal())
+    println("saldo atual: ${carregar("c-77").saldo}")
+    val dia4 = d1.plusDays(3)
+    println("em $dia4: ${carregar("c-77", dia4).saldo}")
+}
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+42 = "Isto é o fold: estado = eventos aplicados em ordem."
+45 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
+52 = "Só acrescenta. Nada se edita nem se apaga."
+```
+
 ```python name=event_sourcing_conta.py
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -1527,6 +1800,40 @@ formas: 8
 12 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
+```kotlin name=formas_da_saga.kt
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+fun porcento(x: Double) = (x * 10000).roundToInt() / 100.0
+
+fun main() {
+    val noAr = 0.999 // cada serviço
+    val passos = 4
+
+    // síncrono: todos respondem na mesma chamada
+    val sinc = noAr.pow(passos)
+    println("cadeia síncrona:    ${porcento(sinc)}%")
+
+    // assíncrono: só a entrada e a fila
+    val assinc = noAr * 0.9999
+    println("entrada assíncrona: ${porcento(assinc)}%")
+
+    // três escolhas de dois lados
+    println("formas: ${2 * 2 * 2}")
+}
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formas: 8
+```
+
+```notes
+7 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+15 = "A fila é mais uma peça que precisa estar de pé."
+```
+
 ```python name=formas_da_saga.py
 import math
 
@@ -1700,6 +2007,58 @@ public class AppendOtimista {
 
 ```notes
 15 = "Mesma ideia do @Version do JPA (Jakarta Persistence API, API de Persistência Jakarta)."
+```
+
+```kotlin name=append_otimista.kt
+data class Evento(val tipo: String, val valor: Int)
+class ConflitoDeVersao : RuntimeException()
+
+val store = mutableMapOf<String, MutableList<Evento>>()
+
+fun append(stream: String, versaoEsperada: Int, ev: Evento) {
+    val evs = store.getOrPut(stream) { mutableListOf() }
+    if (evs.size != versaoEsperada) throw ConflitoDeVersao()
+    evs += ev
+}
+
+fun saldo(evs: List<Evento>) = evs.sumOf { it.valor }
+
+// o comando lembra a versão que leu
+fun pix(
+    id: String, versao: Int, saldo: Int, valor: Int,
+): String {
+    if (saldo < valor) return "recusado, saldo $saldo"
+    return try {
+        append(id, versao, Evento("PixEnviado", -valor))
+        "gravou a v${versao + 1}"
+    } catch (e: ConflitoDeVersao) {
+        val evs = store.getValue(id) // recarrega
+        println("  conflito: o stream" +
+            " já está na v${evs.size}")
+        pix(id, evs.size, saldo(evs), valor)
+    }
+}
+
+fun main() {
+    append("c-77", 0, Evento("Aberta", 0))
+    append("c-77", 1, Evento("Deposito", 500))
+    // os dois comandos leram v2, saldo 500
+    val evs = store.getValue("c-77")
+    val v = evs.size
+    val s = saldo(evs)
+    println("1º Pix de 400: ${pix("c-77", v, s, 400)}")
+    println("2º Pix de 400: ${pix("c-77", v, s, 400)}")
+}
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+8 = "Mesma ideia do @Version do JPA (Jakarta Persistence API, API de Persistência Jakarta)."
 ```
 
 ```python name=append_otimista.py

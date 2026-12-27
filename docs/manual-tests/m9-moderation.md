@@ -274,6 +274,73 @@ Bob has no sanction, and a name that is easy to tell apart.
   landscape, by day and at night, with a message of 300 characters and with the
   on-screen keyboard open: the text scrolls, and both buttons stay at the end.
 
+## New terms
+
+An account with an older version of the terms plays as a guest until it accepts
+(ADR 049). To have one, change it in the local database, never on staging:
+
+```sql
+UPDATE accounts SET terms_version = '2000-01-01' WHERE display_name = 'Lia';
+```
+
+- [ ] **P57 The screen.** With the page open in the game, run the SQL: nothing
+  changes in that page. Reload it: "The terms changed" comes before the game,
+  with the summary, both documents and "I have read and accept". Open each
+  document and close it: the same screen is there.
+- [ ] **P58 Accepting.** Press it twice, fast: one `POST /me/terms`, and the
+  game starts with the account's name, friends and progress. The row has the
+  current version. A second reload shows no screen.
+- [ ] **P59 As a guest.** Run the SQL again, reload and press "Play as a guest":
+  the game starts with a guest's name. Finish a chapter. Press "Sign in" in the
+  chat: the screen of the terms is back, without GitHub. Accept: that chapter is
+  now the account's, and "moved to your account" says so.
+- [ ] **P60 Refusals.** On that screen, one at a time: stop the server and
+  accept ("Could not reach the server"); start it and accept again, which works.
+  With the account's sessions deleted in the database, accept: the entry screen
+  says that the session ended. With the account banned meanwhile, the ban screen
+  comes. For a page that is old, change `TERMS_VERSION` in a local build of the
+  server only: "The terms changed. Reload the page and accept them again."
+- [ ] **P61 The two rights.** On the screen, "Download my data" gives the file,
+  and "Delete my account" asks first; Escape and "Cancel" come back to the
+  screen. Confirm it: the account is gone.
+- [ ] **P62 The order.** Give one account a ban, old terms and a name reset: the
+  ban screen comes first, then the terms, then the form for a new name.
+- [ ] **P63 A moderator.** With the panel open and a message written in a
+  decision, run the SQL and wait for the panel's own check (up to 60 seconds) or
+  confirm the decision: the panel says that the terms changed and shows the
+  message, to be copied. Reload: the screen of the terms comes. As a guest there
+  is no account menu; once the terms are accepted, the menu has "Moderation"
+  again. Once more, but restart the server after the SQL: the page comes back
+  and does not load itself again while the panel is open. Wait for the notice,
+  copy the message and close the panel: only then the page loads again, with the
+  terms. Last, with the panel closed and a text waiting in it (another moderator
+  decided the report first): run the SQL, restart the server and open the
+  account menu. The page stays, "Moderation" is still there, and the panel shows
+  the message. Close it: the page loads again.
+- [ ] **P64 The policy.** Signed in, with current terms, set `lambdaria.policy.v1`
+  in the browser's local storage to `2000-01-01` and reload: "The privacy policy
+  changed." shows once, and "Read" opens it. Reload: nothing. As a guest in a
+  new private window: nothing. With old terms as well: only the screen, and no
+  notice after accepting.
+- [ ] **P65 Small screens and the keyboard.** P57 at 390x844, 360x800, 320 wide
+  and in landscape, by day and at night, with a refusal: the text scrolls and
+  the buttons stay at the end. With Tab alone, everything is reached in order,
+  and a screen reader reads the title first and the refusal once.
+- [ ] **P66 What the file has.** In the profile, the line under "Download my
+  data" names every group of the file, in both languages.
+
+## The report dialog
+
+- [ ] **P67 Why "Send" is off.** At 390x844, 360x800, 320 wide and in landscape,
+  open "Report" on a message: "Pick the problem to send." is over the buttons
+  without scrolling, and goes when a problem is picked.
+- [ ] **P68 Tab.** With the keyboard alone, open it, before and after a problem
+  is picked: Tab and Shift+Tab go round inside the dialog. Click a notice above
+  it and press Tab: the focus is back in the dialog.
+- [ ] **P69 The line is gone.** Send it from the keyboard with "Also mute"
+  ticked: the lines go, and the focus is in the chat's field, or on the button
+  in its place. Without "Also mute", it is on the line's button.
+
 ## The panel's own file
 
 The panel is downloaded the first time a moderator opens it. Keep the network
@@ -306,10 +373,12 @@ tab open, filtered by `/moderation/`.
 Without a server, a debug build shows each screen at
 `http://127.0.0.1:8081/?map=plaza&moderation=<state>`; the states are listed at
 the top of `crates/client/src/debug.rs`. The appeal of a ban is at
-`http://127.0.0.1:8081/?sanction=ban&appeal=<state>`, and the form for a new
-name at `http://127.0.0.1:8081/?rename=<state>`. The appeal of a mute
+`http://127.0.0.1:8081/?sanction=ban&appeal=<state>`, the form for a new
+name at `http://127.0.0.1:8081/?rename=<state>`, and the new terms at
+`http://127.0.0.1:8081/?terms=<state>`. The notice of a new policy
+(`?map=plaza&notices=policy`) needs the server, and so do the appeal of a mute
 (`?sanction=why&appeal=<state>`) and "My reports"
-(`?social&account&reports=<state>`) need the server, for the plaza.
+(`?social&account&reports=<state>`), for the plaza.
 
 ## Reports of questions
 

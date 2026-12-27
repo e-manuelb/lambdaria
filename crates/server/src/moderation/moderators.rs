@@ -77,7 +77,8 @@ pub(super) async fn appoint(
         return Err(ModError::TargetBanned);
     }
     // Finished once is enough: a player asked to pick a track again
-    // (`Account::needs_profile`) still has a name and accepted the terms.
+    // (`Account::needs_profile`) still has a name, and one who has not
+    // accepted the newest terms finds the panel closed until they do (`Actor`).
     let (name, finished): (String, bool) = sqlx::query_as(
         "SELECT COALESCE(display_name, ''), profile_done_at IS NOT NULL
          FROM accounts WHERE id = $1",

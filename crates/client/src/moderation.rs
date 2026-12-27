@@ -69,6 +69,7 @@ impl ModError {
             ModError::SignedOut => "mod-error-signed-out",
             ModError::NoRole => "mod-error-no-role",
             ModError::Banned => "mod-error-banned",
+            ModError::Terms => "mod-error-terms",
             ModError::OwnerOnly => "mod-error-owner-only",
             ModError::LengthNotAllowed => "mod-error-length",
             ModError::OwnAccount => "mod-error-own-account",
@@ -120,8 +121,14 @@ impl ModError {
     fn ends_it(self) -> bool {
         matches!(
             self,
-            ModError::SignedOut | ModError::NoRole | ModError::Banned
+            ModError::SignedOut | ModError::NoRole | ModError::Banned | ModError::Terms
         )
+    }
+
+    /// Whether the way back is to load the page again, which loses what was
+    /// written: the panel shows it once more, to be copied.
+    pub fn asks_to_reload(self) -> bool {
+        matches!(self, ModError::SignedOut | ModError::Terms)
     }
 }
 
@@ -890,12 +897,13 @@ impl Desk {
     }
 
     /// The Fluent key of why the account can no longer moderate, which is
-    /// `why`. A lost session with a message to save says so first.
+    /// `why`. With a message to save before the page loads again, it says so.
     pub fn ended_key(&self, why: ModError) -> &'static str {
-        if why == ModError::SignedOut && self.kept_messages().next().is_some() {
-            "mod-error-signed-out-draft"
-        } else {
-            why.key()
+        let to_save = self.kept_messages().next().is_some();
+        match why {
+            ModError::SignedOut if to_save => "mod-error-signed-out-draft",
+            ModError::Terms if to_save => "mod-error-terms-draft",
+            _ => why.key(),
         }
     }
 
@@ -2522,7 +2530,7 @@ pub mod tests {
 
     #[test]
     fn the_draft_survives_a_lost_session_or_role() {
-        for why in [ModError::SignedOut, ModError::NoRole] {
+        for why in [ModError::SignedOut, ModError::NoRole, ModError::Terms] {
             // The answer to the decision says so...
             let mut desk = to_confirm();
             let sent = desk.confirm().unwrap();
@@ -2791,7 +2799,12 @@ pub mod tests {
     /// screen.
     #[test]
     fn a_lost_role_empties_the_panel() {
-        for why in [ModError::NoRole, ModError::SignedOut, ModError::Banned] {
+        for why in [
+            ModError::NoRole,
+            ModError::SignedOut,
+            ModError::Banned,
+            ModError::Terms,
+        ] {
             let mut deciding = to_confirm();
             let sent = deciding.confirm().unwrap();
             assert_eq!(deciding.decided(sent.n, Err(why)), None);
@@ -3248,7 +3261,12 @@ pub mod tests {
     /// The same end wherever the server says that the role is gone.
     #[test]
     fn a_lost_role_empties_the_history_and_the_team() {
-        for why in [ModError::NoRole, ModError::SignedOut, ModError::Banned] {
+        for why in [
+            ModError::NoRole,
+            ModError::SignedOut,
+            ModError::Banned,
+            ModError::Terms,
+        ] {
             let mut reading = on_history(vec![banned(5)]);
             let page = reading.refresh_history().unwrap();
             reading.history_came(page.n, Err(why));
@@ -3760,7 +3778,7 @@ pub mod tests {
     /// The role is gone while a held report is open: nothing of it stays.
     #[test]
     fn a_lost_role_empties_the_held_reports() {
-        for why in [ModError::NoRole, ModError::SignedOut] {
+        for why in [ModError::NoRole, ModError::SignedOut, ModError::Terms] {
             let mut desk = to_release();
             let sent = desk.hold().unwrap();
             assert_eq!(desk.held_changed(sent.n, Err(why)), None);

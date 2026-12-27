@@ -41,6 +41,11 @@ lang = "java"
 command = "java EscritaDupla.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "escrita_dupla.kt"
+command = "kotlinc escrita_dupla.kt -include-runtime -d escrita_dupla.jar && java -jar escrita_dupla.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "escrita_dupla.py"
 command = "python3 escrita_dupla.py"
@@ -78,6 +83,11 @@ lang = "java"
 command = "java DoisPCBloqueado.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "dois_pc_bloqueado.kt"
+command = "kotlinc dois_pc_bloqueado.kt -include-runtime -d dois_pc_bloqueado.jar && java -jar dois_pc_bloqueado.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "dois_pc_bloqueado.py"
 command = "python3 dois_pc_bloqueado.py"
@@ -105,6 +115,11 @@ name = "Saga.java"
 role = "example"
 lang = "java"
 command = "java Saga.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "saga.kt"
+command = "kotlinc saga.kt -include-runtime -d saga.jar && java -jar saga.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -164,6 +179,11 @@ lang = "java"
 command = "java EventSourcingConta.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "event_sourcing_conta.kt"
+command = "kotlinc event_sourcing_conta.kt -include-runtime -d event_sourcing_conta.jar && java -jar event_sourcing_conta.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "event_sourcing_conta.py"
 command = "python3 event_sourcing_conta.py"
@@ -199,6 +219,11 @@ lang = "java"
 command = "java FormasDaSaga.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "formas_da_saga.kt"
+command = "kotlinc formas_da_saga.kt -include-runtime -d formas_da_saga.jar && java -jar formas_da_saga.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "formas_da_saga.py"
 command = "python3 formas_da_saga.py"
@@ -222,6 +247,11 @@ name = "AppendOtimista.java"
 role = "example"
 lang = "java"
 command = "java AppendOtimista.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "append_otimista.kt"
+command = "kotlinc append_otimista.kt -include-runtime -d append_otimista.jar && java -jar append_otimista.jar"
 
 [[chapters.files.variants]]
 track = "python"

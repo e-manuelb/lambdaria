@@ -35,6 +35,8 @@ pub enum ModError {
     NoRole,
     /// The account itself is banned.
     Banned,
+    /// The terms changed, and the account has not accepted them yet.
+    Terms,
     /// Only an owner may do this.
     OwnerOnly,
     /// The role does not allow this length.
@@ -102,6 +104,7 @@ impl ModError {
         ModError::SignedOut,
         ModError::NoRole,
         ModError::Banned,
+        ModError::Terms,
         ModError::OwnerOnly,
         ModError::LengthNotAllowed,
         ModError::OwnAccount,
@@ -140,6 +143,7 @@ impl ModError {
         match reason.as_deref().unwrap_or_default() {
             "no_role" => ModError::NoRole,
             "banned" => ModError::Banned,
+            "terms" => ModError::Terms,
             "owner_only" => ModError::OwnerOnly,
             "length_not_allowed" => ModError::LengthNotAllowed,
             "own_account" => ModError::OwnAccount,
@@ -265,6 +269,7 @@ mod tests {
         for (status, reason, error) in [
             (403, "no_role", ModError::NoRole),
             (403, "banned", ModError::Banned),
+            (403, "terms", ModError::Terms),
             (403, "owner_only", ModError::OwnerOnly),
             (403, "length_not_allowed", ModError::LengthNotAllowed),
             (403, "own_account", ModError::OwnAccount),

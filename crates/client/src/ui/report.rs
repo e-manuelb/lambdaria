@@ -251,8 +251,9 @@ pub(super) fn ReportShell(
                         return;
                     }
                     e.stop_propagation();
+                    // Tab goes round in the dialog, not out to the page.
                     if e.key() == "Tab"
-                        && let Some(dialog) = dialog.get_untracked()
+                        && let Some(dialog) = dialog.try_get_untracked().flatten()
                         && wrap_focus(&dialog, e.shift_key())
                     {
                         e.prevent_default();
@@ -440,11 +441,6 @@ fn ReportPanel(
                     on_change=Callback::new(move |on| change(&|f| f.also_mute = on))>
                     {move || t_text(lang.get(), "report-also-mute", &[("name", &name)])}
                 </CheckBox>
-                <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
-                    // Emptied too: a description is read out even
-                    // from a hidden line.
-                    {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
-                </p>
             </div>
             // Always on the page: a screen reader announces a change
             // inside a status, not a status that has just appeared.
@@ -456,6 +452,12 @@ fn ReportPanel(
                     </Panel>
                 })}
             </div>
+            // Beside the button it is about: a phone shows it without a scroll.
+            <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
+                // Emptied too: a description is read out even
+                // from a hidden line.
+                {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
+            </p>
             <div class="report-foot">
                 <Button label=Signal::derive(move || t(lang.get(), "dialog-cancel"))
                     on_press=close />
@@ -535,6 +537,17 @@ mod tests {
         let html = drawn(ready(target()));
         assert!(!send(&html).contains(" disabled"), "{}", send(&html));
         assert!(!html.contains("Pick the problem to send."));
+    }
+
+    /// Board row 884: on a phone the middle scrolls, and the reason must be
+    /// in sight without it.
+    #[test]
+    fn the_reason_send_is_off_stays_beside_it() {
+        let html = drawn(ReportForm::new(target()));
+        let at = |part: &str| html.find(part).unwrap_or_else(|| panic!("{part}: {html}"));
+        // The status between them ends the part that scrolls.
+        assert!(at("class=\"report-urgent\"") < at("id=\"report-needs\""));
+        assert!(at("id=\"report-needs\"") < at("class=\"report-foot\""));
     }
 
     #[test]

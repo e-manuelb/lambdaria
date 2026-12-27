@@ -46,6 +46,12 @@ async fn next_lists(client: &mut Client) -> FriendLists {
     }
 }
 
+/// Lists until they are empty: one with a friend's new place may be on its
+/// way still.
+async fn until_empty(client: &mut Client) {
+    while next_lists(client).await != FriendLists::default() {}
+}
+
 /// The next `FriendsHere`, skipping every other frame.
 async fn next_here(client: &mut Client) -> Vec<PlayerId> {
     loop {
@@ -357,8 +363,8 @@ async fn a_block_from_the_room_updates_both_lists(pool: PgPool) {
     let (mut first, ..) = settled(url, &ana).await;
     assert_eq!(next_here(&mut second.client).await, [first.id]);
     send(&mut first, ClientMsg::Block { id: second.id }).await;
-    assert_eq!(next_lists(&mut first.client).await, FriendLists::default());
-    assert_eq!(next_lists(&mut second.client).await, FriendLists::default());
+    until_empty(&mut first.client).await;
+    until_empty(&mut second.client).await;
 }
 
 #[sqlx::test]
@@ -388,8 +394,8 @@ async fn a_friend_elsewhere_can_be_muted_and_blocked_by_handle(pool: PgPool) {
     next_lists(&mut second.client).await;
 
     send(&mut first, ClientMsg::BlockFriend { handle }).await;
-    assert_eq!(next_lists(&mut first.client).await, FriendLists::default());
-    assert_eq!(next_lists(&mut second.client).await, FriendLists::default());
+    until_empty(&mut first.client).await;
+    until_empty(&mut second.client).await;
     assert_eq!(count(&pool, "SELECT count(*) FROM blocks").await, 1);
 }
 
@@ -526,12 +532,30 @@ async fn waiting(pool: &PgPool) -> i64 {
     .await
 }
 
+/// Returns once `queries` of them wait.
+async fn wait_for(pool: &PgPool, queries: i64) {
+    let enough = async {
+        while waiting(pool).await < queries {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), enough)
+        .await
+        .expect("the friendship queries wait");
+}
+
 /// With the friendship tables locked, connections go on answering, and only a
 /// few of the server's connections to the database wait with them.
 #[sqlx::test]
 async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
     let url = spawn_server(settings(), Some(pool.clone())).await;
     let ana = person(&pool, "Ana").await;
+    // Made before the lock: PostgreSQL ends a query that waits for 2 seconds,
+    // so little may happen between the lock and the answers below.
+    let mut people = Vec::new();
+    for name in ["Bia", "Caio", "Duda", "Edu"] {
+        people.push(person(&pool, name).await);
+    }
     let (mut first, ..) = settled(url, &ana).await;
     let mut held = pool.begin().await.unwrap();
     sqlx::query("LOCK TABLE friendships, friend_requests IN ACCESS EXCLUSIVE MODE")
@@ -543,22 +567,10 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
         handle: NOTHING.to_string(),
     };
     send(&mut first, msg).await;
-    let mut others = Vec::new();
-    for name in ["Bia", "Caio", "Duda", "Edu"] {
-        others.push(enter(url, &person(&pool, name).await).await);
-    }
-    let until_two = async {
-        while waiting(&pool).await < 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), until_two)
-        .await
-        .expect("two friendship queries wait");
-    // Time for any query over the limit to arrive too.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(waiting(&pool).await, 2);
-    // The connection that asked answers before its action does.
+    wait_for(&pool, 1).await;
+    // The connection that asked answers before its action does. Checked
+    // first: on a busy machine the four joins alone can take the 2 seconds
+    // after which the action is refused.
     send(&mut first, ClientMsg::Ping { nonce: 5 }).await;
     loop {
         match next_frame(&mut first.client).await {
@@ -566,6 +578,18 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
             msg @ ServerMsg::FriendRefused { .. } => panic!("{msg:?} before the pong"),
             _ => {}
         }
+    }
+
+    let mut others = Vec::new();
+    for who in &people {
+        others.push(enter(url, who).await);
+    }
+    wait_for(&pool, 2).await;
+    // Time for any query over the limit to arrive too. "At most", as there is
+    // a moment with one: when a query's 2 seconds end and the next one starts.
+    for _ in 0..30 {
+        assert!(waiting(&pool).await <= 2);
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     held.rollback().await.unwrap();
 }

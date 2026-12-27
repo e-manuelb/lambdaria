@@ -53,9 +53,10 @@
 }
 /* Where the scroll ends, when the line about the missing choice follows:
    half a row there must not look like part of that line. */
-.report-body:has(~ #question-needs:not([hidden])) {
+.report-body:has(~ :is(#report-needs, #question-needs):not([hidden])) {
   border-bottom: 1px solid var(--line);
 }
+#report-needs,
 #question-needs {
   margin-top: var(--s2);
 }
