@@ -332,7 +332,7 @@ int main() {
 ```
 
 ```notes
-9 = "Um máximo nosso, diga o que disser o cabeçalho."
+7 = "Um máximo nosso, diga o que disser o cabeçalho."
 ```
 
 ## incidente_quadro.log

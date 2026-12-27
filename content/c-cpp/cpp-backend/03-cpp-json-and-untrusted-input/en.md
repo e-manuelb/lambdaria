@@ -332,7 +332,7 @@ int main() {
 ```
 
 ```notes
-9 = "A maximum of our own, whatever the header says."
+7 = "A maximum of our own, whatever the header says."
 ```
 
 ## incident_frame.log
