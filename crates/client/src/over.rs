@@ -75,6 +75,12 @@ impl Over {
         self.lessons || map_open
     }
 
+    /// Whether the dock is open with no window over it.
+    pub fn dock_in_front(self) -> bool {
+        let covered = self.legal || self.sanction || self.moderation || self.profile || self.report;
+        self.dock && !covered
+    }
+
     /// Who takes Esc.
     pub fn esc(self, map_open: bool) -> Esc {
         if self.legal {
@@ -198,6 +204,16 @@ mod tests {
             ..NONE
         };
         assert_eq!(both.esc(true), Esc::Legal);
+    }
+
+    #[test]
+    fn dock_is_in_front_until_a_window_covers_it() {
+        assert_eq!(when(Over::dock_in_front), ["dock"]);
+        for (name, over) in EACH {
+            let with_dock = Over { dock: true, ..over };
+            let covers = ["profile", "report", "legal", "sanction", "moderation"];
+            assert_eq!(with_dock.dock_in_front(), !covers.contains(&name), "{name}");
+        }
     }
 
     #[test]

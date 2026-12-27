@@ -753,6 +753,26 @@ fn list_to_top() {
     }
 }
 
+/// Brings the focus into the dock, or the whole map open over it, when a
+/// window over them closed and left it outside.
+pub fn focus_dock() {
+    if document()
+        .active_element()
+        .is_some_and(|el| in_a_window(&el))
+    {
+        return;
+    }
+    let found = |selector| document().query_selector(selector).ok().flatten();
+    // Book ch. 13 (closures): `or_else` looks for the panel only when the
+    // whole map is not there.
+    if let Some(window) = found(".wm")
+        .or_else(|| found(".dock"))
+        .and_then(|el| el.dyn_into::<HtmlElement>().ok())
+    {
+        let _ = window.focus();
+    }
+}
+
 /// Puts the focus on the open tab: the card pressed in "Other tracks" is
 /// gone, with the list it was in.
 fn focus_open_tab() {

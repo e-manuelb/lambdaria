@@ -60,7 +60,7 @@ use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
-use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
+use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, focus_dock, island_place};
 use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::focus::shows_focus;
@@ -362,10 +362,10 @@ enum Lessons {
 }
 
 /// Whether the keys belong to a window over the game and never to the world
-/// behind it: in a boss battle, and while the whole map is open.
-fn takes_keys(window: Option<&Lessons>, map_open: bool) -> bool {
+/// behind it: in a boss battle, and while the whole map or the dock is open.
+fn takes_keys(window: Option<&Lessons>, map_open: bool, dock_open: bool) -> bool {
     // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
-    map_open || matches!(window, Some(Lessons::Battle(..)))
+    map_open || dock_open || matches!(window, Some(Lessons::Battle(..)))
 }
 
 /// What `e` asks of the windows over the game: the L key opens the
@@ -1106,10 +1106,11 @@ pub fn App() -> impl IntoView {
     };
     // The boss battle takes the keys for itself: 1–8, C and Enter answer
     // it, so the world behind (steps, gestures) and the chat ignore them. So
-    // does the whole map, wherever the focus is: a key held as it opens
-    // walks no further.
-    let keys_taken =
-        Signal::derive(move || lessons.with(|l| takes_keys(l.as_ref(), map_open.get())));
+    // do the whole map and the dock, wherever the focus is: a key held as
+    // one opens walks no further.
+    let keys_taken = Signal::derive(move || {
+        lessons.with(|l| takes_keys(l.as_ref(), map_open.get(), dock_open.get()))
+    });
     Effect::new(move |_| {
         let taken = keys_taken.get();
         scene_slot.with_value(|scene| {
@@ -2784,6 +2785,14 @@ pub fn App() -> impl IntoView {
         sanction: sanction_window.with(Option::is_some),
         moderation: moderating.get(),
     });
+    // A window over the dock closed: the focus goes on in the dock, once
+    // that window has left the page.
+    let dock_in_front = Memo::new(move |_| over.get().dock_in_front());
+    Effect::new(move |_| {
+        if dock_in_front.get() {
+            request_animation_frame(focus_dock);
+        }
+    });
     // Esc closes the legal page first, then a sanction's window, then the
     // whole map, then the dock; otherwise the moderation panel (one step of
     // it), the card, the menu, the dialog and the profile (or its delete
@@ -3557,11 +3566,18 @@ mod tests {
     #[test]
     fn whole_map_takes_the_keys() {
         // Over the bare game, and whatever window comes with it.
-        assert!(!takes_keys(None, false));
-        assert!(takes_keys(None, true));
+        assert!(!takes_keys(None, false, false));
+        assert!(takes_keys(None, true, false));
         // The catalog alone leaves the keys as they were.
-        assert!(!takes_keys(Some(&Lessons::Catalog), false));
-        assert!(takes_keys(Some(&Lessons::Catalog), true));
+        assert!(!takes_keys(Some(&Lessons::Catalog), false, false));
+        assert!(takes_keys(Some(&Lessons::Catalog), true, false));
+    }
+
+    #[test]
+    fn dock_takes_the_keys() {
+        // Wherever the focus is: the profile closed over the dock leaves it
+        // outside, and the character must not walk behind the panel.
+        assert!(takes_keys(None, false, true));
     }
 
     #[test]
