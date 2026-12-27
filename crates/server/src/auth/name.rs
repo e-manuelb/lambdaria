@@ -32,8 +32,12 @@ pub(crate) struct NameForm {
 /// or without the 16+ confirmation, and 400 with the reason for a name that
 /// breaks a rule. Nothing changes then, and the reset stays.
 ///
-/// The old name is not stored, so it cannot be refused here: a player who
-/// types it again is reported again.
+/// The account does not have the old name, so it cannot be refused here: a
+/// player who types it again is reported again.
+///
+/// It does not ask whether a reset is pending: a name sent twice, or from two
+/// tabs, is stored as sent, and the later one holds. It gives no right that
+/// `POST /me/profile` does not.
 pub(crate) async fn save(
     State(state): State<AppState>,
     headers: HeaderMap,

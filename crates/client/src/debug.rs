@@ -417,7 +417,6 @@ pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
         "offline" => ("Lia", Some(ProfileRefusal::Network)),
         "busy" => ("Lia", Some(ProfileRefusal::Unexpected)),
         "age" => ("Lia", Some(ProfileRefusal::Age)),
-        "banned" => ("Lia", Some(ProfileRefusal::Banned)),
         _ => return None,
     };
     form.typed(name.to_string());
@@ -3449,7 +3448,6 @@ mod tests {
             ("offline", None, Some("profile-error-network")),
             ("busy", None, Some("profile-error-generic")),
             ("age", None, Some("profile-error-age")),
-            ("banned", None, Some("sanction-ban-title")),
         ] {
             let (_, form) = demo(word).unwrap();
             assert_eq!(form.problem().map(name_error_key), problem, "{word}");

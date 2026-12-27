@@ -3,7 +3,8 @@
 -- `name_reset_at` is when a moderator replaced the name by a neutral one, and
 -- `name_reset_message` what they wrote to the player. Both are set together,
 -- shown to the player until they save a name, and then cleared. The old name
--- is kept nowhere.
+-- is not copied anywhere here; only a report held before the reset (ADR 054)
+-- still has it, sealed.
 --
 -- Expand-only: two empty columns that an older server neither reads nor
 -- writes.

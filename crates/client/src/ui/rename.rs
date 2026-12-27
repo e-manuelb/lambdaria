@@ -76,6 +76,14 @@ impl RenameForm {
         self.refusal = Some(why);
     }
 
+    /// The form opens again. It only opens for an account that is not banned,
+    /// so a ban that refused the last save is over.
+    pub fn opened(&mut self) {
+        if self.refusal == Some(ProfileRefusal::Banned) {
+            self.refusal = None;
+        }
+    }
+
     /// The text beside the buttons: any refusal but the name's, which is
     /// said under the field.
     pub fn banner(&self) -> Option<&'static str> {
@@ -98,6 +106,7 @@ pub fn Rename(
     on_signed_out: Callback<()>,
     on_banned: Callback<()>,
 ) -> impl IntoView {
+    form.update(RenameForm::opened);
     // The keyboard starts in the field. Without a tap, no phone opens its own
     // over the message.
     let input = NodeRef::<html::Input>::new();
@@ -264,6 +273,20 @@ mod tests {
             assert_eq!(form.start().as_deref(), Some("Ana"));
             assert_eq!(form.banner(), None, "gone while it is sent again");
         }
+    }
+
+    #[test]
+    fn a_ban_that_ended_is_not_said_when_the_form_opens_again() {
+        let mut form = typed("Ana");
+        form.start();
+        form.refused(ProfileRefusal::Banned);
+        form.opened();
+        assert_eq!(form.banner(), None);
+        assert_eq!(form.start().as_deref(), Some("Ana"), "the text stays");
+        // Any other refusal is still true.
+        form.refused(ProfileRefusal::Network);
+        form.opened();
+        assert_eq!(form.banner(), Some(ProfileRefusal::Network.key()));
     }
 
     #[test]
