@@ -234,8 +234,8 @@ main.front .chat-btn {
 .entry-fields .sanc-label {
   margin-top: var(--s3);
 }
-.entry-fields > .ui-field {
-  margin-top: var(--s3);
+.rename-why {
+  margin-bottom: var(--s3);
 }
 .rename-acts {
   display: grid;
