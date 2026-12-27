@@ -1,0 +1,107 @@
+id = "cpp-atomics-and-memory-order"
+order = 3
+techniques = ["cpp-atomic-for-shared-counters", "cpp-publish-with-release-and-acquire", "cpp-read-modify-write-in-one-step"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1c1c1c"
+shirt = "#4a4e9c"
+pants = "#2b2b33"
+hat = "#e36d3d"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-mutexes-and-condition-variables"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "catraca.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-mutexes-and-condition-variables"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recorde.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-mutexes-and-condition-variables"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cardapio_do_dia.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_tabela.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_config.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-mutexes-and-condition-variables"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estatisticas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_metricas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-mutexes-and-condition-variables"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanhos.cpp"
+role = "example"
+lang = "cpp"
