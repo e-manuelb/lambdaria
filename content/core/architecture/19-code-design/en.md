@@ -399,7 +399,7 @@ package main
 
 import "fmt"
 
-// a lowercase method: another package cannot write its own room
+// lowercase: another package cannot implement price itself
 type Room interface {
 	price(hours int) int
 }

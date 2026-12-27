@@ -399,7 +399,7 @@ package main
 
 import "fmt"
 
-// método minúsculo: outro pacote não escreve a própria sala
+// minúsculo: outro pacote não implementa o próprio preco
 type Sala interface {
 	preco(horas int) int
 }
