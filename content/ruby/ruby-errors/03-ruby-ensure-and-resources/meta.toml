@@ -1,0 +1,113 @@
+id = "ruby-ensure-and-resources"
+order = 3
+techniques = ["ensure-for-cleanup", "block-form-for-resources", "log-context-then-reraise"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0ac84"
+hair = "#9a9ea6"
+shirt = "#2f6f73"
+pants = "#33363c"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-custom-errors-and-retries"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "diario.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "comporta.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-conta.rb"
+role = "trap"
+lang = "ruby"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-lote.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "poco.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saida.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "sinal.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-trava.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "registro.rb"
+role = "example"
+lang = "ruby"
+command = "ruby -c registro.rb"
+
+[[chapters.files]]
+name = "incidente-noite.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aviso.rb"
+role = "example"
+lang = "ruby"
