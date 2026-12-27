@@ -34,7 +34,7 @@ desc = "Um `rescue` só vale onde o código sabe o que fazer. Nos outros pontos,
 - `rescue ArgumentError => e` trata esse erro e o guarda em `e`. `e.class` e `e.message` contam o que houve.
 - `else` roda só quando nada foi lançado. `ensure` roda sempre, por último.
 - O bloco `begin ... end` tem um valor: o do corpo, do `rescue` ou do `else`. O do `ensure` é ignorado.
-- Veja a documentação do Ruby, "Exceptions", "StandardError" e "Control Expressions". No Rust do Lambdaria a mesma ideia é um valor: `crates/server/src/config.rs`.
+- Veja a documentação do Ruby, "Exceptions", "Exception", "StandardError" e "Control Expressions". No Rust do Lambdaria a mesma ideia é um valor: `crates/server/src/config.rs`.
 ```
 
 ## barril.rb
