@@ -6,7 +6,7 @@ parts:
 
 | Part | What the player does | Where it runs | State today |
 |---|---|---|---|
-| Workshop | Solves short exercises and runs their visible tests | In the player's browser | Python exercises, for players with an account |
+| Bench | Solves short exercises and runs their visible tests | In the player's browser | Python exercises, for players with an account |
 | Project | Builds a service stage by stage in a repository of their own, made from a track's template; Lambdaria reads the CI results | On GitHub Actions, in the player's repository | Open for the Rust track, for players with an account: the template [`lambdaria/lambdaria-project-rust`](https://github.com/lambdaria/lambdaria-project-rust) is published at tag `v1`. No other track has a project |
 | On call | Fixes a problem that arrives as a GitHub issue in their project | As the project | Five incidents in the catalog; they need a linked project |
 
@@ -227,7 +227,7 @@ From `run-examples`, after `EXERCISE <folder>:`:
 
 ### 5. Play it
 
-The game reads content from the database, and the Workshop needs an account.
+The game reads content from the database, and the Bench needs an account.
 You need Docker (or your own PostgreSQL) and the client tools of
 [CONTRIBUTING.md](../CONTRIBUTING.md#setup). In one terminal:
 
@@ -255,7 +255,7 @@ cd crates/client && trunk serve
 
 Open <http://127.0.0.1:8080/auth/dev?login=alice>, finish the first-login
 form if it shows, then press the Project button (or the P key) and the
-Workshop tab. The list opens on your account's track, with a chip for each
+Bench tab. The list opens on your account's track, with a chip for each
 other track that has exercises: if that track is not Python, choose the
 **Python** chip. Open your exercise and accept the download.
 Check that the starting code does not pass, that your solution passes, and
@@ -402,8 +402,8 @@ pt = "Avisando os outros"
 en = "Telling others"
 
 [stage.summary]
-pt = "Publique cada mudança de chamado como um evento, sem perder nenhum. Aceite eventos repetidos ou fora de ordem."
-en = "Publish every ticket change as an event, without losing any. Accept events that arrive twice or out of order."
+pt = "Publique cada mudança de chamado como um evento, sem perder nenhum. Os eventos que você recebe podem vir repetidos ou fora de ordem."
+en = "Publish every ticket change as an event, without losing any. The events you receive may come twice or out of order."
 
 [[stage]]
 n = 6

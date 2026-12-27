@@ -9,6 +9,7 @@
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
 pub mod account_menu;
+pub mod appeal;
 pub mod backpack;
 pub mod battle;
 pub mod build;
@@ -19,6 +20,7 @@ pub mod crossing;
 pub mod dialogue;
 pub mod dock;
 pub mod entry;
+pub mod export;
 pub mod first_login;
 pub mod focus;
 pub mod hud;
@@ -31,6 +33,7 @@ pub mod minimap;
 pub mod moderation;
 pub mod notices;
 pub mod npc;
+pub mod panel_window;
 // The HUD uses the panel, the buttons, the badge, the bar and the notice;
 // the other parts wait for their screens (M4.6, Tasks 6 to 20). `expect` is
 // on the whole module because `#[component]` does not pass it on to the
@@ -72,7 +75,7 @@ pub enum Screen {
     Ban,
     /// Signed in, but the profile (name, language, track, terms) is not
     /// done yet.
-    FirstLogin(Me),
+    FirstLogin(Box<Me>),
     /// Playing: the HUD over the game.
     Plaza,
 }
@@ -484,8 +487,8 @@ mod tests {
     use super::*;
     use crate::css;
 
-    fn me(needs_profile: bool) -> Me {
-        Me {
+    fn me(needs_profile: bool) -> Box<Me> {
+        Box::new(Me {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
@@ -494,7 +497,9 @@ mod tests {
             ban: None,
             mute: None,
             role: None,
-        }
+            appeals: Vec::new(),
+            reports_news: 0,
+        })
     }
 
     #[test]
