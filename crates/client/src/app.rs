@@ -2364,6 +2364,14 @@ pub fn App() -> impl IntoView {
             on_leave.run(Notice::Banned);
         }
     });
+    // The page has to start over, but not over something that a moderator is
+    // writing: then it waits until the text is sent, copied or thrown away.
+    let start_over = RwSignal::new(false);
+    Effect::new(move |_| {
+        if start_over.get() && !mod_panel.holds_writing() {
+            let _ = window().location().reload();
+        }
+    });
     // The room takes this player for somebody else than the page does: ask
     // who is right, and start over on a fresh page.
     Effect::new(move |_| {
@@ -2383,7 +2391,7 @@ pub fn App() -> impl IntoView {
             if signed_in && me.ban.is_some() {
                 on_leave.run(Notice::Banned);
             } else if starts_over(signed_in, &me) {
-                let _ = window().location().reload();
+                start_over.set(true);
             }
         });
     });

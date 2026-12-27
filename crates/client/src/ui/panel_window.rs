@@ -108,6 +108,12 @@ impl ModPanel {
         self.window().is_open()
     }
 
+    /// Whether a new page would lose something written in the panel.
+    pub fn holds_writing(self) -> bool {
+        let player = self.player.get();
+        self.door.with(|door| door.holds_writing(player))
+    }
+
     fn window(self) -> Window {
         self.door.with(PanelDoor::window)
     }

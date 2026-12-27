@@ -309,7 +309,10 @@ UPDATE accounts SET terms_version = '2000-01-01' WHERE display_name = 'Lia';
   report, run the SQL and press "Refresh": the queue goes, and the panel says
   that the terms changed and shows the message, to be copied. Reload: the screen
   of the terms comes. As a guest there is no account menu; once the terms are
-  accepted, the menu has "Moderation" again.
+  accepted, the menu has "Moderation" again. Once more, but drop the connection
+  instead of pressing "Refresh" (restart the server): the page comes back and
+  does not load itself again while the panel is open. Press "Refresh", copy the
+  message and close the panel: only then the page loads again, with the terms.
 - [ ] **P64 The policy.** Signed in, with current terms, set `lambdaria.policy.v1`
   in the browser's local storage to `2000-01-01` and reload: "The privacy policy
   changed." shows once, and "Read" opens it. Reload: nothing. As a guest in a

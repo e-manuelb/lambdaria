@@ -121,6 +121,14 @@ impl PanelDoor {
         self.window
     }
 
+    /// Whether a new page would lose something written in the panel. One that
+    /// is open may have a text in it. A closed one keeps what waits for its
+    /// report, until the panel said that the role is gone: then it showed the
+    /// text, to be copied, and `player` may not open it again.
+    pub fn holds_writing(&self, player: Player) -> bool {
+        self.window == Window::Open || (self.draft && player.may_open())
+    }
+
     /// "Moderation" was pressed in the account menu. Nothing else starts a
     /// download.
     pub fn press(&mut self, player: Player, now: f64) -> Vec<Act> {
@@ -637,6 +645,29 @@ mod tests {
         assert_eq!(door.taken_over(), [Act::Send(ToPanel::TakenOver)]);
         assert_eq!(door.window(), Window::Shut);
         assert_eq!(door.said(1, Ok(ToPage::Closed)), []);
+    }
+
+    /// The terms change under an open page, which has to start over.
+    #[test]
+    fn a_new_page_waits_for_what_is_written() {
+        let no_role = Player {
+            role: None,
+            ..MODERATOR
+        };
+        assert!(!PanelDoor::default().holds_writing(MODERATOR));
+        assert!(!waiting().holds_writing(MODERATOR), "nothing to write in");
+        let mut door = open();
+        assert!(door.holds_writing(MODERATOR));
+        // The panel says that the terms changed and shows the text.
+        door.said(1, Ok(ToPage::Draft { kept: true }));
+        door.said(1, Ok(ToPage::RoleLost));
+        assert!(door.holds_writing(no_role), "still being copied");
+        door.said(1, Ok(ToPage::Closed));
+        assert!(!door.holds_writing(no_role));
+        // Closed with a text that nobody was told to copy.
+        assert!(door.holds_writing(MODERATOR));
+        door.said(1, Ok(ToPage::Draft { kept: false }));
+        assert!(!door.holds_writing(MODERATOR));
     }
 
     #[test]
