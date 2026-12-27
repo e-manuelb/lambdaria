@@ -11,6 +11,8 @@
 //!   Task 15).
 //! - `blocks`: `GET /me/blocks` and `POST /me/blocks/{handle}/remove`, the
 //!   account's own mutes and blocks (Task 17b).
+//! - `look`: `POST /me/look`, a new look for a finished profile (M5 Task 1,
+//!   ADR 060).
 //! - `claim`: `POST /me/progress/claim`, a guest's receipts becoming the
 //!   account's progress (M3 Task 11, ADR 031).
 //! - `moderation`: `POST /me/appeal`, `GET /me/reports` and
@@ -23,6 +25,7 @@
 mod blocks;
 mod claim;
 pub mod github;
+pub(crate) mod look;
 mod moderation;
 mod name;
 pub mod oauth_state;

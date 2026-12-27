@@ -123,6 +123,45 @@ lease por gateway: 3 escritas/s
 13 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
 ```
 
+```go name=capacidade.go
+package main
+
+import "fmt"
+
+func main() {
+	ativos := 50_000_000
+	porUsuario := 40 // mensagens por dia
+	media := ativos * porUsuario / 86_400
+	pico := media * 2
+	online := ativos / 5 // 20% online
+	gateways := online / 100_000
+	fmt.Printf("msgs/s: media %d, pico %d\n", media, pico)
+	fmt.Printf("%d conexoes, %d gateways\n",
+		online, gateways)
+	// heartbeat por usuário: online / intervalo
+	fmt.Printf("heartbeat 30 s: %d escritas/s\n",
+		online/30)
+	fmt.Printf("heartbeat 5 s: %d escritas/s\n",
+		online/5)
+	// lease: uma escrita por gateway e intervalo
+	fmt.Printf("lease por gateway: %d escritas/s\n",
+		gateways/30)
+}
+```
+
+```output
+msgs/s: media 23148, pico 46296
+10000000 conexoes, 100 gateways
+heartbeat 30 s: 333333 escritas/s
+heartbeat 5 s: 2000000 escritas/s
+lease por gateway: 3 escritas/s
+```
+
+```notes
+19 = "O gateway já sabe que a conexão vive pelo ping/pong do WebSocket: não precisa de escrita por usuário."
+22 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas de presença por segundo"
@@ -350,6 +389,104 @@ sync: ['1:oi', '2:tudo bem?', '3:almoço?', '4:12h30']
 37 = "Mostra só o que fecha o buraco; o resto fica esperando."
 ```
 
+```go name=ordem_mensagens.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+type msg struct {
+	seq     int
+	id, txt string
+}
+
+type conversa struct {
+	log   []msg
+	porID map[string]msg
+}
+
+func (c *conversa) receber(id, txt string) msg {
+	if antiga, vista := c.porID[id]; vista {
+		return antiga
+	}
+	m := msg{len(c.log) + 1, id, txt}
+	c.log = append(c.log, m)
+	c.porID[id] = m
+	return m
+}
+
+func (c *conversa) desde(seq int) []msg {
+	return c.log[seq:] // a seq n está no índice n-1
+}
+
+type tela struct {
+	mostra []string
+	espera map[int]msg
+	ultima int
+}
+
+func (t *tela) chegou(m msg) {
+	if m.seq <= t.ultima {
+		return
+	}
+	t.espera[m.seq] = m
+	for {
+		p, ok := t.espera[t.ultima+1]
+		if !ok {
+			return
+		}
+		delete(t.espera, p.seq)
+		t.mostra = append(t.mostra,
+			fmt.Sprintf("%d:%s", p.seq, p.txt))
+		t.ultima = p.seq
+	}
+}
+
+func (t *tela) String() string {
+	return "[" + strings.Join(t.mostra, ", ") + "]"
+}
+
+func main() {
+	c := &conversa{porID: map[string]msg{}}
+	b := &tela{espera: map[int]msg{}}
+	m1 := c.receber("a-1", "oi")
+	re := c.receber("a-1", "oi") // reenvio
+	fmt.Printf("reenvio: seq %d, log %d\n",
+		re.seq, len(c.log))
+	b.chegou(m1)
+	m2 := c.receber("a-2", "tudo bem?")
+	m3 := c.receber("a-3", "almoco?")
+	b.chegou(m3) // adiantada
+	fmt.Println("buraco:", b, "espera",
+		slices.Sorted(maps.Keys(b.espera)))
+	b.chegou(m2)
+	b.chegou(m3) // duplicada
+	fmt.Println(b)
+	c.receber("a-4", "12h30") // B estava offline
+	for _, m := range c.desde(b.ultima) {
+		b.chegou(m)
+	}
+	fmt.Println("sync:", b)
+}
+```
+
+```output
+reenvio: seq 1, log 1
+buraco: [1:oi] espera [3]
+[1:oi, 2:tudo bem?, 3:almoco?]
+sync: [1:oi, 2:tudo bem?, 3:almoco?, 4:12h30]
+```
+
+```notes
+21 = "Mesmo id de cliente, mesma seq: o reenvio não cria mensagem."
+31 = "É o mesmo pedido de quem volta do túnel: tudo depois da última seq vista."
+45 = "Mostra só o que fecha o buraco; o resto fica esperando."
+```
+
 # Histórico e vistos por aparelho
 
 - O histórico é wide-column: partição por conversa e bucket de tempo, ordenado pela seq. "Depois da seq X" vira leitura de faixa numa partição só.
@@ -433,6 +570,41 @@ lido: {'celular': 2, 'notebook': 2}
 ```notes
 4 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
 7 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
+```
+
+```go name=cursores.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func main() {
+	// cursores de B, por aparelho
+	entregue := map[string]int{
+		"celular": 2, "notebook": 0}
+	fmt.Println("entregue:", entregue)
+	fmt.Println("A ve ✓✓ ate a seq",
+		slices.Max(slices.Collect(
+			maps.Values(entregue))))
+	lido := maps.Clone(entregue)
+	// celular leu: o cursor vai ao notebook
+	lido["notebook"] = lido["celular"]
+	fmt.Println("lido:", lido)
+}
+```
+
+```output
+entregue: map[celular:2 notebook:0]
+A ve ✓✓ ate a seq 2
+lido: map[celular:2 notebook:2]
+```
+
+```notes
+15 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
+19 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
 ```
 
 # Mais fundo: o que o entrevistador cava
