@@ -48,7 +48,7 @@ again.
   | `ChapterStarted` | slot ids, question count | any text |
   | `SlotOpened` | trap code, language, nature; or incident log, notes, question, options | the line, the right option, hint, `why` |
   | `SlotResult` | wrong: the hint; right: the `why`, and a trap's `line` | the line when wrong |
-  | `QuestionAsked` | the question, options in this asking's order, code | the right index or line |
+  | `QuestionAsked` | the question, options in this asking's order, its code and language (a `choice` has them only when it comes with code: `snippet`, `lang`) | the right index or line |
   | `QuestionResult` | the `why`; `filled` (the completed line) only when right | the right index or line, ever |
   | `ChapterDone` | master done, techniques newly given | |
   | `StudyRefused` | one reason | |
