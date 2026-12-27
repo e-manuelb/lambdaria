@@ -1,19 +1,25 @@
-//! The moderation panel (M9 Task 11), as in the approved reference
+//! The moderation panel (M9 Tasks 11 and 12), as in the approved reference
 //! `briefs/m9-moderation` (`d-queue`, `d-mod-report`, `d-decide-ban`,
 //! `d-confirm-ban`): the queue of open reports, one report, the decision and
-//! its confirmation. The rules are in `moderation.rs`, `styles/moderation.css`
+//! its confirmation; the history; and, for an owner, the moderators and the
+//! held reports. The rules are in `moderation.rs`, `styles/moderation.css`
 //! places it.
 //!
-//! Only the queue exists yet, so there is no row of tabs: one tab alone says
-//! nothing. Task 12 brings the others: the row (`parts::Tabs`) goes under the
-//! title of [`queue`] and [`report`], and each tab gets a module here.
-// Book ch. 7 (modules): one file for each window, and this one for what they
-// share. `queue`, `report` and `decide` are private: the page only needs
-// `Moderation` and `ModState`.
+//! The queue, the history and the moderators are the tabs of one window
+//! ([`Lists`]). The held reports take the queue's place under its tab. A report
+//! has no tabs: "Back" leaves it, so no tab can take a written decision away.
+// Book ch. 7 (modules): one file for each tab and window, `list` and `sure`
+// for what several of them draw, and this one for what all share. They are
+// private: the page only needs `Moderation` and `ModState`.
 
 mod decide;
+mod held;
+mod history;
+mod list;
 mod queue;
 mod report;
+mod sure;
+mod team;
 
 use std::time::Duration;
 
@@ -25,26 +31,34 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-use crate::api::{self, api_base};
+use crate::api::{self, Me, MeAnswer, api_base};
 use crate::i18n::{Lang, t};
-use crate::moderation::{Desk, Form, ModError, POLL_MS, Page, Step};
+use crate::moderation::{Ask, Desk, Form, ModError, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
 use crate::ui::icon::{Glyph, Icon};
-use crate::ui::parts::{Button, Panel, TitleBar};
+use crate::ui::parts::{Button, Panel, Tabs, TitleBar};
 use crate::ui::report::keep_in_view;
 use crate::ui::sanction::keep_keys;
 use crate::ui::toast::{Toast, Toasts};
 
-use decide::{Confirm, Decide, MESSAGE_ID};
+use decide::{Confirm, Decide};
+use held::{HeldView, Hold, Release};
+use history::{HistoryView, Lift};
 use queue::QueueView;
 use report::ReportView;
+use team::{Appoint, Remove, TeamView};
 
 /// The id of each window's title.
 const TITLE_ID: &str = "mod-title";
 
-/// The id of the line that says how the last thing went. The window is
-/// described by it, so it is read as the window takes the focus.
+/// The id of what a window has to say first: how the last thing went, or
+/// what is about to be confirmed. The window is described by it, so it is read
+/// as the window takes the focus.
 const NEWS_ID: &str = "mod-news";
+
+/// The fields that must stay in sight over the on-screen keyboard: the
+/// message (`decide::MESSAGE_ID`) and the login (`team::LOGIN_FIELD`).
+const FIELDS: &str = "#mod-message-field, .mod-login input";
 
 /// The panel's state. It belongs to the page: an answer may come after the
 /// panel is closed.
@@ -66,6 +80,27 @@ impl ModState {
         }
     }
 
+    /// The account that plays, as the server tells it: its role, and what it
+    /// wrote before.
+    pub fn signed_in(self, me: &Me) {
+        self.change(|desk| desk.signed_in(&me.login));
+        self.role.set(me.role);
+    }
+
+    /// Asks who plays, when a written decision waits for the way back to it:
+    /// the session or the role may have come back since it was lost. If not,
+    /// nothing changes.
+    pub fn look_again(self) {
+        if !self.desk.with_untracked(Desk::keeps_a_draft) {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(MeAnswer::SignedIn(me)) = api::get_me(&api_base(SERVER_URL)).await {
+                self.signed_in(&me);
+            }
+        });
+    }
+
     pub fn is_open(self) -> bool {
         self.desk.with(Desk::is_open)
     }
@@ -79,9 +114,9 @@ impl ModState {
         let (made, notice) = self
             .desk
             .try_update(|desk| (change(desk), desk.take_notice()))?;
-        if let Some(key) = notice {
+        if let Some(outcome) = notice {
             self.toasts
-                .update(|toasts| toasts.show(Toast::Moderation(key)));
+                .update(|toasts| toasts.show(Toast::Moderation(outcome)));
         }
         if self.desk.with_untracked(Desk::is_over) {
             self.role.set(None);
@@ -89,21 +124,50 @@ impl ModState {
         Some(made)
     }
 
-    /// Changes the desk and asks for the page of the queue it wants, if any.
-    fn ask(self, change: impl FnOnce(&mut Desk) -> Option<Page>) {
+    /// Changes the desk and asks for the page of a list, or the report, it
+    /// wants, if any.
+    // Book ch. 10 (trait bounds): each list has pages of its own type, and
+    // each of them turns into an `Ask`.
+    fn ask<P: Into<Ask>>(self, change: impl FnOnce(&mut Desk) -> Option<P>) {
         if let Some(page) = self.change(change).flatten() {
-            self.fetch(page);
+            self.fetch(page.into());
         }
     }
 
-    /// Asks the server for `page`, and then for each page the answer calls
-    /// for.
-    fn fetch(self, page: Page) {
+    /// Asks the server for a page or a report, and then for whatever the
+    /// answer calls for.
+    fn fetch(self, ask: Ask) {
         spawn_local(async move {
-            let mut next = Some(page);
-            while let Some(page) = next {
-                let answer = api::get_reports(&api_base(SERVER_URL), page).await;
-                next = self.change(|desk| desk.page_came(page.n, answer)).flatten();
+            let base = api_base(SERVER_URL);
+            let mut next = Some(ask);
+            while let Some(ask) = next {
+                next = match ask {
+                    Ask::Queue(page) => {
+                        let answer = api::get_reports(&base, page).await;
+                        let more = self.change(|desk| desk.page_came(page.n, answer));
+                        more.flatten().map(Ask::Queue)
+                    }
+                    Ask::History(page) => {
+                        let answer = api::get_history(&base, page).await;
+                        let more = self.change(|desk| desk.history_came(page.n, answer));
+                        more.flatten().map(Ask::History)
+                    }
+                    Ask::Team(page) => {
+                        let answer = api::get_moderators(&base, page).await;
+                        let more = self.change(|desk| desk.team_came(page.n, answer));
+                        more.flatten().map(Ask::Team)
+                    }
+                    Ask::Held(page) => {
+                        let answer = api::get_held(&base, page).await;
+                        let more = self.change(|desk| desk.held_came(page.n, answer));
+                        more.flatten().map(Ask::Held)
+                    }
+                    Ask::Report(ask) => {
+                        let answer = api::get_report(&base, ask.id).await;
+                        self.change(|desk| desk.report_came(ask.n, answer))
+                            .flatten()
+                    }
+                };
             }
         });
     }
@@ -125,13 +189,17 @@ impl ModState {
     }
 
     fn open_report(self, id: i64) {
-        let Some(ask) = self.change(|desk| desk.open_report(id)) else {
-            return;
-        };
-        spawn_local(async move {
-            let answer = api::get_report(&api_base(SERVER_URL), ask.id).await;
-            self.ask(|desk| desk.report_came(ask.n, answer));
-        });
+        self.ask(|desk| Some(desk.open_report(id)));
+    }
+
+    /// The held reports, if the account that plays is an owner's.
+    fn open_held(self) {
+        let role = self.role.get_untracked();
+        self.ask(|desk| desk.open_held(role));
+    }
+
+    fn open_held_report(self, id: i64) {
+        self.ask(|desk| Some(desk.open_held_report(id)));
     }
 
     /// Sends the decision on the screen, unless it is already on its way.
@@ -146,19 +214,67 @@ impl ModState {
         });
     }
 
-    /// One step back: "Cancel" and "Back to the queue".
+    /// Holds or releases the report on the screen, whichever is being
+    /// confirmed, unless that is already on its way.
+    fn hold(self) {
+        let Some(send) = self.change(Desk::hold).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = api::hold_report(&api_base(SERVER_URL), send.id, send.hold).await;
+            self.ask(|desk| desk.held_changed(send.n, answer));
+        });
+    }
+
+    /// Lifts the sanction on the screen, unless that is already on its way.
+    fn lift(self) {
+        let Some(send) = self.change(Desk::lift).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = api::lift_sanction(&api_base(SERVER_URL), send.id).await;
+            self.ask(|desk| desk.lifted(send.n, answer));
+        });
+    }
+
+    /// Looks a login up or appoints its player: `make` is [`Desk::find`] or
+    /// [`Desk::add`].
+    fn appoint(self, make: fn(&mut Desk) -> Option<SendAppoint>) {
+        let Some(send) = self.change(make).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let base = api_base(SERVER_URL);
+            let answer = api::appoint_moderator(&base, &send.request).await;
+            self.ask(|desk| desk.appointed(send.n, answer));
+        });
+    }
+
+    /// Removes the moderator on the screen, unless that is already on its
+    /// way.
+    fn remove(self) {
+        let Some(send) = self.change(Desk::remove).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = api::remove_moderator(&api_base(SERVER_URL), &send.handle).await;
+            self.ask(|desk| desk.removed(send.n, answer));
+        });
+    }
+
+    /// One step back: "Cancel" and "Back".
     fn back(self) {
-        self.change(Desk::back);
+        self.ask(Desk::back);
     }
 
     /// Escape.
     pub fn escape(self) {
-        self.change(Desk::escape);
+        self.ask(Desk::escape);
     }
 
-    /// Closes the panel, whatever it shows.
-    pub fn close(self) {
-        self.change(Desk::close);
+    /// Another tab of the account plays now.
+    pub fn taken_over(self) {
+        self.change(Desk::taken_over);
     }
 }
 
@@ -181,7 +297,8 @@ pub fn Moderation(
     };
     let dismiss = Callback::new(move |()| leave(Desk::dismiss));
     // Another moderator may decide meanwhile. A tab in the background does
-    // not ask: `poll` looks at `hidden`.
+    // not ask, and neither does a tab of the panel that is not the queue:
+    // `poll` looks at both.
     let every = Duration::from_millis(u64::from(POLL_MS));
     let timer = set_interval_with_handle(
         move || state.ask(|desk| desk.poll(document().hidden())),
@@ -195,13 +312,51 @@ pub fn Moderation(
             timer.clear();
         }
     });
-    // A memo, so only a new step draws a new window, not each key.
-    let step = Memo::new(move |_| desk.with(Desk::step));
+    // A memo, so only a new step draws a new window, not each key. The tabs
+    // share one window: a new one would take the focus from the row of tabs.
+    let step = Memo::new(move |_| {
+        let step = desk.with(Desk::step);
+        if step.tab().is_some() {
+            Step::Queue
+        } else {
+            step
+        }
+    });
     let window = move || match step.get() {
         Step::Closed => ().into_any(),
-        Step::Queue => view! {
+        Step::Queue | Step::Held | Step::History | Step::Team => view! {
             <Window state=state class="report-box mod-wide" labelled=TITLE_ID>
-                <QueueView lang=lang state=state island_name=island_name on_close=dismiss />
+                <Lists lang=lang state=state island_name=island_name on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Hold => view! {
+            <Window state=state class="report-box mod-small mod-keep" labelled=TITLE_ID>
+                <Hold lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Release => view! {
+            <Window state=state class="report-box mod-small mod-keep" labelled=TITLE_ID>
+                <Release lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Lift => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Lift lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Appoint => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Appoint lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
+        Step::Remove => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Remove lang=lang state=state on_close=dismiss />
             </Window>
         }
         .into_any(),
@@ -230,16 +385,79 @@ pub fn Moderation(
         }
         .into_any(),
     };
-    let area = keep_in_view(MESSAGE_ID);
+    let area = keep_in_view(FIELDS);
     view! {
         <div class="report-veil" on:click=move |_| leave(Desk::tap_outside)></div>
         <div class="report" style=move || area.get()>{window}</div>
     }
 }
 
+/// The queue, the history and, for an owner, the moderators: one tab each.
+/// The held reports are under the queue's.
+#[component]
+fn Lists(
+    lang: RwSignal<Lang>,
+    state: ModState,
+    island_name: Callback<IslandRef, Option<String>>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let desk = state.desk;
+    let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
+    let role = state.role.get_untracked();
+    let offered: Vec<_> = tabs(role)
+        .iter()
+        .map(|&tab| (tab, label(tab.key())))
+        .collect();
+    // The last list stays while the window goes: the step that follows is
+    // none.
+    let shown = Memo::new(move |before: Option<&Step>| {
+        let now = desk.with(Desk::step);
+        match before {
+            Some(before) if now.tab().is_none() => *before,
+            _ => now,
+        }
+    });
+    let open = Memo::new(move |_| shown.get().tab().unwrap_or(Tab::Queue));
+    let list = move || match shown.get() {
+        Step::Held => view! { <HeldView lang=lang state=state /> }.into_any(),
+        Step::History => view! { <HistoryView lang=lang state=state /> }.into_any(),
+        Step::Team => view! { <TeamView lang=lang state=state /> }.into_any(),
+        _ => view! { <QueueView lang=lang state=state island_name=island_name /> }.into_any(),
+    };
+    view! {
+        <TitleBar title=label("mod-title") icon=Icon::Shield id=TITLE_ID
+            close_label=label("dialog-close") on_close=on_close />
+        <Tabs label=label("mod-title") tabs=offered open=open
+            on_open=Callback::new(move |tab| state.ask(|desk| desk.open_tab(tab, role)))>
+            {list}
+        </Tabs>
+    }
+}
+
+/// What takes the focus as the window of `desk` opens, to go on from where
+/// the player was: the row or the list that was opened, or the login that was
+/// refused. A selector, or `None` for the window itself.
+fn focus_at(desk: &Desk) -> Option<String> {
+    match desk.step() {
+        Step::Queue if desk.left_held() => Some(format!("#{}", queue::HELD_ID)),
+        Step::Queue | Step::Held => desk.at().map(|id| format!("#{}", queue::open_id(id))),
+        Step::History => desk
+            .lifting()
+            .map(|entry| format!("#{}", history::lift_id(entry.id))),
+        Step::Team => match desk.team.leaving() {
+            Some(row) => Some(format!("#{}", team::remove_id(&row.handle))),
+            // The login is still to be appointed, or was refused: its error
+            // is read with the field.
+            None if !desk.team.login().is_empty() => Some(team::LOGIN_FIELD.to_string()),
+            None => None,
+        },
+        _ => None,
+    }
+}
+
 /// The dialog of one step. It takes the focus as it opens, and again when
-/// the button that had it is gone (a report that left the queue), so the keys
-/// never reach the game behind it.
+/// the button that had it is gone (a report that left the queue, or the way
+/// into the held ones), so the keys never reach the game behind it.
 #[component]
 fn Window(
     state: ModState,
@@ -250,21 +468,19 @@ fn Window(
 ) -> impl IntoView {
     let dialog = NodeRef::<html::Div>::new();
     let desk = state.desk;
-    dialog.on_load(move |el| {
-        // Back from a report, the focus goes to where it left the queue. A
-        // report just decided has no row there, and the dialog takes it.
-        let row = desk.with_untracked(|desk| {
-            let at = desk.at().filter(|_| desk.step() == Step::Queue)?;
-            Some(queue::open_id(at))
-        });
-        let button = row
-            .and_then(|id| document().get_element_by_id(&id))
+    // A row that is gone (its report was decided) leaves the focus to the
+    // dialog.
+    let take_focus = move |dialog: web_sys::HtmlDivElement| {
+        let back_at = desk
+            .with_untracked(focus_at)
+            .and_then(|selector| document().query_selector(&selector).ok().flatten())
             .and_then(|found| found.dyn_into::<HtmlElement>().ok());
-        let _ = match button {
-            Some(button) => button.focus(),
-            None => el.focus(),
+        let _ = match back_at {
+            Some(found) => found.focus(),
+            None => dialog.focus(),
         };
-    });
+    };
+    dialog.on_load(take_focus);
     Effect::new(move |_| {
         desk.track();
         // After the page has drawn the change.
@@ -276,7 +492,7 @@ fn Window(
             if let Some(dialog) = dialog.try_get_untracked().flatten()
                 && lost
             {
-                let _ = dialog.focus();
+                take_focus(dialog);
             }
         });
     });
@@ -292,11 +508,37 @@ fn Window(
 /// How the last thing went, in a panel of its own. `bad` is for what went
 /// wrong.
 #[component]
-fn News(icon: Icon, text: String, #[prop(optional)] bad: bool) -> impl IntoView {
+fn News(
+    icon: Icon,
+    text: String,
+    #[prop(optional)] bad: bool,
+    /// `None` for one that does not describe the window.
+    #[prop(default = Some(NEWS_ID))]
+    id: Option<&'static str>,
+) -> impl IntoView {
     view! {
-        <div class="mod-news" class:bad=bad id=NEWS_ID>
+        <div class="mod-news" class:bad=bad id=id>
             <Panel><Glyph icon=icon /><span>{text}</span></Panel>
         </div>
+    }
+}
+
+/// What went wrong with a held report, over the report or the list it leads
+/// back to. That window has just opened, and is described by it.
+#[component]
+fn Problem(lang: RwSignal<Lang>, state: ModState) -> impl IntoView {
+    let desk = state.desk;
+    let problem = Memo::new(move |_| desk.with(Desk::problem));
+    move || {
+        problem.get().map(|key| {
+            let (icon, bad) = match key {
+                // Someone else did what was asked for: nothing is wrong.
+                "mod-already-held" => (Icon::Info, false),
+                "mod-unsure-offline" => (Icon::Offline, true),
+                _ => (Icon::Warn, true),
+            };
+            view! { <News icon=icon bad=bad text=t(lang.get(), key) /> }
+        })
     }
 }
 
@@ -316,7 +558,10 @@ fn Ended(lang: RwSignal<Lang>, why: ModError, on_close: Callback<()>) -> impl In
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::moderation::{ContextLineView, ReportDetail};
+    use lambdaria_shared::moderation::{
+        Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction, ModeratorView,
+        ReportCategory, ReportDetail, ReportStatus, SanctionKind, SanctionLength, SanctionView,
+    };
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
@@ -431,6 +676,521 @@ mod tests {
         assert!(!html().contains("<textarea"));
     }
 
+    /// The panel of an account with `role`, on `tab`, with its list as
+    /// `came` answers it.
+    fn on_tab(role: Role, tab: Tab, came: impl FnOnce(&mut Desk, Ask)) -> ModState {
+        let state = ModState::new(RwSignal::new(Toasts::default()));
+        state.role.set(Some(role));
+        state.change(|desk| {
+            desk.open();
+            let ask = desk.open_tab(tab, Some(role)).expect("the tab opens");
+            came(desk, ask);
+        });
+        state
+    }
+
+    /// Lia banned Ana until second 1000.
+    fn banned() -> HistoryEntry {
+        HistoryEntry {
+            id: 5,
+            at: 0,
+            action: ModAction::Sanctioned,
+            actor: Some("Lia".to_string()),
+            target: Some("Ana".to_string()),
+            report_id: None,
+            sanction: Some(SanctionView {
+                id: 50,
+                kind: SanctionKind::Ban,
+                rule: ReportCategory::Harassment,
+                starts_at: 0,
+                ends_at: 1000,
+                lifted_at: None,
+            }),
+        }
+    }
+
+    /// A history with only that ban.
+    fn on_history(role: Role) -> ModState {
+        on_tab(role, Tab::History, |desk, ask| {
+            let Ask::History(page) = ask else {
+                panic!("the history is asked for");
+            };
+            desk.history_came(page.n, Ok(vec![banned()]));
+        })
+    }
+
+    /// An owner's team, with Lia in it.
+    fn on_team() -> ModState {
+        on_tab(Role::Owner, Tab::Team, |desk, ask| {
+            let Ask::Team(page) = ask else {
+                panic!("the team is asked for");
+            };
+            let lia = ModeratorView {
+                handle: "a1".to_string(),
+                name: "Lia".to_string(),
+                appointed_at: 0,
+            };
+            desk.team_came(page.n, Ok(vec![lia]));
+        })
+    }
+
+    fn close() -> Callback<()> {
+        Callback::new(|()| ())
+    }
+
+    fn lists_html(lang: Lang, state: ModState) -> String {
+        let (lang, island_name) = (RwSignal::new(lang), Callback::new(|_: IslandRef| None));
+        view! { <Lists lang=lang state=state island_name=island_name on_close=close() /> }.to_html()
+    }
+
+    /// The owner has a tab more, and a list that is not here yet does not
+    /// pass for an empty one.
+    #[test]
+    fn the_tabs_follow_the_role() {
+        let owner = Owner::new();
+        owner.set();
+        for (role, count) in [(Role::Owner, 3), (Role::Moderator, 2)] {
+            for (lang, team) in [(Lang::Pt, "Moderadores"), (Lang::En, "Moderators")] {
+                let html = lists_html(lang, on_tab(role, Tab::History, |_, _| ()));
+                assert_eq!(html.matches("role=\"tab\"").count(), count, "{html}");
+                assert_eq!(html.contains(team), role == Role::Owner, "{html}");
+                let empty = t(lang, "mod-history-empty");
+                assert!(!html.contains(&empty), "{html}");
+            }
+        }
+    }
+
+    #[test]
+    fn lift_is_drawn_only_on_an_active_sanction() {
+        let owner = Owner::new();
+        owner.set();
+        for role in [Role::Owner, Role::Moderator] {
+            let state = on_history(role);
+            let html = |now| {
+                let lang = RwSignal::new(Lang::En);
+                let clock = clock_from((2026, 12, 20));
+                history::row(lang, state, banned(), role, now, clock).to_html()
+            };
+            let active = html(999);
+            // Its name also says whose sanction.
+            assert!(active.contains("Lift · Ana"), "{active}");
+            let who = if role == Role::Owner { "Lia" } else { "You" };
+            assert!(active.contains(who), "{active}");
+            let over = html(1000);
+            assert!(over.contains("banned Ana"), "{over}");
+            assert!(!over.contains("Lift"), "{over}");
+        }
+    }
+
+    /// Each confirmation says whom it is about, and none shows the login.
+    #[test]
+    fn confirmations_name_the_player() {
+        let owner = Owner::new();
+        owner.set();
+        let lang = RwSignal::new(Lang::En);
+        let state = on_team();
+        state.change(|desk| {
+            desk.type_login("bia-on-github".to_string());
+            let sent = desk.find().expect("a login to look up");
+            let found = Appointment {
+                name: "Bia".to_string(),
+                stored: false,
+            };
+            desk.appointed(sent.n, Ok(found));
+        });
+        let html = view! { <Appoint lang=lang state=state on_close=close() /> }.to_html();
+        assert!(html.contains("Add Bia?"), "{html}");
+        assert!(!html.contains("bia-on-github"), "{html}");
+
+        let state = on_team();
+        state.change(|desk| desk.ask_removal("a1"));
+        let html = view! { <Remove lang=lang state=state on_close=close() /> }.to_html();
+        assert!(html.contains("Remove Lia?"), "{html}");
+    }
+
+    /// After a window of the panel, the focus goes back to where it came
+    /// from.
+    #[test]
+    fn the_focus_goes_back_to_its_row() {
+        let owner = Owner::new();
+        owner.set();
+        let at = |state: ModState| state.desk.with_untracked(focus_at);
+        let state = on_history(Role::Owner);
+        assert_eq!(at(state), None);
+        state.change(|desk| desk.ask_lift(5, 0));
+        state.back();
+        assert_eq!(at(state).as_deref(), Some("#mod-lift-5"));
+        let state = on_team();
+        assert_eq!(at(state), None);
+        state.change(|desk| desk.ask_removal("a1"));
+        state.back();
+        assert_eq!(at(state).as_deref(), Some("#mod-remove-a1"));
+        // A login that was refused is the last thing done.
+        state.change(|desk| {
+            desk.type_login("nobody".to_string());
+            let sent = desk.find().expect("a login to look up");
+            desk.appointed(sent.n, Err(ModError::UnknownLogin));
+        });
+        assert_eq!(at(state).as_deref(), Some(team::LOGIN_FIELD));
+    }
+
+    /// Why a login was refused is under its field.
+    #[test]
+    fn a_refused_login_says_why() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_tab(Role::Owner, Tab::Team, |desk, _| {
+            desk.find();
+        });
+        let html = lists_html(Lang::En, state);
+        assert!(html.contains("Type the GitHub username."), "{html}");
+        assert!(html.contains("aria-invalid=\"true\""), "{html}");
+    }
+
+    fn held_row(id: i64, status: ReportStatus) -> HeldSummary {
+        HeldSummary {
+            id,
+            reported_at: 0,
+            held_at: 0,
+            status,
+            release_deletes: false,
+        }
+    }
+
+    /// An owner's panel on the held reports `rows`.
+    fn on_held(rows: Vec<HeldSummary>) -> ModState {
+        let state = ModState::new(RwSignal::new(Toasts::default()));
+        state.role.set(Some(Role::Owner));
+        state.change(|desk| {
+            desk.open();
+            let page = desk.open_held(Some(Role::Owner)).expect("an owner's list");
+            desk.held_came(page.n, Ok(rows));
+        });
+        state
+    }
+
+    /// The same, with `detail` open.
+    fn on_held_report(detail: ReportDetail) -> ModState {
+        let state = on_held(vec![held_row(detail.id, detail.status)]);
+        state.change(|desk| {
+            let ask = desk.open_held_report(detail.id);
+            desk.report_came(ask.n, Ok(detail));
+        });
+        state
+    }
+
+    /// The buttons under a report.
+    fn foot_html(state: ModState, detail: &ReportDetail) -> String {
+        report::foot(Lang::En, state, detail).to_html()
+    }
+
+    /// The way to the held reports is there for an owner, whatever the queue
+    /// shows, and never for a moderator, who has no list either.
+    #[test]
+    fn only_an_owner_has_the_held_reports() {
+        let owner = Owner::new();
+        owner.set();
+        for (role, buttons) in [(Role::Owner, 1), (Role::Moderator, 0)] {
+            for came in [None, Some(Ok(Vec::new())), Some(Err(ModError::Offline))] {
+                let state = ModState::new(RwSignal::new(Toasts::default()));
+                state.role.set(Some(role));
+                state.change(|desk| {
+                    let page = desk.open();
+                    if let Some(answer) = came {
+                        desk.page_came(page.n, answer);
+                    }
+                });
+                let html = lists_html(Lang::En, state);
+                assert_eq!(html.matches(queue::HELD_ID).count(), buttons, "{html}");
+            }
+        }
+        let state = on_held(Vec::new());
+        for (lang, none) in [
+            (Lang::Pt, "Nenhuma denúncia guardada."),
+            (Lang::En, "No held reports."),
+        ] {
+            state.role.set(Some(Role::Owner));
+            let html = lists_html(lang, state);
+            assert!(html.contains(none), "{html}");
+            assert_eq!(html.matches("aria-selected=\"true\"").count(), 1);
+            // Whatever the desk says, a moderator is shown none of it.
+            state.role.set(Some(Role::Moderator));
+            let html = lists_html(lang, state);
+            assert!(!html.contains(none), "{html}");
+            assert!(!html.contains("mod-held-title"), "{html}");
+        }
+    }
+
+    /// Each row has its number, both days and its status in words.
+    #[test]
+    fn a_held_row_says_how_it_stands() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_held(Vec::new());
+        let html = |lang, status| {
+            let clock = clock_from((2026, 12, 20));
+            let row = HeldSummary {
+                held_at: 86_400,
+                ..held_row(37, status)
+            };
+            held::row_view(lang, state, row, 86_400, clock).to_html()
+        };
+        for (lang, words) in [
+            (Lang::Pt, ["sem decisão", "arquivada", "com medida"]),
+            (Lang::En, ["not decided", "dismissed", "action taken"]),
+        ] {
+            let all = [
+                ReportStatus::Open,
+                ReportStatus::Dismissed,
+                ReportStatus::Acted,
+            ];
+            for (status, word) in all.into_iter().zip(words) {
+                let html = html(lang, status);
+                assert!(html.contains(word), "{word}: {html}");
+            }
+        }
+        let html = html(Lang::En, ReportStatus::Open);
+        assert!(html.contains("Made Dec 20 · Held Dec 21"), "{html}");
+        // Its name also says which report.
+        assert!(html.contains("Open · Report 37"), "{html}");
+    }
+
+    /// The next page failed: the button under the rows tries again, and no
+    /// line calls the rows old.
+    #[test]
+    fn a_failed_page_of_held_reports_offers_another_try() {
+        const TEXTS: list::Texts = list::Texts {
+            empty: "mod-held-empty",
+            empty_icon: Icon::Lock,
+            failed: "mod-held-load-failed",
+            failed_icon: Icon::Offline,
+            stale: "mod-held-stale",
+        };
+        let owner = Owner::new();
+        owner.set();
+        let rows = (1..=30).map(|id| held_row(id, ReportStatus::Open));
+        let state = on_held(rows.collect());
+        // The rows themselves need the browser's clock.
+        let html = || {
+            let nothing = Callback::new(|()| ());
+            view! {
+                <list::Listing lang=RwSignal::new(Lang::En) state=state texts=TEXTS
+                    pages=|desk: &Desk| &desk.held again=true more_again=true
+                    refresh=nothing more=nothing>
+                    "the rows"
+                </list::Listing>
+            }
+            .to_html()
+        };
+        assert!(html().contains("Show 30 more"), "{}", html());
+        state.change(|desk| {
+            let page = desk.more_held().expect("a full page has a next one");
+            desk.held_came(page.n, Err(ModError::Offline));
+        });
+        let html = html();
+        assert!(html.contains("the rows"), "{html}");
+        assert!(html.contains("Couldn’t load the list."), "{html}");
+        assert_eq!(html.matches("Try again").count(), 1, "{html}");
+        assert!(!html.contains("Show 30 more"), "{html}");
+        assert!(!html.contains("may be out of date"), "{html}");
+    }
+
+    /// The same for the history: the next page is what is missing.
+    #[test]
+    fn a_failed_page_of_the_history_offers_another_try() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_tab(Role::Owner, Tab::History, |desk, ask| {
+            let Ask::History(page) = ask else {
+                panic!("the history is asked for");
+            };
+            let rows = (1..=30).rev().map(|id| HistoryEntry { id, ..banned() });
+            desk.history_came(page.n, Ok(rows.collect()));
+            let page = desk.more_history().expect("a full page has a next one");
+            desk.history_came(page.n, Err(ModError::Offline));
+        });
+        for (lang, failed, again) in [
+            (
+                Lang::Pt,
+                "Não deu para carregar o histórico.",
+                "Tentar de novo",
+            ),
+            (Lang::En, "Could not load the history.", "Try again"),
+        ] {
+            let lang = RwSignal::new(lang);
+            let html = view! {
+                <history::HistoryList lang=lang state=state>"the rows"</history::HistoryList>
+            }
+            .to_html();
+            assert!(html.contains("the rows") && html.contains(failed), "{html}");
+            assert_eq!(html.matches(again).count(), 1, "{html}");
+            let stale = t(lang.get_untracked(), "mod-history-stale");
+            assert!(!html.contains(&stale), "{html}");
+        }
+    }
+
+    /// A mute may be lifted under a ban that goes on, so neither text says
+    /// that the player is back.
+    #[test]
+    fn a_lift_says_only_what_ends() {
+        let owner = Owner::new();
+        owner.set();
+        for (kind, pt, en) in [
+            (
+                SanctionKind::ChatMute,
+                "A pausa na conversa de Ana termina agora.",
+                "Ana’s chat pause ends now.",
+            ),
+            (
+                SanctionKind::Ban,
+                "O banimento de Ana termina agora.",
+                "Ana’s ban ends now.",
+            ),
+        ] {
+            assert_eq!(history::lift_lead(Lang::Pt, kind, "Ana"), pt);
+            assert_eq!(history::lift_lead(Lang::En, kind, "Ana"), en);
+        }
+    }
+
+    /// Hold, release and "Decide", each only where it can be done.
+    #[test]
+    fn the_buttons_of_a_report_follow_the_role_and_the_status() {
+        let owner = Owner::new();
+        owner.set();
+        let (hold, release, decide) = ("Keep for authorities", "Release for erasing", "Decide");
+        let has = |role, held, status| {
+            let detail = ReportDetail {
+                held,
+                status,
+                ..report(7)
+            };
+            let state = on_held_report(detail.clone());
+            state.role.set(Some(role));
+            let html = foot_html(state, &detail);
+            [hold, release, decide].map(|text| html.contains(&format!(">{text}<")))
+        };
+        let (open, acted) = (ReportStatus::Open, ReportStatus::Acted);
+        assert_eq!(has(Role::Moderator, false, open), [false, false, true]);
+        assert_eq!(has(Role::Owner, false, open), [true, false, true]);
+        assert_eq!(has(Role::Owner, false, acted), [true, false, false]);
+        assert_eq!(has(Role::Owner, true, open), [false, true, true]);
+        assert_eq!(has(Role::Owner, true, acted), [false, true, false]);
+        assert_eq!(has(Role::Moderator, true, acted), [false, false, false]);
+    }
+
+    /// The name kept with a held report shows when the account does not tell
+    /// it any more.
+    #[test]
+    fn a_held_report_keeps_the_name_it_had() {
+        let owner = Owner::new();
+        owner.set();
+        let kept = "Name when it was held: Ana";
+        let mut detail = report(7);
+        detail.held = true;
+        detail.held_name = Some("Ana".to_string());
+        assert!(!report_html(Lang::En, &detail).contains(kept), "the same");
+        if let Some(player) = &mut detail.reported {
+            player.name = "Bia".to_string();
+        }
+        assert!(report_html(Lang::En, &detail).contains(kept), "renamed");
+        detail.reported = None;
+        let html = report_html(Lang::En, &detail);
+        assert!(html.contains(kept) && html.contains("deleted account"));
+        let html = report_html(Lang::Pt, &detail);
+        assert!(html.contains("Nome quando foi guardada: Ana"), "{html}");
+    }
+
+    /// What a hold and a release do, with the number, in both languages; and
+    /// the warning only for a release that deletes.
+    #[test]
+    fn the_held_confirmations_say_what_they_do() {
+        let owner = Owner::new();
+        owner.set();
+        let detail = ReportDetail {
+            held: true,
+            ..report(7)
+        };
+        for (lang, hold, release, deletes) in [
+            (
+                Lang::Pt,
+                "Guardar denúncia 7?",
+                "Liberar denúncia 7?",
+                "Para decidir, decida antes de liberar.",
+            ),
+            (
+                Lang::En,
+                "Hold report 7?",
+                "Release report 7?",
+                "To decide it, do so before releasing.",
+            ),
+        ] {
+            let lang = RwSignal::new(lang);
+            let state = opened(report(7));
+            state.change(|desk| desk.ask_hold(Some(Role::Owner)));
+            let html = view! { <Hold lang=lang state=state on_close=close() /> }.to_html();
+            let lead = t(lang.get_untracked(), "mod-hold-lead");
+            assert!(html.contains(hold) && html.contains(&lead), "{html}");
+            let gone = t(lang.get_untracked(), "mod-hold-gone");
+            assert!(!html.contains(&gone), "{html}");
+
+            let state = on_held_report(detail.clone());
+            state.change(|desk| desk.ask_hold(Some(Role::Owner)));
+            let html = || view! { <Release lang=lang state=state on_close=close() /> }.to_html();
+            assert!(html().contains(release), "{}", html());
+            assert!(!html().contains(deletes), "{}", html());
+            let lead = t(lang.get_untracked(), "mod-release-lead");
+            assert!(html().contains(&lead), "{}", html());
+            state.change(|desk| {
+                let page = desk.refresh_held().expect("the list again");
+                let row = HeldSummary {
+                    release_deletes: true,
+                    ..held_row(7, ReportStatus::Open)
+                };
+                desk.held_came(page.n, Ok(vec![row]));
+            });
+            assert!(html().contains(deletes), "{}", html());
+            // It is erased: nothing beside that says what comes after.
+            assert!(!html().contains(&lead), "{}", html());
+        }
+    }
+
+    /// Why a hold failed is on the report, once, and describes the window.
+    #[test]
+    fn a_refused_hold_is_told_on_the_report() {
+        let owner = Owner::new();
+        owner.set();
+        let state = opened(report(7));
+        state.role.set(Some(Role::Owner));
+        state.change(|desk| {
+            desk.ask_hold(Some(Role::Owner));
+            let sent = desk.hold().expect("a hold to send");
+            desk.held_changed(sent.n, Err(ModError::NoHoldKey));
+        });
+        for lang in [Lang::Pt, Lang::En] {
+            let html = view! { <Problem lang=RwSignal::new(lang) state=state /> }.to_html();
+            assert!(html.contains(&t(lang, "mod-hold-no-key")), "{html}");
+            assert_eq!(html.matches("id=\"mod-news\"").count(), 1, "{html}");
+        }
+    }
+
+    /// From a held report the focus finds its row, and from the held ones
+    /// the button that opened them.
+    #[test]
+    fn the_focus_goes_back_through_the_held_reports() {
+        let owner = Owner::new();
+        owner.set();
+        let at = |state: ModState| state.desk.with_untracked(focus_at);
+        let state = on_held(vec![held_row(7, ReportStatus::Open)]);
+        assert_eq!(at(state), None);
+        state.change(|desk| {
+            desk.open_held_report(7);
+            desk.back()
+        });
+        assert_eq!(at(state).as_deref(), Some("#mod-open-7"));
+        state.change(Desk::back);
+        assert_eq!(at(state).as_deref(), Some("#mod-open-held"));
+    }
+
     /// How a decision went is a notice of the page, shown once.
     #[test]
     fn a_decided_report_shows_a_notice() {
@@ -446,10 +1206,59 @@ mod tests {
             let sent = desk.confirm().expect("a decision to send");
             desk.decided(sent.n, Err(ModError::AlreadyDecided));
         });
-        assert_eq!(shown(), Some(Toast::Moderation("mod-already-decided")));
+        assert_eq!(
+            shown(),
+            Some(Toast::Moderation("mod-already-decided".into()))
+        );
         state.toasts.update(Toasts::hide);
         state.change(Desk::refresh);
         assert_eq!(shown(), None);
+    }
+
+    /// The role came back: the entry is there again, with what was written.
+    /// Another account finds nothing.
+    #[test]
+    fn a_role_that_came_back_finds_its_draft() {
+        let owner = Owner::new();
+        owner.set();
+        let me = |login: &str| Me {
+            login: login.to_string(),
+            name: None,
+            lang: None,
+            track: None,
+            needs_profile: false,
+            ban: None,
+            mute: None,
+            role: Some(Role::Moderator),
+        };
+        let state = ModState::new(RwSignal::new(Toasts::default()));
+        state.signed_in(&me("ana"));
+        state.change(|desk| {
+            desk.open();
+            let ask = desk.open_report(7);
+            desk.report_came(ask.n, Ok(report(7)));
+        });
+        state.change(|desk| {
+            desk.decide(Role::Moderator);
+            desk.edit(|form| {
+                form.choose(Action::Mute);
+                form.choose_length(SanctionLength::Hour1);
+                form.rule = Some(ReportCategory::Spam);
+                form.message = "Read the rules.".to_string();
+            });
+            desk.review();
+            let sent = desk.confirm().expect("a decision to send");
+            desk.decided(sent.n, Err(ModError::NoRole));
+        });
+        let keeps = move || state.desk.with_untracked(Desk::keeps_a_draft);
+        assert_eq!(state.role.get_untracked(), None);
+        assert!(keeps());
+        state.back();
+        state.signed_in(&me("ana"));
+        assert_eq!(state.role.get_untracked(), Some(Role::Moderator));
+        assert!(keeps());
+        state.signed_in(&me("bia"));
+        assert!(!keeps());
     }
 
     /// The server says that the role is gone: the menu entry goes with it.

@@ -195,6 +195,40 @@ the instance delivers: 100 req/s (limit: CPU)
 9 = "L ÷ W: a pool of 10 at 50 ms serves at most 200 req/s. The instance delivers the smaller number."
 ```
 
+```kotlin name=little.kt
+import java.util.Locale
+
+fun main() {
+    val us = Locale.US
+    val lambda = 800.0 // req/s
+    val w = 0.050      // s holding the connection
+    println("connections in use: %.0f".format(us, lambda * w))
+
+    val cores = 2
+    val cpuPerReq = 0.020 // 20 ms of CPU
+    val pool = 10
+    val cpu = cores / cpuPerReq
+    val connections = pool / w
+    println("instance CPU: %.0f req/s".format(us, cpu))
+    println("instance pool: %.0f req/s".format(us, connections))
+    val limit = if (cpu < connections) "CPU" else "pool"
+    println("the instance delivers: %.0f req/s (limit: %s)"
+        .format(us, minOf(cpu, connections), limit))
+}
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+7 = "L = λ × W: items in progress = arrival rate × time each one takes."
+13 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -353,6 +387,32 @@ check(12, 5); // smaller pool: new Pool({ max: 5 })
 ```notes
 3 = "The pg pool uses max 10 when nobody sets it."
 9 = "The 10th instance gets 7 of its pool's 10 connections (3 missing); from the 11th on, none at all."
+```
+
+```kotlin name=podsVsDatabase.kt
+fun test(n: Int, pool: Int) {
+    val free = 100 - 3 // 3 belong to the superuser
+    val requested = n * pool
+    val missing = (requested - free).coerceAtLeast(0)
+    println("$n inst. x pool $pool ask for $requested, missing $missing")
+}
+
+fun main() {
+    for (n in listOf(8, 10, 12))
+        test(n, pool = 10) // HikariCP default
+    test(12, pool = 5)     // smaller pool
+}
+```
+
+```output
+8 inst. x pool 10 ask for 80, missing 0
+10 inst. x pool 10 ask for 100, missing 3
+12 inst. x pool 10 ask for 120, missing 23
+12 inst. x pool 5 ask for 60, missing 0
+```
+
+```notes
+9 = "The 10th instance gets 7 of the pool's 10 connections (3 missing); from the 11th on, none at all."
 ```
 
 ## armadilha.java
@@ -717,6 +777,84 @@ POST grinder -> app-2  cart: [coffee, filter, mug, grinder]
 24 = "In Redis mode every instance reads the same place: the cart survives the crash."
 ```
 
+```kotlin name=cart.kt
+val apps = listOf("app-1", "app-2", "app-3")
+val up = MutableList(3) { true }
+val local = List(3) { mutableMapOf<String, MutableList<String>>() }
+val redis = mutableMapOf<String, MutableList<String>>()
+var next = 0
+var pinned: Int? = null
+
+enum class Mode { MEMORY, STICKY, REDIS }
+
+fun pick(mode: Mode): Int {
+    // only picks the destination
+    pinned?.takeIf { mode == Mode.STICKY && up[it] }
+        ?.let { return it }
+    var i: Int
+    do {
+        i = next
+        next = (next + 1) % 3
+    } while (!up[i])
+    if (mode == Mode.STICKY) pinned = i
+    return i
+}
+
+fun add(mode: Mode, item: String) {
+    val i = pick(mode)
+    val store = if (mode == Mode.REDIS) redis else local[i]
+    val c = store.getOrPut("SESSION=8f3a") { mutableListOf() }
+    c += item
+    println("POST $item -> ${apps[i]}  cart: $c")
+}
+
+fun main() {
+    val names = listOf("in memory, round robin",
+        "in memory, sticky session",
+        "external (Redis), round robin")
+    for (mode in Mode.entries) {
+        local.forEach { it.clear() }
+        redis.clear()
+        up.fill(true)
+        next = 0
+        pinned = null
+        println("== session ${names[mode.ordinal]}")
+        add(mode, "coffee")
+        add(mode, "filter")
+        add(mode, "mug")
+        up[0] = false
+        println("   app-1 went down")
+        add(mode, "grinder")
+    }
+}
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [filter]
+POST mug -> app-3  cart: [mug]
+   app-1 went down
+POST grinder -> app-2  cart: [filter, grinder]
+== session in memory, sticky session
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-1  cart: [coffee, filter]
+POST mug -> app-1  cart: [coffee, filter, mug]
+   app-1 went down
+POST grinder -> app-2  cart: [grinder]
+== session external (Redis), round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [coffee, filter]
+POST mug -> app-3  cart: [coffee, filter, mug]
+   app-1 went down
+POST grinder -> app-2  cart: [coffee, filter, mug, grinder]
+```
+
+```notes
+13 = "Sticky only picks the destination, it doesn't copy the session."
+25 = "In Redis mode they all read the same place: the cart survives the failure."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -850,6 +988,28 @@ ceiling: 20x
 
 ```notes
 3 = "64 times more machines than 16 yield only about double: the serial part rules."
+```
+
+```kotlin name=amdahl.kt
+import java.util.Locale
+
+fun main() {
+    val us = Locale.US
+    val p = 0.95 // 95% parallelizes, 5% is serial
+    for (n in listOf(16, 1024))
+        println("N=%d: %.2fx".format(us, n, 1 / ((1 - p) + p / n)))
+    println("ceiling: %.0fx".format(us, 1 / (1 - p)))
+}
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+6 = "64 times more machines than 16 yield only double: the serial part rules."
 ```
 
 ## incidente-linha-quente.log

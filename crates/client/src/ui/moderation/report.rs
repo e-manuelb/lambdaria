@@ -2,12 +2,15 @@
 //! reported and who reported.
 
 use lambdaria_shared::content::IslandRef;
-use lambdaria_shared::moderation::{ContextLineView, ReportDetail, ReportedPlayer, SanctionView};
+use lambdaria_shared::moderation::{
+    ContextLineView, ReportDetail, ReportedPlayer, Role, SanctionView,
+};
 use leptos::prelude::*;
 
-use super::{ModState, TITLE_ID};
+use super::held::status_chip;
+use super::{ModState, Problem, TITLE_ID};
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_with};
+use crate::i18n::{Lang, t, t_text, t_with};
 use crate::moderation::{
     Desk, Opened, Person, age_text, closed_reason, dismissed_text, kind_key, period_text,
     place_text, when_text,
@@ -15,7 +18,7 @@ use crate::moderation::{
 use crate::sanction::date_line;
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::icon::{Glyph, Icon};
-use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, TitleBar, Tone};
+use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, TitleBar};
 use crate::ui::report::category_key;
 
 /// What names the window: "Moderation" and "Report 37".
@@ -45,11 +48,22 @@ pub fn ReportView(
         };
         Some(view! { <EmptyState mark=mark>{t(lang.get(), key)}</EmptyState> })
     };
-    let again = Callback::new(move |()| {
-        if let Some(id) = number.get_untracked() {
-            state.open_report(id);
-        }
-    });
+    let again = Callback::new(move |()| state.ask(Desk::reopen));
+    let held = move || {
+        let report = opened.get();
+        let held = matches!(&report, Some(Opened::Ready(report)) if report.held);
+        held.then(|| {
+            view! {
+                <Chip><Glyph icon=Icon::Lock /> {t(lang.get(), "mod-held")}</Chip>
+            }
+        })
+    };
+    // Where the report was opened does not change while it is on the screen.
+    let back = if desk.with_untracked(Desk::opened_from_held) {
+        "mod-held-back"
+    } else {
+        "mod-back"
+    };
     let content = move || match opened.get()? {
         // Asking again helps only when the server may answer otherwise.
         Opened::Failed(why) if why.may_pass() => Some(
@@ -69,39 +83,63 @@ pub fn ReportView(
             local_time,
         )),
     };
-    let decide = Callback::new(move |()| {
-        if let Some(role) = state.role.get_untracked() {
-            state.change(|desk| desk.decide(role));
-        }
-    });
-    // Only an open report can be decided. For any other, the reason stands in
-    // the button's place.
-    let foot = move || {
-        let Some(Opened::Ready(report)) = opened.get() else {
-            return None;
-        };
-        let inside = match closed_reason(&report) {
-            Some(why) => view! { <p class="mod-line">{t(lang.get(), why)}</p> }.into_any(),
-            None => view! {
-                <Button label=label("mod-decide") kind=ButtonKind::Main on_press=decide />
-            }
-            .into_any(),
-        };
-        Some(view! { <div class="report-foot">{inside}</div> })
+    let foot = move || match opened.get() {
+        Some(Opened::Ready(report)) => Some(foot(lang.get(), state, &report)),
+        _ => None,
     };
     view! {
         <TitleBar title=label("mod-title") icon=Icon::Shield id=TITLE_ID
             close_label=label("dialog-close") on_close=on_close />
         <div class="mod-bar">
-            <h3 id="mod-sub">{title}</h3>
-            <Button label=label("mod-back") icon=Icon::Back
+            <div class="mod-name"><h3 id="mod-sub">{title}</h3> {held}</div>
+            <Button label=label(back) icon=Icon::Back
                 on_press=Callback::new(move |()| state.back()) />
         </div>
+        <Problem lang=lang state=state />
         <div class="ui-scroll report-body">
             <div role="status">{instead}</div>
             {content}
         </div>
         {foot}
+    }
+}
+
+/// What can be done with the report. Only an open one can be decided: for any
+/// other, the reason stands in the button's place. An owner holds or releases
+/// any of them.
+pub fn foot(lang: Lang, state: ModState, report: &ReportDetail) -> AnyView {
+    let decide = Callback::new(move |()| {
+        if let Some(role) = state.role.get_untracked() {
+            state.change(|desk| desk.decide(role));
+        }
+    });
+    let ask_hold = Callback::new(move |()| {
+        let role = state.role.get_untracked();
+        state.change(|desk| desk.ask_hold(role));
+    });
+    let (key, icon) = if report.held {
+        ("mod-release", Icon::Unlock)
+    } else {
+        ("mod-hold", Icon::Lock)
+    };
+    let owner = state.role.get_untracked() == Some(Role::Owner);
+    let hold = owner.then(|| view! { <Button label=t(lang, key) icon=icon on_press=ask_hold /> });
+    match closed_reason(report) {
+        // The reason stands before the button, at the start of the line.
+        Some(why) => view! {
+            <div class="report-foot">
+                <p class="mod-closed">{t(lang, why)}</p>
+                {hold}
+            </div>
+        }
+        .into_any(),
+        None => view! {
+            <div class="report-foot">
+                {hold}
+                <Button label=t(lang, "mod-decide") kind=ButtonKind::Main on_press=decide />
+            </div>
+        }
+        .into_any(),
     }
 }
 
@@ -133,9 +171,16 @@ pub fn facts(
     } else {
         report.reporter_name.clone()
     };
-    let held = report.held.then(|| text("mod-held"));
+    // Among the held reports there are decided ones too.
+    let status = report.held.then(|| {
+        view! {
+            <dt>{text("mod-held-status")}</dt>
+            <dd>{status_chip(lang, report.status)}</dd>
+        }
+    });
     view! {
         <dl class="mod-facts">
+            {status}
             <dt>{text("mod-category")}</dt>
             <dd>{text(report.category.map_or("mod-cat-none", category_key))}</dd>
             <dt>{text("mod-when")}</dt>
@@ -145,9 +190,6 @@ pub fn facts(
             <dt>{text("mod-details")}</dt>
             <dd class="mod-words">{details}</dd>
         </dl>
-        {held.map(|held| view! {
-            <Chip tone=Tone::Off><Glyph icon=Icon::Lock /> {held}</Chip>
-        })}
         <h3>{text("mod-context")}</h3>
         {context}
         <div class="mod-people">
@@ -198,18 +240,26 @@ fn reported(
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
 ) -> AnyView {
-    let person = Person::of(report).text(lang);
+    let person = Person::of(report);
+    // The name a held report was kept with, when the account is gone or has
+    // another one now.
+    let kept = report.held_name.clone().filter(|name| {
+        let now = report.reported.as_ref().map(|player| &player.name);
+        !name.trim().is_empty() && now != Some(name)
+    });
+    let kept = kept.map(|name| {
+        view! { <p class="report-small">{t_text(lang, "mod-held-name", &[("name", &name)])}</p> }
+    });
+    let person = person.text(lang);
     let Some(ReportedPlayer {
         account_days,
         sanctions,
         ..
     }) = &report.reported
     else {
-        // The name kept with a report set aside, when there is one.
-        let kept = report.held_name.clone().filter(|name| !name.is_empty());
         return view! {
-            {kept.map(|name| view! { <p>{name}</p> })}
             <p>{person}</p>
+            {kept}
         }
         .into_any();
     };
@@ -228,6 +278,7 @@ fn reported(
     };
     view! {
         <p>{person}</p>
+        {kept}
         <p class="report-small">{age_text(lang, *account_days)}</p>
         {past}
     }

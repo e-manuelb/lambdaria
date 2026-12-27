@@ -89,6 +89,72 @@ leitura por escrita: 20x
 11 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
 ```
 
+```python name=custo_do_feed.py
+posts = 2_300  # posts por segundo
+aberturas = 46_000  # aberturas do feed/s
+seguidores = 200  # em média
+razao = aberturas // posts
+
+# push: o id vai para cada timeline
+push_escritas = posts * seguidores
+# pull: cada abertura busca cada seguido
+pull_leituras = aberturas * seguidores
+
+print(f"push: {push_escritas} escritas/s, "
+      f"{aberturas} leituras/s")
+print(f"pull: {posts} escritas/s, "
+      f"{pull_leituras} leituras/s")
+print(f"leitura por escrita: {razao}x")
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+4 = "Abrir o feed é 20x mais frequente que postar."
+7 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
+```go name=custo_do_feed.go
+package main
+
+import "fmt"
+
+func main() {
+	posts := 2_300      // posts por segundo
+	aberturas := 46_000 // aberturas do feed/s
+	seguidores := 200   // em média
+	razao := aberturas / posts
+
+	// push: o id vai para cada timeline
+	pushEscritas := posts * seguidores
+	// pull: cada abertura busca cada seguido
+	pullLeituras := aberturas * seguidores
+
+	fmt.Printf("push: %d escritas/s, %d leituras/s\n",
+		pushEscritas, aberturas)
+	fmt.Printf("pull: %d escritas/s, %d leituras/s\n",
+		posts, pullLeituras)
+	fmt.Printf("leitura por escrita: %dx\n", razao)
+}
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+9 = "Abrir o feed é 20x mais frequente que postar."
+12 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+14 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
 # A celebridade e o híbrido
 
 - O custo do push é proporcional aos seguidores: uma conta de 50 milhões vira 50 milhões de inserções.
@@ -170,6 +236,113 @@ ultimo fa, so push: 500 s
 27 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
 ```
 
+```python name=feed_hibrido.py
+LIMITE = 1_000_000
+VOLTA = 800_000
+RITMO = 100_000  # ins./s
+
+autores = {"ana": 200, "bia": 350, "cantora": 50_000_000}
+push = sum(autores.values())
+hibrido = sum(s for s in autores.values() if s < LIMITE)
+print(f"só push: {push}")
+print(f"híbrido: {hibrido}")
+print(f"último fã, só push: "
+      f"{autores['cantora'] // RITMO} s")
+
+# histerese: dois limites, sem pisca-pisca
+pull = False
+for s in (990_000, 1_010_000, 950_000,
+          1_001_000, 790_000):
+    if not pull and s > LIMITE:
+        pull = True
+    elif pull and s < VOLTA:
+        pull = False
+    print(f"{s} -> {'pull' if pull else 'push'}")
+```
+
+```output
+só push: 50000550
+híbrido: 550
+último fã, só push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+17 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+19 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
+```go name=feed_hibrido.go
+package main
+
+import "fmt"
+
+const (
+	limite = 1_000_000
+	volta  = 800_000
+	ritmo  = 100_000 // ins./s
+)
+
+type autor struct {
+	nome       string
+	seguidores int
+}
+
+func main() {
+	cantora := autor{"cantora", 50_000_000}
+	autores := []autor{
+		{"ana", 200}, {"bia", 350}, cantora}
+	push, hibrido := 0, 0
+	for _, a := range autores {
+		push += a.seguidores
+		if a.seguidores < limite {
+			hibrido += a.seguidores
+		}
+	}
+	fmt.Println("so push:", push)
+	fmt.Println("hibrido:", hibrido)
+	fmt.Printf("ultimo fa, so push: %d s\n",
+		cantora.seguidores/ritmo)
+	// histerese: dois limites, sem pisca-pisca
+	pull := false
+	for _, s := range []int{990_000, 1_010_000,
+		950_000, 1_001_000, 790_000} {
+		if !pull && s > limite {
+			pull = true
+		} else if pull && s < volta {
+			pull = false
+		}
+		modo := "push"
+		if pull {
+			modo = "pull"
+		}
+		fmt.Println(s, "->", modo)
+	}
+}
+```
+
+```output
+so push: 50000550
+hibrido: 550
+ultimo fa, so push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+8 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+35 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+37 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -248,6 +421,97 @@ feed: [95, 90, 80, 70, 60]
 ```notes
 12 = "Juntar k listas ordenadas com um heap custa O(n log k), sem reordenar tudo."
 18 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o Set descarta o repetido."
+```
+
+```python name=juntar_feed.py
+from heapq import merge
+
+listas = [
+    [90, 70, 50, 30],  # timeline pronta
+    [95, 60],  # celebridade A
+    [80, 70],  # celebridade B
+]
+
+vistos: set[int] = set()
+feed: list[int] = []
+# merge preguiçoso: o id maior (mais novo) sai primeiro
+for post in merge(*listas, reverse=True):
+    if post in vistos:
+        print(f"repetido descartado: {post}")
+        continue
+    vistos.add(post)
+    feed.append(post)
+    if len(feed) == 5:
+        break
+print(f"feed: {feed}")
+```
+
+```output
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+12 = "O `heapq.merge` junta k listas ordenadas com um heap: cada item custa O(log k), sem reordenar tudo."
+13 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o set descarta o repetido."
+```
+
+```go name=juntar_feed.go
+package main
+
+import (
+	"container/heap"
+	"fmt"
+)
+
+// max-heap: a lista com o id mais novo no topo
+type fontes [][]int
+
+func (f fontes) Len() int           { return len(f) }
+func (f fontes) Less(i, j int) bool { return f[i][0] > f[j][0] }
+func (f fontes) Swap(i, j int)      { f[i], f[j] = f[j], f[i] }
+func (f *fontes) Push(x any)        { *f = append(*f, x.([]int)) }
+func (f *fontes) Pop() any {
+	antigo := *f
+	ultimo := antigo[len(antigo)-1]
+	*f = antigo[:len(antigo)-1]
+	return ultimo
+}
+
+func main() {
+	h := &fontes{
+		{90, 70, 50, 30}, // timeline pronta
+		{95, 60},         // celebridade A
+		{80, 70},         // celebridade B
+	}
+	heap.Init(h)
+	vistos := map[int]bool{}
+	var feed []int
+	for len(feed) < 5 && h.Len() > 0 {
+		lista := heap.Pop(h).([]int)
+		id := lista[0]
+		if vistos[id] {
+			fmt.Println("repetido descartado:", id)
+		} else {
+			vistos[id] = true
+			feed = append(feed, id)
+		}
+		if len(lista) > 1 {
+			heap.Push(h, lista[1:])
+		}
+	}
+	fmt.Println("feed:", feed)
+}
+```
+
+```output
+repetido descartado: 70
+feed: [95 90 80 70 60]
+```
+
+```notes
+28 = "Juntar k listas ordenadas com um heap custa O(n log k), sem reordenar tudo."
+34 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o map descarta o repetido."
 ```
 
 ## incidente-timeline.log
@@ -338,6 +602,102 @@ cursor: repetidos []
 ```notes
 26 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
 27 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimoVisto`. No Spring Data, `Slice<Post> findByIdLessThanOrderByIdDesc`, sem o COUNT que o Page faz."
+```
+
+```python name=pagina_offset.py
+# ids crescem com o tempo; o mais novo vem primeiro
+feed = list(range(100, 60, -1))
+
+
+def por_offset(off: int) -> list[int]:
+    return feed[off:off + 20]
+
+
+def por_cursor(ultimo: int) -> list[int]:
+    return [i for i in feed if i < ultimo][:20]
+
+
+def repetidos(a: list[int], b: list[int]) -> list[int]:
+    return [i for i in b if i in a]
+
+
+p1 = por_offset(0)
+for i in range(101, 104):
+    feed.insert(0, i)  # chegam 3 posts novos
+p2 = por_offset(20)
+c2 = por_cursor(p1[-1])
+print(f"offset: repetidos {repetidos(p1, p2)}")
+print(f"cursor: repetidos {repetidos(p1, c2)}")
+```
+
+```output
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
+```
+
+```notes
+20 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o offset 20 começa três posições antes."
+21 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto ORDER BY id DESC LIMIT 20`, sem COUNT."
+```
+
+```go name=pagina_offset.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// ids crescem com o tempo; o mais novo vem primeiro
+var feed []int
+
+func offset(off int) []int {
+	return slices.Clone(feed[off : off+20])
+}
+
+func cursor(ultimo int) []int {
+	var pagina []int
+	for _, id := range feed {
+		if id < ultimo && len(pagina) < 20 {
+			pagina = append(pagina, id)
+		}
+	}
+	return pagina
+}
+
+func repetidos(a, b []int) []int {
+	var saida []int
+	for _, id := range b {
+		if slices.Contains(a, id) {
+			saida = append(saida, id)
+		}
+	}
+	return saida
+}
+
+func main() {
+	for id := 100; id >= 61; id-- {
+		feed = append(feed, id)
+	}
+	p1 := offset(0)
+	for id := 101; id <= 103; id++ {
+		feed = slices.Insert(feed, 0, id) // 3 posts novos
+	}
+	p2 := offset(20)
+	c2 := cursor(p1[19])
+	fmt.Println("offset: repetidos", repetidos(p1, p2))
+	fmt.Println("cursor: repetidos", repetidos(p1, c2))
+}
+```
+
+```output
+offset: repetidos [83 82 81]
+cursor: repetidos []
+```
+
+```notes
+43 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
+44 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto ORDER BY id DESC LIMIT 20`, com o último id como parâmetro da consulta e sem COUNT."
 ```
 
 # Mais fundo: o que o entrevistador cava

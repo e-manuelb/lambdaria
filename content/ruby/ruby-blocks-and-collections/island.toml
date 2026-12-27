@@ -1,4 +1,4 @@
 id = "ruby-blocks-and-collections"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["ruby-shared-default"]

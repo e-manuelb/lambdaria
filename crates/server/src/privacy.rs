@@ -145,6 +145,10 @@ impl IntoResponse for PrivacyError {
 /// actions *on* the account stay out, since they
 /// would show that it was reported. A moderator's own actions are here,
 /// without whom they were about.
+///
+/// Friendships and friend requests (migration 0022) name the other person by
+/// display name only. A request it sent never says whether it was declined
+/// (ADR 055).
 // Book ch. 8 (collections): one `Vec` per table, each row a small struct;
 // `Serialize` turns the whole tree into JSON in one call. There is no
 // `Debug`: it would print the text of an appeal.
@@ -171,6 +175,13 @@ pub(crate) struct Export {
     pub build_projects: Vec<BuildProjectRow>,
     /// The last CI result of each stage and incident of those projects.
     pub build_results: Vec<BuildResultRow>,
+    /// Who it is friends with.
+    pub friendships: Vec<FriendshipRow>,
+    /// The friend requests it sent that are still stored.
+    pub friend_requests_sent: Vec<SentRequestRow>,
+    /// The friend requests it received that are still stored, with when it
+    /// declined them.
+    pub friend_requests_received: Vec<ReceivedRequestRow>,
     /// The mutes and bans it was given, past ones included.
     pub sanctions: Vec<SanctionRow>,
     /// Whether it is a moderator now.
@@ -326,6 +337,28 @@ pub(crate) struct BuildResultRow {
     checked_at: String,
 }
 
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct FriendshipRow {
+    display_name: Option<String>,
+    since: String,
+}
+
+/// A request the account sent. There is no field for the answer: a declined
+/// one must look like a pending one.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct SentRequestRow {
+    display_name: Option<String>,
+    sent_at: String,
+}
+
+/// A request the account received; declining it was its own act.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ReceivedRequestRow {
+    display_name: Option<String>,
+    sent_at: String,
+    declined_at: Option<String>,
+}
+
 /// A mute or a ban the account was given, with what it was told. A
 /// `lifted_at` means it ended early: lifted, or replaced by a newer one. The
 /// last four are the appeal, all `None` if it sent none.
@@ -372,7 +405,7 @@ where
         .await
 }
 
-/// The limits of the export and of the deletion. The first reads some 16
+/// The limits of the export and of the deletion. The first reads some 18
 /// tables and all the messages of an account, and the second removes them in
 /// one statement, so on a big account they may honestly need longer than the
 /// other routes. They still end, 25 seconds at most with the wait for a
@@ -557,6 +590,34 @@ async fn read_export(
             account,
         )
         .await?,
+        friendships: rows(
+            tx,
+            "SELECT a.display_name, to_char(f.since AT TIME ZONE 'UTC', $2) AS since
+             FROM friendships AS f
+             JOIN accounts AS a
+               ON a.id = CASE WHEN f.low_id = $1 THEN f.high_id ELSE f.low_id END
+             WHERE f.low_id = $1 OR f.high_id = $1
+             ORDER BY f.since, a.id",
+            account,
+        )
+        .await?,
+        friend_requests_sent: rows(
+            tx,
+            "SELECT a.display_name, to_char(r.sent_at AT TIME ZONE 'UTC', $2) AS sent_at
+             FROM friend_requests AS r JOIN accounts AS a ON a.id = r.recipient_id
+             WHERE r.sender_id = $1 ORDER BY r.sent_at, a.id",
+            account,
+        )
+        .await?,
+        friend_requests_received: rows(
+            tx,
+            "SELECT a.display_name, to_char(r.sent_at AT TIME ZONE 'UTC', $2) AS sent_at,
+                    to_char(r.declined_at AT TIME ZONE 'UTC', $2) AS declined_at
+             FROM friend_requests AS r JOIN accounts AS a ON a.id = r.sender_id
+             WHERE r.recipient_id = $1 ORDER BY r.sent_at, a.id",
+            account,
+        )
+        .await?,
         sanctions: rows(
             tx,
             "SELECT kind, rule, message, appeal_text, appeal_outcome,
@@ -598,7 +659,8 @@ async fn read_export(
 ///   context copies, its progress and boss victories (migration 0011),
 ///   its reviews (migration 0013), its build projects, whose results
 ///   cascade in turn (migration 0016), and its moderator role (migration
-///   0017);
+///   0017), and its friendships and friend requests, both ways (migration
+///   0022);
 /// - the sealed copy of a held report has no link to the report's row, so it
 ///   stays until the owner releases it, whoever deletes their account; its
 ///   links to the accounts are nulled (migration 0020, ADR 054);
@@ -615,9 +677,14 @@ async fn read_export(
 ///
 /// It has the time limit of [`WHOLE_ACCOUNT`]; out of time, the account stays
 /// whole.
-pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyError> {
+///
+/// Gives back the accounts that were its friends or had a request with it, so
+/// that their lists can be sent again (ADR 055): the cascade alone would leave
+/// the person on their screens.
+pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<Vec<i64>, PrivacyError> {
     db::limited_to(pool, WHOLE_ACCOUNT, async |tx| {
-        delete_account(tx, account, None).await
+        let deleted = delete_account(tx, account, None).await?;
+        Ok(deleted.unwrap_or_default())
     })
     .await
 }
@@ -639,7 +706,7 @@ pub(crate) async fn delete_listed(
     let mut tx = pool.begin().await?;
     let deleted = delete_account(&mut tx, account, Some(deleted_at)).await?;
     tx.commit().await?;
-    Ok(deleted)
+    Ok(deleted.is_some())
 }
 
 /// The one deletion behind both, in the caller's transaction. `listed_at` is
@@ -648,7 +715,7 @@ async fn delete_account(
     tx: &mut PgTransaction<'_>,
     account: i64,
     listed_at: Option<&str>,
-) -> Result<bool, PrivacyError> {
+) -> Result<Option<Vec<i64>>, PrivacyError> {
     // The account's lock first, as for an appeal and for a decision: with a
     // sanction locked before it, this could wait for one of those while it
     // waits for this. After the lock no new appeal and no new report can
@@ -663,8 +730,19 @@ async fn delete_account(
     .fetch_optional(&mut **tx)
     .await?;
     if found.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
+    // Read under that lock, which a new request or friendship waits for, so
+    // nobody is missed.
+    let related: Vec<i64> = sqlx::query_scalar(
+        "SELECT CASE WHEN low_id = $1 THEN high_id ELSE low_id END
+         FROM friendships WHERE low_id = $1 OR high_id = $1
+         UNION SELECT recipient_id FROM friend_requests WHERE sender_id = $1
+         UNION SELECT sender_id FROM friend_requests WHERE recipient_id = $1",
+    )
+    .bind(account)
+    .fetch_all(&mut **tx)
+    .await?;
     // Then the reports the `DELETE` will change or remove, before any
     // sanction. The purge of a report, and the deletion of its reporter,
     // have the report and then want the sanction it led to: with that
@@ -713,5 +791,5 @@ async fn delete_account(
     .bind(listed_at)
     .execute(&mut **tx)
     .await?;
-    Ok(true)
+    Ok(Some(related))
 }

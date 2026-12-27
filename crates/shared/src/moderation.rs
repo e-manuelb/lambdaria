@@ -203,6 +203,9 @@ pub const DISMISSED_REPORT_DAYS: u32 = 30;
 /// the panel takes a page with fewer for the last one.
 pub const REPORTS_PAGE: usize = 30;
 
+/// The same for the history.
+pub const HISTORY_PAGE: usize = 30;
+
 /// The longest moderator's message, counted in `char`s, like report details.
 pub const MAX_MOD_MESSAGE_CHARS: usize = 300;
 

@@ -4,6 +4,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
+> **Decisions from the duel reference:** the seven recommendations of `~/OpenBot/Shared/lambdaria-design/briefs/m6-duel/LEIA.md` (Task 2) were decided by the Tech Lead under the owner's delegation, on 2026-12-24, open to the owner's review. They are marked **R1** to **R7**, by the number they have there, in the tasks they touch (7 to 12). None changes ADR 056, 057 or 058.
+
 ## Spec changes accepted by the owner on 2026-12-22
 
 The spec (8.4, 6.2, 7.1) fixes the frame: invite or Arena queue, 2 picks and 1 ban each, only topics both have studied, 7 rounds, faster right answers score more, the server judges, the "why" at the end, a simple rating used only by the queue, and spectators. The five points below changed something the spec said. They were accepted by the owner on 2026-12-22, and the spec now says the same. Points keep the numbers the plan was first reviewed with.
@@ -109,15 +111,22 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
   | File | M6 tasks |
   |---|---|
-  | `crates/shared/src/protocol.rs` | 4, 11, 12 |
+  | `crates/shared/src/protocol.rs` | 4, 8, 11, 12 |
   | `crates/server/src/ws.rs` | 6, 7, 8, 12 |
   | `crates/server/src/{room,rooms}.rs`, `crates/shared/maps/plaza.map` | 11 |
   | `crates/server/src/invites.rs` (M5) | 8 |
   | `crates/server/migrations/`, `privacy.rs`, `docs/legal/` | 13 |
+  | `crates/client/src/render/battle_stage/` (M8) | 9 |
   | `crates/client/src/{app,scene}.rs`, `locales/*/main.ftl` | 9 to 12 |
 
   Small PRs, rebased on the day they merge; new enum variants go at the end; Fluent keys in their own `# Duel` section. When both Devs need `protocol.rs` or a migration in the same week, the Tech Lead decides who goes first.
 - **Done means all of these pass:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (and the client for `wasm32-unknown-unknown`), `cargo test --workspace` with `DATABASE_URL`, `trunk build --release`, `ci`, and QA's approval. **Visual tasks** also need the Designer's approval on the same SHA, with screenshots at 1000×800, 360×800 and 390×844, in PT and EN, Light and Night.
+- **Screen checks,** part of the "Done when" of Tasks 9 to 12, because the reference is a still prototype and did not test them. The PR says how each was checked:
+  - **Widths:** phone 360×800 and 390×844, and the computer below 1000 px, at 900 and at 700 (the narrowest before the phone's layout). Each in PT and EN, Light and Night, with nothing cut, overlapping or under 44 px to the touch.
+  - **Phone:** what is longer than the screen scrolls inside its own area and never moves the page; with the keyboard open, where the screen can meet a text field, the field and its button stay in view.
+  - **Screen reader:** a pass with VoiceOver; each task says what must be heard.
+  - **Focus:** the order follows the screen, focus is always visible, and Esc closes the top layer and gives the focus back to what opened it.
+  - **Contrast:** measured, not judged by eye, for every colour the screen adds, in Light and in Night: 4.5:1 for text, 3:1 for marks, edges and the focus ring. The numbers go in the PR.
 
 ## Review Focus
 
@@ -149,7 +158,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 **Output:** `~/OpenBot/Shared/lambdaria-design/briefs/m6-duel/`, desktop 1000×800 and phone 360×800, Light and Night.
 
-> **Camera (owner, 2026-12-22):** a round uses the battle's duel camera (`briefs/ui-refresh/batalha-duelo/LEIA.md`): the opponent up on the right, from the front; you down on the left, from behind and closer. Each one's plate, on the opposite side, shows the name and the score, since a duel has no health. The questions stay in the panel below. This task also settles whose side a spectator sees.
+> **Camera (owner, 2026-12-22):** a round uses the battle's duel camera (`briefs/ui-refresh/batalha-duelo/LEIA.md`): the opponent up on the right, from the front; you down on the left, from behind and closer. Each one's plate, on the opposite side, shows the name and the score, since a duel has no health. The questions stay in the panel below. Whose side a spectator sees is settled in Task 12 (R1).
 
 - [ ] The challenge from the player card and from the friends panel; the notice that arrives, with the time left; waiting, refused, expired, too few topics in common.
 - [ ] The queue: the button in the Arena, the small mark while waiting in the world, "opponent found" with accept.
@@ -244,6 +253,7 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 - [ ] One queue for the whole server, across languages and plazas. Accounts only. Joining twice is one place.
 - [ ] Pairs need 3 topics in common and no mute or block between them. The closest rating goes first: a difference of up to 100 at the start, 100 more every 10 seconds, anyone after a minute. Until Task 13 every rating is 1200.
 - [ ] Both accept in 15 seconds. Whoever accepted returns to the front if the other does not; whoever did not leaves the queue. The same two are not offered to each other again for a minute.
+- [ ] **R5: the opponent stays unnamed until the duel starts.** `DuelFound` carries the duel and the seconds, and no name, look, rating or track. The names first come in `DuelStarted`. A test reads the frame.
 - [ ] A lost connection, a lesson, a review or a boss fight leaves the queue.
 - [ ] The pairing is a pure function over the waiting list and the time, tested alone; then with sockets.
 
@@ -260,8 +270,9 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 - [ ] The duel is a kind of M5's invite: 2 minutes, in memory, the same limit per minute, the same silent dismissal.
 - [ ] Besides friends, it accepts an account in the same room, by its `PlayerId`. Leaving the room does not cancel it.
 - [ ] Checked when sent and when accepted: both are accounts, neither hides the other, neither is in a duel, and at least 3 topics in common.
-- [ ] Ten minutes without a new invite from the same person after a dismissal. The sender reads only "not available".
-- [ ] Tests: friend, stranger in the room, guest, mute and block in both directions, busy, too few topics, two crossed invites (they start one duel), an expired one.
+- [ ] **R4: a dismissal tells the sender nothing.** Their invite runs to the end of its 2 minutes and they read only that it expired, as if nobody had answered.
+- [ ] Ten minutes without a new invite from the same person after a dismissal. **R4:** an invite refused for that reason, or because the other player is already in a duel, muted or blocked, gets one and the same refusal, "not available right now", which never says which it was (ADR 027). Too few topics in common has its own text, and is answered only when none of those applies, so it reveals no mute or block.
+- [ ] Tests: friend, stranger in the room, guest, a dismissal (no frame to the sender before the expiry), mute and block in both directions, already in a duel, too soon after a dismissal, the same refusal for each of these, someone in a lesson, a review or a boss fight (the invite stays open and the sender is told nothing), a block with too few topics, too few topics, two crossed invites (they start one duel), an expired one.
 
 **Rust Book:** ch. 6 (`match`), ch. 10 (one shape, two kinds).
 
@@ -275,19 +286,28 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 **Visual:** QA and Designer. Starts after Tasks 2 and 6 and M4.6's Tasks 14 and 16A. **Conflict risk:** `app.rs`, `main.ftl`.
 
-**Files:** create `crates/client/src/study/duel.rs` and `ui/duel/`; modify `app.rs`, both `main.ftl`.
+**Files:** create `crates/client/src/study/duel.rs` and `ui/duel/`; modify `render/battle_stage/{mod,layout,moments,painter,tests}.rs`, `app.rs`, both `main.ftl`.
 
-> **Camera (owner, 2026-12-22):** the round is drawn on M4.6's stage (`render/battle_stage.rs`), with the opponent on the far side in place of the boss, from the front, with the look that `DuelStarted` brings, and you on the near side, from behind. No second drawing of the stage.
+> **Camera (owner, 2026-12-22):** the round is drawn on M4.6's stage (`render/battle_stage/`), with the opponent on the far side in place of the boss, from the front, with the look that `DuelStarted` brings, and you on the near side, from behind. No second drawing of the stage.
 
 - [ ] `study/duel.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
 - [ ] Bans and picks, the round, the pause, the end and the missed questions, reusing the question card.
+- [ ] **R3: sizes on the stage.** On a computer you are drawn at 4× and the opponent at 3×; on a phone, at 3× and 2×. The difference gives the depth. Today `zooms` in `layout.rs` gives a player on the far side 2× everywhere and the near one 3×, or 2× on a phone's short stage, where both would come out equal. It changes only when the far side is a player: the boss battle and the group battle keep their sizes. A computer window too short for 4× (a stage under 400 px high) uses 3× and 2×. On a phone's shortest stages (in the reference, 232 px in a round and 200 px in the bans and picks and at the end) it is the name plates that shrink or move, not the players, so no plate covers a figure; `plates_and_tags_never_cover_a_figure` gains both sizes.
+- [ ] **R2: the attack.** In the pause after a round, a blow flies only when one player was right and the other was not, from the one who was right to the other. Both right, or neither: only the points, with no blow. With reduced motion there is never a blow, only the points. The stage's blow goes only from the far side to the near one today, so it learns the other way too.
 - [ ] The time is drawn from the seconds the server sent. At zero the screen waits for the server.
 - [ ] Screen readers hear the question, "10 seconds left" once, and the result. Keys 1 to 4 answer. Reduced motion is respected. Right and wrong are never shown by colour alone.
 - [ ] A reload returns to the duel.
 
 **Rust Book:** ch. 6 (one enum per screen), ch. 18 (patterns).
 
-**Done when:** two browsers, PT and EN, finish a duel on desktop and phone, with every ending seen.
+**Done when:**
+- Two browsers, PT and EN, finish a duel on desktop and phone, with every ending seen.
+- The boss battle's stage tests pass unchanged.
+- The screen checks pass. Here:
+  - **Phone:** a 60-word question, a long line of code and the list of missed questions scroll, with the time and the score in view. The duel has no text field, so there is no keyboard to check, unless a chat's was open when the duel started: it closes.
+  - **Screen reader:** whose turn it is in the bans and picks, the question, "the other has answered", "10 seconds left" once, the round's result and the ending.
+  - **Focus:** it goes to the question when a round starts and to the result when the duel ends. Esc closes "Leave the duel?" and returns to the question; it never forfeits by itself.
+  - **Contrast:** the round marks (right, wrong and their stripes), the points over the stage and the time.
 
 ### Task 10: Challenge and queue (client)
 
@@ -296,12 +316,22 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 **Files:** modify `crates/client/src/ui/{player_card,friends,notices}.rs`, both `main.ftl`; create `ui/duel/queue.rs`.
 
 - [ ] "Challenge to a duel" on the card and in the friends panel; the notice and each refusal. It covers no lesson and no fight.
+- [ ] **R7: the friends panel gains a sword button,** "Duel: name" for screen readers, between "Invite here" and the menu. A friend's four buttons (message, invite here, duel, more) fit in one row at 360 px, each 44 px, with a long name.
+- [ ] **R4 on the sender's screen:** a dismissed challenge looks like one nobody answered: it expires. "Not available right now" is one text for already in a duel, muted, blocked and too soon. Someone in a lesson, a review or a boss fight is not refused: the invite waits, as in M5, and the sender is not told.
+- [ ] "Opponent found" is a dialog, as in the reference; a challenge is only a notice. The dialog never opens over a lesson or a fight, since those leave the queue.
+- [ ] **R5: "Opponent found" shows no name,** and neither does the text when the other one does not accept.
 - [ ] The queue: join, the mark while waiting, leave, "opponent found". Until Task 11 the queue opens from the Arena's door on the plaza.
 - [ ] Guests read that duels need an account, with the sign-in button.
 
 **Rust Book:** ch. 13 (closures).
 
-**Done when:** a duel starts from the card, from the panel and from the queue.
+**Done when:**
+- A duel starts from the card, from the panel and from the queue.
+- The screen checks pass. Here:
+  - **Phone:** a long friends list scrolls with its title in place. A challenge that arrives while the player types in the chat, with the keyboard open, covers neither the field nor "Send". "Opponent found" closes the keyboard, shows whole, and leaves the text being typed in the field.
+  - **Screen reader:** a challenge that arrives, with who and the time left once, not every second; "opponent found"; each refusal.
+  - **Focus:** a challenge never takes the focus by itself, and Esc never accepts or dismisses it. "Opponent found" takes the focus on the dialog, not on a button, so a key meant for the chat does not accept; Esc is "Not now"; closed, it returns the focus to where it was. Esc in the friends panel returns to what opened it.
+  - **Contrast:** the mark while waiting and the notice's time.
 
 ### Task 11: The Duel Arena, inside (server, client)
 
@@ -311,11 +341,18 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 - [ ] The door leads to a new room of the same plaza copy, like the study room, counted in the plaza's 50 places. Room chat works there as in any room.
 - [ ] `RoomKind::DuelArena` is a new name that an older client cannot read, and the door of an old tab does lead there. Follow what M4 decided for `Island` (ADR 040) and test an old client at that door: it must get a refusal or reload, never a frozen screen.
-- [ ] The place to join the queue moves inside. Guests may go in and look.
+- [ ] The map starts from the reference's proposal, `briefs/m6-duel/duel_arena.map` (11×9), with a notice board on the back wall.
+- [ ] **R6: "Find an opponent" is in the bar at the bottom,** and the place to join the queue moves inside with it. The notice board is for the duels going on: Task 12 makes it open their list. Guests may go in and look.
 
 **Rust Book:** ch. 6 (exhaustive `match` finds every place to change).
 
-**Done when:** a player goes in, joins the queue, walks out and is still in it.
+**Done when:**
+- A player goes in, joins the queue, walks out and is still in it.
+- The screen checks pass. Here:
+  - **Phone:** with the room chat's keyboard open, the field stays in view and the bottom bar does not cover it. The room's messages scroll.
+  - **Screen reader:** the room's name on the way in, the button, and joining and leaving the queue.
+  - **Focus:** the bottom bar is reached by keyboard. Esc in the chat gives the focus back to the game, as in any room, and does not leave the queue.
+  - **Contrast:** the bottom bar and the name tags over the Arena's floor and walls.
 
 ### Task 12: Watching a duel (server, client)
 
@@ -323,14 +360,23 @@ Each takes the next free ADR number at merge time. Task 1 writes the three.
 
 **Files:** modify `crates/shared/src/protocol.rs`, `crates/server/src/duel/{mod,task}.rs`, `ws.rs`, `crates/client/src/ui/duel/`, both `main.ftl`.
 
+- [ ] **R1: everyone who watches sees the same side.** The server's player A is on the near side, down on the left, and B on the far side, for every spectator. Nothing switches sides. The messages to a spectator name A first.
+- [ ] **R6: the notice board opens the list** of duels going on; "Live duels", in the bottom bar, opens the same list, so the keyboard reaches it too.
+- [ ] The stage is Task 9's, with the same sizes (R3) and the same rule for the attack (R2).
 - [ ] In the Arena, the queue duels going on, from every plaza: names, round and score. `WatchDuel { duel }` and `StopWatching`; leaving the Arena stops it.
 - [ ] A spectator gets a round only when it is over: the question in their language, who was right, the score. Never the `why` or the right option.
 - [ ] A duel is not listed to someone who hides, or is hidden by, one of the players. At most 20 spectators.
-- [ ] Tests: no frame of the current round reaches a spectator; an invited duel is not listed; a slow spectator never delays the duel.
+- [ ] Tests: two spectators get A and B in the same order; no frame of the current round reaches a spectator; an invited duel is not listed; a slow spectator never delays the duel.
 
 **Rust Book:** ch. 16 (one sender, many receivers).
 
-**Done when:** a third browser follows a duel from start to end, one round behind.
+**Done when:**
+- A third browser follows a duel from start to end, one round behind.
+- The screen checks pass. Here:
+  - **Phone:** the list of duels scrolls, and so does a long question under the stage. There is no text field; if the room chat's keyboard was open, opening the list closes it.
+  - **Screen reader:** each row of the list with both names, round and score; then each round's question and result once, when the round ends.
+  - **Focus:** from the board or the button into the list, from the list into the duel. Esc goes back one step at a time, to the row and then to what opened the list.
+  - **Contrast:** the "Watching" label, the round marks and "Full" on a disabled row.
 
 ---
 

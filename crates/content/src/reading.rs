@@ -7,12 +7,11 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::ErrorKind as IoErrorKind;
 use std::path::Path;
 
 use crate::check::Report;
 use crate::error::{ContentError, ErrorKind, ReadingProblem};
-use crate::lesson::{FurtherReading, Lesson, Master};
+use crate::lesson::{FurtherReading, Lesson, Master, is_present};
 
 /// The allowlist's file name, at the root of the content tree.
 pub const ALLOWLIST_FILE: &str = "publisher-allowlist.txt";
@@ -42,9 +41,11 @@ impl PublisherAllowlist {
     /// allowlist, so every `publisher_url` fails (the check fails closed).
     pub fn load(root: &Path) -> Result<PublisherAllowlist, ContentError> {
         let path = root.join(ALLOWLIST_FILE);
+        if !is_present(&path) {
+            return Ok(PublisherAllowlist::default());
+        }
         match fs::read_to_string(&path) {
             Ok(text) => Ok(PublisherAllowlist::parse(&text)),
-            Err(err) if err.kind() == IoErrorKind::NotFound => Ok(PublisherAllowlist::default()),
             Err(err) => Err(ContentError::new(
                 &path,
                 None,

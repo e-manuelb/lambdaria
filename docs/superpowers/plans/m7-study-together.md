@@ -4,6 +4,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
+> **Decisions from the reference:** the nine suggestions of `~/OpenBot/Shared/lambdaria-design/briefs/m7-study-together/LEIA.md` (Task 2) were decided by the Tech Lead under the owner's delegation, on 2026-12-24, open to the owner's review. They are marked **R1** to **R9**, by the number they have there, in the tasks they touch (7 to 11).
+
 The spec (8.5) fixes the frame: on the map, players see who is online and at which master; a player can join the same lesson as someone else; the lesson has a room chat and an "ask for help" button that notifies whoever is there; reading stays individual. Points 1 and 2 below changed the spec, which now says the same. All points keep the numbers the plan was first reviewed with.
 
 ## Spec changes accepted by the owner on 2026-12-22
@@ -16,7 +18,7 @@ The spec (8.5) fixes the frame: on the map, players see who is online and at whi
 Decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. On these the spec is silent, or the answer follows it.
 
 - **Decision 3.** **Who shares a lesson?** Everyone who has the same master open and plays in the same language, in any plaza copy and wherever they stand, since lessons also open from the Lessons button. It is automatic: open the lesson and you are with the others. Up to 20 people; the next one starts a second group. Chapters may differ, and the list shows each person's.
-- **Decision 4.** **Does the friends list show the master too?** M5 left this for M7 (its decision F7). Yes, "studying Threads", for accepted friends, unless change 1's switch is on.
+- **Decision 4.** **Does the friends list show the master too?** M5 left this for M7 (its decision F7). Yes, "studying Threads" (the lesson's title, R2), for accepted friends, unless change 1's switch is on.
 - **Decision 5.** **What can guests and new accounts do?** Both are seen in the lesson, read its chat and can ask for help, because the request is a fixed sentence. Writing follows today's rules: never for guests (spec 8.1), and only after the waiting time for new accounts (spec 9). The first lesson is where help matters most.
 - **Decision 6.** **Reviews and boss fights?** Not shared and not shown. A review checks what you remember alone, and M8 is the shared fight.
 - **Decision 7.** **Can people give answers away in the chat?** Yes, and no filter would stop it. Accept it. Each player's options come in their own order, so "it is B" helps nobody, and lessons give no ranking. The help request never carries the question's text.
@@ -102,6 +104,12 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
   No task touches `main.rs` or adds a migration. Small PRs, rebased on the day they merge; new enum variants go at the end; Fluent keys in their own `# Studying together` section. All the messages are in Task 3, so `protocol.rs` is open only once.
 - **Done means all of these pass:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (and the client for `wasm32-unknown-unknown`), `cargo test --workspace` with `DATABASE_URL`, `trunk build --release`, `ci`, and QA's approval. **Visual tasks** also need the Designer's approval on the same SHA, with screenshots at 1000×800, 360×800 and 390×844, in PT and EN, Light and Night.
+- **Screen checks,** part of the "Done when" of Tasks 8 to 11, because the reference is a still prototype and did not test them. The PR says how each was checked:
+  - **Widths:** phone 360×800 and 390×844, and the computer below 1000 px, at 900 and at 700 (the narrowest before the phone's layout). Each in PT and EN, Light and Night, with nothing cut, overlapping or under 44 px to the touch.
+  - **Phone:** what is longer than the screen scrolls inside its own area and never moves the page; with the keyboard open, where the screen can meet a text field, the field and its button stay in view.
+  - **Screen reader:** a pass with VoiceOver; each task says what must be heard.
+  - **Focus:** the order follows the screen, focus is always visible, and Esc closes the top layer and gives the focus back to what opened it.
+  - **Contrast:** measured, not judged by eye, for every colour the screen adds, in Light and in Night: 4.5:1 for text, 3:1 for marks, edges and the focus ring. The numbers go in the PR.
 
 ## Review Focus
 
@@ -157,7 +165,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 - [ ] Constants: `CIRCLE_CAP` 20, `HELP_EVERY_SECS` 120, `HELP_LINE_EVERY_SECS` 600.
 - [ ] `StudyStep`: reading, trap, incident, question with its number. No ids of questions or slots.
 - [ ] From the client: `JoinCircle { master, chapter }` (the chapter may be missing, for someone who only came to help), `LeaveCircle`, `SayInCircle { text }`, `AskForHelp`, `HelpDone`.
-- [ ] From the server: `Circle { master, n, members }`, `CircleJoined`, `CircleLeft`, `CircleMoved { id, chapter }`, `CircleSaid`, `CircleHelp { id, step }` (`step` missing when it is over), `CircleRefused { reason }`, `Studying { id, master }`, `StudyCounts { counts }`, `HelpWanted { id, master, chapter }`.
+- [ ] From the server: `Circle { master, n, members }` (`n` is the group's number, never shown: R4), `CircleJoined`, `CircleLeft`, `CircleMoved { id, chapter }`, `CircleSaid`, `CircleHelp { id, step }` (`step` missing when it is over), `CircleRefused { reason }`, `Studying { id, master }`, `StudyCounts { counts }`, `HelpWanted { id, master, chapter }` (`chapter` missing when it is over, so the line in the room can go: R6).
 - [ ] `PlayerView` gains `studying`, optional and left out of the JSON when empty, as `seat` was.
 - [ ] Refusals end with `#[serde(other)] Unknown`.
 - [ ] Tests: each message round-trips; a client without M7 skips the new ones and still reads `Welcome`; no message has a field for a question, a pick or a result.
@@ -220,7 +228,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 - [ ] The step comes from the connection's own study session, not from the client. Someone with no chapter open cannot ask.
 - [ ] The request reaches the circle and stays on the member, so whoever joins later sees it. It ends as "Settled here" says.
-- [ ] The answer to the asker says how many people were told, without counting who does not hear them.
+- [ ] The answer to the asker says how many people were told, without counting who does not hear them. **R3:** it counts only the people in the lesson, never those who got the line in the room (Task 8).
 - [ ] Tests: each step; twice in a row; the next step ends it; a guest; a block; no question text in any frame.
 
 **Rust Book:** ch. 6 (`match`), ch. 17 (time).
@@ -231,15 +239,23 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 **Visual:** QA and Designer. Starts after Tasks 2, 5, 7 and 9. **Conflict risk:** `room.rs`, `ws.rs`, `app.rs`, `main.ftl`.
 
-**Files:** modify `crates/server/src/{room,ws}.rs`, `tests/circle.rs`, `crates/client/src/ui/notices.rs`, both `main.ftl`.
+**Files:** modify `crates/server/src/{circle,room,ws}.rs`, `tests/circle.rs`, `crates/client/src/ui/notices.rs`, both `main.ftl`.
 
 - [ ] The room relays the request; each connection decides whether its player reads it: an account, that master finished, not busy studying or fighting, none in the last 10 minutes, and able to hear the asker.
-- [ ] "Go help" opens that master's lesson and joins the circle. It moves nobody on the map.
-- [ ] Tests: each condition, one at a time.
+- [ ] "Go help" opens that master's lesson and joins the circle. It moves nobody on the map. **R5:** the lesson opens with the panel already open, although it is closed by default; this does not change the choice kept for the session.
+- [ ] The line names the lesson by its title (R2, Task 10). Whoever reads it is not in the number the asker sees (R3).
+- [ ] **R6: the line stays** until its X, until the player enters a lesson, a boss fight or a review, or until the request ends. No timer takes it away. The server tells each connection that got the line when the request ends, also if one of the two has left the room by then.
+- [ ] Tests: each condition, one at a time; each way the line goes, with the reader in the same room and in another one.
 
 **Rust Book:** ch. 13 (closures as filters).
 
-**Done when:** a player who finished the master, in the same room, gets the line and reaches the asker with one tap.
+**Done when:**
+- A player who finished the master, in the same room, gets the line and reaches the asker with one tap.
+- The screen checks pass. Here:
+  - **Phone:** a line that arrives while the player types in the room chat, with the keyboard open, covers neither the field nor "Send", and the chat still scrolls.
+  - **Screen reader:** the line is read once, with who and which lesson; both buttons have names.
+  - **Focus:** the line never takes the focus. "Go help" and the X are reached by keyboard; after the X the focus goes back to where it was. Closing the lesson opened by "Go help" returns the focus to the game.
+  - **Contrast:** the line's text, icon and edge over the map, by day and by night.
 
 ---
 
@@ -253,6 +269,11 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 - [ ] `study/circle.rs`: plain Rust driven by server messages, tested on the host.
 - [ ] The panel: people, chapter, chat with the message menu (mute, block, report), the help button and the switch. Closed when a lesson starts; the choice to open it is kept for the session.
+- [ ] **R1: the count includes you.** Alone, the button says "In this lesson · only you" on a computer and shows 1 on a phone. People you do not hear stay out of it, as "Settled here" says.
+- [ ] **R4: the group's number is never shown.** A 21st person sees the second group just as "In this lesson".
+- [ ] **R5:** opened by "Go help" (Task 8), the lesson starts with the panel open.
+- [ ] **R8: a refusal is not a lost connection.** `CircleRefused` has its own general text (`circle-refused`: "Could not join this lesson's chat. The lesson goes on as usual."), which says no reason. "No connection" (`circle-down`) shows only when the connection drops.
+- [ ] **R9: a lesson less than 900 px wide on a computer uses the phone's sheet** for the panel, instead of the column beside the code. The width is the lesson's, not the window's. The rest of the lesson keeps its own limit of 700 px.
 - [ ] The switch is read before the first `JoinCircle`, so nobody is shown for an instant.
 - [ ] A new line or request shows a mark. It never opens the panel, moves the code or takes the focus. No sound.
 - [ ] While the chat field has the focus, the editor's keys do nothing; Esc gives the focus back to the lesson.
@@ -261,7 +282,14 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 **Rust Book:** ch. 6 (one enum per state), ch. 13 (closures).
 
-**Done when:** two browsers in different plazas talk and ask for help inside a lesson, on desktop and phone, and the lesson is finished as before.
+**Done when:**
+- Two browsers in different plazas talk and ask for help inside a lesson, on desktop and phone, and the lesson is finished as before.
+- The screen checks pass. Here:
+  - **Widths:** also the lesson just above and just below the 900 px of R9 (a window of about 932 px, with today's margins): the column on one side, the sheet on the other, and no text lost when the window is resized with the panel open.
+  - **Phone:** with the keyboard open, the chat field, "Send" and the last line are in view. With 20 people the list and the chat scroll apart, and neither moves the code behind.
+  - **Screen reader:** the button with its count, a new message and a request; the panel's name; each person with chapter and request; the switch and its state; the refusal and the lost connection as two different texts.
+  - **Focus:** the button, then in the panel its close button, people, help, chat, switch. Esc in the chat field gives the focus back to the lesson, Esc in the message menu to the message, and closing the panel to its button.
+  - **Contrast:** the new-message mark, the request's highlight in the list and on the button, and the switch, on and off.
 
 ### Task 10: On the map, in the card and in the catalog (client)
 
@@ -270,13 +298,20 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 **Files:** modify `crates/client/src/{scene,masters,world}.rs`, `ui/{player_card,dialogue}.rs`, both `main.ftl`.
 
 - [ ] The mark over a character who is studying, and the count at each master of the island, drawn on the canvas with a text for screen readers.
-- [ ] The player card says the master's name and has "Open this lesson". A locked one says what is missing, with the words the catalog already uses.
+- [ ] **R2: "studying Threads" names the lesson, not the master.** It is the title the reader's own catalog shows for it (`MasterOutline::title_for`), here, in the line of Task 8 and in the friends list of Task 11.
+- [ ] The player card says "studying" with the lesson's title and has "Open this lesson". A locked one says what is missing, with the words the catalog already uses.
 - [ ] The master's dialogue says how many people are studying there now, before the chapter list. At zero it says nothing.
 - [ ] The frame time with 50 players and marks stays within the limit the scene already keeps; the PR states it.
 
 **Rust Book:** ch. 8 (maps), ch. 18 (patterns).
 
-**Done when:** from the island, a player sees who is at a master and reaches the same lesson in two taps.
+**Done when:**
+- From the island, a player sees who is at a master and reaches the same lesson in two taps.
+- The screen checks pass. Here:
+  - **Phone:** a long card and a long chapter list in the dialogue scroll with their buttons in view. With the room chat's keyboard open, the marks and counts stay on the map and cover neither the field nor "Send".
+  - **Screen reader:** who is studying, how many are at each master, the line in the dialogue, and what is missing when the lesson is locked. A count that changes is not read aloud each time.
+  - **Focus:** Esc closes the card or the dialogue and returns to the game. A lesson opened from the card returns there too.
+  - **Contrast:** the turquoise plate, its icon and its number over the map, by day and by night, and beside "!" and "?".
 
 ### Task 11: What friends are studying (server, client)
 
@@ -285,12 +320,19 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 **Files:** modify `crates/shared/src/friends.rs`, `crates/server/src/{rooms,ws}.rs`, `crates/client/src/ui/friends.rs`, both `main.ftl`.
 
 - [ ] A friend's place gains the master, optional, merged with the other friend news at M5's pace (at most one message a second).
-- [ ] The list shows it, with "Open this lesson" when both play in the same language.
-- [ ] Tests: the switch on; a friendship that ends; a block; someone who is not a friend gets nothing.
+- [ ] The list shows it as "studying" with the lesson's title (R2), with "Open this lesson" when both play in the same language.
+- [ ] **R7: a friend who plays in the other language** still shows "studying", with the title in the reader's language and without the button.
+- [ ] Tests: the switch on; a friend in the other language; a friendship that ends; a block; someone who is not a friend gets nothing.
 
 **Rust Book:** ch. 10 (`serde`, an added field).
 
-**Done when:** a friend in another plaza is found and joined from the list.
+**Done when:**
+- A friend in another plaza is found and joined from the list.
+- The screen checks pass. Here:
+  - **Phone:** a long list scrolls with its title and tabs in place, also with a direct message's keyboard open, if the panel has one by then.
+  - **Screen reader:** each friend with place, lesson and whether it can be opened, as one group. News that arrives is not read aloud.
+  - **Focus:** the order in a row is the friend's buttons, then "Open this lesson". A row that changes or leaves does not lose the focus. Esc returns to what opened the panel.
+  - **Contrast:** the "studying" line, its icon and the locked button.
 
 ---
 

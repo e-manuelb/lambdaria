@@ -306,7 +306,7 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 - [x] The still part is drawn once per map, time of day and biome, as today. Each frame copies only the visible piece and draws the dots.
 - [x] You: an amber dot with a white edge. Others: teal. Masters, doors, bosses and the boat keep their marks, still told apart by shape as well as by colour.
 - [x] At night the map darkens and the windows light up, following the same `is_night`.
-- [x] Below the map: the place's name, a button to enlarge (it opens Task 9's view and stays hidden until then) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
+- [x] Below the map: the place's name, a button to enlarge (it opens Task 9's view and came with it) and one to hide the map. Two actions need two real buttons; today the whole panel is one.
 - [x] Measure the time per frame before and after on the plaza and on an island. It does not grow by more than 0.5 ms on the Dev's machine, and both numbers go in the PR.
 
 **Tests (host):** `view_follows_the_player`, `view_stops_at_the_edges`, `small_room_is_centred`, `whole_pixels_everywhere`, `every_map_draws`, and today's marker tests.
@@ -319,12 +319,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Visual.** Starts after Task 8. **Conflict risk:** `app.rs`.
 
-**Files:** create `src/ui/place_map.rs`; modify `src/{app,scene,input}.rs`, `styles/hud.css`, both `main.ftl`.
+**Files:** create `src/ui/place_map.rs`; modify `src/{app,scene}.rs`, `src/render/topdown/{cache,minimap}.rs`, `src/ui/minimap.rs`, `styles/minimap.css`, both `main.ftl`.
 
-- [ ] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
-- [ ] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
-- [ ] It only shows. A tap on it does not walk. The dots move while it is open.
-- [ ] It is not the world map of the archipelagos, which stays at the dock (Task 17).
+- [x] "Ampliar" opens the place you are in, whole, at the largest whole number of pixels per tile that fits, with the same drawing as Task 8 and a short legend.
+- [x] It is a dialog: Esc and the close button leave it, focus goes back to where it was, and the world's keys do nothing while it is open.
+- [x] It only shows. A tap on it does not walk. The dots move while it is open.
+- [x] It is not the world map of the archipelagos, which stays at the dock (Task 17).
 
 **Tests (host):** `whole_map_fits_each_screen`, `legend_names_every_mark`.
 
@@ -381,9 +381,9 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{dialogue,npc}.rs`, `styles/lessons.css`, both `main.ftl`.
 
-- [ ] Portrait, name, speech in quotes, the chapter list with its states, the extra chapter, the techniques gained, further reading and "Abrir no Atlas".
+- [x] Portrait, name, speech in quotes, the chapter list with its states, the extra chapter, the techniques gained, further reading and "Abrir no Atlas".
 - [ ] The boatman's and the other characters' dialogues use the same panel.
-- [ ] The steps and their order do not change.
+- [x] The steps and their order do not change.
 
 **Done when:** today's tests pass; a first visit, a return, a finished master and a due review were seen on two tracks.
 
@@ -393,12 +393,12 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Visual.** Starts after Task 4.
 
-**Files:** modify `src/ui/ide/{mod,editor,panels,terminal,mdline,html}.rs`, `styles/ide.css`, both `main.ftl`.
+**Files:** modify `src/ui/ide/{mod,panels}.rs`, `src/{css,theme}.rs`, `styles/ide.css`; for the digits of titles, `tools/fonts/subset.py` and `styles/{fonts,tokens}.css`.
 
-- [ ] Frame, file list, editor, notes, terminal and the phone's drawers in the new style. The editor's own variables (`--ide-*`) take their values from `tokens.css`.
-- [ ] **Light has its own syntax colours**, each at least 4.5:1 on the code's background, also on a highlighted line. `ui/ide/highlight.rs` keeps its classes; only the styles change.
-- [ ] Diagrams and panels of the lessons (`bc-*`, tables, diffs) are readable in Light.
-- [ ] Layout, scrolling, typing effect and keyboard stay as they are.
+- [x] Frame, file list, editor, notes, terminal and the phone's drawers in the new style. The editor's own variables (`--ide-*`) take their values from `tokens.css`.
+- [x] **Light has its own syntax colours**, each at least 4.5:1 on the code's background, also on a highlighted line. `ui/ide/highlight.rs` keeps its classes; only the styles change.
+- [x] Diagrams and panels of the lessons (`bc-*`, tables; no lesson has a diff today) are readable in Light.
+- [x] Layout, scrolling, typing effect and keyboard stay as they are.
 
 **Tests (host):** Task 3's contrast test covers the syntax colours on both backgrounds.
 
@@ -539,9 +539,9 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{entry,first_login,legal}.rs`, `src/ui/mod.rs` (logo, language choice, banner), `styles/{entry,legal}.css`, both `main.ftl`.
 
-- [ ] The entry card, the 16+ box, the login errors, the first sign-in and the policy and terms pages.
-- [ ] The words about age, consent, privacy and terms do not change. Only their look does.
-- [ ] Long legal text is comfortable at 360 px in both themes.
+- [x] The entry card, the 16+ box, the login errors, the first sign-in and the policy and terms pages.
+- [x] The words about age, consent, privacy and terms do not change. Only their look does.
+- [x] Long legal text is comfortable at 360 px in both themes.
 
 **Done when:** today's tests pass; the entry, each login error, a first sign-in and both legal pages were seen in PT and EN.
 

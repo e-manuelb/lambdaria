@@ -4,7 +4,7 @@
 
 > **Status:** approved by the Tech Lead 2026-12-14 (tracks C2–C10 delegated to the Tech Lead by the owner on 2026-12-13).
 
-**Goal:** the C/C++ track is playable on staging, in PT and EN. It is **one track that starts in C and moves to modern C++**: C for the machine model (integers, pointers, the heap, undefined behavior, error codes), then C++ for the way backend C++ is written today (RAII, value semantics and moves, the standard library, threads, services). It has 8 islands with 32 masters and one boss per island. Every shown output comes from really running the code with a pinned LLVM toolchain, with AddressSanitizer and UndefinedBehaviorSanitizer on by default. The 95 core masters also get their C/C++ variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the C/C++ track sees C or C++ everywhere it exists, with syntax colors in the IDE.
+**Goal:** the C/C++ track is playable on staging, in PT and EN. It is **one track that starts in C and moves to modern C++**: C for the machine model (integers, pointers, the heap, undefined behavior, error codes), then C++ for the way backend C++ is written today (RAII, value semantics and moves, the standard library, threads, services). It has 8 islands with 32 masters and one boss per island. Every shown output comes from really running the code with a pinned LLVM toolchain, with AddressSanitizer and UndefinedBehaviorSanitizer on by default. The core masters with Java code also get their C/C++ variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the C/C++ track sees C or C++ everywhere it exists, with syntax colors in the IDE.
 
 **Architecture:**
 - **`crates/content` (`lambdaria-content`):**
@@ -579,7 +579,7 @@ pub trait Runner {
 
 ### Tasks 3–42: masters and bosses, one island per PR (Conteúdo; QA Conteúdo)
 
-**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, quiz first, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below are the island's **checklist**; they are not separate PRs or board rows. Core variants (Tasks 43–66) still go in batches of 3–5 masters.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, quiz first, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below are the island's **checklist**; they are not separate PRs or board rows. Core variants (Tasks 43–66 and 69–73) still go in batches of 3–5 masters.
 
 | Island task | Checklist | Island | PR pair |
 |---|---|---|---|
@@ -1069,9 +1069,9 @@ The work goes island by island, in order. Inside an island task, masters are wri
 
 **Task 42 · boss `cpp-heisenbug`.** It requires Tasks 38–41.
 
-### Tasks 43–66: C/C++ variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 43–66 and 69–73: C/C++ variants of the core (Conteúdo; QA Conteúdo)
 
-The format already exists (ADR 035), so these need only Task 1 on `main`. They start after island 8's boss (Task 42) is merged (Choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`. The core Linux island is language-neutral and gets no variants; masters added by `core-curriculum-gaps.md` get theirs in an extra batch after Task 66, sized by the Tech Lead.
+The format already exists (ADR 035), so these need only Task 1 on `main`. They start after island 8's boss (Task 42) is merged (Choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`. The core Linux island is language-neutral and gets no variants; masters added by `core-curriculum-gaps.md` get theirs in Tasks 69–73.
 
 **Procedure (every batch):**
 - [ ] **Step 1: Neutral chapters.**
@@ -1124,6 +1124,15 @@ The format already exists (ADR 035), so these need only Task 1 on `main`. They s
 | 64 | System Design | 05–08 | 0 | |
 | 65 | Career | 01–05 | 0 | |
 | 66 | Career | 06–09 | 2 (`project-service`, `project-platform`) | cpp-httplib services |
+| 69 | Networking + AI | networking 04, ai 03–05 | 0 | C++; `std::map` where the order is printed, since `std::unordered_map` promises none; `int64_t` for the counters |
+| 70 | Architecture | 14–17 | 0 | C++: abstract classes with a virtual destructor for the ports; passing a derived object by value slices it, which matters in the substitution example |
+| 71 | Architecture | 18–20 | 0 | C++: an abstract class with virtual methods for the sealed type (the example teaches polymorphism, so no `std::variant`); durable steps as `std::function` |
+| 72 | Data | 09–12 | 0 | C++: `std::map` for state and windows, `std::optional` for a missing value |
+| 73 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | C++: hand-written doubles behind an abstract class, no mocking library; the default locale groups no thousands, so a short helper |
+
+**Tasks 69–73** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 66 and before the close (Task 68). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
 
 The counts are read from the C0 tagging table, as in C1–C5. The Conteúdo bot confirms them at the start of each batch.
 
@@ -1149,6 +1158,8 @@ The counts are read from the C0 tagging table, as in C1–C5. The Conteúdo bot 
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 68: Close C8 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 43–66 and 69–73) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c8-c-cpp-track.md`, the checklist below, rerun by QA Conteúdo whenever C/C++ content changes.
@@ -1194,8 +1205,8 @@ C8 is the eighth track in the order (C1 Rust, C2 Kotlin, C3 Python, C4 JS/TS, C5
 | 1 | C8 Task 1 after the C6 and C7 runners, then its review. | Waits for the runner. |
 | 2 | Task 1 merged; `deploy-staging` green. Dev back to the milestones. | Task 2 (skeleton), then island 1 as soon as Task 1 is on `main`. |
 | 3 | Pin PRs only when a batch needs a library (rare). Task 67 after C1 Task 68. | Islands 2–8 (Tasks 8–42), one PR pair per island, in order. |
-| 4 | — | Tasks 43–66 (core variants), after Task 42. |
-| 5 | — | Task 68, with QA Conteúdo. |
+| 4 | — | Tasks 43–66 and 69–73 (core variants), after Task 42. |
+| 5 | — | Task 68, after every core batch, with QA Conteúdo. |
 
 **Rules:**
 - **No master starts before Task 1 is on `main`.**

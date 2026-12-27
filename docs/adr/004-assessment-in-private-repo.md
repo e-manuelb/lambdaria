@@ -34,3 +34,8 @@ The pattern is "open teaching, closed competitive assessment".
 ## Links
 
 - Spec, sections 7.3 and 12.6.
+
+## Note, 2026-12-24: no duel bank
+
+The owner decided on 2026-12-22 that duels use the lesson questions, so the
+duel bank named above does not exist ([ADR 056](056-duel-rules-and-questions.md)).

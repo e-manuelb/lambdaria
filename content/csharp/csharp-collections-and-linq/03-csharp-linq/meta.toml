@@ -1,0 +1,117 @@
+id = "csharp-linq"
+order = 3
+techniques = ["csharp-materialize-before-reusing", "csharp-group-instead-of-hand-loops", "csharp-know-where-the-query-runs"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#5b3a29"
+shirt = "#a63d57"
+pants = "#33383f"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-generics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Filtro.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Busca.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Adiada.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Foto.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-cotacao.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incidente-avisos.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Grupos.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Juncoes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Arvore.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-clientes.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Sintaxe.cs"
+role = "example"
+lang = "csharp"

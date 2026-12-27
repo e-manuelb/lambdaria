@@ -42,6 +42,20 @@ desc = "A metric tag has only a few values (method, status, route); the order id
 5 = "Monitoring answers what you predicted (\"did the CPU pass 80%?\"). Observability answers what you didn't, by crossing the signals."
 ```
 
+```typescript name=ideia.md
+# Metric alerts, trace shows, log explains
+- **Metric**: did it get worse? By how much? Cheap and aggregated, good for alerting.
+- **Trace**: where, across the services, the time went.
+- **Log**: why. Expensive detail that grows with traffic.
+- What links the three is the same **trace id** on every span and every log line.
+- **Instrumentation**: OpenTelemetry has packages that measure HTTP and database calls on their own. Manual: the business operation.
+```
+
+```notes
+3 = "Spans form a tree: the caller's time includes the children's. The cause is the span that spends the time on its own."
+5 = "Monitoring answers what you foresaw (\"did CPU pass 80%?\"). Observability answers what you didn't, crossing the signals."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -74,6 +88,15 @@ rows = [
 - Like package tracking: if a hub swaps the label, tracking stops there.
 - Inside a Java service the context lives in a **ThreadLocal**: a new thread is born without it.
 - In **Kafka** the traceparent goes in the message headers. In Spring Kafka, the observation that writes and reads those headers comes turned off on the template and the listener.
+```
+
+```typescript name=ideia.md
+# The trace id travels in the header
+- The 1st service creates the **trace id**. Each operation becomes a **span**, with the parent span's id.
+- When calling the next one, the instrumentation injects the `traceparent` header: `00-<trace id>-<parent span>-<flags>`. It is the W3C (World Wide Web Consortium) standard.
+- Like parcel tracking: if a hub swaps the label, the tracking stops there.
+- Inside a Node service the context lives in **AsyncLocalStorage** (`node:async_hooks`): it follows `await`, timers and callbacks of the same chain.
+- In a **message queue** the traceparent goes in the message headers, which HTTP instrumentation does not touch.
 ```
 
 ```panel
@@ -155,6 +178,66 @@ orders without header:
 6 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
 19 = "The role of the MDC (Mapped Diagnostic Context). An executor thread is born without it: see the JVM logs master."
 38 = "The classic bug: orders calls without the header, e.g. with a client created with new."
+```
+
+```kotlin name=traceparent.kt
+import kotlin.random.Random
+
+data class Context(val trace: String, val span: String) {
+    fun header() = "00-$trace-$span-01"
+
+    companion object {
+        fun read(headers: Map<String, String>): Context? =
+            headers["traceparent"]?.split("-")?.let { (_, t, s) ->
+                Context(t, s)
+            }
+    }
+}
+
+val chain = listOf("gateway", "orders", "payments")
+val rnd = Random(7)
+val current = ThreadLocal<Context>()
+
+fun hex(bytes: Int) =
+    rnd.nextBytes(bytes).joinToString("") { "%02x".format(it) }
+
+fun hop(i: Int, headers: Map<String, String>, propagate: Boolean) {
+    val parent = Context.read(headers)
+    val trace = parent?.trace ?: hex(16)
+    current.set(Context(trace, hex(8)))
+    println("[${chain[i]}] trace=${trace.take(8)} received")
+    if (i == chain.lastIndex) return
+    val outgoing = buildMap {
+        if (propagate || i != 1) {
+            put("traceparent", current.get().header())
+        }
+    }
+    hop(i + 1, outgoing, propagate)
+}
+
+fun main() {
+    println("with header:")
+    hop(0, emptyMap(), propagate = true)
+    println("orders without header:")
+    hop(0, emptyMap(), propagate = false)
+}
+```
+
+```output
+with header:
+[gateway] trace=442322f5 received
+[orders] trace=442322f5 received
+[payments] trace=442322f5 received
+orders without header:
+[gateway] trace=ca41ff33 received
+[orders] trace=ca41ff33 received
+[payments] trace=cb382437 received
+```
+
+```notes
+4 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
+16 = "The role of the MDC (Mapped Diagnostic Context). An executor thread is born without it: see the JVM logging master."
+28 = "The classic bug: orders calls without the header, e.g. with a client built by hand."
 ```
 
 ```python name=traceparent.py
@@ -301,6 +384,69 @@ orders without header:
 45 = "The classic bug: orders calls without the header."
 ```
 
+```typescript name=traceparent.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+
+type Ctx = { traceId: string; spanId: string };
+
+const CHAIN = ["gateway", "orders", "payments"];
+const current = new AsyncLocalStorage<Ctx>();
+let draws = 0;
+
+// ids from a counter: every run prints the same
+function newId(bytes: number): string {
+  const hash = createHash("sha256").update(`id ${draws++}`);
+  return hash.digest("hex").slice(0, bytes * 2);
+}
+
+function toHeader({ traceId, spanId }: Ctx): string {
+  return `00-${traceId}-${spanId}-01`;
+}
+
+function readHeader(headers: Headers): Ctx | undefined {
+  const value = headers.get("traceparent");
+  if (!value) return undefined;
+  const [, traceId, spanId] = value.split("-");
+  return { traceId, spanId };
+}
+
+function hop(i: number, headers: Headers, propagate: boolean): void {
+  const traceId = readHeader(headers)?.traceId ?? newId(16);
+  current.run({ traceId, spanId: newId(8) }, () => {
+    console.log(`[${CHAIN[i]}] trace=${traceId.slice(0, 8)} received`);
+    if (i === CHAIN.length - 1) return;
+    const outgoing = new Headers();
+    if (propagate || CHAIN[i] !== "orders") {
+      outgoing.set("traceparent", toHeader(current.getStore()!));
+    }
+    hop(i + 1, outgoing, propagate);
+  });
+}
+
+console.log("with header:");
+hop(0, new Headers(), true);
+console.log("orders without header:");
+hop(0, new Headers(), false);
+```
+
+```output
+with header:
+[gateway] trace=327fbcaf received
+[orders] trace=327fbcaf received
+[payments] trace=327fbcaf received
+orders without header:
+[gateway] trace=b09b50f3 received
+[orders] trace=b09b50f3 received
+[payments] trace=444ea325 received
+```
+
+```notes
+17 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
+7 = "The role of Java's ThreadLocal, in Node: one value per chain of async calls, kept across `await`."
+33 = "The classic bug: orders calls without the header."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -323,6 +469,18 @@ orders without header:
 
 ```notes
 5 = "Default dashboard per service: RED, that is, rate, errors and duration of http.server.requests."
+```
+
+```typescript name=ideia.md
+# The average lies, too many tags bring it down
+- **prom-client** is a usual Node library for metrics (npm marks it as replaced by `@prometheus-io/client`): **Counter** (only goes up), **Gauge** (up and down), **Histogram** and **Summary**.
+- A Histogram publishes a count per bucket, plus the sum and the total count. A Summary computes percentiles inside the process.
+- **Percentiles don't add up**: the average of p99s is not the p99. Publish the buckets and let the server compute.
+- Each combination of **tags** (labels, in Prometheus) is a series. A good tag has few values. Ids go on the span or in the log.
+```
+
+```notes
+5 = "Standard per-service panel: RED, that is, rate, errors and duration of the requests."
 ```
 
 ```panel
@@ -376,6 +534,36 @@ p99   1500 ms
 ```notes
 6 = "It is the exact percentile because we have every reading. Prometheus only has buckets and estimates."
 20 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
+```
+
+```kotlin name=latencyMeter.kt
+import kotlin.math.ceil
+
+fun List<Long>.percentile(p: Int): Long =
+    this[ceil(p / 100.0 * size).toInt() - 1]
+
+fun main() {
+    // 100 readings: 97 fast, 3 slow
+    val ms = List(100) { if (it < 97) 180L + it % 10 else 1500L }
+    val ordered = ms.sorted()
+
+    println("average %.0f ms".format(ms.average()))
+    for (p in listOf(50, 95, 99)) {
+        println("p$p   ${ordered.percentile(p)} ms")
+    }
+}
+```
+
+```output
+average 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+4 = "It is the exact percentile because we have every reading. Prometheus only has buckets and estimates."
+11 = "3 slow ones in 100 lift the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
 ```python name=latency_meter.py
@@ -453,6 +641,37 @@ p99   1500 ms
 ```notes
 9 = "It is the exact percentile because we have every reading. From a Prometheus histogram, it is only an estimate."
 27 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
+```
+
+```typescript name=latency-meter.ts
+function percentile(sorted: number[], p: number): number {
+  return sorted[Math.ceil((p * sorted.length) / 100) - 1];
+}
+
+// 100 readings: 97 fast, 3 slow
+const ms = Array.from({ length: 100 }, (_, i) =>
+  i < 97 ? 180 + (i % 10) : 1500,
+);
+const sorted = ms.toSorted((a, b) => a - b);
+const mean = ms.reduce((total, n) => total + n, 0) / ms.length;
+
+console.log(`average ${mean.toFixed(0)} ms`);
+for (const p of [50, 95, 99]) {
+  console.log(`p${p}   ${percentile(sorted, p)} ms`);
+}
+```
+
+```output
+average 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+2 = "It is the exact percentile because we have every reading. From a Prometheus histogram you only get an estimate."
+9 = "Without `(a, b) => a - b`, numbers are sorted as text: 1500 would come before 180."
+10 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
 ## incidente-prometheus.log
@@ -718,6 +937,194 @@ last span: carrier=road parcel.id=P12
 ## incident-split-trace.log
 
 {{quiz:c4-incident-3}}
+
+# Instrumenting a Node service without losing the trace {track=js-ts}
+
+- What has few values goes on the metric and on the span; what has many, only on the span.
+- In Node, the trace context follows the async calls a request starts, through AsyncLocalStorage.
+- To keep every error, I send 100% to the Collector and do tail sampling.
+
+## idea.md
+
+```md
+# One setup, the context follows the calls
+- **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards to Jaeger, Tempo or Datadog.
+- At startup, once: `NodeSDK` with an exporter and the instrumentations, in a file loaded before the libraries it measures (`node --import`).
+- `tracer.startActiveSpan(name, fn)` creates the span and makes it the active one inside `fn`. What it records, and when it ends, is your code.
+- The context follows `await`, timers and callbacks, each chain with its own, through **AsyncLocalStorage**.
+- `console.log` knows nothing about traces: your log function reads the id from the context.
+- **Head sampling** decides before the outcome is known. **Tail sampling** in the Collector decides after seeing the whole trace.
+```
+
+```notes
+3 = "Packages: @opentelemetry/sdk-node and an OTLP exporter."
+```
+
+```panel
+kind = "table"
+title = "Ready pieces of the ecosystem"
+header = ["Piece", "What it does"]
+rows = [
+  ["`@opentelemetry/sdk-node`", "sets up the SDK at startup"],
+  ["`@opentelemetry/auto-instrumentations-node`", "spans for HTTP and database calls"],
+  ["`TraceIdRatioBasedSampler`", "keeps a fraction, decided at the start"],
+]
+```
+
+## observation.ts
+
+```typescript
+import { AsyncLocalStorage } from "node:async_hooks";
+import { setImmediate as nextTurn } from "node:timers/promises";
+
+type Attributes = Record<string, string>;
+
+const traceId = new AsyncLocalStorage<string>();
+const series = new Set<string>();
+const spans: Attributes[] = [];
+
+function log(message: string): void {
+  console.log(`${traceId.getStore() ?? "-"} ${message}`);
+}
+
+function record(name: string, few: Attributes, many: Attributes): void {
+  series.add([name, ...Object.values(few)].join(" "));
+  spans.push({ ...few, ...many });
+}
+
+async function charge(order: string, method: string): Promise<void> {
+  log(`charging order ${order}`);
+  await nextTurn(); // the PSP call
+  log(`order ${order} charged`);
+  record("payment.charge", { method }, { "order.id": order });
+}
+
+await Promise.all(
+  ["pix", "card", "pix"].map((method, i) =>
+    traceId.run(`trace-${i + 1}`, () => charge(`A${i + 1}`, method)),
+  ),
+);
+
+console.log(`metric series: ${series.size}`);
+console.log(`spans: ${spans.length}, last:`, spans.at(-1));
+```
+
+```output
+trace-1 charging order A1
+trace-2 charging order A2
+trace-3 charging order A3
+trace-1 order A1 charged
+trace-2 order A2 charged
+trace-3 order A3 charged
+metric series: 2
+spans: 3, last: { method: 'pix', 'order.id': 'A3' }
+```
+
+```notes
+11 = "The value of the chain that is logging: nobody passes the id by hand."
+15 = "Only the few-valued labels make the metric's series."
+16 = "The span takes everything, order id included."
+28 = "Each charge gets its own id, still there after the `await`, although the three charges overlap."
+```
+
+## trap.ts
+
+{{quiz:c4-trap-4}}
+
+## incident-missing-db.log
+
+{{quiz:c4-incident-4}}
+
+# Instrumenting a Kotlin service without losing the trace {track=kotlin}
+
+- What has few values goes into the metric and the span; what has many, into the span only.
+- With coroutines, a ThreadLocal alone does not follow the work: the value goes in the coroutine context.
+- To keep every error, I send 100% to the Collector and tail-sample.
+
+## idea.md
+
+```md
+# The coroutine changes thread, the trace must come along
+- **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards to Jaeger, Tempo or Datadog.
+- On the JVM, the OpenTelemetry Java agent instruments HTTP and JDBC (Java Database Connectivity) without code changes. The business operation you mark by hand.
+- A suspended coroutine may resume on another thread. `asContextElement` puts the value of a ThreadLocal in the coroutine context and restores it on every resume.
+- `withTimeout` puts a deadline on a block.
+- A metric aggregates: each combination of tags is a series. A span takes a different value on every call.
+- **Head sampling** decides before knowing the outcome. **Tail sampling** in the Collector decides after seeing the whole trace.
+```
+
+```notes
+3 = "For the OpenTelemetry context there is opentelemetry-extension-kotlin, which carries it through coroutines."
+```
+
+```panel
+kind = "table"
+title = "Ready-made pieces of the ecosystem"
+header = ["Piece", "What it does"]
+rows = [
+  ["`opentelemetry-javaagent`", "HTTP and database spans without code changes"],
+  ["`opentelemetry-extension-kotlin`", "the OpenTelemetry context in coroutines"],
+  ["`micrometer-registry-prometheus`", "exposes metrics to Prometheus"],
+]
+```
+
+## observation.kt
+
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.*
+
+val currentTrace = ThreadLocal<String?>()
+val refunds = ConcurrentHashMap<String, Int>()
+
+suspend fun refund(order: Int, amount: Int): String {
+    delay(10) // suspends: may resume on another thread
+    val route = if (amount <= 100) "instant" else "in review"
+    // few values: fine as a metric tag
+    refunds.merge(route, 1, Int::plus)
+    // one value per order: span attribute, not a tag
+    return "span refund order=$order trace=${currentTrace.get()}"
+}
+
+fun main() = runBlocking {
+    val orders = mapOf(501 to 40, 502 to 900, 503 to 75)
+    val spans = orders.map { (order, amount) ->
+        val context = currentTrace.asContextElement("t-$order")
+        async(Dispatchers.Default + context) {
+            refund(order, amount)
+        }
+    }
+    spans.awaitAll().forEach(::println)
+
+    // only the ThreadLocal, no context element
+    currentTrace.set("t-504")
+    println(withContext(Dispatchers.IO) { refund(504, 60) })
+    println("refunds metric: ${refunds.toSortedMap()}")
+}
+```
+
+```output
+span refund order=501 trace=t-501
+span refund order=502 trace=t-502
+span refund order=503 trace=t-503
+span refund order=504 trace=null
+refunds metric: {in review=1, instant=3}
+```
+
+```notes
+8 = "The delay suspends: the resume may land on any thread of the dispatcher."
+11 = "Few possible values: two series, however many orders arrive."
+19 = "The element installs t-501, t-502 or t-503 on the thread at every resume."
+27 = "Without the element, the value stays on the thread that called set: the IO one does not have it."
+```
+
+## trap.kt
+
+{{quiz:c4-trap-5}}
+
+## incident-swapped-trace.log
+
+{{quiz:c4-incident-5}}
 
 # Going deeper: what the interviewer digs into
 

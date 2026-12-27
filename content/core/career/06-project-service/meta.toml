@@ -21,6 +21,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-boleto.log"
 role = "incident"
@@ -33,6 +37,11 @@ role = "example"
 lang = "java"
 command = "java Charges.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cobrancas.py"
+command = "python3 cobrancas.py"
+
 [[chapters]]
 index = 2
 
@@ -40,6 +49,10 @@ index = 2
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -73,6 +86,11 @@ role = "example"
 lang = "java"
 command = "java DuasFases.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "duas_fases.py"
+command = "python3 duas_fases.py"
+
 [[chapters]]
 index = 4
 
@@ -81,11 +99,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "VerFalhar.java"
 role = "example"
 lang = "java"
 command = "java VerFalhar.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "ver_falhar.py"
+command = "python3 ver_falhar.py"
 
 [[chapters.files]]
 name = "incidente-ci.log"
@@ -105,6 +132,20 @@ lang = "log"
 slot = "c5-incident-1"
 
 [[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "python"
+
+[[chapters.variants.files]]
+name = "incidente-alembic.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.variants.files]]
 name = "ideia.md"
 role = "idea"
 lang = "md"

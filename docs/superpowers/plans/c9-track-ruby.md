@@ -4,7 +4,7 @@
 
 > **Status:** approved by the Tech Lead 2026-12-14 (tracks C2–C10 delegated to the Tech Lead by the owner on 2026-12-13).
 
-**Goal:** the Ruby track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Ruby release and pinned gems. The 95 core masters also get their Ruby variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Ruby track sees Ruby everywhere it exists, with syntax colors in the IDE, and sails to a Ruby archipelago of red sandstone and hot springs.
+**Goal:** the Ruby track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Ruby release and pinned gems. The core masters with Java code also get their Ruby variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Ruby track sees Ruby everywhere it exists, with syntax colors in the IDE, and sails to a Ruby archipelago of red sandstone and hot springs.
 
 **Architecture:**
 - **The game does not know Ruby yet.** On `main` (checked 2026-12-14), `crates/shared/src/content.rs` and `crates/shared/src/account.rs` list `Swift` but not `Ruby`; `crates/content/src/lesson.rs` (`track_for_lang`) maps `swift` and not `ruby`; the client's locales, dock swatches (`crates/client/src/ui/dock.rs`), world-map tints and biomes (`crates/client/src/render/worldmap.rs`) and baked outlines (`crates/client/src/render/worldmap_outlines.rs`) have a Swift archipelago and no Ruby one. Swift left the launch on 2026-12-14 (after v1). **Task 0** (Dev, visual) adds `Track::Ruby` in the place Swift held: same index in `Track::ALL`, so every baked table keyed by that order keeps its shape, and Ruby takes the archipelago slot Swift's departure freed.
@@ -673,7 +673,7 @@ pub trait Runner {
 
 ### Tasks 3–41: Ruby masters and bosses, one island per PR (Conteúdo; QA Conteúdo)
 
-**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**; they are not separate PRs or board rows. Core variants (Tasks 42–65) still go in batches of 3–5 masters.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**; they are not separate PRs or board rows. Core variants (Tasks 42–65 and 68–72) still go in batches of 3–5 masters.
 
 | Island task | Checklist | Island | PR pair |
 |---|---|---|---|
@@ -1156,7 +1156,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 
 **Task 41 · boss `ruby-bloated-worker`.** It requires Tasks 37–40.
 
-### Tasks 42–65: Ruby variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 42–65 and 68–72: Ruby variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8's boss (Task 41) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`.
 
@@ -1214,6 +1214,15 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 63 | System Design | 05–08 | 0 | |
 | 64 | Career | 01–05 | 0 | |
 | 65 | Career | 06–09 | 2 (`project-service`, `project-platform`) | a Rails API service |
+| 68 | Networking + AI | networking 04, ai 03–05 | 0 | `Hash` keeps insertion order, but the tokenizer breaks ties by sorted key: sort first; `format` for the printed numbers |
+| 69 | Architecture | 14–17 | 0 | duck typing for the ports, `Data.define` for the values; no interface to declare |
+| 70 | Architecture | 18–20 | 0 | plain polymorphism for the sealed type, so no `case/in`; durable steps as blocks |
+| 71 | Data | 09–12 | 0 | `Hash` with `sort_by`; `slice_when` or `chunk_while` for the runs |
+| 72 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | hand-written doubles as small classes, no mocking library; `format` has no thousands separator, so a short helper |
+
+**Tasks 68–72** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 65 and before the close (Task 67). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
 
 The counts are read from the C0 tagging table, as in C1–C5. The Conteúdo bot confirms them at the start of each batch.
 
@@ -1248,6 +1257,8 @@ The counts are read from the C0 tagging table, as in C1–C5. The Conteúdo bot 
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 67: Close C9 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 42–65 and 68–72) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c9-ruby-track.md`, the checklist below, rerun by QA Conteúdo whenever Ruby content changes.
@@ -1304,8 +1315,8 @@ C9 is the ninth track in the order of 2026-12-14 (C6 C#, C7 PHP, C8 C/C++, **C9 
 | 2 | Task 0 Step B (Dev), after M4 Task 17; then its review. | — | Continue. |
 | 3 | Task 1 (Ruby runner), then its review; `deploy-staging` green. | Task 2 (skeleton), once Task 0 is merged. | Continue. |
 | 4 | Pin PRs only when a C9 batch needs a gem (rare). Task 66 after C1 Task 68. | Once Task 1 is on `main`: island 1 (Tasks 3–7), then islands 2–8 (Tasks 8–41), one PR pair per island, in order. | Continue. |
-| 5 | — | Tasks 42–65 (core variants), after Task 41. | Core variants of their own. |
-| 6 | — | Task 67, with QA Conteúdo. | — |
+| 5 | — | Tasks 42–65 and 68–72 (core variants), after Task 41. | Core variants of their own. |
+| 6 | — | Task 67, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No Ruby master starts before Task 1 is on `main`.**
@@ -1343,7 +1354,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 22. **Ruby takes Swift's slot, in place.** Replacing `Track::Swift` with `Track::Ruby` at the same index keeps every baked world-map table (outlines, shallows, routes, banners, islets), which are keyed by `Track::ALL`'s order, so no re-bake is needed. Inserting Ruby after Go, as spec 7.2's table lists it, would shift every table and need a new bake for no player-visible gain. Swift comes back after v1 as a new variant with its own slot; its id `swift` stays reserved (ADR 029).
 23. **The runner's integration tests use the prefix `ruby_`**, which matches no existing test name.
 24. **The highlighter is part of this plan (Task 66)**, as in C3 and C5.
-25. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island is one board row, one task and one PR pair, quiz first. Core variants stay in batches of 3–5 masters (Tasks 42–65).
+25. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island is one board row, one task and one PR pair, quiz first. Core variants stay in batches of 3–5 masters (Tasks 42–65 and 68–72).
 
 ## Decisions
 

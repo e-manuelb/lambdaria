@@ -42,6 +42,11 @@ track = "js-ts"
 name = "aperto.ts"
 command = "node aperto.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "aperto.kt"
+command = "kotlinc aperto.kt -include-runtime -d aperto.jar && java -jar aperto.jar"
+
 [[chapters.files]]
 name = "incidente-mitm.log"
 role = "incident"
@@ -76,6 +81,11 @@ command = "go run linhagem.go"
 track = "js-ts"
 name = "linhagem.ts"
 command = "node linhagem.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "linhagem.kt"
+command = "kotlinc linhagem.kt -include-runtime -d linhagem.jar && java -jar linhagem.jar"
 
 [[chapters.files]]
 name = "incidente-parceiro.log"

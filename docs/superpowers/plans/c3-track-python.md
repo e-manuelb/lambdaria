@@ -4,7 +4,7 @@
 
 > **Status:** Approved by the Tech Lead on 2026-12-13. The owner delegated tracks C2–C9 to the Tech Lead (2026-12-13).
 
-**Goal:** the Python track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code on a pinned CPython with pinned libraries. The 95 core masters also get their Python variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Python track sees Python everywhere it exists, with syntax colors in the IDE.
+**Goal:** the Python track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code on a pinned CPython with pinned libraries. The core masters with Java code also get their Python variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Python track sees Python everywhere it exists, with syntax colors in the IDE.
 
 **Architecture:**
 - **`crates/content` (`lambdaria-content`):**
@@ -590,7 +590,7 @@ pub trait Runner {
 
 ### Tasks 3–41: Python masters and bosses, one island per PR (Conteúdo; QA Conteúdo)
 
-**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–65) still go in batches of 3–5 masters.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–65 and 68–72) still go in batches of 3–5 masters.
 
 | Island task | Checklist | Island | PR pair |
 |---|---|---|---|
@@ -1070,7 +1070,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 
 **Task 41 · boss `python-hot-loop`.** It requires Tasks 37–40.
 
-### Tasks 42–65: Python variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 42–65 and 68–72: Python variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8's boss (Task 41) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`.
 
@@ -1128,6 +1128,15 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 63 | System Design | 05–08 | 0 | |
 | 64 | Career | 01–05 | 0 | |
 | 65 | Career | 06–09 | 2 (`project-service`, `project-platform`) | FastAPI services |
+| 68 | Networking + AI | networking 04, ai 03–05 | 0 | `dict` keeps insertion order, but the tokenizer breaks ties by sorted key: use `sorted`; f-string number formats |
+| 69 | Architecture | 14–17 | 0 | `Protocol` for the ports, frozen dataclasses for the values |
+| 70 | Architecture | 18–20 | 0 | dataclasses that each implement the method (the example teaches polymorphism, so no `match`); durable steps as callables |
+| 71 | Data | 09–12 | 0 | `dict` and `sorted` for logs and windows; `itertools.groupby` groups only neighbours, which is what run lengths need |
+| 72 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | hand-written doubles as small classes, no `unittest.mock`; `:,` for the grouped numbers |
+
+**Tasks 68–72** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 65 and before the close (Task 67). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
 
 The counts are read from the C0 tagging table, as in C1 and C2. The Conteúdo bot confirms them at the start of each batch.
 
@@ -1162,6 +1171,8 @@ The counts are read from the C0 tagging table, as in C1 and C2. The Conteúdo bo
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 67: Close C3 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 42–65 and 68–72) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c3-python-track.md`, the checklist below, rerun by QA Conteúdo whenever Python content changes.
@@ -1215,8 +1226,8 @@ C3 runs **in parallel with C1 and C2** (owner decision 2026-12-13: three active 
 | 1 | C2 Task 1 (Kotlin runner). | Task 2 (skeleton). No outputs, so it merges on its own. | C1 continues; C2 does its skeleton. |
 | 2 | C3 Task 1 (Python runner), then its review. | Waits: no master starts before Task 1 is on `main`. | C1 continues; C2 masters start once C2 Task 1 is merged. |
 | 3 | Task 1 merged; `deploy-staging` green. Dev back to M4. | Island 1 (Tasks 3–7, one PR pair), then islands 2–8 (Tasks 8–41), one PR pair per island, in order. | Both continue. |
-| 4 | Pin PRs only when a C3 batch needs a library (rare). Task 66 after C1 Task 68. | Tasks 42–65 (core variants), after Task 41. | Core variants of their own. |
-| 5 | — | Task 67, with QA Conteúdo. | — |
+| 4 | Pin PRs only when a C3 batch needs a library (rare). Task 66 after C1 Task 68. | Tasks 42–65 and 68–72 (core variants), after Task 41. | Core variants of their own. |
+| 5 | — | Task 67, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No Python master starts before Task 1 is on `main`.** Before that, nothing would check its outputs.
@@ -1251,7 +1262,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 19. **One file per example.** The runner writes one module per example, so multi-file packages are shown, not run, as C2 Task 37 does for a Java side file.
 20. **`PYTHONHASHSEED` is not fixed.** Fixing it would let an example that prints a set of strings pass in CI and differ on a reader's machine; leaving it random makes such an example fail where it is written.
 21. **The highlighter is part of this plan (Task 66)**, unlike C2, which needed none (the `KOTLIN` table exists). It is small, waits on C1 Task 68's tokenizer shape, and never blocks content.
-22. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island (its masters and its boss) is one board row, one task and one PR pair, quiz first. A PR over about 35k words per language is split by the Tech Lead before delegation, with the boss always in the island's last pair. Core variants stay in batches of 3–5 masters (Tasks 42–65).
+22. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island (its masters and its boss) is one board row, one task and one PR pair, quiz first. A PR over about 35k words per language is split by the Tech Lead before delegation, with the boss always in the island's last pair. Core variants stay in batches of 3–5 masters (Tasks 42–65 and 68–72).
 
 ## Decisions
 

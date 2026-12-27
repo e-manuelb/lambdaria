@@ -417,10 +417,11 @@ impl Gate {
     ///
     /// It does not say which. A refusal comes straight from the connection
     /// and a `Said` through the room, so the refusal of a second message can
-    /// overtake the `Said` of the first. Refusals keep their order among
-    /// themselves, though, so when this one answers the only message left, it
-    /// is about the last text. Only then does the text go back: with more on
-    /// their way it could be one that the others heard, and be sent twice.
+    /// overtake the `Said` of the first. It can also overtake the refusal of
+    /// the first, which may wait for the database. So when this one answers
+    /// the only message left, the last text was refused, now or before. Only
+    /// then does it go back: with more on their way it could be one that the
+    /// others heard, and be sent twice.
     /// A mute or a wait gives it back once the server opens the chat, with
     /// no focus: that may be hours later, while the player walks.
     pub fn on_refused(&mut self, reason: ChatRefusal, now: u64) {
@@ -1149,6 +1150,15 @@ mod tests {
         assert_eq!(gate.take_restore(""), None);
         gate.on_refused(ChatRefusal::NotSent, 0);
         assert_eq!(gate.take_restore(""), back("f", false));
+
+        // "j" is refused at once and overtakes "i", which waits for the
+        // database and then fails: the last text comes back, never "i".
+        assert!(gate.send("i", 0).is_some());
+        assert!(gate.send("j", 0).is_some());
+        gate.on_refused(ChatRefusal::Invalid, 0);
+        assert_eq!(gate.take_restore(""), None);
+        gate.on_refused(ChatRefusal::NotSent, 0);
+        assert_eq!(gate.take_restore(""), back("j", false));
 
         // Heard, then a refusal that is not about it.
         assert!(gate.send("g", 0).is_some());

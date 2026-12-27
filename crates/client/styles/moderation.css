@@ -1,4 +1,4 @@
-/* The moderation panel (src/ui/moderation/, M9 Task 11), as in the approved
+/* The moderation panel (src/ui/moderation/, M9 Tasks 11 and 12), as in the approved
    reference docs/superpowers/specs/assets/m9-moderation/. The veil, the
    place of the windows and their body and foot are the report dialog's
    (styles/report.css); here is what only the panel has. */
@@ -11,6 +11,17 @@
   }
   .mod-small {
     width: 440px;
+  }
+  /* To hold or release a report: a few lines more than the others say. */
+  .mod-keep {
+    width: 460px;
+  }
+  .mod-small h2 {
+    font-size: var(--fs-h1);
+  }
+  /* Also alone in its line, over an empty queue. */
+  .mod-acts {
+    margin-left: auto;
   }
 }
 .mod-wide p,
@@ -52,19 +63,65 @@
   gap: var(--s2);
   margin: var(--s2) 0;
 }
+.mod-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+/* A report's number and, beside it, how it stands. */
+.mod-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+/* The held reports, under the queue's tab. */
+.mod-wide .mod-held-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-h2);
+}
 .mod-again {
   display: flex;
   justify-content: center;
   margin-top: var(--s2);
 }
 
-/* ---- The queue ---- */
+/* ---- The tabs ----
+   The list scrolls under the row of tabs, and the line about old rows stays
+   in sight. */
+.mod-wide [role="tablist"] {
+  flex: none;
+}
+.mod-wide [role="tabpanel"] {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: var(--s2);
+}
+
+.mod-wide [role="tabpanel"] .mod-bar {
+  margin-top: 0;
+}
+/* What went wrong, over the held reports. */
+.mod-wide [role="tabpanel"] .mod-bar + .mod-news {
+  margin-bottom: var(--s2);
+}
+
+/* ---- The lists: the queue, the held ones, the history and the team ---- */
 .mod-rows {
   display: grid;
   gap: var(--s2);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* Who sees what, over the list. */
+.mod-wide .report-body > .report-small {
+  margin-bottom: var(--s2);
 }
 /* A panel inside the panel: a thin outline, and no shadow of its own. */
 .mod-item > div {
@@ -87,6 +144,10 @@
   display: grid;
   margin-top: var(--s2);
 }
+/* The mark of "Try again" is drawn after its text, and stands before it. */
+.mod-more [aria-hidden="true"] {
+  order: -1;
+}
 .mod-stale {
   display: flex;
   align-items: center;
@@ -96,6 +157,25 @@
 }
 .mod-stale:not(:empty) {
   margin-top: var(--s2);
+}
+
+/* "Find" stands beside the field, under the line of its label; the error
+   under the field does not move it. */
+.mod-login {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin: var(--s2) 0 var(--s3);
+}
+.mod-login > div {
+  flex: 1;
+}
+.mod-login > button {
+  flex: none;
+  margin-top: calc(var(--fs-small) * var(--lh) + var(--s1));
+}
+.mod-login input {
+  scroll-margin: 15px;
 }
 
 /* How the last thing went. */
@@ -115,6 +195,15 @@
 }
 .mod-small .mod-line {
   margin: var(--s2) 0 0;
+  font-size: var(--fs-small);
+}
+/* What a confirmation says: it scrolls before its buttons leave the screen. */
+.mod-small div.mod-line {
+  min-height: 0;
+  margin: var(--s1) calc(-1 * var(--s1)) 0;
+}
+.mod-line > p + p {
+  margin-top: var(--s2);
 }
 
 /* ---- One report ---- */
@@ -130,6 +219,11 @@
 .mod-facts dd {
   min-width: 0;
   margin: 0;
+}
+/* Why there is nothing to decide, before the owner's button. */
+.mod-closed {
+  flex: 1 1 160px;
+  align-self: center;
 }
 .mod-said {
   margin: var(--s2) 0 0;
@@ -272,6 +366,17 @@
   /* The mark and the button share the line under the text. */
   .mod-urgent .mod-about {
     flex-basis: 100%;
+  }
+  /* A long line of the history has all the width, and "Lift" goes under it. */
+  .mod-long .mod-about {
+    flex-basis: auto;
+  }
+  .mod-wide [role="tabpanel"] {
+    flex: 1;
+  }
+  /* The owner's button has a long text: as wide as it needs, not half. */
+  .mod-wide .report-foot > button {
+    flex: 1 1 auto;
   }
   /* The small windows stand at the bottom, by the thumb. */
   .mod-small {

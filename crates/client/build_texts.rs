@@ -185,6 +185,28 @@ mod tests {
         assert!(messages("k = { $n ->\n    [-1] a\n   *[other] b\n }\n").is_ok());
     }
 
+    /// Only a choice may go over several lines: its cases, not their text.
+    #[test]
+    fn a_text_is_one_line() {
+        for source in [
+            "k = one\n    two\n",
+            "k =\n    one\n    two\n",
+            "k = { $n ->\n   *[other] one\n        two\n }\n",
+        ] {
+            let reason = refusal(source);
+            assert!(reason.starts_with("k has"), "{reason}");
+            assert!(reason.contains("a line break"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn a_brace_holds_no_literal() {
+        for literal in ["\"text\"", "\"\"", "5"] {
+            let reason = refusal(&format!("k = a {{ {literal} }}\n"));
+            assert!(reason.contains("does not fill in"), "{reason}");
+        }
+    }
+
     #[test]
     fn a_message_it_names_is_there() {
         let reason = refusal("a = see { gone }\n");

@@ -27,7 +27,7 @@ use crate::check::Report;
 use crate::cross::track_suffix;
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
-    Chapter, ContentTree, FlowStep, Lesson, Master, Panel, PanelContent, toml_error,
+    Chapter, ContentTree, FlowStep, Lesson, Master, Panel, PanelContent, is_present, toml_error,
 };
 use crate::quiz::{
     Boss, Question, QuestionKind, QuestionText, QuizMaster, QuizTree, TrackText, checked_tracks,
@@ -668,7 +668,7 @@ struct BaselineFile {
 // apart: a baseline, no file at all, and a file that cannot be used.
 fn load(quiz_dir: &Path) -> Result<Option<BaselineFile>, ContentError> {
     let path = quiz_dir.join(COPY_BASELINE);
-    if !path.exists() {
+    if !is_present(&path) {
         return Ok(None);
     }
     let text = std::fs::read_to_string(&path)

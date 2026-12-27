@@ -48,7 +48,7 @@ again.
   | `ChapterStarted` | slot ids, question count | any text |
   | `SlotOpened` | trap code, language, nature; or incident log, notes, question, options | the line, the right option, hint, `why` |
   | `SlotResult` | wrong: the hint; right: the `why`, and a trap's `line` | the line when wrong |
-  | `QuestionAsked` | the question, options in this asking's order, code | the right index or line |
+  | `QuestionAsked` | the question, options in this asking's order, its code and language (a `choice` has them only when it comes with code: `snippet`, `lang`) | the right index or line |
   | `QuestionResult` | the `why`; `filled` (the completed line) only when right | the right index or line, ever |
   | `ChapterDone` | master done, techniques newly given | |
   | `StudyRefused` | one reason | |
@@ -119,3 +119,10 @@ Alternatives that lost:
   [010](010-rooms-as-tasks.md), [020](020-interiors-as-rooms.md),
   [029](029-content-import-and-store.md),
   [031](031-progress-unlocking-review-receipts.md).
+
+## Note, 2026-12-24: duel questions
+
+M6 answered the open point about duels: they ask the lesson questions of
+masters both players have finished, and unlike a lesson they send the `why`
+only at the end of the duel (the owner, 2026-12-22;
+[ADR 056](056-duel-rules-and-questions.md)).

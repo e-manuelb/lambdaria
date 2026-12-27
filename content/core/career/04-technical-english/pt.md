@@ -203,6 +203,37 @@ print(soma_dois([2, 7, 11, 15], 9))
 6 = "Diga: \"otherwise, vistos of x equals i\"."
 ```
 
+```go name=soma_dois_falada.go
+package main
+
+import "fmt"
+
+func somaDois(nums []int, alvo int) []int {
+	m := map[int]int{}
+	for i := 0; i < len(nums); i++ {
+		if j, ok := m[alvo-nums[i]]; ok {
+			return []int{j, i}
+		}
+		m[nums[i]] = i
+	}
+	return nil
+}
+
+func main() {
+	fmt.Println(somaDois([]int{2, 7, 11, 15}, 9))
+}
+```
+
+```output
+[0 1]
+```
+
+```notes
+7 = "Leia: \"for i from zero to len of nums\"."
+8 = "Leia: \"if j and ok come from m at alvo minus nums at i, and ok is true\"."
+11 = "Leia: \"otherwise, m at nums at i equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Símbolo → leitura"

@@ -22,7 +22,7 @@ use serde::Deserialize;
 use crate::check::Report;
 use crate::error::{ContentError, ErrorKind};
 use crate::gaps::{Gap, GapCheck};
-use crate::lesson::{read_file, toml_error};
+use crate::lesson::{is_present, read_file, toml_error};
 
 /// Where the baseline lives, relative to the `lambdaria-quiz` root.
 pub const LENGTH_BASELINE: &str = "checks/length-baseline.toml";
@@ -85,7 +85,7 @@ impl LengthBaseline {
     // parsed is an `Err` that names the file and the line.
     pub fn load(quiz_dir: &Path) -> Result<LengthBaseline, Vec<ContentError>> {
         let path = quiz_dir.join(LENGTH_BASELINE);
-        if !path.exists() {
+        if !is_present(&path) {
             return Ok(LengthBaseline::default());
         }
         let mut errors = Vec::new();
@@ -240,7 +240,7 @@ impl GapsBaseline {
     /// baseline: every finding fails.
     pub fn load(quiz_dir: &Path) -> Result<GapsBaseline, Vec<ContentError>> {
         let path = quiz_dir.join(GAPS_BASELINE);
-        if !path.exists() {
+        if !is_present(&path) {
             return Ok(GapsBaseline::default());
         }
         let mut errors = Vec::new();

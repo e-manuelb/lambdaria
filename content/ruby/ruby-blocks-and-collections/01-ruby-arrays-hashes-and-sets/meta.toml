@@ -1,0 +1,126 @@
+id = "ruby-arrays-hashes-and-sets"
+order = 1
+techniques = ["block-for-mutable-hash-defaults", "fetch-and-dig-to-read-hashes", "set-for-membership-tests"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68e6a"
+hair = "#3b241a"
+shirt = "#7a4b8f"
+pants = "#2e2e2e"
+hat = "#d9a441"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-mutability-and-frozen-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fatias.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "pontas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-lotes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["ruby-control-flow-and-pattern-matching"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "chaves.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "aninhado.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-totais.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "padroes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-contas.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-carrinhos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["ruby-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "membros.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "contagem.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-bloqueio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "compartilhado.rb"
+role = "example"
+lang = "ruby"

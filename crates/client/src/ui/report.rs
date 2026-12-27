@@ -146,6 +146,9 @@ const NEEDS_ID: &str = "report-needs";
 /// The id of the details field, which its label points at.
 const DETAILS_ID: &str = "report-details-field";
 
+/// Finds that field, by its id.
+const DETAILS_FIELD: &str = "#report-details-field";
+
 /// The part of the page the player sees, as the style of a fixed box. Most
 /// phones do not resize the page for the on-screen keyboard: only the
 /// visual viewport gets shorter, and it may slide down. Zoomed in, it is a
@@ -157,8 +160,9 @@ fn seen_area(top: f64, height: f64, scale: f64) -> String {
     format!("top:{}px;height:{}px", top.round(), height.round())
 }
 
-/// [`seen_area`], kept up to date while the dialog is open. `field` is the id
-/// of the text field in it, which must stay in sight over the keyboard.
+/// [`seen_area`], kept up to date while the dialog is open. `field` is the
+/// selector of the text fields in it, which must stay in sight over the
+/// keyboard.
 pub fn keep_in_view(field: &'static str) -> RwSignal<String> {
     let area = RwSignal::new(String::new());
     let measure = move || {
@@ -174,7 +178,7 @@ pub fn keep_in_view(field: &'static str) -> RwSignal<String> {
         // brought back into sight.
         request_animation_frame(move || {
             let active = document().active_element();
-            if let Some(active) = active.filter(|el| el.id() == field) {
+            if let Some(active) = active.filter(|el| el.matches(field).unwrap_or(false)) {
                 active.scroll_into_view_with_bool(false);
             }
         });
@@ -223,7 +227,7 @@ pub fn ReportDialog(
     dialog.on_load(|el| {
         let _ = el.focus();
     });
-    let area = keep_in_view(DETAILS_ID);
+    let area = keep_in_view(DETAILS_FIELD);
     view! {
         <div class="report-veil" on:click=move |_| form.set(None)></div>
         <div class="report" style=move || area.get()>

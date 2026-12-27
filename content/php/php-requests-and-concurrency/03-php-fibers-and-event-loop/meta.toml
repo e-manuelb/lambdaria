@@ -1,0 +1,110 @@
+id = "php-fibers-and-event-loop"
+order = 3
+techniques = ["php-never-block-in-fiber"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#f0c7a4"
+hair = "#8c8c94"
+shirt = "#5b4a8a"
+pants = "#2b2b33"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-processes-and-signals"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "handoff.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-pending.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "scheduler.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "loop.php"
+role = "example"
+lang = "php"
+deps = ["revolt"]
+
+[[chapters.files]]
+name = "suspension.php"
+role = "example"
+lang = "php"
+deps = ["revolt"]
+
+[[chapters.files]]
+name = "incident-reminder.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "blocking.php"
+role = "example"
+lang = "php"
+deps = ["revolt"]
+
+[[chapters.files]]
+name = "server.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incident-chat.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "together.php"
+role = "example"
+lang = "php"
+deps = ["revolt"]

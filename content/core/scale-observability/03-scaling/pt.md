@@ -195,6 +195,40 @@ a instância entrega: 100 req/s (limite: CPU)
 9 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
 ```
 
+```kotlin name=little.kt
+import java.util.Locale
+
+fun main() {
+    val br = Locale.of("pt", "BR")
+    val lambda = 800.0 // req/s
+    val w = 0.050      // s com a conexão
+    println("conexões em uso: %.0f".format(br, lambda * w))
+
+    val nucleos = 2
+    val cpuPorReq = 0.020 // 20 ms de CPU
+    val pool = 10
+    val cpu = nucleos / cpuPorReq
+    val conexoes = pool / w
+    println("CPU da instância: %.0f req/s".format(br, cpu))
+    println("pool da instância: %.0f req/s".format(br, conexoes))
+    val limite = if (cpu < conexoes) "CPU" else "pool"
+    println("a instância entrega: %.0f req/s (limite: %s)"
+        .format(br, minOf(cpu, conexoes), limite))
+}
+```
+
+```output
+conexões em uso: 40
+CPU da instância: 100 req/s
+pool da instância: 200 req/s
+a instância entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+7 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+13 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -352,6 +386,32 @@ testar(12, 5); // pool menor: new Pool({ max: 5 })
 
 ```notes
 3 = "O pool do pg usa max 10 quando ninguém define."
+9 = "A 10ª instância fica com 7 das 10 conexões do pool (faltam 3); da 11ª em diante, sem nenhuma conexão."
+```
+
+```kotlin name=podsNoBanco.kt
+fun testar(n: Int, pool: Int) {
+    val livres = 100 - 3 // 3 são do superusuário
+    val pedidas = n * pool
+    val faltam = (pedidas - livres).coerceAtLeast(0)
+    println("$n inst. x pool $pool pedem $pedidas, faltam $faltam")
+}
+
+fun main() {
+    for (n in listOf(8, 10, 12))
+        testar(n, pool = 10) // HikariCP padrão
+    testar(12, pool = 5)     // pool menor
+}
+```
+
+```output
+8 inst. x pool 10 pedem 80, faltam 0
+10 inst. x pool 10 pedem 100, faltam 3
+12 inst. x pool 10 pedem 120, faltam 23
+12 inst. x pool 5 pedem 60, faltam 0
+```
+
+```notes
 9 = "A 10ª instância fica com 7 das 10 conexões do pool (faltam 3); da 11ª em diante, sem nenhuma conexão."
 ```
 
@@ -717,6 +777,84 @@ POST moedor -> app-2  carrinho: [café, filtro, caneca, moedor]
 24 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
 ```
 
+```kotlin name=carrinho.kt
+val apps = listOf("app-1", "app-2", "app-3")
+val noAr = MutableList(3) { true }
+val local = List(3) { mutableMapOf<String, MutableList<String>>() }
+val redis = mutableMapOf<String, MutableList<String>>()
+var proxima = 0
+var fixa: Int? = null
+
+enum class Modo { MEMORIA, STICKY, REDIS }
+
+fun escolher(modo: Modo): Int {
+    // só escolhe o destino
+    fixa?.takeIf { modo == Modo.STICKY && noAr[it] }
+        ?.let { return it }
+    var i: Int
+    do {
+        i = proxima
+        proxima = (proxima + 1) % 3
+    } while (!noAr[i])
+    if (modo == Modo.STICKY) fixa = i
+    return i
+}
+
+fun adicionar(modo: Modo, item: String) {
+    val i = escolher(modo)
+    val onde = if (modo == Modo.REDIS) redis else local[i]
+    val c = onde.getOrPut("SESSION=8f3a") { mutableListOf() }
+    c += item
+    println("POST $item -> ${apps[i]}  carrinho: $c")
+}
+
+fun main() {
+    val nomes = listOf("em memória, round robin",
+        "em memória, sticky session",
+        "externa (Redis), round robin")
+    for (modo in Modo.entries) {
+        local.forEach { it.clear() }
+        redis.clear()
+        noAr.fill(true)
+        proxima = 0
+        fixa = null
+        println("== sessão ${nomes[modo.ordinal]}")
+        adicionar(modo, "café")
+        adicionar(modo, "filtro")
+        adicionar(modo, "caneca")
+        noAr[0] = false
+        println("   app-1 caiu")
+        adicionar(modo, "moedor")
+    }
+}
+```
+
+```output
+== sessão em memória, round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [filtro]
+POST caneca -> app-3  carrinho: [caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [filtro, moedor]
+== sessão em memória, sticky session
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-1  carrinho: [café, filtro]
+POST caneca -> app-1  carrinho: [café, filtro, caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [moedor]
+== sessão externa (Redis), round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [café, filtro]
+POST caneca -> app-3  carrinho: [café, filtro, caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [café, filtro, caneca, moedor]
+```
+
+```notes
+13 = "Sticky só escolhe o destino, não copia a sessão."
+25 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -850,6 +988,28 @@ teto: 20x
 
 ```notes
 3 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+```kotlin name=amdahl.kt
+import java.util.Locale
+
+fun main() {
+    val br = Locale.of("pt", "BR")
+    val p = 0.95 // 95% paraleliza, 5% é serial
+    for (n in listOf(16, 1024))
+        println("N=%d: %.2fx".format(br, n, 1 / ((1 - p) + p / n)))
+    println("teto: %.0fx".format(br, 1 / (1 - p)))
+}
+```
+
+```output
+N=16: 9,14x
+N=1024: 19,64x
+teto: 20x
+```
+
+```notes
+6 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
 ```
 
 ## incidente-linha-quente.log

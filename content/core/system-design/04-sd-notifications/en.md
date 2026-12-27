@@ -101,6 +101,35 @@ and the campaign goes on in its own topic
 5 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
+```python name=priority.py
+from itertools import takewhile
+
+SENDS_PER_SEC = 3_333
+
+
+# seconds until the worker reaches the OTP
+def otp_wait(queue: list[tuple[str, int]]) -> int:
+    ahead = takewhile(lambda batch: batch[0] != "otp", queue)
+    return sum(count for _, count in ahead) // SENDS_PER_SEC
+
+
+s = otp_wait([("campaign", 8_000_000), ("otp", 1)])
+print(f"single topic: OTP waits {s} s ({s // 60} min)")
+
+print(f"own topic: waits {otp_wait([('otp', 1)])} s")
+print("and the campaign goes on in its own topic")
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+3 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
 ```kotlin name=priority.kt
 data class Batch(val kind: String, val count: Long)
 
@@ -135,6 +164,56 @@ and the campaign goes on in its own topic
 
 ```notes
 3 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
+```go name=priority.go
+package main
+
+import "fmt"
+
+type batch struct {
+	kind  string
+	count int
+}
+
+const sendsPerSec = 3_333
+
+// seconds until the worker reaches the OTP
+func otpWait(queue []batch) int {
+	before := 0
+	for _, b := range queue {
+		if b.kind == "otp" {
+			break
+		}
+		before += b.count
+	}
+	return before / sendsPerSec
+}
+
+func main() {
+	single := []batch{
+		{"campaign", 8_000_000},
+		{"otp", 1},
+	}
+	s := otpWait(single)
+	fmt.Printf("single topic: OTP waits %d s (%d min)\n",
+		s, s/60)
+
+	transactional := []batch{{"otp", 1}}
+	fmt.Printf("own topic: waits %d s\n",
+		otpWait(transactional))
+	fmt.Println("and the campaign goes on in its own topic")
+}
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+10 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
 ```panel
@@ -235,6 +314,56 @@ t=200 redelivery: ALREADY_SENT
 28 = "SENT only after the provider's 200."
 ```
 
+```python name=claim.py
+from enum import Enum
+
+R = Enum("R", "CLAIMED IN_FLIGHT ALREADY_SENT")
+S = Enum("S", "PENDING SENDING SENT")
+
+
+class Delivery:
+    def __init__(self) -> None:
+        self.status = S.PENDING
+        self.lease_until = 0
+
+    # UPDATE ... WHERE PENDING
+    #   OR (SENDING AND lease_until < now)
+    def claim(self, now: int) -> R:
+        if self.status is S.SENT:
+            return R.ALREADY_SENT
+        if self.status is S.SENDING and self.lease_until >= now:
+            return R.IN_FLIGHT
+        self.status = S.SENDING
+        self.lease_until = now + 120  # 2 minutes
+        return R.CLAIMED
+
+
+delivery = Delivery()
+
+
+def show(who: str, t: int) -> None:
+    print(f"t={t} {who}: {delivery.claim(t).name}")
+
+
+show("worker A", 0)  # A dies
+show("redelivery", 30)
+show("worker B", 121)
+delivery.status = S.SENT  # SENT only after the 200
+show("redelivery", 200)
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+19 = "The conditional UPDATE is atomic in the database: only one worker wins."
+34 = "SENT only after the provider's 200."
+```
+
 ```kotlin name=claim.kt
 enum class R { CLAIMED, IN_FLIGHT, ALREADY_SENT }
 enum class S { PENDING, SENDING, SENT }
@@ -279,6 +408,64 @@ t=200 redelivery: ALREADY_SENT
 ```notes
 14 = "The conditional UPDATE is atomic in the database: only one worker wins."
 29 = "SENT only after the provider's 200."
+```
+
+```go name=claim.go
+package main
+
+import "fmt"
+
+type status string
+
+const (
+	pending = status("PENDING")
+	sending = status("SENDING")
+	sent    = status("SENT")
+)
+
+var (
+	current    = pending
+	leaseUntil int
+)
+
+// UPDATE ... WHERE PENDING
+//
+//	OR (SENDING AND lease_until < now)
+func claim(now int) string {
+	if current == sent {
+		return "ALREADY_SENT"
+	}
+	if current == sending && leaseUntil >= now {
+		return "IN_FLIGHT"
+	}
+	current = sending
+	leaseUntil = now + 120 // 2 minutes
+	return "CLAIMED"
+}
+
+func show(who string, t int) {
+	fmt.Printf("t=%d %s: %s\n", t, who, claim(t))
+}
+
+func main() {
+	show("worker A", 0) // A dies
+	show("redelivery", 30)
+	show("worker B", 121)
+	current = sent // SENT only after the 200
+	show("redelivery", 200)
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+20 = "The conditional UPDATE is atomic in the database: only one worker wins."
+41 = "SENT only after the provider's 200."
 ```
 
 ```panel
@@ -357,6 +544,56 @@ email-D exhausts: DLT at t=15
 12 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
+```python name=retry.py
+from typing import NamedTuple
+
+
+class Msg(NamedTuple):
+    id: str
+    failures: int
+
+
+# up to 5 attempts; waits 1, 2, 4 and 8 s
+def attempt(m: Msg, t: int = 0) -> tuple[bool, int]:
+    for i in range(5):
+        if i >= m.failures:
+            return True, t
+        if i < 4:
+            t += 1 << i
+    return False, t
+
+
+queue = [Msg("email-A", 3), Msg("otp-B", 0), Msg("otp-C", 0)]
+
+print("-- retries on the partition")
+t = 0
+for m in queue:
+    _, t = attempt(m, t)  # the partition waits
+    print(f"{m.id} leaves at t={t}")
+print("-- retry topics")
+for m in queue:  # each in its own
+    print(f"{m.id} leaves at t={attempt(m)[1]}")
+sent, t = attempt(Msg("email-D", 9))
+fate = "sent" if sent else "DLT"
+print(f"email-D exhausts: {fate} at t={t}")
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+15 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
 ```kotlin name=retry.kt
 data class Msg(val id: String, val failures: Int)
 data class Outcome(val sent: Boolean, val t: Int)
@@ -403,6 +640,70 @@ email-D exhausts: DLT at t=15
 
 ```notes
 9 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```go name=retry.go
+package main
+
+import "fmt"
+
+type msg struct {
+	id       string
+	failures int
+}
+
+// up to 5 attempts; waits 1, 2, 4 and 8 s
+func attempt(m msg, t int) (bool, int) {
+	for i := range 5 {
+		if i >= m.failures {
+			return true, t
+		}
+		if i < 4 {
+			t += 1 << i
+		}
+	}
+	return false, t
+}
+
+func main() {
+	queue := []msg{{"email-A", 3},
+		{"otp-B", 0}, {"otp-C", 0}}
+
+	fmt.Println("-- retries on the partition")
+	t := 0
+	for _, m := range queue {
+		_, t = attempt(m, t) // the partition waits
+		fmt.Printf("%s leaves at t=%d\n", m.id, t)
+	}
+	fmt.Println("-- retry topics")
+	for _, m := range queue {
+		_, s := attempt(m, 0) // each in its own
+		fmt.Printf("%s leaves at t=%d\n", m.id, s)
+	}
+	ok, end := attempt(msg{"email-D", 9}, 0)
+	fate := "DLT"
+	if ok {
+		fate = "sent"
+	}
+	fmt.Printf("email-D exhausts: %s at t=%d\n",
+		fate, end)
+}
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+17 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
 ```panel
@@ -505,6 +806,58 @@ from zero: duplicates=65 received=100 skipped=0
 22 = "In the same transaction as the deliveries, or right after publishing."
 ```
 
+```python name=campaign.py
+TOTAL = 100
+PAGE = 10
+
+
+class Blast:
+    def __init__(self) -> None:
+        self.uniques: set[str] = set()
+        self.duplicates = 0
+
+    # unique key: campaign + user + channel
+    def publish(self, user: int) -> None:
+        key = f"c7:{user}:push"
+        if key in self.uniques:
+            self.duplicates += 1  # becomes a no-op
+        self.uniques.add(key)
+
+    # runs pages from start; crashes at user "crash"
+    def run(self, start: int, crash: int = -1) -> int:
+        checkpoint = start
+        for p in range(start, TOTAL, PAGE):
+            for u in range(p, p + PAGE):
+                if u == crash:
+                    return checkpoint
+                self.publish(u)
+            checkpoint = p + PAGE  # after each page
+        return checkpoint
+
+
+def scenario(name: str, from_zero: bool) -> None:
+    blast = Blast()
+    cp = blast.run(0, crash=65)
+    blast.run(0 if from_zero else cp)
+    n = len(blast.uniques)
+    print(f"{name}: duplicates={blast.duplicates} "
+          f"received={n} skipped={TOTAL - n}")
+
+
+scenario("from checkpoint", from_zero=False)
+scenario("from zero", from_zero=True)
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+13 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+25 = "In the same transaction as the deliveries, or right after publishing."
+```
+
 ```kotlin name=campaign.kt
 const val TOTAL = 100
 const val PAGE = 10
@@ -556,6 +909,74 @@ from zero: duplicates=65 received=100 skipped=0
 ```notes
 10 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
 22 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+```go name=campaign.go
+package main
+
+import "fmt"
+
+const (
+	total = 100
+	page  = 10
+)
+
+var (
+	uniques    = map[string]bool{}
+	duplicates int
+)
+
+// unique key: campaign + user + channel
+func publish(user int) {
+	key := fmt.Sprintf("c7:%d:push", user)
+	if uniques[key] {
+		duplicates++ // becomes a no-op
+	}
+	uniques[key] = true
+}
+
+// runs pages from start; crashes at user "crash"
+func run(start, crash int) int {
+	checkpoint := start
+	for p := start; p < total; p += page {
+		for u := p; u < p+page; u++ {
+			if u == crash {
+				return checkpoint
+			}
+			publish(u)
+		}
+		checkpoint = p + page // after each page
+	}
+	return checkpoint
+}
+
+func scenario(name string, fromZero bool) {
+	clear(uniques)
+	duplicates = 0
+	cp := run(0, 65)
+	if fromZero {
+		cp = 0
+	}
+	run(cp, -1)
+	n := len(uniques)
+	fmt.Printf("%s: duplicates=%d received=%d skipped=%d\n",
+		name, duplicates, n, total-n)
+}
+
+func main() {
+	scenario("from checkpoint", false)
+	scenario("from zero", true)
+}
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+18 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+34 = "In the same transaction as the deliveries, or right after publishing."
 ```
 
 ## incidente-8h.log

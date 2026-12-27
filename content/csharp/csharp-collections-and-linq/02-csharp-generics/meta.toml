@@ -1,0 +1,118 @@
+id = "csharp-generics"
+order = 2
+techniques = ["csharp-type-parameter-over-object", "csharp-smallest-constraint-that-works", "csharp-ask-for-the-read-only-view", "csharp-generic-math-over-copied-overloads"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#111111"
+shirt = "#2f7d5b"
+pants = "#43372b"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-interfaces-inheritance-and-unions", "csharp-collections"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pilha.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Padrao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-sensor.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Maior.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "SemRestricao.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build SemRestricao.cs"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Abrigo.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-pagamentos.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Soma.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Unidade.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-totais.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bebidas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

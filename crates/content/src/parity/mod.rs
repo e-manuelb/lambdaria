@@ -23,7 +23,7 @@ use serde::Deserialize;
 
 use crate::check::Report;
 use crate::error::{ContentError, ErrorKind};
-use crate::lesson::{ContentTree, Master, toml_error};
+use crate::lesson::{ContentTree, Master, is_present, toml_error};
 use crate::quiz::{
     AttackFormat, Boss, IncidentText, Question, QuestionText, QuizMaster, QuizTree, Source,
     TrapText,
@@ -599,7 +599,7 @@ struct BaselineFile {
 // apart: a baseline, no file at all, and a file that cannot be used.
 fn load(quiz_dir: &Path) -> Result<Option<BaselineFile>, ContentError> {
     let path = quiz_dir.join(PARITY_BASELINE);
-    if !path.exists() {
+    if !is_present(&path) {
         return Ok(None);
     }
     let text = std::fs::read_to_string(&path)

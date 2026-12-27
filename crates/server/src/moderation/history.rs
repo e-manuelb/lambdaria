@@ -3,14 +3,11 @@
 //! deletes it after a year.
 
 use lambdaria_shared::moderation::{
-    HistoryEntry, ModAction, ReportCategory, Role, SanctionKind, SanctionView,
+    HISTORY_PAGE, HistoryEntry, ModAction, ReportCategory, Role, SanctionKind, SanctionView,
 };
 use sqlx::postgres::{PgExecutor, PgTransaction};
 
 use super::routes::Actor;
-
-/// How many entries one page has.
-const PAGE: i64 = 30;
 
 /// One action, for [`record`].
 #[derive(Clone, Copy)]
@@ -122,7 +119,7 @@ pub(super) async fn page(
     .bind(actor.account)
     .bind(before)
     .bind(known)
-    .bind(PAGE)
+    .bind(HISTORY_PAGE as i64)
     .fetch_all(db)
     .await?;
     // Book ch. 13 (iterators): `filter_map` maps each row and drops the

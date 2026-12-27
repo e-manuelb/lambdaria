@@ -317,6 +317,61 @@ status = PAID' OR '1'='1
 22 = "The statement is fixed, the value travels separately."
 ```
 
+```kotlin name=injection.kt
+data class Order(
+    val id: Int, val owner: String, val status: String)
+
+val table = listOf(
+    Order(1, "ana", "PAID"),
+    Order(2, "bia", "PAID"))
+
+fun concatenated(status: String) =
+    "owner = 'ana' AND status = '$status'"
+
+// OR outside the quotes is code, not data
+fun orsInCode(sql: String): Int {
+    var text = false
+    var n = 0
+    for (i in sql.indices) {
+        if (sql[i] == '\'') text = !text
+        else if (!text && sql.startsWith(" OR ", i)) n++
+    }
+    return n
+}
+
+// bind: the statement is fixed, the value comes separately
+fun bind(owner: String, status: String): List<Int> =
+    table.filter { it.owner == owner && it.status == status }
+        .map { it.id }
+
+fun main() {
+    for (status in listOf("PAID", "PAID' OR '1'='1")) {
+        val sql = concatenated(status)
+        println("status = $status")
+        println("  concat: $sql")
+        println("    OR became code: ${orsInCode(sql)}")
+        println("  bind:   owner = ? AND status = ?" +
+            " → rows ${bind("ana", status)}")
+    }
+}
+```
+
+```output
+status = PAID
+  concat: owner = 'ana' AND status = 'PAID'
+    OR became code: 0
+  bind:   owner = ? AND status = ? → rows [1]
+status = PAID' OR '1'='1
+  concat: owner = 'ana' AND status = 'PAID' OR '1'='1'
+    OR became code: 1
+  bind:   owner = ? AND status = ? → rows []
+```
+
+```notes
+9 = "The user's text goes into the middle of the statement."
+23 = "The statement is fixed, the value travels separately."
+```
+
 ```panel
 kind = "text"
 title = "The first sign"
@@ -552,6 +607,43 @@ id 9999 | without: 404 | owner: 404
 
 ```notes
 15 = "With `pg`, this is `WHERE id = $1 AND customer_id = $2`: the database doesn't even return the row."
+```
+
+```kotlin name=owner_in_where.kt
+data class Order(
+    val id: Long, val owner: String, val amount: String)
+
+val database = mapOf(
+    1001L to Order(1001, "ana", "120.00"),
+    1002L to Order(1002, "bia", "980.00"))
+
+// authenticated, so reads any id: IDOR
+fun unchecked(user: String, id: Long): Order? = database[id]
+
+// the owner is part of the query
+fun ofOwner(user: String, id: Long): Order? =
+    database[id]?.takeIf { it.owner == user }
+
+fun answer(order: Order?) =
+    order?.let { "200 ${it.owner}" } ?: "404"
+
+fun main() {
+    for (id in listOf(1001L, 1002L, 9999L)) {
+        val without = answer(unchecked("ana", id))
+        val with = answer(ofOwner("ana", id))
+        println("id $id | without: $without | owner: $with")
+    }
+}
+```
+
+```output
+id 1001 | without: 200 ana | owner: 200 ana
+id 1002 | without: 200 bia | owner: 404
+id 9999 | without: 404 | owner: 404
+```
+
+```notes
+13 = "In Spring Data: findByIdAndCustomerId."
 ```
 
 ```panel
@@ -882,6 +974,58 @@ https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private n
 ```notes
 28 = "Resolve before deciding. This code only validates: a client that resolves again may get another IP."
 46 = "`new URL` already turns the 32-bit number into 127.0.0.1, before any lookup."
+```
+
+```kotlin name=webhook.kt
+import java.net.InetAddress
+import java.net.URI
+
+fun validate(url: String): String {
+    val uri = URI.create(url)
+    if (uri.scheme != "https") return "REJECTED: https only"
+    val host = uri.host ?: return "REJECTED: no host"
+    val ips = runCatching { InetAddress.getAllByName(host) }
+        .getOrElse { return "REJECTED: host does not resolve" }
+    for (ip in ips) {
+        val reason = internal(ip) ?: continue
+        return "REJECTED: $host resolves to " +
+            "${ip.hostAddress} ($reason)"
+    }
+    return "accepted"
+}
+
+fun internal(ip: InetAddress): String? = when {
+    ip.isLoopbackAddress -> "loopback"
+    ip.isAnyLocalAddress -> "0.0.0.0"
+    ip.isLinkLocalAddress -> "link-local, cloud metadata"
+    ip.isSiteLocalAddress -> "private network"
+    else -> null
+}
+
+fun main() {
+    listOf(
+        "https://203.0.113.10/webhook/pix", // Pix: Brazil's instant payment system
+        "http://169.254.169.254/latest/meta-data",
+        "https://169.254.169.254/latest/meta-data",
+        "https://localhost:8080/actuator/env",
+        "https://2130706433/admin",
+        "https://10.0.0.5/internal",
+    ).forEach { println("$it → ${validate(it)}") }
+}
+```
+
+```output
+https://203.0.113.10/webhook/pix → accepted
+http://169.254.169.254/latest/meta-data → REJECTED: https only
+https://169.254.169.254/latest/meta-data → REJECTED: 169.254.169.254 resolves to 169.254.169.254 (link-local, cloud metadata)
+https://localhost:8080/actuator/env → REJECTED: localhost resolves to 127.0.0.1 (loopback)
+https://2130706433/admin → REJECTED: 2130706433 resolves to 127.0.0.1 (loopback)
+https://10.0.0.5/internal → REJECTED: 10.0.0.5 resolves to 10.0.0.5 (private network)
+```
+
+```notes
+8 = "It resolves before deciding: the rule applies to the IP, not the text."
+32 = "A 32-bit number is an IP."
 ```
 
 ```panel

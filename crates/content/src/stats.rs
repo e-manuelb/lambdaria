@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use lambdaria_shared::content::Lang;
 
+use crate::bundle;
+use crate::duel;
 use crate::lesson::{ContentTree, MetaRole};
 use crate::quiz::QuizTree;
 
@@ -123,6 +125,41 @@ impl QuizStats {
         ]);
         rows
     }
+}
+
+/// How many questions of each master fit a duel (M6 Task 5), as
+/// `duel_ready_<master id>` rows in the content tree's order, so Content
+/// sees which masters are thin. A master without any counts 0. Track
+/// variants share their question's id and are not counted apart; which
+/// tags two players may get depends on the players.
+pub fn duel_ready_rows(content: &ContentTree, quiz: &QuizTree) -> Vec<(String, usize)> {
+    content
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| &island.masters)
+        .map(|master| {
+            let chapters = &master.meta.chapters;
+            let required = chapters.iter().filter(|chapter| !chapter.extra).count();
+            let required = u8::try_from(required).unwrap_or(u8::MAX);
+            let id = &master.meta.id;
+            // Book ch. 13 (closures): `map_or` gives 0 for a master the
+            // quiz does not have.
+            let ready = quiz
+                .masters
+                .iter()
+                .find(|quiz| quiz.master == *id)
+                .map_or(0, |quiz| {
+                    bundle::master_assessment(quiz)
+                        .questions
+                        .iter()
+                        .filter(|item| duel::required_chapter(item.chapter, required))
+                        .filter(|item| duel::fits(item))
+                        .count()
+                });
+            (format!("duel_ready_{id}"), ready)
+        })
+        .collect()
 }
 
 /// Chapter questions counted by duel tag (spec 7.1), for

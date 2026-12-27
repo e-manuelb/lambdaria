@@ -3,8 +3,8 @@
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
 //! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
-//! unlink, visibility}`; and the moderation panel's calls (M9 Task 11) under
-//! `/mod/reports`, whose answers `moderation.rs` reads.
+//! unlink, visibility}`; and the moderation panel's calls (M9 Tasks 11
+//! and 12) under `/mod`, whose answers `moderation.rs` reads.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -23,7 +23,10 @@ use lambdaria_shared::build::{
     BuildProfile, BuildScreen, CheckRefused, IncidentOffer, LinkRefused, OfferRefused, ProjectView,
 };
 use lambdaria_shared::content::Track as ContentTrack;
-use lambdaria_shared::moderation::{Decision, OwnSanction, ReportDetail, ReportSummary, Role};
+use lambdaria_shared::moderation::{
+    AppointRequest, Appointment, Decision, HeldSummary, HistoryEntry, ModeratorView, OwnSanction,
+    ReportDetail, ReportSummary, Role,
+};
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
 use lambdaria_shared::world::{Place, track_set_by};
@@ -309,10 +312,19 @@ pub fn blocks_answer(status: u16, body: &str) -> Result<Vec<HiddenRow>, ApiError
 /// not the shape the server gives (hex digits and dashes), so nothing
 /// else can be put into the path.
 pub fn remove_block_url(base: &str, handle: &str) -> Option<String> {
+    is_handle(handle).then(|| format!("{base}/me/blocks/{handle}/remove"))
+}
+
+/// The same for removing the moderator `handle`.
+pub fn remove_moderator_url(base: &str, handle: &str) -> Option<String> {
+    is_handle(handle).then(|| format!("{base}/mod/moderators/{handle}/remove"))
+}
+
+/// Whether `handle` has the shape of the server's.
+fn is_handle(handle: &str) -> bool {
     // Book ch. 13 (closures): `all` calls the closure on each byte and
     // stops at the first that is not a hex digit or a dash.
-    let shaped = !handle.is_empty() && handle.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
-    shaped.then(|| format!("{base}/me/blocks/{handle}/remove"))
+    !handle.is_empty() && handle.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// The account's track after a `Welcome` to `room`, when that room says
@@ -442,9 +454,10 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    build_post, build_project, claim_progress, decide_report, delete_account, get_blocks,
-    get_build, get_build_profile, get_me, get_public, get_report, get_reports, offer_incident,
-    remove_block, save_profile, sign_out,
+    appoint_moderator, build_post, build_project, claim_progress, decide_report, delete_account,
+    get_blocks, get_build, get_build_profile, get_held, get_history, get_me, get_moderators,
+    get_public, get_report, get_reports, hold_report, lift_sanction, offer_incident, remove_block,
+    remove_moderator, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -457,13 +470,14 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{AbortController, Request, RequestCredentials, RequestInit, Response};
 
-    use crate::moderation::{ModError, Page, read, read_done};
+    use crate::moderation::{Cursor, HeldAfter, ModError, Page, read, read_done};
 
     use super::{
-        ApiError, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, Decision,
-        HiddenRow, IncidentOffer, Lang, Me, MeAnswer, OfferFailure, ProfileRefusal, ProjectView,
-        ReportDetail, ReportSummary, blocks_answer, build_answer, build_profile_answer,
-        claim_answer, done, me_answer, offer_answer, profile_refusal, project_answer,
+        ApiError, AppointRequest, Appointment, BuildProfile, BuildRefusal, BuildScreen,
+        ClaimResult, DELETE_BODY, Decision, HeldSummary, HiddenRow, HistoryEntry, IncidentOffer,
+        Lang, Me, MeAnswer, ModeratorView, OfferFailure, ProfileRefusal, ProjectView, ReportDetail,
+        ReportSummary, blocks_answer, build_answer, build_profile_answer, claim_answer, done,
+        me_answer, offer_answer, profile_refusal, project_answer,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -579,7 +593,10 @@ mod browser {
     const MOD_LIMIT: Duration = Duration::from_secs(15);
 
     /// One page of the moderation queue.
-    pub async fn get_reports(base: &str, page: Page) -> Result<Vec<ReportSummary>, ModError> {
+    pub async fn get_reports(
+        base: &str,
+        page: Page<Cursor>,
+    ) -> Result<Vec<ReportSummary>, ModError> {
         let (status, body) = moderate("GET", &page.url(base), None).await?;
         read(status, &body)
     }
@@ -595,6 +612,64 @@ mod browser {
         let url = format!("{base}/mod/reports/{id}/decide");
         let body = serde_json::to_string(decision).expect("a decision always serializes");
         let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read_done(status, &body)
+    }
+
+    /// One page of the moderation history.
+    pub async fn get_history(base: &str, page: Page<i64>) -> Result<Vec<HistoryEntry>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// One page of the held reports, for an owner.
+    pub async fn get_held(base: &str, page: Page<HeldAfter>) -> Result<Vec<HeldSummary>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// Sets report `id` aside for an authority: `POST
+    /// {base}/mod/reports/{id}/hold`. Without `hold` it is `release`, which
+    /// gives it back to the usual deletion period.
+    pub async fn hold_report(base: &str, id: i64, hold: bool) -> Result<(), ModError> {
+        let what = if hold { "hold" } else { "release" };
+        let url = format!("{base}/mod/reports/{id}/{what}");
+        let (status, body) = moderate("POST", &url, None).await?;
+        read_done(status, &body)
+    }
+
+    /// `POST {base}/mod/sanctions/{id}/lift`: ends the sanction now.
+    pub async fn lift_sanction(base: &str, id: i64) -> Result<(), ModError> {
+        let url = format!("{base}/mod/sanctions/{id}/lift");
+        let (status, body) = moderate("POST", &url, None).await?;
+        read_done(status, &body)
+    }
+
+    /// The moderators, for an owner.
+    pub async fn get_moderators(
+        base: &str,
+        page: Page<()>,
+    ) -> Result<Vec<ModeratorView>, ModError> {
+        let (status, body) = moderate("GET", &page.url(base), None).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/mod/moderators`: whom a GitHub login names and, with
+    /// `confirm`, their appointment.
+    pub async fn appoint_moderator(
+        base: &str,
+        request: &AppointRequest,
+    ) -> Result<Appointment, ModError> {
+        let url = format!("{base}/mod/moderators");
+        let body = serde_json::to_string(request).expect("a request always serializes");
+        let (status, body) = moderate("POST", &url, Some(&body)).await?;
+        read(status, &body)
+    }
+
+    /// `POST {base}/mod/moderators/{handle}/remove`.
+    pub async fn remove_moderator(base: &str, handle: &str) -> Result<(), ModError> {
+        // A handle of another shape names nobody.
+        let url = super::remove_moderator_url(base, handle).ok_or(ModError::NotFound)?;
+        let (status, body) = moderate("POST", &url, None).await?;
         read_done(status, &body)
     }
 
@@ -888,7 +963,14 @@ mod tests {
         );
         for bad in ["", "../me/delete", "a/b", "abc?x=1", "zz"] {
             assert_eq!(remove_block_url(base, bad), None, "{bad:?}");
+            assert_eq!(remove_moderator_url(base, bad), None, "{bad:?}");
         }
+        assert_eq!(
+            remove_moderator_url(base, handle).as_deref(),
+            Some(
+                "http://127.0.0.1:8080/mod/moderators/0a1b2c3d-0000-4abc-8def-00112233aabb/remove"
+            )
+        );
         assert_eq!(done(204), Ok(()));
         assert_eq!(done(200), Ok(()));
         assert_eq!(done(401), Err(ApiError::Status(401)));

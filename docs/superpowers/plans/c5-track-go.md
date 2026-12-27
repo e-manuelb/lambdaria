@@ -4,7 +4,7 @@
 
 > **Status:** Approved by the Tech Lead on 2026-12-13. The owner delegated tracks C2–C9 to the Tech Lead (2026-12-13).
 
-**Goal:** the Go track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Go toolchain and pinned modules. The 95 core masters also get their Go variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Go track sees Go everywhere it exists, with syntax colors in the IDE.
+**Goal:** the Go track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Go toolchain and pinned modules. The core masters with Java code also get their Go variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Go track sees Go everywhere it exists, with syntax colors in the IDE.
 
 **Architecture:**
 - **`crates/content` (`lambdaria-content`):**
@@ -619,7 +619,7 @@ pub trait Runner {
 
 ### Tasks 3–41: Go masters and bosses, one island per PR (Conteúdo; QA Conteúdo)
 
-**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–65) still go in batches of 3–5 masters.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–65 and 68–72) still go in batches of 3–5 masters.
 
 | Island task | Checklist | Island | PR pair |
 |---|---|---|---|
@@ -1102,7 +1102,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 
 **Task 41 · boss `go-heap-escapee`.** It requires Tasks 37–40.
 
-### Tasks 42–65: Go variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 42–65 and 68–72: Go variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8's boss (Task 41) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`.
 
@@ -1160,6 +1160,15 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 63 | System Design | 05–08 | 0 | |
 | 64 | Career | 01–05 | 0 | |
 | 65 | Career | 06–09 | 2 (`project-service`, `project-platform`) | `net/http` services |
+| 68 | Networking + AI | networking 04, ai 03–05 | 0 | map iteration order is random: sort the keys before printing, and before picking the best pair in the tokenizer |
+| 69 | Architecture | 14–17 | 0 | small interfaces defined by the consumer; no inheritance, so the substitution example uses an interface and embedding |
+| 70 | Architecture | 18–20 | 0 | an interface with an unexported method for the sealed type, and no type switch (the example teaches polymorphism); durable steps as `func() string` |
+| 71 | Data | 09–12 | 0 | sort the keys before printing any map; `slices` and `maps` |
+| 72 | Delivery + Scale & Observability | delivery 10, scale-observability 07–08 | 0 | hand-written doubles as small structs; `fmt` has no thousands separator, so a short helper |
+
+**Tasks 68–72** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 65 and before the close (Task 67). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant.
 
 The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot confirms them at the start of each batch.
 
@@ -1194,6 +1203,8 @@ The counts are read from the C0 tagging table, as in C1–C3. The Conteúdo bot 
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 67: Close C5 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 42–65 and 68–72) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c5-go-track.md`, the checklist below, rerun by QA Conteúdo whenever Go content changes.
@@ -1250,8 +1261,8 @@ C5 is the fifth track in the owner's order, and it is **active now**: the owner 
 | 1 | CI path filter, then the C2, C3 and C4 runners. | Task 2 (skeleton) now. No outputs, so it merges on its own. | C1–C4 run. |
 | 2 | C5 Task 1 (Go runner), then its review. | Waits for Task 1 (no masters before the runner is on `main`). | Continue. |
 | 3 | Task 1 merged; `deploy-staging` green. Dev back to the milestones. | As soon as Task 1 is on `main`: island 1 (Tasks 3–7, one PR pair), then islands 2–8 (Tasks 8–41), one PR pair per island, in order. | Continue. |
-| 4 | Pin PRs only when a C5 batch needs a module (rare). Task 66 after C1 Task 68. | Tasks 42–65 (core variants), after Task 41. | Core variants of their own. |
-| 5 | — | Task 67, with QA Conteúdo. | — |
+| 4 | Pin PRs only when a C5 batch needs a module (rare). Task 66 after C1 Task 68. | Tasks 42–65 and 68–72 (core variants), after Task 41. | Core variants of their own. |
+| 5 | — | Task 67, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No Go master starts before Task 1 is on `main`.** Before that, nothing would check its outputs.
@@ -1289,7 +1300,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 22. **The examples module path is `lambdaria.example/goexamples`.** A path under the reserved `.example` domain can never be fetched or collide with a real module, and compiler messages show only `command-line-arguments` or the file name, so the path never appears in an output.
 23. **The runner's integration tests use the prefix `golang_`.** Cargo's test filters match substrings, and `go_` is part of existing and likely names (`cargo_...`, `algo_...`); `golang_` keeps `--ignored golang_` and `--skip golang_` exact.
 24. **The highlighter is part of this plan (Task 66)**, as in C3. It is small, waits on C1 Task 68's tokenizer shape, and never blocks content.
-25. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island (its masters and its boss) is one board row, one task and one PR pair, quiz first. A PR over about 35k words per language is split by the Tech Lead before delegation, with the boss always in the island's last pair. Core variants stay in batches of 3–5 masters (Tasks 42–65).
+25. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island (its masters and its boss) is one board row, one task and one PR pair, quiz first. A PR over about 35k words per language is split by the Tech Lead before delegation, with the boss always in the island's last pair. Core variants stay in batches of 3–5 masters (Tasks 42–65 and 68–72).
 
 ## Decisions
 

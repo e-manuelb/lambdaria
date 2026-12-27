@@ -642,7 +642,7 @@ pub trait Runner {
 
 ### Tasks 3–41: C# masters and bosses, one island per PR (Conteúdo; QA Conteúdo)
 
-**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–70) still go in batches of 3–5 masters.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as **one task**: all its masters and its boss in **one PR pair**, the quiz PR merged first and then the public PR, after QA Conteúdo approves both current heads and every CI is green. The per-master and boss task numbers below (Tasks 3–41) are kept as the island's **checklist**, so the specs, prerequisites and cross-references stay addressable; they are not separate PRs or board rows. Core variants (Tasks 42–70 and 73–74) still go in batches of 3–5 masters.
 
 | Island task | Checklist | Island | PR pair |
 |---|---|---|---|
@@ -1126,7 +1126,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 
 **Task 41 · boss `csharp-hidden-allocation`.** It requires Tasks 37–40.
 
-### Tasks 42–70: C# variants of the core (Conteúdo; QA Conteúdo)
+### Tasks 42–70 and 73–74: C# variants of the core (Conteúdo; QA Conteúdo)
 
 The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1 on `main`. They start after island 8's boss (Task 41) is merged, so the track is complete first (choice 6). One task is one batch of 3–5 masters of one core island, in the core's order, as one PR pair. Bound chapters come from `docs/content-tagging-c0.md`. The core Linux island is neutral (no track variants) and gets no batch.
 
@@ -1158,7 +1158,7 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 - Not visual.
 - If a batch's PR goes over about 30k words, the Tech Lead splits it before delegating.
 
-The core grew in the 2026-12-13/14 gap batches (B1…B11), so the table follows the core on `main` on 2026-12-14. A core master added later is covered by its island's batch if that batch has not started; otherwise the Tech Lead adds a batch for it before Task 72.
+The core grew in the 2026-12-13/14 gap batches (B1…B11), so Tasks 42–70 follow the core on `main` on 2026-12-14, and Tasks 73–74 the masters added by 2026-12-24. A core master added later is covered by its island's batch if that batch has not started; otherwise the Tech Lead adds a batch for it before Task 72.
 
 | Task | Core island | Masters (NN) | Bound chapters to write in C# | Notes |
 |---|---|---|---|---|
@@ -1191,6 +1191,12 @@ The core grew in the 2026-12-13/14 gap batches (B1…B11), so the table follows 
 | 68 | Career | 01–04 | 0 | |
 | 69 | Career | 05–08 | about 2 (`project-service`, `project-platform`) | minimal API services |
 | 70 | Career | 09–11 | 0 | |
+| 73 | Data | 10–12 | 0 | `GroupBy` and `SortedDictionary`; `Dictionary` does not promise an order |
+| 74 | Architecture + Scale & Observability | architecture 19–20, scale-observability 08 | 0 | records behind one interface for the sealed type (the example teaches polymorphism, so no `switch`); durable steps as `Func<string>`; formatted numbers with an explicit culture |
+
+**Tasks 73–74** cover the core masters with Java code that no batch above lists, because the core grew after the table was written. They keep new numbers so that no existing task changes its number; they run after Task 70 and before the close (Task 72). None of these masters has a language-bound chapter on `main` on 2026-12-24, and their Java examples use only the JDK, so no batch is expected to need a pin PR.
+
+**No variant needed:** `http-security` 11–13, `architecture` 12–13, `career` 10–12 and `linux` 01–08 have no Java code and no question tagged `java` on `main` on 2026-12-24, so they get no variant, even where a batch above includes them in its range.
 
 The counts are estimates read from the C0 tagging table and the masters' tags, as in C1–C5. The Conteúdo bot confirms them at the start of each batch.
 
@@ -1228,6 +1234,8 @@ The counts are estimates read from the C0 tagging table and the masters' tags, a
 **Rust Book:** ch. 6, 8, 13.
 
 ### Task 72: Close C6 (Conteúdo for the docs PR; QA Conteúdo runs the checklist)
+
+**Gate:** every core batch (Tasks 42–70 and 73–74) is merged. A core master with Java code that joined the core since then and is in no batch gets one first.
 
 **Files:**
 - Create `docs/manual-tests/c6-csharp-track.md`, the checklist below, rerun by QA Conteúdo whenever C# content changes.
@@ -1279,8 +1287,8 @@ C6 is the **first track in the runner order** (C6 C#, C7 PHP, C8 C/C++, C9 Ruby;
 |---|---|---|---|
 | 1 | C6 Task 1 (C# runner) first in the runner order, then its review. | Waits for the runner. | C1–C5 run. |
 | 2 | Task 1 merged; `deploy-staging` green. Dev back to the milestones. | Task 2 (skeleton), then island 1 (Tasks 3–7, one PR pair), then islands 2–8 (Tasks 8–41), one PR pair per island, in order. | The other active tracks continue. |
-| 3 | Pin PRs only when a C6 batch needs a package (rare). Task 71 after C1 Task 68. | Tasks 42–70 (core variants), after Task 41. | Core variants of their own. |
-| 4 | — | Task 72, with QA Conteúdo. | — |
+| 3 | Pin PRs only when a C6 batch needs a package (rare). Task 71 after C1 Task 68. | Tasks 42–70 and 73–74 (core variants), after Task 41. | Core variants of their own. |
+| 4 | — | Task 72, after every core batch, with QA Conteúdo. | — |
 
 **Rules:**
 - **No C# master starts before Task 1 is on `main`.** Before that, nothing would check its outputs.
@@ -1318,7 +1326,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 22. **Compiler and SDK messages are in English in PT lessons too.** Localized SDK messages exist, but most servers, CI logs and search results use English; the PT idea text explains each message. One output per example also keeps PT and EN outputs comparable.
 23. **The runner's integration tests use the prefix `csharp_`.** Cargo's test filters match substrings; `csharp_` is not part of any existing test name, so `--ignored csharp_` and `--skip csharp_` stay exact.
 24. **Lessons write the `csharp` info string**, not `cs`. Both map to `Track::CSharp`; one spelling keeps greps and the highlighter tests simple.
-25. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island is one board row, one task and one PR pair, quiz first. A PR over about 35k words per language is split by the Tech Lead before delegation, with the boss always in the island's last pair. Core variants stay in batches of 3–5 masters (Tasks 42–70).
+25. **One island per PR (owner, 2026-12-13).** Tasks 3–41 keep one number per master and per boss as a checklist, but each island is one board row, one task and one PR pair, quiz first. A PR over about 35k words per language is split by the Tech Lead before delegation, with the boss always in the island's last pair. Core variants stay in batches of 3–5 masters (Tasks 42–70 and 73–74).
 
 ## Decisions
 

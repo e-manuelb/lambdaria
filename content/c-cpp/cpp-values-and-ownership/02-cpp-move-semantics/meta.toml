@@ -1,0 +1,113 @@
+id = "cpp-move-semantics"
+order = 2
+techniques = ["cpp-return-by-value-and-trust-elision", "cpp-do-not-read-a-moved-from-object", "cpp-make-moves-noexcept"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1f1b18"
+shirt = "#2f6f8f"
+pants = "#3b3326"
+hat = "#6b8e23"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caixas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_quadros.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conversao.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fila.cpp"
+role = "example"
+lang = "cpp"
+command = "clang-tidy --checks=-*,bugprone-use-after-move fila.cpp -- clang++ -std=c++23 -stdlib=libc++"
+
+[[chapters.files]]
+name = "incidente_token.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "elisao.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "crescimento.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_rotulos.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_telemetria.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "repasse.cpp"
+role = "example"
+lang = "cpp"

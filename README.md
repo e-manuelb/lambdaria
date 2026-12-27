@@ -170,7 +170,9 @@ CONTRIBUTING.md and [ADR 023](docs/adr/023-accounts-sessions-github-login.md).
 | Deploy | `deploy/staging`, `.github/workflows` | Staging on an ARM64 VM behind Cloudflare, client on a static-assets Worker | [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 006](docs/adr/006-cloudflare-only-ingress.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
 
 All decisions are indexed in [`docs/adr/`](docs/adr/README.md). Deploy details
-are in [`docs/deploy.md`](docs/deploy.md).
+are in [`docs/deploy.md`](docs/deploy.md). What the project
+keeps about people is in [`docs/privacy/records.md`](docs/privacy/records.md),
+and the incident runbook in [`docs/privacy/incident.md`](docs/privacy/incident.md).
 
 ## Contributing
 

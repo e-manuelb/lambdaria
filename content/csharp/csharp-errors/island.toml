@@ -1,4 +1,4 @@
 id = "csharp-errors"
 order = 4
 atlas_regions = []
-bosses = []
+bosses = ["csharp-swallowed-exception"]

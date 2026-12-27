@@ -5,7 +5,8 @@
 use lambdaria_shared::moderation::{Decision, ReportCategory, SanctionLength};
 use leptos::prelude::*;
 
-use super::{ModState, NEWS_ID, News, TITLE_ID};
+use super::sure::Sure;
+use super::{ModState, News, TITLE_ID};
 use crate::i18n::{Lang, t, t_with};
 use crate::moderation::{Action, Desk, Form, Opened, Person, confirm_text, counter, length_key};
 use crate::ui::icon::{Glyph, Icon};
@@ -206,7 +207,6 @@ pub fn Decide(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> 
 #[component]
 pub fn Confirm(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> impl IntoView {
     let desk = state.desk;
-    let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
     let sentence = move || {
         desk.with(|desk| {
             let Some(Opened::Ready(report)) = desk.report() else {
@@ -216,27 +216,16 @@ pub fn Confirm(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) ->
             Some(confirm_text(lang.get(), decision, &Person::of(report)))
         })
     };
-    let sending = Signal::derive(move || desk.with(Desk::sending));
     // Red only for what hurts somebody.
     let kind = match desk.with_untracked(|desk| desk.review_of().cloned()) {
         Some(Decision::Dismiss) => ButtonKind::Main,
         _ => ButtonKind::Danger,
     };
     view! {
-        <TitleBar title=label("mod-confirm-title") icon=Icon::Warn id=TITLE_ID
-            close_label=label("dialog-close") on_close=on_close />
-        <p class="mod-line" id=NEWS_ID><b>{sentence}</b></p>
-        // The blocks on the button are only for the eye. Always on the page:
-        // a screen reader reads what changes inside a status.
-        <p class="ui-hidden" role="status">
-            {move || sending.get().then(|| t(lang.get(), "mod-sending"))}
-        </p>
-        <div class="report-foot">
-            // `off` and not `disabled`: whoever has the focus keeps it.
-            <Button label=label("dialog-cancel") off=sending
-                on_press=Callback::new(move |()| state.back()) />
-            <Button label=label("mod-confirm") kind=kind busy=sending
-                on_press=Callback::new(move |()| state.confirm()) />
-        </div>
+        <Sure lang=lang state=state title=Signal::derive(move || t(lang.get(), "mod-confirm-title"))
+            yes="mod-confirm" kind=kind sending_text="mod-sending"
+            on_yes=Callback::new(move |()| state.confirm()) on_close=on_close>
+            <p><b>{sentence}</b></p>
+        </Sure>
     }
 }

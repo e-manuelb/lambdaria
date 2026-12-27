@@ -27,7 +27,7 @@ use serde::Deserialize;
 use crate::check::Report;
 use crate::cross::track_suffix;
 use crate::error::{ContentError, ErrorKind};
-use crate::lesson::{ContentTree, read_file, toml_error};
+use crate::lesson::{ContentTree, is_present, read_file, toml_error};
 use crate::quiz::{QuizMaster, QuizTree, TrackText};
 
 /// Where the longest and shortest baseline lives, relative to the
@@ -341,7 +341,7 @@ struct BaselineFile {
 // apart: a baseline, no file at all, and a file that cannot be used.
 fn load(quiz_dir: &Path, file: &str) -> Result<Option<BaselineFile>, ContentError> {
     let path = quiz_dir.join(file);
-    if !path.exists() {
+    if !is_present(&path) {
         return Ok(None);
     }
     let mut errors = Vec::new();

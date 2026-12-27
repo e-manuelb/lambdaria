@@ -29,6 +29,11 @@ lang = "java"
 command = "java Orcamento.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "orcamento.kt"
+command = "kotlinc orcamento.kt -include-runtime -d orcamento.jar && java -jar orcamento.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "orcamento.py"
 command = "python3 orcamento.py"
@@ -37,6 +42,11 @@ command = "python3 orcamento.py"
 track = "go"
 name = "orcamento.go"
 command = "go run orcamento.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "orcamento.ts"
+command = "node orcamento.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -59,6 +69,11 @@ lang = "java"
 command = "java Queima.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "queima.kt"
+command = "kotlinc queima.kt -include-runtime -d queima.jar && java -jar queima.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "queima.py"
 command = "python3 queima.py"
@@ -67,6 +82,11 @@ command = "python3 queima.py"
 track = "go"
 name = "queima.go"
 command = "go run queima.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "queima.ts"
+command = "node queima.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -115,6 +135,11 @@ lang = "java"
 command = "java Experimento.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "experimento.kt"
+command = "kotlinc experimento.kt -include-runtime -d experimento.jar && java -jar experimento.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "experimento.py"
 command = "python3 experimento.py"
@@ -123,6 +148,11 @@ command = "python3 experimento.py"
 track = "go"
 name = "experimento.go"
 command = "go run experimento.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "experimento.ts"
+command = "node experimento.ts"
 
 [[chapters.files]]
 name = "incidente-experimento.log"
@@ -145,6 +175,11 @@ lang = "java"
 command = "java Capacidade.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "capacidade.kt"
+command = "kotlinc capacidade.kt -include-runtime -d capacidade.jar && java -jar capacidade.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "capacidade.py"
 command = "python3 capacidade.py"
@@ -153,6 +188,11 @@ command = "python3 capacidade.py"
 track = "go"
 name = "capacidade.go"
 command = "go run capacidade.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "capacidade.ts"
+command = "node capacidade.ts"
 
 [[chapters.files]]
 name = "armadilha-previsao.java"

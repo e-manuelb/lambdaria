@@ -1114,6 +1114,10 @@ is a file there: `project/` and `incidents/` hold folders only, apart from
 hidden entries such as `.DS_Store`. The other incidents are checked even when
 some part of the tree does not load.
 
+A broken symlink in place of a content file (a lesson, a text, a baseline,
+the ledger or the allowlist) is an error that names it, even when the file is
+optional. A symlink to a real file is followed.
+
 The title and the story travel inside a link to GitHub's new-issue page, so
 the whole link has a limit too: 8,000 bytes, checked in each language on its
 own, for a repository with the longest owner and name GitHub allows. The
@@ -1241,7 +1245,7 @@ lambdaria-quiz/
 
 | Table | Keys |
 |---|---|
-| `[questions.<id>]` | `q`, `options` (`choice`, `complete`), `code` (`bug`, `complete`), `why` |
+| `[questions.<id>]` | `q`, `options` (`choice`, `complete`), `code` (`bug`, `complete`; optional for `choice`, shown between the question and its options), `why` |
 | `[traps.<slot>]` | `code`, `hint`, `why`, optional `[[traps.<slot>.panels]]` |
 | `[incidents.<slot>]` | `log`, optional `notes` (line → text), `q`, `options`, optional `hint` (a few Atlas incidents have none), `why`, optional `[[incidents.<slot>.panels]]` |
 

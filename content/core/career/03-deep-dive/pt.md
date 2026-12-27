@@ -185,6 +185,45 @@ em andamento no p99: 69.4
 12 = "O fator de pico vem do painel, não de um chute."
 ```
 
+```go name=conferir_numeros.go
+package main
+
+import "fmt"
+
+const dia = 86_400 // segundos
+
+func main() {
+	// "it handled 10k requests per second"
+	clientes := 2_000_000
+	porDia := 10_000 * dia
+	fmt.Println("calls/day:", porDia)
+	fmt.Println("per customer/day:", porDia/clientes)
+
+	// números que você defende: do painel
+	eventosPorDia := 3_000_000
+	media := float64(eventosPorDia) / dia
+	pico := media * 5 // fator de pico
+	// Little: em voo = taxa x tempo (80 ms)
+	emVoo := pico * 0.080
+	fmt.Printf("avg %.1f rps, peak %.1f, in flight %.1f\n",
+		media, pico, emVoo)
+	noP99 := pico * 0.400 // p99: 400 ms
+	fmt.Printf("in flight at p99: %.1f\n", noP99)
+}
+```
+
+```output
+calls/day: 864000000
+per customer/day: 432
+avg 34.7 rps, peak 173.6, in flight 13.9
+in flight at p99: 69.4
+```
+
+```notes
+12 = "É a conta que o entrevistador faz de cabeça enquanto você fala."
+17 = "O fator de pico vem do dashboard, não de um chute."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -242,6 +281,23 @@ Correção 3, só depois: um pooler (PgBouncer) ou réplicas, se a leitura cresc
 ```notes
 4 = "Mantém o contexto de persistência, e com ele a conexão, até a resposta ser escrita."
 5 = "Limita quantas threads podem estar na chamada ao parceiro ao mesmo tempo."
+```
+
+```go name=conexoes.go
+// Little diz quantas. Depois: segurando o quê?
+package main
+
+// Uma requisição que segura uma conexão numa chamada HTTP
+// externa dimensiona o pool pela latência do parceiro.
+// A 10x, em voo x10. Réplicas de leitura não ajudam.
+// Correção 1: conexão só em volta do trabalho no banco.
+// Correção 2: timeout e bulkhead na chamada ao parceiro.
+// Correção 3, só então: um pooler ou réplicas.
+```
+
+```notes
+7 = "Em Go, não faça chamada HTTP entre o `Begin` e o `Commit`."
+8 = "O bulkhead limita quantas goroutines podem estar na chamada ao parceiro ao mesmo tempo."
 ```
 
 ```panel
@@ -334,6 +390,47 @@ total do pool: 30
 ```notes
 7 = "W: tempo preso, não a requisição."
 17 = "A `Session` segura a conexão até `commit`, `rollback` ou `close`."
+```
+
+```go name=pool_preso.go
+package main
+
+import "fmt"
+
+const (
+	db       = 0.008 // s de consulta
+	parceiro = 0.072 // s esperando
+	pool     = 30
+)
+
+// Little: em uso = taxa x tempo PRESO
+func emUso(rps, w float64) float64 {
+	return rps * w
+}
+
+func main() {
+	for _, x := range []int{1, 10} {
+		rps := 170.0 * float64(x)
+		largo := emUso(rps, db+parceiro)
+		curto := emUso(rps, db)
+		fmt.Printf("%dx, partner: ~%.1f\n", x, largo)
+		fmt.Printf("%dx, DB only: ~%.1f\n", x, curto)
+	}
+	fmt.Println("pool total:", pool)
+}
+```
+
+```output
+1x, partner: ~13.6
+1x, DB only: ~1.4
+10x, partner: ~136.0
+10x, DB only: ~13.6
+pool total: 30
+```
+
+```notes
+8 = "Em Go o pool fica dentro do `sql.DB`; o `SetMaxOpenConns` define o teto."
+12 = "W é quanto tempo o recurso fica preso, não quanto a requisição demora."
 ```
 
 # Mais fundo: dados vivos e provar que foi você

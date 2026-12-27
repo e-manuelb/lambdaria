@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
-    ChapterMeta, Master, PanelContent, folder_name, kebab_id, kebab_ids, read_file,
-    subdirs_beside_files, subdirs_of_root, toml_error,
+    ChapterMeta, Master, PanelContent, folder_name, is_present, kebab_id, kebab_ids,
+    one_io_error_per_path, read_file, subdirs_beside_files, subdirs_of_root, toml_error,
 };
 use lambdaria_shared::lesson::asked_in_version;
 // `TechniqueId` moved to `shared` in M3 (the lesson views carry it); the
@@ -804,6 +804,7 @@ pub fn load_tree(root: &Path) -> Result<QuizTree, Vec<ContentError>> {
             bosses,
         })
     } else {
+        one_io_error_per_path(&mut errors);
         Err(errors)
     }
 }
@@ -816,7 +817,7 @@ fn read_toml<T: DeserializeOwned>(
     errors: &mut Vec<ContentError>,
 ) -> Option<Text<T>> {
     let path = dir.join(name);
-    if !path.exists() {
+    if !is_present(&path) {
         errors.push(ContentError::new(dir, None, ErrorKind::MissingFile(name)));
         return None;
     }
@@ -845,7 +846,7 @@ fn load_texts<T: DeserializeOwned>(
             Lang::Pt => "pt.toml",
             Lang::En => "en.toml",
         };
-        if (lang == Lang::Pt || dir.join(name).exists())
+        if (lang == Lang::Pt || is_present(&dir.join(name)))
             && let Some(text) = read_toml(dir, name, errors)
         {
             texts.insert(lang, text);

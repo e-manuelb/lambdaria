@@ -18,7 +18,7 @@ use lambdaria_shared::content::{Track, is_kebab_case};
 use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
-use crate::lesson::{folder_name, read_file, subdirs, toml_error};
+use crate::lesson::{folder_name, is_present, read_file, subdirs, toml_error};
 
 /// The ledger of retired ids, at the root of a tree: one id per line,
 /// sorted, with `#` comments.
@@ -293,12 +293,15 @@ impl Ledger {
     /// nothing, which is what lets the first ledger be added.
     fn load(root: &Path) -> Result<Ledger, IdsError> {
         let path = root.join(LEDGER);
-        // Book ch. 9 (`ErrorKind`): a missing file is expected, any other
-        // failure is not.
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(error) => return Err(IdsError::Io { path, error }),
+        // Book ch. 9 (error handling): a missing file is expected, any
+        // other failure is not.
+        let text = if is_present(&path) {
+            match fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) => return Err(IdsError::Io { path, error }),
+            }
+        } else {
+            String::new()
         };
         let mut ids = BTreeSet::new();
         for (line, id) in (1..).zip(text.lines().map(entry)) {

@@ -1,0 +1,117 @@
+id = "php-races-and-locks"
+order = 4
+techniques = ["php-atomic-update", "php-select-for-update", "php-version-column", "php-flock-shared-file", "php-idempotent-retry"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#7a4e35"
+hair = "#d9d9d9"
+shirt = "#7b2f3a"
+pants = "#2e2e2e"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-request-lifecycle", "php-exceptions", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lost.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "incident-likes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "atomic.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "incident-sale.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "row_lock.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "version.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "signup.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "file_lock.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "retry_post.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "incident-dashboard.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "advisory.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]

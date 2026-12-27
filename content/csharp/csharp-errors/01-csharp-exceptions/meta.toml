@@ -1,0 +1,122 @@
+id = "csharp-exceptions"
+order = 1
+techniques = ["csharp-catch-only-what-you-can-handle", "csharp-throw-keeps-the-stack-trace", "csharp-when-filter-instead-of-rethrow", "csharp-keep-the-inner-exception", "csharp-guard-clauses-at-the-public-edge"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#111111"
+shirt = "#a8433a"
+pants = "#2f2f38"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-interfaces-inheritance-and-unions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Armario.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Alarme.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Leitura.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Filtro.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha-bilhetes.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Relance.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Embrulho.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-caixa.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lugares.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Guardas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-ajustes.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Depois.cs"
+role = "example"
+lang = "csharp"
