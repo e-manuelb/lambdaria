@@ -539,9 +539,9 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{entry,first_login,legal}.rs`, `src/ui/mod.rs` (logo, language choice, banner), `styles/{entry,legal}.css`, both `main.ftl`.
 
-- [ ] The entry card, the 16+ box, the login errors, the first sign-in and the policy and terms pages.
-- [ ] The words about age, consent, privacy and terms do not change. Only their look does.
-- [ ] Long legal text is comfortable at 360 px in both themes.
+- [x] The entry card, the 16+ box, the login errors, the first sign-in and the policy and terms pages.
+- [x] The words about age, consent, privacy and terms do not change. Only their look does.
+- [x] Long legal text is comfortable at 360 px in both themes.
 
 **Done when:** today's tests pass; the entry, each login error, a first sign-in and both legal pages were seen in PT and EN.
 
