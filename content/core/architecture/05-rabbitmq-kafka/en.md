@@ -1087,7 +1087,7 @@ timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
 
 ```notes
 5 = "It is the default max.poll.interval.ms: the maximum time between two poll() calls."
-21 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
+21 = "The timeout alone is not enough. But with none, one record can hold the loop forever."
 ```
 
 ```python name=batch.py
