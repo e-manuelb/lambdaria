@@ -238,7 +238,7 @@ int main() {
 - The thread may wake without anyone having notified it (spurious wakeup).
 - `cv.wait(lock, pred)` is the same as `while (!pred()) cv.wait(lock);`.
 - A notification is not stored: if nobody is asleep, it is lost.
-- Change the state with the mutex held, then call `notify_one` or `notify_all`.
+- Change the state first; `notify_one` or `notify_all` comes after.
 - See cppreference, "std::condition_variable", and the Core Guidelines, `CP.42`.
 ```
 

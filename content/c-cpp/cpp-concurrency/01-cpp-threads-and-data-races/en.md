@@ -25,7 +25,7 @@ desc = "Between threads, shared data is read-only; each thread writes to its own
 
 - Each thread runs a function.
 - `join` waits for the end.
-- No join or detach kills the program.
+- Without join or detach, the program dies.
 
 ## idea.md
 
@@ -149,7 +149,7 @@ int main() {
 ```
 
 ```notes
-10 = "`i` is captured by copy: each thread has its own index."
+6 = "The vector has its final size before any thread starts."
 12 = "Here the three destructors have already joined."
 ```
 
@@ -171,7 +171,7 @@ int main() {
 
 ```md
 # Data race
-- A data race happens when two threads access the same object, at least one writes, and nothing orders the two accesses.
+- A data race happens when two threads access the same object, at least one writes, they are not both atomic, and nothing orders them.
 - It is undefined behavior: the result may look right for years.
 - Creating a thread and joining it order memory: what came before is visible.
 - A pause with `sleep_for` orders nothing between threads.
@@ -254,8 +254,8 @@ ThreadSanitizer: reported 1 warnings
 ```md
 # No contention
 - Several threads may read the same object as long as nobody changes it meanwhile.
-- A `const` reference shows intent, but what guarantees safety is that nobody writes.
-- Distinct objects, such as two elements of a vector, may be written by different threads.
+- Marking as `const` what the threads only read records the intent of the code.
+- Distinct objects, such as two elements of a vector (but not of `vector<bool>`), may be written by different threads.
 - Combine results after the join and print in a fixed order.
 - In Rust the compiler rejects much of this sharing (`Send` and `Sync`); in C++ the checking is yours.
 ```
@@ -297,7 +297,7 @@ int main() {
 19 = "Each thread writes only its own variable."
 ```
 
-## incident_badge.log
+## incident_shards.log
 
 {{quiz:c4-incident-1}}
 

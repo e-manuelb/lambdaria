@@ -96,18 +96,18 @@ int main() {
 #include <thread>
 #include <vector>
 
-void registrar(std::atomic<int>& recorde, int tempo) {
+void registrar(std::atomic<int>& recorde, int pontos) {
     int atual = recorde.load();
-    while (tempo > atual && !recorde.compare_exchange_weak(atual, tempo)) {
+    while (pontos > atual && !recorde.compare_exchange_weak(atual, pontos)) {
     }
 }
 
 int main() {
     std::atomic<int> recorde{0};
     {
-        std::vector<std::jthread> provas;
-        for (int tempo : {41, 77, 12, 63}) {
-            provas.emplace_back([&recorde, tempo] { registrar(recorde, tempo); });
+        std::vector<std::jthread> partidas;
+        for (int pontos : {41, 77, 12, 63}) {
+            partidas.emplace_back([&recorde, pontos] { registrar(recorde, pontos); });
         }
     }
     std::println("{}", recorde.load());

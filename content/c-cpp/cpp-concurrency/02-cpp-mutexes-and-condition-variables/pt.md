@@ -238,7 +238,7 @@ int main() {
 - A thread pode acordar sem ninguém ter avisado (acordada à toa).
 - `cv.wait(trava, pred)` equivale a `while (!pred()) cv.wait(trava);`.
 - Um aviso não fica guardado: se ninguém está dormindo, ele se perde.
-- Mude o estado com o mutex travado e depois chame `notify_one` ou `notify_all`.
+- Primeiro mude o estado; `notify_one` ou `notify_all` vem depois.
 - Veja o cppreference, "std::condition_variable", e as Core Guidelines, `CP.42`.
 ```
 

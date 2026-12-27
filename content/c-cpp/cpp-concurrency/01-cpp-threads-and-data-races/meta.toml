@@ -91,7 +91,7 @@ role = "example"
 lang = "cpp"
 
 [[chapters.files]]
-name = "incidente_cracha.log"
+name = "incidente_fatias.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-1"

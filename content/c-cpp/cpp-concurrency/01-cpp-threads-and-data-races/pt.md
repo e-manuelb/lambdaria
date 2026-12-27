@@ -5,7 +5,7 @@ hello = [
   "Toda roda desta tecelagem gira sozinha. O trabalho é saber quando cada uma para.",
   "Quem solta um fio sem segurar a ponta volta para desfazer nó.",
 ]
-after = "Agora cada fio tem dono, e nenhum dois mexem no mesmo ponto sem acordo."
+after = "Agora cada fio tem dono, e duas nunca mexem no mesmo ponto sem acordo."
 
 [techniques.cpp-jthread-so-no-thread-is-forgotten]
 name = "`jthread` para não esquecer thread"
@@ -149,7 +149,7 @@ int main() {
 ```
 
 ```notes
-10 = "`i` vai por cópia: cada thread tem o seu índice."
+6 = "O vetor tem o tamanho final antes de qualquer thread começar."
 12 = "Aqui os três destrutores já fizeram o join."
 ```
 
@@ -171,7 +171,7 @@ int main() {
 
 ```md
 # Data race
-- Há uma data race quando duas threads acessam o mesmo objeto, ao menos uma escreve e nada ordena os dois acessos.
+- Há uma data race quando duas threads acessam o mesmo objeto, ao menos uma escreve, os acessos não são ambos atômicos e nada os ordena.
 - É comportamento indefinido: o resultado pode parecer certo por anos.
 - Criar uma thread e fazer o join ordenam a memória: o que veio antes fica visível.
 - Uma pausa com `sleep_for` não ordena nada entre threads.
@@ -254,8 +254,8 @@ ThreadSanitizer: reported 1 warnings
 ```md
 # Sem disputa
 - Várias threads podem ler o mesmo objeto, desde que ninguém o altere enquanto isso.
-- Uma referência `const` mostra a intenção, mas quem garante é não haver escrita.
-- Objetos distintos, como dois elementos de um vetor, podem ser escritos por threads diferentes.
+- Marcar como `const` o que as threads só leem registra a intenção do código.
+- Objetos distintos, como dois elementos de um vetor (mas não de um `vector<bool>`), podem ser escritos por threads diferentes.
 - Junte os resultados depois do join e imprima numa ordem fixa.
 - No Rust, o compilador recusa boa parte desses compartilhamentos (`Send` e `Sync`); em C++ a conferência é sua.
 ```
@@ -297,7 +297,7 @@ int main() {
 19 = "Cada thread escreve só na sua variável."
 ```
 
-## incidente_cracha.log
+## incidente_fatias.log
 
 {{quiz:c4-incident-1}}
 

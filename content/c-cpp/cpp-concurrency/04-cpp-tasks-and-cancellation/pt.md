@@ -109,7 +109,7 @@ calculando o telhado
 
 void abrir(std::promise<int> resposta) {
     try {
-        throw std::runtime_error("combinacao errada");
+        throw std::runtime_error("combinação errada");
     } catch (...) {
         resposta.set_exception(std::current_exception());
     }
@@ -129,7 +129,7 @@ int main() {
 ```
 
 ```output
-falhou: combinacao errada
+falhou: combinação errada
 ```
 
 ```notes
@@ -161,6 +161,7 @@ falhou: combinacao errada
 ```cpp
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <mutex>
 #include <print>
 #include <queue>
@@ -225,8 +226,8 @@ int main() {
 ```
 
 ```notes
-27 = "Fila vazia e fechada: o worker vai embora."
-33 = "A tarefa roda sem o lock."
+28 = "Fila vazia e fechada: o worker vai embora."
+34 = "A tarefa roda sem o lock."
 ```
 
 ## incidente_memoria.log

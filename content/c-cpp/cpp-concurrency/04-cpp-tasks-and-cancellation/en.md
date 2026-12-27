@@ -161,6 +161,7 @@ failed: wrong combination
 ```cpp
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <mutex>
 #include <print>
 #include <queue>
@@ -225,8 +226,8 @@ int main() {
 ```
 
 ```notes
-27 = "Empty and closed queue: the worker leaves."
-33 = "The task runs without the lock."
+28 = "Empty and closed queue: the worker leaves."
+34 = "The task runs without the lock."
 ```
 
 ## incident_memory.log
