@@ -145,6 +145,14 @@ impl Presence {
         }
     }
 
+    /// The room of the account whose connection has seat `seat`, or `None`
+    /// if that connection is not the one shown.
+    pub(crate) fn room_of(&self, account: i64, seat: u64) -> Option<RoomName> {
+        let inner = self.lock();
+        let online = inner.online.get(&account)?;
+        (online.seat == seat).then(|| online.room.clone())
+    }
+
     /// The connection with seat `seat` ended. The account goes offline after
     /// [`QUIET_RECONNECT`], unless a newer connection joined meanwhile.
     pub(crate) fn leave(self: &Arc<Self>, account: i64, seat: u64) {
