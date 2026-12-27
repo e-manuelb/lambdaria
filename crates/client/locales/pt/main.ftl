@@ -431,6 +431,8 @@ quiz-next-question = Próxima pergunta
 quiz-finish = Concluir capítulo
 # The blank (____) of a "complete" question, read aloud.
 quiz-blank = lacuna
+# The block with the code a question is about, read aloud.
+quiz-snippet = Código
 connection-lost = Conexão perdida. Reconectando…
 connection-restart = Reconectado. O capítulo recomeça do início, porque nada é salvo antes de concluí-lo.
 # Why the server refused a study message; nothing changed.
