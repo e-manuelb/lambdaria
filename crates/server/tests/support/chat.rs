@@ -243,8 +243,20 @@ pub async fn progress_and_hidden(client: &mut Client) -> (Option<ProgressView>, 
 // so every helper that waits for a frame shares one limit.
 pub const FRAME_WAIT: Duration = Duration::from_secs(20);
 
-/// The next message, failing after [`FRAME_WAIT`] instead of hanging.
+/// The next message, leaving out the friend lists: an account gets them at a
+/// time of their own (ADR 055), and only the friendship tests look at them.
+/// Fails after [`FRAME_WAIT`] instead of hanging.
 pub async fn next_msg(client: &mut Client) -> ServerMsg {
+    loop {
+        match next_frame(client).await {
+            ServerMsg::Friends(_) | ServerMsg::FriendsHere { .. } => {}
+            msg => return msg,
+        }
+    }
+}
+
+/// The next message of any kind.
+pub async fn next_frame(client: &mut Client) -> ServerMsg {
     let frame = tokio::time::timeout(FRAME_WAIT, client.next())
         .await
         .expect("a frame within FRAME_WAIT");

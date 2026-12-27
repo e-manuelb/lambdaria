@@ -32,6 +32,11 @@ track = "python"
 name = "capacidade.py"
 command = "python3 capacidade.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "capacidade.go"
+command = "go run capacidade.go"
+
 [[chapters]]
 index = 2
 
@@ -71,6 +76,11 @@ track = "python"
 name = "ordem_mensagens.py"
 command = "python3 ordem_mensagens.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ordem_mensagens.go"
+command = "go run ordem_mensagens.go"
+
 [[chapters]]
 index = 4
 
@@ -89,6 +99,11 @@ command = "java Cursores.java"
 track = "python"
 name = "cursores.py"
 command = "python3 cursores.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cursores.go"
+command = "go run cursores.go"
 
 [[chapters]]
 index = 5
