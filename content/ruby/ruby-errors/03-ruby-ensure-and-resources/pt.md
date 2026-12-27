@@ -101,7 +101,7 @@ erro: entupiu
 ```md
 # A ordem do `ensure`
 - Com vários `ensure` aninhados, o erro sobe e cada um roda na saída do seu bloco: de dentro para fora.
-- Um `retry` não passa pelo `ensure`: ele só roda quando o bloco sai de vez.
+- Um `retry` não dispara o `ensure`: o `ensure` só roda quando o bloco sai de vez.
 - Um `return` dentro do `ensure` troca a saída: o método devolve um valor e a exceção some.
 - Por isso o `ensure` só desfaz e fecha. Nada de `return`, `break` ou `next` ali.
 ```
@@ -197,8 +197,8 @@ pedido de parada: true
 
 ```md
 # Registrar e relançar
-- `Logger.new($stdout)` escreve registros. Um `formatter` decide o desenho de cada linha.
-- No Ruby 4.0, `logger` é uma gem: declare-a no `Gemfile`.
+- `log = Logger.new($stdout)` escreve registros, como em `log.error(texto)`. Um `formatter`, como `proc { |nivel, _, _, texto| "#{nivel} #{texto}\n" }`, decide o desenho de cada linha.
+- No Ruby 4.0, `logger` é uma gem: declare-a no `Gemfile`. O exemplo abaixo usa `puts`, para rodar sem gem.
 - A linha precisa dizer qual item falhou e por quê: id, classe e mensagem. Só "erro" não serve.
 - Cada registro tem um nível: `info`, `warn` ou `error`. Com `log.level = Logger::WARN`, o que for menos grave é descartado.
 - Depois de registrar, use `raise`: quem chama ainda decide o que fazer.
@@ -208,15 +208,12 @@ pedido de parada: true
 ## registro.rb
 
 ```ruby
-require "logger"
-
-LOG = Logger.new($stdout)
-LOG.formatter = proc { |nivel, _, _, texto| "#{nivel} #{texto}\n" }
+def registrar_erro(texto) = puts("ERROR #{texto}")
 
 def enviar(id)
   raise IOError, "porto fechado"
 rescue IOError => e
-  LOG.error("carga=#{id} #{e.class}: #{e.message}")
+  registrar_erro("carga=#{id} #{e.class}: #{e.message}")
   raise
 end
 
@@ -228,12 +225,13 @@ end
 ```
 
 ```output
-Syntax OK
+ERROR carga=42 IOError: porto fechado
+fica para depois
 ```
 
 ```notes
-4 = "Sem data, para ficar curto."
-10 = "O erro continua subindo."
+1 = "No lugar de `log.error`."
+7 = "O erro continua subindo."
 ```
 
 ## incidente-noite.log

@@ -112,7 +112,7 @@ true
 ```
 
 ```notes
-3 = "`nil`: não são da mesma linha."
+3 = "`nil`: nenhuma descende da outra."
 ```
 
 ## sem_classe.rb

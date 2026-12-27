@@ -90,7 +90,6 @@ lang = "md"
 name = "registro.rb"
 role = "example"
 lang = "ruby"
-command = "ruby -c registro.rb"
 
 [[chapters.files]]
 name = "incidente-noite.log"

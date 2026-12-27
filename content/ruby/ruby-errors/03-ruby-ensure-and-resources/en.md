@@ -101,7 +101,7 @@ error: clogged
 ```md
 # The order of `ensure`
 - With nested `ensure`s, the error rises and each runs as its block is left: inside out.
-- A `retry` does not go through `ensure`: it runs only when the block is really left.
+- A `retry` does not trigger `ensure`: `ensure` runs only when the block is left for good.
 - A `return` inside `ensure` swaps the way out: the method returns a value and the exception vanishes.
 - So `ensure` only undoes and closes. No `return`, `break` or `next` there.
 ```
@@ -197,8 +197,8 @@ stop requested: true
 
 ```md
 # Log, then re-raise
-- `Logger.new($stdout)` writes records. A `formatter` decides the shape of each line.
-- In Ruby 4.0, `logger` is a gem: declare it in the `Gemfile`.
+- `log = Logger.new($stdout)` writes records, as in `log.error(text)`. A `formatter`, such as `proc { |level, _, _, text| "#{level} #{text}\n" }`, decides the shape of each line.
+- In Ruby 4.0, `logger` is a gem: declare it in the `Gemfile`. The example below uses `puts`, to run with no gem.
 - The line must say which item failed and why: id, class and message. A bare "error" is useless.
 - Each record has a level: `info`, `warn` or `error`. With `log.level = Logger::WARN`, anything less severe is dropped.
 - After logging, use `raise`: the caller still decides what to do.
@@ -208,15 +208,12 @@ stop requested: true
 ## record.rb
 
 ```ruby
-require "logger"
-
-LOG = Logger.new($stdout)
-LOG.formatter = proc { |level, _, _, text| "#{level} #{text}\n" }
+def log_error(text) = puts("ERROR #{text}")
 
 def ship(id)
   raise IOError, "port closed"
 rescue IOError => e
-  LOG.error("cargo=#{id} #{e.class}: #{e.message}")
+  log_error("cargo=#{id} #{e.class}: #{e.message}")
   raise
 end
 
@@ -228,12 +225,13 @@ end
 ```
 
 ```output
-Syntax OK
+ERROR cargo=42 IOError: port closed
+left for later
 ```
 
 ```notes
-4 = "No date, to keep it short."
-10 = "The error keeps rising."
+1 = "Stands in for `log.error`."
+7 = "The error keeps rising."
 ```
 
 ## incident-night.log
