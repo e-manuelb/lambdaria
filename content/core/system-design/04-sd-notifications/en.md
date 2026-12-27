@@ -216,6 +216,37 @@ and the campaign goes on in its own topic
 10 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
+```typescript name=priority.ts
+type Batch = { kind: "campaign" | "otp"; count: number };
+const SENDS_PER_SEC = 3_333;
+
+// seconds until the worker reaches the OTP
+function otpWait(queue: readonly Batch[]) {
+  const otp = queue.findIndex((batch) => batch.kind === "otp");
+  const before = queue.slice(0, otp).reduce((sum, b) => sum + b.count, 0);
+  return Math.floor(before / SENDS_PER_SEC);
+}
+
+const s = otpWait([
+  { kind: "campaign", count: 8_000_000 },
+  { kind: "otp", count: 1 },
+]);
+console.log(`single topic: OTP waits ${s} s (${Math.floor(s / 60)} min)`);
+
+console.log(`own topic: waits ${otpWait([{ kind: "otp", count: 1 }])} s`);
+console.log("and the campaign goes on in its own topic");
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+2 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
 ```panel
 kind = "bars"
 title = "OTP wait"
@@ -468,6 +499,44 @@ t=200 redelivery: ALREADY_SENT
 41 = "SENT only after the provider's 200."
 ```
 
+```typescript name=claim.ts
+type Status = "PENDING" | "SENDING" | "SENT";
+
+const delivery = { status: "PENDING" as Status, leaseUntil: 0 };
+
+// UPDATE ... WHERE PENDING
+//   OR (SENDING AND lease_until < now)
+function claim(now: number) {
+  if (delivery.status === "SENT") return "ALREADY_SENT";
+  if (delivery.status === "SENDING" && delivery.leaseUntil >= now) {
+    return "IN_FLIGHT";
+  }
+  delivery.status = "SENDING";
+  delivery.leaseUntil = now + 120; // 2 minutes
+  return "CLAIMED";
+}
+
+const show = (who: string, t: number) => console.log(`t=${t} ${who}: ${claim(t)}`);
+
+show("worker A", 0); // A dies
+show("redelivery", 30);
+show("worker B", 121);
+delivery.status = "SENT"; // SENT only after the 200
+show("redelivery", 200);
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+6 = "The conditional UPDATE is atomic in the database: only one worker wins."
+22 = "SENT only after the provider's 200."
+```
+
 ```panel
 kind = "text"
 title = "The claim UPDATE"
@@ -704,6 +773,54 @@ email-D exhausts: DLT at t=15
 
 ```notes
 17 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```typescript name=retry.ts
+type Msg = { id: string; failures: number };
+
+// up to 5 attempts; waits 1, 2, 4 and 8 s
+function attempt({ failures }: Msg, t = 0) {
+  for (let i = 0; i < 5; i++) {
+    if (i >= failures) return { sent: true, t };
+    if (i < 4) t += 1 << i;
+  }
+  return { sent: false, t };
+}
+
+const queue: Msg[] = [
+  { id: "email-A", failures: 3 },
+  { id: "otp-B", failures: 0 },
+  { id: "otp-C", failures: 0 },
+];
+
+console.log("-- retries on the partition");
+let t = 0;
+for (const m of queue) {
+  t = attempt(m, t).t; // the partition waits
+  console.log(`${m.id} leaves at t=${t}`);
+}
+console.log("-- retry topics");
+for (const m of queue) { // each in its own
+  console.log(`${m.id} leaves at t=${attempt(m).t}`);
+}
+const d = attempt({ id: "email-D", failures: 9 });
+console.log(`email-D exhausts: ${d.sent ? "sent" : "DLT"} at t=${d.t}`);
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+7 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
 ```panel
@@ -977,6 +1094,60 @@ from zero: duplicates=65 received=100 skipped=0
 ```notes
 18 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
 34 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+```typescript name=campaign.ts
+const TOTAL = 100;
+const PAGE = 10;
+
+function blast() {
+  const uniques = new Set<string>();
+  let duplicates = 0;
+
+  // unique key: campaign + user + channel
+  function publish(user: number) {
+    const key = `c7:${user}:push`;
+    if (uniques.has(key)) duplicates++; // becomes a no-op
+    uniques.add(key);
+  }
+
+  // runs pages from start; crashes at user "crash"
+  function run(start: number, crash = -1) {
+    let checkpoint = start;
+    for (let p = start; p < TOTAL; p += PAGE) {
+      for (let u = p; u < p + PAGE; u++) {
+        if (u === crash) return checkpoint;
+        publish(u);
+      }
+      checkpoint = p + PAGE; // after each page
+    }
+    return checkpoint;
+  }
+
+  return { run, totals: () => ({ duplicates, received: uniques.size }) };
+}
+
+function scenario(name: string, fromZero: boolean) {
+  const { run, totals } = blast();
+  const checkpoint = run(0, 65);
+  run(fromZero ? 0 : checkpoint);
+  const { duplicates, received } = totals();
+  console.log(`${name}: duplicates=${duplicates} received=${received} ` +
+    `skipped=${TOTAL - received}`);
+}
+
+scenario("from checkpoint", false);
+scenario("from zero", true);
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+11 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+23 = "In the same transaction as the deliveries, or right after publishing."
 ```
 
 ## incidente-8h.log
