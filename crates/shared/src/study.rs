@@ -174,16 +174,18 @@ pub enum QuestionView {
     Choice {
         q: Option<String>,
         options: Vec<String>,
-        /// The options are code, drawn monospaced (the Atlas `codigo`
-        /// item: a choice that comes with code). Left out of the JSON
-        /// when `false`, so a plain choice looks as it did.
+        /// The code the question is about, shown between the question and
+        /// its options. Left out of the JSON when there is none, so a
+        /// plain choice looks as it always did.
         // Book ch. 6 (Option) and serde defaults: a field added to a view
         // that old clients already decode. `default` reads a frame
-        // without it as `false` (or `None`), and `skip_serializing_if`
-        // leaves the empty value out of the JSON.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        code: bool,
-        /// The options' code language, when `code`.
+        // without it as `None`, and `skip_serializing_if` leaves the
+        // `None` out of the JSON. This field took the place of a
+        // `code: bool`, and both sides cope: serde ignores a field it does
+        // not know, and an older client reads the missing flag as `false`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snippet: Option<String>,
+        /// The language of `snippet`, and of the options that are code.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lang: Option<String>,
     },
@@ -470,7 +472,7 @@ mod tests {
             serde_json::to_value(QuestionView::Choice {
                 q: None,
                 options: vec!["a".to_string()],
-                code: true,
+                snippet: Some("a();".to_string()),
                 lang: Some("java".to_string()),
             })
             .unwrap(),
@@ -497,8 +499,10 @@ mod tests {
                 "`{forbidden}` in {found:?}"
             );
         }
-        // The chapter variant and the code variant did reach the JSON.
-        assert!(found.iter().any(|key| key == "track"));
+        // The chapter variant and the choice's snippet did reach the JSON.
+        for present in ["track", "snippet"] {
+            assert!(found.iter().any(|key| key == present), "{present}");
+        }
     }
 
     #[test]
@@ -700,22 +704,28 @@ mod tests {
         let choice = QuestionView::Choice {
             q: Some("q".to_string()),
             options: vec!["a".to_string(), "b".to_string()],
-            code: false,
+            snippet: None,
             lang: None,
         };
         assert_eq!(
             serde_json::to_string(&choice).unwrap(),
             r#"{"kind":"choice","q":"q","options":["a","b"]}"#
         );
-        let code = QuestionView::Choice {
+        // With a snippet, whole: its indent and its last line break too.
+        let with_code = QuestionView::Choice {
             q: None,
-            options: vec!["a();".to_string()],
-            code: true,
+            options: vec!["a".to_string()],
+            snippet: Some("if (x) {\n    a();\n}\n".to_string()),
             lang: Some("java".to_string()),
         };
+        let json = serde_json::to_string(&with_code).unwrap();
         assert_eq!(
-            serde_json::to_string(&code).unwrap(),
-            r#"{"kind":"choice","q":null,"options":["a();"],"code":true,"lang":"java"}"#
+            json,
+            r#"{"kind":"choice","q":null,"options":["a"],"snippet":"if (x) {\n    a();\n}\n","lang":"java"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<QuestionView>(&json).unwrap(),
+            with_code
         );
     }
 
@@ -758,7 +768,7 @@ mod tests {
     }
 
     /// Frames of a server older than the M4 fields still decode: no lines,
-    /// no counts (0), no ticket, a choice that is not code, no line on a
+    /// no counts (0), no ticket, a choice with no snippet, no line on a
     /// refusal (ADR 020: additive only).
     // Book ch. 11 (tests): the old wire text is pinned as a string, so a
     // change that breaks old frames fails here.
@@ -788,7 +798,7 @@ mod tests {
         let Ok(ServerMsg::BossTurn {
             view:
                 BossView::Question {
-                    view: QuestionView::Choice { code, lang, .. },
+                    view: QuestionView::Choice { snippet, lang, .. },
                     ..
                 },
             ..
@@ -796,7 +806,19 @@ mod tests {
         else {
             panic!("expected a question turn");
         };
-        assert_eq!((code, lang), (false, None));
+        assert_eq!((snippet, lang), (None, None));
+
+        // The flag that `snippet` replaced: ignored, and the rest is read.
+        let flagged = r#"{"kind":"choice","q":null,"options":["a();"],"code":true,"lang":"java"}"#;
+        assert_eq!(
+            serde_json::from_str::<QuestionView>(flagged).unwrap(),
+            QuestionView::Choice {
+                q: None,
+                options: vec!["a();".to_string()],
+                snippet: None,
+                lang: Some("java".to_string()),
+            }
+        );
 
         let refused = r#"{"v":2,"msg":{"type":"boss_refused","reason":{"locked":{"missing":"unknown_boss"}}}}"#;
         let Ok(ServerMsg::BossRefused { line, .. }) = decode::<ServerMsg>(refused) else {
@@ -891,7 +913,7 @@ mod tests {
                     view: QuestionView::Choice {
                         q: None,
                         options: vec!["a();".to_string()],
-                        code: true,
+                        snippet: Some("a();".to_string()),
                         lang: Some("java".to_string()),
                     },
                 },
@@ -987,7 +1009,7 @@ mod tests {
                     view: QuestionView::Choice {
                         q: None,
                         options: vec!["a".to_string()],
-                        code: true,
+                        snippet: Some("a();".to_string()),
                         lang: Some("java".to_string()),
                     },
                 },
