@@ -208,8 +208,14 @@ pub async fn me_track(addr: SocketAddr, cookie: &str) -> Option<String> {
 }
 
 /// Walks to `to` with a click, and waits until the walk is over (the
-/// server's walking speed plus a margin).
+/// server's walking speed plus a margin). Nothing to do for a player already
+/// there: the server answers such a click with silence, and waiting for a
+/// `Walk` would only time out. A boat back to the plaza lands on the dock's
+/// front tile when nobody stands on it.
 pub async fn walk_to(player: &mut Player, to: TilePos) {
+    if player.pos == to {
+        return;
+    }
     send(player, ClientMsg::MoveTo { to }).await;
     let path = loop {
         match next_msg(&mut player.client).await {
