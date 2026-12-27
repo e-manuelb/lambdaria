@@ -77,3 +77,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 056 | [Duel rules and questions](056-duel-rules-and-questions.md) | Accepted | 2026-12-24 |
 | 057 | [A duel is its own task, found by account](057-duel-task-found-by-account.md) | Accepted | 2026-12-24 |
 | 058 | [Duel rating](058-duel-rating.md) | Accepted | 2026-12-24 |
+| 063 | [Two programs on one page: the moderation panel loads on demand](063-panel-on-demand.md) | Accepted | 2026-12-27 |
