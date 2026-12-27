@@ -75,12 +75,12 @@ public class Fila {
         for (int i = 0; i < 8; i++) {
             fs.add(pool.submit(() -> {
                 long c0 = mx.getCurrentThreadCpuTime();
-                Thread.sleep(100); // o banco
+                Thread.sleep(500); // o banco
                 cpu.addAndGet(
                     mx.getCurrentThreadCpuTime() - c0);
                 long ms = (System.nanoTime() - chegada)
                     / 1_000_000;
-                return Math.round(ms / 100.0) * 100;
+                return Math.round(ms / 500.0) * 500;
             }));
         }
         var lat = new ArrayList<Long>();
@@ -96,7 +96,7 @@ public class Fila {
 ```
 
 ```output
-latência (ms): [100, 100, 200, 200, 300, 300, 400, 400]
+latência (ms): [500, 500, 1000, 1000, 1500, 1500, 2000, 2000]
 CPU das workers: ~0 ms
 ```
 

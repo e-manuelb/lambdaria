@@ -29,6 +29,11 @@ track = "python"
 name = "orcamento_rodada.py"
 command = "python3 orcamento_rodada.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "orcamento_rodada.go"
+command = "go run orcamento_rodada.go"
+
 [[chapters.files]]
 name = "incidente-passos.log"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java Memory.java"
 track = "python"
 name = "memoria.py"
 command = "python3 memoria.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "memoria.go"
+command = "go run memoria.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -87,6 +97,11 @@ track = "python"
 name = "fusao.py"
 command = "python3 fusao.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fusao.go"
+command = "go run fusao.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -112,6 +127,11 @@ command = "java SemanticCache.java"
 track = "python"
 name = "cache_semantico.py"
 command = "python3 cache_semantico.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cache_semantico.go"
+command = "go run cache_semantico.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -144,6 +164,11 @@ command = "java FeedbackCases.java"
 track = "python"
 name = "casos_de_feedback.py"
 command = "python3 casos_de_feedback.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "casos_de_feedback.go"
+command = "go run casos_de_feedback.go"
 
 [[chapters.files]]
 name = "incidente-painel.log"
