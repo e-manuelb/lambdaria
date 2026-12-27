@@ -50,7 +50,7 @@ lang = "bash"
 [[chapters.files]]
 name = "composer_cobranca.json"
 role = "trap"
-lang = "php"
+lang = "json"
 slot = "c2-trap-1"
 
 [[chapters.files]]

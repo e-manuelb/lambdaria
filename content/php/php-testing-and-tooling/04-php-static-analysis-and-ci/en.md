@@ -223,7 +223,7 @@ Deprecated: Function money() is deprecated since 2.0, use formatPrice in old_hel
 
 ```yaml
 steps:
-  - run: composer validate --strict
+  - run: composer validate --no-check-publish
   - run: composer install
   - run: composer audit
   - run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l

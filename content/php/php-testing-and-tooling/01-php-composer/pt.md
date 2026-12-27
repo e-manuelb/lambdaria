@@ -211,7 +211,7 @@ NULL
 ## ci_dependencias.sh
 
 ```bash
-composer validate --strict
+composer validate --no-check-publish
 composer install
 composer audit
 ```

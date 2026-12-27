@@ -223,7 +223,7 @@ Deprecated: Function dinheiro() is deprecated since 2.0, use formatarPreco in aj
 
 ```yaml
 steps:
-  - run: composer validate --strict
+  - run: composer validate --no-check-publish
   - run: composer install
   - run: composer audit
   - run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
@@ -232,7 +232,7 @@ steps:
 ```
 
 ```notes
-5 = "O `xargs` termina com erro se algum arquivo não puder ser lido pelo PHP."
+5 = "O `xargs` termina com erro se algum arquivo tiver erro de sintaxe."
 ```
 
 ## incidente-deploy.log
