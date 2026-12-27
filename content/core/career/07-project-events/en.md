@@ -102,6 +102,32 @@ Message key = charge id: Kafka orders by partition, and a null key scatters the 
 4 = "The idempotent producer is the default since Kafka 3.0. It covers only the producer re-sending the same batch."
 ```
 
+```go name=ideia.go
+// Twice is fine, if it counts once
+package main
+
+// Duplicates are born in two places: the relay dies
+// between ack and UPDATE, or the consumer dies before
+// committing the offset.
+// DB-to-Kafka exactly-once needs a shared transaction.
+// So: at-least-once relay, idempotent consumer.
+// The idempotent producer only dedupes the
+// producer's own retries, not the relay's second
+// publish.
+// Inbox: INSERT the eventId ON CONFLICT DO NOTHING, in
+// the effect's transaction. 1 row = new; 0 = repeat,
+// just commit the offset.
+// The e-mail stays outside that COMMIT, with the
+// eventId as idempotency key.
+// Message key = charge id: order is
+// per partition.
+```
+
+```notes
+6 = "Kafka transactions skip Postgres."
+10 = "It only covers re-sends of the same batch."
+```
+
 ```panel
 kind = "table"
 title = "Who repeats and who holds"
@@ -172,6 +198,71 @@ notifications sent=2
 15 = "Broker ack: the event is safe in Kafka. But the row is not marked yet."
 16 = "Row not marked: this is where the duplicate is born. The next round publishes ev-1 again."
 36 = "In the database this is INSERT ... ON CONFLICT DO NOTHING, in the same COMMIT as the notification."
+```
+
+```go name=outbox.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync/atomic"
+)
+
+var (
+	outbox, topic []string
+	inbox         = map[string]bool{}
+	pending       atomic.Int64
+	kafkaUp       bool
+)
+
+// polling relay: one round
+func relay(dieAfterAck bool) {
+	for _, ev := range slices.Clone(outbox) {
+		if !kafkaUp {
+			break
+		}
+		topic = append(topic, ev) // broker ack
+		if dieAfterAck {          // row not marked
+			break
+		}
+		outbox = slices.DeleteFunc(outbox,
+			func(o string) bool { return o == ev })
+	}
+	pending.Store(int64(len(outbox))) // the gauge
+}
+
+func main() {
+	// same commit as the two charges
+	outbox = []string{"ev-1", "ev-2"}
+	relay(false)
+	fmt.Println("kafka down: pending =", pending.Load())
+	kafkaUp = true
+	relay(true)
+	relay(false)
+	fmt.Println("topic =", topic,
+		"pending =", pending.Load())
+	sent := 0
+	for _, ev := range topic {
+		if !inbox[ev] { // dedupe by id
+			inbox[ev] = true
+			sent++
+		}
+	}
+	fmt.Println("notifications sent =", sent)
+}
+```
+
+```output
+kafka down: pending = 2
+topic = [ev-1 ev-1 ev-2] pending = 0
+notifications sent = 2
+```
+
+```notes
+22 = "Acked, not marked yet."
+23 = "The duplicate is born here."
+44 = "The inbox, in the same COMMIT."
 ```
 
 ```python name=outbox.py
@@ -248,6 +339,32 @@ Deserialization fails before the listener: wrap the real deserializer in an Erro
 5 = "The event contract has eventId and versao. An unknown version is a permanent error."
 ```
 
+```go name=ideia.go
+// The message that never gets better
+package main
+
+// Transient errors improve by waiting.
+// Permanent ones do not.
+// A Go consumer is a loop you write.
+// Log and commit on error, and
+// the message is gone.
+// Retry the transient with backoff. Then publish
+// record and error
+// to the DLT (Dead
+// Letter Topic), then commit.
+// Alert on the DLT and on lag.
+// An error that will never pass goes straight to the
+// DLT, with no retry.
+// Invalid JSON fails in json.Unmarshal:
+// permanent.
+```
+
+```notes
+9 = "Cap the attempts."
+12 = "Copying partition numbers? The DLT needs as many partitions."
+14 = "An unknown versao in the event is permanent."
+```
+
 ```python name=ideia.md
 # The message that never gets better
 Transient errors get better by waiting. Permanent ones do not.
@@ -305,6 +422,36 @@ JSON logs with traceId and spanId, no personal data: log the debtor id, not the 
 ```notes
 3 = "A KafkaTemplate or RestClient built by hand (RestClient.create()) does not propagate. Use the injected one."
 5 = "10% explains \"only some traces show up\", not a trace split in two."
+```
+
+```go name=ideia.go
+// One trace, end to end
+package main
+
+// The trace travels in the traceparent header
+// (W3C Trace Context).
+// In Go, OpenTelemetry's global propagator does nothing
+// until you set it: otel.SetTextMapPropagator with
+// propagation.TraceContext{}. With Kafka, inject into
+// the record headers and extract in the consumer.
+// The outbox adds a hop: save the traceparent in the
+// row, restore it in the relay before the send.
+// Else the relay starts its own.
+// The Go SDK samples everything;
+// see TraceIDRatioBased.
+// Metrics: pending outbox (gauge on an in-memory
+// number, never count(*)), DLT events, consumer
+// lag. No ids in tags.
+// JSON logs (log/slog) with traceId and spanId, no
+// personal data: log the debtor id, not the tax ID or
+// e-mail (LGPD, Lei Geral de Proteção de Dados,
+// Brazil's data
+// protection law).
+```
+
+```notes
+9 = "No instrumentation, no header."
+14 = "Sampling drops traces; it does not split one."
 ```
 
 ```python name=ideia.md
@@ -391,6 +538,74 @@ restored: same trace = true
 24 = "The relay's current span has nothing to do with the request."
 ```
 
+```go name=traceparent.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+type spanKey struct{}
+
+// plays the outbox row
+var row = map[string]string{}
+
+// span of ctx; without one, a new trace starts
+func current(ctx context.Context) string {
+	if tp, ok := ctx.Value(spanKey{}).(string); ok {
+		return tp
+	}
+	return "00-0af7651916cd43dd8448eb211c80319c" +
+		"-b7ad6b7169203331-01"
+}
+
+// runs f on the relay goroutine
+func onRelay(f func() string) string {
+	out := make(chan string)
+	go func() { out <- f() }()
+	return <-out
+}
+
+func show(label, a, b string) {
+	same := strings.Split(a, "-")[1] ==
+		strings.Split(b, "-")[1]
+	fmt.Println(label+": same trace =", same)
+}
+
+func main() {
+	// request: the current span, then save it
+	tp := "00-4bf92f3577b34da6" +
+		"a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	req := context.WithValue(context.Background(),
+		spanKey{}, tp)
+	row["traceparent"] = current(req)
+
+	fresh := onRelay(func() string {
+		return current(context.Background())
+	})
+	show("without restore", tp, fresh)
+
+	kept := onRelay(func() string {
+		return row["traceparent"]
+	})
+	show("restored", tp, kept)
+	fmt.Println(kept) // the header
+}
+```
+
+```output
+without restore: same trace = false
+restored: same trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+38 = "Version, trace-id, parent-id, flags; 01 is sampled."
+44 = "The context of the relay is unrelated."
+```
+
 ```python name=traceparent.py
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
@@ -448,6 +663,17 @@ items = [
   "`spring.kafka.template.observation-enabled: true`",
   "`spring.kafka.listener.observation-enabled: true`",
   "Propagator.inject when saving; extract + tracer.withSpan in the relay.",
+]
+```
+
+```panel
+kind = "list"
+track = "go"
+title = "In Go"
+items = [
+  "Startup: set the propagator.",
+  "Save: Inject into the outbox row.",
+  "Relay: Extract, start a span, Inject into headers.",
 ]
 ```
 
