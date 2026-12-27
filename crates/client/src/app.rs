@@ -34,7 +34,7 @@ use crate::chat_log::{ChatLog, Field, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
 #[cfg(debug_assertions)]
-use crate::debug::{ModerationShown, SanctionDemo};
+use crate::debug::{ModerationShown, QuestionPlay, SanctionDemo};
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
@@ -1651,6 +1651,42 @@ pub fn App() -> impl IntoView {
         };
         set_timeout(show, std::time::Duration::from_millis(400));
     };
+    // `?question=` (debug.rs): a made-up question already answered, and its
+    // report.
+    #[cfg(debug_assertions)]
+    let question_demo = move || {
+        let query = window().location().search().unwrap_or_default();
+        let Some(demo) = crate::debug::question_demo(&query, lang.get_untracked()) else {
+            return;
+        };
+        // After the server's own `ChatAccess`: a guest has no button.
+        let show = move || {
+            gate.update(|g| g.on_access(ChatAccess::Open));
+            question_notes.set(demo.notes);
+            match demo.play {
+                QuestionPlay::Lesson(made_up, play) => {
+                    let opened = if play.is_review() {
+                        Lessons::Review(Box::new(master_head(&made_up)))
+                    } else {
+                        Lessons::Ide(1)
+                    };
+                    lesson.set(Load::Ready(Rc::new(*made_up)));
+                    chapter_play.set(Some(*play));
+                    lessons.set(Some(opened));
+                }
+                QuestionPlay::Fight(info, play) => {
+                    // The battle waits for an outline; an empty one will do.
+                    outline.set(Load::Ready(Rc::new(Outline {
+                        version: 0,
+                        tracks: Vec::new(),
+                    })));
+                    battle_play.set(Some(*play));
+                    lessons.set(Some(Lessons::Battle(info, false)));
+                }
+            }
+        };
+        set_timeout(show, std::time::Duration::from_millis(400));
+    };
     // One message from the server, taken now (after a crossing, the ones
     // it held, in order).
     let receive = move |msg: ServerMsg| {
@@ -1669,6 +1705,7 @@ pub fn App() -> impl IntoView {
         if let Some((at, RoomKind::Plaza, you)) = welcome {
             social_demo(at, you);
             moderation_demo();
+            question_demo();
             // `?sanction=` (debug.rs): a made-up mute, or the account button
             // of a banned guest, after the server's own `ChatAccess`.
             let query = window().location().search().unwrap_or_default();
@@ -2129,6 +2166,7 @@ pub fn App() -> impl IntoView {
                     load_outline();
                 }
                 moderation_demo();
+                question_demo();
                 return;
             }
             // `?sanction=ban` in a debug build: a made-up ban, no server.

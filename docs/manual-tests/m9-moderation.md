@@ -99,8 +99,8 @@ server without a key.
 The rest is about the other tabs. Alice is an owner and carla a moderator,
 except where a step says otherwise. Bob has no sanction: lift what P7 gave.
 
-- [ ] **P12 The tabs.** Alice has "Queue", "History" and "Moderators"; carla
-  has the first two. The arrows, Home and End move between them and the focus
+- [ ] **P12 The tabs.** Alice has every tab; carla has "Queue", "History" and
+  "Questions". The arrows, Home and End move between them and the focus
   stays on the row of tabs. A report and a decision have no tabs. While the
   history is open, the queue is not asked for each minute (network tab).
 - [ ] **P13 The history.** Alice reads what everyone did, with names; carla
@@ -275,3 +275,74 @@ the top of `crates/client/src/debug.rs`. The appeal of a ban is at
 `http://127.0.0.1:8081/?sanction=ban&appeal=<state>`. The appeal of a mute
 (`?sanction=why&appeal=<state>`) and "My reports"
 (`?social&account&reports=<state>`) need the server, for the plaza.
+
+## Reports of questions
+
+The button under an answered question and the "Questions" tab (Task 24). The
+server needs the lessons and their questions. Bob is the player, on the Java
+track; carla is a moderator. A player can send 10 reports an hour: to go on
+testing, run `DELETE FROM question_reports;`.
+
+- [ ] **P70 Java, a chapter.** As bob, open a chapter of the JVM island and go
+  to `quiz.sh`. Before the answer there is no button. Answer wrong: "Report
+  this question" shows under the result. "Answer again" takes it away until the
+  next answer. Answer right: it is there again, and "Next question" works
+  without touching it.
+- [ ] **P71 The dialog.** Press the button. Nothing is chosen and "Send note"
+  is off until a category is picked. Tab stays inside, the arrows move between
+  the categories, and Escape closes only the dialog, with the focus back on the
+  button. The text stops at 300 characters, emoji included.
+- [ ] **P72 Send.** Pick "Typo", write a line and press "Send note" twice, fast:
+  one row in `question_reports`, and the thanks in the button's place. The next
+  question has its own button.
+- [ ] **P73 Python, a review.** Change bob's track to Python. Review a master of
+  "Python fundamentals" that is due and report a question with no text. The
+  row says `review`, the master and the question, and `details` is empty. The
+  ending screen has no button.
+- [ ] **P74 Rust, a boss.** Change the track to Rust and fight the boss of an
+  island. An attack has no button, before or after its answer. In the second
+  phase it shows with each result, until "Continue", also on the last question
+  before the end. With the dialog open the fight waits as it was, the number
+  keys do not answer and Escape does not leave the fight.
+- [ ] **P75 The core, with a variant.** Still on Rust, answer a question of a
+  core master that has a text of its own for Rust, and report it. The row has
+  `rust` in `variant`.
+- [ ] **P76 A guest.** Answer a question without an account: no button.
+- [ ] **P77 Refusals.** Report a question, reload, answer it again and report
+  it again: it says that a note was already sent. Reconnect (stop and start the server) with the dialog open:
+  the lesson starts over, the dialog keeps the text, and sending it says to
+  answer the question again. After 10 reports in an hour, the next one says how
+  many minutes to wait. Each text stays in the dialog, and the dialog closes.
+- [ ] **P78 No connection.** With the dialog filled in, turn the network off and
+  send: it says that the note was not sent or may not have arrived, and keeps
+  what was written.
+- [ ] **P79 The tab.** As carla, "Questions" has one group for each question,
+  variant and language, the oldest first: its ids, how many notes, and for each
+  one the category, the text, the place and the date. No name, no text of the
+  question and no answer, on the page or in the network tab. Alice sees the
+  same.
+- [ ] **P80 Close.** "Close note" on a group takes all of it away, with a
+  notice. Bob can report that question again. Open the tab in two profiles, as
+  alice and as carla, and close the same group in both: the second says that it
+  was already closed. Stop the server and press it: the group stays, with why
+  on it, and works after the server is back.
+- [ ] **P81 Changed since.** Run `UPDATE question_reports SET quiz_digest =
+  'old';` and refresh: each note says that the questions changed after it.
+- [ ] **P82 Many.** Fill more than a page and refresh: the end of the list says
+  that there are more, and closing some brings the next ones.
+
+  ```sql
+  INSERT INTO question_reports
+      (account_id, place, source, question, variant, lang, quiz_digest, category)
+  SELECT a.id, 'chapter', 'made-up', 'c1-q' || n, '', 'en', 'old', 'typo'
+  FROM (SELECT min(id) AS id FROM accounts) a, generate_series(1, 250) n;
+  ```
+- [ ] **P83 Small screens.** Do P71, P72 and P79 at 390x844, 360x800, 320 wide
+  and in landscape, with the on-screen keyboard open, by day and by night: the
+  text field and the buttons can be reached and "Send note" stays at the end.
+
+A debug build shows each state without a server at
+`http://127.0.0.1:8081/?map=plaza&question=chapter` (or `review`, `boss`), with
+`&note=<state>` for the dialog, and the tab at
+`http://127.0.0.1:8081/?map=plaza&moderation=questions&role=moderator`; the
+states are listed at the top of `crates/client/src/debug.rs`.

@@ -101,6 +101,22 @@
 //!   `appeal-keep`, `appeal-lift` and `appeal-offline`; and after them:
 //!   `appeal-kept`, `appeal-lifted`, `appeal-decided` (by someone else) and
 //!   `appeal-ended`.
+//!   The reports of questions (M9 Task 24), for both roles: `questions`
+//!   (several groups), `questions-one`, `questions-loading`,
+//!   `questions-empty`, `questions-failed`, `questions-stale`,
+//!   `questions-more` (the server has more), `questions-closing` (one on its
+//!   way), `question-close-failed`, `question-closed`, `question-already`
+//!   (someone else closed it) and `question-gone`.
+//! - `?question=chapter|review|boss` (M9 Task 24): a made-up question already
+//!   answered, with the button that reports it: on `quiz.sh` of the lesson of
+//!   `?ide=fixture`, in a review of it, or in the second phase of a fight.
+//!   With `&note=` the report too. The dialog: `empty`, `picked`, `long` (as
+//!   much text as fits) and `sending` (for good). The refusals: `offline`,
+//!   `no-answer`, `guest`, `too-long`, `not-answered`, `already-open`,
+//!   `slow-down` and `failed`. The thanks in the button's place: `sent`.
+//!   `chapter` needs no steps before: the IDE opens on `quiz.sh`. In the
+//!   plaza, also without a server (`?map=plaza`). What is pressed goes to the
+//!   real server, which refuses a question it did not ask.
 //! - `?social&account` (M2 Task 18): the profile opens, its lists
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
@@ -212,12 +228,14 @@
 
 pub mod ui_sheet;
 
-use lambdaria_shared::content::{IslandRef, Track};
-use lambdaria_shared::lesson::Outline;
+use lambdaria_shared::battle::BattleState;
+use lambdaria_shared::content::{BossId, IslandRef, QuestionId, Track};
+use lambdaria_shared::lesson::{LessonView, Outline};
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::moderation::{
     AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry, ModAction,
-    ModeratorView, OwnAppeal, OwnReport, OwnSanction, ReportDetail, ReportOutcome, ReportPlace,
+    ModeratorView, OwnAppeal, OwnReport, OwnSanction, QuestionCategory, QuestionGroup,
+    QuestionPlace, QuestionReportView, QuestionReports, ReportDetail, ReportOutcome, ReportPlace,
     ReportStatus, ReportSummary, ReportedPlayer, Role, SanctionKind, SanctionLength, SanctionView,
 };
 use lambdaria_shared::progress::{ChapterProgress, Progress};
@@ -225,6 +243,7 @@ use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ReportCategory, RoomKind, RoomName,
     ServerMsg, TilePos,
 };
+use lambdaria_shared::study::{BossPick, BossView, Pick, QuestionView};
 use lambdaria_shared::walk::walk_path;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
@@ -237,6 +256,7 @@ use crate::mod_common::ModError;
 use crate::moderation::{Action, Ask, Desk, Step, Tab};
 use crate::my_reports::MyReports;
 use crate::panel_door::{Why, Window as PanelWindow};
+use crate::question_report::{QuestionNotes, Seen, Target, target};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -247,7 +267,10 @@ use crate::render::topdown::palette::{GRASS, NIGHT_PLAZA, VOID, WATER, island};
 use crate::render::topdown::sprite::{self as top, Act, Heading, Pose};
 use crate::render::topdown::{TILE, night};
 use crate::sanction::Ban;
+use crate::study::battle::BattlePlay;
+use crate::study::chapter::ChapterPlay;
 use crate::typing::SEND_EVERY_MS;
+use crate::ui::battle::BattleInfo;
 use crate::ui::profile::ProfileTab;
 use crate::world::World;
 
@@ -625,6 +648,10 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         appeals_demo(&mut desk, word, role, now)?;
         return done(desk);
     }
+    if word.starts_with("question") {
+        questions_demo(&mut desk, word, role, now)?;
+        return done(desk);
+    }
     if word.starts_with("held") || word.starts_with("release") {
         held_demo(&mut desk, word, role, now)?;
         return done(desk);
@@ -845,6 +872,133 @@ fn full_appeals_page(now: u64) -> Vec<AppealEntry> {
     (0..30)
         .zip(rows.iter().cycle())
         .map(|(id, row)| AppealEntry { id, ..row.clone() })
+        .collect()
+}
+
+/// The same for the reports of questions, which both roles see.
+fn questions_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let Ask::Questions(page) = desk.open_tab(Tab::Questions, Some(role))? else {
+        return None;
+    };
+    let mut all = made_up_questions(now);
+    let id = all.groups[0].reports[0].id;
+    match word {
+        "questions-loading" => return Some(()),
+        "questions-one" => all.groups.truncate(1),
+        "questions-empty" => all.groups.clear(),
+        "questions-more" => all.more = true,
+        _ => {}
+    }
+    let answer = match word {
+        "questions-failed" => Err(ModError::Offline),
+        _ => Ok(all.clone()),
+    };
+    desk.questions_came(page.n, answer);
+    let answer = match word {
+        "questions" | "questions-one" | "questions-empty" | "questions-failed"
+        | "questions-more" => return Some(()),
+        "questions-stale" => {
+            let page = desk.refresh_questions()?;
+            desk.questions_came(page.n, Err(ModError::Offline));
+            return Some(());
+        }
+        "questions-closing" => {
+            desk.close_question(id)?;
+            return Some(());
+        }
+        "question-close-failed" => Err(ModError::Offline),
+        "question-closed" => Ok(()),
+        "question-already" => Err(ModError::AlreadyClosed),
+        "question-gone" => Err(ModError::NotFound),
+        _ => return None,
+    };
+    let sent = desk.close_question(id)?;
+    let page = desk.question_closed(sent.n, answer)?;
+    if answer != Err(ModError::Offline) {
+        all.groups.remove(0);
+    }
+    desk.questions_came(page.n, Ok(all));
+    Some(())
+}
+
+/// Three groups: of a variant, with reports of each kind; of an original
+/// question, whose lesson changed since; and of a boss, with every text as
+/// long as it can be and more reports than the page brings.
+fn made_up_questions(now: u64) -> QuestionReports {
+    const HOUR: u64 = 60 * 60;
+    let report = |id: i64, place, category, text: Option<&str>| QuestionReportView {
+        id,
+        place,
+        category,
+        reported_at: now - 48 * HOUR + id.unsigned_abs() * HOUR,
+        text: text.map(str::to_string),
+        same_version: true,
+    };
+    let long = made_up_long_note();
+    let mut changed = report(
+        6,
+        QuestionPlace::Review,
+        QuestionCategory::Typo,
+        Some("It says \"teh reply\"."),
+    );
+    changed.same_version = false;
+    QuestionReports {
+        groups: vec![
+            QuestionGroup {
+                source: "round-trip-time".to_string(),
+                question: "c1-q2".to_string(),
+                variant: Some("java".to_string()),
+                lang: Lang::Pt,
+                open: 3,
+                reports: vec![
+                    report(
+                        2,
+                        QuestionPlace::Chapter,
+                        QuestionCategory::WrongAnswer,
+                        Some("A outra opção <b>também</b> compila."),
+                    ),
+                    report(4, QuestionPlace::Review, QuestionCategory::Unclear, None),
+                    report(
+                        5,
+                        QuestionPlace::Chapter,
+                        QuestionCategory::Other,
+                        Some("O código não cabe na tela."),
+                    ),
+                ],
+            },
+            QuestionGroup {
+                source: "round-trip-time".to_string(),
+                question: "c2-q1".to_string(),
+                variant: None,
+                lang: Lang::En,
+                open: 1,
+                reports: vec![changed],
+            },
+            QuestionGroup {
+                source: "a-boss-with-a-very-long-name".to_string(),
+                question: "p2-1".to_string(),
+                variant: Some("typescript".to_string()),
+                lang: Lang::En,
+                open: 41,
+                reports: vec![report(
+                    9,
+                    QuestionPlace::Boss,
+                    QuestionCategory::Unclear,
+                    Some(&long),
+                )],
+            },
+        ],
+        more: false,
+    }
+}
+
+/// As much as a player can write about a question.
+fn made_up_long_note() -> String {
+    // Book ch. 13 (iterators): an endless text, cut at the limit.
+    "Não entendi a pergunta. "
+        .chars()
+        .cycle()
+        .take(lambdaria_shared::report::MAX_REPORT_DETAILS_CHARS)
         .collect()
 }
 
@@ -2409,6 +2563,214 @@ pub fn ide_fixture(query: &str, lang: Lang) -> Option<(lambdaria_shared::lesson:
         .map(|lesson| (lesson, chapter))
 }
 
+/// What `?question=` shows (see the module notes).
+pub struct QuestionDemo {
+    pub play: QuestionPlay,
+    pub notes: QuestionNotes,
+}
+
+/// The screen a made-up question is on, already answered.
+pub enum QuestionPlay {
+    /// A chapter or a review of the lesson.
+    Lesson(Box<LessonView>, Box<ChapterPlay>),
+    Fight(Box<BattleInfo>, Box<BattlePlay>),
+}
+
+/// `?question=chapter` opens the IDE on `quiz.sh`.
+pub fn ide_on_quiz() -> bool {
+    web_sys::window()
+        .and_then(|window| window.location().search().ok())
+        .is_some_and(|query| param(&query, "question") == Some("chapter"))
+}
+
+/// `?question=` and `&note=`: a question answered, and its report, by the
+/// same steps as in the game.
+pub fn question_demo(query: &str, lang: Lang) -> Option<QuestionDemo> {
+    let play = match param(query, "question")? {
+        "chapter" => made_up_quiz(false, lang)?,
+        "review" => made_up_quiz(true, lang)?,
+        "boss" => made_up_fight(lang)?,
+        _ => return None,
+    };
+    let about = match &play {
+        QuestionPlay::Lesson(_, play) => target(Seen::Lesson(play), false),
+        QuestionPlay::Fight(_, play) => target(Seen::Fight(play), false),
+    };
+    let notes = match param(query, "note") {
+        Some(word) => note_demo(word, about?)?,
+        None => QuestionNotes::default(),
+    };
+    Some(QuestionDemo { play, notes })
+}
+
+/// The report of `about`, in the state `word`.
+fn note_demo(word: &str, about: Target) -> Option<QuestionNotes> {
+    use lambdaria_shared::protocol::{ClientMsg, QuestionReportRefusal};
+
+    let mut notes = QuestionNotes::default();
+    notes.open(about);
+    if word == "empty" {
+        return Some(notes);
+    }
+    notes.edit(|form| {
+        form.category = Some(QuestionCategory::Unclear);
+        if word == "long" {
+            form.set_text(&made_up_long_note());
+        } else {
+            form.set_text("Não entendi a segunda opção.");
+        }
+    });
+    if matches!(word, "picked" | "long") {
+        return Some(notes);
+    }
+    // Sent at the end of time, so that the wait for an answer never ends.
+    let [_, ClientMsg::Ping { nonce }] = notes.send(f64::INFINITY)? else {
+        return None;
+    };
+    let refusal = match word {
+        "sending" => return Some(notes),
+        "sent" => {
+            notes.on_reported()?;
+            return Some(notes);
+        }
+        "offline" => {
+            notes.not_sent();
+            return Some(notes);
+        }
+        "no-answer" => {
+            notes.on_pong(nonce);
+            return Some(notes);
+        }
+        "guest" => QuestionReportRefusal::Guest,
+        "too-long" => QuestionReportRefusal::TooLong,
+        "not-answered" => QuestionReportRefusal::NotAnswered,
+        "already-open" => QuestionReportRefusal::AlreadyOpen,
+        "slow-down" => QuestionReportRefusal::SlowDown {
+            retry_after_secs: 25 * 60,
+        },
+        "failed" => QuestionReportRefusal::Failed,
+        _ => return None,
+    };
+    notes.on_refused(refusal);
+    Some(notes)
+}
+
+/// The question of `?question=`. Made up, never a quiz's.
+fn made_up_question(lang: Lang) -> QuestionView {
+    let say = |pt: &str, en: &str| match lang {
+        Lang::Pt => pt.to_string(),
+        Lang::En => en.to_string(),
+    };
+    QuestionView::Choice {
+        q: Some(say(
+            "Qual destas é uma cor? (pergunta inventada)",
+            "Which of these is a colour? (a made-up question)",
+        )),
+        options: vec![
+            say("Azul", "Blue"),
+            say("Quarta-feira", "Wednesday"),
+            say("Uma cadeira", "A chair"),
+        ],
+        snippet: None,
+        lang: None,
+    }
+}
+
+/// Why its answer is right.
+fn made_up_why(lang: Lang) -> String {
+    match lang {
+        Lang::Pt => "Azul é uma cor; as outras não são.",
+        Lang::En => "Blue is a colour; the others are not.",
+    }
+    .to_string()
+}
+
+/// The first question of a chapter, or of a review, answered.
+fn made_up_quiz(review: bool, lang: Lang) -> Option<QuestionPlay> {
+    let (lesson, chapter) = ide_fixture("?ide=fixture", lang)?;
+    let master = lesson.master.clone();
+    let (mut play, _) = if review {
+        ChapterPlay::review(master.clone())
+    } else {
+        ChapterPlay::start(master.clone(), chapter)
+    };
+    let id = QuestionId::new("c1-q1").ok()?;
+    play.enter_quiz();
+    play.on_server(&if review {
+        ServerMsg::ReviewStarted {
+            master,
+            questions: 2,
+        }
+    } else {
+        ServerMsg::ChapterStarted {
+            master,
+            chapter,
+            slots: Vec::new(),
+            questions: 2,
+        }
+    });
+    play.on_server(&ServerMsg::QuestionAsked {
+        id: id.clone(),
+        n: 1,
+        of: 2,
+        view: made_up_question(lang),
+    });
+    play.answer(Pick::Option(0))?;
+    play.on_server(&ServerMsg::QuestionResult {
+        id,
+        right: true,
+        why: made_up_why(lang),
+        filled: None,
+        chapter: None,
+    });
+    Some(QuestionPlay::Lesson(Box::new(lesson), Box::new(play)))
+}
+
+/// A question of the second phase of a fight, answered.
+fn made_up_fight(lang: Lang) -> Option<QuestionPlay> {
+    let boss = BossId::new("made-up-boss").ok()?;
+    let mut state = BattleState {
+        hp: 75,
+        coffees: 1,
+        boss_life: 2,
+        total: 6,
+        phase: 2,
+    };
+    let (mut play, _) = BattlePlay::start(boss.clone());
+    play.on_server(&ServerMsg::BossStarted {
+        boss: boss.clone(),
+        state,
+        lines: None,
+    });
+    play.on_server(&ServerMsg::BossTurn {
+        view: BossView::Question {
+            id: QuestionId::new("p2-1").ok()?,
+            view: made_up_question(lang),
+        },
+        n: 1,
+        of: 2,
+        phase: 2,
+    });
+    play.begin();
+    let pick = BossPick::Answer(Pick::Option(0));
+    play.answer(pick.clone())?;
+    state.boss_life = 1;
+    play.on_server(&ServerMsg::BossResult {
+        right: true,
+        reveal: pick,
+        why: made_up_why(lang),
+        state,
+    });
+    let info = BattleInfo {
+        boss,
+        name: "Made-up Boss".to_string(),
+        island: IslandRef::try_from("java/jvm".to_string()).ok()?,
+        island_name: "JVM".to_string(),
+        island_n: 1,
+    };
+    Some(QuestionPlay::Fight(Box::new(info), Box::new(play)))
+}
+
 /// The synthetic lesson of `?ide=fixture`, in Portuguese or English, as
 /// the server's JSON.
 fn fixture_lesson(pt: bool) -> serde_json::Value {
@@ -3473,6 +3835,18 @@ mod tests {
             ("appeal-lifted", Step::Appeals),
             ("appeal-decided", Step::Appeals),
             ("appeal-ended", Step::Appeals),
+            ("questions", Step::Questions),
+            ("questions-one", Step::Questions),
+            ("questions-loading", Step::Questions),
+            ("questions-empty", Step::Questions),
+            ("questions-failed", Step::Questions),
+            ("questions-stale", Step::Questions),
+            ("questions-more", Step::Questions),
+            ("questions-closing", Step::Questions),
+            ("question-close-failed", Step::Questions),
+            ("question-closed", Step::Questions),
+            ("question-already", Step::Questions),
+            ("question-gone", Step::Questions),
         ] {
             assert_eq!(step(word), Some(window), "{word}");
         }
@@ -3485,6 +3859,7 @@ mod tests {
             "hold-other",
             "release-other",
             "appeal-other",
+            "question-other",
             "load-other",
         ] {
             let demo = moderation_demo(&format!("?moderation={word}"), now);
@@ -3533,6 +3908,111 @@ mod tests {
             ids.len() == 30 && ids[0] == 41 && ids[1] == DEMO_REPORT,
             "{ids:?}"
         );
+    }
+
+    /// The states of the tab "Questions", which a moderator sees too.
+    #[test]
+    fn question_panel_demos_reach_their_state() {
+        use crate::moderation::Shown;
+        use crate::moderation::questions::Closing;
+
+        let now = 1_797_000_000;
+        let id = made_up_questions(now).groups[0].reports[0].id;
+        let demo = |word: &str| {
+            let query = format!("?moderation={word}&role=moderator");
+            moderation_demo(&query, now).and_then(ModerationDemo::desk)
+        };
+        for (word, groups) in [
+            ("questions", 3),
+            ("questions-one", 1),
+            ("questions-empty", 0),
+            ("questions-stale", 3),
+            ("questions-more", 3),
+            ("question-close-failed", 3),
+            ("question-closed", 2),
+            ("question-already", 2),
+            ("question-gone", 2),
+        ] {
+            let desk = demo(word).expect(word);
+            assert_eq!(desk.questions.list.rows().len(), groups, "{word}");
+            assert_eq!(desk.questions.more(), word == "questions-more", "{word}");
+        }
+        for (word, shown) in [
+            ("questions-loading", Shown::Loading),
+            ("questions-failed", Shown::Failed),
+        ] {
+            let desk = demo(word).expect(word);
+            assert_eq!(desk.questions.list.shown(), shown, "{word}");
+        }
+        let closing = |word: &str| demo(word).expect(word).closing(id);
+        assert_eq!(closing("questions"), Closing::Ready);
+        assert_eq!(closing("questions-closing"), Closing::Busy);
+        assert!(matches!(
+            closing("question-close-failed"),
+            Closing::Failed(_)
+        ));
+    }
+
+    /// Each word of `?question=` has the button, and each `&note=` its state.
+    #[test]
+    fn question_demos_reach_their_state() {
+        use crate::question_report::{Spot, spot};
+
+        for screen in ["chapter", "review", "boss"] {
+            let demo = |note: &str| {
+                let query = format!("?map=plaza&question={screen}{note}");
+                question_demo(&query, Lang::En)
+            };
+            let under = |note: &str| {
+                let demo = demo(note).expect(note);
+                let about = match &demo.play {
+                    QuestionPlay::Lesson(_, play) => target(Seen::Lesson(play), false),
+                    QuestionPlay::Fight(_, play) => target(Seen::Fight(play), false),
+                };
+                let about = about.expect("a question already answered");
+                assert_eq!(about.place.id(), screen);
+                (spot(Some(&about), demo.notes.sent()), demo.notes)
+            };
+            let (shown, notes) = under("");
+            assert_eq!(shown, Spot::Button);
+            assert!(!notes.is_open());
+            let (shown, notes) = under("&note=sent");
+            assert_eq!(shown, Spot::Sent);
+            assert!(!notes.is_open());
+
+            let form = |word: &str| {
+                let (_, notes) = under(&format!("&note={word}"));
+                notes.form().expect(word).clone()
+            };
+            assert_eq!(form("empty").category, None);
+            assert!(form("picked").can_send());
+            assert_eq!(form("long").counter(), "300/300");
+            assert!(form("sending").sending());
+            // Each of these says something of its own.
+            let mut texts: Vec<String> = [
+                "offline",
+                "no-answer",
+                "guest",
+                "too-long",
+                "not-answered",
+                "already-open",
+                "slow-down",
+                "failed",
+            ]
+            .into_iter()
+            .map(|word| {
+                let form = form(word);
+                assert!(!form.sending(), "{word}");
+                form.trouble.expect(word).text(Lang::En)
+            })
+            .collect();
+            texts.sort();
+            texts.dedup();
+            assert_eq!(texts.len(), 8);
+            assert!(demo("&note=other").is_none());
+        }
+        assert!(question_demo("?question=other", Lang::En).is_none());
+        assert!(question_demo("?map=plaza&note=sent", Lang::En).is_none());
     }
 
     #[test]

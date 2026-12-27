@@ -352,6 +352,13 @@ impl IdeState {
         }
     }
 
+    /// Straight to `quiz.sh`, for the pictures of `?question=chapter`.
+    #[cfg(debug_assertions)]
+    pub fn jump_to_quiz(&mut self, files: &[FileData]) {
+        self.typed.fill(true);
+        self.enter(files, files.len());
+    }
+
     /// Whether the current step is `quiz.sh`.
     pub fn on_quiz(&self) -> bool {
         self.current + 1 == self.steps()
@@ -792,6 +799,10 @@ pub fn Ide(
             });
         }
     };
+    #[cfg(debug_assertions)]
+    if crate::debug::ide_on_quiz() {
+        state.update(|s| files.with_value(|f| s.jump_to_quiz(f)));
+    }
     start_typing();
 
     // A trap or an incident asks the server for its view when its step
