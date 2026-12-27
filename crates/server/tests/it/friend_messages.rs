@@ -526,12 +526,30 @@ async fn waiting(pool: &PgPool) -> i64 {
     .await
 }
 
+/// Returns once `queries` of them wait.
+async fn wait_for(pool: &PgPool, queries: i64) {
+    let enough = async {
+        while waiting(pool).await < queries {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), enough)
+        .await
+        .expect("the friendship queries wait");
+}
+
 /// With the friendship tables locked, connections go on answering, and only a
 /// few of the server's connections to the database wait with them.
 #[sqlx::test]
 async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
     let url = spawn_server(settings(), Some(pool.clone())).await;
     let ana = person(&pool, "Ana").await;
+    // Made before the lock: PostgreSQL ends a query that waits for 2 seconds,
+    // so little may happen between the lock and the answers below.
+    let mut people = Vec::new();
+    for name in ["Bia", "Caio", "Duda", "Edu"] {
+        people.push(person(&pool, name).await);
+    }
     let (mut first, ..) = settled(url, &ana).await;
     let mut held = pool.begin().await.unwrap();
     sqlx::query("LOCK TABLE friendships, friend_requests IN ACCESS EXCLUSIVE MODE")
@@ -543,22 +561,10 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
         handle: NOTHING.to_string(),
     };
     send(&mut first, msg).await;
-    let mut others = Vec::new();
-    for name in ["Bia", "Caio", "Duda", "Edu"] {
-        others.push(enter(url, &person(&pool, name).await).await);
-    }
-    let until_two = async {
-        while waiting(&pool).await < 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), until_two)
-        .await
-        .expect("two friendship queries wait");
-    // Time for any query over the limit to arrive too.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(waiting(&pool).await, 2);
-    // The connection that asked answers before its action does.
+    wait_for(&pool, 1).await;
+    // The connection that asked answers before its action does. Checked
+    // first: on a busy machine the four joins alone can take the 2 seconds
+    // after which the action is refused.
     send(&mut first, ClientMsg::Ping { nonce: 5 }).await;
     loop {
         match next_frame(&mut first.client).await {
@@ -567,5 +573,14 @@ async fn a_slow_database_holds_no_connection_and_few_queries(pool: PgPool) {
             _ => {}
         }
     }
+
+    let mut others = Vec::new();
+    for who in &people {
+        others.push(enter(url, who).await);
+    }
+    wait_for(&pool, 2).await;
+    // Time for any query over the limit to arrive too.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(waiting(&pool).await, 2);
     held.rollback().await.unwrap();
 }
