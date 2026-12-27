@@ -78,3 +78,5 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 057 | [A duel is its own task, found by account](057-duel-task-found-by-account.md) | Accepted | 2026-12-24 |
 | 058 | [Duel rating](058-duel-rating.md) | Accepted | 2026-12-24 |
 | 060 | [A player may change their look](060-changing-the-look.md) | Accepted | 2026-12-25 |
+| 061 | [Group battle rules](061-group-battle-rules.md) | Accepted | 2026-12-25 |
+| 062 | [A group battle is its own task](062-group-battle-task.md) | Accepted | 2026-12-25 |

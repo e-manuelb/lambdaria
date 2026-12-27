@@ -184,6 +184,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 - [ ] Joining checks the same island rule as `study::start`, through one shared function.
 - [ ] The language is the plaza's. Going through a door or sailing keeps the circle; changing to a plaza of the other language leaves it.
 - [ ] Every way out of "Settled here" removes the member, also when the connection's task ends without a goodbye.
+- [ ] A full channel also removes the member; the connection sends `CircleLeft` with the player's own id, so the client can show `circle-down` and join again (note under Task 9).
 - [ ] A new mute or block takes effect at once, through the `Watchers` that already reload the connection's list.
 - [ ] Tests with real sockets: two plazas, one circle; PT and EN apart; two chapters; a locked island; a guest inside and outside the first islands; 21 people; mute one way and block both ways; a slow socket; a device taking over; 50 joins and leaves at once leave no circle behind.
 
@@ -213,6 +214,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 **Files:** modify `crates/server/src/{chat,circle,safety,ws}.rs`, `tests/{circle,circle_logs}.rs`.
 
 - [ ] A line is checked and stored exactly like a room line, then the circle relays it. The `room` column holds `lesson:<master>:<lang>:<n>`; it is text, so there is no migration. The hourly purge and the export already cover it.
+- [ ] Chat lines can fill a member's channel: that member leaves the circle as in Task 4, and the client joins again by itself (note under Task 9).
 - [ ] Mute, block and report find the player in the circle when they are not in the room. A report of a circle line copies earlier lines of that circle only.
 - [ ] Tests: guest, new account, filter, the shared rate limit, a muted sender, a report across two plazas with the right 20 lines, a forged line id from another circle, the export and the deletion of an account.
 
@@ -272,13 +274,15 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 - [ ] **R1: the count includes you.** Alone, the button says "In this lesson · only you" on a computer and shows 1 on a phone. People you do not hear stay out of it, as "Settled here" says.
 - [ ] **R4: the group's number is never shown.** A 21st person sees the second group just as "In this lesson".
 - [ ] **R5:** opened by "Go help" (Task 8), the lesson starts with the panel open.
-- [ ] **R8: a refusal is not a lost connection.** `CircleRefused` has its own general text (`circle-refused`: "Could not join this lesson's chat. The lesson goes on as usual."), which says no reason. "No connection" (`circle-down`) shows only when the connection drops.
+- [ ] **R8: a refusal is not a lost connection.** `CircleRefused` has its own general text (`circle-refused`: "Could not join this lesson's chat. The lesson goes on as usual."), which says no reason. "No connection" (`circle-down`) shows when the connection drops, and in the case of the note below; never for a refusal.
 - [ ] **R9: a lesson less than 900 px wide on a computer uses the phone's sheet** for the panel, instead of the column beside the code. The width is the lesson's, not the window's. The rest of the lesson keeps its own limit of 700 px.
 - [ ] The switch is read before the first `JoinCircle`, so nobody is shown for an instant.
 - [ ] A new line or request shows a mark. It never opens the panel, moves the code or takes the focus. No sound.
 - [ ] While the chat field has the focus, the editor's keys do nothing; Esc gives the focus back to the lesson.
 - [ ] Screen readers hear a request once, and new lines only with the panel open.
 - [ ] A reconnection joins again without repeating lines.
+
+**Note (Tech Lead, 2026-12-24):** when a full channel drops someone from the lesson circle, the client shows `circle-down` (the chat did stop) and joins again by itself, without repeating lines; `circle-refused` stays only for a refusal. Tasks 4 and 6 give the server side.
 
 **Rust Book:** ch. 6 (one enum per state), ch. 13 (closures).
 
