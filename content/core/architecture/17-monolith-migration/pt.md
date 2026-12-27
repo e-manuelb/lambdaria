@@ -317,7 +317,7 @@ class DecoradorFidelidade:
         resultado = self.interno.registrar(pedido_id, centavos)
         try:
             servico_fidelidade(pedido_id, centavos)
-        except RuntimeError as erro:
+        except Exception as erro:
             print(f"  pulou {pedido_id}: {erro}")
         return resultado
 

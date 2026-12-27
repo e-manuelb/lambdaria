@@ -174,14 +174,14 @@ class Area:
 def escolher(area: Area) -> str:
     match area.tipo:
         case Tipo.GENERICO:
-            return "buy or adopt"
+            return "comprar ou adotar"
         case Tipo.SUPORTE:
             return ("active record" if area.regras_ricas
                     else "transaction script")
         case Tipo.CENTRAL:
             # central: o histórico completo decide entre os dois últimos
-            return ("event-sourced model" if area.precisa_historico
-                    else "domain model")
+            return ("modelo orientado a eventos" if area.precisa_historico
+                    else "modelo de domínio")
 
 
 areas = [
@@ -196,11 +196,11 @@ for area in areas:
 ```
 
 ```output
-planejar rotas         central  -> domain model
-custódia do pacote     central  -> event-sourced model
+planejar rotas         central  -> modelo de domínio
+custódia do pacote     central  -> modelo orientado a eventos
 cadastro de entregador suporte  -> transaction script
 avisos de entrega      suporte  -> active record
-login                  genérico -> buy or adopt
+login                  genérico -> comprar ou adotar
 ```
 
 ```notes
@@ -373,13 +373,13 @@ class Tradutor:
 
 
 camada = Tradutor()
-feed = [
+remessas = [
     LinhaTransportadora("07", "2300"),
     LinhaTransportadora("13", "850"),
     LinhaTransportadora("99", "400"),
     LinhaTransportadora("40", "2300"),
 ]
-for linha in feed:
+for linha in remessas:
     try:
         pacote = camada.traduzir(linha)
         print(f"{pacote.etapa.name} {pacote.quilos} kg")

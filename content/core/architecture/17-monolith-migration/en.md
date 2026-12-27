@@ -317,7 +317,7 @@ class LoyaltyDecorator:
         result = self.inner.place(order_id, cents)
         try:
             loyalty_service(order_id, cents)
-        except RuntimeError as error:
+        except Exception as error:
             print(f"  skipped {order_id}: {error}")
         return result
 
