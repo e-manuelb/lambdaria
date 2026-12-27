@@ -1,0 +1,107 @@
+id = "ruby-custom-errors-and-retries"
+order = 2
+techniques = ["base-error-per-library", "keep-cause-on-reraise", "retry-with-limit-and-backoff", "no-timeout-around-io"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5b3f"
+hair = "#1f1a17"
+shirt = "#5b3a2e"
+pants = "#2b2b30"
+hat = "#b5542f"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-exceptions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cobranca.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-cliente.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "causa.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sino.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-farol.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-pagamento.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "resultado.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "mapa.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "linha.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
