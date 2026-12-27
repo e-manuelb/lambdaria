@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Tokens.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "tokens.py"
+command = "python3 tokens.py"
+
 [[chapters.files]]
 name = "trap-budget.java"
 role = "trap"
@@ -53,6 +58,11 @@ role = "example"
 lang = "java"
 command = "java Attention.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "atencao.py"
+command = "python3 atencao.py"
+
 [[chapters.files]]
 name = "incident-slow-start.log"
 role = "incident"
@@ -72,6 +82,11 @@ name = "Sampler.java"
 role = "example"
 lang = "java"
 command = "java Sampler.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "amostrador.py"
+command = "python3 amostrador.py"
 
 [[chapters.files]]
 name = "incident-invented-flag.txt"
@@ -93,6 +108,11 @@ role = "example"
 lang = "java"
 command = "java KvCache.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cache_kv.py"
+command = "python3 cache_kv.py"
+
 [[chapters.files]]
 name = "incident-oom.log"
 role = "incident"
@@ -113,6 +133,11 @@ name = "Serving.java"
 role = "example"
 lang = "java"
 command = "java Serving.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "servindo.py"
+command = "python3 servindo.py"
 
 [[chapters.files]]
 name = "trap-prompt.java"
