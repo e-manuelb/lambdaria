@@ -608,6 +608,19 @@ mod tests {
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
+    /// An M4.5 client meets messages it has no variant for, such as the
+    /// friendship ones (M5): it skips them and stays connected. The name here
+    /// is made up, to be unknown to this client as those are to that one.
+    #[test]
+    fn a_message_of_a_newer_server_is_ignored() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let newer =
+            format!(r#"{{"v":{PROTOCOL_VERSION},"msg":{{"type":"added_later","ids":[1]}}}}"#);
+        assert_eq!(session.on_text(&newer), Action::None);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
     #[test]
     fn close_code_4001_alone_means_reload() {
         let mut session = Session::new();
