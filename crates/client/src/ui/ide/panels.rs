@@ -1,6 +1,6 @@
 //! The side panels next to an IDE file (M3 Task 16), one look per kind:
 //! `text`, `list`, `flow` (with parallel steps side by side), `table` and
-//! `bars` (scaled to the largest value, in one gold colour; stacked bars
+//! `bars` (scaled to the largest value, in one colour; stacked bars
 //! keep one colour per part, with a legend). Reference: `m3-lessons-ide`,
 //! `panelHTML`.
 //!
@@ -83,7 +83,7 @@ pub fn bar_text(bar: &BarView, unit: Option<&str>) -> String {
 
 /// The class of a stacked part's colour. Only the names the lessons use
 /// map to a colour (so no lesson text ever becomes a class); any other
-/// is the gold accent.
+/// is the accent of the panels.
 pub fn color_class(color: Option<&str>) -> &'static str {
     match color {
         Some("ok") => "bc-ok",

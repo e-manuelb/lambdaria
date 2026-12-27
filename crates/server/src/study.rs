@@ -764,17 +764,6 @@ impl Question {
         &self.text.why
     }
 
-    /// Whether the question comes with code (a `bug` or `complete` one,
-    /// or a choice made from the Atlas `codigo`).
-    pub(crate) fn has_code(&self) -> bool {
-        self.text.code.is_some()
-    }
-
-    /// The language of its code, if it names one.
-    pub(crate) fn lang(&self) -> Option<&str> {
-        self.lang.as_deref()
-    }
-
     /// How many options it has (none for a `bug` question).
     pub(crate) fn options(&self) -> usize {
         self.text.options.len()
@@ -789,13 +778,15 @@ impl Question {
             .filter_map(|&i| text.options.get(usize::from(i)).cloned())
             .collect();
         match self.key {
-            // A chapter's choice says nothing about code; the boss fight
-            // flags a phase 2 choice that comes with code (`boss.rs`).
+            // The code the question is about goes with it, in a chapter, a
+            // review and a boss fight alike.
             AnswerKey::Choice { .. } => QuestionView::Choice {
                 q: text.q.clone(),
                 options,
-                code: false,
-                lang: None,
+                snippet: text.code.clone(),
+                // Book ch. 13 (closures): `filter` keeps the language only
+                // when there is code to read in it.
+                lang: self.lang.clone().filter(|_| text.code.is_some()),
             },
             AnswerKey::Bug { .. } => QuestionView::Bug {
                 q: text.q.clone(),
@@ -2126,6 +2117,50 @@ mod tests {
             assert_eq!(asked(Some(Track::Rust), "rust right", seed), java);
             assert_eq!(asked(None, "right", seed), java);
         }
+    }
+
+    /// A choice brings its code as the content has it, with its language.
+    /// Without code there is no language either, even if its meta names
+    /// one, so the JSON of a plain choice does not change.
+    #[test]
+    fn choice_view_has_its_code_and_language() {
+        let view = |code: Option<&str>| {
+            let question = Question {
+                id: qid("c1-q1"),
+                chapter: None,
+                key: AnswerKey::Choice { answer: 0 },
+                lang: Some("java".to_string()),
+                nature: None,
+                text: QuestionItemText {
+                    q: None,
+                    options: strings(&["a", "b"]),
+                    // Book ch. 6 (Option): `map` changes what is inside
+                    // and leaves a `None` alone.
+                    code: code.map(str::to_string),
+                    why: "why".to_string(),
+                },
+            };
+            question.view(&[1, 0])
+        };
+        let code = "    if (x) {\n        a();\n    }\n";
+        assert_eq!(
+            view(Some(code)),
+            QuestionView::Choice {
+                q: None,
+                options: strings(&["b", "a"]),
+                snippet: Some(code.to_string()),
+                lang: Some("java".to_string()),
+            }
+        );
+        assert_eq!(
+            view(None),
+            QuestionView::Choice {
+                q: None,
+                options: strings(&["b", "a"]),
+                snippet: None,
+                lang: None,
+            }
+        );
     }
 
     #[test]
