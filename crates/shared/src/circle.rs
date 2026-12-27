@@ -298,6 +298,15 @@ mod tests {
         );
     }
 
+    /// The id says who left, the reader included when the server drops them.
+    #[test]
+    fn circle_left_names_the_player() {
+        pinned(
+            ServerMsg::CircleLeft { id: PlayerId(7) },
+            r#"{"v":2,"msg":{"type":"circle_left","id":7}}"#,
+        );
+    }
+
     #[test]
     fn studying_is_left_out_when_empty() {
         let quiet = encode(&welcome(None));

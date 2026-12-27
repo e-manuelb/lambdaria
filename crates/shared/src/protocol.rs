@@ -754,7 +754,8 @@ pub enum ServerMsg {
     },
     /// Someone joined your circle.
     CircleJoined { member: CircleMember },
-    /// Someone left your circle.
+    /// Someone left your circle. With your own `id`, the server dropped
+    /// you from it (a full channel).
     CircleLeft { id: PlayerId },
     /// A member is in another chapter now, or in none.
     CircleMoved {
