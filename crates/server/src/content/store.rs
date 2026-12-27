@@ -46,7 +46,6 @@ pub struct Catalog {
     assessment: Option<Assessment>,
     /// The questions a duel may draw from, their words counted once here
     /// (M6 Task 5); `None` without the assessment.
-    #[expect(dead_code, reason = "read by `duel_bank`, unused until M6 Task 6")]
     duel_bank: Option<Bank>,
 }
 
@@ -96,7 +95,6 @@ impl Catalog {
     }
 
     /// The questions for duels, if the version has the assessment.
-    #[expect(dead_code, reason = "used by the duel task (M6 Task 6)")]
     pub(crate) fn duel_bank(&self) -> Option<&Bank> {
         self.duel_bank.as_ref()
     }
