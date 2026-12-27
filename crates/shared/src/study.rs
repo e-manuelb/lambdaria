@@ -392,7 +392,8 @@ pub enum BossRefusal {
 
 /// Why a group message was refused, which changed nothing on the server.
 /// [`GroupRefusal::Removed`] and [`GroupRefusal::Away`] also reach a player
-/// who sent nothing.
+/// who sent nothing, and so does [`GroupRefusal::ServerError`] when a victory
+/// cannot be saved.
 // Book ch. 6 (enums): `Locked` carries data and the others do not. serde
 // writes each as an object with its name in `"kind"`: `{"kind":"removed"}`,
 // `{"kind":"locked","missing":...}`. `BossRefusal` writes plain strings
@@ -411,7 +412,8 @@ pub enum GroupRefusal {
     NotInArena,
     /// The group or the player named cannot be had: gone, full, already
     /// fighting, or a mute or a block between two players. It never says
-    /// which, so a mute or a block is not revealed (ADR 027).
+    /// which, so a mute or a block is not revealed (ADR 027). Also for
+    /// starting the fight, or taking a player out, when it already began.
     NotAvailable,
     /// The leader took this player out. Sent when it happens, before the
     /// start, and again if the player tries to join that same group. A
@@ -423,8 +425,8 @@ pub enum GroupRefusal {
     NeedTwo,
     /// Only the leader starts the fight or takes a player out.
     NotLeader,
-    /// An answer in another player's turn, or for a turn that is not the
-    /// one being played.
+    /// An answer in another player's turn, or an answer or a "Continue" for
+    /// a turn that is not the current one.
     NotYourTurn,
     /// This player cannot help in this turn: it is their own or it ended,
     /// they already helped in it, they have no help left, or no other

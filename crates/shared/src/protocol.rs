@@ -826,13 +826,16 @@ pub enum ServerMsg {
     /// Your group as it is now: after every change of members, helps,
     /// coffees or who the victory already counts for. `members` are those
     /// still here, in the order they joined, which is the order of the
-    /// turns.
+    /// turns. `state` is there during a fight only: a player who leaves
+    /// takes their coffee and some questions away, so it changes too.
     GroupState {
         group: GroupId,
         boss: BossId,
         leader: PlayerId,
         you: PlayerId,
         members: Vec<GroupMember>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<BattleState>,
     },
     /// Turn number `turn` (from 1, never repeated in a fight) began:
     /// `target` answers `view`, and everyone sees the same options in the
@@ -893,8 +896,10 @@ pub enum ServerMsg {
     },
     /// The last group message was refused and changed nothing, or you are
     /// out of the group: the leader took you out ([`GroupRefusal::Removed`])
-    /// or you missed too many turns ([`GroupRefusal::Away`]). `line` is the
-    /// boss's `locked` line, as in [`ServerMsg::BossRefused`].
+    /// or you missed too many turns ([`GroupRefusal::Away`]). At the end of a
+    /// fight, [`GroupRefusal::ServerError`] says that your victory was not
+    /// saved. `line` is the boss's `locked` line, as in
+    /// [`ServerMsg::BossRefused`].
     GroupRefused {
         reason: GroupRefusal,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3027,6 +3032,7 @@ mod tests {
                     coffee: true,
                     counted: false,
                 }],
+                state: Some(group_state()),
             },
             group_helped(),
             ServerMsg::GroupPassed { turn: 3, by: bia() },
@@ -3243,6 +3249,29 @@ mod tests {
             [
                 "by", "pick", "reveal", "right", "state", "turn", "type", "why"
             ]
+        );
+    }
+
+    /// In the lobby there is no fight to tell about.
+    #[test]
+    fn a_group_state_has_the_fight_only_during_one() {
+        let group = |state| ServerMsg::GroupState {
+            group: GroupId(5),
+            boss: golem(),
+            leader: PlayerId(7),
+            you: bia(),
+            members: Vec::new(),
+            state,
+        };
+        let lobby = group(None);
+        assert_eq!(
+            keys(&json(&lobby)),
+            ["boss", "group", "leader", "members", "type", "you"]
+        );
+        assert_eq!(decode::<ServerMsg>(&encode(&lobby)), Ok(lobby));
+        assert_eq!(
+            keys(&json(&group(Some(group_state())))),
+            ["boss", "group", "leader", "members", "state", "type", "you"]
         );
     }
 

@@ -188,7 +188,7 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] From the client: `OpenGroup { boss }`, `JoinGroup { group }`, `RemoveFromGroup { player }`, `StartGroup`, `GroupAnswer { turn, pick }`, `GroupHelp { turn }`, `GroupCoffee`, `GroupReady { turn }`, `LeaveGroup`.
 - [ ] From the server:
   - `GroupSigns { signs }` when entering an arena, `GroupSign { sign }` on a change and `GroupSignGone { group }`. A sign has the group's id, the leader's `PlayerId`, the boss, the number of players and `open`;
-  - `GroupState { group, boss, leader, you, members }` after every change of members, helps or coffees. A member has the `PlayerId`, name, look, helps, coffee and whether the victory already counts;
+  - `GroupState { group, boss, leader, you, members, state }` after every change of members, helps or coffees. `state` is the battle's, during a fight only: a player who leaves changes the coffees and the boss's life for everyone. A member has the `PlayerId`, name, look, helps, coffee and whether the victory already counts;
   - `GroupTurn { turn, target, seconds, view, n, of, phase, can_help }`, `GroupHelped { turn, by, removed, can_help }`, `GroupResult { turn, by, pick, right, reveal, why, state }`, `GroupPassed { turn, by }`, `GroupCoffeeDrunk { by, state }`, `GroupWaiting { turn, ready }`;
   - `GroupOver { won, counted, state, receipt }` and `GroupRefused { reason, line }`.
 - [ ] `BossStarted` is reused for the boss's lines. `GroupRefusal`: `Locked { missing }`, `SignInToPlay`, `AssessmentUnavailable`, `NotInArena`, `NotAvailable`, `Removed` (the leader took the player out: sent when it happens and again if they try to join that same group; a group that is full or already fighting is `NotAvailable`), `TooManyGroups`, `NeedTwo`, `NotLeader`, `NotYourTurn`, `CannotHelp`, `NoCoffee`, `InvalidPick`, `NoGroup`, `SlowDown`, `ServerError`, `Away` (this player missed two of their own turns in a row and is out: sent to them only, when it happens; the others see `GroupPassed` and the new `GroupState`), and a last `#[serde(other)] Unknown`, so a later reason does not break this client. That needs an internally tagged enum (`#[serde(tag = "kind")]`), unlike `BossRefusal`.
@@ -267,7 +267,7 @@ Technical choices settled here, so no task has to reopen them:
 
 - [ ] `study/group.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
 - [ ] "Fight with others" on the rules screen, only when the fight was opened from the arena. Choosing it ends the solo fight that was waiting.
-- [ ] The sign in the arena, by click, tap and keyboard, with a text equivalent; the lobby; one text per refusal, except those that Task 9 adds.
+- [ ] The sign in the arena, by click, tap and keyboard, with a text equivalent; the lobby; one text per refusal.
 - [ ] Losing the connection closes the lobby with a clear line.
 
 **Rust Book:** ch. 6 (one enum per screen), ch. 18 (patterns).
