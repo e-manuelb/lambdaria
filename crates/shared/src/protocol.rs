@@ -891,8 +891,9 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         receipt: Option<Receipt>,
     },
-    /// The last group message was refused and changed nothing, or
-    /// ([`GroupRefusal::Removed`]) the leader took you out. `line` is the
+    /// The last group message was refused and changed nothing, or you are
+    /// out of the group: the leader took you out ([`GroupRefusal::Removed`])
+    /// or you missed too many turns ([`GroupRefusal::Away`]). `line` is the
     /// boss's `locked` line, as in [`ServerMsg::BossRefused`].
     GroupRefused {
         reason: GroupRefusal,
@@ -3142,6 +3143,13 @@ mod tests {
         );
         pinned(
             ServerMsg::GroupRefused {
+                reason: GroupRefusal::Away,
+                line: None,
+            },
+            r#"{"v":2,"msg":{"type":"group_refused","reason":{"kind":"away"}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupRefused {
                 reason: GroupRefusal::Locked {
                     missing: Missing::Masters(vec![master()]),
                 },
@@ -3262,6 +3270,7 @@ mod tests {
             GroupRefusal::NoGroup,
             GroupRefusal::SlowDown,
             GroupRefusal::ServerError,
+            GroupRefusal::Away,
             GroupRefusal::Unknown,
         ] {
             let msg = ServerMsg::GroupRefused { reason, line: None };

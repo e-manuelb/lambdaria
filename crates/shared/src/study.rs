@@ -391,7 +391,8 @@ pub enum BossRefusal {
 }
 
 /// Why a group message was refused, which changed nothing on the server.
-/// [`GroupRefusal::Removed`] also reaches a player who sent nothing.
+/// [`GroupRefusal::Removed`] and [`GroupRefusal::Away`] also reach a player
+/// who sent nothing.
 // Book ch. 6 (enums): `Locked` carries data and the others do not. serde
 // writes each as an object with its name in `"kind"`: `{"kind":"removed"}`,
 // `{"kind":"locked","missing":...}`. `BossRefusal` writes plain strings
@@ -442,6 +443,10 @@ pub enum GroupRefusal {
     /// The server could not read or save this player's progress (a database
     /// error). The other players are not affected.
     ServerError,
+    /// This player missed [`crate::group::PASSES_BEFORE_OUT`] of their own
+    /// turns in a row and is out of the group. Sent to them only: the others
+    /// see `GroupPassed`, then a `GroupState` without them.
+    Away,
     /// A reason added by a newer server.
     // `serde(other)`: see `DuelRefusal::Unknown`. A unit variant, and last.
     #[serde(other)]
