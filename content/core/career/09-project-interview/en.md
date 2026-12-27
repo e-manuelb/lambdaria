@@ -147,6 +147,34 @@ slower system, less load: the closed test looks fine
 7 = "The cycle of a VU is the response and then the pause."
 ```
 
+```typescript name=aberto-fechado.ts
+const vus = 100; // closed: fixed VUs
+const pause = 1.0; // seconds between requests
+const arrival = 100; // open: arrivals per second
+
+for (const lat of [0.005, 0.5, 2.0]) {
+  // the VU waits for the reply, then pauses
+  const closed = vus / (lat + pause);
+  console.log(
+    `latency ${(lat * 1000).toFixed(0).padStart(4)} ms:`,
+    `closed ${closed.toFixed(1).padStart(5)}/s,`,
+    `open ${arrival}/s`);
+}
+console.log("slower system, less load:",
+  "the closed test looks fine");
+```
+
+```output
+latency    5 ms: closed  99.5/s, open 100/s
+latency  500 ms: closed  66.7/s, open 100/s
+latency 2000 ms: closed  33.3/s, open 100/s
+slower system, less load: the closed test looks fine
+```
+
+```notes
+7 = "The cycle is latency + pause: a VU starts its next request only after both."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -169,6 +197,19 @@ slower system, less load: the closed test looks fine
 **Little**: busy connections = rate × time holding one.
 Each pod opens its own pool: the database sees **pool × pods**, up to the **HPA** (Horizontal Pod Autoscaler) maximum.
 More pods split the load: no bigger pool per pod.
+A long time holding the connection drains the pool: fix it there first.
+```
+
+```notes
+2 = "Little gives the average; short peaks need slack, so alert above ~50% pool use."
+```
+
+```typescript name=ideia.md
+# Little for the pool, a sum across pods
+**Little**: busy connections = rate × time holding one.
+Each Node process opens its own `pg.Pool`, `max` 10 by default: the database sees **max × processes × pods**, up to the **HPA** (Horizontal Pod Autoscaler) maximum.
+With no `connectionTimeoutMillis`, a query waits for a free connection for as long as it takes.
+More pods split the load: no bigger pool per process.
 A long time holding the connection drains the pool: fix it there first.
 ```
 
@@ -308,6 +349,41 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 16 = "With 150 ms holding the connection: 30 busy against a pool of 20, and requests queue up. An HTTP call inside the transaction does this (ch. 3)."
 ```
 
+```typescript name=conta-pool.ts
+const OTHERS = 15;
+const MAX_CONNS = 100;
+
+function run(name: string, ms: number, hpaMax: number): void {
+  const rps = 200;
+  const max = 10; // pg.Pool per process
+  const pods = 2;
+  const busy = (rps * ms) / 1000; // Little
+  const peak = hpaMax * max + OTHERS; // add it up
+  const state = peak > MAX_CONNS ? "BLOWS UP" : "OK";
+  const share = (100 * busy) / (pods * max);
+  console.log(
+    `${name} busy ${String(busy).padStart(2)}`,
+    `of ${pods * max}`,
+    `(${share.toFixed(0).padStart(3)}%),`,
+    `peak ${String(peak).padStart(3)}/${MAX_CONNS} ${state}`);
+}
+
+run("A  20 ms, HPA 4: ", 20, 4);
+run("B  20 ms, HPA 12:", 20, 12);
+run("C 150 ms, HPA 4: ", 150, 4);
+```
+
+```output
+A  20 ms, HPA 4:  busy  4 of 20 ( 20%), peak  55/100 OK
+B  20 ms, HPA 12: busy  4 of 20 ( 20%), peak 135/100 BLOWS UP
+C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
+```
+
+```notes
+9 = "Each pod may open the whole pool: 12 pods × 10 + 15 others = 135 > 100."
+21 = "150 ms holding the connection: 30 busy against 20 in the pool, so queries queue in `pg.Pool`. An HTTP call inside a transaction does this (ch. 3)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c2-incident-1}}
@@ -370,6 +446,19 @@ Retry only the transient (timeout, 5xx), with the idempotency key at the PSP, ba
 ```notes
 4 = "In httpx: `TimeoutException` covers the timeouts; `raise_for_status()` raises `HTTPStatusError`, and the status says 4xx or 5xx."
 5 = "If it must be synchronous: one short attempt and hardly any retry. The breaker comes from a library or a few lines of your own."
+```
+
+```typescript name=ideia.md
+# A slow PSP, step by step
+**PSP** (Payment Service Provider): the budget math comes first. Retries on the sync path blow the p99.
+Take it off the sync path: outbox plus consumer, and alert on consumer lag.
+Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, jitter. Timeouts: see the port's chapter.
+**Circuit breaker**: opens on failures and on slow calls, without counting 4xx.
+```
+
+```notes
+4 = "With `fetch`, set the deadline with `AbortSignal.timeout(ms)`. A 4xx or 5xx does not reject the promise: check `res.status`."
+5 = "If it must be synchronous: one short attempt and almost no retry."
 ```
 
 ```panel
@@ -644,6 +733,85 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, open=True
 61 = "Retry outside: each attempt counts in the circuit window."
 ```
 
+```typescript name=psp-resiliente.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+class Timeout extends Error {}
+class Open extends Error {}
+type Call = () => Promise<void>;
+
+let calls = 0;
+let refused = 0;
+const psp: Call = async () => {
+  calls++; // always times out
+  throw new Timeout();
+};
+
+// 3 attempts, transient errors only
+async function retry(op: Call): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await op();
+    } catch (err) {
+      if (!(err instanceof Timeout) || attempt === 3) {
+        throw err;
+      }
+      await sleep(10);
+    }
+  }
+}
+
+// window of 10, 50% failures; one call at a time
+const results: boolean[] = [];
+let openUntil = 0;
+const isOpen = () => Date.now() < openUntil;
+
+async function guarded(op: Call): Promise<void> {
+  if (isOpen()) throw new Open();
+  let failed = true;
+  try {
+    await op();
+    failed = false;
+  } finally {
+    results.push(failed);
+    if (results.length > 10) results.shift();
+    const failures = results.filter(Boolean).length;
+    if (results.length === 10 && failures >= 5) {
+      openUntil = Date.now() + 10_000;
+    }
+  }
+}
+
+for (let i = 0; i < 20; i++) {
+  await retry(psp).catch(() => {});
+}
+console.log(`retry only: PSP got ${calls} calls`,
+  "for 20 orders");
+
+calls = 0;
+// retry outside: each attempt hits the circuit
+for (let i = 0; i < 20; i++) {
+  await retry(() => guarded(psp)).catch((err) => {
+    if (err instanceof Open) refused++;
+  });
+}
+console.log(`retry + circuit: PSP got ${calls} calls,`,
+  `${refused} orders refused instantly,`,
+  isOpen() ? "OPEN" : "CLOSED");
+```
+
+```output
+retry only: PSP got 60 calls for 20 orders
+retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
+```
+
+```notes
+20 = "Only the transient. An open circuit is another error, so it is not retried. In production, add jitter; the demo skips it to stay deterministic."
+29 = "A hand-written sketch: no half-open state."
+34 = "OPEN answers without calling: the PSP gets to breathe."
+58 = "Retry outside: each attempt counts in the circuit's window."
+```
+
 # A pod dies under load
 
 - On delete, SIGTERM and removal from the Service endpoints start together: an app that closes at once gets connection refused.
@@ -705,6 +873,18 @@ Closing the shop: take the sign down, wait for who is at the door, then lock.
 
 ```notes
 3 = "A distroless image has no `sleep` binary. Kubernetes 1.30+ has a native `lifecycle.preStop.sleep`; check your version."
+```
+
+```typescript name=ideia.md
+# The shutdown race
+On delete, **SIGTERM** (Signal Terminate) and the endpoints update start together: the pod can close before the traffic stops.
+`preStop` with a `sleep` of a few seconds: the pod keeps serving while it leaves the endpoints.
+`terminationGracePeriodSeconds` must cover sleep plus `app.close()` and the rest of your shutdown, or **SIGKILL** (Signal Kill) cuts it.
+Evidence first (error type, timing, log), then one change, repeated.
+```
+
+```notes
+3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
 ```
 
 ```panel
@@ -822,6 +1002,37 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 10 = "Before fixing, explain the number k6 counted."
 ```
 
+```typescript name=em-voo.ts
+function budget(preStop: number, drain: number,
+  grace: number): void {
+  const state = preStop + drain > grace
+    ? "SIGKILL midway"
+    : "OK";
+  console.log(`preStop ${preStop} + drain ${drain}`,
+    `vs grace ${grace}: ${state}`);
+}
+
+const rps = 100;
+const latency = 0.05;
+const pods = 2;
+// Little again: requests in flight on one pod
+const inFlight = (rps * latency) / pods;
+console.log("in flight on the dead pod:",
+  inFlight, "-> ~2 to 3 errors");
+budget(5, 20, 30);
+budget(10, 30, 30);
+```
+
+```output
+in flight on the dead pod: 2.5 -> ~2 to 3 errors
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL midway
+```
+
+```notes
+14 = "Before fixing, explain the number k6 counted."
+```
+
 # The two-minute story
 
 - Call it a personal project ("I built this to close a gap"), never production.
@@ -869,6 +1080,18 @@ package main
 **S**: a small billing system, built to close gaps. **STAR** (Situation, Task, Action, Result).
 **T**: three properties: no double charge, no lost notification, deploys that drop no requests.
 **A**: one architecture sentence: two FastAPI services, Kafka with outbox and inbox, on a local Kubernetes.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "The brackets come from your docs/diario.md, not from this example."
+```
+
+```typescript name=ideia.md
+# The STAR skeleton of the project
+**S**: a small collections system, built to close gaps in what I knew. **STAR** (Situation, Task, Action, Result).
+**T**: three properties: no double charge, no lost notification, deploys that do not drop requests.
+**A**: one sentence of architecture: two Fastify services in TypeScript, Kafka with an outbox and an inbox, on a local Kubernetes.
 **R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
 ```
 

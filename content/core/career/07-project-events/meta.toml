@@ -65,6 +65,11 @@ track = "python"
 name = "outbox.py"
 command = "python3 outbox.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "outbox.ts"
+command = "node outbox.ts"
+
 [[chapters]]
 index = 3
 
@@ -79,6 +84,10 @@ name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -109,6 +118,10 @@ name = "ideia.go"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Traceparent.java"
 role = "example"
@@ -124,6 +137,11 @@ command = "go run traceparent.go"
 track = "python"
 name = "traceparent.py"
 command = "python3 traceparent.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "traceparent.ts"
+command = "node traceparent.ts"
 
 [[chapters.files]]
 name = "incidente-lento.log"
