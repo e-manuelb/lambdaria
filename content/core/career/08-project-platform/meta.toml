@@ -35,6 +35,26 @@ lang = "log"
 slot = "c1-incident-1"
 
 [[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "limite_memoria.go"
+role = "example"
+lang = "go"
+command = "GOMEMLIMIT=700MiB go run limite_memoria.go"
+
+[[chapters.variants.files]]
+name = "incidente-gc.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-3"
+
+[[chapters.variants]]
 track = "python"
 
 [[chapters.variants.files]]
@@ -63,6 +83,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -71,6 +95,11 @@ name = "Probes.java"
 role = "example"
 lang = "java"
 command = "java Probes.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "sondas.go"
+command = "go run sondas.go"
 
 [[chapters.files.variants]]
 track = "python"
@@ -92,6 +121,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -100,6 +133,11 @@ name = "Desligamento.java"
 role = "example"
 lang = "java"
 command = "java Desligamento.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "desligamento.go"
+command = "go run desligamento.go"
 
 [[chapters.files.variants]]
 track = "python"
@@ -141,6 +179,10 @@ name = "recursos.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "recursos.go"
+
 [[chapters.files]]
 name = "incidente-throttling.log"
 role = "incident"
@@ -151,6 +193,10 @@ slot = "c5-incident-1"
 name = "memoria-fora-do-heap.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "memoria-fora-do-heap.go"
 
 [[chapters.files.variants]]
 track = "python"
