@@ -78,7 +78,7 @@ impl Rng {
         Rng(seed)
     }
 
-    fn next_u64(&mut self) -> u64 {
+    pub(crate) fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -283,19 +283,7 @@ pub fn start(
     chapter: u8,
     rng: Rng,
 ) -> Result<Session, StudyRefusal> {
-    let (island, master) = find_master(outline, &lesson.master).ok_or(StudyRefusal::Locked)?;
-    let progress = match player {
-        Player::Guest(progress) => {
-            if !progress::guest_may_play(outline, island) {
-                return Err(StudyRefusal::SignInToPlay);
-            }
-            progress
-        }
-        Player::Account { progress, .. } => progress,
-    };
-    if !progress::open_islands(outline, progress).contains(island) {
-        return Err(StudyRefusal::Locked);
-    }
+    let (master, progress) = may_study(outline, &lesson.master, player)?;
     let track = player.track();
     let chapter_view = lesson
         .chapters
@@ -353,6 +341,32 @@ pub fn start(
         asked: None,
         rng,
     })
+}
+
+/// Whether `player` may study `master`: its island is open to them, and for
+/// a guest it is one of the first islands. A chapter and a lesson circle ask
+/// this same question. Returns the master and the player's progress.
+// Book ch. 10 (lifetimes): the two results borrow from two different
+// arguments, so each has a lifetime of its own.
+pub(crate) fn may_study<'o, 'p>(
+    outline: &'o Outline,
+    master: &MasterId,
+    player: Player<'p>,
+) -> Result<(&'o MasterOutline, &'p Progress), StudyRefusal> {
+    let (island, master) = find_master(outline, master).ok_or(StudyRefusal::Locked)?;
+    let progress = match player {
+        Player::Guest(progress) => {
+            if !progress::guest_may_play(outline, island) {
+                return Err(StudyRefusal::SignInToPlay);
+            }
+            progress
+        }
+        Player::Account { progress, .. } => progress,
+    };
+    if !progress::open_islands(outline, progress).contains(island) {
+        return Err(StudyRefusal::Locked);
+    }
+    Ok((master, progress))
 }
 
 /// Starts a review of `lesson`'s master, on ladder step `step`, for an

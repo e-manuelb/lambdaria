@@ -78,7 +78,8 @@ pub(crate) async fn no_store(request: Request, next: Next) -> Response {
     response
 }
 
-/// Who is using the panel: a signed-in account, not banned, with a role.
+/// Who is using the panel: a signed-in account, not banned, with a role, that
+/// accepted the current terms.
 #[derive(Clone, Copy)]
 pub(super) struct Actor {
     pub account: i64,
@@ -99,6 +100,11 @@ impl FromRequestParts<AppState> for Actor {
         })
         .await?
         .ok_or(ModError::NoRole)?;
+        // Until they accept the terms they play as a guest, and a guest has
+        // no panel (ADR 049). Told only to someone with a role.
+        if !account.accepted_terms() {
+            return Err(ModError::TermsNotAccepted);
+        }
         Ok(Actor {
             account: account.id,
             role,
@@ -137,6 +143,8 @@ pub(crate) enum ModError {
     Auth(AuthError),
     /// Signed in, but neither a moderator nor an owner.
     NoRole,
+    /// Has a role, but the terms changed and it has not accepted them.
+    TermsNotAccepted,
     /// A moderator, where only an owner may.
     OwnerOnly,
     /// The path, the query or the body does not read.
@@ -252,6 +260,7 @@ impl IntoResponse for ModError {
             }
             ModError::BadRequest => (StatusCode::BAD_REQUEST, "bad_request"),
             ModError::NoRole => (StatusCode::FORBIDDEN, "no_role"),
+            ModError::TermsNotAccepted => (StatusCode::FORBIDDEN, "terms"),
             ModError::OwnerOnly => (StatusCode::FORBIDDEN, "owner_only"),
             ModError::LengthNotAllowed => (StatusCode::FORBIDDEN, "length_not_allowed"),
             ModError::OwnAccount => (StatusCode::FORBIDDEN, "own_account"),

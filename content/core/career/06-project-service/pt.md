@@ -82,6 +82,20 @@ As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas
 6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
 ```
 
+```typescript name=ideia.md
+# Uma intenção, uma cobrança
+Como o protocolo do cartório: mesmo número, mesmo recibo.
+O cliente da **API** (Application Programming Interface, Interface de Programação de Aplicações) manda um **UUID** (Universally Unique Identifier, Identificador Único Universal) por intenção do usuário, no cabeçalho `Idempotency-Key` da requisição **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto). É um rascunho da **IETF** (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet), ainda não é padrão.
+Junto da chave guardo o estado, o status e a resposta, e o **SHA**-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo em **JSON** (JavaScript Object Notation, Notação de Objeto JavaScript) com campos em ordem.
+Mesma chave, quatro respostas possíveis: veja a tabela.
+As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas.
+```
+
+```notes
+4 = "O `JSON.stringify` usa a ordem do objeto, não a alfabética. Centavos inteiros; confira o tipo de cada coluna."
+6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
+```
+
 ```panel
 kind = "table"
 title = "Same key, which answer?"
@@ -307,6 +321,71 @@ cobranças no banco: 1
 39 = "Dinheiro em centavos inteiros: um `float` não guarda 0,10 exato."
 ```
 
+```typescript name=cobrancas.ts
+import { createHash } from "node:crypto";
+
+type Chave = { hash: string; resp?: string };
+type Corpo = Record<string, unknown>;
+
+const chaves = new Map<string, Chave>();
+let linhas = 0;
+
+// SHA-256 do corpo com os campos em ordem
+function hashDoCorpo(cru: string): string {
+  const corpo = JSON.parse(cru) as Corpo;
+  const nomes = Object.keys(corpo).sort();
+  const canon = nomes.map((n) => [n, corpo[n]]);
+  return createHash("sha256")
+    .update(JSON.stringify(canon))
+    .digest("hex");
+}
+
+// fase 1: commit curto, chave IN_PROGRESS
+function fase1(cru: string): string {
+  const hash = hashDoCorpo(cru);
+  const antiga = chaves.get("k1");
+  if (!antiga) {
+    chaves.set("k1", { hash });
+    return "dono";
+  }
+  if (antiga.hash !== hash) return "422";
+  if (!antiga.resp) return "409";
+  return `replay ${antiga.resp}`;
+}
+
+// fase 2: cobrança + outbox + chave DONE, um commit
+function fase2(): string {
+  linhas++;
+  const resp = `201 id=${linhas}`;
+  chaves.get("k1")!.resp = resp;
+  return resp;
+}
+
+const corpo = `{"debtor":"d-42","cents":159}`;
+const trocado = `{"cents":159,"debtor":"d-42"}`;
+const outro = `{"debtor":"d-42","cents":999}`;
+console.log("1ª:      ", fase1(corpo));
+console.log("clique 2:", fase1(corpo));
+console.log("commit:  ", fase2());
+console.log("retry:   ", fase1(trocado));
+console.log("outro:   ", fase1(outro));
+console.log("cobranças no banco:", linhas);
+```
+
+```output
+1ª:       dono
+clique 2: 409
+commit:   201 id=1
+retry:    replay 201 id=1
+outro:    422
+cobranças no banco: 1
+```
+
+```notes
+12 = "Pares ordenados. Este corpo é plano."
+36 = "O `!` cala o compilador."
+```
+
 # Quem desempata é o banco
 
 - Checar e depois inserir tem janela de corrida; a chave única e o INSERT ... ON CONFLICT DO NOTHING fecham a janela.
@@ -362,6 +441,19 @@ Um lock ou mapa na aplicação protege um processo; só o banco enxerga todas as
 
 ```notes
 3 = "No SQLAlchemy, o `insert()` de `sqlalchemy.dialects.postgresql` tem `on_conflict_do_nothing()`, e o `rowcount` do resultado é 1 ou 0."
+```
+
+```typescript name=ideia.md
+# Quem desempata é o banco
+Entre o SELECT e o INSERT em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) há uma janela: duas requisições passam juntas. Teste sequencial passa; o duplo clique falha.
+A chave primária é (client_id, key). O `INSERT ... ON CONFLICT DO NOTHING` informa as linhas afetadas.
+1 linha: a chave é minha e eu processo. 0 linhas: leio a linha existente e respondo 409, 422 ou replay.
+Gravar a chave só depois de processar também duplica: as duas processam, e a segunda só falha no fim.
+Um lock ou mapa na aplicação protege um processo; só o banco enxerga todas as réplicas.
+```
+
+```notes
+3 = "No `pg`, `result.rowCount` traz 1 ou 0."
 ```
 
 ```panel
@@ -638,6 +730,63 @@ cobranças: 2
 30 = "Apaga só a minha linha não terminada; sem isso, 409 para sempre."
 ```
 
+```typescript name=duas-fases.ts
+import { setTimeout as esperar } from "node:timers/promises";
+
+const chaves = new Map<string, "IN_PROGRESS" | "DONE">();
+let cobrancas = 0;
+let pspFora = false;
+
+async function chamarPsp(): Promise<boolean> {
+  await esperar(5);
+  return !pspFora;
+}
+
+async function criar(chave: string): Promise<number> {
+  // fase 1: atômica numa thread só, sem await dentro
+  if (chaves.has(chave)) {
+    return chaves.get(chave) === "DONE" ? 201 : 409;
+  }
+  chaves.set(chave, "IN_PROGRESS");
+  // no meio: a chamada ao provedor, sem transação aberta
+  if (!(await chamarPsp())) {
+    chaves.delete(chave); // libera a chave para o retry
+    return 503;
+  }
+  // fase 2: cobrança + outbox + DONE, um commit
+  cobrancas++;
+  chaves.set(chave, "DONE");
+  return 201;
+}
+
+const cliques = Array.from({ length: 20 }, () => criar("k1"));
+const contagem: Record<number, number> = {};
+for (const status of await Promise.all(cliques)) {
+  contagem[status] = (contagem[status] ?? 0) + 1;
+}
+console.log(contagem);
+console.log("cobranças:", cobrancas);
+
+pspFora = true;
+console.log("fase 2 falha:", await criar("k2"));
+pspFora = false;
+console.log("retry, mesma chave:", await criar("k2"));
+console.log("cobranças:", cobrancas);
+```
+
+```output
+{ '201': 1, '409': 19 }
+cobranças: 1
+fase 2 falha: 503
+retry, mesma chave: 201
+cobranças: 2
+```
+
+```notes
+14 = "Sem `await` no meio, nada entra. Só num processo."
+20 = "Falhou: libere a chave."
+```
+
 # Prove no PostgreSQL de verdade
 
 - Testo no PostgreSQL com Testcontainers porque ON CONFLICT e locks são comportamento do banco; o H2 pode passar enquanto a produção falha.
@@ -698,6 +847,21 @@ O que quebrou, com os números, vai no docs/diario.md: é a história de entrevi
 
 ```notes
 3 = "O `PostgresContainer` vem do pacote `testcontainers`; sobrescreva a dependência do FastAPI que abre a sessão."
+5 = "Quem chega depois da 1ª terminar recebe replay, não 409."
+```
+
+```typescript name=ideia.md
+# Prove no banco de verdade
+Testo com PostgreSQL no Testcontainers, não com um substituto em memória: ON CONFLICT, chave única sob concorrência e as migrations são comportamento do PostgreSQL.
+O `PostgreSqlContainer` sobe o banco, e a aplicação recebe a URL de conexão dele.
+O teste: 20 requisições concorrentes, uma chave, disparadas juntas; depois contar as linhas no banco.
+Afirmo o invariante (uma linha, um id de cobrança), não quantos 409: isso depende do tempo.
+Depois faço o teste falhar na versão ingênua. Um teste que nunca vi falhar não prova nada.
+O que quebrou, com os números, vai no docs/diario.md: é a história de entrevista.
+```
+
+```notes
+3 = "Vem de `@testcontainers/postgresql`; o `getConnectionUri()` vai para o `new pg.Pool`."
 5 = "Quem chega depois da 1ª terminar recebe replay, não 409."
 ```
 
@@ -888,6 +1052,52 @@ atomica: linhas=1
 25 = "É a consulta seguida do insert do capítulo 2."
 ```
 
+```typescript name=ver-falhar.ts
+import { setTimeout as esperar } from "node:timers/promises";
+
+// cada requisição confere a chave e depois grava
+async function ingenuo(vistas: Set<string>): Promise<number> {
+  if (vistas.has("k1")) return 0;
+  await esperar(1); // a ida e volta ao banco
+  vistas.add("k1");
+  return 1; // uma linha gravada
+}
+
+// conferir e gravar num passo só, como ON CONFLICT
+async function atomico(vistas: Set<string>): Promise<number> {
+  const antes = vistas.size;
+  vistas.add("k1");
+  const gravou = vistas.size - antes;
+  await esperar(1);
+  return gravou;
+}
+
+type Criar = (vistas: Set<string>) => Promise<number>;
+
+async function disparar(criar: Criar): Promise<number> {
+  const vistas = new Set<string>();
+  const envios = Array.from({ length: 20 }, () => criar(vistas));
+  const linhas = await Promise.all(envios);
+  return linhas.reduce((soma, n) => soma + n, 0);
+}
+
+const sujo = (await disparar(ingenuo)) > 1;
+console.log(sujo
+  ? "ingênuo: achou duplicata" : "ingênuo: ok");
+const unicas = await disparar(atomico);
+console.log(`atômico: linhas=${unicas}`);
+```
+
+```output
+ingênuo: achou duplicata
+atômico: linhas=1
+```
+
+```notes
+6 = "Toda requisição confere antes de qualquer uma gravar."
+13 = "Nenhum `await` até a gravação terminar: um passo só, do ponto de vista das outras requisições."
+```
+
 ## incidente-ci.log
 
 {{quiz:c4-incident-1}}
@@ -987,5 +1197,38 @@ rows = [
   ["@validator", "@field_validator"],
   ["orm_mode", "from_attributes"],
   ["BaseSettings no pydantic", "o pacote pydantic-settings"],
+]
+```
+
+# Mais fundo: tipos na execução e o que o entrevistador cava {track=js-ts}
+
+- O Node 26 roda um arquivo .ts apagando os tipos: nada é conferido ali, então a checagem de tipos é um passo separado do CI.
+- O Node só apaga: sintaxe de TypeScript que exigiria JavaScript novo faz ele recusar o arquivo.
+- Na execução, o corpo é o que o cliente mandou: dê um JSON Schema a cada rota.
+- O validador tem opções próprias: mande um corpo errado e veja o que o handler recebe.
+
+## incidente-ts.log
+
+{{quiz:c5-incident-4}}
+
+## ideia.md
+
+```md
+# Os tipos somem, os dados não
+O Node 26 roda um arquivo `.ts` tirando os tipos: nenhum deles é conferido durante a execução.
+O `tsc` e o Node respondem perguntas diferentes, então o **CI** (Continuous Integration, Integração Contínua) roda também o `tsc --noEmit`.
+Um tipo no corpo da requisição é uma promessa que ninguém confere. Um JSON Schema na rota é conferido em toda requisição.
+Por padrão o validador do Fastify edita o que valida. Mande valores errados num teste e leia o que o handler recebe de verdade.
+Em entrevista, responda com o que mordeu você, não com uma lista.
+```
+
+```panel
+kind = "table"
+title = "Quem olha os tipos"
+header = ["Etapa", "O que faz com os tipos"]
+rows = [
+  ["o editor e o `tsc`", "confere"],
+  ["o Node rodando um .ts", "apaga"],
+  ["um JSON Schema na rota", "confere os dados, na execução"],
 ]
 ```

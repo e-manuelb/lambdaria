@@ -27,10 +27,10 @@ use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCatego
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
-    ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId,
-    QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg,
-    SlotId, StudyRefusal, decode, encode,
+    ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelRefusal,
+    ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId,
+    ProgressView, QuestionId, QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName,
+    SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -41,7 +41,9 @@ use tokio::task::JoinHandle;
 
 use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
+use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
+use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::RequestLimit;
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
@@ -84,9 +86,9 @@ impl WsQuery {
     }
 }
 
-/// Who joins the plaza: a signed-in account with a finished profile plays
-/// with its own name, look and language, and may chat; anyone else is a
-/// guest.
+/// Who joins the plaza: a signed-in account with a finished profile that
+/// accepted the current terms plays with its own name, look and language, and
+/// may chat; anyone else is a guest.
 #[derive(Debug)]
 enum Player {
     Guest {
@@ -503,8 +505,10 @@ pub async fn upgrade(
                     }
                 }
             }
-            // Signed in, but the first-login profile is not done yet (a
-            // signed-in account always comes with a database).
+            // Signed in, but the first-login profile is not done yet, or the
+            // terms changed and are not accepted (ADR 049). Asked once, here:
+            // a connection that is open when they change goes on. (A
+            // signed-in account always comes with a database.)
             _ => Player::Guest { lang: query.lang() },
         },
         // A banned account plays as a guest until the ban ends: the answer
@@ -577,7 +581,11 @@ struct Session {
     /// News for the account from outside this connection, such as a claim
     /// of a guest's receipts (see [`Notice`]); `None` for a guest.
     notices: Option<mpsc::UnboundedReceiver<Notice>>,
+    /// The way to the account's duel, while there is one (ADR 057).
+    duel: Option<duel::Link>,
     study: Study,
+    /// The lesson circle this connection is in (M7).
+    circle: CircleLink,
     /// What this connection did in the world, logged when it ends.
     world: WorldCounts,
     /// The server sent its Close frame, so the closing handshake must be
@@ -841,7 +849,7 @@ impl WorldCounts {
 
 /// A seed for a session's shuffles, from the operating system; the clock
 /// if that fails, since the order needs to be unguessable, not secret.
-fn shuffle_seed() -> u64 {
+pub(crate) fn shuffle_seed() -> u64 {
     let mut bytes = [0u8; 8];
     if getrandom::fill(&mut bytes).is_ok() {
         return u64::from_le_bytes(bytes);
@@ -1285,9 +1293,11 @@ async fn handle(
         account: writer.account,
         turns: rooms.check_turns(),
     });
+    let circle = CircleLink::new(rooms.circles(), &settings);
     let mut session = Session {
         socket,
         member,
+        circle,
         check: Check::new(checker, settings.sanctions_check),
         limit: RateLimit::new(
             settings.moves_per_second,
@@ -1311,6 +1321,7 @@ async fn handle(
         friends,
         progress,
         notices,
+        duel: None,
         study: Study {
             catalog,
             lang: player_lang,
@@ -1365,6 +1376,7 @@ async fn handle(
             }
             // The database answered about the message being stored.
             answer = session.lines.next() => session.on_stored(answer).await,
+            msg = session.circle.next() => session.send(&msg).await,
             // Friendships: a refusal, a list that was read, or the room to
             // ask about.
             event = next_friends(&mut session.friends) => session.on_friends(event).await,
@@ -1377,6 +1389,8 @@ async fn handle(
             reason = seat_ended(&mut session.member.seat) => session.end(reason).await,
             // News for the account from an HTTP request, such as a claim.
             notice = next_notice(&mut session.notices) => session.on_notice(notice).await,
+            // The duel, while there is one.
+            msg = duel::next(&mut session.duel) => session.on_duel_message(msg).await,
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
@@ -1395,6 +1409,8 @@ async fn handle(
             break;
         }
     }
+    // Out of the lesson circle before anything else waits.
+    session.circle.leave();
     // Whoever the server closes is done talking. A player who left is not: a
     // "bye" just before the tab is closed is still heard.
     if !session.closing {
@@ -1412,9 +1428,13 @@ async fn handle(
         mut socket,
         member,
         check,
+        duel,
         closing,
         ..
     } = session;
+    // The duel goes on without this connection, and its task hears of it
+    // now.
+    drop(duel);
     // A check that still waits for its turn ends now, not after the wait for
     // the client below.
     drop(check);
@@ -1595,27 +1615,34 @@ impl Session {
             // Sailing has its own answers; it counts as a move for the
             // rate limit (ADR 040).
             Ok(ClientMsg::Sail { to }) => return self.on_sail(to).await,
-            // The duel is not served yet: answered as by a server without
+            // The duel has its own answers and limit.
+            Ok(ClientMsg::DuelDraft { step, topic }) => {
+                return self.on_duel(Some(Play::Draft { step, topic })).await;
+            }
+            Ok(ClientMsg::DuelAnswer { round, pick }) => {
+                return self.on_duel(Some(Play::Answer { round, pick })).await;
+            }
+            Ok(ClientMsg::DuelGesture { gesture }) => {
+                return self.on_duel(Some(Play::Gesture(gesture))).await;
+            }
+            Ok(ClientMsg::LeaveDuel) => return self.on_duel(Some(Play::Leave)).await,
+            Ok(ClientMsg::AcceptDuel { .. }) => return self.on_duel(None).await,
+            // The queue is not served yet: answered as by a server without
             // these messages (ADR 020).
             Ok(
                 ClientMsg::JoinDuelQueue
                 | ClientMsg::LeaveDuelQueue
-                | ClientMsg::AcceptDuel { .. }
-                | ClientMsg::DeclineDuel { .. }
-                | ClientMsg::DuelDraft { .. }
-                | ClientMsg::DuelAnswer { .. }
-                | ClientMsg::DuelGesture { .. }
-                | ClientMsg::LeaveDuel,
+                | ClientMsg::DeclineDuel { .. },
             ) => return self.reply_error(ErrorCode::BadMessage).await,
-            // The lesson circle is not served yet (M7 Task 4).
-            Ok(
-                ClientMsg::JoinCircle { .. }
-                | ClientMsg::LeaveCircle
-                | ClientMsg::SayInCircle { .. }
-                | ClientMsg::AskForHelp
-                | ClientMsg::HelpDone,
-            ) => return self.reply_error(ErrorCode::BadMessage).await,
-            // Nor is the group fight (M8 Task 6 serves it).
+            Ok(ClientMsg::JoinCircle { master, chapter }) => {
+                return self.on_join_circle(master, chapter).await;
+            }
+            Ok(ClientMsg::LeaveCircle) => return self.on_leave_circle().await,
+            // Chat and help in a circle are not served yet (M7 Tasks 6, 7).
+            Ok(ClientMsg::SayInCircle { .. } | ClientMsg::AskForHelp | ClientMsg::HelpDone) => {
+                return self.reply_error(ErrorCode::BadMessage).await;
+            }
+            // The group fight is not served yet (M8 Task 6 serves it).
             Ok(
                 ClientMsg::OpenGroup { .. }
                 | ClientMsg::JoinGroup { .. }
@@ -1697,6 +1724,106 @@ impl Session {
             }
         }
         Next::Continue
+    }
+
+    /// A duel message. `None` is `AcceptDuel`: nothing offers a duel yet,
+    /// so it only says why it cannot be accepted. A gesture shares the
+    /// limit of gestures, the rest that of moves.
+    async fn on_duel(&mut self, play: Option<Play>) -> Next {
+        let gesture = matches!(play, Some(Play::Gesture(_)));
+        let limit = if gesture {
+            &mut self.gesture_limit
+        } else {
+            &mut self.limit
+        };
+        match limit.check(Instant::now()) {
+            Verdict::Allow => {}
+            // Book ch. 6 (match guards): a lost wave needs no answer.
+            Verdict::Drop if gesture => return Next::Continue,
+            Verdict::Drop => return self.refuse_duel(DuelRefusal::SlowDown).await,
+            Verdict::Close => {
+                tracing::info!(
+                    dropped = limit.dropped(),
+                    "closing a client over the rate limit"
+                );
+                self.close(close_code::POLICY, "rate limit").await;
+                return Next::Close;
+            }
+        }
+        let Some(play) = play else {
+            let busy = self.study.current.is_some() || self.study.fight.is_some();
+            let reason = if self.member.seat.is_none() {
+                DuelRefusal::SignInToPlay
+            } else if self.in_duel() {
+                DuelRefusal::InDuel
+            } else if busy {
+                DuelRefusal::Busy
+            } else {
+                DuelRefusal::NotAvailable
+            };
+            return self.refuse_duel(reason).await;
+        };
+        let Some(link) = &self.duel else {
+            return self.refuse_duel(DuelRefusal::NotAvailable).await;
+        };
+        link.play(play).await;
+        Next::Continue
+    }
+
+    /// Whether this connection's account is in a duel.
+    fn in_duel(&self) -> bool {
+        self.member
+            .seat
+            .as_ref()
+            .is_some_and(|seat| self.rooms.duels().contains(seat.account))
+    }
+
+    async fn refuse_duel(&mut self, reason: DuelRefusal) -> Next {
+        self.send(&ServerMsg::DuelRefused { reason }).await
+    }
+
+    /// Links this connection to its account's duel, if it is in one and not
+    /// linked yet. `fresh` is for a connection that was there when the duel
+    /// started.
+    async fn join_duel(&mut self, fresh: bool) {
+        let Some(seat) = &self.member.seat else {
+            return;
+        };
+        let (account, number) = (seat.account, seat.number());
+        let linked = self.duel.as_ref().map(duel::Link::duel);
+        let duels = self.rooms.duels();
+        let Some(link) = duels.attach(account, number, fresh, linked).await else {
+            return;
+        };
+        // A chapter, a review or a boss fight cannot go on beside a duel:
+        // nothing of it was saved yet.
+        self.study.current = None;
+        self.study.fight = None;
+        self.duel = Some(link);
+    }
+
+    /// A message of the duel, or the end of the link to it.
+    async fn on_duel_message(&mut self, msg: Option<ServerMsg>) -> Next {
+        let Some(msg) = msg else {
+            let greeted = self.duel.take().is_some_and(|link| link.greeted());
+            // A newer connection takes the duel over. This one must end for
+            // that reason, not as a slow one.
+            if let Some(reason) = self.member.seat.as_mut().and_then(Seat::ended_now) {
+                return self.end(reason).await;
+            }
+            // A link to a duel that ended before it answered.
+            if !greeted {
+                return Next::Continue;
+            }
+            // The task dropped this connection for being too slow: closed,
+            // so the client reconnects and reads the duel as it is.
+            self.close(close_code::AGAIN, "too slow").await;
+            return Next::Close;
+        };
+        if let ServerMsg::DuelOver { .. } = msg {
+            self.duel = None;
+        }
+        self.send(&msg).await
     }
 
     /// A door. On an island, the connection first judges whether this
@@ -2086,6 +2213,8 @@ impl Session {
             id: self.member.id,
             hides: self.hides.all(),
         });
+        // The lesson circle filters by the same list.
+        self.circle.set_hides(self.hides.all());
     }
 
     /// Handles one chat message (ADR 025): checks it and puts it in the row of
@@ -2318,12 +2447,96 @@ impl Session {
         }
     }
 
+    /// `JoinCircle`, the only way into a lesson circle: the client says
+    /// when it has a lesson on screen.
+    async fn on_join_circle(&mut self, master: MasterId, chapter: Option<u8>) -> Next {
+        // Another lesson is on screen, whatever becomes of this request.
+        self.circle.leave_other(&master);
+        match self.circle.check_limit() {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_circle(CircleRefusal::SlowDown).await,
+            Verdict::Close => return self.close_over_circle_limit().await,
+        }
+        if !self.may_join_circle(&master, chapter).await {
+            self.circle.leave();
+            return self.refuse_circle(CircleRefusal::NotAllowed).await;
+        }
+        let view = CircleMember {
+            id: self.member.id,
+            name: self.member.name.clone(),
+            look: self.member.look,
+            chapter,
+            help: None,
+        };
+        // The language is the plaza's: a door or a voyage keeps it.
+        let lang = self.member.room().lang;
+        let hides = self.hides.all();
+        self.circle.join(lang, master, view, self.member.who, hides);
+        Next::Continue
+    }
+
+    /// Whether this player may study `master`, and the lesson has `chapter`.
+    async fn may_join_circle(&mut self, master: &MasterId, chapter: Option<u8>) -> bool {
+        let Some(catalog) = self.study.catalog.clone() else {
+            return false;
+        };
+        let Some(outline) = catalog.rules_outline() else {
+            return false;
+        };
+        let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+        let Some(lesson) = catalog.lesson_view(master, lang) else {
+            return false;
+        };
+        if chapter.is_some_and(|n| lesson.chapters.iter().all(|view| view.index != n)) {
+            return false;
+        }
+        self.reload_progress().await;
+        study::may_study(outline, master, self.player()).is_ok()
+    }
+
+    /// Who is studying on this connection, with their progress.
+    fn player(&self) -> study::Player<'_> {
+        match &self.progress {
+            Some(view) => study::Player::Account {
+                progress: &view.progress,
+                track: self.study.track,
+            },
+            None => study::Player::Guest(&self.study.guest_progress),
+        }
+    }
+
+    async fn on_leave_circle(&mut self) -> Next {
+        // Leaving is never refused; the limit only stops a flood.
+        self.circle.leave();
+        match self.circle.check_limit() {
+            Verdict::Allow | Verdict::Drop => Next::Continue,
+            Verdict::Close => self.close_over_circle_limit().await,
+        }
+    }
+
+    async fn refuse_circle(&mut self, reason: CircleRefusal) -> Next {
+        self.send(&ServerMsg::CircleRefused { reason }).await
+    }
+
+    async fn close_over_circle_limit(&mut self) -> Next {
+        tracing::info!(
+            dropped = self.circle.dropped(),
+            "closing a client over the circle rate limit"
+        );
+        self.close(close_code::POLICY, "rate limit").await;
+        Next::Close
+    }
+
     /// Handles one study message (ADR 030), after the study rate limit:
     /// over it, the message is dropped with `SlowDown`, and a connection
     /// that keeps going is closed with 1008, as for moves. Everything is
     /// judged by the session in `study.rs`; only starting and finishing
     /// a chapter touch the database here. Nothing is logged but counts.
     async fn on_study(&mut self, request: StudyRequest) -> Next {
+        // Closing the lesson leaves its circle, even over the rate limit.
+        if matches!(request, StudyRequest::Leave) {
+            self.circle.leave();
+        }
         match self.study.limit.check(Instant::now()) {
             Verdict::Allow => {}
             Verdict::Drop => return self.refuse_study(StudyRefusal::SlowDown).await,
@@ -2335,6 +2548,18 @@ impl Session {
                 self.close(close_code::POLICY, "rate limit").await;
                 return Next::Close;
             }
+        }
+        // Nothing new starts beside a duel.
+        let starts = matches!(
+            request,
+            StudyRequest::Start { .. } | StudyRequest::StartReview(_)
+        );
+        if starts && self.in_duel() {
+            return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        // A review takes the lesson's place on screen.
+        if matches!(request, StudyRequest::StartReview(_)) {
+            self.circle.leave();
         }
         let answer = match request {
             StudyRequest::Start { master, chapter } => self
@@ -2552,18 +2777,11 @@ impl Session {
         // An account's progress is read again: another tab may have
         // finished a chapter since this connection opened.
         self.reload_progress().await;
-        let player = match &self.progress {
-            Some(view) => study::Player::Account {
-                progress: &view.progress,
-                track: self.study.track,
-            },
-            None => study::Player::Guest(&self.study.guest_progress),
-        };
         let session = study::start(
             outline,
             &lesson,
             master_assessment,
-            player,
+            self.player(),
             lang,
             chapter,
             study::Rng::new(shuffle_seed()),
@@ -2744,6 +2962,15 @@ impl Session {
                 self.close(close_code::POLICY, "rate limit").await;
                 return Next::Close;
             }
+        }
+        if let BossRequest::Start(_) = request
+            && self.in_duel()
+        {
+            return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        // So does a boss fight.
+        if matches!(request, BossRequest::Start(_)) {
+            self.circle.leave();
         }
         match request {
             BossRequest::Start(boss) => match self.start_boss(&boss).await {
@@ -2955,6 +3182,10 @@ impl Session {
                 let access = self.chat.access();
                 self.tell_access(access).await
             }
+            Notice::Duel => {
+                self.join_duel(true).await;
+                Next::Continue
+            }
             Notice::Renamed => self.end(Ended::Renamed).await,
             Notice::Look => {
                 self.reload_look().await;
@@ -3044,8 +3275,13 @@ impl Session {
                 let msg = ServerMsg::Progress {
                     progress: progress.clone(),
                 };
-                return self.send(&msg).await;
+                if let Next::Close = self.send(&msg).await {
+                    return Next::Close;
+                }
             }
+            // A reload, a lost network or another device finds its duel
+            // here (ADR 057).
+            self.join_duel(false).await;
         }
         Next::Continue
     }
@@ -3250,6 +3486,8 @@ mod tests {
             friends: None,
             progress: None,
             notices: None,
+            duel: None,
+            circle: CircleLink::new(rooms.circles(), &settings),
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,

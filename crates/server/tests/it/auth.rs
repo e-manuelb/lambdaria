@@ -14,6 +14,7 @@ use axum::http::{Request, StatusCode, header};
 use futures_util::StreamExt;
 use lambdaria_server::auth::session::{self, COOKIE_NAME, Token};
 use lambdaria_server::{Settings, app_with};
+use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::protocol::{Lang, Look, ServerMsg, decode};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -57,8 +58,10 @@ async fn insert_account(pool: &PgPool, user_id: i64, profile: Option<(&str, Lang
     let done = profile.is_some();
     let (id,): (i64,) = sqlx::query_as(
         "WITH account AS (
-             INSERT INTO accounts (display_name, lang, look, age_confirmed_at, profile_done_at)
-             VALUES ($2, $3, $4::jsonb, now(), CASE WHEN $5 THEN now() END)
+             INSERT INTO accounts (display_name, lang, look, age_confirmed_at, profile_done_at,
+                                   terms_version)
+             VALUES ($2, $3, $4::jsonb, now(), CASE WHEN $5 THEN now() END,
+                     CASE WHEN $5 THEN $6 END)
              RETURNING id
          )
          INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
@@ -70,6 +73,7 @@ async fn insert_account(pool: &PgPool, user_id: i64, profile: Option<(&str, Lang
     .bind(lang)
     .bind(serde_json::to_string(&look).unwrap())
     .bind(done)
+    .bind(TERMS_VERSION)
     .fetch_one(pool)
     .await
     .unwrap();

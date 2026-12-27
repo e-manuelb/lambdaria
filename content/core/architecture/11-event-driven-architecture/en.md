@@ -126,6 +126,68 @@ registration down:
 19 = "Only the fields shipping uses, not the whole table."
 ```
 
+```kotlin name=notification_vs_state.kt
+// the registration service, owner of the data
+class Registration {
+    val cities = mutableMapOf<String, String>()
+    var up = true
+    var calls = 0
+        private set
+
+    fun fetchByApi(id: String): String {
+        calls++ // like a GET /customers/{id}
+        check(up) { "registration down" }
+        return cities.getValue(id)
+    }
+}
+
+data class CustomerUpdated(val customerId: String)
+data class CustomerWithData(
+    val customerId: String,
+    val city: String,
+)
+
+val reg = Registration()
+val copy = mutableMapOf<String, String>()
+
+fun byNotification(e: CustomerUpdated): String = try {
+    "recalculates shipping for ${reg.fetchByApi(e.customerId)}"
+} catch (ex: IllegalStateException) {
+    "FAILED (${ex.message})"
+}
+
+fun byState(e: CustomerWithData): String {
+    copy[e.customerId] = e.city
+    return "recalculates shipping for " +
+        "${copy[e.customerId]} (local copy)"
+}
+
+fun main() {
+    reg.cities["c-1"] = "Recife"
+    repeat(3) { byNotification(CustomerUpdated("c-1")) }
+    println("calls back to registration: ${reg.calls}")
+
+    reg.up = false
+    println("registration down:")
+    println("  notification: " +
+        byNotification(CustomerUpdated("c-2")))
+    println("  state: " + byState(
+        CustomerWithData("c-2", "Porto Alegre")))
+}
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+9 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+18 = "Only the fields shipping uses, not the whole table."
+```
+
 ```python name=notification_vs_state.py
 from dataclasses import dataclass
 
@@ -474,6 +536,86 @@ PAID twice, with dedup:
 ```notes
 20 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
 36 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
+```
+
+```kotlin name=order_and_idempotency.kt
+data class Event(
+    val id: String, val order: String, val type: String)
+
+const val PARTITIONS = 3
+// the status required before each transition
+val BEFORE = mapOf(
+    "CREATED" to "-", "PAID" to "CREATED",
+    "SHIPPED" to "PAID")
+
+// the higher-numbered partition is read first:
+// consumers move at different speeds
+fun read(evs: List<Event>, keyByOrder: Boolean) =
+    evs.groupBy {
+        val key = if (keyByOrder) it.order else it.id
+        key.hashCode().mod(PARTITIONS)
+    }.toSortedMap(reverseOrder()).values.flatten()
+
+fun apply(
+    consumed: List<Event>, dedup: Boolean,
+): String {
+    var status = "-"
+    var commissions = 0
+    var rejected = 0
+    val processed = mutableSetOf<String>()
+    for (e in consumed) {
+        if (dedup && !processed.add(e.id)) continue
+        val t = e.type
+        // repeating the current status is accepted
+        if (BEFORE[t] != status && t != status) {
+            rejected++
+            continue
+        }
+        status = t
+        if (t == "PAID") commissions++
+    }
+    return "status = $status, commissions = " +
+        "$commissions, rejected = $rejected"
+}
+
+fun types(l: List<Event>) = l.map { it.type }
+
+fun main() {
+    val flow = listOf(
+        Event("ev-1", "order-7", "CREATED"),
+        Event("ev-2", "order-7", "PAID"),
+        Event("ev-3", "order-7", "SHIPPED"))
+    val wrong = read(flow, keyByOrder = false)
+    println("key = event id: ${types(wrong)}")
+    println("  " + apply(wrong, true))
+    val right = read(flow, keyByOrder = true)
+    println("key = order id: ${types(right)}")
+    println("  " + apply(right, true))
+
+    // rebalance: PAID arrives again
+    val repeated = right.toMutableList()
+    repeated.add(1, flow[1])
+    println("PAID twice, without dedup:")
+    println("  " + apply(repeated, false))
+    println("PAID twice, with dedup:")
+    println("  " + apply(repeated, true))
+}
+```
+
+```output
+key = event id: [PAID, CREATED, SHIPPED]
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: [CREATED, PAID, SHIPPED]
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+14 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
+24 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
 ```
 
 ```python name=order_and_idempotency.py
@@ -882,6 +1024,56 @@ FORWARD + remove coupon without default: rejected
 13 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
 ```
 
+```kotlin name=compat.kt
+// schema: field -> has a default value?
+typealias Schema = Map<String, Boolean>
+
+fun reads(reader: Schema, data: Schema) = reader.all {
+    (field, default) -> field in data || default
+}
+
+fun check(mode: String, old: Schema, newer: Schema): String {
+    val ok = when (mode) {
+        // new reader, old data
+        "BACKWARD" -> reads(newer, old)
+        // old reader, new data
+        "FORWARD" -> reads(old, newer)
+        else -> reads(newer, old) && reads(old, newer) // FULL
+    }
+    return if (ok) "accepted" else "rejected"
+}
+
+fun main() {
+    val v1 = mapOf("orderId" to false, "coupon" to false)
+    val withDefault = v1 + ("channel" to true)
+    val noDefault = v1 + ("channel" to false)
+    val noCoupon = v1 - "coupon"
+
+    println("BACKWARD + channel with default: " +
+        check("BACKWARD", v1, withDefault))
+    println("BACKWARD + channel without default: " +
+        check("BACKWARD", v1, noDefault))
+    val breaks = if (reads(v1, noCoupon)) ""
+        else " (old consumer breaks)"
+    println("BACKWARD + remove coupon: " +
+        check("BACKWARD", v1, noCoupon) + breaks)
+    println("FORWARD + remove coupon without default: " +
+        check("FORWARD", v1, noCoupon))
+}
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+4 = "Simplified: the real registry also checks types."
+8 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
+```
+
 ```python name=compat.py
 # schema: field -> has a default value?
 def reads(
@@ -1194,6 +1386,77 @@ adding the CRM, who changes:
 47 = "The correlation id goes in every event: it's what lets the trace cross the broker."
 51 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
 56 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
+```kotlin name=onboarding.kt
+val down = setOf("anti-fraud")
+
+// choreography: service -> event it subscribes to
+val subscribes = mapOf(
+    "anti-fraud" to "CustomerSignedUp",
+    "accounts" to "CustomerApproved",
+    "welcome" to "AccountOpened")
+val queues = sortedMapOf<String, MutableList<String>>()
+var errors = 0
+
+fun publish(event: String, corr: String) {
+    // the broker accepts: the publisher sees no error
+    subscribes.filter { (s, e) -> e == event && s in down }
+        .keys.forEach {
+            queues.getOrPut(it) { mutableListOf() }
+                .add("$event $corr")
+        }
+}
+
+// orchestration: the flow written in one place
+val steps = listOf("anti-fraud", "accounts", "welcome")
+
+fun orchestrate(customer: String): String {
+    val p = steps.firstOrNull { it in down }
+        ?: return "$customer completed"
+    return "$customer stuck at $p: timeout 30 s, retry 1/3"
+}
+
+fun <V> changed(b: Map<String, V>, a: Map<String, V>) =
+    a.keys.filter { a[it] != b[it] }.sorted()
+
+fun main() {
+    publish("CustomerSignedUp", "onb-123")
+    println("choreography:")
+    println("  errors seen: $errors")
+    println("  where is 123? nobody knows")
+    println("  queue: $queues")
+    println("orchestration:")
+    println("  " + orchestrate("123"))
+
+    val choreo = subscribes + ("crm" to "CustomerApproved")
+    val orch = mapOf("orchestrator" to steps)
+    val orch2 = mapOf(
+        "orchestrator" to listOf("anti-fraud",
+            "crm", "accounts", "welcome"),
+        "crm" to listOf("CreateLead"))
+    println("adding the CRM, who changes:")
+    println("  choreography: ${changed(subscribes, choreo)}")
+    println("  orchestration: ${changed(orch, orch2)}")
+}
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: {anti-fraud=[CustomerSignedUp onb-123]}
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: [crm]
+  orchestration: [crm, orchestrator]
+```
+
+```notes
+16 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+14 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+41 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
 ```
 
 ```python name=onboarding.py
@@ -1538,6 +1801,45 @@ single writer:
 ```notes
 19 = "Both say version 2, so each copy keeps whichever came first."
 28 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+```kotlin name=single_writer.kt
+data class PriceChanged(val version: Int, val cents: Int)
+
+fun copy(events: List<PriceChanged>) = events
+    .fold(PriceChanged(0, 0)) { current, e ->
+        if (e.version > current.version) e else current
+    }.cents
+
+fun main() {
+    // two writers, each with its own counter
+    val catalog = PriceChanged(2, 900)
+    val promo = PriceChanged(2, 700)
+    println("two writers:")
+    println("  search: ${copy(listOf(catalog, promo))}")
+    println("  cart:   ${copy(listOf(promo, catalog))}")
+
+    // one writer: the promo sends a command
+    val first = PriceChanged(2, 900)
+    val second = PriceChanged(3, 700)
+    println("single writer:")
+    println("  search: ${copy(listOf(first, second))}")
+    println("  cart:   ${copy(listOf(second, first))}")
+}
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+11 = "Both say version 2, so each copy keeps whichever came first."
+18 = "One owner numbers 2 then 3: every copy ends the same."
 ```
 
 ```python name=single_writer.py

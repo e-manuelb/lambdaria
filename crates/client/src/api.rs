@@ -1,5 +1,6 @@
 //! The account API over HTTP (ADR 023): `GET /me`, `POST /me/profile`,
-//! `POST /me/name` (a new name after a reset, M9 Task 15), and the profile's
+//! `POST /me/name` (a new name after a reset, M9 Task 15), `POST /me/terms`
+//! (new terms accepted, M9 Task 19), and the profile's
 //! calls (M2 Task 18): `POST /auth/logout`,
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
 //! `POST /me/blocks/{handle}/remove`; and build mode's project screen
@@ -58,8 +59,8 @@ pub fn github_start_url(base: &str, lang: Lang) -> String {
     format!("{base}/auth/github/start?age=1&lang={}", lang.tag())
 }
 
-/// The signed-in account, as `GET /me` (and `POST /me/profile` and
-/// `POST /me/name`) send it.
+/// The signed-in account, as `GET /me` (and `POST /me/profile`,
+/// `POST /me/name` and `POST /me/terms`) send it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Me {
     /// The user name at GitHub, from which the first-login card suggests a
@@ -76,6 +77,11 @@ pub struct Me {
     pub track: Option<String>,
     /// The first-login profile is still to do.
     pub needs_profile: bool,
+    /// The profile is done, but with an older version of the terms (M9 Task
+    /// 19): until the player accepts the new one, the server takes them for a
+    /// guest. An older server sends none.
+    #[serde(default)]
+    pub needs_terms: bool,
     /// The ban and the mute in force (M9). A banned account is answered
     /// too, so the player learns why. An older server sends neither.
     #[serde(default)]
@@ -195,8 +201,23 @@ pub fn name_body(name: &str) -> String {
     serde_json::to_string(&NameForm { name }).expect("a struct of strings always serializes")
 }
 
-/// Why `POST /me/profile` or `POST /me/name` did not save, as the player is
-/// told.
+/// The body of `POST /me/terms`.
+#[derive(Debug, Serialize)]
+struct TermsBody {
+    version: &'static str,
+}
+
+/// The JSON body that accepts the terms this client was built with: the
+/// ones its page shows. The server refuses any other version than its own.
+pub fn terms_body() -> String {
+    let body = TermsBody {
+        version: TERMS_VERSION,
+    };
+    serde_json::to_string(&body).expect("a struct of strings always serializes")
+}
+
+/// Why `POST /me/profile`, `POST /me/name` or `POST /me/terms` did not save,
+/// as the player is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileRefusal {
     /// The name breaks a rule, or the word filter caught it.
@@ -227,9 +248,10 @@ struct RefusalBody {
     reason: String,
 }
 
-/// Maps the answer of a failed `POST /me/profile` or `POST /me/name` to what
-/// the player is told. Only a JSON `{"reason": ...}` with a known code is read; any other
-/// body (axum's plain-text rejections, for one) is ignored.
+/// Maps the answer of a failed `POST /me/profile`, `POST /me/name` or
+/// `POST /me/terms` to what the player is told. Only a JSON
+/// `{"reason": ...}` with a known code is read; any other body (axum's
+/// plain-text rejections, for one) is ignored.
 pub fn profile_refusal(status: u16, body: &str) -> ProfileRefusal {
     match status {
         401 => ProfileRefusal::SignedOut,
@@ -541,7 +563,7 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
+    accept_terms, build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
     get_build_profile, get_export, get_me, get_own_reports, get_public, mark_reports_seen,
     moderate, offer_incident, remove_block, save_name, save_profile, send_appeal, sign_out,
 };
@@ -563,7 +585,7 @@ mod browser {
         ExportFile, HiddenRow, IncidentOffer, Lang, Me, MeAnswer, OfferFailure, OwnReport,
         ProfileRefusal, ProjectView, SeenRequest, blocks_answer, build_answer,
         build_profile_answer, claim_answer, done, export_answer, export_url, me_answer,
-        offer_answer, profile_refusal, project_answer,
+        offer_answer, profile_refusal, project_answer, terms_body,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -591,6 +613,23 @@ mod browser {
         let url = format!("{base}/me/name");
         let credentials = RequestCredentials::Include;
         saved(send("POST", &url, Some(body), credentials, Some(ME_LIMIT)).await)
+    }
+
+    /// `POST {base}/me/terms`: the player accepted the current terms. No
+    /// answer within [`ME_LIMIT`] is `Network`, as for a new name.
+    pub async fn accept_terms(base: &str) -> Result<Me, ProfileRefusal> {
+        let url = format!("{base}/me/terms");
+        let credentials = RequestCredentials::Include;
+        saved(
+            send(
+                "POST",
+                &url,
+                Some(&terms_body()),
+                credentials,
+                Some(ME_LIMIT),
+            )
+            .await,
+        )
     }
 
     /// The account as the server saved it, or why it did not.
@@ -904,6 +943,7 @@ mod tests {
                 lang: None,
                 track: None,
                 needs_profile: true,
+                needs_terms: false,
                 ban: None,
                 mute: None,
                 role: None,
@@ -937,6 +977,13 @@ mod tests {
             panic!("a signed-in answer");
         };
         assert_eq!(me.name_reset.as_deref(), Some("Escolha outro nome."));
+        // The terms changed since the account accepted them.
+        let old_terms = r#"{"login":"lia-dev","name":"Lia","lang":"pt","needs_profile":false,
+            "needs_terms":true}"#;
+        let Ok(MeAnswer::SignedIn(me)) = me_answer(200, old_terms) else {
+            panic!("a signed-in answer");
+        };
+        assert!(me.needs_terms && !me.needs_profile);
         // A done profile carries the track, which the catalog reads.
         let done = r#"{"id":7,"login":"lia-dev","name":"Lia","lang":"en",
             "track":"js-ts","needs_profile":false,"login_available":true}"#;
@@ -951,6 +998,7 @@ mod tests {
         };
         assert_eq!(me.track(), None);
         assert!(me.appeals.is_empty() && me.reports_news == 0);
+        assert!(!me.needs_terms);
         assert_eq!(
             me_answer(401, r#"{"login_available":false}"#),
             Ok(MeAnswer::SignedOut {
@@ -982,8 +1030,13 @@ mod tests {
         assert_eq!(name_body("Lia \"x\""), r#"{"name":"Lia \"x\""}"#);
     }
 
-    /// Every answer `POST /me/profile` and `POST /me/name` can give maps to a
-    /// translated text; no server text is ever shown.
+    #[test]
+    fn terms_body_accepts_the_version_on_the_page() {
+        assert_eq!(terms_body(), format!(r#"{{"version":"{TERMS_VERSION}"}}"#));
+    }
+
+    /// Every answer `POST /me/profile`, `POST /me/name` and `POST /me/terms`
+    /// can give maps to a translated text; no server text is ever shown.
     #[test]
     fn profile_error_maps_every_status_to_key() {
         let reason = |code: &str| format!(r#"{{"reason":"{code}"}}"#);

@@ -20,6 +20,7 @@ use lambdaria_server::config::Allowlist;
 use lambdaria_server::friends::{self, RequestLimit};
 use lambdaria_server::retention::Rule;
 use lambdaria_server::{Settings, app_with};
+use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::moderation::SanctionLength;
 use lambdaria_shared::protocol::Lang;
 use sha2::{Digest, Sha256};
@@ -407,7 +408,7 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(account["track"], "rust");
     assert!(account["look"].is_object(), "{account}");
     assert!(account["age_confirmed_at"].is_string());
-    assert_eq!(account["terms_version"], "test");
+    assert_eq!(account["terms_version"], TERMS_VERSION);
     assert!(account["terms_accepted_at"].is_string());
     // Nobody reset the name.
     assert!(account["name_reset_at"].is_null());
@@ -1240,11 +1241,12 @@ async fn login_after_delete_starts_fresh(pool: PgPool) {
     // The first-login profile, done.
     sqlx::query(
         "UPDATE accounts SET display_name = 'Alice', track = 'rust', look = '{}'::jsonb,
-                             terms_version = 'test', terms_accepted_at = now(),
+                             terms_version = $2, terms_accepted_at = now(),
                              profile_done_at = now()
          WHERE id = $1",
     )
     .bind(old_id)
+    .bind(TERMS_VERSION)
     .execute(&pool)
     .await
     .unwrap();
