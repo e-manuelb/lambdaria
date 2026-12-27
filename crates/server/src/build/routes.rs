@@ -1,5 +1,5 @@
 //! The build routes (M4.5 Tasks 7 and 18): the project screen, link,
-//! "Check my CI", the on-call incident offer, unlink, profile visibility, and the public build profile.
+//! "Check my tests", the on-call incident offer, unlink, profile visibility, and the public build profile.
 //!
 //! Every `/me/build` route needs a session, and a ban closes them all but
 //! two: a banned player may still hide the page and unlink the project. The screen and the profile
@@ -209,7 +209,7 @@ fn catalog(state: &AppState) -> Result<&Catalog, BuildError> {
 }
 
 /// `GET /me/build`: the project screen, from the database only (GitHub is
-/// read only when the player asks, with "Check my CI").
+/// read only when the player asks, with "Check my tests").
 // Book ch. 17 (async): each handler is an `async fn`; axum awaits it for
 // every request, and it awaits the database in turn without holding up
 // other requests.

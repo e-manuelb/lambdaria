@@ -379,11 +379,15 @@ pub fn picture(picture: Picture, scale: u32) -> String {
 
 /// Stage `n`'s insignia of `track` at `scale`: in the track's band when
 /// earned, a grey silhouette when not.
+// Only the debug sheet and the tests draw it alone.
+#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
 pub fn stage_insignia(track: Track, n: u8, earned: bool, scale: u32) -> String {
     picture(Picture::Stage { track, n, earned }, scale)
 }
 
 /// The portfolio insignia of `track` (every stage passed), at `scale`.
+// Only the debug sheet and the tests draw it alone.
+#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
 pub fn portfolio_insignia(track: Track, earned: bool, scale: u32) -> String {
     picture(Picture::Portfolio { track, earned }, scale)
 }

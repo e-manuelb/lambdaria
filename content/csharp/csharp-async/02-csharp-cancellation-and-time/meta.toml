@@ -1,0 +1,130 @@
+id = "csharp-cancellation-and-time"
+order = 2
+techniques = ["csharp-pass-the-token-down", "csharp-timeout-on-remote-calls", "csharp-inject-time-provider", "csharp-know-how-each-loop-ends"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#9a9a9a"
+shirt = "#8a3f2b"
+pants = "#2f2f38"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-tasks-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Parar.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Sono.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Espera.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Ligado.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cupom.cs"
+role = "example"
+lang = "csharp"
+deps = ["fake-time"]
+
+[[chapters.files]]
+name = "Alarme.cs"
+role = "example"
+lang = "csharp"
+deps = ["fake-time"]
+
+[[chapters.files]]
+name = "incidente-testes.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ronda.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Carta.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-entrega.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-desligamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Registro.cs"
+role = "example"
+lang = "csharp"
