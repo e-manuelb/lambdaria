@@ -189,6 +189,76 @@ build parou: sem rotulo em app -> api
 20 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
 ```
 
+```go name=diagrama_como_codigo.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Elemento struct{ ID, Nome, Tipo string }
+type Ligacao struct{ De, Para, Rotulo string }
+
+// um modelo, desenhado como texto Mermaid; uma ligação ruim para o build
+func desenhar(elementos []Elemento, ligacoes []Ligacao) (string, error) {
+	ids := map[string]bool{}
+	var saida strings.Builder
+	saida.WriteString("flowchart LR\n")
+	for _, e := range elementos {
+		ids[e.ID] = true
+		fmt.Fprintf(&saida, "  %s[\"%s (%s)\"]\n", e.ID, e.Nome, e.Tipo)
+	}
+	for _, l := range ligacoes {
+		if !ids[l.De] || !ids[l.Para] {
+			return "", fmt.Errorf("elemento desconhecido em %s -> %s", l.De, l.Para)
+		}
+		if strings.TrimSpace(l.Rotulo) == "" {
+			return "", fmt.Errorf("sem rótulo em %s -> %s", l.De, l.Para)
+		}
+		fmt.Fprintf(&saida, "  %s -->|%s| %s\n", l.De, l.Rotulo, l.Para)
+	}
+	return saida.String(), nil
+}
+
+func main() {
+	elementos := []Elemento{
+		{"app", "App do leitor", "app web"},
+		{"api", "API de empréstimos", "serviço"},
+		{"bd", "Banco de empréstimos", "banco de dados"},
+	}
+	boas := []Ligacao{
+		{"app", "api", "pede empréstimos, HTTPS"},
+		{"api", "bd", "lê e grava empréstimos, SQL"},
+	}
+	diagrama, err := desenhar(elementos, boas)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(diagrama)
+	ruins := []Ligacao{{"app", "api", " "}}
+	if _, err := desenhar(elementos, ruins); err != nil {
+		fmt.Println("build parou:", err)
+	}
+}
+```
+
+```output
+flowchart LR
+  app["App do leitor (app web)"]
+  api["API de empréstimos (serviço)"]
+  bd["Banco de empréstimos (banco de dados)"]
+  app -->|pede empréstimos, HTTPS| api
+  api -->|lê e grava empréstimos, SQL| bd
+build parou: sem rótulo em app -> api
+```
+
+```notes
+22 = "Uma ligação para um elemento que não está no modelo para o build."
+25 = "Uma ligação sem rótulo também."
+27 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

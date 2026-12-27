@@ -111,6 +111,68 @@ inicio, gravados=2
 22 = "A queda acontece depois de dois passos gravados."
 ```
 
+```go name=retomada.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+var (
+	historico []string
+	posicao   int
+)
+
+func passo(nome string, atividade func() string) string {
+	if posicao < len(historico) {
+		posicao++
+		return historico[posicao-1]
+	}
+	fmt.Println("  executa", nome)
+	resultado := atividade()
+	historico = append(historico, resultado)
+	posicao++
+	return resultado
+}
+
+func matricular(cai bool) error {
+	posicao = 0
+	conta := passo("criar-conta", func() string { return "c-7" })
+	caixa := passo("criar-caixa", func() string { return conta + "@escola" })
+	if cai {
+		return errors.New("queda de energia")
+	}
+	passo("boas-vindas", func() string { return "enviado a " + caixa })
+	return nil
+}
+
+func main() {
+	for _, cai := range []bool{true, false} {
+		fmt.Printf("início, gravados=%d\n", len(historico))
+		if err := matricular(cai); err != nil {
+			fmt.Println(" ", err)
+		}
+	}
+	fmt.Println(historico)
+}
+```
+
+```output
+início, gravados=0
+  executa criar-conta
+  executa criar-caixa
+  queda de energia
+início, gravados=2
+  executa boas-vindas
+[c-7 c-7@escola enviado a c-7@escola]
+```
+
+```notes
+16 = "Já gravado: devolve sem chamar a atividade."
+30 = "A queda acontece depois de dois passos gravados."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -168,6 +230,45 @@ divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
 14 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
 ```
 
+```go name=desvio.go
+package main
+
+import "fmt"
+
+func reexecutar(historico, pede []string) string {
+	for i := range historico {
+		if pede[i] != historico[i] {
+			return fmt.Sprintf("divergiu no passo %d: gravado %s, pedido %s",
+				i+1, historico[i], pede[i])
+		}
+	}
+	return "ok"
+}
+
+func pedido(hora int) []string {
+	aviso := "aviso-tarde"
+	if hora < 12 {
+		aviso = "aviso-manha"
+	}
+	return []string{"reservar", aviso, "cobrar"}
+}
+
+func main() {
+	historico := []string{"reservar", "aviso-manha"}
+	fmt.Println(reexecutar(historico, pedido(11)))
+	fmt.Println(reexecutar(historico, pedido(15)))
+}
+```
+
+```output
+ok
+divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
+```
+
+```notes
+17 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -221,6 +322,38 @@ tentativa 2: entregas=2 gravado=true
 
 ```notes
 5 = "O efeito sai do seu processo antes de o motor saber."
+```
+
+```go name=janela_de_falha.go
+package main
+
+import "fmt"
+
+var entregas int
+
+func tentativa(numero int) bool {
+	entregas++              // o efeito no mundo
+	registrou := numero > 1 // a 1ª cai antes de gravar
+	fmt.Printf("tentativa %d: entregas=%d gravado=%t\n",
+		numero, entregas, registrou)
+	return registrou
+}
+
+func main() {
+	numero := 1
+	for !tentativa(numero) {
+		numero++
+	}
+}
+```
+
+```output
+tentativa 1: entregas=1 gravado=false
+tentativa 2: entregas=2 gravado=true
+```
+
+```notes
+8 = "O efeito sai do seu processo antes de o motor saber."
 ```
 
 ## incidente-video.log
