@@ -361,7 +361,7 @@ package main
 
 ```notes
 9 = "Limite tentativas."
-12 = "A DLT precisa de tantas partições."
+12 = "Copiando o número da partição? A DLT precisa de tantas partições."
 14 = "versao desconhecida: permanente."
 ```
 

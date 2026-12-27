@@ -782,7 +782,7 @@ package main
 // próxima janela.
 // O request de CPU garante fatia e
 // baseia o HPA.
-// Exceção: cluster com cota rígida.
+// Exceção: cluster multi-time com cota rígida.
 ```
 
 ```panel

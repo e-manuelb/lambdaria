@@ -685,7 +685,7 @@ package main
 ```
 
 ```notes
-7 = "Distroless não tem `sleep`; use o `lifecycle.preStop.sleep` (Kubernetes 1.30+)."
+7 = "Distroless não tem `sleep`; use o `lifecycle.preStop.sleep` (Kubernetes 1.30+); confira a sua versão."
 ```
 
 ```python name=ideia.md
@@ -847,17 +847,17 @@ preStop 10 + drain 30 vs grace 30: SIGKILL no meio
 // O esqueleto STAR do projeto
 package main
 
-// S: um sistema de cobrança para fechar
-// lacunas. STAR (Situation, Task, Action, Result:
-// Situação, Tarefa, Ação, Resultado).
-// T: sem cobrança dupla, sem
-// notificação perdida, deploy sem perdas.
-// A: em uma frase:
-// dois serviços Go, Kafka
-// com outbox e inbox, em Kubernetes.
-// R: "[N] req/s, p99 [X] ms with two pods; killing a
-// pod gave [Y] errors of [Z]; after [change],
-// [new number]."
+/* S: um pequeno sistema de cobrança para
+fechar minhas lacunas. STAR (Situation,
+Task, Action, Result).
+T: três propriedades: sem cobrança dupla,
+sem notificação perdida, deploy sem perdas.
+A: em uma frase:
+dois serviços Go, Kafka
+com outbox e inbox, num Kubernetes local.
+R: "[N] req/s, p99 [X] ms with two pods; killing a
+pod gave [Y] errors of [Z]; after [change],
+[new number]." */
 ```
 
 ```notes
