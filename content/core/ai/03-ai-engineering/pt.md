@@ -951,7 +951,7 @@ hora depois do prefixo: acerto de 94% da entrada, custo 8.11 unidades
 ```notes
 12 = "Preços inventados: só a proporção importa."
 22 = "A hora vem primeiro, então nenhuma chamada compartilha prefixo com a anterior."
-48 = "Os 300 tokens de resposta são quase um terço do custo de cada chamada, embora o prompt tenha 3.200."
+48 = "Sem acerto de cache, os 300 tokens de resposta são quase um terço do custo, e o prompt tem 3.200."
 ```
 
 ## incidente-latencia.log
