@@ -141,6 +141,75 @@ duplicate code: PIX
 39 = "Without the merge function, toMap already throws IllegalStateException on a duplicate key; the merge only makes the message clear. Failure at startup, not at 3 a.m."
 ```
 
+```kotlin name=strategy.kt
+interface Method {
+    val code: String
+    fun fee(cents: Long): Long
+}
+
+object Pix : Method {
+    override val code = "PIX"
+    override fun fee(cents: Long) = 0L
+}
+
+object Boleto : Method {
+    override val code = "BOLETO"
+    override fun fee(cents: Long) = 350L
+}
+
+object Card : Method {
+    override val code = "CARD"
+    override fun fee(cents: Long) =
+        cents * 299 / 10_000 // 2.99%
+}
+
+// new method: one new class, nothing else changes
+class InstallmentPix(private val n: Int) : Method {
+    override val code = "PIX_3X"
+    override fun fee(cents: Long) =
+        cents * 149 / 10_000 * n // 1.49%
+}
+
+// picks the method by its code
+class Payments(methods: List<Method>) {
+    val byCode: Map<String, Method> = buildMap {
+        for (m in methods) {
+            val old = put(m.code, m)
+            check(old == null) { "duplicate code: ${m.code}" }
+        }
+    }
+}
+
+fun main() {
+    val p = Payments(
+        listOf(Pix, Boleto, Card, InstallmentPix(3)))
+    val order = 25_000L // R$ 250.00
+    for (m in p.byCode.values) {
+        val t = m.fee(order)
+        println("%-7s fee R$ %d.%02d".format(
+            m.code, t / 100, t % 100))
+    }
+    try {
+        Payments(listOf(Pix, Pix))
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+PIX     fee R$ 0.00
+BOLETO  fee R$ 3.50
+CARD    fee R$ 7.47
+PIX_3X  fee R$ 11.16
+duplicate code: PIX
+```
+
+```notes
+30 = "No container here: whoever assembles the app passes the list; a new method is one more item in it."
+33 = "`associateBy` would silently keep the last one; `put` returns the previous value, so the duplicate fails at startup, not at 3 a.m."
+```
+
 ```python name=strategy.py
 from typing import Protocol
 
@@ -444,6 +513,46 @@ Card   tax 500 days 30
 19 = "With Strategy, this operation would be a new method on the interface and on each of the classes."
 ```
 
+```kotlin name=taxes.kt
+sealed interface Payment { val v: Long }
+data class Pix(override val v: Long) : Payment
+data class Boleto(override val v: Long) : Payment
+data class Card(override val v: Long) : Payment
+
+// illustrative rates, in cents
+fun tax(p: Payment): Long = when (p) {
+    is Pix -> 0
+    is Boleto -> p.v * 2 / 100
+    is Card -> p.v * 5 / 100
+}
+
+// new operation: one function, no class changes
+fun daysToClear(p: Payment): Int = when (p) {
+    is Pix -> 0
+    is Boleto -> 2
+    is Card -> 30
+}
+
+fun main() {
+    val ps = listOf(Pix(10_000), Boleto(10_000), Card(10_000))
+    for (p in ps) {
+        println("%-6s tax %3d days %d".format(
+            p::class.simpleName, tax(p), daysToClear(p)))
+    }
+}
+```
+
+```output
+Pix    tax   0 days 0
+Boleto tax 200 days 2
+Card   tax 500 days 30
+```
+
+```notes
+7 = "No `else`. Add a `Debit` subclass and the compiler flags this `when` until it handles it."
+14 = "With Strategy, this operation would be a new method on the interface and on each of the classes."
+```
+
 ```python name=taxes.py
 from dataclasses import dataclass
 
@@ -622,6 +731,16 @@ items = [
 ]
 ```
 
+```panel
+kind = "list"
+track = "kotlin"
+title = "Try it"
+items = [
+  "Delete `is Card -> p.v * 5 / 100` from `tax` and compile: `taxes.kt:7:29: error: 'when' expression must be exhaustive. Add the 'is Card' branch or an 'else' branch.`.",
+  "With `else`, the new type slips through silently.",
+]
+```
+
 # Build and receive objects
 
 - A factory hides which class is born; each @Bean is one.
@@ -708,6 +827,41 @@ build() refused: amount must be positive
 ```notes
 6 = "Runs on every new, including the one in build(): no Charge is born invalid."
 21 = "Default in the builder: only whoever needs to changes it."
+```
+
+```kotlin name=charge.kt
+import java.time.LocalDate
+
+data class Charge(
+    val order: String,
+    val amount: Long,
+    val method: String = "PIX",
+    val dueDate: LocalDate? = null,
+) {
+    init {
+        require(amount > 0) { "amount must be positive" }
+    }
+}
+
+fun main() {
+    println(Charge(order = "P-1", amount = 1990))
+    try {
+        Charge(order = "P-2", amount = 0)
+    } catch (e: IllegalArgumentException) {
+        println("refused: ${e.message}")
+    }
+}
+```
+
+```output
+Charge(order=P-1, amount=1990, method=PIX, dueDate=null)
+refused: amount must be positive
+```
+
+```notes
+6 = "A default in the constructor: only whoever needs it changes it."
+9 = "`init` runs on every construction: no Charge is born invalid."
+15 = "Named arguments and defaults do what a builder does in Java."
 ```
 
 ```python name=charge.py
@@ -986,6 +1140,88 @@ effective charges: [CB-1 (P-8)]
 ```notes
 27 = "The gateway charged; the caller does not know. Repeating charges again."
 59 = "Every layer has the same interface: stack them in any order; the order changes what each sees."
+```
+
+```kotlin name=wrapping.kt
+interface Gateway {
+    fun charge(order: String, cents: Long): String
+}
+
+// charges and loses the 1st response on the way
+class FlakyGateway(private val honorsKey: Boolean) : Gateway {
+    val effective = mutableListOf<String>()
+    private val byKey = mutableMapOf<String, String>()
+    private var calls = 0
+
+    override fun charge(order: String, cents: Long): String {
+        calls++
+        if (honorsKey) byKey[order]?.let { return it }
+        val id = "CB-${effective.size + 1}"
+        effective += "$id ($order)"
+        byKey[order] = id
+        if (calls == 1)
+            throw RuntimeException("timeout reading the response")
+        return id
+    }
+}
+
+class WithLog(private val target: Gateway) : Gateway {
+    override fun charge(order: String, cents: Long): String {
+        println("  log: $order")
+        val r = target.charge(order, cents)
+        println("  log: ok $r")
+        return r
+    }
+}
+
+class WithRetry(
+    private val target: Gateway,
+    private val attempts: Int,
+) : Gateway {
+    override fun charge(order: String, cents: Long): String {
+        var i = 1
+        while (true) {
+            try {
+                return target.charge(order, cents)
+            } catch (e: RuntimeException) {
+                println("  retry: $i failed")
+                if (i++ == attempts) throw e
+            }
+        }
+    }
+}
+
+fun run(order: String, key: Boolean) {
+    val gw = FlakyGateway(key)
+    val g: Gateway = WithLog(WithRetry(gw, 3))
+    g.charge(order, 19_990)
+    println("effective charges: ${gw.effective}")
+}
+
+fun main() {
+    println("== without key")
+    run("P-7", false)
+    println("== with key")
+    run("P-8", true)
+}
+```
+
+```output
+== without key
+  log: P-7
+  retry: 1 failed
+  log: ok CB-2
+effective charges: [CB-1 (P-7), CB-2 (P-7)]
+== with key
+  log: P-8
+  retry: 1 failed
+  log: ok CB-1
+effective charges: [CB-1 (P-8)]
+```
+
+```notes
+17 = "The gateway charged; the caller does not know. Repeating charges again."
+35 = "Every layer has the same interface: you can stack them in any order, and the order changes what each one sees."
 ```
 
 ```python name=wrapping.py
@@ -1356,6 +1592,41 @@ shallow: [date, cost]
 19 = "Same list in both objects: the trap of prototype."
 ```
 
+```kotlin name=creational.kt
+data class Money(val cents: Long) {
+    companion object {
+        // static factory: a name and a unit
+        fun ofReais(reais: Long) = Money(reais * 100)
+    }
+}
+
+data class Report(val columns: MutableList<String>) {
+    fun shallowCopy() = copy() // prototype
+    fun deepCopy() = copy(columns = columns.toMutableList())
+}
+
+fun main() {
+    println(Money.ofReais(3))
+    val base = Report(mutableListOf("date"))
+    val safe = base.deepCopy()
+    safe.columns += "tax"
+    println("deep:    ${base.columns}")
+    val risky = base.shallowCopy()
+    risky.columns += "cost"
+    println("shallow: ${base.columns}")
+}
+```
+
+```output
+Money(cents=300)
+deep:    [date]
+shallow: [date, cost]
+```
+
+```notes
+9 = "`copy()` is shallow: the same list in both objects, the prototype trap."
+```
+
 ```python name=creational.py
 import copy
 from dataclasses import dataclass
@@ -1576,6 +1847,66 @@ log after auth
 
 ```notes
 39 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
+```kotlin name=chain.kt
+data class Request(val user: String?, val path: String,
+    val calls: Int)
+
+typealias Next = (Request) -> String
+
+fun interface Link {
+    fun handle(r: Request, next: Next): String
+}
+
+val AUTH = Link { r, next ->
+    if (r.user == null) "401" else next(r)
+}
+val RATE_LIMIT = Link { r, next ->
+    if (r.calls > 100) "429" else next(r)
+}
+val LOG = Link { r, next ->
+    val status = next(r)
+    println("  log ${r.path} $status")
+    status
+}
+
+fun run(links: List<Link>, r: Request): String {
+    val end: Next = { "200" }
+    val chain = links.foldRight(end) { link, next ->
+        { link.handle(it, next) }
+    }
+    return chain(r)
+}
+
+fun main() {
+    val anonymous = Request(null, "/balance", 1)
+    val greedy = Request("bea", "/balance", 101)
+    println("log first")
+    val a = listOf(LOG, AUTH, RATE_LIMIT)
+    println(run(a, anonymous))
+    println(run(a, greedy))
+    println("log after auth")
+    val b = listOf(AUTH, LOG, RATE_LIMIT)
+    println(run(b, anonymous))
+    println(run(b, greedy))
+}
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+34 = "With no authentication first, the log sees even the anonymous request; after it, the 401 never reaches the log."
 ```
 
 ```python name=chain.py
@@ -1826,6 +2157,57 @@ rejected: SHIPPED -> CANCELLED
 ```notes
 18 = "The command carries the id and the target, never the live object: the handler reads the current state."
 25 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+```kotlin name=order_flow.kt
+enum class State {
+    CREATED, PAID, SHIPPED, CANCELLED;
+
+    fun nextStates(): Set<State> = when (this) {
+        CREATED -> setOf(PAID, CANCELLED)
+        PAID -> setOf(SHIPPED, CANCELLED)
+        SHIPPED, CANCELLED -> emptySet()
+    }
+}
+
+// a command is plain data: it fits a queue
+data class Command(val order: String, val target: State)
+
+val orders = mutableMapOf<String, State>()
+
+fun execute(c: Command): String {
+    val current = orders.getValue(c.order)
+    if (current == c.target) return "duplicate, ignored"
+    if (c.target !in current.nextStates())
+        return "rejected: $current -> ${c.target}"
+    orders[c.order] = c.target
+    return "ok: $current -> ${c.target}"
+}
+
+fun main() {
+    orders["P1"] = State.CREATED
+    val queue = ArrayDeque(listOf(
+        Command("P1", State.SHIPPED),
+        Command("P1", State.PAID),
+        Command("P1", State.PAID),
+        Command("P1", State.SHIPPED),
+        Command("P1", State.CANCELLED)))
+    while (queue.isNotEmpty())
+        println(execute(queue.removeFirst()))
+}
+```
+
+```output
+rejected: CREATED -> SHIPPED
+ok: CREATED -> PAID
+duplicate, ignored
+ok: PAID -> SHIPPED
+rejected: SHIPPED -> CANCELLED
+```
+
+```notes
+12 = "The command carries the id and the target, never the live object: the handler reads the current state."
+18 = "Redelivery: it is already at the target, so there is nothing to do."
 ```
 
 ```python name=order_flow.py
@@ -2101,6 +2483,53 @@ empty all(): true
 42 = "Vacuous truth: with no rule at all, the cart gets free shipping."
 ```
 
+```kotlin name=rules.kt
+data class Cart(val cents: Int, val firstPurchase: Boolean,
+    val state: String)
+
+fun interface Rule {
+    fun holds(c: Cart): Boolean
+}
+
+// leaves
+fun atLeast(v: Int) = Rule { it.cents >= v }
+fun inState(state: String) = Rule { it.state == state }
+val NEWCOMER = Rule { it.firstPurchase }
+
+// composites: each is also a Rule
+fun all(vararg parts: Rule) = Rule { c ->
+    parts.all { it.holds(c) }
+}
+fun any(vararg parts: Rule) = Rule { c ->
+    parts.any { it.holds(c) }
+}
+
+fun main() {
+    val freeShipping = any(
+        atLeast(20_000),
+        all(NEWCOMER, inState("SP")))
+    val carts = listOf(
+        Cart(25_000, false, "BA"),
+        Cart(5_000, true, "SP"),
+        Cart(5_000, true, "BA"))
+    for (c in carts)
+        println("${c.state} ${c.cents} ${freeShipping.holds(c)}")
+    println("empty all(): ${all().holds(carts[2])}")
+}
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+empty all(): true
+```
+
+```notes
+14 = "A group returns the same interface as a leaf: you can put a group inside a group."
+31 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+```
+
 ```python name=rules.py
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -2337,6 +2766,43 @@ Response[greeting=Hi, Lia, openOrders=2, suggestions=[]]
 
 ```notes
 26 = "Only the showcase is optional; profile and orders still propagate the failure."
+```
+
+```kotlin name=home_screen.kt
+data class Response(val greeting: String, val openOrders: Int,
+    val suggestions: List<String>)
+
+class Facade(
+    private val profile: () -> String,
+    private val orders: () -> List<String>,
+    private val showcase: () -> List<String>,
+) {
+    fun home(): Response {
+        val suggestions = try {
+            showcase()
+        } catch (e: IllegalStateException) {
+            emptyList() // optional
+        }
+        return Response("Hi, ${profile()}",
+            orders().size, suggestions)
+    }
+}
+
+fun main() {
+    val facade = Facade(
+        profile = { "Lia" },
+        orders = { listOf("P7", "P9") },
+        showcase = { error("down") })
+    println(facade.home())
+}
+```
+
+```output
+Response(greeting=Hi, Lia, openOrders=2, suggestions=[])
+```
+
+```notes
+13 = "Only the showcase is optional; profile and orders keep propagating the failure."
 ```
 
 ```python name=home_screen.py

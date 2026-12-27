@@ -209,11 +209,11 @@ Technical choices settled here, so no task has to reopen them:
 **Files:** modify `crates/server/src/boss.rs` and `study.rs`.
 
 - [ ] Split what builds an item, shows it and judges it out of `Fight`, so both fights call the same functions. Solo behaviour and frames stay identical.
-- [ ] `GroupFight::start(outline, assessment, boss, players, lang, rng)`: the boss's items plus `EXTRA_PER_PLAYER` questions per extra player. They are drawn like a review's (`study::start_review`): required chapters only, one chapter at a time, from the masters the boss requires, never an id the boss already uses. Move that draw into one function both call.
+- [ ] `GroupFight::start(outline, assessment, boss, players, lang, rng)`: the boss's items plus `EXTRA_PER_PLAYER` questions per extra player. They are drawn like a review's (`study::start_review`): required chapters only, one chapter at a time, from the masters the boss requires, never an id the boss already uses. Question ids are unique only inside a master, so two extras may share an id: they are two questions. Move that draw into one function both call.
 - [ ] If a boss has fewer to draw from, the group gets what exists. Today the smallest reserve is 22 questions, before leaving out extra chapters, and a group of 4 needs 9.
 - [ ] Each turn is built for its target: their techniques from the island in phase 1, their track's variant in phase 2, options shuffled again. All members share the room's language, since plaza copies are per language.
 - [ ] `remove_wrong(turn)`: a random wrong option among those still shown, refused at 2 left or on a line question. A removed pick is `InvalidPick`.
-- [ ] Tests with the fixtures: 15, 18 and 21 items for an 8 + 4 boss; no repeated id; different targets get their own techniques and variant; 1,000 seeded helps never remove the right one; fewer reserves than needed.
+- [ ] Tests with the fixtures: 15, 18 and 21 items for an 8 + 4 boss; no repeated id; different targets get their own techniques and variant; 1,000 seeded helps never remove the right one; fewer reserves than needed; masters that share question ids.
 
 **Rust Book:** ch. 7 (modules), ch. 10 (borrowing across functions), ch. 13 (iterators).
 

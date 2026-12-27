@@ -152,6 +152,42 @@ resign 2026-03-02, earliest start 2026-06-02
 29 = "Notice counts in calendar months: plusMonths, not plusDays(90)."
 ```
 
+```typescript name=overlap.ts
+const SP = "America/Sao_Paulo";
+const BERLIN = "Europe/Berlin";
+
+// the Berlin team works 09:00-17:00 local time
+function day(d: string) {
+  const start = Temporal.PlainDateTime.from(`${d}T09:00`)
+    .toZonedDateTime(BERLIN);
+  const s = start.withTimeZone(SP).toPlainTime();
+  const e = s.add({ hours: 8 });
+  // you work 09:00-18:00 in Sao Paulo
+  const overlap = e.hour - 9;
+  const hm = { smallestUnit: "minute" } as const;
+  console.log(`${d}: their day is ${s.toString(hm)}` +
+    `-${e.toString(hm)} in SP, overlap ${overlap} h`);
+}
+
+day("2026-01-15"); // their winter
+day("2026-07-15"); // their summer
+// the contract says 3 months of notice
+const resign = Temporal.PlainDate.from("2026-03-02");
+const first = resign.add({ months: 3 });
+console.log(`resign ${resign}, earliest start ${first}`);
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+2 = "A named zone, not a fixed offset like `+01:00`: their offset moves with daylight saving time."
+21 = "Calendar months, not 90 days."
+```
+
 ```python name=overlap.py
 from calendar import monthrange
 from datetime import date, datetime, timedelta
@@ -335,6 +371,42 @@ B: 240000 220000 220000 220000 160000
 ```notes
 8 = "Paid once; sometimes you pay it back if you leave before 1 year."
 9 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
+```
+
+```typescript name=years.ts
+type Offer = {
+  name: string;
+  base: number;
+  signOn: number;
+  grant: number; // 4-year package
+};
+
+// 4-year vesting, sign-on only in year 1
+function year(o: Offer, y: number): number {
+  return o.base
+    + (y === 1 ? o.signOn : 0)
+    + (y <= 4 ? o.grant / 4 : 0);
+}
+
+const offers: Offer[] = [
+  { name: "A", base: 180_000, signOn: 0, grant: 0 },
+  { name: "B", base: 160_000, signOn: 20_000,
+    grant: 240_000 },
+];
+for (const o of offers) {
+  const totals = [1, 2, 3, 4, 5].map((y) => year(o, y));
+  console.log(`${o.name}: ${totals.join(" ")}`);
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+11 = "Paid once; sometimes you pay it back if you leave before 1 year."
+12 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
 ```
 
 ```python name=years.py

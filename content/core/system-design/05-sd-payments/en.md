@@ -42,6 +42,20 @@ desc = "The endpoint verifies, writes the event to the inbox and replies 2xx rig
 6 = "It's Little's law from the Plant: threads ÷ wait time."
 ```
 
+```typescript name=ideia.md
+# Payments: the problem is correctness
+- 10 million a day is ~116/s. At a 5x peak, ~580/s. Postgres can take it.
+- A payment in 3 s is acceptable. A duplicate charge or a lost record is not.
+- The ceiling comes from outside: the **PSP** (Payment Service Provider) quota is per account.
+- The PSP stores the card and gives you a token. That takes you out of most of **PCI DSS** (Payment Card Industry Data Security Standard).
+- The **API** (Application Programming Interface) saturates first: 200 connections to the PSP ÷ 0.5 s = 400/s per instance.
+```
+
+```notes
+2 = "That is 30 million ledger entries a day, kept for years by tax requirement."
+6 = "It's Little's law from the Plant: calls in flight ÷ wait time. Node has no thread per request: here the ceiling is the connections."
+```
+
 ```go name=ideia.md
 # Payments: the problem is correctness
 - 10 million a day is ~116/s. At a 5x peak, ~580/s. Postgres can take it.
@@ -150,6 +164,57 @@ p("database", 10_000 / 8)
 print(f"headroom over peak: "
       f"sync {sync / peak - 1:.0%}, "
       f"with queue {queue / peak - 1:.0%}")
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+21 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+22 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
+```typescript name=psp-capacity.ts
+// assumptions from the page (illustrative)
+const CONNECTIONS = 200; // to the PSP, per instance
+const WAIT = 0.5; // s at the PSP
+const QUOTA = 1_000; // req/s
+const OTHERS = 0.5; // per pay.
+const PEAK = 5;
+
+const show = (name: string, v: number): void => {
+  const value = v.toFixed(0).padStart(4);
+  console.log(`${name.padEnd(28)} ${value} pay/s`);
+};
+
+const average = 10_000_000 / 86_400;
+const peak = average * PEAK;
+show("average", average);
+show("peak", peak);
+// Little's law: in flight / wait
+show("API, per instance", CONNECTIONS / WAIT);
+// computed: quota / PSP calls
+// per payment at peak
+const sync = QUOTA / (1 + OTHERS);
+const queue = QUOTA / (1 + OTHERS / PEAK);
+show("PSP ceiling, all synchronous", sync);
+show("PSP ceiling, rest on queue", queue);
+// 8 writes per payment, 10 thousand/s
+show("database", 10_000 / 8);
+
+const headroom = (ceiling: number): string =>
+  `${Math.round((ceiling / peak - 1) * 100)}%`;
+console.log(
+  `headroom over peak: sync ${headroom(sync)}, ` +
+    `with queue ${headroom(queue)}`,
+);
 ```
 
 ```output
@@ -412,6 +477,63 @@ charge
 44 = "The different body is checked before the state: the same key with another request is a client error."
 ```
 
+```typescript name=key-at-psp.ts
+const psp = new Map<string, string>();
+let charges = 0;
+const newCharge = (): string => `ch_${++charges}`;
+
+// PSP that honors the key: repeated, returns the charge
+function charge(key?: string): string {
+  if (key === undefined) return newCharge();
+  return psp.getOrInsertComputed(key, newCharge);
+}
+
+function scenario(name: string, key?: string): void {
+  charges = 0;
+  psp.clear();
+  charge(key); // timeout
+  const retry = charge(key); // service retries
+  console.log(
+    `${name}: charges ${charges}, retry ${retry}`,
+  );
+}
+
+type Key = { body: string; ready: boolean };
+const keys = new Map<string, Key>();
+
+function receive(k: string, body: string): string {
+  const before = keys.get(k);
+  if (!before) {
+    keys.set(k, { body, ready: false });
+    return "charge";
+  }
+  if (before.body !== body) return "422";
+  return before.ready ? "201 stored" : "409";
+}
+
+scenario("no key");
+scenario("with paymentId", "pay_81");
+console.log(receive("k1", "100"));
+console.log(receive("k1", "100"));
+keys.set("k1", { body: "100", ready: true });
+console.log(receive("k1", "100"));
+console.log(receive("k1", "999"));
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+25 = "No `await` between `get` and `set`: nothing runs in between in this process. In the database, it's `INSERT ... ON CONFLICT DO NOTHING`."
+30 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
 ```go name=key_at_psp.go
 package main
 
@@ -641,6 +763,50 @@ Unknown      PENDING 202 IN_PROGRESS
 19 = "The PSP decides: retry with the same key, webhook or reconciliation."
 ```
 
+```typescript name=outcome.ts
+type PspResult =
+  | { kind: "Approved" }
+  | { kind: "Declined" }
+  | { kind: "NotSent" }
+  | { kind: "Unknown" };
+
+// payment status, HTTP, key state
+function handle(r: PspResult): string {
+  switch (r.kind) {
+    case "Approved":
+      return "CAPTURED 201 COMPLETED";
+    case "Declined":
+      return "FAILED 402 COMPLETED";
+    case "NotSent":
+      return "CANCELED error, key deleted";
+    case "Unknown":
+      return "PENDING 202 IN_PROGRESS";
+  }
+}
+
+const all: PspResult[] = [
+  { kind: "Approved" },
+  { kind: "Declined" },
+  { kind: "NotSent" },
+  { kind: "Unknown" },
+];
+for (const r of all) {
+  console.log(`${r.kind.padEnd(12)} ${handle(r)}`);
+}
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+15 = "Nothing left: releasing the key lets the customer try again."
+17 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
 ```go name=outcome.go
 package main
 
@@ -834,6 +1000,47 @@ webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```notes
 26 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
 30 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```typescript name=recovery.ts
+const psp = new Map<string, string>();
+let charges = 3; // ch_1 to ch_3 exist
+
+const charge = (key: string): string =>
+  psp.getOrInsertComputed(key, () => `ch_${++charges}`);
+
+type Status = "PENDING" | "AUTHORIZED" | "CAPTURED";
+const payment: { status: Status } = { status: "PENDING" };
+
+// UPDATE payment SET status = :new
+//   WHERE id = :id AND status = :expected
+function transition(expected: Status, next: Status): number {
+  if (payment.status !== expected) return 0;
+  payment.status = next;
+  return 1;
+}
+
+psp.set("pay_3", "ch_3"); // charged and crashed
+// job: same call, same key
+const ch = charge("pay_3");
+transition("PENDING", "CAPTURED");
+console.log(`recovered: pay_3 -> ${ch} (no new charge)`);
+// late webhook: AUTHORIZED
+const rows = transition("PENDING", "AUTHORIZED");
+console.log(
+  `webhook AUTHORIZED: ${rows} rows, ` +
+    `status stays ${payment.status}`,
+);
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+20 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+24 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
 ```
 
 ```go name=recovery.go
