@@ -1,0 +1,102 @@
+id = "cpp-tasks-and-cancellation"
+order = 4
+techniques = ["cpp-bounded-queue-for-backpressure", "cpp-stop-token-in-every-worker-loop", "cpp-join-every-worker-on-shutdown", "cpp-call-get-on-every-future"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#8b4513"
+shirt = "#2e5d8a"
+pants = "#3d3d3d"
+hat = "#a03b5a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-atomics-and-memory-order"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "orcamentos.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_avisos.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-atomics-and-memory-order"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cofre.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_silencio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-atomics-and-memory-order"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "oficina.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-atomics-and-memory-order"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vigia.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_desliga.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-atomics-and-memory-order"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
