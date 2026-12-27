@@ -233,6 +233,8 @@ fn shown_as(l: Lang, verdict: &Verdict) -> (Shown, String) {
 /// What an option shows: its letter, its text and, once judged, the mark.
 /// `code` is for the options of a `complete` question, which are code: a
 /// backtick is code too there. Any other styles its `code` like a lesson.
+/// The `ui-` classes are the shared look; `ide.css` adds to it through the
+/// `opt-` ones.
 fn option_face(
     out: &mut String,
     letter: char,
@@ -240,18 +242,21 @@ fn option_face(
     code: bool,
     mark: Option<(Shown, String)>,
 ) {
-    out.push_str("<span class=\"ui-key\">");
+    out.push_str("<span class=\"ui-key opt-key\">");
     out.push(letter);
     out.push_str("</span>");
     if code {
-        html::span(out, "ui-answer code", text);
+        html::span(out, "ui-answer opt-code", text);
     } else {
         html::rich_in(out, "span", "ui-answer", text);
     }
     // Book ch. 6 (`if let`) and ch. 19 (patterns): the pair comes apart into
     // two names, and an option without a mark skips this.
     if let Some((shown, words)) = mark {
-        out.push_str("<span class=\"ui-glyph\" aria-hidden=\"true\">");
+        out.push_str(match shown {
+            Shown::Right => "<span class=\"ui-glyph opt-mark ok\" aria-hidden=\"true\">",
+            Shown::Wrong => "<span class=\"ui-glyph opt-mark err\" aria-hidden=\"true\">",
+        });
         out.push_str(&svg(shown.icon()));
         out.push_str("</span>");
         html::span(out, "ui-hidden", &words);
@@ -1016,7 +1021,7 @@ mod tests {
         assert!(code.contains("&lt;") && !code.contains("<b>"), "{code}");
         // It is read, not picked, and the options stay plain text.
         assert!(!code.contains("pick") && !code.contains("data-opt"));
-        assert!(!card.contains("ui-answer code"));
+        assert!(!card.contains("ui-answer opt-code"));
         assert!(card.contains("data-opt=\"1\""));
     }
 
@@ -1058,7 +1063,7 @@ mod tests {
         let option = "**a** `b` __c__ d_e \"f\"";
         let html = card(&asked(1, complete(&[option])));
         let mut same = String::new();
-        html::span(&mut same, "ui-answer code", option);
+        html::span(&mut same, "ui-answer opt-code", option);
         assert!(same.contains("**a** `b` __c__ d_e"), "{same}");
         assert!(html.contains(&same), "{html}");
     }

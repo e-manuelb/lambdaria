@@ -1795,20 +1795,18 @@
   gap: var(--s2);
 }
 /* An answer that is code keeps its spaces, and still breaks. */
-.ide-les .ui-answer.code {
+.ide-les .opt-code {
   font-family: var(--mono);
   white-space: pre-wrap;
 }
-.ide-les .ui-face > .ui-glyph > .ui-ico {
+.ide-les .opt-mark > svg {
   margin-left: auto;
 }
-.ide-les .ui-right-answer .ui-glyph,
-.ide-les .opt.right .ui-glyph,
+.ide-les .opt-mark.ok,
 .ide-les .res.ok {
   --ico-line: var(--ok);
 }
-.ide-les .ui-wrong-answer .ui-glyph,
-.ide-les .opt.wrong .ui-glyph,
+.ide-les .opt-mark.err,
 .ide-les .res.err {
   --ico-line: var(--danger);
 }
@@ -1830,7 +1828,7 @@
 .ide-les .opt[aria-disabled="true"] {
   cursor: default;
 }
-.ide-les .opt[aria-disabled="true"]:not(.right, .wrong) .ui-key {
+.ide-les .opt[aria-disabled="true"]:not(.right, .wrong) .opt-key {
   border-color: var(--off-edge);
   color: var(--off-text);
 }
