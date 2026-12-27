@@ -27,10 +27,10 @@ use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCatego
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
-    ChatAccess, ChatRefusal, ClientMsg, DecodeError, DuelRefusal, ErrorCode, Lang, Look,
-    MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView,
-    QuestionId, QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal,
-    ServerMsg, SlotId, StudyRefusal, decode, encode,
+    ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelRefusal,
+    ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId,
+    ProgressView, QuestionId, QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName,
+    SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -41,6 +41,7 @@ use tokio::task::JoinHandle;
 
 use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
+use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
 use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
@@ -581,6 +582,8 @@ struct Session {
     /// The way to the account's duel, while there is one (ADR 057).
     duel: Option<duel::Link>,
     study: Study,
+    /// The lesson circle this connection is in (M7).
+    circle: CircleLink,
     /// What this connection did in the world, logged when it ends.
     world: WorldCounts,
     /// The server sent its Close frame, so the closing handshake must be
@@ -1288,9 +1291,11 @@ async fn handle(
         account: writer.account,
         turns: rooms.check_turns(),
     });
+    let circle = CircleLink::new(rooms.circles(), &settings);
     let mut session = Session {
         socket,
         member,
+        circle,
         check: Check::new(checker, settings.sanctions_check),
         limit: RateLimit::new(
             settings.moves_per_second,
@@ -1369,6 +1374,7 @@ async fn handle(
             }
             // The database answered about the message being stored.
             answer = session.lines.next() => session.on_stored(answer).await,
+            msg = session.circle.next() => session.send(&msg).await,
             // Friendships: a refusal, a list that was read, or the room to
             // ask about.
             event = next_friends(&mut session.friends) => session.on_friends(event).await,
@@ -1401,6 +1407,8 @@ async fn handle(
             break;
         }
     }
+    // Out of the lesson circle before anything else waits.
+    session.circle.leave();
     // Whoever the server closes is done talking. A player who left is not: a
     // "bye" just before the tab is closed is still heard.
     if !session.closing {
@@ -1624,15 +1632,15 @@ impl Session {
                 | ClientMsg::LeaveDuelQueue
                 | ClientMsg::DeclineDuel { .. },
             ) => return self.reply_error(ErrorCode::BadMessage).await,
-            // The lesson circle is not served yet (M7 Task 4).
-            Ok(
-                ClientMsg::JoinCircle { .. }
-                | ClientMsg::LeaveCircle
-                | ClientMsg::SayInCircle { .. }
-                | ClientMsg::AskForHelp
-                | ClientMsg::HelpDone,
-            ) => return self.reply_error(ErrorCode::BadMessage).await,
-            // Nor is the group fight (M8 Task 6 serves it).
+            Ok(ClientMsg::JoinCircle { master, chapter }) => {
+                return self.on_join_circle(master, chapter).await;
+            }
+            Ok(ClientMsg::LeaveCircle) => return self.on_leave_circle().await,
+            // Chat and help in a circle are not served yet (M7 Tasks 6, 7).
+            Ok(ClientMsg::SayInCircle { .. } | ClientMsg::AskForHelp | ClientMsg::HelpDone) => {
+                return self.reply_error(ErrorCode::BadMessage).await;
+            }
+            // The group fight is not served yet (M8 Task 6 serves it).
             Ok(
                 ClientMsg::OpenGroup { .. }
                 | ClientMsg::JoinGroup { .. }
@@ -2203,6 +2211,8 @@ impl Session {
             id: self.member.id,
             hides: self.hides.all(),
         });
+        // The lesson circle filters by the same list.
+        self.circle.set_hides(self.hides.all());
     }
 
     /// Handles one chat message (ADR 025): checks it and puts it in the row of
@@ -2435,12 +2445,96 @@ impl Session {
         }
     }
 
+    /// `JoinCircle`, the only way into a lesson circle: the client says
+    /// when it has a lesson on screen.
+    async fn on_join_circle(&mut self, master: MasterId, chapter: Option<u8>) -> Next {
+        // Another lesson is on screen, whatever becomes of this request.
+        self.circle.leave_other(&master);
+        match self.circle.check_limit() {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_circle(CircleRefusal::SlowDown).await,
+            Verdict::Close => return self.close_over_circle_limit().await,
+        }
+        if !self.may_join_circle(&master, chapter).await {
+            self.circle.leave();
+            return self.refuse_circle(CircleRefusal::NotAllowed).await;
+        }
+        let view = CircleMember {
+            id: self.member.id,
+            name: self.member.name.clone(),
+            look: self.member.look,
+            chapter,
+            help: None,
+        };
+        // The language is the plaza's: a door or a voyage keeps it.
+        let lang = self.member.room().lang;
+        let hides = self.hides.all();
+        self.circle.join(lang, master, view, self.member.who, hides);
+        Next::Continue
+    }
+
+    /// Whether this player may study `master`, and the lesson has `chapter`.
+    async fn may_join_circle(&mut self, master: &MasterId, chapter: Option<u8>) -> bool {
+        let Some(catalog) = self.study.catalog.clone() else {
+            return false;
+        };
+        let Some(outline) = catalog.rules_outline() else {
+            return false;
+        };
+        let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+        let Some(lesson) = catalog.lesson_view(master, lang) else {
+            return false;
+        };
+        if chapter.is_some_and(|n| lesson.chapters.iter().all(|view| view.index != n)) {
+            return false;
+        }
+        self.reload_progress().await;
+        study::may_study(outline, master, self.player()).is_ok()
+    }
+
+    /// Who is studying on this connection, with their progress.
+    fn player(&self) -> study::Player<'_> {
+        match &self.progress {
+            Some(view) => study::Player::Account {
+                progress: &view.progress,
+                track: self.study.track,
+            },
+            None => study::Player::Guest(&self.study.guest_progress),
+        }
+    }
+
+    async fn on_leave_circle(&mut self) -> Next {
+        // Leaving is never refused; the limit only stops a flood.
+        self.circle.leave();
+        match self.circle.check_limit() {
+            Verdict::Allow | Verdict::Drop => Next::Continue,
+            Verdict::Close => self.close_over_circle_limit().await,
+        }
+    }
+
+    async fn refuse_circle(&mut self, reason: CircleRefusal) -> Next {
+        self.send(&ServerMsg::CircleRefused { reason }).await
+    }
+
+    async fn close_over_circle_limit(&mut self) -> Next {
+        tracing::info!(
+            dropped = self.circle.dropped(),
+            "closing a client over the circle rate limit"
+        );
+        self.close(close_code::POLICY, "rate limit").await;
+        Next::Close
+    }
+
     /// Handles one study message (ADR 030), after the study rate limit:
     /// over it, the message is dropped with `SlowDown`, and a connection
     /// that keeps going is closed with 1008, as for moves. Everything is
     /// judged by the session in `study.rs`; only starting and finishing
     /// a chapter touch the database here. Nothing is logged but counts.
     async fn on_study(&mut self, request: StudyRequest) -> Next {
+        // Closing the lesson leaves its circle, even over the rate limit.
+        if matches!(request, StudyRequest::Leave) {
+            self.circle.leave();
+        }
         match self.study.limit.check(Instant::now()) {
             Verdict::Allow => {}
             Verdict::Drop => return self.refuse_study(StudyRefusal::SlowDown).await,
@@ -2460,6 +2554,10 @@ impl Session {
         );
         if starts && self.in_duel() {
             return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        // A review takes the lesson's place on screen.
+        if matches!(request, StudyRequest::StartReview(_)) {
+            self.circle.leave();
         }
         let answer = match request {
             StudyRequest::Start { master, chapter } => self
@@ -2677,18 +2775,11 @@ impl Session {
         // An account's progress is read again: another tab may have
         // finished a chapter since this connection opened.
         self.reload_progress().await;
-        let player = match &self.progress {
-            Some(view) => study::Player::Account {
-                progress: &view.progress,
-                track: self.study.track,
-            },
-            None => study::Player::Guest(&self.study.guest_progress),
-        };
         let session = study::start(
             outline,
             &lesson,
             master_assessment,
-            player,
+            self.player(),
             lang,
             chapter,
             study::Rng::new(shuffle_seed()),
@@ -2874,6 +2965,10 @@ impl Session {
             && self.in_duel()
         {
             return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        // So does a boss fight.
+        if matches!(request, BossRequest::Start(_)) {
+            self.circle.leave();
         }
         match request {
             BossRequest::Start(boss) => match self.start_boss(&boss).await {
@@ -3390,6 +3485,7 @@ mod tests {
             progress: None,
             notices: None,
             duel: None,
+            circle: CircleLink::new(rooms.circles(), &settings),
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,

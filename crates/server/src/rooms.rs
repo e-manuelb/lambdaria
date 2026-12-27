@@ -22,6 +22,7 @@ use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, Serve
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
+use crate::circle::Circles;
 use crate::duel::Duels;
 use crate::presence::Presence;
 use crate::room::{self, Command, DoorRefused, Exit};
@@ -51,6 +52,8 @@ pub struct Rooms {
     /// Whose turn it is to work on friendships ([`FRIEND_TURNS`]). Shared by
     /// every connection of the server.
     friend_turns: Arc<Semaphore>,
+    /// The lesson circles (M7), apart from the rooms: they cross plazas.
+    circles: Arc<Circles>,
     /// Which room each account is in, for its friends (ADR 055 F7).
     presence: Arc<Presence>,
 }
@@ -218,6 +221,9 @@ pub struct Membership {
     pub id: PlayerId,
     /// The account behind this player, or the guest (ADR 027).
     pub who: Who,
+    /// The name and look the room shows, which a lesson circle shows too.
+    pub name: String,
+    pub look: Look,
     /// Messages from the room to this guest. It ends (`None`) when the room
     /// drops the guest for being too slow. Going through a door keeps it:
     /// the next room sends into the same queue.
@@ -249,6 +255,7 @@ impl Rooms {
             check_turns: Arc::new(Semaphore::new(CHECKS_AT_ONCE)),
             duels: Duels::default(),
             friend_turns: Arc::new(Semaphore::new(FRIEND_TURNS)),
+            circles: Arc::default(),
             presence: Arc::default(),
         }
     }
@@ -265,6 +272,10 @@ impl Rooms {
     /// The turns of the friendship queries: one permit each.
     pub(crate) fn friend_turns(&self) -> Arc<Semaphore> {
         Arc::clone(&self.friend_turns)
+    }
+
+    pub(crate) fn circles(&self) -> Arc<Circles> {
+        Arc::clone(&self.circles)
     }
 
     /// Who is online and where.
@@ -357,7 +368,7 @@ impl Rooms {
         // directory holds one, so this send can't fail.
         let _ = plaza_room.inbox.send(Command::Join {
             id,
-            name,
+            name: name.clone(),
             look,
             at: None,
             outbox: outbox_tx,
@@ -374,6 +385,8 @@ impl Rooms {
         let member = Membership {
             id,
             who,
+            name,
+            look,
             outbox,
             key,
             plaza: plaza_room.inbox.clone(),
