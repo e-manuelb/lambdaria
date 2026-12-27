@@ -236,3 +236,29 @@ mod-appeal-ended = A punição terminou antes da decisão. Não há mais o que d
 mod-appeal-gone = Este recurso não existe mais. A conta pode ter sido excluída.
 mod-appeal-own = Este recurso é seu. Só outra pessoa que administra o jogo pode decidir.
 mod-appeal-report-gone = A denúncia deste recurso não existe mais.
+# The reports about questions (M9 Task 24), for every moderator.
+mod-tab-questions = Perguntas
+mod-questions-intro = Avisos sobre perguntas, sem o nome de quem enviou.
+mod-questions-empty = Nenhum aviso sobre perguntas.
+mod-questions-count = { $count ->
+    [one] { $count } aviso
+   *[other] { $count } avisos
+}
+mod-questions-close = Fechar aviso
+# Before the id of the track whose variant was shown.
+mod-questions-variant = variante
+# Where the question was asked.
+mod-questions-chapter = Lição
+mod-questions-review = Revisão
+mod-questions-boss = Chefe
+# The server compares all the questions, not only this one.
+mod-questions-changed = As perguntas mudaram depois deste aviso. O erro pode já estar corrigido.
+mod-questions-unseen = { $count ->
+    [one] Mais { $count } aviso não aparece aqui. Fechar fecha todos.
+   *[other] Mais { $count } avisos não aparecem aqui. Fechar fecha todos.
+}
+mod-questions-more = Há mais avisos. Feche alguns para ver os próximos.
+# How it went.
+mod-questions-closed = Os avisos dessa pergunta foram fechados.
+mod-questions-already = Esse aviso já estava fechado. A lista foi atualizada.
+mod-questions-gone = Esse aviso não existe mais. A lista foi atualizada.

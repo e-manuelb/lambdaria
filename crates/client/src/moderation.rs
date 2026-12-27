@@ -11,13 +11,14 @@
 //! Nothing here decides who may do what. The server checks every request
 //! again; this only keeps the panel from offering what it would refuse.
 // Book ch. 7 (modules): `pages` is the list every tab is made of; `held`,
-// `history` and `team` have what only those lists need. The desk, which holds
-// them all together, stays here.
+// `history`, `team`, `appeals` and `questions` have what only those lists
+// need. The desk, which holds them all together, stays here.
 
 pub mod appeals;
 pub mod held;
 pub mod history;
 pub mod pages;
+pub mod questions;
 pub mod team;
 
 use std::collections::BTreeMap;
@@ -41,6 +42,8 @@ use appeals::Appealing;
 pub use appeals::AppealsAfter;
 pub use held::HeldAfter;
 pub use pages::{Page, Pages, Row, Shown};
+use questions::Questions;
+pub use questions::QuestionsAfter;
 use team::Team;
 
 /// How often an open panel asks for the queue again.
@@ -78,6 +81,7 @@ impl ModError {
             ModError::NotYours => "mod-error-not-yours",
             ModError::NotActive => "mod-error-not-active",
             ModError::AlreadyAppealed => "appeal-error-already",
+            ModError::AlreadyClosed => "mod-questions-already",
             ModError::UnknownLogin => "mod-team-unknown",
             ModError::AmbiguousLogin => "mod-team-ambiguous",
             ModError::ProfileUnfinished => "mod-team-unfinished",
@@ -433,6 +437,8 @@ pub enum Step {
     Appeals,
     /// Whether to keep or to lift the sanction of one.
     Appeal,
+    /// The reports about questions.
+    Questions,
     /// Only why the account can no longer moderate.
     Ended(ModError),
 }
@@ -446,6 +452,7 @@ impl Step {
             Step::History => Some(Tab::History),
             Step::Team => Some(Tab::Team),
             Step::Appeals => Some(Tab::Appeals),
+            Step::Questions => Some(Tab::Questions),
             _ => None,
         }
     }
@@ -458,6 +465,7 @@ pub enum Tab {
     History,
     Team,
     Appeals,
+    Questions,
 }
 
 impl Tab {
@@ -468,6 +476,7 @@ impl Tab {
             Tab::History => "mod-tab-history",
             Tab::Team => "mod-tab-team",
             Tab::Appeals => "mod-tab-appeals",
+            Tab::Questions => "mod-tab-questions",
         }
     }
 
@@ -477,16 +486,23 @@ impl Tab {
             Tab::History => Step::History,
             Tab::Team => Step::Team,
             Tab::Appeals => Step::Appeals,
+            Tab::Questions => Step::Questions,
         }
     }
 }
 
 /// The tabs of an account with `role`: the team and the appeals are only for
-/// an owner.
+/// an owner. The questions come last, as in the approved reference.
 pub fn tabs(role: Option<Role>) -> &'static [Tab] {
     match role {
-        Some(Role::Owner) => &[Tab::Queue, Tab::History, Tab::Team, Tab::Appeals],
-        _ => &[Tab::Queue, Tab::History],
+        Some(Role::Owner) => &[
+            Tab::Queue,
+            Tab::History,
+            Tab::Team,
+            Tab::Appeals,
+            Tab::Questions,
+        ],
+        _ => &[Tab::Queue, Tab::History, Tab::Questions],
     }
 }
 
@@ -533,6 +549,7 @@ impl Outcome {
                 | "mod-team-removed"
                 | "mod-appeal-kept-done"
                 | "mod-appeal-lifted-done"
+                | "mod-questions-closed"
         )
     }
 
@@ -566,6 +583,7 @@ pub enum Ask {
     History(Page<i64>),
     Team(Page<()>),
     Appeals(Page<AppealsAfter>),
+    Questions(Page<QuestionsAfter>),
     Report(AskReport),
 }
 
@@ -586,6 +604,12 @@ impl From<Page<HeldAfter>> for Ask {
 impl From<Page<AppealsAfter>> for Ask {
     fn from(page: Page<AppealsAfter>) -> Ask {
         Ask::Appeals(page)
+    }
+}
+
+impl From<Page<QuestionsAfter>> for Ask {
+    fn from(page: Page<QuestionsAfter>) -> Ask {
+        Ask::Questions(page)
     }
 }
 
@@ -695,6 +719,7 @@ pub struct Desk {
     /// The appeal to decide. It stays after going back to the appeals, so the
     /// focus finds its row.
     appealing: Option<Appealing>,
+    pub questions: Questions,
     /// The entry whose sanction may be lifted. It stays after going back to
     /// the history, so the focus finds its row.
     lifting: Option<HistoryEntry>,
@@ -724,8 +749,9 @@ pub struct Desk {
     /// How the last thing went, until the page shows it in a notice.
     notice: Option<Outcome>,
     /// The number of the last request that is not for a list (a report, a
-    /// decision, a hold, a lift, a change of the team), and whether its answer is
-    /// still to come.
+    /// decision, a hold, a lift, a change of the team, the end of an appeal or
+    /// of the reports about a question), and whether its answer is still to
+    /// come.
     asked: u32,
     waiting: bool,
 }
@@ -866,6 +892,7 @@ impl Desk {
         self.history.clear();
         self.team.clear();
         self.appeals.clear();
+        self.questions.clear();
         self.appealing = None;
         self.lifting = None;
         self.problem = None;
@@ -922,6 +949,7 @@ impl Desk {
             Tab::History => self.history.poll().map(Ask::History),
             Tab::Team => self.team.list.poll().map(Ask::Team),
             Tab::Appeals => self.appeals.poll().map(Ask::Appeals),
+            Tab::Questions => self.questions.list.poll().map(Ask::Questions),
         }
     }
 
@@ -947,6 +975,7 @@ impl Desk {
             | Step::History
             | Step::Team
             | Step::Appeals
+            | Step::Questions
             | Step::Ended(_) => {
                 self.close();
             }
@@ -2714,9 +2743,12 @@ pub mod tests {
     fn team_page_only_for_the_owner() {
         use Tab::*;
         for (role, offered) in [
-            (Some(Role::Owner), &[Queue, History, Team, Appeals][..]),
-            (Some(Role::Moderator), &[Queue, History][..]),
-            (None, &[Queue, History][..]),
+            (
+                Some(Role::Owner),
+                &[Queue, History, Team, Appeals, Questions][..],
+            ),
+            (Some(Role::Moderator), &[Queue, History, Questions][..]),
+            (None, &[Queue, History, Questions][..]),
         ] {
             assert_eq!(tabs(role), offered);
             let mut desk = with_queue();
@@ -2774,7 +2806,7 @@ pub mod tests {
     fn the_queue_is_asked_for_only_where_it_is_shown() {
         let owner = Some(Role::Owner);
         let mut desk = with_queue();
-        for tab in [Tab::History, Tab::Team, Tab::Appeals] {
+        for tab in [Tab::History, Tab::Team, Tab::Appeals, Tab::Questions] {
             desk.open_tab(tab, owner);
             assert_eq!(desk.poll(false), None, "{tab:?}");
         }
@@ -3259,7 +3291,13 @@ pub mod tests {
         assert_eq!(desk.held.shown(), Shown::Loading);
         assert_eq!(
             tabs(OWNER),
-            [Tab::Queue, Tab::History, Tab::Team, Tab::Appeals]
+            [
+                Tab::Queue,
+                Tab::History,
+                Tab::Team,
+                Tab::Appeals,
+                Tab::Questions
+            ]
         );
     }
 

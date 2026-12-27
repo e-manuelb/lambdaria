@@ -235,3 +235,29 @@ mod-appeal-ended = The sanction ended before the decision. There is nothing left
 mod-appeal-gone = This appeal no longer exists. The account may have been deleted.
 mod-appeal-own = This appeal is yours. Only another owner can decide it.
 mod-appeal-report-gone = The report of this appeal no longer exists.
+# The reports about questions (M9 Task 24), for every moderator.
+mod-tab-questions = Questions
+mod-questions-intro = Notes about questions, without the sender’s name.
+mod-questions-empty = No notes about questions.
+mod-questions-count = { $count ->
+    [one] { $count } note
+   *[other] { $count } notes
+}
+mod-questions-close = Close note
+# Before the id of the track whose variant was shown.
+mod-questions-variant = variant
+# Where the question was asked.
+mod-questions-chapter = Lesson
+mod-questions-review = Review
+mod-questions-boss = Boss
+# The server compares all the questions, not only this one.
+mod-questions-changed = The questions changed after this note. The mistake may already be fixed.
+mod-questions-unseen = { $count ->
+    [one] { $count } more note is not shown here. Closing closes them all.
+   *[other] { $count } more notes are not shown here. Closing closes them all.
+}
+mod-questions-more = There are more notes. Close some to see the next ones.
+# How it went.
+mod-questions-closed = The notes about that question are closed.
+mod-questions-already = That note was already closed. The list was updated.
+mod-questions-gone = That note no longer exists. The list was updated.

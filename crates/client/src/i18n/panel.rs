@@ -232,6 +232,21 @@ pub(super) const KEYS: &[&str] = &[
     "mod-appeal-gone",
     "mod-appeal-own",
     "mod-appeal-report-gone",
+    "mod-tab-questions",
+    "mod-questions-intro",
+    "mod-questions-empty",
+    "mod-questions-count",
+    "mod-questions-close",
+    "mod-questions-variant",
+    "mod-questions-chapter",
+    "mod-questions-review",
+    "mod-questions-boss",
+    "mod-questions-changed",
+    "mod-questions-unseen",
+    "mod-questions-more",
+    "mod-questions-closed",
+    "mod-questions-already",
+    "mod-questions-gone",
 ];
 
 /// The text of `key`, still with its braces.
