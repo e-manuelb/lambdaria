@@ -108,6 +108,12 @@ impl ModPanel {
         self.window().is_open()
     }
 
+    /// Whether a new page would lose something written in the panel.
+    pub fn holds_writing(self) -> bool {
+        let player = self.player.get();
+        self.door.with(|door| door.holds_writing(player))
+    }
+
     fn window(self) -> Window {
         self.door.with(PanelDoor::window)
     }
@@ -133,8 +139,12 @@ impl ModPanel {
 
     /// The server told who plays.
     pub fn signed_in(self, me: &Me) {
-        self.role.set(me.role);
-        self.change(|door| door.signed_in(&me.login, me.role));
+        let now = self.role.get_untracked();
+        let role = self
+            .door
+            .with_untracked(|door| door.role_after(now, &me.login, me.role, me.needs_terms));
+        self.role.set(role);
+        self.change(|door| door.signed_in(&me.login, role));
     }
 
     /// Another tab of the account plays now.

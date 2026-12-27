@@ -315,6 +315,55 @@ notifications sent=2
 33 = "In the database it is INSERT ... ON CONFLICT DO NOTHING, in the same COMMIT as the notification."
 ```
 
+```typescript name=outbox.ts
+let outbox: string[] = [];
+const topic: string[] = [];
+const inbox = new Set<string>();
+let pending = 0; // the gauge
+let kafkaUp = false;
+
+// polling relay: one round
+function relay(diesAfterAck: boolean): void {
+  for (const ev of [...outbox]) {
+    if (!kafkaUp) break;
+    topic.push(ev); // broker ack
+    if (diesAfterAck) break; // row not marked
+    outbox = outbox.filter((o) => o !== ev);
+  }
+  pending = outbox.length;
+}
+
+// same commit as the two charges
+outbox = ["ev-1", "ev-2"];
+relay(false);
+console.log(`kafka down: pending=${pending}`);
+kafkaUp = true;
+relay(true);
+relay(false);
+console.log(`topic=[${topic.join(", ")}]`,
+  `pending=${pending}`);
+
+let sent = 0;
+for (const ev of topic) {
+  if (inbox.has(ev)) continue; // dedupe by id
+  inbox.add(ev);
+  sent++;
+}
+console.log(`notifications sent=${sent}`);
+```
+
+```output
+kafka down: pending=2
+topic=[ev-1, ev-1, ev-2] pending=0
+notifications sent=2
+```
+
+```notes
+11 = "Acked by the broker, not marked yet."
+12 = "The duplicate is born here."
+31 = "The inbox row, in the same COMMIT as the effect."
+```
+
 # The message that never gets better
 
 - A transient error (DB down) gets better with retry and backoff. A permanent one (invalid JSON, unknown event version) goes straight to the DLT.
@@ -378,6 +427,20 @@ Deserialization fails too: handle it record by record, so one bad payload does n
 ```notes
 3 = "kafka-python and confluent-kafka hand you the records. The error policy is yours."
 5 = "An unknown version in the event contract is a permanent error too."
+```
+
+```typescript name=ideia.md
+# The message that will not improve
+Transient errors improve by waiting. Permanent ones do not.
+In Node, the retry policy is often your own code: count the attempts and wait longer each time.
+When they run out, send the message to a **DLT** (Dead Letter Topic) with its headers and the error, to inspect and reprocess. Alert on the DLT and on lag.
+An error that will never pass goes to the DLT at once, with no retry.
+Parse and validate the payload inside the handler's error handling, not before it.
+```
+
+```notes
+4 = "The DLT is a topic like any other: choose its partitions on purpose."
+5 = "The event contract has an eventId and a version. An unknown version is a permanent error."
 ```
 
 ```panel
@@ -471,6 +534,20 @@ In Python:
 ```notes
 3 = "A hand-built header or a client without instrumentation propagates nothing."
 5 = "OTEL_TRACES_SAMPLER=parentbased_traceidratio with OTEL_TRACES_SAMPLER_ARG=0.1 samples 10%."
+```
+
+```typescript name=ideia.md
+# One trace end to end
+The trace travels in the traceparent header (W3C Trace Context).
+A message gets that header only if your code or your instrumentation puts it there.
+The outbox adds one more hop: save the traceparent on the row and restore it in the relay before the send, or the trace breaks there.
+Sampling starts at whatever you configure: check it before blaming a missing trace.
+Metrics: pending outbox rows (a gauge over a number in memory, never count(*)), events in the DLT and consumer lag. An id never goes in a tag.
+JSON logs with traceId and spanId, no personal data: the debtor id, not the tax number or the e-mail (GDPR, General Data Protection Regulation).
+```
+
+```notes
+3 = "`AsyncLocalStorage` keeps a context per chain of async calls; a relay on its own timer is another chain."
 ```
 
 ```panel
@@ -653,6 +730,56 @@ restored: same trace = True
 ```notes
 23 = "Four fields: version, trace-id, parent-id, flags. Flag 01 = sampled."
 30 = "The relay thread does not inherit the ContextVar of whoever submitted."
+```
+
+```typescript name=traceparent.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const context = new AsyncLocalStorage<string>();
+// stands for the outbox row
+const row = new Map<string, string>();
+
+// span of the context; without one, a new trace
+function current(): string {
+  return context.getStore() ??
+    "00-0af7651916cd43dd8448eb211c80319c" +
+      "-b7ad6b7169203331-01";
+}
+
+// the relay timer starts outside any request
+function inRelay(read: () => string): Promise<string> {
+  return new Promise((done) => {
+    setTimeout(() => done(read()), 10);
+  });
+}
+
+function show(label: string, a: string, b: string): void {
+  const same = a.split("-")[1] === b.split("-")[1];
+  console.log(`${label}: same trace = ${same}`);
+}
+
+// request: the current span, then saved
+const tp = "00-4bf92f3577b34da6" +
+  "a3ce929d0e0e4736-00f067aa0ba902b7-01";
+context.run(tp, () => row.set("traceparent", current()));
+
+const fresh = await inRelay(current);
+show("without restore", tp, fresh);
+
+const kept = await inRelay(() => row.get("traceparent")!);
+show("restored", tp, kept);
+console.log(kept); // the header
+```
+
+```output
+without restore: same trace = false
+restored: same trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+29 = "Version, trace-id, parent-id, flags; 01 means sampled."
+31 = "The relay's context is another one."
 ```
 
 ```panel

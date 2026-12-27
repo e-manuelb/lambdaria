@@ -624,7 +624,7 @@ fn Ended(
     let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
     let written = move || {
         let kept = state.desk.with(|desk| {
-            let messages = desk.kept_messages().filter(|_| why == ModError::SignedOut);
+            let messages = desk.kept_messages().filter(|_| why.asks_to_reload());
             // Book ch. 13 (iterators): the list is owned, so nothing stays
             // borrowed from the desk once it is on the page.
             messages
@@ -1518,6 +1518,12 @@ mod tests {
                 assert!(!without.contains("Read the rules."), "{without}");
                 assert!(!without.contains(copy), "{without}");
             }
+            // The terms changed: the page loads again there too.
+            let terms = html("Read the rules.", ModError::Terms);
+            assert!(terms.contains(&t(lang, "mod-error-terms-draft")), "{terms}");
+            assert!(terms.contains("Read the rules."), "{terms}");
+            let terms = html("  ", ModError::Terms);
+            assert!(terms.contains(&t(lang, "mod-error-terms")), "{terms}");
         }
     }
 
@@ -1570,6 +1576,7 @@ mod tests {
         owner.set();
         for (why, lost) in [
             (ModError::NoRole, ToPage::RoleLost),
+            (ModError::Terms, ToPage::RoleLost),
             (ModError::SignedOut, ToPage::SessionLost),
         ] {
             let (state, told) = state_and_told();

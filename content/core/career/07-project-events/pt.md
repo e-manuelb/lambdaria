@@ -315,6 +315,55 @@ notificações enviadas=2
 33 = "No banco: ON CONFLICT DO NOTHING, mesmo COMMIT."
 ```
 
+```typescript name=outbox.ts
+let outbox: string[] = [];
+const topico: string[] = [];
+const inbox = new Set<string>();
+let pendentes = 0; // o gauge
+let kafkaNoAr = false;
+
+// relay por polling: uma rodada
+function relay(morreAposAck: boolean): void {
+  for (const ev of [...outbox]) {
+    if (!kafkaNoAr) break;
+    topico.push(ev); // ack do broker
+    if (morreAposAck) break; // linha sem marca
+    outbox = outbox.filter((o) => o !== ev);
+  }
+  pendentes = outbox.length;
+}
+
+// mesmo commit das duas cobranças
+outbox = ["ev-1", "ev-2"];
+relay(false);
+console.log(`kafka fora: pendentes=${pendentes}`);
+kafkaNoAr = true;
+relay(true);
+relay(false);
+console.log(`tópico=[${topico.join(", ")}]`,
+  `pendentes=${pendentes}`);
+
+let enviadas = 0;
+for (const ev of topico) {
+  if (inbox.has(ev)) continue; // deduplica pelo id
+  inbox.add(ev);
+  enviadas++;
+}
+console.log(`notificações enviadas=${enviadas}`);
+```
+
+```output
+kafka fora: pendentes=2
+tópico=[ev-1, ev-1, ev-2] pendentes=0
+notificações enviadas=2
+```
+
+```notes
+11 = "Com ack, ainda sem marca."
+12 = "Nasce a duplicata."
+31 = "A linha da inbox, no mesmo COMMIT do efeito."
+```
+
 # A mensagem que não melhora
 
 - Erro transitório (banco fora) melhora com retry e backoff. Erro permanente (JSON inválido, versão de evento desconhecida) vai direto para a DLT.
@@ -378,6 +427,20 @@ A desserialização também falha: trate registro por registro, para um dado rui
 ```notes
 3 = "O kafka-python e o confluent-kafka só entregam os registros. A política de erro fica com você."
 5 = "Versão desconhecida no contrato do evento também é erro permanente."
+```
+
+```typescript name=ideia.md
+# A mensagem que não melhora
+Erros transitórios melhoram esperando. Os permanentes não.
+No Node, a política de retry costuma ser código seu: conte as tentativas e espere mais a cada uma.
+Quando elas acabam, mande a mensagem para uma **DLT** (Dead Letter Topic, Tópico de Mensagens Mortas) com os headers e o erro, para inspecionar e reprocessar. Alerte sobre a DLT e sobre o lag.
+O erro que nunca vai passar vai direto para a DLT, sem retry.
+Interprete e valide o payload dentro do tratamento de erro do handler, não antes dele.
+```
+
+```notes
+4 = "A DLT é um tópico como outro qualquer: escolha as partições dela de propósito."
+5 = "O contrato do evento tem eventId e versao. Versão desconhecida é erro permanente."
 ```
 
 ```panel
@@ -471,6 +534,20 @@ Em Python:
 ```notes
 3 = "Um header montado à mão ou um cliente sem instrumentação não propaga nada."
 5 = "OTEL_TRACES_SAMPLER=parentbased_traceidratio com OTEL_TRACES_SAMPLER_ARG=0.1 amostra 10%."
+```
+
+```typescript name=ideia.md
+# Um trace de ponta a ponta
+O trace viaja no header traceparent (W3C Trace Context).
+Uma mensagem só ganha esse header se o seu código ou a sua instrumentação o colocar.
+A outbox traz um salto a mais: guarde o traceparent na linha e restaure no relay antes do send, senão o trace quebra ali.
+A amostragem é a que você configurar: confira antes de culpar um trace sumido.
+Métricas: pendentes na outbox (gauge sobre um número em memória, nunca count(*)), eventos na DLT e lag do consumidor. Id nunca vai em tag.
+Log em JSON com traceId e spanId, sem dados pessoais: logo o id do devedor, não o CPF nem o e-mail (LGPD, Lei Geral de Proteção de Dados).
+```
+
+```notes
+3 = "O `AsyncLocalStorage` guarda um contexto por cadeia de chamadas assíncronas; um relay com timer próprio é outra cadeia."
 ```
 
 ```panel
@@ -653,6 +730,56 @@ restaurado: mesmo trace = True
 ```notes
 23 = "Quatro campos: versão, trace-id, parent-id, flags. A flag 01 = amostrado."
 30 = "A thread do relay não herda o ContextVar de quem fez o submit."
+```
+
+```typescript name=traceparent.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const contexto = new AsyncLocalStorage<string>();
+// faz o papel da linha do outbox
+const linha = new Map<string, string>();
+
+// span do contexto; sem um, um trace novo
+function atual(): string {
+  return contexto.getStore() ??
+    "00-0af7651916cd43dd8448eb211c80319c" +
+      "-b7ad6b7169203331-01";
+}
+
+// o timer do relay nasce fora de qualquer requisição
+function noRelay(ler: () => string): Promise<string> {
+  return new Promise((pronto) => {
+    setTimeout(() => pronto(ler()), 10);
+  });
+}
+
+function mostrar(rotulo: string, a: string, b: string): void {
+  const igual = a.split("-")[1] === b.split("-")[1];
+  console.log(`${rotulo}: mesmo trace = ${igual}`);
+}
+
+// requisição: o span atual, depois guardado
+const tp = "00-4bf92f3577b34da6" +
+  "a3ce929d0e0e4736-00f067aa0ba902b7-01";
+contexto.run(tp, () => linha.set("traceparent", atual()));
+
+const novo = await noRelay(atual);
+mostrar("sem restaurar", tp, novo);
+
+const mantido = await noRelay(() => linha.get("traceparent")!);
+mostrar("restaurado", tp, mantido);
+console.log(mantido); // o cabeçalho
+```
+
+```output
+sem restaurar: mesmo trace = false
+restaurado: mesmo trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+29 = "Versão, trace-id, parent-id, flags; 01 é amostrado."
+31 = "O contexto do relay é outro."
 ```
 
 ```panel
