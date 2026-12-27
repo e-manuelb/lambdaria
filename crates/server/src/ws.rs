@@ -1465,6 +1465,14 @@ impl Session {
                 | ClientMsg::DuelGesture { .. }
                 | ClientMsg::LeaveDuel,
             ) => return self.reply_error(ErrorCode::BadMessage).await,
+            // The lesson circle is not served yet (M7 Task 4).
+            Ok(
+                ClientMsg::JoinCircle { .. }
+                | ClientMsg::LeaveCircle
+                | ClientMsg::SayInCircle { .. }
+                | ClientMsg::AskForHelp
+                | ClientMsg::HelpDone,
+            ) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");

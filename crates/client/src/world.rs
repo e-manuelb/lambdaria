@@ -893,6 +893,17 @@ impl World {
             | ServerMsg::DuelOver { .. }
             | ServerMsg::DuelRefused { .. }
             | ServerMsg::DuelSnapshot { .. } => {}
+            // Studying together (M7 Tasks 9 and 10); nothing to draw yet.
+            ServerMsg::Circle { .. }
+            | ServerMsg::CircleJoined { .. }
+            | ServerMsg::CircleLeft { .. }
+            | ServerMsg::CircleMoved { .. }
+            | ServerMsg::CircleSaid { .. }
+            | ServerMsg::CircleHelp { .. }
+            | ServerMsg::CircleRefused { .. }
+            | ServerMsg::Studying { .. }
+            | ServerMsg::StudyCounts { .. }
+            | ServerMsg::HelpWanted { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
@@ -1219,6 +1230,7 @@ mod tests {
             },
             pos,
             seat: None,
+            studying: None,
         }
     }
 
