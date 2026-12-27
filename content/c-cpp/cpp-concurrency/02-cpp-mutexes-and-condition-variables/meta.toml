@@ -1,0 +1,112 @@
+id = "cpp-mutexes-and-condition-variables"
+order = 2
+techniques = ["cpp-mutex-guards-data-not-code", "cpp-scoped-lock-for-several-mutexes", "cpp-one-global-lock-order", "cpp-wait-with-a-predicate", "cpp-notify-after-changing-state"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#6b6b6b"
+shirt = "#355c3a"
+pants = "#40352b"
+hat = "#8a8f98"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-threads-and-data-races"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bilheteria.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_cupons.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-threads-and-data-races"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "inversao.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "transferencia.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_congelado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-threads-and-data-races"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cozinha.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "armadilha_balcao.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-threads-and-data-races"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esteira.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_aviso.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-threads-and-data-races"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cardapio.cpp"
+role = "example"
+lang = "cpp"
