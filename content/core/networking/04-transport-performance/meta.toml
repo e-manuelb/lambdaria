@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java SlowStart.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "inicio_lento.py"
+command = "python3 inicio_lento.py"
+
 [[chapters.files]]
 name = "incidente-relatorio.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "HeadOfLine.java"
 role = "example"
 lang = "java"
 command = "java HeadOfLine.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cabeca_de_fila.py"
+command = "python3 cabeca_de_fila.py"
 
 [[chapters.files]]
 name = "incidente-celular.log"
@@ -104,6 +114,11 @@ name = "Window.java"
 role = "example"
 lang = "java"
 command = "java Window.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "janela.py"
+command = "python3 janela.py"
 
 [[chapters.files]]
 name = "incidente-replicacao.log"
