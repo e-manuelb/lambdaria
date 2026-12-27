@@ -17,7 +17,8 @@ pub fn shows_focus(el: &Element) -> bool {
 /// can leave an open window, with a click on a notice above its veil or when
 /// the focused button goes away. Then the next Tab returns to a stop of the
 /// window, and Enter and Space return to the window instead of pressing what
-/// is behind it. Call it in the component of the window: it ends with it.
+/// is behind it. A window opened over this one keeps its own keys. Call it in
+/// the component of the window: it ends with it.
 pub(super) fn hold_focus(dialog: NodeRef<Div>) {
     let on_key = window_event_listener(ev::keydown, move |e| {
         // `try_`: the dialog may be going away.
@@ -26,6 +27,13 @@ pub(super) fn hold_focus(dialog: NodeRef<Div>) {
         };
         let from = e.target().and_then(|t| t.dyn_into::<Node>().ok());
         if dialog.contains(from.as_ref()) || !moves_or_presses(&e.key()) {
+            return;
+        }
+        let in_a_window = from
+            .as_ref()
+            .and_then(|node| node.dyn_ref::<Element>())
+            .and_then(|el| el.closest("[aria-modal='true']").ok().flatten());
+        if in_a_window.is_some() {
             return;
         }
         if e.key() != "Tab" || !wrap_focus(&dialog, e.shift_key()) {

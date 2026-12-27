@@ -34,7 +34,7 @@ pub enum Esc {
     Legal,
     Sanction,
     Map,
-    /// The dock panel. Its own whole map keeps Esc to itself.
+    /// The dock panel, or first the whole map open over it.
     Dock,
     /// None of them: whatever else is open.
     Rest,

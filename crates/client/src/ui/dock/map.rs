@@ -519,9 +519,9 @@ pub fn WholeMap(
     }
 }
 
-/// The arrows show only when more than this is hidden, in pixels: the bar of
-/// a map that scrolls down takes some of the width, and that is only sea.
-const PAN_FROM: i32 = 20;
+/// The arrows show only when more than this is hidden, in pixels. At 1000 px
+/// the window's edges and a scroll bar cut about 35, and that is only sea.
+const PAN_FROM: i32 = 40;
 
 /// Where the whole map starts scrolled, out of `more` pixels to scroll:
 /// the middle, where the plaza is.

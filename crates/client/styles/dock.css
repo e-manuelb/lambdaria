@@ -356,7 +356,7 @@
   .dk-foot > button {
     flex: 1 1 auto;
   }
-  /* Four tabs in one line, also at 360 px. */
+  /* Four tabs in one line, also at 360 px, unless a track's name is long. */
   .dock [role="tablist"] {
     column-gap: var(--s1);
   }

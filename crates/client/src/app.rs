@@ -2249,6 +2249,7 @@ pub fn App() -> impl IntoView {
         refusal: sail_refusal,
         waiting: sail_waiting,
         theme: look.into(),
+        whole: RwSignal::new(false),
     };
     let dock_actions = DockActions {
         close: Callback::new(move |()| {
@@ -2644,7 +2645,12 @@ pub fn App() -> impl IntoView {
             Esc::Legal => return close_legal(),
             Esc::Sanction => return close_sanction.run(()),
             Esc::Map => return close_map.run(()),
-            Esc::Dock => return dock_actions.close.run(()),
+            Esc::Dock => {
+                if !dock_state.step_back() {
+                    dock_actions.close.run(());
+                }
+                return;
+            }
             Esc::Rest => {}
         }
         if mod_state.desk.with_untracked(Desk::is_open) {

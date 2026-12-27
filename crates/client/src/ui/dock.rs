@@ -39,7 +39,7 @@ use crate::render::worldmap::MapView;
 use crate::study::Study;
 use crate::theme::Theme;
 use crate::ui::catalog::Load;
-use crate::ui::focus::wrap_focus;
+use crate::ui::focus::{hold_focus, wrap_focus};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, EmptyState, Mark, Panel, Tabs, TitleBar};
 use crate::ui::sanction::guest_text;
@@ -497,6 +497,27 @@ pub struct DockState {
     pub waiting: RwSignal<bool>,
     /// The theme on the page: the map's names are painted in its colours.
     pub theme: Signal<Theme>,
+    /// "See the whole map": the map over the panel, until closed.
+    pub whole: RwSignal<bool>,
+}
+
+impl DockState {
+    /// Esc with the focus outside the panel: closes the whole map if it is
+    /// open, and says so. With the focus in it, the map takes Esc itself.
+    pub fn step_back(self) -> bool {
+        let open = self.whole.get_untracked();
+        if open {
+            close_whole(self.whole);
+        }
+        open
+    }
+}
+
+/// Closes the whole map and gives the focus back to its button.
+fn close_whole(whole: RwSignal<bool>) {
+    whole.set(false);
+    // On the next frame, when the map is gone.
+    request_animation_frame(focus_open_whole);
 }
 
 /// Where the panel was opened: the island the player is on (`None` at
@@ -561,9 +582,11 @@ pub fn DockPanel(
         pick: RwSignal::new(None),
         extra: RwSignal::new(None),
     };
-    // "See the whole map": the map over the panel, until closed.
-    let whole = RwSignal::new(false);
+    // The panel opens without the whole map, also after a sail closed both.
+    let whole = state.whole;
+    whole.set(false);
     let window = NodeRef::<Div>::new();
+    hold_focus(window);
     // As it opens, and when the button that had the focus goes away ("Try
     // again" with the error), the focus stays in the window. A lost focus
     // lands on the page's body.
@@ -619,11 +642,7 @@ pub fn DockPanel(
         let names = map_names(lang, &outline, !guest);
         let outline = StoredValue::new_local(outline);
         let view = Memo::new(move |_| outline.with_value(|o| map_view(o, player, state)));
-        let close = Callback::new(move |()| {
-            whole.set(false);
-            // On the next frame, when the map is gone.
-            request_animation_frame(focus_open_whole);
-        });
+        let close = Callback::new(move |()| close_whole(whole));
         Some(view! {
             <WholeMap lang=lang view=view.into() names=names theme=state.theme close=close />
         })
@@ -710,6 +729,14 @@ fn tab_name(lang: Lang, outline: &Outline, view: &TabView, mine: Option<Track>) 
             find_track(outline, track).map_or_else(String::new, |t| t.name.clone())
         }
         Tab::Other => t(lang, "dock-tab-other"),
+    }
+}
+
+/// Another tab starts at its top: the box that scrolls is the same for all.
+fn list_to_top() {
+    let list = document().query_selector(".dock [role=tabpanel]");
+    if let Some(list) = list.ok().flatten() {
+        list.set_scroll_top(0);
     }
 }
 
@@ -805,6 +832,7 @@ fn Destinations(
             state.refusal.set(None);
             choice.pick.set(None);
             choice.tab.set(Some(next));
+            list_to_top();
         }
     };
     let open_track = Callback::new(move |track: Track| {
