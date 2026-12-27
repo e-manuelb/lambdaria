@@ -3,9 +3,8 @@
 //! records every frame it gets, to check what was sent when.
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::content::import;
@@ -22,24 +21,26 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::chat::{Client, FRAME_WAIT, join};
 use super::content::fixtures;
+use super::temp::{TempDir, TempSubdir};
 
 /// The content and quiz trees of the study tests, in a new temporary
 /// directory: the content crate's fixtures plus
 /// `tests/fixtures/study` (a second core island, Algorithms, with the
 /// master `sorting`).
-pub fn study_trees() -> (PathBuf, PathBuf) {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "lambdaria-study-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+///
+/// The directory is removed when both values are dropped, so keep them
+/// for as long as something reads the files.
+pub fn study_trees() -> (TempSubdir, TempSubdir) {
+    let root = Arc::new(TempDir::new("lambdaria-study"));
     let extra = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/study");
     for tree in ["content", "quiz"] {
         copy_tree(&fixtures().join(tree), &root.join(tree));
         copy_tree(&extra.join(tree), &root.join(tree));
     }
-    (root.join("content"), root.join("quiz"))
+    (
+        TempSubdir::new(&root, "content"),
+        TempSubdir::new(&root, "quiz"),
+    )
 }
 
 /// Copies `from` into `to`, merging with what is there (a file already

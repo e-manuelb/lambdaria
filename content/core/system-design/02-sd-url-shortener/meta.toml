@@ -42,6 +42,11 @@ track = "go"
 name = "base62.go"
 command = "go run base62.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "base62.ts"
+command = "node base62.ts"
+
 [[chapters.files]]
 name = "incidente-boletos.log"
 role = "incident"
@@ -62,6 +67,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "go"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -90,6 +99,11 @@ command = "kotlinc carga_no_banco.kt -include-runtime -d carga_no_banco.jar && j
 track = "go"
 name = "carga_no_banco.go"
 command = "go run carga_no_banco.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "carga-no-banco.ts"
+command = "node carga-no-banco.ts"
 
 [[chapters.files]]
 name = "incidente-kafka.log"
@@ -132,6 +146,11 @@ track = "go"
 name = "chave_quente.go"
 command = "go run chave_quente.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "chave-quente.ts"
+command = "node chave-quente.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -165,4 +184,8 @@ name = "fundo.md"
 
 [[chapters.files.variants]]
 track = "go"
+name = "fundo.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "fundo.md"

@@ -11,6 +11,8 @@ use sqlx::PgPool;
 use sqlx::migrate::{MigrateError, Migrator};
 use tower::ServiceExt;
 
+use crate::support::temp::TempDir;
+
 /// Names of the tables in the `public` schema, sorted.
 async fn tables(pool: &PgPool) -> Vec<String> {
     // A runtime query (no compile-time `query!`, ADR 022). Book ch. 5
@@ -152,14 +154,11 @@ async fn health_reports_db_ok_with_pool(pool: PgPool) {
 /// migrator accepts the database afterwards.
 async fn migrator_up_to_0001(dir_name: &str) -> Migrator {
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/migrations/0001_accounts.sql");
-    let dir = std::env::temp_dir().join(dir_name);
-    std::fs::create_dir_all(&dir).unwrap();
+    // Removed when the function returns or panics: `Migrator::new` reads
+    // the SQL into memory, so nothing needs the files after that.
+    let dir = TempDir::named(dir_name);
     std::fs::copy(source, dir.join("0001_accounts.sql")).unwrap();
-    let migrator = Migrator::new(dir.as_path()).await;
-    // `Migrator::new` reads the SQL into memory, so the directory can go
-    // now, before any `unwrap` below could leave it behind.
-    std::fs::remove_dir_all(&dir).unwrap();
-    migrator.unwrap()
+    Migrator::new(dir.as_path()).await.unwrap()
 }
 
 /// `(provider, provider_user_id, login)` of every identity, by account id.
@@ -327,8 +326,7 @@ async fn accounts_has_no_github_columns(pool: PgPool) {
 /// checksums are the real ones.
 async fn migrator_up_to(last: u32, dir_name: &str) -> Migrator {
     let source = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"));
-    let dir = std::env::temp_dir().join(dir_name);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::named(dir_name);
     for entry in std::fs::read_dir(source).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_string();
@@ -337,9 +335,7 @@ async fn migrator_up_to(last: u32, dir_name: &str) -> Migrator {
             std::fs::copy(&path, dir.join(&name)).unwrap();
         }
     }
-    let migrator = Migrator::new(dir.as_path()).await;
-    std::fs::remove_dir_all(&dir).unwrap();
-    migrator.unwrap()
+    Migrator::new(dir.as_path()).await.unwrap()
 }
 
 #[sqlx::test(migrations = false)]
