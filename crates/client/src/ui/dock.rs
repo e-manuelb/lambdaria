@@ -34,12 +34,12 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
 use crate::i18n::{Arg, Lang, t, t_args};
-use crate::input::{Click, plan_click};
+use crate::input::{Click, KeyIntent, key_intent, plan_click};
 use crate::render::worldmap::MapView;
 use crate::study::Study;
 use crate::theme::Theme;
 use crate::ui::catalog::Load;
-use crate::ui::focus::{hold_focus, wrap_focus};
+use crate::ui::focus::{hold_focus, in_a_window, wrap_focus};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, EmptyState, Mark, Panel, Tabs, TitleBar};
 use crate::ui::sanction::guest_text;
@@ -595,10 +595,12 @@ pub fn DockPanel(
         let Some(window) = window.get() else {
             return false;
         };
-        let lost = document()
-            .active_element()
-            .is_none_or(|focused| focused.tag_name() == "BODY");
-        if (lost && !whole.get_untracked()) || opened != Some(true) {
+        let focused = document().active_element();
+        let lost = focused.as_ref().is_none_or(|el| el.tag_name() == "BODY");
+        // The walk to the boat can end under a window opened on the way (the
+        // profile, say), which keeps its focus.
+        let opens = opened != Some(true) && !focused.as_ref().is_some_and(in_a_window);
+        if (lost && !whole.get_untracked()) || opens {
             let _ = window.focus();
         }
         true
@@ -653,9 +655,9 @@ pub fn DockPanel(
             node_ref=window
             on:keydown=move |e| {
                 // The game listens to the keys on the window, and the
-                // character must not walk behind the panel. Esc goes on: the
-                // app closes with it.
-                if e.key() != "Escape" {
+                // character must not walk behind the panel. The app's own
+                // keys go on.
+                if !is_for_the_app(&e.key(), &e.code()) {
                     e.stop_propagation();
                 }
                 if e.key() == "Tab"
@@ -669,6 +671,17 @@ pub fn DockPanel(
         </div>
         {whole_view}
     }
+}
+
+/// Whether the app takes this key with the panel open: Esc closes it, and L,
+/// B and P open their windows, which take its place.
+fn is_for_the_app(key: &str, code: &str) -> bool {
+    // Book ch. 19 (patterns): `|` matches any of the three.
+    let opens_a_window = matches!(
+        key_intent(key, code, false),
+        KeyIntent::OpenLessons | KeyIntent::OpenBackpack | KeyIntent::OpenProject
+    );
+    key == "Escape" || opens_a_window
 }
 
 /// The window with only a message: loading, failed or without islands.

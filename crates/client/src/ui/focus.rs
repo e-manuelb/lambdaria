@@ -29,11 +29,8 @@ pub(super) fn hold_focus(dialog: NodeRef<Div>) {
         if dialog.contains(from.as_ref()) || !moves_or_presses(&e.key()) {
             return;
         }
-        let in_a_window = from
-            .as_ref()
-            .and_then(|node| node.dyn_ref::<Element>())
-            .and_then(|el| el.closest("[aria-modal='true']").ok().flatten());
-        if in_a_window.is_some() {
+        let from = from.as_ref().and_then(|node| node.dyn_ref::<Element>());
+        if from.is_some_and(in_a_window) {
             return;
         }
         if e.key() != "Tab" || !wrap_focus(&dialog, e.shift_key()) {
@@ -42,6 +39,11 @@ pub(super) fn hold_focus(dialog: NodeRef<Div>) {
         e.prevent_default();
     });
     on_cleanup(move || on_key.remove());
+}
+
+/// Whether `el` is in an open window, or is one.
+pub(super) fn in_a_window(el: &Element) -> bool {
+    matches!(el.closest("[aria-modal='true']"), Ok(Some(_)))
 }
 
 /// Whether `key` moves the focus or presses the focused button. The other

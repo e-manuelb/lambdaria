@@ -83,8 +83,9 @@ impl Over {
             Esc::Sanction
         } else if map_open {
             Esc::Map
-        } else if self.dock && !self.moderation {
-            // The moderation panel stands over the dock's, so it goes first.
+        } else if self.dock && !(self.moderation || self.profile || self.report) {
+            // These stand over the dock's panel, so they go first. It can
+            // open under them, when the walk to the boat ends.
             Esc::Dock
         } else {
             Esc::Rest
@@ -208,10 +209,11 @@ mod tests {
             ..dock
         };
         assert_eq!(legal.esc(false), Esc::Legal);
-        let moderation = Over {
-            moderation: true,
-            ..dock
-        };
-        assert_eq!(moderation.esc(false), Esc::Rest);
+        for (name, over) in EACH {
+            if ["moderation", "profile", "report"].contains(&name) {
+                let with_dock = Over { dock: true, ..over };
+                assert_eq!(with_dock.esc(false), Esc::Rest, "{name}");
+            }
+        }
     }
 }

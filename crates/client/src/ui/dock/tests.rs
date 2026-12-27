@@ -651,3 +651,26 @@ fn linux_is_second_core_piece() {
     );
     assert_eq!(map_island(&outline, &isl("core/algorithms")), second);
 }
+
+/// The panel keeps the game's keys to itself, and only those.
+#[test]
+fn the_app_still_takes_its_own_keys() {
+    let taken = [
+        ("Escape", "Escape"),
+        ("l", "KeyL"),
+        ("B", "KeyB"),
+        ("p", "KeyP"),
+    ];
+    for (key, code) in taken {
+        assert!(is_for_the_app(key, code), "{key}");
+    }
+    for (key, code) in [
+        ("w", "KeyW"),
+        ("ArrowUp", "ArrowUp"),
+        ("1", "Digit1"),
+        ("Enter", "Enter"),
+        ("Tab", "Tab"),
+    ] {
+        assert!(!is_for_the_app(key, code), "{key}");
+    }
+}
