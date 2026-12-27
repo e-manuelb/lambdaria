@@ -50,6 +50,14 @@
   margin-top: var(--s1);
   overscroll-behavior: contain;
 }
+/* Where the scroll ends, when the line about the missing choice follows:
+   half a row there must not look like part of that line. */
+.report-body:has(+ #report-needs) {
+  border-bottom: 1px solid var(--line);
+}
+#report-needs {
+  margin-top: var(--s2);
+}
 /* Panels inside the panel: a thin outline, and no shadow of their own. */
 .report-said > div,
 .report-urgent > div {
