@@ -684,8 +684,10 @@ req2 recarrega (versão 2) → limite de 4 usuários atingido
 @JvmInline
 value class Email(val valor: String) // o do cap. 2
 
+// entidade: muda e segue o mesmo
 class Usuario(val email: Email, var nome: String)
 
+// a raiz
 class Assinatura(val id: String, val limite: Int) {
     private val usuarios = mutableListOf<Usuario>()
     var versao = 0L // o repositório controla
@@ -697,7 +699,8 @@ class Assinatura(val id: String, val limite: Int) {
         usuarios += Usuario(email, nome)
     }
 
-    fun copia() = Assinatura(id, limite).also { // "ler"
+    // "ler do banco"
+    fun copia() = Assinatura(id, limite).also {
         it.usuarios += usuarios
         it.versao = versao
     }
@@ -760,8 +763,8 @@ req2 recarrega (versão 2) → limite de 4 usuários atingido
 ```
 
 ```notes
-11 = "A regra só pode morar aqui: só a raiz vê todos os usuários."
-30 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
+13 = "A regra só pode morar aqui: só a raiz vê todos os usuários."
+33 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
 ```
 
 ```python name=agregado_assinatura.py

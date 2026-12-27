@@ -684,8 +684,10 @@ req2 reloads (version 2) → limit of 4 users reached
 @JvmInline
 value class Email(val value: String) // the one from ch. 2
 
+// entity: changes and stays the same
 class User(val email: Email, var name: String)
 
+// the root
 class Subscription(val id: String, val limit: Int) {
     private val users = mutableListOf<User>()
     var version = 0L // the repository controls it
@@ -697,7 +699,8 @@ class Subscription(val id: String, val limit: Int) {
         users += User(email, name)
     }
 
-    fun copy() = Subscription(id, limit).also { // "read"
+    // "read from the database"
+    fun copy() = Subscription(id, limit).also {
         it.users += users
         it.version = version
     }
@@ -760,8 +763,8 @@ req2 reloads (version 2) → limit of 4 users reached
 ```
 
 ```notes
-11 = "The rule can only live here: only the root sees all the users."
-30 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+13 = "The rule can only live here: only the root sees all the users."
+33 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
 ```
 
 ```python name=subscription_aggregate.py

@@ -570,15 +570,15 @@ fun anotherTries(p: Participant) {
         val end = if (got) "got the lock"
             else "waited 300 ms and gave up" +
                 " (row locked, state ${p.state})"
-        say("another transaction on ${p.name}: $end")
+        say("other transaction on ${p.name}: $end")
         if (got) lock.unlock()
     }.join()
 }
 
 fun main() {
-    val stock = Participant("stock-db")
+    val inventory = Participant("inventory-db")
     val payments = Participant("payments-db")
-    val participants = listOf(stock, payments)
+    val participants = listOf(inventory, payments)
     val durableLog = mutableListOf<String>()
     println("Phase 1 (prepare):")
     val votes = participants.map { it.prepare() }
@@ -586,32 +586,32 @@ fun main() {
         if (votes.all { it }) "COMMIT" else "ABORT"
     say("coordinator writes the decision to the log: " +
         "$durableLog")
-    println("Coordinator CRASHES before sending phase 2.")
+    println("Coordinator DIES before sending phase 2.")
     participants.forEach(::anotherTries)
-    say("the participants cannot roll back " +
+    say("participants can't roll back " +
         "on their own: the coordinator may have " +
         "decided COMMIT")
     val d = durableLog.first()
-    println("Coordinator returns, reads the " +
+    println("Coordinator comes back, reads the " +
         "log and finishes phase 2: $d")
     participants.forEach { it.decide(d == "COMMIT") }
-    anotherTries(stock)
+    anotherTries(inventory)
 }
 ```
 
 ```output
 Phase 1 (prepare):
-  stock-db: PREPARED, votes YES and holds the row lock
+  inventory-db: PREPARED, votes YES and holds the row lock
   payments-db: PREPARED, votes YES and holds the row lock
   coordinator writes the decision to the log: [COMMIT]
-Coordinator CRASHES before sending phase 2.
-  another transaction on stock-db: waited 300 ms and gave up (row locked, state PREPARED)
-  another transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
-  the participants cannot roll back on their own: the coordinator may have decided COMMIT
-Coordinator returns, reads the log and finishes phase 2: COMMIT
-  stock-db: COMMITTED, lock released
+Coordinator DIES before sending phase 2.
+  other transaction on inventory-db: waited 300 ms and gave up (row locked, state PREPARED)
+  other transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
+  participants can't roll back on their own: the coordinator may have decided COMMIT
+Coordinator comes back, reads the log and finishes phase 2: COMMIT
+  inventory-db: COMMITTED, lock released
   payments-db: COMMITTED, lock released
-  another transaction on stock-db: got the lock
+  other transaction on inventory-db: got the lock
 ```
 
 ```notes
@@ -1023,14 +1023,14 @@ fun main() {
     val steps = listOf(
         Step("create PENDING order", "cancel the order"),
         Step("reserve 2 units", "release the reservation"),
-        Step("charge R$ 180.00", "refund R$ 180.00"),
-        Step("schedule delivery", "cancel the pickup"),
+        Step("charge R$ 180.00", "reverse R$ 180.00"),
+        Step("schedule the delivery", "cancel the pickup"),
     )
     val done = ArrayDeque<Step>()
     var failed = false
     for (step in steps) {
         if (step.action.startsWith("schedule")) {
-            println("FAILED: no carrier for the address")
+            println("FAILED: address with no carrier")
             failed = true
             break
         }
@@ -1048,8 +1048,8 @@ fun main() {
 ok: create PENDING order
 ok: reserve 2 units
 ok: charge R$ 180.00
-FAILED: no carrier for the address
-undo: refund R$ 180.00
+FAILED: address with no carrier
+undo: reverse R$ 180.00
 undo: release the reservation
 undo: cancel the order
 ```
