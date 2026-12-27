@@ -102,7 +102,7 @@ rows = [
 - **Lista longa de parâmetros**: no quarto argumento, pergunte quais andam juntos.
 - **Grupo de dados** (*data clump*): os mesmos três campos em várias assinaturas pedem um tipo.
 - **Obsessão por primitivos**: e-mail como `str`, dinheiro como `float`. Um passa pelo outro sem erro.
-- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Python, um `@dataclass(frozen=True)` que confere no `__post_init__`. Quem lê os type hints é o mypy, não a execução.
+- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Python, um `@dataclass(frozen=True)` que confere no `__post_init__`. A execução não confere os type hints: quem os confere é um checador, como o mypy.
 ```
 
 ```panel
