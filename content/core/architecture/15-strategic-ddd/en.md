@@ -151,6 +151,63 @@ login                GENERIC    -> buy or adopt
 17 = "Only a core area reaches this line. History is the second question, not the first."
 ```
 
+```python name=pick_pattern.py
+from dataclasses import dataclass
+from enum import Enum
+
+
+class Kind(Enum):
+    CORE = "core"
+    SUPPORTING = "supporting"
+    GENERIC = "generic"
+
+
+@dataclass(frozen=True)
+class Area:
+    name: str
+    kind: Kind
+    rich_rules: bool
+    needs_history: bool
+
+
+# the decision tree: the subdomain type is asked first
+def pick(area: Area) -> str:
+    match area.kind:
+        case Kind.GENERIC:
+            return "buy or adopt"
+        case Kind.SUPPORTING:
+            return ("active record" if area.rich_rules
+                    else "transaction script")
+        case Kind.CORE:
+            # core: the full history decides between the last two
+            return ("event-sourced model" if area.needs_history
+                    else "domain model")
+
+
+areas = [
+    Area("route planning", Kind.CORE, True, False),
+    Area("parcel custody", Kind.CORE, True, True),
+    Area("courier onboarding", Kind.SUPPORTING, False, False),
+    Area("delivery notices", Kind.SUPPORTING, True, False),
+    Area("login", Kind.GENERIC, True, False),
+]
+for area in areas:
+    print(f"{area.name:<22} {area.kind.value:<10} -> {pick(area)}")
+```
+
+```output
+route planning         core       -> domain model
+parcel custody         core       -> event-sourced model
+courier onboarding     supporting -> transaction script
+delivery notices       supporting -> active record
+login                  generic    -> buy or adopt
+```
+
+```notes
+21 = "The type is the first question."
+27 = "Only a core area gets here, and then history counts."
+```
+
 ## incident-pricing.txt
 
 {{quiz:c2-incident-1}}
@@ -272,6 +329,75 @@ Parcel[stage=DELIVERED, kilos=2.3]
 12 = "This is the only class that knows the foreign codes."
 19 = "An unknown code stops at the border instead of becoming a wrong status inside."
 22 = "Units change here too: grams in, kilos out."
+```
+
+```python name=anti_corruption.py
+from dataclasses import dataclass
+from enum import Enum, auto
+
+
+# upstream model: a legacy carrier feed, exactly as it arrives
+@dataclass(frozen=True)
+class CarrierRow:
+    code: str
+    grams: str
+
+
+# our own model, in our own words
+class Stage(Enum):
+    PICKED_UP = auto()
+    IN_TRANSIT = auto()
+    DELIVERED = auto()
+
+
+@dataclass(frozen=True)
+class Parcel:
+    stage: Stage
+    kilos: float
+
+
+# the anti-corruption layer: the only class that knows the feed
+class CarrierTranslator:
+    STAGES = {
+        "07": Stage.PICKED_UP,
+        "12": Stage.IN_TRANSIT,
+        "13": Stage.IN_TRANSIT,
+        "40": Stage.DELIVERED,
+    }
+
+    def translate(self, row: CarrierRow) -> Parcel:
+        stage = self.STAGES.get(row.code)
+        if stage is None:
+            raise ValueError(f"unknown carrier code {row.code}")
+        return Parcel(stage, int(row.grams) / 1000)
+
+
+layer = CarrierTranslator()
+feed = [
+    CarrierRow("07", "2300"),
+    CarrierRow("13", "850"),
+    CarrierRow("99", "400"),
+    CarrierRow("40", "2300"),
+]
+for row in feed:
+    try:
+        parcel = layer.translate(row)
+        print(f"{parcel.stage.name} {parcel.kilos} kg")
+    except ValueError as error:
+        print(f"rejected at the border: {error}")
+```
+
+```output
+PICKED_UP 2.3 kg
+IN_TRANSIT 0.85 kg
+rejected at the border: unknown carrier code 99
+DELIVERED 2.3 kg
+```
+
+```notes
+26 = "This is the only class that knows the foreign codes."
+37 = "An unknown code stops at the border instead of becoming a wrong status inside."
+38 = "Units change here too: grams in, kilos out."
 ```
 
 ## incident-vendor.txt
