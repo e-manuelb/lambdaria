@@ -51,12 +51,18 @@ impl Download {
     /// `/me` answered for the account `login`: another one hears nothing of
     /// the last one's file, and the answer still on its way is known as old.
     pub fn signed_in(&mut self, login: &str) {
-        if self.login.as_deref() != Some(login) {
-            *self = Download {
-                login: Some(login.to_string()),
-                export: Export::Idle,
-                asked: self.asked + 1,
-            };
+        // Book ch. 6 (match): the ban screen has its button before the first
+        // `/me` comes, so a file already asked for is this account's.
+        match self.login.as_deref() {
+            Some(last) if last == login => {}
+            None => self.login = Some(login.to_string()),
+            Some(_) => {
+                *self = Download {
+                    login: Some(login.to_string()),
+                    export: Export::Idle,
+                    asked: self.asked + 1,
+                };
+            }
         }
     }
 
@@ -244,6 +250,24 @@ mod tests {
         // Nor does it stay for the next account.
         download.signed_in("lia");
         assert_eq!(download.export, Export::Idle);
+    }
+
+    /// The ban screen offers the file before `/me` says whose it is.
+    #[test]
+    fn a_press_before_the_first_me_is_not_lost() {
+        for saved in [Ok(()), Err(ApiError::Network)] {
+            let mut download = Download::default();
+            let n = download.press().expect("the first press asks");
+            download.signed_in("lia");
+            assert_eq!(download.export, Export::Running);
+            assert!(download.waits_for(n), "its file is still saved");
+            download.came(n, saved);
+            let end = saved.map_or_else(Export::Failed, |()| Export::Done);
+            assert_eq!(download.export, end);
+            // Known from now on: another account still starts anew.
+            download.signed_in("ana");
+            assert_eq!(download.export, Export::Idle);
+        }
     }
 
     #[test]

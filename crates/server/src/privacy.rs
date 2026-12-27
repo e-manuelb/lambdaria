@@ -166,6 +166,9 @@ pub(crate) struct Export {
     /// it filed (kept as long as that report), each with the id
     /// of its report in `reports_filed`.
     pub report_context_lines: Vec<ContextLine>,
+    /// What it reported about the questions (migration 0023), without the
+    /// answers, which are not stored.
+    pub question_reports: Vec<QuestionReportRow>,
     /// Its progress in the lessons, one row per master (ADR 031).
     pub progress: Vec<ProgressRow>,
     pub boss_victories: Vec<BossVictoryRow>,
@@ -220,6 +223,23 @@ pub(crate) struct IdentityRow {
     provider_user_id: String,
     login: String,
     created_at: String,
+}
+
+/// A report about a question (ADR 050), as stored. `variant` is empty for
+/// the original question.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct QuestionReportRow {
+    id: i64,
+    place: String,
+    source: String,
+    question: String,
+    variant: String,
+    lang: String,
+    quiz_digest: String,
+    category: String,
+    details: Option<String>,
+    created_at: String,
+    closed_at: Option<String>,
 }
 
 /// A session's start and end; the token stays out.
@@ -408,7 +428,7 @@ where
         .await
 }
 
-/// The limits of the export and of the deletion. The first reads some 18
+/// The limits of the export and of the deletion. The first reads some 19
 /// tables and all the messages of an account, and the second removes them in
 /// one statement, so on a big account they may honestly need longer than the
 /// other routes. They still end, 25 seconds at most with the wait for a
@@ -595,6 +615,15 @@ async fn read_export(
             account,
         )
         .await?,
+        question_reports: rows(
+            tx,
+            "SELECT id, place, source, question, variant, lang, quiz_digest, category, details,
+                    to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
+                    to_char(closed_at AT TIME ZONE 'UTC', $2) AS closed_at
+             FROM question_reports WHERE account_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
         friendships: rows(
             tx,
             "SELECT a.display_name, to_char(f.since AT TIME ZONE 'UTC', $2) AS since
@@ -663,9 +692,9 @@ async fn read_export(
 ///   and blocks (both directions), the reports it filed with their
 ///   context copies, its progress and boss victories (migration 0011),
 ///   its reviews (migration 0013), its build projects, whose results
-///   cascade in turn (migration 0016), and its moderator role (migration
-///   0017), and its friendships and friend requests, both ways (migration
-///   0022);
+///   cascade in turn (migration 0016), its moderator role (migration 0017),
+///   its friendships and friend requests, both ways (migration 0022), and
+///   its question reports, open or closed (migration 0023);
 /// - the sealed copy of a held report has no link to the report's row, so it
 ///   stays until the owner releases it, whoever deletes their account; its
 ///   links to the accounts are nulled (migration 0020, ADR 054);
@@ -682,9 +711,14 @@ async fn read_export(
 ///
 /// It has the time limit of [`WHOLE_ACCOUNT`]; out of time, the account stays
 /// whole.
-pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, PrivacyError> {
+///
+/// Gives back the accounts that were its friends or had a request with it, so
+/// that their lists can be sent again (ADR 055): the cascade alone would leave
+/// the person on their screens.
+pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<Vec<i64>, PrivacyError> {
     db::limited_to(pool, WHOLE_ACCOUNT, async |tx| {
-        delete_account(tx, account, None).await
+        let deleted = delete_account(tx, account, None).await?;
+        Ok(deleted.unwrap_or_default())
     })
     .await
 }
@@ -706,7 +740,7 @@ pub(crate) async fn delete_listed(
     let mut tx = pool.begin().await?;
     let deleted = delete_account(&mut tx, account, Some(deleted_at)).await?;
     tx.commit().await?;
-    Ok(deleted)
+    Ok(deleted.is_some())
 }
 
 /// The one deletion behind both, in the caller's transaction. `listed_at` is
@@ -715,7 +749,7 @@ async fn delete_account(
     tx: &mut PgTransaction<'_>,
     account: i64,
     listed_at: Option<&str>,
-) -> Result<bool, PrivacyError> {
+) -> Result<Option<Vec<i64>>, PrivacyError> {
     // The account's lock first, as for an appeal and for a decision: with a
     // sanction locked before it, this could wait for one of those while it
     // waits for this. After the lock no new appeal and no new report can
@@ -730,8 +764,19 @@ async fn delete_account(
     .fetch_optional(&mut **tx)
     .await?;
     if found.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
+    // Read under that lock, which a new request or friendship waits for, so
+    // nobody is missed.
+    let related: Vec<i64> = sqlx::query_scalar(
+        "SELECT CASE WHEN low_id = $1 THEN high_id ELSE low_id END
+         FROM friendships WHERE low_id = $1 OR high_id = $1
+         UNION SELECT recipient_id FROM friend_requests WHERE sender_id = $1
+         UNION SELECT sender_id FROM friend_requests WHERE recipient_id = $1",
+    )
+    .bind(account)
+    .fetch_all(&mut **tx)
+    .await?;
     // Then the reports the `DELETE` will change or remove, before any
     // sanction. The purge of a report, and the deletion of its reporter,
     // have the report and then want the sanction it led to: with that
@@ -780,5 +825,5 @@ async fn delete_account(
     .bind(listed_at)
     .execute(&mut **tx)
     .await?;
-    Ok(true)
+    Ok(Some(related))
 }
