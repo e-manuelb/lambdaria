@@ -133,6 +133,62 @@ ADR 0013: missing negative consequence
 31 = "An ADR with only advantages is advertising, not a decision."
 ```
 
+```kotlin name=adrs.kt
+data class Adr(val num: Int, val title: String,
+    val status: String, val alts: List<String>,
+    val cons: List<String>)
+
+// docs/adr: one file per decision
+val docs = sortedMapOf<Int, Adr>()
+
+fun accept(a: Adr) {
+    docs[a.num] = a
+}
+
+// the decision changed: add, don't edit
+fun supersede(old: Int, fresh: Adr) {
+    val st = "superseded by %04d".format(fresh.num)
+    docs[old] = docs.getValue(old).copy(status = st)
+    accept(fresh)
+}
+
+fun check(a: Adr) {
+    val id = "ADR %04d: missing ".format(a.num)
+    if (a.alts.size < 2) println(id + "alternative")
+    if (a.cons.none { it.startsWith("−") })
+        println(id + "negative consequence")
+}
+
+fun main() {
+    val options = listOf("RabbitMQ", "Kafka")
+    accept(Adr(7, "RabbitMQ for events", "accepted", options,
+        listOf("+ the team already runs it",
+            "− does not keep events already read")))
+    supersede(7, Adr(12, "Kafka for events", "accepted",
+        options, listOf("+ reprocesses events",
+            "− one more cluster to operate")))
+    println("docs/adr")
+    for (a in docs.values)
+        println("%04d %-22s %s".format(a.num, a.title, a.status))
+
+    check(Adr(13, "Cache on the catalog", "proposed",
+        listOf("Redis", "Caffeine"),
+        listOf("+ fewer database reads")))
+}
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+15 = "Only the status of 0007 changes."
+22 = "An ADR with only advantages is advertising, not a decision."
+```
+
 ```python name=adrs.py
 from dataclasses import dataclass, replace
 
@@ -479,6 +535,63 @@ P95: 33.8 days
 43 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
 ```
 
+```kotlin name=estimate.kt
+import java.util.Locale
+import java.util.Random
+import kotlin.math.sqrt
+
+data class Task(val opt: Double, val likely: Double,
+    val pess: Double) {
+    // a draw from a triangular distribution
+    fun draw(rnd: Random): Double {
+        val u = rnd.nextDouble()
+        val f = (likely - opt) / (pess - opt)
+        return if (u < f)
+            opt + sqrt(u * (pess - opt) * (likely - opt))
+        else
+            pess - sqrt((1 - u) * (pess - opt) * (pess - likely))
+    }
+}
+
+fun main() {
+    val project = listOf(
+        Task(2.0, 3.0, 6.0), Task(3.0, 4.0, 8.0),
+        Task(3.0, 5.0, 15.0), // acquirer
+        Task(2.0, 4.0, 9.0), Task(1.0, 2.0, 4.0),
+        Task(2.0, 3.0, 7.0))
+    val likely = project.sumOf { it.likely }
+
+    val n = 100_000
+    val rnd = Random(42) // fixed seed
+    val tot = DoubleArray(n) {
+        project.fold(0.0) { sum, t -> sum + t.draw(rnd) }
+    }
+    val hits = tot.count { it <= likely }
+    tot.sort()
+    val us = Locale.US
+    fun say(text: String, vararg args: Any) =
+        println(text.format(us, *args))
+    say("sum of likely:      %.0f days", likely)
+    say("chance of meeting:  %.0f%%", 100.0 * hits / n)
+    for (p in listOf(50, 85, 95))
+        say("P%d: %.1f days", p, tot[n * p / 100])
+}
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+8 = "A draw from a triangular distribution: simple and good enough for estimates. No need to memorize the formula."
+27 = "Fixed seed: the same output on every run."
+39 = "A percentile is a position in the sorted array: P85 is the total that 85% of the simulations did not exceed."
+```
+
 ```python name=estimate.py
 import random
 from dataclasses import dataclass
@@ -752,6 +865,38 @@ search   2 to 9: discuss
 
 ```notes
 14 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+```kotlin name=risks.kt
+data class Vote(val who: String, val impact: Int,
+    val likelihood: Int) {
+    val score get() = impact * likelihood
+}
+
+fun report(part: String, votes: List<Vote>) {
+    val low = votes.minOf { it.score }
+    val high = votes.maxOf { it.score }
+    val next = if (high - low >= 3) "discuss" else "agreed"
+    println("%-8s %d to %d: %s".format(part, low, high, next))
+}
+
+fun main() {
+    report("gateway", listOf(
+        Vote("Ana", 3, 1), Vote("Bia", 3, 1),
+        Vote("Caio", 2, 2)))
+    report("search", listOf(
+        Vote("Ana", 1, 2), Vote("Bia", 2, 1),
+        Vote("Caio", 3, 3)))
+}
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+9 = "A big gap between people is where the conversation starts, not a number to average away."
 ```
 
 ```python name=risks.py

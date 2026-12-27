@@ -39,6 +39,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
 [[chapters.files]]
 name = "incidente-inbox.log"
 role = "incident"
@@ -52,6 +56,11 @@ lang = "java"
 command = "java Outbox.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "outbox.go"
+command = "go run outbox.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "outbox.py"
 command = "python3 outbox.py"
@@ -63,6 +72,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
@@ -89,6 +102,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -97,6 +114,11 @@ name = "Traceparent.java"
 role = "example"
 lang = "java"
 command = "java Traceparent.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "traceparent.go"
+command = "go run traceparent.go"
 
 [[chapters.files.variants]]
 track = "python"

@@ -13,22 +13,42 @@
 //! M4 adds what the battle screen shows around the items, none of it an
 //! answer: the boss's lines (`BossStarted`, and the `locked` line of a
 //! `Locked` refusal), the turn's counters and a ticket's header.
+//!
+//! The group fight (M8, `boss/group.rs`) has other rules and the same
+//! items. What both do with an item is in plain functions here: [`attacks`]
+//! and [`question`] build items, [`shuffle`] and [`view`] show one, and
+//! [`judge`] judges an answer.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
-use lambdaria_content::bundle::{Assessment, AttackItemText, BossAssessment, BossItemText};
+use lambdaria_content::bundle::{
+    Assessment, AttackItemText, BossAssessment, BossItemText, QuestionItem,
+};
 use lambdaria_content::quiz;
 use lambdaria_shared::battle::{Battle, Outcome, Turn};
-use lambdaria_shared::content::{BossId, IslandRef, Lang, TechniqueId};
+use lambdaria_shared::content::{BossId, IslandRef, Lang, TechniqueId, Track};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::moderation::QuestionPlace;
 use lambdaria_shared::progress::{self, Missing};
 use lambdaria_shared::protocol::ServerMsg;
 use lambdaria_shared::study::{
-    AttackFormat, BossLines, BossPick, BossRefusal, BossView, TicketView,
+    AttackFormat, BossLines, BossPick, BossRefusal, BossView, Pick, TicketView,
 };
 
 use crate::study::{self, Player, Question, Rng, Served};
+
+// Book ch. 7 (modules): a child module, in `src/boss/group.rs`. It can use
+// the private items of this file, its parent, so the functions both fights
+// share are not opened to the rest of the crate.
+//
+// Nothing starts a group fight until the group task exists (M8 Tasks 6 and
+// 7), which must remove this attribute.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by the group task (M8 Tasks 6 and 7)")
+)]
+pub mod group;
 
 /// The most technique buttons an attack offers (the Atlas
 /// `MAX_TECNICAS`); the right one is always among them.
@@ -57,22 +77,68 @@ pub struct Fight {
     /// The player's techniques from this boss's island: what an attack
     /// offers, besides the right one.
     owned: Vec<TechniqueId>,
-    /// The order of the options shown for the current phase 2 item.
-    order: Vec<u8>,
-    /// The technique buttons shown for the current attack: a pick must
-    /// be one of them.
-    offered: Vec<TechniqueId>,
+    /// The choices shown for the current item.
+    shown: Shown,
     rng: Rng,
 }
 
 /// A phase 1 attack, its right technique and its text in the player's
 /// language.
-#[derive(Debug)]
 struct Attack {
     id: String,
     format: AttackFormat,
     right: TechniqueId,
     text: AttackItemText,
+}
+
+// Book ch. 10 (traits): written by hand, not derived, so printing a fight
+// never shows an attack's right technique or its explanation.
+impl fmt::Debug for Attack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attack")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The item a turn asks, borrowed from the fight that owns it.
+// Book ch. 6 (match): an attack and a phase 2 item are shown and judged
+// differently; the compiler checks that both are handled.
+#[derive(Clone, Copy)]
+enum Item<'a> {
+    Attack(&'a Attack),
+    Question(&'a Question),
+}
+
+/// The choices one asking of an item showed. It never says which is right.
+#[derive(Debug, Default)]
+struct Shown {
+    /// An attack's technique buttons: a pick must be one of them. Empty for
+    /// a phase 2 item.
+    offered: Vec<TechniqueId>,
+    /// The order of a phase 2 item's options (see [`Rng::order`]). Empty
+    /// for an attack and for a question without options.
+    order: Vec<u8>,
+    /// The places of the choices a help took away, which can no longer be
+    /// picked. The others keep their places. Always empty in a solo fight.
+    removed: Vec<u8>,
+}
+
+/// What a judged answer says. Only for after the answer: it has the right
+/// one.
+#[derive(Debug)]
+pub struct Verdict {
+    pub right: bool,
+    pub reveal: BossPick,
+    pub why: String,
+}
+
+/// What the items need to know of a player who may fight the boss.
+struct Fighter {
+    /// The player's techniques from the boss's island.
+    owned: Vec<TechniqueId>,
+    /// The track whose variants the player is asked (ADR 035).
+    track: Option<Track>,
 }
 
 /// What an answer did: the `BossResult` frame and how the fight goes on.
@@ -102,6 +168,32 @@ pub fn start(
     mut rng: Rng,
 ) -> Result<Fight, BossRefusal> {
     let assessment = assessment.ok_or(BossRefusal::AssessmentUnavailable)?;
+    let fighter = admit(outline, boss, player)?;
+    let item = find_item(assessment, boss)?;
+    let attacks = attacks(item, lang, &mut rng)?;
+    let questions = item
+        .phase2
+        .iter()
+        .map(|item| question(item, fighter.track, lang))
+        .collect::<Result<Vec<Question>, BossRefusal>>()?;
+    if attacks.is_empty() && questions.is_empty() {
+        return Err(BossRefusal::AssessmentUnavailable);
+    }
+    Ok(Fight {
+        boss: boss.clone(),
+        lines: study::in_lang(&item.texts, lang).map(boss_lines),
+        battle: Battle::new(attacks.len(), questions.len()),
+        attacks,
+        questions,
+        owned: fighter.owned,
+        shown: Shown::default(),
+        rng,
+    })
+}
+
+/// Checks that `player` may fight `boss` (see [`start`]) and gathers what
+/// the items need to know of them.
+fn admit(outline: &Outline, boss: &BossId, player: Player<'_>) -> Result<Fighter, BossRefusal> {
     let island = find_island(outline, boss).ok_or(BossRefusal::Locked {
         missing: Missing::UnknownBoss,
     })?;
@@ -116,45 +208,24 @@ pub fn start(
     };
     progress::boss_available(outline, progress, boss)
         .map_err(|missing| BossRefusal::Locked { missing })?;
-    let item = assessment
+    Ok(Fighter {
+        owned: island_techniques(outline, progress, island),
+        track: player.track(),
+    })
+}
+
+/// The assessment of `boss`.
+// Book ch. 10 (lifetimes): the answer borrows from the assessment, not from
+// the id it was found by, and `'a` says so.
+fn find_item<'a>(
+    assessment: &'a Assessment,
+    boss: &BossId,
+) -> Result<&'a BossAssessment, BossRefusal> {
+    assessment
         .bosses
         .iter()
         .find(|item| item.id == boss.as_str())
-        .ok_or(BossRefusal::AssessmentUnavailable)?;
-
-    // Book ch. 8 (vectors): the attacks in a random order, chosen once
-    // for the fight; the battle then knows them by index only.
-    let attacks = rng
-        .order(item.attacks.len())
-        .into_iter()
-        .map(|i| attack(item, usize::from(i), lang))
-        .collect::<Result<Vec<Attack>, BossRefusal>>()?;
-    let questions = item
-        .phase2
-        .iter()
-        // The phase 2 items follow the chapters' rule: the player's track
-        // variant under the same id, else the original (ADR 035).
-        .map(|question| {
-            let track = player.track();
-            let variant = question.variant_for(track).map(|variant| variant.track);
-            study::question(&question.for_track(track), lang, variant)
-        })
-        .collect::<Result<Vec<Question>, _>>()
-        .map_err(|_| BossRefusal::AssessmentUnavailable)?;
-    if attacks.is_empty() && questions.is_empty() {
-        return Err(BossRefusal::AssessmentUnavailable);
-    }
-    Ok(Fight {
-        boss: boss.clone(),
-        lines: study::in_lang(&item.texts, lang).map(boss_lines),
-        battle: Battle::new(attacks.len(), questions.len()),
-        attacks,
-        questions,
-        owned: island_techniques(outline, progress, island),
-        order: Vec::new(),
-        offered: Vec::new(),
-        rng,
-    })
+        .ok_or(BossRefusal::AssessmentUnavailable)
 }
 
 /// The `locked` line of `boss` in `lang` (or Portuguese), for a `Locked`
@@ -223,6 +294,28 @@ fn ticket_code(part: &str, prefix_ok: fn(&str) -> bool) -> bool {
         }
         None => false,
     }
+}
+
+/// The attacks of `item` in a random order, chosen once for the fight.
+fn attacks(item: &BossAssessment, lang: Lang, rng: &mut Rng) -> Result<Vec<Attack>, BossRefusal> {
+    // Book ch. 8 (vectors): the battle then knows the attacks by index
+    // only, their place in this `Vec`.
+    rng.order(item.attacks.len())
+        .into_iter()
+        .map(|i| attack(item, usize::from(i), lang))
+        .collect()
+}
+
+/// A phase 2 item for a player on `track`. It follows the chapters' rule:
+/// the track's variant under the same id, else the original (ADR 035).
+fn question(
+    item: &QuestionItem,
+    track: Option<Track>,
+    lang: Lang,
+) -> Result<Question, BossRefusal> {
+    let variant = item.variant_for(track).map(|variant| variant.track);
+    study::question(&item.for_track(track), lang, variant)
+        .map_err(|_| BossRefusal::AssessmentUnavailable)
 }
 
 /// Attack `i` of `item`, with its text in `lang` (or Portuguese).
@@ -295,6 +388,109 @@ fn attack_options(owned: &[TechniqueId], right: &TechniqueId, rng: &mut Rng) -> 
         .collect()
 }
 
+/// The item `turn` names, in a fight's `attacks` and `questions`.
+// Book ch. 4 (borrowing): it takes the two lists, not the whole fight, so
+// its caller can still change the fight's other fields, such as `rng`,
+// while it holds the item.
+fn item_of<'a>(turn: Turn, attacks: &'a [Attack], questions: &'a [Question]) -> Item<'a> {
+    match turn {
+        Turn::Attack(i) => Item::Attack(&attacks[i]),
+        Turn::Phase2(i) => Item::Question(&questions[i]),
+    }
+}
+
+/// New choices for one asking of `item`, for a player with the techniques
+/// `owned`: other buttons or another order each time.
+fn shuffle(item: Item<'_>, owned: &[TechniqueId], rng: &mut Rng) -> Shown {
+    match item {
+        Item::Attack(attack) => Shown {
+            offered: attack_options(owned, &attack.right, rng),
+            ..Shown::default()
+        },
+        Item::Question(question) => Shown {
+            order: rng.order(question.options()),
+            ..Shown::default()
+        },
+    }
+}
+
+/// `item` as the players see it, with the choices of `shown`. Never the
+/// right one.
+fn view(item: Item<'_>, shown: &Shown) -> BossView {
+    match item {
+        Item::Attack(attack) => BossView::Attack {
+            id: attack.id.clone(),
+            format: attack.format,
+            name: attack.text.name.clone(),
+            title: attack.text.title.clone(),
+            text: attack.text.text.clone(),
+            options: shown.offered.clone(),
+            // The header is part of the card's text: no answer.
+            ticket: (attack.format == AttackFormat::Ticket).then(|| ticket(&attack.text.text)),
+        },
+        Item::Question(question) => BossView::Question {
+            id: question.id().clone(),
+            view: question.view(&shown.order),
+        },
+    }
+}
+
+/// Judges `pick` against `item` as `shown`; `None` for a pick it did not
+/// offer (see [`offers`]). The verdict reveals the right technique or
+/// answer, and the why, right or wrong (the Atlas behavior).
+fn judge(item: Item<'_>, shown: &Shown, pick: &BossPick) -> Option<Verdict> {
+    if !offers(item, shown, pick) {
+        return None;
+    }
+    let verdict = match item {
+        Item::Attack(attack) => Verdict {
+            right: matches!(pick, BossPick::Technique(id) if *id == attack.right),
+            reveal: BossPick::Technique(attack.right.clone()),
+            why: attack.text.why.clone(),
+        },
+        Item::Question(question) => Verdict {
+            // `offers` let only an answer through.
+            right: match pick {
+                BossPick::Answer(pick) => question.judge(&shown.order, *pick).is_some(),
+                BossPick::Technique(_) => false,
+            },
+            reveal: BossPick::Answer(question.right_pick(&shown.order)),
+            why: question.why().to_string(),
+        },
+    };
+    Some(verdict)
+}
+
+/// Whether `pick` is one of the choices `item` still shows: one of the
+/// attack's technique buttons, or an option or line of the phase 2 question
+/// in this asking, and not one a help removed. A pick of the other phase's
+/// kind is not.
+fn offers(item: Item<'_>, shown: &Shown, pick: &BossPick) -> bool {
+    match (item, pick) {
+        // Book ch. 13 (iterators): `zip` pairs each button with its place,
+        // counted from 0.
+        (Item::Attack(_), BossPick::Technique(id)) => (0u8..)
+            .zip(&shown.offered)
+            .any(|(place, offered)| offered == id && !shown.removed.contains(&place)),
+        (Item::Question(question), BossPick::Answer(pick)) => {
+            let removed = matches!(pick, Pick::Option(place) if shown.removed.contains(place));
+            question.offers(&shown.order, *pick) && !removed
+        }
+        _ => false,
+    }
+}
+
+/// Which item of its phase is asked now, and how many the phase has: the
+/// ones beaten, plus this one. A wrong answer puts the item back, so the
+/// count stays.
+fn counter(size: usize, left: usize) -> (u8, u8) {
+    let beaten = size.saturating_sub(left);
+    (
+        u8::try_from(beaten + 1).unwrap_or(u8::MAX),
+        u8::try_from(size).unwrap_or(u8::MAX),
+    )
+}
+
 // Book ch. 5 (methods): the fight's steps, each answering one boss message.
 impl Fight {
     pub fn boss(&self) -> &BossId {
@@ -314,42 +510,17 @@ impl Fight {
     /// and its counters; `None` once the fight is over.
     pub fn turn(&mut self) -> Option<ServerMsg> {
         let turn = self.battle.current()?;
-        // Book ch. 6 (match): an attack and a phase 2 item are shown
-        // differently; the compiler checks both are handled.
-        let (view, size) = match turn {
-            Turn::Attack(i) => {
-                let attack = &self.attacks[i];
-                self.offered = attack_options(&self.owned, &attack.right, &mut self.rng);
-                let view = BossView::Attack {
-                    id: attack.id.clone(),
-                    format: attack.format,
-                    name: attack.text.name.clone(),
-                    title: attack.text.title.clone(),
-                    text: attack.text.text.clone(),
-                    options: self.offered.clone(),
-                    // The header is part of the card's text: no answer.
-                    ticket: (attack.format == AttackFormat::Ticket)
-                        .then(|| ticket(&attack.text.text)),
-                };
-                (view, self.attacks.len())
-            }
-            Turn::Phase2(i) => {
-                let question = &self.questions[i];
-                self.order = self.rng.order(question.options());
-                let view = BossView::Question {
-                    id: question.id().clone(),
-                    view: question.view(&self.order),
-                };
-                (view, self.questions.len())
-            }
+        let item = item_of(turn, &self.attacks, &self.questions);
+        self.shown = shuffle(item, &self.owned, &mut self.rng);
+        let size = match turn {
+            Turn::Attack(_) => self.attacks.len(),
+            Turn::Phase2(_) => self.questions.len(),
         };
-        // Item `n` of the phase's `size`: the ones beaten, plus this one.
-        // A wrong answer puts the item back, so the count stays.
-        let beaten = size.saturating_sub(self.battle.left_in_phase());
+        let (n, of) = counter(size, self.battle.left_in_phase());
         Some(ServerMsg::BossTurn {
-            view,
-            n: u8::try_from(beaten + 1).unwrap_or(u8::MAX),
-            of: u8::try_from(size).unwrap_or(u8::MAX),
+            view: view(item, &self.shown),
+            n,
+            of,
             phase: self.battle.state().phase,
         })
     }
@@ -357,56 +528,29 @@ impl Fight {
     /// Judges `pick` against the item asked now and tells the battle. The
     /// result reveals the right technique or answer, and the why, right or
     /// wrong (the Atlas behavior). A pick the item did not offer (see
-    /// [`Fight::offers`]) is refused with `InvalidPick` before the battle
+    /// [`offers`]) is refused with `InvalidPick` before the battle
     /// hears of it: no health lost, nothing requeued.
     pub fn answer(&mut self, pick: &BossPick) -> Result<Answered, BossRefusal> {
         let turn = self.battle.current().ok_or(BossRefusal::NoBattle)?;
-        if !self.offers(turn, pick) {
-            return Err(BossRefusal::InvalidPick);
-        }
-        let (right, reveal, why, question) = match turn {
-            Turn::Attack(i) => {
-                let attack = &self.attacks[i];
-                let right = matches!(pick, BossPick::Technique(id) if *id == attack.right);
-                let reveal = BossPick::Technique(attack.right.clone());
-                (right, reveal, attack.text.why.clone(), None)
-            }
-            Turn::Phase2(i) => {
-                let question = &self.questions[i];
-                // `offers` let only an answer through.
-                let right = match pick {
-                    BossPick::Answer(pick) => question.judge(&self.order, *pick).is_some(),
-                    BossPick::Technique(_) => false,
-                };
-                let reveal = BossPick::Answer(question.right_pick(&self.order));
-                let served = question.served(QuestionPlace::Boss, self.boss.as_str());
-                (right, reveal, question.why().to_string(), Some(served))
+        let item = item_of(turn, &self.attacks, &self.questions);
+        let verdict = judge(item, &self.shown, pick).ok_or(BossRefusal::InvalidPick)?;
+        let question = match item {
+            Item::Attack(_) => None,
+            Item::Question(question) => {
+                Some(question.served(QuestionPlace::Boss, self.boss.as_str()))
             }
         };
-        let outcome = self.battle.answer(right);
+        let outcome = self.battle.answer(verdict.right);
         Ok(Answered {
             result: ServerMsg::BossResult {
-                right,
-                reveal,
-                why,
+                right: verdict.right,
+                reveal: verdict.reveal,
+                why: verdict.why,
                 state: self.battle.state(),
             },
             outcome,
             question,
         })
-    }
-
-    /// Whether `pick` is one of the choices `turn` showed: one of the
-    /// attack's technique buttons, or an option or line of the phase 2
-    /// question in this asking. A pick of the other phase's kind is not.
-    fn offers(&self, turn: Turn, pick: &BossPick) -> bool {
-        match (turn, pick) {
-            (Turn::Attack(_), BossPick::Technique(id)) => self.offered.contains(id),
-            (Turn::Phase2(i), BossPick::Answer(pick)) => {
-                self.questions[i].offers(&self.order, *pick)
-            }
-            _ => false,
-        }
     }
 
     /// Drinks a coffee: the `BossCoffee` frame, or `NoCoffee` when none is
@@ -432,7 +576,11 @@ impl Fight {
 }
 
 #[cfg(test)]
+mod fixtures;
+
+#[cfg(test)]
 mod tests {
+    use super::fixtures::{assessment, boss, choices, done, id_of, outline, right_pick};
     use super::*;
 
     fn t(id: &str) -> TechniqueId {
@@ -510,5 +658,80 @@ mod tests {
             })
             .collect();
         assert!(places.len() > 1, "{places:?}");
+    }
+
+    /// Every turn of one seed, with a wrong first answer: the split of
+    /// [`Fight`] into functions kept every call to the random generator, so
+    /// the items, buttons and options come in the order they always did.
+    #[test]
+    fn a_seeded_fight_is_always_the_same() {
+        let mut assessment = assessment();
+        assessment.bosses[0].attacks.truncate(3);
+        assessment.bosses[0].phase2.truncate(3);
+        let progress = done(&["alpha", "beta", "gamma"]);
+        let player = Player::Account {
+            progress: &progress,
+            track: None,
+        };
+        let mut fight = start(
+            &outline(),
+            Some(&assessment),
+            &boss(),
+            player,
+            Lang::En,
+            Rng::new(7),
+        )
+        .unwrap();
+        let mut asked = Vec::new();
+        while let Some(turn) = fight.turn() {
+            let ServerMsg::BossTurn { view, n, of, phase } = &turn else {
+                panic!("expected a turn, got {turn:?}");
+            };
+            let choices = choices(view).join(", ");
+            asked.push(format!("{phase} {n}/{of} {}: {choices}", id_of(view)));
+            // The player knows `trace`, which is never right.
+            let pick = if asked.len() == 1 {
+                BossPick::Technique(t("trace"))
+            } else {
+                right_pick(view)
+            };
+            fight.answer(&pick).unwrap();
+        }
+        assert_eq!(
+            asked,
+            [
+                "1 1/3 attack-2: cache, queue, retry, trace, index",
+                "1 1/3 attack-3: retry, cache, trace, index, queue",
+                "1 2/3 attack-1: trace, index, queue, retry, cache",
+                "1 3/3 attack-2: queue, trace, index, retry, cache",
+                "2 1/3 p2-1: wrong a, wrong c, wrong b, right",
+                "2 2/3 p2-2: wrong c, wrong a, right, wrong b",
+                "2 3/3 p2-3: ",
+            ]
+        );
+    }
+
+    /// Printing a fight says which items it has, never their answers.
+    #[test]
+    fn debug_shows_no_answer() {
+        let mut assessment = assessment();
+        for attack in &mut assessment.bosses[0].attacks {
+            attack.right = t("secret-move");
+        }
+        let progress = done(&["alpha", "beta"]);
+        let fight = start(
+            &outline(),
+            Some(&assessment),
+            &boss(),
+            Player::Guest(&progress),
+            Lang::En,
+            Rng::new(7),
+        )
+        .unwrap();
+        let printed = format!("{fight:?}");
+        assert!(printed.contains("attack-1") && printed.contains("p2-1"));
+        for secret in ["secret-move", "because", "answer", "wrong a"] {
+            assert!(!printed.contains(secret), "{secret} in {printed}");
+        }
     }
 }

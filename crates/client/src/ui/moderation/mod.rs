@@ -762,8 +762,8 @@ mod tests {
         }
     }
 
-    /// The choices are radios of one name, and what a sanction needs only
-    /// comes with one.
+    /// The choices are radios of one name, what a sanction needs only comes
+    /// with one, and a reset asks for the message alone.
     #[test]
     fn the_form_asks_only_what_the_action_needs() {
         let owner = Owner::new();
@@ -777,7 +777,7 @@ mod tests {
         };
         let radios = |html: &str, name: &str| html.matches(&format!("name=\"{name}\"")).count();
         let before = html();
-        assert_eq!(radios(&before, "mod-action"), 3);
+        assert_eq!(radios(&before, "mod-action"), 4);
         assert_eq!(radios(&before, "mod-length"), 0);
         assert!(!before.contains("<textarea"), "{before}");
         state.change(|desk| desk.edit(|form| form.choose(Action::Ban)));
@@ -786,6 +786,12 @@ mod tests {
         assert_eq!(radios(&ban, "mod-rule"), 8);
         assert!(ban.contains("<textarea") && ban.contains("0/300"), "{ban}");
         assert!(ban.contains("Don’t say who reported."), "{ban}");
+        state.change(|desk| desk.edit(|form| form.choose(Action::ResetName)));
+        let reset = html();
+        assert_eq!(radios(&reset, "mod-length"), 0);
+        assert_eq!(radios(&reset, "mod-rule"), 0);
+        assert!(reset.contains("<textarea"), "{reset}");
+        assert!(reset.contains("Don’t say who reported."), "{reset}");
         state.change(|desk| desk.edit(|form| form.choose(Action::Dismiss)));
         assert!(!html().contains("<textarea"));
     }

@@ -105,6 +105,50 @@ paralelo: 37 ms
 24 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
 ```
 
+```kotlin name=disponibilidade.kt
+import java.util.Locale
+
+const val MIN_MES = 30 * 24 * 60.0
+
+// em série: só funciona se TODAS funcionarem
+fun serie(vararg partes: Double): Double =
+    partes.fold(1.0) { a, p -> a * p }
+
+fun mostrar(nome: String, a: Double) {
+    println("%-13s %8.4f%% %6.1f min/mês fora".format(
+        Locale.ROOT, nome, a * 100, (1 - a) * MIN_MES))
+}
+
+fun main() {
+    val s = 0.999
+    mostrar("monólito", s)
+    mostrar("3 em série", serie(s, s, s))
+    mostrar("6 em série", serie(s, s, s, s, s, s))
+    val par = 1 - (1 - s) * (1 - s)
+    mostrar("3 c/ réplica", serie(par, par, par))
+
+    // latência: série soma, paralelo vale a pior
+    val ped = 12
+    val est = 18
+    val pag = 25
+    println("série:    ${ped + est + pag} ms")
+    println("paralelo: ${ped + maxOf(est, pag)} ms")
+}
+```
+
+```output
+monólito       99.9000%   43.2 min/mês fora
+3 em série     99.7003%  129.5 min/mês fora
+6 em série     99.4015%  258.6 min/mês fora
+3 c/ réplica   99.9997%    0.1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+19 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
+```
+
 ```python name=disponibilidade.py
 import math
 
@@ -372,6 +416,70 @@ errado         6      3       3
 37 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
 47 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
 57 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
+```kotlin name=fronteiras.kt
+val MOD = listOf("pedidos", "pagamento", "estoque",
+    "frete", "catalogo", "clientes", "nota")
+val TIME = listOf("Checkout", "Checkout", "Logistica",
+    "Logistica", "Catalogo", "Cadastro",
+    "Cadastro")
+
+// chamadas síncronas do checkout
+val CHECKOUT = listOf(
+    "pedidos clientes", "pedidos catalogo",
+    "pedidos estoque", "pedidos frete",
+    "pedidos pagamento", "frete estoque",
+    "pagamento clientes")
+
+// módulos que cada funcionalidade muda
+val FUNCS = listOf(
+    "pedidos pagamento catalogo", // cupom
+    "frete",           // nova transportadora
+    "pagamento",       // Pix parcelado
+    "estoque pedidos", // reserva por 15 min
+    "nota clientes",   // nota fiscal nova
+    "frete pedidos")   // frete grátis
+
+// em quantos serviços caem esses módulos
+fun servicos(mapa: String, mods: String): Int =
+    mods.split(" ")
+        .map { mapa[MOD.indexOf(it)] }
+        .toSet().size
+
+fun corte(nome: String, mapa: String) {
+    val rede = CHECKOUT.count { servicos(mapa, it) > 1 }
+    val coord = FUNCS.count { servicos(mapa, it) > 1 }
+    val doisTimes = MOD.indices
+        .groupBy({ mapa[it] }, { TIME[it] })
+        .values
+        .count { it.toSet().size > 1 }
+    println("%-11s %4d %6d %7d".format(
+        nome, rede, coord, doisTimes))
+}
+
+fun main() {
+    println("corte       rede  coord  2 times")
+    // dígito i = serviço do módulo i
+    corte("monólito", "1111111")
+    corte("entidade", "1234567")
+    corte("capacidade", "1122344")
+    corte("errado", "1221334")
+}
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+30 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
+35 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
+44 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
 ```
 
 ```python name=fronteiras.py
@@ -671,6 +779,47 @@ public class Fachada {
 31 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
 ```
 
+```kotlin name=fachada.kt
+val ROTAS = mapOf(
+    "/" to "monolito",
+    "/api/pagamentos/" to "pagamentos")
+
+var pagamentosNoNovo = true
+
+fun destino(caminho: String): String {
+    val melhor = ROTAS.keys
+        .filter { caminho.startsWith(it) }
+        .maxBy { it.length }
+    val alvo = ROTAS.getValue(melhor)
+    return if (alvo == "pagamentos" && !pagamentosNoNovo)
+        "monolito" else alvo
+}
+
+fun rotear(caminho: String) {
+    println("%-20s -> %s".format(caminho, destino(caminho)))
+}
+
+fun main() {
+    rotear("/api/pagamentos/42")
+    rotear("/api/pedidos/7")
+    rotear("/home")
+    pagamentosNoNovo = false // deu ruim
+    rotear("/api/pagamentos/42")
+}
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+10 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
+24 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
+```
+
 ```python name=fachada.py
 ROTAS = {
     "/": "monolito",
@@ -890,6 +1039,46 @@ divergências: 1 de 5
 3 = "O GitHub publicou esse padrão como a biblioteca Scientist."
 20 = "Na fachada real, a comparação roda em segundo plano."
 24 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
+```kotlin name=parallel_run.kt
+// 1ª parcela em centavos: o resto vai nela
+fun monolito(total: Long, n: Int): Long =
+    total / n + total % n
+
+// serviço novo: o resto ficou na última
+fun novo(total: Long, n: Int): Long = total / n
+
+val divergencias = mutableListOf<String>()
+
+fun fachada(total: Long, n: Int): Long {
+    val resposta = monolito(total, n)
+    val sombra = novo(total, n)
+    if (resposta != sombra) {
+        divergencias += "$total em ${n}x: " +
+            "monólito $resposta, novo $sombra"
+    }
+    return resposta
+}
+
+fun main() {
+    val pedidos = listOf(9000L to 3, 12000L to 4,
+        10000L to 3, 5990L to 1, 25000L to 5)
+    for ((total, n) in pedidos) fachada(total, n)
+    println("divergências: ${divergencias.size} de ${pedidos.size}")
+    divergencias.forEach(::println)
+}
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+12 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+13 = "Na fachada real, a comparação roda em segundo plano."
+17 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
 ```
 
 ```python name=execucao_paralela.py

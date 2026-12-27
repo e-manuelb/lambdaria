@@ -1,0 +1,111 @@
+id = "php-pdo-and-transactions"
+order = 2
+techniques = ["php-prepared-statements", "php-pdo-exception-mode", "php-one-transaction-per-use-case"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0ac82"
+hair = "#8a8a8a"
+shirt = "#5b3f7a"
+pants = "#2b3040"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-races-and-locks", "php-psr-http-and-middleware", "relational-sql", "orm-jpa-n1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "connect.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "incident-signup.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "find.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transfer.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "stock.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-order.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "shelf.php"
+role = "example"
+lang = "php"
+deps = ["pdo-pgsql"]
+
+[[chapters.files]]
+name = "incident-page.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "memory.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incident-release.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

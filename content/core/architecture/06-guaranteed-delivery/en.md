@@ -117,6 +117,44 @@ charges with id: 1
 19 = "Final value: the 2nd write changes nothing."
 ```
 
+```kotlin name=redelivery.kt
+data class Msg(val id: String, val order: String)
+
+fun main() {
+    // crashed before the ack: the same message
+    // arrives twice (at-least-once)
+    val msg = Msg("msg-7f3a", "1001")
+    val deliveries = listOf(msg, msg)
+
+    var balance = 500  // effect as a delta
+    var status = "NEW" // absolute value
+    val done = mutableSetOf<String>()
+    var charges = 0    // with the id marked
+
+    for (m in deliveries) {
+        balance -= 120
+        status = "PAID"
+        if (done.add(m.id)) charges++
+    }
+    println("deliveries: ${deliveries.size}")
+    println("balance - 120: $balance (expected 380)")
+    println("status = PAID: $status")
+    println("charges with id: $charges")
+}
+```
+
+```output
+deliveries: 2
+balance - 120: 260 (expected 380)
+status = PAID: PAID
+charges with id: 1
+```
+
+```notes
+15 = "Delta: each delivery subtracts again."
+16 = "Final value: the 2nd write changes nothing."
+```
+
 ```python name=redelivery.py
 from dataclasses import dataclass
 
@@ -368,6 +406,68 @@ public class IdempotentConsumer {
 24 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
 ```
 
+```kotlin name=idempotent_consumer.kt
+data class Msg(val id: String, val order: String)
+
+// database: the transaction only shows at COMMIT
+data class Db(
+    val charges: List<String> = emptyList(),
+    val processed: Set<String> = emptySet())
+
+class Consumer(private val idempotent: Boolean) {
+    var db = Db()
+        private set
+    // broker: only leaves the queue on the ack
+    private val queue = ArrayDeque(
+        listOf(Msg("msg-7f3a", "order 1001")))
+
+    fun consume(crash: Boolean) {
+        val m = queue.first()
+        if (idempotent && m.id in db.processed) {
+            println("  ${m.id} already processed:" +
+                " skips and just acks")
+        } else {
+            db = Db(db.charges + "${m.order} R$ 120",
+                db.processed + m.id) // COMMIT
+        }
+        if (crash) {
+            println("  crashed before the ack")
+            return
+        }
+        queue.removeFirst() // ack
+    }
+}
+
+fun scenario(title: String, idempotent: Boolean) {
+    println(title)
+    val consumer = Consumer(idempotent)
+    consumer.consume(crash = true)  // charges, crashes
+    consumer.consume(crash = false) // comes back
+    println("  charges: ${consumer.db.charges}")
+}
+
+fun main() {
+    scenario("1. ack after, no idempotency:", false)
+    scenario("2. ack after, idempotent:", true)
+}
+```
+
+```output
+1. ack after, no idempotency:
+  crashed before the ack
+  charges: [order 1001 R$ 120, order 1001 R$ 120]
+2. ack after, idempotent:
+  crashed before the ack
+  msg-7f3a already processed: skips and just acks
+  charges: [order 1001 R$ 120]
+```
+
+```notes
+17 = "This check plays the part of `INSERT ... ON CONFLICT DO NOTHING`. In a real database, the unique key does it inside the transaction."
+22 = "The new `Db` carries the charge and the mark together: both get in, or neither does."
+24 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
+```
+
 ```python name=idempotent_consumer.py
 import sqlite3
 from collections import deque
@@ -595,6 +695,22 @@ items = [
 4 = "The `aggregate_id` becomes the Kafka key: the events of the same order stay in order in the partition."
 ```
 
+```kotlin name=ideia.md
+# Write and notify: dual write and outbox
+- Saving the order and publishing the event are **two writes** with no shared transaction. Exposed's `transaction { }` covers the database, not Kafka.
+- **Dual write** fails both ways: an order with no event, or a phantom event for an undone order.
+- **Outbox**: the event goes into an `outbox` table **in the same transaction** as the order.
+- A separate **relay** reads the pending rows, publishes, waits for the ack and marks them.
+- The relay reads by polling or by **CDC** (Change Data Capture), which reads the **WAL** (Write-Ahead Log).
+- The relay also crashes between publishing and marking: **at-least-once up to the broker**. The consumer from ch. 2 is still required.
+```
+
+```notes
+2 = "Why not 2PC (two-phase commit)? Kafka doesn't take part in it, and 2PC is slow and makes a coordinator a single point."
+3 = "Publishing after the `transaction` block still loses the event if the process crashes right after the COMMIT."
+4 = "The `aggregate_id` becomes the Kafka key: the events of the same order stay in order in the partition."
+```
+
 ```python name=ideia.md
 # Write and notify: dual write and outbox
 - Saving the order and publishing the event are **two writes** with no shared transaction. `with session.begin():` covers the database, not Kafka.
@@ -698,6 +814,63 @@ public class OutboxRelay {
 19 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
 27 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
 29 = "Crashed here: the row stays pending and goes out again in the next round."
+```
+
+```kotlin name=outbox_relay.kt
+class Row(val event: String, var published: Boolean = false)
+
+val orders = mutableListOf<String>()
+val outbox = mutableListOf<Row>()
+val topic = mutableListOf<String>()
+
+fun dualWrite(order: String, brokerUp: Boolean) {
+    orders += order                 // COMMIT
+    check(brokerUp) { "broker down" }
+    topic += "ev-00"                // send
+}
+
+fun createWithOutbox(order: String, event: String) {
+    orders += order
+    outbox += Row(event)
+}
+
+// reads by state, publishes and only then marks
+fun relay(crashBeforeMarking: Boolean) {
+    for (row in outbox.filterNot { it.published }) {
+        topic += row.event          // send + ack
+        if (crashBeforeMarking) return
+        row.published = true
+    }
+}
+
+fun main() {
+    runCatching {
+        dualWrite("order 1001", brokerUp = false)
+    }
+    println("1. dual write: database $orders " +
+        "| topic $topic")
+    println("   → order exists, event lost")
+
+    createWithOutbox("order 1002", "ev-02")
+    relay(crashBeforeMarking = true)
+    relay(crashBeforeMarking = false) // still pending
+    println("2. outbox: topic $topic")
+    println("   → consumer applied " +
+        "${topic.distinct().size} time")
+}
+```
+
+```output
+1. dual write: database [order 1001] | topic []
+   → order exists, event lost
+2. outbox: topic [ev-02, ev-02]
+   → consumer applied 1 time
+```
+
+```notes
+14 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
+20 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
+22 = "Crashed here: the row stays pending and goes out again in the next round."
 ```
 
 ```python name=outbox_relay.py
@@ -925,6 +1098,18 @@ console.log(`   → consumer applied ${applied} time`);
 3 = "In `application.yml`: `transaction-id-prefix: billing-tx-`, `isolation-level: read_committed` and `enable-auto-commit: false`."
 ```
 
+```kotlin name=ideia.md
+# Exactly-once: how far Kafka goes
+- **Idempotent producer** (the default since 3.0): the broker discards the repeat from its own retries.
+- **Transaction** + `read_committed`: `beginTransaction`, `send` and `sendOffsetsToTransaction` end in a single commit.
+- That is exactly-once **from Kafka to Kafka**, as in Kafka Streams with `exactly_once_v2`.
+- Database, provider and email stay outside. For them: at-least-once + idempotency (**effectively once**).
+```
+
+```notes
+3 = "In the client: `transactional.id` on the producer; `isolation.level=read_committed` and `enable.auto.commit=false` on the consumer."
+```
+
 ```python name=ideia.md
 # Exactly-once: how far Kafka goes
 - **Idempotent producer** (`enable_idempotence=True`; off by default in aiokafka): the broker discards the repeat from its own retries.
@@ -993,6 +1178,43 @@ database: [charge 1001, charge 1001] → repeated
 
 ```notes
 13 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
+```
+
+```kotlin name=boundary.kt
+val topicB = mutableListOf<String>()
+val database = mutableListOf<String>()
+var offsetA = 0
+
+// reads from A, charges in the database, writes to B
+fun cycle(msg: String, crash: Boolean) {
+    // Kafka transaction: B and the offset of A
+    val pending = listOf("invoice-$msg")
+    database += "charge $msg" // outside it
+    if (crash) {
+        println("crashed before the commit")
+        return                // the transaction aborts
+    }
+    topicB += pending         // commit: both
+    offsetA++                 // together or neither
+}
+
+fun main() {
+    val topicA = listOf("1001")
+    cycle(topicA[offsetA], crash = true)
+    cycle(topicA[offsetA], crash = false) // comes back
+    println("topic B: $topicB → once")
+    println("database: $database → repeated")
+}
+```
+
+```output
+crashed before the commit
+topic B: [invoice-1001] → once
+database: [charge 1001, charge 1001] → repeated
+```
+
+```notes
+9 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
 ```
 
 ```python name=boundary.py
