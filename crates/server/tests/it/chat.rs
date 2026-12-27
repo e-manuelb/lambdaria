@@ -382,13 +382,26 @@ async fn flood_closes_with_1008(pool: PgPool) {
             "still open after 6 s of flooding"
         );
         say(&mut a, "spam").await;
-        match tokio::time::timeout(
-            Duration::from_secs(2),
-            futures_util::StreamExt::next(&mut a.client),
-        )
-        .await
-        .expect("an answer within 2 s")
-        {
+        // The friend lists come at a time of their own (ADR 055): they are
+        // not the answer to this message.
+        let answer = loop {
+            let frame = tokio::time::timeout(
+                Duration::from_secs(2),
+                futures_util::StreamExt::next(&mut a.client),
+            )
+            .await
+            .expect("an answer within 2 s");
+            if let Some(Ok(Message::Text(text))) = &frame
+                && matches!(
+                    lambdaria_shared::protocol::decode(text),
+                    Ok(ServerMsg::Friends(_) | ServerMsg::FriendsHere { .. })
+                )
+            {
+                continue;
+            }
+            break frame;
+        };
+        match answer {
             Some(Ok(Message::Close(Some(frame)))) => {
                 assert_eq!(frame.code, CloseCode::Policy);
                 break;

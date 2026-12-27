@@ -40,6 +40,11 @@ track = "go"
 name = "idempotencia.go"
 command = "go run idempotencia.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "idempotencia.ts"
+command = "node idempotencia.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -81,6 +86,11 @@ track = "go"
 name = "queda_no_meio.go"
 command = "go run queda_no_meio.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "queda_no_meio.ts"
+command = "node queda_no_meio.ts"
+
 [[chapters]]
 index = 3
 
@@ -109,6 +119,11 @@ command = "python3 pagamento.py"
 track = "go"
 name = "pagamento.go"
 command = "go run pagamento.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pagamento.ts"
+command = "node pagamento.ts"
 
 [[chapters.files]]
 name = "incidente-webhook.log"

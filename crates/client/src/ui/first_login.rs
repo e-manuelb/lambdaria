@@ -1,7 +1,7 @@
-//! The first-login card (reference `chat-ui.html?screen=first`): the name
-//! in the game (suggested from the saved name, else the GitHub login, and
-//! checked as it is typed), the language, the track, the terms box and "Start". On a short
-//! phone the card scrolls and "Start" stays pinned at its foot.
+//! The first-login card: the name in the game (suggested from the saved
+//! name, else the GitHub login, and checked as it is typed), the language,
+//! the track, the terms box and "Start". On a short phone the fields scroll;
+//! "Start", and why the server refused, stay at the foot of the card.
 //!
 //! The checks here only help the player: the server checks every rule
 //! again when the profile is sent (`POST /me/profile`).
@@ -15,7 +15,9 @@ use lambdaria_shared::account::{DisplayName, MAX_DISPLAY_NAME_CHARS, NameError, 
 use crate::api::{self, Me, NAME_LIMITS, ProfileRefusal, api_base, name_error_key};
 use crate::i18n::{Lang, t, t_text, t_with};
 use crate::net::SERVER_URL;
-use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::CheckBox;
+use crate::ui::{Banner, Choice, LangChoice, Logo};
 
 /// The name the card starts with: the name the account already saved (a
 /// player asked again, after their track went away), else the GitHub
@@ -149,87 +151,87 @@ pub fn FirstLogin(
 
     let track_button = move |choice: Track| {
         view! {
-            <button
-                type="button"
-                role="radio"
-                aria-checked=move || (track.get() == Some(choice)).to_string()
-                on:click=move |_| set_track.set(Some(choice))
-            >
-                {move || t(lang.get(), choice.key())}
-            </button>
+            <Choice
+                label=Signal::derive(move || t(lang.get(), choice.key()))
+                chosen=Signal::derive(move || track.get() == Some(choice))
+                on_pick=Callback::new(move |()| set_track.set(Some(choice)))
+            />
         }
     };
 
     view! {
         <div class="entry" role="dialog" aria-modal="true" aria-labelledby="entry-title">
-            <form class="ecard first" on:submit=submit novalidate>
+            <form class="ui-panel entry-card entry-first" on:submit=submit novalidate>
                 // The fields scroll on a short phone; "Start" stays below
                 // them, never over them (board row 217).
-                <div class="fbody">
-                    <div class="fhead">
+                <div class="ui-scroll entry-fields">
+                    <p class="entry-brand">
                         <Logo />
-                        <div>
-                            <h1 id="entry-title">
-                                {move || t_text(lang.get(), "first-title", &[("login", &login)])}
-                            </h1>
-                            <p class="tag">{move || t(lang.get(), "first-lead")}</p>
-                        </div>
-                    </div>
-                    <label class="fl" for="f-name">{move || t(lang.get(), "first-name")}</label>
-                    <input
-                        id="f-name"
-                        class="tin"
-                        maxlength=MAX_DISPLAY_NAME_CHARS
-                        autocomplete="off"
-                        aria-describedby="f-name-hint"
-                        aria-invalid=move || matches!(hint(), NameHint::Broken(_)).to_string()
-                        prop:value=move || name.get()
-                        on:input=move |ev| {
-                            set_name.set(event_target_value(&ev));
-                            if matches!(refusal.get_untracked(), Some(ProfileRefusal::Name(_))) {
-                                set_refusal.set(None);
+                        <span>{move || t(lang.get(), "app-title")}</span>
+                    </p>
+                    <h1 id="entry-title" class="ui-title">
+                        {move || t_text(lang.get(), "first-title", &[("login", &login)])}
+                    </h1>
+                    <p class="entry-lead">{move || t(lang.get(), "first-lead")}</p>
+                    <label class="ui-label entry-label" for="f-name">
+                        {move || t(lang.get(), "first-name")}
+                    </label>
+                    // Not the `Field` part: this one has a length limit and
+                    // a hint that is there also when nothing is wrong.
+                    <div class="ui-input">
+                        <input
+                            id="f-name"
+                            maxlength=MAX_DISPLAY_NAME_CHARS
+                            autocomplete="off"
+                            aria-describedby="f-name-hint"
+                            aria-invalid=move || matches!(hint(), NameHint::Broken(_)).to_string()
+                            prop:value=move || name.get()
+                            on:input=move |ev| {
+                                set_name.set(event_target_value(&ev));
+                                if matches!(refusal.get_untracked(), Some(ProfileRefusal::Name(_))) {
+                                    set_refusal.set(None);
+                                }
                             }
-                        }
-                    />
-                    <p id="f-name-hint" class="hint" class:bad=move || matches!(hint(), NameHint::Broken(_))
+                        />
+                    </div>
+                    <p id="f-name-hint" class="entry-small"
+                        class:entry-bad=move || matches!(hint(), NameHint::Broken(_))
                         aria-live="polite">
                         {hint_text}
                     </p>
-                    <span class="fl">
+                    <span class="ui-label entry-label">
                         {move || t(lang.get(), "entry-language")} " "
                         <em>{move || t(lang.get(), "first-language-suggested")}</em>
                     </span>
                     <LangChoice lang=lang />
-                    <span class="fl">
+                    <span class="ui-label entry-label">
                         {move || t(lang.get(), "first-track")} " "
                         <em>{move || t(lang.get(), "first-track-hint")}</em>
                     </span>
-                    <div class="tracks" role="radiogroup" aria-label=move || t(lang.get(), "first-track")>
+                    <div class="entry-tracks" role="radiogroup"
+                        aria-label=move || t(lang.get(), "first-track")>
                         {Track::ALL.into_iter().map(track_button).collect_view()}
                     </div>
-                    <label class="chk">
-                        <input
-                            type="checkbox"
-                            prop:checked=move || terms.get()
-                            on:change=move |ev| set_terms.set(event_target_checked(&ev))
-                        />
-                        <span class="box"><CheckIcon /></span>
-                        // The privacy and terms pages come with M2 Task 18.
-                        <span>
+                    <div class="entry-terms">
+                        <CheckBox on=terms on_change=Callback::new(move |on| set_terms.set(on))>
                             {move || t(lang.get(), "first-terms-before")} " "
                             <a href="#terms">{move || t(lang.get(), "link-terms")}</a> " "
                             {move || t(lang.get(), "first-terms-and")} " "
                             <a href="#privacy">{move || t(lang.get(), "first-privacy-link")}</a>
-                        </span>
-                    </label>
-                    <div class="agebadge">
-                        <CheckIcon />
-                        <span>{move || t(lang.get(), "first-age-done")}</span>
+                        </CheckBox>
                     </div>
-                    {banner}
+                    <p class="entry-done">
+                        <Glyph icon=Icon::Check />
+                        <span>{move || t(lang.get(), "first-age-done")}</span>
+                    </p>
                 </div>
-                <div class="sticky-foot">
-                    <button type="submit" class="btn primary" disabled=move || !choices().can_start()>
+                <div class="entry-start">
+                    // Beside the button just pressed, never below the scroll.
+                    {banner}
+                    // Not the `Button` part, whose type is "button": Enter in
+                    // the name field sends the form through this one.
+                    <button type="submit" class="ui-btn ui-main"
+                        disabled=move || !choices().can_start()>
                         {move || t(lang.get(), "first-start")}
                     </button>
                 </div>

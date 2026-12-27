@@ -41,6 +41,22 @@ Silence leaves nothing to write.
 3 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
 ```
 
+```go name=ideia.go
+// Ask before you prescribe
+package main
+
+// A good doctor asks before prescribing.
+// Order: clarify, small example, brute force with Big-O,
+// bottleneck and pattern, "Can I go ahead and code this?",
+// code aloud, trace by hand, time and space.
+// Unsorted input: a Go map. Sorted input: two pointers.
+// Stuck at minute 12? Code the brute force well.
+```
+
+```notes
+5 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
+```
+
 ```panel
 kind = "table"
 title = "Where the minutes go"
@@ -149,6 +165,52 @@ n=100000 dict: 100000 lookups
 11 = "Look up before storing."
 ```
 
+```go name=two_sum.go
+package main
+
+import "fmt"
+
+// brute force: every pair, O(n^2)
+func pairCount(n int) int {
+	return n * (n - 1) / 2
+}
+
+// one pass, O(n): look up the complement
+// BEFORE storing the current value
+func twoSum(nums []int, target int) []int {
+	seen := map[int]int{}
+	for i, x := range nums {
+		if j, ok := seen[target-x]; ok {
+			return []int{j, i}
+		}
+		seen[x] = i
+	}
+	return nil // no pair
+}
+
+func main() {
+	nums := []int{5, 9, 3, 7}
+	fmt.Println("example:", twoSum(nums, 10))
+	// edge case: 5 must not pair with itself
+	fmt.Println("edge case:", twoSum([]int{5, 1}, 10))
+	n := 100_000
+	fmt.Println("n =", n, "brute force:", pairCount(n), "pairs")
+	fmt.Println("n =", n, "map:", n, "lookups")
+}
+```
+
+```output
+example: [2 3]
+edge case: []
+n = 100000 brute force: 4999950000 pairs
+n = 100000 map: 100000 lookups
+```
+
+```notes
+7 = "Say this number out loud: it is your baseline."
+15 = "Look up before storing, or 5 pairs with itself."
+```
+
 ```panel
 kind = "list"
 title = "Questions that change the algorithm"
@@ -248,6 +310,75 @@ top: 10
 6 = "Counts in one line, with no key check."
 8 = "`nsmallest` keeps only k items in a heap: O(m log k)."
 11 = "`key` says what to sort by. No comparator subtraction, and `int` never overflows."
+```
+
+```go name=top_k.go
+package main
+
+import (
+	"cmp"
+	"container/heap"
+	"fmt"
+)
+
+type item struct {
+	name  string
+	count int
+}
+
+// the root of the heap is the worst of the best
+type worstFirst []item
+
+func (h worstFirst) Len() int      { return len(h) }
+func (h worstFirst) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h worstFirst) Less(i, j int) bool {
+	// ties by name, stable output
+	return cmp.Or(cmp.Compare(h[i].count, h[j].count),
+		cmp.Compare(h[j].name, h[i].name)) < 0
+}
+func (h *worstFirst) Push(x any) { *h = append(*h, x.(item)) }
+func (h *worstFirst) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
+}
+
+func topK(sales []string, k int) []string {
+	counts := map[string]int{}
+	for _, p := range sales {
+		counts[p]++
+	}
+	h := &worstFirst{}
+	for name, count := range counts {
+		heap.Push(h, item{name, count})
+		if h.Len() > k {
+			heap.Pop(h)
+		}
+	}
+	top := make([]string, h.Len())
+	for i := len(top) - 1; i >= 0; i-- {
+		top[i] = heap.Pop(h).(item).name
+	}
+	return top
+}
+
+func main() {
+	sales := []string{"pao", "cafe", "pao", "leite",
+		"cafe", "pao", "cafe", "suco"}
+	fmt.Println(topK(sales, 2))
+}
+```
+
+```output
+[cafe pao]
+```
+
+```notes
+15 = "`container/heap` keeps at index 0 the item that `Less` puts first."
+21 = "`cmp.Compare`, not a - b: subtraction can overflow and flip the order."
+35 = "A missing key reads as 0, so one line counts."
+40 = "The heap never holds more than k: O(m log k)."
 ```
 
 ```panel
@@ -353,6 +484,40 @@ start advanced 2 positions in total (<= n = 7)
 7 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
 ```
 
+```go name=window.go
+package main
+
+import "fmt"
+
+func main() {
+	ids := []int{7, 3, 7, 2, 5, 3, 8}
+	last := map[int]int{}
+	start, best, moved := 0, 0, 0
+	for end, id := range ids {
+		if seen, ok := last[id]; ok && seen >= start {
+			moved += seen + 1 - start
+			start = seen + 1
+		}
+		last[id] = end
+		best = max(best, end-start+1)
+	}
+	fmt.Println("longest:", best)
+	fmt.Printf("start advanced %d positions in total (<= n = %d)\n",
+		moved, len(ids))
+}
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+10 = "A missing key gives 0, a valid position, so test `ok`. The second check keeps start from moving back."
+12 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
+15 = "The invariant: [start, end] never has a repeat."
+```
+
 ```panel
 kind = "list"
 title = "Say it out loud"
@@ -430,6 +595,27 @@ queue = deque()
 # rounds (unofficial Meta reports):
 # read code through its tests, decompose before prompting,
 # review what the AI writes out loud, prove it with a test.
+```
+
+```go name=go_details.go
+// Go details they notice
+package main
+
+// map: O(1) on average, not a promise. Each map hashes
+// with its own random seed, and since Go 1.24 it is a
+// Swiss Table. Iteration order is random on purpose.
+var seen map[int]int // nil: reads work, a write panics
+
+// slice: append and cut at the END are O(1) amortized.
+// Items sit side by side in memory: good locality.
+var stack []int
+
+// container/list allocates one node per item.
+
+// Formats change: ask the recruiter. In AI-assisted
+// rounds (unofficial Meta reports):
+// read code through its tests, decompose before prompting,
+// review what the AI writes out loud, prove it with a test.
 ```
 
 ```panel

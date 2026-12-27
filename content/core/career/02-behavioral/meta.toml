@@ -30,6 +30,11 @@ track = "python"
 name = "checa_star.py"
 command = "python3 checa_star.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "checar_star.go"
+command = "go run checar_star.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -61,6 +66,11 @@ track = "python"
 name = "banco_historias.py"
 command = "python3 banco_historias.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "banco_historias.go"
+command = "go run banco_historias.go"
+
 [[chapters.files]]
 name = "incidente-debrief.log"
 role = "incident"
@@ -85,6 +95,11 @@ command = "java Medida.java"
 track = "python"
 name = "medida.py"
 command = "python3 medida.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "medida.go"
+command = "go run medida.go"
 
 [[chapters.files]]
 name = "incidente-sonda.log"

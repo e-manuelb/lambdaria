@@ -255,9 +255,13 @@ async fn delete(
     // Rare, and accepted: out of time during the commit itself, the account
     // may be gone all the same ([`db::limited_to`]). The answer is then an
     // error, and its connections are not closed.
-    privacy::delete(pool, account.id).await?;
+    let related = privacy::delete(pool, account.id).await?;
     // After the commit: the account is gone, so its connections go too.
     let closed = state.rooms.close_account(account.id);
+    // Those connected send their friend lists again, without this account.
+    for other in related {
+        state.watchers.friends_changed(other);
+    }
     // Counts only, never the id (ADR 010).
     tracing::info!(connections = closed, "deleted an account");
     Ok((
