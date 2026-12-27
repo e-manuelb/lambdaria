@@ -313,7 +313,7 @@ heap grew under 10 MiB: true
 13 = "Lots of memory, almost none of it on the heap."
 ```
 
-## incidente-oom.log
+## incidente-relatorio.log
 
 {{quiz:c1-incident-4}}
 

@@ -89,7 +89,7 @@ lang = "typescript"
 command = "node memoria.ts"
 
 [[chapters.variants.files]]
-name = "incidente-oom.log"
+name = "incidente-relatorio.log"
 role = "incident"
 lang = "log"
 slot = "c1-incident-4"
