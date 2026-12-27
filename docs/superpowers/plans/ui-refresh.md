@@ -507,10 +507,10 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/build.rs`, `src/build.rs`, `styles/build.css`, both `main.ftl`, `docs/manual-tests/m4-5-build-mode.md`.
 
-- [ ] The screen in the new style, with its three tabs. The bench tab, today "Oficina", becomes **Bancada** (EN: Bench), and the texts that send the player there follow.
-- [ ] **The names today's privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
-- [ ] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
-- [ ] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
+- [x] The screen in the new style, with its three tabs. The bench tab, today "Oficina", becomes **Bancada** (EN: Bench), and the texts that send the player there follow.
+- [x] **The names today's privacy policy quotes stay as they are here:** "Modo construção", the "Projeto" button and tab, and "Desvincular" (EN: "Build mode", "Project", "Unlink"). The mockup's "Oficina" and "Seu projeto" come in Task 23.
+- [x] The texts lose the jargon: "Verificar meu CI" becomes "Conferir meus testes", and "Falhou" says that the tests failed. The name of GitHub's own button ("Use this template") and commands stay as the player will see them there.
+- [x] Every refusal, the busy and the "too soon" answers keep their meaning and their time.
 
 **Done when:** today's tests pass; no project, each refusal, a linked project and a complete portfolio were seen.
 

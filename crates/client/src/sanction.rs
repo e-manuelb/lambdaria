@@ -194,6 +194,19 @@ pub fn date_line(
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
 ) -> String {
+    date_line_by(t_args, lang, key, at, now, clock)
+}
+
+/// The same with the texts `translate` knows: the panel has a table of its
+/// own.
+pub fn date_line_by(
+    translate: impl Fn(Lang, &str, &[(&str, Arg)]) -> String,
+    lang: Lang,
+    key: &str,
+    at: u64,
+    now: u64,
+    clock: impl Fn(u64) -> LocalTime,
+) -> String {
     // Rounded up to the minute, so it is over when the clock shows it.
     let end = clock(at.div_ceil(60).saturating_mul(60));
     let (year, month, day) = end.date;
@@ -202,7 +215,7 @@ pub fn date_line(
     } else {
         year.to_string()
     };
-    t_args(
+    translate(
         lang,
         key,
         &[
@@ -328,16 +341,20 @@ pub mod tests {
             (
                 7 * DAY + 14 * HOUR + 30 * MIN,
                 "29/12 às 14:30",
-                "Dec 29 at 14:30",
+                "Dec\u{a0}29 at 14:30",
             ),
             // One o'clock takes the singular article; midnight does not.
-            (DAY + HOUR + 5 * MIN, "23/12 à 1:05", "Dec 23 at 1:05"),
-            (DAY + 30 * MIN, "23/12 às 0:30", "Dec 23 at 0:30"),
+            (DAY + HOUR + 5 * MIN, "23/12 à 1:05", "Dec\u{a0}23 at 1:05"),
+            (DAY + 30 * MIN, "23/12 às 0:30", "Dec\u{a0}23 at 0:30"),
             // Another year is said.
-            (10 * DAY - 1, "01/01/2027 às 0:00", "Jan 1, 2027 at 0:00"),
+            (
+                10 * DAY - 1,
+                "01/01/2027 às 0:00",
+                "Jan\u{a0}1,\u{a0}2027 at 0:00",
+            ),
             // Rounded up to the minute, never down.
-            (13 * HOUR + 1, "22/12 às 13:01", "Dec 22 at 13:01"),
-            (13 * HOUR, "22/12 às 13:00", "Dec 22 at 13:00"),
+            (13 * HOUR + 1, "22/12 às 13:01", "Dec\u{a0}22 at 13:01"),
+            (13 * HOUR, "22/12 às 13:00", "Dec\u{a0}22 at 13:00"),
         ] {
             assert_eq!(text(Lang::Pt, at), pt);
             assert_eq!(text(Lang::En, at), en);
@@ -360,7 +377,7 @@ pub mod tests {
         assert_eq!(text(until), "Sua conversa volta daqui a pouco.");
         assert_eq!(
             muted_text(Lang::En, until, 0, clock_from((2026, 12, 22))),
-            "Your chat is paused until Dec 29 at 14:30."
+            "Your chat is paused until Dec\u{a0}29 at 14:30."
         );
         gate.on_access(ChatAccess::Open);
         assert_eq!(
