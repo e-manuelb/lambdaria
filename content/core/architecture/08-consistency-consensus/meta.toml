@@ -28,6 +28,11 @@ lang = "java"
 command = "java SessaoReplicas.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "sessao_replicas.kt"
+command = "kotlinc sessao_replicas.kt -include-runtime -d sessao_replicas.jar && java -jar sessao_replicas.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "sessao_replicas.py"
 command = "python3 sessao_replicas.py"
@@ -63,6 +68,11 @@ lang = "java"
 command = "java QuorumReplicas.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "quorum_replicas.kt"
+command = "kotlinc quorum_replicas.kt -include-runtime -d quorum_replicas.jar && java -jar quorum_replicas.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "replicas_quorum.py"
 command = "python3 replicas_quorum.py"
@@ -82,6 +92,11 @@ name = "RelogioVetorial.java"
 role = "example"
 lang = "java"
 command = "java RelogioVetorial.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "relogio_vetorial.kt"
+command = "kotlinc relogio_vetorial.kt -include-runtime -d relogio_vetorial.jar && java -jar relogio_vetorial.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -111,6 +126,11 @@ name = "Votacao.java"
 role = "example"
 lang = "java"
 command = "java Votacao.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "votacao.kt"
+command = "kotlinc votacao.kt -include-runtime -d votacao.jar && java -jar votacao.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -158,6 +178,11 @@ name = "TokenDeCerca.java"
 role = "example"
 lang = "java"
 command = "java TokenDeCerca.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "token_de_cerca.kt"
+command = "kotlinc token_de_cerca.kt -include-runtime -d token_de_cerca.jar && java -jar token_de_cerca.jar"
 
 [[chapters.files.variants]]
 track = "python"
