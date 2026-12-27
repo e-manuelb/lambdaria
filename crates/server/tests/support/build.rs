@@ -16,6 +16,7 @@ use lambdaria_server::clock::Clock;
 use lambdaria_server::content::import;
 use lambdaria_server::content::store::{Catalog, ContentStore};
 use lambdaria_server::{Settings, app_with_content};
+use lambdaria_shared::account::TERMS_VERSION;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -116,7 +117,7 @@ pub async fn account_with_id(
                                    profile_done_at)
              OVERRIDING SYSTEM VALUE
              VALUES (COALESCE($4, nextval(pg_get_serial_sequence('accounts', 'id'))),
-                     $2, 'en', 'rust', $3::jsonb, now(), 'test', now(), now())
+                     $2, 'en', 'rust', $3::jsonb, now(), $5, now(), now())
              RETURNING id
          )
          INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
@@ -127,6 +128,7 @@ pub async fn account_with_id(
     .bind(login)
     .bind(look)
     .bind(id)
+    .bind(TERMS_VERSION)
     .fetch_one(pool)
     .await
     .unwrap();

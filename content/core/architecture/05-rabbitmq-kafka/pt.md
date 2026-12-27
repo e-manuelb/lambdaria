@@ -106,6 +106,47 @@ log nota ainda lê [p2, p3, p4]
 22 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
 ```
 
+```kotlin name=fila_e_log.kt
+fun main() {
+    val msgs = listOf("p1", "p2", "p3", "p4")
+
+    // fila: consumidores competem
+    val fila = ArrayDeque(msgs)
+    val consumidores = listOf("cobranca", "nota")
+    var vez = 0
+    while (fila.isNotEmpty()) {
+        val msg = fila.removeFirst() // ack: apaga
+        println("fila $msg -> ${consumidores[vez++ % 2]}")
+    }
+    println("fila depois: $fila")
+
+    // log: ler não apaga; offset por grupo
+    val offsets = sortedMapOf(
+        "cobranca" to 4, "nota" to 1)
+    offsets["antifraude"] = 0 // grupo novo
+    for ((grupo, offset) in offsets) {
+        println("log $grupo ainda lê " +
+            "${msgs.drop(offset)}")
+    }
+}
+```
+
+```output
+fila p1 -> cobranca
+fila p2 -> nota
+fila p3 -> cobranca
+fila p4 -> nota
+fila depois: []
+log antifraude ainda lê [p1, p2, p3, p4]
+log cobranca ainda lê []
+log nota ainda lê [p2, p3, p4]
+```
+
+```notes
+9 = "Aqui o `removeFirst` entrega e dá ack de uma vez. No broker são dois passos."
+17 = "Grupo novo começando do offset 0 é o earliest. O padrão faria ele começar no fim."
+```
+
 ```python name=fila_e_log.py
 from collections import deque
 from itertools import cycle
@@ -351,6 +392,48 @@ estoque.baixo.mg -> descartada
 ```notes
 24 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
 34 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
+```
+
+```kotlin name=topico.kt
+// * = exatamente uma palavra; # = zero ou mais
+fun casa(p: List<String>, k: List<String>): Boolean =
+    when (p.firstOrNull()) {
+        null -> k.isEmpty()
+        "#" -> (0..k.size).any {
+            casa(p.drop(1), k.drop(it))
+        }
+        else -> k.isNotEmpty() &&
+            (p[0] == "*" || p[0] == k[0]) &&
+            casa(p.drop(1), k.drop(1))
+    }
+
+fun main() {
+    val ligacoes = mapOf(
+        "pedido.criado.*" to "q.faturamento",
+        "*.*.sp" to "q.sp",
+        "pagamento.#" to "q.conciliacao",
+        "pedido.#" to "q.auditoria")
+    val chaves = listOf("pedido.criado.sp",
+        "pedido.criado", "estoque.baixo.mg")
+    for (rk in chaves) {
+        val filas = ligacoes.filterKeys {
+            casa(it.split("."), rk.split("."))
+        }.values
+        println("$rk -> " + if (filas.isEmpty())
+            "descartada" else "$filas")
+    }
+}
+```
+
+```output
+pedido.criado.sp -> [q.faturamento, q.sp, q.auditoria]
+pedido.criado -> [q.auditoria]
+estoque.baixo.mg -> descartada
+```
+
+```notes
+5 = "O # aceita zero ou mais palavras. Sozinho, como na tabela, pegaria tudo."
+26 = "Nenhum binding casou: o exchange descarta, e o produtor nem fica sabendo."
 ```
 
 ```python name=topico.py
@@ -621,6 +704,55 @@ de 3 para 6 partições: 6 de 10 chaves mudaram
 ```notes
 5 = "O produtor real usa murmur2 nos bytes da chave, e ali o pedido-1001 cai na P0. A ideia é a mesma."
 42 = "Com 4 consumidores e 3 partições, o C4 recebe [] e fica ocioso no grupo."
+```
+
+```kotlin name=particoes.kt
+fun particao(chave: String, n: Int) =
+    chave.hashCode().mod(n)
+
+// Range: P / C partições seguidas por
+// consumidor; os primeiros levam uma a mais
+fun range(partes: Int,
+          consumidores: Int): Map<String, List<Int>> {
+    var proxima = 0
+    return (0..<consumidores).associate { i ->
+        val extra = if (i < partes % consumidores) 1 else 0
+        val tamanho = partes / consumidores + extra
+        "C${i + 1}" to List(tamanho) { proxima++ }
+    }
+}
+
+fun main() {
+    val pedido = "pedido-1001"
+    for (ev in listOf("criado", "pago", "enviado"))
+        println("$pedido $ev -> P${particao(pedido, 3)}")
+
+    val mudaram = (1001..1010).count {
+        val k = "pedido-$it"
+        particao(k, 3) != particao(k, 6)
+    }
+    println("de 3 para 6 partições: " +
+        "$mudaram de 10 chaves mudaram")
+
+    for (c in 1..4)
+        println("$c consumidor(es): ${range(3, c)}")
+}
+```
+
+```output
+pedido-1001 criado -> P1
+pedido-1001 pago -> P1
+pedido-1001 enviado -> P1
+de 3 para 6 partições: 6 de 10 chaves mudaram
+1 consumidor(es): {C1=[0, 1, 2]}
+2 consumidor(es): {C1=[0, 1], C2=[2]}
+3 consumidor(es): {C1=[0], C2=[1], C3=[2]}
+4 consumidor(es): {C1=[0], C2=[1], C3=[2], C4=[]}
+```
+
+```notes
+2 = "O produtor real usa murmur2 nos bytes da chave: ali o pedido-1001 cai na P0. Aqui o `mod` dá de 0 a n-1."
+28 = "Com 4 consumidores e 3 partições, o C4 recebe [] e fica ocioso no grupo."
 ```
 
 ```python name=particoes.py
@@ -920,6 +1052,42 @@ só timeout: 500 x 1000 ms = 500 s -> EXPULSO
 ```notes
 2 = "É o max.poll.interval.ms padrão: o tempo máximo entre dois poll()."
 17 = "O timeout sozinho não basta. Mas sem read timeout, um registro pode prender o loop para sempre."
+```
+
+```kotlin name=lote.kt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+
+val LIMITE = 5.minutes
+
+fun lote(nome: String, registros: Int,
+         porRegistro: Duration) {
+    val total = porRegistro * registros
+    val veredito =
+        if (total > LIMITE) "EXPULSO" else "ok"
+    println("$nome: $registros x " +
+        "${porRegistro.inWholeMilliseconds} ms = " +
+        "${total.inWholeSeconds} s -> $veredito")
+}
+
+fun main() {
+    lote("padrão", 500, 700.milliseconds)
+    lote("lote menor", 50, 700.milliseconds)
+    // timeout de leitura de 1 s: o pior caso
+    lote("só timeout", 500, 1000.milliseconds)
+}
+```
+
+```output
+padrão: 500 x 700 ms = 350 s -> EXPULSO
+lote menor: 50 x 700 ms = 35 s -> ok
+só timeout: 500 x 1000 ms = 500 s -> EXPULSO
+```
+
+```notes
+5 = "É o max.poll.interval.ms padrão: o tempo máximo entre dois poll()."
+21 = "O timeout sozinho não basta. Mas sem read timeout, um registro pode prender o loop para sempre."
 ```
 
 ```python name=lote.py

@@ -30,6 +30,11 @@ lang = "java"
 command = "java Reentrega.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "reentrega.kt"
+command = "kotlinc reentrega.kt -include-runtime -d reentrega.jar && java -jar reentrega.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "reentrega.py"
 command = "python3 reentrega.py"
@@ -65,6 +70,11 @@ lang = "java"
 command = "java ConsumidorIdempotente.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "consumidor_idempotente.kt"
+command = "kotlinc consumidor_idempotente.kt -include-runtime -d consumidor_idempotente.jar && java -jar consumidor_idempotente.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "consumidor_idempotente.py"
 command = "python3 consumidor_idempotente.py"
@@ -94,6 +104,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -102,6 +116,11 @@ name = "OutboxRelay.java"
 role = "example"
 lang = "java"
 command = "java OutboxRelay.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "outbox_relay.kt"
+command = "kotlinc outbox_relay.kt -include-runtime -d outbox_relay.jar && java -jar outbox_relay.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -133,6 +152,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
 
@@ -141,6 +164,11 @@ name = "Fronteira.java"
 role = "example"
 lang = "java"
 command = "java Fronteira.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fronteira.kt"
+command = "kotlinc fronteira.kt -include-runtime -d fronteira.jar && java -jar fronteira.jar"
 
 [[chapters.files.variants]]
 track = "python"

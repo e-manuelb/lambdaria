@@ -37,6 +37,11 @@ track = "python"
 name = "aberto_x_fechado.py"
 command = "python3 aberto_x_fechado.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "aberto-fechado.ts"
+command = "node aberto-fechado.ts"
+
 [[chapters.files]]
 name = "incidente-k6.log"
 role = "incident"
@@ -57,6 +62,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "PoolMath.java"
 role = "example"
@@ -72,6 +81,11 @@ command = "go run conta_do_pool.go"
 track = "python"
 name = "conta_do_pool.py"
 command = "python3 conta_do_pool.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "conta-pool.ts"
+command = "node conta-pool.ts"
 
 [[chapters.files]]
 name = "incidente-campanha.log"
@@ -101,6 +115,10 @@ name = "ideia.go"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "PspResilient.java"
 role = "example"
@@ -118,6 +136,11 @@ track = "python"
 name = "psp_resiliente.py"
 command = "python3 psp_resiliente.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "psp-resiliente.ts"
+command = "node psp-resiliente.ts"
+
 [[chapters]]
 index = 4
 
@@ -132,6 +155,10 @@ name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -156,6 +183,11 @@ track = "python"
 name = "em_voo.py"
 command = "python3 em_voo.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "em-voo.ts"
+command = "node em-voo.ts"
+
 [[chapters]]
 index = 5
 
@@ -170,6 +202,10 @@ name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]

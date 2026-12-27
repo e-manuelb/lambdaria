@@ -150,6 +150,67 @@ C broker: [OrderClosed 42] | database: [Order 42]
 32 = "Same commit: both or neither."
 ```
 
+```kotlin name=double_write.kt
+data class State(
+    val database: List<String> = emptyList(),
+    val outbox: List<String> = emptyList(),
+)
+
+var state = State()
+val broker = mutableListOf<String>()
+
+// the transaction: the new state only counts on COMMIT
+fun tx(commitOk: Boolean, block: (State) -> State) {
+    val next = block(state)
+    if (commitOk) state = next // otherwise, ROLLBACK
+}
+
+fun main() {
+    val order = "Order 42"
+    val event = "OrderClosed 42"
+
+    // A: publishes before the commit
+    tx(commitOk = false) {
+        broker += event
+        it.copy(database = it.database + order)
+    }
+    println("A broker: $broker | database: ${state.database}")
+
+    broker.clear()
+    // B: event in the outbox, same transaction
+    tx(commitOk = false) {
+        it.copy(
+            database = it.database + order,
+            outbox = it.outbox + event,
+        )
+    }
+    println("B outbox: ${state.outbox}" +
+        " | database: ${state.database}")
+
+    // C: the commit passes; the relay publishes later
+    tx(commitOk = true) {
+        it.copy(
+            database = it.database + order,
+            outbox = it.outbox + event,
+        )
+    }
+    broker += state.outbox // relay
+    state = state.copy(outbox = emptyList())
+    println("C broker: $broker | database: ${state.database}")
+}
+```
+
+```output
+A broker: [OrderClosed 42] | database: []
+B outbox: [] | database: []
+C broker: [OrderClosed 42] | database: [Order 42]
+```
+
+```notes
+21 = "Published before the commit: the world has already heard, and rollback can't reach the broker."
+31 = "Same commit: both or neither."
+```
+
 ```python name=double_write.py
 from collections.abc import Callable
 
@@ -469,6 +530,94 @@ Coordinator comes back, reads the log and finishes phase 2: COMMIT
 14 = "It's the database's row lock, held until phase 2."
 38 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
 59 = "Written before sending: on coming back, the coordinator rereads it and finishes."
+```
+
+```kotlin name=two_pc_blocked.kt
+import java.util.concurrent.TimeUnit.MILLISECONDS
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+
+enum class State { ACTIVE, PREPARED, COMMITTED, ABORTED }
+
+class Participant(val name: String) {
+    val rowLock = ReentrantLock()
+    var state = State.ACTIVE
+        private set
+
+    fun prepare(): Boolean { // phase 1
+        rowLock.lock()
+        state = State.PREPARED
+        say("$name: $state, votes YES" +
+            " and holds the row lock")
+        return true
+    }
+
+    fun decide(commit: Boolean) { // phase 2
+        state = if (commit) State.COMMITTED
+            else State.ABORTED
+        rowLock.unlock()
+        say("$name: $state, lock released")
+    }
+}
+
+fun say(s: String) = println("  $s")
+
+// another transaction wants the same row
+fun anotherTries(p: Participant) {
+    thread {
+        val lock = p.rowLock
+        val got = lock.tryLock(300, MILLISECONDS)
+        val end = if (got) "got the lock"
+            else "waited 300 ms and gave up" +
+                " (row locked, state ${p.state})"
+        say("other transaction on ${p.name}: $end")
+        if (got) lock.unlock()
+    }.join()
+}
+
+fun main() {
+    val inventory = Participant("inventory-db")
+    val payments = Participant("payments-db")
+    val participants = listOf(inventory, payments)
+    val durableLog = mutableListOf<String>()
+    println("Phase 1 (prepare):")
+    val votes = participants.map { it.prepare() }
+    durableLog +=
+        if (votes.all { it }) "COMMIT" else "ABORT"
+    say("coordinator writes the decision to the log: " +
+        "$durableLog")
+    println("Coordinator DIES before sending phase 2.")
+    participants.forEach(::anotherTries)
+    say("participants can't roll back " +
+        "on their own: the coordinator may have " +
+        "decided COMMIT")
+    val d = durableLog.first()
+    println("Coordinator comes back, reads the " +
+        "log and finishes phase 2: $d")
+    participants.forEach { it.decide(d == "COMMIT") }
+    anotherTries(inventory)
+}
+```
+
+```output
+Phase 1 (prepare):
+  inventory-db: PREPARED, votes YES and holds the row lock
+  payments-db: PREPARED, votes YES and holds the row lock
+  coordinator writes the decision to the log: [COMMIT]
+Coordinator DIES before sending phase 2.
+  other transaction on inventory-db: waited 300 ms and gave up (row locked, state PREPARED)
+  other transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
+  participants can't roll back on their own: the coordinator may have decided COMMIT
+Coordinator comes back, reads the log and finishes phase 2: COMMIT
+  inventory-db: COMMITTED, lock released
+  payments-db: COMMITTED, lock released
+  other transaction on inventory-db: got the lock
+```
+
+```notes
+8 = "It's the database's row lock, held until phase 2."
+34 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
+50 = "Written before sending: on coming back, the coordinator rereads it and finishes."
 ```
 
 ```python name=two_pc_blocked.py
@@ -867,6 +1016,48 @@ undo: cancel the order
 26 = "Stack: the last one done stays on top, and pop returns them in reverse order."
 ```
 
+```kotlin name=saga.kt
+data class Step(val action: String, val undo: String)
+
+fun main() {
+    val steps = listOf(
+        Step("create PENDING order", "cancel the order"),
+        Step("reserve 2 units", "release the reservation"),
+        Step("charge R$ 180.00", "reverse R$ 180.00"),
+        Step("schedule the delivery", "cancel the pickup"),
+    )
+    val done = ArrayDeque<Step>()
+    var failed = false
+    for (step in steps) {
+        if (step.action.startsWith("schedule")) {
+            println("FAILED: address with no carrier")
+            failed = true
+            break
+        }
+        println("ok: ${step.action}")
+        done.addLast(step)
+    }
+    // from the last one done back to the first
+    if (failed) done.asReversed().forEach {
+        println("undo: ${it.undo}")
+    }
+}
+```
+
+```output
+ok: create PENDING order
+ok: reserve 2 units
+ok: charge R$ 180.00
+FAILED: address with no carrier
+undo: reverse R$ 180.00
+undo: release the reservation
+undo: cancel the order
+```
+
+```notes
+22 = "From the end to the start: the most recent step is undone first."
+```
+
 ```python name=saga.py
 from dataclasses import dataclass
 
@@ -1199,6 +1390,88 @@ on 2026-10-04: 380.00
 59 = "Append only. Nothing is edited or deleted."
 ```
 
+```kotlin name=event_sourcing_account.kt
+import java.math.BigDecimal
+import java.time.LocalDate
+
+sealed interface Event {
+    val account: String
+    val date: LocalDate
+}
+data class AccountOpened(
+    override val account: String,
+    override val date: LocalDate,
+) : Event
+data class Deposited(
+    override val account: String,
+    override val date: LocalDate,
+    val amount: BigDecimal,
+) : Event
+data class PixSent(
+    override val account: String,
+    override val date: LocalDate,
+    val amount: BigDecimal,
+) : Event
+data class PixReversed(
+    override val account: String,
+    override val date: LocalDate,
+    val amount: BigDecimal,
+) : Event
+
+data class Account(val balance: BigDecimal = BigDecimal.ZERO) {
+    fun apply(e: Event): Account = when (e) {
+        is AccountOpened -> Account()
+        is Deposited -> Account(balance + e.amount)
+        is PixSent -> Account(balance - e.amount)
+        is PixReversed -> Account(balance + e.amount)
+    }
+}
+
+val eventStore = mutableListOf<Event>()
+
+fun load(id: String, until: LocalDate = LocalDate.MAX) =
+    eventStore
+        .filter { it.account == id && it.date <= until }
+        .fold(Account(), Account::apply)
+
+fun sendPix(id: String, day: LocalDate, amount: String) {
+    val account = load(id)
+    val v = amount.toBigDecimal()
+    if (account.balance < v) {
+        println("refused: Pix of $amount" +
+            " with balance ${account.balance}")
+        return
+    }
+    eventStore += PixSent(id, day, v)
+}
+
+fun main() {
+    val d1 = LocalDate.of(2026, 10, 1)
+    eventStore += AccountOpened("c-77", d1)
+    eventStore +=
+        Deposited("c-77", d1, "500.00".toBigDecimal())
+    sendPix("c-77", d1.plusDays(2), "120.00")
+    sendPix("c-77", d1.plusDays(4), "900.00")
+    eventStore += PixReversed(
+        "c-77", d1.plusDays(5), "120.00".toBigDecimal())
+    println("current balance: ${load("c-77").balance}")
+    val day4 = d1.plusDays(3)
+    println("on $day4: ${load("c-77", day4).balance}")
+}
+```
+
+```output
+refused: Pix of 900.00 with balance 380.00
+current balance: 500.00
+on 2026-10-04: 380.00
+```
+
+```notes
+42 = "This is the fold: state = events applied in order."
+45 = "The command validates against the CURRENT state. The past date is only for reading."
+52 = "Append only. Nothing is edited or deleted."
+```
+
 ```python name=event_sourcing_account.py
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -1527,6 +1800,40 @@ shapes: 8
 12 = "The queue is one more piece that must be up."
 ```
 
+```kotlin name=saga_shapes.kt
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+fun percent(x: Double) = (x * 10000).roundToInt() / 100.0
+
+fun main() {
+    val up = 0.999 // each service
+    val steps = 4
+
+    // sync: all must answer in the same call
+    val sync = up.pow(steps)
+    println("sync chain:  ${percent(sync)}%")
+
+    // async: only the entry and the queue
+    val async = up * 0.9999
+    println("async entry: ${percent(async)}%")
+
+    // three yes/no choices
+    println("shapes: ${2 * 2 * 2}")
+}
+```
+
+```output
+sync chain:  99.6%
+async entry: 99.89%
+shapes: 8
+```
+
+```notes
+7 = "The same 99.9% for each service: the point is how they add up."
+15 = "The queue is one more piece that must be up."
+```
+
 ```python name=saga_shapes.py
 import math
 
@@ -1700,6 +2007,58 @@ public class OptimisticAppend {
 
 ```notes
 15 = "Same idea as JPA's @Version (Jakarta Persistence API)."
+```
+
+```kotlin name=optimistic_append.kt
+data class Event(val type: String, val amount: Int)
+class VersionConflict : RuntimeException()
+
+val store = mutableMapOf<String, MutableList<Event>>()
+
+fun append(stream: String, expectedVersion: Int, ev: Event) {
+    val evs = store.getOrPut(stream) { mutableListOf() }
+    if (evs.size != expectedVersion) throw VersionConflict()
+    evs += ev
+}
+
+fun balance(evs: List<Event>) = evs.sumOf { it.amount }
+
+// the command remembers the version it read
+fun pix(
+    id: String, version: Int, balance: Int, amount: Int,
+): String {
+    if (balance < amount) return "refused, balance $balance"
+    return try {
+        append(id, version, Event("PixSent", -amount))
+        "wrote v${version + 1}"
+    } catch (e: VersionConflict) {
+        val evs = store.getValue(id) // reload
+        println("  conflict: the stream" +
+            " is already at v${evs.size}")
+        pix(id, evs.size, balance(evs), amount)
+    }
+}
+
+fun main() {
+    append("c-77", 0, Event("Opened", 0))
+    append("c-77", 1, Event("Deposit", 500))
+    // both commands read v2, balance 500
+    val evs = store.getValue("c-77")
+    val v = evs.size
+    val s = balance(evs)
+    println("1st Pix of 400: ${pix("c-77", v, s, 400)}")
+    println("2nd Pix of 400: ${pix("c-77", v, s, 400)}")
+}
+```
+
+```output
+1st Pix of 400: wrote v3
+  conflict: the stream is already at v3
+2nd Pix of 400: refused, balance 100
+```
+
+```notes
+8 = "Same idea as JPA's @Version (Jakarta Persistence API)."
 ```
 
 ```python name=optimistic_append.py

@@ -40,6 +40,7 @@ mod panel;
 mod panel_door;
 mod panel_link;
 mod panel_load;
+mod policy;
 mod receipts;
 mod render;
 mod safety;
