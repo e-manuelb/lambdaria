@@ -1,0 +1,117 @@
+id = "php-composer"
+order = 1
+techniques = ["php-caret-for-libraries", "php-commit-composer-lock", "php-declare-platform-requirements", "php-composer-audit-in-ci"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1f1a17"
+shirt = "#6b4e9b"
+pants = "#3b3b3b"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-namespaces-and-autoloading"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "composer.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "faixa_circunflexo.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-logger.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "publicar.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "composer_cobranca.json"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-correio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caminho_psr4.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-fatura.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "plugins_liberados.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "ci_dependencias.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-build.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "composer_biblioteca.json"
+role = "example"
+lang = "json"
