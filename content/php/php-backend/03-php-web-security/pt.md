@@ -34,7 +34,7 @@ desc = "Senhas ganham um hash lento e com salt, renovado no login quando a confi
 ```md
 # O portão e a carta
 - Há injeção de SQL quando a entrada é concatenada no comando: uma aspa fecha a string e o resto roda como código.
-- Um prepared statement manda o SQL primeiro e os valores à parte, então um valor continua valor.
+- Um prepared statement separa SQL e valores, então um valor continua valor; o `pdo_mysql` o emula por padrão, pondo as aspas em cada valor por você.
 - Um placeholder não pode ficar no lugar de coluna, tabela ou `ASC`/`DESC`.
 - Para esses, escolha numa allowlist: compare a entrada com nomes escritos por você e use só o seu texto.
 - Veja o manual, "SQL Injection".

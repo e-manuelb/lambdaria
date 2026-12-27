@@ -416,7 +416,7 @@ O campo seats deve ficar entre 1 e 8.
 # The back room
 - A job is a class put on a queue; `php artisan queue:work` runs it in another process.
 - A job may run more than once after a failure or a timeout, so make it safe to repeat.
-- Workers keep the app in memory: restart them on deploy, with `php artisan queue:restart`.
+- Workers keep the app in memory: after a deploy, `php artisan queue:restart` makes them exit, and a process manager such as Supervisor starts new ones.
 - The scheduler lists tasks in code; one cron entry calls `php artisan schedule:run` every minute.
 - Laravel tests call routes in process and can fake queues and mail; testing gets its own island.
 ```

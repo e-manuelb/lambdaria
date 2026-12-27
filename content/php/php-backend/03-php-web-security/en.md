@@ -34,7 +34,7 @@ desc = "Passwords get a slow, salted hash, renewed at login when the settings ch
 ```md
 # The gate and the letter
 - SQL injection happens when input is concatenated into a statement: a quote ends the string and the rest runs as code.
-- A prepared statement sends the SQL first and the values apart, so a value stays a value.
+- A prepared statement keeps SQL and values apart, so a value stays a value; `pdo_mysql` emulates it by default, quoting each value for you.
 - A placeholder cannot stand for a column, a table or `ASC`/`DESC`.
 - For those, pick from an allowlist: compare the input with names you wrote and use only your own text.
 - See the manual, "SQL Injection".

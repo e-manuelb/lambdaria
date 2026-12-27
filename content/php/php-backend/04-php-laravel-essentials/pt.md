@@ -166,7 +166,7 @@ montados depois do singleton: 3
 ```
 
 ```notes
-41 = "`Signup` nunca foi ligada: o container lê o construtor."
+41 = "`Cadastro` nunca foi ligada: o container lê o construtor."
 ```
 
 # Eloquent: linhas como objetos
@@ -298,12 +298,12 @@ $leitor = new Leitor();
 $leitor->fill($entrada);
 
 echo implode(', ', array_keys($leitor->getAttributes())), "\n";
-echo $leitor->isFillable('creditos') ? 'creditos: preenchível' : 'creditos: ficou de fora', "\n";
+echo $leitor->isFillable('creditos') ? 'créditos: preenchível' : 'créditos: ficou de fora', "\n";
 ```
 
 ```output
 apelido, cidade
-creditos: ficou de fora
+créditos: ficou de fora
 ```
 
 ```notes
@@ -398,7 +398,7 @@ O campo lugares deve ficar entre 1 e 8.
 
 ```notes
 28 = "Falta o hóspede e 20 passa do limite."
-36 = "`price` não tem regra, então não está no resultado."
+36 = "`preco` não tem regra, então não está no resultado."
 ```
 
 ## incident-booking.log
@@ -416,7 +416,7 @@ O campo lugares deve ficar entre 1 e 8.
 # A sala dos fundos
 - Um job é uma classe posta numa fila; `php artisan queue:work` o roda em outro processo.
 - Um job pode rodar mais de uma vez depois de falha ou timeout, então torne seguro repeti-lo.
-- Workers mantêm o app na memória: reinicie-os no deploy, com `php artisan queue:restart`.
+- Workers mantêm o app na memória: depois de um deploy, `php artisan queue:restart` faz eles saírem, e um gerenciador de processos como o Supervisor sobe novos.
 - O scheduler lista as tarefas no código; uma entrada de cron chama `php artisan schedule:run` a cada minuto.
 - Os testes do Laravel chamam rotas no mesmo processo e podem simular filas e e-mail; testes têm uma ilha própria.
 ```
