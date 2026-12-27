@@ -45,7 +45,7 @@ use leptos::prelude::*;
 
 use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
-use crate::study::chapter::{ChapterPlay, refusal_key};
+use crate::study::chapter::{ChapterPlay, SlotPlay, refusal_key};
 use crate::ui::catalog::Drawer as PortraitDrawer;
 use crate::ui::icon::{Glyph, Icon, svg};
 use crate::ui::npc::portrait_look;
@@ -1102,6 +1102,26 @@ pub fn Ide(
         });
         out
     };
+    // What to find in a trap, and its result, above the editor.
+    let ask = move || {
+        let _ = filled.get();
+        let viewing = frame.with(|fr| fr.viewing);
+        let mut out = String::new();
+        play.with(|p| {
+            files.with_value(|f| {
+                let (Some(p), Some(file)) = (p, f.get(viewing)) else {
+                    return;
+                };
+                if p.unavailable() || file.role != FileRoleView::Trap {
+                    return;
+                }
+                if let Some(slot) = shown_slot(file, p) {
+                    judge::trap_ask(&mut out, l, slot);
+                }
+            })
+        });
+        out
+    };
     let skip_button = move || {
         marks.with(|(_, m)| m.typing.is_some()).then(|| {
             view! {
@@ -1392,6 +1412,7 @@ pub fn Ide(
         Part::Header => header(),
         Part::Explorer => explorer_box(),
         Part::Tabs => tabs(),
+        Part::Ask => ask(),
         Part::Editor => editor(),
         Part::TermHead => term_head(),
         Part::Terminal => terminal(),
@@ -1433,6 +1454,7 @@ pub fn Ide(
                             inner_html=part(Part::Tabs)></div>
                     </div>
                     <div class="edw">
+                        <div class="ed-ask" inner_html=part(Part::Ask)></div>
                         <div class=move || frame.get().editor_class() node_ref=editor_box
                             on:click=on_editor on:change=move |ev| question::mark(&ev, play, marked)>
                             {quiz_head}
@@ -1460,6 +1482,7 @@ enum Part {
     Header,
     Explorer,
     Tabs,
+    Ask,
     Editor,
     TermHead,
     Terminal,
@@ -1582,6 +1605,14 @@ pub(crate) fn notices(
     }
 }
 
+/// The trap or incident of `file`, once the server showed it.
+fn shown_slot<'a>(file: &FileData, play: &'a ChapterPlay) -> Option<&'a SlotPlay> {
+    // Book ch. 10 (lifetimes): `'a` says the result borrows from `play`, not
+    // from `file`, so the caller may let go of the file.
+    play.slot(file.slot.as_ref()?)
+        .filter(|slot| slot.view.is_some() && !file.lines.is_empty())
+}
+
 /// A trap or an incident: as the server showed it, or a placeholder until
 /// it comes (or when the content has no quiz).
 fn judged_file(
@@ -1597,15 +1628,12 @@ fn judged_file(
     let Some(play) = play.filter(|p| !p.unavailable()) else {
         return placeholder(out, l);
     };
-    let Some(slot) = file.slot.as_ref().and_then(|id| play.slot(id)) else {
+    let Some(slot) = shown_slot(file, play) else {
         return waiting(out, l);
     };
-    if slot.view.is_none() || file.lines.is_empty() {
-        return waiting(out, l);
-    }
     let can_pick = current && !play.is_lost() && !slot.waiting() && !slot.solved();
     match file.role {
-        FileRoleView::Trap => judge::trap_html(out, l, file, slot, can_pick),
+        FileRoleView::Trap => judge::trap_html(out, file, slot, can_pick),
         _ => {
             out.push_str("<div class=\"edi\">");
             out.push_str(&lines_html(&file.lines, &file.notes, marks));

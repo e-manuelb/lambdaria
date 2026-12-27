@@ -972,14 +972,21 @@
    the question cards with their options, and the results. The rules for
    `.qz.end` and `.battle` are the old look, which the ending of a review and
    the battle still have; the lesson's own are in the M4.6 part below. ===== */
+/* The strip has a place of its own above the box that scrolls, so it covers
+   no line, whatever the length of a hint. A very long one scrolls. */
+.ide .ed-ask {
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ide .ed-ask:not(:empty) + .ed {
+  padding-top: 6px;
+}
 .ide .ask {
-  position: sticky;
-  top: -8px;
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: -8px 0 6px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
@@ -999,8 +1006,9 @@
   min-width: 0;
   white-space: normal;
 }
-/* On a wide screen the trap's result is in the terminal; a phone
-   shows it in the strip instead of the prompt (reference choice 13). */
+/* On a wide screen the trap's result is in the terminal; a phone, or a
+   window too short for the terminal, shows it in the strip instead of the
+   prompt (reference choice 13). */
 .ide .ask.res {
   display: none;
 }
@@ -1022,10 +1030,6 @@
   inset: 0;
   border: 2px solid var(--focus);
   pointer-events: none;
-}
-/* Going up, a line stops below the trap's strip, not behind it. */
-.ide .edi.pick .l:focus-visible {
-  scroll-margin-top: 80px;
 }
 .battle .pick .l:focus-visible::after {
   border-color: var(--acc);
@@ -1255,6 +1259,30 @@
   background: #ff7a6a;
   box-shadow: 0 0 0 2px var(--ide-bar);
 }
+@media (max-width: 699px), (max-height: 599px) {
+  .ide .ask.res {
+    display: flex;
+  }
+  .ide .ask.prompt.has-res {
+    display: none;
+  }
+}
+/* With the terminal, a trap's lines would have no room at all here. */
+@media (min-width: 700px) and (max-height: 599px) {
+  .ide .edw:has(.ask) + .term {
+    display: none;
+  }
+}
+/* A phone on its side: the summary gives way too, and the strip keeps to
+   less of the height, so that a line broken in four still fits whole. */
+@media (min-width: 700px) and (max-height: 479px) {
+  .ide:has(.ed-ask > .ask) > .ide-sum {
+    display: none;
+  }
+  .ide .ed-ask {
+    max-height: 40%;
+  }
+}
 /* A phone: the editor first; the explorer, notes and terminal are
    drawers over it, one at a time, with the world dimmed behind. */
 @media (max-width: 699px) {
@@ -1428,12 +1456,6 @@
   :is(.ide, .battle) .pick .l .cx {
     padding-top: 11px;
     padding-bottom: 11px;
-  }
-  .ide .ask.res {
-    display: flex;
-  }
-  .ide .ask.prompt.has-res {
-    display: none;
   }
   .ide .ask {
     padding: 10px 12px;

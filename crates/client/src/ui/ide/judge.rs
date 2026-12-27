@@ -97,10 +97,10 @@ fn explained(l: Lang, key: &str, text: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-/// The trap: the strip that says what to find (on a phone, the result
-/// replaces it), and the code, its lines clickable while the player may
-/// pick. A wrong line shows red, the right one green.
-pub fn trap_html(out: &mut String, l: Lang, file: &FileData, slot: &SlotPlay, can_pick: bool) {
+/// The strip above a trap's code: what to find, and then the result, which
+/// takes its place on a small screen. It stands outside the box that scrolls,
+/// so however long a hint is, it never covers a line.
+pub fn trap_ask(out: &mut String, l: Lang, slot: &SlotPlay) {
     let Some(SlotView::Trap { nature, .. }) = &slot.view else {
         return;
     };
@@ -122,8 +122,8 @@ pub fn trap_html(out: &mut String, l: Lang, file: &FileData, slot: &SlotPlay, ca
     html::text(out, &t(l, "quiz-pick-line"));
     out.push_str("</span></div>");
     if let Some(verdict) = verdict {
-        // The result strip: shown on a phone (the terminal has it on a wide
-        // screen, as the reference does).
+        // The result: shown on a small screen (the terminal has it on a
+        // larger one, as the reference does).
         out.push_str(if verdict.right {
             "<div class=\"ask ok res\" role=\"status\">"
         } else {
@@ -137,6 +137,12 @@ pub fn trap_html(out: &mut String, l: Lang, file: &FileData, slot: &SlotPlay, ca
         html::text(out, &more);
         out.push_str("</span></div>");
     }
+}
+
+/// The trap's code, its lines clickable while the player may pick. A wrong
+/// line shows red, the right one green.
+pub fn trap_html(out: &mut String, file: &FileData, slot: &SlotPlay, can_pick: bool) {
+    let verdict = slot.verdict.as_ref();
     out.push_str(if can_pick {
         "<div class=\"edi pick\">"
     } else {
@@ -699,29 +705,34 @@ mod tests {
         assert_eq!(file.name, "Wait.java", "no name: the file's own");
         let mut slot = SlotPlay::default();
         slot.view = Some(view);
-        let mut out = String::new();
-        trap_html(&mut out, Lang::En, &file, &slot, true);
-        assert!(out.contains("Find the line with the security flaw"));
+        let shown = |slot: &SlotPlay, can_pick| {
+            let (mut ask, mut code) = (String::new(), String::new());
+            trap_ask(&mut ask, Lang::En, slot);
+            trap_html(&mut code, &file, slot, can_pick);
+            (ask, code)
+        };
+        let (ask, out) = shown(&slot, true);
+        assert!(ask.contains("Find the line with the security flaw"));
+        assert!(!ask.contains("role=\"status\""), "no result yet");
+        assert!(!out.contains("class=\"ask"), "only code in what scrolls");
         assert!(out.contains("<div class=\"edi pick\">"));
         assert!(out.contains("&lt;b&gt;"), "server text is escaped");
         assert!(!out.contains(" bad") && !out.contains(" good"));
 
         slot.verdict = Some(verdict(Pick::Line(1), false, "Look again", None));
-        let mut out = String::new();
-        trap_html(&mut out, Lang::En, &file, &slot, true);
+        let (ask, out) = shown(&slot, true);
         // Wrong: its lines can be picked again.
         assert!(out.contains("class=\"l bad\" data-n=\"1\" tabindex=\"0\""));
-        assert!(out.contains("Line 1: not this one."));
-        assert!(out.contains("Hint: Look again"));
+        assert!(ask.contains("Line 1: not this one."));
+        assert!(ask.contains("Hint: Look again"));
         let term = trap_term(Lang::En, "Wait.java", Some(&slot));
         assert!(term.contains("./check Wait.java --line 1"));
         assert!(term.contains("✗ Line 1: not this one."));
 
         slot.verdict = Some(verdict(Pick::Line(2), true, "Because", Some(2)));
-        let mut out = String::new();
-        trap_html(&mut out, Lang::En, &file, &slot, false);
+        let (ask, out) = shown(&slot, false);
         assert!(out.contains("class=\"l good\" data-n=\"2\""));
-        assert!(out.contains("Found it! Line 2."));
+        assert!(ask.contains("Found it! Line 2."));
         assert!(out.contains("<div class=\"edi\">"), "no more picking");
         assert!(!out.contains("tabindex"));
     }
