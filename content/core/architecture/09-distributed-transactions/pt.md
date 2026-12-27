@@ -1045,13 +1045,13 @@ fun main() {
 ```
 
 ```output
-ok: create PENDING order
-ok: reserve 2 units
-ok: charge R$ 180.00
-FAILED: no carrier for the address
-undo: refund R$ 180.00
-undo: release the reservation
-undo: cancel the order
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
 ```
 
 ```notes
