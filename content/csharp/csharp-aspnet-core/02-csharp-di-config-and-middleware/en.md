@@ -388,7 +388,7 @@ DataAnnotation validation failed for 'CourierOptions' members: 'BaseAddress' wit
 - A refused request gets 503 unless `RejectionStatusCode` says otherwise.
 - A request timeout cancels `HttpContext.RequestAborted`; code that ignores it keeps running.
 - On shutdown, requests in progress get up to 30 seconds by default.
-- See the .NET docs, "ASP.NET Core Middleware" and "Rate limiting middleware in ASP.NET Core".
+- See the .NET docs, "ASP.NET Core middleware" and "Rate limiting middleware in ASP.NET Core".
 - Compare: `crates/server/src/limit.rs` limits WebSocket messages.
 ```
 

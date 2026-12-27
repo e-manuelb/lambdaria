@@ -388,7 +388,7 @@ DataAnnotation validation failed for 'OpcoesDoEntregador' members: 'EnderecoBase
 - Um pedido recusado recebe 503, a não ser que `RejectionStatusCode` diga outra coisa.
 - Um timeout de pedido cancela `HttpContext.RequestAborted`; código que o ignora continua rodando.
 - No encerramento, os pedidos em curso têm até 30 segundos por padrão.
-- Veja a documentação do .NET, "ASP.NET Core Middleware" e "Rate limiting middleware in ASP.NET Core".
+- Veja a documentação do .NET, "ASP.NET Core middleware" e "Rate limiting middleware in ASP.NET Core".
 - Compare: `crates/server/src/limit.rs` limita as mensagens do WebSocket.
 ```
 

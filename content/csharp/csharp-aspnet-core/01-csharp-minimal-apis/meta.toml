@@ -52,7 +52,7 @@ lang = "csharp"
 deps = ["testhost"]
 
 [[chapters.files]]
-name = "armadilha-reembolso.cs"
+name = "armadilha-reserva.cs"
 role = "trap"
 lang = "csharp"
 slot = "c2-trap-1"

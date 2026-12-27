@@ -41,7 +41,7 @@ desc = "Recuse entrada ruim antes de o handler trabalhar: anotações, filtros e
 - Um parâmetro record do handler de um `MapPost` é lido do corpo JSON.
 - `UseTestServer` roda o app na memória e `GetTestClient` o chama.
 - Na sua máquina, um app de um arquivo supõe AOT nativo, que bloqueia o JSON dos seus tipos: acrescente `#:property PublishAot=false`. O jogo já faz isso.
-- Veja a documentação do .NET, "Minimal APIs overview", "Route handlers in Minimal API apps" e "Integration tests in ASP.NET Core".
+- Veja a documentação do .NET, "Minimal APIs quick reference", "Route handlers in Minimal API apps" e "Integration tests in ASP.NET Core".
 - Compare: as rotas Axum da Lambdaria em `crates/server/src/content/routes.rs`; na trilha Java, "Spring MVC por dentro".
 ```
 
@@ -210,7 +210,7 @@ Console.WriteLine((int)liberado.StatusCode);
 12 = "201 com o endereço do que foi criado."
 ```
 
-## armadilha-reembolso.cs
+## armadilha-reserva.cs
 
 {{quiz:c2-trap-1}}
 

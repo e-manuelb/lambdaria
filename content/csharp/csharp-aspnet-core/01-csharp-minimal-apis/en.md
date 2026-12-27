@@ -41,7 +41,7 @@ desc = "Refuse bad input before the handler works: annotations, filters and size
 - A record parameter of a `MapPost` handler is read from the JSON body.
 - `UseTestServer` runs the app in memory and `GetTestClient` calls it.
 - On your machine, a single-file app assumes native AOT, which blocks JSON for your types: add `#:property PublishAot=false`. The game already does.
-- See the .NET docs, "Minimal APIs overview", "Route handlers in Minimal API apps" and "Integration tests in ASP.NET Core".
+- See the .NET docs, "Minimal APIs quick reference", "Route handlers in Minimal API apps" and "Integration tests in ASP.NET Core".
 - Compare: Lambdaria's Axum routes in `crates/server/src/content/routes.rs`; in the Java track, "Spring MVC inside".
 ```
 
@@ -210,7 +210,7 @@ Console.WriteLine((int)freed.StatusCode);
 12 = "201 with the address of what was made."
 ```
 
-## trap-refunds.cs
+## trap-bookings.cs
 
 {{quiz:c2-trap-1}}
 
