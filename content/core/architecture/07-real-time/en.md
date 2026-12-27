@@ -91,11 +91,11 @@ public class Channels {
     // the lab's five events, in ms
     static int[] EVENTS = {2300, 7100, 7400,
                            15800, 24000};
-    static int D = 100;     // one trip
+    static int D = 100;     // one trip over the network
     static int N = 100_000; // clients
 
     public static void main(String[] a) {
-        // short polling, every 5 s
+        // short polling: asks every 5 s
         int reqs = 0, sum = 0, i = 0;
         for (int t = 0; t < 30_000; t += 5_000) {
             reqs++;
@@ -104,7 +104,7 @@ public class Channels {
         }
         show("polling 5 s", sum, reqs);
 
-        // long polling: holds
+        // long polling: holds until the event
         reqs = 0; sum = 0; i = 0;
         for (int t = 0; t < 30_000; ) {
             reqs++;
@@ -117,7 +117,7 @@ public class Channels {
         }
         show("long polling", sum, reqs);
 
-        // SSE/WebSocket: already open
+        // SSE and WebSocket: connection already open
         System.out.println("SSE/WebSocket   "
             + D + " ms  only the initial connection");
     }

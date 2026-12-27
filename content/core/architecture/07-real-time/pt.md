@@ -88,7 +88,7 @@ rows = [
 
 ```java
 public class Canais {
-    // eventos, em ms
+    // os cinco eventos do laboratório, em ms
     static int[] EV = {2300, 7100, 7400,
                        15800, 24000};
     static int D = 100;     // uma ida pela rede
@@ -138,7 +138,7 @@ SSE/WebSocket   100 ms  só a conexão inicial
 
 ```notes
 14 = "O evento espera a próxima pergunta, mais a volta: 2,3 s espera até 5,2 s."
-27 = "Uma requisição por evento ou timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
+27 = "Uma requisição por evento ou por timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
 37 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
 ```
 
