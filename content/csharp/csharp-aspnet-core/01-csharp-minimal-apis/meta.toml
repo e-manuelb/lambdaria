@@ -1,0 +1,130 @@
+id = "csharp-minimal-apis"
+order = 1
+techniques = ["csharp-test-endpoints-in-process", "csharp-typed-results", "csharp-problem-details-for-errors", "csharp-validate-at-the-endpoint"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#8a2f2f"
+shirt = "#c77d2e"
+pants = "#34344a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-errors-as-values", "csharp-tasks-and-async-await", "http-rest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rotas.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Chegadas.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pratos.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Armarios.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "armadilha-reembolso.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-pets.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Reservas.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Previsao.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "incidente-preferencias.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Carimbos.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Encomendas.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Servidor.cs"
+role = "example"
+lang = "csharp"
