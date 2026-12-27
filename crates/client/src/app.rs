@@ -472,6 +472,15 @@ fn focus_the_chat() {
     });
 }
 
+/// Whether the keyboard's focus is on a line of the chat.
+fn keyboard_on_a_line() -> bool {
+    document()
+        .active_element()
+        .filter(shows_focus)
+        .and_then(|el| el.closest(".chat-list").ok().flatten())
+        .is_some()
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
@@ -1215,6 +1224,11 @@ pub fn App() -> impl IntoView {
                 chat_log.update(|log| log.apply(&msg));
             }
             ServerMsg::Hidden { ids } => {
+                // The keyboard may be on a line that goes now, as after a
+                // report with "Also mute": the chat takes it.
+                if keyboard_on_a_line() {
+                    focus_the_chat();
+                }
                 chat_log.update(|log| log.apply(&msg));
                 // The server is the judge: the mute or block is shown
                 // done only now.
@@ -3017,6 +3031,11 @@ pub fn App() -> impl IntoView {
             on_cleanup(move || {
                 report_from.try_update_value(|from| {
                     if let Some(el) = from.take() {
+                        if !el.is_connected() {
+                            // Its line went while the dialog was open.
+                            focus_the_chat();
+                            return;
+                        }
                         let _ = el.focus();
                         // Closed with the mouse, the button would hold the
                         // focus unseen and take the next Enter for itself.

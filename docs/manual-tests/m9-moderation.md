@@ -320,6 +320,18 @@ UPDATE accounts SET terms_version = '2000-01-01' WHERE display_name = 'Lia';
 - [ ] **P66 What the file has.** In the profile, the line under "Download my
   data" names every group of the file, in both languages.
 
+## The report dialog
+
+- [ ] **P67 Why "Send" is off.** At 390x844, 360x800, 320 wide and in landscape,
+  open "Report" on a message: "Pick the problem to send." is over the buttons
+  without scrolling, and goes when a problem is picked.
+- [ ] **P68 Tab.** With the keyboard alone, open it, before and after a problem
+  is picked: Tab and Shift+Tab go round inside the dialog. Click a notice above
+  it and press Tab: the focus is back in the dialog.
+- [ ] **P69 The line is gone.** Send it from the keyboard with "Also mute"
+  ticked: the lines go, and the focus is in the chat's field, or on the button
+  in its place. Without "Also mute", it is on the line's button.
+
 ## The panel's own file
 
 The panel is downloaded the first time a moderator opens it. Keep the network

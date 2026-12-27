@@ -19,6 +19,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use crate::i18n::{Lang, t, t_text, t_with};
+use crate::ui::focus::{hold_focus, wrap_focus};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, CheckBox, Panel, TitleBar};
 
@@ -227,18 +228,26 @@ pub fn ReportDialog(
     dialog.on_load(|el| {
         let _ = el.focus();
     });
+    hold_focus(dialog);
     let area = keep_in_view(DETAILS_FIELD);
     view! {
         <div class="report-veil" on:click=move |_| form.set(None)></div>
         <div class="report" style=move || area.get()>
             <div class="report-box" role="dialog" aria-modal="true" aria-labelledby="report-title"
                 tabindex="-1" node_ref=dialog
-                on:keydown=|e| {
+                on:keydown=move |e| {
                     // The arrows, Enter and the letters belong to the dialog,
                     // not to the world behind it. Escape closes it from the
                     // page (`app.rs`).
                     if e.key() != "Escape" {
                         e.stop_propagation();
+                    }
+                    // Tab goes round in the dialog, not out to the page.
+                    if e.key() == "Tab"
+                        && let Some(dialog) = dialog.try_get_untracked().flatten()
+                        && wrap_focus(&dialog, e.shift_key())
+                    {
+                        e.prevent_default();
                     }
                 }>
                 <ReportPanel lang=lang form=form now=now on_send=on_send />
@@ -371,11 +380,6 @@ fn ReportPanel(
                     on_change=Callback::new(move |on| change(&|f| f.also_mute = on))>
                     {move || t_text(lang.get(), "report-also-mute", &[("name", &name)])}
                 </CheckBox>
-                <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
-                    // Emptied too: a description is read out even
-                    // from a hidden line.
-                    {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
-                </p>
             </div>
             // Always on the page: a screen reader announces a change
             // inside a status, not a status that has just appeared.
@@ -387,6 +391,12 @@ fn ReportPanel(
                     </Panel>
                 })}
             </div>
+            // Beside the button it is about: a phone shows it without a scroll.
+            <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
+                // Emptied too: a description is read out even
+                // from a hidden line.
+                {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
+            </p>
             <div class="report-foot">
                 <Button label=Signal::derive(move || t(lang.get(), "dialog-cancel"))
                     on_press=close />
@@ -466,6 +476,17 @@ mod tests {
         let html = drawn(ready(target()));
         assert!(!send(&html).contains(" disabled"), "{}", send(&html));
         assert!(!html.contains("Pick the problem to send."));
+    }
+
+    /// Board row 884: on a phone the middle scrolls, and the reason must be
+    /// in sight without it.
+    #[test]
+    fn the_reason_send_is_off_stays_beside_it() {
+        let html = drawn(ReportForm::new(target()));
+        let at = |part: &str| html.find(part).unwrap_or_else(|| panic!("{part}: {html}"));
+        // The status between them ends the part that scrolls.
+        assert!(at("class=\"report-urgent\"") < at("id=\"report-needs\""));
+        assert!(at("id=\"report-needs\"") < at("class=\"report-foot\""));
     }
 
     #[test]

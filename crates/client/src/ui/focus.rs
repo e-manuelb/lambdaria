@@ -42,11 +42,16 @@ fn moves_or_presses(key: &str) -> bool {
     matches!(key, "Tab" | "Enter" | " ")
 }
 
+/// What Tab can stop at. The browser skips a button or a field that is off,
+/// so an off "Send" at the end is not the last stop.
+const STOPS: &str = "button:not(:disabled), a[href], input:not(:disabled), \
+    textarea:not(:disabled), select:not(:disabled), [tabindex='0']";
+
 /// Tab at an end of the window, or outside it: moves the focus to the stop
 /// where it goes on and says so. Anywhere else the browser moves it, in the
 /// order of the page.
 pub(super) fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
-    let Ok(found) = window.query_selector_all("button, [tabindex='0']") else {
+    let Ok(found) = window.query_selector_all(STOPS) else {
         return false;
     };
     // What Tab stops at: not the closed tabs (`tabindex="-1"`), nor what is
