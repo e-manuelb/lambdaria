@@ -51,6 +51,14 @@
   margin-top: var(--s1);
   overscroll-behavior: contain;
 }
+/* Where the scroll ends, when the line about the missing choice follows:
+   half a row there must not look like part of that line. */
+.report-body:has(~ #question-needs:not([hidden])) {
+  border-bottom: 1px solid var(--line);
+}
+#question-needs {
+  margin-top: var(--s2);
+}
 /* Panels inside the panel: a thin outline, and no shadow of their own. */
 .report-said > div,
 .report-urgent > div {
@@ -136,7 +144,8 @@
 .report-text > textarea {
   flex: 1;
   min-width: 0;
-  min-height: 50px;
+  /* Two whole rows, so a longer text never shows a slice of the third. */
+  height: calc(2em * var(--lh));
   margin: 0;
   padding: 0;
   border: 0;
@@ -246,6 +255,15 @@
   .ide.rvw .question-spot {
     width: auto;
     margin: 10px 10px 8px;
+  }
+}
+/* A phone on its side: two columns, so the text field is in sight too. */
+@media (min-width: 560px) and (max-height: 480px) {
+  .report-narrow {
+    width: 560px;
+  }
+  .report-narrow .report-grid {
+    grid-template-columns: 1fr 1fr;
   }
 }
 /* As the one-line field in styles/parts.css: iOS zooms into a field with

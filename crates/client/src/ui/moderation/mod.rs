@@ -1293,7 +1293,7 @@ mod tests {
                 [
                     "ownership · c1-q3 · variante java · PT",
                     ">2 avisos<",
-                    "Lição · 20/12 · 00:00",
+                    "Lição · 20/12 · 0:00",
                     "aria-label=\"Fechar aviso · ownership · c1-q3 ·",
                 ],
             ),
@@ -1302,7 +1302,7 @@ mod tests {
                 [
                     "ownership · c1-q3 · variant java · PT",
                     ">2 notes<",
-                    "Lesson · Dec\u{a0}20 · 00:00",
+                    "Lesson · Dec\u{a0}20 · 0:00",
                     "aria-label=\"Close note · ownership · c1-q3 ·",
                 ],
             ),

@@ -197,11 +197,6 @@ fn QuestionPanel(lang: RwSignal<Lang>, desk: QuestionDesk) -> impl IntoView {
                 <p class="report-small question-count" id=COUNT_ID>
                     {move || notes.with(|n| n.form().map(Form::counter))}
                 </p>
-                <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
-                    // Emptied too: a description is read out even from a
-                    // hidden line.
-                    {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
-                </p>
             </div>
             // Always on the page: a screen reader announces a change inside
             // a status, not a status that has just appeared.
@@ -213,6 +208,12 @@ fn QuestionPanel(lang: RwSignal<Lang>, desk: QuestionDesk) -> impl IntoView {
                     </Panel>
                 })}
             </div>
+            // Beside the button it is about: a phone shows it without a scroll.
+            <p class="report-small" id=NEEDS_ID hidden=move || !missing.get()>
+                // Emptied too: a description is read out even from a
+                // hidden line.
+                {move || missing.get().then(|| t(lang.get(), "mod-report-needs-category"))}
+            </p>
             <div class="report-foot">
                 <Button label=Signal::derive(move || t(lang.get(), "dialog-cancel"))
                     on_press=close off=sending />
@@ -256,7 +257,8 @@ mod tests {
     /// The tag that has `mark` in it.
     fn tag<'a>(html: &'a str, mark: &str) -> &'a str {
         let at = html.find(mark).unwrap_or_else(|| panic!("no {mark}"));
-        let start = html[..at].rfind('<').expect("its start");
+        // `at` itself included: the mark may be the start of the tag.
+        let start = html[..=at].rfind('<').expect("its start");
         let end = start + html[start..].find('>').expect("its end");
         &html[start..end]
     }
