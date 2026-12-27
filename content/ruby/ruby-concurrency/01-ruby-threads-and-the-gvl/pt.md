@@ -100,7 +100,7 @@ fechando a pousada
 - A thread a solta enquanto espera algo de fora: `sleep`, um socket, um arquivo, a resposta do banco.
 - Por isso várias esperas acontecem juntas, enquanto os cálculos em Ruby se revezam, um de cada vez.
 - `status` mostra o que a thread está fazendo, como `"run"` ou `"sleep"`.
-- No Rust do Lambdaria, dado mutável compartilhado sem trava nem compila: compare com `Arc<Mutex<_>>`.
+- No Rust do Lambdaria, dado mutável compartilhado sem trava nem tipo atômico nem compila: compare com `Arc<Mutex<_>>`.
 ```
 
 ## esperando.rb

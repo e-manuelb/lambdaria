@@ -30,8 +30,8 @@ desc = "`FOR UPDATE SKIP LOCKED` lets each worker take a different row without w
 ```md
 # Later, not now
 - A background job is work the application writes down and does later, in another process, so the person is not kept waiting.
-- The queue keeps a job until a worker confirms it finished. If the worker dies first, the job is delivered again.
-- That is at-least-once delivery: none is lost, and some arrive twice.
+- Many queues promise at-least-once delivery: they keep a job until a worker confirms it finished, and deliver it again if the worker dies first.
+- So none is lost, and some arrive twice. Not every queue promises this: read what yours does.
 ```
 
 ## redelivery.rb

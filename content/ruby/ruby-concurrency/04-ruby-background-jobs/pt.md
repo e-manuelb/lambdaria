@@ -30,8 +30,8 @@ desc = "`FOR UPDATE SKIP LOCKED` faz cada worker pegar uma linha diferente sem e
 ```md
 # Depois, não agora
 - Um job em segundo plano é um trabalho que a aplicação anota e faz depois, em outro processo, sem deixar a pessoa esperando.
-- A fila guarda o job até um worker confirmar que terminou. Se o worker morrer antes, o job é entregue de novo.
-- Isso é entrega ao menos uma vez: nenhum se perde, e alguns chegam duas vezes.
+- Muitas filas prometem entrega ao menos uma vez: guardam o job até um worker confirmar que terminou e, se ele morrer antes, o entregam de novo.
+- Assim nenhum se perde, e alguns chegam duas vezes. Nem toda fila promete isso: leia o que a sua faz.
 ```
 
 ## reentrega.rb

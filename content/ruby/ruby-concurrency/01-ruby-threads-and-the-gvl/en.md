@@ -100,7 +100,7 @@ closing the inn
 - A thread releases it while it waits for something outside: `sleep`, a socket, a file, a database reply.
 - So several waits can happen together, while Ruby calculations take turns, one at a time.
 - `status` shows what a thread is doing, such as `"run"` or `"sleep"`.
-- In Lambdaria's Rust, shared mutable data without a lock does not even compile: compare `Arc<Mutex<_>>`.
+- In Lambdaria's Rust, shared mutable data without a lock or an atomic does not even compile: compare `Arc<Mutex<_>>`.
 ```
 
 ## waiting.rb
