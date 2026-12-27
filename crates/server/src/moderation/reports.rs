@@ -549,8 +549,9 @@ fn may_act_on(
 /// the account.
 ///
 /// The old name is overwritten, and not even the history has it. Only a
-/// report held before keeps it, sealed (ADR 054). Names may repeat, as those of guests do. If they had to be unique, this
-/// would need another try for a taken one: `guest::name` has 1,260 of them.
+/// report held before keeps it, sealed (ADR 054). Names may repeat, as those
+/// of guests do. If they had to be unique, this would need another try for a
+/// taken one: `guest::name` has 1,260 of them.
 ///
 /// `profile_done_at` stays, so the wait of a new account does not start again.
 async fn reset_name(

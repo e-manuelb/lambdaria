@@ -62,7 +62,7 @@
 //!   `busy`, `offline`, `broken` and `refused`, and how it stands: `sent-now`,
 //!   `already`, `sent`, `kept` and `lifted`. What is pressed goes to the real
 //!   server.
-//! - `?rename=form|long|short|filtered|sending|offline|busy|age|banned` (M9
+//! - `?rename=form|long|short|filtered|sending|offline|busy|age` (M9
 //!   Task 15): the form for a new name after a reset, with a made-up message:
 //!   empty, with the longest message, with a name too short, one the server
 //!   refused, one on its way, and each other refusal. No server needed; what
