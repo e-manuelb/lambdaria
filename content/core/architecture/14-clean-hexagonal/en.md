@@ -182,6 +182,89 @@ placed C3
 63 = "Only the entry point names both adapters. Swapping one for the other changes this line, nothing else."
 ```
 
+```python name=swap_adapter.py
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Order:
+    code: str
+    cents: int
+
+
+# port: owned by the use case, no technology in it
+class OrderStore(Protocol):
+    def save(self, order: Order) -> None: ...
+
+    def all(self) -> list[Order]: ...
+
+
+# use case: knows the port, never the adapter
+class PlaceOrder:
+    def __init__(self, store: OrderStore) -> None:
+        self.store = store
+
+    def run(self, code: str, cents: int) -> str:
+        if cents <= 0:
+            return f"rejected {code}"
+        self.store.save(Order(code, cents))
+        return f"placed {code}"
+
+
+# adapter 1: a list in memory
+class MemoryStore:
+    def __init__(self) -> None:
+        self.rows: list[Order] = []
+
+    def save(self, order: Order) -> None:
+        self.rows.append(order)
+
+    def all(self) -> list[Order]:
+        return self.rows
+
+
+# adapter 2: text lines, as a file would hold them
+class CsvStore:
+    def __init__(self) -> None:
+        self.file = ""
+
+    def save(self, order: Order) -> None:
+        self.file += f"{order.code},{order.cents}\n"
+
+    def all(self) -> list[Order]:
+        parts = [line.split(",") for line in self.file.splitlines()]
+        return [Order(code, int(cents)) for code, cents in parts]
+
+
+for store in [MemoryStore(), CsvStore()]:
+    use_case = PlaceOrder(store)
+    print(type(store).__name__)
+    print(use_case.run("A1", 1250))
+    print(use_case.run("B2", 0))
+    print(use_case.run("C3", 480))
+    print(store.all())
+```
+
+```output
+MemoryStore
+placed A1
+rejected B2
+placed C3
+[Order(code='A1', cents=1250), Order(code='C3', cents=480)]
+CsvStore
+placed A1
+rejected B2
+placed C3
+[Order(code='A1', cents=1250), Order(code='C3', cents=480)]
+```
+
+```notes
+12 = "The `Protocol` is the port, written in the words of the use case. Adapters do not need to inherit from it."
+21 = "The attribute has the port's type. No adapter name appears inside the use case."
+55 = "Only this line names both adapters. Swapping one for the other changes this line, nothing else."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -334,6 +417,43 @@ batch stopped: locked period
 ```notes
 16 = "It compiles: the type says withdraw exists, and the subtype answers with an exception."
 23 = "The third account is never charged: the loop dies on the second."
+```
+
+```python name=substitution.py
+class Account:
+    def __init__(self) -> None:
+        self.balance = 100
+
+    def withdraw(self, amount: int) -> None:
+        self.balance -= amount
+
+
+# inherits the type, breaks the promise
+class SavingsAccount(Account):
+    def withdraw(self, amount: int) -> None:
+        raise NotImplementedError("locked period")
+
+
+def charge_fee(accounts: list[Account]) -> None:
+    for account in accounts:
+        account.withdraw(10)
+        print(f"fee ok, balance {account.balance}")
+
+
+try:
+    charge_fee([Account(), SavingsAccount(), Account()])
+except NotImplementedError as error:
+    print(f"batch stopped: {error}")
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+12 = "The signature is the same, so a type checker accepts it, and the subtype answers with an exception."
+17 = "The third account is never charged: the loop dies on the second."
 ```
 
 ## armadilha-solid.java

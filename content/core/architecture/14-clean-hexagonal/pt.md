@@ -182,6 +182,89 @@ placed C3
 63 = "Só o ponto de entrada cita os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
 ```
 
+```python name=trocar_adaptador.py
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Pedido:
+    codigo: str
+    centavos: int
+
+
+# porta: do caso de uso, sem tecnologia nenhuma
+class RepositorioPedidos(Protocol):
+    def salvar(self, pedido: Pedido) -> None: ...
+
+    def todos(self) -> list[Pedido]: ...
+
+
+# caso de uso: conhece a porta, nunca o adaptador
+class RegistrarPedido:
+    def __init__(self, repositorio: RepositorioPedidos) -> None:
+        self.repositorio = repositorio
+
+    def executar(self, codigo: str, centavos: int) -> str:
+        if centavos <= 0:
+            return f"recusado {codigo}"
+        self.repositorio.salvar(Pedido(codigo, centavos))
+        return f"registrado {codigo}"
+
+
+# adaptador 1: uma lista em memoria
+class RepositorioMemoria:
+    def __init__(self) -> None:
+        self.linhas: list[Pedido] = []
+
+    def salvar(self, pedido: Pedido) -> None:
+        self.linhas.append(pedido)
+
+    def todos(self) -> list[Pedido]:
+        return self.linhas
+
+
+# adaptador 2: linhas de texto, como um arquivo guardaria
+class RepositorioCsv:
+    def __init__(self) -> None:
+        self.arquivo = ""
+
+    def salvar(self, pedido: Pedido) -> None:
+        self.arquivo += f"{pedido.codigo},{pedido.centavos}\n"
+
+    def todos(self) -> list[Pedido]:
+        partes = [linha.split(",") for linha in self.arquivo.splitlines()]
+        return [Pedido(codigo, int(centavos)) for codigo, centavos in partes]
+
+
+for repositorio in [RepositorioMemoria(), RepositorioCsv()]:
+    caso = RegistrarPedido(repositorio)
+    print(type(repositorio).__name__)
+    print(caso.executar("A1", 1250))
+    print(caso.executar("B2", 0))
+    print(caso.executar("C3", 480))
+    print(repositorio.todos())
+```
+
+```output
+RepositorioMemoria
+registrado A1
+recusado B2
+registrado C3
+[Pedido(codigo='A1', centavos=1250), Pedido(codigo='C3', centavos=480)]
+RepositorioCsv
+registrado A1
+recusado B2
+registrado C3
+[Pedido(codigo='A1', centavos=1250), Pedido(codigo='C3', centavos=480)]
+```
+
+```notes
+12 = "O `Protocol` é a porta, escrita no vocabulário do caso de uso. Os adaptadores não precisam herdar dele."
+21 = "O atributo tem o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
+55 = "Só esta linha cita os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -334,6 +417,43 @@ lote parou: carência
 ```notes
 16 = "Compila: o tipo diz que sacar existe, e o subtipo responde com exceção."
 23 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
+```python name=substituicao.py
+class Conta:
+    def __init__(self) -> None:
+        self.saldo = 100
+
+    def sacar(self, valor: int) -> None:
+        self.saldo -= valor
+
+
+# herda o tipo, quebra a promessa
+class Poupanca(Conta):
+    def sacar(self, valor: int) -> None:
+        raise NotImplementedError("carencia")
+
+
+def cobrar_tarifa(contas: list[Conta]) -> None:
+    for conta in contas:
+        conta.sacar(10)
+        print(f"tarifa ok, saldo {conta.saldo}")
+
+
+try:
+    cobrar_tarifa([Conta(), Poupanca(), Conta()])
+except NotImplementedError as erro:
+    print(f"lote parou: {erro}")
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carencia
+```
+
+```notes
+12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
+17 = "A terceira conta nunca é cobrada: o laço morre na segunda."
 ```
 
 ## armadilha-solid.java

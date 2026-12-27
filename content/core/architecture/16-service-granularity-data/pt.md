@@ -249,6 +249,79 @@ jam: unknown
 53 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
 ```
 
+```python name=cache_de_preco.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Evento:
+    sku: str
+    centavos: int
+    versao: int
+
+
+# dono: o unico que escreve precos
+class Catalogo:
+    def __init__(self) -> None:
+        self.precos: dict[str, int] = {}
+        self.pendentes: list[Evento] = []
+        self.versao = 0
+
+    def definir_preco(self, sku: str, centavos: int) -> None:
+        self.precos[sku] = centavos
+        self.versao += 1
+        self.pendentes.append(Evento(sku, centavos, self.versao))
+
+    def esvaziar(self) -> list[Evento]:
+        saida, self.pendentes = self.pendentes, []
+        return saida
+
+
+# leitor: copia local, mudada so por eventos
+class CopiaCarrinho:
+    def __init__(self) -> None:
+        self.copia: dict[str, int] = {}
+        self.vistos: dict[str, int] = {}
+
+    def aplicar(self, evento: Evento) -> None:
+        if evento.versao <= self.vistos.get(evento.sku, 0):
+            return
+        self.vistos[evento.sku] = evento.versao
+        self.copia[evento.sku] = evento.centavos
+
+    def preco(self, sku: str) -> str:
+        centavos = self.copia.get(sku)
+        return "desconhecido" if centavos is None else f"{centavos} centavos"
+
+
+catalogo = Catalogo()
+copia = CopiaCarrinho()
+catalogo.definir_preco("cha", 400)
+for evento in catalogo.esvaziar():
+    copia.aplicar(evento)
+print(f"depois do envio: {copia.preco('cha')}")
+catalogo.definir_preco("cha", 450)
+print(f"evento nao entregue: {copia.preco('cha')}")
+catalogo.definir_preco("cha", 500)
+for evento in reversed(catalogo.esvaziar()):
+    copia.aplicar(evento)
+print(f"entrega invertida: {copia.preco('cha')}")
+print(f"geleia: {copia.preco('geleia')}")
+```
+
+```output
+depois do envio: 400 centavos
+evento nao entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
+```
+
+```notes
+35 = "A cópia ignora qualquer evento que não seja mais novo que a versão que ela já tem."
+51 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e isso é o orçamento em ação."
+54 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -343,6 +416,56 @@ tolerant: Message[id=B2, cents=480]
 ```notes
 21 = "O leitor estrito falha com qualquer campo desconhecido."
 27 = "O leitor tolerante nunca olha para as chaves de que não precisa."
+```
+
+```python name=leitor_tolerante.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Mensagem:
+    codigo: str
+    centavos: int
+
+
+# formato: pares chave=valor separados por ponto e virgula
+def campos(texto: str) -> dict[str, str]:
+    return dict(par.split("=", 1) for par in texto.split(";"))
+
+
+# estrito: campo que nao conhece e erro
+def estrito(texto: str) -> Mensagem:
+    dados = campos(texto)
+    for chave in dados:
+        if chave not in ("id", "cents"):
+            raise ValueError(f"campo desconhecido {chave}")
+    return Mensagem(dados["id"], int(dados["cents"]))
+
+
+# tolerante: pega os campos de que precisa e ignora o resto
+def tolerante(texto: str) -> Mensagem:
+    dados = campos(texto)
+    return Mensagem(dados["id"], int(dados["cents"]))
+
+
+for texto in ["id=A1;cents=1250", "id=B2;cents=480;currency=EUR"]:
+    try:
+        print(f"estrito:   {estrito(texto)}")
+    except ValueError as erro:
+        print(f"estrito:   falhou, {erro}")
+    print(f"tolerante: {tolerante(texto)}")
+```
+
+```output
+estrito:   Mensagem(codigo='A1', centavos=1250)
+tolerante: Mensagem(codigo='A1', centavos=1250)
+estrito:   falhou, campo desconhecido currency
+tolerante: Mensagem(codigo='B2', centavos=480)
+```
+
+```notes
+20 = "O leitor estrito falha com qualquer campo desconhecido."
+25 = "O leitor tolerante nunca olha para as chaves de que não precisa."
 ```
 
 ## incident-unit.txt
