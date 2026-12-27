@@ -376,7 +376,7 @@ everything arrived: 1
 ```
 
 ```notes
-43 = "One `write` on a full buffer takes what fits and says how much."
+43 = "A `write` larger than the free space takes what fits and says how much."
 ```
 
 ## interrupted.c

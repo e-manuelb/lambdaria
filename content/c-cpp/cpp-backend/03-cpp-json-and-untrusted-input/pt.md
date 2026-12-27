@@ -160,7 +160,7 @@ out_of_range 403
 ```md
 # Tipos e validação
 - Defina `from_json` e `to_json` ao lado da sua struct, e a biblioteca converte com `get<Transferencia>()` ou atribuição.
-- Uma conversão confere pouco: um número com fração vira `int` cortando a fração, e um número grande demais também é cortado.
+- Uma conversão confere pouco: um número com fração vira `int` cortando a fração, e um inteiro grande demais para `int` perde os bits mais altos. Um número de ponto flutuante fora da faixa de `int` é comportamento indefinido.
 - Depois de ler, confira se cada campo existe, tem o tipo certo e está na faixa permitida.
 - `contains`, `is_string` e `is_number_integer` respondem a essas perguntas sem lançar exceção.
 - `operator[]` numa chave ausente cria um nulo num valor que você pode alterar; num valor `const` é um erro que `at` teria avisado.
