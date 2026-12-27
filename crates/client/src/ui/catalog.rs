@@ -38,9 +38,7 @@ pub const BOOK_ICON: &str = concat!(
 );
 /// A padlock.
 pub const LOCK_ICON: &str = r#"<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>"#;
-/// A tick in a circle: done, beaten.
-pub const CHECK_CIRCLE_ICON: &str =
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
+
 /// Something fetched from the server: on its way, failed, or here.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Load<T> {
