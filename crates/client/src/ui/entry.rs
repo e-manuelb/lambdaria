@@ -1,8 +1,7 @@
 //! The entry screen: the 16+ box, "Sign in with GitHub", "Play as guest",
-//! the language choice and the links, in a card over the darkened plaza
-//! (reference `chat-ui.html?screen=entry`). A login that came back with
-//! `?login=<code>` shows its banner at the top of the card
-//! (`accounts-extra.html?screen=entry&err=...`).
+//! the language choice and the links, in a card on the page's plain
+//! background. A login that came back with `?login=<code>` shows its banner
+//! at the top of the card.
 
 use leptos::prelude::*;
 
@@ -10,7 +9,9 @@ use crate::api::{api_base, github_start_url};
 use crate::i18n::{Lang, t};
 use crate::net::SERVER_URL;
 use crate::start::waiting_key;
-use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
+use crate::ui::icon::Icon;
+use crate::ui::parts::{Button, ButtonKind, CheckBox};
+use crate::ui::{Banner, LangChoice, Logo};
 
 /// Why a GitHub login did not go through: the server's `?login=` codes
 /// (`LoginRefusal` in `crates/server/src/auth/mod.rs`).
@@ -112,7 +113,7 @@ impl Notice {
         }
     }
 
-    /// Information (blue) rather than an error (orange): a cancelled login
+    /// Information (teal) rather than an error (red): a cancelled login
     /// and an ended session are not failures.
     pub fn is_info(self) -> bool {
         !matches!(
@@ -178,7 +179,7 @@ pub fn Entry(
     let (age, set_age) = signal(false);
     let base = api_base(SERVER_URL);
     let github_url = base.clone();
-    let github = move |_| {
+    let github = move |()| {
         if !login_available.get_untracked() {
             notice.set(Some(Notice::Login(LoginError::Unavailable)));
             return;
@@ -187,73 +188,62 @@ pub fn Entry(
         let url = github_start_url(&github_url, lang.get_untracked());
         let _ = window().location().set_href(&url);
     };
-    let guest = move |_| {
+    let guest = move |()| {
         notice.set(None);
         on_guest.run(());
     };
+    let label = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
     view! {
         <div class="entry" role="dialog" aria-modal="true" aria-labelledby="entry-title">
-            <div class="ecard">
-                <div class="brand">
+            <div class="ui-panel entry-card">
+                <h1 id="entry-title" class="entry-brand">
                     <Logo />
-                    <h1 id="entry-title">{move || t(lang.get(), "app-title")}</h1>
-                    <p class="tag">{move || t(lang.get(), "entry-tagline")}</p>
-                </div>
+                    <span>{move || t(lang.get(), "app-title")}</span>
+                </h1>
+                <p class="entry-tagline">{move || t(lang.get(), "entry-tagline")}</p>
                 // Book ch. 6 (`Option` in a view): `None` renders nothing;
                 // `Some(notice)` renders its banner.
                 {move || notice.get().map(|n| view! { <Banner lang=lang key=n.key() info=n.is_info() /> })}
-                <label class="chk">
-                    <input
-                        type="checkbox"
-                        prop:checked=move || age.get()
-                        on:change=move |ev| set_age.set(event_target_checked(&ev))
+                <CheckBox on=age on_change=Callback::new(move |on| set_age.set(on))>
+                    {move || t(lang.get(), "entry-age")}
+                </CheckBox>
+                <div class="entry-acts">
+                    // A neutral icon, not GitHub's mark.
+                    <Button
+                        label=label("entry-github")
+                        kind=ButtonKind::Main
+                        icon=Icon::Repo
+                        disabled=Signal::derive(move || buttons_disabled(age.get()))
+                        on_press=Callback::new(github)
                     />
-                    <span class="box"><CheckIcon /></span>
-                    <span>{move || t(lang.get(), "entry-age")}</span>
-                </label>
-                <button
-                    type="button"
-                    class="btn primary gh"
-                    disabled=move || buttons_disabled(age.get())
-                    on:click=github
-                >
-                    // A door with an arrow going in: a neutral sign-in icon,
-                    // not GitHub's mark (the reference's choice 4).
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M10 4h8.5v16H10"></path>
-                        <path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"></path>
-                    </svg>
-                    <span>{move || t(lang.get(), "entry-github")}</span>
-                </button>
-                <button
-                    type="button"
-                    class="btn ghost"
-                    disabled=move || buttons_disabled(age.get()) || waiting.get()
-                    aria-busy=move || waiting.get().then_some("true")
-                    on:click=guest
-                >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="8.5" r="3.5"></circle>
-                        <path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"></path>
-                    </svg>
-                    <span>{move || t(lang.get(), "entry-guest")}</span>
-                </button>
+                    <Button
+                        label=label("entry-guest")
+                        icon=Icon::Person
+                        disabled=Signal::derive(move || {
+                            buttons_disabled(age.get()) || waiting.get()
+                        })
+                        busy=waiting
+                        on_press=Callback::new(guest)
+                    />
+                </div>
                 // The region stays on the page, so its text is read aloud
                 // when it comes.
-                <p class="fine center" role="status">
+                <p class="entry-small" role="status">
                     {move || {
                         let news = waiting_key(waiting.get(), silent.get());
                         t(lang.get(), news.unwrap_or("entry-guest-note"))
                     }}
                 </p>
                 {dev::sign_in(lang, age, base)}
-                <footer class="efoot">
-                    <LangChoice lang=lang />
+                <footer class="entry-foot">
+                    <div class="entry-lang">
+                        // For the eye: the group beside it has the same name.
+                        <span aria-hidden="true">{move || t(lang.get(), "entry-language")}</span>
+                        <LangChoice lang=lang />
+                    </div>
                     // The legal pages open over this card (`ui/legal.rs`),
                     // so "Back" finds it as it was left.
-                    <nav class="links">
+                    <nav class="entry-links">
                         <a href="#privacy">{move || t(lang.get(), "link-privacy")}</a>
                         <span aria-hidden="true">"·"</span>
                         <a href="#terms">{move || t(lang.get(), "link-terms")}</a>
@@ -275,13 +265,14 @@ mod dev {
     use leptos::prelude::*;
 
     use crate::i18n::{Lang, t};
+    use crate::ui::parts::{Button, Field};
     use crate::ui::query_param;
 
     pub fn sign_in(lang: RwSignal<Lang>, age: ReadSignal<bool>, base: String) -> Option<AnyView> {
         let query = window().location().search().unwrap_or_default();
         query_param(&query, "dev")?;
         let (login, set_login) = signal(String::from("alice"));
-        let go = move |_| {
+        let go = move |()| {
             // The login goes into a URL, so it is percent-encoded.
             let login = web_sys::js_sys::encode_uri_component(&login.get_untracked());
             let url = format!("{base}/auth/dev?login={login}");
@@ -289,22 +280,19 @@ mod dev {
         };
         Some(
             view! {
-                <div class="dev">
-                    <label class="fl" for="dev-login">{move || t(lang.get(), "dev-login-name")}</label>
-                    <input
-                        id="dev-login"
-                        class="tin"
-                        prop:value=move || login.get()
-                        on:input=move |ev| set_login.set(event_target_value(&ev))
+                <div class="entry-dev">
+                    <Field
+                        label=Signal::derive(move || t(lang.get(), "dev-login-name"))
+                        value=login
+                        on_input=Callback::new(move |text| set_login.set(text))
                     />
-                    <button
-                        type="button"
-                        class="btn ghost"
-                        disabled=move || !age.get() || login.get().trim().is_empty()
-                        on:click=go
-                    >
-                        {move || t(lang.get(), "dev-login")}
-                    </button>
+                    <Button
+                        label=Signal::derive(move || t(lang.get(), "dev-login"))
+                        disabled=Signal::derive(move || {
+                            !age.get() || login.get().trim().is_empty()
+                        })
+                        on_press=Callback::new(go)
+                    />
                 </div>
             }
             .into_any(),

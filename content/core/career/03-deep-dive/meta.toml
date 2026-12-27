@@ -52,6 +52,11 @@ track = "python"
 name = "conta_sanidade.py"
 command = "python3 conta_sanidade.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "conferir_numeros.go"
+command = "go run conferir_numeros.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -80,6 +85,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "conexoes.go"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -96,6 +105,11 @@ command = "java HeldPool.java"
 track = "python"
 name = "pool_preso.py"
 command = "python3 pool_preso.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pool_preso.go"
+command = "go run pool_preso.go"
 
 [[chapters]]
 index = 5

@@ -29,6 +29,11 @@ lang = "java"
 command = "java Orcamento.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "orcamento.kt"
+command = "kotlinc orcamento.kt -include-runtime -d orcamento.jar && java -jar orcamento.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "orcamento.py"
 command = "python3 orcamento.py"
@@ -62,6 +67,11 @@ name = "Queima.java"
 role = "example"
 lang = "java"
 command = "java Queima.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "queima.kt"
+command = "kotlinc queima.kt -include-runtime -d queima.jar && java -jar queima.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -125,6 +135,11 @@ lang = "java"
 command = "java Experimento.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "experimento.kt"
+command = "kotlinc experimento.kt -include-runtime -d experimento.jar && java -jar experimento.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "experimento.py"
 command = "python3 experimento.py"
@@ -158,6 +173,11 @@ name = "Capacidade.java"
 role = "example"
 lang = "java"
 command = "java Capacidade.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "capacidade.kt"
+command = "kotlinc capacidade.kt -include-runtime -d capacidade.jar && java -jar capacidade.jar"
 
 [[chapters.files.variants]]
 track = "python"
