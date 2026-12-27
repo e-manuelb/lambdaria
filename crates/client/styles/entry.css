@@ -1,8 +1,8 @@
 /* The entry screen, the first-login card and the form for a new name
-   (src/ui/entry.rs, src/ui/first_login.rs, src/ui/rename.rs, and the logo, the language choice and the notice of
-   src/ui/mod.rs; M4.6 Task 20): one card on the page's plain background,
-   built from the shared parts (styles/parts.css). The end of the file is the
-   old look of other screens. */
+   (src/ui/entry.rs, src/ui/first_login.rs, src/ui/rename.rs, and the logo,
+   the language choice and the notice of src/ui/mod.rs; M4.6 Task 20): one
+   card on the page's plain background, built from the shared parts
+   (styles/parts.css). The end of the file is the old look of other screens. */
 
 /* While one of them shows, the HUD is hidden; the chat too, behind the
    takeover notice of ADR 039 (the only card shown while playing). */
