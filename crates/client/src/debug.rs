@@ -156,7 +156,7 @@
 //!   19 to happen for real). Nothing is sent to the server.
 //!
 //! - `?start=connecting`: the page before the server's first answer, for
-//!   good: the dark, then "Connecting…" after a second.
+//!   good: the page's plain background, then "Connecting…" after a second.
 //!
 //! - `?map=<id>` (M4 Task 9): draws any built-in map (`plaza`,
 //!   `study_room`, `island_jvm`, `arena_jvm`, `island_generic`,

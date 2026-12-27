@@ -857,7 +857,7 @@ mod tests {
                 view: QuestionView::Choice {
                     q: None,
                     options: vec!["a".to_string()],
-                    code: false,
+                    snippet: None,
                     lang: None,
                 },
             },

@@ -916,12 +916,12 @@ async fn guest_victory_sends_island_opened(pool: PgPool) {
 
 // ---------------------------------------------------------------------------
 // M4 Task 3: the boss's lines, the turn's counters, a ticket's header and
-// code options. None of them is an answer (ADR 004, ADR 033).
+// a choice's code. None of them is an answer (ADR 004, ADR 033).
 // ---------------------------------------------------------------------------
 
 /// The boss fixtures with `tests/fixtures/boss-items` on top: the lag
 /// wraith with two attacks (a ticket and a stack trace) and two phase 2
-/// items (a plain choice and a code choice), imported with the quiz.
+/// items (a plain choice and one with code), imported with the quiz.
 async fn items_catalog(pool: &PgPool) -> Arc<Catalog> {
     let (content, quiz) = study_trees();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -1240,11 +1240,12 @@ async fn ticket_attack_has_header_fields(pool: PgPool) {
     );
 }
 
-/// A phase 2 choice that comes with code (the Atlas `codigo`) says its
-/// options are code, and in which language; a plain choice says nothing,
-/// and its JSON is what it was.
+/// A phase 2 choice that comes with code (the Atlas `codigo`) brings it
+/// whole, with its language; a plain choice brings nothing, and its JSON
+/// is what it was. No flag says the options are code: the client tells by
+/// their line breaks. `tests/it/snippets.rs` checks longer code.
 #[sqlx::test]
-async fn code_options_flagged(pool: PgPool) {
+async fn phase_two_choice_brings_its_code(pool: PgPool) {
     let catalog = items_catalog(&pool).await;
     let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
     let mut rec = rtt_player(&pool, addr, "ada", Lang::En).await;
@@ -1262,7 +1263,7 @@ async fn code_options_flagged(pool: PgPool) {
             view:
                 BossView::Question {
                     id,
-                    view: QuestionView::Choice { code, lang, .. },
+                    view: QuestionView::Choice { snippet, lang, .. },
                 },
             ..
         } = &turn
@@ -1272,15 +1273,17 @@ async fn code_options_flagged(pool: PgPool) {
         let view = raw["msg"]["view"]["view"].as_object().unwrap();
         match id.as_str() {
             "p2-1" => {
-                assert_eq!((code, lang), (&false, &None));
-                assert!(!view.contains_key("code") && !view.contains_key("lang"));
+                assert_eq!((snippet, lang), (&None, &None));
+                assert!(!view.contains_key("snippet") && !view.contains_key("lang"));
             }
             "p2-2" => {
-                assert_eq!((code, lang.as_deref()), (&true, Some("java")));
-                assert_eq!(view["code"], serde_json::json!(true));
+                assert_eq!(snippet.as_deref(), Some("client.call();\n"));
+                assert_eq!(lang.as_deref(), Some("java"));
+                assert_eq!(view["snippet"], "client.call();\n");
             }
             other => panic!("unexpected item {other}"),
         }
+        assert!(!view.contains_key("code"));
         answer_turn(&mut rec, &turn, true).await;
     }
 }
@@ -1306,8 +1309,8 @@ fn json_keys(value: &serde_json::Value, keys: &mut BTreeSet<String>) {
 /// The capture test of M3, extended to the M4 fields: a whole fight, each
 /// item first answered wrong, with a coffee. Every frame before a
 /// `BossResult` has only the fields a player needs to answer (the lines,
-/// the counters, the ticket's header and the code flag among them, none of
-/// them a key); no item's explanation is sent before its first result;
+/// the counters, the ticket's header and a choice's code among them, none
+/// of them a key); no item's explanation is sent before its first result;
 /// `reveal` travels only in `BossResult`.
 #[sqlx::test]
 async fn no_key_in_any_frame_before_answer(pool: PgPool) {
@@ -1374,7 +1377,7 @@ async fn no_key_in_any_frame_before_answer(pool: PgPool) {
         "n",
         "of",
         "q",
-        "code",
+        "snippet",
         "lang",
         "healed",
     ]);
@@ -1480,7 +1483,7 @@ async fn old_client_frames_still_decode(pool: PgPool) {
     // One refusal, one start, four turns, and the new fields were there.
     assert_eq!(decoded, 6);
     let all = rec.received().join("\n");
-    for field in ["\"lines\"", "\"ticket\"", "\"n\"", "\"code\":true"] {
+    for field in ["\"lines\"", "\"ticket\"", "\"n\"", "\"snippet\""] {
         assert!(all.contains(field), "{field}");
     }
     assert!(locked_out.received().join("\n").contains("\"line\""));
@@ -1511,7 +1514,7 @@ async fn old_client_frames_still_decode(pool: PgPool) {
         ServerMsg::BossTurn {
             view: BossView::Question {
                 view: QuestionView::Choice {
-                    code: false,
+                    snippet: None,
                     lang: None,
                     ..
                 },

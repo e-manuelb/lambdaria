@@ -1,0 +1,48 @@
+# Synthetic test fixture: an invented boss, not from the Atlas (ADR 004).
+id = "lag-wraith"
+island = "core/networking"
+requires = ["round-trip-time"]
+
+[[attacks]]
+id = "endless-spinner"
+format = "ticket"
+right = "set-timeouts"
+
+# Plain.
+[[phase2]]
+id = "p2-1"
+type = "choice"
+answer = 0
+tag = "neutral"
+
+# Short code, options that are its output.
+[[phase2]]
+id = "p2-2"
+type = "choice"
+answer = 0
+lang = "java"
+tag = "java"
+
+# Long code, options in words.
+[[phase2]]
+id = "p2-3"
+type = "choice"
+answer = 1
+lang = "java"
+tag = "java"
+
+# Code, and options that are one line of code each, with quotes, `_` and `*`.
+[[phase2]]
+id = "p2-4"
+type = "choice"
+answer = 0
+lang = "java"
+tag = "java"
+
+# Code, and options of several lines, drawn as code.
+[[phase2]]
+id = "p2-5"
+type = "choice"
+answer = 0
+lang = "java"
+tag = "java"
