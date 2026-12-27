@@ -136,24 +136,24 @@ class CalculoImposto(Protocol):
     def imposto_em_centavos(self, liquido: int) -> int: ...
 
 
-# o codigo antigo, ainda o padrao
+# o código antigo, ainda o padrão
 class ImpostoAntigo:
     def imposto_em_centavos(self, liquido: int) -> int:
         return liquido * 20 // 100
 
 
-# a substituta, feita atras da mesma interface
+# a substituta, feita atrás da mesma interface
 class ImpostoPorTabela:
-    aliquotas = {"padrao": 20}
+    aliquotas = {"padrão": 20}
 
     def imposto_em_centavos(self, liquido: int) -> int:
-        return liquido * self.aliquotas["padrao"] // 100
+        return liquido * self.aliquotas["padrão"] // 100
 
 
 usar_nova = False
 
 
-# quem chama so conhece a interface; uma chave escolhe o codigo
+# quem chama só conhece a interface; uma chave escolhe o código
 def atual() -> CalculoImposto:
     return ImpostoPorTabela() if usar_nova else ImpostoAntigo()
 
@@ -169,13 +169,13 @@ nome = type(atual()).__name__
 print(f"chave ligada:    {nome} -> {total_da_nota(4000)}")
 usar_nova = False
 nome = type(atual()).__name__
-print(f"volta atras:     {nome} -> {total_da_nota(4000)}")
+print(f"volta atrás:     {nome} -> {total_da_nota(4000)}")
 ```
 
 ```output
 chave desligada: ImpostoAntigo -> 4800
 chave ligada:    ImpostoPorTabela -> 4800
-volta atras:     ImpostoAntigo -> 4800
+volta atrás:     ImpostoAntigo -> 4800
 ```
 
 ```notes
@@ -292,7 +292,7 @@ class RegistradorPedido(Protocol):
     def registrar(self, pedido_id: str, centavos: int) -> str: ...
 
 
-# o codigo do proprio monolito, intocado
+# o código do próprio monólito, intocado
 class RegistradorMonolito:
     def registrar(self, pedido_id: str, centavos: int) -> str:
         return f"registrado {pedido_id}"
@@ -308,7 +308,7 @@ def servico_fidelidade(pedido_id: str, centavos: int) -> None:
     log_fidelidade.append(f"{pedido_id}:{centavos // 100}")
 
 
-# o decorador repassa primeiro, depois avisa o servico novo
+# o decorador repassa primeiro, depois avisa o serviço novo
 class DecoradorFidelidade:
     def __init__(self, interno: RegistradorPedido) -> None:
         self.interno = interno
@@ -451,7 +451,7 @@ def cotacao_nova(gramas: int) -> Cotacao:
 diferencas = 0
 
 
-# quem chama sempre recebe a resposta antiga; a nova so e comparada
+# quem chama sempre recebe a resposta antiga; a nova só é comparada
 def atender(gramas: int) -> Cotacao:
     global diferencas
     entregue = cotacao_antiga(gramas)
@@ -469,14 +469,14 @@ def atender(gramas: int) -> Cotacao:
 entradas = [100, 250, 1000, 333, 840]
 total = sum(atender(gramas).taxa_centavos for gramas in entradas)
 print(f"total entregue: {total}")
-print(f"diferencas: {diferencas} de {len(entradas)}")
+print(f"diferenças: {diferencas} de {len(entradas)}")
 ```
 
 ```output
 DIFF gramas=250 antiga=8 nova=7
 DIFF gramas=333 antiga=10 nova=9
 total entregue: 76
-diferencas: 2 de 5
+diferenças: 2 de 5
 ```
 
 ```notes

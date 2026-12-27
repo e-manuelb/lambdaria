@@ -212,7 +212,7 @@ class RegistrarPedido:
         return f"registrado {codigo}"
 
 
-# adaptador 1: uma lista em memoria
+# adaptador 1: uma lista em memória
 class RepositorioMemoria:
     def __init__(self) -> None:
         self.linhas: list[Pedido] = []
@@ -237,7 +237,8 @@ class RepositorioCsv:
         return [Pedido(codigo, int(centavos)) for codigo, centavos in partes]
 
 
-for repositorio in [RepositorioMemoria(), RepositorioCsv()]:
+opcoes: list[RepositorioPedidos] = [RepositorioMemoria(), RepositorioCsv()]
+for repositorio in opcoes:
     caso = RegistrarPedido(repositorio)
     print(type(repositorio).__name__)
     print(caso.executar("A1", 1250))
@@ -431,7 +432,7 @@ class Conta:
 # herda o tipo, quebra a promessa
 class Poupanca(Conta):
     def sacar(self, valor: int) -> None:
-        raise NotImplementedError("carencia")
+        raise NotImplementedError("carência")
 
 
 def cobrar_tarifa(contas: list[Conta]) -> None:
@@ -448,7 +449,7 @@ except NotImplementedError as erro:
 
 ```output
 tarifa ok, saldo 90
-lote parou: carencia
+lote parou: carência
 ```
 
 ```notes

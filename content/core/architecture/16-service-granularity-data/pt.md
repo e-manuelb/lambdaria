@@ -260,7 +260,7 @@ class Evento:
     versao: int
 
 
-# dono: o unico que escreve precos
+# dono: o único que escreve preços
 class Catalogo:
     def __init__(self) -> None:
         self.precos: dict[str, int] = {}
@@ -277,7 +277,7 @@ class Catalogo:
         return saida
 
 
-# leitor: copia local, mudada so por eventos
+# leitor: cópia local, mudada só por eventos
 class CopiaCarrinho:
     def __init__(self) -> None:
         self.copia: dict[str, int] = {}
@@ -296,22 +296,22 @@ class CopiaCarrinho:
 
 catalogo = Catalogo()
 copia = CopiaCarrinho()
-catalogo.definir_preco("cha", 400)
+catalogo.definir_preco("chá", 400)
 for evento in catalogo.esvaziar():
     copia.aplicar(evento)
-print(f"depois do envio: {copia.preco('cha')}")
-catalogo.definir_preco("cha", 450)
-print(f"evento nao entregue: {copia.preco('cha')}")
-catalogo.definir_preco("cha", 500)
+print(f"depois do envio: {copia.preco('chá')}")
+catalogo.definir_preco("chá", 450)
+print(f"evento não entregue: {copia.preco('chá')}")
+catalogo.definir_preco("chá", 500)
 for evento in reversed(catalogo.esvaziar()):
     copia.aplicar(evento)
-print(f"entrega invertida: {copia.preco('cha')}")
+print(f"entrega invertida: {copia.preco('chá')}")
 print(f"geleia: {copia.preco('geleia')}")
 ```
 
 ```output
 depois do envio: 400 centavos
-evento nao entregue: 400 centavos
+evento não entregue: 400 centavos
 entrega invertida: 500 centavos
 geleia: desconhecido
 ```
@@ -428,12 +428,12 @@ class Mensagem:
     centavos: int
 
 
-# formato: pares chave=valor separados por ponto e virgula
+# formato: pares chave=valor separados por ponto e vírgula
 def campos(texto: str) -> dict[str, str]:
     return dict(par.split("=", 1) for par in texto.split(";"))
 
 
-# estrito: campo que nao conhece e erro
+# estrito: campo que não conhece é erro
 def estrito(texto: str) -> Mensagem:
     dados = campos(texto)
     for chave in dados:

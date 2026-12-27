@@ -237,7 +237,8 @@ class CsvStore:
         return [Order(code, int(cents)) for code, cents in parts]
 
 
-for store in [MemoryStore(), CsvStore()]:
+stores: list[OrderStore] = [MemoryStore(), CsvStore()]
+for store in stores:
     use_case = PlaceOrder(store)
     print(type(store).__name__)
     print(use_case.run("A1", 1250))

@@ -159,7 +159,7 @@ from enum import Enum
 class Tipo(Enum):
     CENTRAL = "central"
     SUPORTE = "suporte"
-    GENERICO = "generico"
+    GENERICO = "genérico"
 
 
 @dataclass(frozen=True)
@@ -170,7 +170,7 @@ class Area:
     precisa_historico: bool
 
 
-# a arvore de decisao: o tipo do subdominio vem primeiro
+# a árvore de decisão: o tipo do subdomínio vem primeiro
 def escolher(area: Area) -> str:
     match area.tipo:
         case Tipo.GENERICO:
@@ -179,14 +179,14 @@ def escolher(area: Area) -> str:
             return ("active record" if area.regras_ricas
                     else "transaction script")
         case Tipo.CENTRAL:
-            # central: o historico completo decide entre os dois ultimos
+            # central: o histórico completo decide entre os dois últimos
             return ("event-sourced model" if area.precisa_historico
                     else "domain model")
 
 
 areas = [
     Area("planejar rotas", Tipo.CENTRAL, True, False),
-    Area("custodia do pacote", Tipo.CENTRAL, True, True),
+    Area("custódia do pacote", Tipo.CENTRAL, True, True),
     Area("cadastro de entregador", Tipo.SUPORTE, False, False),
     Area("avisos de entrega", Tipo.SUPORTE, True, False),
     Area("login", Tipo.GENERICO, True, False),
@@ -197,10 +197,10 @@ for area in areas:
 
 ```output
 planejar rotas         central  -> domain model
-custodia do pacote     central  -> event-sourced model
+custódia do pacote     central  -> event-sourced model
 cadastro de entregador suporte  -> transaction script
 avisos de entrega      suporte  -> active record
-login                  generico -> buy or adopt
+login                  genérico -> buy or adopt
 ```
 
 ```notes
@@ -356,7 +356,7 @@ class Pacote:
     quilos: float
 
 
-# a camada anticorrupcao: a unica classe que conhece o feed
+# a camada anticorrupção: a única classe que conhece o feed
 class Tradutor:
     ETAPAS = {
         "07": Etapa.COLETADO,
@@ -368,7 +368,7 @@ class Tradutor:
     def traduzir(self, linha: LinhaTransportadora) -> Pacote:
         etapa = self.ETAPAS.get(linha.codigo)
         if etapa is None:
-            raise ValueError(f"codigo desconhecido {linha.codigo}")
+            raise ValueError(f"código desconhecido {linha.codigo}")
         return Pacote(etapa, int(linha.gramas) / 1000)
 
 
@@ -390,7 +390,7 @@ for linha in feed:
 ```output
 COLETADO 2.3 kg
 EM_TRANSITO 0.85 kg
-barrado na fronteira: codigo desconhecido 99
+barrado na fronteira: código desconhecido 99
 ENTREGUE 2.3 kg
 ```
 
