@@ -167,7 +167,8 @@ impl Recorder {
 }
 
 /// The study, review and boss frames, the progress snapshot that follows
-/// `ChapterDone`, `ReviewDone` and a won `BossOver`, and `IslandOpened`.
+/// `ChapterDone`, `ReviewDone` and a won `BossOver`, `IslandOpened`, and the
+/// answers to a question report.
 pub fn is_study(msg: &ServerMsg) -> bool {
     matches!(
         msg,
@@ -188,6 +189,8 @@ pub fn is_study(msg: &ServerMsg) -> bool {
             | ServerMsg::BossOver { .. }
             | ServerMsg::BossRefused { .. }
             | ServerMsg::IslandOpened { .. }
+            | ServerMsg::QuestionReported
+            | ServerMsg::QuestionReportRefused { .. }
     )
 }
 
@@ -219,6 +222,24 @@ pub const RTT_Q3_RIGHT: &str = "-";
 pub const RTT_Q3_WRONG: &str = "+";
 /// The completed line of `c1-q3`.
 pub const RTT_Q3_FILLED: &str = "long rtt = replyAt - sentAt;";
+
+/// The pick for the question `asked` of chapter 1 of `round-trip-time`, right
+/// or wrong, and the question's id.
+pub fn pick_for(asked: &ServerMsg, right: bool) -> (QuestionId, Pick) {
+    let ServerMsg::QuestionAsked { id, .. } = asked else {
+        panic!("expected a question, got {asked:?}");
+    };
+    let pick = match (id.as_str(), right) {
+        ("c1-q1", true) => Pick::Option(shown_at(asked, RTT_Q1_RIGHT)),
+        ("c1-q1", false) => Pick::Option(shown_at(asked, RTT_Q1_WRONG)),
+        ("c1-q2", true) => Pick::Line(RTT_Q2_LINE),
+        ("c1-q2", false) => Pick::Line(1),
+        ("c1-q3", true) => Pick::Option(shown_at(asked, RTT_Q3_RIGHT)),
+        ("c1-q3", false) => Pick::Option(shown_at(asked, RTT_Q3_WRONG)),
+        (other, _) => panic!("round-trip-time asked {other}"),
+    };
+    (id.clone(), pick)
+}
 
 /// Plays chapter 1 of `round-trip-time` to the end, with one wrong answer
 /// to the trap and to each question with options on the way, and finishes

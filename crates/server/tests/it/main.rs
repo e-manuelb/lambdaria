@@ -36,6 +36,7 @@ mod plaza;
 mod privacy;
 mod profile;
 mod progress;
+mod question_reports;
 mod receipts;
 mod report;
 mod restore;
