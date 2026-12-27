@@ -78,6 +78,15 @@ rows = [
 - `String cpf` in 40 methods: validated here, forgotten there. The **CPF** becomes `record Cpf`, and the compiler refuses a **ZIP code** in its place.
 ```
 
+```kotlin name=ideia.md
+# Value without identity
+- An **entity** has an identity: order 4512 is still itself when it changes address.
+- A **value object** is just its values: `Money`, `Email`. Immutable; two equal ones are interchangeable.
+- A R$ 20 bill is worth any other. Your cart is yours, even if you swap half the purchases.
+- In Kotlin: **`data class` or `value class`** with `require`. It validates at birth, and `equals` comes for free.
+- `String cpf` in 40 methods: validated here, forgotten there. The **CPF** becomes `value class Cpf`, and the compiler refuses a **ZIP code** in its place.
+```
+
 ```python name=ideia.md
 # Value without identity
 - An **entity** has an identity: order 4512 is still itself when it changes address.
@@ -180,6 +189,86 @@ rejected: invalid email: bia@shop
 6 = "Compact constructor: runs before the fields are assigned. You can validate and rewrite the parameter."
 19 = "`BigDecimal.equals` compares the scale: without this, 19.9 and 19.90 would be different."
 39 = "With `String, String`, the swap would compile and the bug would go to production."
+```
+
+```kotlin name=values.kt
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+// private constructor: only of() creates an Email
+@ConsistentCopyVisibility
+data class Email private constructor(val value: String) {
+    companion object {
+        fun of(text: String): Email {
+            require(Regex("[^@]+@[^@]+\\..+")
+                .matches(text)) {
+                "invalid email: $text"
+            }
+            return Email(text.lowercase())
+        }
+    }
+}
+
+@ConsistentCopyVisibility
+data class Money private constructor(
+    val value: BigDecimal,
+) {
+    companion object {
+        fun brl(text: String): Money {
+            val v = text.toBigDecimal()
+            require(v.signum() >= 0) { "negative value" }
+            return Money(
+                v.setScale(2, RoundingMode.HALF_EVEN))
+        }
+    }
+}
+
+@JvmInline
+value class Cpf private constructor(val value: String) {
+    companion object {
+        fun of(text: String): Cpf {
+            val digits = text.filter { it.isDigit() }
+            require(digits.length == 11) {
+                "invalid CPF: $digits"
+            }
+            return Cpf(digits)
+        }
+    }
+}
+
+@JvmInline
+value class ZipCode(val value: String)
+
+fun register(cpf: Cpf, zip: ZipCode) {}
+// register(zip, cpf) -> does not compile
+
+fun main() {
+    println(Email.of("Ana@Shop.com") ==
+        Email.of("ana@shop.com"))
+    println(Money.brl("19.9") ==
+        Money.brl("19.90"))
+    println(Money.brl("19.9"))
+    println(Cpf.of("123.456.789-09"))
+    try {
+        Email.of("bia@shop")
+    } catch (e: IllegalArgumentException) {
+        println("rejected: ${e.message}")
+    }
+}
+```
+
+```output
+true
+true
+Money(value=19.90)
+Cpf(value=12345678909)
+rejected: invalid email: bia@shop
+```
+
+```notes
+9 = "Validates in the factory: with a private constructor, `of` is the only way to create an Email from outside."
+27 = "`BigDecimal.equals` compares the scale: without this, 19.9 and 19.90 would be different."
+48 = "With `String, String`, the swap would compile and the bug would go to production."
 ```
 
 ```python name=values.py
@@ -591,6 +680,90 @@ req2 reloads (version 2) → limit of 4 users reached
 51 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
 ```
 
+```kotlin name=subscription_aggregate.kt
+@JvmInline
+value class Email(val value: String) // the one from ch. 2
+
+class User(val email: Email, var name: String)
+
+class Subscription(val id: String, val limit: Int) {
+    private val users = mutableListOf<User>()
+    var version = 0L // the repository controls it
+
+    fun addUser(email: Email, name: String) {
+        check(users.size < limit) {
+            "limit of $limit users reached"
+        }
+        users += User(email, name)
+    }
+
+    fun copy() = Subscription(id, limit).also { // "read"
+        it.users += users
+        it.version = version
+    }
+}
+
+class Repository {
+    private val db = mutableMapOf<String, Subscription>()
+
+    fun find(id: String) = db.getValue(id).copy()
+
+    fun save(s: Subscription) {
+        val stored = db[s.id]
+        val same = stored == null || stored.version == s.version
+        check(same) {
+            "conflict: read at version ${s.version}," +
+                " database is at ${stored?.version}"
+        }
+        s.version++
+        db[s.id] = s.copy()
+    }
+}
+
+fun email(n: String) = Email("$n@shop.com")
+
+fun main() {
+    val repo = Repository()
+    val fresh = Subscription("sub-1", 4)
+    listOf("ana", "bia", "caio").forEach {
+        fresh.addUser(email(it), it)
+    }
+    repo.save(fresh)
+    println("3 users, version ${fresh.version}")
+
+    val req1 = repo.find("sub-1")
+    val req2 = repo.find("sub-1")
+    req1.addUser(email("davi"), "Davi")
+    req2.addUser(email("eva"), "Eva")
+    repo.save(req1)
+    println("req1 saved → version ${req1.version}")
+    try {
+        repo.save(req2)
+    } catch (e: IllegalStateException) {
+        println("req2 rejected → ${e.message}")
+    }
+    val retry = repo.find("sub-1")
+    try {
+        retry.addUser(email("eva"), "Eva")
+    } catch (e: IllegalStateException) {
+        println("req2 reloads" +
+            " (version ${retry.version}) → ${e.message}")
+    }
+}
+```
+
+```output
+3 users, version 1
+req1 saved → version 2
+req2 rejected → conflict: read at version 1, database is at 2
+req2 reloads (version 2) → limit of 4 users reached
+```
+
+```notes
+11 = "The rule can only live here: only the root sees all the users."
+30 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+```
+
 ```python name=subscription_aggregate.py
 from dataclasses import dataclass
 
@@ -878,6 +1051,19 @@ items = [
 
 ```panel
 kind = "list"
+track = "kotlin"
+title = "With Spring and Kotlin"
+items = [
+  "`@Version` on the root.",
+  "Children with `@OneToMany(cascade = [CascadeType.ALL], orphanRemoval = true)`.",
+  "No `SubscriptionUserRepository`.",
+  "The conflict arrives as `ObjectOptimisticLockingFailureException`: reload and try again.",
+  "Editing a field of an existing child does not bump the root's version: use `OPTIMISTIC_FORCE_INCREMENT`.",
+]
+```
+
+```panel
+kind = "list"
 track = "python"
 title = "With SQLAlchemy"
 items = [
@@ -900,6 +1086,20 @@ items = [
 ```md
 # Boundaries: id, event and translator
 - Another aggregate, **by id only**: `Long customerId`, not `@ManyToOne Customer`.
+- **One transaction changes one aggregate.** The rest changes later, each in its own.
+- What announces it is the **domain event**, in the past tense: `InvoiceClosed`.
+- The delay between the two is **eventual consistency**, agreed with the business.
+- **Conformist**: I adopt the outside model as it comes.
+- **Anti-corruption layer**: a translator at the boundary puts the outside model in my language, in one place.
+```
+
+```notes
+4 = "In Spring Data, `AbstractAggregateRoot.registerEvent` publishes on `save()`, in memory and inside the transaction. Only `@TransactionalEventListener` waits for the commit."
+```
+
+```kotlin name=ideia.md
+# Boundaries: id, event and translator
+- Another aggregate, **by id only**: `customerId: Long`, not `@ManyToOne val customer: Customer`.
 - **One transaction changes one aggregate.** The rest changes later, each in its own.
 - What announces it is the **domain event**, in the past tense: `InvoiceClosed`.
 - The delay between the two is **eventual consistency**, agreed with the business.
@@ -1027,6 +1227,76 @@ blocked: unknown status: chargeback_opened
 20 = "Two versions of the gateway API, one concept of ours."
 26 = "Anything new from outside is stopped here, it does not leak into the domain."
 30 = "Cents become `BigDecimal` with 2 decimal places: `amount_cents` does not cross the boundary."
+```
+
+```kotlin name=anti_corruption_layer.kt
+import java.math.BigDecimal
+
+// the gateway's model: we don't control it
+data class GatewayCharge(
+    val chargeId: String,
+    val amountCents: Long,
+    val status: String,
+    val declineCode: String? = null,
+)
+
+// our language, in the Payments context
+enum class Status {
+    APPROVED, DECLINED_NO_FUNDS, DECLINED_OTHER
+}
+
+data class Payment(
+    val externalId: String,
+    val amount: BigDecimal,
+    val status: Status,
+)
+
+// the only place that knows the gateway
+fun translate(c: GatewayCharge): Payment {
+    val status = when (c.status) {
+        "succeeded", "captured" -> Status.APPROVED
+        "declined" ->
+            if (c.declineCode == "insufficient_funds")
+                Status.DECLINED_NO_FUNDS
+            else Status.DECLINED_OTHER
+        else -> throw IllegalArgumentException(
+            "unknown status: ${c.status}")
+    }
+    val amount = BigDecimal.valueOf(c.amountCents, 2)
+    return Payment(c.chargeId, amount, status)
+}
+
+fun main() {
+    val responses = listOf(
+        GatewayCharge("ch_1", 18000, "succeeded"),
+        GatewayCharge("ch_2", 18000, "captured"),
+        GatewayCharge("ch_3", 4990, "declined",
+            "insufficient_funds"),
+        GatewayCharge("ch_4", 100, "chargeback_opened"),
+    )
+    for (c in responses) {
+        try {
+            val p = translate(c)
+            println("${c.status} → ${p.status}" +
+                " R$ ${p.amount}")
+        } catch (e: IllegalArgumentException) {
+            println("blocked: ${e.message}")
+        }
+    }
+}
+```
+
+```output
+succeeded → APPROVED R$ 180.00
+captured → APPROVED R$ 180.00
+declined → DECLINED_NO_FUNDS R$ 49.90
+blocked: unknown status: chargeback_opened
+```
+
+```notes
+25 = "Two versions of the gateway API, one concept of ours."
+30 = "Anything new from outside is stopped here, it does not leak into the domain."
+33 = "Cents become `BigDecimal` with 2 decimal places: `amountCents` does not cross the boundary."
 ```
 
 ```python name=anti_corruption_layer.py
@@ -1336,6 +1606,36 @@ not enough balance
 6 = "No field: the same instance can serve every request."
 ```
 
+```kotlin name=transfer_rule.kt
+data class Wallet(val owner: String, val balance: Int)
+
+// domain service: a rule, with no state
+class TransferPolicy {
+    fun check(from: Wallet, to: Wallet, cents: Int) = when {
+        from.owner == to.owner -> "same owner"
+        from.balance < cents -> "not enough balance"
+        else -> "allowed"
+    }
+}
+
+fun main() {
+    val policy = TransferPolicy()
+    val ana = Wallet("ana", 5000)
+    val bia = Wallet("bia", 100)
+    println(policy.check(ana, bia, 3000))
+    println(policy.check(bia, ana, 3000))
+}
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+4 = "No property: the same instance can serve every request."
+```
+
 ```python name=transfer_rule.py
 from dataclasses import dataclass
 
@@ -1550,6 +1850,44 @@ after save:  [intro, outro]
 14 = "The repository speaks in lists, never in single tracks."
 ```
 
+```kotlin name=whole_aggregate.kt
+class Playlist(val id: String, tracks: List<String>) {
+    val tracks = tracks.toMutableList()
+}
+
+// a repository for the root; none for the tracks
+class Playlists {
+    private val rows =
+        mutableMapOf<String, List<String>>()
+
+    fun save(p: Playlist) {
+        rows[p.id] = p.tracks.toList()
+    }
+
+    fun byId(id: String) = Playlist(id, rows.getValue(id))
+}
+
+fun main() {
+    val repo = Playlists()
+    repo.save(Playlist("p1",
+        listOf("intro", "solo", "outro")))
+    val loaded = repo.byId("p1")
+    loaded.tracks.remove("solo")
+    println("before save: ${repo.byId("p1").tracks}")
+    repo.save(loaded)
+    println("after save:  ${repo.byId("p1").tracks}")
+}
+```
+
+```output
+before save: [intro, solo, outro]
+after save:  [intro, outro]
+```
+
+```notes
+6 = "The repository speaks in lists, never in single tracks."
+```
+
 ```python name=whole_aggregate.py
 class Playlist:
     def __init__(
@@ -1701,6 +2039,15 @@ Showing the certificate again later is not a new birth.
 - **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
 ```
 
+```kotlin name=idea.md
+# A birth certificate is issued once
+Showing the certificate again later is not a new birth.
+- `Order()` plus five `var`s filled in later leaves a half-built order anyone can save.
+- **Factory method on the root**: `auction.placeBid(...)` creates a bid with the auction's rules.
+- **Separate factory**: many collaborators, or several kinds to choose.
+- **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
+```
+
 ```python name=idea.md
 # A birth certificate is issued once
 Showing the certificate again later is not a new birth.
@@ -1776,6 +2123,52 @@ refused: at most 14 days
 ```notes
 15 = "The only way to make a new loan: it checks and records the event."
 25 = "No check, no event: the loan already exists."
+```
+
+```kotlin name=birth_and_load.kt
+class Loan private constructor(
+    val book: String,
+    val days: Int,
+) {
+    val events = mutableListOf<String>()
+
+    companion object {
+        // creation: validates today's rules
+        fun open(book: String, days: Int): Loan {
+            require(days <= 14) { "at most 14 days" }
+            val loan = Loan(book, days)
+            loan.events += "LoanOpened"
+            return loan
+        }
+
+        // reconstitution: this already happened
+        fun restore(book: String, days: Int) =
+            Loan(book, days)
+    }
+}
+
+fun main() {
+    println("new: " +
+        Loan.open("Dune", 7).events)
+    println("loaded: " +
+        Loan.restore("Dune", 30).events)
+    try {
+        Loan.open("Dune", 30)
+    } catch (e: IllegalArgumentException) {
+        println("refused: ${e.message}")
+    }
+}
+```
+
+```output
+new: [LoanOpened]
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+9 = "The only way to make a new loan: it checks and records the event."
+17 = "No check, no event: the loan already exists."
 ```
 
 ```python name=birth_and_load.py
@@ -2004,6 +2397,39 @@ req B → already registered by req A
 
 ```notes
 20 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
+```
+
+```kotlin name=email_reservation.kt
+fun main() {
+    val email = "ana@shop.com"
+
+    // query first: a table with no UNIQUE
+    val users = mutableListOf<String>()
+    val freeA = email !in users
+    val freeB = email !in users
+    if (freeA) users += email // req A
+    if (freeB) users += email // req B
+    println("query first: $users")
+
+    // unique key: the email is the identity
+    val bookings = mutableMapOf<String, String>()
+    for (req in listOf("req A", "req B")) {
+        val owner = bookings.putIfAbsent(email, req)
+        val end = owner?.let { "already registered by $it" }
+            ?: "reserved"
+        println("$req → $end")
+    }
+}
+```
+
+```output
+query first: [ana@shop.com, ana@shop.com]
+req A → reserved
+req B → already registered by req A
+```
+
+```notes
+15 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
 ```
 
 ```python name=email_reservation.py

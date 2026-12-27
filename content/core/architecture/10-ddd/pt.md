@@ -78,6 +78,15 @@ rows = [
 - `String cpf` em 40 métodos: valida aqui, esquece ali. O **CPF** (Cadastro de Pessoas Físicas) vira `record Cpf`, e o compilador recusa um **CEP** (Código de Endereçamento Postal) no lugar dele.
 ```
 
+```kotlin name=ideia.md
+# Valor sem identidade
+- **Entidade** tem identidade: o pedido 4512 segue sendo ele quando muda de endereço.
+- **Objeto de valor** é só os seus valores: `Dinheiro`, `Email`. Imutável; dois iguais se trocam.
+- Uma nota de R$ 20 vale qualquer outra. O seu carrinho é seu, mesmo trocando metade das compras.
+- Em Kotlin: **`data class` ou `value class`** com `require`. Valida ao nascer, e o `equals` vem de graça.
+- `String cpf` em 40 métodos: valida aqui, esquece ali. O **CPF** (Cadastro de Pessoas Físicas) vira `value class Cpf`, e o compilador recusa um **CEP** (Código de Endereçamento Postal) no lugar dele.
+```
+
 ```python name=ideia.md
 # Valor sem identidade
 - **Entidade** tem identidade: o pedido 4512 segue sendo ele quando muda de endereço.
@@ -180,6 +189,86 @@ recusado: e-mail inválido: bia@loja
 6 = "Construtor compacto: roda antes de atribuir os campos. Dá para validar e reescrever o parâmetro."
 19 = "`BigDecimal.equals` compara a escala: sem isto, 19.9 e 19.90 seriam diferentes."
 39 = "Com `String, String`, a troca compilaria e o bug iria para produção."
+```
+
+```kotlin name=valores.kt
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+// construtor privado: só de() cria um Email
+@ConsistentCopyVisibility
+data class Email private constructor(val valor: String) {
+    companion object {
+        fun de(texto: String): Email {
+            require(Regex("[^@]+@[^@]+\\..+")
+                .matches(texto)) {
+                "e-mail inválido: $texto"
+            }
+            return Email(texto.lowercase())
+        }
+    }
+}
+
+@ConsistentCopyVisibility
+data class Dinheiro private constructor(
+    val valor: BigDecimal,
+) {
+    companion object {
+        fun reais(texto: String): Dinheiro {
+            val v = texto.toBigDecimal()
+            require(v.signum() >= 0) { "valor negativo" }
+            return Dinheiro(
+                v.setScale(2, RoundingMode.HALF_EVEN))
+        }
+    }
+}
+
+@JvmInline
+value class Cpf private constructor(val valor: String) {
+    companion object {
+        fun de(texto: String): Cpf {
+            val numeros = texto.filter { it.isDigit() }
+            require(numeros.length == 11) {
+                "CPF inválido: $numeros"
+            }
+            return Cpf(numeros)
+        }
+    }
+}
+
+@JvmInline
+value class Cep(val valor: String)
+
+fun cadastrar(cpf: Cpf, cep: Cep) {}
+// cadastrar(cep, cpf) -> não compila
+
+fun main() {
+    println(Email.de("Ana@Loja.com") ==
+        Email.de("ana@loja.com"))
+    println(Dinheiro.reais("19.9") ==
+        Dinheiro.reais("19.90"))
+    println(Dinheiro.reais("19.9"))
+    println(Cpf.de("123.456.789-09"))
+    try {
+        Email.de("bia@loja")
+    } catch (e: IllegalArgumentException) {
+        println("recusado: ${e.message}")
+    }
+}
+```
+
+```output
+true
+true
+Dinheiro(valor=19.90)
+Cpf(valor=12345678909)
+recusado: e-mail inválido: bia@loja
+```
+
+```notes
+9 = "Valida na fábrica: com o construtor privado, `de` é o único jeito de fora criar um Email."
+27 = "`BigDecimal.equals` compara a escala: sem isto, 19.9 e 19.90 seriam diferentes."
+48 = "Com `String, String`, a troca compilaria e o bug iria para produção."
 ```
 
 ```python name=valores.py
@@ -591,6 +680,90 @@ req2 recarrega (versão 2) → limite de 4 usuários atingido
 51 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
 ```
 
+```kotlin name=agregado_assinatura.kt
+@JvmInline
+value class Email(val valor: String) // o do cap. 2
+
+class Usuario(val email: Email, var nome: String)
+
+class Assinatura(val id: String, val limite: Int) {
+    private val usuarios = mutableListOf<Usuario>()
+    var versao = 0L // o repositório controla
+
+    fun adicionarUsuario(email: Email, nome: String) {
+        check(usuarios.size < limite) {
+            "limite de $limite usuários atingido"
+        }
+        usuarios += Usuario(email, nome)
+    }
+
+    fun copia() = Assinatura(id, limite).also { // "ler"
+        it.usuarios += usuarios
+        it.versao = versao
+    }
+}
+
+class Repositorio {
+    private val banco = mutableMapOf<String, Assinatura>()
+
+    fun buscar(id: String) = banco.getValue(id).copia()
+
+    fun salvar(a: Assinatura) {
+        val atual = banco[a.id]
+        val igual = atual == null || atual.versao == a.versao
+        check(igual) {
+            "conflito: lida na versão ${a.versao}," +
+                " banco está na ${atual?.versao}"
+        }
+        a.versao++
+        banco[a.id] = a.copia()
+    }
+}
+
+fun email(n: String) = Email("$n@loja.com")
+
+fun main() {
+    val repo = Repositorio()
+    val nova = Assinatura("ass-1", 4)
+    listOf("ana", "bia", "caio").forEach {
+        nova.adicionarUsuario(email(it), it)
+    }
+    repo.salvar(nova)
+    println("3 usuários, versão ${nova.versao}")
+
+    val req1 = repo.buscar("ass-1")
+    val req2 = repo.buscar("ass-1")
+    req1.adicionarUsuario(email("davi"), "Davi")
+    req2.adicionarUsuario(email("eva"), "Eva")
+    repo.salvar(req1)
+    println("req1 salva → versão ${req1.versao}")
+    try {
+        repo.salvar(req2)
+    } catch (e: IllegalStateException) {
+        println("req2 recusada → ${e.message}")
+    }
+    val denovo = repo.buscar("ass-1")
+    try {
+        denovo.adicionarUsuario(email("eva"), "Eva")
+    } catch (e: IllegalStateException) {
+        println("req2 recarrega" +
+            " (versão ${denovo.versao}) → ${e.message}")
+    }
+}
+```
+
+```output
+3 usuários, versão 1
+req1 salva → versão 2
+req2 recusada → conflito: lida na versão 1, banco está na 2
+req2 recarrega (versão 2) → limite de 4 usuários atingido
+```
+
+```notes
+11 = "A regra só pode morar aqui: só a raiz vê todos os usuários."
+30 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
+```
+
 ```python name=agregado_assinatura.py
 from dataclasses import dataclass
 
@@ -878,6 +1051,19 @@ items = [
 
 ```panel
 kind = "list"
+track = "kotlin"
+title = "Com Spring e Kotlin"
+items = [
+  "`@Version` na raiz.",
+  "Filhos com `@OneToMany(cascade = [CascadeType.ALL], orphanRemoval = true)`.",
+  "Sem `UsuarioDaAssinaturaRepository`.",
+  "O conflito chega como `ObjectOptimisticLockingFailureException`: recarregue e tente de novo.",
+  "Editar campo de um filho existente não sobe a versão da raiz: use `OPTIMISTIC_FORCE_INCREMENT`.",
+]
+```
+
+```panel
+kind = "list"
 track = "python"
 title = "Com SQLAlchemy"
 items = [
@@ -900,6 +1086,20 @@ items = [
 ```md
 # Fronteiras: id, evento e tradutor
 - Outro agregado, **só pelo id**: `Long clienteId`, não `@ManyToOne Cliente`.
+- **Uma transação muda um agregado.** O resto muda depois, cada um na sua.
+- Quem avisa é o **evento de domínio**, no passado: `FaturaFechada`.
+- A demora entre os dois é **consistência eventual**, combinada com o negócio.
+- **Conformista**: adoto o modelo de fora como ele vem.
+- **Camada anticorrupção**: um tradutor na fronteira põe o modelo de fora na minha língua, num lugar só.
+```
+
+```notes
+4 = "No Spring Data, `AbstractAggregateRoot.registerEvent` publica no `save()`, em memória e dentro da transação. Só o `@TransactionalEventListener` espera o commit."
+```
+
+```kotlin name=ideia.md
+# Fronteiras: id, evento e tradutor
+- Outro agregado, **só pelo id**: `clienteId: Long`, não `@ManyToOne val cliente: Cliente`.
 - **Uma transação muda um agregado.** O resto muda depois, cada um na sua.
 - Quem avisa é o **evento de domínio**, no passado: `FaturaFechada`.
 - A demora entre os dois é **consistência eventual**, combinada com o negócio.
@@ -1027,6 +1227,76 @@ barrado: status desconhecido: chargeback_opened
 20 = "Duas versões da API do gateway, um conceito nosso."
 26 = "Novidade de fora é barrada aqui, não vaza para o domínio."
 30 = "Centavos viram `BigDecimal` com 2 casas: `amount_cents` não passa da fronteira."
+```
+
+```kotlin name=camada_anticorrupcao.kt
+import java.math.BigDecimal
+
+// modelo do gateway: não controlamos
+data class CobrancaGateway(
+    val chargeId: String,
+    val amountCents: Long,
+    val status: String,
+    val declineCode: String? = null,
+)
+
+// a nossa língua, no contexto de Pagamentos
+enum class Situacao {
+    APROVADO, RECUSADO_SEM_SALDO, RECUSADO_OUTRO
+}
+
+data class Pagamento(
+    val idExterno: String,
+    val valor: BigDecimal,
+    val situacao: Situacao,
+)
+
+// o único lugar que conhece o gateway
+fun traduzir(c: CobrancaGateway): Pagamento {
+    val situacao = when (c.status) {
+        "succeeded", "captured" -> Situacao.APROVADO
+        "declined" ->
+            if (c.declineCode == "insufficient_funds")
+                Situacao.RECUSADO_SEM_SALDO
+            else Situacao.RECUSADO_OUTRO
+        else -> throw IllegalArgumentException(
+            "status desconhecido: ${c.status}")
+    }
+    val valor = BigDecimal.valueOf(c.amountCents, 2)
+    return Pagamento(c.chargeId, valor, situacao)
+}
+
+fun main() {
+    val respostas = listOf(
+        CobrancaGateway("ch_1", 18000, "succeeded"),
+        CobrancaGateway("ch_2", 18000, "captured"),
+        CobrancaGateway("ch_3", 4990, "declined",
+            "insufficient_funds"),
+        CobrancaGateway("ch_4", 100, "chargeback_opened"),
+    )
+    for (c in respostas) {
+        try {
+            val p = traduzir(c)
+            println("${c.status} → ${p.situacao}" +
+                " R$ ${p.valor}")
+        } catch (e: IllegalArgumentException) {
+            println("barrado: ${e.message}")
+        }
+    }
+}
+```
+
+```output
+succeeded → APROVADO R$ 180.00
+captured → APROVADO R$ 180.00
+declined → RECUSADO_SEM_SALDO R$ 49.90
+barrado: status desconhecido: chargeback_opened
+```
+
+```notes
+25 = "Duas versões da API do gateway, um conceito nosso."
+30 = "Novidade de fora é barrada aqui, não vaza para o domínio."
+33 = "Centavos viram `BigDecimal` com 2 casas: `amountCents` não passa da fronteira."
 ```
 
 ```python name=camada_anticorrupcao.py
@@ -1336,6 +1606,36 @@ saldo insuficiente
 6 = "Sem campo: a mesma instância atende todos os pedidos."
 ```
 
+```kotlin name=regra_transferencia.kt
+data class Conta(val dono: String, val saldo: Int)
+
+// serviço de domínio: regra, sem estado
+class PoliticaDeTransferencia {
+    fun avaliar(de: Conta, para: Conta, valor: Int) = when {
+        de.dono == para.dono -> "mesmo dono"
+        de.saldo < valor -> "saldo insuficiente"
+        else -> "permitida"
+    }
+}
+
+fun main() {
+    val politica = PoliticaDeTransferencia()
+    val ana = Conta("ana", 5000)
+    val bia = Conta("bia", 100)
+    println(politica.avaliar(ana, bia, 3000))
+    println(politica.avaliar(bia, ana, 3000))
+}
+```
+
+```output
+permitida
+saldo insuficiente
+```
+
+```notes
+4 = "Sem propriedade: a mesma instância atende todos os pedidos."
+```
+
 ```python name=regra_transferencia.py
 from dataclasses import dataclass
 
@@ -1550,6 +1850,44 @@ depois de salvar: [intro, outro]
 14 = "O repositório fala em listas, nunca em faixas soltas."
 ```
 
+```kotlin name=agregado_inteiro.kt
+class Lista(val id: String, faixas: List<String>) {
+    val faixas = faixas.toMutableList()
+}
+
+// um repositório da raiz; nenhum das faixas
+class Listas {
+    private val linhas =
+        mutableMapOf<String, List<String>>()
+
+    fun salvar(l: Lista) {
+        linhas[l.id] = l.faixas.toList()
+    }
+
+    fun porId(id: String) = Lista(id, linhas.getValue(id))
+}
+
+fun main() {
+    val repo = Listas()
+    repo.salvar(Lista("p1",
+        listOf("intro", "solo", "outro")))
+    val lida = repo.porId("p1")
+    lida.faixas.remove("solo")
+    println("antes de salvar:  ${repo.porId("p1").faixas}")
+    repo.salvar(lida)
+    println("depois de salvar: ${repo.porId("p1").faixas}")
+}
+```
+
+```output
+antes de salvar:  [intro, solo, outro]
+depois de salvar: [intro, outro]
+```
+
+```notes
+6 = "O repositório fala em listas, nunca em faixas soltas."
+```
+
 ```python name=agregado_inteiro.py
 class Lista:
     def __init__(
@@ -1701,6 +2039,15 @@ Mostrar a certidão de novo não é um novo nascimento.
 - **Reconstituição** (do banco) não pode gerar evento de "criado" nem aplicar o limite de hoje a registro antigo.
 ```
 
+```kotlin name=ideia.md
+# Certidão de nascimento sai uma vez
+Mostrar a certidão de novo não é um novo nascimento.
+- `Pedido()` mais cinco `var` preenchidas depois deixa um pedido pela metade que alguém pode salvar.
+- **Método de fábrica na raiz**: `leilao.darLance(...)` cria o lance com as regras do leilão.
+- **Fábrica separada**: muitos colaboradores, ou vários tipos a escolher.
+- **Reconstituição** (do banco) não pode gerar evento de "criado" nem aplicar o limite de hoje a registro antigo.
+```
+
 ```python name=ideia.md
 # Certidão de nascimento sai uma vez
 Mostrar a certidão de novo não é um novo nascimento.
@@ -1776,6 +2123,52 @@ recusado: no máximo 14 dias
 ```notes
 15 = "Único jeito de criar um empréstimo: valida e registra o evento."
 25 = "Sem validar, sem evento: o empréstimo já existe."
+```
+
+```kotlin name=nascer_e_carregar.kt
+class Emprestimo private constructor(
+    val livro: String,
+    val dias: Int,
+) {
+    val eventos = mutableListOf<String>()
+
+    companion object {
+        // criação: valida as regras de hoje
+        fun abrir(livro: String, dias: Int): Emprestimo {
+            require(dias <= 14) { "no máximo 14 dias" }
+            val novo = Emprestimo(livro, dias)
+            novo.eventos += "EmprestimoAberto"
+            return novo
+        }
+
+        // reconstituição: isso já aconteceu
+        fun restaurar(livro: String, dias: Int) =
+            Emprestimo(livro, dias)
+    }
+}
+
+fun main() {
+    println("novo: " +
+        Emprestimo.abrir("Duna", 7).eventos)
+    println("carregado: " +
+        Emprestimo.restaurar("Duna", 30).eventos)
+    try {
+        Emprestimo.abrir("Duna", 30)
+    } catch (e: IllegalArgumentException) {
+        println("recusado: ${e.message}")
+    }
+}
+```
+
+```output
+novo: [EmprestimoAberto]
+carregado: []
+recusado: no máximo 14 dias
+```
+
+```notes
+9 = "Único jeito de criar um empréstimo: valida e registra o evento."
+17 = "Sem validar, sem evento: o empréstimo já existe."
 ```
 
 ```python name=nascer_e_carregar.py
@@ -2004,6 +2397,39 @@ req B → já cadastrado por req A
 
 ```notes
 20 = "É o papel do UNIQUE: a colisão acontece na gravação, não na consulta."
+```
+
+```kotlin name=reserva_de_email.kt
+fun main() {
+    val email = "ana@loja.com"
+
+    // consultar antes: tabela sem UNIQUE
+    val usuarios = mutableListOf<String>()
+    val livreA = email !in usuarios
+    val livreB = email !in usuarios
+    if (livreA) usuarios += email // req A
+    if (livreB) usuarios += email // req B
+    println("consulta antes: $usuarios")
+
+    // chave única: o e-mail é a identidade
+    val reservas = mutableMapOf<String, String>()
+    for (req in listOf("req A", "req B")) {
+        val dono = reservas.putIfAbsent(email, req)
+        val fim = dono?.let { "já cadastrado por $it" }
+            ?: "reservou"
+        println("$req → $fim")
+    }
+}
+```
+
+```output
+consulta antes: [ana@loja.com, ana@loja.com]
+req A → reservou
+req B → já cadastrado por req A
+```
+
+```notes
+15 = "É o papel do UNIQUE: a colisão acontece na gravação, não na consulta."
 ```
 
 ```python name=reserva_de_email.py
