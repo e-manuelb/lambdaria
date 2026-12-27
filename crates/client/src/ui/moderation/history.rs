@@ -8,7 +8,8 @@ use super::ModState;
 use super::list::{Listing, Texts};
 use super::sure::Sure;
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_text};
+use crate::i18n::Lang;
+use crate::i18n::panel::{t, t_text};
 use crate::moderation::history::{
     action_text, dates_text, may_lift, sanction_text, target, who_text,
 };
@@ -154,11 +155,11 @@ pub fn Lift(lang: RwSignal<Lang>, state: ModState, on_close: Callback<()>) -> im
         let lang = lang.get();
         state.desk.with(|desk| {
             let entry = desk.lifting()?;
-            let kind = entry.sanction.as_ref()?.kind;
-            let lead = lift_lead(lang, kind, &target(entry).text(lang));
+            let sanction = entry.sanction.as_ref()?;
+            let lead = lift_lead(lang, sanction.kind, &target(entry).text(lang));
             Some(view! {
                 <p><b>{lead}</b></p>
-                <p>{sanction_text(lang, entry, unix_now(), local_time)}</p>
+                <p>{sanction_text(lang, sanction, unix_now(), local_time)}</p>
             })
         })
     };

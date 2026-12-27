@@ -47,6 +47,16 @@ role = "example"
 lang = "java"
 command = "java ConjuntoAvaliacao.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "conjunto_avaliacao.py"
+command = "python3 conjunto_avaliacao.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "conjunto_avaliacao.go"
+command = "go run conjunto_avaliacao.go"
+
 [[chapters.files]]
 name = "incidente-vazamento.log"
 role = "incident"
@@ -66,6 +76,16 @@ name = "JuizPar.java"
 role = "example"
 lang = "java"
 command = "java JuizPar.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "juiz_par.py"
+command = "python3 juiz_par.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "juiz_par.go"
+command = "go run juiz_par.go"
 
 [[chapters.files]]
 name = "incidente-juiz.log"
@@ -94,6 +114,16 @@ role = "example"
 lang = "java"
 command = "java Cerca.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cerca.py"
+command = "python3 cerca.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cerca.go"
+command = "go run cerca.go"
+
 [[chapters.files]]
 name = "incidente-documento.log"
 role = "incident"
@@ -115,6 +145,16 @@ name = "CustoPrefixo.java"
 role = "example"
 lang = "java"
 command = "java CustoPrefixo.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "custo_prefixo.py"
+command = "python3 custo_prefixo.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "custo_prefixo.go"
+command = "go run custo_prefixo.go"
 
 [[chapters.files]]
 name = "incidente-latencia.log"

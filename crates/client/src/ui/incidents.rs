@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
-use super::build::{BuildTab, Ctx, EXT_ICON, PASSED_ICON, WARN_ICON, gh_link};
+use super::build::{BuildTab, Ctx, PASSED_ICON, WARN_ICON};
 use super::catalog::LOCK_ICON;
 use super::ide::judge::INFO_ICON;
 use super::player_card::Icon;
@@ -38,6 +38,9 @@ use crate::render::insignia::incident_insignia;
 /// A bell, on "Give me an incident" and on an open incident.
 const BELL_ICON: &str =
     r#"<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5h4"/>"#;
+/// The square with an arrow out: the link opens in a new tab.
+const EXT_ICON: &str =
+    r#"<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/>"#;
 /// The button, which takes the focus back after an offer that failed.
 const GIVE_ID: &str = "oncall-give";
 /// The shortest time an offer shows as running, in milliseconds. The
@@ -177,7 +180,7 @@ fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoVi
     let n = || Arg::Num(i64::from(row.needs_stage));
     let issue_link = |issue: u32| {
         let text = t_args(l, "oncall-view-issue", &[("n", Arg::Num(i64::from(issue)))]);
-        gh_link(l, text, issue_url(repo, issue), "xlink").into_any()
+        gh_link(l, text, issue_url(repo, issue))
     };
     // The row's class, its mark's class and icon, and its link.
     let (class, mark, link) = match &row.state {
@@ -229,6 +232,18 @@ fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoVi
             {mark}
         </li>
     }
+}
+
+/// A link to GitHub that opens in a new tab, read out as such.
+fn gh_link(l: Lang, text: String, href: String) -> AnyView {
+    let label = t_args(l, "build-external", &[("label", Arg::Text(&text))]);
+    view! {
+        <a class="xlink" href=href target="_blank" rel="noopener noreferrer" aria-label=label>
+            <span>{text}</span>
+            <Icon paths=EXT_ICON />
+        </a>
+    }
+    .into_any()
 }
 
 /// "Open the issue on GitHub". A real link whose address came with the
@@ -334,18 +349,21 @@ fn give(ctx: Ctx, track: Track) {
     });
 }
 
-/// Moves the focus to the element `id`, if the redrawn list left it
-/// nowhere; a player who went on to something else keeps their place.
-pub(super) fn take_focus(id: &str) {
+/// Moves the focus to the element `id`, once the list is redrawn.
+fn take_focus(id: &str) {
+    give_focus(document().get_element_by_id(id));
+}
+
+/// Moves the focus to `target`, if what was redrawn left it nowhere; a
+/// player who went on to something else keeps their place.
+pub(super) fn give_focus(target: Option<web_sys::Element>) {
     let nowhere = document()
         .active_element()
         .is_none_or(|active| active.tag_name() == "BODY");
     if !nowhere {
         return;
     }
-    let target = document()
-        .get_element_by_id(id)
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
+    let target = target.and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(target) = target {
         let _ = target.focus();
     }

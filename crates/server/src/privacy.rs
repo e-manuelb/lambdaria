@@ -214,6 +214,9 @@ pub(crate) struct AccountRow {
     terms_version: Option<String>,
     terms_accepted_at: Option<String>,
     profile_done_at: Option<String>,
+    /// While a name reset by moderation waits for a new one (migration 0025).
+    name_reset_at: Option<String>,
+    name_reset_message: Option<String>,
     created_at: String,
 }
 
@@ -482,6 +485,8 @@ async fn read_export(
                 terms_version,
                 to_char(terms_accepted_at AT TIME ZONE 'UTC', $2) AS terms_accepted_at,
                 to_char(profile_done_at AT TIME ZONE 'UTC', $2) AS profile_done_at,
+                to_char(name_reset_at AT TIME ZONE 'UTC', $2) AS name_reset_at,
+                name_reset_message,
                 to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
          FROM accounts WHERE id = $1",
         account,

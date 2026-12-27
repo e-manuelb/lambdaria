@@ -9,6 +9,7 @@ use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::Progress;
 use leptos::prelude::*;
 
+use super::reports::reports_entry;
 use super::{ErrorLine, HiddenList, ProfileState, ProfileTab};
 use crate::api::HiddenRow;
 use crate::i18n::{Arg, Lang, t, t_args};
@@ -110,6 +111,9 @@ pub fn You(
     /// Whether the account has a role in the moderation.
     moderates: Signal<bool>,
     on_moderation: Callback<()>,
+    /// How many answers to the player's reports are new.
+    news: Signal<u32>,
+    on_reports: Callback<()>,
 ) -> impl IntoView {
     let path_view = move || {
         let lang_now = lang.get();
@@ -139,6 +143,7 @@ pub fn You(
         })
     };
     view! {
+        {reports_entry(lang, news, on_reports)}
         {moderation_entry(lang, moderates, on_moderation)}
         <div class="prof-cols">
             <div>

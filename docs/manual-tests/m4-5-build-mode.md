@@ -110,11 +110,14 @@ imported. Alice's cookie is used for the `curl` calls below
   repository).**
   - Steps: in the Project tab, paste a bad address, a private repository,
     someone else's repository and a repository not made from the template;
-    then link a good one; press "Check my CI" twice in a row.
+    then link a good one; press "Check my tests" twice in a row.
   - Expected: each refusal shows its own text (PT and EN); the good one
     shows the stages; the second check says to try again later, with the
     time in local time. No stage is marked passed that the repository's
-    check runs do not show.
+    check runs do not show. Each stage has its name and the island it follows,
+    and the next one says what it asks for. In Light and in Night, on a
+    desktop and on a phone, also on its side, the title and the tabs stay in
+    view while the rest scrolls.
 
 - [ ] **A1.7 Unlink and visibility.**
   - Steps: turn "Show the repository link on my profile" on and off, then
@@ -200,7 +203,7 @@ done marks are only there.
     or `/runtimes/`.
 
 - [P] **B1.2 The list.**
-  - Steps: as the account, open Project, then the Workshop tab, in English
+  - Steps: as the account, open Project, then the Bench tab, in English
     and in Portuguese.
   - Expected: the five Python exercises with their titles in the account's
     language, "0 of 5 done", and the note that done marks stay in this
@@ -299,8 +302,8 @@ done marks are only there.
     there.
 
 - [P] **B2.7 A track with no exercises.**
-  - Steps: with an account on the Java track, open the Workshop tab.
-  - Expected: "This track has no Workshop exercises yet.", without a
+  - Steps: with an account on the Java track, open the Bench tab.
+  - Expected: "This track has no exercises at the Bench yet.", without a
     button. The Python chip shows the Python list.
   - Note: PT and EN.
 
@@ -513,15 +516,15 @@ Client `https://staging.lambdaria.dev`, server
   (A).*
   - Steps: before A has beaten `rust-compiler-gate`, wait for the CI of R1
     (tab Actions; if there is no run, "Run workflow" on `lambdaria`), press
-    "Verificar meu CI". Then win the island `rust/fundamentals`: finish the
+    "Conferir meus testes". Then win the island `rust/fundamentals`: finish the
     chapters of the masters its boss asks for, enter the arena and beat the
     boss. Then reload the page and open the Project panel, or press
-    "Verificar meu CI" (at most one check every 2 minutes). Since PR #366,
+    "Conferir meus testes" (at most one check every 2 minutes). Since PR #366,
     closing the panel and opening it again is enough too.
   - Expected: first, stage 0 reads "Esperando a ilha" ("Waiting for the
     island"), with no insignia and no XP. After the win it reads "Passou"
     ("Passed"), with "1 de 9 com insígnia" and "XP de projeto: 100 · fora de
-    rankings". Stages 1 to 7 read "Falhou" ("Failed") on the untouched
+    rankings". Stages 1 to 7 read "Os testes falharam" ("Tests failed") on the untouched
     template.
   - Note: QA, 2026-12-22, staging at `fcaa3bf`. Second half (stage 0 passed,
     after the win): P. First half ("Esperando a ilha"): NOT RUN, the account
@@ -529,7 +532,7 @@ Client `https://staging.lambdaria.dev`, server
 
 - [ ] **D4 Too soon, and the budget in the log.** *Who: one account for the
   screen; **the owner only** for the log.*
-  - Steps: press "Verificar meu CI"; within 2 minutes reload, open the panel
+  - Steps: press "Conferir meus testes"; within 2 minutes reload, open the panel
     and press it again. The owner then runs, on the VM (the server log is not
     public and only the owner's access reaches it):
     `ssh deploy@<vm address>`, `cd /opt/lambdaria`,
@@ -548,7 +551,7 @@ Client `https://staging.lambdaria.dev`, server
   - Steps: with stages 1 to 7 failing (the untouched template), look at stage
     8, and at its job on GitHub.
   - Expected: GitHub shows `lambdaria / stage-8` as skipped; the game shows
-    "Não verificada" ("Not checked"), never "Falhou" ("Failed"). Needs PR #352
+    "Não verificada" ("Not checked"), never "Os testes falharam" ("Tests failed"). Needs PR #352
     in the tested SHA (D1). A stage saved as failed before the fix keeps that
     until the next check.
   - Note: QA, 2026-12-22, staging at `fcaa3bf`, which holds PR #352.
@@ -567,7 +570,7 @@ Client `https://staging.lambdaria.dev`, server
   - Steps: check until stage 4 passes; open "Plantão"; press "Me dá um
     incidente"; press "Abrir a issue no GitHub" and create the issue yourself,
     keeping the text as filled in; wait for the CI run it starts; after 2
-    minutes or more, press "Verificar meu CI". Fix the problem in a commit
+    minutes or more, press "Conferir meus testes". Fix the problem in a commit
     with `Fixes #<n>`, push, wait for the CI, check again.
   - Expected: before the click on GitHub the row reads "Oferecido" and
     nothing exists in the repository. With the issue open and
@@ -732,7 +735,7 @@ Client `https://staging.lambdaria.dev`, server
     - the Project tab: no project, a refused link, linked (waiting, passed,
       failed, not checked), too soon, the unlink dialog, the switch off and
       on, a track with no project;
-    - the Workshop tab, unchanged, once;
+    - the Bench tab, unchanged, once;
     - "On call": no project, every incident locked, available, offered, open,
       resolved, and "How it works";
     - the profile and the player card: no insignia, a stage insignia, an
@@ -754,7 +757,7 @@ Client `https://staging.lambdaria.dev`, server
 - [ ] **D16 A tab left open during a deploy.** *Who: one account (A).*
   - Steps: before a merge deploys, sign in, open the Project panel and leave
     the tab open. After the deploy, without reloading, look at the panel and
-    the connection status, then press "Verificar meu CI". Record both SHAs
+    the connection status, then press "Conferir meus testes". Record both SHAs
     (D1).
   - Expected: the tab reconnects by itself ("Sem conexão. Tentando de
     novo…", then connected) and runs the old client until a reload; a deploy

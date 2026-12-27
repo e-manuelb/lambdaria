@@ -11,8 +11,10 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
   Consequences and Links. Keep it to one screen.
 - Status is `Proposed`, `Accepted`, `Superseded by NNN` or `Deprecated`
   (the template itself is listed as `Template`).
-- Every plan that takes a decision adds its ADR in the same pull request, and
-  adds a row to the index below.
+- The pull request of the task that takes a decision adds only the ADR's own
+  file. It does not edit the index below.
+- One docs pull request at the end of each milestone brings the index up to
+  date: a row for each new ADR, and the new status of any ADR that changed.
 
 ## Index
 
@@ -73,10 +75,13 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 052 | [Fonts are subset, renamed when needed, and served from our origin](052-self-hosted-fonts.md) | Accepted | 2026-12-22 |
 | 053 | [The battle's stage is one drawing module that knows no rule](053-battle-stage-one-drawing-module.md) | Accepted | 2026-12-22 |
 | 054 | [A held report is sealed in a table of its own](054-held-reports-encrypted.md) | Accepted | 2026-12-23 |
-| 055 | [Friendships: ask from the room, decline in silence, block ends all](055-friendships.md) | Accepted | 2026-12-24 |
+| 055 | [Friendships: ask from the room, decline in silence, block ends all](055-friendships.md) | Accepted, amended by 065 | 2026-12-24 |
 | 056 | [Duel rules and questions](056-duel-rules-and-questions.md) | Accepted | 2026-12-24 |
 | 057 | [A duel is its own task, found by account](057-duel-task-found-by-account.md) | Accepted | 2026-12-24 |
 | 058 | [Duel rating](058-duel-rating.md) | Accepted | 2026-12-24 |
 | 060 | [A player may change their look](060-changing-the-look.md) | Accepted | 2026-12-25 |
 | 061 | [Group battle rules](061-group-battle-rules.md) | Accepted | 2026-12-25 |
 | 062 | [A group battle is its own task](062-group-battle-task.md) | Accepted | 2026-12-25 |
+| 063 | [Two programs on one page: the moderation panel loads on demand](063-panel-on-demand.md) | Accepted | 2026-12-27 |
+| 064 | [Lesson circles](064-lesson-circles.md) | Accepted | 2026-12-27 |
+| 065 | [Who sees what you study](065-who-sees-what-you-study.md) | Accepted | 2026-12-27 |

@@ -14,6 +14,10 @@ use crate::ui::{Screen, screen_for};
 /// shows anyway: a server that hangs is no reason for an empty page.
 pub const FIRST_ANSWER_MS: u32 = 8_000;
 
+/// How long the start stays silent before it says "Connecting…": a quick
+/// answer needs no word, and one that flashes by only distracts.
+pub const CONNECTING_MS: u32 = 1_000;
+
 /// What an answer of `GET /me` leads to.
 // Book ch. 6 (enums): the decision is a value, so a test can read it and
 // only `app.rs` carries it out.
@@ -22,7 +26,7 @@ pub enum Step {
     /// This screen shows. It may be the one already there.
     Show(Screen),
     /// Into the game as this account.
-    Join(Me),
+    Join(Box<Me>),
     /// Into the game as a guest, as the player asked.
     Guest,
 }
@@ -45,6 +49,22 @@ pub fn next_step(answer: &Result<MeAnswer, ApiError>, now: &Screen, wants_guest:
         (Ok(_), Screen::Ban) if wants_guest && *now == Screen::Ban => Step::Guest,
         (Ok(_), screen) => Step::Show(screen),
     }
+}
+
+/// The step after the form for a new name, saved or left for later: the
+/// first login if it is still to do, else the game.
+pub fn after_rename(me: Me) -> Step {
+    if me.needs_profile {
+        Step::Show(Screen::FirstLogin(Box::new(me)))
+    } else {
+        Step::Join(Box::new(me))
+    }
+}
+
+/// What the page says after `waited` milliseconds without the first answer:
+/// nothing at first, and then that it is connecting.
+pub fn connecting_key(waited: u32) -> Option<&'static str> {
+    (waited >= CONNECTING_MS).then_some("status-connecting")
 }
 
 /// What a player who waits is told, if anything: `waiting` for the answer
@@ -105,8 +125,8 @@ mod tests {
     use super::*;
     use crate::sanction::tests::ban;
 
-    fn me(needs_profile: bool, banned: bool) -> Me {
-        Me {
+    fn me(needs_profile: bool, banned: bool) -> Box<Me> {
+        Box::new(Me {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
@@ -115,7 +135,10 @@ mod tests {
             ban: banned.then(|| ban(90)),
             mute: None,
             role: None,
-        }
+            appeals: Vec::new(),
+            reports_news: 0,
+            name_reset: None,
+        })
     }
 
     const SIGNED_OUT: Result<MeAnswer, ApiError> = Ok(MeAnswer::SignedOut {
@@ -153,6 +176,47 @@ mod tests {
         assert_eq!(
             next_step(&SIGNED_OUT, &Screen::Loading, false),
             Step::Show(Screen::Entry)
+        );
+    }
+
+    /// M9 Task 15: the moderator's message is read before anything that saves
+    /// a name or starts the game, but after a ban.
+    #[test]
+    fn a_reset_name_is_asked_for_before_the_game() {
+        let reset = |needs_profile, banned| {
+            let mut me = me(needs_profile, banned);
+            me.name_reset = Some("Escolha outro nome.".to_string());
+            me
+        };
+        for needs_profile in [false, true] {
+            let answer = Ok(MeAnswer::SignedIn(reset(needs_profile, false)));
+            let form = Step::Show(Screen::Rename(reset(needs_profile, false)));
+            // Also after "Play as a guest", and when a ban is over.
+            for (now, wants_guest) in [
+                (Screen::Loading, false),
+                (Screen::Entry, true),
+                (Screen::Ban, false),
+                (Screen::Ban, true),
+            ] {
+                assert_eq!(next_step(&answer, &now, wants_guest), form);
+            }
+            let banned = Ok(MeAnswer::SignedIn(reset(needs_profile, true)));
+            assert_eq!(
+                next_step(&banned, &Screen::Loading, false),
+                Step::Show(Screen::Ban)
+            );
+            // Banned while the form was open.
+            let now = Screen::Rename(reset(needs_profile, false));
+            assert_eq!(next_step(&banned, &now, false), Step::Show(Screen::Ban));
+        }
+        // "Later" keeps the message for the next load, and goes on.
+        assert_eq!(
+            after_rename(*reset(false, false)),
+            Step::Join(reset(false, false))
+        );
+        assert_eq!(
+            after_rename(*reset(true, false)),
+            Step::Show(Screen::FirstLogin(reset(true, false)))
         );
     }
 

@@ -124,6 +124,150 @@ xqzv: 4 tokens [x, q, z, v]
 55 = "An unseen word falls back to known pieces, and a random string to single characters."
 ```
 
+```python name=tokens.py
+# glue every adjacent pair (a, b) into one piece
+def merge(word: list[str], a: str, b: str) -> None:
+    i = 0
+    while i + 1 < len(word):
+        if (word[i], word[i + 1]) == (a, b):
+            word[i:i + 2] = [a + b]
+        i += 1
+
+
+# training text: word -> how often it appears
+corpus = {"order": 5, "orders": 4, "ordered": 3, "reorder": 2, "border": 1}
+words = {w: list(w) for w in corpus}
+
+rules = []
+for number in range(1, 7):
+    # count each adjacent pair, weighted by word frequency
+    pairs: dict[tuple[str, str], int] = {}
+    for word, pieces in words.items():
+        for pair in zip(pieces, pieces[1:]):
+            pairs[pair] = pairs.get(pair, 0) + corpus[word]
+    # sorted first: max keeps the first of a tie
+    a, b = best = max(sorted(pairs), key=pairs.get)
+    rules.append(best)
+    for pieces in words.values():
+        merge(pieces, a, b)
+    print(f"rule {number}: {a} + {b} -> {a + b} ({pairs[best]}x)")
+
+# the same rules, in the same order, on new words
+for word in ("ordering", "reordered", "xqzv"):
+    pieces = list(word)
+    for a, b in rules:
+        merge(pieces, a, b)
+    print(f"{word}: {len(pieces)} tokens {pieces}")
+```
+
+```output
+rule 1: d + e -> de (15x)
+rule 2: de + r -> der (15x)
+rule 3: o + r -> or (15x)
+rule 4: or + der -> order (15x)
+rule 5: order + s -> orders (4x)
+rule 6: e + d -> ed (3x)
+ordering: 4 tokens ['order', 'i', 'n', 'g']
+reordered: 4 tokens ['r', 'e', 'order', 'ed']
+xqzv: 4 tokens ['x', 'q', 'z', 'v']
+```
+
+```notes
+29 = "An unseen word falls back to known pieces, and a random string to single characters."
+```
+
+```go name=tokens.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// glue every adjacent pair (a, b) into one piece
+func merge(pieces []string, a, b string) []string {
+	for i := 0; i+1 < len(pieces); i++ {
+		if pieces[i] == a && pieces[i+1] == b {
+			pieces = slices.Replace(pieces, i, i+2, a+b)
+		}
+	}
+	return pieces
+}
+
+type word struct {
+	count  int
+	pieces []string
+}
+
+func main() {
+	// training text: each word and how often it appears
+	corpus := map[string]int{
+		"order": 5, "orders": 4, "ordered": 3, "reorder": 2, "border": 1,
+	}
+	var words []word
+	for _, text := range slices.Sorted(maps.Keys(corpus)) {
+		words = append(words,
+			word{corpus[text], strings.Split(text, "")})
+	}
+
+	var rules [][2]string
+	for round := range 6 {
+		// count each adjacent pair, weighted by word frequency
+		pairs := map[[2]string]int{}
+		for _, w := range words {
+			for i := range len(w.pieces) - 1 {
+				pairs[[2]string{w.pieces[i], w.pieces[i+1]}] += w.count
+			}
+		}
+		// sorted first: map order is random, and a tie needs one winner
+		byText := func(x, y [2]string) int {
+			return slices.Compare(x[:], y[:])
+		}
+		keys := slices.SortedFunc(maps.Keys(pairs), byText)
+		best := keys[0]
+		for _, k := range keys {
+			if pairs[k] > pairs[best] {
+				best = k
+			}
+		}
+		rules = append(rules, best)
+		a, b := best[0], best[1]
+		for i := range words {
+			words[i].pieces = merge(words[i].pieces, a, b)
+		}
+		fmt.Printf("rule %d: %s + %s -> %s (%dx)\n",
+			round+1, a, b, a+b, pairs[best])
+	}
+
+	// the same rules, in the same order, on new words
+	for _, text := range []string{"ordering", "reordered", "xqzv"} {
+		pieces := strings.Split(text, "")
+		for _, r := range rules {
+			pieces = merge(pieces, r[0], r[1])
+		}
+		fmt.Printf("%s: %d tokens %v\n", text, len(pieces), pieces)
+	}
+}
+```
+
+```output
+rule 1: d + e -> de (15x)
+rule 2: de + r -> der (15x)
+rule 3: o + r -> or (15x)
+rule 4: or + der -> order (15x)
+rule 5: order + s -> orders (4x)
+rule 6: e + d -> ed (3x)
+ordering: 4 tokens [order i n g]
+reordered: 4 tokens [r e order ed]
+xqzv: 4 tokens [x q z v]
+```
+
+```notes
+65 = "An unseen word falls back to known pieces, and a random string to single characters."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -223,6 +367,124 @@ new vector: [0.47, 0.39]
 44 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
 ```
 
+```python name=attention.py
+from math import exp, sqrt, sumprod
+
+
+def softmax(scores: list[float]) -> list[float]:
+    out = [exp(s) for s in scores]
+    total = sum(out)
+    return [v / total for v in out]
+
+
+words = ["the", "refund", "failed"]
+# one key and one value per token (hand-picked, 2 numbers each)
+keys = [(0.1, 0.2), (1.0, 0.5), (0.9, 0.9)]
+values = [(0.0, 0.1), (1.0, 0.0), (0.2, 0.8)]
+# the query of the last token: what it is looking for
+query = (1.0, 1.0)
+
+# score = query . key, divided by sqrt(width)
+weights = softmax([sumprod(query, k) / sqrt(2) for k in keys])
+
+mix = [0.0, 0.0]
+for word, weight, value in zip(words, weights, values, strict=True):
+    print(f"{word:<7} weight {weight:.2f}")
+    mix = [m + weight * v for m, v in zip(mix, value)]
+print(f"new vector: [{mix[0]:.2f}, {mix[1]:.2f}]")
+
+# each token only looks back: n(n+1)/2 pairs per head
+for n in (1_000, 2_000, 4_000):
+    print(f"{n} tokens: {n * (n + 1) // 2} pairs")
+```
+
+```output
+the     weight 0.16
+refund  weight 0.38
+failed  weight 0.46
+new vector: [0.47, 0.39]
+1000 tokens: 500500 pairs
+2000 tokens: 2001000 pairs
+4000 tokens: 8002000 pairs
+```
+
+```notes
+18 = "Dividing by the square root of the width keeps the scores small, so softmax does not collapse onto one token."
+26 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
+```
+
+```go name=attention.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type vec [2]float64
+
+func dot(a, b vec) float64 {
+	return a[0]*b[0] + a[1]*b[1]
+}
+
+func softmax(scores []float64) []float64 {
+	out := make([]float64, len(scores))
+	total := 0.0
+	for i, s := range scores {
+		out[i] = math.Exp(s)
+		total += out[i]
+	}
+	for i := range out {
+		out[i] /= total
+	}
+	return out
+}
+
+func main() {
+	words := []string{"the", "refund", "failed"}
+	// one key and one value per token (hand-picked, 2 numbers each)
+	keys := []vec{{0.1, 0.2}, {1.0, 0.5}, {0.9, 0.9}}
+	values := []vec{{0.0, 0.1}, {1.0, 0.0}, {0.2, 0.8}}
+	// the query of the last token: what it is looking for
+	query := vec{1.0, 1.0}
+
+	// score = query . key, divided by sqrt(width)
+	scores := make([]float64, len(keys))
+	for i, key := range keys {
+		scores[i] = dot(query, key) / math.Sqrt(2)
+	}
+
+	var mix vec
+	for i, weight := range softmax(scores) {
+		fmt.Printf("%-7s weight %.2f\n", words[i], weight)
+		for d, v := range values[i] {
+			mix[d] += weight * v
+		}
+	}
+	fmt.Printf("new vector: [%.2f, %.2f]\n", mix[0], mix[1])
+
+	// each token only looks back: n(n+1)/2 pairs per head
+	for _, n := range []int{1_000, 2_000, 4_000} {
+		fmt.Println(n, "tokens:", n*(n+1)/2, "pairs")
+	}
+}
+```
+
+```output
+the     weight 0.16
+refund  weight 0.38
+failed  weight 0.46
+new vector: [0.47, 0.39]
+1000 tokens: 500500 pairs
+2000 tokens: 2001000 pairs
+4000 tokens: 8002000 pairs
+```
+
+```notes
+38 = "Dividing by the square root of the width keeps the scores small, so softmax does not collapse onto one token."
+52 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -298,6 +560,97 @@ unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
 9 = "The running sum is the cut: the set is the smallest one whose odds reach p."
 ```
 
+```python name=sampler.py
+# keep the likeliest tokens until their sum reaches p
+def nucleus(ranked: list[float], p: float) -> int:
+    total = 0.0
+    for i, odds in enumerate(ranked, start=1):
+        total += odds
+        if total >= p:
+            return i
+    return len(ranked)
+
+
+def show(label: str, ranked: list[float], p: float) -> None:
+    kept = ranked[:nucleus(ranked, p)]
+    total = sum(kept)
+    shares = " ".join(f"{odds / total:.2f}" for odds in kept)
+    print(f"{label} p={p}: keeps {len(kept)} of {len(ranked)}, "
+          f"renormalized: {shares}")
+
+
+# probabilities already sorted, high to low
+sure = [0.90, 0.05, 0.02, 0.01, 0.01, 0.01]
+unsure = [0.40, 0.25, 0.15, 0.10, 0.06, 0.04]
+show("sure  ", sure, 0.85)
+show("unsure", unsure, 0.85)
+show("unsure", unsure, 0.5)
+```
+
+```output
+sure   p=0.85: keeps 1 of 6, renormalized: 1.00
+unsure p=0.85: keeps 4 of 6, renormalized: 0.44 0.28 0.17 0.11
+unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
+```
+
+```notes
+6 = "The running sum is the cut: the set is the smallest one whose odds reach p."
+```
+
+```go name=sampler.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// keep the likeliest tokens until their sum reaches p
+func nucleus(ranked []float64, p float64) []float64 {
+	total := 0.0
+	for i, odds := range ranked {
+		total += odds
+		if total >= p {
+			return ranked[:i+1]
+		}
+	}
+	return ranked
+}
+
+func show(label string, ranked []float64, p float64) {
+	kept := nucleus(ranked, p)
+	total := 0.0
+	for _, odds := range kept {
+		total += odds
+	}
+	var shares strings.Builder
+	for _, odds := range kept {
+		fmt.Fprintf(&shares, " %.2f", odds/total)
+	}
+	fmt.Printf("%s p=%v: keeps %d of %d, renormalized:%s\n",
+		label, p, len(kept), len(ranked), shares.String())
+}
+
+func main() {
+	// probabilities already sorted, high to low
+	sure := []float64{0.90, 0.05, 0.02, 0.01, 0.01, 0.01}
+	unsure := []float64{0.40, 0.25, 0.15, 0.10, 0.06, 0.04}
+	show("sure  ", sure, 0.85)
+	show("unsure", unsure, 0.85)
+	show("unsure", unsure, 0.5)
+}
+```
+
+```output
+sure   p=0.85: keeps 1 of 6, renormalized: 1.00
+unsure p=0.85: keeps 4 of 6, renormalized: 0.44 0.28 0.17 0.11
+unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
+```
+
+```notes
+13 = "The running sum is the cut: the set is the smallest one whose odds reach p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -357,6 +710,66 @@ per token: 128 KiB
 
 ```notes
 10 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
+```
+
+```python name=kv_cache.py
+# illustrative model, not a real product
+layers, kv_heads, head_size, size_bytes = 32, 8, 128, 2
+
+# one key and one value, per layer, per head, per token
+per_token = 2 * layers * kv_heads * head_size * size_bytes
+print(f"per token: {per_token // 1024} KiB")
+
+free_gib = 24  # memory left after the weights
+for tokens in (1_000, 8_000, 32_000):
+    chat_gib = per_token * tokens / 1024**3
+    users = int(free_gib / chat_gib)
+    print(f"{tokens} tokens: {chat_gib:.2f} GiB per chat, "
+          f"{users} chats fit")
+```
+
+```output
+per token: 128 KiB
+1000 tokens: 0.12 GiB per chat, 196 chats fit
+8000 tokens: 0.98 GiB per chat, 24 chats fit
+32000 tokens: 3.91 GiB per chat, 6 chats fit
+```
+
+```notes
+8 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
+```
+
+```go name=kv_cache.go
+package main
+
+import "fmt"
+
+func main() {
+	// illustrative model, not a real product
+	layers, kvHeads, headSize, size := 32, 8, 128, 2
+
+	// one key and one value, per layer, per head, per token
+	perToken := 2 * layers * kvHeads * headSize * size
+	fmt.Println("per token:", perToken/1024, "KiB")
+
+	freeGiB := 24.0 // memory left after the weights
+	for _, tokens := range []int{1_000, 8_000, 32_000} {
+		chatGiB := float64(perToken*tokens) / (1 << 30)
+		fmt.Printf("%d tokens: %.2f GiB per chat, %d chats fit\n",
+			tokens, chatGiB, int(freeGiB/chatGiB))
+	}
+}
+```
+
+```output
+per token: 128 KiB
+1000 tokens: 0.12 GiB per chat, 196 chats fit
+8000 tokens: 0.98 GiB per chat, 24 chats fit
+32000 tokens: 3.91 GiB per chat, 6 chats fit
+```
+
+```notes
+13 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
 ```
 
 ## incident-oom.log
@@ -446,6 +859,93 @@ cache:    0.0031
 ```notes
 5 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
 23 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
+```
+
+```python name=serving.py
+# illustrative: one decode step reads the weights once
+step_base, step_per_chat = 20.0, 0.5  # ms
+for batch in (1, 8, 32, 64):
+    step = step_base + step_per_chat * batch
+    print(f"batch {batch:2}: {1000 / step:.0f} tokens/s per chat, "
+          f"{batch * 1000 / step:.0f} in total")
+
+# weights of an 8-billion-parameter model
+for bits in (16, 8, 4):
+    print(f"{bits} bit: {8_000_000_000 * bits // 8 // 10**9} GB")
+
+# illustrative price per million tokens
+price_in, price_cached, price_out = 1.00, 0.10, 4.00
+prefix, fresh, answer = 5_000, 1_000, 400
+plain = (prefix + fresh) * price_in / 1e6 + answer * price_out / 1e6
+cached = (prefix * price_cached / 1e6 + fresh * price_in / 1e6
+          + answer * price_out / 1e6)
+print(f"no cache: {plain:.4f}")
+print(f"cache:    {cached:.4f}")
+```
+
+```output
+batch  1: 49 tokens/s per chat, 49 in total
+batch  8: 42 tokens/s per chat, 333 in total
+batch 32: 28 tokens/s per chat, 889 in total
+batch 64: 19 tokens/s per chat, 1231 in total
+16 bit: 16 GB
+8 bit: 8 GB
+4 bit: 4 GB
+no cache: 0.0076
+cache:    0.0031
+```
+
+```notes
+1 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
+16 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
+```
+
+```go name=serving.go
+package main
+
+import "fmt"
+
+func main() {
+	// illustrative: one decode step reads the weights once
+	stepBase, stepPerChat := 20.0, 0.5 // ms
+	for _, batch := range []float64{1, 8, 32, 64} {
+		step := stepBase + stepPerChat*batch
+		fmt.Printf("batch %2.0f: %.0f tokens/s per chat, %.0f in total\n",
+			batch, 1000/step, batch*1000/step)
+	}
+
+	// weights of an 8-billion-parameter model
+	for _, bits := range []int64{16, 8, 4} {
+		gb := 8_000_000_000 * bits / 8 / 1_000_000_000
+		fmt.Println(bits, "bit:", gb, "GB")
+	}
+
+	// illustrative price per million tokens
+	priceIn, priceCached, priceOut := 1.00, 0.10, 4.00
+	prefix, fresh, answer := 5_000.0, 1_000.0, 400.0
+	plain := (prefix+fresh)*priceIn/1e6 + answer*priceOut/1e6
+	cached := prefix*priceCached/1e6 + fresh*priceIn/1e6 +
+		answer*priceOut/1e6
+	fmt.Printf("no cache: %.4f\n", plain)
+	fmt.Printf("cache:    %.4f\n", cached)
+}
+```
+
+```output
+batch  1: 49 tokens/s per chat, 49 in total
+batch  8: 42 tokens/s per chat, 333 in total
+batch 32: 28 tokens/s per chat, 889 in total
+batch 64: 19 tokens/s per chat, 1231 in total
+16 bit: 16 GB
+8 bit: 8 GB
+4 bit: 4 GB
+no cache: 0.0076
+cache:    0.0031
+```
+
+```notes
+7 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
+24 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
 ```
 
 ## trap-prompt.java

@@ -42,6 +42,32 @@ As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas
 6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
 ```
 
+```go name=ideia.go
+// Uma intenção, uma cobrança
+package main
+
+// Como o número de protocolo no cartório: mesmo
+// número, mesmo recibo.
+// O cliente da API (Application Programming Interface,
+// Interface de Programação de Aplicações) manda um UUID
+// (Universally Unique Identifier, Identificador Único
+// Universal) por intenção do usuário, no header
+// Idempotency-Key da requisição HTTP (Hypertext
+// Transfer Protocol). É um draft da IETF (Internet
+// Engineering Task Force), ainda não é padrão.
+// Ao lado da chave: estado, status, resposta e o
+// SHA-256 (Secure Hash Algorithm) do corpo em JSON
+// (JavaScript Object Notation, Notação de Objetos
+// JavaScript) com os campos em ordem.
+// Mesma chave, quatro respostas possíveis: veja a tabela.
+// As chaves são por cliente e expiram em cerca de 24 h;
+// um job apaga.
+```
+
+```notes
+16 = "json.Marshal ordena as chaves do map; struct segue a declaração. maps.Keys dá um iterador, slices.Collect um slice."
+```
+
 ```python name=ideia.md
 # Uma intenção, uma cobrança
 Como o protocolo do cartório: mesmo número, mesmo recibo.
@@ -139,6 +165,85 @@ charges in DB: 1
 36 = "Campos em outra ordem, mesmo hash: replay e não 422."
 ```
 
+```go name=cobrancas.go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"sync"
+)
+
+type chave struct{ hash, resp string }
+
+var (
+	chaves sync.Map
+	linhas int
+)
+
+// SHA-256 do corpo com os campos em ordem
+func hashDoCorpo(cru string) string {
+	var corpo map[string]any
+	json.Unmarshal([]byte(cru), &corpo)
+	canon, _ := json.Marshal(corpo)
+	return fmt.Sprintf("%x", sha256.Sum256(canon))
+}
+
+// fase 1: commit curto, chave IN_PROGRESS
+func fase1(cru string) string {
+	h := hashDoCorpo(cru)
+	v, achou := chaves.LoadOrStore("k1", chave{hash: h})
+	if !achou {
+		return "dono"
+	}
+	antiga := v.(chave)
+	if antiga.hash != h {
+		return "422"
+	}
+	if antiga.resp == "" {
+		return "409"
+	}
+	return "replay " + antiga.resp
+}
+
+// fase 2: cobrança + outbox + chave DONE, um commit
+func fase2() string {
+	linhas++
+	r := fmt.Sprintf("201 id=%d", linhas)
+	v, _ := chaves.Load("k1")
+	chaves.Store("k1", chave{v.(chave).hash, r})
+	return r
+}
+
+func main() {
+	corpo := `{"debtor":"d-42","cents":159}`
+	trocado := `{"cents":159,"debtor":"d-42"}`
+	outro := `{"debtor":"d-42","cents":999}`
+	fmt.Println("1ª:      ", fase1(corpo))
+	fmt.Println("clique 2:", fase1(corpo))
+	fmt.Println("commit:  ", fase2())
+	fmt.Println("retry:   ", fase1(trocado))
+	fmt.Println("outro:   ", fase1(outro))
+	fmt.Println("cobranças no banco:", linhas)
+}
+```
+
+```output
+1ª:       dono
+clique 2: 409
+commit:   201 id=1
+retry:    replay 201 id=1
+outro:    422
+cobranças no banco: 1
+```
+
+```notes
+28 = "sync.Map faz o papel da chave única do banco (capítulo 2)."
+52 = "Centavos inteiros: float64 não guarda 0,10."
+53 = "Campos reordenados, mesmo hash: replay."
+```
+
 ```python name=cobrancas.py
 import hashlib
 import json
@@ -223,6 +328,29 @@ Um lock ou mapa na aplicação protege um processo; só o banco enxerga todas as
 3 = "No Spring, JdbcClient.sql(...).update() devolve as linhas afetadas: 1 ou 0."
 ```
 
+```go name=ideia.go
+// Quem desempata é o banco
+package main
+
+// Entre o SELECT e o INSERT em SQL (Structured Query
+// Language, Linguagem de Consulta Estruturada) há uma
+// janela: duas requisições passam juntas. Teste
+// sequencial passa; o duplo clique falha.
+// A chave primária é (client_id, key).
+// O INSERT ... ON CONFLICT DO NOTHING informa as
+// linhas afetadas.
+// 1 linha: a chave é minha e eu processo.
+// 0 linhas: leio a linha e respondo 409, 422 ou replay.
+// Gravar a chave depois de processar duplica:
+// as duas processam antes da falha.
+// Um lock na aplicação protege um processo;
+// o banco vê todas as réplicas.
+```
+
+```notes
+10 = "No pgx, RowsAffected() do Exec diz 1 ou 0."
+```
+
 ```python name=ideia.md
 # Quem desempata é o banco
 Entre o SELECT e o INSERT em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) há uma janela: duas requisições passam juntas. Teste sequencial passa; o duplo clique falha.
@@ -273,6 +401,30 @@ O preço é a chave presa. Exceção: libere no `finally`. Processo morto: retom
 
 ```notes
 5 = "Quem retoma renova o updated_at; o teste de \"presa há N segundos\" lê esse campo, então um segundo que tente logo depois não casa."
+```
+
+```go name=ideia.go
+// Duas fases, uma chave presa
+package main
+
+// Uma tx só não duplica, mas o segundo insert
+// espera no índice único, prendendo uma
+// conexão.
+// Fase 1: insere a chave IN_PROGRESS e faz COMMIT.
+// Quem chega depois vê na hora: 409.
+// Fase 2: cobrança, outbox e chave DONE
+// num COMMIT só.
+// O PSP (Payment Service Provider, Provedor
+// de Serviços de Pagamento) é chamado entre elas, fora de
+// transação.
+// O preço é a chave presa.
+// Erro: libere com defer.
+// Processo morto: um UPDATE retoma, e só uma
+// requisição ganha.
+```
+
+```notes
+17 = "Retomar renova o updated_at; um segundo não casa mais."
 ```
 
 ```panel
@@ -354,6 +506,75 @@ charges: 2
 ```notes
 15 = "Fase 1: transação curta, já confirmada."
 26 = "Remove só se ainda for a minha linha. Sem isso, o cliente recebe 409 para sempre."
+```
+
+```go name=duas_fases.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type linha struct{ pronta bool }
+
+var (
+	chaves    sync.Map
+	cobrancas atomic.Int64
+)
+
+func criar(chave string, falha bool) int {
+	minha := &linha{}
+	antiga, existe := chaves.LoadOrStore(chave, minha)
+	if existe {
+		if antiga.(*linha).pronta {
+			return 201
+		}
+		return 409
+	}
+	defer chaves.CompareAndDelete(chave, minha)
+	time.Sleep(50 * time.Millisecond) // PSP, sem transação
+	if falha {
+		return 503
+	}
+	cobrancas.Add(1)
+	chaves.Store(chave, &linha{pronta: true})
+	return 201
+}
+
+func main() {
+	codigos := make(chan int, 20)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { codigos <- criar("k1", false) })
+	}
+	wg.Wait()
+	close(codigos)
+	por := map[int]int{}
+	for c := range codigos {
+		por[c]++
+	}
+	fmt.Println(por)
+	fmt.Println("cobranças:", cobrancas.Load())
+	fmt.Println("fase 2 falha:", criar("k2", true))
+	fmt.Println("retry, mesma chave:", criar("k2", false))
+	fmt.Println("cobranças:", cobrancas.Load())
+}
+```
+
+```output
+map[201:1 409:19]
+cobranças: 1
+fase 2 falha: 503
+retry, mesma chave: 201
+cobranças: 2
+```
+
+```notes
+19 = "Fase 1: curta, já com commit."
+26 = "Remove só a minha linha, em todo return; senão, 409 eterno."
 ```
 
 ```python name=duas_fases.py
@@ -438,6 +659,31 @@ O que quebrou, com os números, vai no docs/diario.md: é a história de entrevi
 ```notes
 3 = "URL, usuário e senha do container viram o DataSource. O container é reaproveitado entre classes."
 5 = "Quem chega depois da 1ª terminar recebe replay, não 409."
+```
+
+```go name=ideia.go
+// Prove no banco de verdade
+package main
+
+// Testo com PostgreSQL no Testcontainers, não um fake:
+// ON CONFLICT, chave única sob concorrência e as
+// migrations são comportamento do PostgreSQL.
+// No testcontainers-go, postgres.Run sobe o contêiner e
+// ConnectionString entrega o endereço ao pgx.
+// O teste: 20 goroutines, uma chave, soltas ao fechar um
+// channel; depois contar as linhas no banco.
+// Afirmo o invariante (uma linha, um id de cobrança),
+// não quantos 409: isso depende do tempo.
+// Depois faço o teste falhar na versão ingênua.
+// Um teste que nunca vi falhar não prova nada.
+// O que quebrou, com os números, vai no docs/diario.md:
+// é a história
+// de entrevista.
+```
+
+```notes
+7 = "Suba uma vez, no TestMain."
+12 = "Quem chega tarde recebe replay."
 ```
 
 ```python name=ideia.md
@@ -526,6 +772,65 @@ atomic: rows=1
 ```notes
 15 = "Todas esperam aqui e saem juntas. Sem ele, as primeiras terminam antes das últimas começarem."
 27 = "É o existsByKey + save do capítulo 2."
+```
+
+```go name=ver_falhar.go
+package main
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+func rodar(op func(linhas *atomic.Int64)) int64 {
+	var linhas atomic.Int64
+	largada := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			<-largada // todas saem juntas
+			op(&linhas)
+		})
+	}
+	close(largada)
+	wg.Wait()
+	return linhas.Load()
+}
+
+func main() {
+	var ingenuo, seguro sync.Map
+	n := rodar(func(linhas *atomic.Int64) {
+		if _, ok := ingenuo.Load("k"); !ok { // checa...
+			time.Sleep(20 * time.Millisecond) // a janela
+			ingenuo.Store("k", true)          // ...e insere
+			linhas.Add(1)
+		}
+	})
+	if n > 1 {
+		fmt.Println("ingênuo: achou duplicata")
+	} else {
+		fmt.Println("ingênuo: sem duplicata")
+	}
+
+	r := rodar(func(linhas *atomic.Int64) {
+		if _, ok := seguro.LoadOrStore("k", true); !ok {
+			linhas.Add(1)
+		}
+	})
+	fmt.Println("atômico: linhas =", r)
+}
+```
+
+```output
+ingênuo: achou duplicata
+atômico: linhas = 1
+```
+
+```notes
+16 = "Todas esperam aqui e saem juntas."
+28 = "SELECT e INSERT do capítulo 2: o par não é seguro."
 ```
 
 ```python name=ver_falhar.py
@@ -617,6 +922,38 @@ rows = [
   ["flyway-core", "spring-boot-starter-flyway"],
   ["TestRestTemplate / WebTestClient", "RestTestClient"],
   ["Resilience4j para retry simples", "@Retryable no core"],
+]
+```
+
+# Mais fundo: upgrades, migrations e o que o entrevistador cava {track=go}
+
+- A linha go do go.mod escolhe a versão da linguagem e os padrões do runtime: um toolchain mais novo sozinho não os liga.
+- Arquivos SQL embutidos com go:embed são só bytes: o código precisa aplicá-los antes de o servidor escutar.
+- Respondo o que mudou num upgrade com o que me mordeu, não com uma lista.
+
+## incidente-lembretes.log
+
+{{quiz:c5-incident-3}}
+
+## ideia.md
+
+```md
+# O que mudou num upgrade, com uma história
+A linha `go` do go.mod decide a versão da linguagem e os padrões do runtime do módulo. Um toolchain ou uma imagem mais nova sozinha mantém os antigos.
+Desde o Go 1.22, cada volta de um `for` tem a própria variável. Com uma linha `go` mais antiga, as closures criadas no laço ainda dividem uma só.
+`//go:embed migrations/*.sql` põe os arquivos SQL dentro do binário, num `embed.FS`. Nada os executa sozinho: na subida, aplique em ordem os que ainda não constam numa tabela de versões.
+Com várias réplicas, pegue um advisory lock do PostgreSQL (`pg_advisory_lock`) antes de migrar.
+Em entrevista, responda com o que mordeu você, não com uma lista.
+```
+
+```panel
+kind = "table"
+title = "O que um upgrade não muda sozinho"
+header = ["Você mudou", "Segue igual"]
+rows = [
+  ["a imagem para golang:1.27", "a linha go do go.mod"],
+  ["a linha go do go.mod", "as versões no require"],
+  ["um arquivo em migrations/", "o banco, até o código aplicar"],
 ]
 ```
 

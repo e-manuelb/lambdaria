@@ -1,5 +1,5 @@
 //! Code shared by the Lambdaria server and client: today the protocol, the
-//! languages, the account and chat rules, the maps, path finding, the
+//! languages, the account and chat rules, lesson circles, the maps, path finding, the
 //! content ids, the lesson views, the progress rules, the review ladder,
 //! the study protocol's pieces, friendship lists, the solo boss battle, the
 //! quiz duel, the group battle, the places of the world with who may enter
@@ -8,7 +8,7 @@
 //! It must stay free of runtime-specific dependencies.
 
 // Book ch. 7 (modules): declares the modules that live in `src/account.rs`,
-// `src/battle.rs`, `src/build.rs`, `src/chat.rs`, `src/content.rs`,
+// `src/battle.rs`, `src/build.rs`, `src/chat.rs`, `src/circle.rs`, `src/content.rs`,
 // `src/duel.rs`, `src/friends.rs`, `src/group.rs`, `src/lang.rs`,
 // `src/lesson.rs`, `src/map.rs`, `src/moderation.rs`, `src/path.rs`,
 // `src/progress.rs`, `src/protocol.rs`, `src/report.rs`, `src/review.rs`,
@@ -18,6 +18,7 @@ pub mod account;
 pub mod battle;
 pub mod build;
 pub mod chat;
+pub mod circle;
 pub mod content;
 pub mod direct;
 pub mod duel;

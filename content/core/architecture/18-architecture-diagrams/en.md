@@ -189,6 +189,76 @@ build stopped: no label on app -> api
 20 = "The Mermaid line is generated from the model, never typed by hand."
 ```
 
+```go name=diagram_as_code.go
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Element struct{ ID, Name, Kind string }
+type Link struct{ From, To, Label string }
+
+// one model, rendered as Mermaid text; a bad link stops the build
+func render(elements []Element, links []Link) (string, error) {
+	ids := map[string]bool{}
+	var out strings.Builder
+	out.WriteString("flowchart LR\n")
+	for _, e := range elements {
+		ids[e.ID] = true
+		fmt.Fprintf(&out, "  %s[\"%s (%s)\"]\n", e.ID, e.Name, e.Kind)
+	}
+	for _, l := range links {
+		if !ids[l.From] || !ids[l.To] {
+			return "", fmt.Errorf("unknown element in %s -> %s", l.From, l.To)
+		}
+		if strings.TrimSpace(l.Label) == "" {
+			return "", fmt.Errorf("no label on %s -> %s", l.From, l.To)
+		}
+		fmt.Fprintf(&out, "  %s -->|%s| %s\n", l.From, l.Label, l.To)
+	}
+	return out.String(), nil
+}
+
+func main() {
+	elements := []Element{
+		{"app", "Reader app", "web app"},
+		{"api", "Loan API", "service"},
+		{"db", "Loan database", "database"},
+	}
+	good := []Link{
+		{"app", "api", "asks for loans, HTTPS"},
+		{"api", "db", "reads and writes loans, SQL"},
+	}
+	diagram, err := render(elements, good)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(diagram)
+	bad := []Link{{"app", "api", " "}}
+	if _, err := render(elements, bad); err != nil {
+		fmt.Println("build stopped:", err)
+	}
+}
+```
+
+```output
+flowchart LR
+  app["Reader app (web app)"]
+  api["Loan API (service)"]
+  db["Loan database (database)"]
+  app -->|asks for loans, HTTPS| api
+  api -->|reads and writes loans, SQL| db
+build stopped: no label on app -> api
+```
+
+```notes
+22 = "A link to an element that is not in the model stops the build."
+25 = "So does a link without a label."
+27 = "The Mermaid line is generated from the model, never typed by hand."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}
