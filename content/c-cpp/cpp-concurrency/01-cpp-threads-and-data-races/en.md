@@ -176,7 +176,7 @@ int main() {
 - Creating a thread and joining it order memory: what came before is visible.
 - A pause with `sleep_for` orders nothing between threads.
 - `-fsanitize=thread` watches the run and reports both accesses.
-- See the Clang docs, "ThreadSanitizer".
+- See cppreference, "Memory model", and the Clang docs, "ThreadSanitizer".
 ```
 
 ## sales.cpp
