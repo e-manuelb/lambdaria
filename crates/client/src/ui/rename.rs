@@ -188,7 +188,7 @@ fn RenamePanel(
                     <Logo />
                     <h1 id="entry-title" class="ui-title">{text("rename-title")}</h1>
                 </div>
-                <div id="rename-why">
+                <div id="rename-why" class="rename-why">
                     <p class="entry-lead">
                         {move || t_text(lang.get(), "rename-lead", &[("name", &now)])}
                     </p>
