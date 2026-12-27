@@ -232,6 +232,17 @@ pub(crate) fn out_of_time(error: &sqlx::Error) -> bool {
     }
 }
 
+/// Whether what a [`limited`] wrote may be stored all the same after `error`:
+/// it ran out of time or lost its connection, maybe during the commit. Not
+/// after an answer of PostgreSQL, which then undid it, nor when there was no
+/// connection to begin with.
+pub(crate) fn maybe_stored(error: &sqlx::Error) -> bool {
+    !matches!(
+        error,
+        sqlx::Error::Database(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,6 +280,7 @@ mod tests {
         let answer = tokio::time::timeout(PATIENCE, limited(&pool, insert)).await;
         let error = answer.expect("the commit is given up").unwrap_err();
         assert!(matches!(error, sqlx::Error::Io(_)), "{error}");
+        assert!(maybe_stored(&error));
         assert_eq!(count(&pool).await, 0, "not yet");
         let stored = async {
             while count(&pool).await == 0 {

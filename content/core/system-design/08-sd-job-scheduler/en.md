@@ -43,6 +43,21 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
 ```
 
+```python name=ideia.md
+# Scheduler: the peak rules, not the average
+- Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
+- 100 million executions a day give 1.16k/s. But 5 million renewals at 00:00, charged within 10 min, need 8.3k/s: a factor of 7.2.
+- The peak hits the database, the workers and the **PSP** (Payment Service Provider). Undo it: spread `run_at` with a random offset.
+- The table is registry and queue. The dispatcher reads the partial index `(run_at) where status = 'SCHEDULED'`.
+- Several dispatchers take batches with `FOR UPDATE SKIP LOCKED`. One job per query stalls at ~200/s; a batch of 500 gives ~5k/s.
+```
+
+```notes
+3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
+5 = "Table and dispatcher pay off with millions of jobs, each with its own time. For a few, APScheduler runs inside every pod, and a shared lock picks one."
+6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
+```
+
 ```panel
 kind = "bars"
 title = "Executions per second"
@@ -74,6 +89,19 @@ items = [
 - The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
 - The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
 - During execution, a **heartbeat** renews the lease. In Java's `scheduleAtFixedRate`, an unhandled exception silently suppresses the following runs: use try/catch.
+```
+
+```notes
+3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
+```
+
+```python name=ideia.md
+# The deadline starts at the claim
+- Cycle: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. On failure, it goes back with a new `run_at` (backoff). Out of attempts, it goes to the **DLQ** (Dead Letter Queue).
+- `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
+- The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
+- The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
+- During execution, a **heartbeat** renews the lease. In asyncio, an exception that escapes the loop ends the heartbeat task, and nobody is warned until someone awaits it: use try/except.
 ```
 
 ```notes
@@ -132,6 +160,41 @@ lease on the claim: 0 expire
 ```notes
 5 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
 20 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
+```python name=lease_in_queue.py
+jobs = 5_000_000  # due 00:00
+window = 600  # accepted: 10 min
+average = 100_000_000 // 86_400
+needed = (jobs + window - 1) // window
+print(f"average: {average}/s, "
+      f"drains in {jobs // average // 60} min")
+print(f"for 10 min: {needed}/s")
+
+# 5 min lease from enqueueing
+lease = 300
+for rate in (average, needed):
+    on_time = min(jobs, rate * lease)
+    print(f"at {rate}/s, expire in the queue: "
+          f"{jobs - on_time}")
+
+# lease on the claim: measures only the execution
+exec_ms, lease_ms = 200, 60_000
+print(f"lease on the claim: "
+      f"{jobs if exec_ms > lease_ms else 0} expire")
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+3 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+17 = "The lease measures 200 ms of execution, not minutes of queue."
 ```
 
 ## incidente-meia-noite.log
@@ -241,6 +304,77 @@ charges: [R$ 39.90 of 4521]
 48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
 ```
 
+```python name=fencing_token.py
+last_token = expires_at = highest_token = 0
+owner: str | None = None
+writes: list[str] = []
+
+
+# lock with lease: increasing token per grant
+def acquire(who: str, now: int) -> int | None:
+    global owner, expires_at, last_token
+    if owner is not None and now < expires_at:
+        return None
+    owner = who
+    expires_at = now + 10_000
+    last_token += 1
+    return last_token
+
+
+def write(token: int, v: str, fencing: bool) -> bool:
+    global highest_token
+    if fencing and token < highest_token:
+        return False
+    highest_token = max(highest_token, token)
+    writes.append(f"{v} (token {token})")
+    return True
+
+
+def gc_pause(fencing: bool) -> None:
+    global owner, last_token, highest_token
+    owner, last_token, highest_token = None, 32, 0
+    writes.clear()
+    a = acquire("A", 0)
+    # t=1s: A enters a 15 s pause
+    b = acquire("B", 11_000)
+    write(b, "invoice by B", fencing)
+    # t=16s: A wakes up thinking it still has the lock
+    ok = write(a, "invoice by A", fencing)
+    print(f"fencing {'on' if fencing else 'off'}: "
+          f"A {'accepted' if ok else 'REFUSED'}")
+    print(writes)
+
+
+gc_pause(False)
+gc_pause(True)
+psp_keys: set[str] = set()
+charges: list[str] = []
+key = "9912001:2026-11-01T03:00:00Z"
+for w in ("worker-1", "worker-2"):
+    is_new = key not in psp_keys
+    psp_keys.add(key)
+    if is_new:
+        charges.append("R$ 39.90 of 4521")
+    print(f"{w}: " + ("new charge" if is_new
+                      else "PSP returns the original"))
+print(f"charges: {charges}")
+```
+
+```output
+fencing off: A accepted
+['invoice by B (token 34)', 'invoice by A (token 33)']
+fencing on: A REFUSED
+['invoice by B (token 34)']
+worker-1: new charge
+worker-2: PSP returns the original
+charges: ['R$ 39.90 of 4521']
+```
+
+```notes
+19 = "The one who refuses is the one who holds the data, not the client."
+48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -312,6 +446,28 @@ cleanup by DROP: +0
 7 = "A mass DELETE still adds one more dead version per job. DROP generates none."
 ```
 
+```python name=retention.py
+jobs_per_day = 100_000_000
+# QUEUED, RUNNING, DONE and 1 heartbeat
+changes = 4
+dead = jobs_per_day * changes
+delete = jobs_per_day  # cleans up the DONE
+print(f"dead versions per day: {dead}")
+print(f"cleanup by DELETE: +{delete}")
+print("cleanup by DROP: +0")
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+3 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+5 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Lag is the SLI (Service Level Indicator) and the SLO (Service Level Objective) is p99 under 5 s. Blind spot: if nothing executes, there is no sample.
@@ -357,6 +513,38 @@ overlap 2nd: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
 ```notes
 12 = "At **DST** (Daylight Saving Time), in spring 1:30 doesn't exist: ZonedDateTime pushes it to 2:30."
 15 = "In autumn, 1:30 happens twice. It keeps the earlier offset; the second comes from withLaterOffsetAtOverlap."
+```
+
+```python name=daylight_saving.py
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+
+def show(name: str, z: datetime) -> None:
+    utc = z.astimezone(UTC)
+    # round trip through UTC: the real local time
+    local = utc.astimezone(z.tzinfo)
+    print(f"{name}: {local.isoformat()} "
+          f"= {utc.isoformat()}")
+
+
+lisbon = ZoneInfo("Europe/Lisbon")
+gap = datetime(2026, 3, 29, 1, 30, tzinfo=lisbon)
+show("gap", gap)
+overlap = datetime(2026, 10, 25, 1, 30, tzinfo=lisbon)
+show("overlap 1st", overlap)
+show("overlap 2nd", overlap.replace(fold=1))
+```
+
+```output
+gap: 2026-03-29T02:30:00+01:00 = 2026-03-29T01:30:00+00:00
+overlap 1st: 2026-10-25T01:30:00+01:00 = 2026-10-25T00:30:00+00:00
+overlap 2nd: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00+00:00
+```
+
+```notes
+14 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: Python accepts it, and the round trip through UTC shows 2:30."
+18 = "In autumn, 1:30 happens twice. `fold=0`, the default, is the first; `fold=1` is the second."
 ```
 
 ## ideia.md

@@ -40,6 +40,11 @@ track = "js-ts"
 name = "salt-contra-tabela.ts"
 command = "node salt-contra-tabela.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "salt_contra_tabela.kt"
+command = "kotlinc salt_contra_tabela.kt -include-runtime -d salt_contra_tabela.jar && java -jar salt_contra_tabela.jar"
+
 [[chapters.files]]
 name = "incidente-code-review.txt"
 role = "incident"
@@ -74,6 +79,11 @@ command = "go run pbkdf2_na_mao.go"
 track = "js-ts"
 name = "pbkdf2-na-mao.ts"
 command = "node pbkdf2-na-mao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pbkdf2_na_mao.kt"
+command = "kotlinc pbkdf2_na_mao.kt -include-runtime -d pbkdf2_na_mao.jar && java -jar pbkdf2_na_mao.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -116,6 +126,11 @@ track = "js-ts"
 name = "cofre.ts"
 command = "node cofre.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cofre.kt"
+command = "kotlinc cofre.kt -include-runtime -d cofre.jar && java -jar cofre.jar"
+
 [[chapters.files]]
 name = "SenhaConfig.java"
 role = "example"
@@ -138,6 +153,11 @@ track = "js-ts"
 name = "senha-config.ts"
 command = "node senha-config.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "senha_config.kt"
+command = "kotlinc senha_config.kt -include-runtime -d senha_config.jar && java -jar senha_config.jar"
+
 [[chapters.files]]
 name = "incidente-migracao.txt"
 role = "incident"
@@ -159,6 +179,11 @@ deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.spring
 track = "python"
 name = "bcrypt72.py"
 command = "python3 bcrypt72.py"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "bcrypt72.kt"
+command = "kotlinc bcrypt72.kt -include-runtime -d bcrypt72.jar && java -jar bcrypt72.jar"
 
 [[chapters.files]]
 name = "pepper.md"

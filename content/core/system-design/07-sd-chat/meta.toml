@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Capacidade.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "capacidade.py"
+command = "python3 capacidade.py"
+
 [[chapters]]
 index = 2
 
@@ -61,6 +66,11 @@ role = "example"
 lang = "java"
 command = "java OrdemMensagens.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "ordem_mensagens.py"
+command = "python3 ordem_mensagens.py"
+
 [[chapters]]
 index = 4
 
@@ -74,6 +84,11 @@ name = "Cursores.java"
 role = "example"
 lang = "java"
 command = "java Cursores.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cursores.py"
+command = "python3 cursores.py"
 
 [[chapters]]
 index = 5

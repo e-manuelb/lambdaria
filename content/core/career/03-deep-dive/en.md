@@ -185,6 +185,45 @@ in flight at p99: 69.4
 12 = "The peak factor comes from the dashboard, not from a guess."
 ```
 
+```go name=sanity_check.go
+package main
+
+import "fmt"
+
+const day = 86_400 // seconds
+
+func main() {
+	// "it handled 10k requests per second"
+	customers := 2_000_000
+	perDay := 10_000 * day
+	fmt.Println("calls/day:", perDay)
+	fmt.Println("per customer/day:", perDay/customers)
+
+	// numbers you can defend: from the dashboard
+	eventsPerDay := 3_000_000
+	avg := float64(eventsPerDay) / day
+	peak := avg * 5 // peak factor
+	// Little: in flight = rate x time (80 ms)
+	inFlight := peak * 0.080
+	fmt.Printf("avg %.1f rps, peak %.1f, in flight %.1f\n",
+		avg, peak, inFlight)
+	atP99 := peak * 0.400 // p99: 400 ms
+	fmt.Printf("in flight at p99: %.1f\n", atP99)
+}
+```
+
+```output
+calls/day: 864000000
+per customer/day: 432
+avg 34.7 rps, peak 173.6, in flight 13.9
+in flight at p99: 69.4
+```
+
+```notes
+12 = "It is the sum the interviewer does in his head while you talk."
+17 = "The peak factor comes from the dashboard, not from a guess."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -242,6 +281,23 @@ Fix 3, only then: a pooler (PgBouncer) or replicas, if reads grow.
 ```notes
 4 = "It keeps the persistence context, and with it the connection, until the response is written."
 5 = "A bulkhead limits how many threads can be in the partner call at once."
+```
+
+```go name=connections.go
+// Little says how many. Next: holding what?
+package main
+
+// A request that holds a connection during an external
+// HTTP call sizes the pool by the partner latency.
+// At 10x, in flight x10. Read replicas do not help.
+// Fix 1: take the connection only around database work.
+// Fix 2: timeout and bulkhead on the partner call.
+// Fix 3, only then: a pooler or replicas.
+```
+
+```notes
+7 = "In Go, make no HTTP call between `Begin` and `Commit`."
+8 = "A bulkhead limits how many goroutines can be in the partner call at once."
 ```
 
 ```panel
@@ -334,6 +390,47 @@ pool total: 30
 ```notes
 7 = "W: time held, not the request."
 17 = "A `Session` holds its connection until `commit`, `rollback` or `close`."
+```
+
+```go name=held_pool.go
+package main
+
+import "fmt"
+
+const (
+	db      = 0.008 // s of query
+	partner = 0.072 // s waiting
+	pool    = 30
+)
+
+// Little: in use = rate x time HELD
+func inUse(rps, w float64) float64 {
+	return rps * w
+}
+
+func main() {
+	for _, x := range []int{1, 10} {
+		rps := 170.0 * float64(x)
+		wide := inUse(rps, db+partner)
+		narrow := inUse(rps, db)
+		fmt.Printf("%dx, partner: ~%.1f\n", x, wide)
+		fmt.Printf("%dx, DB only: ~%.1f\n", x, narrow)
+	}
+	fmt.Println("pool total:", pool)
+}
+```
+
+```output
+1x, partner: ~13.6
+1x, DB only: ~1.4
+10x, partner: ~136.0
+10x, DB only: ~13.6
+pool total: 30
+```
+
+```notes
+8 = "In Go the pool lives inside `sql.DB`; `SetMaxOpenConns` caps it."
+12 = "W is how long the resource stays held, not how long the request takes."
 ```
 
 # Deeper: live data and proving it was you

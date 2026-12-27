@@ -48,8 +48,11 @@ pub(crate) fn room_key(room: &RoomName) -> String {
 ///
 /// It has the time limit of [`db::limited`]. On an error the caller must not
 /// show the message: it is not stored, or, if the time ran out during the
-/// commit, nobody knows. Such a message may be in the sender's export although
-/// no one heard it.
+/// commit, nobody knows.
+///
+/// So the sender's export may hold a message no one heard: one of those, or one
+/// whose sender had changed rooms, or whose connection had ended, by the time
+/// it was stored.
 // Book ch. 6 and 9 (`Option` inside `Result`): a refusal is an answer, not a
 // failure, so the caller cannot mistake one for the other.
 pub(crate) async fn store(
