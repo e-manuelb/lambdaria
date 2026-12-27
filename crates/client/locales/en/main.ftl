@@ -217,6 +217,13 @@ account-title = Your account
 account-via-github = via GitHub · @{ $login }
 account-export = Download my data
 account-export-hint = One file with your account, settings, mutes, blocks and messages.
+account-export-running = Preparing the file…
+account-export-done = Your file is ready. Look in your downloads.
+account-export-offline = The file did not come. Check your connection and try again.
+account-export-signed-out = Your session ended. Sign in again to download your data.
+account-export-refused = The server refused this request. Reload the page and try again.
+account-export-busy = The server is busy with other files. Try again in a minute.
+account-export-failed = Couldn't make your file. Try again later.
 account-hidden-loading = Loading…
 account-undo-mute = Unmute
 account-undo-mute-name = Unmute { $name }
@@ -646,16 +653,16 @@ crossing-to = Heading to { $place }
 crossing-route-aria = Crossing: { $pct } %
 
 # M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
-# keys.md). The Workshop tab shows only its opening line until its own
-# task.
+# keys.md), with the texts of M4.6 Task 18. The keys `workshop-*` are the
+# Bench tab's.
 hud-build = Project
 build-title = Build mode
 build-tab-project = Project
-build-tab-workshop = Workshop
+build-tab-workshop = Bench
 build-tab-oncall = On call
 build-track = { $track } track
 build-external = { $label } (opens GitHub in a new tab)
-build-intro = Your project is a repository of your own on GitHub, made from the track template. Tests run on your GitHub Actions; Lambdaria only reads the result and never runs your code.
+build-intro = Your project is your own GitHub repository, made from the track template. The tests run on your GitHub; Lambdaria only reads the result and never runs your code.
 build-step-create = Create your project
 build-step-create-hint = Opens GitHub on the { $template } template. Pick a name and keep the repository public.
 build-create-button = Create my project on GitHub
@@ -671,21 +678,23 @@ build-refused-not-yours = That repository is not yours. The project must be in y
 build-refused-wrong-template = That repository was not made from { $template }. Create a new one from the template with the “Use this template” button.
 build-refused-already-linked = You already have a { $track } project linked. Unlink it before linking another one.
 build-refused-no-project = The { $track } track has no project to link yet.
-build-dormant = This track’s project has not opened yet. Meanwhile, practise in the Workshop.
+build-dormant = This track project is not open yet. Meanwhile, practise at the Bench.
 build-dormant-only = This track’s project has not opened yet.
-build-open-workshop = Open the Workshop
+build-open-workshop = Open the Bench
 build-branch = branch { $branch }
 build-linked-on = linked on { $date }
 build-stages-title = Stages
 build-stages-count = { $done } of { $n } with insignia
 build-stage-n = Stage { $n }
 build-stage-passed = Passed
-build-stage-failed = Failed
+build-stage-failed = Tests failed
 build-stage-not-checked = Not checked
 build-stage-waiting = Waiting for the island
+build-stage-follows = Follows the { $island } island
+build-stage-waiting-hint = Passed; beat the { $island } island to earn the insignia.
 build-next-title = Next stage
 build-open-guide = Open the guide ({ $path })
-build-check-button = Check my CI
+build-check-button = Check my tests
 build-checking = Checking…
 build-last-check = Last check: today { at-time }
 build-xp = Project XP: { $xp } · off rankings
@@ -710,7 +719,7 @@ workshop-count = { $done } of { $n } done
 workshop-exercise-n = Exercise { $n }
 workshop-done = Done
 workshop-open = Open
-workshop-empty = This track has no Workshop exercises yet.
+workshop-empty = This track has no exercises at the Bench yet.
 workshop-download-title = { $track }: { $size } MB, download once?
 workshop-download-body = Your browser keeps the file for next time. It comes from Lambdaria’s own server.
 workshop-download-mobile = You are on a phone: this may use your mobile data.
@@ -721,7 +730,7 @@ workshop-progress = { $got } of { $size } MB
 workshop-download-failed-title = The download failed
 workshop-download-failed-body = Check your connection and try again.
 workshop-retry = Try again
-workshop-ide-title = Workshop · { $title }
+workshop-ide-title = Bench · { $title }
 workshop-statement = Task
 workshop-editor-keys = Tab indents. To leave the field with the keyboard, press Esc, then Tab.
 workshop-mark-done = Mark as done
@@ -782,222 +791,61 @@ mod-child-emergency = If someone is in danger right now, call your local emergen
 mod-note-player = Moderators see the latest messages of the room.
 mod-report-needs-category = Pick the problem to send.
 
-# The moderation panel (M9 Task 11).
+# The panel's own texts are in `panel.ftl`. These are the ones the players'
+# screens show too: the entry of the account menu, and the places that have no
+# better name, also in "My reports".
 mod-open = Moderation
+# The window that waits for the panel, which is downloaded when it is opened,
+# and says why it did not come.
 mod-title = Moderation
-# The queue of open reports.
-mod-refresh = Refresh
-mod-queue-intro = Child safety first, then the oldest.
-mod-queue-empty = No reports in the queue.
-mod-queue-failed = Could not load the queue.
-mod-queue-stale = Could not refresh. The queue may be out of date.
-mod-queue-more = Show 30 more
-mod-urgent = urgent
-mod-open-report = Open
-# One report.
-mod-report-title = Report { $n }
-mod-back = Back to the queue
-mod-category = Problem
-mod-cat-none = not given
-mod-when = When
-mod-date-time = { sanction-date } · { $time }
-mod-room = Room
+mod-panel-failed = Could not load the panel.
+mod-panel-reload = Reload the page
+mod-panel-draft-lost = Your unsent chat text will be lost.
 mod-room-other = somewhere else
 # An island whose name is not known yet.
 mod-room-island = Island
-mod-details = Details
-mod-no-details = The reporter wrote nothing.
-mod-context = Saved conversation
-mod-no-context = No messages saved.
-mod-unknown-author = unnamed or deleted
-mod-line-reported = reported
-mod-reported = Reported player
-mod-deleted-account = deleted account
-# `0` is an account made today: "0 days ago" reads badly.
-mod-account-age = { $days ->
-    [0] Account created today
-    [one] Account created { $days } day ago
-   *[other] Account created { $days } days ago
-}
-mod-past = Past sanctions
-mod-past-none = No past sanctions.
-mod-past-lifted = lifted on { sanction-date }
-mod-reporter = Reporter
-# How often a moderator found nothing wrong in what this player reported.
-mod-reporter-dismissed = { $count ->
-    [0] None of their reports dismissed in { $days } days
-   *[other] { $count } of their reports dismissed in { $days } days
-}
-mod-decide = Decide
-mod-held = held
-mod-report-closed = This report was already decided.
-# The decision.
-mod-decision-title = Decision on report { $n }
-mod-action = What to do
-mod-action-dismiss = Dismiss
-mod-action-mute = Pause chat
-mod-action-ban = Ban
-mod-length = For how long
-mod-length-1h = 1 hour
-mod-length-24h = 24 hours
-mod-length-1d = 1 day
-mod-length-7d = 7 days
-mod-length-30d = 30 days
-mod-length-1y = 1 year
-mod-rule = Broken rule
-mod-message = Message to the player
-mod-message-warning = The player will read it. Don’t say who reported.
-mod-needs-action = Pick what to do.
-mod-needs-length = Pick for how long.
-mod-needs-rule = Pick the broken rule.
-mod-needs-message = Write the message to the player.
-mod-message-too-long = The message is over the limit.
-mod-review = Review decision
-mod-confirm-title = Confirm decision
-mod-confirm-ban = Ban { $name } for { $length }.
-mod-confirm-mute = Pause { $name }’s chat for { $length }.
-mod-confirm-dismiss = Dismiss the report about { $name }.
-mod-confirm-dismiss-gone = Dismiss the report about a deleted account.
-mod-confirm = Confirm
-# Read aloud while the button shows the blocks.
-mod-sending = Sending the decision…
-# What the server answered to a decision.
-mod-decided = Decision saved.
-mod-already-decided = Someone else already decided this report. The queue was updated.
-# An earlier try got no answer, so the decision may be this player's own.
-mod-already-decided-maybe-you = This report is already decided. Your first try may have worked.
-mod-send-failed = No connection. What you wrote is still here.
-mod-send-unsure = The server failed, and the decision may have been saved. Send it again to find out.
-mod-account-gone = The account was deleted. You can only dismiss.
-# Why the server refused a request of the panel (`ModError`).
-mod-error-offline = No connection to the server.
-mod-error-signed-out = Your session is over. Reload the page to start a new one.
-mod-error-no-role = You are no longer a moderator.
-mod-error-banned = Your account is banned, so you can’t moderate.
-mod-error-owner-only = Only an owner of the game can do this.
-mod-error-length = You can’t give a sanction this long. Pick another length.
-mod-error-own-account = This report is about you. You can only dismiss it.
-mod-error-target-owner = This report is about an owner of the game. You can only dismiss it.
-mod-error-target-moderator = This report is about a moderator. Only an owner of the game can decide it.
-mod-error-not-found = This report no longer exists, or is not for your account.
-mod-error-longer-active = This player already has a sanction that ends later. Dismiss, or pick a longer one if your role has it.
-mod-error-busy = The server is busy. Try again in a moment.
-mod-error-refused = The server did not accept the request. Reload the page.
-mod-error-broken = The server failed.
 
-# The history and the team (M9 Task 12).
-# The tabs.
-mod-tab-queue = Queue
-mod-tab-history = History
-mod-tab-team = Moderators
-# The history: a line is who did it, then one of the `mod-kind-` texts.
-mod-history-intro = You see everything moderation did.
-mod-history-own = You see what you did.
-mod-history-empty = Nothing in the history yet.
-mod-history-failed = Could not load the history.
-mod-history-stale = Could not refresh. The history may be out of date.
-mod-you = You
-mod-kind-viewed = opened a report about { $name }
-mod-kind-dismissed = dismissed a report about { $name }
-mod-kind-name-reset = reset { $name }’s name
-mod-kind-muted = paused { $name }’s chat
-mod-kind-banned = banned { $name }
-# A sanction the server says nothing else about.
-mod-kind-sanctioned = sanctioned { $name }
-mod-kind-lifted = lifted { $name }’s sanction
-mod-kind-added = added { $name } as moderator
-mod-kind-removed = removed { $name } as moderator
-mod-kind-appeal-kept = kept the decision on { $name }’s appeal
-mod-kind-appeal-lifted = lifted the sanction on { $name }’s appeal
-# An appeal whose end the entry does not tell.
-mod-kind-appeal = decided { $name }’s appeal
-mod-kind-held = kept a report about { $name } for the authorities
-mod-kind-released = released the kept report about { $name }
-mod-until = until { $end }
-# Lifting a sanction.
-mod-lift = Lift
-mod-lift-title = Lift the sanction?
-mod-lift-lead-mute = { $name }’s chat pause ends now.
-mod-lift-lead-ban = { $name }’s ban ends now.
-mod-lift-mute = Chat paused until { $end }.
-mod-lift-ban = Banned until { $end }.
-mod-lifted = Sanction lifted.
-mod-lift-gone = This sanction no longer exists. The account may have been deleted.
-mod-lift-own = You can’t lift a sanction of your own.
-mod-error-not-yours = You did not give this sanction. Only an owner of the game can lift it.
-mod-error-not-active = This sanction is already over or was already lifted.
-# Read aloud while the button of a confirmation shows the blocks.
-mod-saving = Saving…
-# A hold, a release, a lift or a change of the team that got no clear answer.
-mod-unsure-offline = No connection. The change may have been saved. Try again to find out.
-mod-unsure-broken = The server failed, and the change may have been saved. Try again to find out.
-# The held reports, for the owner. The first two are on an open report.
-mod-hold = Keep for authorities
-mod-release = Release for erasing
-mod-held-open = Held reports
-mod-held-title = Held reports
-mod-held-intro = Only you see these. Opening one is recorded in the history.
-mod-held-empty = No held reports.
-mod-held-load-failed = Couldn’t load the list.
-mod-held-stale = Could not refresh. The list may be out of date.
-mod-held-dates = Made { $made } · Held { $held }
-mod-held-status = Status
-mod-held-status-open = not decided
-mod-held-status-dismissed = dismissed
-mod-held-status-acted = action taken
-mod-held-back = Back to held reports
-mod-held-name = Name when it was held: { $name }
-# To hold a report, and what it does.
-mod-hold-title = Hold report { $n }?
-mod-hold-lead = It won’t be erased until you release it, even if an account is deleted.
-mod-hold-effect = Its content is encrypted, it leaves the queue and only you see it.
-mod-hold-gone = The reported account is already deleted. There is no name left to keep.
-mod-hold-confirm = Hold
-# To release one. The two "deletes" are for a report that a release erases.
-mod-release-title = Release report { $n }?
-mod-release-lead = It goes back to the usual deletion period and moderators can see it.
-mod-release-deletes = Releasing it erases this report, at once or at the next cleanup.
-mod-release-deletes-open = Releasing it erases this report, at once or at the next cleanup. To decide it, do so before releasing.
-mod-release-now = If the period is over, it goes at the next cleanup (hourly). If the reporter deleted their account, it is erased now.
-mod-release-gone = The reported account is deleted: the name { $name } will be lost.
-mod-release-final = What is erased can’t be recovered.
-mod-release-confirm = Release
-# How it went.
-mod-held-done = Report { $n } is held.
-mod-released-done = Report { $n } was released.
-mod-held-already-decided = Someone else already decided this report. The list was updated.
-mod-hold-no-key = Can’t hold it: the server has no key set up yet. Nothing changed, and the deletion period keeps running.
-mod-hold-cannot-seal = Couldn’t hold it. Nothing changed. Try again.
-mod-held-no-key = The server is missing the key to open or release this report. It stays held.
-mod-held-cannot-open = This report’s content won’t open. Nothing was erased.
-mod-already-held = This report was already held.
-mod-already-released = This report was already released. The list was updated.
-mod-held-not-found = This report no longer exists. The list was updated.
-# The moderators, for the owner.
-mod-team-intro = Only add adults you know.
-mod-team-login = GitHub username
-mod-team-find = Find
-mod-team-empty = No moderators yet.
-mod-team-failed = Could not load the moderators.
-mod-team-stale = Could not refresh. The list may be out of date.
-mod-team-needs-login = Type the GitHub username.
-mod-team-unknown = Nobody with that username has played.
-mod-team-ambiguous = Two accounts in the game have that username. There is no way to tell which one is right.
-mod-team-unfinished = This player has not finished creating their account yet.
-mod-team-banned = This player is banned and can’t moderate.
-mod-team-already = This player is already a moderator.
-mod-team-own = That username is yours. You already have this access.
-mod-team-owner = This player is an owner of the game and already has this access.
-mod-team-add-title = Add { $name }?
-mod-team-add-lead = { $name } will be able to read reports, pause chat and ban for up to 30 days.
-mod-team-add = Add
-mod-team-added = { $name } is now a moderator.
-mod-team-since = since { $date }
-mod-team-remove = Remove
-mod-team-remove-title = Remove { $name }?
-mod-team-remove-lead = Their moderation access ends right away.
-mod-team-removed = { $name } is no longer a moderator.
-mod-team-gone = This player was no longer a moderator.
+# A player's own appeal, on the ban screen and in "See why".
+sanction-appeal = Appeal
+sanction-lifted = Your sanction was lifted.
+appeal-title = Appeal the decision
+appeal-lead = Say why the decision should change. You can appeal once.
+appeal-hint = Your appeal
+appeal-send = Send appeal
+appeal-sent = Appeal sent on { sanction-date }. Wait for the answer.
+# Sent just now: the server has not told the date yet.
+appeal-sent-now = Appeal sent. Wait for the answer.
+appeal-kept = Appeal reviewed: the decision stands.
+appeal-lifted = Appeal reviewed: the sanction was lifted.
+# Why an appeal was not sent. What was written stays in the field.
+appeal-error-empty = Write your appeal before you send it.
+appeal-error-long = Your appeal is over { $max } characters. Make it shorter.
+appeal-error-already = You already appealed this decision.
+appeal-error-ended = This sanction is already over. There is nothing left to appeal.
+appeal-error-gone = This sanction no longer exists.
+appeal-error-signed-out = Your session is over and the appeal was not sent. Copy the text, reload the page and sign in again.
+appeal-error-busy = The server is busy and the appeal was not sent. Try again in a moment.
+appeal-error-refused = The server did not accept the appeal. Copy the text and reload the page.
+appeal-error-offline = No connection. We don’t know if the appeal arrived. Your text is still here: try again.
+appeal-error-broken = The server failed. We don’t know if the appeal arrived. Your text is still here: try again.
+# The reports a player made, in the account menu.
+my-reports-open = My reports
+my-reports-title = My reports
+my-reports-new = { $n } with a new answer
+# Read aloud on the account button, which shows a mark.
+my-reports-news = There is a new answer to a report of yours.
+my-reports-back = Back to the profile
+my-reports-intro = Reports you made in the last { $days } days.
+# One report: what it was about, or where it was made, and the day.
+my-reports-item = { $category } · { $date }
+# Its answer was not seen before.
+my-reports-new-mark = new
+my-reports-state-open = being reviewed
+my-reports-state-acted = we took action
+my-reports-state-not-acted = no broken rule
+my-reports-empty = You made no reports in the last { $days } days.
+my-reports-failed = Could not load your reports.
+my-reports-banned = Your account is banned, so this list is closed.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
@@ -1008,6 +856,8 @@ chat-new-account-soon = You can write here in a moment.
 # the year when it is not the current one (`$year` is `this` then). `$month` is
 # a number.
 sanction-end = { sanction-date } { at-time }
+# The spaces inside a date are no-break ones (U+00A0), so that it stays on one
+# line.
 sanction-date = { $month ->
     [1] Jan
     [2] Feb
@@ -1021,9 +871,9 @@ sanction-date = { $month ->
     [10] Oct
     [11] Nov
    *[12] Dec
-} { $year ->
+} { $year ->
     [this] { $day }
-   *[other] { $day }, { $year }
+   *[other] { $day }, { $year }
 }
 sanction-muted = Your chat is paused until { sanction-end }.
 # The mute is over by this clock, and the server opens the chat.
@@ -1054,3 +904,10 @@ sanction-projects-failed = That did not work. Try again.
 sanction-no-reason = Could not load the reason. Trying again…
 # After "Play as guest", while the server has not said who this browser is.
 entry-no-answer = The server did not answer. Trying again…
+
+# Moderation (M9 Task 15, reference m9-moderation, `d-rename`): the form for a
+# new name, after a moderator reset the old one.
+rename-title = Choose a new name
+rename-lead = Moderation reset your name. For now you are { $name }.
+rename-save = Save name
+rename-later = Later

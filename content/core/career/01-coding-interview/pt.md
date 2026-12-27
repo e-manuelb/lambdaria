@@ -41,6 +41,17 @@ Silêncio não deixa nada para anotar.
 3 = "O guia oficial da Meta (2022) fala em dois problemas em 35 minutos de código: cerca de metade do tempo para cada."
 ```
 
+```typescript name=ideia.md
+# Pergunte antes de receitar
+Antes de codar, pergunte: "Can I go ahead and code this?"
+Cada resposta muda o algoritmo: não ordenado pede um Map do JavaScript, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
+Travou aos 12 minutos? Code bem a força bruta e mostre onde otimizaria.
+```
+
+```notes
+4 = "Guia da Meta (2022): dois problemas em 35 minutos de código."
+```
+
 ```go name=ideia.go
 // Pergunte antes de receitar
 package main
@@ -163,6 +174,46 @@ n=100000 dicionário: 100000 buscas
 ```notes
 3 = "Sua baseline."
 11 = "Busque antes de guardar."
+```
+
+```typescript name=soma-dois.ts
+// força bruta: todos os pares, O(n^2)
+function totalDePares(n: number): number {
+  return (n * (n - 1)) / 2;
+}
+
+// uma passada, O(n): procure o complemento
+// ANTES de guardar o valor atual
+function somaDois(nums: number[], alvo: number): number[] {
+  const vistos = new Map<number, number>();
+  for (const [i, x] of nums.entries()) {
+    const j = vistos.get(alvo - x);
+    if (j !== undefined) return [j, i];
+    vistos.set(x, i);
+  }
+  return []; // nenhum par
+}
+
+const nums = [5, 9, 3, 7];
+console.log("exemplo:", somaDois(nums, 10));
+// caso de borda: o 5 não pode fazer par consigo mesmo
+console.log("borda:", somaDois([5, 1], 10));
+const n = 100_000;
+console.log(`n=${n} força bruta: ${totalDePares(n)} pares`);
+console.log(`n=${n} Map: ${n} buscas`);
+```
+
+```output
+exemplo: [ 2, 3 ]
+borda: []
+n=100000 força bruta: 4999950000 pares
+n=100000 Map: 100000 buscas
+```
+
+```notes
+3 = "Sua linha de base: diga."
+12 = "Teste contra `undefined`: o índice 0 é uma posição válida, e é falso num `if`."
+13 = "Guarde antes, e o 5 forma par consigo."
 ```
 
 ```go name=soma_dois.go
@@ -310,6 +361,74 @@ topo: 10
 6 = "Conta em uma linha, sem testar se a chave existe."
 8 = "`nsmallest` guarda só k itens num heap: O(m log k)."
 11 = "`key` diz pelo que ordenar. Não há subtração de comparador, e `int` não estoura."
+```
+
+```typescript name=mais-vendidos.ts
+type Entrada = [nome: string, total: number];
+
+// negativo: a vende pior que b
+function comparar(a: Entrada, b: Entrada): number {
+  if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+  return a[0] < b[0] ? 1 : -1; // empate pelo nome, saída estável
+}
+
+// sem heap na biblioteca padrão: um pequeno
+function inserir(heap: Entrada[], entrada: Entrada): void {
+  let i = heap.push(entrada) - 1;
+  while (i > 0) {
+    const pai = (i - 1) >> 1;
+    if (comparar(heap[i], heap[pai]) > 0) break;
+    [heap[i], heap[pai]] = [heap[pai], heap[i]];
+    i = pai;
+  }
+}
+
+function remover(heap: Entrada[]): Entrada {
+  const raiz = heap[0];
+  const ultima = heap.pop()!;
+  if (heap.length === 0) return raiz;
+  heap[0] = ultima;
+  let i = 0;
+  for (;;) {
+    let menor = i;
+    for (const filho of [2 * i + 1, 2 * i + 2]) {
+      if (filho < heap.length &&
+          comparar(heap[filho], heap[menor]) < 0) menor = filho;
+    }
+    if (menor === i) return raiz;
+    [heap[i], heap[menor]] = [heap[menor], heap[i]];
+    i = menor;
+  }
+}
+
+function maisVendidos(vendas: string[], k: number): string[] {
+  const contagens = new Map<string, number>();
+  for (const p of vendas)
+    contagens.set(p, (contagens.get(p) ?? 0) + 1);
+  const heap: Entrada[] = [];
+  for (const entrada of contagens) {
+    inserir(heap, entrada);
+    if (heap.length > k) remover(heap);
+  }
+  const topo: string[] = [];
+  while (heap.length > 0) topo.unshift(remover(heap)[0]);
+  return topo;
+}
+
+const vendas = ["pao", "cafe", "pao", "leite",
+  "cafe", "pao", "cafe", "suco"];
+console.log(maisVendidos(vendas, 2));
+```
+
+```output
+[ 'cafe', 'pao' ]
+```
+
+```notes
+5 = "Um number do JS não dá a volta como um int; comparar ainda segue a regra acima."
+10 = "O menor segundo `comparar` fica no índice 0: o pior dos melhores."
+41 = "Uma chave ausente é lida como `undefined`, e o `?? 0` começa a contagem."
+45 = "O heap nunca passa de k: O(m log k)."
 ```
 
 ```go name=mais_vendidos.go
@@ -484,6 +603,35 @@ inicio avançou 2 posições no total (<= n = 7)
 7 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
 ```
 
+```typescript name=janela.ts
+const ids = [7, 3, 7, 2, 5, 3, 8];
+const ultima = new Map<number, number>();
+let inicio = 0, melhor = 0, andou = 0;
+for (const [fim, id] of ids.entries()) {
+  const vista = ultima.get(id);
+  if (vista !== undefined && vista >= inicio) {
+    andou += vista + 1 - inicio;
+    inicio = vista + 1;
+  }
+  ultima.set(id, fim);
+  melhor = Math.max(melhor, fim - inicio + 1);
+}
+console.log("mais longa:", melhor);
+console.log(`inicio avançou ${andou} posições no total`
+  + ` (<= n = ${ids.length})`);
+```
+
+```output
+mais longa: 5
+inicio avançou 2 posições no total (<= n = 7)
+```
+
+```notes
+6 = "A posição 0 é válida e é falsa num `if`, então compare com `undefined`. A segunda checagem impede o inicio de voltar."
+8 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
+11 = "O invariante: [inicio, fim] nunca tem repetido."
+```
+
 ```go name=janela.go
 package main
 
@@ -595,6 +743,27 @@ fila = deque()
 # assistente de IA (relatos não oficiais da Meta):
 # leia o código pelos testes, decomponha antes de pedir,
 # revise em voz alta o que a IA gera, prove com teste.
+```
+
+```typescript name=detalhes-ts.ts
+// Detalhes de TypeScript que reparam
+
+// Map e Set: a spec só pede acesso melhor que linear em
+// média; no V8 são tabelas hash, O(1) em média.
+// Uma chave que é objeto casa por referência.
+const vistos = new Map<number, number>();
+
+// array: push() e pop() no FIM são O(1) amortizado.
+// shift() pode mover todos os outros itens, e não há
+// deque embutido: a fila da BFS guarda um índice de início.
+const fila: number[] = [];
+
+// number é float de 64 bits: inteiros exatos até 2^53.
+
+// Formatos mudam: pergunte ao recrutador. Em rodadas com
+// assistente de IA (relatos não oficiais da Meta):
+// leia o código pelos testes, decomponha antes de pedir,
+// revise em voz alta o que a IA gera, prove com teste.
 ```
 
 ```go name=detalhes_go.go

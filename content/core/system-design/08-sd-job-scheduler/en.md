@@ -58,6 +58,21 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
 ```
 
+```typescript name=ideia.md
+# Scheduler: the peak rules, not the average
+- Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
+- 100 million executions a day give 1.16k/s. But 5 million renewals at 00:00, charged within 10 min, need 8.3k/s: a factor of 7.2.
+- The peak hits the database, the workers and the **PSP** (Payment Service Provider). Undo it: spread `run_at` with a random offset.
+- The table is registry and queue. The dispatcher reads the partial index `(run_at) where status = 'SCHEDULED'`.
+- Several dispatchers take batches with `FOR UPDATE SKIP LOCKED`. One job per query stalls at ~200/s; a batch of 500 gives ~5k/s.
+```
+
+```notes
+3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
+5 = "Table and dispatcher pay off with millions of jobs, each with its own time. For a few, each pod arms a `setTimeout`, and a shared lock picks one."
+6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
+```
+
 ```go name=ideia.md
 # Scheduler: the peak rules, not the average
 - Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
@@ -121,6 +136,19 @@ items = [
 
 ```notes
 3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
+```
+
+```typescript name=ideia.md
+# The deadline starts at the claim
+- Cycle: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. On failure, it goes back with a new `run_at` (backoff). Out of attempts, it goes to the **DLQ** (Dead Letter Queue).
+- `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
+- The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
+- The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
+- During execution, a **heartbeat** renews the lease. In Node, a rejection nobody handles inside a `setInterval` callback takes the whole process down by default: use try/catch.
+```
+
+```notes
+3 = "QUEUED goes back only by age in the queue, ~1 h: the case of the lost message, which the outbox prevents at the source."
 ```
 
 ```go name=ideia.md
@@ -223,6 +251,46 @@ lease on the claim: 0 expire
 ```notes
 3 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
 17 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
+```typescript name=lease-in-queue.ts
+const jobs = 5_000_000; // due 00:00
+const windowS = 600; // accepted: 10 min
+const average = Math.floor(100_000_000 / 86_400);
+const needed = Math.ceil(jobs / windowS);
+const drainMin = Math.floor(jobs / average / 60);
+console.log(
+  `average: ${average}/s, drains in ${drainMin} min`,
+);
+console.log(`for 10 min: ${needed}/s`);
+
+// 5 min lease from enqueueing
+const lease = 300;
+for (const rate of [average, needed]) {
+  const onTime = Math.min(jobs, rate * lease);
+  console.log(
+    `at ${rate}/s, expire in the queue: ${jobs - onTime}`,
+  );
+}
+
+// lease on the claim: measures only the execution
+const execMs = 200;
+const leaseMs = 60_000;
+const expired = execMs > leaseMs ? jobs : 0;
+console.log(`lease on the claim: ${expired} expire`);
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+5 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+23 = "The lease measures 200 ms of execution, not minutes of queue."
 ```
 
 ```go name=lease_in_queue.go
@@ -449,6 +517,80 @@ charges: ['R$ 39.90 of 4521']
 48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
 ```
 
+```typescript name=fencing-token.ts
+let lastToken = 0;
+let expiresAt = 0;
+let highestToken = 0;
+let owner: string | undefined;
+const writes: string[] = [];
+
+// lock with lease: increasing token per grant
+function acquire(who: string, now: number): number | null {
+  if (owner && now < expiresAt) return null;
+  owner = who;
+  expiresAt = now + 10_000;
+  return ++lastToken;
+}
+
+function write(
+  token: number,
+  v: string,
+  fencing: boolean,
+): boolean {
+  if (fencing && token < highestToken) return false;
+  highestToken = Math.max(highestToken, token);
+  writes.push(`${v} (token ${token})`);
+  return true;
+}
+
+function gcPause(fencing: boolean): void {
+  owner = undefined;
+  lastToken = 32;
+  highestToken = 0;
+  writes.length = 0;
+  const a = acquire("A", 0)!;
+  // t=1s: A enters a 15 s GC pause
+  const b = acquire("B", 11_000)!;
+  write(b, "invoice by B", fencing);
+  // t=16s: A wakes up thinking it still has the lock
+  const ok = write(a, "invoice by A", fencing);
+  const state = fencing ? "on" : "off";
+  const result = ok ? "accepted" : "REFUSED";
+  console.log(`fencing ${state}: A ${result}`);
+  console.log(writes.join("; "));
+}
+
+gcPause(false);
+gcPause(true);
+const pspKeys = new Set<string>();
+const charges: string[] = [];
+const key = "9912001:2026-11-01T03:00:00Z";
+for (const w of ["worker-1", "worker-2"]) {
+  const isNew = !pspKeys.has(key);
+  pspKeys.add(key);
+  if (isNew) charges.push("R$ 39.90 of 4521");
+  console.log(
+    `${w}: ${isNew ? "new charge" : "PSP returns the original"}`,
+  );
+}
+console.log(`charges: ${charges.join("; ")}`);
+```
+
+```output
+fencing off: A accepted
+invoice by B (token 34); invoice by A (token 33)
+fencing on: A REFUSED
+invoice by B (token 34)
+worker-1: new charge
+worker-2: PSP returns the original
+charges: R$ 39.90 of 4521
+```
+
+```notes
+20 = "The one who refuses is the one who holds the data, not the client."
+50 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+```
+
 ```go name=fencing_token.go
 package main
 
@@ -634,6 +776,28 @@ cleanup by DROP: +0
 5 = "A mass DELETE still adds one more dead version per job. DROP generates none."
 ```
 
+```typescript name=retention.ts
+const jobsPerDay = 100_000_000;
+// QUEUED, RUNNING, DONE and 1 heartbeat
+const changes = 4;
+const dead = jobsPerDay * changes;
+const byDelete = jobsPerDay; // cleans up the DONE
+console.log(`dead versions per day: ${dead}`);
+console.log(`cleanup by DELETE: +${byDelete}`);
+console.log("cleanup by DROP: +0");
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+3 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+5 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
 ```go name=retention.go
 package main
 
@@ -739,6 +903,50 @@ overlap 2nd: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00+00:00
 ```notes
 14 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: Python accepts it, and the round trip through UTC shows 2:30."
 18 = "In autumn, 1:30 happens twice. `fold=0`, the default, is the first; `fold=1` is the second."
+```
+
+```typescript name=daylight-saving.ts
+const lisbon = "Europe/Lisbon";
+type Wall = {
+  year: number; month: number; day: number;
+  hour: number; minute: number;
+};
+
+function show(
+  name: string,
+  wall: Wall,
+  disambiguation: "compatible" | "later" = "compatible",
+): void {
+  const z = Temporal.ZonedDateTime.from(
+    { ...wall, timeZone: lisbon },
+    { disambiguation },
+  );
+  const local = z.toPlainDateTime().toString();
+  console.log(
+    `${name}: ${local}${z.offset} = ${z.toInstant()}`,
+  );
+}
+
+const gap = {
+  year: 2026, month: 3, day: 29, hour: 1, minute: 30,
+};
+show("gap", gap);
+const overlap = {
+  year: 2026, month: 10, day: 25, hour: 1, minute: 30,
+};
+show("overlap 1st", overlap);
+show("overlap 2nd", overlap, "later");
+```
+
+```output
+gap: 2026-03-29T02:30:00+01:00 = 2026-03-29T01:30:00Z
+overlap 1st: 2026-10-25T01:30:00+01:00 = 2026-10-25T00:30:00Z
+overlap 2nd: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00Z
+```
+
+```notes
+25 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: with \"compatible\", the default, Temporal pushes it to 2:30."
+30 = "In autumn, 1:30 happens twice. \"compatible\" keeps the first; \"later\" takes the second."
 ```
 
 ```go name=daylight_saving.go

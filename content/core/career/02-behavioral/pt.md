@@ -154,6 +154,54 @@ número no Resultado: True
 25 = "Um número, ou um fato que alguém possa verificar."
 ```
 
+```typescript name=checa-star.ts
+function palavras(texto: string): string[] {
+  return texto.toLowerCase().match(/\w+/g) ?? [];
+}
+
+const historia: Record<string, string> = {
+  S: "Our nightly billing job took 6 hours.",
+  T: "I owned the job and had to fix it.",
+  A: "I profiled it and found one query per"
+    + " row. I rewrote the hot path with batch"
+    + " reads and paired with a junior on the"
+    + " tests.",
+  R: "The run dropped from 6 hours to 40"
+    + " minutes.",
+};
+let total = 0;
+for (const texto of Object.values(historia))
+  total += palavras(texto).length;
+for (const [passo, texto] of Object.entries(historia)) {
+  const n = palavras(texto).length;
+  const fatia = Math.trunc((100 * n) / total);
+  console.log(`${passo} ${String(n).padStart(2)} palavras `
+    + `${String(fatia).padStart(3)}%`);
+}
+const segundos = Math.trunc((total * 60) / 140);
+console.log(`~${segundos} s a 140 palavras/min`);
+const nos = palavras(historia.A)
+  .filter((p) => p === "we").length;
+console.log("'we' na Ação:", nos);
+const temNumero = /\d/.test(historia.R);
+console.log("número no Resultado:", temNumero);
+```
+
+```output
+S  7 palavras  14%
+T  9 palavras  18%
+A 25 palavras  50%
+R  9 palavras  18%
+~21 s a 140 palavras/min
+'we' na Ação: 0
+número no Resultado: true
+```
+
+```notes
+24 = "Falar em segunda língua é mais lento: grave-se e meça o seu ritmo."
+29 = "Um número, ou um fato que alguém pode conferir."
+```
+
 ```go name=checar_star.go
 package main
 
@@ -375,6 +423,66 @@ além do time: 2
 8 = "Um sênior precisa de ao menos uma história com outro time ou a empresa inteira."
 ```
 
+```typescript name=banco-historias.ts
+type Historia = {
+  nome: string;
+  ano: number;
+  alcance: string;
+  responde: Set<string>;
+};
+
+function historia(nome: string, ano: number,
+  alcance: string, ...temas: string[]): Historia {
+  return { nome, ano, alcance, responde: new Set(temas) };
+}
+
+const banco = [
+  historia("kafka-vs-polling", 2025, "time",
+    "conflict", "disagreement"),
+  historia("boleto-deploy", 2024, "time",
+    "failure", "deadline"),
+  historia("db-proxy-limit", 2025, "empresa",
+    "influence", "conflict"),
+  historia("partner-503", 2025, "empresa",
+    "ambiguity", "failure"),
+  historia("pr-reviews", 2021, "time",
+    "conflict", "disagreement"),
+  historia("pix-launch", 2024, "time",
+    "ambiguity", "deadline"),
+];
+for (const tema of ["conflict", "failure",
+  "influence", "ambiguity", "mentoring",
+  "deadline", "disagreement"]) {
+  const n = banco
+    .filter((h) => h.responde.has(tema)).length;
+  const aviso = n < 2 ? "  <- precisa de 2" : "";
+  console.log(`${tema}: ${n}${aviso}`);
+}
+const velhas = banco.filter((h) => h.ano < 2023)
+  .map((h) => h.nome);
+console.log("mais de 3 anos:", velhas);
+const amplas = banco
+  .filter((h) => h.alcance !== "time").length;
+console.log("além do time:", amplas);
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- precisa de 2
+ambiguity: 2
+mentoring: 0  <- precisa de 2
+deadline: 2
+disagreement: 2
+mais de 3 anos: [ 'pr-reviews' ]
+além do time: 2
+```
+
+```notes
+3 = "\"Você tem um exemplo mais recente?\" é uma sondagem comum."
+4 = "Um sênior precisa de ao menos uma história com outro time ou a empresa inteira."
+```
+
 ```go name=banco_historias.go
 package main
 
@@ -550,6 +658,32 @@ fora do horário: 5 -> 1
 ```notes
 6 = "Liga a queda à sua causa."
 9 = "Descarta sazonalidade."
+```
+
+```typescript name=medida.ts
+const antes = 11, depois = 4; // alertas por semana
+const corrigidos = 7; // alertas ruidosos corrigidos
+const anoPassado = 10; // mesmas semanas, ano passado
+const queda = antes - depois;
+console.log(`queda: ${queda} alertas/semana`);
+console.log("explicada pelas fontes corrigidas:",
+  `${Math.min(corrigidos, queda)} de ${queda}`);
+const estacao = anoPassado >= antes - 2
+  ? " -> não era época calma" : "";
+console.log(`mesmas semanas no ano passado: ${anoPassado}${estacao}`);
+console.log("fora do horário: 5 -> 1");
+```
+
+```output
+queda: 7 alertas/semana
+explicada pelas fontes corrigidas: 7 de 7
+mesmas semanas no ano passado: 10 -> não era época calma
+fora do horário: 5 -> 1
+```
+
+```notes
+4 = "Liga a queda à causa."
+8 = "Compara com período equivalente: descarta a sazonalidade."
 ```
 
 ```go name=medida.go

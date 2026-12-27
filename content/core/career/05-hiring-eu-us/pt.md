@@ -152,6 +152,42 @@ resign 2026-03-02, earliest start 2026-06-02
 29 = "Aviso conta em meses de calendário: plusMonths, não plusDays(90)."
 ```
 
+```typescript name=sobreposicao.ts
+const SP = "America/Sao_Paulo";
+const BERLIM = "Europe/Berlin";
+
+// o time de Berlim trabalha das 09:00 às 17:00 de lá
+function dia(d: string) {
+  const inicio = Temporal.PlainDateTime.from(`${d}T09:00`)
+    .toZonedDateTime(BERLIM);
+  const s = inicio.withTimeZone(SP).toPlainTime();
+  const e = s.add({ hours: 8 });
+  // você trabalha das 09:00 às 18:00 em São Paulo
+  const comum = e.hour - 9;
+  const hm = { smallestUnit: "minute" } as const;
+  console.log(`${d}: o dia deles é ${s.toString(hm)}` +
+    `-${e.toString(hm)} em SP, sobreposição ${comum} h`);
+}
+
+dia("2026-01-15"); // inverno de lá
+dia("2026-07-15"); // verão de lá
+// o contrato pede 3 meses de aviso
+const aviso = Temporal.PlainDate.from("2026-03-02");
+const primeiro = aviso.add({ months: 3 });
+console.log(`demissão ${aviso}, início mais cedo ${primeiro}`);
+```
+
+```output
+2026-01-15: o dia deles é 05:00-13:00 em SP, sobreposição 4 h
+2026-07-15: o dia deles é 04:00-12:00 em SP, sobreposição 3 h
+demissão 2026-03-02, início mais cedo 2026-06-02
+```
+
+```notes
+2 = "Zona nomeada, não offset fixo: o deles muda no verão."
+21 = "Meses de calendário, não 90 dias."
+```
+
 ```python name=sobreposicao.py
 from calendar import monthrange
 from datetime import date, datetime, timedelta
@@ -335,6 +371,42 @@ B: 240000 220000 220000 220000 160000
 ```notes
 8 = "Paga uma vez; às vezes devolve se sair antes de 1 ano."
 9 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
+```
+
+```typescript name=anos.ts
+type Oferta = {
+  nome: string;
+  base: number;
+  bonusEntrada: number;
+  acoes: number; // pacote de 4 anos
+};
+
+// vesting de 4 anos, bônus de entrada só no ano 1
+function ano(o: Oferta, y: number): number {
+  return o.base
+    + (y === 1 ? o.bonusEntrada : 0)
+    + (y <= 4 ? o.acoes / 4 : 0);
+}
+
+const ofertas: Oferta[] = [
+  { nome: "A", base: 180_000, bonusEntrada: 0, acoes: 0 },
+  { nome: "B", base: 160_000, bonusEntrada: 20_000,
+    acoes: 240_000 },
+];
+for (const o of ofertas) {
+  const totais = [1, 2, 3, 4, 5].map((y) => ano(o, y));
+  console.log(`${o.nome}: ${totais.join(" ")}`);
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+11 = "Pago uma vez; às vezes você devolve se sair antes de 1 ano."
+12 = "Sem refresh, o ano 5 despenca: pergunte se há refresh e como é decidido."
 ```
 
 ```python name=anos.py

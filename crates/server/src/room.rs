@@ -420,6 +420,7 @@ impl Room {
                     look,
                     pos: self.free_tile(at),
                     seat: None,
+                    studying: None,
                 };
                 self.join(view, outbox, who, hides, announce);
             }

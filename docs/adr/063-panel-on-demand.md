@@ -1,0 +1,59 @@
+# 063. Two programs on one page: the moderation panel loads on demand
+
+- **Status:** Accepted (size limits decided by the owner 2026-12-25)
+- **Date:** 2026-12-27
+
+## Context
+
+Every player downloads the client's `.wasm` before the game starts, and it is
+close to the 1 MB ceiling of ADR 037. The moderation panel is a large part of
+it (about 75 KB `gzip -9`, measured before `wasm-opt`), and almost no player
+may open it.
+
+## Decision
+
+- **The panel is a second program** of the client's crate
+  (`src/bin/moderation.rs`), with a `.wasm` of its own in `/moderation/`. The
+  page downloads it only when a moderator presses "Moderation": no preload,
+  and nothing ahead of the press.
+- **The two share no memory.** They talk with versioned JSON messages
+  (`panel_link.rs`). The panel draws in one element the page keeps for it.
+- **The page decides** when to load, wait, fail and give the focus back, in
+  plain Rust tested on the host (`panel_door.rs`).
+- **Another version is not a failure.** If the messages differ, the page asks
+  for a reload and offers no retry. It never reloads by itself.
+- **Plain file names with `Cache-Control: no-cache`.** Trunk puts no hash in
+  them.
+- **Size limits,** both `gzip -9`: 1,048,576 B for the game's file, which
+  every player downloads (ADR 037), and 307,200 B for each file downloaded
+  only when it is used. The panel is the first of these. CI fails when a file
+  passes its limit.
+
+Alternatives that lost:
+
+- Splitting one program into parts (`wasm-split`): it needs a script of our
+  own in place of Trunk's Rust step.
+- A separate page for moderation: a smaller interface between the two, but it
+  changes the approved design.
+- A hash in the panel's names: safer when a deploy falls between the two
+  requests, but the page must then learn the names at build time. "Try again"
+  covers that case.
+
+## Consequences
+
+- **Rule:** nothing of the panel goes back into the page. CI fails if
+  `index.html` names it or if the game's `.wasm` has one of its texts.
+- **Rule:** a change to a message raises `VERSION`. The names `start` and
+  `hear`, the field `v` and the first message are the same in every version.
+- **Rule:** leptos' `delegation` feature stays off.
+- Code that both use is in both files, so the two together are larger than one
+  was.
+- The rights do not change: the files are public, and the server checks every
+  request.
+- The game's file went from 1,045,390 B to 964,780 B, and the panel's is
+  254,804 B.
+
+## Links
+
+- [ADR 037](037-client-wasm-size-ceiling.md), the ceiling and its note about files
+  downloaded on demand.

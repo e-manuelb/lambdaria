@@ -4,6 +4,7 @@
 //! The server is the judge, so it decodes every client frame with [`decode`]
 //! and never trusts a message it cannot parse.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::friends::{FriendLists, FriendRefusal, InviteId, InviteKind, InviteRefusal};
@@ -14,6 +15,7 @@ use crate::duel;
 
 pub use crate::battle::BattleState;
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
+pub use crate::circle::{CircleMember, CircleRefusal, StudyStep};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
@@ -66,6 +68,9 @@ pub use crate::world::{Barred, Place};
 /// M6 adds the duel: [`ClientMsg::JoinDuelQueue`] and the other duel
 /// messages, and [`ServerMsg::DuelQueue`] and the rest, all of them new
 /// messages with `duel` in their type, so again with no bump.
+/// M7 adds the lesson circle: [`ClientMsg::JoinCircle`] and the other circle
+/// messages, [`ServerMsg::Circle`] and the rest, and an optional `studying`
+/// in [`PlayerView`], left out of the JSON when empty.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
@@ -231,6 +236,11 @@ pub struct PlayerView {
     /// not know, still reads a seated one (ADR 020).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<Seat>,
+    /// The master whose lesson the player is studying, `None` for someone
+    /// who is not, or who studies unseen (M7). Left out of the JSON then,
+    /// like `seat`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studying: Option<MasterId>,
 }
 
 /// A kind of room. On the wire it is the Fluent key of its name, such as
@@ -465,6 +475,26 @@ pub enum ClientMsg {
     DuelGesture { gesture: Gesture },
     /// Give up the duel. A forfeit at any time, bans and picks included.
     LeaveDuel,
+
+    // Studying together (M7): the lesson circle.
+    /// Join the circle of `master`'s lesson; sent again when the chapter
+    /// changes. Nobody is shown as studying without it. `chapter` (from 1)
+    /// is missing for someone who only came to help.
+    JoinCircle {
+        master: MasterId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
+    },
+    /// Leave the circle.
+    LeaveCircle,
+    /// A chat line for the circle, checked like [`ClientMsg::Say`].
+    SayInCircle { text: String },
+    /// Ask the others for help. It carries nothing: the server knows the
+    /// step from the chapter going on.
+    AskForHelp,
+    /// "Got it": end your request for help.
+    HelpDone,
+
     // Friendships (M5, ADR 055). Accounts only; answered by a fresh
     // [`ServerMsg::Friends`] when something changes for the sender, or by
     // [`ServerMsg::FriendRefused`].
@@ -775,6 +805,66 @@ pub enum ServerMsg {
         opponent_here: bool,
         stage: DuelStage,
     },
+
+    // Studying together (M7): the lesson circle.
+    /// The circle you joined, you included. `n` numbers the group (from 1)
+    /// and is never shown.
+    Circle {
+        master: MasterId,
+        n: u32,
+        members: Vec<CircleMember>,
+    },
+    /// Someone joined your circle.
+    CircleJoined { member: CircleMember },
+    /// Someone left your circle. With your own `id`, the server dropped
+    /// you from it (a full channel).
+    CircleLeft { id: PlayerId },
+    /// A member is in another chapter now, or in none.
+    CircleMoved {
+        id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
+    },
+    /// A chat line of the circle, as [`ServerMsg::Said`].
+    CircleSaid {
+        id: PlayerId,
+        msg: MessageId,
+        text: String,
+        at: u64,
+    },
+    /// A member asked for help on `step`; a missing `step` means the request
+    /// is over. `told`, sent only to the asker, is how many people were
+    /// told.
+    CircleHelp {
+        id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<StudyStep>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        told: Option<u8>,
+    },
+    /// Your last circle message was refused.
+    CircleRefused { reason: CircleRefusal },
+    /// A player in your room is studying `master`, or, with no `master`, no
+    /// longer is.
+    Studying {
+        id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        master: Option<MasterId>,
+    },
+    /// How many people study each master of the island you are on. A master
+    /// that is not listed has nobody.
+    // Book ch. 8 (maps): a `BTreeMap` keeps its keys sorted, so the same
+    // counts are always written the same way.
+    StudyCounts { counts: BTreeMap<MasterId, u32> },
+    /// Someone in your room asks for help with `master`; a missing `chapter`
+    /// means the request is over.
+    HelpWanted {
+        id: PlayerId,
+        master: MasterId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
+    },
+
     // Friendships (M5, ADR 055), to accounts only.
     /// The whole list: after each [`ServerMsg::Welcome`] and after every
     /// change, at most one per second.
@@ -1164,6 +1254,7 @@ mod tests {
             },
             pos: pos(19, 14),
             seat: None,
+            studying: None,
         }
     }
 

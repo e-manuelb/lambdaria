@@ -16,6 +16,14 @@ The client's `dist/` also carries two files that Trunk copies from
 `/fonts/*.woff2`, are cached for a year as `immutable`; the page itself is
 `no-cache`, so a deploy shows up on the next load).
 
+`dist/` holds two programs: the game (`lambdaria-client-<hash>.js` and its
+`.wasm`), which the page loads, and the moderation panel
+(`moderation/moderation.js` and `moderation/moderation_bg.wasm`), which the
+game downloads only when a moderator opens it. The panel's files have no hash
+in their names, so `/moderation/*` is `no-cache`: the browser asks before each
+use. A page that was open during a deploy can meet a newer panel; it notices
+when their messages have another version and asks the moderator to reload.
+
 The jobs run in this order: image, server, client. The client goes last so a
 new client never talks to an old server. The image job retries a failed push
 (3 attempts), but not the build. Before the server job restarts the

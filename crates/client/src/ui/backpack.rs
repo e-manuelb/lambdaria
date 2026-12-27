@@ -22,10 +22,11 @@ use leptos::prelude::*;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::Study;
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, Portrait, load_message, tabs};
+use crate::ui::icon::{self, Glyph};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
-use crate::ui::sanction::guest_text;
+use crate::ui::sanction::{guest_text, is_banned_guest};
 
 /// An "i" in a circle: the guest note.
 const INFO_ICON: &str = concat!(
@@ -348,6 +349,17 @@ fn group_view(l: Lang, group: &Group<'_>, mine: Option<Track>) -> impl IntoView 
     }
 }
 
+/// What the guest's button says: "Sign in" with the door, or "See my ban"
+/// with the mark of the ban's own window for a banned account.
+fn sign_in_label(l: Lang) -> impl IntoView {
+    let mark = if is_banned_guest() {
+        view! { <Glyph icon=icon::Icon::Block /> }.into_any()
+    } else {
+        view! { <Icon paths=ENTER_ICON /> }.into_any()
+    };
+    view! { {mark}{guest_text(l, "chat-guest-sign-in")} }
+}
+
 /// The reviews tab: the masters whose review is due, a row each with
 /// "Review"; the calendar when none is; the lock for a guest.
 fn reviews_view(
@@ -365,7 +377,7 @@ fn reviews_view(
                 <span class="lk"><Icon paths=LOCK_ICON /></span>
                 <p>{guest_text(l, "reviews-guest")}</p>
                 <button class="btn primary" type="button" on:click=move |_| sign_in.run(())>
-                    <Icon paths=ENTER_ICON />{guest_text(l, "chat-guest-sign-in")}
+                    {sign_in_label(l)}
                 </button>
             </div>
         }
@@ -470,6 +482,25 @@ mod tests {
     use lambdaria_shared::progress::ChapterProgress;
 
     use super::*;
+    use crate::ui::sanction::BannedGuest;
+
+    #[test]
+    fn see_my_ban_has_the_mark_of_the_ban() {
+        let label = |banned: bool| {
+            Owner::new().with(|| {
+                provide_context(BannedGuest(Signal::derive(move || banned)));
+                sign_in_label(Lang::En).to_html()
+            })
+        };
+        let door = "M10 4h8.5v16H10";
+        assert!(label(false).contains(door));
+        let banned = label(true);
+        assert!(!banned.contains(door), "{banned}");
+        // Drawn as in the account window.
+        let mark = Owner::new().with(|| view! { <Glyph icon=icon::Icon::Block /> }.to_html());
+        assert!(banned.contains(&mark), "{banned}");
+        assert!(banned.contains("See my ban"), "{banned}");
+    }
 
     fn tech(id: &str) -> TechniqueView {
         TechniqueView {
