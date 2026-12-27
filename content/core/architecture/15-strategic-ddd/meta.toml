@@ -37,6 +37,11 @@ role = "example"
 lang = "java"
 command = "java PickPattern.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "escolher_padrao.py"
+command = "python3 escolher_padrao.py"
+
 [[chapters.files]]
 name = "incident-pricing.txt"
 role = "incident"
@@ -70,6 +75,11 @@ name = "AntiCorruption.java"
 role = "example"
 lang = "java"
 command = "java AntiCorruption.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "anticorrupcao.py"
+command = "python3 anticorrupcao.py"
 
 [[chapters.files]]
 name = "incident-vendor.txt"

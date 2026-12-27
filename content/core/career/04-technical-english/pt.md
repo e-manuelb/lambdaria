@@ -180,6 +180,30 @@ public class TwoSum {
 10 = "Leia: \"otherwise, map dot put, nums of i, i\"."
 ```
 
+```typescript name=soma-dois-falada.ts
+function somaDois(nums: number[], alvo: number): number[] {
+  const vistos = new Map<number, number>();
+  for (let i = 0; i < nums.length; i++) {
+    const j = vistos.get(alvo - nums[i]);
+    if (j !== undefined) return [j, i];
+    vistos.set(nums[i], i);
+  }
+  return [];
+}
+
+console.log(somaDois([2, 7, 11, 15], 9));
+```
+
+```output
+[ 0, 1 ]
+```
+
+```notes
+3 = "Leia: \"for i from zero to nums dot length\"."
+4 = "Leia: \"j equals vistos dot get of alvo minus nums of i\"."
+6 = "Leia: \"otherwise, vistos dot set, nums of i, i\"."
+```
+
 ```python name=soma_dois.py
 def soma_dois(nums, alvo):
     vistos = {}

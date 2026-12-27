@@ -47,7 +47,7 @@ use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
 use crate::sanction::{Ban, ask_again_ms, is_someone_else};
 use crate::scene::{self, Scene, SceneHud};
-use crate::start::{FIRST_ANSWER_MS, Step, ask_me, next_step, sleep_ms};
+use crate::start::{FIRST_ANSWER_MS, Step, after_rename, ask_me, next_step, sleep_ms};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
@@ -78,6 +78,7 @@ use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
 use crate::ui::profile::{DeleteStep, Profile, ProfileState, ReportsState, load_rows, path_state};
 use crate::ui::question::{QuestionDesk, QuestionDialog};
+use crate::ui::rename::{Rename, RenameForm};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
@@ -476,6 +477,8 @@ pub fn App() -> impl IntoView {
     // each closure gets its own handle to the same value.
     let lang = RwSignal::new(start_lang());
     let screen = RwSignal::new(Screen::Loading);
+    // The form for a new name after a reset (M9 Task 15).
+    let rename = RwSignal::new(RenameForm::default());
     let notice = RwSignal::new(take_login_notice());
     let login_available = RwSignal::new(true);
 
@@ -1157,7 +1160,20 @@ pub fn App() -> impl IntoView {
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
-            ServerMsg::Welcome { room, players, .. } => {
+            ServerMsg::Welcome {
+                you, room, players, ..
+            } => {
+                // The name was reset while playing: the menu follows.
+                let renamed = account.with_untracked(|account| {
+                    account.as_ref().and_then(|a| a.new_name(*you, players))
+                });
+                if let Some(name) = renamed {
+                    account.update(|account| {
+                        if let Some(account) = account {
+                            account.name = name;
+                        }
+                    });
+                }
                 // An account that sailed to a language track's island:
                 // the server switched its track, so the catalog's "Your
                 // track" and the chapter titles follow (M4 Task 8).
@@ -2184,6 +2200,15 @@ pub fn App() -> impl IntoView {
                 silent.set(made_up == Ban::Untold);
                 ban.set(made_up);
                 screen.set(Screen::Ban);
+                return;
+            }
+            // `?rename=form`: the form for a new name, no server.
+            #[cfg(debug_assertions)]
+            if let Some((me, form)) =
+                crate::debug::rename_demo(&window().location().search().unwrap_or_default())
+            {
+                rename.set(form);
+                screen.set(Screen::Rename(me));
                 return;
             }
             // `?start=connecting`: the server that never answers.
@@ -3463,6 +3488,14 @@ pub fn App() -> impl IntoView {
         }
     });
     let on_saved = Callback::new(move |me: Me| play_as(&me));
+    // The form for a new name closed, saved or left for later.
+    let on_named = Callback::new(move |me: Me| match after_rename(me) {
+        Step::Join(me) => play_as(&me),
+        Step::Show(next) => screen.set(next),
+        Step::Guest => play(lang.get_untracked()),
+    });
+    // Banned meanwhile: `/me` says why, and the ban screen shows it.
+    let on_banned = Callback::new(move |()| ask_who());
     let on_signed_out = Callback::new(move |()| {
         notice.set(Some(Notice::Expired));
         screen.set(Screen::Entry);
@@ -3482,6 +3515,11 @@ pub fn App() -> impl IntoView {
             <BanScreen lang=lang ban=ban waiting=wants_guest silent=silent on_guest=on_guest
                 delete=delete_banned on_leave=on_leave
                 download=profile_state.download appeals=appeals on_appeal=on_appeal />
+        }
+        .into_any(),
+        Screen::Rename(me) => view! {
+            <Rename lang=lang me=*me form=rename on_play=on_named
+                on_signed_out=on_signed_out on_banned=on_banned />
         }
         .into_any(),
         Screen::FirstLogin(me) => view! {

@@ -133,6 +133,62 @@ ADR 0013: falta consequência negativa
 31 = "ADR só com vantagens é propaganda, não decisão."
 ```
 
+```kotlin name=adrs.kt
+data class Adr(val num: Int, val titulo: String,
+    val status: String, val alts: List<String>,
+    val cons: List<String>)
+
+// docs/adr: um arquivo por decisão
+val docs = sortedMapOf<Int, Adr>()
+
+fun aceitar(a: Adr) {
+    docs[a.num] = a
+}
+
+// a decisão mudou: acrescenta, não edita
+fun substituir(velho: Int, novo: Adr) {
+    val st = "substituído por %04d".format(novo.num)
+    docs[velho] = docs.getValue(velho).copy(status = st)
+    aceitar(novo)
+}
+
+fun checar(a: Adr) {
+    val id = "ADR %04d: falta ".format(a.num)
+    if (a.alts.size < 2) println(id + "alternativa")
+    if (a.cons.none { it.startsWith("−") })
+        println(id + "consequência negativa")
+}
+
+fun main() {
+    val opcoes = listOf("RabbitMQ", "Kafka")
+    aceitar(Adr(7, "RabbitMQ para eventos", "aceito", opcoes,
+        listOf("+ o time já opera",
+            "− não guarda eventos já lidos")))
+    substituir(7, Adr(12, "Kafka para eventos", "aceito",
+        opcoes, listOf("+ reprocessa eventos",
+            "− mais um cluster para operar")))
+    println("docs/adr")
+    for (a in docs.values)
+        println("%04d %-22s %s".format(a.num, a.titulo, a.status))
+
+    checar(Adr(13, "Cache no catálogo", "proposto",
+        listOf("Redis", "Caffeine"),
+        listOf("+ menos leituras no banco")))
+}
+```
+
+```output
+docs/adr
+0007 RabbitMQ para eventos  substituído por 0012
+0012 Kafka para eventos     aceito
+ADR 0013: falta consequência negativa
+```
+
+```notes
+15 = "Só o status do 0007 muda."
+22 = "ADR só com vantagens é propaganda, não decisão."
+```
+
 ```python name=adrs.py
 from dataclasses import dataclass, replace
 
@@ -479,6 +535,63 @@ P95: 33,8 dias
 43 = "Percentil é uma posição no vetor ordenado: o P85 é o total que 85% das simulações não passaram."
 ```
 
+```kotlin name=estimativa.kt
+import java.util.Locale
+import java.util.Random
+import kotlin.math.sqrt
+
+data class Tarefa(val oti: Double, val prov: Double,
+    val pess: Double) {
+    // sorteio numa distribuição triangular
+    fun sortear(rnd: Random): Double {
+        val u = rnd.nextDouble()
+        val f = (prov - oti) / (pess - oti)
+        return if (u < f)
+            oti + sqrt(u * (pess - oti) * (prov - oti))
+        else
+            pess - sqrt((1 - u) * (pess - oti) * (pess - prov))
+    }
+}
+
+fun main() {
+    val projeto = listOf(
+        Tarefa(2.0, 3.0, 6.0), Tarefa(3.0, 4.0, 8.0),
+        Tarefa(3.0, 5.0, 15.0), // adquirente
+        Tarefa(2.0, 4.0, 9.0), Tarefa(1.0, 2.0, 4.0),
+        Tarefa(2.0, 3.0, 7.0))
+    val prov = projeto.sumOf { it.prov }
+
+    val n = 100_000
+    val rnd = Random(42) // semente fixa
+    val tot = DoubleArray(n) {
+        projeto.fold(0.0) { soma, t -> soma + t.sortear(rnd) }
+    }
+    val cumpre = tot.count { it <= prov }
+    tot.sort()
+    val br = Locale.of("pt", "BR")
+    fun dizer(texto: String, vararg args: Any) =
+        println(texto.format(br, *args))
+    dizer("soma dos prováveis: %.0f dias", prov)
+    dizer("chance de cumprir:  %.0f%%", 100.0 * cumpre / n)
+    for (p in listOf(50, 85, 95))
+        dizer("P%d: %.1f dias", p, tot[n * p / 100])
+}
+```
+
+```output
+soma dos prováveis: 21 dias
+chance de cumprir:  2%
+P50: 27,5 dias
+P85: 31,5 dias
+P95: 33,8 dias
+```
+
+```notes
+8 = "Sorteio numa triangular: simples e suficiente para estimativa. Não é preciso decorar a fórmula."
+27 = "Semente fixa: a mesma saída a cada execução."
+39 = "Percentil é uma posição no vetor ordenado: o P85 é o total que 85% das simulações não passaram."
+```
+
 ```python name=estimativa.py
 import random
 from dataclasses import dataclass
@@ -752,6 +865,38 @@ busca    2 a 9: discutir
 
 ```notes
 14 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
+```
+
+```kotlin name=riscos.kt
+data class Voto(val quem: String, val impacto: Int,
+    val chance: Int) {
+    val nota get() = impacto * chance
+}
+
+fun relatar(parte: String, votos: List<Voto>) {
+    val menor = votos.minOf { it.nota }
+    val maior = votos.maxOf { it.nota }
+    val passo = if (maior - menor >= 3) "discutir" else "de acordo"
+    println("%-8s %d a %d: %s".format(parte, menor, maior, passo))
+}
+
+fun main() {
+    relatar("gateway", listOf(
+        Voto("Ana", 3, 1), Voto("Bia", 3, 1),
+        Voto("Caio", 2, 2)))
+    relatar("busca", listOf(
+        Voto("Ana", 1, 2), Voto("Bia", 2, 1),
+        Voto("Caio", 3, 3)))
+}
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+9 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
 ```
 
 ```python name=riscos.py

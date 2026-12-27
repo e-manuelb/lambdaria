@@ -600,6 +600,18 @@ mod tests {
         );
     }
 
+    /// A moderator reset the name (M9 Task 15): the page comes back by itself
+    /// under the new one.
+    #[test]
+    fn a_name_reset_reconnects() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        assert_eq!(
+            session.on_close(1013, "name reset"),
+            Action::Reconnect { after_ms: 1_000 }
+        );
+    }
+
     /// The frame the server sends to old M0 tabs (protocol 1) must not
     /// disturb a current client.
     #[test]

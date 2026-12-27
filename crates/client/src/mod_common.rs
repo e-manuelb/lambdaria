@@ -285,7 +285,6 @@ mod tests {
             (409, "already_moderator", ModError::AlreadyModerator),
             // No text of their own, and never "already decided".
             (400, "bad_request", ModError::Refused),
-            (400, "not_available", ModError::Refused),
             (409, "something_new", ModError::Refused),
             (503, "no_hold_key", ModError::NoHoldKey),
             (500, "cannot_open", ModError::CannotOpen),

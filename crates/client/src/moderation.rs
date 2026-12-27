@@ -181,31 +181,39 @@ impl Page<Cursor> {
 // ---- The decision ----
 
 /// What to do about a report, as the form offers it.
-///
-/// "Reset the name" (`Decision::ResetName`) belongs here, and in
-/// [`Action::kind`] and [`Form::draft`], once the server takes it: until M9
-/// Task 15 it answers `not_available`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Dismiss,
+    /// A neutral name in place of an offensive one (M9 Task 15).
+    ResetName,
     Mute,
     Ban,
 }
 
 impl Action {
-    pub const ALL: [Action; 3] = [Action::Dismiss, Action::Mute, Action::Ban];
+    pub const ALL: [Action; 4] = [
+        Action::Dismiss,
+        Action::ResetName,
+        Action::Mute,
+        Action::Ban,
+    ];
 
     /// The sanction it gives, if any.
     fn kind(self) -> Option<SanctionKind> {
         match self {
-            Action::Dismiss => None,
+            Action::Dismiss | Action::ResetName => None,
             Action::Mute => Some(SanctionKind::ChatMute),
             Action::Ban => Some(SanctionKind::Ban),
         }
     }
 
     pub fn key(self) -> &'static str {
-        self.kind().map_or("mod-action-dismiss", kind_key)
+        match self {
+            Action::Dismiss => "mod-action-dismiss",
+            Action::ResetName => "mod-action-reset",
+            Action::Mute => kind_key(SanctionKind::ChatMute),
+            Action::Ban => kind_key(SanctionKind::Ban),
+        }
     }
 }
 
@@ -282,9 +290,15 @@ impl Form {
         self.length
     }
 
-    /// Whether the action needs a length, a rule and a message.
+    /// Whether the action needs a length and a rule.
     pub fn is_sanction(&self) -> bool {
         self.action.and_then(Action::kind).is_some()
+    }
+
+    /// Whether the player reads a message with it: with all but a dismissal,
+    /// of which they are not told.
+    pub fn needs_message(&self) -> bool {
+        self.action.is_some_and(|action| action != Action::Dismiss)
     }
 
     /// The lengths of the chosen action, from the same function the server
@@ -348,21 +362,31 @@ impl Form {
     fn draft(&self) -> Result<Decision, &'static str> {
         // Book ch. 9 (`?`): `ok_or` turns "nothing chosen" into the key, and
         // `?` returns the first one missing, in the order of the form.
-        let action = self.action.ok_or("mod-needs-action")?;
-        let Some(kind) = action.kind() else {
-            return Ok(Decision::Dismiss);
+        let kind = match self.action.ok_or("mod-needs-action")? {
+            Action::Dismiss => return Ok(Decision::Dismiss),
+            Action::ResetName => {
+                let message = self.parsed_message()?;
+                return Ok(Decision::ResetName { message });
+            }
+            Action::Mute => SanctionKind::ChatMute,
+            Action::Ban => SanctionKind::Ban,
         };
         let length = self.length.ok_or("mod-needs-length")?;
         let rule = self.rule.ok_or("mod-needs-rule")?;
-        let message = ModMessage::parse(&self.message).map_err(|error| match error {
-            ModMessageError::Empty => "mod-needs-message",
-            ModMessageError::TooLong => "mod-message-too-long",
-        })?;
+        let message = self.parsed_message()?;
         Ok(Decision::Sanction {
             kind,
             length,
             rule,
             message,
+        })
+    }
+
+    /// The message as it is sent, or the Fluent key of what is wrong with it.
+    fn parsed_message(&self) -> Result<ModMessage, &'static str> {
+        ModMessage::parse(&self.message).map_err(|error| match error {
+            ModMessageError::Empty => "mod-needs-message",
+            ModMessageError::TooLong => "mod-message-too-long",
         })
     }
 
@@ -1745,8 +1769,7 @@ pub fn confirm_text(lang: Lang, decision: &Decision, person: &Person) -> String 
     match decision {
         Decision::Dismiss if *person == Person::Gone => t(lang, "mod-confirm-dismiss-gone"),
         Decision::Dismiss => t_text(lang, "mod-confirm-dismiss", &[("name", &name)]),
-        // The form never makes one: see `Action`.
-        Decision::ResetName { .. } => name,
+        Decision::ResetName { .. } => t_text(lang, "mod-confirm-reset", &[("name", &name)]),
         Decision::Sanction { kind, length, .. } => {
             let key = match kind {
                 SanctionKind::ChatMute => "mod-confirm-mute",
@@ -2103,8 +2126,10 @@ pub mod tests {
         for role in [Role::Moderator, Role::Owner] {
             let mut form = Form::new(role, false);
             assert!(form.lengths().is_empty());
-            form.choose(Action::Dismiss);
-            assert!(form.lengths().is_empty());
+            for action in [Action::Dismiss, Action::ResetName] {
+                form.choose(action);
+                assert!(form.lengths().is_empty(), "{action:?}");
+            }
             for (action, kind) in [
                 (Action::Mute, SanctionKind::ChatMute),
                 (Action::Ban, SanctionKind::Ban),
@@ -2156,6 +2181,49 @@ pub mod tests {
         assert_eq!(counter(form.count()), "301/300");
         form.choose(Action::Dismiss);
         assert_eq!(form.draft(), Ok(Decision::Dismiss));
+    }
+
+    /// A reset needs the message to the player, and nothing else.
+    #[test]
+    fn a_reset_needs_only_a_message() {
+        let mut form = Form::new(Role::Moderator, false);
+        assert!(!form.needs_message(), "nothing is chosen yet");
+        form.choose(Action::ResetName);
+        assert!(form.needs_message() && !form.is_sanction());
+        assert_eq!(form.missing(), Some("mod-needs-message"));
+        form.message = "a".repeat(MAX_MOD_MESSAGE_CHARS + 1);
+        assert_eq!(form.missing(), Some("mod-message-too-long"));
+        form.message = "  Pick a kinder name. ".to_string();
+        let message = ModMessage::parse("Pick a kinder name.").unwrap();
+        assert_eq!(form.draft(), Ok(Decision::ResetName { message }));
+
+        // The message stays with the action that comes after.
+        form.choose(Action::Ban);
+        assert!(form.needs_message() && form.is_sanction());
+        assert_eq!(form.missing(), Some("mod-needs-length"));
+        form.choose(Action::Dismiss);
+        assert!(!form.needs_message());
+        form.choose(Action::ResetName);
+        assert_eq!(form.missing(), None);
+    }
+
+    /// The account is deleted while its reset is confirmed: only a dismissal
+    /// is left, and the reset cannot be sent again.
+    #[test]
+    fn a_reset_of_a_deleted_account_is_not_chosen_any_more() {
+        let mut desk = to_confirm();
+        desk.back();
+        desk.edit(|form| form.choose(Action::ResetName));
+        desk.review();
+        let sent = desk.confirm().unwrap();
+        assert!(matches!(sent.decision, Decision::ResetName { .. }));
+        assert_eq!(desk.decided(sent.n, Err(ModError::AccountGone)), None);
+        let form = desk.form().unwrap();
+        assert_eq!(
+            (form.action(), form.actions()),
+            (None, &[Action::Dismiss][..])
+        );
+        assert_eq!(form.missing(), Some("mod-needs-action"));
     }
 
     #[test]
@@ -2243,6 +2311,9 @@ pub mod tests {
         };
         let ban = sanction(SanctionKind::Ban, SanctionLength::Days7);
         let mute = sanction(SanctionKind::ChatMute, SanctionLength::Hour1);
+        let reset = Decision::ResetName {
+            message: ModMessage::parse("x").unwrap(),
+        };
         for (decision, person, pt, en) in [
             (&ban, &ana, "Banir Ana por 7 dias.", "Ban Ana for 7 days."),
             (
@@ -2251,6 +2322,7 @@ pub mod tests {
                 "Pausar a conversa de Ana por 1 hora.",
                 "Pause Ana’s chat for 1 hour.",
             ),
+            (&reset, &ana, "Trocar o nome de Ana.", "Reset Ana’s name."),
             (
                 &Decision::Dismiss,
                 &ana,
@@ -3527,6 +3599,7 @@ pub mod tests {
     fn a_held_report_is_decided_where_it_is() {
         for (action, status) in [
             (Action::Ban, ReportStatus::Acted),
+            (Action::ResetName, ReportStatus::Acted),
             (Action::Dismiss, ReportStatus::Dismissed),
         ] {
             let mut desk = on_held_report();

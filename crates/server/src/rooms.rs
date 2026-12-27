@@ -96,6 +96,9 @@ pub enum Ended {
     /// keep no mark of it, unlike a deletion: once the ban is over, the
     /// account just plays again.
     Banned,
+    /// A moderator reset the account's name (M9 Task 15). The client comes
+    /// back at once, and joins under the new name.
+    Renamed,
 }
 
 /// News for the connection holding an account's seat, from outside it
@@ -111,6 +114,10 @@ pub enum Notice {
     /// notice carries none of them, so what counts is always what the
     /// database says.
     Sanctions,
+    /// A moderator reset the account's name (M9 Task 15). A room knows each
+    /// player by the name they joined with, so the connection ends, and the
+    /// next one reads the name again.
+    Renamed,
     /// `POST /me/look` stored a new look (ADR 060): the connection reads it
     /// and shows it to its room. No look travels in the notice, for the same
     /// reason as above.

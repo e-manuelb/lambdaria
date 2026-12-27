@@ -1,5 +1,5 @@
 //! The panel's logs carry no text, no name, no login and no id (M9 Tasks 7A,
-//! 8 and 7B).
+//! 8, 7B and 15).
 
 use axum::Router;
 use axum::body::Body;
@@ -31,6 +31,7 @@ async fn call(app: &Router, method: &str, uri: &str, cookie: &str, body: &str) -
         .uri(uri)
         .header(header::ORIGIN, CLIENT_ORIGIN)
         .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
     app.clone().oneshot(request).await.unwrap().status()
@@ -176,6 +177,82 @@ async fn no_text_name_login_or_id_in_logs(pool: PgPool) {
     .map(String::from)
     .to_vec();
     for number in [owner, ana, bia, id, again, sanction, owner_github] {
+        secrets.push(number.to_string());
+    }
+    for secret in secrets {
+        let line = logs.lines().find(|line| line.contains(&secret));
+        assert_eq!(line, None, "{secret:?} in the logs");
+    }
+}
+
+/// Resetting a name, and the player saving another, and every way they fail:
+/// none of the three names is logged, nor what the moderator wrote.
+#[sqlx::test]
+async fn no_name_or_message_of_a_reset_in_logs(pool: PgPool) {
+    for sql in [
+        "ALTER TABLE accounts ALTER COLUMN id RESTART WITH 730000000001",
+        "ALTER TABLE reports ALTER COLUMN id RESTART WITH 840000000001",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+
+    let (_guard, captured) = capture();
+
+    let (owner, cookie) = account(&pool, "Olga", Lang::Pt, 0).await;
+    let (ana, ana_cookie) = account(&pool, "Anastacia", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bianca", Lang::Pt, 0).await;
+    let settings = Settings {
+        owners: [github_id(&pool, owner).await].into_iter().collect(),
+        ..settings()
+    };
+    let app = app_with(settings, Some(pool.clone()));
+    let reset = format!(r#"{{"type": "reset_name", "message": "{MESSAGE}"}}"#);
+    let decide = async |id: i64| {
+        let uri = format!("/mod/reports/{id}/decide");
+        call(&app, "POST", &uri, &cookie, &reset).await
+    };
+    let save = async |name: &str| {
+        let body = format!(r#"{{"name": "{name}"}}"#);
+        call(&app, "POST", "/me/name", &ana_cookie, &body).await
+    };
+
+    let id = report(&pool, bia, ana).await;
+    assert_eq!(decide(id).await, StatusCode::NO_CONTENT);
+    assert_eq!(decide(id).await, StatusCode::CONFLICT);
+    let neutral: String = sqlx::query_scalar("SELECT display_name FROM accounts WHERE id = $1")
+        .bind(ana)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&app, "GET", "/me", &ana_cookie, "").await,
+        StatusCode::OK
+    );
+    assert_eq!(save("idiota").await, StatusCode::BAD_REQUEST);
+    assert_eq!(save("Marcelina").await, StatusCode::OK);
+    // A write the database refuses, whose error quotes the row.
+    sqlx::query("ALTER TABLE accounts ADD CHECK (id < 0) NOT VALID")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let again = report(&pool, bia, ana).await;
+    let failed = StatusCode::INTERNAL_SERVER_ERROR;
+    assert_eq!(decide(again).await, failed);
+    assert_eq!(save("Marcelina").await, failed);
+
+    let logs = captured.text();
+    for expected in [
+        "a report was decided",
+        "a moderation query failed",
+        "name saved after a reset",
+        "name_filtered",
+    ] {
+        assert!(logs.contains(expected), "{expected:?} is not in the logs");
+    }
+    let names = ["Anastacia", "Marcelina", "idiota", "Olga", "Bianca"];
+    let mut secrets: Vec<String> = names.map(String::from).to_vec();
+    secrets.extend([MESSAGE.to_string(), neutral]);
+    for number in [owner, ana, bia, id, again] {
         secrets.push(number.to_string());
     }
     for secret in secrets {
