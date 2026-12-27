@@ -91,6 +91,37 @@ slower system, less load: the closed test looks fine
 10 = "The cycle is latency + sleep. This is the formula you complete in the quiz."
 ```
 
+```go name=open_vs_closed.go
+package main
+
+import "fmt"
+
+func main() {
+	vus := 100   // closed: fixed VUs
+	sleep := 1.0 // seconds between requests
+	rate := 100  // open: arrivals per second
+	for _, lat := range []float64{0.005, 0.5, 2.0} {
+		// a VU waits for its answer, then sleeps
+		closed := float64(vus) / (lat + sleep)
+		fmt.Printf("latency %4.0f ms: closed %5.1f/s,"+
+			" open %d/s\n", lat*1000, closed, rate)
+	}
+	fmt.Println("slower system, less load:" +
+		" the closed test looks fine")
+}
+```
+
+```output
+latency    5 ms: closed  99.5/s, open 100/s
+latency  500 ms: closed  66.7/s, open 100/s
+latency 2000 ms: closed  33.3/s, open 100/s
+slower system, less load: the closed test looks fine
+```
+
+```notes
+11 = "The cycle is latency + sleep: a VU starts its next request only after both."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -130,6 +161,18 @@ rows = [
 ]
 ```
 
+```panel
+kind = "table"
+track = "go"
+title = "Pool defaults in Go"
+caption = "NumCPU counts the CPUs of the node, not the CPU limit."
+header = ["Piece", "Default"]
+rows = [
+  ["pgxpool", "`MaxConns` is the larger of 4 and NumCPU; `Acquire` waits until its context ends"],
+  ["database/sql", "no limit on open connections until `SetMaxOpenConns`"],
+]
+```
+
 ## PoolMath.java
 
 ```java
@@ -166,6 +209,44 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 18 = "150 ms holding the connection: 30 busy against 20 in the pool, so requests queue in Hikari. An HTTP call inside a transaction does this (ch. 3)."
 ```
 
+```go name=pool_math.go
+package main
+
+import "fmt"
+
+const others, maxConn = 15, 100
+
+func run(name string, ms float64, hpaMax int) {
+	rps, pool, pods := 200.0, 10, 2
+	busy := rps * ms / 1000      // Little
+	peak := hpaMax*pool + others // sum
+	state := "OK"
+	if peak > maxConn {
+		state = "OVER"
+	}
+	fmt.Printf("%s busy %2.0f of %d (%3.0f%%),"+
+		" peak %3d/%d %s\n", name, busy, pods*pool,
+		100*busy/float64(pods*pool), peak, maxConn, state)
+}
+
+func main() {
+	run("A  20 ms, HPA 4: ", 20, 4)
+	run("B  20 ms, HPA 12:", 20, 12)
+	run("C 150 ms, HPA 4: ", 150, 4)
+}
+```
+
+```output
+A  20 ms, HPA 4:  busy  4 of 20 ( 20%), peak  55/100 OK
+B  20 ms, HPA 12: busy  4 of 20 ( 20%), peak 135/100 OVER
+C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
+```
+
+```notes
+10 = "Each pod may open the whole pool: 12 pods × 10 + 15 others = 135 > 100."
+23 = "150 ms holding the connection: 30 busy against 20 in the pool, so requests queue in Acquire. An HTTP call inside a transaction does this (ch. 3)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c2-incident-1}}
@@ -194,6 +275,27 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 ```notes
 4 = "Spring RestTemplate: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
 5 = "If it must be synchronous: one short attempt and almost no retry."
+```
+
+```go name=ideia.go
+// A slow PSP, step by step
+package main
+
+// PSP (Payment Service Provider): the budget math
+// comes first. Retries on the sync path
+// blow the p99.
+// Take it off the sync path: outbox plus consumer,
+// and alert on consumer lag.
+// Retry only the transient (timeout, 5xx), with the PSP
+// idempotency key, backoff, jitter. Timeouts: see the
+// port's chapter.
+// Circuit breaker: opens on failures and on slow calls,
+// without counting 4xx.
+```
+
+```notes
+8 = "If it must be synchronous: one short attempt and almost no retry."
+9 = "Go's http.Client returns a nil error for 4xx and 5xx: check resp.StatusCode. A timeout does come back as an error."
 ```
 
 ```panel
@@ -288,6 +390,105 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
 59 = "OPEN answers in microseconds: the PSP gets to breathe."
 ```
 
+```go name=psp_resilient.go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var errOpen = errors.New("circuit open")
+var calls, refused int
+
+func psp() error {
+	calls++ // always times out
+	return context.DeadlineExceeded
+}
+
+// 3 attempts, only for the transient
+func retry(op func() error) (err error) {
+	for attempt := range 3 {
+		if attempt > 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		err = op()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+	}
+	return err
+}
+
+// window of 10, 50% of failures; one goroutine only
+type breaker struct {
+	window    []bool
+	openUntil time.Time
+}
+
+func (b *breaker) open() bool {
+	return time.Now().Before(b.openUntil)
+}
+
+func (b *breaker) call(op func() error) error {
+	if b.open() {
+		return errOpen
+	}
+	err := op()
+	b.window = append(b.window, err != nil)
+	b.window = b.window[max(0, len(b.window)-10):]
+	failed := 0
+	for _, f := range b.window {
+		if f {
+			failed++
+		}
+	}
+	if len(b.window) == 10 && failed >= 5 {
+		b.openUntil = time.Now().Add(10 * time.Second)
+	}
+	return err
+}
+
+func main() {
+	for range 20 {
+		retry(psp)
+	}
+	fmt.Printf("retry only: PSP got %d calls"+
+		" for 20 orders\n", calls)
+
+	calls = 0
+	var cb breaker
+	// retry outside: each attempt hits the circuit
+	for range 20 {
+		err := retry(func() error { return cb.call(psp) })
+		if errors.Is(err, errOpen) {
+			refused++
+		}
+	}
+	state := "CLOSED"
+	if cb.open() {
+		state = "OPEN"
+	}
+	fmt.Printf("retry + circuit: PSP got %d calls, "+
+		"%d orders refused instantly, %s\n",
+		calls, refused, state)
+}
+```
+
+```output
+retry only: PSP got 60 calls for 20 orders
+retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
+```
+
+```notes
+25 = "Only the transient. An open circuit is another error, so it is not retried. In production, add jitter; the demo skips it to stay deterministic."
+33 = "A hand-written sketch: no half-open state and no lock."
+44 = "OPEN answers without calling: the PSP gets to breathe."
+72 = "Retry outside: each attempt counts in the circuit's window."
+```
+
 # A pod dies under load
 
 - On delete, SIGTERM and removal from the Service endpoints start together: an app that closes at once gets connection refused.
@@ -307,6 +508,29 @@ Evidence first (error type, timing, log), then one change, repeated.
 
 ```notes
 3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
+```
+
+```go name=ideia.go
+// The shutdown race
+package main
+
+// On delete, SIGTERM (Signal Terminate) and the
+// endpoints update start together: the pod can close
+// before the traffic stops.
+// preStop with a sleep of a few seconds: the pod keeps
+// serving while it leaves the endpoints.
+// terminationGracePeriodSeconds must cover the sleep
+// plus Server.Shutdown and the rest, or SIGKILL (Signal
+// Kill) cuts it.
+// Evidence first (error type, timing, log), then one
+// change, repeated.
+// Order: delete pod; preStop sleep 5 s; endpoints
+// updated; SIGTERM, and Shutdown finishes what is in
+// flight; SIGKILL only past the grace period.
+```
+
+```notes
+7 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
 ```
 
 ```panel
@@ -361,6 +585,42 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 14 = "Before fixing, explain the number k6 counted."
 ```
 
+```go name=in_flight.go
+package main
+
+import "fmt"
+
+func deadline(preStop, drain, grace int) {
+	state := "OK"
+	if preStop+drain > grace {
+		state = "SIGKILL mid-flight"
+	}
+	fmt.Printf("preStop %d + drain %d vs grace %d: %s\n",
+		preStop, drain, grace, state)
+}
+
+func main() {
+	rps, latency := 100.0, 0.05
+	pods := 2.0
+	// Little again: requests in flight on one pod
+	inFlight := rps * latency / pods
+	fmt.Println("in flight on the dead pod:",
+		inFlight, "-> ~2 to 3 errors")
+	deadline(5, 20, 30)
+	deadline(10, 30, 30)
+}
+```
+
+```output
+in flight on the dead pod: 2.5 -> ~2 to 3 errors
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
+```
+
+```notes
+18 = "Before fixing, explain the number k6 counted."
+```
+
 # The two-minute story
 
 - Call it a personal project ("I built this to close a gap"), never production.
@@ -380,6 +640,27 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 
 ```notes
 5 = "The brackets come from your docs/diario.md, not from this example."
+```
+
+```go name=ideia.go
+// The STAR skeleton of the project
+package main
+
+// S: a small collections system, built to close gaps
+// in what I knew. STAR (Situation, Task, Action,
+// Result).
+// T: three properties: no double charge, no lost
+// notification, deploys that do not drop requests.
+// A: one sentence of architecture: two Go services,
+// Kafka with an outbox and an inbox, on a local
+// Kubernetes.
+// R: "[N] req/s, p99 [X] ms with two pods; killing a
+// pod gave [Y] errors of [Z]; after [change],
+// [new number]."
+```
+
+```notes
+12 = "Numbers from your docs/diario.md."
 ```
 
 ```panel

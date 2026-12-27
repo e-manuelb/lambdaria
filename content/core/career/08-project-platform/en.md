@@ -101,6 +101,87 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 {{quiz:c1-incident-1}}
 
+# Go inside the pod {track=go}
+
+- Final image: only the static binary, run as a numeric UID.
+- GOMAXPROCS follows the CPU limit, not the request.
+- No heap ceiling by default: set GOMEMLIMIT.
+- The kernel kills by the whole container; GOMEMLIMIT is a soft goal.
+
+## ideia.md
+
+```md
+# Go inside the pod
+Multi-stage build: with `CGO_ENABLED=0` the binary is static, so the final image needs only the binary.
+It runs with a numeric **UID** (User ID): `USER 10001`, not root.
+`GOMAXPROCS`, how many threads run Go code at once, follows the CPU limit of the container (`go 1.25` or later in go.mod), rounded up; a limit below 2 still gives 2. With no limit it is the number of **CPUs** (Central Processing Units) of the node.
+The **GC** (Garbage Collector) aims to run again when the heap grows `GOGC` percent (default 100) over what survived. By itself it ignores the container limit.
+`GOMEMLIMIT` gives the runtime a soft ceiling: set it 5-10% under the limit. It covers only memory the Go runtime manages.
+```
+
+```notes
+2 = "With `scratch`, copy the CA certificates to call HTTPS."
+3 = "`runAsNonRoot` only checks a numeric UID. With a name, Kubernetes cannot verify it."
+6 = "Near the ceiling the GC runs far more often."
+```
+
+```panel
+kind = "table"
+title = "GOMAXPROCS by default (Go 1.27, node with 8 CPUs)"
+header = ["CPU limit", "GOMAXPROCS"]
+rows = [
+  ["none", "8"],
+  ["500m", "2"],
+  ["2500m", "3"],
+  ["4", "4"],
+]
+```
+
+## memory_limit.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"runtime/debug"
+)
+
+const mib = 1 << 20
+
+// next GC goal: live heap plus GOGC percent,
+// capped by the soft memory limit
+func goal(live, gogc int, limit int64) int {
+	next := live + live*gogc/100
+	return int(min(int64(next), limit/mib))
+}
+
+func main() {
+	limit := debug.SetMemoryLimit(-1) // only reads it
+	fmt.Println("GOMEMLIMIT:", limit/mib, "MiB")
+	for _, live := range []int{200, 410} {
+		free := live + live
+		fmt.Printf("live %d: no limit %d, limit %d\n",
+			live, free, goal(live, 100, limit))
+	}
+}
+```
+
+```output
+GOMEMLIMIT: 700 MiB
+live 200: no limit 400, limit 400
+live 410: no limit 820, limit 700
+```
+
+```notes
+14 = "A simplified goal."
+18 = "Negative only reads the limit."
+```
+
+## incidente-gc.log
+
+{{quiz:c1-incident-3}}
+
 # Liveness restarts, readiness removes
 
 - Liveness asks "is this process broken beyond repair?": if it fails, the kubelet restarts the container. Readiness asks "should I get traffic now?": if it fails, the pod leaves the Service and keeps running.
@@ -123,6 +204,28 @@ The database in readiness is a choice for an **ADR** (Architecture Decision Reco
 4 = "Plain `/actuator/health` aggregates every indicator, the database one included."
 ```
 
+```go name=ideia.go
+// Three probes, three effects
+package main
+
+// Liveness restarts; readiness removes
+// from the Service; startup waits for boot.
+// Liveness only looks at internal state, not the DB.
+// In net/http: GET
+// /healthz/live just answers 200; /healthz/ready
+// may ping a dependency. The probes use
+// HTTP
+// (Hypertext Transfer Protocol).
+// DB in readiness: an ADR
+// (Architecture Decision
+// Record) call.
+```
+
+```notes
+6 = "No dependency restarts."
+9 = "Pinging the database is not liveness."
+```
+
 ```panel
 kind = "table"
 title = "Three probes"
@@ -131,6 +234,18 @@ rows = [
   ["Liveness", "Is it broken beyond repair?", "Container restarts", "/actuator/health/liveness"],
   ["Readiness", "Should it get traffic now?", "Leaves the Service, keeps running", "/actuator/health/readiness"],
   ["Startup", "Has it finished booting?", "Container restarts after 24 x 5 s", "/actuator/health/liveness"],
+]
+```
+
+```panel
+kind = "table"
+track = "go"
+title = "Probe paths in Go (yours to write)"
+header = ["Probe", "Path"]
+rows = [
+  ["Liveness", "/healthz/live"],
+  ["Readiness", "/healthz/ready"],
+  ["Startup", "/healthz/live"],
 ]
 ```
 
@@ -187,6 +302,68 @@ out of Service 10 s to 40 s
 24 = "These 30 connections are what knocks down the freshly promoted primary."
 ```
 
+```go name=probes.go
+package main
+
+import "fmt"
+
+const (
+	period, limit, pool = 10, 3, 10
+	down                = 40 // DB out from 0 to 40 s
+)
+
+// second when liveness kills the pod, or -1
+func killedAt(looksAtDB bool) int {
+	fails := 0
+	for t := period; t <= down; t += period {
+		if !looksAtDB || t >= down {
+			fails = 0
+		} else {
+			fails++
+		}
+		if fails == limit {
+			return t
+		}
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println("A: liveness checks the DB")
+	k := killedAt(true)
+	for p := 1; p <= 3; p++ {
+		fmt.Printf("pod-%d restarted at %d s\n", p, k)
+	}
+	fmt.Printf("at %d s: 3 pods x %d conns = %d at once\n",
+		k+1, pool, 3*pool)
+	fmt.Println("B: liveness internal," +
+		" readiness checks the DB")
+	restarts := 0
+	if killedAt(false) >= 0 {
+		restarts = 3
+	}
+	fmt.Println("restarts:", restarts)
+	fmt.Printf("out of Service %d s to %d s\n",
+		period, down)
+}
+```
+
+```output
+A: liveness checks the DB
+pod-1 restarted at 30 s
+pod-2 restarted at 30 s
+pod-3 restarted at 30 s
+at 31 s: 3 pods x 10 conns = 30 at once
+B: liveness internal, readiness checks the DB
+restarts: 0
+out of Service 10 s to 40 s
+```
+
+```notes
+6 = "Period x threshold = 30 s until the restart."
+32 = "30 connections knock down the primary."
+```
+
 ```panel
 kind = "text"
 title = "Simplified model"
@@ -220,6 +397,36 @@ The grace period counts from the preStop start: 60 s in the manifest (default 30
 
 ```notes
 4 = "It is PER PHASE: add the worst cases of all phases."
+```
+
+```go name=ideia.go
+// Shutting down in order
+package main
+
+// Rolling update with maxUnavailable: 0:
+// capacity never drops.
+// Leaving the endpoints is asynchronous: preStop sleeps
+// 10 s so traffic stops first.
+// Then SIGTERM (signal terminate). The app catches it
+// with signal.NotifyContext and calls Server.Shutdown,
+// which stops accepting and waits for the requests in
+// flight, for as long as its context allows (20 s).
+// Then it stops the Kafka consumer and the relay.
+// The grace period counts from the preStop start: 60 s
+// in the manifest (default 30). Past it, SIGKILL
+// (signal kill).
+// ENTRYPOINT ["/app"] in exec form makes the binary PID
+// (Process ID) 1,
+// so it receives the signal.
+// Order: Terminating, with the endpoints leaving in
+// parallel; preStop 10 s; SIGTERM; HTTP drain; Kafka;
+// relay; SIGKILL only past the grace period.
+```
+
+```notes
+8 = "With no handler, SIGTERM ends a Go program at once, requests in flight included."
+11 = "ListenAndServe returns ErrServerClosed as soon as Shutdown starts: wait for Shutdown before leaving main."
+12 = "Each step has its own deadline: add the worst cases of all of them."
 ```
 
 ```panel
@@ -275,6 +482,48 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```notes
 5 = "The grace period counts from the start, preStop included."
 9 = "Illustrative value: in your cluster, measure it with k6."
+```
+
+```go name=shutdown.go
+package main
+
+import "fmt"
+
+func run(name string,
+	pre, ep, req, tps, other, grace int) {
+	sigterm := min(pre, grace)
+	drained := sigterm + min(req, tps)
+	end := drained + other
+	fmt.Print(name + ": ")
+	switch {
+	case ep > sigterm:
+		fmt.Printf("refused between %d s and %d s\n",
+			sigterm, ep)
+	case end > grace:
+		fmt.Printf("SIGKILL at %d s, needed %d s\n",
+			grace, end)
+	default:
+		fmt.Printf("SIGTERM %d s, done %d s, "+
+			"%d s to spare\n", sigterm, end, grace-end)
+	}
+}
+
+func main() {
+	run("manifest", 10, 3, 2, 20, 3, 60)
+	run("preStop 0", 0, 3, 2, 20, 3, 60)
+	run("req 15, other 25", 10, 3, 15, 20, 25, 45)
+}
+```
+
+```output
+manifest: SIGTERM 10 s, done 15 s, 45 s to spare
+preStop 0: refused between 0 s and 3 s
+req 15, other 25: SIGKILL at 45 s, needed 50 s
+```
+
+```notes
+7 = "The grace period counts from the start, preStop included."
+25 = "Illustrative values: in your cluster, measure them with k6."
 ```
 
 ## armadilha.dockerfile
@@ -342,6 +591,22 @@ The CPU request still guarantees a slice, picks the node and is the HPA base.
 Exception: a multi-team cluster with a hard quota.
 ```
 
+```go name=recursos.go
+// Compressible and not
+package main
+
+// CPU is compressible; memory is not. That is why
+// memory has a limit
+// and CPU does not.
+// The CFS (Completely Fair Scheduler) cuts CPU in short
+// windows: with a CPU limit, a burst of goroutines and
+// the GC (Garbage Collector) wait for the next window.
+// The CPU request guarantees a slice and
+// is the HPA base.
+// Exception: a multi-team cluster
+// with a hard quota.
+```
+
 ```panel
 kind = "table"
 title = "CPU x Memory"
@@ -364,6 +629,19 @@ Compare the container working set (`container_memory_working_set_bytes`) with th
 In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
 ```
 
+```go name=memoria-fora-do-heap.go
+// Memory outside the heap
+package main
+
+// Compare the container working set
+// (container_memory_working_set_bytes) with the heap.
+// In Go, runtime/metrics splits what the runtime holds
+// under /memory/classes/: heap objects, goroutine
+// stacks, GC metadata and more. A pprof heap profile
+// says which code allocated what is still live.
+// Memory from cgo or mmap is in neither.
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -372,6 +650,17 @@ items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",
   "Use a debug image: the JRE does not ship jcmd.",
+]
+```
+
+```panel
+kind = "list"
+track = "go"
+title = "Commands (Go)"
+items = [
+  "runtime/metrics: /memory/classes/heap/objects:bytes and .../stacks:bytes.",
+  "`go tool pprof http://localhost:6060/debug/pprof/heap`",
+  "Expose pprof on an internal port only.",
 ]
 ```
 

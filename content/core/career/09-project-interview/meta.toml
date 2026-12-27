@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java OpenVsClosed.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "aberto_x_fechado.go"
+command = "go run aberto_x_fechado.go"
+
 [[chapters.files]]
 name = "incidente-k6.log"
 role = "incident"
@@ -53,6 +58,11 @@ role = "example"
 lang = "java"
 command = "java PoolMath.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "conta_do_pool.go"
+command = "go run conta_do_pool.go"
+
 [[chapters.files]]
 name = "incidente-campanha.log"
 role = "incident"
@@ -73,12 +83,21 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
 [[chapters.files]]
 name = "PspResilient.java"
 role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" PspResilient.java"
 deps = ["io.github.resilience4j:resilience4j-core:2.4.0", "io.github.resilience4j:resilience4j-circuitbreaker:2.4.0", "io.github.resilience4j:resilience4j-retry:2.4.0", "org.slf4j:slf4j-api:2.0.17"]
+
+[[chapters.files.variants]]
+track = "go"
+name = "psp_resiliente.go"
+command = "go run psp_resiliente.go"
 
 [[chapters]]
 index = 4
@@ -87,6 +106,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
 
 [[chapters.files]]
 name = "incidente-delete.log"
@@ -100,6 +123,11 @@ role = "example"
 lang = "java"
 command = "java InFlight.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "em_voo.go"
+command = "go run em_voo.go"
+
 [[chapters]]
 index = 5
 
@@ -107,6 +135,10 @@ index = 5
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
 
 [[chapters.files]]
 name = "incidente-entrevista.txt"

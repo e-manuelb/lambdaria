@@ -102,6 +102,32 @@ Chave da mensagem = id da cobrança: a ordem do Kafka é por partição, e chave
 4 = "O produtor idempotente é padrão desde o Kafka 3.0. Cobre só o produtor reenviando o mesmo lote."
 ```
 
+```go name=ideia.go
+// Duas vezes pode, se contar uma
+package main
+
+// Há duplicata se o relay morre
+// entre o ack e o UPDATE, ou o consumidor cai antes de
+// confirmar o offset.
+// Banco e Kafka não dividem tx.
+// Então: relay at-least-once, consumidor idempotente.
+// O produtor idempotente só deduplica os
+// próprios retries, não a segunda publicação
+// do relay.
+// Inbox: INSERT do eventId com ON CONFLICT DO NOTHING,
+// na transação do efeito. 1 linha = novo; 0 = repetido,
+// só confirmo o offset.
+// O e-mail fica fora do COMMIT, com o eventId
+// como chave de idempotência.
+// Chave da mensagem = id da cobrança: a ordem
+// é por partição.
+```
+
+```notes
+6 = "Transações do Kafka não incluem o COMMIT do Postgres."
+10 = "Só cobre o reenvio do mesmo lote."
+```
+
 ```panel
 kind = "table"
 title = "Quem repete e quem segura"
@@ -174,6 +200,71 @@ notifications sent=2
 36 = "No banco é INSERT ... ON CONFLICT DO NOTHING, no mesmo COMMIT da notificação."
 ```
 
+```go name=outbox.go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"sync/atomic"
+)
+
+var (
+	outbox, topico []string
+	inbox          = map[string]bool{}
+	pendentes      atomic.Int64
+	kafkaNoAr      bool
+)
+
+// relay por polling: uma rodada
+func relay(morreAposAck bool) {
+	for _, ev := range slices.Clone(outbox) {
+		if !kafkaNoAr {
+			break
+		}
+		topico = append(topico, ev) // ack do broker
+		if morreAposAck {           // linha sem marca
+			break
+		}
+		outbox = slices.DeleteFunc(outbox,
+			func(o string) bool { return o == ev })
+	}
+	pendentes.Store(int64(len(outbox))) // o gauge
+}
+
+func main() {
+	// mesmo commit das duas cobranças
+	outbox = []string{"ev-1", "ev-2"}
+	relay(false)
+	fmt.Println("kafka fora: pendentes =", pendentes.Load())
+	kafkaNoAr = true
+	relay(true)
+	relay(false)
+	fmt.Println("tópico =", topico,
+		"pendentes =", pendentes.Load())
+	enviadas := 0
+	for _, ev := range topico {
+		if !inbox[ev] { // deduplica pelo id
+			inbox[ev] = true
+			enviadas++
+		}
+	}
+	fmt.Println("notificações enviadas =", enviadas)
+}
+```
+
+```output
+kafka fora: pendentes = 2
+tópico = [ev-1 ev-1 ev-2] pendentes = 0
+notificações enviadas = 2
+```
+
+```notes
+22 = "Com ack, sem marca."
+23 = "Nasce a duplicata."
+44 = "A inbox, no mesmo COMMIT."
+```
+
 # A mensagem que não melhora
 
 - Erro transitório (banco fora) melhora com retry e backoff. Erro permanente (JSON inválido, versão de evento desconhecida) vai direto para a DLT.
@@ -196,6 +287,32 @@ A desserialização falha antes do listener: coloque o ErrorHandlingDeserializer
 3 = "FixedBackOff(0, 9) são 10 tentativas: a primeira e 9 retentativas, sem intervalo."
 4 = "A DLT usa a mesma partição do registro original, então crie com pelo menos as mesmas partições."
 5 = "O contrato do evento tem eventId e versao. Versão desconhecida é erro permanente."
+```
+
+```go name=ideia.go
+// A mensagem que não melhora
+package main
+
+// Erro transitório melhora esperando.
+// Permanente não.
+// Um consumidor em Go é um laço que você escreve.
+// Logou o erro e
+// confirmou o offset, a mensagem sumiu.
+// Repita o transitório com backoff. Depois publique
+// registro e erro na DLT (Dead Letter
+// Topic, Tópico de Mensagens Mortas)
+// e confirme o offset.
+// Alerte DLT e lag.
+// O erro sem conserto vai direto à DLT,
+// sem retry.
+// JSON inválido falha no json.Unmarshal:
+// permanente.
+```
+
+```notes
+9 = "Limite tentativas."
+12 = "A DLT precisa de tantas partições."
+14 = "versao desconhecida: permanente."
 ```
 
 ```panel
@@ -240,6 +357,36 @@ Log em JSON com traceId e spanId, sem dados pessoais: logo o id do devedor, não
 ```notes
 3 = "KafkaTemplate ou RestClient criado à mão (RestClient.create()) não propaga. Use o injetado."
 5 = "10% explica \"só alguns traces aparecem\", não um trace partido em dois."
+```
+
+```go name=ideia.go
+// Um trace de ponta a ponta
+package main
+
+// O trace viaja no header traceparent
+// (W3C Trace Context).
+// Em Go, o propagador global do OpenTelemetry não faz
+// nada até você definir: otel.SetTextMapPropagator com
+// propagation.TraceContext{}. Com Kafka, injete nos
+// headers do registro e extraia no consumidor.
+// A outbox traz um salto a mais: guarde o traceparent
+// na linha e restaure no relay antes do send.
+// Senão ele começa outro trace.
+// O SDK de Go amostra tudo;
+// veja TraceIDRatioBased.
+// Métricas: outbox pendente (gauge em
+// memória, nunca count(*)), DLT e lag do
+// consumidor. Id fora
+// das tags.
+// Log em JSON (log/slog) com traceId e spanId, sem
+// dados pessoais: id do devedor, nunca CPF ou
+// e-mail (LGPD, Lei Geral de Proteção
+// de Dados).
+```
+
+```notes
+9 = "Sem instrumentação, sem header."
+14 = "A amostragem descarta traces; não parte um em dois."
 ```
 
 ```panel
@@ -307,6 +454,74 @@ restored: same trace = true
 24 = "O span atual do relay não tem nada a ver com a requisição."
 ```
 
+```go name=traceparent.go
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+type chaveSpan struct{}
+
+// faz o papel da linha do outbox
+var linha = map[string]string{}
+
+// span do ctx; sem um, começa um trace novo
+func atual(ctx context.Context) string {
+	if tp, ok := ctx.Value(chaveSpan{}).(string); ok {
+		return tp
+	}
+	return "00-0af7651916cd43dd8448eb211c80319c" +
+		"-b7ad6b7169203331-01"
+}
+
+// roda f na goroutine do relay
+func noRelay(f func() string) string {
+	saida := make(chan string)
+	go func() { saida <- f() }()
+	return <-saida
+}
+
+func mostrar(rotulo, a, b string) {
+	igual := strings.Split(a, "-")[1] ==
+		strings.Split(b, "-")[1]
+	fmt.Println(rotulo+": mesmo trace =", igual)
+}
+
+func main() {
+	// requisição: o span atual, depois guardado
+	tp := "00-4bf92f3577b34da6" +
+		"a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	req := context.WithValue(context.Background(),
+		chaveSpan{}, tp)
+	linha["traceparent"] = atual(req)
+
+	novo := noRelay(func() string {
+		return atual(context.Background())
+	})
+	mostrar("sem restaurar", tp, novo)
+
+	mantido := noRelay(func() string {
+		return linha["traceparent"]
+	})
+	mostrar("restaurado", tp, mantido)
+	fmt.Println(mantido) // o cabeçalho
+}
+```
+
+```output
+sem restaurar: mesmo trace = false
+restaurado: mesmo trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+38 = "Versão, trace-id, parent-id, flags; 01 é amostrado."
+44 = "O context do relay é outro."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -315,6 +530,17 @@ items = [
   "`spring.kafka.template.observation-enabled: true`",
   "`spring.kafka.listener.observation-enabled: true`",
   "Propagator.inject ao gravar; extract + tracer.withSpan no relay.",
+]
+```
+
+```panel
+kind = "list"
+track = "go"
+title = "Em Go"
+items = [
+  "Subida: defina o propagador.",
+  "Ao salvar: Inject na linha da outbox.",
+  "Relay: Extract, abra um span, Inject nos headers.",
 ]
 ```
 

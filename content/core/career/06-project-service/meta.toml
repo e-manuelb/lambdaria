@@ -21,6 +21,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
 [[chapters.files]]
 name = "incidente-boleto.log"
 role = "incident"
@@ -33,6 +37,11 @@ role = "example"
 lang = "java"
 command = "java Charges.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "cobrancas.go"
+command = "go run cobrancas.go"
+
 [[chapters]]
 index = 2
 
@@ -40,6 +49,10 @@ index = 2
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -61,6 +74,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
 [[chapters.files]]
 name = "incidente-pool.log"
 role = "incident"
@@ -73,6 +90,11 @@ role = "example"
 lang = "java"
 command = "java DuasFases.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "duas_fases.go"
+command = "go run duas_fases.go"
+
 [[chapters]]
 index = 4
 
@@ -81,11 +103,20 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "ideia.go"
+
 [[chapters.files]]
 name = "VerFalhar.java"
 role = "example"
 lang = "java"
 command = "java VerFalhar.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "ver_falhar.go"
+command = "go run ver_falhar.go"
 
 [[chapters.files]]
 name = "incidente-ci.log"
@@ -105,6 +136,20 @@ lang = "log"
 slot = "c5-incident-1"
 
 [[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "go"
+
+[[chapters.variants.files]]
+name = "incidente-lembretes.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-3"
+
+[[chapters.variants.files]]
 name = "ideia.md"
 role = "idea"
 lang = "md"

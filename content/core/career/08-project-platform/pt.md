@@ -101,6 +101,87 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 {{quiz:c1-incident-1}}
 
+# Go dentro do pod {track=go}
+
+- Imagem final: só o binário estático, rodando com UID numérico.
+- GOMAXPROCS segue o limite de CPU, não o request.
+- Sem teto de heap por padrão: defina GOMEMLIMIT.
+- O kernel mata pelo contêiner inteiro; GOMEMLIMIT é meta suave.
+
+## ideia.md
+
+```md
+# Go dentro do pod
+Build em estágios: com `CGO_ENABLED=0` o binário é estático, então a imagem final só precisa dele.
+Roda com **UID** (User ID, Identificador de Usuário) numérico: `USER 10001`, não root.
+O `GOMAXPROCS`, quantas threads rodam código Go ao mesmo tempo, segue o limite de CPU do contêiner (`go 1.25` ou mais no go.mod), arredondado para cima; um limite abaixo de 2 ainda dá 2. Sem limite, é o número de **CPUs** (Central Processing Units, Unidades Centrais de Processamento) do nó.
+O **GC** (Garbage Collector, Coletor de Lixo) mira rodar de novo quando o heap cresce `GOGC` por cento (padrão 100) sobre o que sobreviveu. Sozinho, ele ignora o limite do contêiner.
+O `GOMEMLIMIT` dá ao runtime um teto suave: deixe 5-10% abaixo do limite. Ele só cobre a memória que o runtime do Go gerencia.
+```
+
+```notes
+2 = "Com `scratch`, copie os certificados CA para chamar HTTPS."
+3 = "`runAsNonRoot` só confere UID numérico. Com nome, o Kubernetes não consegue verificar."
+6 = "Perto do teto, o GC roda muito mais."
+```
+
+```panel
+kind = "table"
+title = "GOMAXPROCS por padrão (Go 1.27, nó com 8 CPUs)"
+header = ["Limite de CPU", "GOMAXPROCS"]
+rows = [
+  ["nenhum", "8"],
+  ["500m", "2"],
+  ["2500m", "3"],
+  ["4", "4"],
+]
+```
+
+## limite_memoria.go
+
+```go
+package main
+
+import (
+	"fmt"
+	"runtime/debug"
+)
+
+const mib = 1 << 20
+
+// meta do próximo GC: heap vivo mais GOGC por cento,
+// com o teto do limite suave de memória
+func meta(vivo, gogc int, limite int64) int {
+	prox := vivo + vivo*gogc/100
+	return int(min(int64(prox), limite/mib))
+}
+
+func main() {
+	limite := debug.SetMemoryLimit(-1) // só lê
+	fmt.Println("GOMEMLIMIT:", limite/mib, "MiB")
+	for _, vivo := range []int{200, 410} {
+		livre := vivo + vivo
+		fmt.Printf("vivo %d: sem teto %d, com teto %d\n",
+			vivo, livre, meta(vivo, 100, limite))
+	}
+}
+```
+
+```output
+GOMEMLIMIT: 700 MiB
+vivo 200: sem teto 400, com teto 400
+vivo 410: sem teto 820, com teto 700
+```
+
+```notes
+14 = "Meta simplificada."
+18 = "Negativo só lê o limite."
+```
+
+## incidente-gc.log
+
+{{quiz:c1-incident-3}}
+
 # Liveness reinicia, readiness tira do tráfego
 
 - Liveness pergunta "este processo quebrou sem conserto?": falhou, o kubelet reinicia o contêiner. Readiness pergunta "devo receber tráfego agora?": falhou, o pod sai do Service e continua rodando.
@@ -123,6 +204,28 @@ O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Reg
 4 = "O `/actuator/health` sem sufixo agrega todos os indicadores, inclusive o do banco."
 ```
 
+```go name=ideia.go
+// Três probes, três efeitos
+package main
+
+// Liveness reinicia; readiness tira
+// do Service; startup espera a subida.
+// A liveness olha só o processo, nunca o banco.
+// Em net/http: GET
+// /healthz/live só responde 200; /healthz/ready
+// pode dar ping numa dependência. Probes usam
+// HTTP (Hypertext Transfer Protocol, Protocolo
+// de Hipertexto).
+// Banco no ready: ADR
+// (Architecture Decision Record, Registro de Decisão de
+// Arquitetura).
+```
+
+```notes
+6 = "Sem restart por dependência."
+9 = "Ping no banco não é liveness."
+```
+
 ```panel
 kind = "table"
 title = "Três probes"
@@ -131,6 +234,18 @@ rows = [
   ["Liveness", "Quebrou sem conserto?", "Reinicia o contêiner", "/actuator/health/liveness"],
   ["Readiness", "Devo receber tráfego agora?", "Sai do Service, segue rodando", "/actuator/health/readiness"],
   ["Startup", "Já terminou de subir?", "Reinicia após 24 x 5 s", "/actuator/health/liveness"],
+]
+```
+
+```panel
+kind = "table"
+track = "go"
+title = "Caminhos das probes em Go (você escreve)"
+header = ["Probe", "Caminho"]
+rows = [
+  ["Liveness", "/healthz/live"],
+  ["Readiness", "/healthz/ready"],
+  ["Startup", "/healthz/live"],
 ]
 ```
 
@@ -187,6 +302,68 @@ out of Service 10 s to 40 s
 24 = "São essas 30 conexões que derrubam o primário recém-promovido."
 ```
 
+```go name=sondas.go
+package main
+
+import "fmt"
+
+const (
+	periodo, limite, pool = 10, 3, 10
+	fora                  = 40 // banco fora de 0 a 40 s
+)
+
+// segundo em que a liveness mata o pod, ou -1
+func mortoEm(olhaBanco bool) int {
+	falhas := 0
+	for t := periodo; t <= fora; t += periodo {
+		if !olhaBanco || t >= fora {
+			falhas = 0
+		} else {
+			falhas++
+		}
+		if falhas == limite {
+			return t
+		}
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println("A: liveness olha o banco")
+	k := mortoEm(true)
+	for p := 1; p <= 3; p++ {
+		fmt.Printf("pod-%d reiniciado aos %d s\n", p, k)
+	}
+	fmt.Printf("aos %d s: 3 pods x %d conexões = %d juntas\n",
+		k+1, pool, 3*pool)
+	fmt.Println("B: liveness interna," +
+		" readiness olha o banco")
+	reinicios := 0
+	if mortoEm(false) >= 0 {
+		reinicios = 3
+	}
+	fmt.Println("reinícios:", reinicios)
+	fmt.Printf("fora do Service de %d s a %d s\n",
+		periodo, fora)
+}
+```
+
+```output
+A: liveness olha o banco
+pod-1 reiniciado aos 30 s
+pod-2 reiniciado aos 30 s
+pod-3 reiniciado aos 30 s
+aos 31 s: 3 pods x 10 conexões = 30 juntas
+B: liveness interna, readiness olha o banco
+reinícios: 0
+fora do Service de 10 s a 40 s
+```
+
+```notes
+6 = "Período x threshold = 30 s até reiniciar."
+32 = "30 conexões derrubam o primário."
+```
+
 ```panel
 kind = "text"
 title = "Modelo simplificado"
@@ -220,6 +397,36 @@ O `ENTRYPOINT ["java", ...]` na forma exec faz o java ser o **PID** (Process ID,
 
 ```notes
 4 = "Vale POR FASE: some os piores casos de todas."
+```
+
+```go name=ideia.go
+// Desligar em ordem
+package main
+
+// Rolling update com maxUnavailable: 0:
+// a capacidade nunca cai.
+// Sair dos endpoints é assíncrono: o preStop dorme 10 s
+// para o tráfego parar antes.
+// Depois o SIGTERM (signal terminate, sinal de
+// término). O app o captura com signal.NotifyContext e
+// chama Server.Shutdown, que para de aceitar e espera as
+// requisições em voo, pelo tempo que o context permitir
+// (20 s). Depois para o consumidor Kafka e o relay.
+// O grace period conta desde o início do preStop: 60 s
+// no manifesto (padrão 30). Passou, vem o SIGKILL
+// (signal kill, sinal de morte imediata).
+// O ENTRYPOINT ["/app"] na forma exec faz o binário ser
+// o PID (Process ID, Identificador de Processo) 1 e
+// receber o sinal.
+// Ordem: Terminating, com os endpoints saindo em
+// paralelo; preStop 10 s; SIGTERM; dreno HTTP; Kafka;
+// relay; SIGKILL só se passar do grace period.
+```
+
+```notes
+8 = "Sem um handler, o SIGTERM encerra na hora um programa Go, com as requisições em voo."
+11 = "O ListenAndServe devolve ErrServerClosed assim que o Shutdown começa: espere o Shutdown antes de sair do main."
+12 = "Cada passo tem o próprio prazo: some os piores casos de todos."
 ```
 
 ```panel
@@ -275,6 +482,48 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```notes
 5 = "O grace conta desde o início, inclusive o preStop."
 9 = "Valor ilustrativo: no seu cluster, meça com k6."
+```
+
+```go name=desligamento.go
+package main
+
+import "fmt"
+
+func rodar(nome string,
+	pre, ep, req, tps, resto, graca int) {
+	sigterm := min(pre, graca)
+	drenado := sigterm + min(req, tps)
+	fim := drenado + resto
+	fmt.Print(nome + ": ")
+	switch {
+	case ep > sigterm:
+		fmt.Printf("recusa entre %d s e %d s\n",
+			sigterm, ep)
+	case fim > graca:
+		fmt.Printf("SIGKILL aos %d s, precisava %d s\n",
+			graca, fim)
+	default:
+		fmt.Printf("SIGTERM %d s, fim %d s, "+
+			"sobram %d s\n", sigterm, fim, graca-fim)
+	}
+}
+
+func main() {
+	rodar("manifest", 10, 3, 2, 20, 3, 60)
+	rodar("preStop 0", 0, 3, 2, 20, 3, 60)
+	rodar("req 15, resto 25", 10, 3, 15, 20, 25, 45)
+}
+```
+
+```output
+manifest: SIGTERM 10 s, fim 15 s, sobram 45 s
+preStop 0: recusa entre 0 s e 3 s
+req 15, resto 25: SIGKILL aos 45 s, precisava 50 s
+```
+
+```notes
+7 = "O grace period conta desde o início, com o preStop."
+25 = "Valores ilustrativos: no seu cluster, meça com k6."
 ```
 
 ## armadilha.dockerfile
@@ -342,6 +591,22 @@ O request de CPU ainda garante fatia, escolhe o nó e é a base do HPA.
 Exceção: cluster multi-time com cota rígida.
 ```
 
+```go name=recursos.go
+// Comprimível e não comprimível
+package main
+
+// CPU é comprimível; memória não. Daí o limite só
+// na memória.
+// O CFS (Completely Fair Scheduler, Escalonador
+// Completamente Justo) corta a CPU em janelas curtas:
+// com limite de CPU, uma rajada de goroutines e o GC
+// (Garbage Collector, Coletor de Lixo) esperam a
+// próxima janela.
+// O request de CPU garante fatia e
+// baseia o HPA.
+// Exceção: cluster com cota rígida.
+```
+
 ```panel
 kind = "table"
 title = "CPU x Memória"
@@ -364,6 +629,19 @@ Compare o working set do contêiner (`container_memory_working_set_bytes`) com o
 No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) detalha: Heap, Class, Thread, Code, GC, Other.
 ```
 
+```go name=memoria-fora-do-heap.go
+// Memória fora do heap
+package main
+
+// Compare o working set do contêiner
+// (container_memory_working_set_bytes) com o heap.
+// Em Go, o runtime/metrics separa o que o runtime segura
+// em /memory/classes/: objetos do heap, stacks das
+// goroutines, metadados do GC e mais. O perfil de heap
+// do pprof diz que código alocou o que ainda está vivo.
+// Cgo e mmap ficam fora dos dois.
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -372,6 +650,17 @@ items = [
   "`-XX:NativeMemoryTracking=summary`",
   "`jcmd 1 VM.native_memory summary`",
   "Use uma imagem de depuração: o JRE não traz o jcmd.",
+]
+```
+
+```panel
+kind = "list"
+track = "go"
+title = "Comandos (Go)"
+items = [
+  "runtime/metrics: /memory/classes/heap/objects:bytes e .../stacks:bytes.",
+  "`go tool pprof http://localhost:6060/debug/pprof/heap`",
+  "pprof só em porta interna.",
 ]
 ```
 
