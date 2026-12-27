@@ -245,6 +245,78 @@ most workers: 5
 
 {{quiz:c1-incident-2}}
 
+# Node inside the pod {track=js-ts}
+
+- Final image: Node, the app and the production dependencies only, run as a numeric UID.
+- V8 sizes its heap from the memory it sees: in a 1 GB container, Node 26.15 reported a 536 MB limit. Measure yours.
+- `--max-old-space-size` caps one part of the heap, not the process: Buffers live outside it.
+- One thread runs your JavaScript: more CPUs need more processes, counted with `os.availableParallelism()`.
+
+## ideia.md
+
+```md
+# Node inside the pod
+Multi-stage build: the final image holds Node, the app and the production dependencies.
+It runs with a numeric **UID** (User ID): `USER 10001`, not root.
+**V8**, the engine inside Node, sizes its heap from the memory it sees.
+`--max-old-space-size`, in MB, caps the old generation only, not the whole process.
+A `Buffer` lives outside that heap: look at `arrayBuffers` in `process.memoryUsage()`.
+More CPUs need more processes, sized by `os.availableParallelism()`.
+```
+
+```notes
+2 = "Moving house: the cement mixer stays behind. Build tools and test libraries stay in the build stage."
+3 = "`runAsNonRoot` only checks a numeric UID. With a name, Kubernetes cannot verify it."
+5 = "The old generation holds objects that survived. Young objects, code and stacks have their own space."
+```
+
+```panel
+kind = "table"
+title = "Measured in a container, Node 26.15.0"
+caption = "Heap limit from v8.getHeapStatistics(). With CPU limits 0.5 and 2, availableParallelism() gave 1 and 2."
+header = ["Memory limit", "Flag", "Heap limit"]
+rows = [
+  ["512 MB", "none", "268 MB"],
+  ["1 GB", "none", "536 MB"],
+  ["1 GB", "--max-old-space-size=768", "792 MB"],
+  ["2 GB", "none", "1,072 MB"],
+  ["4 GB", "none", "2,144 MB"],
+]
+```
+
+## memoria.ts
+
+```typescript
+const MB = 1024 * 1024;
+const before = process.memoryUsage();
+
+// four uploads held whole, 50 MiB each
+const held = Array.from({ length: 4 },
+  () => Buffer.alloc(50 * MB, 1));
+
+const after = process.memoryUsage();
+const outside = after.arrayBuffers - before.arrayBuffers;
+const heap = after.heapUsed - before.heapUsed;
+console.log(`buffers: ${held.length}`);
+console.log("arrayBuffers grew 190 MiB+:", outside > 190 * MB);
+console.log("heap grew under 10 MiB:", heap < 10 * MB);
+```
+
+```output
+buffers: 4
+arrayBuffers grew 190 MiB+: true
+heap grew under 10 MiB: true
+```
+
+```notes
+6 = "Each upload is one Buffer of 50 MiB."
+13 = "Lots of memory, almost none of it on the heap."
+```
+
+## incidente-oom.log
+
+{{quiz:c1-incident-4}}
+
 # Liveness restarts, readiness removes
 
 - Liveness asks "is this process broken beyond repair?": if it fails, the kubelet restarts the container. Readiness asks "should I get traffic now?": if it fails, the pod leaves the Service and keeps running.
@@ -305,6 +377,18 @@ Three probes in FastAPI:
 ```notes
 3 = "Condo: the doorman (Service, readiness) stops visitors at a broken door; the caretaker (kubelet, liveness) fixes it."
 5 = "Use `def` for a handler with a blocking driver: FastAPI runs it in a thread pool."
+```
+
+```typescript name=ideia.md
+# Three probes, three effects
+**Liveness** restarts the container. **Readiness** takes the pod out of the Service. **Startup** waits for the boot.
+Liveness only looks at internal state, never the database.
+In Fastify: `/health/live` only answers 200, and `/health/ready` may query a dependency, both over **HTTP** (Hypertext Transfer Protocol).
+The database in readiness is a choice for an **ADR** (Architecture Decision Record).
+```
+
+```notes
+3 = "Condo: the doorman (Service, readiness) stops visitors at a broken door; the caretaker (kubelet, liveness) fixes it. A broken elevator is no reason to break into every apartment."
 ```
 
 ```panel
@@ -488,6 +572,52 @@ out of Service 10 s to 40 s
 21 = "These 30 connections are what knocks down the freshly promoted primary."
 ```
 
+```typescript name=sondas.ts
+const PERIOD = 10;
+const LIMIT = 3;
+const POOL = 10;
+const DOWN = 40; // database down from 0 to 40 s
+
+// second when liveness kills the pod, or -1
+function killedAt(looksAtDb: boolean): number {
+  let failures = 0;
+  for (let t = PERIOD; t <= DOWN; t += PERIOD) {
+    failures = !looksAtDb || t >= DOWN ? 0 : failures + 1;
+    if (failures === LIMIT) return t;
+  }
+  return -1;
+}
+
+console.log("A: liveness checks the DB");
+const k = killedAt(true);
+for (const p of [1, 2, 3]) {
+  console.log(`pod-${p} restarted at ${k} s`);
+}
+console.log(`at ${k + 1} s: 3 pods x ${POOL}`,
+  `connections = ${3 * POOL} at once`);
+console.log("B: internal liveness,",
+  "readiness checks the DB");
+console.log("restarts:", killedAt(false) >= 0 ? 3 : 0);
+console.log(`out of the Service from ${PERIOD} s`,
+  `to ${DOWN} s`);
+```
+
+```output
+A: liveness checks the DB
+pod-1 restarted at 30 s
+pod-2 restarted at 30 s
+pod-3 restarted at 30 s
+at 31 s: 3 pods x 10 connections = 30 at once
+B: internal liveness, readiness checks the DB
+restarts: 0
+out of the Service from 10 s to 40 s
+```
+
+```notes
+10 = "Period x threshold = 30 s until the restart."
+22 = "These 30 connections are what knocks down the freshly promoted primary."
+```
+
 ```panel
 kind = "text"
 title = "Simplified model"
@@ -573,6 +703,19 @@ From kubectl rollout to SIGKILL:
 ```notes
 4 = "The wait for requests and the end of the lifespan happen one after the other: add both."
 7 = "It goes for whoever is PID 1: the process that gets the signal must be the server, or pass it on."
+```
+
+```typescript name=ideia.md
+# Shutting down in order
+Rolling update with `maxUnavailable: 0`: capacity never drops.
+Leaving the endpoints is asynchronous: `preStop` sleeps 10 s so traffic stops first.
+Then **SIGTERM** (signal terminate): `process.on("SIGTERM")` calls `app.close()`, then stops the Kafka consumer and the relay.
+The grace period counts from the preStop start: 60 s in the manifest (default 30). Past it, **SIGKILL** (signal kill).
+`CMD ["node", "server.ts"]` in exec form makes node **PID** (Process ID) 1, so it receives the signal.
+```
+
+```notes
+4 = "`app.close()` stops accepting and waits for what is in flight. Give the whole sequence your own deadline."
 ```
 
 ```panel
@@ -704,6 +847,40 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 15 = "Illustrative values: in your cluster, measure it with k6."
 ```
 
+```typescript name=desligamento.ts
+function run(name: string, pre: number, ep: number,
+  req: number, pg: number, rest: number,
+  grace: number): void {
+  const sigterm = Math.min(pre, grace);
+  const drained = sigterm + Math.min(req, pg);
+  const end = drained + rest;
+  let line = `SIGTERM ${sigterm} s, done ${end} s, ` +
+    `${grace - end} s to spare`;
+  if (ep > sigterm) {
+    line = `refused between ${sigterm} s and ${ep} s`;
+  } else if (end > grace) {
+    line = `SIGKILL at ${grace} s, ` +
+      `shutdown needed ${end} s`;
+  }
+  console.log(`${name}: ${line}`);
+}
+
+run("manifest", 10, 3, 2, 20, 3, 60);
+run("preStop 0", 0, 3, 2, 20, 3, 60);
+run("req 15, other 25", 10, 3, 15, 20, 25, 45);
+```
+
+```output
+manifest: SIGTERM 10 s, done 15 s, 45 s to spare
+preStop 0: refused between 0 s and 3 s
+req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
+```
+
+```notes
+4 = "The grace period counts from the start, preStop included."
+18 = "Illustrative values: in your cluster, measure them with k6."
+```
+
 ## armadilha.dockerfile
 
 {{quiz:c3-trap-1}}
@@ -785,6 +962,14 @@ package main
 // with a hard quota.
 ```
 
+```typescript name=recursos.md
+# Compressible and not
+CPU is compressible; memory is not. That is why memory has a limit and CPU does not.
+The **CFS** (Completely Fair Scheduler) cuts CPU in short windows: a Node service suffers at boot, while it loads and compiles modules, and in **GC** (Garbage Collector) pauses.
+The CPU request still guarantees a slice, picks the node and is the HPA base.
+Exception: a multi-team cluster with a hard quota.
+```
+
 ```panel
 kind = "table"
 title = "CPU x Memory"
@@ -827,6 +1012,16 @@ Compare the container working set (`container_memory_working_set_bytes`) with wh
 Commands (Python):
 - `PYTHONTRACEMALLOC=1` turns tracing on from the start.
 - `tracemalloc.take_snapshot().statistics("lineno")` lists the lines that allocate most.
+```
+
+```typescript name=memoria-fora-do-heap.md
+# Memory outside the heap
+Compare the container working set (`container_memory_working_set_bytes`) with the heap.
+In Node, `process.memoryUsage()` splits it: `rss`, `heapTotal`, `heapUsed`, `external` and `arrayBuffers`.
+```
+
+```notes
+3 = "`rss` is all the memory the process holds in RAM; `arrayBuffers` counts Buffers and is part of `external`."
 ```
 
 ```panel

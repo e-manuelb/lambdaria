@@ -74,6 +74,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-2"
 
+[[chapters.variants]]
+track = "js-ts"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "memoria.ts"
+role = "example"
+lang = "typescript"
+command = "node memoria.ts"
+
+[[chapters.variants.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-4"
+
 [[chapters]]
 index = 2
 
@@ -88,6 +108,10 @@ name = "ideia.go"
 
 [[chapters.files.variants]]
 track = "python"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -105,6 +129,11 @@ command = "go run sondas.go"
 track = "python"
 name = "sondas.py"
 command = "python3 sondas.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "sondas.ts"
+command = "node sondas.ts"
 
 [[chapters.files]]
 name = "incidente-liveness.log"
@@ -128,6 +157,10 @@ name = "ideia.go"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Desligamento.java"
 role = "example"
@@ -143,6 +176,11 @@ command = "go run desligamento.go"
 track = "python"
 name = "desligamento.py"
 command = "python3 desligamento.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "desligamento.ts"
+command = "node desligamento.ts"
 
 [[chapters.files]]
 name = "armadilha.dockerfile"
@@ -183,6 +221,10 @@ lang = "md"
 track = "go"
 name = "recursos.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "recursos.md"
+
 [[chapters.files]]
 name = "incidente-throttling.log"
 role = "incident"
@@ -201,6 +243,10 @@ name = "memoria-fora-do-heap.go"
 [[chapters.files.variants]]
 track = "python"
 name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "memoria-fora-do-heap.md"
 
 [[chapters.files]]
 name = "incidente-failover.log"

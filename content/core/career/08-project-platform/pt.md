@@ -245,6 +245,78 @@ máximo de workers: 5
 
 {{quiz:c1-incident-2}}
 
+# O Node dentro do pod {track=js-ts}
+
+- Imagem final: só o Node, a aplicação e as dependências de produção, rodando com UID numérico.
+- O V8 dimensiona o heap pela memória que enxerga: num contêiner de 1 GB, o Node 26.15 informou limite de 536 MB. Meça o seu.
+- O `--max-old-space-size` limita uma parte do heap, não o processo: os Buffers ficam fora dele.
+- Uma thread roda o seu JavaScript: mais CPUs pedem mais processos, contados com `os.availableParallelism()`.
+
+## ideia.md
+
+```md
+# O Node dentro do pod
+Build em estágios: a imagem final leva o Node, a aplicação e as dependências de produção.
+Roda com **UID** (User ID, Identificador de Usuário) numérico: `USER 10001`, não root.
+O **V8**, o motor dentro do Node, dimensiona o heap pela memória que enxerga.
+O `--max-old-space-size`, em MB, limita só a geração antiga, não o processo inteiro.
+Um `Buffer` mora fora desse heap: olhe `arrayBuffers` em `process.memoryUsage()`.
+Mais CPUs pedem mais processos, na conta de `os.availableParallelism()`.
+```
+
+```notes
+2 = "Mudança de casa: a betoneira fica. Ferramentas de build e bibliotecas de teste ficam no estágio de build."
+3 = "O `runAsNonRoot` só confere UID numérico. Com nome, o Kubernetes não consegue verificar."
+5 = "A geração antiga guarda os objetos que sobreviveram. Objetos novos, código e pilhas têm espaço próprio."
+```
+
+```panel
+kind = "table"
+title = "Medido num contêiner, Node 26.15.0"
+caption = "Limite de heap de v8.getHeapStatistics(). Com limites de CPU 0,5 e 2, o availableParallelism() deu 1 e 2."
+header = ["Limite de memória", "Flag", "Limite de heap"]
+rows = [
+  ["512 MB", "nenhuma", "268 MB"],
+  ["1 GB", "nenhuma", "536 MB"],
+  ["1 GB", "--max-old-space-size=768", "792 MB"],
+  ["2 GB", "nenhuma", "1.072 MB"],
+  ["4 GB", "nenhuma", "2.144 MB"],
+]
+```
+
+## memoria.ts
+
+```typescript
+const MB = 1024 * 1024;
+const antes = process.memoryUsage();
+
+// quatro uploads inteiros na memória, 50 MiB cada
+const retidos = Array.from({ length: 4 },
+  () => Buffer.alloc(50 * MB, 1));
+
+const depois = process.memoryUsage();
+const fora = depois.arrayBuffers - antes.arrayBuffers;
+const monte = depois.heapUsed - antes.heapUsed;
+console.log(`buffers: ${retidos.length}`);
+console.log("arrayBuffers subiu 190 MiB+:", fora > 190 * MB);
+console.log("heap cresceu menos de 10 MiB:", monte < 10 * MB);
+```
+
+```output
+buffers: 4
+arrayBuffers subiu 190 MiB+: true
+heap cresceu menos de 10 MiB: true
+```
+
+```notes
+6 = "Cada upload é um Buffer de 50 MiB."
+13 = "Muita memória, quase nada dela no heap."
+```
+
+## incidente-oom.log
+
+{{quiz:c1-incident-4}}
+
 # Liveness reinicia, readiness tira do tráfego
 
 - Liveness pergunta "este processo quebrou sem conserto?": falhou, o kubelet reinicia o contêiner. Readiness pergunta "devo receber tráfego agora?": falhou, o pod sai do Service e continua rodando.
@@ -305,6 +377,18 @@ Três probes no FastAPI:
 ```notes
 3 = "Condomínio: porteiro (Service, readiness) barra visitas à porta quebrada; zelador (kubelet, liveness) a conserta."
 5 = "Driver bloqueante pede `def`: o FastAPI usa um pool de threads."
+```
+
+```typescript name=ideia.md
+# Três probes, três efeitos
+**Liveness** reinicia o contêiner. **Readiness** tira o pod do Service. **Startup** espera a subida.
+A liveness só olha o estado interno, nunca o banco.
+No Fastify: `/health/live` só responde 200, e `/health/ready` pode consultar uma dependência, os dois por **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto).
+O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Registro de Decisão de Arquitetura).
+```
+
+```notes
+3 = "Condomínio: o porteiro (Service, readiness) barra visita na porta quebrada; o zelador (kubelet, liveness) conserta. Elevador quebrado não é motivo para arrombar todos os apartamentos."
 ```
 
 ```panel
@@ -488,6 +572,52 @@ fora do Service de 10 s a 40 s
 21 = "São essas 30 conexões que derrubam o primário recém-promovido."
 ```
 
+```typescript name=sondas.ts
+const PERIODO = 10;
+const LIMITE = 3;
+const POOL = 10;
+const FORA = 40; // banco fora de 0 a 40 s
+
+// segundo em que a liveness mata o pod, ou -1
+function mortoEm(olhaBanco: boolean): number {
+  let falhas = 0;
+  for (let t = PERIODO; t <= FORA; t += PERIODO) {
+    falhas = !olhaBanco || t >= FORA ? 0 : falhas + 1;
+    if (falhas === LIMITE) return t;
+  }
+  return -1;
+}
+
+console.log("A: liveness olha o banco");
+const k = mortoEm(true);
+for (const p of [1, 2, 3]) {
+  console.log(`pod-${p} reiniciado aos ${k} s`);
+}
+console.log(`aos ${k + 1} s: 3 pods x ${POOL}`,
+  `conexões = ${3 * POOL} juntas`);
+console.log("B: liveness interna,",
+  "readiness olha o banco");
+console.log("reinícios:", mortoEm(false) >= 0 ? 3 : 0);
+console.log(`fora do Service de ${PERIODO} s`,
+  `a ${FORA} s`);
+```
+
+```output
+A: liveness olha o banco
+pod-1 reiniciado aos 30 s
+pod-2 reiniciado aos 30 s
+pod-3 reiniciado aos 30 s
+aos 31 s: 3 pods x 10 conexões = 30 juntas
+B: liveness interna, readiness olha o banco
+reinícios: 0
+fora do Service de 10 s a 40 s
+```
+
+```notes
+10 = "Período x threshold = 30 s até reiniciar."
+22 = "Essas 30 conexões são o que derruba o primário recém-promovido."
+```
+
 ```panel
 kind = "text"
 title = "Modelo simplificado"
@@ -573,6 +703,19 @@ Do kubectl rollout ao SIGKILL:
 ```notes
 4 = "A espera das requisições e o fim do lifespan vêm um depois do outro: some os dois."
 7 = "Vale para quem é PID 1: o processo que recebe o sinal precisa ser o servidor, ou repassá-lo."
+```
+
+```typescript name=ideia.md
+# Desligar em ordem
+Rolling update com `maxUnavailable: 0`: a capacidade nunca cai.
+Sair dos endpoints é assíncrono: o `preStop` dorme 10 s para o tráfego parar antes.
+Depois o **SIGTERM** (signal terminate, sinal de término): o `process.on("SIGTERM")` chama `app.close()`, depois para o consumidor Kafka e o relay.
+O grace period conta desde o início do preStop: 60 s no manifesto (padrão 30). Passou, vem o **SIGKILL** (signal kill, sinal de morte imediata).
+O `CMD ["node", "server.ts"]` na forma exec faz o node ser o **PID** (Process ID, Identificador de Processo) 1 e receber o sinal.
+```
+
+```notes
+4 = "O `app.close()` para de aceitar e espera o que está em voo. Dê um prazo seu para a sequência inteira."
 ```
 
 ```panel
@@ -704,6 +847,40 @@ req 15, outros 25: SIGKILL em 45 s, o fim precisava de 50 s
 15 = "Valores ilustrativos: no seu cluster, meça com k6."
 ```
 
+```typescript name=desligamento.ts
+function rodar(nome: string, pre: number, ep: number,
+  req: number, tps: number, resto: number,
+  graca: number): void {
+  const sigterm = Math.min(pre, graca);
+  const drenado = sigterm + Math.min(req, tps);
+  const fim = drenado + resto;
+  let texto = `SIGTERM ${sigterm} s, fim ${fim} s, ` +
+    `sobram ${graca - fim} s`;
+  if (ep > sigterm) {
+    texto = `recusa entre ${sigterm} s e ${ep} s`;
+  } else if (fim > graca) {
+    texto = `SIGKILL aos ${graca} s, ` +
+      `precisava ${fim} s`;
+  }
+  console.log(`${nome}: ${texto}`);
+}
+
+rodar("manifest", 10, 3, 2, 20, 3, 60);
+rodar("preStop 0", 0, 3, 2, 20, 3, 60);
+rodar("req 15, resto 25", 10, 3, 15, 20, 25, 45);
+```
+
+```output
+manifest: SIGTERM 10 s, fim 15 s, sobram 45 s
+preStop 0: recusa entre 0 s e 3 s
+req 15, resto 25: SIGKILL aos 45 s, precisava 50 s
+```
+
+```notes
+4 = "O grace period conta desde o início, com o preStop."
+18 = "Valores ilustrativos: no seu cluster, meça com k6."
+```
+
 ## armadilha.dockerfile
 
 {{quiz:c3-trap-1}}
@@ -785,6 +962,14 @@ package main
 // Exceção: cluster multi-time com cota rígida.
 ```
 
+```typescript name=recursos.md
+# Comprimível e não comprimível
+CPU é comprimível; memória não. Por isso a memória tem limite e a CPU não.
+O **CFS** (Completely Fair Scheduler, Escalonador Completamente Justo) corta a CPU em janelas curtas: um serviço Node sofre na subida, enquanto carrega e compila módulos, e nas pausas do **GC** (Garbage Collector, Coletor de Lixo).
+O request de CPU ainda garante fatia, escolhe o nó e é a base do HPA.
+Exceção: cluster multi-time com cota rígida.
+```
+
 ```panel
 kind = "table"
 title = "CPU x Memória"
@@ -827,6 +1012,16 @@ O `tracemalloc` conta o que passa pelo alocador do Python.
 Comandos (Python):
 - `PYTHONTRACEMALLOC=1` liga o rastreio desde o início.
 - `tracemalloc.take_snapshot().statistics("lineno")` lista as linhas que mais alocam.
+```
+
+```typescript name=memoria-fora-do-heap.md
+# Memória fora do heap
+Compare o working set do contêiner (`container_memory_working_set_bytes`) com o heap.
+No Node, o `process.memoryUsage()` separa: `rss`, `heapTotal`, `heapUsed`, `external` e `arrayBuffers`.
+```
+
+```notes
+3 = "`rss` é a memória na RAM; `arrayBuffers` faz parte de `external`."
 ```
 
 ```panel
