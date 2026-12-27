@@ -75,11 +75,11 @@ Where a table has an account column, each of its rows is personal data.
 
 ### `accounts`
 
-- Personal: `id`, `display_name`, `lang`, `track`, `look`, `age_confirmed_at`, `terms_version`, `terms_accepted_at`, `profile_done_at`, `created_at`
+- Personal: `id`, `display_name`, `lang`, `track`, `look`, `age_confirmed_at`, `terms_version`, `terms_accepted_at`, `profile_done_at`, `name_reset_at`, `name_reset_message`, `created_at`
 - Other: none
-- Why: the account, the profile, and proof of the age and terms confirmation
+- Why: the account, the profile, and proof of the age and terms confirmation. `name_reset_at` and `name_reset_message` are when a moderator reset an offensive name and what they wrote to the player; the old name is not kept
 - Basis: contract
-- Kept: until the player deletes the account. No period for unused accounts
+- Kept: until the player deletes the account. No period for unused accounts. `name_reset_at` and `name_reset_message` are erased when the player saves a new name
 - Who: the player; other players see the name and look; moderators see the name, and the account's age in days in a report
 - On deletion: deleted
 - Export: all columns

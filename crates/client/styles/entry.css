@@ -1,5 +1,5 @@
-/* The entry screen and the first-login card (src/ui/entry.rs,
-   src/ui/first_login.rs, and the logo, the language choice and the notice of
+/* The entry screen, the first-login card and the form for a new name
+   (src/ui/entry.rs, src/ui/first_login.rs, src/ui/rename.rs, and the logo, the language choice and the notice of
    src/ui/mod.rs; M4.6 Task 20): one card on the page's plain background,
    built from the shared parts (styles/parts.css). The end of the file is the
    old look of other screens. */
@@ -219,6 +219,28 @@ main.front .chat-btn {
 }
 .entry-start > .entry-notice {
   margin: 0 0 var(--s2);
+}
+
+/* ---- A new name after a reset (M9 Task 15) ----
+   The first sign-in's card, with the moderator's message over the field and
+   two buttons sharing the foot. */
+.rename-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  color: var(--title);
+}
+.entry-fields .sanc-label {
+  margin-top: var(--s3);
+}
+.entry-fields > .ui-field {
+  margin-top: var(--s3);
+}
+.rename-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s2);
 }
 
 /* On a phone the card starts at the top, where the keyboard does not reach. */
