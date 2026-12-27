@@ -1793,6 +1793,7 @@ mod tests {
                 },
                 pos: at,
                 seat: None,
+                studying: None,
             }],
         }
     }

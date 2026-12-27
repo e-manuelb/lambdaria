@@ -1,5 +1,5 @@
 //! On-call incidents (M4.5 Task 18, build mode spec §9, ADR 044): the
-//! catalog, the offer, and the close rule inside "Check my CI". GitHub is a
+//! catalog, the offer, and the close rule inside "Check my tests". GitHub is a
 //! `FakeGitHub` on 127.0.0.1; no test reaches the network, and nothing in
 //! the server ever writes to GitHub.
 
@@ -107,7 +107,7 @@ impl Player {
         screen["projects"][0].take()
     }
 
-    /// "Check my CI", which must go through.
+    /// "Check my tests", which must go through.
     async fn check(&self) -> Value {
         let (status, body) = self.try_check().await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -390,7 +390,7 @@ async fn screen_lists_incidents_not_offered(pool: PgPool) {
     );
     let link = offered["link"].as_str().unwrap();
     assert_eq!(query_value(link, "title"), offered["title"]);
-    // "Check my CI" answers the same lists, in the same language.
+    // "Check my tests" answers the same lists, in the same language.
     player.serve_runs("success", LAMBDARIA_WORKFLOW);
     player.serve_issues(&[]);
     let checked = player.check().await;

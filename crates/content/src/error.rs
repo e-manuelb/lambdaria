@@ -173,13 +173,13 @@ pub enum ProjectProblem {
     /// `guide` is not a relative path inside the template repository.
     GuideNotRelative { stage: u8 },
     /// A stage's `field` (`"title"` or `"summary"`) is not there in `lang`,
-    /// or is blank.
+    /// or has no letter or digit to read.
     StageTextMissing {
         stage: u8,
         field: &'static str,
         lang: Lang,
     },
-    /// A stage's `field` in `lang` has a line break.
+    /// A stage's `field` in `lang` has a line break or a tab.
     StageTextLineBreak {
         stage: u8,
         field: &'static str,
@@ -223,11 +223,11 @@ impl fmt::Display for ProjectProblem {
             ),
             ProjectProblem::StageTextMissing { stage, field, lang } => write!(
                 f,
-                "stage {stage}: the {field} in `{lang}` is missing or blank"
+                "stage {stage}: the {field} in `{lang}` is missing or has no letter or digit"
             ),
             ProjectProblem::StageTextLineBreak { stage, field, lang } => write!(
                 f,
-                "stage {stage}: the {field} in `{lang}` has a line break: it is one line"
+                "stage {stage}: the {field} in `{lang}` has a line break or a tab: it is one line"
             ),
             ProjectProblem::StageTextTooLong {
                 stage,
