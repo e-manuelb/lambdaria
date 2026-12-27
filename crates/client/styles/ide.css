@@ -1192,7 +1192,6 @@
 .ide .term-b .bad {
   color: var(--err);
 }
-/* `font` and `margin` undo the first-login card's `.hint`. */
 .ide .term-b .hint {
   margin: 0;
   font: inherit;
