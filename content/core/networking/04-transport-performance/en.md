@@ -193,6 +193,48 @@ bytes   new connection   warm connection
 15 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
 ```
 
+```typescript name=slow_start.ts
+const MSS = 1460;
+const INIT_WINDOW = 10;
+const WARM_WINDOW = 64;
+const RTT_MS = 50;
+const SETUP_RTTS = 2;
+
+function rounds(size: number, window: number): number {
+  let count = 0;
+  for (let sent = 0; sent < size; window *= 2) {
+    sent += window * MSS;
+    count++;
+  }
+  return count;
+}
+
+console.log("bytes   new connection   warm connection");
+for (const size of [8_000, 14_000, 15_000, 60_000, 200_000]) {
+  const cold = rounds(size, INIT_WINDOW);
+  const warm = rounds(size, WARM_WINDOW);
+  const first = String((SETUP_RTTS + cold) * RTT_MS).padStart(3);
+  const again = String(warm * RTT_MS).padStart(3);
+  console.log(`${String(size).padEnd(7)} ${cold} RTT, ${first} ms` +
+    `      ${warm} RTT, ${again} ms`);
+}
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+5 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+9 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -390,6 +432,59 @@ C         79 ms      36 ms
 31 = "Only the second packet of stream B is lost. It arrives one RTT late."
 39 = "One queue: nothing is delivered before everything sent earlier has arrived."
 41 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
+```typescript name=head_of_line.ts
+const ONE_WAY_MS = 25;
+const RTT_MS = 50;
+
+interface Packet {
+  stream: string;
+  sentAt: number;
+  lost: boolean;
+}
+
+function arrival(p: Packet): number {
+  return p.sentAt + ONE_WAY_MS + (p.lost ? RTT_MS : 0);
+}
+
+const wire: Packet[] = [];
+for (let seq = 1; seq <= 4; seq++) {
+  for (const stream of "ABC") {
+    const lost = stream === "B" && seq === 2;
+    wire.push({ stream, sentAt: wire.length, lost });
+  }
+}
+
+const oneQueue = new Map<string, number>();
+const perStream = new Map<string, number>();
+let running = 0;
+for (const p of wire) {
+  running = Math.max(running, arrival(p));
+  oneQueue.set(p.stream, running);
+  const before = perStream.get(p.stream) ?? 0;
+  perStream.set(p.stream, Math.max(before, arrival(p)));
+}
+
+console.log("stream  one queue  queue per stream");
+for (const s of [...oneQueue.keys()].sort()) {
+  const inLine = String(oneQueue.get(s)).padStart(4);
+  const own = String(perStream.get(s)).padStart(4);
+  console.log(`${s}       ${inLine} ms    ${own} ms`);
+}
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+17 = "Only the second packet of stream B is lost. It arrives one RTT late."
+26 = "One queue: nothing is delivered before everything sent earlier has arrived."
+29 = "One queue per stream: wait only for this stream's earlier packets."
 ```
 
 ## incidente-celular.log
@@ -593,6 +688,34 @@ rtt     needed window   throughput
 ```notes
 6 = "Illustrative: a fixed 64 KB window."
 15 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```typescript name=window.ts
+const WINDOW_BYTES = 65_536;
+const LINK_MBIT = 1_000;
+
+console.log("rtt     needed window   throughput");
+for (const rtt of [1, 20, 80, 150]) {
+  const needed = (LINK_MBIT * 1e6 / 8) * rtt / 1000;
+  const limit = WINDOW_BYTES * 8 / (rtt / 1000) / 1e6;
+  const kb = (needed / 1024).toFixed(0).padStart(8);
+  const mbit = Math.min(LINK_MBIT, limit).toFixed(1).padStart(6);
+  const ms = String(rtt).padStart(3);
+  console.log(`${ms} ms  ${kb} KB     ${mbit} Mbit/s`);
+}
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Illustrative: a fixed 64 KB window."
+7 = "Window / RTT: the ceiling of one connection, whatever the link."
 ```
 
 ## incidente-replicacao.log

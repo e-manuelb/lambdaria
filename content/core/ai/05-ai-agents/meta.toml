@@ -34,6 +34,11 @@ track = "go"
 name = "orcamento_rodada.go"
 command = "go run orcamento_rodada.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "orcamento_rodada.ts"
+command = "node orcamento_rodada.ts"
+
 [[chapters.files]]
 name = "incidente-passos.log"
 role = "incident"
@@ -64,6 +69,11 @@ command = "python3 memoria.py"
 track = "go"
 name = "memoria.go"
 command = "go run memoria.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "memoria.ts"
+command = "node memoria.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -102,6 +112,11 @@ track = "go"
 name = "fusao.go"
 command = "go run fusao.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fusao.ts"
+command = "node fusao.ts"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -132,6 +147,11 @@ command = "python3 cache_semantico.py"
 track = "go"
 name = "cache_semantico.go"
 command = "go run cache_semantico.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cache_semantico.ts"
+command = "node cache_semantico.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -169,6 +189,11 @@ command = "python3 casos_de_feedback.py"
 track = "go"
 name = "casos_de_feedback.go"
 command = "go run casos_de_feedback.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "casos_de_feedback.ts"
+command = "node casos_de_feedback.ts"
 
 [[chapters.files]]
 name = "incidente-painel.log"

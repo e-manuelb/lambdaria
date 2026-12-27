@@ -1,0 +1,120 @@
+id = "cpp-json-and-untrusted-input"
+order = 3
+techniques = ["cpp-validate-after-parsing", "cpp-check-a-length-field", "cpp-answer-400-to-bad-json"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1c1c1c"
+shirt = "#2f7d6d"
+pants = "#3b3b46"
+hat = "#7a4b2b"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-http-with-httplib"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_encomenda.cpp"
+role = "example"
+lang = "cpp"
+deps = ["json"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app ler_encomenda.cpp && ./app"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-http-with-httplib"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tres_formas.cpp"
+role = "example"
+lang = "cpp"
+deps = ["json"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app tres_formas.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_erros.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-http-with-httplib"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transferencia_tipada.cpp"
+role = "example"
+lang = "cpp"
+deps = ["json"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app transferencia_tipada.cpp && ./app"
+
+[[chapters.files]]
+name = "armadilha_cobranca.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-http-with-httplib"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "quadro_sem_conferir.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "quadro_conferido.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_quadro.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-http-with-httplib"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite_de_nivel.cpp"
+role = "example"
+lang = "cpp"
+deps = ["json"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app limite_de_nivel.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_reserva.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

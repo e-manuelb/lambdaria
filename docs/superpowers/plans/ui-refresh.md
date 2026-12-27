@@ -489,9 +489,9 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{dock,crossing}.rs`, `src/ui/dock/map.rs`, `src/render/worldmap.rs` (frame, labels and banners only), `styles/dock.css`, both `main.ftl`.
 
-- [ ] Destination panel, track tabs, quick return, the world map with its legend, the crossing band and the arrival band.
-- [ ] The OpenStreetMap credit stays wherever the map shows (the licence asks for it).
-- [ ] The map's own colours stay. Labels and banners are readable in both themes.
+- [x] Destination panel, track tabs, quick return, the world map with its legend, the crossing band and the arrival band.
+- [x] The OpenStreetMap credit stays wherever the map shows (the licence asks for it).
+- [x] The map's own colours stay. Labels and banners are readable in both themes.
 
 **Done when:** today's tests pass; a trip out and back, a track switch, a locked island and a guest's refusal were seen.
 
