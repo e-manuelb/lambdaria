@@ -170,7 +170,7 @@ func totalDaNota(liquido int) int {
 func main() {
 	fmt.Printf("chave desligada: %T -> %d\n", atual(), totalDaNota(4000))
 	usarNova = true
-	fmt.Printf("chave ligada:     %T -> %d\n", atual(), totalDaNota(4000))
+	fmt.Printf("chave ligada:    %T -> %d\n", atual(), totalDaNota(4000))
 	usarNova = false
 	fmt.Printf("volta atrás:     %T -> %d\n", atual(), totalDaNota(4000))
 }
@@ -178,7 +178,7 @@ func main() {
 
 ```output
 chave desligada: main.ImpostoAntigo -> 4800
-chave ligada:     main.ImpostoPorTabela -> 4800
+chave ligada:    main.ImpostoPorTabela -> 4800
 volta atrás:     main.ImpostoAntigo -> 4800
 ```
 

@@ -198,17 +198,17 @@ func main() {
 		{"login", Generico, true, false},
 	}
 	for _, a := range areas {
-		fmt.Printf("%-22s %-8s -> %s\n", a.nome, a.tipo, escolher(a))
+		fmt.Printf("%-22s %-10s -> %s\n", a.nome, a.tipo, escolher(a))
 	}
 }
 ```
 
 ```output
-planejar rotas         central  -> modelo de domínio
-custódia do pacote     central  -> modelo orientado a eventos
-cadastro de entregador suporte  -> transaction script
-avisos de entrega      suporte  -> active record
-login                  genérico -> comprar ou adotar
+planejar rotas         central    -> modelo de domínio
+custódia do pacote     central    -> modelo orientado a eventos
+cadastro de entregador suporte    -> transaction script
+avisos de entrega      suporte    -> active record
+login                  genérico   -> comprar ou adotar
 ```
 
 ```notes

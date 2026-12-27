@@ -453,7 +453,7 @@ rows = [
 
 ```go name=idea.md
 # Five letters, five bugs
-- **S**, single responsibility: a class changes for one reason. Overdone: one flow spreads across ten files.
+- **S**, single responsibility: a type changes for one reason. Overdone: one flow spreads across ten files.
 - **O**, open/closed: a new case does not rewrite what works. Overdone: extension points nobody uses.
 - **L**, Liskov substitution: the subtype keeps the type's promise. Overdone: banning all embedding. Go has no inheritance: a type that embeds another and satisfies the interface makes the same promise.
 - **I**, interface segregation: nobody depends on what they do not use. Overdone: one interface per method.

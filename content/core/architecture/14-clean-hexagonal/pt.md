@@ -453,7 +453,7 @@ rows = [
 
 ```go name=idea.md
 # Cinco letras, cinco bugs
-- **S**, responsabilidade única: uma classe muda por um motivo. Excesso: o fluxo se espalha em dez arquivos.
+- **S**, responsabilidade única: um tipo muda por um motivo. Excesso: o fluxo se espalha em dez arquivos.
 - **O**, aberto/fechado: caso novo não reescreve o que funciona. Excesso: pontos de extensão que ninguém usa.
 - **L**, substituição de Liskov: o subtipo cumpre a promessa do tipo. Excesso: proibir todo embedding. Go não tem herança: quem embute outro tipo e satisfaz a interface promete o mesmo que ela.
 - **I**, segregação de interfaces: ninguém depende do que não usa. Excesso: uma interface por método.
