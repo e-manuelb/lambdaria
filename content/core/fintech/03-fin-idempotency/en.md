@@ -274,6 +274,54 @@ charges: 1
 28 = "Empty response: another copy is still processing. The client waits and repeats with the same key."
 ```
 
+```typescript name=idempotency.ts
+import { createHash } from "node:crypto";
+
+// no response = still in progress
+type Rec = { hash: string; response?: string };
+const keys = new Map<string, Rec>();
+let charges = 0;
+
+async function pay(key: string, body: string) {
+  const hash = createHash("sha256")
+    .update(body).digest("hex");
+  const r = keys.get(key);
+  if (r) {
+    if (r.hash !== hash) return "422 different body";
+    if (!r.response) return "409 in progress";
+    return "200 " + r.response + " (replay)";
+  }
+  // store the key BEFORE the effect, no await between
+  keys.set(key, { hash });
+  // effect: charge
+  const response = await Promise.resolve(
+    "ch_" + (++charges));
+  keys.set(key, { hash, response });
+  return "201 " + response;
+}
+
+// the key is born once, before the 1st attempt
+const key = "k-123";
+console.log(await pay(key, "amount=4990"));
+console.log(await pay(key, "amount=4990"));
+console.log(await pay(key, "amount=9990"));
+console.log("charges: " + charges);
+export {};
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 different body
+charges: 1
+```
+
+```notes
+9 = "The hash is SHA-256 (Secure Hash Algorithm). In production, over the canonical body."
+14 = "No response: another copy is still processing. The client waits and repeats with the same key."
+18 = "With no `await` between `get` and `set`, no other request gets in. That holds for one process only."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -517,6 +565,52 @@ charges at the acquirer: 1
 ```notes
 17 = "Without passing the key, the acquirer charges again and the total is 2."
 30 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
+```
+
+```typescript name=crash_midway.ts
+const acquirer = new Map<string, string>();
+const responses = new Map<string, string>();
+let charges = 0;
+
+// the acquirer deduplicates by the key
+function charge(key: string) {
+  let ch = acquirer.get(key);
+  if (ch === undefined) {
+    ch = "ch_" + (++charges);
+    acquirer.set(key, ch);
+  }
+  return ch;
+}
+
+function pay(key: string, crash: boolean) {
+  const before = responses.get(key);
+  if (before) return "200 " + before + " (replay)";
+  // new, or in progress from a copy that crashed
+  responses.set(key, "");
+  const ch = charge(key);
+  if (crash) throw new Error("crashed");
+  responses.set(key, ch);
+  return "201 " + ch;
+}
+
+try {
+  pay("k-1", true);
+} catch {
+  console.log("1st attempt: crashed after charging");
+}
+console.log("retry: " + pay("k-1", false));
+console.log("charges at the acquirer: " + charges);
+```
+
+```output
+1st attempt: crashed after charging
+retry: 201 ch_1
+charges at the acquirer: 1
+```
+
+```notes
+7 = "Without passing the key, the acquirer charges again and the total is 2."
+20 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
 ```
 
 ```panel
@@ -814,6 +908,57 @@ AUTHORIZED → REVERSED illegal
 9 = "Nothing leaves FAILED or REVERSED. Go won't flag a state missing from this map."
 22 = "The database guarantees this in production, with the conditional UPDATE."
 25 = "This makes a duplicated webhook harmless."
+```
+
+```typescript name=payment.ts
+type Status = "CREATED" | "AUTHORIZED" | "CAPTURED"
+  | "FAILED" | "REVERSED";
+
+const NEXT: Record<Status, readonly Status[]> = {
+  CREATED: ["AUTHORIZED", "FAILED"],
+  AUTHORIZED: ["CAPTURED", "FAILED"],
+  CAPTURED: ["REVERSED"],
+  FAILED: [],
+  REVERSED: [],
+};
+
+class Payment {
+  status: Status = "CREATED";
+  version = 0;
+
+  moveTo(target: Status): boolean {
+    if (this.status === target) return false;
+    if (!NEXT[this.status].includes(target))
+      throw new Error(
+        `${this.status} → ${target} illegal`);
+    this.status = target;
+    this.version++;
+    return true;
+  }
+}
+
+const p = new Payment();
+console.log("CREATED → AUTHORIZED: "
+  + p.moveTo("AUTHORIZED"));
+console.log("again: " + p.moveTo("AUTHORIZED")
+  + ", version " + p.version);
+try {
+  p.moveTo("REVERSED");
+} catch (e) {
+  if (e instanceof Error) console.log(e.message);
+}
+```
+
+```output
+CREATED → AUTHORIZED: true
+again: false, version 1
+AUTHORIZED → REVERSED illegal
+```
+
+```notes
+4 = "`Record<Status, ...>`: a state without a row won't compile."
+16 = "In production, a conditional UPDATE guarantees this."
+17 = "This is what makes a duplicated webhook harmless."
 ```
 
 ## incidente-webhook.log
