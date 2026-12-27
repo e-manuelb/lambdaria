@@ -109,11 +109,23 @@ pub enum Command {
         id: PlayerId,
         reply: oneshot::Sender<Option<Who>>,
     },
+    /// Which members of the room are among `accounts`, such as a player's
+    /// friends (ADR 055).
+    Among {
+        accounts: HashSet<Who>,
+        reply: oneshot::Sender<Vec<PlayerId>>,
+    },
     /// The member `id` does not hear `hides` from now on. The room answers
     /// with a fresh `Hidden`.
     SetHides {
         id: PlayerId,
         hides: HashSet<Who>,
+    },
+    /// The member `id` looks like this from now on (ADR 060). Everyone in
+    /// the room, the member included, is told.
+    SetLook {
+        id: PlayerId,
+        look: Look,
     },
 }
 
@@ -426,10 +438,33 @@ impl Room {
                 // Dropped answer: the connection is gone, nothing to do.
                 let _ = reply.send(self.members.get(&id).map(|m| m.who));
             }
+            Command::Among { accounts, reply } => {
+                // Book ch. 13 (iterators): keep the members whose account is
+                // in the set, then only their ids.
+                let mut ids: Vec<PlayerId> = self
+                    .members
+                    .values()
+                    .filter(|m| accounts.contains(&m.who))
+                    .map(|m| m.view.id)
+                    .collect();
+                ids.sort();
+                // Dropped answer: the connection is gone, nothing to do.
+                let _ = reply.send(ids);
+            }
             Command::SetHides { id, hides } => {
                 if let Some(member) = self.members.get_mut(&id) {
                     member.hides = hides;
                     self.send_hidden(id);
+                }
+            }
+            // Book ch. 6 (`if let` chains): a member who left, or who
+            // already looks like this, is news to nobody.
+            Command::SetLook { id, look } => {
+                if let Some(member) = self.members.get_mut(&id)
+                    && member.view.look != look
+                {
+                    member.view.look = look;
+                    self.broadcast(ServerMsg::LookChanged { id, look });
                 }
             }
         }
@@ -1662,6 +1697,20 @@ mod tests {
         assert!(sailed.try_recv().is_err(), "no boat for a ghost");
         assert!(answer.try_recv().is_err(), "no exit for a ghost");
         room.handle(Command::Leave { id: ghost });
+        assert!(drain(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn a_look_the_member_already_has_is_not_announced() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).into_iter().next() else {
+            panic!("no welcome");
+        };
+        room.handle(Command::SetLook {
+            id: PlayerId(1),
+            look: players[0].look,
+        });
         assert!(drain(&mut rx).is_empty());
     }
 

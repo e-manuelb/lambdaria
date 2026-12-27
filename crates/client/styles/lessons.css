@@ -299,10 +299,8 @@
 }
 
 /* ===== M3 Task 15, in the look of that time: the panel that the backpack,
-   the boatman, the world map and the workshop still use (`.cat`), and the
-   master dialogue (a box at the bottom, a bottom sheet on a phone). ===== */
+   the boatman, the world map and the workshop still use (`.cat`). ===== */
 .cat,
-.dlgbox,
 .battle {
   position: fixed;
   z-index: 10;
@@ -315,30 +313,25 @@
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 .cat *,
-.dlgbox *,
 .battle * {
   box-sizing: border-box;
 }
 /* `:where` keeps this reset weaker than any class below. */
-:where(.cat, .dlgbox, .battle) button {
+:where(.cat, .battle) button {
   font: inherit;
   color: inherit;
   -webkit-tap-highlight-color: transparent;
 }
 .cat button:focus,
-.dlgbox button:focus,
 .battle button:focus {
   outline: none;
 }
 .cat button:focus-visible,
-.dlgbox button:focus-visible,
-.battle button:focus-visible,
-.dlgbox a:focus-visible {
+.battle button:focus-visible {
   outline: 3px solid #ffd75e;
   outline-offset: 2px;
 }
-.cat .btn.small,
-.dlgbox .btn.small {
+.cat .btn.small {
   width: auto;
   min-height: 44px;
   font-size: 13px;
