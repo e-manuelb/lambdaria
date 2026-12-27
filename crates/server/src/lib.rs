@@ -20,6 +20,7 @@ pub mod db;
 mod duel;
 mod export_places;
 mod filter;
+mod friend_link;
 pub mod friends;
 mod guest;
 mod http_client;
@@ -155,6 +156,9 @@ pub struct Settings {
     /// (`LAMBDARIA_GITHUB_API_URL`; `https://api.github.com`). The tests
     /// point it at a fake on 127.0.0.1.
     pub github_api_url: String,
+    /// The shortest time between two look changes of one account
+    /// (`POST /me/look`, ADR 060). Kept in memory, so a restart forgets it.
+    pub look_change_wait: Duration,
 }
 
 impl Default for Settings {
@@ -186,6 +190,7 @@ impl Default for Settings {
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
             github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),
+            look_change_wait: Duration::from_secs(5),
         }
     }
 }
@@ -212,9 +217,15 @@ pub(crate) struct AppState {
     /// The chat limit's buckets, one per account, shared by all of its
     /// connections.
     pub chat_buckets: Arc<ChatBuckets>,
+    /// The look change limit, one token per account, shared by all of its
+    /// sessions.
+    pub look_buckets: Arc<ChatBuckets>,
     /// The live connections of each account, told when its mutes or
     /// blocks change (ADR 027).
     pub watchers: Arc<Watchers>,
+    /// How often each account may ask to be friends (ADR 055), one for the
+    /// whole server.
+    pub friend_requests: Arc<friends::RequestLimit>,
     /// The active content version, if one was loaded at startup.
     pub catalog: Option<Arc<Catalog>>,
     /// The guests' receipts key, loaded on first use (ADR 031).
@@ -238,6 +249,7 @@ impl AppState {
                 settings.chat_messages,
                 settings.chat_window,
             )),
+            look_buckets: Arc::new(ChatBuckets::new(1, settings.look_change_wait)),
             keys: Arc::new(KeyStore::new(pool.clone())),
             build_github: BuildGitHub::new(
                 HttpGitHubReader::new(&settings.github_api_url),
@@ -248,6 +260,7 @@ impl AppState {
             settings: Arc::new(settings),
             pending_logins: Arc::default(),
             watchers: Arc::default(),
+            friend_requests: Arc::default(),
             catalog,
             exports: ExportPlaces::new(),
         }

@@ -180,6 +180,66 @@ pedidos sem cabeçalho:
 38 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um cliente criado com new."
 ```
 
+```kotlin name=traceparent.kt
+import kotlin.random.Random
+
+data class Contexto(val trace: String, val span: String) {
+    fun cabecalho() = "00-$trace-$span-01"
+
+    companion object {
+        fun ler(headers: Map<String, String>): Contexto? =
+            headers["traceparent"]?.split("-")?.let { (_, t, s) ->
+                Contexto(t, s)
+            }
+    }
+}
+
+val cadeia = listOf("gateway", "pedidos", "pagamentos")
+val sorteio = Random(7)
+val atual = ThreadLocal<Contexto>()
+
+fun hex(bytes: Int) =
+    sorteio.nextBytes(bytes).joinToString("") { "%02x".format(it) }
+
+fun salto(i: Int, headers: Map<String, String>, propaga: Boolean) {
+    val pai = Contexto.ler(headers)
+    val trace = pai?.trace ?: hex(16)
+    atual.set(Contexto(trace, hex(8)))
+    println("[${cadeia[i]}] trace=${trace.take(8)} recebido")
+    if (i == cadeia.lastIndex) return
+    val saida = buildMap {
+        if (propaga || i != 1) {
+            put("traceparent", atual.get().cabecalho())
+        }
+    }
+    salto(i + 1, saida, propaga)
+}
+
+fun main() {
+    println("com cabeçalho:")
+    salto(0, emptyMap(), propaga = true)
+    println("pedidos sem cabeçalho:")
+    salto(0, emptyMap(), propaga = false)
+}
+```
+
+```output
+com cabeçalho:
+[gateway] trace=442322f5 recebido
+[pedidos] trace=442322f5 recebido
+[pagamentos] trace=442322f5 recebido
+pedidos sem cabeçalho:
+[gateway] trace=ca41ff33 recebido
+[pedidos] trace=ca41ff33 recebido
+[pagamentos] trace=cb382437 recebido
+```
+
+```notes
+4 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
+16 = "O papel do MDC (Mapped Diagnostic Context). Uma thread de executor nasce sem ele: veja o mestre de logs da JVM."
+28 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um cliente criado na mão."
+```
+
 ```python name=traceparent.py
 import random
 from contextvars import ContextVar
@@ -474,6 +534,36 @@ p99   1500 ms
 ```notes
 6 = "É o percentil exato porque temos todas as leituras. O Prometheus só tem buckets e estima."
 20 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
+```
+
+```kotlin name=medidor.kt
+import kotlin.math.ceil
+
+fun List<Long>.percentil(p: Int): Long =
+    this[ceil(p / 100.0 * size).toInt() - 1]
+
+fun main() {
+    // 100 leituras: 97 rápidas, 3 lentas
+    val ms = List(100) { if (it < 97) 180L + it % 10 else 1500L }
+    val ordenadas = ms.sorted()
+
+    println("média %.0f ms".format(ms.average()))
+    for (p in listOf(50, 95, 99)) {
+        println("p$p   ${ordenadas.percentil(p)} ms")
+    }
+}
+```
+
+```output
+média 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+4 = "É o percentil exato porque temos todas as leituras. O Prometheus só tem buckets e estima."
+11 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
 ```
 
 ```python name=medidor.py
@@ -944,6 +1034,97 @@ spans: 3, último: { method: 'pix', 'order.id': 'A3' }
 ## incidente-banco-sumido.log
 
 {{quiz:c4-incident-4}}
+
+# Instrumentando um serviço Kotlin sem perder o trace {track=kotlin}
+
+- O que tem poucos valores vai na métrica e no span; o que tem muitos, só no span.
+- Em corrotinas, um ThreadLocal sozinho não acompanha o trabalho: o valor vai no contexto da corrotina.
+- Para guardar todo erro, envio 100% ao Collector e faço tail sampling.
+
+## ideia.md
+
+```md
+# A corrotina muda de thread, o trace tem de ir junto
+- **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol) e repassa a Jaeger, Tempo ou Datadog.
+- Na JVM, o agente Java do OpenTelemetry instrumenta HTTP e JDBC (Java Database Connectivity) sem mudar o código. A operação de negócio você marca à mão.
+- Uma corrotina suspensa pode voltar em outra thread. `asContextElement` põe o valor de um ThreadLocal no contexto da corrotina e o restaura em cada retomada.
+- `withTimeout` põe um prazo num bloco.
+- Métrica agrega: cada combinação de tags é uma série. O span aceita um valor diferente a cada chamada.
+- **Head sampling** decide antes de saber o resultado. O **tail sampling** no Collector decide depois de ver o trace inteiro.
+```
+
+```notes
+3 = "Para o contexto do OpenTelemetry há o opentelemetry-extension-kotlin, que o leva pelas corrotinas."
+```
+
+```panel
+kind = "table"
+title = "Peças prontas do ecossistema"
+header = ["Peça", "O que faz"]
+rows = [
+  ["`opentelemetry-javaagent`", "spans de HTTP e banco sem mudar código"],
+  ["`opentelemetry-extension-kotlin`", "o contexto do OpenTelemetry nas corrotinas"],
+  ["`micrometer-registry-prometheus`", "expõe as métricas para o Prometheus"],
+]
+```
+
+## observacao.kt
+
+```kotlin
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.*
+
+val traceAtual = ThreadLocal<String?>()
+val estornos = ConcurrentHashMap<String, Int>()
+
+suspend fun estornar(pedido: Int, reais: Int): String {
+    delay(10) // suspende: pode voltar em outra thread
+    val destino = if (reais <= 100) "na hora" else "em revisão"
+    // poucos valores: serve de tag da métrica
+    estornos.merge(destino, 1, Int::plus)
+    // um valor por pedido: atributo do span, não tag
+    return "span estorno pedido=$pedido trace=${traceAtual.get()}"
+}
+
+fun main() = runBlocking {
+    val pedidos = mapOf(501 to 40, 502 to 900, 503 to 75)
+    val spans = pedidos.map { (pedido, reais) ->
+        val contexto = traceAtual.asContextElement("t-$pedido")
+        async(Dispatchers.Default + contexto) {
+            estornar(pedido, reais)
+        }
+    }
+    spans.awaitAll().forEach(::println)
+
+    // só o ThreadLocal, sem o elemento de contexto
+    traceAtual.set("t-504")
+    println(withContext(Dispatchers.IO) { estornar(504, 60) })
+    println("métrica estornos: ${estornos.toSortedMap()}")
+}
+```
+
+```output
+span estorno pedido=501 trace=t-501
+span estorno pedido=502 trace=t-502
+span estorno pedido=503 trace=t-503
+span estorno pedido=504 trace=null
+métrica estornos: {em revisão=1, na hora=3}
+```
+
+```notes
+8 = "O delay suspende: a retomada pode cair em qualquer thread do dispatcher."
+11 = "Poucos valores possíveis: duas séries, por mais pedidos que cheguem."
+19 = "O elemento instala t-501, t-502 ou t-503 na thread a cada retomada."
+27 = "Sem o elemento, o valor fica na thread de quem chamou set: a do IO não o tem."
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-5}}
+
+## incidente-trace-trocado.log
+
+{{quiz:c4-incident-5}}
 
 # Mais fundo: o que o entrevistador cava
 
