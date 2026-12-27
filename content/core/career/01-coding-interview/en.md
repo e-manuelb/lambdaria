@@ -41,6 +41,19 @@ Silence leaves nothing to write.
 3 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
 ```
 
+```typescript name=ideia.md
+# Ask before you prescribe
+A good doctor asks before prescribing.
+Order: clarify, small example, brute force with Big-O, bottleneck and pattern, "Can I go ahead and code this?", code aloud, trace by hand, time and space.
+Each answer changes the algorithm: unsorted means a JavaScript Map, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
+Stuck at minute 12? Say you will code the brute force well and point where you would optimize.
+Silence leaves nothing to write.
+```
+
+```notes
+3 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
+```
+
 ```go name=ideia.go
 // Ask before you prescribe
 package main
@@ -163,6 +176,46 @@ n=100000 dict: 100000 lookups
 ```notes
 3 = "Your baseline."
 11 = "Look up before storing."
+```
+
+```typescript name=two-sum.ts
+// brute force: every pair, O(n^2)
+function pairCount(n: number): number {
+  return (n * (n - 1)) / 2;
+}
+
+// one pass, O(n): look up the complement
+// BEFORE storing the current value
+function twoSum(nums: number[], target: number): number[] {
+  const seen = new Map<number, number>();
+  for (const [i, x] of nums.entries()) {
+    const j = seen.get(target - x);
+    if (j !== undefined) return [j, i];
+    seen.set(x, i);
+  }
+  return []; // no pair
+}
+
+const nums = [5, 9, 3, 7];
+console.log("example:", twoSum(nums, 10));
+// edge case: 5 must not pair with itself
+console.log("edge case:", twoSum([5, 1], 10));
+const n = 100_000;
+console.log(`n=${n} brute force: ${pairCount(n)} pairs`);
+console.log(`n=${n} Map: ${n} lookups`);
+```
+
+```output
+example: [ 2, 3 ]
+edge case: []
+n=100000 brute force: 4999950000 pairs
+n=100000 Map: 100000 lookups
+```
+
+```notes
+3 = "Say this number out loud: it is your baseline."
+12 = "Test against `undefined`: index 0 is a valid position, and it is falsy."
+13 = "Look up before storing, or 5 pairs with itself."
 ```
 
 ```go name=two_sum.go
@@ -310,6 +363,74 @@ top: 10
 6 = "Counts in one line, with no key check."
 8 = "`nsmallest` keeps only k items in a heap: O(m log k)."
 11 = "`key` says what to sort by. No comparator subtraction, and `int` never overflows."
+```
+
+```typescript name=top-sellers.ts
+type Entry = [name: string, count: number];
+
+// negative: a is a worse seller than b
+function compare(a: Entry, b: Entry): number {
+  if (a[1] !== b[1]) return a[1] - b[1];
+  return a[0] < b[0] ? 1 : -1; // ties by name, stable output
+}
+
+// no heap in the standard library: a small one
+function push(heap: Entry[], entry: Entry): void {
+  let i = heap.push(entry) - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (compare(heap[i], heap[parent]) > 0) break;
+    [heap[i], heap[parent]] = [heap[parent], heap[i]];
+    i = parent;
+  }
+}
+
+function pop(heap: Entry[]): Entry {
+  const root = heap[0];
+  const last = heap.pop()!;
+  if (heap.length === 0) return root;
+  heap[0] = last;
+  let i = 0;
+  for (;;) {
+    let low = i;
+    for (const child of [2 * i + 1, 2 * i + 2]) {
+      if (child < heap.length &&
+          compare(heap[child], heap[low]) < 0) low = child;
+    }
+    if (low === i) return root;
+    [heap[i], heap[low]] = [heap[low], heap[i]];
+    i = low;
+  }
+}
+
+function topK(sales: string[], k: number): string[] {
+  const counts = new Map<string, number>();
+  for (const p of sales)
+    counts.set(p, (counts.get(p) ?? 0) + 1);
+  const heap: Entry[] = [];
+  for (const entry of counts) {
+    push(heap, entry);
+    if (heap.length > k) pop(heap);
+  }
+  const top: string[] = [];
+  while (heap.length > 0) top.unshift(pop(heap)[0]);
+  return top;
+}
+
+const sales = ["pao", "cafe", "pao", "leite",
+  "cafe", "pao", "cafe", "suco"];
+console.log(topK(sales, 2));
+```
+
+```output
+[ 'cafe', 'pao' ]
+```
+
+```notes
+5 = "A JS number does not wrap around like a fixed-size int, so `a - b` works here. The overflow warning is about fixed-size integers."
+10 = "The smallest by `compare` stays at index 0: the worst of the best."
+41 = "A missing key reads as `undefined`, so `?? 0` starts the count."
+45 = "The heap never holds more than k: O(m log k)."
 ```
 
 ```go name=top_k.go
@@ -484,6 +605,35 @@ start advanced 2 positions in total (<= n = 7)
 7 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
 ```
 
+```typescript name=window.ts
+const ids = [7, 3, 7, 2, 5, 3, 8];
+const last = new Map<number, number>();
+let start = 0, best = 0, moved = 0;
+for (const [end, id] of ids.entries()) {
+  const seen = last.get(id);
+  if (seen !== undefined && seen >= start) {
+    moved += seen + 1 - start;
+    start = seen + 1;
+  }
+  last.set(id, end);
+  best = Math.max(best, end - start + 1);
+}
+console.log("longest:", best);
+console.log(`start advanced ${moved} positions in total`
+  + ` (<= n = ${ids.length})`);
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+6 = "Position 0 is valid and falsy, so compare with `undefined`. The second check keeps start from moving back."
+8 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
+11 = "The invariant: [start, end] never has a repeat."
+```
+
 ```go name=window.go
 package main
 
@@ -595,6 +745,27 @@ queue = deque()
 # rounds (unofficial Meta reports):
 # read code through its tests, decompose before prompting,
 # review what the AI writes out loud, prove it with a test.
+```
+
+```typescript name=ts-details.ts
+// TypeScript details they notice
+
+// Map and Set: the spec only asks for access faster than
+// linear on average; in V8 they are hash tables, O(1)
+// on average. An object key matches by reference.
+const seen = new Map<number, number>();
+
+// array: push() and pop() at the END are O(1) amortized.
+// shift() can move every other item, and there is no
+// built-in deque: a BFS queue keeps a head index.
+const queue: number[] = [];
+
+// number is a 64-bit float: exact integers up to 2^53.
+
+// Formats change: ask the recruiter. In AI-assisted
+// rounds (unofficial Meta reports):
+// read code through its tests, decompose before prompting,
+// review what the AI writes out loud, prove it with a test.
 ```
 
 ```go name=go_details.go
