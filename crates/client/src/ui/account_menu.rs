@@ -127,6 +127,7 @@ mod tests {
             },
             pos: TilePos { x: 1, y: 1 },
             seat: None,
+            studying: None,
         };
         let account = Account {
             name: "Ana".to_string(),
