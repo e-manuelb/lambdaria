@@ -354,7 +354,12 @@ pub mod tests {
 
     #[test]
     fn a_lost_role_ends_the_appeals() {
-        for why in [ModError::SignedOut, ModError::NoRole, ModError::Banned] {
+        for why in [
+            ModError::SignedOut,
+            ModError::NoRole,
+            ModError::Banned,
+            ModError::Terms,
+        ] {
             let desk = answered(AppealOutcome::Kept, Err(why));
             assert_eq!(desk.step(), Step::Ended(why));
             assert!(desk.appeals.rows().is_empty(), "nothing stays to read");
