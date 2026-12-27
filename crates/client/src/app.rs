@@ -2622,8 +2622,9 @@ pub fn App() -> impl IntoView {
         moderation: mod_state.is_open(),
     });
     // Esc closes the legal page first, then a sanction's window, then the
-    // whole map; otherwise the moderation panel (one step of it), the card,
-    // the menu, the dialog and the profile (or its delete question).
+    // whole map, then the dock; otherwise the moderation panel (one step of
+    // it), the card, the menu, the dialog and the profile (or its delete
+    // question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.
@@ -2643,6 +2644,7 @@ pub fn App() -> impl IntoView {
             Esc::Legal => return close_legal(),
             Esc::Sanction => return close_sanction.run(()),
             Esc::Map => return close_map.run(()),
+            Esc::Dock => return dock_actions.close.run(()),
             Esc::Rest => {}
         }
         if mod_state.desk.with_untracked(Desk::is_open) {

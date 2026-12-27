@@ -429,8 +429,8 @@ pub fn WholeMap(
     let update = move || {
         if let Some(el) = scroller.get_untracked() {
             let more = el.scroll_width() - el.client_width();
-            can_left.set(more > 2 && el.scroll_left() > 2);
-            can_right.set(more > 2 && el.scroll_left() < more - 2);
+            can_left.set(more > PAN_FROM && el.scroll_left() > 2);
+            can_right.set(more > PAN_FROM && el.scroll_left() < more - 2);
         }
     };
     // Start in the middle, on the plaza.
@@ -438,6 +438,7 @@ pub fn WholeMap(
         if let Some(el) = scroller.get() {
             let more = el.scroll_width() - el.client_width();
             el.set_scroll_left(start_scroll(more));
+            el.set_scroll_top(start_scroll(el.scroll_height() - el.client_height()));
             update();
         }
     });
@@ -517,6 +518,10 @@ pub fn WholeMap(
         </div>
     }
 }
+
+/// The arrows show only when more than this is hidden, in pixels: the bar of
+/// a map that scrolls down takes some of the width, and that is only sea.
+const PAN_FROM: i32 = 20;
 
 /// Where the whole map starts scrolled, out of `more` pixels to scroll:
 /// the middle, where the plaza is.

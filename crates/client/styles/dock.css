@@ -273,6 +273,21 @@
   overscroll-behavior-x: contain;
   touch-action: pan-x pan-y;
 }
+/* With room for both, the map gives way so the legend is always in view. A
+   phone on its side is too low for that: there the window scrolls. */
+@media (min-width: 700px) and (min-height: 600px) {
+  .wm-in > .wm-w {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 240px;
+  }
+  .wm-c {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
 .wm-pan {
   position: absolute;
   top: calc(50% - var(--touch) / 2);
@@ -340,5 +355,9 @@
   }
   .dk-foot > button {
     flex: 1 1 auto;
+  }
+  /* Four tabs in one line, also at 360 px. */
+  .dock [role="tablist"] {
+    column-gap: var(--s1);
   }
 }

@@ -28,12 +28,14 @@ pub struct Over {
     pub moderation: bool,
 }
 
-/// What Esc closes, when it is one of the first three.
+/// What Esc closes, when it is one of the first four.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Esc {
     Legal,
     Sanction,
     Map,
+    /// The dock panel. Its own whole map keeps Esc to itself.
+    Dock,
     /// None of them: whatever else is open.
     Rest,
 }
@@ -81,6 +83,9 @@ impl Over {
             Esc::Sanction
         } else if map_open {
             Esc::Map
+        } else if self.dock && !self.moderation {
+            // The moderation panel stands over the dock's, so it goes first.
+            Esc::Dock
         } else {
             Esc::Rest
         }
@@ -180,6 +185,7 @@ mod tests {
             let (with_map, without) = match name {
                 "legal" => (Esc::Legal, Esc::Legal),
                 "sanction" => (Esc::Sanction, Esc::Sanction),
+                "dock" => (Esc::Map, Esc::Dock),
                 _ => (Esc::Map, Esc::Rest),
             };
             assert_eq!(over.esc(true), with_map, "{name}");
@@ -191,5 +197,21 @@ mod tests {
             ..NONE
         };
         assert_eq!(both.esc(true), Esc::Legal);
+    }
+
+    #[test]
+    fn esc_closes_what_stands_over_the_dock_first() {
+        let dock = Over { dock: true, ..NONE };
+        assert_eq!(dock.esc(false), Esc::Dock);
+        let legal = Over {
+            legal: true,
+            ..dock
+        };
+        assert_eq!(legal.esc(false), Esc::Legal);
+        let moderation = Over {
+            moderation: true,
+            ..dock
+        };
+        assert_eq!(moderation.esc(false), Esc::Rest);
     }
 }
