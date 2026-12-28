@@ -899,6 +899,13 @@ async fn quitting_while_the_duel_starts(pool: PgPool, quitter: usize, quit: Quit
     queued(&duels, 1).await;
     assert_eq!(duels.players(), 0);
     drop(held);
+    // The start goes on now that it has a connection. Nothing tells when it
+    // gives up, so watch for a while that no duel shows up. Closing the pool
+    // right away would stop the start by itself and hide such a duel.
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(duels.players(), 0, "no duel after that");
+    }
     small.close().await;
 }
 
