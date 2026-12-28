@@ -362,6 +362,52 @@ O(log n) ganha so +1 passo.
 10 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
 ```
 
+```php name=contar_passos.php
+<?php
+declare(strict_types=1);
+
+// olhar um por um: até n passos
+function umPorUm(int $n): int
+{
+    return $n;
+}
+
+// cortar ao meio até sobrar 1 carta
+function aoMeio(int $n): int
+{
+    $passos = 1;
+    while ($n > 1) {
+        $n = intdiv($n, 2);
+        $passos++;
+    }
+    return $passos;
+}
+
+echo "     n | um por um | ao meio\n";
+for ($n = 16; $n <= 256; $n *= 2) {
+    printf("%6d | %9d | %7d\n",
+        $n, umPorUm($n), aoMeio($n));
+}
+echo "n dobrou: O(n) dobra junto.\n";
+echo "O(log n) ganha só +1 passo.\n";
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+13 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+15 = "`intdiv` divide e descarta o resto. Cada volta joga fora metade, então dobrar n custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -659,6 +705,42 @@ O(n^2):      10000 s
 ```notes
 12 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
 13 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
+```
+
+```php name=estimar.php
+<?php
+declare(strict_types=1);
+
+$base = 1.0;    // s, medido com n0
+$n0 = 1_000;    // no teste
+$n1 = 100_000;  // em produção
+$r = $n1 / $n0; // n cresceu 100x
+
+$lin = round($base * $r);
+$nlog = round($base * $r * log($n1) / log($n0));
+$quad = round($base * $r * $r);
+
+$linhas = ["O(n):" => $lin, "O(n log n):" => $nlog,
+    "O(n²):" => $quad];
+foreach ($linhas as $classe => $s) {
+    // mb_str_pad conta caracteres: ² ocupa dois bytes
+    printf("%s %6s s\n", mb_str_pad($classe, 11),
+        number_format($s, 0, ',', '.'));
+}
+printf("~%s h no O(n²)\n",
+    number_format($quad / 3600, 1, ',', '.'));
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10.000 s
+~2,8 h no O(n²)
+```
+
+```notes
+10 = "log 100.000 ÷ log 1.000 = 5 ÷ 3: só ~1,7x a mais que O(n)."
+20 = "O código não mudou; n mudou. É o \"na minha máquina funciona\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -992,6 +1074,51 @@ unordered_set: 20000 passos, 3333 comuns
 ```notes
 27 = "Uma passada: O(n). É aqui que você paga a memória."
 31 = "Cada consulta vai direto à gaveta: O(1) em média."
+```
+
+```php name=intersecao.php
+<?php
+declare(strict_types=1);
+
+$a = [];
+$b = [];
+for ($i = 1; $i <= 3_000; $i++) {
+    $a[] = $i * 2; // pares
+    $b[] = $i * 3; // múltiplos de 3
+}
+
+$passos = 0;
+$comuns = 0;
+foreach ($a as $x) {
+    foreach ($b as $y) {
+        $passos++;
+        if ($x === $y) {
+            $comuns++;
+        }
+    }
+}
+echo "dois laços: $passos passos, $comuns comuns\n";
+
+$comuns = 0;
+$vistos = array_flip($a); // valores viram chaves
+$passos = count($a);
+foreach ($b as $y) {
+    $passos++;
+    if (isset($vistos[$y])) {
+        $comuns++;
+    }
+}
+echo "chaves: $passos passos, $comuns comuns\n";
+```
+
+```output
+dois laços: 9000000 passos, 1000 comuns
+chaves: 6000 passos, 1000 comuns
+```
+
+```notes
+24 = "Uma passada: O(n). É aqui que se paga a memória. O PHP não tem um tipo conjunto na linguagem: os valores viram chaves de um array."
+28 = "`isset` pergunta por uma chave e vai direto nela: O(1) em média. `in_array` olharia um por um, O(n)."
 ```
 
 # Mais fundo: o que o entrevistador cava

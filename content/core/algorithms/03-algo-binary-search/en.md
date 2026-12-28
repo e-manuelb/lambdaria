@@ -399,6 +399,55 @@ last of 1000000: 20 guesses
 19 = "The middle was already checked: it leaves the range."
 ```
 
+```php name=binary_search.php
+<?php
+declare(strict_types=1);
+
+/** @param list<int> $list */
+function search(array $list, int $target): int
+{
+    $low = 0;
+    $high = count($list) - 1;
+    $guesses = 0;
+    while ($low <= $high) {
+        $mid = $low + intdiv($high - $low, 2);
+        $guesses++;
+        if ($list[$mid] === $target) {
+            echo "$guesses guesses\n";
+            return $mid;
+        }
+        if ($list[$mid] > $target) {
+            $high = $mid - 1;
+        } else {
+            $low = $mid + 1;
+        }
+    }
+    return -1;
+}
+
+echo "63 in 1..100: ";
+search(range(1, 100), 63);
+
+// worst case: search for the last one
+foreach ([100, 200, 1_000_000] as $n) {
+    echo "last of $n: ";
+    search(range(1, $n), $n);
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+10 = "As long as someone is left to look at."
+11 = "Why not (low + high) / 2? Ch. 3. `intdiv` keeps the middle an int."
+18 = "The middle was already checked: cut with ±1."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -679,6 +728,33 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 20 = "k linear searches: k × n steps."
 21 = "Sort once (n log n) and do k binary searches."
+```
+
+```php name=sort_pays_off.php
+<?php
+declare(strict_types=1);
+
+$n = 1_000_000;
+$log = log($n, 2);
+foreach ([1, 20, 1000] as $k) {
+    $linear = $k * $n;
+    $sorting = (int) round($n * $log + $k * $log);
+    $wins = $linear < $sorting ? 'linear' : 'sorting';
+    printf("k=%d: %s x %s, %s wins\n", $k,
+        number_format($linear),
+        number_format($sorting), $wins);
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sorting wins
+k=1000: 1,000,000,000 x 19,951,500, sorting wins
+```
+
+```notes
+7 = "k linear searches: k · n."
+8 = "`sort`, O(n log n), plus k binary searches of log n."
 ```
 
 ```panel
@@ -1409,6 +1485,146 @@ lines = [
   "`binary_search`: a `bool`.",
   "`lower_bound`: an iterator; `end()` if all are smaller. Check before using `*it`.",
   "Both require the sequence to be sorted already.",
+]
+```
+
+# Writing your own binary search, bug-free {track=php}
+
+- Every line comes from the invariant: if the target exists, it is between lo and hi, so a loop with <= and cuts with ±1.
+- The middle is lo + intdiv(hi - lo, 2): past PHP_INT_MAX a sum becomes a float, which intdiv refuses.
+- PHP has no binary search built in: array_search walks one by one, O(n).
+- The indexes must be 0, 1, 2…: after unset, array_values renumbers them.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+Invariant: **if the target exists, it is in [lo, hi]**.
+Start with `$lo = 0` and `$hi = count($a) - 1`: the whole list.
+`while ($lo <= $hi)`: the range is not empty yet.
+Cuts `$mid + 1` and `$mid - 1`: `$a[$mid]` was already checked, and the range always shrinks.
+Middle: `$lo + intdiv($hi - $lo, 2)`, which stays an int.
+For a text list sorted with `SORT_STRING`, compare with `strcmp`, not `<`.
+Loop ended: the target doesn't exist. Getting the ±1 wrong means an infinite loop or a skipped item.
+```
+
+```notes
+4 = "With `$lo == $hi` there is still one item left to check."
+```
+
+```panel
+kind = "flow"
+title = "The search on the board"
+steps = [
+  "lo = 0, hi = n - 1",
+  "while lo <= hi",
+  "mid = lo + intdiv(hi - lo, 2)",
+  "a[mid] === target",
+  "a[mid] < target",
+  "a[mid] > target",
+  "loop ended",
+]
+```
+
+## armadilha.php
+
+{{quiz:c3-trap-8}}
+
+## safe_midpoint.php
+
+```php
+<?php
+declare(strict_types=1);
+
+function half(mixed $sum): int
+{
+    return intdiv($sum, 2);
+}
+
+// two indexes near the largest int
+$low = PHP_INT_MAX - 10;
+$high = PHP_INT_MAX - 2;
+
+echo "low + high: ", gettype($low + $high), "\n";
+try {
+    $mid = half($low + $high);
+} catch (TypeError $e) {
+    echo "intdiv refuses a float\n";
+}
+
+$mid = $low + intdiv($high - $low, 2);
+echo "safe midpoint: ", gettype($mid), ", ",
+    $mid === PHP_INT_MAX - 6 ? "right" : "wrong", "\n";
+```
+
+```output
+low + high: double
+intdiv refuses a float
+safe midpoint: integer, right
+```
+
+```notes
+13 = "Past `PHP_INT_MAX` the sum turns into a float, and a float cannot hold every int."
+20 = "The difference between the ends is small, so this sum never leaves the range."
+```
+
+## first_occurrence.php
+
+```php
+<?php
+declare(strict_types=1);
+
+/** @param list<int> $a */
+function first(array $a, int $target): int
+{
+    $lo = 0;
+    $hi = count($a) - 1;
+    $candidate = -1;
+    while ($lo <= $hi) {
+        $mid = $lo + intdiv($hi - $lo, 2);
+        if ($a[$mid] === $target) {
+            $candidate = $mid;
+            $hi = $mid - 1;
+        } elseif ($a[$mid] < $target) {
+            $lo = $mid + 1;
+        } else {
+            $hi = $mid - 1;
+        }
+    }
+    return $candidate;
+}
+
+$a = [10, 20, 20, 20, 30];
+echo "array_search, 20: ", array_search(20, $a), "\n";
+echo "first, 20: ", first($a, 20), "\n";
+echo "first, 25: ", first($a, 25), "\n";
+
+unset($a[0]); // the keys now start at 1
+echo "keys: ", implode(' ', array_keys($a)), "\n";
+$a = array_values($a); // renumber from 0
+echo "keys: ", implode(' ', array_keys($a)), "\n";
+```
+
+```output
+array_search, 20: 1
+first, 20: 1
+first, 25: -1
+keys: 1 2 3 4
+keys: 0 1 2 3
+```
+
+```notes
+13 = "Found it: save it and keep going left."
+25 = "`array_search` looks one by one, so it does not need a sorted list."
+29 = "`unset` keeps the other keys: position 0 is now missing."
+```
+
+```panel
+kind = "text"
+title = "What the functions return"
+lines = [
+  "`array_search`: the key, or **false**. It compares one by one.",
+  "A binary search you write: the index, or **-1** (or any marker you choose).",
 ]
 ```
 
