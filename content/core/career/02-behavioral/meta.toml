@@ -40,6 +40,11 @@ track = "go"
 name = "checar_star.go"
 command = "go run checar_star.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "checa_star.kt"
+command = "kotlinc checa_star.kt -include-runtime -d checa_star.jar && java -jar checa_star.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -81,6 +86,11 @@ track = "go"
 name = "banco_historias.go"
 command = "go run banco_historias.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "banco_historias.kt"
+command = "kotlinc banco_historias.kt -include-runtime -d banco_historias.jar && java -jar banco_historias.jar"
+
 [[chapters.files]]
 name = "incidente-debrief.log"
 role = "incident"
@@ -115,6 +125,11 @@ command = "node medida.ts"
 track = "go"
 name = "medida.go"
 command = "go run medida.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "medida.kt"
+command = "kotlinc medida.kt -include-runtime -d medida.jar && java -jar medida.jar"
 
 [[chapters.files]]
 name = "incidente-sonda.log"
