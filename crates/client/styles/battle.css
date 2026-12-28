@@ -101,7 +101,7 @@
 .battle p.bt-sub {
   margin-top: var(--s1);
 }
-.bt-sub .ui-ico {
+.bt-sub svg {
   width: 16px;
   height: 16px;
 }
@@ -258,7 +258,7 @@
   font: 600 var(--fs-h3) / 1.3 var(--font-title);
   overflow-wrap: anywhere;
 }
-.bt-top .ui-chip {
+.bt-top > span {
   flex: none;
 }
 .bt-mid {
@@ -309,7 +309,7 @@
 .bt-cof {
   margin-right: auto;
 }
-.bt-cof > .ui-tip.ui-above {
+.battle .bt-cof > :last-child {
   left: 0;
   transform: none;
 }
@@ -326,7 +326,7 @@
 .battle.has-more .bt-more {
   display: flex;
 }
-.bt-more .ui-ico {
+.bt-more svg {
   position: absolute;
   bottom: 0;
   box-sizing: border-box;
@@ -341,7 +341,7 @@
   margin: -6px var(--s1) var(--s1);
   padding: 10px 10px var(--s2);
 }
-.battle.phone .bt-foot > .ui-btn {
+.battle.phone .bt-foot > button {
   flex: 1 0 auto;
 }
 .battle.low .bt-pan {
@@ -638,7 +638,7 @@
   gap: 6px;
   font: 600 var(--fs-h3) / 1.3 var(--font-title);
 }
-.bt-res p > .ui-ico {
+.bt-res p > svg {
   display: inline-block;
   vertical-align: -4px;
 }
@@ -680,7 +680,7 @@
   color: var(--title);
   font: 600 var(--fs-h1) / 1.2 var(--font-title);
 }
-.bt-end h3 .ui-ico {
+.bt-end h3 svg {
   width: var(--icon-title);
   height: var(--icon-title);
 }
