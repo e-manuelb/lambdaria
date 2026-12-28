@@ -21,9 +21,14 @@ use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
+use crate::support::duel::{duel_catalog, duel_server, duel_settings, entrant};
 use crate::support::study::{
     RTT_TRAP_LINE, Recorder, answer_rtt_chapter_1, catalog, m, pick_for, slot, spawn_study_server,
     start, studier, study_settings,
+};
+use crate::support::world::{
+    ARENA_DOOR, java_catalog, jvm, play_jvm_master, sail_from_dock, walk_to, welcomed,
+    world_settings,
 };
 
 /// The first master of the fixtures: open to everyone, guests too.
@@ -620,5 +625,128 @@ async fn help_is_not_heard_or_counted_across_a_block(pool: PgPool) {
             id: d_id,
             chapter: None
         }
+    );
+}
+
+#[sqlx::test]
+async fn a_duel_takes_its_players_out_of_the_circle(pool: PgPool) {
+    let catalog = duel_catalog(&pool).await;
+    let ana = entrant(&pool, "Ana", Lang::En, 3).await;
+    let bia = entrant(&pool, "Bia", Lang::En, 3).await;
+    let (addr, duels) = duel_server(duel_settings(), &pool, catalog).await;
+    let mut watcher = join(addr, None, Lang::En).await;
+    enter(&mut watcher, Some(1)).await;
+    let mut a = join(addr, Some(&ana.cookie), ana.lang).await;
+    let _b = join(addr, Some(&bia.cookie), bia.lang).await;
+    enter(&mut a, Some(1)).await;
+    expect_joined(&mut watcher, a.id).await;
+
+    duels.start([ana.id, bia.id], false).await.unwrap();
+    let id = a.id;
+    expect_left(&mut a, id).await;
+    expect_left(&mut watcher, id).await;
+
+    // No way back while it lasts.
+    ask(&mut a, OPEN, Some(1)).await;
+    assert_eq!(circle_msg(&mut a).await, refused(CircleRefusal::NotAllowed));
+}
+
+#[sqlx::test]
+async fn a_dropped_join_of_another_lesson_still_leaves(pool: PgPool) {
+    // One token that never comes back: the second join is always dropped.
+    let settings = Settings {
+        study_per_second: 0,
+        study_burst: 1,
+        ..study_settings()
+    };
+    let addr = server(&pool, settings).await;
+    let mut watcher = join(addr, None, Lang::En).await;
+    enter(&mut watcher, Some(1)).await;
+    let mut a = join(addr, None, Lang::En).await;
+    enter(&mut a, Some(1)).await;
+    expect_joined(&mut watcher, a.id).await;
+
+    ask(&mut a, CLOSED, Some(1)).await;
+    assert_eq!(circle_msg(&mut a).await, refused(CircleRefusal::SlowDown));
+    expect_left(&mut watcher, a.id).await;
+}
+
+#[sqlx::test]
+async fn a_refused_join_of_the_same_lesson_leaves(pool: PgPool) {
+    let addr = server(&pool, study_settings()).await;
+    let mut watcher = join(addr, None, Lang::En).await;
+    enter(&mut watcher, Some(1)).await;
+    let mut a = join(addr, None, Lang::En).await;
+    enter(&mut a, Some(1)).await;
+    expect_joined(&mut watcher, a.id).await;
+
+    // The same master, so only the refusal can take the member out.
+    ask(&mut a, OPEN, Some(9)).await;
+    assert_eq!(circle_msg(&mut a).await, refused(CircleRefusal::NotAllowed));
+    expect_left(&mut watcher, a.id).await;
+}
+
+#[sqlx::test]
+async fn a_door_and_a_boat_keep_the_circle(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut watcher = join(addr, None, Lang::En).await;
+    enter(&mut watcher, Some(1)).await;
+    let mut a = join(addr, Some(&cookie), Lang::En).await;
+    // The arena door opens only after the JVM's first master. Played before
+    // the circle: starting another master's chapter would leave it.
+    play_jvm_master(&mut a).await;
+    enter(&mut a, Some(1)).await;
+    expect_joined(&mut watcher, a.id).await;
+    let id = a.id;
+
+    // Each time, a chapter change is what the circle hears next: it would
+    // be `CircleLeft` if the way had taken the member out.
+    sail_from_dock(&mut a, jvm()).await;
+    ask(&mut a, OPEN, Some(2)).await;
+    expect_moved(&mut watcher, id, 2).await;
+
+    // The world maps' plaza has no door, so the island's arena door it is.
+    walk_to(&mut a, ARENA_DOOR).await;
+    send(&mut a, ClientMsg::UseDoor).await;
+    welcomed(&mut a).await;
+    ask(&mut a, OPEN, Some(1)).await;
+    expect_moved(&mut watcher, id, 1).await;
+}
+
+#[sqlx::test]
+async fn connecting_again_does_not_reset_the_wait_for_help(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let addr = server(&pool, study_settings()).await;
+    let mut watcher = join(addr, None, Lang::En).await;
+    enter(&mut watcher, Some(1)).await;
+
+    let (mut a, id, _) = studier(addr, Some(&cookie)).await;
+    a.ask(start(OPEN, 1)).await;
+    sit(&mut a, Some(1)).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, help(id, StudyStep::Reading, Some(1)));
+    expect_joined(&mut watcher, id).await;
+    assert_eq!(
+        circle_msg(&mut watcher).await,
+        help(id, StudyStep::Reading, None)
+    );
+    drop(a);
+    expect_left(&mut watcher, id).await;
+
+    let (mut again, ..) = studier(addr, Some(&cookie)).await;
+    again.ask(start(OPEN, 1)).await;
+    sit(&mut again, Some(1)).await;
+    again.send(ClientMsg::AskForHelp).await;
+    let msg = heard(&mut again).await;
+    assert!(
+        matches!(
+            msg,
+            ServerMsg::CircleRefused {
+                reason: CircleRefusal::TooSoon { .. }
+            }
+        ),
+        "{msg:?}"
     );
 }

@@ -34,7 +34,7 @@ use crate::chat_log::{ChatLog, Field, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
 #[cfg(debug_assertions)]
-use crate::debug::{ModerationShown, SanctionDemo};
+use crate::debug::{ModerationShown, QuestionPlay, SanctionDemo};
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
@@ -43,6 +43,7 @@ use crate::over::{Esc, Over};
 use crate::panel;
 use crate::policy;
 use crate::project;
+use crate::question_report::{QuestionNotes, Seen, target};
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
@@ -81,6 +82,7 @@ use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
 use crate::ui::profile::{DeleteStep, Profile, ProfileState, ReportsState, load_rows, path_state};
 use crate::ui::project_window::{Page as ProjectPage, ProjectPanel, ProjectWindow};
+use crate::ui::question::{QuestionDesk, QuestionDialog};
 use crate::ui::rename::{Rename, RenameForm};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
@@ -567,6 +569,8 @@ pub fn App() -> impl IntoView {
     let safety = RwSignal::new(Safety::default());
     let pop = RwSignal::new(None::<Pop>);
     let report = RwSignal::new(None::<ReportForm>);
+    // The reports of questions (M9 Task 24).
+    let question_notes = RwSignal::new(QuestionNotes::default());
     let toast = RwSignal::new(Toasts::default());
     let notify = move |toasts: Vec<Toast>| {
         // Book ch. 13 (iterators): only the last notice stays on screen.
@@ -846,6 +850,8 @@ pub fn App() -> impl IntoView {
     let send_study = Callback::new(move |msg: ClientMsg| {
         link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
     });
+    let guest = Memo::new(move |_| gate.with(Gate::is_guest));
+    let questions = QuestionDesk::new(question_notes, guest, send_study);
     #[cfg(debug_assertions)]
     let notice_shown = StoredValue::new(false);
     // A study frame for the chapter going on, and what must follow it.
@@ -923,6 +929,7 @@ pub fn App() -> impl IntoView {
             });
             // Nor does the server answer a report any more.
             safety.update(Safety::on_connection_lost);
+            question_notes.update(QuestionNotes::on_connection_lost);
         }
         if status == ConnStatus::Disconnected {
             chapter_play.update(|p| {
@@ -1432,8 +1439,25 @@ pub fn App() -> impl IntoView {
                     std::time::Duration::from_millis(REPORT_MUTE_MS as u64 + 50),
                 );
             }
-            // The one behind a report (`safety.rs`).
+            ServerMsg::QuestionReported => {
+                let mut done = None;
+                question_notes.update(|n| done = n.on_reported());
+                // The thanks stand under the question. When the screen went
+                // on meanwhile, a notice says it instead.
+                let shown = [
+                    chapter_play.with_untracked(|p| target(Seen::Lesson(p.as_ref()?), false)),
+                    battle_play.with_untracked(|p| target(Seen::Fight(p.as_ref()?), false)),
+                ];
+                if done.is_some() && !shown.contains(&done) {
+                    notify(vec![Toast::QuestionReported]);
+                }
+            }
+            ServerMsg::QuestionReportRefused { reason } => {
+                question_notes.update(|n| n.on_refused(*reason));
+            }
+            // The one behind a report (`safety.rs`, `question_report.rs`).
             ServerMsg::Pong { nonce } => {
+                question_notes.update(|n| n.on_pong(*nonce));
                 let mut failed = None;
                 safety.update(|s| failed = s.on_pong(*nonce));
                 notify(failed.into_iter().collect());
@@ -1712,6 +1736,42 @@ pub fn App() -> impl IntoView {
         };
         set_timeout(show, std::time::Duration::from_millis(400));
     };
+    // `?question=` (debug.rs): a made-up question already answered, and its
+    // report.
+    #[cfg(debug_assertions)]
+    let question_demo = move || {
+        let query = window().location().search().unwrap_or_default();
+        let Some(demo) = crate::debug::question_demo(&query, lang.get_untracked()) else {
+            return;
+        };
+        // After the server's own `ChatAccess`: a guest has no button.
+        let show = move || {
+            gate.update(|g| g.on_access(ChatAccess::Open));
+            question_notes.set(demo.notes);
+            match demo.play {
+                QuestionPlay::Lesson(made_up, play) => {
+                    let opened = if play.is_review() {
+                        Lessons::Review(Box::new(master_head(&made_up)))
+                    } else {
+                        Lessons::Ide(1)
+                    };
+                    lesson.set(Load::Ready(Rc::new(*made_up)));
+                    chapter_play.set(Some(*play));
+                    lessons.set(Some(opened));
+                }
+                QuestionPlay::Fight(info, play) => {
+                    // The battle waits for an outline; an empty one will do.
+                    outline.set(Load::Ready(Rc::new(Outline {
+                        version: 0,
+                        tracks: Vec::new(),
+                    })));
+                    battle_play.set(Some(*play));
+                    lessons.set(Some(Lessons::Battle(info, false)));
+                }
+            }
+        };
+        set_timeout(show, std::time::Duration::from_millis(400));
+    };
     // One message from the server, taken now (after a crossing, the ones
     // it held, in order).
     let receive = move |msg: ServerMsg| {
@@ -1730,6 +1790,7 @@ pub fn App() -> impl IntoView {
         if let Some((at, RoomKind::Plaza, you)) = welcome {
             social_demo(at, you);
             moderation_demo();
+            question_demo();
             // `?sanction=` (debug.rs): a made-up mute, or the account button
             // of a banned guest, after the server's own `ChatAccess`.
             let query = window().location().search().unwrap_or_default();
@@ -2210,6 +2271,7 @@ pub fn App() -> impl IntoView {
                     load_outline();
                 }
                 moderation_demo();
+                question_demo();
                 return;
             }
             // `?sanction=ban` in a debug build: a made-up ban, no server.
@@ -2336,7 +2398,6 @@ pub fn App() -> impl IntoView {
     });
     // Card and menu actions: mute, unmute, block and unblock go to the
     // server at once; report opens its dialog first.
-    let guest = Memo::new(move |_| gate.with(Gate::is_guest));
     // Where the focus goes when a report dialog asked for from the keyboard
     // closes: the actions button of the reported line. The menu itself is
     // gone by then, and a card opens from the canvas, which takes no focus.
@@ -2932,6 +2993,7 @@ pub fn App() -> impl IntoView {
         request_animation_frame(focus_expand);
     });
     let moderating = Memo::new(move |_| mod_panel.is_open());
+    let question_open = Memo::new(move |_| question_notes.with(QuestionNotes::is_open));
     // What is over the game now; the rules are in `over.rs`.
     let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
     let over = Memo::new(move |_| Over {
@@ -2942,7 +3004,7 @@ pub fn App() -> impl IntoView {
         profile: profile_open.get(),
         lessons: lessons.with(Option::is_some),
         card: pop.with(Option::is_some),
-        report: report.with(Option::is_some),
+        report: report.with(Option::is_some) || question_open.get(),
         legal: legal.with(Option::is_some),
         sanction: sanction_window.with(Option::is_some),
         moderation: moderating.get(),
@@ -2997,6 +3059,11 @@ pub fn App() -> impl IntoView {
                 return;
             }
             Esc::Rest => {}
+        }
+        // It stands over the lesson or the fight, which stay open.
+        if question_open.get_untracked() {
+            questions.close();
+            return;
         }
         if moderating.get_untracked() {
             mod_panel.escape();
@@ -3163,6 +3230,11 @@ pub fn App() -> impl IntoView {
             }
         })
     };
+    let question_view = move || {
+        question_open
+            .get()
+            .then(|| view! { <QuestionDialog lang=lang desk=questions /> })
+    };
     // The HUD button of an account. A banned player who plays as a guest has
     // one as well, for the way back to the ban.
     let account_view = move || {
@@ -3292,7 +3364,8 @@ pub fn App() -> impl IntoView {
                 let mine = crate::debug::ide_track().or(mine);
                 view! {
                     <Ide lang=lang.get_untracked() lesson=lesson chapter=chapter mine=mine
-                        play=chapter_play send=send_study draw=drawer on_close=close_lessons />
+                        play=chapter_play send=send_study questions=questions
+                        draw=drawer on_close=close_lessons />
                 }
                 .into_any()
             }
@@ -3312,7 +3385,7 @@ pub fn App() -> impl IntoView {
                     <Review lang=lang.get_untracked() title=head.title_for(mine).to_string()
                         npc=head.npc.clone() look=portrait_look(head.npc_look.as_ref()) draw=drawer
                         lesson=lesson mine=mine play=chapter_play send=send_study
-                        on_close=close_lessons on_chapter=on_chapter />
+                        questions=questions on_close=close_lessons on_chapter=on_chapter />
                 }
                 .into_any()
             }
@@ -3324,8 +3397,8 @@ pub fn App() -> impl IntoView {
                 };
                 view! {
                     <Battle lang=lang.get_untracked() info=*info outline=outline
-                        techniques=techniques play=battle_play send=send_study guest=guest
-                        mine=mine night=night actions=battle_actions />
+                        techniques=techniques play=battle_play send=send_study
+                        questions=questions guest=guest mine=mine night=night actions=battle_actions />
                 }
                 .into_any()
             }
@@ -3519,6 +3592,7 @@ pub fn App() -> impl IntoView {
         if replaced.get() {
             pop.set(None);
             report.set(None);
+            question_notes.update(QuestionNotes::clear);
             profile_open.set(false);
             lessons.set(None);
             sanction_window.set(None);
@@ -3527,6 +3601,12 @@ pub fn App() -> impl IntoView {
             // The dock keeps Tab inside its window: left open, it would hold
             // the focus away from the notice's button.
             dock_open.set(false);
+        }
+    });
+    // The ban's screen covers the game, and a banned player reports nothing.
+    Effect::new(move |_| {
+        if ban.with(Ban::is_banned) {
+            question_notes.update(QuestionNotes::clear);
         }
     });
     let on_play_here = Callback::new(move |()| {
@@ -3731,6 +3811,7 @@ pub fn App() -> impl IntoView {
             {arrival_view}
             {pop_view}
             {report_view}
+            {question_view}
             {profile_view}
             {place_map_view}
             {sanction_view}
