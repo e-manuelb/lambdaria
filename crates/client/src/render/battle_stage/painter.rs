@@ -168,7 +168,7 @@ impl BattleStage {
             Far::Boss { id, look } => {
                 // The figure has no night of its own: it stands in the
                 // light, as in the reference.
-                let key = ArtKey::new(id, now.far, false, false);
+                let key = ArtKey::new(id, now.far);
                 let picture = self.bosses.get_or_make(key, || {
                     crate::ui::battle::to_canvas(&boss::standing(look, now.far))
                 });

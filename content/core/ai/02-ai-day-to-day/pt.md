@@ -388,6 +388,46 @@ setScale(2): Rounding necessary
 15 = "Somado ao erro engolido da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
 ```
 
+```csharp name=Desconto.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+Console.WriteLine($"double: {0.1.ToString("F25", cultura)}");
+Console.WriteLine($"cast:   {((decimal)0.1).ToString(cultura)}");
+Console.WriteLine($"m:      {0.10m.ToString(cultura)}");
+
+var valor = 19.99m;
+var bruto = valor - valor * 0.10m;
+Mostrar("bruto", bruto);
+Mostrar("arredondado", Math.Round(bruto, 2));
+Mostrar("2.125", Math.Round(2.125m, 2));
+Mostrar("2.125 para cima",
+    Math.Round(2.125m, 2, MidpointRounding.AwayFromZero));
+
+// decimal não avisa quando um dígito se perde: compare
+if (Math.Round(bruto, 2) != bruto)
+    Console.WriteLine("perdeu um dígito em 2 casas");
+
+void Mostrar(string rotulo, decimal numero) =>
+    Console.WriteLine($"{rotulo}: {numero.ToString(cultura)}");
+```
+
+```output
+double: 0.1000000000000000055511151
+cast:   0.1000000000000000055511151231
+m:      0.10
+bruto: 17.9910
+arredondado: 17.99
+2.125: 2.12
+2.125 para cima: 2.13
+perdeu um dígito em 2 casas
+```
+
+```notes
+5 = "No .NET 11, converter um `double` leva o erro binário para o `decimal`. Comece o dinheiro por um literal `m` ou uma string."
+12 = "`Math.Round` vai para o vizinho par por padrão. Diga o modo quando a regra for outra."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -705,6 +745,53 @@ kg=0 capital=false: 0 -> 15
 ```notes
 8 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
 15 = "Teste de caracterização não diz o que é certo: diz o que mudou."
+```
+
+```csharp name=Caracterizacao.cs
+var casos = 0;
+var mudou = 0;
+
+foreach (var kg in (int[])[0, 1, 5])
+{
+    Conferir(kg, true);
+    Conferir(kg, false);
+}
+Console.WriteLine(
+    $"{mudou} de {casos} casos mudaram: não aprove");
+
+// teste de caracterização: fixa o que existe
+void Conferir(int kg, bool capital)
+{
+    var antes = Antigo(kg, capital);
+    var depois = Novo(kg, capital);
+    casos++;
+    if (antes == depois) return;
+    mudou++;
+    Console.WriteLine(
+        $"kg={kg} capital={capital}: {antes} -> {depois}");
+}
+
+// versão em produção, sem testes
+static int Antigo(int kg, bool capital)
+{
+    if (kg <= 0) return 0;
+    return (capital ? 10 : 15) + 2 * kg;
+}
+
+// versão "limpa" que o assistente devolveu
+static int Novo(int kg, bool capital) =>
+    (capital ? 10 : 15) + 2 * Math.Max(kg, 0);
+```
+
+```output
+kg=0 capital=True: 0 -> 10
+kg=0 capital=False: 0 -> 15
+2 de 6 casos mudaram: não aprove
+```
+
+```notes
+33 = "A versão limpa mudou o kg=0: antes devolvia 0, agora cobra a base."
+12 = "Teste de caracterização não diz o que é certo: diz o que mudou."
 ```
 
 ## incidente-pr.txt
