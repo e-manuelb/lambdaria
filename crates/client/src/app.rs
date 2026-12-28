@@ -3278,7 +3278,7 @@ pub fn App() -> impl IntoView {
                 let l = lang.get_untracked();
                 // You as you are in the world now, a new look included.
                 let you = scene_slot
-                    .with_value(|scene| scene.as_ref().and_then(Scene::you))
+                    .with_value(|scene| scene.as_ref().and_then(|scene| scene.you()))
                     .unwrap_or_else(|| (t(l, "battle-you"), portrait_look(None)));
                 view! {
                     <Battle lang=l info=*info you=you outline=outline
