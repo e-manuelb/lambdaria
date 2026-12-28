@@ -2704,12 +2704,25 @@ impl Session {
             return self.refuse_report(ChatRefusal::Invalid).await;
         }
         // Where the reported player can have written to this one. A player
-        // may be in both; the message says which. With no message, the room
-        // comes first.
+        // may be in both; the message says which. With no message, it is the
+        // one with their newest recent line, or else the room.
         let room = in_room.map(|_| Spot::Room(self.member.room().clone()));
         let circle = in_circle.and(self.circle.name()).map(Spot::Circle);
+        let mut spots: Vec<Spot> = room.into_iter().chain(circle).collect();
+        if msg.is_none() && spots.len() > 1 {
+            let keys: Vec<String> = spots.iter().map(Spot::key).collect();
+            match safety::latest_place(&pool, reported, &keys).await {
+                // Book ch. 8 (vectors): the sort is stable and `false` comes
+                // before `true`, so with no recent line the room stays first.
+                Ok(latest) => spots.sort_by_key(|spot| Some(spot.key()) != latest),
+                Err(error) => {
+                    tracing::error!("{error}");
+                    return Next::Continue;
+                }
+            }
+        }
         let mut outcome = Err(safety::ReportError::ForeignMessage);
-        for spot in room.into_iter().chain(circle) {
+        for spot in spots {
             let key = spot.key();
             let new = safety::NewReport {
                 reporter,

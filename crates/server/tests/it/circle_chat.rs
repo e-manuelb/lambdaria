@@ -418,6 +418,24 @@ async fn a_neighbour_can_be_reported_for_either_place(pool: PgPool) {
     assert_eq!(reports(&pool).await, expected);
 }
 
+/// With no line picked, the place the reported player wrote in is copied.
+#[sqlx::test]
+async fn a_report_with_no_line_follows_the_latest_one(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::En, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::En, 0).await;
+    let addr = server(&pool, study_settings()).await;
+    let mut a = join(addr, Some(&ana), Lang::En).await;
+    let mut b = join(addr, Some(&bia), Lang::En).await;
+    assert_eq!(a.room, b.room);
+    enter(&mut a, JVM_MASTER).await;
+    enter(&mut b, JVM_MASTER).await;
+
+    let line = speak(&mut b, "only in the lesson").await;
+    assert_eq!(report(&mut a, b.id, None).await, ServerMsg::Reported);
+    let key = format!("lesson:{JVM_MASTER}:en:1");
+    assert_eq!(reports(&pool).await, [(key, vec![line.0])]);
+}
+
 #[sqlx::test]
 async fn a_last_lesson_line_is_heard(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::En, 0).await;

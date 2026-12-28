@@ -474,6 +474,31 @@ impl std::error::Error for ReportError {
     }
 }
 
+/// Which of `rooms` holds the newest line `reported` wrote in the time a
+/// context copy reaches back, or `None` if there is no such line.
+pub(crate) async fn latest_place(
+    pool: &PgPool,
+    reported: i64,
+    rooms: &[String],
+) -> Result<Option<String>, ReportError> {
+    db::limited(pool, async |tx| {
+        let found: Option<(String,)> = sqlx::query_as(
+            "SELECT room FROM messages
+             WHERE account_id = $1 AND room = ANY($2)
+               AND created_at >= now() - make_interval(mins => $3)
+             ORDER BY id DESC
+             LIMIT 1",
+        )
+        .bind(reported)
+        .bind(rooms)
+        .bind(CONTEXT_MINUTES)
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(found.map(|(room,)| room))
+    })
+    .await
+}
+
 /// Stores a report with a copy of its context, in one transaction: the
 /// reported message and up to 20 messages before it from the same room,
 /// sent in the 30 minutes before it. Without a message, the room's 20
