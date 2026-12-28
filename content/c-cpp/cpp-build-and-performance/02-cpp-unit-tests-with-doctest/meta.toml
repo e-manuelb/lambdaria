@@ -1,0 +1,150 @@
+id = "cpp-unit-tests-with-doctest"
+order = 2
+techniques = ["cpp-test-every-fixed-bug", "cpp-seam-for-clock-and-network"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c99a78"
+hair = "#6b6b72"
+shirt = "#55407a"
+pants = "#38332c"
+hat = "#d8d2c4"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-builds-and-cmake"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "teste_preco.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_preco.cpp && ./tests"
+
+[[chapters.files]]
+name = "teste_verificacoes.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_verificacoes.cpp && ./tests"
+
+[[chapters.files]]
+name = "incidente_cupom.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-builds-and-cmake"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "teste_subcasos.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_subcasos.cpp && ./tests"
+
+[[chapters.files]]
+name = "teste_tabela.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_tabela.cpp && ./tests"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-builds-and-cmake"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "teste_horario.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_horario.cpp && ./tests"
+
+[[chapters.files]]
+name = "teste_cambio.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_cambio.cpp && ./tests"
+
+[[chapters.files]]
+name = "armadilha_cupom.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_instavel.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-builds-and-cmake"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "teste_copia.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -O2 -I include -o app teste_copia.cpp && ./app"
+
+[[chapters.files]]
+name = "teste_copia_asan.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app teste_copia_asan.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_importacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-builds-and-cmake"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "testes.cmake"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "teste_filtro.cpp"
+role = "example"
+lang = "cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_filtro.cpp && ./tests"
