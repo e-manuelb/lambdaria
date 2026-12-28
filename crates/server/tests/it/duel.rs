@@ -1252,6 +1252,65 @@ async fn an_inviter_who_left_the_game_starts_nothing(pool: PgPool) {
     assert_eq!(duels.players(), 0);
 }
 
+/// The friendship and the friend being in the game are looked at again on
+/// accept.
+#[sqlx::test]
+async fn a_friend_who_unfriends_or_leaves_starts_nothing(pool: PgPool) {
+    let (addr, duels) = invite_server(&pool).await;
+    let (entrants, _, [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
+    let (ana, bruno) = (entrants[0].id, entrants[1].id);
+    let kind = InviteKind::Duel;
+    for (unfriend, reason) in [
+        (true, InviteRefusal::NotAvailable),
+        (false, InviteRefusal::FriendOffline),
+    ] {
+        let handle = befriend(&pool, ana, bruno).await;
+        a.send(ClientMsg::InviteFriend { handle, kind }).await;
+        let ServerMsg::Invited { invite, .. } = news(&mut b).await else {
+            panic!("expected Invited");
+        };
+        if unfriend {
+            sqlx::query("DELETE FROM friendships")
+                .execute(&pool)
+                .await
+                .unwrap();
+        } else {
+            a.client.close(None).await.unwrap();
+            // The server drops the socket after giving up the seat.
+            let drained = async { while let Some(Ok(_)) = a.client.next().await {} };
+            tokio::time::timeout(FRAME_WAIT, drained)
+                .await
+                .expect("the server closes the connection");
+        }
+        b.send(ClientMsg::AcceptInvite { invite }).await;
+        assert_eq!(news(&mut b).await, refusal(Some(invite), reason));
+    }
+    assert_eq!(duels.players(), 0);
+}
+
+/// A duel that starts another way takes the invite back, and whoever is in it
+/// invites nobody.
+#[sqlx::test]
+async fn a_sender_who_enters_a_duel_takes_the_invite_back(pool: PgPool) {
+    let (addr, duels) = invite_server(&pool).await;
+    let (entrants, ids, [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
+    let caio = entrant(&pool, "Caio", Lang::En, 3).await;
+    let (_, _, _c) = seat(addr, &caio).await;
+    let invite = challenge(&mut a, ids[1], &mut b).await;
+    duels
+        .start([entrants[0].id, caio.id], false)
+        .await
+        .expect("a duel");
+    a.started().await;
+
+    b.send(ClientMsg::AcceptInvite { invite }).await;
+    let expired = refusal(Some(invite), InviteRefusal::Expired);
+    assert_eq!(news(&mut b).await, expired);
+    a.send(ClientMsg::InvitePlayer { id: ids[1] }).await;
+    let not_available = refusal(None, InviteRefusal::NotAvailable);
+    assert_eq!(news(&mut a).await, not_available);
+}
+
 #[sqlx::test]
 async fn two_crossed_invites_start_one_duel(pool: PgPool) {
     let (addr, duels) = invite_server(&pool).await;

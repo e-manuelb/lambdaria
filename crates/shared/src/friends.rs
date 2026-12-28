@@ -64,7 +64,7 @@ pub struct InviteId(pub u32);
 // Book ch. 6 (enums): a new kind (the duel of M6) is one more variant, and
 // every `match` on the kind stops compiling until it handles it. The message
 // that carries it keeps its shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InviteKind {
     /// "Come to where I am" (F8).

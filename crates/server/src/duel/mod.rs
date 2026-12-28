@@ -511,7 +511,7 @@ async fn start_as(
     };
 
     // No `.await` from here on: the invite is still open when the duel is
-    // registered.
+    // registered. If `open_as` refuses after a race, the invite stays used.
     if !claim() {
         return Err(StartError::Withdrawn);
     }

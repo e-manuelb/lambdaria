@@ -546,6 +546,7 @@ pub enum ClientMsg {
     /// already in the friend's room gets the `Welcome` of that room again.
     /// A move to a plaza of the other language also leaves the lesson
     /// circle ([`ServerMsg::CircleLeft`] with the player's own id).
+    /// A duel invite starts the duel instead, and nobody moves.
     AcceptInvite { invite: InviteId },
     /// Put the invite away. Nobody is told.
     DismissInvite { invite: InviteId },

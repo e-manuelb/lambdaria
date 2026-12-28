@@ -59,9 +59,9 @@ impl Default for Invites {
 struct Open {
     /// The id of the newest invite.
     last: u32,
-    /// By `(from, to)`, so there is one per pair and direction.
+    /// By `(from, to, kind)`, so there is one per pair, direction and kind.
     // Book ch. 8 (maps): a tuple as the key; `insert` replaces the value.
-    by_pair: HashMap<(i64, i64), Invite>,
+    by_pair: HashMap<(i64, i64, InviteKind), Invite>,
     /// By `(from, to)`: until when a dismissed duel invite holds.
     declined: HashMap<(i64, i64), Instant>,
 }
@@ -96,9 +96,10 @@ impl Invites {
             .map_err(|wait| wait.as_secs_f64().ceil() as u32)
     }
 
-    /// Stores an invite from `from` to `to`, in place of an earlier one. An
-    /// account has one duel invite out at a time: a new one withdraws the
-    /// others.
+    /// Stores an invite from `from` to `to`, in place of an earlier one of
+    /// the same kind. An account has one duel invite out at a time: a new one
+    /// withdraws the others. A duel invite sent again keeps its id, so
+    /// dismissing the notice already on screen still counts.
     fn open(
         &self,
         from: i64,
@@ -111,8 +112,15 @@ impl Invites {
         // What ran out goes now, so the map holds only what was sent in the
         // last [`INVITE_LIFE`], which the limit above bounds.
         open.by_pair.retain(|_, invite| invite.expires > now);
-        open.last = open.last.wrapping_add(1);
-        let id = InviteId(open.last);
+        let key = (from, to, kind);
+        let sent_before = match kind {
+            InviteKind::Come => None,
+            InviteKind::Duel => open.by_pair.get(&key).map(|invite| invite.id),
+        };
+        let id = sent_before.unwrap_or_else(|| {
+            open.last = open.last.wrapping_add(1);
+            InviteId(open.last)
+        });
         if kind == InviteKind::Duel {
             withdraw(&mut open, &[from]);
         }
@@ -124,7 +132,7 @@ impl Invites {
             withdrawn: false,
             expires: now + INVITE_LIFE,
         };
-        open.by_pair.insert((from, to), invite);
+        open.by_pair.insert(key, invite);
         id
     }
 
@@ -135,7 +143,7 @@ impl Invites {
         self.lock()
             .by_pair
             .iter()
-            .find(|((_, t), invite)| *t == to && invite.is(id, now) && !invite.withdrawn)
+            .find(|((_, t, _), invite)| *t == to && invite.is(id, now) && !invite.withdrawn)
             .map(|(_, invite)| *invite)
     }
 
@@ -145,7 +153,7 @@ impl Invites {
         let mut open = self.lock();
         let before = open.by_pair.len();
         open.by_pair
-            .retain(|(_, t), invite| !(*t == to && invite.is(id, now) && !invite.withdrawn));
+            .retain(|(_, t, _), invite| !(*t == to && invite.is(id, now) && !invite.withdrawn));
         open.by_pair.len() < before
     }
 
@@ -156,18 +164,18 @@ impl Invites {
         let found = open
             .by_pair
             .iter()
-            .find(|((_, t), invite)| *t == to && invite.is(id, now))
-            .map(|(pair, invite)| (*pair, invite.kind));
-        let Some((pair, kind)) = found else {
+            .find(|((_, t, _), invite)| *t == to && invite.is(id, now))
+            .map(|(key, _)| *key);
+        let Some(key @ (from, _, kind)) = found else {
             return;
         };
-        open.by_pair.remove(&pair);
+        open.by_pair.remove(&key);
         // Book ch. 6 (`match`): each kind says what its dismissal means.
         match kind {
             InviteKind::Come => {}
             InviteKind::Duel => {
                 open.declined.retain(|_, until| *until > now);
-                open.declined.insert(pair, now + COOLDOWN);
+                open.declined.insert((from, to), now + COOLDOWN);
             }
         }
     }
@@ -190,7 +198,7 @@ impl Invites {
     pub(crate) fn close(&self, id: InviteId, to: i64) {
         self.lock()
             .by_pair
-            .retain(|(_, t), invite| !(*t == to && invite.id == id));
+            .retain(|(_, t, _), invite| !(*t == to && invite.id == id));
     }
 }
 
@@ -473,6 +481,19 @@ mod tests {
         assert!(!invites.claim(first, BIA, now));
         assert!(invites.find(second, CAIO, now).is_some());
         invites.dismiss(first, BIA, now);
+        assert!(invites.declined_recently(ANA, BIA, now));
+    }
+
+    /// Neither a new "come" invite nor the same duel invite sent again makes
+    /// a dismissal of the notice already shown get lost.
+    #[test]
+    fn a_dismissal_counts_after_a_later_invite_of_the_same_pair() {
+        let invites = Invites::default();
+        let now = Instant::now();
+        let id = invites.open(ANA, BIA, InviteKind::Duel, true, now);
+        invites.open(ANA, BIA, InviteKind::Come, true, now);
+        assert_eq!(invites.open(ANA, BIA, InviteKind::Duel, true, now), id);
+        invites.dismiss(id, BIA, now);
         assert!(invites.declined_recently(ANA, BIA, now));
     }
 
