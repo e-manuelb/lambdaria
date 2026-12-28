@@ -916,7 +916,7 @@ continua no lugar: true
 ```
 
 ```notes
-8 = "A libc++ começa com um item por gaveta, em média."
+8 = "O limite padrão é 1 item por gaveta (`max_load_factor()`)."
 13 = "Imprime só quando o `bucket_count()` muda."
 20 = "O `reserve` pede lugar para 100 itens."
 ```
@@ -1501,7 +1501,7 @@ Cannot access offset of type Cpf on array
 
 - `std::hash` escolhe a gaveta; `==` decide qual item dela é o certo.
 - Chaves iguais por `==` precisam ter o mesmo hash. O contrário não vale: hash igual é só colisão.
-- Um tipo seu precisa de `==` e de uma especialização de `std::hash`; sem elas o mapa não compila.
+- Um tipo seu precisa de `==` e de um hash: especialização de `std::hash` ou um hasher passado ao mapa. Sem eles não compila.
 - Dentro do mapa a chave é `const`, mas o que um ponteiro nela aponta não é.
 
 ## ideia.md
@@ -1510,7 +1510,7 @@ Cannot access offset of type Cpf on array
 # Duas peças: hash e ==
 - `std::hash<T>` escolhe a gaveta. `==` decide qual item dela é o certo.
 - **Contrato**: chaves iguais têm o mesmo hash. O contrário não vale.
-- Sem `std::hash` para o seu tipo: o mapa **não compila**. O `operator==` pode ser `= default`.
+- Sem `std::hash` nem hasher seu para o tipo: o mapa **não compila**. O `operator==` pode ser `= default`.
 - Uma chave ponteiro é comparada e tem o hash pelo **endereço**.
 - Mudar o que o hash lê depois da inserção deixa o item na gaveta antiga.
 ```

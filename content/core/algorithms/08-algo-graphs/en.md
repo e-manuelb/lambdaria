@@ -435,7 +435,7 @@ stack (DFS): thom
 
 ```notes
 26 = "The only difference between BFS and DFS: front or back of `waiting`."
-28 = "Marks on removal: `peggy` enters the queue twice."
+28 = "Marks only on removal: `peggy`, listed by two people, can be queued twice."
 ```
 
 ## armadilha.java

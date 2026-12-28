@@ -1795,7 +1795,7 @@ void merge_sort(std::vector<int>& a, std::vector<int>& desk, int lo, int hi) {
     merge(a, desk, lo, mid, hi);
 }
 
-std::mt19937 random_engine{42};
+std::mt19937 random_engine{2361};
 
 void exchange(std::vector<int>& a, int x, int y) {
     std::swap(a[x], a[y]);
@@ -1845,7 +1845,7 @@ int main() {
 ```output
 [3, 3, 9, 10, 27, 38, 43, 82]
 merge sort: 43904 writes
-quicksort:  29436 writes
+quicksort:  28672 writes
 ```
 
 ```notes

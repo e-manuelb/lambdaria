@@ -916,7 +916,7 @@ still in place: true
 ```
 
 ```notes
-8 = "libc++ starts at one item per bucket, on average."
+8 = "The default limit is 1 item per bucket (`max_load_factor()`)."
 13 = "Prints only when `bucket_count()` changes."
 20 = "`reserve` asks for room for 100 items."
 ```
@@ -1501,7 +1501,7 @@ Cannot access offset of type Cpf on array
 
 - `std::hash` picks the bucket; `==` decides which item there is the right one.
 - Keys equal by `==` must have the same hash. The reverse doesn't hold: an equal hash is just a collision.
-- A type of yours needs `==` and a `std::hash` specialization; without them the map doesn't compile.
+- A type of yours needs `==` and a hash: a `std::hash` specialization or a hasher given to the map. Without them it doesn't compile.
 - Inside the map the key is `const`, but what a pointer in it points to isn't.
 
 ## ideia.md
@@ -1510,7 +1510,7 @@ Cannot access offset of type Cpf on array
 # Two pieces: hash and ==
 - `std::hash<T>` picks the bucket. `==` decides which item in it is the right one.
 - **Contract**: equal keys have the same hash. The reverse doesn't hold.
-- No `std::hash` for your type: the map **doesn't compile**. `operator==` can be `= default`.
+- No `std::hash` and no hasher of your own: the map **doesn't compile**. `operator==` can be `= default`.
 - A pointer key is hashed and compared by **address**.
 - Changing what the hash reads after the insert leaves the item in the old bucket.
 ```

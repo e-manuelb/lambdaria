@@ -929,7 +929,7 @@ rows = [
 ]
 ```
 
-## incidente-parser.log
+## incidente-indexacao.log
 
 {{quiz:c2-incident-8}}
 
@@ -1538,9 +1538,9 @@ fib_com_loop(90) = 2880067194370816120
 ```
 
 ```notes
-4 = "`calls` conta quantas vezes se entra numa função."
+4 = "`chamadas` conta quantas vezes se entra numa função."
 6 = "`long long`: o fib(47) já não cabe em 32 bits."
-32 = "Já calculado? O `find` pega no `notebook` e devolve."
+32 = "Já calculado? O `find` pega no `caderno` e devolve."
 ```
 
 # Mais fundo: o que o entrevistador cava

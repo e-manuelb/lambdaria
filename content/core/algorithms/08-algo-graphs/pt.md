@@ -405,8 +405,8 @@ const std::map<std::string, std::vector<std::string>> grafo = {
 const std::unordered_set<std::string> vende = {"alice", "thom"};
 
 std::string procura(bool fila) {
-    const auto& start = grafo.at("voce");
-    std::deque<std::string> espera(start.begin(), start.end());
+    const auto& inicio = grafo.at("voce");
+    std::deque<std::string> espera(inicio.begin(), inicio.end());
     std::unordered_set<std::string> vistos;
     while (!espera.empty()) {
         std::string p = fila ? espera.front() : espera.back();
@@ -434,8 +434,8 @@ pilha (DFS): thom
 ```
 
 ```notes
-26 = "A única diferença entre BFS e DFS: começo ou fim de `waiting`."
-28 = "Marca ao tirar: `peggy` entra duas vezes na fila."
+26 = "A única diferença entre BFS e DFS: começo ou fim de `espera`."
+28 = "Marca só ao tirar: `peggy`, citada por dois, pode entrar duas vezes."
 ```
 
 ## armadilha.java
@@ -924,8 +924,8 @@ int main() {
         if (!fechados.insert(u.id).second) {
             continue;
         }
-        for (const auto& [v, weight] : g.at(u.id)) {
-            int novo = u.custo + weight;
+        for (const auto& [v, peso] : g.at(u.id)) {
+            int novo = u.custo + peso;
             if (!custos.contains(v) || novo < custos.at(v)) {
                 custos[v] = novo;
                 pais[v] = u.id;
@@ -1516,7 +1516,7 @@ ciclo: sobraram app, api, infra, dominio
 ```
 
 ```notes
-15 = "`pending` conta as setas que chegam: módulos que vêm antes."
+15 = "`pend` conta as setas que chegam: módulos que vêm antes."
 50 = "Comparar os dois tamanhos acusa o ciclo de graça."
 72 = "Mais uma seta fecha o ciclo: nenhum módulo fica com zero."
 ```
@@ -1997,8 +1997,8 @@ using Setas = std::vector<std::pair<int, int>>;
 
 void testar(const std::vector<std::string>& nomes, const Setas& setas) {
     g.assign(nomes.size(), {});
-    for (auto [from, to] : setas) {
-        g[from].push_back(to);
+    for (auto [de, para] : setas) {
+        g[de].push_back(para);
     }
     cor.assign(nomes.size(), 0);
     trilha.clear();

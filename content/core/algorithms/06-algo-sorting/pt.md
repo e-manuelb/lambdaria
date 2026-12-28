@@ -946,8 +946,8 @@ void quick(std::vector<int>& a, int ini, int fim, bool sortear, int nivel) {
         return;
     }
     if (sortear) {
-        std::uniform_int_distribution<int> any(ini, fim);
-        std::swap(a[ini], a[any(sorteio)]);
+        std::uniform_int_distribution<int> escolha(ini, fim);
+        std::swap(a[ini], a[escolha(sorteio)]);
     }
     int pivo = a[ini];
     int i = ini;
@@ -986,7 +986,7 @@ pivo sorteado:   659 comparacoes, pilha 13
 
 ```notes
 12 = "Semente fixa: toda execução sorteia os mesmos pivôs."
-15 = "`level` registra quantas chamadas esperavam ao mesmo tempo."
+15 = "`nivel` registra quantas chamadas esperavam ao mesmo tempo."
 21 = "Troca o sorteado para o começo; o resto do código não muda."
 ```
 
@@ -1795,9 +1795,9 @@ void merge_sort(std::vector<int>& a, std::vector<int>& mesa, int ini, int fim) {
     intercala(a, mesa, ini, meio, fim);
 }
 
-std::mt19937 sorteio{42};
+std::mt19937 sorteio{2361};
 
-void exchange(std::vector<int>& a, int x, int y) {
+void troca(std::vector<int>& a, int x, int y) {
     std::swap(a[x], a[y]);
     escritas += 2;
 }
@@ -1806,16 +1806,16 @@ void quick(std::vector<int>& a, int ini, int fim) {
     if (ini >= fim) {
         return;
     }
-    std::uniform_int_distribution<int> any(ini, fim);
-    exchange(a, ini, any(sorteio));
+    std::uniform_int_distribution<int> escolha(ini, fim);
+    troca(a, ini, escolha(sorteio));
     int pivo = a[ini];
     int i = ini;
     for (int j = ini + 1; j <= fim; ++j) {
         if (a[j] < pivo) {
-            exchange(a, ++i, j);
+            troca(a, ++i, j);
         }
     }
-    exchange(a, ini, i);
+    troca(a, ini, i);
     quick(a, ini, i - 1);
     quick(a, i + 1, fim);
 }
@@ -1845,13 +1845,13 @@ int main() {
 ```output
 [3, 3, 9, 10, 27, 38, 43, 82]
 merge sort: 43904 escritas
-quicksort:  29436 escritas
+quicksort:  28672 escritas
 ```
 
 ```notes
-12 = "Cada nível copia o seu trecho para `desk` e de volta."
+12 = "Cada nível copia o seu trecho para `mesa` e de volta."
 26 = "No empate sai o da esquerda: o merge sort continua estável."
-45 = "`exchange` conta duas escritas por troca."
+45 = "`troca` conta duas escritas por troca."
 ```
 
 ```panel
@@ -2477,7 +2477,7 @@ Caio dia 1
 
 ```notes
 17 = "`std::ranges::sort` recebe o vector inteiro e um comparador."
-18 = "`std::tie` compara `customer` primeiro, depois `day`."
+18 = "`std::tie` compara `cliente` primeiro, depois `dia`."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -2870,7 +2870,7 @@ int main() {
 ```
 
 ```notes
-12 = "A `priority_queue` deixa o maior no topo; `Larger` inverte para o menor."
+12 = "A `priority_queue` deixa o maior no topo; `Maior` inverte para o menor."
 26 = "Um item por trecho: o heap nunca passa de k."
 ```
 

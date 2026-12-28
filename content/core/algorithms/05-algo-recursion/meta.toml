@@ -216,7 +216,7 @@ role = "idea"
 lang = "md"
 
 [[chapters.variants.files]]
-name = "incidente-parser.log"
+name = "incidente-indexacao.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-8"
