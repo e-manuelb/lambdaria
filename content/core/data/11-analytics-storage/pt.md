@@ -205,6 +205,28 @@ ordenada:    3 sequências
 9 = "Valores iguais ficam lado a lado."
 ```
 
+```ruby name=sequencias.rb
+def contar_sequencias(coluna)
+  # chunk_while junta vizinhos iguais
+  coluna.chunk_while { |a, b| a == b }.count
+end
+
+pais = %w[BR PT DE BR PT DE BR BR PT]
+puts "como chegou: #{contar_sequencias(pais)} sequências"
+pais.sort!
+puts "ordenada:    #{contar_sequencias(pais)} sequências"
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+3 = "Valor novo, sequência nova."
+8 = "Iguais ficam juntos."
+```
+
 ## incidente-edicoes.log
 
 {{quiz:c1-incident-1}}
@@ -366,6 +388,27 @@ misturados: abriu 3 de 3
 
 ```notes
 4 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```ruby name=grupos_de_linhas.rb
+def buscar(rotulo, grupos, dia)
+  abertos = grupos.count do |grupo|
+    dia.between?(*grupo.minmax)
+  end
+  puts "#{rotulo}: abriu #{abertos} de #{grupos.size}"
+end
+
+buscar("por dia   ", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17)
+buscar("misturados", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17)
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+3 = "O intervalo diz só talvez."
 ```
 
 ## armadilha.java
@@ -530,6 +573,24 @@ pedidos: 3, total: 50
 5 = "Nada falha; a soma só fica menor."
 ```
 
+```ruby name=arquivos_crus.rb
+arquivos = ["pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"]
+soma = arquivos.sum do |linha|
+  registro = linha.split(";").to_h { it.split("=") }
+  registro["total"].to_i
+end
+puts "pedidos: #{arquivos.size}, total: #{soma}"
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+1 = "Campo renomeado no terceiro."
+4 = "Nada falha; soma menor."
+```
+
 ## incidente-pastas.log
 
 {{quiz:c3-incident-1}}
@@ -677,6 +738,28 @@ trocando:  [30, 20]
 ```notes
 4 = "O mesmo dia é processado duas vezes."
 6 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```ruby name=reexecucao.rb
+registros = [30, 20]
+anexado = []
+trocado = []
+2.times do
+  anexado.concat(registros)
+  trocado.replace(registros)
+end
+puts "anexando:  #{anexado}"
+puts "trocando:  #{trocado}"
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+4 = "Mesmo dia, duas vezes."
+6 = "Tirar a fatia, gravar."
 ```
 
 ```panel

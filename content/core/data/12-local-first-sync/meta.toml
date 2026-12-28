@@ -44,6 +44,11 @@ track = "python"
 name = "outbox.py"
 command = "python3 outbox.py"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "caixa_de_saida.rb"
+command = "ruby caixa_de_saida.rb"
+
 [[chapters.files]]
 name = "incidente-tela-parada.log"
 role = "incident"
@@ -85,6 +90,11 @@ track = "python"
 name = "rebase.py"
 command = "python3 rebase.py"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "reaplicar.rb"
+command = "ruby reaplicar.rb"
+
 [[chapters.files]]
 name = "incidente-buraco.log"
 role = "incident"
@@ -125,6 +135,11 @@ command = "node counter.ts"
 track = "python"
 name = "counter.py"
 command = "python3 counter.py"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "contador.rb"
+command = "ruby contador.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
