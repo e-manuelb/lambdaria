@@ -41,12 +41,15 @@ use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
+use crate::policy;
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
 use crate::sanction::{Ban, ask_again_ms, is_someone_else};
 use crate::scene::{self, Scene, SceneHud};
-use crate::start::{FIRST_ANSWER_MS, Step, after_rename, ask_me, next_step, sleep_ms};
+use crate::start::{
+    FIRST_ANSWER_MS, Step, after_rename, after_terms, ask_me, next_step, sleep_ms, starts_over,
+};
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
@@ -60,7 +63,7 @@ use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
-use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, island_place};
+use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, focus_dock, island_place};
 use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::focus::shows_focus;
@@ -71,6 +74,7 @@ use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::minimap::{Minimap, focus_expand};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
+use crate::ui::npc::portrait_look;
 use crate::ui::panel_window::{ModPanel, Page, PanelWindow};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::place_map::PlaceMap;
@@ -83,6 +87,7 @@ use crate::ui::review::Review;
 use crate::ui::sanction::{
     BanScreen, BannedAccount, BannedGuest, MuteDialog, Window as SanctionWindow,
 };
+use crate::ui::terms::{Terms, TermsForm};
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
 use crate::ui::workshop::Workshop;
 use crate::ui::{
@@ -363,10 +368,10 @@ enum Lessons {
 }
 
 /// Whether the keys belong to a window over the game and never to the world
-/// behind it: in a boss battle, and while the whole map is open.
-fn takes_keys(window: Option<&Lessons>, map_open: bool) -> bool {
+/// behind it: in a boss battle, and while the whole map or the dock is open.
+fn takes_keys(window: Option<&Lessons>, map_open: bool, dock_open: bool) -> bool {
     // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
-    map_open || matches!(window, Some(Lessons::Battle(..)))
+    map_open || dock_open || matches!(window, Some(Lessons::Battle(..)))
 }
 
 /// What `e` asks of the windows over the game: the L key opens the
@@ -468,6 +473,15 @@ fn focus_the_chat() {
     });
 }
 
+/// Whether the keyboard's focus is on a line of the chat.
+fn keyboard_on_a_line() -> bool {
+    document()
+        .active_element()
+        .filter(shows_focus)
+        .and_then(|el| el.closest(".chat-list").ok().flatten())
+        .is_some()
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
@@ -477,6 +491,12 @@ pub fn App() -> impl IntoView {
     let screen = RwSignal::new(Screen::Loading);
     // The form for a new name after a reset (M9 Task 15).
     let rename = RwSignal::new(RenameForm::default());
+    // "I have read and accept" (M9 Task 19), and whether this player visits
+    // as a guest with old terms: "Sign in" then leads back to that screen.
+    let terms = RwSignal::new(TermsForm::default());
+    let old_terms = StoredValue::new(false);
+    // The player accepted the documents on this page: no news of the policy.
+    let policy_known = StoredValue::new(false);
     let notice = RwSignal::new(take_login_notice());
     let login_available = RwSignal::new(true);
 
@@ -561,16 +581,18 @@ pub fn App() -> impl IntoView {
     let profile_state = ProfileState::new();
     let profile_open = profile_state.open;
     let account_button = NodeRef::<leptos::html::Button>::new();
-    // `main` already set the theme for the first paint; this keeps it right
-    // while the page stays open.
-    Effect::new(move |_| {
+    // The theme on the page. The world map paints its names with it.
+    let look = Memo::new(move |_| {
         // While `GET /me` is on its way nobody knows yet, so the saved
         // choice stays.
         let known = screen.with(|s| matches!(s, Screen::Entry | Screen::Plaza));
         let no_account = known && account.with(Option::is_none);
         let choice = theme::choice_for(no_account, choice.get());
-        theme::show(theme_for(choice, night.get()));
+        theme_for(choice, night.get())
     });
+    // `main` already set it for the first paint; this keeps it right while
+    // the page stays open.
+    Effect::new(move |_| theme::show(look.get()));
     // The legal page open over everything, from the `#privacy` and
     // `#terms` links; `opened_here` says a link of this page opened it, so
     // "Back" can step back in the history instead of leaving the site.
@@ -1107,10 +1129,11 @@ pub fn App() -> impl IntoView {
     };
     // The boss battle takes the keys for itself: 1–8, C and Enter answer
     // it, so the world behind (steps, gestures) and the chat ignore them. So
-    // does the whole map, wherever the focus is: a key held as it opens
-    // walks no further.
-    let keys_taken =
-        Signal::derive(move || lessons.with(|l| takes_keys(l.as_ref(), map_open.get())));
+    // do the whole map and the dock, wherever the focus is: a key held as
+    // one opens walks no further.
+    let keys_taken = Signal::derive(move || {
+        lessons.with(|l| takes_keys(l.as_ref(), map_open.get(), dock_open.get()))
+    });
     Effect::new(move |_| {
         let taken = keys_taken.get();
         scene_slot.with_value(|scene| {
@@ -1205,6 +1228,11 @@ pub fn App() -> impl IntoView {
                 chat_log.update(|log| log.apply(&msg));
             }
             ServerMsg::Hidden { ids } => {
+                // The keyboard may be on a line that goes now, as after a
+                // report with "Also mute": the chat takes it.
+                if keyboard_on_a_line() {
+                    focus_the_chat();
+                }
                 chat_log.update(|log| log.apply(&msg));
                 // The server is the judge: the mute or block is shown
                 // done only now.
@@ -1751,7 +1779,17 @@ pub fn App() -> impl IntoView {
         }
         playing.set_value(true);
         lang.set(chosen);
+        old_terms.set_value(screen.with_untracked(|now| *now == Screen::Terms));
         screen.set(Screen::Plaza);
+        // A new privacy policy is told once (ADR 049, `policy.rs`). An
+        // account that visits as a guest hears of it when it plays again.
+        let visits = old_terms.get_value() || ban.with_untracked(Ban::is_banned);
+        if !visits
+            && !policy_known.get_value()
+            && policy::news(account.with_untracked(Option::is_some))
+        {
+            tell(Progressed::PolicyChanged);
+        }
         // The chat starts open on a wide screen, collapsed on a phone.
         let wide = window()
             .inner_width()
@@ -2149,6 +2187,16 @@ pub fn App() -> impl IntoView {
                 screen.set(Screen::Rename(me));
                 return;
             }
+            // `?terms=form`: the screen of the new terms, no server.
+            #[cfg(debug_assertions)]
+            if let Some((form, step)) =
+                crate::debug::terms_demo(&window().location().search().unwrap_or_default())
+            {
+                terms.set(form);
+                delete_banned.step.set(step);
+                screen.set(Screen::Terms);
+                return;
+            }
             // `?start=connecting`: the server that never answers.
             #[cfg(debug_assertions)]
             if crate::debug::stays_connecting(&window().location().search().unwrap_or_default()) {
@@ -2307,6 +2355,9 @@ pub fn App() -> impl IntoView {
         // back to its ban.
         if ban.with_untracked(Ban::is_banned) {
             on_leave.run(Notice::Banned);
+        } else if old_terms.get_value() {
+            // Signed in already: a fresh page asks for the terms again.
+            let _ = window().location().reload();
         } else {
             go_sign_in(lang.get_untracked());
         }
@@ -2315,6 +2366,14 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         if status.with(|s| *s == ConnStatus::Banned) {
             on_leave.run(Notice::Banned);
+        }
+    });
+    // The page has to start over, but not over something that a moderator is
+    // writing: then it waits until the text is sent, copied or thrown away.
+    let start_over = RwSignal::new(false);
+    Effect::new(move |_| {
+        if start_over.get() && !mod_panel.holds_writing() {
+            let _ = window().location().reload();
         }
     });
     // The room takes this player for somebody else than the page does: ask
@@ -2333,12 +2392,10 @@ pub fn App() -> impl IntoView {
             let Some(MeAnswer::SignedIn(me)) = ask_me(&base, still, |_| {}).await else {
                 return;
             };
-            match (signed_in, me.ban) {
-                (true, Some(_)) => on_leave.run(Notice::Banned),
-                (false, None) => {
-                    let _ = window().location().reload();
-                }
-                _ => {}
+            if signed_in && me.ban.is_some() {
+                on_leave.run(Notice::Banned);
+            } else if starts_over(signed_in, &me) {
+                start_over.set(true);
             }
         });
     });
@@ -2420,6 +2477,8 @@ pub fn App() -> impl IntoView {
         visited,
         refusal: sail_refusal,
         waiting: sail_waiting,
+        theme: look.into(),
+        whole: RwSignal::new(false),
     };
     let dock_actions = DockActions {
         close: Callback::new(move |()| {
@@ -2710,6 +2769,10 @@ pub fn App() -> impl IntoView {
         NoticeAction::OpenBackpack => open_backpack(Tab::Techniques),
         NoticeAction::OpenLessons => open_catalog(),
         NoticeAction::SignIn => on_sign_in.run(()),
+        // As the links do; `on_hash` below opens the page.
+        NoticeAction::ReadPolicy => {
+            let _ = window().location().set_hash("privacy");
+        }
         // The extra chapter of the lesson just played (still loaded).
         NoticeAction::TakeExtra(master, chapter) => {
             let here = lesson.with_untracked(|l| matches!(l, Load::Ready(l) if l.master == master));
@@ -2805,9 +2868,18 @@ pub fn App() -> impl IntoView {
         sanction: sanction_window.with(Option::is_some),
         moderation: moderating.get(),
     });
+    // A window over the dock closed: the focus goes on in the dock, once
+    // that window has left the page.
+    let dock_in_front = Memo::new(move |_| over.get().dock_in_front());
+    Effect::new(move |_| {
+        if dock_in_front.get() {
+            request_animation_frame(focus_dock);
+        }
+    });
     // Esc closes the legal page first, then a sanction's window, then the
-    // whole map; otherwise the moderation panel (one step of it), the card,
-    // the menu, the dialog and the profile (or its delete question).
+    // whole map, then the dock; otherwise the moderation panel (one step of
+    // it), the card, the menu, the dialog and the profile (or its delete
+    // question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.
@@ -2841,6 +2913,12 @@ pub fn App() -> impl IntoView {
                 return;
             }
             Esc::Map => return close_map.run(()),
+            Esc::Dock => {
+                if !dock_state.step_back() {
+                    dock_actions.close.run(());
+                }
+                return;
+            }
             Esc::Rest => {}
         }
         if moderating.get_untracked() {
@@ -2988,6 +3066,11 @@ pub fn App() -> impl IntoView {
             on_cleanup(move || {
                 report_from.try_update_value(|from| {
                     if let Some(el) = from.take() {
+                        if !el.is_connected() {
+                            // Its line went while the dialog was open.
+                            focus_the_chat();
+                            return;
+                        }
                         let _ = el.focus();
                         // Closed with the mouse, the button would hold the
                         // focus unseen and take the next Enter for itself.
@@ -3131,7 +3214,7 @@ pub fn App() -> impl IntoView {
                 let mine = crate::debug::ide_track().or(mine);
                 view! {
                     <Ide lang=lang.get_untracked() lesson=lesson chapter=chapter mine=mine
-                        play=chapter_play send=send_study on_close=close_lessons />
+                        play=chapter_play send=send_study draw=drawer on_close=close_lessons />
                 }
                 .into_any()
             }
@@ -3149,7 +3232,7 @@ pub fn App() -> impl IntoView {
                 });
                 view! {
                     <Review lang=lang.get_untracked() title=head.title_for(mine).to_string()
-                        npc=head.npc.clone()
+                        npc=head.npc.clone() look=portrait_look(head.npc_look.as_ref()) draw=drawer
                         lesson=lesson mine=mine play=chapter_play send=send_study
                         on_close=close_lessons on_chapter=on_chapter />
                 }
@@ -3310,15 +3393,6 @@ pub fn App() -> impl IntoView {
                 Load::Ready(o) => Some(Rc::clone(o)),
                 _ => None,
             };
-            let ends = Signal::derive(move || {
-                let o = outline.with(names);
-                voyage.get().map_or_else(Default::default, |(from, to)| {
-                    (
-                        crossing::place_name(l, o.as_deref(), &from),
-                        crossing::place_name(l, o.as_deref(), &to),
-                    )
-                })
-            });
             let title = Signal::derive(move || {
                 let o = outline.with(names);
                 voyage.get().map_or_else(String::new, |(_, to)| {
@@ -3327,7 +3401,7 @@ pub fn App() -> impl IntoView {
             });
             let percent = Signal::derive(move || hud.with(|h| h.crossing.unwrap_or(100)));
             let aria = Signal::derive(move || crossing::route_aria(l, percent.get()));
-            view! { <CrossingBand title=title ends=ends percent=percent aria=aria /> }
+            view! { <CrossingBand title=title percent=percent aria=aria /> }
         })
     };
     // Another screen takes the page (a battle the server started, the notice
@@ -3380,6 +3454,9 @@ pub fn App() -> impl IntoView {
             lessons.set(None);
             sanction_window.set(None);
             mod_panel.taken_over();
+            // The dock keeps Tab inside its window: left open, it would hold
+            // the focus away from the notice's button.
+            dock_open.set(false);
         }
     });
     let on_play_here = Callback::new(move |()| {
@@ -3413,12 +3490,25 @@ pub fn App() -> impl IntoView {
             ask_who();
         }
     });
-    let on_saved = Callback::new(move |me: Me| play_as(&me));
-    // The form for a new name closed, saved or left for later.
-    let on_named = Callback::new(move |me: Me| match after_rename(me) {
+    // The first sign-in and the new terms link the policy beside them.
+    let policy_read = move || {
+        policy::remember();
+        policy_known.set_value(true);
+    };
+    let on_saved = Callback::new(move |me: Me| {
+        policy_read();
+        play_as(&me);
+    });
+    let go_on = move |step: Step| match step {
         Step::Join(me) => play_as(&me),
         Step::Show(next) => screen.set(next),
         Step::Guest => play(lang.get_untracked()),
+    };
+    // The form for a new name closed, saved or left for later.
+    let on_named = Callback::new(move |me: Me| go_on(after_rename(me)));
+    let on_accepted = Callback::new(move |me: Me| {
+        policy_read();
+        go_on(after_terms(me));
     });
     // Banned meanwhile: `/me` says why, and the ban screen shows it.
     let on_banned = Callback::new(move |()| ask_who());
@@ -3441,6 +3531,12 @@ pub fn App() -> impl IntoView {
             <BanScreen lang=lang ban=ban waiting=wants_guest silent=silent on_guest=on_guest
                 delete=delete_banned on_leave=on_leave
                 download=profile_state.download appeals=appeals on_appeal=on_appeal />
+        }
+        .into_any(),
+        Screen::Terms => view! {
+            <Terms lang=lang form=terms on_accepted=on_accepted on_guest=on_guest
+                on_signed_out=on_signed_out on_banned=on_banned delete=delete_banned
+                on_leave=on_leave download=profile_state.download />
         }
         .into_any(),
         Screen::Rename(me) => view! {
@@ -3593,11 +3689,18 @@ mod tests {
     #[test]
     fn whole_map_takes_the_keys() {
         // Over the bare game, and whatever window comes with it.
-        assert!(!takes_keys(None, false));
-        assert!(takes_keys(None, true));
+        assert!(!takes_keys(None, false, false));
+        assert!(takes_keys(None, true, false));
         // The catalog alone leaves the keys as they were.
-        assert!(!takes_keys(Some(&Lessons::Catalog), false));
-        assert!(takes_keys(Some(&Lessons::Catalog), true));
+        assert!(!takes_keys(Some(&Lessons::Catalog), false, false));
+        assert!(takes_keys(Some(&Lessons::Catalog), true, false));
+    }
+
+    #[test]
+    fn dock_takes_the_keys() {
+        // Wherever the focus is: the profile closed over the dock leaves it
+        // outside, and the character must not walk behind the panel.
+        assert!(takes_keys(None, false, true));
     }
 
     #[test]

@@ -215,6 +215,7 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Frei | Friar | |
 | Guardiã | Guardian | |
 | Horteloa | Vegetable Gardener | not `Gardener`, which is `Jardineira` |
+| Inspetor | Inspector | |
 | Intérprete | Interpreter | |
 | Jardineira | Gardener | |
 | Lanterneiro | Lamplighter | |

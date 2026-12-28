@@ -67,6 +67,10 @@
 //!   empty, with the longest message, with a name too short, one the server
 //!   refused, one on its way, and each other refusal. No server needed; what
 //!   is pressed goes to the real one, and "Later" starts the game.
+//! - `?terms=form|sending|offline|busy|stale|age|delete` (M9 Task 19): the
+//!   screen of an account with old terms: as it opens, the acceptance on its
+//!   way, each refusal the player can meet there, and the question before the
+//!   account goes. No server needed; what is pressed goes to the real one.
 //! - `?moderation=queue|empty|failed|report|gone|gone-form|ban|mute|offline|
 //!   confirm|reset|confirm-reset|decided|ended|entry` (M9 Task 11; the name
 //!   reset is Task 15): the moderation panel with made-up reports (30 in the
@@ -148,8 +152,8 @@
 //!   over as after a reconnect (it is really started again on the server).
 //!   Only the client's view changes; the server judges as always.
 //!
-//! - `?notices=chapter,master,extra,island,boss,guest,moved` (M3 Task
-//!   18): after the plaza's `Welcome`, those progress notices show, in
+//! - `?notices=chapter,master,extra,island,boss,guest,moved,policy` (M3 Task
+//!   18; the last one is M9 Task 19): after the plaza's `Welcome`, those progress notices show, in
 //!   that order, and stay on screen; `?notices=stack` is chapter, master
 //!   and extra. The names in them are made up here, in the page's language
 //!   (an island opened and a boss beaten need the battle screen of Task
@@ -257,8 +261,9 @@ use crate::render::topdown::sprite::{self as top, Act, Heading, Pose};
 use crate::render::topdown::{TILE, night};
 use crate::sanction::Ban;
 use crate::typing::SEND_EVERY_MS;
-use crate::ui::profile::ProfileTab;
+use crate::ui::profile::{DeleteStep, ProfileTab};
 use crate::ui::rename::RenameForm;
+use crate::ui::terms::TermsForm;
 use crate::world::World;
 
 /// Which debug view the URL asks for.
@@ -436,6 +441,7 @@ pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
         lang: None,
         track: None,
         needs_profile: false,
+        needs_terms: false,
         ban: None,
         mute: None,
         role: None,
@@ -444,6 +450,32 @@ pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
         name_reset: Some(message),
     };
     Some((Box::new(me), form))
+}
+
+/// The form of `?terms=`, taken to the state asked for as in the game, and
+/// how far the account's deletion is.
+pub fn terms_demo(query: &str) -> Option<(TermsForm, DeleteStep)> {
+    let word = param(query, "terms")?;
+    let refusal = match word {
+        "form" | "sending" | "delete" => None,
+        "offline" => Some(ProfileRefusal::Network),
+        "busy" => Some(ProfileRefusal::Unexpected),
+        "stale" => Some(ProfileRefusal::Terms),
+        "age" => Some(ProfileRefusal::Age),
+        _ => return None,
+    };
+    let mut form = TermsForm::default();
+    if word == "sending" {
+        form.start();
+    }
+    if let Some(why) = refusal {
+        form.refused(why);
+    }
+    let step = match word {
+        "delete" => DeleteStep::Idle.press_delete(),
+        _ => DeleteStep::Idle,
+    };
+    Some((form, step))
 }
 
 /// What `?sanction=` shows over the plaza.
@@ -2695,6 +2727,7 @@ pub fn sample_notices(query: &str, lang: Lang) -> Vec<crate::ui::notices::Notice
                 },
                 "guest" => Notice::Guest,
                 "moved" => Notice::Moved,
+                "policy" => Notice::PolicyChanged,
                 _ => return None,
             })
         })
@@ -3533,6 +3566,29 @@ mod tests {
         assert_eq!(message.chars().count(), MAX_MOD_MESSAGE_CHARS);
         assert!(demo("other").is_none());
         assert!(rename_demo("?map=plaza").is_none());
+    }
+
+    /// Each word of `?terms=` shows its state.
+    #[test]
+    fn terms_demos_show_their_state() {
+        let demo = |word: &str| terms_demo(&format!("?terms={word}"));
+        for (word, banner) in [
+            ("form", None),
+            ("sending", None),
+            ("offline", Some("profile-error-network")),
+            ("busy", Some("profile-error-generic")),
+            ("stale", Some("profile-error-terms")),
+            ("age", Some("profile-error-age")),
+            ("delete", None),
+        ] {
+            let (mut form, step) = demo(word).unwrap();
+            assert_eq!(form.banner(), banner, "{word}");
+            assert_eq!(step.asking(), word == "delete", "{word}");
+            // What is on its way cannot be sent again.
+            assert_eq!(form.start(), word != "sending", "{word}");
+        }
+        assert!(demo("other").is_none());
+        assert!(terms_demo("?map=plaza").is_none());
     }
 
     /// Each word of `?moderation=` reaches the window it is for.

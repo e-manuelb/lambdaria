@@ -1,0 +1,117 @@
+id = "cpp-http-with-httplib"
+order = 2
+techniques = ["cpp-limit-the-request-body", "cpp-set-server-timeouts", "cpp-check-the-response-status"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#5a3825"
+shirt = "#6b4e8c"
+pants = "#2e2e38"
+hat = "#c9a227"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-tasks-and-cancellation", "c-sockets-and-file-descriptors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "duas_rotas.cpp"
+role = "example"
+lang = "cpp"
+deps = ["httplib"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app duas_rotas.cpp && ./app"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-tasks-and-cancellation", "c-sockets-and-file-descriptors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "busca_de_encomenda.cpp"
+role = "example"
+lang = "cpp"
+deps = ["httplib"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app busca_de_encomenda.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_perfil.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-tasks-and-cancellation", "c-sockets-and-file-descriptors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limites_de_envio.cpp"
+role = "example"
+lang = "cpp"
+deps = ["httplib"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app limites_de_envio.cpp && ./app"
+
+[[chapters.files]]
+name = "armadilha_recibos.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-tasks-and-cancellation", "c-sockets-and-file-descriptors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ids_dos_pedidos.cpp"
+role = "example"
+lang = "cpp"
+deps = ["httplib"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app ids_dos_pedidos.cpp && ./app"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-tasks-and-cancellation", "c-sockets-and-file-descriptors"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "poucas_threads.cpp"
+role = "example"
+lang = "cpp"
+deps = ["httplib"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app poucas_threads.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_pool.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

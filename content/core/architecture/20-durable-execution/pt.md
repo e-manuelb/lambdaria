@@ -173,6 +173,59 @@ início, gravados=2
 30 = "A queda acontece depois de dois passos gravados."
 ```
 
+```python name=retomada.py
+from collections.abc import Callable
+
+historico: list[str] = []
+posicao = 0
+
+
+def passo(nome: str, atividade: Callable[[], str]) -> str:
+    global posicao
+    if posicao < len(historico):
+        posicao += 1
+        return historico[posicao - 1]
+    print("  executa", nome)
+    resultado = atividade()
+    historico.append(resultado)
+    posicao += 1
+    return resultado
+
+
+def matricular(cai: bool) -> None:
+    global posicao
+    posicao = 0
+    conta = passo("criar-conta", lambda: "c-7")
+    caixa = passo("criar-caixa", lambda: f"{conta}@escola")
+    if cai:
+        raise RuntimeError("queda de energia")
+    passo("boas-vindas", lambda: f"enviado a {caixa}")
+
+
+for cai in (True, False):
+    print(f"inicio, gravados={len(historico)}")
+    try:
+        matricular(cai)
+    except RuntimeError as erro:
+        print(" ", erro)
+print(historico)
+```
+
+```output
+inicio, gravados=0
+  executa criar-conta
+  executa criar-caixa
+  queda de energia
+inicio, gravados=2
+  executa boas-vindas
+['c-7', 'c-7@escola', 'enviado a c-7@escola']
+```
+
+```notes
+9 = "Já gravado: devolve sem chamar a atividade."
+24 = "A queda acontece depois de dois passos gravados."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -269,6 +322,37 @@ divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
 17 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
 ```
 
+```python name=desvio.py
+def reexecuta(historico: list[str], pede: list[str]) -> str:
+    for numero, gravado in enumerate(historico, start=1):
+        pedido_agora = pede[numero - 1]
+        if pedido_agora != gravado:
+            return (
+                f"divergiu no passo {numero}: "
+                f"gravado {gravado}, pedido {pedido_agora}"
+            )
+    return "ok"
+
+
+def pedido(hora: int) -> list[str]:
+    aviso = "aviso-manha" if hora < 12 else "aviso-tarde"
+    return ["reservar", aviso, "cobrar"]
+
+
+historico = ["reservar", "aviso-manha"]
+print(reexecuta(historico, pedido(11)))
+print(reexecuta(historico, pedido(15)))
+```
+
+```output
+ok
+divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
+```
+
+```notes
+13 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -350,6 +434,34 @@ func main() {
 ```output
 tentativa 1: entregas=1 gravado=false
 tentativa 2: entregas=2 gravado=true
+```
+
+```notes
+8 = "O efeito sai do seu processo antes de o motor saber."
+```
+
+```python name=janela_de_falha.py
+from itertools import count
+
+entregas = 0
+
+
+def tentativa(numero: int) -> bool:
+    global entregas
+    entregas += 1            # o efeito no mundo
+    registrou = numero > 1   # a 1a cai antes de gravar
+    print(f"tentativa {numero}: entregas={entregas} gravado={registrou}")
+    return registrou
+
+
+for numero in count(1):
+    if tentativa(numero):
+        break
+```
+
+```output
+tentativa 1: entregas=1 gravado=False
+tentativa 2: entregas=2 gravado=True
 ```
 
 ```notes

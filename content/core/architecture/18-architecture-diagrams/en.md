@@ -259,6 +259,71 @@ build stopped: no label on app -> api
 27 = "The Mermaid line is generated from the model, never typed by hand."
 ```
 
+```python name=diagram_as_code.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Element:
+    id: str
+    name: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class Link:
+    source: str
+    target: str
+    label: str
+
+
+# one model, rendered as Mermaid text; a bad link stops the build
+def render(elements: list[Element], links: list[Link]) -> str:
+    ids = {e.id for e in elements}
+    lines = ["flowchart LR"]
+    lines += [f'  {e.id}["{e.name} ({e.kind})"]' for e in elements]
+    for link in links:
+        where = f"{link.source} -> {link.target}"
+        if not {link.source, link.target} <= ids:
+            raise ValueError(f"unknown element in {where}")
+        if not link.label.strip():
+            raise ValueError(f"no label on {where}")
+        lines.append(f"  {link.source} -->|{link.label}| {link.target}")
+    return "\n".join(lines)
+
+
+elements = [
+    Element("app", "Reader app", "web app"),
+    Element("api", "Loan API", "service"),
+    Element("db", "Loan database", "database"),
+]
+good = [
+    Link("app", "api", "asks for loans, HTTPS"),
+    Link("api", "db", "reads and writes loans, SQL"),
+]
+print(render(elements, good))
+try:
+    render(elements, [Link("app", "api", " ")])
+except ValueError as error:
+    print("build stopped:", error)
+```
+
+```output
+flowchart LR
+  app["Reader app (web app)"]
+  api["Loan API (service)"]
+  db["Loan database (database)"]
+  app -->|asks for loans, HTTPS| api
+  api -->|reads and writes loans, SQL| db
+build stopped: no label on app -> api
+```
+
+```notes
+25 = "A link to an element that is not in the model stops the build."
+27 = "So does a link without a label."
+29 = "The Mermaid line is generated from the model, never typed by hand."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

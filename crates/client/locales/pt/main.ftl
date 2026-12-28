@@ -223,7 +223,9 @@ account-open = Abrir sua conta
 account-title = Sua conta
 account-via-github = via GitHub · @{ $login }
 account-export = Baixar meus dados
-account-export-hint = Um arquivo com sua conta, escolhas, quem você silenciou e bloqueou e suas mensagens.
+# The groups of `Export` in crates/server/src/privacy.rs: a new one there comes
+# here too.
+account-export-hint = Um arquivo com sua conta, acessos, mensagens, progresso, projetos, amizades, quem você silenciou e bloqueou, suas denúncias, punições e recursos e o que você fez na moderação.
 account-export-running = Preparando o arquivo…
 account-export-done = Seu arquivo está pronto. Procure nos seus downloads.
 account-export-offline = O arquivo não veio. Confira sua conexão e tente de novo.
@@ -440,6 +442,11 @@ quiz-finish = Concluir capítulo
 quiz-blank = lacuna
 # The block with the code a question is about, read aloud.
 quiz-snippet = Código
+# The question's main button, and the line under a question of a lesson or a
+# review. The boss's questions cost health, so they never show it.
+quiz-answer = Responder
+quiz-confirm = Escolha uma e confirme.
+quiz-no-health = Errar não tira vida: o mestre explica o porquê.
 connection-lost = Conexão perdida. Reconectando…
 connection-restart = Reconectado. O capítulo recomeça do início, porque nada é salvo antes de concluí-lo.
 # Why the server refused a study message; nothing changed.
@@ -622,7 +629,6 @@ dock-planned =
         [one] Mais 1 ilha em breve
        *[other] Mais { $count } ilhas em breve
     }
-dock-planned-sub = O currículo de uma trilha tem 8 ilhas.
 dock-dest = Destino
 dock-trip = Travessia de uns { $s } s
 dock-sail = Zarpar
@@ -637,6 +643,8 @@ dock-refused-no-map = Esta ilha ainda não está pronta para visitas.
 dock-refused-unknown = Essa ilha não existe.
 dock-refused-not-at-dock = Fique ao lado do barco para zarpar.
 dock-refused-slow-down = Calma! Espere um pouco e tente de novo.
+# No track is left to switch to.
+dock-no-other = Não há outras trilhas por enquanto.
 
 # M4 Task 11: the world map in the dock panel (same reference). The map's
 # outlines come from OpenStreetMap, so its credit shows wherever the map does.
@@ -900,3 +908,14 @@ rename-title = Escolha um novo nome
 rename-lead = A moderação trocou seu nome. Por enquanto você é { $name }.
 rename-save = Salvar nome
 rename-later = Depois
+
+# Moderation (M9 Task 19, reference m9-moderation, `d-terms`): the terms changed
+# since the account accepted them. The summary says only what the terms cover.
+terms-changed-title = Os termos mudaram
+terms-changed-lead = Leia o que mudou para continuar com sua conta. Nada do que você fez se perde.
+terms-summary-contact = Como falar com o responsável pelo jogo.
+terms-accept = Li e aceito
+terms-guest = Enquanto isso, você joga como convidado.
+# A new privacy policy is told, not accepted.
+policy-changed-notice = A política de privacidade mudou.
+policy-read = Ler

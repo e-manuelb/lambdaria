@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use lambdaria_server::content::import;
 use lambdaria_server::content::store::ContentStore;
-use lambdaria_server::{Settings, app_with_content, config::Config, db, restore, retention};
+use lambdaria_server::{Settings, app_and_duels, config::Config, db, restore, retention};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -204,8 +204,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(pool) = &pool {
         retention::spawn(pool.clone());
     }
-    axum::serve(listener, app_with_content(settings, pool, catalog))
-        .with_graceful_shutdown(shutdown_signal())
+    let (app, duels) = app_and_duels(settings, pool, catalog);
+    axum::serve(listener, app)
+        // The duels going on end before the connections close, so both
+        // players of each read that it was cancelled.
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            duels.shut_down().await;
+        })
         .await?;
     tracing::info!("shut down");
     Ok(())

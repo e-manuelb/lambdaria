@@ -412,11 +412,11 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/ide/{judge,mod}.rs`, `src/ui/review.rs` where it shares the question card, `styles/ide.css`, both `main.ftl`.
 
-- [ ] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
-- [ ] Choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
-- [ ] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
-- [ ] Traps (tap the line) and incidents keep their way of answering.
-- [ ] The page never holds the right answer before the server's verdict, as today.
+- [x] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
+- [x] Choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
+- [x] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
+- [x] Traps (tap the line) and incidents keep their way of answering.
+- [x] The page never holds the right answer before the server's verdict, as today.
 
 **Tests (host):** `choosing_sends_nothing`, `answer_sends_once`, `choice_can_change_before_answering`, `lost_connection_clears_the_choice`, and today's judge tests.
 
@@ -489,9 +489,9 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{dock,crossing}.rs`, `src/ui/dock/map.rs`, `src/render/worldmap.rs` (frame, labels and banners only), `styles/dock.css`, both `main.ftl`.
 
-- [ ] Destination panel, track tabs, quick return, the world map with its legend, the crossing band and the arrival band.
-- [ ] The OpenStreetMap credit stays wherever the map shows (the licence asks for it).
-- [ ] The map's own colours stay. Labels and banners are readable in both themes.
+- [x] Destination panel, track tabs, quick return, the world map with its legend, the crossing band and the arrival band.
+- [x] The OpenStreetMap credit stays wherever the map shows (the licence asks for it).
+- [x] The map's own colours stay. Labels and banners are readable in both themes.
 
 **Done when:** today's tests pass; a trip out and back, a track switch, a locked island and a guest's refusal were seen.
 

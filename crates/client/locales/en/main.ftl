@@ -216,7 +216,9 @@ account-open = Open your account
 account-title = Your account
 account-via-github = via GitHub · @{ $login }
 account-export = Download my data
-account-export-hint = One file with your account, settings, mutes, blocks and messages.
+# The groups of `Export` in crates/server/src/privacy.rs: a new one there comes
+# here too.
+account-export-hint = One file with your account, sign-ins, messages, progress, projects, friends, mutes, blocks, your reports, sanctions and appeals, and what you did as a moderator.
 account-export-running = Preparing the file…
 account-export-done = Your file is ready. Look in your downloads.
 account-export-offline = The file did not come. Check your connection and try again.
@@ -436,6 +438,11 @@ quiz-finish = Finish chapter
 quiz-blank = blank
 # The block with the code a question is about, read aloud.
 quiz-snippet = Code
+# The question's main button, and the line under a question of a lesson or a
+# review. The boss's questions cost health, so they never show it.
+quiz-answer = Answer
+quiz-confirm = Pick one and confirm.
+quiz-no-health = A miss costs no health: the master explains why.
 connection-lost = Connection lost. Reconnecting…
 connection-restart = Reconnected. The chapter starts over, since nothing is saved until it is done.
 # Why the server refused a study message; nothing changed.
@@ -618,7 +625,6 @@ dock-planned =
         [one] 1 more island coming soon
        *[other] { $count } more islands coming soon
     }
-dock-planned-sub = A track curriculum has 8 islands.
 dock-dest = Destination
 dock-trip = About a { $s } s crossing
 dock-sail = Set sail
@@ -633,6 +639,8 @@ dock-refused-no-map = This island is not ready for visitors yet.
 dock-refused-unknown = There is no such island.
 dock-refused-not-at-dock = Stand by the boat to set sail.
 dock-refused-slow-down = Slow down. Wait a moment and try again.
+# No track is left to switch to.
+dock-no-other = There are no other tracks for now.
 
 # M4 Task 11: the world map in the dock panel (same reference). The map's
 # outlines come from OpenStreetMap, so its credit shows wherever the map does.
@@ -911,3 +919,14 @@ rename-title = Choose a new name
 rename-lead = Moderation reset your name. For now you are { $name }.
 rename-save = Save name
 rename-later = Later
+
+# Moderation (M9 Task 19, reference m9-moderation, `d-terms`): the terms changed
+# since the account accepted them. The summary says only what the terms cover.
+terms-changed-title = The terms changed
+terms-changed-lead = Read what changed to keep using your account. Nothing you did is lost.
+terms-summary-contact = How to reach the person who runs the game.
+terms-accept = I have read and accept
+terms-guest = Until then, you play as a guest.
+# A new privacy policy is told, not accepted.
+policy-changed-notice = The privacy policy changed.
+policy-read = Read

@@ -57,6 +57,11 @@ track = "go"
 name = "conjunto_avaliacao.go"
 command = "go run conjunto_avaliacao.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "conjunto_avaliacao.ts"
+command = "node conjunto_avaliacao.ts"
+
 [[chapters.files]]
 name = "incidente-vazamento.log"
 role = "incident"
@@ -86,6 +91,11 @@ command = "python3 juiz_par.py"
 track = "go"
 name = "juiz_par.go"
 command = "go run juiz_par.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "juiz_par.ts"
+command = "node juiz_par.ts"
 
 [[chapters.files]]
 name = "incidente-juiz.log"
@@ -124,6 +134,11 @@ track = "go"
 name = "cerca.go"
 command = "go run cerca.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cerca.ts"
+command = "node cerca.ts"
+
 [[chapters.files]]
 name = "incidente-documento.log"
 role = "incident"
@@ -155,6 +170,11 @@ command = "python3 custo_prefixo.py"
 track = "go"
 name = "custo_prefixo.go"
 command = "go run custo_prefixo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "custo_prefixo.ts"
+command = "node custo_prefixo.ts"
 
 [[chapters.files]]
 name = "incidente-latencia.log"

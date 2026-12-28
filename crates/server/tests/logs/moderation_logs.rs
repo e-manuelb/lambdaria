@@ -1,5 +1,5 @@
 //! The panel's logs carry no text, no name, no login and no id (M9 Tasks 7A,
-//! 8, 7B and 15).
+//! 8, 7B, 15 and 19).
 
 use axum::Router;
 use axum::body::Body;
@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use lambdaria_server::config::HoldKeys;
 use lambdaria_server::moderation::sanctions::NewSanction;
 use lambdaria_server::{Settings, app_with};
+use lambdaria_shared::account::TERMS_VERSION;
 use lambdaria_shared::moderation::{
     AppointRequest, ModMessage, ReportCategory, Role, SanctionKind, SanctionLength,
 };
@@ -181,6 +182,59 @@ async fn no_text_name_login_or_id_in_logs(pool: PgPool) {
     }
     for secret in secrets {
         let line = logs.lines().find(|line| line.contains(&secret));
+        assert_eq!(line, None, "{secret:?} in the logs");
+    }
+}
+
+/// Accepting the terms, and every way it fails: the logs have neither the
+/// version, nor a name or an id. The answer to a wrong one says only `terms`.
+#[sqlx::test]
+async fn no_version_name_or_id_of_the_terms_in_logs(pool: PgPool) {
+    const OLD: &str = "osprey-lantern-2291";
+    sqlx::query("ALTER TABLE accounts ALTER COLUMN id RESTART WITH 730000000001")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Before the capture starts: the SQL of this test has the version in it.
+    let (id, cookie) = account(&pool, "Anastacia", Lang::Pt, 0).await;
+    sqlx::query("UPDATE accounts SET terms_version = $1")
+        .bind(OLD)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let owners = [github_id(&pool, id).await].into_iter().collect();
+
+    let (_guard, captured) = capture();
+    let settings = Settings {
+        owners,
+        ..settings()
+    };
+    let app = app_with(settings, Some(pool.clone()));
+    let accept = async |version: &str| {
+        let body = format!(r#"{{"version": "{version}"}}"#);
+        call(&app, "POST", "/me/terms", &cookie, &body).await
+    };
+    let ok = StatusCode::OK;
+    assert_eq!(call(&app, "GET", "/me", &cookie, "").await, ok);
+    // Its panel is closed until it accepts.
+    let panel = call(&app, "GET", "/mod/reports", &cookie, "").await;
+    assert_eq!(panel, StatusCode::FORBIDDEN);
+    assert_eq!(accept(OLD).await, StatusCode::BAD_REQUEST);
+    assert_eq!(accept(TERMS_VERSION).await, ok);
+    // A write the database refuses, whose error quotes the row.
+    sqlx::query("ALTER TABLE accounts ADD CHECK (id < 0) NOT VALID")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failed = StatusCode::INTERNAL_SERVER_ERROR;
+    assert_eq!(accept(TERMS_VERSION).await, failed);
+
+    let logs = captured.text();
+    for expected in ["terms accepted", "profile refused"] {
+        assert!(logs.contains(expected), "{expected:?} is not in the logs");
+    }
+    for secret in [OLD, TERMS_VERSION, "Anastacia", id.to_string().as_str()] {
+        let line = logs.lines().find(|line| line.contains(secret));
         assert_eq!(line, None, "{secret:?} in the logs");
     }
 }

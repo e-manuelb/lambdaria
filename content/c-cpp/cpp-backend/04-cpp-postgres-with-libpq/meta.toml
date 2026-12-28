@@ -1,0 +1,129 @@
+id = "cpp-postgres-with-libpq"
+order = 4
+techniques = [
+  "cpp-use-placeholders",
+  "cpp-own-every-libpq-handle",
+  "cpp-one-transaction-per-use-case",
+  "cpp-set-a-statement-timeout",
+]
+topic = "backend"
+
+[npc_look]
+skin = "#c68642"
+hair = "#d8d8d8"
+shirt = "#8a3b2e"
+pants = "#26303a"
+hat = "#31343b"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-json-and-untrusted-input", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conectar.cpp"
+role = "example"
+lang = "cpp"
+deps = ["libpq"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app conectar.cpp $(pkg-config --cflags --libs libpq) && ./app"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-json-and-untrusted-input", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "parametros.cpp"
+role = "example"
+lang = "cpp"
+deps = ["libpq"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app parametros.cpp $(pkg-config --cflags --libs libpq) && ./app"
+
+[[chapters.files]]
+name = "armadilha_sessoes.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-json-and-untrusted-input", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "donos_de_recursos.cpp"
+role = "example"
+lang = "cpp"
+deps = ["libpq"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app donos_de_recursos.cpp $(pkg-config --cflags --libs libpq) && ./app"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-json-and-untrusted-input", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mover_estrelas.cpp"
+role = "example"
+lang = "cpp"
+deps = ["libpq"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app mover_estrelas.cpp $(pkg-config --cflags --libs libpq) && ./app"
+
+[[chapters.files]]
+name = "consulta_lenta.cpp"
+role = "example"
+lang = "cpp"
+deps = ["libpq"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app consulta_lenta.cpp $(pkg-config --cflags --libs libpq) && ./app"
+
+[[chapters.files]]
+name = "incidente_transacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente_fila.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-json-and-untrusted-input", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preparada.cpp"
+role = "example"
+lang = "cpp"
+deps = ["libpq"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app preparada.cpp $(pkg-config --cflags --libs libpq) && ./app"
