@@ -1172,7 +1172,7 @@ t=60,5s PPPPPxx
 
 ```notes
 15 = "Repor e gastar juntos: senão duas threads gastam a mesma ficha."
-17 = "A capacidade é o teto: 60 s parados não valem mais que 5."
+17 = "A capacidade é o teto: 60 s parado não vale mais que 5."
 33 = "Relógio falso: avançar é somar nanos."
 ```
 
@@ -1259,7 +1259,7 @@ t=60,5s PPPPPxx
 ```notes
 8 = "O programa real usa o padrão, um relógio monotônico; o teste passa o dele."
 13 = "Repor e gastar juntos: senão duas threads gastam a mesma ficha."
-16 = "A capacidade é o teto: 60 s parados não valem mais que 5."
+16 = "A capacidade é o teto: 60 s parado não vale mais que 5."
 ```
 
 ## incidente-relogio.log
@@ -1355,7 +1355,7 @@ t=60.5s PPPPPxx
 ```notes
 15 = "O programa real passa `time.Now`; o teste passa o dele."
 24 = "Repor e gastar acontecem sob o mesmo lock."
-29 = "A capacidade é o teto: 60 s parados não valem mais que 5."
+29 = "A capacidade é o teto: 60 s parado não vale mais que 5."
 ```
 
 ## incidente-relogio.log
