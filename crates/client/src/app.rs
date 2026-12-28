@@ -1316,6 +1316,7 @@ pub fn App() -> impl IntoView {
     // stored values), so the closure is `Copy` too and can be handed to
     // the connection and, in debug builds, to the `?social` view.
     let on_room = move |msg: ServerMsg| {
+        look_watch.on_room(&msg);
         // Only what a group is made of: a walk must not wake its windows.
         if Groups::hears(&msg) {
             let mut notice = None;
@@ -1324,7 +1325,6 @@ pub fn App() -> impl IntoView {
                 tell_group(notice);
             }
         }
-        look_watch.on_room(&msg);
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
