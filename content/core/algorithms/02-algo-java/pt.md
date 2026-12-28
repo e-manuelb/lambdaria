@@ -1262,7 +1262,7 @@ listas ==: true
 # Mesmo valor ou mesmo objeto {track=c-cpp}
 
 - `==` compara o valor quando o tipo define isso: em `std::string`, compara os caracteres.
-- Em ponteiros, crus ou `shared_ptr`, `==` pergunta "é o mesmo endereço?"; o valor é `*a == *b`.
+- O ponteiro, cru ou `shared_ptr`, é uma coisa e o objeto apontado é outra: antes do `==`, pergunto qual das duas estou comparando.
 - Struct minha não ganha `==` sozinha: eu escrevo ou peço com `= default`.
 - `std::set` compara com `<`; `std::unordered_set` pede `==` e uma especialização de `std::hash`.
 
@@ -1272,7 +1272,7 @@ listas ==: true
 # Valor ou endereço
 - `a == b` chama o operador do tipo.
 - `&a == &b` pergunta se são o mesmo objeto.
-- Um ponteiro guarda um endereço: `p == q` compara endereços; `*p == *q`, os valores.
+- Um ponteiro guarda um endereço: `p` é a seta, `*p` é o que ela aponta.
 - Copiar um `std::shared_ptr` não copia o objeto: os dois apontam para ele.
 - `auto operator<=>(const Item&) const = default;` gera a ordem e também o `==`.
 - `NaN` não é igual a nada, nem a ele mesmo; `0.0` e `-0.0` são iguais.
@@ -1958,7 +1958,7 @@ ficaram: 2 3
 
 {{quiz:c3-trap-7}}
 
-## incidente-relatorio.log
+## incidente-reajuste.log
 
 {{quiz:c3-incident-7}}
 

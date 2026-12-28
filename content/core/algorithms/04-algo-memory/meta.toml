@@ -198,7 +198,7 @@ lang = "cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app crescimento.cpp && ./app"
 
 [[chapters.variants.files]]
-name = "incidente-fila.log"
+name = "incidente-sessoes.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-7"

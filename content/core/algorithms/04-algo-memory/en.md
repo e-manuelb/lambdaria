@@ -1001,7 +1001,7 @@ reserve: 0 swaps, 0 copies
 28 = "Fixed step: the switches never get rarer."
 ```
 
-## incidente-fila.log
+## incidente-sessoes.log
 
 {{quiz:c2-incident-7}}
 
@@ -1959,7 +1959,7 @@ steps = [
 
 # Going deeper: the price of each step and where the cycle starts {track=c-cpp}
 
-- Inserting in the middle is O(n) in both: `vector` moves the items in bulk; `std::list` walks node by node, with a cache miss per hop.
+- Inserting in the middle is O(n) in both: `vector` moves the items in bulk; `std::list` walks node by node, and each hop can be a cache miss.
 - Per item, `vector` stores only the value; `std::list`, a node with the value and two pointers, allocated on its own.
 - After Floyd's meeting point, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
 

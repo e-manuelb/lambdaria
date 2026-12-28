@@ -514,7 +514,7 @@ lang = "cpp"
 slot = "c3-trap-7"
 
 [[chapters.variants.files]]
-name = "incidente-relatorio.log"
+name = "incidente-reajuste.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-7"

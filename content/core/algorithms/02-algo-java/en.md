@@ -1262,7 +1262,7 @@ lists ==: true
 # Same value or same object {track=c-cpp}
 
 - `==` compares the value when the type defines it: on `std::string`, it compares the characters.
-- On pointers, raw or `shared_ptr`, `==` asks "is it the same address?"; the value is `*a == *b`.
+- A pointer, raw or `shared_ptr`, is one thing and the object it points to is another: before `==`, I ask which of the two I am comparing.
 - My own struct gets no `==` by itself: I write it or ask for it with `= default`.
 - `std::set` compares with `<`; `std::unordered_set` needs `==` and a `std::hash` specialization.
 
@@ -1272,7 +1272,7 @@ lists ==: true
 # Value or address
 - `a == b` calls the operator of the type.
 - `&a == &b` asks whether they are the same object.
-- A pointer holds an address: `p == q` compares addresses; `*p == *q`, the values.
+- A pointer holds an address: `p` is the arrow, `*p` is what it points to.
 - Copying a `std::shared_ptr` does not copy the object: both point to it.
 - `auto operator<=>(const Item&) const = default;` gives the ordering and `==` too.
 - `NaN` equals nothing, not even itself; `0.0` and `-0.0` are equal.
@@ -1958,7 +1958,7 @@ left: 2 3
 
 {{quiz:c3-trap-7}}
 
-## incidente-relatorio.log
+## incidente-reajuste.log
 
 {{quiz:c3-incident-7}}
 

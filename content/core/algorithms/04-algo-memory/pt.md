@@ -1001,7 +1001,7 @@ reserve: 0 trocas, 0 copias
 28 = "Passo fixo: as trocas não ficam mais raras."
 ```
 
-## incidente-fila.log
+## incidente-sessoes.log
 
 {{quiz:c2-incident-7}}
 
@@ -1959,7 +1959,7 @@ steps = [
 
 # Mais fundo: o preço de cada passo e onde o ciclo começa {track=c-cpp}
 
-- Inserir no meio é O(n) nas duas: o `vector` move os itens em bloco; a `std::list` anda nó a nó, com falta de cache a cada salto.
+- Inserir no meio é O(n) nas duas: o `vector` move os itens em bloco; a `std::list` anda nó a nó, e cada salto pode ser uma falta de cache.
 - Por item, o `vector` guarda só o valor; a `std::list`, um nó com o valor e dois ponteiros, alocado à parte.
 - Depois do encontro de Floyd, levo um ponteiro de volta à cabeça e ando os dois de 1 em 1: eles se encontram no início do ciclo.
 
