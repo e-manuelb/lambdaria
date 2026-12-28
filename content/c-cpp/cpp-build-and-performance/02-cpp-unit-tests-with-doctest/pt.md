@@ -19,7 +19,8 @@ desc = "Faça o código receber a hora ou o serviço de fora, para o teste decid
 # Casos de teste
 
 - Um teste chama e compara.
-- `CHECK` segue; `REQUIRE` para.
+- `CHECK(x)` passa quando `x` é true. Senão, registra uma falha e segue para a próxima linha.
+- `WARN` só avisa: o caso de teste continua passando.
 - Bug corrigido ganha teste.
 
 ## ideia.md
@@ -118,6 +119,7 @@ teste_verificacoes.cpp:9: FATAL ERROR: REQUIRE( caixas == 5 ) is NOT correct!
 # Subcasos e tabelas
 - Um `SUBCASE` é um ramo dentro de um caso de teste.
 - O doctest roda o caso de teste de novo, do começo, para cada subcaso: cada um parte de um preparo novo.
+- `MESSAGE(x)` imprime um valor de dentro de um teste.
 - Um teste em tabela guarda entradas e valores esperados em linhas e confere tudo num laço.
 - `CAPTURE(x)` junta o valor de `x` à mensagem de falha.
 - Veja a documentação do doctest, "Subcases".

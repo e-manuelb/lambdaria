@@ -19,7 +19,8 @@ desc = "Let the code receive the time or the service from outside, so the test d
 # Test cases
 
 - A test calls and compares.
-- `CHECK` goes on; `REQUIRE` stops.
+- `CHECK(x)` passes when `x` is true. Otherwise it records a failure and goes on to the next line.
+- `WARN` only reports: the test case still passes.
 - A fixed bug earns a test.
 
 ## idea.md
@@ -118,6 +119,7 @@ checks_test.cpp:9: FATAL ERROR: REQUIRE( boxes == 5 ) is NOT correct!
 # Subcases and tables
 - A `SUBCASE` is a branch inside a test case.
 - doctest runs the test case again from the top for each subcase, so each one starts from a fresh setup.
+- `MESSAGE(x)` prints a value from inside a test.
 - A table test keeps inputs and expected values in rows and checks them in one loop.
 - `CAPTURE(x)` adds the value of `x` to the failure message.
 - See the doctest documentation, "Subcases".

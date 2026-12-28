@@ -103,10 +103,11 @@ clang++: error: linker command failed with exit code 1 (use -v to see invocation
 # Bibliotecas e ODR
 - Uma biblioteca estática (`.a`) é um saco de arquivos objeto. O linker copia para o executável o que precisa.
 - Uma biblioteca compartilhada (`.so`) fica fora e é carregada quando o programa começa; muitos programas usam a mesma cópia.
-- Os objetos que entram numa biblioteca compartilhada precisam ser compilados como código independente de posição.
+- Os objetos que entram numa biblioteca compartilhada precisam ser compilados como código independente de posição (`-fPIC`).
 - A regra de uma definição (ODR): uma função ou variável que não é `inline` é definida uma vez no programa inteiro.
 - Uma classe, uma função `inline` ou um template pode ser definido em várias unidades, desde que as definições sejam iguais.
 - Entre unidades, quebrar a ODR não exige diagnóstico: o programa é mal formado e nada garante o que ele faz.
+- `#pragma once` evita colar um header duas vezes numa unidade.
 - Veja no cppreference, "Definitions and ODR".
 ```
 
@@ -177,6 +178,7 @@ definicao_dupla.cpp:1:8: note: previous definition is here
 - `target_link_libraries(app PRIVATE preco)` diz que `app` usa `preco`.
 - Ajustes `PUBLIC` valem para o alvo e para quem liga com ele; `PRIVATE` ficam no alvo; `INTERFACE` valem só para quem usa.
 - Comandos como `add_compile_options` e `include_directories` agem sobre os alvos da pasta e das subpastas adicionadas depois deles.
+- `-Werror` transforma todo aviso do compilador em erro.
 - `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` grava o `compile_commands.json`, um comando por arquivo fonte.
 - Veja o manual do CMake "cmake-buildsystem(7)". Compare o workspace no `Cargo.toml` da raiz do Lambdaria.
 ```

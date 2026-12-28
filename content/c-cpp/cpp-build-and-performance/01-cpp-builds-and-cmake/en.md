@@ -103,10 +103,11 @@ clang++: error: linker command failed with exit code 1 (use -v to see invocation
 # Libraries and the ODR
 - A static library (`.a`) is a bag of object files. The linker copies what it needs into the executable.
 - A shared library (`.so`) stays outside and is loaded when the program starts; many programs can use one copy.
-- The objects that go into a shared library must be compiled as position-independent code.
+- The objects that go into a shared library must be compiled as position-independent code (`-fPIC`).
 - The one definition rule (ODR): a non-inline function or variable is defined once in the whole program.
 - A class, an `inline` function or a template may be defined in several units, as long as the definitions are the same.
 - Across units, a broken ODR needs no diagnostic: the program is ill formed and what it does is not guaranteed.
+- `#pragma once` keeps a header from being pasted twice into one unit.
 - See cppreference, "Definitions and ODR".
 ```
 
@@ -177,6 +178,7 @@ redefinition.cpp:1:8: note: previous definition is here
 - `target_link_libraries(app PRIVATE price)` says that `app` uses `price`.
 - `PUBLIC` settings reach the target and those who link to it; `PRIVATE` ones stay in the target; `INTERFACE` ones reach only the users.
 - Commands such as `add_compile_options` and `include_directories` act on the targets of the folder, and of the subfolders added after them.
+- `-Werror` turns every compiler warning into an error.
 - `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` writes `compile_commands.json`, one command per source file.
 - See the CMake manual "cmake-buildsystem(7)". Compare the workspace in the `Cargo.toml` at the root of Lambdaria.
 ```
