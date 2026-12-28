@@ -60,6 +60,8 @@ pub enum ModError {
     NotActive,
     /// A player's own: they already appealed this sanction.
     AlreadyAppealed,
+    /// The reports about this question were closed before.
+    AlreadyClosed,
     /// Nobody with this GitHub login has played.
     UnknownLogin,
     /// Two accounts have this GitHub login.
@@ -97,7 +99,7 @@ struct RefusalBody {
 impl ModError {
     /// Every error, for the tests.
     #[cfg(test)]
-    pub const ALL: [ModError; 30] = [
+    pub const ALL: [ModError; 31] = [
         ModError::Offline,
         ModError::SignedOut,
         ModError::NoRole,
@@ -115,6 +117,7 @@ impl ModError {
         ModError::NotYours,
         ModError::NotActive,
         ModError::AlreadyAppealed,
+        ModError::AlreadyClosed,
         ModError::UnknownLogin,
         ModError::AmbiguousLogin,
         ModError::ProfileUnfinished,
@@ -153,6 +156,7 @@ impl ModError {
             "not_yours" => ModError::NotYours,
             "not_active" => ModError::NotActive,
             "already_appealed" => ModError::AlreadyAppealed,
+            "already_closed" => ModError::AlreadyClosed,
             "unknown_login" => ModError::UnknownLogin,
             "ambiguous_login" => ModError::AmbiguousLogin,
             "profile_unfinished" => ModError::ProfileUnfinished,
@@ -278,6 +282,7 @@ mod tests {
             (403, "not_yours", ModError::NotYours),
             (409, "not_active", ModError::NotActive),
             (409, "already_appealed", ModError::AlreadyAppealed),
+            (409, "already_closed", ModError::AlreadyClosed),
             (404, "unknown_login", ModError::UnknownLogin),
             (409, "ambiguous_login", ModError::AmbiguousLogin),
             (409, "profile_unfinished", ModError::ProfileUnfinished),
