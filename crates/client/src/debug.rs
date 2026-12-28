@@ -200,6 +200,8 @@
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
 //!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
 //!   profile no, one or every build insignia, with no panel open.
+//!   `load-wait`, `load-fail`, `load-stale` and `load-stale-draft` show the
+//!   page's own window, while the panel's file is on its way or did not come.
 //!
 //! - `?cardBuild=0|some|all|long` (M4.5 Task 11): with `?social&card=<name>`,
 //!   the build profile the player card shows, instead of asking the server.
@@ -245,11 +247,11 @@ use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow, Me, ProfileRefusal};
 use crate::appeal::Appeals;
+use crate::file_door::{Why, Window as PanelWindow};
 use crate::masters::{IslandMaster, Marker};
 use crate::mod_common::ModError;
 use crate::moderation::{Action, Ask, Desk, Step, Tab};
 use crate::my_reports::MyReports;
-use crate::panel_door::{Why, Window as PanelWindow};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -652,17 +654,22 @@ impl ModerationDemo {
 const DEMO_REPORT: i64 = 37;
 
 /// The page's own window for the `load-` words, as the Designer's reference
-/// names them.
-fn loading_demo(word: &str) -> Option<ModerationShown> {
+/// names them, and whether a text waits in the chat.
+fn loading_demo(word: &str) -> Option<(PanelWindow, bool)> {
     let failed = PanelWindow::Failed;
-    let (window, unsent) = match word {
+    let demo = match word {
         "load-wait" => (PanelWindow::Waiting { since: 0.0 }, false),
         "load-fail" => (failed(Why::Broken), false),
         "load-stale" => (failed(Why::OtherVersion), false),
         "load-stale-draft" => (failed(Why::OtherVersion), true),
         _ => return None,
     };
-    Some(ModerationShown::Loading { window, unsent })
+    Some(demo)
+}
+
+/// `?build=load-…`: the same window for the project panel.
+pub fn project_loading(query: &str) -> Option<(PanelWindow, bool)> {
+    loading_demo(param(query, "build")?)
 }
 
 /// `?moderation=`: the panel, taken to the state asked for by the same steps
@@ -677,7 +684,8 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
         let shown = ModerationShown::Menu;
         return Some(ModerationDemo { role, shown });
     }
-    if let Some(shown) = loading_demo(word) {
+    if let Some((window, unsent)) = loading_demo(word) {
+        let shown = ModerationShown::Loading { window, unsent };
         return Some(ModerationDemo { role, shown });
     }
     let done = |desk| {

@@ -6,19 +6,17 @@
 //! The program has its own memory. It shares with the page the HTML document,
 //! the styles and the cookie, and no Rust value.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 use lambdaria_shared::content::IslandRef;
 use leptos::mount::mount_to;
 use leptos::prelude::*;
-use wasm_bindgen::{JsCast, JsValue};
-use web_sys::HtmlElement;
 use web_sys::js_sys::Function;
 
 use crate::i18n::{self, Lang};
 use crate::panel_link::{IslandName, ToPage, ToPanel, read, write};
-use crate::ui;
 use crate::ui::moderation::{ModState, Moderation};
+use crate::{page_talk, ui};
 
 /// The id of the element the page keeps for the panel (`app.rs`).
 pub const PLACE_ID: &str = "moderation";
@@ -39,8 +37,6 @@ struct Signals {
 // Book ch. 15 (interior mutability): JavaScript calls `open_panel` and
 // `tell_panel` as plain functions, so what they share stands outside of both.
 thread_local! {
-    /// The page's function that takes a message.
-    static SAY: RefCell<Option<Function>> = const { RefCell::new(None) };
     static SIGNALS: Cell<Option<Signals>> = const { Cell::new(None) };
 }
 
@@ -48,18 +44,9 @@ thread_local! {
 pub fn open_panel(say: Function) {
     i18n::panel::use_texts();
     ui::parts::set_id_prefix(PART_IDS);
-    let place = document()
-        .get_element_by_id(PLACE_ID)
-        .expect("the page keeps a place for the panel");
-    SAY.set(Some(say));
-    // Book ch. 9 (panic): WebAssembly has no unwinding, so after a panic the
-    // program stays as it was in the middle of its work, and JavaScript could
-    // go on calling it. The hook runs first, and the page lets go of it.
-    std::panic::set_hook(Box::new(|info| {
-        web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
-        tell_page(&ToPage::Broken);
-    }));
-    let mounted = mount_to(place.unchecked_into::<HtmlElement>(), || {
+    let place = page_talk::place(PLACE_ID);
+    page_talk::begin(say, write(&ToPage::Broken));
+    let mounted = mount_to(place, || {
         // In here, so they belong to the panel's root and live as long.
         let signals = Signals::new(Callback::new(|message: ToPage| tell_page(&message)));
         SIGNALS.set(Some(signals));
@@ -83,13 +70,7 @@ pub fn tell_panel(text: &str) {
 }
 
 fn tell_page(message: &ToPage) {
-    // A copy of the handle, so nothing is borrowed while the page runs: it
-    // may answer at once, with another message.
-    let say = SAY.with_borrow(Clone::clone);
-    if let Some(say) = say {
-        // The page has nothing to answer here, and its failure is not ours.
-        let _ = say.call1(&JsValue::NULL, &JsValue::from_str(&write(message)));
-    }
+    page_talk::say(&write(message));
 }
 
 impl Signals {
