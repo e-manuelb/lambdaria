@@ -44,7 +44,7 @@ desc = "O que depende de SQL e de restrições roda no PostgreSQL, numa transaç
 ```
 
 ```notes
-7 = "Um fake não precisa de biblioteca."
+6 = "Um fake não precisa de biblioteca."
 ```
 
 ## Matricula.cs
@@ -90,7 +90,7 @@ ana@example.com: Boas-vindas
 ```
 
 ```notes
-6 = "O segundo endereço não tem `@`."
+5 = "O segundo endereço não tem `@`."
 17 = "A classe pede, não cria."
 ```
 
@@ -147,7 +147,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 
 ```notes
 1 = "O jogo já fixa a versão. No seu computador, escreva `#:package xunit.v3@4.0.4`."
-10 = "Preparação: o fake começa vazio."
+9 = "Preparação: o fake começa vazio."
 17 = "O teste escolhe os dados."
 ```
 
@@ -170,6 +170,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 - Confira o instante logo antes e o instante exato.
 - A espera é criada no mesmo relógio: `Task.Delay(tempo, relogio)`.
 - Uma suíte que dorme fica mais lenta a cada teste.
+- A retentativa com recuo espera mais a cada vez; um valor em cache vence pelo relógio.
 - Veja a documentação do .NET, "TimeProvider".
 - Compare: o relógio injetado em `crates/server/src/clock.rs`.
 ```
@@ -178,7 +179,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 3 = "Parado até você mandar."
 ```
 
-## TentativaTests.cs
+## RelogioTests.cs
 
 ```csharp
 #:package xunit.v3
@@ -186,55 +187,94 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
-public class ConferenciaDeTentativa
+public class ConferenciaDoRelogio
 {
     [Fact]
-    public async Task TentaDeNovoDepoisDeDoisSegundos()
+    public async Task EsperaMaisACadaVez()
     {
         var relogio = new FakeTimeProvider();
         var chamadas = 0;
 
-        var envio = Tentativa.MaisUmaAsync(() => ++chamadas == 2, TimeSpan.FromSeconds(2), relogio);
-        relogio.Advance(TimeSpan.FromMilliseconds(1999));
-
-        Assert.Equal(1, chamadas);
+        var envio = Tentativa.EnviarAsync(() => ++chamadas == 3, relogio);
+        relogio.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(2, chamadas);
+        relogio.Advance(TimeSpan.FromMilliseconds(3999));
+        Assert.Equal(2, chamadas);
         relogio.Advance(TimeSpan.FromMilliseconds(1));
         Assert.True(await envio);
-        Assert.Equal(2, chamadas);
+        Assert.Equal(3, chamadas);
+    }
+
+    [Fact]
+    public void CarregaDeNovoQuandoEnvelhece()
+    {
+        var relogio = new FakeTimeProvider();
+        var cargas = 0;
+        var cache = new Cache(() => ++cargas, TimeSpan.FromMinutes(5), relogio);
+
+        Assert.Equal(1, cache.Ler());
+        relogio.Advance(TimeSpan.FromMinutes(4));
+        Assert.Equal(1, cache.Ler());
+        relogio.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(2, cache.Ler());
     }
 }
 
 static class Tentativa
 {
-    public static async Task<bool> MaisUmaAsync(Func<bool> enviar, TimeSpan pausa, TimeProvider relogio)
+    public static async Task<bool> EnviarAsync(Func<bool> enviar, TimeProvider relogio)
     {
-        if (enviar())
+        var pausa = TimeSpan.FromSeconds(2);
+        for (var vez = 1; vez < 3; vez++)
         {
-            return true;
+            if (enviar())
+            {
+                return true;
+            }
+
+            await Task.Delay(pausa, relogio);
+            pausa *= 2;
         }
 
-        await Task.Delay(pausa, relogio);
         return enviar();
+    }
+}
+
+class Cache(Func<int> carregar, TimeSpan validade, TimeProvider relogio)
+{
+    private int? _valor;
+    private long _carregadoEm;
+
+    public int Ler()
+    {
+        if (_valor is null || relogio.GetElapsedTime(_carregadoEm) >= validade)
+        {
+            _valor = carregar();
+            _carregadoEm = relogio.GetTimestamp();
+        }
+
+        return _valor.Value;
     }
 }
 ```
 
 ```output
 xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
-  Discovering: TentativaTests
-  Discovered:  TentativaTests
-  Starting:    TentativaTests
-  Finished:    TentativaTests (ID = 'id')
+  Discovering: RelogioTests
+  Discovered:  RelogioTests
+  Starting:    RelogioTests
+  Finished:    RelogioTests (ID = 'id')
 === TEST EXECUTION SUMMARY ===
-   TentativaTests  Total: 1, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.000s
+   RelogioTests  Total: 2, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.000s
 ```
 
 ```notes
 1 = "O jogo já fixa a versão. No seu computador, escreva `#:package xunit.v3@4.0.4`."
 2 = "O jogo já fixa a versão. No seu computador, escreva `#:package Microsoft.Extensions.TimeProvider.Testing@11.1.0`."
-16 = "A pausa começa no relógio falso."
-17 = "Falta um milissegundo."
-20 = "Agora os dois segundos acabaram."
+15 = "Acabou a primeira pausa: nova tentativa."
+17 = "A segunda pausa dura o dobro."
+32 = "Ainda dentro dos cinco minutos."
+34 = "Exatamente cinco minutos de idade."
 ```
 
 ## armadilha-entrada.cs
@@ -336,8 +376,8 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 ```notes
 2 = "O jogo já fixa a versão. No seu computador, escreva `#:package Microsoft.AspNetCore.TestHost@11.0.1`."
 3 = "O jogo já fixa a versão. No seu computador, escreva `#:package xunit.v3@4.0.4`."
-16 = "Somado depois do real."
-33 = "O gancho do teste."
+14 = "Somado depois do real."
+31 = "O gancho do teste."
 ```
 
 # O banco de verdade
@@ -426,8 +466,8 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 ```notes
 1 = "O jogo já fixa a versão. No seu computador, escreva `#:package Npgsql@11.0.0`."
 2 = "O jogo já fixa a versão. No seu computador, escreva `#:package xunit.v3@4.0.4`."
-16 = "Tudo abaixo acontece dentro dela."
-41 = "Desfaz a tabela e as linhas."
+15 = "Tudo abaixo acontece dentro dela."
+37 = "Desfaz a tabela e as linhas."
 ```
 
 ## incidente-catalogo.log

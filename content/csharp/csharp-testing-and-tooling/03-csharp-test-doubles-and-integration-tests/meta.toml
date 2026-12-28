@@ -45,7 +45,7 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
-name = "TentativaTests.cs"
+name = "RelogioTests.cs"
 role = "example"
 lang = "csharp"
 deps = ["xunit", "fake-time"]

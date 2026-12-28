@@ -35,7 +35,7 @@ desc = "Cada teste cria os dados que altera, então o resultado não depende de 
 - `Assert.Equal(esperado, obtido)`: o valor esperado vem primeiro, e o relatório de falha dá um rótulo a cada um.
 - Em dois arrays ou listas, `Assert.Equal` compara os itens na ordem. `Assert.Same` pergunta se os dois são o mesmo objeto, e `Assert.NotEqual` pede uma diferença.
 - O relatório termina com os totais. Um teste que falha faz o comando sair com erro, então a CI para.
-- Veja a documentação do xUnit, "Getting Started with xUnit.net v3".
+- Veja a documentação do xUnit, "Getting Started with xUnit.net v3" e a documentação do .NET, "Unit testing C# in .NET using dotnet test and xUnit".
 - Compare: `crates/content/tests/`, onde Rust marca o teste com `#[test]` e verifica com `assert_eq!`.
 ```
 
@@ -280,6 +280,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 - `IAsyncLifetime` acrescenta `InitializeAsync` e `DisposeAsync`, para preparação que precisa de `await`.
 - `IClassFixture<T>` cria um único `T` para a classe inteira e o passa a cada instância. Use para o que demora a criar.
 - Não conte com a ordem em que os testes rodam.
+- Veja a documentação do xUnit, "Sharing Context between Tests".
 ```
 
 ```notes

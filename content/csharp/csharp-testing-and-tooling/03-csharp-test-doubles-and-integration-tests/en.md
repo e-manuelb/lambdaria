@@ -44,7 +44,7 @@ desc = "What depends on SQL and constraints runs on PostgreSQL, inside a transac
 ```
 
 ```notes
-7 = "A fake needs no library."
+6 = "A fake needs no library."
 ```
 
 ## Signup.cs
@@ -90,7 +90,7 @@ ana@example.com: Welcome
 ```
 
 ```notes
-6 = "The second address has no `@`."
+5 = "The second address has no `@`."
 17 = "The class asks, it does not create."
 ```
 
@@ -147,7 +147,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 
 ```notes
 1 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
-10 = "Arrange: the fake starts empty."
+9 = "Arrange: the fake starts empty."
 17 = "The test chooses the data."
 ```
 
@@ -170,6 +170,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 - Check the moment just before and the moment itself.
 - The delay is created on the same clock: `Task.Delay(time, clock)`.
 - A suite that sleeps grows slower with each test.
+- A retry that backs off waits longer each time; a cached value expires by the clock.
 - See the .NET docs, "TimeProvider".
 - Compare: the injected clock in `crates/server/src/clock.rs`.
 ```
@@ -178,7 +179,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 3 = "Frozen until you say."
 ```
 
-## RetryTests.cs
+## ClockTests.cs
 
 ```csharp
 #:package xunit.v3
@@ -186,55 +187,94 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
-public class RetryChecks
+public class ClockChecks
 {
     [Fact]
-    public async Task TriesAgainAfterTwoSeconds()
+    public async Task WaitsLongerEachTime()
     {
         var clock = new FakeTimeProvider();
         var calls = 0;
 
-        var sending = Retry.OnceAsync(() => ++calls == 2, TimeSpan.FromSeconds(2), clock);
-        clock.Advance(TimeSpan.FromMilliseconds(1999));
-
-        Assert.Equal(1, calls);
+        var sending = Retry.SendAsync(() => ++calls == 3, clock);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(2, calls);
+        clock.Advance(TimeSpan.FromMilliseconds(3999));
+        Assert.Equal(2, calls);
         clock.Advance(TimeSpan.FromMilliseconds(1));
         Assert.True(await sending);
-        Assert.Equal(2, calls);
+        Assert.Equal(3, calls);
+    }
+
+    [Fact]
+    public void LoadsAgainWhenTheEntryIsOld()
+    {
+        var clock = new FakeTimeProvider();
+        var loads = 0;
+        var cache = new Cache(() => ++loads, TimeSpan.FromMinutes(5), clock);
+
+        Assert.Equal(1, cache.Get());
+        clock.Advance(TimeSpan.FromMinutes(4));
+        Assert.Equal(1, cache.Get());
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(2, cache.Get());
     }
 }
 
 static class Retry
 {
-    public static async Task<bool> OnceAsync(Func<bool> send, TimeSpan pause, TimeProvider clock)
+    public static async Task<bool> SendAsync(Func<bool> send, TimeProvider clock)
     {
-        if (send())
+        var pause = TimeSpan.FromSeconds(2);
+        for (var attempt = 1; attempt < 3; attempt++)
         {
-            return true;
+            if (send())
+            {
+                return true;
+            }
+
+            await Task.Delay(pause, clock);
+            pause *= 2;
         }
 
-        await Task.Delay(pause, clock);
         return send();
+    }
+}
+
+class Cache(Func<int> load, TimeSpan life, TimeProvider clock)
+{
+    private int? _value;
+    private long _loadedAt;
+
+    public int Get()
+    {
+        if (_value is null || clock.GetElapsedTime(_loadedAt) >= life)
+        {
+            _value = load();
+            _loadedAt = clock.GetTimestamp();
+        }
+
+        return _value.Value;
     }
 }
 ```
 
 ```output
 xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
-  Discovering: RetryTests
-  Discovered:  RetryTests
-  Starting:    RetryTests
-  Finished:    RetryTests (ID = 'id')
+  Discovering: ClockTests
+  Discovered:  ClockTests
+  Starting:    ClockTests
+  Finished:    ClockTests (ID = 'id')
 === TEST EXECUTION SUMMARY ===
-   RetryTests  Total: 1, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.000s
+   ClockTests  Total: 2, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.000s
 ```
 
 ```notes
 1 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
 2 = "The game pins this version. On your machine, write `#:package Microsoft.Extensions.TimeProvider.Testing@11.1.0`."
-16 = "The pause starts on the fake clock."
-17 = "One millisecond short."
-20 = "Now the two seconds are over."
+15 = "The first pause is over: a second try."
+17 = "The second pause is twice as long."
+32 = "Still inside the five minutes."
+34 = "Exactly five minutes old."
 ```
 
 ## trap-inbox.cs
@@ -336,8 +376,8 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 ```notes
 2 = "The game pins this version. On your machine, write `#:package Microsoft.AspNetCore.TestHost@11.0.1`."
 3 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
-16 = "Added after the real one."
-33 = "The test hook."
+14 = "Added after the real one."
+31 = "The test hook."
 ```
 
 # The real database
@@ -426,8 +466,8 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 ```notes
 1 = "The game pins this version. On your machine, write `#:package Npgsql@11.0.0`."
 2 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
-16 = "Everything below happens inside it."
-41 = "Undoes table and rows."
+15 = "Everything below happens inside it."
+37 = "Undoes table and rows."
 ```
 
 ## incident-catalog.log

@@ -283,8 +283,8 @@ dotnet restore --force-evaluate
 ```
 
 ```notes
-10 = "Ids que começam com Acme."
-13 = "Todo o resto."
+9 = "Ids que começam com Acme."
+12 = "Todo o resto."
 ```
 
 ## Directory.Build.props
@@ -321,7 +321,7 @@ dotnet restore --force-evaluate
 - Algumas bibliotecas populares do .NET passaram a licenças comerciais numa nova versão principal. Cada lançamento traz os seus termos.
 - Os pacotes transitivos também contam: liste-os antes de entregar.
 - Leia os termos antes de adicionar um pacote e antes de uma atualização principal.
-- Veja a documentação do .NET, "NuGet package licensing".
+- Veja a documentação do .NET, ".nuspec File Reference for NuGet".
 ```
 
 ```notes

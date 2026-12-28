@@ -41,7 +41,7 @@ desc = "`dotnet format --verify-no-changes` changes nothing and fails when somet
 - `.editorconfig` raises or lowers each rule.
 - `#pragma warning disable` silences a rule until `restore` or the file ends.
 - `CancellationToken.None` says a step must not be cancelled.
-- See the .NET docs, "Overview of .NET source code analysis".
+- See the .NET docs, "Overview of .NET source code analysis", "Code analysis rule categories" and "Configuration files for code analysis rules".
 ```
 
 ```notes
@@ -257,8 +257,8 @@ jobs:
 ```
 
 ```notes
-12 = "Fails if the lock file is out of date."
-14 = "No new warnings get in."
+11 = "Fails if the lock file is out of date."
+13 = "No new warnings get in."
 ```
 
 ## incident-release.log

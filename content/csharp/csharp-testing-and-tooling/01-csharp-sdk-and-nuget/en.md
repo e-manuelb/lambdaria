@@ -283,8 +283,8 @@ dotnet restore --force-evaluate
 ```
 
 ```notes
-10 = "Ids starting with Acme."
-13 = "Everything else."
+9 = "Ids starting with Acme."
+12 = "Everything else."
 ```
 
 ## Directory.Build.props
@@ -321,7 +321,7 @@ dotnet restore --force-evaluate
 - Some popular .NET libraries moved to commercial licenses in a new major version. Each release carries its own terms.
 - Transitive packages count too: list them before you ship.
 - Read the terms before adding a package and before a major upgrade.
-- See the .NET docs, "NuGet package licensing".
+- See the .NET docs, ".nuspec File Reference for NuGet".
 ```
 
 ```notes

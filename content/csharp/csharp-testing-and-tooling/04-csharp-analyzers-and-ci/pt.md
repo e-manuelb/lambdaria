@@ -41,7 +41,7 @@ desc = "`dotnet format --verify-no-changes` não altera nada e falha quando algo
 - O `.editorconfig` sobe ou desce cada regra.
 - `#pragma warning disable` cala uma regra até o `restore` ou o fim do arquivo.
 - `CancellationToken.None` diz que uma etapa não pode ser cancelada.
-- Veja a documentação do .NET, "Overview of .NET source code analysis".
+- Veja a documentação do .NET, "Overview of .NET source code analysis", "Code analysis rule categories" e "Configuration files for code analysis rules".
 ```
 
 ```notes
@@ -257,8 +257,8 @@ jobs:
 ```
 
 ```notes
-12 = "Falha se o lock estiver desatualizado."
-14 = "Nenhum aviso novo entra."
+11 = "Falha se o lock estiver desatualizado."
+13 = "Nenhum aviso novo entra."
 ```
 
 ## incidente-entrega.log
