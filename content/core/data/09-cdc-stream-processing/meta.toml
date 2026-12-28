@@ -45,6 +45,11 @@ track = "go"
 name = "compacted_log.go"
 command = "go run compacted_log.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "log_compactado.rb"
+command = "ruby log_compactado.rb"
+
 [[chapters.files]]
 name = "trap-tombstone.txt"
 role = "trap"
@@ -86,6 +91,11 @@ track = "go"
 name = "poll_vs_log.go"
 command = "go run poll_vs_log.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "consulta_vs_log.rb"
+command = "ruby consulta_vs_log.rb"
+
 [[chapters.files]]
 name = "incident-warehouse.txt"
 role = "incident"
@@ -125,6 +135,11 @@ command = "node dualidade.ts"
 track = "go"
 name = "duality.go"
 command = "go run duality.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "dualidade.rb"
+command = "ruby dualidade.rb"
 
 [[chapters.files]]
 name = "trap-join.txt"
@@ -166,6 +181,11 @@ track = "go"
 name = "windows.go"
 command = "go run windows.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "janelas.rb"
+command = "ruby janelas.rb"
+
 [[chapters.files]]
 name = "incident-late.txt"
 role = "incident"
@@ -206,6 +226,11 @@ command = "node releitura.ts"
 track = "go"
 name = "replay.go"
 command = "go run replay.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "releitura.rb"
+command = "ruby releitura.rb"
 
 [[chapters.files]]
 name = "trap-effect-key.txt"

@@ -188,6 +188,30 @@ map[acme:8 birch:8 cobalt:7 dune:7]
 14 = "A failure midway leaves two versions running."
 ```
 
+```ruby name=upgrade.rb
+schemas = %w[acme birch cobalt dune].to_h { [it, 7] }
+
+schemas.each_key do |tenant|
+  if tenant == "cobalt"
+    puts "V8 failed on #{tenant}"
+    break
+  end
+  schemas[tenant] = 8
+end
+
+puts schemas
+```
+
+```output
+V8 failed on cobalt
+{"acme" => 8, "birch" => 8, "cobalt" => 7, "dune" => 7}
+```
+
+```notes
+1 = "One schema per tenant, all at version 7."
+6 = "A failure midway leaves two versions running."
+```
+
 ## incidente-cupom.log
 
 {{quiz:c1-incident-1}}
@@ -351,6 +375,31 @@ birch, by tenant: invoice 1 of birch
 ```notes
 16 = "Every tenant has an invoice number 1."
 18 = "The tenant is part of the key."
+```
+
+```ruby name=invoice_cache.rb
+Key = Data.define(:tenant, :number)
+
+by_number = {}
+by_tenant = {}
+%w[acme birch].each do |tenant|
+  invoice = "invoice 1 of #{tenant}"
+  by_number[1] ||= invoice
+  by_tenant[Key.new(tenant, 1)] ||= invoice
+end
+
+puts "birch, by number: #{by_number[1]}"
+puts "birch, by tenant: #{by_tenant[Key.new("birch", 1)]}"
+```
+
+```output
+birch, by number: invoice 1 of acme
+birch, by tenant: invoice 1 of birch
+```
+
+```notes
+7 = "Every tenant has an invoice number 1."
+8 = "The tenant is part of the key."
 ```
 
 ## policy.sql
@@ -554,6 +603,31 @@ take turns: birch is job 2
 20 = "One job from each tenant, in turn."
 ```
 
+```ruby name=turns.rb
+arrival = Array.new(100, "acme") << "birch"
+queues = arrival.group_by(&:itself)
+
+served = []
+while served.size < arrival.size
+  queues.each_value do |queue|
+    served << queue.shift unless queue.empty?
+  end
+end
+
+puts "one queue:  birch is job #{arrival.index("birch") + 1}"
+puts "take turns: birch is job #{served.index("birch") + 1}"
+```
+
+```output
+one queue:  birch is job 101
+take turns: birch is job 2
+```
+
+```notes
+1 = "One job of birch arrives behind 100 of acme."
+7 = "One job from each tenant, in turn."
+```
+
 ## incidente-fila.log
 
 {{quiz:c3-incident-1}}
@@ -725,6 +799,30 @@ requests/s per shard: map[1:900 2:100]
 
 ```notes
 18 = "The data is copied first; this line only changes the address."
+```
+
+```ruby name=placement.rb
+TRAFFIC = { "whale" => 900, "acme" => 40, "birch" => 30, "cobalt" => 30 }.freeze
+
+def show(directory)
+  shards = Hash.new(0)
+  TRAFFIC.each { |tenant, rps| shards[directory.fetch(tenant)] += rps }
+  puts "requests/s per shard: #{shards.sort.to_h}"
+end
+
+directory = { "whale" => 1, "acme" => 1, "birch" => 2, "cobalt" => 2 }
+show(directory)
+directory["acme"] = 2
+show(directory)
+```
+
+```output
+requests/s per shard: {1 => 940, 2 => 60}
+requests/s per shard: {1 => 900, 2 => 100}
+```
+
+```notes
+11 = "The data is copied first; this line only changes the address."
 ```
 
 ```panel

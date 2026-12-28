@@ -538,6 +538,7 @@ pub(crate) async fn list_with_ids(
             name,
             handle,
             online: None,
+            studying: None,
         };
         match list {
             0 => {
