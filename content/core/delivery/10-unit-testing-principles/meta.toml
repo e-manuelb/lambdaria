@@ -45,6 +45,11 @@ track = "python"
 name = "fragile.py"
 command = "python3 fragile.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fragile_test.go"
+command = "go test -v fragile_test.go"
+
 [[chapters.files]]
 name = "trap-internals.java"
 role = "trap"
@@ -77,6 +82,11 @@ track = "python"
 name = "boundary.py"
 command = "python3 boundary.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "boundary_test.go"
+command = "go test -v boundary_test.go"
+
 [[chapters.files]]
 name = "trap-mock-store.java"
 role = "trap"
@@ -108,6 +118,11 @@ command = "java Shell.java"
 track = "python"
 name = "shell.py"
 command = "python3 shell.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "shell_test.go"
+command = "go test -v shell_test.go"
 
 [[chapters.files]]
 name = "incident-mocks.log"

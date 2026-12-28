@@ -89,6 +89,41 @@ fan-out 100: 63.4% of screens slow
 4 = "All fast: multiply the chance of each one."
 ```
 
+```go name=fan_out.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+const (
+	fast    = 0.99
+	decimal = "."
+)
+
+func main() {
+	for _, n := range []int{1, 10, 50, 100} {
+		allFast := math.Pow(fast, float64(n))
+		share := fmt.Sprintf("%.1f", 100*(1-allFast))
+		share = strings.Replace(share, ".", decimal, 1)
+		fmt.Printf("fan-out %3d: %s%% of screens slow\n", n, share)
+	}
+}
+```
+
+```output
+fan-out   1: 1.0% of screens slow
+fan-out  10: 9.6% of screens slow
+fan-out  50: 39.5% of screens slow
+fan-out 100: 63.4% of screens slow
+```
+
+```notes
+16 = "All fast: multiply the chance of each one."
+```
+
 ```panel
 kind = "bars"
 title = "Slow screens, with 1% of calls slow"
@@ -173,6 +208,42 @@ slow for the user:   100
 ```notes
 7 = "Counting service time only sees one stall."
 9 = "Counting from the due time sees the queue it created."
+```
+
+```go name=omission.go
+package main
+
+import "fmt"
+
+func main() {
+	free, stalled, felt := 0, 0, 0
+	for i := range 1000 {
+		due := i * 10 // one every 10 ms
+		service := 1
+		if i == 500 {
+			service = 1000
+		}
+		free = max(due, free) + service
+		if service > 100 {
+			stalled++
+		}
+		if free-due > 100 {
+			felt++
+		}
+	}
+	fmt.Println("slow for the server:", stalled)
+	fmt.Println("slow for the user:  ", felt)
+}
+```
+
+```output
+slow for the server: 1
+slow for the user:   100
+```
+
+```notes
+14 = "Counting service time only sees one stall."
+17 = "Counting from the due time sees the queue it created."
 ```
 
 ## incidente-pausa.log

@@ -178,6 +178,48 @@ n=5 aguenta 400 após uma perda
 7 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
 ```
 
+```go name=cadeia.go
+package main
+
+import "fmt"
+
+const limite = 100 // req/s por instância
+
+func perde(n, pico int) {
+	parte := pico / (n - 1)
+	fmt.Printf("%d instâncias, pico %d: %d cada\n", n, pico, parte)
+	if parte <= limite {
+		fmt.Println("  sobreviventes aguentam")
+	} else {
+		fmt.Println("  sobreviventes caem: nenhuma sobra")
+	}
+}
+
+func main() {
+	perde(4, 280)
+	perde(4, 340)
+	for n := 2; n <= 5; n++ {
+		fmt.Printf("n=%d aguenta %d após uma perda\n", n, (n-1)*limite)
+	}
+}
+```
+
+```output
+4 instâncias, pico 280: 93 cada
+  sobreviventes aguentam
+4 instâncias, pico 340: 113 cada
+  sobreviventes caem: nenhuma sobra
+n=2 aguenta 100 após uma perda
+n=3 aguenta 200 após uma perda
+n=4 aguenta 300 após uma perda
+n=5 aguenta 400 após uma perda
+```
+
+```notes
+8 = "Com uma instância a menos, n - 1 dividem o pico."
+10 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
+```
+
 ## trap-sizing.java
 
 {{quiz:c2-trap-1}}
@@ -302,6 +344,61 @@ tabela 5.000.000: aberta 10.000.000 KB
 
 ```notes
 8 = "MAXIMO + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
+```
+
+```go name=pagina.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+const (
+	maximo    = 100
+	linha     = 2_000 // bytes, ilustrativo
+	separador = "."
+)
+
+func buscadas(tabela int, limitado bool) int {
+	if limitado && tabela > maximo {
+		return maximo + 1
+	}
+	return tabela
+}
+
+func kbs(linhas int) int { return linhas * linha / 1000 }
+
+// fmt não tem separador de milhar
+func agrupado(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + separador + s[i:]
+	}
+	return s
+}
+
+func main() {
+	for _, t := range []int{50, 20_000, 5_000_000} {
+		tudo := agrupado(kbs(buscadas(t, false)))
+		fmt.Printf("tabela %s: aberta %s KB\n", agrupado(t), tudo)
+		cortada := agrupado(kbs(buscadas(t, true)))
+		fmt.Printf("  limitada %s KB, mais=%t\n", cortada, t > maximo)
+	}
+}
+```
+
+```output
+tabela 50: aberta 100 KB
+  limitada 100 KB, mais=false
+tabela 20.000: aberta 40.000 KB
+  limitada 202 KB, mais=true
+tabela 5.000.000: aberta 10.000.000 KB
+  limitada 202 KB, mais=true
+```
+
+```notes
+16 = "maximo + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
 ```
 
 ## trap-all-rows.java
