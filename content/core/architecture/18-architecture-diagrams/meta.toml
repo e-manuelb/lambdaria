@@ -69,6 +69,11 @@ track = "js-ts"
 name = "diagram-as-code.ts"
 command = "node diagram-as-code.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "diagrama_como_codigo.kt"
+command = "kotlinc diagrama_como_codigo.kt -include-runtime -d diagrama_como_codigo.jar && java -jar diagrama_como_codigo.jar"
+
 [[chapters.files]]
 name = "incident-drift.txt"
 role = "incident"

@@ -1,0 +1,118 @@
+id = "csharp-clr-and-jit"
+order = 1
+techniques = ["csharp-trim-check-before-native-aot", "csharp-warm-up-before-judging", "csharp-ready-to-run-for-cold-start"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#d9a066"
+hair = "#27272a"
+shirt = "#1e3a8a"
+pants = "#3f3f46"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-tasks-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PrimeiraChamada.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "dobro.il.txt"
+role = "example"
+lang = "text"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Aquecimento.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet run -c Release -e DOTNET_TieredCompilation=0 Aquecimento.cs"
+
+[[chapters.files]]
+name = "incidente-medicao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Loja.csproj"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "publicar.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "armadilha-reembolso.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-partida.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente-exportador.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Maquina.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "pilhas.txt"
+role = "example"
+lang = "text"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contextos.cs"
+role = "example"
+lang = "csharp"

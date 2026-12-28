@@ -115,6 +115,16 @@ rows = [
 - The fix is a small type that validates when it is born, DDD's **value object**. In TypeScript, a class that checks in the constructor and keeps the value in a `#` field, so a look-alike object does not pass for it.
 ```
 
+```kotlin name=ideia.md
+# Bloaters
+- **Long method**: when you write a comment to open a block, extract the block and use the comment as its name.
+- **Large class** (*god class*): methods that use different fields and change for different requests are different classes.
+- **Long parameter list**: at the fourth argument, ask which ones travel together.
+- **Data clump**: the same three fields in several signatures ask for a type.
+- **Primitive obsession**: e-mail and name as `String`, price and quantity as `Int`. One passes for the other without error.
+- The fix is a small type that validates when it is created, DDD's **value object**. In Kotlin, a `value class` for a single value or a `data class` for the group, with `require` in its `init` block.
+```
+
 ```panel
 kind = "table"
 title = "Signal and way out"
@@ -294,6 +304,41 @@ invalid email: Lia Prado
 24 = "With the type, the wrong text never becomes an Email."
 ```
 
+```kotlin name=invites.kt
+@JvmInline
+value class Email(val value: String) {
+    init {
+        require("@" in value) { "invalid email: $value" }
+    }
+}
+
+fun invite(name: String, email: String) =
+    "invite for $email ($name)"
+
+fun inviteTyped(name: String, email: Email) =
+    "invite for ${email.value} ($name)"
+
+fun main() {
+    println(invite("lia@club.org", "Lia Prado"))
+    try {
+        println(inviteTyped("lia@club.org", Email("Lia Prado")))
+    } catch (e: IllegalArgumentException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+invite for Lia Prado (lia@club.org)
+invalid email: Lia Prado
+```
+
+```notes
+4 = "The format rule lives in the type."
+15 = "Two swapped Strings: it compiles and comes out wrong."
+17 = "With the type, the wrong text never becomes an Email."
+```
+
 ## incident-booking.log
 
 {{quiz:c2-incident-1}}
@@ -469,6 +514,40 @@ after:  13500
 13 = "The math uses the plan's own fields."
 20 = "Envy: three reads from another object."
 26 = "Same result, with a single owner."
+```
+
+```kotlin name=membership.kt
+data class Plan(
+    val base: Int,
+    val perExtraClass: Int,
+    val includedClasses: Int,
+) {
+    fun monthlyPrice(classes: Int) =
+        base + maxOf(0, classes - includedClasses) * perExtraClass
+}
+
+// before: the invoice opens the plan and does its math
+fun priceInInvoice(plan: Plan, classes: Int): Int {
+    val extra = maxOf(0, classes - plan.includedClasses)
+    return plan.base + extra * plan.perExtraClass
+}
+
+fun main() {
+    val plan = Plan(base = 9000, perExtraClass = 1500, includedClasses = 8)
+    println("before: ${priceInInvoice(plan, 11)}")
+    println("after:  ${plan.monthlyPrice(11)}")
+}
+```
+
+```output
+before: 13500
+after:  13500
+```
+
+```notes
+7 = "The math uses the plan's own fields."
+12 = "Envy: three reads from another object."
+19 = "Same result, with a single owner."
 ```
 
 ## incident-currency.txt
@@ -715,6 +794,48 @@ stage 3h: 295 = 295
 5 = "Each variant answers for its own price."
 17 = "The old one stays until the comparison passes."
 23 = "Compare the two before deleting the old one."
+```
+
+```kotlin name=rental.kt
+sealed interface Room {
+    fun price(hours: Int): Int
+}
+
+data object Rehearsal : Room {
+    override fun price(hours: Int) = hours * 40
+}
+
+data object Stage : Room {
+    override fun price(hours: Int) = hours * 90 + 25
+}
+
+fun legacy(type: String, hours: Int) =
+    if (type == "REHEARSAL") hours * 40 else hours * 90 + 25
+
+fun compare(type: String, room: Room, hours: Int) {
+    val name = type.lowercase()
+    println("$name ${hours}h: ${legacy(type, hours)} = ${room.price(hours)}")
+}
+
+fun main() {
+    for (hours in listOf(1, 3)) {
+        compare("REHEARSAL", Rehearsal, hours)
+        compare("STAGE", Stage, hours)
+    }
+}
+```
+
+```output
+rehearsal 1h: 40 = 40
+stage 1h: 115 = 115
+rehearsal 3h: 120 = 120
+stage 3h: 295 = 295
+```
+
+```notes
+6 = "Each variant answers for its own price."
+13 = "The old one stays until the comparison passes."
+18 = "Compare the two before deleting the old one."
 ```
 
 ## Shipping.java

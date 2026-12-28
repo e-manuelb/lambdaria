@@ -39,6 +39,11 @@ track = "js-ts"
 name = "resume.ts"
 command = "node resume.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "retomada.kt"
+command = "kotlinc retomada.kt -include-runtime -d retomada.jar && java -jar retomada.jar"
+
 [[chapters.files]]
 name = "incidente-onboarding.log"
 role = "incident"
@@ -74,6 +79,11 @@ command = "go run desvio.go"
 track = "js-ts"
 name = "drift.ts"
 command = "node drift.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "desvio.kt"
+command = "kotlinc desvio.kt -include-runtime -d desvio.jar && java -jar desvio.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -116,6 +126,11 @@ command = "go run janela_de_falha.go"
 track = "js-ts"
 name = "failure-gap.ts"
 command = "node failure-gap.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "janela_de_falha.kt"
+command = "kotlinc janela_de_falha.kt -include-runtime -d janela_de_falha.jar && java -jar janela_de_falha.jar"
 
 [[chapters.files]]
 name = "incidente-video.log"
