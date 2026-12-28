@@ -9,23 +9,28 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
 use futures_util::StreamExt;
 use lambdaria_server::content::store::Catalog;
-use lambdaria_server::{GroupsHandle, Settings, app_and_groups, progress};
+use lambdaria_server::{DuelHandle, GroupsHandle, Settings, app_and_groups, progress};
 use lambdaria_shared::progress::{ChapterProgress, Missing};
 use lambdaria_shared::protocol::{
-    BossId, BossRefusal, ClientMsg, GroupId, GroupRefusal, GroupSign, Lang, PlayerId, RoomKind,
-    ServerMsg,
+    BossId, BossPick, BossRefusal, ClientMsg, GroupId, GroupRefusal, GroupSign, Lang, Look, Pick,
+    PlayerId, RoomKind, ServerMsg,
 };
+use serde_json::json;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
+use crate::invites::{accept, befriend, call};
+use crate::look::{LAST, change, changed};
 use crate::support;
 use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
+use crate::support::duel::MASTERS;
 use crate::support::study::m;
 use crate::support::world::{
-    ARENA_DOOR, ARENA_EXIT, JVM_MASTER, java_catalog, jvm, play_jvm_master, sail_from_dock,
-    walk_to, welcomed, world_settings,
+    ARENA_DOOR, ARENA_EXIT, JVM_MASTER, java_and_duel_catalog, java_catalog, jvm, play_jvm_master,
+    sail_from_dock, walk_to, welcomed, world_settings,
 };
 
 const GOLEM: &str = "jvm-golem";
@@ -40,30 +45,40 @@ fn b(id: &str) -> BossId {
     BossId::new(id).unwrap()
 }
 
-/// The server of one test, and a look at its groups.
+/// The server of one test, and a look at its duels and groups.
 struct World {
     addr: SocketAddr,
+    /// The same server, for a plain HTTP call.
+    app: Router,
+    duels: DuelHandle,
     groups: GroupsHandle,
     pool: PgPool,
 }
 
 impl World {
     async fn start(pool: &PgPool) -> World {
-        let catalog: Arc<Catalog> = java_catalog(pool).await;
+        World::start_with(pool, java_catalog(pool).await).await
+    }
+
+    async fn start_with(pool: &PgPool, catalog: Arc<Catalog>) -> World {
         let settings = Settings {
             // Mutes and blocks count as moves, and a test sends many.
             moves_per_second: 1_000,
+            look_change_wait: Duration::ZERO,
             ..world_settings()
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         // Book ch. 13: see tests/support/mod.rs for why the server's pool is
         // built before the spawn.
-        let (app, groups) =
+        let (app, duels, groups) =
             app_and_groups(settings, Some(support::server_pool(pool)), Some(catalog));
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let served = app.clone();
+        tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
         World {
             addr,
+            app,
+            duels,
             groups,
             pool: pool.clone(),
         }
@@ -90,6 +105,19 @@ impl World {
             cookie,
             player,
             signs,
+        }
+    }
+
+    /// Finishes the three topics a duel needs, for the account `id`.
+    async fn learn_to_duel(&self, id: i64) {
+        let done = ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        };
+        for master in &MASTERS[..3] {
+            progress::save_chapters(&self.pool, id, &m(master), done, None)
+                .await
+                .unwrap();
         }
     }
 
@@ -406,8 +434,148 @@ async fn a_group_ends_the_solo_fight_and_a_refusal_does_not(pool: PgPool) {
     world.nothing_left().await;
 }
 
+/// The same for a fight ended by joining, seen by an answer to the boss.
+#[sqlx::test]
+async fn joining_a_group_ends_the_solo_fight(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let group = open(&mut ana, GOLEM).await;
+    let without_a_fight = answer_refused(&mut bia).await;
+    assert_eq!(without_a_fight, BossRefusal::NoBattle);
+
+    send(&mut bia, ClientMsg::StartBoss { boss: b(GOLEM) }).await;
+    let nobody = GroupId(group.0.wrapping_add(1));
+    assert_eq!(
+        refused(&mut bia, ClientMsg::JoinGroup { group: nobody }).await,
+        no(GroupRefusal::NotAvailable)
+    );
+    assert_eq!(coffee_refused(&mut bia).await, BossRefusal::NoCoffee);
+
+    enter(&mut bia, group).await;
+    assert_eq!(answer_refused(&mut bia).await, without_a_fight);
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// Going to a friend in the plaza leaves the group behind, sign and count.
+#[sqlx::test]
+async fn an_accepted_invite_leaves_the_group(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    let bia_id = bia.id;
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let (davi_id, cookie) = account(&pool, "Davi", Lang::En, 0).await;
+    let handle = befriend(&pool, davi_id, bia_id).await;
+    let mut davi = join(world.addr, Some(&cookie), Lang::En).await;
+
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+    members_are(&mut ana, &[ana.id, bia.id]).await;
+    let invite = call(&mut davi, &mut bia, &handle).await;
+    assert_eq!(accept(&mut bia, invite).await, davi.room);
+
+    members_are(&mut ana, &[ana.id]).await;
+    signs_count(&mut caio, group, &[1, 2, 1]).await;
+    assert_eq!(
+        refused(&mut bia, ClientMsg::LeaveGroup).await,
+        no(GroupRefusal::NoGroup)
+    );
+    drop(ana);
+    assert_eq!(sign_gone(&mut caio).await, group);
+    world.nothing_left().await;
+}
+
+#[sqlx::test]
+async fn a_duel_takes_its_player_out_of_the_group(pool: PgPool) {
+    let catalog = java_and_duel_catalog(&pool).await;
+    let world = World::start_with(&pool, catalog).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    let accounts = [bia.id, caio.id];
+    for id in accounts {
+        world.learn_to_duel(id).await;
+    }
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+    members_are(&mut ana, &[ana.id, bia.id]).await;
+
+    world.duels.start(accounts, true).await.expect("a duel");
+    members_are(&mut ana, &[ana.id]).await;
+    signs_count(&mut caio, group, &[1, 2, 1]).await;
+    assert_eq!(
+        refused(&mut bia, ClientMsg::LeaveGroup).await,
+        no(GroupRefusal::NoGroup)
+    );
+    drop(ana);
+    assert_eq!(sign_gone(&mut caio).await, group);
+    world.nothing_left().await;
+}
+
+/// Somebody outside the group reads the next signs, all of `group`, with
+/// these numbers of players.
+async fn signs_count(player: &mut Player, group: GroupId, players: &[u8]) {
+    for &expected in players {
+        let sign = sign(player).await;
+        assert_eq!((sign.group, sign.players), (group, expected));
+    }
+}
+
+/// A new look reaches the group, and stays for the next one joined.
+#[sqlx::test]
+async fn a_changed_look_reaches_the_group(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let cookie = bia.cookie;
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+    assert_ne!(look_of(&mut ana, bia.id).await, LAST);
+
+    let answer = change(&world.app, &cookie, &json!(LAST)).await;
+    assert_eq!(answer, changed());
+    assert_eq!(look_of(&mut ana, bia.id).await, LAST);
+
+    send(&mut bia, ClientMsg::LeaveGroup).await;
+    members_are(&mut ana, &[ana.id]).await;
+    enter(&mut bia, group).await;
+    assert_eq!(look_of(&mut ana, bia.id).await, LAST);
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// The look of the member `of` in the next `GroupState` that has them.
+async fn look_of(player: &mut Player, of: PlayerId) -> Look {
+    loop {
+        if let ServerMsg::GroupState { members, .. } = next_msg(&mut player.client).await
+            && let Some(member) = members.iter().find(|member| member.id == of)
+        {
+            return member.look;
+        }
+    }
+}
+
+/// Why the boss does not take an answer.
+async fn answer_refused(player: &mut Player) -> BossRefusal {
+    let pick = BossPick::Answer(Pick::Option(0));
+    send(player, ClientMsg::BossAnswer { pick }).await;
+    boss_refusal(player).await
+}
+
 async fn coffee_refused(player: &mut Player) -> BossRefusal {
     send(player, ClientMsg::DrinkCoffee).await;
+    boss_refusal(player).await
+}
+
+async fn boss_refusal(player: &mut Player) -> BossRefusal {
     loop {
         if let ServerMsg::BossRefused { reason, .. } = next_msg(&mut player.client).await {
             return reason;
