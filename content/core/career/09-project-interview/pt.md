@@ -1009,7 +1009,7 @@ Evidência primeiro (tipo de erro, tempo, log); depois uma mudança, repetida.
 ```
 
 ```notes
-3 = "Distroless não tem `sleep`: O Kubernetes 1.30+ tem o `lifecycle.preStop.sleep` nativo; confira sua versão."
+3 = "Distroless não tem `sleep`. O Kubernetes 1.30+ tem o `lifecycle.preStop.sleep` nativo; confira sua versão."
 5 = "Conte os pedidos com um `AtomicInteger` em volta de cada chamada."
 ```
 
