@@ -622,7 +622,7 @@ fun servicoFidelidade(pedidoId: String, centavos: Int) {
     logFidelidade.add("$pedidoId:${centavos / 100}")
 }
 
-// `by inner` repassa todo membro que o decorador não sobrescreve
+// `by interno` repassa todo membro que o decorador não sobrescreve
 class DecoradorFidelidade(private val interno: RegistradorPedido) : RegistradorPedido by interno {
     // registrar repassa primeiro, depois avisa o serviço novo
     override fun registrar(pedidoId: String, centavos: Int): String {
