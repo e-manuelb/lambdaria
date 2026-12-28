@@ -43,6 +43,21 @@ No Spring, cada caso é um `@Component`, e o service recebe `List<Interface>` no
 6 = "Padrão é ferramenta, não meta: cada interface e fábrica é mais um arquivo para seguir. Só se paga quando o mesmo if já se repete em vários lugares."
 ```
 
+```ruby name=ideia.md
+# Uma classe por caso
+O `if meio == "PIX"` começou com 3 ramos. Hoje tem 12, espalhados por 5 services.
+Cada meio novo edita todos os lugares: taxa, estorno, conciliação. Esquecer um passa despercebido até aquele caminho rodar.
+O app de mapas tem um calculador por modo. A patinete entra como mais um.
+**Strategy**: cada caso é uma classe que responde aos mesmos métodos, e o código só pergunta ao objeto.
+Caso novo é classe nova, sem editar o que funciona: o **princípio aberto-fechado**.
+Em Ruby você não declara interface: basta o objeto responder à chamada (duck typing). A lista é montada uma vez, na subida.
+```
+
+```notes
+5 = "O bloco que você passa ao `sort_by` é um Strategy de um método só."
+6 = "Padrão é ferramenta, não meta: cada classe é mais um arquivo para seguir. Só se paga quando o mesmo if já se repete em vários lugares."
+```
+
 ```panel
 kind = "table"
 title = "Chegou o Pix parcelado"
@@ -51,6 +66,16 @@ header = ["", "if espalhado", "Strategy"]
 rows = [
   ["arquivos existentes editados", "3", "0"],
   ["esqueceu um lugar", "compila; erro na conciliação das 3h", "não compila"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Em Ruby"
+lines = [
+  "Nada é compilado antes: uma classe sem um método só levanta NoMethodError quando alguém o chama.",
+  "Um teste que chama todo método de toda classe faz aqui o papel do compilador.",
 ]
 ```
 
@@ -504,6 +529,78 @@ código repetido: PIX
 54 = "`ToDictionary` lança `ArgumentException` em chave repetida: a falha aparece assim que o `Pagamentos` é montado."
 ```
 
+```ruby name=estrategia.rb
+class Pix
+  def codigo = "PIX"
+
+  def taxa(_centavos) = 0
+end
+
+class Boleto
+  def codigo = "BOLETO"
+
+  def taxa(_centavos) = 350
+end
+
+class Cartao
+  def codigo = "CARTAO"
+
+  # 2,99%
+  def taxa(centavos) = centavos * 299 / 10_000
+end
+
+# meio novo: uma classe nova, nada mais muda
+class PixParcelado
+  def initialize(vezes) = @vezes = vezes
+
+  def codigo = "PIX_3X"
+
+  # 1,49%
+  def taxa(centavos) = centavos * 149 / 10_000 * @vezes
+end
+
+# escolhe o meio pelo codigo
+class Pagamentos
+  attr_reader :por_codigo
+
+  # a lista vem de quem monta a aplicacao
+  def initialize(meios)
+    @por_codigo = {}
+    meios.each do |m|
+      raise ArgumentError, "codigo repetido: #{m.codigo}" if @por_codigo[m.codigo]
+
+      @por_codigo[m.codigo] = m
+    end
+  end
+end
+
+pagamentos = Pagamentos.new([Pix.new, Boleto.new, Cartao.new,
+                             PixParcelado.new(3)])
+pedido = 25_000 # R$ 250,00
+pagamentos.por_codigo.each_value do |m|
+  reais, centavos = m.taxa(pedido).divmod(100)
+  puts "#{m.codigo.ljust(7)} taxa R$ #{reais},#{format("%02d", centavos)}"
+end
+begin
+  Pagamentos.new([Pix.new, Pix.new])
+rescue ArgumentError => e
+  puts e.message
+end
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+codigo repetido: PIX
+```
+
+```notes
+35 = "Sem contêiner aqui: quem monta a aplicação passa a lista; meio novo é um item a mais nela."
+38 = "Gravar numa chave de Hash que já existe troca o valor sem erro: sem este teste, o segundo venceria calado."
+```
+
 # Escolher pelo eixo que muda
 
 - Strategy facilita acrescentar tipos; switch sobre tipos selados facilita acrescentar operações.
@@ -517,6 +614,15 @@ código repetido: PIX
 Strategy barateia **tipo novo**, mas **operação nova** edita todas as classes.
 `sealed interface` + switch de padrões (Java 21) faz o inverso: operação nova é um método, num lugar só.
 Tipos fixos por regulação e operação nova toda semana (relatório, imposto, exportação)? sealed.
+**Escolha pelo eixo que mais muda.**
+```
+
+```ruby name=ideia.md
+# Dois eixos: tipos e operações
+Strategy barateia **tipo novo**, mas **operação nova** edita todas as classes.
+Tipos `Data` + `case/in` fazem o inverso: operação nova é um método, num lugar só.
+Ruby não confere a cobertura antes: sem `else`, um tipo esquecido levanta `NoMatchingPatternError` quando chega àquela linha.
+Tipos fixos por regulação e operação nova toda semana (relatório, imposto, exportação)? `case/in`.
 **Escolha pelo eixo que mais muda.**
 ```
 
@@ -839,6 +945,46 @@ Cartao imposto 500 dias 30
 16 = "Com Strategy, essa operação seria um membro novo na interface e em cada uma das classes."
 ```
 
+```ruby name=impostos.rb
+Pix = Data.define(:centavos)
+Boleto = Data.define(:centavos)
+Cartao = Data.define(:centavos)
+
+# aliquotas ilustrativas, em centavos
+def imposto(pagamento)
+  case pagamento
+  in Pix then 0
+  in Boleto(centavos:) then centavos * 2 / 100
+  in Cartao(centavos:) then centavos * 5 / 100
+  end
+end
+
+# operacao nova: um metodo, nenhum tipo muda
+def dias_para_compensar(pagamento)
+  case pagamento
+  in Pix then 0
+  in Boleto then 2
+  in Cartao then 30
+  end
+end
+
+[Pix.new(10_000), Boleto.new(10_000), Cartao.new(10_000)].each do |p|
+  dias = dias_para_compensar(p)
+  puts "#{p.class.name.ljust(6)} imposto #{format("%3d", imposto(p))} dias #{dias}"
+end
+```
+
+```output
+Pix    imposto   0 dias 0
+Boleto imposto 200 dias 2
+Cartao imposto 500 dias 30
+```
+
+```notes
+7 = "Sem `else`: passe a `imposto` um tipo que ele não lista e o `case/in` levanta `NoMatchingPatternError`."
+15 = "Com Strategy, essa operação seria um método novo em cada uma das classes."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -856,6 +1002,16 @@ title = "Experimente"
 items = [
   "Apague `is Cartao -> p.v * 5 / 100` de `imposto` e compile: `impostos.kt:7:35: error: 'when' expression must be exhaustive. Add the 'is Cartao' branch or an 'else' branch.`.",
   "Com `else`, o tipo novo passa batido.",
+]
+```
+
+```panel
+kind = "list"
+track = "ruby"
+title = "Experimente"
+items = [
+  "Apague `in Cartao then 30` e rode: depois das linhas de Pix e Boleto, o script para com `NoMatchingPatternError`.",
+  "Com um `else`, o tipo novo passa calado.",
 ]
 ```
 
@@ -879,6 +1035,20 @@ Dependência vem no construtor. `getBean` no meio do método é **Service Locato
 
 ```notes
 5 = "Effective Java, itens 1 e 2: prefira static factory a construtor; builder quando há muitos parâmetros."
+```
+
+```ruby name=ideia.md
+# Pedir pronto ou montar por passos
+Na pizzaria você pede "uma calabresa" e a cozinha decide como: **factory**.
+Na lanchonete de montar, cada passo tem nome, e o que você pula fica no padrão: **builder**.
+Factory esconde como o objeto nasce: `Set[1, 2]`, `Time.at(0)`. Tem nome e pode devolver um objeto existente ou uma subclasse.
+Builder serve a muitos opcionais: `Cobranca.new("P-1", 1990, nil, nil, true)` não diz nada. Ruby raramente precisa de um: argumentos nomeados com padrão dão nome a cada valor.
+Com dois ou três valores obrigatórios, um `new` simples basta.
+A dependência vem no `initialize`. Buscá-la num registro global no meio do método é **Service Locator**.
+```
+
+```notes
+5 = "Argumento nomeado omitido fica no padrão; um que o método não declara levanta `ArgumentError`."
 ```
 
 ## Cobranca.java
@@ -1163,6 +1333,33 @@ objeto recusado: o valor deve ser positivo
 25 = "Padrão na propriedade: só quem precisa muda. Com `required`, os membros nomeados fazem o papel do builder."
 ```
 
+```ruby name=cobranca.rb
+Cobranca = Data.define(:pedido, :valor, :meio, :vencimento) do
+  # padroes e validacao num lugar so
+  def initialize(pedido:, valor:, meio: "PIX", vencimento: nil)
+    raise ArgumentError, "valor deve ser positivo" unless valor.positive?
+
+    super
+  end
+end
+
+puts Cobranca.new(pedido: "P-1", valor: 1990).inspect
+begin
+  Cobranca.new(pedido: "P-2", valor: 0)
+rescue ArgumentError => e
+  puts "Cobranca.new recusou: #{e.message}"
+end
+```
+
+```output
+#<data Cobranca pedido="P-1", valor=1990, meio="PIX", vencimento=nil>
+Cobranca.new recusou: valor deve ser positivo
+```
+
+```notes
+3 = "Argumentos nomeados e padrões fazem o papel do builder."
+```
+
 ## incidente-builder.log
 
 {{quiz:c3-incident-1}}
@@ -1190,6 +1387,21 @@ O presente ganha caixa, papel e laço: cada camada acrescenta, e a ordem importa
 6 = "`@EventListener` roda na hora, na mesma thread e dentro da transação de quem publicou. `@TransactionalEventListener` espera a transação: por padrão, só roda depois do commit."
 ```
 
+```ruby name=ideia.md
+# Embrulhar sem mexer, avisar sem conhecer
+O presente ganha caixa, papel e laço: cada camada acrescenta, e a ordem importa. O adaptador de tomada não acrescenta nada: só encaixa.
+- **Decorator**: mesma interface, acrescenta e se empilha: `Zlib::GzipWriter.new(arquivo)`.
+- **Proxy**: mesma forma, mas controla o acesso: uma associação `has_many` faz as vezes da lista e a carrega no primeiro uso.
+- **Adapter**: troca a interface. A gem do gateway fica atrás do seu próprio objeto `Gateway`.
+- **Observer**: quem publica não conhece os ouvintes: `ActiveSupport::Notifications`.
+- **Template Method**: a base fixa o roteiro e você preenche um passo.
+```
+
+```notes
+4 = "`cliente.pedidos` não faz consulta até você usar a lista."
+6 = "`instrument` chama os assinantes na hora, na mesma thread de quem publicou."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -1203,6 +1415,22 @@ rows = [
   ["Adapter", "HandlerAdapter; InputStreamReader"],
   ["Observer", "ApplicationEventPublisher, @EventListener"],
   ["Template Method", "OncePerRequestFilter; por callback, JdbcTemplate e TransactionTemplate"],
+]
+```
+
+```panel
+kind = "table"
+track = "ruby"
+title = "Onde o Ruby e o Rails já usam"
+header = ["Padrão", "Onde"]
+rows = [
+  ["Strategy", "blocos de sort_by e min_by"],
+  ["Factory", "Set[], Time.at"],
+  ["Builder", "a cadeia de consulta do Active Record: where, order, limit"],
+  ["Decorator / Proxy", "Zlib::GzipWriter; proxies de associação"],
+  ["Adapter", "adaptadores de banco do Active Record"],
+  ["Observer", "ActiveSupport::Notifications, callbacks de model"],
+  ["Template Method", "Active Job: você escreve perform; Comparable: você escreve <=>"],
 ]
 ```
 
@@ -1744,6 +1972,94 @@ cobranças efetivas: [CB-1 (P-8)]
 34 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
 ```
 
+```ruby name=embrulho.rb
+require "timeout"
+
+# cobra e perde a 1a resposta no caminho
+class GatewayInstavel
+  attr_reader :efetivas
+
+  def initialize(respeita_chave)
+    @respeita_chave = respeita_chave
+    @efetivas = []
+    @por_chave = {}
+    @chamadas = 0
+  end
+
+  def cobrar(pedido, _centavos)
+    @chamadas += 1
+    return @por_chave[pedido] if @respeita_chave && @por_chave.key?(pedido)
+
+    id = "CB-#{@efetivas.size + 1}"
+    @efetivas << "#{id} (#{pedido})"
+    @por_chave[pedido] = id
+    raise Timeout::Error, "timeout lendo a resposta" if @chamadas == 1
+
+    id
+  end
+end
+
+class ComLog
+  def initialize(alvo) = @alvo = alvo
+
+  def cobrar(pedido, centavos)
+    puts "  log: #{pedido}"
+    resultado = @alvo.cobrar(pedido, centavos)
+    puts "  log: ok #{resultado}"
+    resultado
+  end
+end
+
+class ComRetry
+  def initialize(alvo, tentativas)
+    @alvo = alvo
+    @tentativas = tentativas
+  end
+
+  def cobrar(pedido, centavos)
+    tentativa = 0
+    begin
+      tentativa += 1
+      @alvo.cobrar(pedido, centavos)
+    rescue Timeout::Error
+      puts "  retry: #{tentativa} falhou"
+      retry if tentativa < @tentativas
+      raise
+    end
+  end
+end
+
+def rodar(pedido, chave)
+  gateway = GatewayInstavel.new(chave)
+  embrulhado = ComLog.new(ComRetry.new(gateway, 3))
+  embrulhado.cobrar(pedido, 19_990)
+  puts "cobrancas efetivas: [#{gateway.efetivas.join(", ")}]"
+end
+
+puts "== sem chave"
+rodar("P-7", false)
+puts "== com chave"
+rodar("P-8", true)
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobrancas efetivas: [CB-1 (P-7), CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobrancas efetivas: [CB-1 (P-8)]
+```
+
+```notes
+21 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+51 = "`retry` roda o bloco `begin` de novo; depois da última tentativa, `raise` deixa o erro subir."
+```
+
 ```panel
 kind = "text"
 title = "Retry só em operação idempotente"
@@ -1772,6 +2088,15 @@ lines = [
 - **Abstract factory**: uma por provedor de pagamento, devolvendo o cliente *e* o verificador de assinatura, para não misturar. Dispense com um produto só.
 - **Singleton**: deixe com o contêiner. Dispense o `getInstance()`.
 - **Prototype**: copie um objeto configurado. Dispense se montar é barato.
+```
+
+```ruby name=ideia.md
+# Quem decide o que nasce
+- **Fábrica estática** (`Dinheiro.de_reais(3)`): um nome claro. Dispense quando o `new` já basta.
+- **Factory method**: um `novo_leitor` que a base chama e cada subclasse preenche. Dispense com um só produto.
+- **Abstract factory**: uma por provedor de pagamento, devolvendo o cliente *e* o verificador de assinatura, para não misturar. Dispense com um produto só.
+- **Singleton**: monte um objeto na subida e passe adiante. Dispense o `include Singleton`.
+- **Prototype**: faça `dup` de um objeto configurado; ele copia só o primeiro nível. Dispense se montar é barato.
 ```
 
 ```panel
@@ -2040,6 +2365,43 @@ rasa:  [data, custo]
 6 = "`with` copia o record, não o que ele aponta: os dois relatórios guardam a mesma lista."
 ```
 
+```ruby name=criacao.rb
+Dinheiro = Data.define(:centavos) do
+  # fabrica nomeada: o nome diz a unidade
+  def self.de_reais(reais) = new(centavos: reais * 100)
+end
+
+class Relatorio
+  attr_reader :colunas
+
+  def initialize(colunas) = @colunas = colunas
+
+  # prototipo
+  def copia_rasa = dup
+
+  def copia_funda = Relatorio.new(colunas.map(&:dup))
+end
+
+puts Dinheiro.de_reais(3).inspect
+base = Relatorio.new([+"data"])
+segura = base.copia_funda
+segura.colunas << "taxa"
+puts "funda: #{base.colunas}"
+arriscada = base.copia_rasa
+arriscada.colunas << "custo"
+puts "rasa:  #{base.colunas}"
+```
+
+```output
+#<data Dinheiro centavos=300>
+funda: ["data"]
+rasa:  ["data", "custo"]
+```
+
+```notes
+12 = "`dup` cria um Relatorio novo que ainda aponta para o mesmo array: a armadilha do protótipo."
+```
+
 ## armadilha-familia.java
 
 {{quiz:c5-trap-1}}
@@ -2061,6 +2423,16 @@ rasa:  [data, custo]
 - Um job pode chegar duas vezes: o handler confere o estado.
 - **Mediator**: um objeto coordena os outros, que não se conhecem.
 - **Visitor**: em tipos `sealed` seus, um `switch` de padrões costuma bastar.
+```
+
+```ruby name=ideia.md
+# Quem trata, o que pode, o que foi pedido
+- **Chain of Responsibility**: middleware do Rack e `before_action` no Rails. Cada elo deixa seguir, ou não.
+- **State**: um pagamento "estornado" antes de "pago" é um bug. Uma tabela com as transições, num lugar só.
+- **Command**: "envie o recibo do pedido P1" vira um objeto pequeno com os ids. O CQRS usa a mesma palavra no lado de escrita; a leitura vai por outro caminho.
+- Um job pode chegar duas vezes: o handler confere o estado.
+- **Mediator**: um objeto coordena os outros, que não se conhecem.
+- **Visitor**: em tipos `Data` seus, um `case/in` costuma bastar.
 ```
 
 ## Cadeia.java
@@ -2423,6 +2795,53 @@ log depois da autenticação
 17 = "Sem autenticação antes, o log vê até a chamada anônima; depois dela, o 401 nem chega ao log."
 ```
 
+```ruby name=cadeia.rb
+Requisicao = Data.define(:usuario, :rota, :chamadas)
+
+# cada elo recebe a requisicao e o que vem depois
+AUTENTICACAO = ->(r, proximo) { r.usuario.nil? ? "401" : proximo.call(r) }
+LIMITE = ->(r, proximo) { r.chamadas > 100 ? "429" : proximo.call(r) }
+LOG = lambda do |r, proximo|
+  status = proximo.call(r)
+  puts "  log #{r.rota} #{status}"
+  status
+end
+
+def rodar(elos, requisicao)
+  primeiro, *resto = elos
+  return "200" unless primeiro
+
+  primeiro.call(requisicao, ->(seguinte) { rodar(resto, seguinte) })
+end
+
+anonimo = Requisicao.new(usuario: nil, rota: "/saldo", chamadas: 1)
+guloso = Requisicao.new(usuario: "bia", rota: "/saldo", chamadas: 101)
+puts "log na frente"
+a = [LOG, AUTENTICACAO, LIMITE]
+puts rodar(a, anonimo)
+puts rodar(a, guloso)
+puts "log depois da autenticacao"
+b = [AUTENTICACAO, LOG, LIMITE]
+puts rodar(b, anonimo)
+puts rodar(b, guloso)
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticacao
+401
+  log /saldo 429
+429
+```
+
+```notes
+22 = "Sem autenticação antes, o log vê até a chamada anônima; depois dela, o 401 nunca chega ao log."
+```
+
 ## FluxoPedido.java
 
 ```java
@@ -2770,6 +3189,50 @@ recusado: Enviado -> Cancelado
 ```notes
 15 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 16 = "Reentrega: já está no alvo, então não há nada a fazer."
+```
+
+```ruby name=fluxo_pedido.rb
+SEGUINTES = {
+  criado: %i[pago cancelado],
+  pago: %i[enviado cancelado],
+  enviado: [],
+  cancelado: []
+}.freeze
+
+# o comando e so dado: cabe numa fila
+Comando = Data.define(:pedido, :alvo)
+
+def executar(pedidos, comando)
+  atual = pedidos.fetch(comando.pedido)
+  return "repetido, ignorado" if atual == comando.alvo
+
+  passo = "#{atual} -> #{comando.alvo}"
+  permitidos = SEGUINTES.fetch(atual)
+  return "recusado: #{passo}" unless permitidos.include?(comando.alvo)
+
+  pedidos[comando.pedido] = comando.alvo
+  "ok: #{passo}"
+end
+
+pedidos = { "P1" => :criado }
+fila = %i[enviado pago pago enviado cancelado].map do |alvo|
+  Comando.new(pedido: "P1", alvo:)
+end
+puts executar(pedidos, fila.shift) until fila.empty?
+```
+
+```output
+recusado: criado -> enviado
+ok: criado -> pago
+repetido, ignorado
+ok: pago -> enviado
+recusado: enviado -> cancelado
+```
+
+```notes
+9 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+13 = "Reentrega: já está no alvo, então não há o que fazer."
+16 = "Todo estado precisa de entrada: sem ela, `fetch` levanta `KeyError`, só em execução."
 ```
 
 ## incidente-cota.log
@@ -3128,6 +3591,46 @@ Todas() vazia: True
 22 = "Um grupo devolve o mesmo tipo de uma folha: dá para pôr grupo dentro de grupo."
 ```
 
+```ruby name=regras.rb
+Carrinho = Data.define(:centavos, :primeira_compra, :uf)
+
+# folhas
+def minimo(valor) = ->(carrinho) { carrinho.centavos >= valor }
+def na_uf(sigla) = ->(carrinho) { carrinho.uf == sigla }
+
+NOVATO = lambda(&:primeira_compra)
+
+# compostos: tambem sao regra
+def todas(*partes) = ->(c) { partes.all? { |regra| regra.call(c) } }
+def alguma(*partes) = ->(c) { partes.any? { |regra| regra.call(c) } }
+
+frete_gratis = alguma(
+  minimo(20_000),
+  todas(NOVATO, na_uf("SP"))
+)
+carrinhos = [
+  Carrinho.new(centavos: 25_000, primeira_compra: false, uf: "BA"),
+  Carrinho.new(centavos: 5_000, primeira_compra: true, uf: "SP"),
+  Carrinho.new(centavos: 5_000, primeira_compra: true, uf: "BA")
+]
+carrinhos.each do |c|
+  puts "#{c.uf} #{c.centavos} #{frete_gratis.call(c)}"
+end
+puts "todas() vazia: #{todas.call(carrinhos.last)}"
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+todas() vazia: true
+```
+
+```notes
+10 = "Um grupo devolve o mesmo tipo de coisa que uma folha: dá para pôr grupo dentro de grupo."
+25 = "Verdade por vacuidade: sem nenhuma regra, o carrinho ganha frete grátis."
+```
+
 ## TelaInicial.java
 
 ```java
@@ -3409,6 +3912,48 @@ Resposta { Saudacao = Oi, Lia, Abertos = 2, Sugestoes = 0 }
 21 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
 ```
 
+```ruby name=tela_inicial.rb
+Resposta = Data.define(:saudacao, :abertos, :sugestoes)
+
+class Fachada
+  def initialize(perfil:, pedidos:, vitrine:)
+    @perfil = perfil
+    @pedidos = pedidos
+    @vitrine = vitrine
+  end
+
+  def inicial
+    Resposta.new(saudacao: "Oi, #{@perfil.call}",
+                 abertos: @pedidos.call.size,
+                 sugestoes: sugestoes)
+  end
+
+  private
+
+  # opcional: com a vitrine fora, a lista vem vazia
+  def sugestoes
+    @vitrine.call
+  rescue IOError
+    []
+  end
+end
+
+fachada = Fachada.new(
+  perfil: -> { "Lia" },
+  pedidos: -> { %w[P7 P9] },
+  vitrine: -> { raise IOError, "fora" }
+)
+puts fachada.inicial.inspect
+```
+
+```output
+#<data Resposta saudacao="Oi, Lia", abertos=2, sugestoes=[]>
+```
+
+```notes
+21 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
+```
+
 ```panel
 kind = "list"
 title = "Antes de criar a fachada"
@@ -3442,6 +3987,14 @@ items = [
 - A correção é `@Transactional(propagation = REQUIRES_NEW)`. Desde o Spring 6.1, outra propagação ali (salvo NOT_SUPPORTED) derruba a subida.
 - Evento de aplicação vive em memória: queda entre o commit e o listener o perde. Efeito obrigatório vai para outbox ou para o registro do Modulith.
 - Escolher implementação pelo nome sem `getBean`: `Map<String, Interface>` injetado, ou `ObjectProvider` para instância preguiçosa, opcional ou nova.
+```
+
+```ruby name=limites.md
+# Os limites do invólucro e do callback
+- Um objeto invólucro tem fronteira: `self.reservar` dentro do objeto embrulhado não passa por ele. `prepend` embrulha essas chamadas também.
+- `after_commit` roda depois que a transação acabou: o que ele faz já não está coberto por ela.
+- Um erro levantado ali chega a quem chamou, mas a linha já está gravada.
+- Um callback em memória morre com o processo. Efeito obrigatório vai para uma tabela de outbox, gravada na mesma transação.
 ```
 
 ```panel

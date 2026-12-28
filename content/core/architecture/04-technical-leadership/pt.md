@@ -437,6 +437,62 @@ ADR 0013: falta consequência negativa
 31 = "Só vantagens é propaganda."
 ```
 
+```ruby name=adrs.rb
+Adr = Data.define(:num, :titulo, :status, :alts, :cons)
+
+# docs/adr: um arquivo por decisao
+class Decisoes
+  attr_reader :docs
+
+  def initialize = @docs = {}
+
+  def aceitar(adr) = @docs[adr.num] = adr
+
+  # a decisao mudou: acrescenta, nao edita
+  def substituir(velho, novo)
+    status = format("substituido por %04d", novo.num)
+    @docs[velho] = @docs.fetch(velho).with(status:)
+    aceitar(novo)
+  end
+end
+
+def checar(adr)
+  prefixo = format("ADR %04d: falta ", adr.num)
+  puts "#{prefixo}alternativa" if adr.alts.size < 2
+  return if adr.cons.any? { |c| c.start_with?("-") }
+
+  puts "#{prefixo}consequencia negativa"
+end
+
+alts = %w[RabbitMQ Kafka]
+decisoes = Decisoes.new
+decisoes.aceitar(Adr.new(7, "RabbitMQ para eventos", "aceito", alts,
+                         ["+ o time ja opera",
+                          "- nao guarda eventos ja lidos"]))
+decisoes.substituir(7, Adr.new(12, "Kafka para eventos", "aceito", alts,
+                               ["+ reprocessa eventos",
+                                "- mais um cluster para operar"]))
+puts "docs/adr"
+decisoes.docs.each_value do |a|
+  puts "#{format("%04d", a.num)} #{a.titulo.ljust(22)} #{a.status}"
+end
+
+checar(Adr.new(13, "Cache no catalogo", "proposto", %w[Redis Memcached],
+               ["+ menos leituras no banco"]))
+```
+
+```output
+docs/adr
+0007 RabbitMQ para eventos  substituido por 0012
+0012 Kafka para eventos     aceito
+ADR 0013: falta consequencia negativa
+```
+
+```notes
+14 = "O 0007 fica; só o status muda."
+40 = "Só vantagens é propaganda."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -885,6 +941,57 @@ P95: 33,8 dias
 36 = "Sorteio triangular: simples e suficiente para estimativa. Não precisa decorar a fórmula."
 ```
 
+```ruby name=estimativa.rb
+Tarefa = Data.define(:oti, :prov, :pess) do
+  # sorteio numa distribuicao triangular
+  def sortear(rng)
+    u = rng.rand
+    return oti + lado(u, prov - oti) if u < corte
+
+    pess - lado(1 - u, pess - prov)
+  end
+
+  private
+
+  def corte = (prov - oti).fdiv(pess - oti)
+
+  def lado(parte, largura) = Math.sqrt(parte * (pess - oti) * largura)
+end
+
+projeto = [
+  Tarefa.new(2, 3, 6), Tarefa.new(3, 4, 8),
+  Tarefa.new(3, 5, 15), # adquirente
+  Tarefa.new(2, 4, 9), Tarefa.new(1, 2, 4),
+  Tarefa.new(2, 3, 7)
+]
+prov = projeto.sum(&:prov)
+
+rodadas = 100_000
+rng = Random.new(42) # semente fixa
+totais = Array.new(rodadas) { projeto.sum { |t| t.sortear(rng) } }.sort
+cumpre = totais.count { |x| x <= prov }
+
+puts "soma dos provaveis: #{prov} dias"
+puts "chance de cumprir:  #{format("%.0f", 100.0 * cumpre / rodadas)}%"
+[50, 85, 95].each do |p|
+  puts "P#{p}: #{format("%.1f", totais[rodadas * p / 100]).tr(".", ",")} dias"
+end
+```
+
+```output
+soma dos provaveis: 21 dias
+chance de cumprir:  2%
+P50: 27,4 dias
+P85: 31,5 dias
+P95: 33,8 dias
+```
+
+```notes
+4 = "Ruby não traz sorteio triangular pronto: inverter a distribuição leva poucas linhas."
+26 = "Semente fixa: a mesma saída a cada execução."
+33 = "Percentil é uma posição na lista ordenada: o P85 é o total que 85% das simulações não passaram."
+```
+
 ```panel
 kind = "bars"
 title = "Spike no adquirente: 3/5/15 vira 4/5/7, mais 2 dias de spike"
@@ -1149,6 +1256,36 @@ busca    2 a 9: discutir
 
 ```notes
 10 = "Grande diferença entre pessoas é onde começa a conversa, não um número para alisar."
+```
+
+```ruby name=riscos.rb
+Voto = Data.define(:quem, :impacto, :chance) do
+  def nota = impacto * chance
+end
+
+def relatar(parte, votos)
+  menor, maior = votos.map(&:nota).minmax
+  passo = maior - menor >= 3 ? "discutir" : "de acordo"
+  puts "#{parte.ljust(8)} #{menor} a #{maior}: #{passo}"
+end
+
+relatar("gateway", [
+          Voto.new("Ana", 3, 1), Voto.new("Bia", 3, 1),
+          Voto.new("Caio", 2, 2)
+        ])
+relatar("busca", [
+          Voto.new("Ana", 1, 2), Voto.new("Bia", 2, 1),
+          Voto.new("Caio", 3, 3)
+        ])
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+6 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
 ```
 
 ## incidente-sessao-risco.log
