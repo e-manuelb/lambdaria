@@ -1227,7 +1227,7 @@ join with limit(10): 4 orders
 # Eager loading with Eloquent {track=php}
 
 - `with()` runs one query per relation, with `IN` on the ids of the list.
-- A dot goes deeper: `with('items.product')`.
+- A dot goes deeper: `with('comments.author')`.
 - A join repeats the parent once per child, so `limit()` counts rows.
 - To paginate, I page the parents and load the children of that page with `with()`.
 
@@ -1236,9 +1236,7 @@ join with limit(10): 4 orders
 ```md
 # Eager loading with Eloquent
 **with()**: the list's query, then `select * from items where items.order_id in (...)`.
-Eloquent hands each child to its parent by the foreign key.
 **join**: one query, one row per child; the parent columns repeat.
-`whereHas()` filters the parents by what their children have.
 A report that needs plain rows can skip the models with `toBase()`.
 ```
 
@@ -1869,8 +1867,6 @@ the object from the start: 10
 
 - Eloquent has no persistence context: every read builds a new model.
 - A change lives in my object until `save()`.
-- `save()` works out what changed by comparing with the values it read.
-- `increment()` adds in the database; reading, adding and saving can lose another change.
 
 ## ideia.md
 
@@ -2144,9 +2140,8 @@ rows = [
 # The connection and the late query {track=php}
 
 - Laravel connects at the first query, and PHP-FPM drops the connection when the request ends.
-- Each busy FPM worker holds its own connection, slow calls included.
-- `Model::preventLazyLoading()` outside production turns a forgotten `with()` into an exception.
-- `toArray()` and `toJson()` put in the relations already loaded.
+- Each busy FPM worker holds its own connection.
+- `Model::preventLazyLoading()` outside production turns a lazy read on a model from a list into an exception.
 
 ## ideia.md
 
@@ -2155,13 +2150,12 @@ rows = [
 **FPM** (FastCGI Process Manager) runs one request at a time in each worker.
 So the connections in use reach `pm.max_children` times the number of machines.
 **PostgreSQL** refuses new ones past `max_connections`.
-I keep HTTP and e-mail out of the request, or make them short.
-`DB::disconnect()` hands a connection back early, say before a slow call.
+`DB::disconnect()` hands a connection back early.
 A pooler in front of PostgreSQL shares few server connections among many clients.
 ```
 
 ```notes
-1 = "With `PDO::ATTR_PERSISTENT`, the connection stays with the worker between requests."
+3 = "With `PDO::ATTR_PERSISTENT`, the connection stays with the worker between requests."
 ```
 
 ## incidente-lazy.log
@@ -2553,9 +2547,7 @@ hash of the class: contains = true
 # Going deeper: writing and reading in bulk {track=php}
 
 - A mass `update()` on a query goes straight to the table, without building models.
-- `all()` and `get()` build every model before returning; `lazyById()` reads in batches.
-- `chunk()` pages by offset, `chunkById()` continues after the last id seen.
-- A query's whole result reaches the driver before PHP reads the first row.
+- `chunk()` and `chunkById()` both hand the rows over in batches.
 
 ## incidente-bulk.log
 
@@ -2568,7 +2560,6 @@ hash of the class: contains = true
 `Product::query()->where(...)->update([...])` is one `UPDATE`: no model is read for it.
 `lazyById()` and `chunkById()` ask for the next batch after the last id seen.
 `cursor()` sends a single query and builds one model at a time.
-A filter such as `where('done', false)` goes with any of them.
 A model is an object: a new read of the same row gives another one.
 As a key of `SplObjectStorage`, what counts is the object, not the row.
 ```

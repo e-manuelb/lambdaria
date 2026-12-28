@@ -867,7 +867,7 @@ WHERE amount > 50:
 ```
 
 ```notes
-49 = "WHERE runs after the join: Carla drops. PHP `null < 50` is `true`, hence the explicit test."
+49 = "WHERE runs after the join: Carla drops. For Carla there is no order: test it before reading `->amount`."
 ```
 
 ## armadilha.sql

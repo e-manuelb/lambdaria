@@ -867,7 +867,7 @@ WHERE valor > 50:
 ```
 
 ```notes
-49 = "O WHERE roda após o join: Carla sai. Em PHP `null < 50` é `true`, daí o teste explícito."
+49 = "O WHERE roda após o join: Carla sai. Para Carla não há pedido: teste antes de ler `->valor`."
 ```
 
 ## armadilha.sql

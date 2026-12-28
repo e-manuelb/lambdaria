@@ -1227,7 +1227,7 @@ join com limit(10): 4 pedidos
 # Carregar junto com o Eloquent {track=php}
 
 - `with()` roda uma consulta por relação, com `IN` sobre os ids da lista.
-- O ponto vai mais fundo: `with('artigos.produto')`.
+- O ponto vai mais fundo: `with('comentarios.autor')`.
 - Um join repete o pai uma vez por filho, então `limit()` conta linhas.
 - Para paginar, pagino os pais e carrego os filhos daquela página com `with()`.
 
@@ -1236,9 +1236,7 @@ join com limit(10): 4 pedidos
 ```md
 # Carregar junto com o Eloquent
 **with()**: a consulta da lista, depois `select * from artigos where artigos.pedido_id in (...)`.
-O Eloquent entrega cada filho ao seu pai pela chave estrangeira.
 **join**: uma consulta, uma linha por filho; as colunas do pai se repetem.
-`whereHas()` filtra os pais pelo que os filhos têm.
 Um relatório que só quer linhas pode pular os modelos com `toBase()`.
 ```
 
@@ -1869,8 +1867,6 @@ o objeto do começo: 10
 
 - O Eloquent não tem contexto de persistência: toda leitura monta um modelo novo.
 - Uma mudança vive no meu objeto até o `save()`.
-- `save()` descobre o que mudou comparando com os valores que leu.
-- `increment()` soma no banco; ler, somar e salvar pode perder a mudança de outro.
 
 ## ideia.md
 
@@ -2144,9 +2140,8 @@ rows = [
 # A conexão e a consulta tardia {track=php}
 
 - O Laravel conecta na primeira consulta, e o PHP-FPM larga a conexão quando a requisição acaba.
-- Cada worker ocupado do FPM segura a própria conexão, inclusive nas chamadas lentas.
-- `Model::preventLazyLoading()` fora de produção transforma um `with()` esquecido em exceção.
-- `toArray()` e `toJson()` incluem as relações já carregadas.
+- Cada worker ocupado do FPM segura a própria conexão.
+- `Model::preventLazyLoading()` fora de produção transforma em exceção a leitura preguiçosa num modelo vindo de uma lista.
 
 ## ideia.md
 
@@ -2155,13 +2150,12 @@ rows = [
 O **FPM** (FastCGI Process Manager) roda uma requisição por vez em cada worker.
 Então as conexões em uso chegam a `pm.max_children` vezes o número de máquinas.
 O **PostgreSQL** recusa conexões novas além de `max_connections`.
-Deixo HTTP e e-mail fora da requisição, ou faço com que sejam curtos.
-`DB::disconnect()` devolve a conexão antes da hora, como antes de uma chamada lenta.
+`DB::disconnect()` devolve a conexão antes da hora.
 Um pooler na frente do PostgreSQL divide poucas conexões do servidor entre muitos clientes.
 ```
 
 ```notes
-1 = "Com `PDO::ATTR_PERSISTENT`, a conexão fica no worker entre as requisições."
+3 = "Com `PDO::ATTR_PERSISTENT`, a conexão fica no worker entre as requisições."
 ```
 
 ## incidente-lazy.log
@@ -2553,9 +2547,7 @@ hash da classe: contém = true
 # Mais fundo: escrever e ler em massa {track=php}
 
 - Um `update()` em massa numa consulta vai direto à tabela, sem montar modelos.
-- `all()` e `get()` montam todos os modelos antes de retornar; `lazyById()` lê em lotes.
-- `chunk()` pagina por offset, `chunkById()` continua depois do último id visto.
-- O resultado inteiro de uma consulta chega ao driver antes de o PHP ler a primeira linha.
+- `chunk()` e `chunkById()` entregam as linhas em lotes.
 
 ## incidente-bulk.log
 
@@ -2568,7 +2560,6 @@ hash da classe: contém = true
 `Produto::query()->where(...)->update([...])` é um `UPDATE` só: nenhum modelo é lido para isso.
 `lazyById()` e `chunkById()` pedem o próximo lote depois do último id visto.
 `cursor()` envia uma consulta só e monta um modelo por vez.
-Um filtro como `where('feita', false)` vale com qualquer um deles.
 Um modelo é um objeto: uma nova leitura da mesma linha dá outro.
 Como chave de um `SplObjectStorage`, o que vale é o objeto, não a linha.
 ```

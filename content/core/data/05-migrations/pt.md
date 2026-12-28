@@ -348,6 +348,7 @@ correção: uma V11 nova
 ```notes
 11 = "Chaves inteiras ordenam como números: 9 vem antes de 10. Como texto, \"V10\" viria antes de \"V9\"."
 16 = "`crc32()` dá um checksum de 32 bits: mudar um único byte do arquivo muda o valor."
+20 = "O Laravel não guarda checksum da migration: a edição passa despercebida."
 ```
 
 ## incidente-typo.log
@@ -1470,7 +1471,7 @@ V23 contract    v4 ok
 
 ```notes
 26 = "`array_first()` (PHP 8.5) devolve o primeiro valor."
-28 = "Um NOT NULL não escrito quebra o INSERT: V22 vem antes da v4."
+28 = "Coluna NOT NULL que a versão não grava quebra o INSERT: V22 vem antes da v4."
 ```
 
 # Mais fundo: o que o entrevistador cava

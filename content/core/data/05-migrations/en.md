@@ -348,6 +348,7 @@ fix: a new V11
 ```notes
 11 = "Integer keys sort as numbers: 9 comes before 10. As text, \"V10\" would come before \"V9\"."
 16 = "`crc32()` gives a 32-bit checksum: changing a single byte of the file changes it."
+20 = "Laravel keeps no checksum of a migration: the edit goes unnoticed."
 ```
 
 ## incidente-typo.log
@@ -1470,7 +1471,7 @@ V23 contract    v4 ok
 
 ```notes
 26 = "`array_first()` (PHP 8.5) returns the first value."
-28 = "An unwritten NOT NULL breaks the INSERT: V22 comes before v4."
+28 = "A NOT NULL column the version does not write breaks its INSERT: V22 comes before v4."
 ```
 
 # Going deeper: what the interviewer digs into
