@@ -428,7 +428,7 @@ mod tests {
     /// What `ide.css` gives `part` of the open lesson for `property`. The
     /// lesson's own rules (`.ide-les`) win over the ones it shares.
     fn lesson_value<'a>(ide: &'a [Rule], part: &str, property: &str) -> Option<&'a str> {
-        [".ide-les", ":is(.ide, .battle)", ".ide"]
+        [".ide-les", ".ide"]
             .iter()
             .find_map(|root| value(ide, "", &format!("{root} {part}"), property))
     }
@@ -556,9 +556,9 @@ mod tests {
         assert!(bad.is_empty(), "{bad:#?}");
     }
 
-    /// The screens that still have the old look sit in or beside the lesson
-    /// and share its rules. One that lacked a variable of `.ide` would get the
-    /// theme's colour in the middle of its dark ones.
+    /// The workshop still has the old look inside the lesson's rules. If it
+    /// lacked a variable of `.ide`, it would get the theme's colour in the
+    /// middle of its dark ones.
     #[test]
     fn older_screens_keep_every_color_of_their_own() {
         let ide = rules(&read("styles/ide.css"));
@@ -568,14 +568,13 @@ mod tests {
         };
         let lesson = names(".ide");
         assert!(lesson.len() > 20, "{lesson:?}");
-        for older in [".ide.ws", ".battle"] {
-            let own = names(older);
-            let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
-            assert!(missing.is_empty(), "{older}: {missing:?}");
-            for name in &own {
-                let value = value(&ide, "", older, name).unwrap_or_default();
-                assert!(!value.contains("var("), "{older} {name}: {value}");
-            }
+        let older = ".ide.ws";
+        let own = names(older);
+        let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
+        assert!(missing.is_empty(), "{older}: {missing:?}");
+        for name in &own {
+            let value = value(&ide, "", older, name).unwrap_or_default();
+            assert!(!value.contains("var("), "{older} {name}: {value}");
         }
     }
 

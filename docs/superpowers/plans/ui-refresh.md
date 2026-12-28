@@ -468,16 +468,16 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/battle.rs`, `src/render/boss.rs` (what is left without use), `src/app.rs` and `src/scene.rs` (the player's own look and name go to the battle), `styles/battle.css`, both `main.ftl`.
 
-- [ ] **A screen of its own,** no longer a panel over the plaza: the stage on top (about 54 % of the height on a computer, 39 % on a phone) and the question panel below, in the new style. On a short window the stage shrinks before the question does; the panel scrolls by itself, and the page never does.
-- [ ] **Life plates on the side opposite to each one:** the boss's at the top left (name, a bar in segments, "Chefe da Ilha N · trilha"); the player's at the bottom right (name, green bar, coffees). The numbers are the server's.
-- [ ] **Each turn opens with the attack:** the blow, and the attack's name in a balloon beside the boss. On a phone there is no balloon: the line goes to the panel. The answers work from the first moment and never wait for the animation.
-- [ ] **Right:** the boss is hit and "-1" rises. **Wrong:** the player shakes and the plate loses health. Both are also said in words in the panel and announced, never by movement or colour alone.
-- [ ] Attack cards, techniques, phase 2 questions, coffees, both endings and the locked screen, in the new style, as the redrawn reference has them.
-- [ ] The stage's day or night is the world's, as today. The plates and the panel follow the theme.
-- [ ] Notices such as a lost connection still show over the battle, and closing it gives the focus back to where it was.
-- [ ] A tap answers at once, as today, and the number keys, `C`, Enter and Esc keep working.
-- [ ] Decide with the Designer the notes of board row 630 (locked screen, ticket header, code options below the fold), since the screen is being redrawn.
-- [ ] The boss's old square stage goes away where nothing uses it any more. The portrait of the catalog and the figure on the arena's dais do not change.
+- [x] **A screen of its own,** no longer a panel over the plaza: the stage on top (about 54 % of the height on a computer, 39 % on a phone) and the question panel below, in the new style. On a short window the stage shrinks before the question does; the panel scrolls by itself, and the page never does.
+- [x] **Life plates on the side opposite to each one:** the boss's at the top left (name, a bar in segments, "Chefe da Ilha N · trilha"); the player's at the bottom right (name, green bar, coffees). The numbers are the server's.
+- [x] **Each turn opens with the attack:** the blow, and the attack's name in a balloon beside the boss. On a phone there is no balloon: the line goes to the panel. The answers work from the first moment and never wait for the animation.
+- [x] **Right:** the boss is hit and "-1" rises. **Wrong:** the player shakes and the plate loses health. Both are also said in words in the panel and announced, never by movement or colour alone.
+- [x] Attack cards, techniques, phase 2 questions, coffees, both endings and the locked screen, in the new style, as the redrawn reference has them.
+- [x] The stage's day or night is the world's, as today. The plates and the panel follow the theme.
+- [x] Notices such as a lost connection still show over the battle, and closing it gives the focus back to where it was.
+- [x] A tap answers at once, as today, and the number keys, `C`, Enter and Esc keep working.
+- [x] Decide with the Designer the notes of board row 630 (locked screen, ticket header, code options below the fold), since the screen is being redrawn.
+- [x] The boss's old square stage goes away where nothing uses it any more. The portrait of the catalog and the figure on the arena's dais do not change.
 
 **Done when:** today's tests pass (an assertion about the old layout is rewritten, never deleted); a victory and a defeat were played on **Java and on two other tracks**, on a computer and on a phone, one of them with reduced motion; two accounts with different looks each saw their own character from behind; QA and the Designer approved the same SHA.
 

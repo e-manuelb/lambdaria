@@ -60,12 +60,14 @@ test.
 | Track | Islands | Masters | Chapters (of them extra) | Techniques | Bosses | Manual test |
 |---|---|---|---|---|---|---|
 | Python (`python/`) | 8 | 31 | 155 (31) | 108 | 8 | [C3](../docs/manual-tests/c3-python-track.md), staging check pending |
+| JavaScript and TypeScript (`js-ts/`) | 8 | 31 | 155 (31) | 96 | 8 | [C4](../docs/manual-tests/c4-js-ts-track.md), staging check pending |
+| Go (`go/`) | 8 | 31 | 155 (31) | 95 | 8 | [C5](../docs/manual-tests/c5-go-track.md), staging check pending |
 
 Islands, masters, chapters and techniques are counted from the `island.toml`
-and `meta.toml` files under `content/python/` (the `workshop/` exercises are
-not an island). Bosses are the ids listed in the `bosses` field of those
-`island.toml` files. Every core master with Java code also has its Python
-variant.
+and `meta.toml` files under each track's folder (the Python `workshop/`
+exercises are not an island). Bosses are the ids listed in the `bosses` field of
+those `island.toml` files. Every core master with Java code also has its Python,
+JS/TS and Go variants.
 
 ## Play a change locally
 
