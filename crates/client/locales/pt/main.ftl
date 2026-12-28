@@ -670,8 +670,8 @@ build-unlink = Desvincular
 # XP on the own profile and on a player card.
 insignia-stage = Insígnia da etapa { $n }: { $title }
 insignia-portfolio = Insígnia de portfólio de { $track }
-insignia-incident = Insígnia de incidente: { $title }
-insignia-incident-untitled = Insígnia de incidente
+insignia-incident = Insígnia de chamado: { $title }
+insignia-incident-untitled = Insígnia de chamado
 insignia-unearned = { $name } (ainda não ganha)
 profile-build-xp-short = XP de projeto: { $xp }
 profile-build-repo-hidden = O link do repositório está escondido.
@@ -727,6 +727,9 @@ mod-panel-draft-lost = O texto que você não enviou no chat vai se perder.
 mod-room-other = outro lugar
 # An island whose name is not known yet.
 mod-room-island = Ilha
+# The chat of a lesson, and one whose title is not known.
+mod-room-lesson = Lição: { $name }
+mod-room-lesson-unknown = Uma lição
 
 # A player's own appeal, on the ban screen and in "See why".
 sanction-appeal = Recorrer
@@ -824,7 +827,7 @@ rename-later = Depois
 # since the account accepted them. The summary says only what the terms cover.
 terms-changed-title = Os termos mudaram
 terms-changed-lead = Leia o que mudou para continuar com sua conta. Nada do que você fez se perde.
-terms-summary-contact = Como falar com o responsável pelo jogo.
+terms-summary-name = Um nome ofensivo pode ser trocado.
 terms-accept = Li e aceito
 terms-guest = Enquanto isso, você joga como convidado.
 # A new privacy policy is told, not accepted.

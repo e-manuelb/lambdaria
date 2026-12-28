@@ -572,7 +572,7 @@ const KEYS: &[&str] = &[
     // New terms, and a new privacy policy (M9 Task 19).
     "terms-changed-title",
     "terms-changed-lead",
-    "terms-summary-contact",
+    "terms-summary-name",
     "terms-accept",
     "terms-guest",
     "policy-changed-notice",
@@ -1298,6 +1298,7 @@ mod tests {
                     "study:en:12",
                     "island:java/jvm:pt:1",
                     "arena:java/jvm:pt:1",
+                    "lesson:paper-boats:en:1:0123456789abcdef",
                     "?",
                 ] {
                     let place = ReportPlace::from_key(key);

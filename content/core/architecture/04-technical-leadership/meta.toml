@@ -47,6 +47,11 @@ track = "go"
 name = "adrs.go"
 command = "go run adrs.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "adrs.cs"
+command = "dotnet run adrs.cs"
+
 [[chapters.files]]
 name = "incidente-pr.txt"
 role = "incident"
@@ -113,6 +118,11 @@ track = "go"
 name = "estimativa.go"
 command = "go run estimativa.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "estimativa.cs"
+command = "dotnet run estimativa.cs"
+
 [[chapters.files]]
 name = "incidente-data.txt"
 role = "incident"
@@ -152,6 +162,11 @@ command = "node riscos.ts"
 track = "go"
 name = "riscos.go"
 command = "go run riscos.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "riscos.cs"
+command = "dotnet run riscos.cs"
 
 [[chapters.files]]
 name = "incidente-sessao-risco.log"

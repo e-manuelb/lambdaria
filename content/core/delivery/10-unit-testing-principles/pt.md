@@ -484,6 +484,94 @@ v2 interno: FALHOU: esperado 2, veio 0
 53 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
 ```
 
+```csharp name=FragilTests.cs
+#:package xunit.v3
+using Xunit;
+
+public class TestesDoCarrinho
+{
+    // observável: o que o cliente do carrinho enxerga
+    static void Comporta(ICarrinho carrinho) =>
+        Assert.Equal(500, Cheio(carrinho).Total);
+
+    // interno: quantas vezes o código recalculou
+    static void Recalcula(ICarrinho carrinho) =>
+        Assert.Equal(2, Cheio(carrinho).Recalculos);
+
+    static ICarrinho Cheio(ICarrinho carrinho)
+    {
+        carrinho.Adicionar("chá", 300);
+        carrinho.Adicionar("geleia", 200);
+        return carrinho;
+    }
+
+    [Fact]
+    public void V1Comportamento() => Comporta(new CarrinhoV1());
+
+    [Fact]
+    public void V1Interno() => Recalcula(new CarrinhoV1());
+
+    [Fact]
+    public void V2Comportamento() => Comporta(new CarrinhoV2());
+
+    [Fact]
+    public void V2Interno() => Recalcula(new CarrinhoV2());
+}
+
+interface ICarrinho
+{
+    void Adicionar(string sku, int centavos);
+    int Total { get; }
+    int Recalculos { get; }
+}
+
+// versão 1: guarda a lista e conta os próprios recálculos
+class CarrinhoV1 : ICarrinho
+{
+    private readonly List<int> precos = [];
+    public int Recalculos { get; private set; }
+    public int Total => precos.Sum();
+
+    public void Adicionar(string sku, int centavos)
+    {
+        precos.Add(centavos);
+        Recalculos++;
+    }
+}
+
+// versão 2: refatorada para uma soma corrente; mesmo efeito
+class CarrinhoV2 : ICarrinho
+{
+    public int Total { get; private set; }
+    public int Recalculos => 0;
+    public void Adicionar(string sku, int centavos) =>
+        Total += centavos;
+}
+```
+
+```output
+xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
+  Discovering: FragilTests
+  Discovered:  FragilTests
+  Starting:    FragilTests
+    TestesDoCarrinho.V2Interno [FAIL]
+      Assert.Equal() Failure: Values differ
+      Expected: 2
+      Actual:   0
+      Stack Trace:
+        FragilTests.cs(12,0): at TestesDoCarrinho.Recalcula(ICarrinho carrinho)
+        FragilTests.cs(31,0): at TestesDoCarrinho.V2Interno()
+  Finished:    FragilTests (ID = 'id')
+=== TEST EXECUTION SUMMARY ===
+   FragilTests  Total: 4, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 0.000s
+```
+
+```notes
+1 = "O jogo fixa esta versão. Na sua máquina, escreva `#:package xunit.v3@4.0.4`."
+8 = "As duas versões dão 500: o cliente vê a mesma coisa."
+59 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
+```
+
 
 ## trap-internals.java
 
@@ -1015,6 +1103,109 @@ FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
 49 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
 ```
 
+```csharp name=FronteiraTests.cs
+#:package xunit.v3
+using Xunit;
+
+public abstract class TestesDoPedido
+{
+    private readonly Deposito deposito = new();
+    private readonly CarteiroEspiao carteiro = new();
+    private readonly PrecosContados precos = new();
+
+    protected TestesDoPedido(bool refatorado)
+    {
+        FecharPedido pedido = refatorado
+            ? new FecharPedidoV2(deposito, carteiro, precos)
+            : new FecharPedido(deposito, carteiro, precos);
+        pedido.Fazer("ana", "chá", 2);
+    }
+
+    [Fact]
+    public void GravaOPedido() =>
+        Assert.Equal(["ana:600"], deposito.Pedidos);
+
+    [Fact]
+    public void UmEmailSaiuDoSistema() =>
+        Assert.Equal([("ana", "total 600")], carteiro.Enviados);
+
+    [Fact]
+    public void ConsultouATabelaDuasVezes() =>
+        Assert.Equal(2, precos.Chamadas);
+}
+
+public class AntesDaRefatoracao() : TestesDoPedido(false);
+
+public class DepoisDaRefatoracao() : TestesDoPedido(true);
+
+interface ICarteiro { void Enviar(string para, string corpo); }
+
+// o banco da própria aplicação: gerenciado, só nós o usamos
+class Deposito { public List<string> Pedidos { get; } = []; }
+
+// o mundo de fora vê estas mensagens: não gerenciado
+class CarteiroEspiao : ICarteiro
+{
+    public List<(string, string)> Enviados { get; } = [];
+    public void Enviar(string para, string corpo) =>
+        Enviados.Add((para, corpo));
+}
+
+// uma consulta: o teste só a alimenta e nunca a conta
+class PrecosContados
+{
+    public int Chamadas { get; private set; }
+    public int De(string sku) { Chamadas++; return 300; }
+}
+
+class FecharPedido(Deposito deposito, ICarteiro carteiro,
+    PrecosContados precos)
+{
+    protected PrecosContados Precos => precos;
+
+    public virtual int Fazer(string quem, string sku, int qtd) =>
+        Fechar(quem, Enumerable.Range(0, qtd)
+            .Sum(_ => precos.De(sku)));
+
+    protected int Fechar(string quem, int total)
+    {
+        deposito.Pedidos.Add($"{quem}:{total}");
+        carteiro.Enviar(quem, $"total {total}");
+        return total;
+    }
+}
+
+// refatorado: pergunta o preço uma vez só
+class FecharPedidoV2(Deposito deposito, ICarteiro carteiro,
+    PrecosContados precos)
+    : FecharPedido(deposito, carteiro, precos)
+{
+    public override int Fazer(string quem, string sku, int qtd) =>
+        Fechar(quem, Precos.De(sku) * qtd);
+}
+```
+
+```output
+xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
+  Discovering: FronteiraTests
+  Discovered:  FronteiraTests
+  Starting:    FronteiraTests
+    DepoisDaRefatoracao.ConsultouATabelaDuasVezes [FAIL]
+      Assert.Equal() Failure: Values differ
+      Expected: 2
+      Actual:   1
+      Stack Trace:
+        FronteiraTests.cs(28,0): at TestesDoPedido.ConsultouATabelaDuasVezes()
+  Finished:    FronteiraTests (ID = 'id')
+=== TEST EXECUTION SUMMARY ===
+   FronteiraTests  Total: 6, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 0.000s
+```
+
+```notes
+1 = "O jogo fixa esta versão. Na sua máquina, escreva `#:package xunit.v3@4.0.4`."
+28 = "O cliente recebe o mesmo de antes."
+```
+
 
 ## trap-mock-store.java
 
@@ -1389,6 +1580,72 @@ ok      a casca grava o novo estoque
 
 ```notes
 3 = "O teto vem primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
+```csharp name=CascaTests.cs
+#:package xunit.v3
+using Xunit;
+
+public class TestesDoAtendimento
+{
+    // de saída: entra o valor, sai o valor, nada a montar
+    [Theory]
+    [InlineData(5, 3, "enviar")]
+    [InlineData(5, 6, "encomendar")]
+    [InlineData(5, 5, "enviar")]
+    [InlineData(50, 11, "recusar: acima do teto")]
+    public void Decide(int estoque, int qtd, string esperado) =>
+        Assert.Equal(esperado, Nucleo.Decidir(estoque, qtd, teto: 10));
+
+    // de estado: um teste para a casca, num dicionário de verdade
+    [Fact]
+    public void CascaGravaONovoEstoque()
+    {
+        var estoque = new Dictionary<string, int> { ["chá"] = 5 };
+        CascaDoPedido.Atender(estoque, "chá", 3);
+        Assert.Equal(2, estoque["chá"]);
+    }
+}
+
+// núcleo: decisão pura, sem banco, sem relógio, sem dublês
+static class Nucleo
+{
+    public static string Decidir(int estoque, int qtd, int teto) =>
+        qtd switch
+        {
+            _ when qtd > teto => "recusar: acima do teto",
+            _ when qtd > estoque => "encomendar",
+            _ => "enviar",
+        };
+}
+
+// casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+static class CascaDoPedido
+{
+    public static string Atender(
+        Dictionary<string, int> estoque, string sku, int qtd)
+    {
+        var tem = estoque.GetValueOrDefault(sku);
+        var decisao = Nucleo.Decidir(tem, qtd, teto: 10);
+        if (decisao == "enviar") estoque[sku] = tem - qtd;
+        return decisao;
+    }
+}
+```
+
+```output
+xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
+  Discovering: CascaTests
+  Discovered:  CascaTests
+  Starting:    CascaTests
+  Finished:    CascaTests (ID = 'id')
+=== TEST EXECUTION SUMMARY ===
+   CascaTests  Total: 5, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.000s
+```
+
+```notes
+1 = "O jogo fixa esta versão. Na sua máquina, escreva `#:package xunit.v3@4.0.4`."
+31 = "O teto vem antes: 11 não passam."
 ```
 
 

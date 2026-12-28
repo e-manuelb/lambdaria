@@ -61,6 +61,11 @@ track = "js-ts"
 name = "sobreposicao.ts"
 command = "node sobreposicao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "sobreposicao.kt"
+command = "kotlinc sobreposicao.kt -include-runtime -d sobreposicao.jar && java -jar sobreposicao.jar"
+
 [[chapters]]
 index = 3
 
@@ -95,6 +100,11 @@ command = "go run anos.go"
 track = "js-ts"
 name = "anos.ts"
 command = "node anos.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "anos.kt"
+command = "kotlinc anos.kt -include-runtime -d anos.jar && java -jar anos.jar"
 
 [[chapters]]
 index = 4

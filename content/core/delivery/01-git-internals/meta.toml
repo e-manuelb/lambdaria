@@ -47,6 +47,11 @@ track = "js-ts"
 name = "objetos-do-git.ts"
 command = "node objetos-do-git.ts"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "objetos_do_git.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app objetos_do_git.cpp && ./app"
+
 [[chapters]]
 index = 2
 
@@ -138,6 +143,11 @@ command = "go run tres_vias.go"
 track = "js-ts"
 name = "tres-vias.ts"
 command = "node tres-vias.ts"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "tres_vias.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app tres_vias.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-squash.log"

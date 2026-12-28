@@ -219,6 +219,8 @@ done marks are only there.
     time.
   - Note: Computer; the mobile-data line on the emulated phone. No runtime
     request before "Download".
+  - The list, the card and the exercise have the look of M4.6 Task 19, later
+    than the notes of this part: to be checked in M4.6 Task 22.
 
 - [P] **B1.4 The download.**
   - Steps: choose "Download".
@@ -365,21 +367,22 @@ debug views, and the whole path with a real repository in D6.
     and nothing is sent to the server.
   - Expected, by state (EN / PT):
     - `oncall-no-project`: "Link your project in the Project tab to get
-      incidents." / "Vincule seu projeto na aba Projeto para receber
-      incidentes.", and the button "Open the Project tab" / "Abrir a aba
+      tickets." / "Vincule seu projeto na aba Projeto para receber
+      chamados.", and the button "Open the Project tab" / "Abrir a aba
       Projeto".
-    - `oncall-list`: rows "Resolved" / "Resolvido", "Waiting for you · CI
-      red" / "Esperando você · CI vermelho", "Offered" / "Oferecido" with
-      "Open the issue on GitHub" / "Abrir a issue no GitHub", and locked rows
-      "Locked until stage { $n }" / "Trancado até a etapa { $n }".
-    - `oncall-available`: "Give me an incident" / "Me dá um incidente".
-    - `oncall-empty`: "Pass stage { $n } to get incidents." / "Passe a etapa
-      { $n } para receber incidentes."
-    - `oncall-none-left`: "No new incident right now. Pass the next stage to
-      unlock more." / "Nenhum incidente novo agora. Passe a próxima etapa
-      para liberar outros."
-    - `oncall` (no catalog): "Incidents for this track are still being
-      prepared." / "Os incidentes desta trilha ainda estão sendo preparados."
+    - `oncall-list`: rows "solved" / "resolvido" and "waiting for you" /
+      "esperando você", each with "See issue #{ $n }" / "Ver a issue
+      #{ $n }"; "new" / "novo" with "Open the issue on GitHub" / "Abrir a
+      issue no GitHub"; and locked rows "Locked until stage { $n }" /
+      "Trancado até a etapa { $n }". No row says that something failed.
+    - `oncall-available`: "Give me a ticket" / "Quero um chamado".
+    - `oncall-empty`: "Pass stage { $n } to get tickets." / "Passe a etapa
+      { $n } para receber chamados."
+    - `oncall-none-left`: "No new tickets now. Pass the next stage to unlock
+      more." / "Nenhum chamado novo agora. Passe a próxima etapa para
+      liberar outros."
+    - `oncall` (no catalog): "Tickets for this track are still being
+      prepared." / "Os chamados desta trilha ainda estão sendo preparados."
     - `oncall-stale`: "This list was out of date. Try again." / "A lista
       estava desatualizada. Tente de novo."
     - `oncall-offline`: "Could not reach the server. Try again." / "Sem
@@ -391,6 +394,8 @@ debug views, and the whole path with a real repository in D6.
       titles wrap.
   - Note: QA, 2026-12-22, code of `e6aac0e`: the 12 states in PT and EN, as a
     guest, with no request to `/me/build`.
+  - The look and the words above are those of M4.6 Task 19, later than that
+    note: they are to be checked in M4.6 Task 22, in Light and in Night.
 
 - [P] **C4 On call without a project, real data.** *Who: one local account.*
   - Steps: as Alice, with the content imported and no linked project, open
@@ -568,18 +573,18 @@ Client `https://staging.lambdaria.dev`, server
     `core/networking`, `core/algorithms`, `core/delivery`, `core/data` and
     `core/http-security`, after the chapters those bosses ask for. R1 then
     needs real code that passes stage 4 and still has the incident's problem.
-  - Steps: check until stage 4 passes; open "Plantão"; press "Me dá um
-    incidente"; press "Abrir a issue no GitHub" and create the issue yourself,
+  - Steps: check until stage 4 passes; open "Plantão"; press "Quero um
+    chamado"; press "Abrir a issue no GitHub" and create the issue yourself,
     keeping the text as filled in; wait for the CI run it starts; after 2
     minutes or more, press "Conferir meus testes". Fix the problem in a commit
     with `Fixes #<n>`, push, wait for the CI, check again.
-  - Expected: before the click on GitHub the row reads "Oferecido" and
+  - Expected: before the click on GitHub the row reads "novo" and
     nothing exists in the repository. With the issue open and
-    `lambdaria / incident-unbounded-query` red: "Esperando você · CI
-    vermelho" and "Ver a issue #{ $n }". After the fix (issue closed, the job
-    green on the newest commit): "Resolvido" and 50 more project XP. The
+    `lambdaria / incident-unbounded-query` red: "esperando
+    você" and "Ver a issue #{ $n }", and nothing says that a test failed. After the fix (issue closed, the job
+    green on the newest commit): "resolvido" and 50 more project XP. The
     insignia is a picture, so read its name in the DevTools Accessibility
-    pane: "Insígnia de incidente: Plantão: um milhão de tickets" on the
+    pane: "Insígnia de chamado: Plantão: um milhão de tickets" on the
     "Plantão" row, in the profile and on the player card. If the job is
     green before the fix, record it: the red half is not proven.
   - Note: NOT-RUN on staging: it needs account A with five `core` islands
@@ -646,7 +651,7 @@ Client `https://staging.lambdaria.dev`, server
     with the track Kotlin (sail to its first island). Then sail to
     `rust/fundamentals`: it sets the track back to Rust, which D2 needs.
   - Expected: Project shows "This track’s project has not opened yet."; "On
-    call" shows "Link your project in the Project tab to get incidents." and
+    call" shows "Link your project in the Project tab to get tickets." and
     its button leads to the Project tab. No blank panel, no text key, no Rust
     link form.
   - Note: 2026-12-22, partial.
@@ -736,7 +741,7 @@ Client `https://staging.lambdaria.dev`, server
     - the Project tab: no project, a refused link, linked (waiting, passed,
       failed, not checked), too soon, the unlink dialog, the switch off and
       on, a track with no project;
-    - the Bench tab, unchanged, once;
+    - the Bench tab: the list, the download card and an exercise;
     - "On call": no project, every incident locked, available, offered, open,
       resolved, and "How it works";
     - the profile and the player card: no insignia, a stage insignia, an

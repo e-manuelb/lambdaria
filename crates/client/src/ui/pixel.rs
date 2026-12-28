@@ -1,7 +1,7 @@
 //! Small pixel-art pictures drawn by code (M3 Task 18): the technique tokens
-//! in each island's palette, the battle's cup and marks, and the build mode's
-//! hammer. Each picture is a few rows of characters, one per pixel, turned
-//! into an SVG of crisp rectangles at a whole-number scale (no image files).
+//! in each island's palette, and the battle's cup and marks. Each picture is a
+//! few rows of characters, one per pixel, turned into an SVG of crisp
+//! rectangles at a whole-number scale (no image files).
 
 /// A colour (or, in [`pix_classed`], a CSS class) for each character of a
 /// picture's rows; other characters are transparent.
@@ -189,41 +189,6 @@ pub fn technique(id: &str, colours: IslandPalette) -> String {
     token(&GLYPHS[pick(id, GLYPHS.len())], colours, 3)
 }
 
-/// Build mode's HUD icon (M4.5 Task 10): a mallet over a pair of code
-/// brackets, 12×12 (shown at 2×, as the book and the backpack), from the
-/// approved reference `m4-5-build-mode`.
-const HAMMER_ROWS: [&str; 12] = [
-    "..oooooooo..",
-    ".oLLLLLLLDo.",
-    ".oFFFFFFFDo.",
-    ".oBBBBBBBDo.",
-    "..oooHhooo..",
-    "....oHho....",
-    "..WWoHhoWW..",
-    ".WWsoHho.WWs",
-    "WWs.oHho..WW",
-    ".WWsoHho.WWs",
-    "..WWoHhoWWs.",
-    "...soooo.s..",
-];
-
-const HAMMER_PALETTE: Palette<'static> = &[
-    ('o', "#3a2a10"),
-    ('L', "#ffeaa0"),
-    ('F', "#ffd75e"),
-    ('B', "#d8a93a"),
-    ('D', "#a8822a"),
-    ('H', "#d39a5e"),
-    ('h', "#8a5a2e"),
-    ('W', "#bfe6ff"),
-    ('s', "#2c5a80"),
-];
-
-/// The build mode hammer at `scale`.
-pub fn hammer(scale: u32) -> String {
-    pix(&HAMMER_ROWS, HAMMER_PALETTE, scale)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,12 +212,5 @@ mod tests {
         // Only the attribute differs from the picture in fixed colours.
         let fixed = pix(&["aab", ".a."], &[('a', "x"), ('b', "y")], 3);
         assert_eq!(svg, fixed.replace("fill", "class").replace("pxi", "ico"));
-    }
-
-    #[test]
-    fn hammer_is_a_whole_pixel_picture() {
-        // The hammer is 12×12 at 2×; the insignias live in
-        // `render::insignia`.
-        assert!(hammer(2).contains(r#"width="24" height="24" viewBox="0 0 12 12""#));
     }
 }

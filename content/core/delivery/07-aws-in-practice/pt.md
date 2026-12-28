@@ -340,6 +340,57 @@ publicador enviou 6 mensagens, não 18
 27 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
+```csharp name=FanOut.cs
+string[] servicos = ["antifraude", "e-mail", "contabilidade"];
+
+// uma fila só: cada mensagem vai para um único
+var fila = new int[3];
+for (var p = 0; p < 6; p++) fila[p % 3]++;
+Mostrar("uma fila (de 6):", fila);
+
+// tópico + uma fila por serviço
+var filas = new int[3];
+var enviadas = 0;
+for (var p = 0; p < 6; p++, enviadas++)
+    for (var i = 0; i < filas.Length; i++) filas[i]++;
+// o publicador mandou cada mensagem uma vez
+Mostrar("tópico + filas (de 6):", filas);
+
+// o e-mail cai; os outros consomem tudo
+filas[0] = 0;
+filas[2] = 0;
+Mostrar("e-mail caiu (pendentes):", filas);
+Console.WriteLine($"publicador enviou {enviadas} mensagens, não 18");
+
+void Mostrar(string titulo, int[] contagens)
+{
+    Console.WriteLine(titulo);
+    foreach (var (servico, n) in servicos.Zip(contagens))
+        Console.WriteLine($"  {servico}: {n}");
+}
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+12 = "Publica uma vez; o SNS copia para cada fila assinante."
+18 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -735,6 +786,77 @@ bytes do arquivo na API: 0
 41 = "Assinatura V4 à mão com o JDK, para ver por dentro; num serviço, use o `presignPutObject` do SDK da AWS para Kotlin, no seu único `S3Client`. Conta local: sem rede."
 ```
 
+```csharp name=Assinar.cs
+using System.Security.Cryptography;
+using System.Text;
+
+// chaves falsas, só para rodar offline
+const string ChaveDeAcesso = "AKIAFAKE", Segredo = "fake-secret";
+const string Regiao = "eu-west-1";
+
+var url = new Uri(Assinar("PUT",
+    $"acme-comprovantes.s3.{Regiao}.amazonaws.com",
+    "/pagamentos/p233.pdf",
+    new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc),
+    TimeSpan.FromMinutes(10)));
+
+var consulta = url.Query.TrimStart('?').Split('&')
+    .Select(par => par.Split('='))
+    .ToDictionary(kv => kv[0], kv => kv[1]);
+Console.WriteLine("método: PUT");
+Console.WriteLine($"host: {url.Host}");
+Console.WriteLine($"caminho: {url.AbsolutePath}");
+Console.WriteLine($"expira (s): {consulta["X-Amz-Expires"]}");
+Console.WriteLine($"assinados: {consulta["X-Amz-SignedHeaders"]}");
+Console.WriteLine("bytes do arquivo na API: 0");
+
+// Signature Version 4 na query string
+static string Assinar(string metodo, string host,
+    string caminho, DateTime agora, TimeSpan validade)
+{
+    var carimbo = agora.ToString("yyyyMMdd'T'HHmmss'Z'");
+    var dia = carimbo[..8];
+    var escopo = $"{dia}/{Regiao}/s3/aws4_request";
+    var consulta = "X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        + "&X-Amz-Credential="
+        + Uri.EscapeDataString($"{ChaveDeAcesso}/{escopo}")
+        + $"&X-Amz-Date={carimbo}"
+        + $"&X-Amz-Expires={(int)validade.TotalSeconds}"
+        + "&X-Amz-SignedHeaders=host";
+    var pedido = $"{metodo}\n{caminho}\n{consulta}\n"
+        + $"host:{host}\n\nhost\nUNSIGNED-PAYLOAD";
+    var aAssinar = $"AWS4-HMAC-SHA256\n{carimbo}\n{escopo}\n"
+        + Hex(SHA256.HashData(Encoding.UTF8.GetBytes(pedido)));
+    var chave = Encoding.UTF8.GetBytes("AWS4" + Segredo);
+    foreach (var parte in (string[])
+        [dia, Regiao, "s3", "aws4_request"])
+        chave = Hmac(chave, parte);
+    var assinatura = Hex(Hmac(chave, aAssinar));
+    return $"https://{host}{caminho}?{consulta}"
+        + $"&X-Amz-Signature={assinatura}";
+}
+
+static byte[] Hmac(byte[] chave, string dados) =>
+    HMACSHA256.HashData(chave, Encoding.UTF8.GetBytes(dados));
+
+static string Hex(byte[] bytes) =>
+    Convert.ToHexStringLower(bytes);
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+5 = "Em produção, nada de chave aqui: o `AmazonS3Client` sem argumentos acha a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico) pela cadeia padrão de credenciais."
+25 = "Assinado à mão para ver por dentro; num serviço, chame `GetPreSignedURL` no seu único `IAmazonS3`. Conta local: sem rede."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -1045,6 +1167,53 @@ Scan leria: 2005
 ```notes
 22 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
 28 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+```
+
+```csharp name=Tabela.cs
+// PK -> itens mantidos na ordem da SK
+var tabela = new Dictionary<string, SortedSet<Item>>();
+var porSk = Comparer<Item>.Create(
+    (a, b) => string.CompareOrdinal(a.Sk, b.Sk));
+
+var cliente = "CLIENTE#42";
+Gravar(cliente, "PERFIL", "Ana");
+Gravar(cliente, "PEDIDO#2026-09-12", "39,90");
+Gravar(cliente, "PEDIDO#2026-10-01", "120,00");
+Gravar(cliente, "PEDIDO#2026-10-15", "15,50");
+Gravar(cliente, "PEDIDO#2026-11-02", "42,00");
+for (var c = 1; c <= 2000; c++)
+    Gravar($"CLIENTE#{1000 + c}", "PEDIDO#2026-10-05", "10,00");
+
+// Query: uma PK e uma faixa de SK
+var outubro = tabela[cliente].GetViewBetween(
+    new("PEDIDO#2026-10", ""), new("PEDIDO#2026-11", ""));
+var achados = outubro.Select(i => $"{i.Sk}={i.Valor}");
+Console.WriteLine($"Query: {{{string.Join(", ", achados)}}}");
+Console.WriteLine($"itens lidos: {outubro.Count}");
+
+// Scan: lê a tabela inteira e filtra depois
+var lidos = tabela.Values.Sum(pasta => pasta.Count);
+Console.WriteLine($"Scan leria: {lidos}");
+
+void Gravar(string pk, string sk, string valor)
+{
+    if (!tabela.TryGetValue(pk, out var pasta))
+        tabela[pk] = pasta = new(porSk);
+    pasta.Add(new(sk, valor));
+}
+
+record Item(string Sk, string Valor);
+```
+
+```output
+Query: {PEDIDO#2026-10-01=120,00, PEDIDO#2026-10-15=15,50}
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+16 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
+23 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ## armadilha.java
@@ -1390,6 +1559,67 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
 33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
 36 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 38 = "Espalha bem, mas só responde \"o pedido X\"."
+```
+
+```csharp name=Particoes.cs
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+
+const int Particoes = 10, Limite = 1000;
+
+var r = new Random(1);
+// 200 lojas; a loja-1 tem 40% do tráfego
+Func<string> loja = () => r.NextDouble() < 0.4
+    ? "loja-1" : $"loja-{r.Next(2, 201)}";
+
+Carga("PK = data", () => "2026-10-29");
+Carga("PK = lojaId", loja);
+Carga("PK = lojaId + sufixo 0..9",
+    () => $"{loja()}#{r.Next(10)}");
+Carga("PK = pedidoId (UUID)", () =>
+{
+    var bytes = new byte[16];
+    r.NextBytes(bytes);
+    return new Guid(bytes).ToString();
+});
+
+// um hash fixo: string.GetHashCode() muda a cada execução
+static int ParticaoDe(string pk) =>
+    (int)(BinaryPrimitives.ReadUInt32BigEndian(MD5.HashData(
+        Encoding.UTF8.GetBytes(pk)).AsSpan(4)) % Particoes);
+
+static char Barra(int x) => x switch
+{
+    > Limite => '█',
+    > Limite / 2 => '▆',
+    > 0 => '▂',
+    _ => '·',
+};
+
+// 5.000 escritas/s; cada chave cai numa partição
+static void Carga(string nome, Func<string> chave)
+{
+    var p = new int[Particoes];
+    for (var i = 0; i < 5000; i++) p[ParticaoDe(chave())]++;
+    var rejeitadas = p.Sum(x => Math.Max(0, x - Limite));
+    var barras = string.Concat(p.Select(Barra));
+    Console.WriteLine(
+        $"{nome,-26} {barras}  rejeitadas {rejeitadas,4}");
+}
+```
+
+```output
+PK = data                  ····█·····  rejeitadas 4000
+PK = lojaId                ▂▂▂▂▂▂▂▂▂█  rejeitadas 1397
+PK = lojaId + sufixo 0..9  ▂▆▆▂▂▂▆▆▂▆  rejeitadas    0
+PK = pedidoId (UUID)       ▂▂▂▆▂▆▆▆▆▂  rejeitadas    0
+```
+
+```notes
+12 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+14 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+16 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
 ```panel

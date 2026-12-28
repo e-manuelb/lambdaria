@@ -46,6 +46,11 @@ track = "kotlin"
 name = "fanout.kt"
 command = "kotlinc fanout.kt -include-runtime -d fanout.jar && java -jar fanout.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "FanOut.cs"
+command = "dotnet run FanOut.cs"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -93,6 +98,11 @@ track = "kotlin"
 name = "assinar.kt"
 command = "kotlinc assinar.kt -include-runtime -d assinar.jar && java -jar assinar.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Assinar.cs"
+command = "dotnet run Assinar.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -132,6 +142,11 @@ command = "node tabela.ts"
 track = "kotlin"
 name = "tabela.kt"
 command = "kotlinc tabela.kt -include-runtime -d tabela.jar && java -jar tabela.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Tabela.cs"
+command = "dotnet run Tabela.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -173,6 +188,11 @@ command = "node particoes.ts"
 track = "kotlin"
 name = "particoes.kt"
 command = "kotlinc particoes.kt -include-runtime -d particoes.jar && java -jar particoes.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Particoes.cs"
+command = "dotnet run Particoes.cs"
 
 [[chapters]]
 index = 5

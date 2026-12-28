@@ -41,6 +41,7 @@ use crate::group;
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
+use crate::mod_common::Named;
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
@@ -295,6 +296,22 @@ fn take_report(
         report.set(None);
     }
     msgs
+}
+
+/// The title of the lesson of `master`, for "My reports", as a player on
+/// `track` sees it.
+fn lesson_title(
+    outline: &Outline,
+    master: &MasterId,
+    track: Option<ContentTrack>,
+) -> Option<String> {
+    outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| &island.masters)
+        .find(|found| found.id == *master)
+        .map(|found| found.title_for(track).to_string())
 }
 
 /// The window's width and height in CSS pixels right now.
@@ -3474,9 +3491,14 @@ pub fn App() -> impl IntoView {
             })
         }))
     });
-    let island_name = Callback::new(move |island: IslandRef| {
-        outline.with(|outline| match outline {
-            Load::Ready(outline) => island_of(outline, &island).map(|(i, _)| i.name.clone()),
+    let content_name = Callback::new(move |named: Named| {
+        outline.with(|outline| match (outline, named) {
+            (Load::Ready(outline), Named::Island(island)) => {
+                island_of(outline, &island).map(|(i, _)| i.name.clone())
+            }
+            (Load::Ready(outline), Named::Lesson(master)) => {
+                lesson_title(outline, &master, track.get())
+            }
             _ => None,
         })
     });
@@ -3493,7 +3515,7 @@ pub fn App() -> impl IntoView {
             view! {
                 <Profile lang=lang account=account state=profile_state choice=choice path=path
                     project=Signal::from(own_build) moderates=Signal::from(moderates)
-                    on_moderation=open_moderation reports=my_reports island_name=island_name
+                    on_moderation=open_moderation reports=my_reports content_name=content_name
                     on_reports_read=on_reports_read
                     on_close=close_profile on_leave=on_leave on_toast=on_undone />
             }
@@ -4099,6 +4121,43 @@ mod tests {
         // Wherever the focus is: the profile closed over the dock leaves it
         // outside, and the character must not walk behind the panel.
         assert!(takes_keys(None, false, true));
+    }
+
+    #[test]
+    fn a_lesson_is_named_by_its_master() {
+        use lambdaria_shared::lesson::{IslandOutline, TrackOutline};
+
+        let master = |id: &str| MasterId::new(id).unwrap();
+        let outline = Outline {
+            version: 1,
+            tracks: vec![TrackOutline {
+                track: ContentTrack::Python,
+                name: String::new(),
+                islands: vec![IslandOutline {
+                    island: IslandRef::new(ContentTrack::Python, "one").unwrap(),
+                    order: 1,
+                    name: String::new(),
+                    intro: String::new(),
+                    masters: vec![MasterOutline {
+                        id: master("paper-boats"),
+                        title: "Paper boats".to_string(),
+                        track_titles: [(ContentTrack::Python, "Folded boats".to_string())].into(),
+                        npc: String::new(),
+                        npc_look: None,
+                        required_chapters: 1,
+                        has_extra: false,
+                        techniques: Vec::new(),
+                    }],
+                    bosses: Vec::new(),
+                }],
+            }],
+        };
+        let title = |name, track| lesson_title(&outline, &master(name), track);
+        let python = title("paper-boats", Some(ContentTrack::Python));
+        assert_eq!(python.as_deref(), Some("Folded boats"));
+        let guest = title("paper-boats", None);
+        assert_eq!(guest.as_deref(), Some("Paper boats"));
+        assert_eq!(title("tin-kites", None), None);
     }
 
     #[test]
