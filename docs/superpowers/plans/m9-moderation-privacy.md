@@ -751,7 +751,7 @@ Added on 2026-12-28. The panel can pause a chat, ban and reset a name, but no bu
 
 ### Task 26A: Hide a reported message (server)
 
-**Not visual:** QA only. Everything it needs is on `main`. **Conflict risk:** migration, `protocol.rs`, `room.rs`, `rooms.rs`, `ws.rs` and `docs/legal/`: M8 Task 6 has `room.rs`, `rooms.rs` and `ws.rs` open, and M7 Task 5 comes next in them. The code can start now; it merges after Task 21B, which changes the same policy.
+**Not visual:** QA only. All the code it needs is on `main`. **Conflict risk:** migration, `protocol.rs`, `room.rs`, `rooms.rs`, `ws.rs` and `docs/legal/`: M8 Task 6 has `room.rs`, `rooms.rs` and `ws.rs` open, and M7 Task 5 comes next in them. The code can start now; it merges after Task 21B, which changes the same policy.
 
 **Merge:** the history keeps a new kind of entry, and the policy lists what the history keeps. So its PR corrects that line, and its merge waits for the owner (see "Legal texts: what changes" below).
 
@@ -759,7 +759,7 @@ Added on 2026-12-28. The panel can pause a chat, ban and reset a name, but no bu
 - Create migration `NNNN_hidden_messages.sql` (0026 is free today), `docs/adr/066-hiding-a-message.md` (the next free number today) and its line in `docs/adr/README.md`, `crates/server/tests/it/moderation/hiding.rs`.
 - Modify `crates/shared/src/{moderation,protocol}.rs`; `crates/server/src/moderation/{reports,holding,routes}.rs`; `crates/server/src/{direct,room,rooms,ws}.rs`; `crates/server/tests/it/{moderation,direct,privacy}.rs`, `crates/server/tests/logs/moderation_logs.rs`.
 - Modify the client only as far as it must compile: the arm that ignores the new message in `crates/client/src/world.rs`, and the name of the action in `crates/client/src/moderation/history.rs` and `locales/{en,pt}/panel.ftl`.
-- Modify `docs/privacy/records.md` (`messages`, `direct_messages`, `mod_actions`), `docs/deploy.md` (Rollback, and what a restore brings back), `docs/legal/privacy.{en,pt}.md` and the policy's date in `crates/client/src/ui/legal.rs`.
+- Modify `docs/privacy/records.md` (`messages`, `mod_actions`, and `direct_messages`, a section that is not on `main` yet: PR #660, which is part of Task 21B, adds it, and this task merges after it), `docs/deploy.md` (Rollback, and what a restore brings back), `docs/legal/privacy.{en,pt}.md` and the policy's date in `crates/client/src/ui/legal.rs`.
 
 **Migration, expand-only:** a nullable `hidden_at TIMESTAMPTZ` in `messages` and in `direct_messages`; and `mod_actions.kind`, whose `CHECK` (0017) lists the kinds, accepts `message_hidden` too: the old constraint is dropped and the wider one added in one `ALTER TABLE`. Who hid it is in the history only.
 
@@ -767,7 +767,7 @@ Added on 2026-12-28. The panel can pause a chat, ban and reset a name, but no bu
 - `POST /mod/reports/{id}/hide-message`, with no body, for whoever may see the report. It has the refusals of `/decide` about people: a report the actor may not see is 404, and nobody hides their own message, an owner's, or, as a moderator, another moderator's. It does not ask for the report to be open.
 - **Which message** comes from the report, never from the request: `reports.message_id`, with `reports.room` saying which table (`direct` or a room). The two tables count their ids apart, so the id alone could hide someone else's message. The update also checks that the message is from the reported account.
 - **A held report:** only an owner, and it needs the key. The place and the marked line are inside the sealed content (`holding.rs`), also when its row in `reports` is gone. Without the key the answer is `no_hold_key`, and nothing changes.
-- **Answers:** 204 when it is hidden. A second request is also 204: it changes no date, adds no history entry, and sends the live notice again. `no_message` (409) for a report made from a player's card. `message_gone` (409) when the message was already erased by its period. A deleted account is refused as in `/decide`, since its messages went with it.
+- **Answers:** 204 when it is hidden. A second request is also 204: it changes no date, adds no history entry, and sends the live notice again. `no_message` (409) for a report made from a player's card. `message_gone` (409) when the message was already erased by its period. `account_gone` (409), which the panel already knows, when the reported account was deleted, since its messages went with it.
 - **One transaction,** in the panel's lock order: accounts, report, the message, the history. The entry is `ModAction::MessageHidden` (`message_hidden`), with the actor, the target and the report. If the entry fails, nothing is hidden.
 - **The live notice,** after the commit: `ServerMsg::MessageHidden { place, msg }`, at the end of the enum, where `place` is `chat` or `direct`. An older client skips it (ADR 020) and shows the line until it reloads.
   - *Room chat:* the directory sends a new `room::Command` to every open room, as `identify_anywhere` reaches them, and each room passes it to every member but the author. No room touches the database (ADR 010), and a room where nobody has the line loses nothing.
@@ -788,7 +788,14 @@ Added on 2026-12-28. The panel can pause a chat, ban and reset a name, but no bu
 - [ ] **Step 2: Implement.** ADR 066 records the mark instead of a deletion, why the author is left out, the same rule for the export, and that it amends ADR 048 (a new kind in the history) and ADR 059 (its rule for every query that shows messages gains this condition).
 - [ ] **Step 3: Commit.** `feat(server): hide a reported message`
 
-**Done when:** the tests pass; QA hid, with `curl` and a moderator's cookie on a local server, one room message in front of a second player and one direct message (`direct::page` through a test client), and saw in `psql` that both rows and the copy in the report are still there; and the owner merged.
+**Done when:** the tests pass; QA hid, with `curl` and a moderator's cookie on a local server, one room message in front of a second player and one direct message, by the steps below, and saw in `psql` that both rows and the copy in each report are still there; and the owner merged.
+
+**The direct message, step by step.** The game has no screen for it yet, so QA uses two WebSocket clients in Node with the session cookie of `/auth/dev`, as `tools/dev/chat-bot.mjs` connects. Bob and dora are friends already.
+1. Bob sends `send_direct` to dora twice. Dora sends `direct_history`, and both are in the `direct_page`.
+2. Dora sends `report_direct` with the `msg` of the second one. Carla, a moderator, finds the report's id in the queue and calls `POST /mod/reports/{id}/hide-message`: 204.
+3. Dora's client gets `message_hidden` with `place` `direct` and that `msg`; bob's gets nothing.
+4. Dora sends `direct_history` again: only the first one is there. Bob sends it: both are.
+5. Dora connects again: `direct_unread` counts one message from bob, not two. For this, she never sent `direct_read`.
 
 **Rust Book:** ch. 6 (an enum for the place), ch. 16 (one message to many rooms), ch. 9.
 
@@ -814,11 +821,11 @@ Added on 2026-12-28. The panel can pause a chat, ban and reset a name, but no bu
 - [ ] "To confirm, by the owner": the item about the missing button goes; one about telling the author stays until question 11 is answered.
 - [ ] "How long things are kept": a hidden message has the same 30 days.
 
-**New items of `docs/manual-tests/m9-moderation-privacy.md`** (P84 is the next free number today; the opening line, "P1 to P83", changes too):
+**New items of `docs/manual-tests/m9-moderation-privacy.md`** (P84 is the next free number today; the opening lines, "P1 to P83" and "S1 to S15", change too):
 - [ ] **P84 Hide it.** Bob writes in the plaza; dora and a guest are there. As carla, open dora's report of the line, press "Hide message" and confirm: with no reload, the line and the bubble go for dora and the guest, and stay for bob, who reads no notice. The report is still open, with its copy and "Hidden from players".
 - [ ] **P85 Who may not.** A report from a player's card has no button. With bob as a moderator too, carla is refused in the window and alice is not. For a line of alice's, alice is refused. A refusal leaves the line on every screen.
-- [ ] **P86 A direct message.** Dora reports one from bob, and carla hides it. Dora's open conversation loses it, a reload does not bring it back and it is not counted as unread; bob still reads it. If the screen of M5 Task 11 is not there yet, this item waits for it and Task 26A's tests stand in.
-- [ ] **P87 A held report.** As alice, hold a report and hide its message from "Held reports": it works, and the content is the same. Without `LAMBDARIA_HOLD_KEYS`, the panel says why it could not.
+- [ ] **P86 A direct message.** Dora reports one from bob, and carla hides it. Dora's open conversation loses it, a reload does not bring it back and it is not counted as unread; bob still reads it. If the screen of M5 Task 11 is not there yet, carla hides it with the button, and the rest is read with the two clients of Task 26A's steps 3 to 5.
+- [ ] **P87 A held report.** As alice, hold a report and hide its message from "Held reports": it works, and the content is the same. For the refusal, use another held report: open it, restart the server without `LAMBDARIA_HOLD_KEYS`, and with no reload press "Hide message" and confirm. The window says that the key is missing, and `hidden_at` stays empty. Then put the key back.
 - [ ] **P88 Nothing was deleted.** In `psql`, the message still has its text, with `hidden_at` filled. Bob's "Download my data" has the text and nothing about hiding. "History" has one line, also after two people hid the same message.
 - [ ] **P89 Already gone, and no connection.** Delete the message in `psql` and open the report: "This message no longer exists". With the server stopped, confirming shows the error and keeps the window.
 - [ ] **P90 Small screens and the keyboard.** P84 at 390x844, 360x800 and 320 wide, in PT and EN, in Light and Night. Tab reaches the button; the window gives the focus back.
