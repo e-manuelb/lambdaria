@@ -38,7 +38,7 @@ use crate::input::{Click, KeyIntent, key_intent, plan_click};
 use crate::render::worldmap::MapView;
 use crate::study::Study;
 use crate::theme::Theme;
-use crate::ui::catalog::Load;
+use crate::ui::catalog::{Load, islands_in_order};
 use crate::ui::focus::{hold_focus, in_a_window, wrap_focus};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, EmptyState, Mark, Panel, Tabs, TitleBar};
@@ -244,8 +244,7 @@ pub fn island_rows(
     visitor: Visitor,
     visited: &Visited,
 ) -> Vec<IslandRow> {
-    let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
-    islands.sort_by_key(|island| island.order);
+    let islands = islands_in_order(track);
     let open = open_islands(outline, progress);
     // Book ch. 13 (iterators): `enumerate` counts the islands, to find the
     // one before each for the lock's text.

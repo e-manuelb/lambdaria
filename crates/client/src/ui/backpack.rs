@@ -25,7 +25,7 @@ use leptos::prelude::Track as _;
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::Study;
-use crate::ui::catalog::{Load, find_master, tabs};
+use crate::ui::catalog::{Load, find_master, islands_in_order, tabs};
 use crate::ui::focus::{hold_focus, keep_focus, window_keys};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Panel, Tabs, TitleBar, Tone};
@@ -67,9 +67,7 @@ pub fn groups<'a>(
         techniques.iter().map(|t| (&t.id, t)).collect();
     let mut out = Vec::new();
     for track in tabs(outline, None) {
-        let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
-        islands.sort_by_key(|island| island.order);
-        for (i, island) in islands.into_iter().enumerate() {
+        for (i, island) in islands_in_order(track).into_iter().enumerate() {
             // Book ch. 13 (iterator chains): the done masters, then each
             // of their techniques the list names, with its master.
             let items: Vec<Owned<'a>> = island
@@ -108,9 +106,7 @@ pub fn island_of<'a>(
     island: &lambdaria_shared::content::IslandRef,
 ) -> Option<(&'a IslandOutline, usize)> {
     let track = outline.tracks.iter().find(|t| t.track == island.track())?;
-    let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
-    islands.sort_by_key(|i| i.order);
-    islands
+    islands_in_order(track)
         .into_iter()
         .enumerate()
         .find(|(_, i)| &i.island == island)

@@ -27,6 +27,7 @@ use crate::render::worldmap::{
     banners, crop_for, island_index, paint,
 };
 use crate::theme::Theme;
+use crate::ui::catalog::islands_in_order;
 use crate::ui::focus::{hold_focus, wrap_focus};
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, IconButton, Panel, TitleBar};
@@ -87,8 +88,7 @@ pub fn map_reach(
 /// content's order.
 pub fn map_island(outline: &Outline, island: &IslandRef) -> Option<usize> {
     outline.tracks.iter().find_map(|track| {
-        let mut order: Vec<_> = track.islands.iter().collect();
-        order.sort_by_key(|i| i.order);
+        let order = islands_in_order(track);
         let i = order.iter().position(|i| &i.island == island)?;
         island_index(track.track, i)
     })

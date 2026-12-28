@@ -1,4 +1,5 @@
-//! Who is online and where, for friends only (M5, ADR 055 F7). It lives in
+//! Who is online and where, for friends only (M5, ADR 055 F7), and which
+//! lesson they are in, if others may see it (M7). It lives in
 //! memory alone: nothing here is stored, logged or exported, and the server
 //! forgets it when it stops.
 //!
@@ -18,7 +19,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use lambdaria_shared::protocol::RoomName;
+use lambdaria_shared::protocol::{MasterId, RoomName};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -55,7 +56,16 @@ struct Online {
     /// The seat (`rooms::Seat`) of the connection shown: only that one may
     /// move the account or take it away.
     seat: u64,
-    room: RoomName,
+    shown: Shown,
+}
+
+/// What a friend is shown about an account online.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub(crate) room: RoomName,
+    /// The master of the lesson circle the connection is in: `None` out of
+    /// a lesson, and for who studies on their own.
+    pub(crate) studying: Option<MasterId>,
 }
 
 struct Watcher {
@@ -119,15 +129,20 @@ impl Presence {
     /// caller makes sure it still holds the account's seat.
     pub(crate) fn enter(&self, account: i64, seat: u64, room: RoomName) {
         let mut inner = self.lock();
+        // A connection that just joined is in no lesson yet.
+        let shown = Shown {
+            room,
+            studying: None,
+        };
         let before = inner.online.insert(
             account,
             Online {
                 seat,
-                room: room.clone(),
+                shown: shown.clone(),
             },
         );
         // Back in the same room, as after a reload: nothing changed.
-        if before.is_none_or(|online| online.room != room) {
+        if before.is_none_or(|online| online.shown != shown) {
             inner.tell(account);
         }
     }
@@ -139,8 +154,22 @@ impl Presence {
         let Some(online) = inner.online.get_mut(&account) else {
             return;
         };
-        if online.seat == seat && online.room != room {
-            online.room = room;
+        if online.seat == seat && online.shown.room != room {
+            online.shown.room = room;
+            inner.tell(account);
+        }
+    }
+
+    /// The connection with seat `seat` is now seen studying `master`, or,
+    /// with `None`, nothing. As with [`Presence::moved`], an older
+    /// connection of the account changes nothing.
+    pub(crate) fn studying(&self, account: i64, seat: u64, master: Option<MasterId>) {
+        let mut inner = self.lock();
+        let Some(online) = inner.online.get_mut(&account) else {
+            return;
+        };
+        if online.seat == seat && online.shown.studying != master {
+            online.shown.studying = master;
             inner.tell(account);
         }
     }
@@ -150,12 +179,15 @@ impl Presence {
     pub(crate) fn room_of(&self, account: i64, seat: u64) -> Option<RoomName> {
         let inner = self.lock();
         let online = inner.online.get(&account)?;
-        (online.seat == seat).then(|| online.room.clone())
+        (online.seat == seat).then(|| online.shown.room.clone())
     }
 
     /// The connection with seat `seat` ended. The account goes offline after
     /// [`QUIET_RECONNECT`], unless a newer connection joined meanwhile.
     pub(crate) fn leave(self: &Arc<Self>, account: i64, seat: u64) {
+        // The lesson ends with the connection, with no quiet period: only
+        // the room waits for a reload.
+        self.studying(account, seat, None);
         let shown = self
             .lock()
             .online
@@ -208,7 +240,7 @@ impl Presence {
     /// Where those of `accounts` that are online are, and from now on
     /// watcher `id` hears of their moves, and of nobody else's. One lock for
     /// both, so no move falls between them.
-    pub(crate) fn look(&self, id: u64, accounts: &[i64]) -> HashMap<i64, RoomName> {
+    pub(crate) fn look(&self, id: u64, accounts: &[i64]) -> HashMap<i64, Shown> {
         let mut inner = self.lock();
         inner.unwatch(id);
         // A read still running after its connection ended registers nothing.
@@ -221,7 +253,7 @@ impl Presence {
         // Book ch. 13 (iterators): `filter_map` keeps those online.
         accounts
             .iter()
-            .filter_map(|id| Some((*id, inner.online.get(id)?.room.clone())))
+            .filter_map(|id| Some((*id, inner.online.get(id)?.shown.clone())))
             .collect()
     }
 }
