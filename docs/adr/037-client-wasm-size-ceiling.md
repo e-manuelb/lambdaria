@@ -63,7 +63,8 @@ chose one fixed limit instead.
   and noted here.
 - **2026-12-28: the second file on demand** is the project panel (Project,
   Bench and On call), in `/project/`, with the same limit of 307,200 B. The
-  game's file goes from 1,034,009 B to TBD, and the project panel's is TBD.
+  game's file went from 1,034,009 B to 980,310 B, and the project panel's is
+  268,065 B.
 
 ## Links
 

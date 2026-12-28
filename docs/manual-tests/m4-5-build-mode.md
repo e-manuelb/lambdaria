@@ -794,8 +794,8 @@ opens it. Keep the network tab open, filtered by `/project/`.
   again: the code is there. Close it during a run: the run stops. Sign out and
   enter with another account: nothing of the first one shows.
 - [ ] **E6 The two agree.** Link a project in the panel, or check it: the profile
-  and the player card show the new state without a reload. Change the language
-  with the panel open: its texts follow.
+  and the player card show the new state without a reload. Enter again in the
+  other language: the panel's texts follow.
 
 ---
 
