@@ -1,0 +1,115 @@
+id = "csharp-garbage-collector"
+order = 2
+techniques = ["csharp-set-a-gc-heap-limit", "csharp-server-gc-for-throughput", "csharp-release-what-caches-and-events-hold"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#18181b"
+shirt = "#166534"
+pants = "#44403c"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-clr-and-jit"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Geracoes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ObjetoGrande.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Limite.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet run -e DOTNET_GCHeapHardLimit=0x4000000 Limite.cs"
+
+[[chapters.files]]
+name = "ModoServidor.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "runtimeconfig.template.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Evento.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet run -c Release Evento.cs"
+
+[[chapters.files]]
+name = "armadilha-consultas.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-paginas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Finalizador.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet run -c Release Finalizador.cs"

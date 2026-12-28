@@ -1,0 +1,134 @@
+id = "csharp-diagnostics-and-production"
+order = 4
+techniques = ["csharp-benchmark-with-benchmarkdotnet", "csharp-emit-metrics-and-traces", "csharp-drain-before-shutdown"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#d9a67e"
+hair = "#8c8c8c"
+shirt = "#35507a"
+pants = "#2f2f38"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-minimal-apis", "csharp-spans-and-allocations"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preparar.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "JuncaoBenchmarks.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "resultado.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "armadilha-soma.cs"
+role = "trap"
+lang = "csharp"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-cronometro.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "noite.csv"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Sinais.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-painel.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Saude.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Esvaziar.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Dockerfile"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-implantacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Buscas.cs"
+role = "example"
+lang = "csharp"
