@@ -151,6 +151,71 @@ login                GENERIC    -> buy or adopt
 17 = "Only a core area reaches this line. History is the second question, not the first."
 ```
 
+```go name=pick_pattern.go
+package main
+
+import "fmt"
+
+type Kind string
+
+const (
+	Core       Kind = "core"
+	Supporting Kind = "supporting"
+	Generic    Kind = "generic"
+)
+
+type Area struct {
+	name         string
+	kind         Kind
+	richRules    bool
+	needsHistory bool
+}
+
+// the decision tree: the subdomain type is asked first
+func pick(a Area) string {
+	switch a.kind {
+	case Generic:
+		return "buy or adopt"
+	case Supporting:
+		if a.richRules {
+			return "active record"
+		}
+		return "transaction script"
+	}
+	// core: the full history decides between the last two
+	if a.needsHistory {
+		return "event-sourced model"
+	}
+	return "domain model"
+}
+
+func main() {
+	areas := []Area{
+		{"route planning", Core, true, false},
+		{"parcel custody", Core, true, true},
+		{"courier onboarding", Supporting, false, false},
+		{"delivery notices", Supporting, true, false},
+		{"login", Generic, true, false},
+	}
+	for _, a := range areas {
+		fmt.Printf("%-22s %-10s -> %s\n", a.name, a.kind, pick(a))
+	}
+}
+```
+
+```output
+route planning         core       -> domain model
+parcel custody         core       -> event-sourced model
+courier onboarding     supporting -> transaction script
+delivery notices       supporting -> active record
+login                  generic    -> buy or adopt
+```
+
+```notes
+22 = "The type is the first question."
+32 = "Only a core area gets here, and then history counts."
+```
+
 ```python name=pick_pattern.py
 from dataclasses import dataclass
 from enum import Enum
@@ -329,6 +394,85 @@ Parcel[stage=DELIVERED, kilos=2.3]
 12 = "This is the only class that knows the foreign codes."
 19 = "An unknown code stops at the border instead of becoming a wrong status inside."
 22 = "Units change here too: grams in, kilos out."
+```
+
+```go name=anti_corruption.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// upstream model: a legacy carrier feed, exactly as it arrives
+type CarrierRow struct {
+	Code  string
+	Grams string
+}
+
+// our own model, in our own words
+type Stage string
+
+const (
+	PickedUp  Stage = "PICKED_UP"
+	InTransit Stage = "IN_TRANSIT"
+	Delivered Stage = "DELIVERED"
+)
+
+type Parcel struct {
+	Stage Stage
+	Kilos float64
+}
+
+// the anti-corruption layer: the only code that knows the feed
+var stages = map[string]Stage{
+	"07": PickedUp,
+	"12": InTransit,
+	"13": InTransit,
+	"40": Delivered,
+}
+
+func translate(r CarrierRow) (Parcel, error) {
+	stage, ok := stages[r.Code]
+	if !ok {
+		return Parcel{}, fmt.Errorf("unknown carrier code %s", r.Code)
+	}
+	grams, err := strconv.Atoi(r.Grams)
+	if err != nil {
+		return Parcel{}, err
+	}
+	return Parcel{stage, float64(grams) / 1000}, nil
+}
+
+func main() {
+	feed := []CarrierRow{
+		{"07", "2300"},
+		{"13", "850"},
+		{"99", "400"},
+		{"40", "2300"},
+	}
+	for _, r := range feed {
+		parcel, err := translate(r)
+		if err != nil {
+			fmt.Println("rejected at the border:", err)
+			continue
+		}
+		fmt.Println(parcel.Stage, parcel.Kilos, "kg")
+	}
+}
+```
+
+```output
+PICKED_UP 2.3 kg
+IN_TRANSIT 0.85 kg
+rejected at the border: unknown carrier code 99
+DELIVERED 2.3 kg
+```
+
+```notes
+29 = "This is the only place that knows the foreign codes."
+38 = "An unknown code stops at the border instead of becoming a wrong status inside."
+45 = "Units change here too: grams in, kilos out."
 ```
 
 ```python name=anti_corruption.py
