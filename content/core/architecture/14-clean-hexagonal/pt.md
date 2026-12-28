@@ -436,73 +436,73 @@ registrado C3
 ```
 
 ```kotlin name=trocar_adaptador.kt
-data class Order(val id: String, val cents: Int)
+data class Pedido(val codigo: String, val centavos: Int)
 
 // porta: do caso de uso, sem tecnologia nenhuma
-interface OrderStore {
-    fun save(order: Order)
-    fun all(): List<Order>
+interface RepositorioPedidos {
+    fun salvar(pedido: Pedido)
+    fun todos(): List<Pedido>
 }
 
 // caso de uso: conhece a porta, nunca o adaptador
-class PlaceOrder(private val store: OrderStore) {
-    fun run(id: String, cents: Int): String {
-        if (cents <= 0) return "rejected $id"
-        store.save(Order(id, cents))
-        return "placed $id"
+class RegistrarPedido(private val repositorio: RepositorioPedidos) {
+    fun executar(codigo: String, centavos: Int): String {
+        if (centavos <= 0) return "recusado $codigo"
+        repositorio.salvar(Pedido(codigo, centavos))
+        return "registrado $codigo"
     }
 }
 
 // adaptador 1: uma lista em memória
-class MemoryStore : OrderStore {
-    private val rows = mutableListOf<Order>()
+class RepositorioMemoria : RepositorioPedidos {
+    private val linhas = mutableListOf<Pedido>()
 
-    override fun save(order: Order) {
-        rows.add(order)
+    override fun salvar(pedido: Pedido) {
+        linhas.add(pedido)
     }
 
-    override fun all(): List<Order> = rows
+    override fun todos(): List<Pedido> = linhas
 }
 
 // adaptador 2: linhas de texto, como um arquivo guardaria
-class CsvStore : OrderStore {
-    private val file = StringBuilder()
+class RepositorioCSV : RepositorioPedidos {
+    private val arquivo = StringBuilder()
 
-    override fun save(order: Order) {
-        file.append(order.id).append(',')
-            .append(order.cents).append('\n')
+    override fun salvar(pedido: Pedido) {
+        arquivo.append(pedido.codigo).append(',')
+            .append(pedido.centavos).append('\n')
     }
 
-    override fun all(): List<Order> =
-        file.lines().filter { it.isNotEmpty() }.map { line ->
-            val (id, cents) = line.split(",")
-            Order(id, cents.toInt())
+    override fun todos(): List<Pedido> =
+        arquivo.lines().filter { it.isNotEmpty() }.map { linha ->
+            val (codigo, centavos) = linha.split(",")
+            Pedido(codigo, centavos.toInt())
         }
 }
 
 fun main() {
-    for (store in listOf(MemoryStore(), CsvStore())) {
-        val useCase = PlaceOrder(store)
-        println(store::class.simpleName)
-        println(useCase.run("A1", 1250))
-        println(useCase.run("B2", 0))
-        println(useCase.run("C3", 480))
-        println(store.all())
+    for (repositorio in listOf(RepositorioMemoria(), RepositorioCSV())) {
+        val caso = RegistrarPedido(repositorio)
+        println(repositorio::class.simpleName)
+        println(caso.executar("A1", 1250))
+        println(caso.executar("B2", 0))
+        println(caso.executar("C3", 480))
+        println(repositorio.todos())
     }
 }
 ```
 
 ```output
-MemoryStore
-placed A1
-rejected B2
-placed C3
-[Order(id=A1, cents=1250), Order(id=C3, cents=480)]
-CsvStore
-placed A1
-rejected B2
-placed C3
-[Order(id=A1, cents=1250), Order(id=C3, cents=480)]
+RepositorioMemoria
+registrado A1
+recusado B2
+registrado C3
+[Pedido(codigo=A1, centavos=1250), Pedido(codigo=C3, centavos=480)]
+RepositorioCSV
+registrado A1
+recusado B2
+registrado C3
+[Pedido(codigo=A1, centavos=1250), Pedido(codigo=C3, centavos=480)]
 ```
 
 ```notes

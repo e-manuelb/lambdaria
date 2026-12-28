@@ -477,62 +477,62 @@ geleia: desconhecido
 ```
 
 ```kotlin name=cache_de_precos.kt
-data class Event(val sku: String, val cents: Int, val version: Int)
+data class Evento(val sku: String, val centavos: Int, val versao: Int)
 
 // dono: o único que escreve preços
-class Catalog {
-    private val prices = mutableMapOf<String, Int>()
-    private val outbox = mutableListOf<Event>()
-    private var version = 0
+class Catalogo {
+    private val precos = mutableMapOf<String, Int>()
+    private val pendentes = mutableListOf<Evento>()
+    private var versao = 0
 
-    fun setPrice(sku: String, cents: Int) {
-        prices[sku] = cents
-        outbox.add(Event(sku, cents, ++version))
+    fun definirPreco(sku: String, centavos: Int) {
+        precos[sku] = centavos
+        pendentes.add(Evento(sku, centavos, ++versao))
     }
 
-    fun drain(): List<Event> {
-        val out = outbox.toList()
-        outbox.clear()
-        return out
+    fun esvaziar(): List<Evento> {
+        val saida = pendentes.toList()
+        pendentes.clear()
+        return saida
     }
 }
 
 // leitor: cópia local, mudada só por eventos
-class CartCache {
-    private val copy = mutableMapOf<String, Int>()
-    private val seen = mutableMapOf<String, Int>()
+class CopiaCarrinho {
+    private val copia = mutableMapOf<String, Int>()
+    private val vistos = mutableMapOf<String, Int>()
 
-    fun apply(e: Event) {
-        if (e.version <= (seen[e.sku] ?: 0)) return
-        seen[e.sku] = e.version
-        copy[e.sku] = e.cents
+    fun aplicar(e: Evento) {
+        if (e.versao <= (vistos[e.sku] ?: 0)) return
+        vistos[e.sku] = e.versao
+        copia[e.sku] = e.centavos
     }
 
-    fun price(sku: String): String =
-        copy[sku]?.let { "$it cents" } ?: "unknown"
+    fun preco(sku: String): String =
+        copia[sku]?.let { "$it centavos" } ?: "desconhecido"
 }
 
 fun main() {
-    val catalog = Catalog()
-    val cache = CartCache()
-    catalog.setPrice("tea", 400)
-    for (e in catalog.drain()) cache.apply(e)
-    println("after sync: ${cache.price("tea")}")
-    catalog.setPrice("tea", 450)
-    println("event not delivered: ${cache.price("tea")}")
-    catalog.setPrice("tea", 500)
-    val late = catalog.drain().reversed()
-    for (e in late) cache.apply(e)
-    println("reversed delivery: ${cache.price("tea")}")
-    println("jam: ${cache.price("jam")}")
+    val catalogo = Catalogo()
+    val copia = CopiaCarrinho()
+    catalogo.definirPreco("chá", 400)
+    for (e in catalogo.esvaziar()) copia.aplicar(e)
+    println("depois de sincronizar: ${copia.preco("chá")}")
+    catalogo.definirPreco("chá", 450)
+    println("evento não entregue: ${copia.preco("chá")}")
+    catalogo.definirPreco("chá", 500)
+    val atrasados = catalogo.esvaziar().reversed()
+    for (e in atrasados) copia.aplicar(e)
+    println("entrega invertida: ${copia.preco("chá")}")
+    println("geleia: ${copia.preco("geleia")}")
 }
 ```
 
 ```output
-after sync: 400 cents
-event not delivered: 400 cents
-reversed delivery: 500 cents
-jam: unknown
+depois de sincronizar: 400 centavos
+evento não entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
 ```
 
 ```notes
@@ -814,49 +814,49 @@ tolerante: { codigo: 'B2', centavos: 480 }
 ```
 
 ```kotlin name=leitor_tolerante.kt
-data class Message(val id: String, val cents: Int)
+data class Mensagem(val id: String, val centavos: Int)
 
 // formato: pares chave=valor separados por ponto e vírgula
-fun fields(wire: String): Map<String, String> =
-    wire.split(";").associate { pair ->
-        val (key, value) = pair.split("=", limit = 2)
-        key to value
+fun campos(texto: String): Map<String, String> =
+    texto.split(";").associate { par ->
+        val (chave, valor) = par.split("=", limit = 2)
+        chave to valor
     }
 
 // estrito: campo que não conhece é erro
-fun strict(wire: String): Message {
-    val f = fields(wire)
-    for (key in f.keys) {
-        if (key != "id" && key != "cents")
-            throw IllegalArgumentException("unknown field $key")
+fun estrito(texto: String): Mensagem {
+    val f = campos(texto)
+    for (chave in f.keys) {
+        if (chave != "id" && chave != "centavos")
+            throw IllegalArgumentException("campo desconhecido $chave")
     }
-    return Message(f.getValue("id"), f.getValue("cents").toInt())
+    return Mensagem(f.getValue("id"), f.getValue("centavos").toInt())
 }
 
 // tolerante: pega os campos de que precisa e ignora o resto
-fun tolerant(wire: String): Message {
-    val f = fields(wire)
-    return Message(f.getValue("id"), f.getValue("cents").toInt())
+fun tolerante(texto: String): Mensagem {
+    val f = campos(texto)
+    return Mensagem(f.getValue("id"), f.getValue("centavos").toInt())
 }
 
 fun main() {
-    val wires = listOf("id=A1;cents=1250", "id=B2;cents=480;currency=EUR")
-    for (wire in wires) {
+    val textos = listOf("id=A1;centavos=1250", "id=B2;centavos=480;moeda=EUR")
+    for (texto in textos) {
         try {
-            println("strict:   ${strict(wire)}")
+            println("estrito:   ${estrito(texto)}")
         } catch (e: IllegalArgumentException) {
-            println("strict:   failed, ${e.message}")
+            println("estrito:   falhou, ${e.message}")
         }
-        println("tolerant: ${tolerant(wire)}")
+        println("tolerante: ${tolerante(texto)}")
     }
 }
 ```
 
 ```output
-strict:   Message(id=A1, cents=1250)
-tolerant: Message(id=A1, cents=1250)
-strict:   failed, unknown field currency
-tolerant: Message(id=B2, cents=480)
+estrito:   Mensagem(id=A1, centavos=1250)
+tolerante: Mensagem(id=A1, centavos=1250)
+estrito:   falhou, campo desconhecido moeda
+tolerante: Mensagem(id=B2, centavos=480)
 ```
 
 ```notes

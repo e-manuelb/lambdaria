@@ -328,47 +328,47 @@ login                  genérico -> comprar ou adotar
 ```
 
 ```kotlin name=escolher_padrao.kt
-enum class Kind { CORE, SUPPORTING, GENERIC }
+enum class Tipo { CENTRAL, SUPORTE, GENERICO }
 
 data class Area(
-    val name: String,
-    val kind: Kind,
-    val richRules: Boolean,
-    val needsHistory: Boolean,
+    val nome: String,
+    val tipo: Tipo,
+    val regrasRicas: Boolean,
+    val precisaHistorico: Boolean,
 )
 
 // a árvore de decisão: o tipo do subdomínio vem primeiro
-fun pick(area: Area): String {
-    if (area.kind == Kind.GENERIC) {
-        return "buy or adopt"
+fun escolher(area: Area): String {
+    if (area.tipo == Tipo.GENERICO) {
+        return "comprar ou adotar"
     }
-    if (area.kind == Kind.SUPPORTING) {
-        return if (area.richRules) "active record" else "transaction script"
+    if (area.tipo == Tipo.SUPORTE) {
+        return if (area.regrasRicas) "active record" else "transaction script"
     }
     // central: o histórico completo decide entre os dois últimos
-    return if (area.needsHistory) "event-sourced model" else "domain model"
+    return if (area.precisaHistorico) "modelo orientado a eventos" else "modelo de domínio"
 }
 
 fun main() {
     val areas = listOf(
-        Area("route planning", Kind.CORE, true, false),
-        Area("parcel custody", Kind.CORE, true, true),
-        Area("courier onboarding", Kind.SUPPORTING, false, false),
-        Area("delivery notices", Kind.SUPPORTING, true, false),
-        Area("login", Kind.GENERIC, true, false),
+        Area("planejar rotas", Tipo.CENTRAL, true, false),
+        Area("custódia do pacote", Tipo.CENTRAL, true, true),
+        Area("cadastro de entregador", Tipo.SUPORTE, false, false),
+        Area("avisos de entrega", Tipo.SUPORTE, true, false),
+        Area("login", Tipo.GENERICO, true, false),
     )
     for (area in areas) {
-        println("%-20s %-10s -> %s".format(area.name, area.kind, pick(area)))
+        println("%-22s %-10s -> %s".format(area.nome, area.tipo, escolher(area)))
     }
 }
 ```
 
 ```output
-route planning       CORE       -> domain model
-parcel custody       CORE       -> event-sourced model
-courier onboarding   SUPPORTING -> transaction script
-delivery notices     SUPPORTING -> active record
-login                GENERIC    -> buy or adopt
+planejar rotas         CENTRAL    -> modelo de domínio
+custódia do pacote     CENTRAL    -> modelo orientado a eventos
+cadastro de entregador SUPORTE    -> transaction script
+avisos de entrega      SUPORTE    -> active record
+login                  GENERICO   -> comprar ou adotar
 ```
 
 ```notes
@@ -703,50 +703,50 @@ ENTREGUE 2.3 kg
 
 ```kotlin name=anticorrupcao.kt
 // modelo do upstream: o feed de uma transportadora antiga, como chega
-data class CarrierRow(val code: String, val grams: String)
+data class LinhaTransportadora(val codigo: String, val gramas: String)
 
 // o nosso modelo, com as nossas palavras
-enum class Stage { PICKED_UP, IN_TRANSIT, DELIVERED }
+enum class Etapa { COLETADO, EM_TRANSITO, ENTREGUE }
 
-data class Parcel(val stage: Stage, val kilos: Double)
+data class Pacote(val etapa: Etapa, val quilos: Double)
 
 // a camada anticorrupção: a única classe que conhece o feed
-class CarrierTranslator {
-    fun translate(row: CarrierRow): Parcel {
-        val stage = when (row.code) {
-            "07" -> Stage.PICKED_UP
-            "12", "13" -> Stage.IN_TRANSIT
-            "40" -> Stage.DELIVERED
+class TradutorTransportadora {
+    fun traduzir(linha: LinhaTransportadora): Pacote {
+        val etapa = when (linha.codigo) {
+            "07" -> Etapa.COLETADO
+            "12", "13" -> Etapa.EM_TRANSITO
+            "40" -> Etapa.ENTREGUE
             else -> throw IllegalArgumentException(
-                "unknown carrier code ${row.code}")
+                "código desconhecido ${linha.codigo}")
         }
-        return Parcel(stage, row.grams.toInt() / 1000.0)
+        return Pacote(etapa, linha.gramas.toInt() / 1000.0)
     }
 }
 
 fun main() {
-    val layer = CarrierTranslator()
-    val feed = listOf(
-        CarrierRow("07", "2300"),
-        CarrierRow("13", "850"),
-        CarrierRow("99", "400"),
-        CarrierRow("40", "2300"),
+    val camada = TradutorTransportadora()
+    val remessas = listOf(
+        LinhaTransportadora("07", "2300"),
+        LinhaTransportadora("13", "850"),
+        LinhaTransportadora("99", "400"),
+        LinhaTransportadora("40", "2300"),
     )
-    for (row in feed) {
+    for (linha in remessas) {
         try {
-            println(layer.translate(row))
+            println(camada.traduzir(linha))
         } catch (e: IllegalArgumentException) {
-            println("rejected at the border: ${e.message}")
+            println("barrado na fronteira: ${e.message}")
         }
     }
 }
 ```
 
 ```output
-Parcel(stage=PICKED_UP, kilos=2.3)
-Parcel(stage=IN_TRANSIT, kilos=0.85)
-rejected at the border: unknown carrier code 99
-Parcel(stage=DELIVERED, kilos=2.3)
+Pacote(etapa=COLETADO, quilos=2.3)
+Pacote(etapa=EM_TRANSITO, quilos=0.85)
+barrado na fronteira: código desconhecido 99
+Pacote(etapa=ENTREGUE, quilos=2.3)
 ```
 
 ```notes
