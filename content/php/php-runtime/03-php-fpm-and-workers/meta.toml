@@ -1,0 +1,107 @@
+id = "php-fpm-and-workers"
+order = 3
+techniques = ["php-size-pool-from-measured-memory", "php-exit-after-some-jobs", "php-queue-slow-work"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5a3c"
+hair = "#1f1a17"
+shirt = "#6b7a2f"
+pants = "#2c3138"
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-memory-and-gc", "php-processes-and-signals"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pool.conf"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "tamanho.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vigia.conf"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "incidente-pico.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "consumidor.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "Conexoes.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-versao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cobrar_uma_vez.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-duplo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "modo_worker.php"
+role = "example"
+lang = "php"
