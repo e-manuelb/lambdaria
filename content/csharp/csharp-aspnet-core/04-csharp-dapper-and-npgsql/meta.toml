@@ -1,0 +1,119 @@
+id = "csharp-dapper-and-npgsql"
+order = 4
+techniques = ["csharp-parameterize-sql", "csharp-one-transaction-per-use-case", "csharp-dispose-connections", "csharp-bound-command-time"]
+topic = "backend"
+
+[npc_look]
+skin = "#c98e63"
+hair = "#1d1d1d"
+shirt = "#2f6f8f"
+pants = "#3a302a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-ef-core", "csharp-disposal-and-cleanup", "csharp-cancellation-and-time", "relational-sql", "transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estacao.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Busca.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql", "dapper"]
+
+[[chapters.files]]
+name = "armadilha-pedidos.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lista.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql", "dapper"]
+
+[[chapters.files]]
+name = "Cofres.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql", "dapper"]
+
+[[chapters.files]]
+name = "incidente-estoque.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Limites.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql", "dapper"]
+
+[[chapters.files]]
+name = "Piscina.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql"]
+
+[[chapters.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Carga.cs"
+role = "example"
+lang = "csharp"
+deps = ["npgsql"]

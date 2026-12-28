@@ -26,6 +26,11 @@ lang = "java"
 command = "java TrocaImposto.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "troca_imposto.go"
+command = "go run troca_imposto.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "troca_imposto.py"
 command = "python3 troca_imposto.py"
@@ -51,6 +56,11 @@ lang = "java"
 command = "java GanchoFidelidade.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "gancho_fidelidade.go"
+command = "go run gancho_fidelidade.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "gancho_fidelidade.py"
 command = "python3 gancho_fidelidade.py"
@@ -74,6 +84,11 @@ name = "ComparaSombra.java"
 role = "example"
 lang = "java"
 command = "java ComparaSombra.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "compara_sombra.go"
+command = "go run compara_sombra.go"
 
 [[chapters.files.variants]]
 track = "python"

@@ -165,6 +165,9 @@ pub struct Marks {
     /// (M3 Task 17: traps and `bug` questions).
     pub bad: Option<u16>,
     pub good: Option<u16>,
+    /// The lines are an answer still to give: each one takes the focus and
+    /// is pressed like a button.
+    pub pick: bool,
 }
 
 /// The blank of a `complete` question (`____`) in its code.
@@ -226,7 +229,12 @@ pub fn lines_html_with(
         }
         out.push_str("\" data-n=\"");
         out.push_str(&n);
-        out.push_str("\">");
+        out.push('"');
+        if marks.pick && !typing {
+            // No `aria-label`: a screen reader says the number and the code.
+            out.push_str(" tabindex=\"0\" role=\"button\"");
+        }
+        out.push('>');
         html::span(&mut out, if noted { "g nt" } else { "g" }, &n);
         // The indent is padding; wrapped rows hang 2 characters further.
         // A heading's faint "#" marks or a list item's square come first.
@@ -398,6 +406,25 @@ mod tests {
         );
         assert!(typed.contains(">a &lt;</span><span class=\"tcur\"></span>"));
         assert!(!typed.contains("data-n=\"2\""));
+    }
+
+    #[test]
+    fn only_lines_to_pick_take_the_focus() {
+        let lines = lay_out("a\nb", "text");
+        let html = |pick, typing| {
+            let marks = Marks {
+                pick,
+                typing,
+                ..Marks::default()
+            };
+            lines_html(&lines, &BTreeMap::new(), marks)
+        };
+        let line = "<div class=\"l\" data-n=\"2\" tabindex=\"0\" role=\"button\"><span";
+        assert!(html(true, None).contains(line));
+        for still in [html(false, None), html(true, Some((1, 1)))] {
+            assert!(still.contains("<div class=\"l\" data-n=\"1\">"), "{still}");
+            assert!(!still.contains("tabindex") && !still.contains("role="));
+        }
     }
 
     #[test]

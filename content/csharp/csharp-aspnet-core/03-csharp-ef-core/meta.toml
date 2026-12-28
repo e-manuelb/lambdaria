@@ -1,0 +1,124 @@
+id = "csharp-ef-core"
+order = 3
+techniques = ["csharp-no-tracking-for-reads", "csharp-include-or-project", "csharp-concurrency-token", "csharp-one-context-per-unit-of-work"]
+topic = "backend"
+
+[npc_look]
+skin = "#a0673f"
+hair = "#2a1c14"
+shirt = "#5a4a86"
+pants = "#2f2f38"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-linq", "csharp-di-config-and-middleware", "relational-sql", "transactions-acid", "orm-jpa-n1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Viveiro.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]
+
+[[chapters.files]]
+name = "migracoes.sh"
+role = "example"
+lang = "bash"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Traducao.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]
+
+[[chapters.files]]
+name = "Rastreio.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Canteiros.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]
+
+[[chapters.files]]
+name = "armadilha-relatorio.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-faturas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Atomico.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]
+
+[[chapters.files]]
+name = "Conflito.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]
+
+[[chapters.files]]
+name = "incidente-precos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ocupado.cs"
+role = "example"
+lang = "csharp"
+deps = ["efcore"]

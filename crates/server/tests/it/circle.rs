@@ -29,7 +29,7 @@ async fn server(pool: &PgPool, settings: Settings) -> SocketAddr {
 }
 
 /// The next circle message, leaving out what the room says meanwhile.
-async fn circle_msg(player: &mut Player) -> ServerMsg {
+pub(crate) async fn circle_msg(player: &mut Player) -> ServerMsg {
     loop {
         let msg = next_msg(&mut player.client).await;
         if matches!(
@@ -45,7 +45,7 @@ async fn circle_msg(player: &mut Player) -> ServerMsg {
     }
 }
 
-async fn ask(player: &mut Player, master: &str, chapter: Option<u8>) {
+pub(crate) async fn ask(player: &mut Player, master: &str, chapter: Option<u8>) {
     let master = m(master);
     send(player, ClientMsg::JoinCircle { master, chapter }).await;
 }
@@ -63,18 +63,18 @@ fn ids(members: &[CircleMember]) -> Vec<PlayerId> {
     members.iter().map(|member| member.id).collect()
 }
 
-async fn expect_joined(player: &mut Player, who: PlayerId) {
+pub(crate) async fn expect_joined(player: &mut Player, who: PlayerId) {
     match circle_msg(player).await {
         ServerMsg::CircleJoined { member } => assert_eq!(member.id, who),
         other => panic!("expected {who:?} to join, got {other:?}"),
     }
 }
 
-async fn expect_left(player: &mut Player, who: PlayerId) {
+pub(crate) async fn expect_left(player: &mut Player, who: PlayerId) {
     assert_eq!(circle_msg(player).await, ServerMsg::CircleLeft { id: who });
 }
 
-async fn expect_moved(player: &mut Player, id: PlayerId, chapter: u8) {
+pub(crate) async fn expect_moved(player: &mut Player, id: PlayerId, chapter: u8) {
     let chapter = Some(chapter);
     assert_eq!(
         circle_msg(player).await,

@@ -1,0 +1,122 @@
+id = "php-test-doubles"
+order = 3
+techniques = ["php-fake-behind-interface", "php-stub-queries-mock-commands", "php-injected-clock"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c68642"
+hair = "#4a4a4a"
+shirt = "#8a3b3b"
+pants = "#2c3e50"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-psr-http-and-middleware", "php-phpunit-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "EstanteTest.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpunit EstanteTest.php"
+deps = ["phpunit"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "LembreteTest.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpunit LembreteTest.php"
+deps = ["phpunit"]
+
+[[chapters.files]]
+name = "FechamentoTest.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-refatoracao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relogio_parado.php"
+role = "example"
+lang = "php"
+deps = ["clock"]
+
+[[chapters.files]]
+name = "sorteio_semeado.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-meia-noite.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SaudeTest.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpunit SaudeTest.php"
+deps = ["phpunit", "psr7"]
+
+[[chapters.files]]
+name = "CidadesTest.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpunit CidadesTest.php"
+deps = ["phpunit"]
+
+[[chapters.files]]
+name = "incidente-coluna.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "AssentosEmArrayTest.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpunit AssentosEmArrayTest.php"
+deps = ["phpunit"]

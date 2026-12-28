@@ -23,7 +23,7 @@ use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::direct::DirectRefusal;
-use lambdaria_shared::friends::FriendRefusal;
+use lambdaria_shared::friends::{FriendRefusal, InviteId, InviteKind, InviteRefusal};
 use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
@@ -47,7 +47,7 @@ use crate::content::store::{Catalog, lang_of};
 use crate::direct_link::{self, DirectLink};
 use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
-use crate::friends::RequestLimit;
+use crate::friends::{self, RequestLimit};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
@@ -55,7 +55,7 @@ use crate::receipt::{self, KeyStore};
 use crate::room::{Command, DoorRefused};
 use crate::rooms::{Ended, Membership, Notice, Rooms, Seat};
 use crate::safety::{self, Change, SafetyError, Watchers, Who};
-use crate::{AppState, boss, chat, db, filter, progress, study};
+use crate::{AppState, boss, chat, db, filter, invites, progress, study};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -660,6 +660,13 @@ enum StudyRequest {
     StartReview(MasterId),
 }
 
+/// An invite message, once decoded (M5).
+enum InviteRequest {
+    Send { handle: String, kind: InviteKind },
+    Accept(InviteId),
+    Dismiss(InviteId),
+}
+
 /// A boss message, once decoded (ADR 033).
 enum BossRequest {
     Start(BossId),
@@ -1163,6 +1170,7 @@ enum Request {
     Hide(Change, PlayerId),
     /// Ask the player in the room to be friends (ADR 055).
     AskFriend(PlayerId),
+    Invite(InviteRequest),
     /// The other friendship messages, which name a person by a handle.
     Friend(friend_link::Action),
     /// The typing indicator: relayed, never stored.
@@ -1624,6 +1632,16 @@ impl Session {
                 }),
                 false,
             ),
+            // Invites count as moves too.
+            Ok(ClientMsg::InviteFriend { handle, kind }) => {
+                (Request::Invite(InviteRequest::Send { handle, kind }), false)
+            }
+            Ok(ClientMsg::AcceptInvite { invite }) => {
+                (Request::Invite(InviteRequest::Accept(invite)), false)
+            }
+            Ok(ClientMsg::DismissInvite { invite }) => {
+                (Request::Invite(InviteRequest::Dismiss(invite)), false)
+            }
             // Reports count as moves too.
             Ok(ClientMsg::Report {
                 id,
@@ -1776,6 +1794,7 @@ impl Session {
             Request::Door => self.on_door().await,
             Request::Hide(change, target) => self.on_hide(change, target).await,
             Request::AskFriend(target) => return self.on_ask_friend(target).await,
+            Request::Invite(request) => return self.on_invite(request).await,
             Request::Friend(action) => return self.on_friend_action(action).await,
             Request::Direct(request) => return self.on_direct_request(request).await,
             Request::Typing => self.on_typing(),
@@ -2009,16 +2028,26 @@ impl Session {
     /// may have finished a master, a guest with what its receipts and
     /// this connection's chapters say. Without content no island is known.
     async fn may_enter(&mut self, place: &Place) -> Result<(), Barred> {
+        if *place != Place::Plaza {
+            self.reload_progress().await;
+        }
+        self.judge(place)
+    }
+
+    /// [`Session::may_enter`] with the progress as it is in memory: nothing
+    /// to wait for.
+    fn judge(&self, place: &Place) -> Result<(), Barred> {
         if *place == Place::Plaza {
             return Ok(());
         }
-        let Some(catalog) = self.study.catalog.clone() else {
-            return Err(Barred::UnknownIsland);
-        };
-        let Some(outline) = catalog.rules_outline() else {
-            return Err(Barred::UnknownIsland);
-        };
-        self.reload_progress().await;
+        // Book ch. 13 (closures): `and_then` runs the method only when there
+        // is a catalog.
+        let outline = self
+            .study
+            .catalog
+            .as_deref()
+            .and_then(Catalog::rules_outline)
+            .ok_or(Barred::UnknownIsland)?;
         let (progress, visitor) = match &self.progress {
             Some(view) => (&view.progress, Visitor::Account),
             None => (&self.study.guest_progress, Visitor::Guest),
@@ -2234,6 +2263,121 @@ impl Session {
             return Next::Close;
         }
         self.tell_access(access).await
+    }
+
+    /// The invites of M5 (F8 of the M5 plan). Accounts only.
+    async fn on_invite(&mut self, request: InviteRequest) -> Next {
+        // Book ch. 6 (`let ... else`): only an account has a writer.
+        let Some(writer) = &self.chat.writer else {
+            return match request {
+                InviteRequest::Send { .. } => self.refuse_invite(None, InviteRefusal::Guest).await,
+                InviteRequest::Accept(invite) => {
+                    self.refuse_invite(Some(invite), InviteRefusal::Guest).await
+                }
+                InviteRequest::Dismiss(_) => Next::Continue,
+            };
+        };
+        let (me, pool) = (writer.account, writer.pool.clone());
+        match request {
+            InviteRequest::Send { handle, kind } => {
+                match invites::send(&self.rooms, &pool, me, &handle, kind).await {
+                    Ok(handle) => self.send(&ServerMsg::InviteSent { handle, kind }).await,
+                    Err(reason) => self.refuse_invite(None, reason).await,
+                }
+            }
+            InviteRequest::Accept(invite) => match self.accept_invite(&pool, me, invite).await {
+                Ok(()) => Next::Continue,
+                Err(reason) => self.refuse_invite(Some(invite), reason).await,
+            },
+            // Silently: its sender is told nothing.
+            InviteRequest::Dismiss(invite) => {
+                self.rooms.invites().close(invite, me);
+                Next::Continue
+            }
+        }
+    }
+
+    /// Goes to where the friend who sent `invite` is now. Everything is
+    /// checked again at this moment: the invite, what the player is doing,
+    /// the friendship and blocks, then, in one step of the directory, the
+    /// friend's place, its gate and its plaza's cap. A refusal moves nobody
+    /// and leaves the invite open.
+    async fn accept_invite(
+        &mut self,
+        pool: &PgPool,
+        me: i64,
+        id: InviteId,
+    ) -> Result<(), InviteRefusal> {
+        // Book ch. 6 (Option): `ok_or` turns "no such invite" into the
+        // refusal, and `?` returns it.
+        let invite = self
+            .rooms
+            .invites()
+            .find(id, me, tokio::time::Instant::now())
+            .ok_or(InviteRefusal::Expired)?;
+        // Moving would not end these, but the player is busy with them.
+        if self.study.current.is_some() || self.study.fight.is_some() {
+            return Err(InviteRefusal::Busy);
+        }
+        // Book ch. 6 (match): a new kind of invite will not compile until it
+        // says what accepting it does.
+        match invite.kind {
+            InviteKind::Come => {}
+        }
+        // Progress first: the gate is judged inside the directory, which
+        // cannot wait for the database.
+        self.reload_progress().await;
+        let turns = self.rooms.friend_turns();
+        let friends = {
+            // As in `invites::send`: one of the friendship turns.
+            let _turn = turns.acquire().await;
+            friends::still_friends(pool, me, invite.from).await
+        };
+        match friends {
+            Ok(true) => {}
+            Ok(false) => return Err(InviteRefusal::NotAvailable),
+            Err(error) => {
+                tracing::error!("{error}");
+                return Err(InviteRefusal::NotAvailable);
+            }
+        }
+        let way = self
+            .rooms
+            .reserve(&self.member, invite.from, |place| self.judge(place))?;
+        // Book ch. 6 (match): `None` is already being in the friend's room.
+        match way {
+            Some(way) => {
+                let place = way.place();
+                if !self.member.travel(way).await {
+                    return Err(InviteRefusal::NotAvailable);
+                }
+                // A circle is for one language (ADR 064), and a friend's
+                // plaza may be in the other one.
+                let lang = self.member.room().lang;
+                if let Some(left) = self.circle.leave_other_language(lang) {
+                    // A dead socket closes at the next send; the move is done.
+                    let _ = self.send(&left).await;
+                }
+                // The boat crossing to a track's island sets the track, as
+                // a sail does.
+                if let Some(track) = place.as_ref().and_then(world::track_set_by) {
+                    self.switch_track(track).await;
+                }
+            }
+            // Nobody moves, but the accept is still answered: the room says
+            // again where the player is.
+            None => {
+                let id = self.member.id;
+                self.member.send(Command::Resync { id });
+            }
+        }
+        self.rooms.invites().close(id, me);
+        Ok(())
+    }
+
+    async fn refuse_invite(&mut self, invite: Option<InviteId>, reason: InviteRefusal) -> Next {
+        self.send(&ServerMsg::InviteRefused { invite, reason })
+            .await
     }
 
     /// The player is typing: the room tells the others who hear them.
@@ -2687,7 +2831,8 @@ impl Session {
             chapter,
             help: None,
         };
-        // The language is the plaza's: a door or a voyage keeps it.
+        // The language is the plaza's: a door or a voyage keeps it, and an
+        // invite that changes it leaves the circle (`accept_invite`).
         let lang = self.member.room().lang;
         let hides = self.hides.all();
         self.circle.join(lang, master, view, self.member.who, hides);
@@ -3393,6 +3538,20 @@ impl Session {
                     return Next::Close;
                 }
                 self.send_opened(opened).await
+            }
+            Notice::Invited {
+                invite,
+                handle,
+                kind,
+            } => {
+                let seconds = u16::try_from(invites::INVITE_LIFE.as_secs()).unwrap_or(u16::MAX);
+                self.send(&ServerMsg::Invited {
+                    invite,
+                    handle,
+                    kind,
+                    seconds,
+                })
+                .await
             }
             Notice::Sanctions => {
                 if let Next::Close = self.reload_sanctions().await {

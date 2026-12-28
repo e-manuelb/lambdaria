@@ -1,0 +1,148 @@
+id = "csharp-di-config-and-middleware"
+order = 2
+techniques = ["csharp-no-scoped-in-singleton", "csharp-validate-options-on-start", "csharp-order-the-middleware", "csharp-rate-limit-public-endpoints"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#c9c9c9"
+shirt = "#3f6b4a"
+pants = "#2b2b30"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-minimal-apis"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TemposDeVida.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Portaria.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "incidente-cotacoes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estufa.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Plantao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-precos.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "appsettings.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "Ajustes.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Entregador.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "incidente-gateway.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Postos.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Catraca.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Fechamento.cs"
+role = "example"
+lang = "csharp"
+deps = ["testhost"]
+
+[[chapters.files]]
+name = "Kestrel.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-admin.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-cardapio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Mensageiros.cs"
+role = "example"
+lang = "csharp"

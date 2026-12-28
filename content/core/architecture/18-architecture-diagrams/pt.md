@@ -259,6 +259,71 @@ build parou: sem rótulo em app -> api
 27 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
 ```
 
+```python name=diagrama_como_codigo.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Elemento:
+    id: str
+    nome: str
+    tipo: str
+
+
+@dataclass(frozen=True)
+class Ligacao:
+    de: str
+    para: str
+    rotulo: str
+
+
+# um modelo, desenhado como texto Mermaid; uma ligação ruim para o build
+def desenhar(elementos: list[Elemento], ligacoes: list[Ligacao]) -> str:
+    ids = {e.id for e in elementos}
+    linhas = ["flowchart LR"]
+    linhas += [f'  {e.id}["{e.nome} ({e.tipo})"]' for e in elementos]
+    for ligacao in ligacoes:
+        onde = f"{ligacao.de} -> {ligacao.para}"
+        if not {ligacao.de, ligacao.para} <= ids:
+            raise ValueError(f"elemento desconhecido em {onde}")
+        if not ligacao.rotulo.strip():
+            raise ValueError(f"sem rotulo em {onde}")
+        linhas.append(f"  {ligacao.de} -->|{ligacao.rotulo}| {ligacao.para}")
+    return "\n".join(linhas)
+
+
+elementos = [
+    Elemento("app", "App do leitor", "app web"),
+    Elemento("api", "API de emprestimos", "servico"),
+    Elemento("bd", "Banco de emprestimos", "banco de dados"),
+]
+boas = [
+    Ligacao("app", "api", "pede emprestimos, HTTPS"),
+    Ligacao("api", "bd", "le e grava emprestimos, SQL"),
+]
+print(desenhar(elementos, boas))
+try:
+    desenhar(elementos, [Ligacao("app", "api", " ")])
+except ValueError as erro:
+    print("build parou:", erro)
+```
+
+```output
+flowchart LR
+  app["App do leitor (app web)"]
+  api["API de emprestimos (servico)"]
+  bd["Banco de emprestimos (banco de dados)"]
+  app -->|pede emprestimos, HTTPS| api
+  api -->|le e grava emprestimos, SQL| bd
+build parou: sem rotulo em app -> api
+```
+
+```notes
+25 = "Uma ligação para um elemento que não está no modelo para o build."
+27 = "Uma ligação sem rótulo também."
+29 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

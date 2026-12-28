@@ -710,14 +710,14 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    fn icon(self) -> Icon {
+    pub fn icon(self) -> Icon {
         match self {
             Verdict::Right => Icon::Check,
             Verdict::Wrong => Icon::X,
         }
     }
 
-    fn class(self) -> &'static str {
+    pub fn class(self) -> &'static str {
         match self {
             Verdict::Right => "ui-opt ui-right-answer",
             Verdict::Wrong => "ui-opt ui-wrong-answer",
@@ -1246,11 +1246,15 @@ mod tests {
         ];
         let hud = without_comments(include_str!("../../styles/hud.css"));
         let profile = without_comments(include_str!("../../styles/profile.css"));
+        let dock = without_comments(include_str!("../../styles/dock.css"));
+        let crossing = without_comments(include_str!("../../styles/crossing.css"));
         let tokens = include_str!("../../styles/tokens.css");
         for (file, css) in [
             ("parts.css", css()),
             ("hud.css", hud),
             ("profile.css", profile),
+            ("dock.css", dock),
+            ("crossing.css", crossing),
         ] {
             for bad in [
                 "#",

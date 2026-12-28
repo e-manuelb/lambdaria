@@ -1,0 +1,109 @@
+id = "php-static-analysis-and-ci"
+order = 4
+techniques = ["php-analyse-strict-without-baseline-growth", "php-narrow-with-checks", "php-deprecations-fail-the-build"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#9a9a9a"
+shirt = "#34495e"
+pants = "#1f1f1f"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-generics-in-docblocks", "php-phpunit-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nivel_cinco.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 5 nivel_cinco.php"
+
+[[chapters.files]]
+name = "nivel_oito.php"
+role = "example"
+lang = "php"
+command = "vendor/bin/phpstan analyse --level 8 nivel_oito.php"
+
+[[chapters.files]]
+name = "incidente-nulo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "exigir_inteiro.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "relatorio_dono.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ajudante_antigo.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-baseline.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "verificacoes.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "atualizar.sh"
+role = "example"
+lang = "bash"
