@@ -207,6 +207,33 @@ online:  tela=['leite', 'ovos'] servidor=['leite', 'ovos']
 12 = "Esqueça a mudança só depois que o servidor a recebeu."
 ```
 
+```ruby name=caixa_de_saida.rb
+tela = []
+pendentes = []
+servidor = []
+%w[leite ovos].each do |item|
+  tela << item
+  pendentes << item
+end
+puts "offline: tela=#{tela} servidor=#{servidor}"
+# a rede voltou
+while (item = pendentes.first)
+  servidor << item
+  pendentes.shift
+end
+puts "online:  tela=#{tela} servidor=#{servidor}"
+```
+
+```output
+offline: tela=["leite", "ovos"] servidor=[]
+online:  tela=["leite", "ovos"] servidor=["leite", "ovos"]
+```
+
+```notes
+6 = "A mudança aparece na hora e espera o envio."
+12 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -401,6 +428,31 @@ depois do pull: 12
 ```notes
 9 = "A tela é o valor confirmado mais o que ainda está pendente."
 15 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```ruby name=reaplicar.rb
+Soma = Data.define(:id, :valor)
+
+def tela(confirmado, pendentes)
+  confirmado + pendentes.sum(&:valor)
+end
+
+pendentes = [Soma.new(id: "p1", valor: 2), Soma.new(id: "p2", valor: 1)]
+puts "antes do pull:  #{tela(5, pendentes)}"
+# pull: 5 + 4 de outro aparelho + p1, já aplicada
+confirmadas = Set["p1"]
+pendentes.reject! { confirmadas.include?(it.id) }
+puts "depois do pull: #{tela(11, pendentes)}"
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+4 = "Tela = confirmado mais pendente."
+11 = "O que o servidor já tem sai da lista de pendentes."
 ```
 
 ## incidente-buraco.log
@@ -624,6 +676,35 @@ True
 ```notes
 4 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
 15 = "Juntar o que já foi juntado não muda nada."
+```
+
+```ruby name=contador.rb
+def juntar(este, outro)
+  este.merge(outro) { |_replica, x, y| [x, y].max }
+end
+
+def mostrar(contador)
+  partes = contador.sort.map { |replica, n| "#{replica}=#{n}" }
+  "{#{partes.join(", ")}} = #{contador.values.sum}"
+end
+
+celular = { "celular" => 3 }
+notebook = { "notebook" => 2 }
+uma = juntar(celular, notebook)
+puts mostrar(uma)
+puts mostrar(juntar(uma, celular))
+puts juntar(notebook, celular) == uma
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+true
+```
+
+```notes
+2 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+14 = "Juntar o que já foi juntado não muda nada."
 ```
 
 ## armadilha.java

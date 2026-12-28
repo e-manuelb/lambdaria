@@ -30,12 +30,11 @@
 //! in rectangles on the screen (CSS pixels) and measures the text, so the
 //! tests run on the host.
 
-use std::cmp::Reverse;
-
 use lambdaria_shared::text::VS16;
 
 use super::color::Rgba;
 use super::rect::Rect;
+use crate::sorting::order_by;
 
 /// The widest a bubble gets on a desktop and on a phone, border included.
 pub const MAX_W: i32 = 160;
@@ -357,31 +356,33 @@ fn obstacles<'a>(
     pills.chain(heads).chain(scene.hud.iter()).chain(bubbles)
 }
 
+/// The indices of `asks` in the order they are placed, as [`layout`] says.
+fn turns(asks: &[Ask]) -> Vec<usize> {
+    order_by(asks.len(), |i| {
+        let a = &asks[i];
+        let queued = !a.shown;
+        // Three yes-or-no questions in one number: `true` is 1, and the
+        // first question weighs more than the other two together.
+        let rank = 4 * i64::from(!a.own) + 2 * i64::from(a.typing) + i64::from(queued);
+        [
+            rank,
+            // On screen: the newest first. Waiting: the oldest first.
+            if queued { a.seq } else { -a.seq },
+            // The lowest ground point on screen (the front) first.
+            -i64::from(a.ground),
+            i64::from(a.anchor_x),
+        ]
+    })
+}
+
 /// Places the bubbles of `asks` that have a clean spot. The ones left
 /// out wait for a later frame: called every frame, this is the queue.
 /// Your own bubble goes first; then lines before dots; then the bubbles
 /// already on screen, newest line first (the oldest yields); then the
 /// queue, oldest line first; then front to back.
 pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
-    let mut order: Vec<usize> = (0..asks.len()).collect();
-    // Book ch. 13 (closures): the key is a tuple, compared field by field;
-    // `false` sorts before `true`, and `Reverse` turns an order around, so
-    // the lowest ground point on screen (the front) comes first.
-    order.sort_by_key(|&i| {
-        let a = &asks[i];
-        let queued = !a.shown;
-        (
-            !a.own,
-            a.typing,
-            queued,
-            // On screen: the newest first. Waiting: the oldest first.
-            if queued { a.seq } else { -a.seq },
-            Reverse(a.ground),
-            a.anchor_x,
-        )
-    });
     let mut placed: Vec<Placed> = Vec::with_capacity(asks.len());
-    for i in order {
+    for i in turns(asks) {
         let ask = &asks[i];
         let full = (ask.w, ask.h);
         // Book ch. 6 (`match` on an `Option`): a bubble with a narrow wrap
@@ -544,7 +545,43 @@ pub fn check(asks: &[Ask], placed: &[Placed], scene: &Scene<'_>) -> Check {
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Reverse;
+
     use super::*;
+    use crate::sorting::Dice;
+
+    #[test]
+    fn turns_are_in_the_same_order_as_the_standard_sort() {
+        let mut dice = Dice(370);
+        for _ in 0..300 {
+            // Few different values, so many bubbles tie.
+            let asks: Vec<Ask> = (0..dice.roll(0, 60))
+                .map(|_| Ask {
+                    own: dice.roll(0, 8) == 0,
+                    typing: dice.roll(0, 2) == 0,
+                    shown: dice.roll(0, 2) == 0,
+                    seq: i64::from(dice.roll(-1, 3)),
+                    ground: dice.roll(-1, 2),
+                    anchor_x: dice.roll(-1, 2),
+                    ..Ask::default()
+                })
+                .collect();
+            let mut expected: Vec<usize> = (0..asks.len()).collect();
+            expected.sort_by_key(|&i| {
+                let a = &asks[i];
+                let queued = !a.shown;
+                (
+                    !a.own,
+                    a.typing,
+                    queued,
+                    if queued { a.seq } else { -a.seq },
+                    Reverse(a.ground),
+                    a.anchor_x,
+                )
+            });
+            assert_eq!(turns(&asks), expected);
+        }
+    }
 
     /// About 7 pixels a character, like 12 px system-ui; VS16 draws
     /// nothing of its own, as on the canvas.

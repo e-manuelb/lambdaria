@@ -236,6 +236,36 @@ GraphQL/BFF: 103 ms
 14 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
 ```
 
+```ruby name=rounds.rb
+MOBILE = 100 # ms
+INTERNAL = 1 # datacenter
+
+# each round waits one whole RTT
+def waits(rounds, rtt) = rounds * rtt
+
+# GET /orders/1001, then customer
+# and products in parallel
+rest = waits(2, MOBILE)
+
+# 1 POST /graphql; inside, order,
+# items and products, one after another
+bff = waits(1, MOBILE) + waits(3, INTERNAL)
+
+puts "REST over mobile: #{rest} ms"
+puts "GraphQL/BFF: #{bff} ms"
+```
+
+```output
+REST over mobile: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+1 = "Illustrative value, the same as on the page. It's the Harbor's math: latency = RTT × waits."
+9 = "The 2nd round waits for the 1st: the customer and product ids come in it."
+13 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
+```
+
 ## incidente-wsdl.txt
 
 {{quiz:c1-incident-1}}
@@ -484,6 +514,39 @@ protobuf: 3 bytes, JSON: 10 bytes
 15 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
 ```
 
+```ruby name=protobuf.rb
+# 7 bits per byte; bit 8 says "more follows"
+def varint(value)
+  bytes = []
+  while value > 0x7F
+    bytes << ((value & 0x7F) | 0x80)
+    value >>= 7
+  end
+  bytes << value
+end
+
+def hex(bytes) = bytes.map { format("%02x", it) }.join(" ")
+
+message = varint((1 << 3) | 0) + varint(150) # field 1, varint
+puts "field 1 = 150: #{hex(message)}"
+puts "varint of 1001: #{hex(varint(1001))}"
+
+json = '{"id":150}'
+puts "protobuf: #{message.size} bytes, JSON: #{json.bytesize} bytes"
+# the name "id" doesn't travel, only the number 1
+```
+
+```output
+field 1 = 150: 08 96 01
+varint of 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+5 = "Keeps the low 7 bits and sets bit 8: \"another byte follows\". The last byte goes out without it."
+13 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
+```
+
 ## armadilha.proto
 
 {{quiz:c2-trap-1}}
@@ -514,6 +577,18 @@ rows = [
   ["`UNAVAILABLE`", "yes: it usually never even arrived; in payments, only with an idempotency key"],
   ["`DEADLINE_EXCEEDED`", "only if idempotent: the server may have executed it"],
   ["`NOT_FOUND`, `INVALID_ARGUMENT`", "never: the response won't change"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "In Ruby"
+lines = [
+  "`stub.get_charge(req, deadline: Time.now + 0.3)`",
+  "With no `deadline:` and no `timeout:` on the stub, there is no time limit.",
+  "Channel option: `\"grpc.lb_policy_name\" => \"round_robin\"`.",
+  "Server option: `grpc.max_connection_age_ms`.",
 ]
 ```
 
@@ -558,6 +633,17 @@ steps = [
   "Order.customer",
   "Order.items",
   "Item.product",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "In graphql-ruby"
+lines = [
+  "`dataloader.with(CustomerSource).load(id)`",
+  "`fetch(ids)` queries once per batch.",
+  "Limits: `max_depth`, `max_complexity`, `default_max_page_size`.",
 ]
 ```
 
@@ -909,6 +995,68 @@ by batch: 4 SELECTs (7 customers, 2 products)
 32 = "`toSet` drops the repeats: 50 orders, 7 customers."
 ```
 
+```ruby name=resolvers.rb
+Order = Data.define(:id, :customer_id)
+Item = Data.define(:order_id, :product_id)
+
+# fake repository: each call, 1 SELECT
+class Repo
+  attr_reader :selects
+
+  def initialize
+    @selects = 0
+  end
+
+  def recent
+    select((1..50).map { Order.new(it, it % 7) })
+  end
+
+  def items(ids)
+    select(ids.flat_map { [Item.new(it, 1), Item.new(it, 2)] })
+  end
+
+  def by_id(ids, table)
+    select(ids.to_h { [it, "#{table}#{it}"] })
+  end
+
+  private
+
+  def select(rows)
+    @selects += 1
+    rows
+  end
+end
+
+# one resolver per object: fetches on its own
+repo = Repo.new
+repo.recent.each do |order|
+  repo.by_id([order.customer_id], "customer")
+  repo.items([order.id]).each { repo.by_id([it.product_id], "prod") }
+end
+puts "field by field: #{repo.selects} SELECTs"
+
+# one resolver per field: the whole list
+repo = Repo.new
+orders = repo.recent
+ids = orders.map(&:customer_id).uniq
+customers = repo.by_id(ids, "customer")
+items = repo.items(orders.map(&:id))
+products = repo.by_id(items.map(&:product_id).uniq, "prod")
+puts "by batch: #{repo.selects} SELECTs " \
+     "(#{customers.size} customers, #{products.size} products)"
+```
+
+```output
+field by field: 201 SELECTs
+by batch: 4 SELECTs (7 customers, 2 products)
+```
+
+```notes
+35 = "One resolver per object: 50 orders, 50 lookups."
+43 = "`uniq`: 50 orders, 7 customers."
+44 = "In graphql-ruby, a `GraphQL::Dataloader::Source` does this batch."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Above 4 MB the gRPC receiver refuses with RESOURCE_EXHAUSTED: I paginate or stream in chunks, respecting isReady.
@@ -942,6 +1090,26 @@ rows = [
   ["`MaxQueryComplexityInstrumentation`", "yes"],
   ["trusted documents", "yes"],
   ["APQ", "no"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "In graphql-ruby"
+lines = [
+  "`max_complexity` on the schema caps the cost.",
+  "`disable_introspection_entry_points` closes introspection.",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "In gRPC Ruby"
+lines = [
+  "`RpcServer.new(server_args: {...})` takes the server options, such as `grpc.http2.min_ping_interval_without_data_ms`.",
+  "`retryPolicy` and `hedgingPolicy` go in the service config.",
 ]
 ```
 

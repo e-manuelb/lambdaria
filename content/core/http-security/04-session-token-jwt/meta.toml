@@ -46,6 +46,11 @@ track = "kotlin"
 name = "sessao_instancias.kt"
 command = "kotlinc sessao_instancias.kt -include-runtime -d sessao_instancias.jar && java -jar sessao_instancias.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "sessao_instancias.rb"
+command = "ruby sessao_instancias.rb"
+
 [[chapters.files]]
 name = "incidente-escalar.log"
 role = "incident"
@@ -85,6 +90,11 @@ command = "node jwt.ts"
 track = "kotlin"
 name = "jwt.kt"
 command = "kotlinc jwt.kt -include-runtime -d jwt.jar && java -jar jwt.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "jwt.rb"
+command = "ruby jwt.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -137,6 +147,11 @@ command = "node refresh-rotacao.ts"
 track = "kotlin"
 name = "refresh_rotacao.kt"
 command = "kotlinc refresh_rotacao.kt -include-runtime -d refresh_rotacao.jar && java -jar refresh_rotacao.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "refresh_rotacao.rb"
+command = "ruby refresh_rotacao.rb"
 
 [[chapters]]
 index = 4

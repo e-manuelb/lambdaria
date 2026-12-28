@@ -44,6 +44,11 @@ track = "go"
 name = "upgrade.go"
 command = "go run upgrade.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "atualizacao.rb"
+command = "ruby atualizacao.rb"
+
 [[chapters.files]]
 name = "incidente-cupom.log"
 role = "incident"
@@ -84,6 +89,11 @@ command = "node cache-de-faturas.ts"
 track = "go"
 name = "invoice_cache.go"
 command = "go run invoice_cache.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "cache_de_faturas.rb"
+command = "ruby cache_de_faturas.rb"
 
 [[chapters.files]]
 name = "policy.sql"
@@ -137,6 +147,11 @@ track = "go"
 name = "turns.go"
 command = "go run turns.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "rodizio.rb"
+command = "ruby rodizio.rb"
+
 [[chapters.files]]
 name = "incidente-fila.log"
 role = "incident"
@@ -177,6 +192,11 @@ command = "node alocacao.ts"
 track = "go"
 name = "placement.go"
 command = "go run placement.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "alocacao.rb"
+command = "ruby alocacao.rb"
 
 [[chapters.files]]
 name = "incidente-fatura.log"

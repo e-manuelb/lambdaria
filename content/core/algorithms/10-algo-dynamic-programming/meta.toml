@@ -55,6 +55,12 @@ track = "ruby"
 name = "mochila.rb"
 command = "ruby mochila.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "mochila.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app mochila.cpp && ./app"
+
+
 [[chapters]]
 index = 2
 
@@ -98,6 +104,12 @@ command = "kotlinc palavras.kt -include-runtime -d palavras.jar && java -jar pal
 track = "ruby"
 name = "palavras.rb"
 command = "ruby palavras.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "palavras.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app palavras.cpp && ./app"
+
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -155,6 +167,12 @@ track = "ruby"
 name = "mochila_memo.rb"
 command = "ruby mochila_memo.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "mochila_memo.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app mochila_memo.cpp && ./app"
+
+
 [[chapters]]
 index = 4
 
@@ -208,6 +226,12 @@ command = "kotlinc mochila_por_valor.kt -include-runtime -d mochila_por_valor.ja
 track = "ruby"
 name = "mochila_por_valor.rb"
 command = "ruby mochila_por_valor.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "mochila_por_valor.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app mochila_por_valor.cpp && ./app"
+
 
 [[chapters.files]]
 name = "ideia.md"
