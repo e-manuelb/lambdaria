@@ -983,7 +983,7 @@ const std::vector<Linha> dados = {
 
 using Transforma = std::function<double(double)>;
 
-// fx, fy: transforma cada caracteristica
+// fx, fy: transforma cada característica
 std::string knn(double x, double y, int k, const Transforma& fx, const Transforma& fy) {
     const double qx = fx(x);
     const double qy = fy(y);
@@ -1589,7 +1589,7 @@ struct Fruta {
 constexpr double X = 10.4, Y = 5.4;
 constexpr char marca = ','; // marca decimal
 
-// distancia ao quadrado: sem raiz, mesma ordem
+// distância ao quadrado: sem raiz, mesma ordem
 double d2(const Fruta& f) {
     const double dx = f.cm - X, dy = f.cor - Y;
     return dx * dx + dy * dy;
@@ -1607,7 +1607,7 @@ int main() {
         {9.7, 4.4, "laranja"}, {10.3, 6.9, "toranja"}, {10.8, 3.5, "laranja"},
     };
     const int k = 5;
-    // heap de MAXIMO: o mais longe fica no topo
+    // heap de MÁXIMO: o mais longe fica no topo
     auto mais_perto = [](const Fruta& a, const Fruta& b) { return d2(a) < d2(b); };
     std::priority_queue<Fruta, std::vector<Fruta>, decltype(mais_perto)> heap(mais_perto);
     for (const Fruta& f : conhecidas) {
@@ -2366,7 +2366,7 @@ double escalar(const Vetor& a, const Vetor& b) {
     return s;
 }
 
-// vetor dividido pelo proprio tamanho: |v| = 1
+// vetor dividido pelo próprio tamanho: |v| = 1
 Vetor unitario(Vetor v) {
     const double n = std::sqrt(escalar(v, v));
     for (double& x : v)

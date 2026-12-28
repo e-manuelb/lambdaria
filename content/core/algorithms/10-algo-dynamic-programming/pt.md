@@ -420,7 +420,7 @@ total: R$ 3500
 #include <vector>
 
 int main() {
-    const std::vector<std::string> nome = {"Violao", "Radio", "Notebook"};
+    const std::vector<std::string> nome = {"Violão", "Rádio", "Notebook"};
     const std::vector<int> peso = {1, 4, 3};
     const std::vector<int> valor = {1500, 3000, 2000};
     const int W = 4, n = static_cast<int>(nome.size());
@@ -457,11 +457,11 @@ int main() {
 ```
 
 ```output
-Violao     1500  1500  1500  1500
-Radio      1500  1500  1500  3000
+Violão     1500  1500  1500  1500
+Rádio      1500  1500  1500  3000
 Notebook   1500  1500  2000  3500
 leva Notebook
-leva Violao
+leva Violão
 total: R$ 3500
 ```
 
@@ -939,7 +939,7 @@ void comparar(const std::string& a, const std::string& b) {
             maior = std::max(maior, sub[i][j]);
         }
     }
-    std::println("{} x {}  subseq={} substring={} edicao={}", a, b, seq[m][n], maior, ed[m][n]);
+    std::println("{} x {}  subseq={} substring={} edição={}", a, b, seq[m][n], maior, ed[m][n]);
 }
 
 int main() {
@@ -950,9 +950,9 @@ int main() {
 ```
 
 ```output
-fosh x fish  subseq=3 substring=2 edicao=1
-fosh x fort  subseq=2 substring=2 edicao=2
-hish x fish  subseq=3 substring=3 edicao=1
+fosh x fish  subseq=3 substring=2 edição=1
+fosh x fort  subseq=2 substring=2 edição=2
+hish x fish  subseq=3 substring=3 edição=1
 ```
 
 ```notes
@@ -1346,7 +1346,7 @@ int melhor(int i, int w) {
     return r;
 }
 
-// separador de milhar, posto na mao
+// separador de milhar, posto na mão
 std::string agrupado(long long v) {
     std::string s = std::to_string(v);
     for (int pos = static_cast<int>(s.size()) - 3; pos > 0; pos -= 3) {
@@ -1359,14 +1359,14 @@ int main() {
     const int W = 4000, n = static_cast<int>(peso.size());
     std::println("melhor: R$ {}", melhor(n, W));
     std::println("estados calculados: {}", memo.size());
-    std::println("celulas da tabela: {}", agrupado((n + 1) * (W + 1)));
+    std::println("células da tabela: {}", agrupado((n + 1) * (W + 1)));
 }
 ```
 
 ```output
 melhor: R$ 3500
 estados calculados: 5
-celulas da tabela: 16.004
+células da tabela: 16.004
 ```
 
 ```notes
@@ -1699,7 +1699,7 @@ melhor: R$ 3500
 #include <string>
 #include <vector>
 
-// separador de milhar, posto na mao
+// separador de milhar, posto na mão
 std::string agrupado(long long v) {
     std::string s = std::to_string(v);
     for (int pos = static_cast<int>(s.size()) - 3; pos > 0; pos -= 3) {

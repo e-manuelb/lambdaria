@@ -437,7 +437,7 @@ struct No {
     std::unique_ptr<No> esq, dir; // menor, maior
 };
 
-// "maior ou menor?" ate achar um galho vazio
+// "maior ou menor?" até achar um galho vazio
 void inserir(std::unique_ptr<No>& no, int c) {
     if (!no) {
         no = std::make_unique<No>(c);
@@ -448,7 +448,7 @@ void inserir(std::unique_ptr<No>& no, int c) {
     }
 }
 
-// altura = o maximo de perguntas numa busca
+// altura = o máximo de perguntas numa busca
 int altura(const No* no) {
     if (!no)
         return 0;
@@ -466,7 +466,7 @@ int main() {
             inserir(raiz, c);
         std::println("{} -> altura {}", ordem, altura(raiz.get()));
     }
-    // std::set: arvore balanceada, pronta para usar
+    // std::set: árvore balanceada, pronta para usar
     const std::set<int> conjunto(ordens[0].begin(), ordens[0].end());
     std::println("std::set, primeiro > 5: {}", *conjunto.upper_bound(5));
 }
@@ -870,7 +870,7 @@ oi lá vamos: nenhuma
 
 using Paginas = std::set<std::string>;
 
-// palavra -> paginas em que aparece
+// palavra -> páginas em que aparece
 std::unordered_map<std::string, Paginas> indice;
 
 auto palavras(const std::string& txt) {
@@ -882,7 +882,7 @@ void indexar(const std::string& pag, const std::string& txt) {
         indice[w].insert(pag);
 }
 
-// busca AND: so paginas com todas as palavras
+// busca AND: só páginas com todas as palavras
 Paginas buscar(const std::string& consulta) {
     Paginas achadas;
     bool primeira = true;
@@ -902,10 +902,10 @@ Paginas buscar(const std::string& consulta) {
 }
 
 int main() {
-    indexar("A", "oi tudo bem por la");
-    indexar("B", "oi aqui e o adit");
-    indexar("C", "la vamos nos");
-    for (const std::string q : {"oi", "oi adit", "oi nos"}) {
+    indexar("A", "oi tudo bem por lá");
+    indexar("B", "oi aqui é o adit");
+    indexar("C", "lá vamos nós");
+    for (const std::string q : {"oi", "oi adit", "oi nós"}) {
         const Paginas r = buscar(q);
         if (r.empty()) {
             std::println("{}: nenhuma", q);
@@ -919,7 +919,7 @@ int main() {
 ```output
 oi: {A, B}
 oi adit: {B}
-oi nos: nenhuma
+oi nós: nenhuma
 ```
 
 ```notes
@@ -1465,14 +1465,14 @@ memória do filtro: 16 bytes
 #include <string_view>
 
 constexpr char marca = ',';      // marca decimal
-constexpr std::uint32_t M = 128; // lampadas (bits)
-constexpr std::uint32_t K = 3;   // funcoes hash
+constexpr std::uint32_t M = 128; // lâmpadas (bits)
+constexpr std::uint32_t K = 3;   // funções hash
 std::bitset<M> lampadas;
 
 std::uint32_t hash(std::string_view s, std::uint32_t h) { // FNV-1a
     for (unsigned char c : s) {
         h ^= c;
-        h *= 0x01000193u; // sem sinal: da a volta
+        h *= 0x01000193u; // sem sinal: dá a volta
     }
     h ^= h >> 16;
     h *= 0x85ebca6bu; // mistura
@@ -1511,10 +1511,10 @@ std::string com_virgula(double x) {
 
 int main() {
     const std::string w = "wikipedia.org";
-    std::println("lampadas {}", posicoes(w));
+    std::println("lâmpadas {}", posicoes(w));
     guardar(w);
     const bool n = talvez_contenha("netflix.com");
-    std::println("netflix.com: {}", n ? "provavelmente sim" : "com certeza nao");
+    std::println("netflix.com: {}", n ? "provavelmente sim" : "com certeza não");
     for (int i = 1; i <= 49; ++i)
         guardar("site" + std::to_string(i) + ".com.br");
     int falsos = 0;
@@ -1525,16 +1525,16 @@ int main() {
     const double conta = std::pow(1 - std::exp(-static_cast<double>(K) * 50.0 / M), K);
     std::println("alarme falso medido: {}%", com_virgula(falsos / 10.0));
     std::println("alarme falso pela conta: {}%", com_virgula(conta * 100));
-    std::println("memoria: {} bytes, para 1 ou 1 milhao", M / 8);
+    std::println("memória: {} bytes, para 1 ou 1 milhão", M / 8);
 }
 ```
 
 ```output
-lampadas [78, 51, 24]
-netflix.com: com certeza nao
+lâmpadas [78, 51, 24]
+netflix.com: com certeza não
 alarme falso medido: 31,1%
 alarme falso pela conta: 32,9%
-memoria: 16 bytes, para 1 ou 1 milhao
+memória: 16 bytes, para 1 ou 1 milhão
 ```
 
 ```notes

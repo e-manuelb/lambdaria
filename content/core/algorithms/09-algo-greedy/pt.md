@@ -393,7 +393,7 @@ int minimo(int valor, const std::vector<int>& moedas) {
 }
 
 void testar(int valor, const std::vector<int>& moedas) {
-    std::println("troco {}: guloso {}, minimo {}", valor, guloso(valor, moedas),
+    std::println("troco {}: guloso {}, mínimo {}", valor, guloso(valor, moedas),
                  minimo(valor, moedas));
 }
 
@@ -404,8 +404,8 @@ int main() {
 ```
 
 ```output
-troco 90: guloso [50, 25, 10, 5], minimo 4
-troco 6: guloso [4, 1, 1], minimo 2
+troco 90: guloso [50, 25, 10, 5], mínimo 4
+troco 6: guloso [4, 1, 1], mínimo 2
 ```
 
 ```notes
@@ -834,7 +834,7 @@ struct Aula {
 };
 
 int agenda(std::vector<Aula> aulas, auto regra) {
-    std::ranges::stable_sort(aulas, {}, regra); // ordena a copia
+    std::ranges::stable_sort(aulas, {}, regra); // ordena a cópia
     int livre_desde = 0, n = 0;
     for (const Aula& a : aulas) {
         if (a.inicio >= livre_desde) {
@@ -849,26 +849,26 @@ void testar(const std::string& nome, const std::vector<Aula>& aulas) {
     int pelo_fim = agenda(aulas, &Aula::fim);
     int pelo_inicio = agenda(aulas, &Aula::inicio);
     int curta = agenda(aulas, [](const Aula& a) { return a.fim - a.inicio; });
-    std::println("{}: fim {}, inicio {}, curta {}", nome, pelo_fim, pelo_inicio, curta);
+    std::println("{}: fim {}, início {}, curta {}", nome, pelo_fim, pelo_inicio, curta);
 }
 
 // minutos desde a meia-noite: 8:00 = 480, 8:30 = 510
 int main() {
     testar("Armadilha 1", {{"Palestra", 480, 780},
-                           {"Quimica", 510, 570},
-                           {"Fisica", 570, 630},
-                           {"Historia", 630, 690},
+                           {"Química", 510, 570},
+                           {"Física", 570, 630},
+                           {"História", 630, 690},
                            {"Geografia", 690, 750}});
     testar("Armadilha 2", {{"Biologia", 480, 660},
-                           {"Reuniao", 630, 690},
+                           {"Reunião", 630, 690},
                            {"Filosofia", 660, 840},
-                           {"Redacao", 840, 900}});
+                           {"Redação", 840, 900}});
 }
 ```
 
 ```output
-Armadilha 1: fim 4, inicio 1, curta 4
-Armadilha 2: fim 3, inicio 3, curta 2
+Armadilha 1: fim 4, início 1, curta 4
+Armadilha 2: fim 3, início 3, curta 2
 ```
 
 ```notes
