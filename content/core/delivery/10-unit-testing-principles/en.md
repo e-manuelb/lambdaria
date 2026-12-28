@@ -331,6 +331,84 @@ FAIL
 50 = "Version 2 never recalculates, and nobody outside could tell. The test could."
 ```
 
+```typescript name=fragile.ts
+import assert, { AssertionError } from "node:assert/strict";
+
+type Cart = {
+  add(sku: string, cents: number): void;
+  total(): number;
+  recalcs(): number;
+};
+
+// version 1: keeps the list and counts its own recalculations
+function listCart(): Cart {
+  const prices: number[] = [];
+  let count = 0;
+  return {
+    add(sku, cents) {
+      prices.push(cents);
+      count++;
+    },
+    total: () => prices.reduce((sum, price) => sum + price, 0),
+    recalcs: () => count,
+  };
+}
+
+// version 2: refactored to a running sum; same behavior
+function sumCart(): Cart {
+  let running = 0;
+  return {
+    add(sku, cents) {
+      running += cents;
+    },
+    total: () => running,
+    recalcs: () => 0,
+  };
+}
+
+function same(expected: number, actual: number): void {
+  assert.ok(actual === expected,
+    `expected ${expected}, got ${actual}`);
+}
+
+function run(test: () => void): string {
+  try {
+    test();
+    return "ok";
+  } catch (error) {
+    if (!(error instanceof AssertionError)) throw error;
+    return `FAIL: ${error.message}`;
+  }
+}
+
+function check(label: string, cart: Cart): void {
+  cart.add("tea", 300);
+  cart.add("jam", 200);
+  // observable: what the client of the cart sees
+  const behavior = run(() => same(500, cart.total()));
+  // internal: how many times the code recalculated
+  const internals = run(() => same(2, cart.recalcs()));
+  console.log(`${label} behavior: ${behavior}`);
+  console.log(`${label} internals: ${internals}`);
+}
+
+check("v1", listCart());
+check("v2", sumCart());
+```
+
+```output
+v1 behavior: ok
+v1 internals: ok
+v2 behavior: ok
+v2 internals: FAIL: expected 2, got 0
+```
+
+```notes
+54 = "Both versions give 500: the client sees the same thing."
+56 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -658,6 +736,102 @@ FAIL
 65 = "A refactoring changed how often the table is asked, not what the client gets."
 ```
 
+```typescript name=boundary.ts
+import assert, { AssertionError } from "node:assert/strict";
+
+// the application's own database: managed, used only by us
+type Store = { orders: string[] };
+
+// the outside world sees these messages: unmanaged
+function spyMailer() {
+  const sent: string[] = [];
+  return {
+    sent,
+    send(to: string, body: string) {
+      sent.push(`${to}|${body}`);
+    },
+  };
+}
+
+// a query: the test only feeds it, and must never count it
+function countingPrices() {
+  const prices = {
+    calls: 0,
+    of(sku: string) {
+      prices.calls++;
+      return 300;
+    },
+  };
+  return prices;
+}
+
+type Shop = {
+  store: Store;
+  mailer: ReturnType<typeof spyMailer>;
+  prices: ReturnType<typeof countingPrices>;
+};
+
+function close(shop: Shop, who: string, total: number): void {
+  shop.store.orders.push(`${who}:${total}`);
+  shop.mailer.send(who, `total ${total}`);
+}
+
+function place(shop: Shop, who: string, sku: string, qty: number) {
+  let total = 0;
+  for (let i = 0; i < qty; i++) total += shop.prices.of(sku);
+  close(shop, who, total);
+}
+
+// refactored: asks the price once, however many units
+function placeOnce(shop: Shop, who: string, sku: string, qty: number) {
+  close(shop, who, shop.prices.of(sku) * qty);
+}
+
+function test(name: string, check: () => void): void {
+  try {
+    check();
+    console.log(`ok    ${name}`);
+  } catch (error) {
+    if (!(error instanceof AssertionError)) throw error;
+    console.log(`FAIL  ${name}: ${error.message}`);
+  }
+}
+
+function suite(label: string, order: typeof place): void {
+  const store: Store = { orders: [] };
+  const mailer = spyMailer();
+  const prices = countingPrices();
+  order({ store, mailer, prices }, "ana", "tea", 2);
+  console.log(label);
+  test("stores the order", () =>
+    assert.deepEqual(store.orders, ["ana:600"]));
+  test("one e-mail left the system", () =>
+    assert.deepEqual(mailer.sent, ["ana|total 600"]));
+  test("asked the price table 2 times", () =>
+    assert.ok(prices.calls === 2,
+      `expected 2, got ${prices.calls}`));
+}
+
+suite("before the refactoring", place);
+suite("after the refactoring", placeOnce);
+```
+
+```output
+before the refactoring
+ok    stores the order
+ok    one e-mail left the system
+ok    asked the price table 2 times
+after the refactoring
+ok    stores the order
+ok    one e-mail left the system
+FAIL  asked the price table 2 times: expected 2, got 1
+```
+
+```notes
+71 = "A refactoring changed how often the table is asked, not what the client gets."
+```
+
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -908,6 +1082,65 @@ ok  	command-line-arguments	0.066s
 ```notes
 8 = "The cap is checked first: with 50 in stock, 11 units still go no further."
 ```
+
+```typescript name=shell.ts
+import assert, { AssertionError } from "node:assert/strict";
+
+// core: pure decision, no database, no clock, no doubles
+function decide(stock: number, qty: number, cap: number): string {
+  if (qty > cap) return "reject: over the cap";
+  if (qty > stock) return "backorder";
+  return "ship";
+}
+
+// shell: reads, calls the core, writes. No rule lives here.
+function handle(stock: Map<string, number>,
+                sku: string, qty: number): string {
+  const have = stock.get(sku) ?? 0;
+  const decision = decide(have, qty, 10);
+  if (decision === "ship") stock.set(sku, have - qty);
+  return decision;
+}
+
+function test(name: string, check: () => void): void {
+  try {
+    check();
+    console.log(`ok    ${name}`);
+  } catch (error) {
+    if (!(error instanceof AssertionError)) throw error;
+    console.log(`FAIL  ${name}: ${error.message}`);
+  }
+}
+
+// output-based: input in, value out, nothing to set up
+test("ships when there is stock", () =>
+  assert.equal(decide(5, 3, 10), "ship"));
+test("backorder past the stock", () =>
+  assert.equal(decide(5, 6, 10), "backorder"));
+test("exactly the stock ships", () =>
+  assert.equal(decide(5, 5, 10), "ship"));
+test("the cap wins over the stock", () =>
+  assert.equal(decide(50, 11, 10), "reject: over the cap"));
+// state-based: one test for the shell, on a real map
+test("shell writes the new stock", () => {
+  const stock = new Map([["tea", 5]]);
+  handle(stock, "tea", 3);
+  assert.equal(stock.get("tea"), 2);
+});
+```
+
+```output
+ok    ships when there is stock
+ok    backorder past the stock
+ok    exactly the stock ships
+ok    the cap wins over the stock
+ok    shell writes the new stock
+```
+
+```notes
+5 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
 
 ## incident-mocks.log
 
