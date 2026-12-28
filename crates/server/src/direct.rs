@@ -3,7 +3,8 @@
 //! can end between the check and the action.
 //!
 //! What a conversation shows is what was written since the friendship began
-//! and in the last 30 days, without the lines of someone the reader muted.
+//! and in the last 30 days, without the lines of someone the reader muted, and
+//! without those a moderator hid, which only their sender still reads (ADR 066).
 //! A friendship that ended (removal or block) shows nothing, and one made
 //! again starts empty; the rows leave with the purge, so a report made
 //! before still has its copy.
@@ -156,6 +157,7 @@ pub(crate) async fn page(
                    AND d.created_at >= f.since
                    AND d.created_at > now() - make_interval(secs => $4)
                    AND ($3::bigint IS NULL OR d.id < $3)
+                   AND (d.hidden_at IS NULL OR d.sender_id = $2)
                    AND NOT EXISTS (SELECT 1 FROM mutes
                                    WHERE muter_id = $2 AND muted_id = d.sender_id)
                  ORDER BY d.id DESC
@@ -219,7 +221,8 @@ pub(crate) async fn mark_read(
                  UPDATE direct_messages AS d SET read_at = now() FROM f
                  WHERE d.recipient_id = $2 AND d.sender_id = f.other AND d.id <= $3
                    AND d.read_at IS NULL AND d.created_at >= f.since
-                   -- A muted friend's lines were not seen.
+                   -- Hidden lines, and a muted friend's, were not seen.
+                   AND d.hidden_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM mutes
                                    WHERE muter_id = $2 AND muted_id = d.sender_id)
              )
@@ -244,7 +247,7 @@ pub(crate) async fn unread(pool: &PgPool, account: i64) -> Result<Vec<DirectUnre
              JOIN friendships f
                ON f.low_id = LEAST(d.sender_id, d.recipient_id)
               AND f.high_id = GREATEST(d.sender_id, d.recipient_id)
-             WHERE d.recipient_id = $1 AND d.read_at IS NULL
+             WHERE d.recipient_id = $1 AND d.read_at IS NULL AND d.hidden_at IS NULL
                AND d.created_at >= f.since
                AND d.created_at > now() - make_interval(secs => $2)
                AND NOT EXISTS (SELECT 1 FROM mutes

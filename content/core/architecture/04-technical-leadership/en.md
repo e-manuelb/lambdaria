@@ -437,6 +437,62 @@ ADR 0013: missing negative consequence
 31 = "Only advantages: that is advertising."
 ```
 
+```ruby name=adrs.rb
+Adr = Data.define(:num, :title, :status, :alts, :cons)
+
+# docs/adr: one file per decision
+class Decisions
+  attr_reader :docs
+
+  def initialize = @docs = {}
+
+  def accept(adr) = @docs[adr.num] = adr
+
+  # the decision changed: add, don't edit
+  def supersede(old, fresh)
+    status = format("superseded by %04d", fresh.num)
+    @docs[old] = @docs.fetch(old).with(status:)
+    accept(fresh)
+  end
+end
+
+def check(adr)
+  prefix = format("ADR %04d: missing ", adr.num)
+  puts "#{prefix}alternative" if adr.alts.size < 2
+  return if adr.cons.any? { |c| c.start_with?("-") }
+
+  puts "#{prefix}negative consequence"
+end
+
+alts = %w[RabbitMQ Kafka]
+decisions = Decisions.new
+decisions.accept(Adr.new(7, "RabbitMQ for events", "accepted", alts,
+                         ["+ the team already runs it",
+                          "- does not keep events already read"]))
+decisions.supersede(7, Adr.new(12, "Kafka for events", "accepted", alts,
+                               ["+ reprocesses events",
+                                "- one more cluster to operate"]))
+puts "docs/adr"
+decisions.docs.each_value do |a|
+  puts "#{format("%04d", a.num)} #{a.title.ljust(22)} #{a.status}"
+end
+
+check(Adr.new(13, "Cache on the catalog", "proposed", %w[Redis Memcached],
+              ["+ fewer database reads"]))
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+14 = "0007 stays; only its status changes."
+40 = "Only advantages is advertising."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -885,6 +941,57 @@ P95: 33.8 days
 36 = "A triangular draw: simple and enough for an estimate. No need to memorize the formula."
 ```
 
+```ruby name=estimate.rb
+Task = Data.define(:opt, :likely, :pess) do
+  # a draw from a triangular distribution
+  def draw(rng)
+    u = rng.rand
+    return opt + side(u, likely - opt) if u < cut
+
+    pess - side(1 - u, pess - likely)
+  end
+
+  private
+
+  def cut = (likely - opt).fdiv(pess - opt)
+
+  def side(share, width) = Math.sqrt(share * (pess - opt) * width)
+end
+
+project = [
+  Task.new(2, 3, 6), Task.new(3, 4, 8),
+  Task.new(3, 5, 15), # acquirer
+  Task.new(2, 4, 9), Task.new(1, 2, 4),
+  Task.new(2, 3, 7)
+]
+likely = project.sum(&:likely)
+
+runs = 100_000
+rng = Random.new(42) # fixed seed
+totals = Array.new(runs) { project.sum { |t| t.draw(rng) } }.sort
+hits = totals.count { |x| x <= likely }
+
+puts "sum of likely:      #{likely} days"
+puts "chance of meeting:  #{format("%.0f", 100.0 * hits / runs)}%"
+[50, 85, 95].each do |p|
+  puts "P#{p}: #{format("%.1f", totals[runs * p / 100])} days"
+end
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.4 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+4 = "Ruby ships no triangular draw: inverting the distribution takes a few lines."
+26 = "Fixed seed: the same output on every run."
+33 = "A percentile is a position in the sorted list: P85 is the total 85% of simulations did not exceed."
+```
+
 ```panel
 kind = "bars"
 title = "Spike on the acquirer: 3/5/15 becomes 4/5/7, plus 2 days of spike"
@@ -1149,6 +1256,36 @@ search   2 to 9: discuss
 
 ```notes
 10 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+```ruby name=risks.rb
+Vote = Data.define(:who, :impact, :likelihood) do
+  def score = impact * likelihood
+end
+
+def report(part, votes)
+  low, high = votes.map(&:score).minmax
+  step = high - low >= 3 ? "discuss" : "agreed"
+  puts "#{part.ljust(8)} #{low} to #{high}: #{step}"
+end
+
+report("gateway", [
+         Vote.new("Ana", 3, 1), Vote.new("Bia", 3, 1),
+         Vote.new("Caio", 2, 2)
+       ])
+report("search", [
+         Vote.new("Ana", 1, 2), Vote.new("Bia", 2, 1),
+         Vote.new("Caio", 3, 3)
+       ])
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+6 = "A wide gap between people is where the conversation starts, not a number to smooth out."
 ```
 
 ## incidente-sessao-risco.log

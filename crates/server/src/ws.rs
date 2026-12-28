@@ -31,9 +31,9 @@ use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
     ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelId,
     DuelRefusal, ErrorCode, GroupId, GroupRefusal, Lang, Look, MAX_FRAME_BYTES, MasterId,
-    MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, QuestionReportRefusal,
-    Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode,
-    encode,
+    MessageId, MessagePlace, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId,
+    QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg,
+    SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -4151,6 +4151,13 @@ impl Session {
             Notice::Look => {
                 self.reload_look().await;
                 Next::Continue
+            }
+            Notice::DirectHidden(msg) => {
+                self.send(&ServerMsg::MessageHidden {
+                    place: MessagePlace::Direct,
+                    msg,
+                })
+                .await
             }
         }
     }

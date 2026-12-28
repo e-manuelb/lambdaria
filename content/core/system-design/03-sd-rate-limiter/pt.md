@@ -390,6 +390,71 @@ virada do minuto: fixa=20 balde=10 de 20
 29 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```csharp name=limitadores.cs
+// 10 requisições em t=59s e 10 em t=61s
+List<TimeSpan> chegadas = [
+    .. Enumerable.Repeat(TimeSpan.FromSeconds(59), 10),
+    .. Enumerable.Repeat(TimeSpan.FromSeconds(61), 10),
+];
+var janela = new JanelaFixa(limite: 10);
+var balde = new BaldeDeFichas(capacidade: 10);
+var naJanela = chegadas.Count(janela.Permitir);
+var noBalde = chegadas.Count(balde.Permitir);
+Console.WriteLine(
+    $"virada do minuto: fixa={naJanela} balde={noBalde} de 20");
+
+// janela fixa: o contador zera na virada
+sealed class JanelaFixa(int limite)
+{
+    private long _janela = -1;
+    private int _contagem;
+
+    public bool Permitir(TimeSpan agora)
+    {
+        var atual = (long)agora.TotalMinutes;
+        if (atual != _janela)
+        {
+            (_janela, _contagem) = (atual, 0);
+        }
+        if (_contagem >= limite)
+        {
+            return false;
+        }
+        _contagem++;
+        return true;
+    }
+}
+
+// balde de 10 fichas, +1 ficha a cada 6 s
+sealed class BaldeDeFichas(int capacidade)
+{
+    private double _fichas = capacidade;
+    private TimeSpan _ultima;
+
+    public bool Permitir(TimeSpan agora)
+    {
+        _fichas = Math.Min(
+            capacidade, _fichas + (agora - _ultima).TotalSeconds / 6);
+        _ultima = agora;
+        if (_fichas < 1)
+        {
+            return false;
+        }
+        _fichas--;
+        return true;
+    }
+}
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+43 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+44 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 # Um placar para todas as instâncias
 
 - Com N pods contando em memória, a cota vira N × limite. Um limitador dentro do processo é por instância.
@@ -706,6 +771,58 @@ placar único: 100 aceitas
 26 = "Aqui o compartilhado é um objeto no mesmo processo Ruby. Entre pods, esse papel é do Redis."
 ```
 
+```csharp name=pods_contando.cs
+#:sdk Microsoft.NET.Sdk.Web
+using System.Threading.RateLimiting;
+
+// 12 pods, cada um com o próprio limitador
+var pods = Enumerable.Range(0, 12).Select(_ => Criar()).ToArray();
+var porPod = 0;
+for (var i = 0; i < 1_500; i++)
+{
+    if (Aceita(pods[i % pods.Length])) // round robin
+    {
+        porPod++;
+    }
+}
+Console.WriteLine($"um por pod: {porPod} aceitas");
+
+// um único placar que todas as chamadas consultam
+using var unico = Criar();
+var placar = 0;
+for (var i = 0; i < 1_500; i++)
+{
+    if (Aceita(unico))
+    {
+        placar++;
+    }
+}
+Console.WriteLine($"placar único: {placar} aceitas");
+
+// o limitador do framework: conta dentro deste processo
+static FixedWindowRateLimiter Criar() => new(new()
+{
+    PermitLimit = 100,
+    Window = TimeSpan.FromMinutes(1),
+});
+
+static bool Aceita(RateLimiter limitador)
+{
+    using var concessao = limitador.AttemptAcquire();
+    return concessao.IsAcquired;
+}
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+5 = "Cada pod só conhece as suas chamadas: 12 contadores independentes. O middleware de rate limiting do ASP.NET Core usa esses limitadores em memória, então também conta por instância."
+17 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -785,6 +902,19 @@ O limite mora no gateway ou num middleware do serviço. No cliente não adianta:
 ```notes
 3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
 4 = "`request.remote_ip` lê o X-Forwarded-For da direita até o primeiro IP não confiável. Por padrão, confia em redes privadas e localhost; `trusted_proxies` substitui essa lista."
+```
+
+```csharp name=ideia.md
+# A borda no ASP.NET Core
+O limite mora no gateway ou num middleware do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real (`Connection.RemoteIpAddress`).
+- O plano do cliente define C e r.
+```
+
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho. O ASP.NET Core, por padrão, responde 503 sem Retry-After."
+4 = "O `UseForwardedHeaders` lê o X-Forwarded-For da direita, um salto por padrão, só vindo de `KnownProxies` ou `KnownIPNetworks`. Limpe as duas listas e todo chamador é aceito."
 ```
 
 ```panel

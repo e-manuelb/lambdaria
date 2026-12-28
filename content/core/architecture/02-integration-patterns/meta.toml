@@ -50,6 +50,11 @@ track = "csharp"
 name = "separar.cs"
 command = "dotnet run separar.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "separar.rb"
+command = "ruby separar.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -94,6 +99,11 @@ command = "go run agregador.go"
 track = "csharp"
 name = "agregador.cs"
 command = "dotnet run agregador.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "agregador.rb"
+command = "ruby agregador.rb"
 
 [[chapters.files]]
 name = "incidente-replicas.log"
@@ -140,6 +150,12 @@ track = "csharp"
 name = "fronteira.cs"
 command = "dotnet run fronteira.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "fronteira.rb"
+command = "ruby fronteira.rb"
+deps = ["bigdecimal"]
+
 [[chapters]]
 index = 4
 extra = true
@@ -179,6 +195,11 @@ command = "go run pedido_resposta.go"
 track = "csharp"
 name = "pedido_resposta.cs"
 command = "dotnet run pedido_resposta.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "pedido_resposta.rb"
+command = "ruby pedido_resposta.rb"
 
 [[chapters.files]]
 name = "incidente-reply.log"

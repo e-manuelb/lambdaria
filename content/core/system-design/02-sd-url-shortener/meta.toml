@@ -52,6 +52,11 @@ track = "ruby"
 name = "base62.rb"
 command = "ruby base62.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "base62.cs"
+command = "dotnet run base62.cs"
+
 [[chapters.files]]
 name = "incidente-boletos.log"
 role = "incident"
@@ -80,6 +85,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "ruby"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -118,6 +127,11 @@ command = "node carga-no-banco.ts"
 track = "ruby"
 name = "carga_no_banco.rb"
 command = "ruby carga_no_banco.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "carga_no_banco.cs"
+command = "dotnet run carga_no_banco.cs"
 
 [[chapters.files]]
 name = "incidente-kafka.log"
@@ -170,6 +184,11 @@ track = "ruby"
 name = "chave_quente.rb"
 command = "ruby chave_quente.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "chave_quente.cs"
+command = "dotnet run chave_quente.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -211,4 +230,8 @@ name = "fundo.md"
 
 [[chapters.files.variants]]
 track = "ruby"
+name = "fundo.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "fundo.md"
