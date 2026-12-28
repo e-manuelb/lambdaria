@@ -387,25 +387,15 @@ mod tests {
             }
             assert!(html.contains("https://github.com/ana/helpdesk/issues/15"));
             let html = html.to_lowercase();
-            // Whole words: "red" is also in the middle of others.
             let words: Vec<&str> = html.split(|c: char| !c.is_alphanumeric()).collect();
-            for claim in [
-                "ci",
-                "red",
-                "failed",
-                "failing",
-                "failure",
-                "broken",
-                "error",
-                "vermelho",
-                "vermelhos",
-                "falhou",
-                "falhando",
-                "falha",
-                "quebrado",
-                "erro",
-            ] {
+            // Whole words: "red" also starts others.
+            for claim in ["ci", "red"] {
                 assert!(!words.contains(&claim), "{claim}: {html}");
+            }
+            // Beginnings, for every form: "falhou", "falharam", "falhando".
+            for claim in ["fail", "broke", "error", "vermelh", "falh", "quebr", "erro"] {
+                let said = words.iter().any(|word| word.starts_with(claim));
+                assert!(!said, "{claim}: {html}");
             }
         }
     }
