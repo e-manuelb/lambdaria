@@ -1,0 +1,106 @@
+id = "ruby-n-plus-one"
+order = 4
+techniques = ["ruby-count-the-queries", "ruby-preload-the-association", "ruby-load-only-what-you-use", "ruby-batches-for-large-tables"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a06b"
+hair = "#e8e4da"
+shirt = "#2f6f7a"
+pants = "#2b2a33"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-active-record"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contando.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reservas.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "incidente-listagem.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estrategias.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "incidente-cidade.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "enxuto.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "armadilha-contagem.rb"
+role = "trap"
+lang = "ruby"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-noturno.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "indice.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]

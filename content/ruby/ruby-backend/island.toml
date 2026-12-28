@@ -1,4 +1,4 @@
 id = "ruby-backend"
 order = 6
 atlas_regions = []
-bosses = []
+bosses = ["ruby-query-hydra"]
