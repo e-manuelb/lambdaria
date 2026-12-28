@@ -18,7 +18,7 @@ Alternatives that lost:
 
 - Deleting the row: the evidence outside the report would be gone, and a wrong hide could not be put right even in the database.
 - Hiding by the number of a message, with no report: the panel would need a way to read a chat nobody reported, which M9 does not build.
-- Telling the author: whether to do so is the owner's question 11 in the [plan](../superpowers/plans/m9-moderation-privacy.md). Until it is answered, they are not told.
+- Telling the author: they are not told. The owner decided this on 2026-12-28 (question 11 in the [plan](../superpowers/plans/m9-moderation-privacy.md)).
 
 ## Consequences
 
