@@ -23,6 +23,7 @@ use sqlx::PgPool;
 use super::chat::{Player, next_msg, progress_and_hidden, send};
 use super::content::fixtures;
 use super::study::{copy_tree, m, shown_at, study_trees};
+use super::temp::TempSubdir;
 
 /// The fixture plaza's spawn and the front tile of its boat.
 pub const PLAZA_SPAWN: TilePos = TilePos { x: 5, y: 3 };
@@ -116,13 +117,28 @@ pub async fn three_track_catalog(pool: &PgPool) -> Arc<Catalog> {
     import_java(pool, false, &["go", "rust"]).await
 }
 
-async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
+/// [`java_catalog`] plus the island of the duel tests: two accounts that
+/// finished three of its [`MASTERS`](super::duel::MASTERS) can duel, and
+/// fight the JVM's bosses, on the same server (M8 Task 6).
+pub async fn java_and_duel_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
+    super::duel::write_island(&content, &quiz);
+    load(pool, &content, &quiz).await
+}
+
+/// The study fixtures with the boss and Java fixtures on top.
+fn java_trees() -> (TempSubdir, TempSubdir) {
     let (content, quiz) = study_trees();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     for extra in ["boss", "java"] {
         copy_tree(&fixtures.join(extra).join("content"), &content);
         copy_tree(&fixtures.join(extra).join("quiz"), &quiz);
     }
+    (content, quiz)
+}
+
+async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
     if jvm_second {
         let java = content.join("java");
         std::fs::write(
@@ -150,7 +166,12 @@ async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Ca
         let toml = format!("id = \"{name}\"\norder = 1\nbosses = []\n");
         std::fs::write(island.join("island.toml"), toml).unwrap();
     }
-    import::run(pool, &content, Some(&quiz), None)
+    load(pool, &content, &quiz).await
+}
+
+/// Imports the trees and loads the active catalog.
+async fn load(pool: &PgPool, content: &Path, quiz: &Path) -> Arc<Catalog> {
+    import::run(pool, content, Some(quiz), None)
         .await
         .expect("the Java fixtures import");
     ContentStore::load_active(pool)

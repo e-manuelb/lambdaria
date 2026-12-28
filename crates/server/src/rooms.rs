@@ -25,6 +25,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::circle::Circles;
 use crate::duel::Duels;
+use crate::group::Groups;
 use crate::invites::Invites;
 use crate::presence::Presence;
 use crate::room::{self, Command, Destination, DoorRefused, Exit};
@@ -60,6 +61,8 @@ pub struct Rooms {
     presence: Arc<Presence>,
     /// The open invites (M5), in memory only.
     invites: Invites,
+    /// The boss groups of every arena, in memory only (ADR 062).
+    groups: Arc<Groups>,
 }
 
 /// How many checks of sanctions read the database at the same time, over the
@@ -270,6 +273,7 @@ impl Rooms {
             circles: Arc::default(),
             presence: Arc::default(),
             invites: Invites::default(),
+            groups: Arc::default(),
         }
     }
 
@@ -299,6 +303,11 @@ impl Rooms {
     /// The open invites (M5).
     pub(crate) fn invites(&self) -> &Invites {
         &self.invites
+    }
+
+    /// The boss groups (M8).
+    pub(crate) fn groups(&self) -> Arc<Groups> {
+        Arc::clone(&self.groups)
     }
 
     /// The room of an account that has a live connection now. `None` for one
@@ -922,6 +931,11 @@ impl Membership {
     /// The room this guest is in now.
     pub fn room(&self) -> &RoomName {
         &self.room
+    }
+
+    /// The inbox of that room, which a boss group sends its sign to.
+    pub(crate) fn inbox(&self) -> &mpsc::UnboundedSender<Command> {
+        &self.inbox
     }
 
     /// Passes a command for this guest to the room they are in.

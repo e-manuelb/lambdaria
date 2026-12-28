@@ -30,9 +30,10 @@ use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
     ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelId,
-    DuelRefusal, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION,
-    Pick, PlayerId, ProgressView, QuestionId, QuestionReportRefusal, Receipt, ReceiptKind,
-    RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
+    DuelRefusal, ErrorCode, GroupId, GroupRefusal, Lang, Look, MAX_FRAME_BYTES, MasterId,
+    MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, QuestionReportRefusal,
+    Receipt, ReceiptKind, RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode,
+    encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -50,6 +51,7 @@ use crate::duel::queue::{self, Accept, Joiner};
 use crate::duel::{self, Play, StartError};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
+use crate::group::{GroupLink, Newcomer};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
@@ -594,6 +596,8 @@ struct Session {
     study: Study,
     /// The lesson circle this connection is in (M7).
     circle: CircleLink,
+    /// The boss group this connection is in (M8).
+    group: GroupLink,
     /// What this connection did in the world, logged when it ends.
     world: WorldCounts,
     /// The server sent its Close frame, so the closing handshake must be
@@ -714,6 +718,17 @@ enum BossRequest {
     Start(BossId),
     Answer(BossPick),
     Coffee,
+    Leave,
+}
+
+/// A group message, once decoded (ADR 062).
+enum GroupRequest {
+    Open(BossId),
+    Join(GroupId),
+    Remove(PlayerId),
+    Start,
+    /// An answer, a help, a coffee or a "continue".
+    Fight,
     Leave,
 }
 
@@ -897,6 +912,30 @@ impl WorldCounts {
                 "world counts"
             );
         }
+    }
+}
+
+/// Why a group was not opened or joined, and the boss's line that says it,
+/// if it has one.
+type GroupNo = (GroupRefusal, Option<String>);
+
+fn no_line(reason: GroupRefusal) -> GroupNo {
+    (reason, None)
+}
+
+/// What a solo fight would refuse, as a group says it.
+// Book ch. 6 (match): no `_` arm, so a new reason will not compile until it
+// says what a group answers.
+fn group_refusal(reason: BossRefusal) -> GroupRefusal {
+    match reason {
+        BossRefusal::Locked { missing } => GroupRefusal::Locked { missing },
+        BossRefusal::SignInToPlay => GroupRefusal::SignInToPlay,
+        BossRefusal::AssessmentUnavailable => GroupRefusal::AssessmentUnavailable,
+        BossRefusal::NoBattle => GroupRefusal::NoGroup,
+        BossRefusal::NoCoffee => GroupRefusal::NoCoffee,
+        BossRefusal::SlowDown => GroupRefusal::SlowDown,
+        BossRefusal::ServerError => GroupRefusal::ServerError,
+        BossRefusal::InvalidPick => GroupRefusal::InvalidPick,
     }
 }
 
@@ -1392,10 +1431,12 @@ async fn handle(
         turns: rooms.check_turns(),
     });
     let circle = CircleLink::new(rooms.circles(), &settings);
+    let group = GroupLink::new(rooms.groups());
     let mut session = Session {
         socket,
         member,
         circle,
+        group,
         check: Check::new(checker, settings.sanctions_check),
         limit: RateLimit::new(
             settings.moves_per_second,
@@ -1508,6 +1549,8 @@ async fn handle(
                     Next::Close
                 }
             },
+            // The boss group, while there is one.
+            msg = session.group.next() => session.send(&msg).await,
         };
         // Whatever the turn did (a frame, a duel that started), a request
         // for help ends if its player moved on.
@@ -1516,9 +1559,10 @@ async fn handle(
             break;
         }
     }
-    // Out of the lesson circle and the duel queue before anything else
-    // waits: a player who is gone must not be offered a duel.
+    // Out of the lesson circle, the boss group and the duel queue before
+    // anything else waits: a player who is gone must not be offered a duel.
     session.circle.leave();
+    session.group.leave();
     session.queue = None;
     // Whoever the server closes is done talking. A player who left is not: a
     // "bye" just before the tab is closed is still heard.
@@ -1793,18 +1837,24 @@ impl Session {
             Ok(ClientMsg::SayInCircle { .. }) => {
                 return self.reply_error(ErrorCode::BadMessage).await;
             }
-            // The group fight is not served yet (M8 Task 6 serves it).
+            // Group messages share the study limit too (ADR 062).
+            Ok(ClientMsg::OpenGroup { boss }) => {
+                return self.on_group(GroupRequest::Open(boss)).await;
+            }
+            Ok(ClientMsg::JoinGroup { group }) => {
+                return self.on_group(GroupRequest::Join(group)).await;
+            }
+            Ok(ClientMsg::RemoveFromGroup { player }) => {
+                return self.on_group(GroupRequest::Remove(player)).await;
+            }
+            Ok(ClientMsg::StartGroup) => return self.on_group(GroupRequest::Start).await,
             Ok(
-                ClientMsg::OpenGroup { .. }
-                | ClientMsg::JoinGroup { .. }
-                | ClientMsg::RemoveFromGroup { .. }
-                | ClientMsg::StartGroup
-                | ClientMsg::GroupAnswer { .. }
+                ClientMsg::GroupAnswer { .. }
                 | ClientMsg::GroupHelp { .. }
                 | ClientMsg::GroupCoffee
-                | ClientMsg::GroupReady { .. }
-                | ClientMsg::LeaveGroup,
-            ) => return self.reply_error(ErrorCode::BadMessage).await,
+                | ClientMsg::GroupReady { .. },
+            ) => return self.on_group(GroupRequest::Fight).await,
+            Ok(ClientMsg::LeaveGroup) => return self.on_group(GroupRequest::Leave).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -1940,7 +1990,9 @@ impl Session {
         if self.in_duel() {
             return self.refuse_duel(DuelRefusal::InDuel).await;
         }
-        if self.study.current.is_some() || self.study.fight.is_some() {
+        // Whoever waits for a boss fight with others is as busy as in one, so
+        // nobody is offered a duel while they count in a group.
+        if self.busy_for_duel() {
             return self.refuse_duel(DuelRefusal::Busy).await;
         }
         match request {
@@ -2009,7 +2061,8 @@ impl Session {
     }
 
     /// A lesson, a review or a boss fight that started gives the place up,
-    /// and the duel invites sent can no longer be accepted.
+    /// and so does a boss group opened or joined. The duel invites sent can no
+    /// longer be accepted.
     async fn leave_queue(&mut self) -> Next {
         if let Some(seat) = &self.member.seat {
             self.rooms.invites().withdraw_duels(&[seat.account]);
@@ -2057,9 +2110,10 @@ impl Session {
             return Next::Continue;
         };
         // A chapter, a review or a boss fight cannot go on beside a duel:
-        // nothing of it was saved yet.
+        // nothing of it was saved yet. A boss group goes on without them.
         self.study.current = None;
         self.study.fight = None;
+        self.group.leave();
         self.queue = None;
         self.duel = Some(link);
         // Every start of a duel comes through here, so no duellist stays in
@@ -2111,9 +2165,14 @@ impl Session {
             // Only an island has an arena door; elsewhere it is never read.
             None => Err(Barred::UnknownIsland),
         };
+        let refused = self.member.use_door(arena.clone()).await;
+        if refused.is_none() {
+            // Through the door, or no longer in any room: out of the group.
+            self.group.leave();
+        }
         // Book ch. 6 (`if let` chains): count only an arena door the
         // room kept shut for the reason judged here.
-        if let Some(DoorRefused::Barred) = self.member.use_door(arena.clone()).await
+        if let Some(DoorRefused::Barred) = refused
             && let Err(reason) = &arena
         {
             self.world.door_refused(reason);
@@ -2151,6 +2210,7 @@ impl Session {
         // the account's (a language track's island), if any.
         let new_track = world::track_set_by(&to);
         if self.member.sail(to).await {
+            self.group.leave();
             self.world.sails += 1;
             if let Some(track) = new_track {
                 self.switch_track(track).await;
@@ -2454,7 +2514,7 @@ impl Session {
         match request {
             InviteRequest::Send { handle, kind } => {
                 // Whoever sends a duel invite must be free to start the duel.
-                if kind == InviteKind::Duel && self.studying() {
+                if kind == InviteKind::Duel && self.busy_for_duel() {
                     return self.refuse_invite(None, InviteRefusal::Busy).await;
                 }
                 let catalog = self.study.catalog.clone();
@@ -2465,7 +2525,7 @@ impl Session {
                 }
             }
             InviteRequest::Challenge(id) => {
-                if self.studying() {
+                if self.busy_for_duel() {
                     return self.refuse_invite(None, InviteRefusal::Busy).await;
                 }
                 // Only a player of this room is found.
@@ -2506,8 +2566,13 @@ impl Session {
             .find(id, me, tokio::time::Instant::now())
             .ok_or(InviteRefusal::Expired)?;
         // Moving would not end these and a duel would drop them: the player
-        // is busy with them. The sender is told nothing.
-        if self.studying() {
+        // is busy with them. The sender is told nothing. A boss group only
+        // stands in the way of a duel: moving leaves it, as a door does.
+        let busy = match invite.kind {
+            InviteKind::Come => self.studying(),
+            InviteKind::Duel => self.busy_for_duel(),
+        };
+        if busy {
             return Err(InviteRefusal::Busy);
         }
         // Book ch. 6 (match): a new kind of invite will not compile until it
@@ -2521,6 +2586,12 @@ impl Session {
     /// Whether a lesson, a review or a boss fight is going on.
     fn studying(&self) -> bool {
         self.study.current.is_some() || self.study.fight.is_some()
+    }
+
+    /// Whether something here keeps this player from a duel: what they study,
+    /// or their boss group (ADR 062).
+    fn busy_for_duel(&self) -> bool {
+        self.studying() || self.group.in_group()
     }
 
     /// Starts the duel `invite` asked for. Everything is judged again at this
@@ -2548,11 +2619,12 @@ impl Session {
                 InviteRefusal::NotAvailable
             });
         }
-        let invites = self.rooms.invites();
-        let claim = || invites.claim(id, me, tokio::time::Instant::now());
+        let claim =
+            || invites::claim_duel(&self.rooms, id, [from, me], tokio::time::Instant::now());
         match duel::start_invited(&self.rooms, pool, &catalog, [from, me], claim).await {
             Ok(_) => Ok(()),
-            // Run out, withdrawn, or taken by another accept.
+            // Run out, withdrawn, taken by another accept, or its sender is
+            // entering a boss group.
             Err(StartError::Withdrawn) => Err(InviteRefusal::Expired),
             Err(StartError::TooFewTopics) => Err(InviteRefusal::TooFewTopics),
             Err(_) => Err(InviteRefusal::NotAvailable),
@@ -2588,6 +2660,7 @@ impl Session {
                 if !self.member.travel(way).await {
                     return Err(InviteRefusal::NotAvailable);
                 }
+                self.group.leave();
                 // A circle is for one language (ADR 064), and a friend's
                 // plaza may be in the other one.
                 let lang = self.member.room().lang;
@@ -2802,8 +2875,9 @@ impl Session {
             id: self.member.id,
             hides: self.hides.all(),
         });
-        // The lesson circle filters by the same list.
+        // The lesson circle and the boss group filter by the same list.
         self.circle.set_hides(self.hides.all());
+        self.group.set_hides(self.hides.all());
     }
 
     /// Handles one chat message (ADR 025): checks it and puts it in the row of
@@ -3264,6 +3338,7 @@ impl Session {
     /// Starts the spaced review of `master`, ending the chapter or review
     /// going on (if any), refused or not. Accounts only (the plan's open
     /// question 3), and only when the review is due by the server's clock.
+    /// A boss group is left only once the review starts.
     async fn start_review(&mut self, master: &MasterId) -> Result<ServerMsg, StudyRefusal> {
         self.study.current = None;
         self.study.fight = None;
@@ -3312,6 +3387,7 @@ impl Session {
         )?;
         let started = session.started();
         self.study.current = Some(session);
+        self.group.leave();
         self.study.counts.reviews_started += 1;
         Ok(started)
     }
@@ -3387,6 +3463,7 @@ impl Session {
     }
 
     /// Starts a chapter, ending the one going on (if any), refused or not.
+    /// A boss group is left only once the chapter starts.
     async fn start_chapter(
         &mut self,
         master: &MasterId,
@@ -3428,6 +3505,7 @@ impl Session {
         )?;
         let started = session.started();
         self.study.current = Some(session);
+        self.group.leave();
         self.study.counts.started += 1;
         Ok(started)
     }
@@ -3656,7 +3734,8 @@ impl Session {
     /// ends first: a refused `StartBoss` also ends a running fight. This
     /// is intentional (ADR 033): `StartBoss` means "leave what I am doing
     /// for this boss", so the connection never keeps a half-finished
-    /// fight the client has already left behind.
+    /// fight the client has already left behind. A boss group has other
+    /// players in it, so only a fight that starts leaves it (ADR 062).
     async fn start_boss(&mut self, boss: &BossId) -> Result<Vec<ServerMsg>, BossRefusal> {
         self.study.current = None;
         self.study.fight = None;
@@ -3698,6 +3777,7 @@ impl Session {
         // turn; `chain` adds it when it is `Some`.
         let msgs = std::iter::once(started).chain(fight.turn()).collect();
         self.study.fight = Some(fight);
+        self.group.leave();
         self.study.counts.bosses_started += 1;
         Ok(msgs)
     }
@@ -3858,22 +3938,21 @@ impl Session {
     }
 
     /// Reads the account's stored look and hands it to the room and to the
-    /// lesson circle. Door and
-    /// sail are awaited by this same loop, so the command reaches the room
-    /// the player is in, and later rooms get the look from there.
+    /// boss group and the lesson circle. Door and sail are awaited by this
+    /// same loop, so the command reaches the room the player is in, and later
+    /// rooms get the look from there. The next group or circle gets it from
+    /// the membership.
     async fn reload_look(&mut self) {
         let Some(writer) = &self.chat.writer else {
             return;
         };
         match look::stored(&writer.pool, writer.account).await {
             Ok(Some(look)) => {
-                // Kept here too: a later `JoinCircle` reads it.
                 self.member.look = look;
+                let id = self.member.id;
+                self.member.send(Command::SetLook { id, look });
+                self.group.set_look(look);
                 self.circle.set_look(look);
-                self.member.send(Command::SetLook {
-                    id: self.member.id,
-                    look,
-                });
             }
             // A deleted account: its connections are being closed.
             Ok(None) => {}
@@ -3916,6 +3995,152 @@ impl Session {
             }
             _ => None,
         }
+    }
+
+    /// Handles one group message (ADR 062), after the study rate limit. The
+    /// group itself answers what it can judge; this connection judges where
+    /// its player is and what they finished.
+    async fn on_group(&mut self, request: GroupRequest) -> Next {
+        match self.study.limit.check(Instant::now()) {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_group(GroupRefusal::SlowDown, None).await,
+            Verdict::Close => {
+                tracing::info!(
+                    dropped = self.study.limit.dropped(),
+                    "closing a client over the study rate limit"
+                );
+                self.close(close_code::POLICY, "rate limit").await;
+                return Next::Close;
+            }
+        }
+        let enters = matches!(request, GroupRequest::Open(_) | GroupRequest::Join(_));
+        if enters && self.in_duel() {
+            return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        let in_group = self.group.in_group();
+        let done = match request {
+            GroupRequest::Open(boss) => self.open_group(boss).await,
+            GroupRequest::Join(group) => self.join_group(group).await,
+            GroupRequest::Remove(player) => self.group.remove(player).map_err(no_line),
+            GroupRequest::Start => self.group.start().map_err(no_line),
+            // No group fights before M8 Task 7.
+            GroupRequest::Fight if in_group => Err(no_line(GroupRefusal::NotAvailable)),
+            GroupRequest::Leave if in_group => {
+                self.group.leave();
+                Ok(())
+            }
+            GroupRequest::Fight | GroupRequest::Leave => Err(no_line(GroupRefusal::NoGroup)),
+        };
+        match done {
+            // A group takes the place in the duel queue; a refusal does not.
+            Ok(()) if enters => self.leave_queue().await,
+            Ok(()) => Next::Continue,
+            Err((reason, line)) => self.refuse_group(reason, line).await,
+        }
+    }
+
+    /// Opens a group against `boss`, led by this player. The group's
+    /// `GroupState` answers. A refusal changes nothing, not even a chapter
+    /// going on.
+    async fn open_group(&mut self, boss: BossId) -> Result<(), GroupNo> {
+        self.may_fight_here(&boss).await?;
+        let player = self.newcomer();
+        self.group
+            .open(boss, self.member.inbox(), player)
+            .map_err(no_line)?;
+        self.end_study_for_group();
+        Ok(())
+    }
+
+    /// Joins the group `id` of this arena, as [`Session::open_group`] opens
+    /// one. The boss's rules are checked with this player's own progress.
+    async fn join_group(&mut self, id: GroupId) -> Result<(), GroupNo> {
+        if self.arena_island().is_none() {
+            return Err(no_line(GroupRefusal::NotInArena));
+        }
+        let boss = self
+            .group
+            .boss_of(id, self.member.inbox())
+            .ok_or(no_line(GroupRefusal::NotAvailable))?;
+        self.may_fight_here(&boss).await?;
+        let player = self.newcomer();
+        self.group
+            .join(id, self.member.inbox(), player)
+            .await
+            .map_err(no_line)?;
+        self.end_study_for_group();
+        Ok(())
+    }
+
+    /// Whether this player stands in the arena of `boss`'s island and may
+    /// fight it, by the rules of `StartBoss` and the progress stored now.
+    /// The refusal of a locked boss comes with its line, as there.
+    async fn may_fight_here(&mut self, boss: &BossId) -> Result<(), GroupNo> {
+        let Some(here) = self.arena_island().cloned() else {
+            return Err(no_line(GroupRefusal::NotInArena));
+        };
+        let unknown = GroupRefusal::Locked {
+            missing: Missing::UnknownBoss,
+        };
+        // As in `start_boss`: a huge id costs no work.
+        if boss.as_str().len() > boss::MAX_BOSS_ID_LEN {
+            return Err(no_line(unknown));
+        }
+        let no_quiz = no_line(GroupRefusal::AssessmentUnavailable);
+        let Some(catalog) = self.study.catalog.clone() else {
+            return Err(no_quiz);
+        };
+        let Some(outline) = catalog.rules_outline() else {
+            return Err(no_quiz);
+        };
+        match boss::find_island(outline, boss) {
+            None => return Err(no_line(unknown)),
+            Some(island) if *island != here => return Err(no_line(GroupRefusal::NotInArena)),
+            Some(_) => {}
+        }
+        // Another tab may have finished a master or beaten a boss.
+        self.reload_progress().await;
+        boss::may_fight(outline, catalog.assessment(), boss, self.player()).map_err(|reason| {
+            let line = self.locked_line(boss, &reason);
+            (group_refusal(reason), line)
+        })
+    }
+
+    /// The island whose arena this player is in, if it is an arena.
+    fn arena_island(&self) -> Option<&IslandRef> {
+        match self.member.room() {
+            RoomName {
+                key: RoomKind::Arena,
+                place: Some(island),
+                ..
+            } => Some(island),
+            _ => None,
+        }
+    }
+
+    /// This player, as a group knows its members.
+    fn newcomer(&self) -> Newcomer {
+        Newcomer {
+            id: self.member.id,
+            name: self.member.name.clone(),
+            look: self.member.look,
+            who: self.member.who,
+            hides: self.hides.all(),
+        }
+    }
+
+    /// Opening or joining a group ends a chapter, a review and a solo fight,
+    /// of which nothing was saved yet, and leaves the lesson circle, as a
+    /// solo fight does. A circle joined later does not leave the group: it
+    /// only follows a lesson, and it is the lesson that leaves.
+    fn end_study_for_group(&mut self) {
+        self.study.current = None;
+        self.study.fight = None;
+        self.circle.leave();
+    }
+
+    async fn refuse_group(&mut self, reason: GroupRefusal, line: Option<String>) -> Next {
+        self.send(&ServerMsg::GroupRefused { reason, line }).await
     }
 
     async fn refuse_study(&mut self, reason: StudyRefusal) -> Next {
@@ -4164,6 +4389,7 @@ mod tests {
             duel: None,
             queue: None,
             circle: CircleLink::new(rooms.circles(), &settings),
+            group: GroupLink::new(rooms.groups()),
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,
