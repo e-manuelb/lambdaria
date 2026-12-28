@@ -41,11 +41,15 @@ pub fn has_bench(answer: Result<bool, ContentError>) -> bool {
     answer.unwrap_or(true)
 }
 
-/// Adds `track` to the tracks with exercises, once and in order.
+/// Adds `track` to the tracks with exercises, once and in order. The list
+/// must be in order, without repeats. It is: this function keeps it so, and
+/// the project panel sends it that way (`Workshop::tracks_beside`).
 pub fn add_bench(benches: &mut Vec<Track>, track: Track) {
-    benches.push(track);
-    benches.sort();
-    benches.dedup();
+    // Book ch. 6 (`if let`): the search gives `Ok` when the track is there
+    // already, and otherwise `Err` with the place where it belongs.
+    if let Err(at) = benches.binary_search(&track) {
+        benches.insert(at, track);
+    }
 }
 
 /// How long a `GET /me/build` may take, in seconds: the server gives up on a
@@ -628,6 +632,27 @@ mod tests {
             }
         }
         assert_eq!(benches, [Track::Python, Track::Go]);
+    }
+
+    #[test]
+    fn exercises_stay_in_the_tracks_order_without_repeats() {
+        let mut benches = Vec::new();
+        let mut expected = Vec::new();
+        for track in [
+            Track::Go,
+            Track::Ruby,
+            Track::Java,
+            Track::Go,
+            Track::Python,
+            Track::Java,
+            Track::Ruby,
+        ] {
+            add_bench(&mut benches, track);
+            expected.push(track);
+            expected.sort();
+            expected.dedup();
+            assert_eq!(benches, expected);
+        }
     }
 
     #[test]
