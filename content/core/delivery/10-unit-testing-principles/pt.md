@@ -408,6 +408,82 @@ v2 interno: FALHOU: esperado 2, veio 0
 56 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
 ```
 
+```kotlin name=fragil.kt
+interface Carrinho {
+    fun adicionar(sku: String, centavos: Int)
+    val total: Int
+    val recalculos: Int
+}
+
+// versão 1: guarda a lista e conta os próprios recálculos
+class CarrinhoV1 : Carrinho {
+    private val precos = mutableListOf<Int>()
+
+    override var recalculos = 0
+        private set
+
+    override fun adicionar(sku: String, centavos: Int) {
+        precos += centavos
+        recalculos++
+    }
+
+    override val total get() = precos.sum()
+}
+
+// versão 2: refatorada para uma soma corrente; mesmo comportamento
+class CarrinhoV2 : Carrinho {
+    override var total = 0
+        private set
+
+    override val recalculos = 0
+
+    override fun adicionar(sku: String, centavos: Int) {
+        total += centavos
+    }
+}
+
+fun igual(esperado: Int, obtido: Int) {
+    if (obtido != esperado) {
+        throw AssertionError("esperado $esperado, veio $obtido")
+    }
+}
+
+fun rodar(teste: () -> Unit): String = try {
+    teste()
+    "ok"
+} catch (erro: AssertionError) {
+    "FALHOU: ${erro.message}"
+}
+
+fun conferir(rotulo: String, carrinho: Carrinho) {
+    carrinho.adicionar("chá", 300)
+    carrinho.adicionar("geleia", 200)
+    // observável: o que o cliente do carrinho enxerga
+    val comportamento = rodar { igual(500, carrinho.total) }
+    // interno: quantas vezes o código recalculou
+    val interno = rodar { igual(2, carrinho.recalculos) }
+    println("$rotulo comportamento: $comportamento")
+    println("$rotulo interno: $interno")
+}
+
+fun main() {
+    conferir("v1", CarrinhoV1())
+    conferir("v2", CarrinhoV2())
+}
+```
+
+```output
+v1 comportamento: ok
+v1 interno: ok
+v2 comportamento: ok
+v2 interno: FALHOU: esperado 2, veio 0
+```
+
+```notes
+51 = "As duas versões dão 500: o cliente vê a mesma coisa."
+53 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
+```
+
 
 ## trap-internals.java
 
@@ -831,6 +907,114 @@ FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
 71 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
 ```
 
+```kotlin name=fronteira.kt
+fun interface Carteiro {
+    fun enviar(para: String, corpo: String)
+}
+
+// o banco da própria aplicação: gerenciado, só nós o usamos
+class Deposito {
+    val pedidos = mutableListOf<String>()
+}
+
+// o mundo de fora vê estas mensagens: não gerenciado
+class CarteiroEspiao : Carteiro {
+    val enviados = mutableListOf<Pair<String, String>>()
+
+    override fun enviar(para: String, corpo: String) {
+        enviados += para to corpo
+    }
+}
+
+// uma consulta: o teste só a alimenta e nunca a conta
+class PrecosContados {
+    var chamadas = 0
+        private set
+
+    fun de(sku: String): Int {
+        chamadas++
+        return 300
+    }
+}
+
+open class FecharPedido(
+    private val deposito: Deposito,
+    private val carteiro: Carteiro,
+    protected val precos: PrecosContados,
+) {
+    open fun fazer(quem: String, sku: String, qtd: Int): Int =
+        fechar(quem, (1..qtd).sumOf { precos.de(sku) })
+
+    protected fun fechar(quem: String, total: Int): Int {
+        deposito.pedidos += "$quem:$total"
+        carteiro.enviar(quem, "total $total")
+        return total
+    }
+}
+
+// refatorado: pergunta o preço uma vez, qualquer que seja a quantidade
+class FecharPedidoV2(deposito: Deposito, carteiro: Carteiro, precos: PrecosContados) :
+    FecharPedido(deposito, carteiro, precos) {
+    override fun fazer(quem: String, sku: String, qtd: Int): Int =
+        fechar(quem, precos.de(sku) * qtd)
+}
+
+fun igual(esperado: Any, obtido: Any) {
+    if (obtido != esperado) {
+        throw AssertionError("esperado $esperado, veio $obtido")
+    }
+}
+
+fun testar(nome: String, conferir: () -> Unit) {
+    try {
+        conferir()
+        println("ok      $nome")
+    } catch (erro: AssertionError) {
+        println("FALHOU  $nome: ${erro.message}")
+    }
+}
+
+fun bateria(rotulo: String, refatorado: Boolean) {
+    val deposito = Deposito()
+    val carteiro = CarteiroEspiao()
+    val precos = PrecosContados()
+    val pedido =
+        if (refatorado) FecharPedidoV2(deposito, carteiro, precos)
+        else FecharPedido(deposito, carteiro, precos)
+    pedido.fazer("ana", "chá", 2)
+    println(rotulo)
+    testar("grava o pedido") {
+        igual(listOf("ana:600"), deposito.pedidos)
+    }
+    testar("um e-mail saiu do sistema") {
+        igual(listOf("ana" to "total 600"), carteiro.enviados)
+    }
+    testar("consultou a tabela 2 vezes") {
+        igual(2, precos.chamadas)
+    }
+}
+
+fun main() {
+    bateria("antes da refatoração", false)
+    bateria("depois da refatoração", true)
+}
+```
+
+```output
+antes da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+ok      consultou a tabela 2 vezes
+depois da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
+```
+
+```notes
+49 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
+```
+
 
 ## trap-mock-store.java
 
@@ -1139,6 +1323,72 @@ ok      a casca grava o novo estoque
 
 ```notes
 5 = "O teto é checado primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
+```kotlin name=casca.kt
+// núcleo: decisão pura, sem banco, sem relógio, sem dublês
+fun decidir(estoque: Int, qtd: Int, teto: Int): String = when {
+    qtd > teto -> "recusar: acima do teto"
+    qtd > estoque -> "encomendar"
+    else -> "enviar"
+}
+
+// casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+fun atender(estoque: MutableMap<String, Int>, sku: String, qtd: Int): String {
+    val tem = estoque.getOrDefault(sku, 0)
+    val decisao = decidir(tem, qtd, teto = 10)
+    if (decisao == "enviar") estoque[sku] = tem - qtd
+    return decisao
+}
+
+fun igual(esperado: Any?, obtido: Any?) {
+    if (obtido != esperado) {
+        throw AssertionError("esperado $esperado, veio $obtido")
+    }
+}
+
+fun testar(nome: String, conferir: () -> Unit) {
+    try {
+        conferir()
+        println("ok      $nome")
+    } catch (erro: AssertionError) {
+        println("FALHOU  $nome: ${erro.message}")
+    }
+}
+
+fun main() {
+    // de saída: entra o valor, sai o valor, nada a montar
+    testar("envia quando há estoque") {
+        igual("enviar", decidir(5, 3, 10))
+    }
+    testar("encomenda acima do estoque") {
+        igual("encomendar", decidir(5, 6, 10))
+    }
+    testar("o estoque exato é enviado") {
+        igual("enviar", decidir(5, 5, 10))
+    }
+    testar("o teto vence o estoque") {
+        igual("recusar: acima do teto", decidir(50, 11, 10))
+    }
+    // de estado: um teste para a casca, num mapa de verdade
+    testar("a casca grava o novo estoque") {
+        val estoque = mutableMapOf("chá" to 5)
+        atender(estoque, "chá", 3)
+        igual(2, estoque["chá"])
+    }
+}
+```
+
+```output
+ok      envia quando há estoque
+ok      encomenda acima do estoque
+ok      o estoque exato é enviado
+ok      o teto vence o estoque
+ok      a casca grava o novo estoque
+```
+
+```notes
+3 = "O teto vem primeiro: com 50 em estoque, 11 unidades ainda não passam."
 ```
 
 

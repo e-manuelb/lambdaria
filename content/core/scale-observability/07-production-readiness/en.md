@@ -254,6 +254,43 @@ n=5 carries 400 after one loss
 8 = "Above the capacity, the survivors fall together, not one by one."
 ```
 
+```kotlin name=chain.kt
+const val CAP = 100 // req/s per instance
+
+fun lose(n: Int, peak: Int) {
+    val share = peak / (n - 1)
+    println("$n instances, peak $peak: $share each")
+    println(
+        if (share <= CAP) "  survivors hold"
+        else "  survivors fall: none left"
+    )
+}
+
+fun main() {
+    lose(4, 280)
+    lose(4, 340)
+    for (n in 2..5) {
+        println("n=$n carries ${(n - 1) * CAP} after one loss")
+    }
+}
+```
+
+```output
+4 instances, peak 280: 93 each
+  survivors hold
+4 instances, peak 340: 113 each
+  survivors fall: none left
+n=2 carries 100 after one loss
+n=3 carries 200 after one loss
+n=4 carries 300 after one loss
+n=5 carries 400 after one loss
+```
+
+```notes
+4 = "With one instance gone, n - 1 share the peak."
+7 = "Above the capacity, the survivors fall together, not one by one."
+```
+
 
 ## trap-sizing.java
 
@@ -468,6 +505,42 @@ table 5,000,000: open 10,000,000 KB
 
 ```notes
 6 = "MAX + 1: the extra row only proves there is more. It is not shown to the caller."
+```
+
+```kotlin name=page.kt
+import java.util.Locale
+
+const val MAX = 100L
+const val ROW = 2_000L // bytes, illustrative
+
+fun fetched(table: Long, capped: Boolean): Long =
+    if (capped) minOf(table, MAX + 1) else table
+
+fun kb(rows: Long): Long = rows * ROW / 1000
+
+fun Long.grouped(): String = "%,d".format(Locale.US, this)
+
+fun main() {
+    for (t in longArrayOf(50, 20_000, 5_000_000)) {
+        val everything = kb(fetched(t, false)).grouped()
+        println("table ${t.grouped()}: open $everything KB")
+        val limited = kb(fetched(t, true)).grouped()
+        println("  capped $limited KB, more=${t > MAX}")
+    }
+}
+```
+
+```output
+table 50: open 100 KB
+  capped 100 KB, more=false
+table 20,000: open 40,000 KB
+  capped 202 KB, more=true
+table 5,000,000: open 10,000,000 KB
+  capped 202 KB, more=true
+```
+
+```notes
+7 = "MAX + 1: the extra row only proves there is more. It is never shown."
 ```
 
 

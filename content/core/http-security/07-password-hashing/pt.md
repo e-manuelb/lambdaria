@@ -1504,6 +1504,76 @@ senha passa de 72 bytes: recusada
 15 = "O pacote `bcrypt` lança `ValueError` sozinho desde o 5.0; antes, ignorava o resto em silêncio."
 ```
 
+```go name=bcrypt72.go
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+const limite = 72 // bytes que o bcrypt lê
+
+func conferirTamanho(senha string) error {
+	if len(senha) > limite {
+		return fmt.Errorf(
+			"senha passa de %d bytes: recusada", limite)
+	}
+	return nil
+}
+
+func main() {
+	frase := "ação, paixão, coração, " +
+		"emoção, açúcar, não, são, já, até é só"
+	fmt.Printf("%d caracteres, %d bytes\n",
+		utf8.RuneCountInString(frase), len(frase))
+	if err := conferirTamanho(frase); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+```output
+61 caracteres, 76 bytes
+senha passa de 72 bytes: recusada
+```
+
+```notes
+11 = "O limite é em bytes, em UTF (Unicode Transformation Format, Formato de Transformação Unicode) 8. Em Go, `len` de uma string conta bytes: \"ç\" ocupa 2."
+23 = "A conferência aqui é minha: a biblioteca padrão do Go não tem bcrypt, então confiro o tamanho antes de a senha chegar a qualquer hash."
+```
+
+```typescript name=bcrypt72.ts
+const LIMITE = 72; // bytes que o bcrypt lê
+
+function conferirTamanho(senha: string): void {
+  if (Buffer.byteLength(senha, "utf8") > LIMITE) {
+    throw new RangeError(
+      `senha passa de ${LIMITE} bytes: recusada`);
+  }
+}
+
+const frase = "ação, paixão, coração, "
+  + "emoção, açúcar, não, são, já, até é só";
+const tamanho = Buffer.byteLength(frase, "utf8");
+console.log(`${frase.length} caracteres, ${tamanho} bytes`);
+try {
+  conferirTamanho(frase);
+} catch (e) {
+  console.log((e as Error).message);
+}
+```
+
+```output
+61 caracteres, 76 bytes
+senha passa de 72 bytes: recusada
+```
+
+```notes
+4 = "O limite é em bytes, em UTF (Unicode Transformation Format, Formato de Transformação Unicode) 8. `Buffer.byteLength` conta bytes, e \"ç\" ocupa 2; `length` conta unidades UTF-16."
+15 = "A conferência aqui é minha: o `node:crypto` não tem bcrypt, então confiro o tamanho antes de a senha chegar a qualquer hash."
+```
+
 ```kotlin name=bcrypt72.kt
 const val LIMITE = 72 // bytes que o bcrypt lê
 
