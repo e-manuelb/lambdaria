@@ -931,7 +931,9 @@ impl World {
             | ServerMsg::DirectRefused { .. }
             | ServerMsg::Invited { .. }
             | ServerMsg::InviteSent { .. }
-            | ServerMsg::InviteRefused { .. } => {}
+            | ServerMsg::InviteRefused { .. }
+            | ServerMsg::Challenged { .. }
+            | ServerMsg::ChallengeSent { .. } => {}
             // Drawn with the appearance editor (M5 Task 2): until then
             // `Session::on_text` does not hand it over.
             ServerMsg::LookChanged { .. } => {}

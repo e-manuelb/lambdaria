@@ -476,6 +476,71 @@ geleia: desconhecido
 47 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
 ```
 
+```kotlin name=cache_de_precos.kt
+data class Evento(val sku: String, val centavos: Int, val versao: Int)
+
+// dono: o único que escreve preços
+class Catalogo {
+    private val precos = mutableMapOf<String, Int>()
+    private val pendentes = mutableListOf<Evento>()
+    private var versao = 0
+
+    fun definirPreco(sku: String, centavos: Int) {
+        precos[sku] = centavos
+        pendentes.add(Evento(sku, centavos, ++versao))
+    }
+
+    fun esvaziar(): List<Evento> {
+        val saida = pendentes.toList()
+        pendentes.clear()
+        return saida
+    }
+}
+
+// leitor: cópia local, mudada só por eventos
+class CopiaCarrinho {
+    private val copia = mutableMapOf<String, Int>()
+    private val vistos = mutableMapOf<String, Int>()
+
+    fun aplicar(e: Evento) {
+        if (e.versao <= (vistos[e.sku] ?: 0)) return
+        vistos[e.sku] = e.versao
+        copia[e.sku] = e.centavos
+    }
+
+    fun preco(sku: String): String =
+        copia[sku]?.let { "$it centavos" } ?: "desconhecido"
+}
+
+fun main() {
+    val catalogo = Catalogo()
+    val copia = CopiaCarrinho()
+    catalogo.definirPreco("chá", 400)
+    for (e in catalogo.esvaziar()) copia.aplicar(e)
+    println("depois de sincronizar: ${copia.preco("chá")}")
+    catalogo.definirPreco("chá", 450)
+    println("evento não entregue: ${copia.preco("chá")}")
+    catalogo.definirPreco("chá", 500)
+    val atrasados = catalogo.esvaziar().reversed()
+    for (e in atrasados) copia.aplicar(e)
+    println("entrega invertida: ${copia.preco("chá")}")
+    println("geleia: ${copia.preco("geleia")}")
+}
+```
+
+```output
+depois de sincronizar: 400 centavos
+evento não entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
+```
+
+```notes
+27 = "A cópia ignora todo evento que não seja mais novo que a versão que ela já tem."
+43 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e é o orçamento em ação."
+45 = "Eventos entregues em ordem inversa ainda terminam no preço mais novo."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -746,6 +811,57 @@ tolerante: { codigo: 'B2', centavos: 480 }
 ```notes
 12 = "O leitor estrito falha com qualquer campo desconhecido."
 22 = "O leitor tolerante nunca olha para as chaves de que não precisa."
+```
+
+```kotlin name=leitor_tolerante.kt
+data class Mensagem(val id: String, val centavos: Int)
+
+// formato: pares chave=valor separados por ponto e vírgula
+fun campos(texto: String): Map<String, String> =
+    texto.split(";").associate { par ->
+        val (chave, valor) = par.split("=", limit = 2)
+        chave to valor
+    }
+
+// estrito: campo que não conhece é erro
+fun estrito(texto: String): Mensagem {
+    val f = campos(texto)
+    for (chave in f.keys) {
+        if (chave != "id" && chave != "centavos")
+            throw IllegalArgumentException("campo desconhecido $chave")
+    }
+    return Mensagem(f.getValue("id"), f.getValue("centavos").toInt())
+}
+
+// tolerante: pega os campos de que precisa e ignora o resto
+fun tolerante(texto: String): Mensagem {
+    val f = campos(texto)
+    return Mensagem(f.getValue("id"), f.getValue("centavos").toInt())
+}
+
+fun main() {
+    val textos = listOf("id=A1;centavos=1250", "id=B2;centavos=480;moeda=EUR")
+    for (texto in textos) {
+        try {
+            println("estrito:   ${estrito(texto)}")
+        } catch (e: IllegalArgumentException) {
+            println("estrito:   falhou, ${e.message}")
+        }
+        println("tolerante: ${tolerante(texto)}")
+    }
+}
+```
+
+```output
+estrito:   Mensagem(id=A1, centavos=1250)
+tolerante: Mensagem(id=A1, centavos=1250)
+estrito:   falhou, campo desconhecido moeda
+tolerante: Mensagem(id=B2, centavos=480)
+```
+
+```notes
+14 = "O leitor estrito falha em qualquer campo desconhecido."
+21 = "O leitor tolerante nem olha as chaves de que não precisa."
 ```
 
 ## incident-unit.txt

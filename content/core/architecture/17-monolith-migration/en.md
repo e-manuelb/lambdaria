@@ -284,6 +284,54 @@ rollback: legacyTax -> 4800
 20 = "The caller goes through the function type and never names an implementation."
 ```
 
+```kotlin name=tax_switch.kt
+interface TaxCalc {
+    fun taxCents(netCents: Int): Int
+}
+
+// the old code, still the default
+class LegacyTax : TaxCalc {
+    override fun taxCents(netCents: Int) = netCents * 20 / 100
+}
+
+// the replacement, built behind the same interface
+class RateTableTax : TaxCalc {
+    private val rates = mapOf("standard" to 20)
+
+    override fun taxCents(netCents: Int) =
+        netCents * rates.getValue("standard") / 100
+}
+
+var useNew = false
+
+// callers know only the interface; one flag picks the code
+fun current(): TaxCalc = if (useNew) RateTableTax() else LegacyTax()
+
+fun invoiceTotal(netCents: Int) = netCents + current().taxCents(netCents)
+
+fun main() {
+    var name = current()::class.simpleName
+    println("flag off: $name -> ${invoiceTotal(4000)}")
+    useNew = true
+    name = current()::class.simpleName
+    println("flag on:  $name -> ${invoiceTotal(4000)}")
+    useNew = false
+    name = current()::class.simpleName
+    println("rollback: $name -> ${invoiceTotal(4000)}")
+}
+```
+
+```output
+flag off: LegacyTax -> 4800
+flag on:  RateTableTax -> 4800
+rollback: LegacyTax -> 4800
+```
+
+```notes
+21 = "The flag is the only place that knows both implementations."
+23 = "The caller goes through the interface and never names a class."
+```
+
 ## armadilha-ramo.txt
 
 {{quiz:c1-trap-1}}
@@ -554,6 +602,64 @@ loyalty saw: ["A1:25"]
 23 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
 ```
 
+```kotlin name=loyalty_hook.kt
+interface OrderPlacer {
+    fun place(orderId: String, cents: Int): String
+    fun cancel(orderId: String): String
+}
+
+// the monolith's own code, untouched
+class MonolithPlacer : OrderPlacer {
+    override fun place(orderId: String, cents: Int) = "placed $orderId"
+    override fun cancel(orderId: String) = "cancelled $orderId"
+}
+
+var loyaltyUp = true
+val loyaltyLog = mutableListOf<String>()
+
+fun loyaltyService(orderId: String, cents: Int) {
+    check(loyaltyUp) { "loyalty is down" }
+    loyaltyLog.add("$orderId:${cents / 100}")
+}
+
+// `by inner` forwards every member the decorator does not override
+class LoyaltyDecorator(private val inner: OrderPlacer) : OrderPlacer by inner {
+    // place forwards first, then tells the new service
+    override fun place(orderId: String, cents: Int): String {
+        val result = inner.place(orderId, cents)
+        try {
+            loyaltyService(orderId, cents)
+        } catch (e: RuntimeException) {
+            println("  skipped $orderId: ${e.message}")
+        }
+        return result
+    }
+}
+
+fun main() {
+    val placer = LoyaltyDecorator(MonolithPlacer())
+    println(placer.place("A1", 2500))
+    loyaltyUp = false
+    println(placer.place("A2", 1800))
+    println(placer.cancel("A1"))
+    println("loyalty saw: $loyaltyLog")
+}
+```
+
+```output
+placed A1
+  skipped A2: loyalty is down
+placed A2
+cancelled A1
+loyalty saw: [A1:25]
+```
+
+```notes
+21 = "Delegation does the forwarding: `cancel` reaches the monolith on its own."
+24 = "The original runs first and its result is kept."
+27 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -810,6 +916,52 @@ diffs: 2 of 5
 18 = "Only the fee is compared. The computation time differs in every request and is left out."
 25 = "A crash in the new code is logged and never reaches the caller."
 27 = "What the caller receives always comes from the old code."
+```
+
+```kotlin name=shadow_compare.kt
+data class Quote(val feeCents: Int, val computedAtMs: Long)
+
+fun oldQuote(grams: Int) = Quote((grams * 3 + 50) / 100, 1000L)
+
+fun newQuote(grams: Int) = Quote(grams * 3 / 100, 1007L)
+
+var diffs = 0
+
+// the caller always gets the old answer; the new one is only compared
+fun serve(grams: Int): Quote {
+    val served = oldQuote(grams)
+    try {
+        val shadow = newQuote(grams)
+        if (served.feeCents != shadow.feeCents) {
+            diffs++
+            println("DIFF grams=$grams old=${served.feeCents} new=${shadow.feeCents}")
+        }
+    } catch (e: RuntimeException) {
+        println("shadow failed: ${e.message}")
+    }
+    return served
+}
+
+fun main() {
+    val inputs = intArrayOf(100, 250, 1000, 333, 840)
+    var total = 0
+    for (grams in inputs) total += serve(grams).feeCents
+    println("served total: $total")
+    println("diffs: $diffs of ${inputs.size}")
+}
+```
+
+```output
+DIFF grams=250 old=8 new=7
+DIFF grams=333 old=10 new=9
+served total: 76
+diffs: 2 of 5
+```
+
+```notes
+14 = "Only the fee is compared. The computation time differs in every request and is left out."
+18 = "A crash in the new code is logged and never reaches the caller."
+21 = "What the caller receives always comes from the old code."
 ```
 
 ## armadilha-sombra.txt

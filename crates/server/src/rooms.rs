@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::friends::{InviteId, InviteKind};
 use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
-use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
+use lambdaria_shared::protocol::{DuelPlayer, Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
@@ -133,6 +133,8 @@ pub enum Notice {
         handle: String,
         kind: InviteKind,
     },
+    /// A player of the same room invited this account to a duel (M6).
+    Challenged { invite: InviteId, from: DuelPlayer },
     /// A duel of the account started: the connection links to it.
     Duel,
     /// A moderator reset the account's name (M9 Task 15). A room knows each
