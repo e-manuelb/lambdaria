@@ -452,7 +452,7 @@ nome novo:     +   criar
 11 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
-```cpp name=plan.cpp
+```cpp name=plano.cpp
 #include <map>
 #include <optional>
 #include <print>
@@ -460,49 +460,49 @@ nome novo:     +   criar
 #include <string>
 #include <string_view>
 
-using Resource = std::map<std::string, std::string>;
+using Recurso = std::map<std::string, std::string>;
 
-// atributos que não mudam no lugar (ForceNew)
-const std::set<std::string> force_new{"availability_zone", "bucket"};
+// atributos que nao mudam no lugar (ForceNew)
+const std::set<std::string> forca_novo{"availability_zone", "bucket"};
 
-// compara o state (tem) com o código (quer)
-std::string action(const std::optional<Resource>& have, const std::optional<Resource>& want) {
-    if (!have) {
+// compara o state (tem) com o codigo (quer)
+std::string acao(const std::optional<Recurso>& tem, const std::optional<Recurso>& quer) {
+    if (!tem) {
         return "+   criar";
     }
-    if (!want) {
+    if (!quer) {
         return "-   destruir";
     }
-    std::string result = "    nada a fazer";
-    for (const auto& [key, value] : *want) {
-        if (have->contains(key) && have->at(key) == value) {
+    std::string resultado = "    nada a fazer";
+    for (const auto& [chave, valor] : *quer) {
+        if (tem->contains(chave) && tem->at(chave) == valor) {
             continue;
         }
-        if (force_new.contains(key)) {
-            return "-/+ recriar (" + key + ")";
+        if (forca_novo.contains(chave)) {
+            return "-/+ recriar (" + chave + ")";
         }
-        result = "~   alterar " + key;
+        resultado = "~   alterar " + chave;
     }
-    return result;
+    return resultado;
 }
 
-Resource db(const std::string& size, const std::string& zone) {
-    return {{"instance_class", size}, {"availability_zone", zone}};
+Recurso banco(const std::string& classe, const std::string& zona) {
+    return {{"instance_class", classe}, {"availability_zone", zona}};
 }
 
-void scenario(std::string_view name, const std::optional<Resource>& have,
-              const std::optional<Resource>& want) {
-    std::println("{:<14} {}", name, action(have, want));
+void cenario(std::string_view nome, const std::optional<Recurso>& tem,
+             const std::optional<Recurso>& quer) {
+    std::println("{:<14} {}", nome, acao(tem, quer));
 }
 
 int main() {
-    auto state = db("db.t3.medium", "eu-west-1a");
-    scenario("igual:", state, db("db.t3.medium", "eu-west-1a"));
-    scenario("classe maior:", state, db("db.r6g.large", "eu-west-1a"));
-    scenario("outra zona:", state, db("db.t3.medium", "eu-west-1b"));
-    // renomeado no código, sem bloco moved:
-    scenario("nome antigo:", state, std::nullopt);
-    scenario("nome novo:", std::nullopt, state);
+    auto estado = banco("db.t3.medium", "eu-west-1a");
+    cenario("igual:", estado, banco("db.t3.medium", "eu-west-1a"));
+    cenario("classe maior:", estado, banco("db.r6g.large", "eu-west-1a"));
+    cenario("outra zona:", estado, banco("db.t3.medium", "eu-west-1b"));
+    // renomeado no codigo, sem bloco moved:
+    cenario("nome antigo:", estado, std::nullopt);
+    cenario("nome novo:", std::nullopt, estado);
 }
 ```
 
@@ -516,7 +516,7 @@ nome novo:     +   criar
 
 ```notes
 11 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
-14 = "`std::optional` diz que o recurso pode não existir: um lado vazio significa criar ou destruir."
+14 = "`optional` vazio significa criar ou destruir."
 47 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
 49 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
@@ -1057,75 +1057,75 @@ com trava: [db, api, fila, bucket] órfãos: []
 #include <string_view>
 #include <vector>
 
-struct State {
-    int version;
-    std::vector<std::string> items;
+struct Estado {
+    int versao;
+    std::vector<std::string> itens;
 };
 
-State state;
-std::vector<std::string> cloud;
-std::atomic<bool> locked;
+Estado estado;
+std::vector<std::string> nuvem;
+std::atomic<bool> travado;
 
-void reset() {
-    state = {1, {"db", "api"}};
-    cloud = state.items;
-    locked = false;
+void reiniciar() {
+    estado = {1, {"db", "api"}};
+    nuvem = estado.itens;
+    travado = false;
 }
 
-bool try_lock() {
-    bool expected = false;
-    return locked.compare_exchange_strong(expected, true);
+bool tentar_travar() {
+    bool esperado = false;
+    return travado.compare_exchange_strong(esperado, true);
 }
 
-// apply: cria na nuvem e grava um state novo
-void apply(const State& seen, const std::string& added) {
-    cloud.push_back(added);
-    State next{seen.version + 1, seen.items};
-    next.items.push_back(added);
-    state = next;
+// aplicar: cria na nuvem e grava um state novo
+void aplicar(const Estado& visto, const std::string& novo) {
+    nuvem.push_back(novo);
+    Estado proximo{visto.versao + 1, visto.itens};
+    proximo.itens.push_back(novo);
+    estado = proximo;
 }
 
-void show(std::string_view title) {
-    std::vector<std::string> orphans;
-    for (const auto& item : cloud) {
-        if (!std::ranges::contains(state.items, item)) {
-            orphans.push_back(item);
+void mostrar(std::string_view titulo) {
+    std::vector<std::string> orfaos;
+    for (const auto& item : nuvem) {
+        if (!std::ranges::contains(estado.itens, item)) {
+            orfaos.push_back(item);
         }
     }
-    std::println("{}[{:n:}] órfãos: [{:n:}]", title, state.items, orphans);
+    std::println("{}[{:n:}] orfaos: [{:n:}]", titulo, estado.itens, orfaos);
 }
 
 int main() {
-    reset(); // sem trava: os dois leem a v1
-    State ana = state;
-    State bruno = state;
-    apply(ana, "fila");
-    apply(bruno, "bucket"); // grava por cima
-    show("sem trava: ");
+    reiniciar(); // sem trava: os dois leem a v1
+    Estado ana = estado;
+    Estado bruno = estado;
+    aplicar(ana, "fila");
+    aplicar(bruno, "bucket"); // grava por cima
+    mostrar("sem trava: ");
 
-    reset(); // com trava: Ana pega primeiro
-    try_lock();
-    ana = state;
-    if (!try_lock()) {
+    reiniciar(); // com trava: Ana pega primeiro
+    tentar_travar();
+    ana = estado;
+    if (!tentar_travar()) {
         std::println("Bruno: Error acquiring the state lock");
     }
-    apply(ana, "fila");
-    locked = false; // Ana soltou
-    try_lock();
-    apply(state, "bucket"); // relê a v2
-    show("com trava: ");
+    aplicar(ana, "fila");
+    travado = false; // Ana soltou
+    tentar_travar();
+    aplicar(estado, "bucket"); // rele a v2
+    mostrar("com trava: ");
 }
 ```
 
 ```output
-sem trava: [db, api, bucket] órfãos: [fila]
+sem trava: [db, api, bucket] orfaos: [fila]
 Bruno: Error acquiring the state lock
-com trava: [db, api, fila, bucket] órfãos: []
+com trava: [db, api, fila, bucket] orfaos: []
 ```
 
 ```notes
 25 = "Pega a trava só se livre; não espera."
-30 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+30 = "Órfão: está na nuvem, não no state. Um bloco import o adota."
 51 = "A última escrita vence: lost update, como duas transações sem coluna de versão."
 57 = "Por padrão o Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
 ```

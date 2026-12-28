@@ -184,7 +184,7 @@ processing takes 45 s, visibility 90 s:
 ```
 
 ```notes
-11 = "Receiving hides, it doesn't delete."
+11 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 28 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
@@ -232,7 +232,7 @@ processing takes 45 s, visibility 90 s:
 ```
 
 ```notes
-13 = "Receiving hides, it doesn't delete."
+13 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 14 = "In boto3, you delete it yourself: `delete_message`."
 15 = "A 2nd delivery in ApproximateReceiveCount is a sign of slow or failed processing."
 ```
@@ -291,7 +291,7 @@ processing takes 45 s, visibility 90 s:
 ```
 
 ```notes
-17 = "Receiving hides, it doesn't delete."
+17 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 35 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
@@ -385,7 +385,7 @@ processing takes 45 s, visibility 90 s:
 ```
 
 ```notes
-11 = "Receiving hides, it doesn't delete."
+11 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 24 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
@@ -435,7 +435,7 @@ processing takes 45 s, visibility 90 s:
 
 ```notes
 2 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
-23 = "Receiving hides, it doesn't delete."
+23 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 24 = "In .NET, your code deletes it: `DeleteMessageAsync`."
 ```
 
@@ -476,7 +476,7 @@ processing takes 45 s, visibility 90 s:
 
 ```notes
 4 = "`Aws::SQS::QueuePoller` deletes after a block without errors."
-5 = "Receiving hides, it doesn't delete."
+5 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
 7 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
@@ -530,9 +530,9 @@ processing takes 45 s, visibility 90 s:
 ```
 
 ```notes
-16 = "Receiving hides, it doesn't delete."
-17 = "Your code calls `DeleteMessage` after success."
-18 = "A 2nd delivery signals slow or failed processing."
+16 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+17 = "In a real consumer, your code calls `DeleteMessage` only after the work succeeds."
+18 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow or failed processing."
 ```
 
 ## incidente-nota.log

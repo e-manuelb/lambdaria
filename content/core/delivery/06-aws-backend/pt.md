@@ -184,7 +184,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-11 = "Receber esconde, não apaga."
+11 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 28 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -232,7 +232,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-13 = "Receber esconde, não apaga."
+13 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 14 = "No boto3, quem apaga é você: `delete_message`."
 15 = "2ª entrega no ApproximateReceiveCount: sinal de processamento lento ou que falhou."
 ```
@@ -291,7 +291,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-17 = "Receber esconde, não apaga."
+17 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 35 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -385,7 +385,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-11 = "Receber esconde, não apaga."
+11 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 24 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -435,7 +435,7 @@ processa em 45 s, visibilidade 90 s:
 
 ```notes
 2 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
-23 = "Receber esconde, não apaga."
+23 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 24 = "No .NET, é o seu código que apaga: `DeleteMessageAsync`."
 ```
 
@@ -476,7 +476,7 @@ processa em 45 s, visibilidade 90 s:
 
 ```notes
 4 = "`Aws::SQS::QueuePoller` apaga após um bloco sem erro."
-5 = "Receber esconde, não apaga."
+5 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
 7 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -485,34 +485,34 @@ processa em 45 s, visibilidade 90 s:
 #include <climits>
 #include <print>
 
-// SQS: quem recebe deixa a mensagem invisível
-// por "vis" segundos; se não apagar, ela volta.
-int deliveries(int duration, int vis) {
-    int count = 0;
-    int visible_at = 0;
-    int delete_at = INT_MAX;
-    for (int t = 0; t <= 120 && t != delete_at; t++) {
-        if (t < visible_at) {
+// SQS: quem recebe deixa a mensagem invisivel
+// por "vis" segundos; se nao apagar, ela volta.
+int entregas(int duracao, int vis) {
+    int total = 0;
+    int visivel_em = 0;
+    int apagar_em = INT_MAX;
+    for (int t = 0; t <= 120 && t != apagar_em; t++) {
+        if (t < visivel_em) {
             continue;
         }
-        count++; // um consumidor recebe
-        visible_at = t + vis;
-        delete_at = std::min(delete_at, t + duration);
-        std::println("  t={}s entrega {}", t, count);
+        total++; // um consumidor recebe
+        visivel_em = t + vis;
+        apagar_em = std::min(apagar_em, t + duracao);
+        std::println("  t={}s entrega {}", t, total);
     }
-    return count;
+    return total;
 }
 
-void scenario(int duration, int vis) {
-    std::println("processa em {} s, visibilidade {} s:", duration, vis);
-    int count = deliveries(duration, vis);
-    std::println("  notas emitidas: {}", count);
+void cenario(int duracao, int vis) {
+    std::println("processa em {} s, visibilidade {} s:", duracao, vis);
+    int total = entregas(duracao, vis);
+    std::println("  notas emitidas: {}", total);
 }
 
 int main() {
-    scenario(12, 30);
-    scenario(45, 30); // passou do timeout
-    scenario(45, 90); // timeout > pior caso
+    cenario(12, 30);
+    cenario(45, 30); // passou do timeout
+    cenario(45, 90); // timeout > pior caso
 }
 ```
 
@@ -530,9 +530,9 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-16 = "Receber esconde, não apaga."
-17 = "Seu código chama `DeleteMessage` após o sucesso."
-18 = "A 2ª entrega indica lentidão ou falha."
+16 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+17 = "Num consumidor real, o seu código chama `DeleteMessage` só depois que o trabalho dá certo."
+18 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento ou com falha."
 ```
 
 ## incidente-nota.log

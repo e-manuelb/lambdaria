@@ -111,7 +111,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 22 = "Publica uma vez; o SNS copia para cada fila assinante."
-29 = "Espera na fila; após N falhas, DLQ."
+29 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ```python name=fan_out.py
@@ -170,7 +170,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 23 = "Publica uma vez; o SNS copia para cada fila assinante."
-30 = "Espera na fila; após N falhas, DLQ."
+30 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ```go name=fan_out.go
@@ -231,7 +231,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 28 = "Publica uma vez; o SNS copia para cada fila assinante."
-35 = "Espera na fila; após N falhas, DLQ."
+35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ```typescript name=fan-out.ts
@@ -337,7 +337,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 18 = "Publica uma vez; o SNS copia para cada fila assinante."
-27 = "Espera na fila; após N falhas, DLQ."
+27 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ```csharp name=FanOut.cs
@@ -388,7 +388,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 12 = "Publica uma vez; o SNS copia para cada fila assinante."
-18 = "Espera na fila; após N falhas, DLQ."
+18 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ```ruby name=fan_out.rb
@@ -435,7 +435,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 15 = "Publica uma vez; o SNS copia para cada fila assinante."
-21 = "Espera na fila; após N falhas, DLQ."
+21 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ```cpp name=fan_out.cpp
@@ -444,39 +444,39 @@ publicador enviou 6 mensagens, não 18
 #include <print>
 #include <string_view>
 
-constexpr std::array<std::string_view, 3> services{"antifraude", "e-mail", "contabilidade"};
+constexpr std::array<std::string_view, 3> servicos{"antifraude", "e-mail", "contabilidade"};
 
-void show(std::string_view title, const std::array<int, 3>& count) {
-    std::println("{}", title);
-    for (std::size_t i = 0; i < services.size(); i++) {
-        std::println("  {}: {}", services[i], count[i]);
+void mostrar(std::string_view titulo, const std::array<int, 3>& total) {
+    std::println("{}", titulo);
+    for (std::size_t i = 0; i < servicos.size(); i++) {
+        std::println("  {}: {}", servicos[i], total[i]);
     }
 }
 
 int main() {
-    // uma fila: cada mensagem vai para um só
-    std::array<int, 3> queue{};
-    for (int order = 0; order < 6; order++) {
-        queue[order % 3]++;
+    // uma fila: cada mensagem vai para um so
+    std::array<int, 3> fila{};
+    for (int pedido = 0; pedido < 6; pedido++) {
+        fila[pedido % 3]++;
     }
-    show("uma fila (de 6):", queue);
+    mostrar("uma fila (de 6):", fila);
 
-    // tópico + uma fila por serviço
-    std::array<int, 3> queues{};
-    int sent = 0;
-    for (int order = 0; order < 6; order++, sent++) {
-        for (int& waiting : queues) {
-            waiting++;
+    // topico + uma fila por servico
+    std::array<int, 3> filas{};
+    int enviadas = 0;
+    for (int pedido = 0; pedido < 6; pedido++, enviadas++) {
+        for (int& pendentes : filas) {
+            pendentes++;
         }
     }
     // o publicador enviou cada mensagem uma vez
-    show("tópico + filas (de 6):", queues);
+    mostrar("topico + filas (de 6):", filas);
 
     // o e-mail cai; os outros consomem tudo
-    queues[0] = 0;
-    queues[2] = 0;
-    show("e-mail caiu (pendentes):", queues);
-    std::println("publicador enviou {} mensagens, não 18", sent);
+    filas[0] = 0;
+    filas[2] = 0;
+    mostrar("e-mail caiu (pendentes):", filas);
+    std::println("publicador enviou {} mensagens, nao 18", enviadas);
 }
 ```
 
@@ -485,7 +485,7 @@ uma fila (de 6):
   antifraude: 2
   e-mail: 2
   contabilidade: 2
-tópico + filas (de 6):
+topico + filas (de 6):
   antifraude: 6
   e-mail: 6
   contabilidade: 6
@@ -493,12 +493,12 @@ e-mail caiu (pendentes):
   antifraude: 0
   e-mail: 6
   contabilidade: 0
-publicador enviou 6 mensagens, não 18
+publicador enviou 6 mensagens, nao 18
 ```
 
 ```notes
 27 = "Publica uma vez; o SNS copia para cada fila."
-35 = "Espera na fila; após N falhas, DLQ."
+35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
 ## incidente-pagamento.log
@@ -1134,7 +1134,7 @@ Scan leria: 2005
 
 ```notes
 25 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-32 = "O Scan paga os 2.005 itens."
+32 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ```python name=tabela.py
@@ -1182,7 +1182,7 @@ Scan leria: 2005
 
 ```notes
 28 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-33 = "O Scan paga os 2.005 itens."
+33 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ```go name=tabela.go
@@ -1247,7 +1247,7 @@ Scan leria: 2005
 
 ```notes
 40 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-46 = "O Scan paga os 2.005 itens."
+46 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ```typescript name=tabela.ts
@@ -1342,7 +1342,7 @@ Scan leria: 2005
 
 ```notes
 22 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-28 = "O Scan paga os 2.005 itens."
+28 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ```csharp name=Tabela.cs
@@ -1389,7 +1389,7 @@ Scan leria: 2005
 
 ```notes
 16 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-23 = "O Scan paga os 2.005 itens."
+23 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ```ruby name=tabela.rb
@@ -1437,7 +1437,7 @@ Scan leria: 2005
 
 ```notes
 29 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-34 = "O Scan paga os 2.005 itens."
+34 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ```cpp name=tabela.cpp
@@ -1447,40 +1447,40 @@ Scan leria: 2005
 #include <string>
 
 // PK -> (SK em ordem -> valor)
-std::map<std::string, std::map<std::string, std::string>> table;
+std::map<std::string, std::map<std::string, std::string>> tabela;
 
-void put(const std::string& pk, const std::string& sk, const std::string& value) {
-    table[pk][sk] = value;
+void gravar(const std::string& pk, const std::string& sk, const std::string& valor) {
+    tabela[pk][sk] = valor;
 }
 
 int main() {
     const std::string pk = "CLIENTE#42";
-    put(pk, "PERFIL", "Ana");
-    put(pk, "PEDIDO#2026-09-12", "39,90");
-    put(pk, "PEDIDO#2026-10-01", "120,00");
-    put(pk, "PEDIDO#2026-10-15", "15,50");
-    put(pk, "PEDIDO#2026-11-02", "42,00");
+    gravar(pk, "PERFIL", "Ana");
+    gravar(pk, "PEDIDO#2026-09-12", "39,90");
+    gravar(pk, "PEDIDO#2026-10-01", "120,00");
+    gravar(pk, "PEDIDO#2026-10-15", "15,50");
+    gravar(pk, "PEDIDO#2026-11-02", "42,00");
     for (int c = 1; c <= 2000; c++) {
-        auto other = "CLIENTE#" + std::to_string(1000 + c);
-        put(other, "PEDIDO#2026-10-05", "10,00");
+        auto outro = "CLIENTE#" + std::to_string(1000 + c);
+        gravar(outro, "PEDIDO#2026-10-05", "10,00");
     }
 
     // Query: uma PK e uma faixa de SK
-    const auto& orders = table.at(pk);
-    auto last = orders.lower_bound("PEDIDO#2026-11");
-    int read = 0;
-    for (auto it = orders.lower_bound("PEDIDO#2026-10"); it != last; ++it) {
+    const auto& pedidos = tabela.at(pk);
+    auto fim = pedidos.lower_bound("PEDIDO#2026-11");
+    int lidos = 0;
+    for (auto it = pedidos.lower_bound("PEDIDO#2026-10"); it != fim; ++it) {
         std::println("Query: {} = {}", it->first, it->second);
-        read++;
+        lidos++;
     }
-    std::println("itens lidos: {}", read);
+    std::println("itens lidos: {}", lidos);
 
-    // Scan: lê a tabela toda e filtra depois
-    std::size_t scanned = 0;
-    for (const auto& [key, items] : table) {
-        scanned += items.size();
+    // Scan: le a tabela toda e filtra depois
+    std::size_t varridos = 0;
+    for (const auto& [chave, itens] : tabela) {
+        varridos += itens.size();
     }
-    std::println("Scan leria: {}", scanned);
+    std::println("Scan leria: {}", varridos);
 }
 ```
 
@@ -1492,9 +1492,9 @@ Scan leria: 2005
 ```
 
 ```notes
-10 = "`std::map` mantém as chaves em ordem."
-29 = "A Query: uma PK, uma faixa de SK."
-38 = "O Scan paga os 2.005 itens."
+10 = "`std::map` mantém as chaves em ordem, como a sort key dentro de uma partição. `[]` cria a entrada que falta."
+29 = "Isto é a Query: uma PK e uma faixa de SK. `lower_bound` pula direto para o começo da faixa."
+38 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ## armadilha.java
@@ -1573,7 +1573,7 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
 
 ```notes
 40 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-43 = "Calcule o sufixo do item para achá-lo depois."
+43 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 45 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1635,7 +1635,7 @@ PK = pedidoId (UUID)       ▂▆▂▆▆▂▂▆▆▂  rejeitadas    0
 
 ```notes
 41 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-44 = "Calcule o sufixo do item para achá-lo depois."
+44 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 45 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1716,7 +1716,7 @@ PK = pedidoId (UUID)       ▂▆▂▂▆▂▆▂▂▆  rejeitadas    0
 
 ```notes
 55 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-58 = "Calcule o sufixo do item para achá-lo depois."
+58 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 59 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1838,7 +1838,7 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
 
 ```notes
 33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-36 = "Calcule o sufixo do item para achá-lo depois."
+36 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 38 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1899,7 +1899,7 @@ PK = pedidoId (UUID)       ▂▂▂▆▂▆▆▆▆▂  rejeitadas    0
 
 ```notes
 12 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-14 = "Calcule o sufixo do item para achá-lo depois."
+14 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 16 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1951,7 +1951,7 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▆▆▂  rejeitadas    0
 
 ```notes
 33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-35 = "Calcule o sufixo do item para achá-lo depois."
+35 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 36 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1965,56 +1965,60 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▆▆▂  rejeitadas    0
 #include <string>
 #include <string_view>
 
-constexpr int partitions = 10;
-constexpr int limit = 1000;
+constexpr int particoes = 10;
+constexpr int limite = 1000;
 
-// FNV-1a: um hash fixo, igual em toda execução
-int partition_of(std::string_view key) {
+// FNV-1a: um hash fixo, igual em toda execucao
+int particao_de(std::string_view chave) {
     std::uint32_t hash = 2166136261u;
-    for (unsigned char byte : key) {
+    for (unsigned char byte : chave) {
         hash = (hash ^ byte) * 16777619u;
     }
-    return static_cast<int>(hash % partitions);
+    return static_cast<int>(hash % particoes);
 }
 
-std::string_view bar(int writes) {
-    if (writes > limit) {
+std::string_view barra(int escritas) {
+    if (escritas > limite) {
         return "█";
     }
-    if (writes > limit / 2) {
+    if (escritas > limite / 2) {
         return "▆";
     }
-    return writes > 0 ? "▂" : "·";
+    return escritas > 0 ? "▂" : "·";
 }
 
-// 5.000 escritas/s; cada chave cai numa partição
-void load(std::string_view name, const std::function<std::string()>& key) {
-    std::array<int, partitions> writes{};
+// 5.000 escritas/s; cada chave cai numa particao
+void carga(std::string_view nome, const std::function<std::string()>& chave) {
+    std::array<int, particoes> escritas{};
     for (int i = 0; i < 5000; i++) {
-        writes[partition_of(key())]++;
+        escritas[particao_de(chave())]++;
     }
-    std::string bars;
-    int rejected = 0;
-    for (int w : writes) {
-        rejected += std::max(0, w - limit);
-        bars += bar(w);
+    std::string barras;
+    int rejeitadas = 0;
+    for (int n : escritas) {
+        rejeitadas += std::max(0, n - limite);
+        barras += barra(n);
     }
-    std::println("{:<26} {}  rejeitadas {:4}", name, bars, rejected);
+    std::println("{:<26} {}  rejeitadas {:4}", nome, barras, rejeitadas);
 }
 
 int main() {
-    std::mt19937 random(1);
-    // 200 lojas; a loja-1 tem 40% do tráfego
-    auto shop = [&random]() -> std::string {
-        if (random() % 10 < 4) {
+    std::mt19937 sorteio(1);
+    // 200 lojas; a loja-1 tem 40% do trafego
+    auto loja = [&sorteio]() -> std::string {
+        if (sorteio() % 10 < 4) {
             return "loja-1";
         }
-        return "loja-" + std::to_string(2 + random() % 199);
+        return "loja-" + std::to_string(2 + sorteio() % 199);
     };
-    load("PK = data", [] { return std::string("2026-10-29"); });
-    load("PK = lojaId", shop);
-    load("PK = lojaId + sufixo 0..9", [&] { return shop() + "#" + std::to_string(random() % 10); });
-    load("PK = pedidoId", [&random] { return std::to_string(random()); });
+    carga("PK = data", [] { return std::string("2026-10-29"); });
+    carga("PK = lojaId", loja);
+    carga("PK = lojaId + sufixo 0..9", [&] {
+        auto nome_loja = loja();
+        auto sufixo = sorteio() % 10;
+        return nome_loja + "#" + std::to_string(sufixo);
+    });
+    carga("PK = pedidoId", [&sorteio] { return std::to_string(sorteio()); });
 }
 ```
 
@@ -2026,11 +2030,11 @@ PK = pedidoId              ▂▆▆▆▆▂▂▂▂▆  rejeitadas    0
 ```
 
 ```notes
-19 = "FNV-1a faz o papel do hash do DynamoDB."
-48 = "Semente fixa: mesma sequência sempre."
+19 = "O DynamoDB faz o hash da PK para escolher a partição. O FNV-1a aqui faz o papel desse hash interno."
+48 = "Com a semente fixa, o `std::mt19937` dá a mesma sequência em toda execução."
 56 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-58 = "Calcule o sufixo do item para achá-lo depois."
-59 = "Espalha bem, mas só responde \"o pedido X\"."
+60 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+63 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
 ```panel
