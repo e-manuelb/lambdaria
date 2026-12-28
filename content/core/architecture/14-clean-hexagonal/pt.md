@@ -363,6 +363,78 @@ registrado C3
 55 = "Só esta linha cita os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
 ```
 
+```typescript name=trocar-adaptador.ts
+type Pedido = { codigo: string; centavos: number };
+
+// porta: do caso de uso, sem tecnologia nenhuma
+type RepositorioPedidos = {
+  salvar(pedido: Pedido): void;
+  todos(): Pedido[];
+};
+
+// caso de uso: conhece a porta, nunca o adaptador
+function registrarPedido(repositorio: RepositorioPedidos) {
+  return (codigo: string, centavos: number): string => {
+    if (centavos <= 0) return `recusado ${codigo}`;
+    repositorio.salvar({ codigo, centavos });
+    return `registrado ${codigo}`;
+  };
+}
+
+// adaptador 1: uma lista em memoria
+function repositorioMemoria(): RepositorioPedidos {
+  const linhas: Pedido[] = [];
+  return {
+    salvar: (pedido) => void linhas.push(pedido),
+    todos: () => linhas,
+  };
+}
+
+// adaptador 2: linhas de texto, como um arquivo guardaria
+function repositorioCsv(): RepositorioPedidos {
+  let arquivo = "";
+  return {
+    salvar: ({ codigo, centavos }) => {
+      arquivo += `${codigo},${centavos}\n`;
+    },
+    todos: () =>
+      arquivo.trimEnd().split("\n").map((linha) => {
+        const [codigo, centavos] = linha.split(",");
+        return { codigo, centavos: Number(centavos) };
+      }),
+  };
+}
+
+const opcoes = { memoria: repositorioMemoria(), csv: repositorioCsv() };
+for (const [nome, repositorio] of Object.entries(opcoes)) {
+  const registrar = registrarPedido(repositorio);
+  console.log(nome);
+  console.log(registrar("A1", 1250));
+  console.log(registrar("B2", 0));
+  console.log(registrar("C3", 480));
+  console.log(JSON.stringify(repositorio.todos()));
+}
+```
+
+```output
+memoria
+registrado A1
+recusado B2
+registrado C3
+[{"codigo":"A1","centavos":1250},{"codigo":"C3","centavos":480}]
+csv
+registrado A1
+recusado B2
+registrado C3
+[{"codigo":"A1","centavos":1250},{"codigo":"C3","centavos":480}]
+```
+
+```notes
+4 = "A porta é só um tipo, no vocabulário do caso de uso, e o Node o apaga. Os adaptadores não herdam de nada."
+10 = "O parâmetro tem o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
+42 = "Só esta linha cria os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -617,6 +689,47 @@ lote parou: carência
 ```notes
 12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
 17 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
+```typescript name=substituicao.ts
+class Conta {
+  saldo = 100;
+
+  sacar(valor: number): void {
+    this.saldo -= valor;
+  }
+}
+
+// herda o tipo, quebra a promessa
+class Poupanca extends Conta {
+  sacar(valor: number): void {
+    throw new Error("carencia");
+  }
+}
+
+function cobrarTarifa(contas: Conta[]): void {
+  for (const conta of contas) {
+    conta.sacar(10);
+    console.log(`tarifa ok, saldo ${conta.saldo}`);
+  }
+}
+
+try {
+  cobrarTarifa([new Conta(), new Poupanca(), new Conta()]);
+} catch (erro) {
+  if (!(erro instanceof Error)) throw erro;
+  console.log(`lote parou: ${erro.message}`);
+}
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carencia
+```
+
+```notes
+12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
+24 = "A terceira conta nunca é cobrada: o laço morre na segunda."
 ```
 
 ## armadilha-solid.java

@@ -273,6 +273,60 @@ login                  generic    -> buy or adopt
 27 = "Only a core area gets here, and then history counts."
 ```
 
+```typescript name=pick-pattern.ts
+type Kind = "core" | "supporting" | "generic";
+
+type Area = {
+  name: string;
+  kind: Kind;
+  richRules: boolean;
+  needsHistory: boolean;
+};
+
+// the decision tree: the subdomain type is asked first
+function pick(area: Area): string {
+  switch (area.kind) {
+    case "generic":
+      return "buy or adopt";
+    case "supporting":
+      return area.richRules ? "active record" : "transaction script";
+    case "core":
+      // core: the full history decides between the last two
+      return area.needsHistory
+        ? "event-sourced model"
+        : "domain model";
+  }
+}
+
+function area(name: string, kind: Kind, richRules: boolean, needsHistory = false): Area {
+  return { name, kind, richRules, needsHistory };
+}
+
+const areas = [
+  area("route planning", "core", true),
+  area("parcel custody", "core", true, true),
+  area("courier onboarding", "supporting", false),
+  area("delivery notices", "supporting", true),
+  area("login", "generic", true),
+];
+for (const a of areas) {
+  console.log(`${a.name.padEnd(22)} ${a.kind.padEnd(10)} -> ${pick(a)}`);
+}
+```
+
+```output
+route planning         core       -> domain model
+parcel custody         core       -> event-sourced model
+courier onboarding     supporting -> transaction script
+delivery notices       supporting -> active record
+login                  generic    -> buy or adopt
+```
+
+```notes
+12 = "The type is the first question."
+17 = "Only a core area gets here, and then history counts."
+```
+
 ## incident-pricing.txt
 
 {{quiz:c2-incident-1}}
@@ -542,6 +596,60 @@ DELIVERED 2.3 kg
 26 = "This is the only class that knows the foreign codes."
 37 = "An unknown code stops at the border instead of becoming a wrong status inside."
 38 = "Units change here too: grams in, kilos out."
+```
+
+```typescript name=anti-corruption.ts
+// upstream model: a legacy carrier feed, exactly as it arrives
+type CarrierRow = { code: string; grams: string };
+
+// our own model, in our own words
+type Stage = "PICKED_UP" | "IN_TRANSIT" | "DELIVERED";
+type Parcel = { stage: Stage; kilos: number };
+
+// the anti-corruption layer: the only code that knows the feed
+const STAGES = new Map<string, Stage>([
+  ["07", "PICKED_UP"],
+  ["12", "IN_TRANSIT"],
+  ["13", "IN_TRANSIT"],
+  ["40", "DELIVERED"],
+]);
+
+function translate(row: CarrierRow): Parcel {
+  const stage = STAGES.get(row.code);
+  if (stage === undefined) {
+    throw new Error(`unknown carrier code ${row.code}`);
+  }
+  return { stage, kilos: Number(row.grams) / 1000 };
+}
+
+const feed: CarrierRow[] = [
+  { code: "07", grams: "2300" },
+  { code: "13", grams: "850" },
+  { code: "99", grams: "400" },
+  { code: "40", grams: "2300" },
+];
+for (const row of feed) {
+  try {
+    const parcel = translate(row);
+    console.log(`${parcel.stage} ${parcel.kilos} kg`);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    console.log(`rejected at the border: ${error.message}`);
+  }
+}
+```
+
+```output
+PICKED_UP 2.3 kg
+IN_TRANSIT 0.85 kg
+rejected at the border: unknown carrier code 99
+DELIVERED 2.3 kg
+```
+
+```notes
+9 = "Only this table and `translate` know the foreign codes."
+19 = "An unknown code stops at the border instead of becoming a wrong status inside."
+21 = "Units change here too: grams in, kilos out."
 ```
 
 ## incident-vendor.txt

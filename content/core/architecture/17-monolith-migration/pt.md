@@ -242,6 +242,48 @@ volta atrás:     ImpostoAntigo -> 4800
 31 = "Quem chama passa pela interface e nunca cita uma classe."
 ```
 
+```typescript name=troca-imposto.ts
+type CalculoImposto = (liquido: number) => number;
+
+// o codigo antigo, ainda o padrao
+const impostoAntigo: CalculoImposto = (liquido) =>
+  Math.floor((liquido * 20) / 100);
+
+// a substituta, feita com o mesmo tipo de funcao
+const aliquotas = { padrao: 20 };
+const impostoPorTabela: CalculoImposto = (liquido) =>
+  Math.floor((liquido * aliquotas.padrao) / 100);
+
+let usarNova = false;
+
+// quem chama so conhece o tipo; uma chave escolhe o codigo
+function atual(): CalculoImposto {
+  return usarNova ? impostoPorTabela : impostoAntigo;
+}
+
+function totalDaNota(liquido: number): number {
+  return liquido + atual()(liquido);
+}
+
+console.log(`chave desligada: ${atual().name} -> ${totalDaNota(4000)}`);
+usarNova = true;
+console.log(`chave ligada:    ${atual().name} -> ${totalDaNota(4000)}`);
+usarNova = false;
+console.log(`volta atras:     ${atual().name} -> ${totalDaNota(4000)}`);
+```
+
+```output
+chave desligada: impostoAntigo -> 4800
+chave ligada:    impostoPorTabela -> 4800
+volta atras:     impostoAntigo -> 4800
+```
+
+```notes
+1 = "Um tipo de função: some na execução, e qualquer função com essa assinatura serve."
+16 = "A chave é o único lugar que conhece as duas implementações."
+20 = "Quem chama passa pelo tipo da função e nunca cita uma implementação."
+```
+
 ## armadilha-ramo.txt
 
 {{quiz:c1-trap-1}}
@@ -464,6 +506,54 @@ fidelidade viu: ['A1:25']
 33 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
 ```
 
+```typescript name=gancho-fidelidade.ts
+type RegistradorPedido = (pedidoId: string, centavos: number) => string;
+
+// o codigo do proprio monolito, intocado
+const registrarNoMonolito: RegistradorPedido = (pedidoId) =>
+  `registrado ${pedidoId}`;
+
+let fidelidadeNoAr = true;
+const logFidelidade: string[] = [];
+
+function servicoFidelidade(pedidoId: string, centavos: number): void {
+  if (!fidelidadeNoAr) throw new Error("fidelidade fora do ar");
+  logFidelidade.push(`${pedidoId}:${Math.floor(centavos / 100)}`);
+}
+
+// o decorador repassa primeiro, depois avisa o servico novo
+function comFidelidade(interno: RegistradorPedido): RegistradorPedido {
+  return (pedidoId, centavos) => {
+    const resultado = interno(pedidoId, centavos);
+    try {
+      servicoFidelidade(pedidoId, centavos);
+    } catch (erro) {
+      if (!(erro instanceof Error)) throw erro;
+      console.log(`  pulou ${pedidoId}: ${erro.message}`);
+    }
+    return resultado;
+  };
+}
+
+const registrar = comFidelidade(registrarNoMonolito);
+console.log(registrar("A1", 2500));
+fidelidadeNoAr = false;
+console.log(registrar("A2", 1800));
+console.log(`fidelidade viu: ${JSON.stringify(logFidelidade)}`);
+```
+
+```output
+registrado A1
+  pulou A2: fidelidade fora do ar
+registrado A2
+fidelidade viu: ["A1:25"]
+```
+
+```notes
+18 = "O original roda primeiro e o resultado dele é mantido."
+23 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -671,6 +761,55 @@ diferenças: 2 de 5
 23 = "O que quem chama recebe sempre vem do código antigo."
 26 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
 30 = "Uma falha no código novo é registrada e nunca chega a quem chama."
+```
+
+```typescript name=compara-sombra.ts
+type Cotacao = { taxaCentavos: number; calculadaEmMs: number };
+
+function cotacaoAntiga(gramas: number): Cotacao {
+  return { taxaCentavos: Math.floor((gramas * 3 + 50) / 100), calculadaEmMs: 1000 };
+}
+
+function cotacaoNova(gramas: number): Cotacao {
+  return { taxaCentavos: Math.floor((gramas * 3) / 100), calculadaEmMs: 1007 };
+}
+
+let diferencas = 0;
+
+// quem chama sempre recebe a resposta antiga; a nova so e comparada
+function atender(gramas: number): Cotacao {
+  const entregue = cotacaoAntiga(gramas);
+  try {
+    const sombra = cotacaoNova(gramas);
+    if (entregue.taxaCentavos !== sombra.taxaCentavos) {
+      diferencas += 1;
+      console.log(
+        `DIFF gramas=${gramas} antiga=${entregue.taxaCentavos} nova=${sombra.taxaCentavos}`,
+      );
+    }
+  } catch (erro) {
+    console.log(`sombra falhou: ${erro}`);
+  }
+  return entregue;
+}
+
+const entradas = [100, 250, 1000, 333, 840];
+const total = entradas.reduce((soma, gramas) => soma + atender(gramas).taxaCentavos, 0);
+console.log(`total entregue: ${total}`);
+console.log(`diferencas: ${diferencas} de ${entradas.length}`);
+```
+
+```output
+DIFF gramas=250 antiga=8 nova=7
+DIFF gramas=333 antiga=10 nova=9
+total entregue: 76
+diferencas: 2 de 5
+```
+
+```notes
+18 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
+25 = "Uma falha no código novo é registrada e nunca chega a quem chama."
+27 = "O que quem chama recebe sempre vem do código antigo."
 ```
 
 ## armadilha-sombra.txt
