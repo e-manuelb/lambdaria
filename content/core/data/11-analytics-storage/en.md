@@ -89,6 +89,36 @@ sorted:        3 runs
 18 = "Equal values end up side by side."
 ```
 
+```kotlin name=runs.kt
+fun runs(column: List<String>): Int {
+    var total = 0
+    var previous: String? = null
+    for (value in column) {
+        if (value != previous) total++
+        previous = value
+    }
+    return total
+}
+
+fun main() {
+    val country = mutableListOf(
+        "BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT")
+    println("as it arrived: ${runs(country)} runs")
+    country.sort()
+    println("sorted:        ${runs(country)} runs")
+}
+```
+
+```output
+as it arrived: 8 runs
+sorted:        3 runs
+```
+
+```notes
+5 = "A new run starts only when the value changes."
+15 = "Equal values end up side by side."
+```
+
 ```go name=runs.go
 package main
 
@@ -228,6 +258,36 @@ mixed : opened 3 of 3
 
 ```notes
 9 = "The range only says the value may be inside."
+```
+
+```kotlin name=row_groups.kt
+fun find(label: String, groups: List<IntArray>, day: Int) {
+    var opened = 0
+    for (group in groups) {
+        val min = group.min()
+        val max = group.max()
+        if (day in min..max) opened++
+    }
+    println("$label: opened $opened of ${groups.size}")
+}
+
+fun main() {
+    find("by day", listOf(
+        intArrayOf(1, 4, 6, 9), intArrayOf(11, 14, 17, 19),
+        intArrayOf(21, 23, 26, 29)), 17)
+    find("mixed ", listOf(
+        intArrayOf(1, 14, 26, 9), intArrayOf(11, 4, 17, 29),
+        intArrayOf(21, 23, 6, 19)), 17)
+}
+```
+
+```output
+by day: opened 1 of 3
+mixed : opened 3 of 3
+```
+
+```notes
+6 = "The range only says the value may be inside."
 ```
 
 ```go name=row_groups.go
@@ -372,6 +432,28 @@ orders: 3, total: 50
 11 = "Nothing fails; the sum is just smaller."
 ```
 
+```kotlin name=raw_files.kt
+fun main() {
+    val files = listOf(
+        "order=1;total=30", "order=2;total=20", "order=3;amount=50")
+    var sum = 0
+    for (line in files)
+        for (pair in line.split(";"))
+            if (pair.startsWith("total="))
+                sum += pair.removePrefix("total=").toInt()
+    println("orders: ${files.size}, total: $sum")
+}
+```
+
+```output
+orders: 3, total: 50
+```
+
+```notes
+3 = "The third file was written with a renamed field."
+9 = "Nothing fails; the sum is just smaller."
+```
+
 ```go name=raw_files.go
 package main
 
@@ -498,6 +580,31 @@ replace: [30, 20]
 ```notes
 8 = "The same day is processed twice."
 10 = "Replacing means removing the slice and writing it again."
+```
+
+```kotlin name=rerun.kt
+fun main() {
+    val records = listOf(30, 20)
+    val appended = mutableListOf<Int>()
+    val replaced = mutableListOf<Int>()
+    repeat(2) {
+        appended.addAll(records)
+        replaced.clear()
+        replaced.addAll(records)
+    }
+    println("append:  $appended")
+    println("replace: $replaced")
+}
+```
+
+```output
+append:  [30, 20, 30, 20]
+replace: [30, 20]
+```
+
+```notes
+5 = "The same day is processed twice."
+7 = "Replacing means removing the slice and writing it again."
 ```
 
 ```go name=rerun.go
