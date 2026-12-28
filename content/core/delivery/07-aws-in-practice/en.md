@@ -340,6 +340,57 @@ publisher sent 6 messages, not 18
 27 = "The message waits in the queue. After N failures, it goes to the DLQ."
 ```
 
+```csharp name=FanOut.cs
+string[] services = ["antifraud", "email", "accounting"];
+
+// one queue: each message goes to only one
+var queue = new int[3];
+for (var p = 0; p < 6; p++) queue[p % 3]++;
+Show("one queue (of 6):", queue);
+
+// topic + one queue per service
+var queues = new int[3];
+var sent = 0;
+for (var p = 0; p < 6; p++, sent++)
+    for (var i = 0; i < queues.Length; i++) queues[i]++;
+// the publisher sent each message once
+Show("topic + queues (of 6):", queues);
+
+// email goes down; the others consume everything
+queues[0] = 0;
+queues[2] = 0;
+Show("email is down (pending):", queues);
+Console.WriteLine($"publisher sent {sent} messages, not 18");
+
+void Show(string title, int[] counts)
+{
+    Console.WriteLine(title);
+    foreach (var (service, n) in services.Zip(counts))
+        Console.WriteLine($"  {service}: {n}");
+}
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+12 = "Publishes once; SNS copies it to each subscribing queue."
+18 = "The message waits in the queue. After N failures, it goes to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -735,6 +786,77 @@ file bytes through the API: 0
 41 = "Signature V4 by hand with the JDK, to see inside; in a service, use `presignPutObject` from the AWS SDK for Kotlin on your one `S3Client`. Local math: no network."
 ```
 
+```csharp name=Presign.cs
+using System.Security.Cryptography;
+using System.Text;
+
+// fake keys, just to run offline
+const string AccessKey = "AKIAFAKE", SecretKey = "fake-secret";
+const string Region = "eu-west-1";
+
+var url = new Uri(Presign("PUT",
+    $"acme-receipts.s3.{Region}.amazonaws.com",
+    "/payments/p233.pdf",
+    new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc),
+    TimeSpan.FromMinutes(10)));
+
+var query = url.Query.TrimStart('?').Split('&')
+    .Select(pair => pair.Split('='))
+    .ToDictionary(kv => kv[0], kv => kv[1]);
+Console.WriteLine("method: PUT");
+Console.WriteLine($"host: {url.Host}");
+Console.WriteLine($"path: {url.AbsolutePath}");
+Console.WriteLine($"expires (s): {query["X-Amz-Expires"]}");
+Console.WriteLine($"signed: {query["X-Amz-SignedHeaders"]}");
+Console.WriteLine("file bytes through the API: 0");
+
+// Signature Version 4 in the query string
+static string Presign(string method, string host,
+    string path, DateTime now, TimeSpan life)
+{
+    var stamp = now.ToString("yyyyMMdd'T'HHmmss'Z'");
+    var day = stamp[..8];
+    var scope = $"{day}/{Region}/s3/aws4_request";
+    var query = "X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        + "&X-Amz-Credential="
+        + Uri.EscapeDataString($"{AccessKey}/{scope}")
+        + $"&X-Amz-Date={stamp}"
+        + $"&X-Amz-Expires={(int)life.TotalSeconds}"
+        + "&X-Amz-SignedHeaders=host";
+    var request = $"{method}\n{path}\n{query}\n"
+        + $"host:{host}\n\nhost\nUNSIGNED-PAYLOAD";
+    var toSign = $"AWS4-HMAC-SHA256\n{stamp}\n{scope}\n"
+        + Hex(SHA256.HashData(Encoding.UTF8.GetBytes(request)));
+    var key = Encoding.UTF8.GetBytes("AWS4" + SecretKey);
+    foreach (var part in (string[])
+        [day, Region, "s3", "aws4_request"])
+        key = Hmac(key, part);
+    var signature = Hex(Hmac(key, toSign));
+    return $"https://{host}{path}?{query}"
+        + $"&X-Amz-Signature={signature}";
+}
+
+static byte[] Hmac(byte[] key, string data) =>
+    HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(data));
+
+static string Hex(byte[] bytes) =>
+    Convert.ToHexStringLower(bytes);
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+5 = "In production, no keys here: the parameterless `AmazonS3Client` finds the ECS (Elastic Container Service) task role through the default credential chain."
+25 = "Signed by hand to see inside; in a service, call `GetPreSignedURL` on your one `IAmazonS3`. Local math: no network."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -1045,6 +1167,53 @@ Scan would read: 2005
 ```notes
 22 = "This is the Query: one PK and an SK range. It reads only what it returns."
 28 = "The Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
+```csharp name=Table.cs
+// PK -> items kept in SK order
+var table = new Dictionary<string, SortedSet<Item>>();
+var bySortKey = Comparer<Item>.Create(
+    (a, b) => string.CompareOrdinal(a.Sk, b.Sk));
+
+var customer = "CUSTOMER#42";
+Put(customer, "PROFILE", "Ana");
+Put(customer, "ORDER#2026-09-12", "39.90");
+Put(customer, "ORDER#2026-10-01", "120.00");
+Put(customer, "ORDER#2026-10-15", "15.50");
+Put(customer, "ORDER#2026-11-02", "42.00");
+for (var c = 1; c <= 2000; c++)
+    Put($"CUSTOMER#{1000 + c}", "ORDER#2026-10-05", "10.00");
+
+// Query: one PK and an SK range
+var october = table[customer].GetViewBetween(
+    new("ORDER#2026-10", ""), new("ORDER#2026-11", ""));
+var found = october.Select(i => $"{i.Sk}={i.Value}");
+Console.WriteLine($"Query: {{{string.Join(", ", found)}}}");
+Console.WriteLine($"items read: {october.Count}");
+
+// Scan: reads the whole table and filters later
+var read = table.Values.Sum(folder => folder.Count);
+Console.WriteLine($"Scan would read: {read}");
+
+void Put(string pk, string sk, string value)
+{
+    if (!table.TryGetValue(pk, out var folder))
+        table[pk] = folder = new(bySortKey);
+    folder.Add(new(sk, value));
+}
+
+record Item(string Sk, string Value);
+```
+
+```output
+Query: {ORDER#2026-10-01=120.00, ORDER#2026-10-15=15.50}
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+16 = "This is the Query: one PK and an SK range. It reads only what it returns."
+23 = "The Scan's filter comes after the read: you pay for all 2,005 items."
 ```
 
 ## armadilha.java
@@ -1390,6 +1559,67 @@ PK = orderId (UUID)        ▂▂▆▆▂▆▂▂▆▂  rejected    0
 33 = "All the day's writes on the same key: 80% rejected."
 36 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
 38 = "It spreads well, but only answers \"order X\"."
+```
+
+```csharp name=Partitions.cs
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+
+const int Partitions = 10, Limit = 1000;
+
+var r = new Random(1);
+// 200 stores; store-1 has 40% of the traffic
+Func<string> store = () => r.NextDouble() < 0.4
+    ? "store-1" : $"store-{r.Next(2, 201)}";
+
+Load("PK = date", () => "2026-10-29");
+Load("PK = storeId", store);
+Load("PK = storeId + suffix 0..9",
+    () => $"{store()}#{r.Next(10)}");
+Load("PK = orderId (UUID)", () =>
+{
+    var bytes = new byte[16];
+    r.NextBytes(bytes);
+    return new Guid(bytes).ToString();
+});
+
+// a fixed hash: string.GetHashCode() changes on each run
+static int PartitionOf(string pk) =>
+    (int)(BinaryPrimitives.ReadUInt32BigEndian(MD5.HashData(
+        Encoding.UTF8.GetBytes(pk)).AsSpan(4)) % Partitions);
+
+static char Bar(int x) => x switch
+{
+    > Limit => '█',
+    > Limit / 2 => '▆',
+    > 0 => '▂',
+    _ => '·',
+};
+
+// 5,000 writes/s; each key lands on a partition
+static void Load(string name, Func<string> key)
+{
+    var p = new int[Partitions];
+    for (var i = 0; i < 5000; i++) p[PartitionOf(key())]++;
+    var rejected = p.Sum(x => Math.Max(0, x - Limit));
+    var bars = string.Concat(p.Select(Bar));
+    Console.WriteLine(
+        $"{name,-26} {bars}  rejected {rejected,4}");
+}
+```
+
+```output
+PK = date                  ····█·····  rejected 4000
+PK = storeId               ▂▂▂▂▂▂▂▂█▂  rejected 1350
+PK = storeId + suffix 0..9 ▂▂▂▆▂▂▆▆▂▆  rejected    0
+PK = orderId (UUID)        ▂▂▂▆▂▆▆▆▆▂  rejected    0
+```
+
+```notes
+12 = "All the day's writes on the same key: 80% rejected."
+14 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
+16 = "It spreads well, but only answers \"order X\"."
 ```
 
 ```panel

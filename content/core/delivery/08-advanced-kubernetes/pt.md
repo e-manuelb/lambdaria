@@ -234,6 +234,37 @@ fun main() {
 19 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
 ```
 
+```csharp name=Rollout.cs
+Limites(4, 25, 25);  // o padrão
+Limites(10, 25, 25); // 2,5 vira 3 e 2
+Limites(3, 25, 25);  // 0,75 vira 1 e 0
+Limites(4, 50, 0);   // nunca abaixo de 4
+
+// maxSurge arredonda para cima;
+// maxUnavailable arredonda para baixo
+static void Limites(int replicas, int pctExtra, int pctFora)
+{
+    var extra = (int)Math.Ceiling(replicas * pctExtra / 100.0);
+    var fora = (int)Math.Floor(replicas * pctFora / 100.0);
+    Console.WriteLine(
+        $"{replicas,2} réplicas ({pctExtra}%/{pctFora}%): "
+        + $"até {replicas + extra,2} pods, "
+        + $"no mínimo {replicas - fora,2} prontos");
+}
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+3 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
+4 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -332,6 +363,23 @@ process.once("SIGTERM", () => {
 ```notes
 9 = "Os 5 s de preStop mais este prazo de 20 s cabem nos 30 s."
 10 = "app.close() para de aceitar conexões novas e espera as requisições em curso."
+```
+
+```csharp name=Servidor.cs
+#:sdk Microsoft.NET.Sdk.Web
+// pod: grace 30 s, preStop sleep 5 s
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<HostOptions>(opcoes =>
+    opcoes.ShutdownTimeout = TimeSpan.FromSeconds(20));
+
+var app = builder.Build();
+app.MapGet("/pedidos", () => "ok");
+app.Run("http://0.0.0.0:8000");
+```
+
+```notes
+5 = "5 s de preStop mais 20 s de `ShutdownTimeout` (30 s por padrão) cabem nos 30 s."
+9 = "No SIGTERM, o host para de aceitar e espera as requisições em curso."
 ```
 
 # Requests, limits e a cota da CPU
@@ -588,6 +636,51 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 26 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
 ```
 
+```csharp name=CotaDeCpu.cs
+using System.Globalization;
+
+const int Periodo = 100; // ms
+
+Rodar("requisição 120 ms", 120, 1, 0.5);
+Rodar("GC 200 ms, 4 thr.", 200, 4, 1.0);
+Rodar("subida 8 s, 1 CPU", 8000, 4, 1.0);
+Rodar("subida 8 s, 4 CPU", 8000, 4, 4.0);
+
+// relógio de um trabalho de cpuMs em n threads
+static double Relogio(double cpuMs, int n, double limite)
+{
+    var cota = limite * Periodo;
+    double resto = cpuMs, t = 0;
+    while (true)
+    {
+        var uso = Math.Min(cota, resto);
+        resto -= uso;
+        if (resto <= 1e-9) return t + uso / n;
+        t += Periodo; // a cota acabou: espera
+    }
+}
+
+static void Rodar(string nome, double cpuMs, int n, double limite)
+{
+    var relogio = Relogio(cpuMs, n, limite);
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"{nome,-18} {cpuMs / n,4:F0} ms -> {relogio,4:F0} ms "
+        + $"(limit {limite:F1})"));
+}
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+GC 200 ms, 4 thr.    50 ms ->  125 ms (limit 1.0)
+subida 8 s, 1 CPU  2000 ms -> 7925 ms (limit 1.0)
+subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
+```
+
+```notes
+6 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+20 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -842,6 +935,44 @@ fun main() {
 ```notes
 15 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
 16 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
+```
+
+```csharp name=HpaCalculo.cs
+const double Tolerancia = 0.1;
+
+Calcular(3, 0, 700, 500);
+Calcular(4, 0, 370, 250);
+Calcular(3, 3, 700, 500);
+Calcular(5, 0, 1500, 500);
+
+// uso e pedido: millicores por pod
+static void Calcular(int prontos, int subindo,
+                     int uso, int pedido)
+{
+    const int Alvo = 70, Maximo = 10;
+    var atuais = prontos + subindo;
+    var utilizacao = 100.0 * uso / pedido;
+    var razao = utilizacao / Alvo;
+    if (razao > 1 && subindo > 0)
+        razao = utilizacao * prontos / atuais / Alvo;
+    var desejado = Math.Abs(razao - 1) <= Tolerancia
+        ? atuais : (int)Math.Ceiling(atuais * razao);
+    Console.WriteLine(
+        $"{prontos}+{subindo} pods a {Math.Round(utilizacao),3}%: "
+        + $"pede {desejado,2}, fica {Math.Min(desejado, Maximo),2}");
+}
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+17 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
+18 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
 ```
 
 # Mais fundo: o que o entrevistador cava

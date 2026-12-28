@@ -340,6 +340,8 @@ pub async fn next_own(player: &mut Player) -> ServerMsg {
                 | ServerMsg::Walk { .. }
                 | ServerMsg::Stood { .. }
                 | ServerMsg::Hidden { .. }
+                | ServerMsg::Studying { .. }
+                | ServerMsg::StudyCounts { .. }
         );
         if !news {
             return msg;

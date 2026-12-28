@@ -10,7 +10,7 @@
 //! player may sail and whether an island's arena door opens (ADR 040), and
 //! forwards what the room sends back.
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -625,6 +625,9 @@ struct Session {
     study: Study,
     /// The lesson circle this connection is in (M7).
     circle: CircleLink,
+    /// The lesson mark the room was last told about (M7).
+    marked: Option<MasterId>,
+    island_counts: IslandCounts,
     /// The boss group this connection is in (M8).
     group: GroupLink,
     /// What this connection did in the world, logged when it ends.
@@ -978,6 +981,59 @@ pub(crate) fn shuffle_seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos() as u64)
+}
+
+/// The `StudyCounts` of the island this connection's player is on (M7).
+#[derive(Debug, Default)]
+struct IslandCounts {
+    /// The plaza's language and the island; `None` anywhere else.
+    here: Option<(Lang, IslandRef)>,
+    /// A `Welcome` to an island just went out, and the counts follow the
+    /// room's `Hidden`.
+    arrived: bool,
+    /// What the client was last told. It forgets it at each `Welcome`.
+    told: BTreeMap<MasterId, u32>,
+    /// When to count again.
+    due: Option<tokio::time::Instant>,
+}
+
+impl IslandCounts {
+    /// Starts over in `room`.
+    fn entered(&mut self, room: &RoomName) {
+        let here = match (room.key, &room.place) {
+            (RoomKind::Island, Some(island)) => Some((room.lang, island.clone())),
+            _ => None,
+        };
+        *self = IslandCounts {
+            arrived: here.is_some(),
+            here,
+            ..IslandCounts::default()
+        };
+    }
+
+    /// `counts` as they are at `now`: what to send, if they changed, and in
+    /// any case the next look is `every` later.
+    fn check(
+        &mut self,
+        counts: BTreeMap<MasterId, u32>,
+        now: tokio::time::Instant,
+        every: Duration,
+    ) -> Option<ServerMsg> {
+        self.due = Some(now + every);
+        if counts == self.told {
+            return None;
+        }
+        self.told.clone_from(&counts);
+        Some(ServerMsg::StudyCounts { counts })
+    }
+}
+
+/// Completes at `due`, or never when there is nothing to count.
+async fn next_count(due: Option<tokio::time::Instant>) {
+    match due {
+        Some(due) => tokio::time::sleep_until(due).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Who this connection does not hear (ADR 027).
@@ -1465,6 +1521,8 @@ async fn handle(
         socket,
         member,
         circle,
+        marked: None,
+        island_counts: IslandCounts::default(),
         group,
         check: Check::new(checker, settings.sanctions_check),
         limit: RateLimit::new(
@@ -1547,6 +1605,8 @@ async fn handle(
             // The database answered about the message being stored.
             answer = session.lines.next() => session.on_stored(answer).await,
             msg = session.circle.next() => session.send(&msg).await,
+            // Who studies what on this island, when it is time to look.
+            () = next_count(session.island_counts.due) => session.tell_counts().await,
             // Friendships: a refusal, a list that was read, or the room to
             // ask about.
             event = next_friends(&mut session.friends) => session.on_friends(event).await,
@@ -1584,6 +1644,8 @@ async fn handle(
         // Whatever the turn did (a frame, a duel that started), a request
         // for help ends if its player moved on.
         session.follow_help();
+        // The room hears of every way into and out of a circle here.
+        session.follow_mark();
         if let Next::Close = next {
             break;
         }
@@ -3316,6 +3378,54 @@ impl Session {
         self.circle.follow(now.as_ref());
     }
 
+    /// Tells the room when the connection's circle changed: joined, left for
+    /// any reason, or another master's.
+    fn follow_mark(&mut self) {
+        let master = self.circle.master();
+        if self.marked.as_ref() == master {
+            return;
+        }
+        self.marked = master.cloned();
+        self.member.send(Command::Studying {
+            id: self.member.id,
+            master: self.marked.clone(),
+        });
+    }
+
+    /// Counts who studies at each master of this island, without the people
+    /// this player does not hear, and tells the client if that changed.
+    async fn tell_counts(&mut self) -> Next {
+        let Some((lang, island)) = &self.island_counts.here else {
+            return Next::Continue;
+        };
+        let outline = self
+            .study
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.rules_outline());
+        // Book ch. 13 (iterators): from all the tracks to the one island,
+        // and from it to the ids of its masters.
+        let masters = outline
+            .into_iter()
+            .flat_map(|outline| &outline.tracks)
+            .flat_map(|track| &track.islands)
+            .filter(|outline| outline.island == *island)
+            .flat_map(|outline| &outline.masters)
+            .map(|master| master.id.clone());
+        let counts = self
+            .rooms
+            .circles()
+            .count(*lang, masters, &self.hides.all());
+        let every = self.rooms.settings().study_counts_every;
+        match self
+            .island_counts
+            .check(counts, tokio::time::Instant::now(), every)
+        {
+            Some(msg) => self.send(&msg).await,
+            None => Next::Continue,
+        }
+    }
+
     async fn refuse_circle(&mut self, reason: CircleRefusal) -> Next {
         self.send(&ServerMsg::CircleRefused { reason }).await
     }
@@ -4252,7 +4362,16 @@ impl Session {
         if let Next::Close = self.send(msg).await {
             return Next::Close;
         }
-        if let ServerMsg::Welcome { .. } = msg {
+        // The room's `Hidden` follows its `Welcome`, so by now the hides the
+        // counts leave out are the ones the client knows of.
+        if let ServerMsg::Hidden { .. } = msg
+            && std::mem::take(&mut self.island_counts.arrived)
+            && let Next::Close = self.tell_counts().await
+        {
+            return Next::Close;
+        }
+        if let ServerMsg::Welcome { room, .. } = msg {
+            self.island_counts.entered(room);
             let access = self.chat.access();
             if let Next::Close = self.tell_access(access).await {
                 return Next::Close;
@@ -4480,6 +4599,8 @@ mod tests {
             duel: None,
             queue: None,
             circle: CircleLink::new(rooms.circles(), &settings),
+            marked: None,
+            island_counts: IslandCounts::default(),
             group: GroupLink::new(rooms.groups()),
             study: Study {
                 catalog: None,
@@ -7497,5 +7618,48 @@ mod tests {
                 }
             }
         );
+    }
+
+    #[test]
+    fn counts_go_out_when_they_change_and_are_looked_at_a_period_later() {
+        let mut counts = IslandCounts::default();
+        let every = Duration::from_secs(10);
+        let now = tokio::time::Instant::now();
+        let one = BTreeMap::from([(MasterId::new("paper-boats").unwrap(), 1)]);
+        let sent = |counts: &BTreeMap<MasterId, u32>| {
+            Some(ServerMsg::StudyCounts {
+                counts: counts.clone(),
+            })
+        };
+
+        // Nobody studies: nothing to say, but the next look is set.
+        assert_eq!(counts.check(BTreeMap::new(), now, every), None);
+        assert_eq!(counts.due, Some(now + every));
+        assert_eq!(counts.check(one.clone(), now, every), sent(&one));
+        assert_eq!(counts.check(one.clone(), now + every, every), None);
+        assert_eq!(counts.due, Some(now + every + every));
+        let none = BTreeMap::new();
+        assert_eq!(counts.check(none.clone(), now, every), sent(&none));
+    }
+
+    #[test]
+    fn counts_are_kept_only_on_an_island() {
+        let room = |key, place: Option<&str>| RoomName {
+            key,
+            n: 1,
+            lang: Lang::En,
+            place: place.map(|place| IslandRef::try_from(place.to_string()).unwrap()),
+        };
+        let mut counts = IslandCounts::default();
+        counts.entered(&room(RoomKind::Island, Some("java/jvm")));
+        assert!(counts.arrived && counts.here.is_some());
+        for elsewhere in [
+            room(RoomKind::Plaza, None),
+            room(RoomKind::Arena, Some("java/jvm")),
+        ] {
+            counts.due = Some(tokio::time::Instant::now());
+            counts.entered(&elsewhere);
+            assert!(!counts.arrived && counts.here.is_none() && counts.due.is_none());
+        }
     }
 }
