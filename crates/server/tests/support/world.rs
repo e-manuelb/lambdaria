@@ -127,7 +127,7 @@ pub async fn java_and_duel_catalog(pool: &PgPool) -> Arc<Catalog> {
 }
 
 /// The study fixtures with the boss and Java fixtures on top.
-fn java_trees() -> (TempSubdir, TempSubdir) {
+pub(super) fn java_trees() -> (TempSubdir, TempSubdir) {
     let (content, quiz) = study_trees();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     for extra in ["boss", "java"] {
@@ -170,7 +170,7 @@ async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Ca
 }
 
 /// Imports the trees and loads the active catalog.
-async fn load(pool: &PgPool, content: &Path, quiz: &Path) -> Arc<Catalog> {
+pub(super) async fn load(pool: &PgPool, content: &Path, quiz: &Path) -> Arc<Catalog> {
     import::run(pool, content, Some(quiz), None)
         .await
         .expect("the Java fixtures import");

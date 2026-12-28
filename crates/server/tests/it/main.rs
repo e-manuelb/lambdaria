@@ -32,6 +32,7 @@ mod duel;
 mod friend_messages;
 mod friends;
 mod group;
+mod group_fight;
 mod health;
 mod invites;
 mod look;

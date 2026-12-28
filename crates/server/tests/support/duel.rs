@@ -39,7 +39,8 @@ pub const MASTERS: [&str; 6] = [
     "drill-foxtrot",
 ];
 
-fn write(path: &Path, text: &str) {
+/// Writes a file of a content or quiz tree, making its folders.
+pub(super) fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
