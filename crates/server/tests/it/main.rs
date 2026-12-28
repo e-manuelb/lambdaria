@@ -34,6 +34,7 @@ mod friend_messages;
 mod friends;
 mod group;
 mod health;
+mod help_line;
 mod invites;
 mod look;
 mod moderation;
