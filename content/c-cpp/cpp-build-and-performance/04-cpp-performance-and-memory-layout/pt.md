@@ -267,7 +267,7 @@ taxa.cpp:3:21: remark: '_ZL14preco_com_taxai' inlined into 'main' with (cost=-15
 ```
 
 ```notes
-5 = "O Clang informa que a chamada a `preco_com_taxa` da linha 3 virou inline dentro de `main`."
+6 = "O Clang informa que a chamada a `preco_com_taxa` da linha 3 virou inline dentro de `main`."
 ```
 
 ## incidente_medida.log

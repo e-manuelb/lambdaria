@@ -267,7 +267,7 @@ fee.cpp:3:21: remark: '_ZL14price_with_feei' inlined into 'main' with (cost=-150
 ```
 
 ```notes
-5 = "Clang reports the call to `price_with_fee` on line 3 as inlined into `main`."
+6 = "Clang reports the call to `price_with_fee` on line 3 as inlined into `main`."
 ```
 
 ## incident_bench.log
