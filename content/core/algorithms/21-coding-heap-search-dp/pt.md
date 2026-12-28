@@ -358,6 +358,88 @@ fun main() {
 22 = "Só poll() sai em ordem. println(top) mostraria a ordem do array interno."
 ```
 
+```ruby name=top_lentos.rb
+class HeapMinimo
+  def initialize(&criterio)
+    @criterio = criterio
+    @itens = []
+  end
+
+  def size = @itens.size
+  def peek = @itens.first
+
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
+    self
+  end
+
+  def pop
+    return if @itens.empty?
+
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
+  end
+
+  private
+
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
+
+    trocar(pos, pai)
+    subir(pai)
+  end
+
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
+
+    trocar(pos, filho)
+    descer(filho)
+  end
+
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
+  end
+
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
+  end
+end
+
+Chamada = Data.define(:rota, :ms)
+
+fluxo = [
+  ["/extrato", 120], ["/login", 45], ["/pix", 310], ["/saldo", 30],
+  ["/boleto", 210], ["/perfil", 60], ["/pix", 95], ["/extrato", 180]
+].map { Chamada.new(*it) }
+
+k = 3
+topo = HeapMinimo.new(&:ms)
+fluxo.each do |c|
+  topo.push(c)
+  topo.pop if topo.size > k
+end
+lentas = Array.new(topo.size) { topo.pop }.reverse
+lentas.each { puts "#{it.rota} #{it.ms}" }
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+61 = "O bloco diz o que comparar: com ms é um min-heap. Com -ms seria um max-heap."
+64 = "Sai a mais rápida das lentas: o topo do min-heap."
+66 = "Só o pop sai em ordem. O array interno é ordenado só em parte."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -695,6 +777,95 @@ medianas: 5.0 10.0 5.0 4.0
 15 = "Dois Int.MAX_VALUE somados em Int dão a volta e viram negativo: converta para Long antes."
 ```
 
+```ruby name=median_finder.rb
+class HeapMinimo
+  def initialize(&criterio)
+    @criterio = criterio
+    @itens = []
+  end
+
+  def size = @itens.size
+  def peek = @itens.first
+
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
+    self
+  end
+
+  def pop
+    return if @itens.empty?
+
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
+  end
+
+  private
+
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
+
+    trocar(pos, pai)
+    subir(pai)
+  end
+
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
+
+    trocar(pos, filho)
+    descer(filho)
+  end
+
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
+  end
+
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
+  end
+end
+
+class Mediana
+  def initialize
+    @baixo = HeapMinimo.new(&:-@) # metade menor
+    @alto = HeapMinimo.new { it } # metade maior
+  end
+
+  def adicionar(valor)
+    @baixo.push(valor)
+    @alto.push(@baixo.pop)
+    @baixo.push(@alto.pop) if @alto.size > @baixo.size
+  end
+
+  def mediana
+    return @baixo.peek.to_f if @baixo.size > @alto.size
+
+    (@baixo.peek + @alto.peek).fdiv(2)
+  end
+end
+
+med = Mediana.new
+medianas = [5, 15, 1, 3].map do |x|
+  med.adicionar(x)
+  med.mediana
+end
+puts "medianas: #{medianas.join(" ")}"
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+61 = "Garante que tudo em baixo é menor ou igual a tudo em alto."
+68 = "fdiv divide como Float; / entre dois Integer jogaria as casas fora."
+```
+
 ```panel
 kind = "flow"
 title = "Entram 5, 15, 1, 3"
@@ -993,6 +1164,41 @@ menor v = 4
 ```notes
 2 = "Teto sem Double. É Long porque 1e5 pilhas de 1e9 com v = 1 estouram Int."
 11 = "mid serve e pode ser a resposta: não descarte."
+```
+
+```ruby name=bananas.rb
+def horas(pilhas, vel) = pilhas.sum { (it + vel - 1) / vel }
+
+def menor_v(pilhas, limite)
+  lo = 1
+  hi = pilhas.max
+  while lo < hi
+    meio = lo + ((hi - lo) / 2)
+    tempo = horas(pilhas, meio)
+    puts "[#{lo}, #{hi}] v=#{meio}: #{tempo} h"
+    tempo <= limite ? hi = meio : lo = meio + 1
+  end
+  lo
+end
+
+pilhas = [3, 6, 7, 11]
+puts "menor v = #{menor_v(pilhas, 8)}"
+puts "bsearch: #{(1..pilhas.max).bsearch { horas(pilhas, it) <= 8 }}"
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+bsearch: 4
+```
+
+```notes
+1 = "Teto só com inteiros; Integer não estoura."
+10 = "mid pode ser a resposta: fica."
+17 = "bsearch com um bloco acha a mesma fronteira."
 ```
 
 ## armadilha.java
@@ -1371,6 +1577,51 @@ dp: 0 1 2 1 1 2 2
 30 = "first acha uma moeda que explica dp[v]."
 ```
 
+```ruby name=troco.rb
+def guloso(moedas, valor)
+  moedas.reverse.flat_map do |moeda|
+    qtd, valor = valor.divmod(moeda)
+    [moeda] * qtd
+  end
+end
+
+def juntar(usadas) = "(#{usadas.join(" + ")})"
+
+moedas = [1, 3, 4]
+valor = 6
+inf = valor + 1
+dp = Array.new(valor + 1, inf)
+dp[0] = 0
+1.upto(valor) do |v|
+  moedas.each do |c|
+    dp[v] = [dp[v], dp[v - c] + 1].min if c <= v
+  end
+end
+
+usadas = guloso(moedas, valor)
+puts "guloso: #{usadas.size} #{juntar(usadas)}"
+puts "dp: #{dp.join(" ")}"
+usadas = []
+v = valor
+while v.positive?
+  c = moedas.find { it <= v && dp[v - it] + 1 == dp[v] }
+  usadas << c
+  v -= c
+end
+puts "ótimo: #{dp[valor]} #{juntar(usadas)}"
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+ótimo: 2 (3 + 3)
+```
+
+```notes
+12 = "valor + 1 nunca é uma resposta real: quer dizer \"ainda sem jeito\"."
+16 = "Cada moeda é testada como a última: é o que o guloso não faz."
+```
+
 ```panel
 kind = "text"
 title = "E o guloso?"
@@ -1639,4 +1890,37 @@ B: 4
 ```notes
 5 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, mantenha o dp[] inteiro e ande de trás para frente: memória O(n)."
 14 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
+```
+
+```ruby name=circulo.rb
+def roubar(casas)
+  sem = com = 0
+  casas.each do |c|
+    sem, com = com, [com, sem + c].max
+  end
+  com
+end
+
+def roubar_circulo(casas)
+  return casas[0] if casas.size == 1
+
+  [roubar(casas[...-1]), roubar(casas[1..])].max
+end
+
+a = [2, 3, 2]    # A
+b = [1, 2, 3, 1] # B
+puts "linear: #{roubar(a)}"
+puts "A: #{roubar_circulo(a)}"
+puts "B: #{roubar_circulo(b)}"
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+4 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para saber as casas, guarde o total de cada uma num Array e volte: O(n) de memória."
+12 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
 ```
