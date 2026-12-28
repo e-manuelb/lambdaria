@@ -2064,7 +2064,7 @@ with triple the items: 44%
 ```
 
 ```ruby name=sizing.rb
-# ideal bits per item and k for the wanted errorr rate
+# ideal bits per item and k for the wanted error rate
 def size_for(error)
   bits = -Math.log(error) / (Math.log(2)**2)
   [bits, (bits * Math.log(2)).round]
