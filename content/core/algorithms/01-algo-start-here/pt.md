@@ -323,10 +323,10 @@ O(log n) ganha só +1 passo.
 ```cpp name=contar_passos.cpp
 #include <print>
 
-// olhar um por um: até n passos
+// olhar um por um: ate n passos
 int um_por_um(int n) { return n; }
 
-// cortar ao meio até sobrar 1 carta
+// cortar ao meio ate sobrar 1 carta
 int ao_meio(int n) {
     int passos = 1;
     while (n > 1) {
@@ -342,7 +342,7 @@ int main() {
         std::println("{:6} | {:9} | {:7}", n, um_por_um(n), ao_meio(n));
     }
     std::println("n dobrou: O(n) dobra junto.");
-    std::println("O(log n) ganha só +1 passo.");
+    std::println("O(log n) ganha so +1 passo.");
 }
 ```
 
@@ -354,7 +354,7 @@ int main() {
    128 |       128 |       8
    256 |       256 |       9
 n dobrou: O(n) dobra junto.
-O(log n) ganha só +1 passo.
+O(log n) ganha so +1 passo.
 ```
 
 ```notes
@@ -636,24 +636,24 @@ O(n²):      10.000 s
 int main() {
     double base = 1.0;   // s, medido com n0
     double n0 = 1'000;   // no teste
-    double n1 = 100'000; // em produção
+    double n1 = 100'000; // em producao
     double r = n1 / n0;  // n cresceu 100x
 
     double quad = base * r * r;
     std::println("{:<11} {:6.0f} s", "O(n):", base * r);
     std::println("{:<11} {:6.0f} s", "O(n log n):", base * r * std::log(n1) / std::log(n0));
-    std::println("{:<11} {:6.0f} s", "O(n²):", quad);
+    std::println("{:<11} {:6.0f} s", "O(n^2):", quad);
 
     long long decimos = std::llround(quad / 360);
-    std::println("~{},{} h no O(n²)", decimos / 10, decimos % 10);
+    std::println("~{},{} h no O(n^2)", decimos / 10, decimos % 10);
 }
 ```
 
 ```output
 O(n):          100 s
 O(n log n):    167 s
-O(n²):       10000 s
-~2,8 h no O(n²)
+O(n^2):      10000 s
+~2,8 h no O(n^2)
 ```
 
 ```notes
@@ -955,7 +955,7 @@ int main() {
     std::vector<int> b;
     for (int i = 1; i <= 10'000; i++) {
         a.push_back(i * 2); // pares
-        b.push_back(i * 3); // múltiplos de 3
+        b.push_back(i * 3); // multiplos de 3
     }
 
     long long passos = 0;
@@ -968,7 +968,7 @@ int main() {
             }
         }
     }
-    std::println("dois laços: {} passos, {} comuns", passos, comuns);
+    std::println("dois lacos: {} passos, {} comuns", passos, comuns);
 
     passos = 0;
     comuns = 0;
@@ -985,7 +985,7 @@ int main() {
 ```
 
 ```output
-dois laços: 100000000 passos, 3333 comuns
+dois lacos: 100000000 passos, 3333 comuns
 unordered_set: 20000 passos, 3333 comuns
 ```
 
