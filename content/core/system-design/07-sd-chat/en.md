@@ -162,6 +162,37 @@ lease per gateway: 3 writes/s
 22 = "If the gateway dies, the lease expires and all its users go offline at once."
 ```
 
+```kotlin name=capacity.kt
+fun main() {
+    val active = 50_000_000L
+    val perUser = 40 // messages per day
+    val avg = active * perUser / 86_400
+    val peak = avg * 2
+    val online = active / 5 // 20% online
+    val gateways = online / 100_000
+    println("msgs/s: avg $avg, peak $peak")
+    println("$online connections, $gateways gateways")
+    // heartbeat per user: online / interval
+    println("heartbeat 30 s: ${online / 30} writes/s")
+    println("heartbeat 5 s: ${online / 5} writes/s")
+    // lease: one write per gateway and interval
+    println("lease per gateway: ${gateways / 30} writes/s")
+}
+```
+
+```output
+msgs/s: avg 23148, peak 46296
+10000000 connections, 100 gateways
+heartbeat 30 s: 333333 writes/s
+heartbeat 5 s: 2000000 writes/s
+lease per gateway: 3 writes/s
+```
+
+```notes
+11 = "The gateway already knows the connection is alive from the WebSocket ping/pong: it needs no write per user."
+14 = "If the gateway dies, the lease expires and all its users go offline at once."
+```
+
 ```go name=capacity.go
 package main
 
@@ -499,6 +530,70 @@ sync: 1:hi | 2:how are you? | 3:lunch? | 4:12:30
 29 = "It shows only what closes the gap; the rest keeps waiting."
 ```
 
+```kotlin name=messageOrder.kt
+data class Msg(val seq: Long, val id: String, val text: String)
+
+class Conversation {
+    val log = mutableListOf<Msg>()
+    private val byId = mutableMapOf<String, Msg>()
+
+    fun receive(id: String, text: String): Msg =
+        byId.getOrPut(id) {
+            Msg(log.size + 1L, id, text).also { log += it }
+        }
+
+    fun since(seq: Long) = log.filter { it.seq > seq }
+}
+
+class Screen {
+    val shown = mutableListOf<String>()
+    val waiting = sortedMapOf<Long, Msg>()
+    var last = 0L
+
+    fun arrived(m: Msg) {
+        if (m.seq <= last) return
+        waiting[m.seq] = m
+        while (true) {
+            val p = waiting.remove(last + 1) ?: break
+            shown += "${p.seq}:${p.text}"
+            last = p.seq
+        }
+    }
+}
+
+fun main() {
+    val c = Conversation()
+    val b = Screen()
+    val m1 = c.receive("a-1", "hi")
+    val re = c.receive("a-1", "hi") // resend
+    println("resend: seq ${re.seq}, log ${c.log.size}")
+    b.arrived(m1)
+    val m2 = c.receive("a-2", "how are you?")
+    val m3 = c.receive("a-3", "lunch?")
+    b.arrived(m3) // early
+    println("gap: ${b.shown} waiting ${b.waiting.keys}")
+    b.arrived(m2)
+    b.arrived(m3) // duplicate
+    println(b.shown)
+    c.receive("a-4", "12:30") // B was offline
+    c.since(b.last).forEach(b::arrived)
+    println("sync: ${b.shown}")
+}
+```
+
+```output
+resend: seq 1, log 1
+gap: [1:hi] waiting [3]
+[1:hi, 2:how are you?, 3:lunch?]
+sync: [1:hi, 2:how are you?, 3:lunch?, 4:12:30]
+```
+
+```notes
+8 = "Same client id, same seq: the resend creates no message."
+12 = "It's the same request as someone coming out of a tunnel: everything after the last seq seen."
+24 = "It shows only what closes the gap; the rest keeps waiting."
+```
+
 ```go name=message_order.go
 package main
 
@@ -703,6 +798,31 @@ read: { phone: 2, laptop: 2 }
 ```notes
 4 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
 8 = "The read cursor becomes an event for the other devices and cancels pending pushes."
+```
+
+```kotlin name=cursors.kt
+fun main() {
+    // B's cursors, per device
+    val delivered = sortedMapOf(
+        "phone" to 2L, "laptop" to 0L)
+    println("delivered: $delivered")
+    println("A sees ✓✓ up to seq ${delivered.values.max()}")
+    val read = delivered.toSortedMap()
+    // phone read it: the cursor goes to the laptop
+    read["laptop"] = read.getValue("phone")
+    println("read: $read")
+}
+```
+
+```output
+delivered: {laptop=0, phone=2}
+A sees ✓✓ up to seq 2
+read: {laptop=2, phone=2}
+```
+
+```notes
+6 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
+9 = "The read cursor becomes an event for the other devices and cancels pending pushes."
 ```
 
 ```go name=cursors.go
