@@ -387,6 +387,56 @@ ADR 0013: falta consequência negativa
 35 = "ADR só com vantagens é propaganda, não decisão."
 ```
 
+```csharp name=adrs.cs
+// docs/adr: um arquivo por decisão
+var docs = new SortedDictionary<int, Adr>();
+
+string[] opcoes = ["RabbitMQ", "Kafka"];
+Aceitar(new(7, "RabbitMQ para eventos", "aceito", opcoes,
+    ["+ o time já opera", "− não guarda eventos já lidos"]));
+Substituir(7, new(12, "Kafka para eventos", "aceito", opcoes,
+    ["+ reprocessa eventos", "− mais um cluster para operar"]));
+Console.WriteLine("docs/adr");
+foreach (var a in docs.Values)
+{
+    Console.WriteLine($"{a.Num:D4} {a.Titulo,-22} {a.Status}");
+}
+
+Checar(new(13, "Cache no catálogo", "proposto",
+    ["Redis", "Caffeine"], ["+ menos leituras no banco"]));
+
+void Aceitar(Adr a) => docs[a.Num] = a;
+
+// a decisão mudou: acrescenta, não edita
+void Substituir(int old, Adr novo)
+{
+    docs[old] = docs[old] with { Status = $"substituído por {novo.Num:D4}" };
+    Aceitar(novo);
+}
+
+static void Checar(Adr a)
+{
+    var id = $"ADR {a.Num:D4}: falta ";
+    if (a.Alts.Length < 2) Console.WriteLine(id + "alternativa");
+    if (!a.Cons.Any(c => c.StartsWith('−')))
+        Console.WriteLine(id + "consequência negativa");
+}
+
+record Adr(int Num, string Titulo, string Status, string[] Alts, string[] Cons);
+```
+
+```output
+docs/adr
+0007 RabbitMQ para eventos  substituído por 0012
+0012 Kafka para eventos     aceito
+ADR 0013: falta consequência negativa
+```
+
+```notes
+23 = "O 0007 fica; só o status muda."
+31 = "Só vantagens é propaganda."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -779,6 +829,62 @@ P95: 33,8 dias
 51 = "Percentil é uma posição no slice ordenado: o P85 é o total que 85% das simulações não passaram."
 ```
 
+```csharp name=estimativa.cs
+using System.Globalization;
+
+Tarefa[] projeto = [
+    new(2, 3, 6), new(3, 4, 8),
+    new(3, 5, 15),   // adquirente
+    new(2, 4, 9), new(1, 2, 4),
+    new(2, 3, 7)];
+var prov = projeto.Sum(t => t.Prov);
+
+var rnd = new Random(42);   // semente fixa
+var tot = new double[100_000];
+for (var i = 0; i < tot.Length; i++)
+{
+    tot[i] = projeto.Sum(t => t.Sortear(rnd));
+}
+var cumpre = tot.Count(t => t <= prov);
+Array.Sort(tot);
+
+var cultura = CultureInfo.GetCultureInfo("pt-BR");
+void Print(FormattableString s) => Console.WriteLine(s.ToString(cultura));
+Print($"soma dos prováveis: {prov:F0} dias");
+Print($"chance de cumprir:  {100.0 * cumpre / tot.Length:F0}%");
+foreach (var p in new[] { 50, 85, 95 })
+{
+    Print($"P{p}: {tot[tot.Length * p / 100]:F1} dias");
+}
+
+record Tarefa(double Oti, double Prov, double Pess)
+{
+    // sorteio numa distribuição triangular
+    public double Sortear(Random rnd)
+    {
+        var (a, c, b) = (Oti, Prov, Pess);
+        var u = rnd.NextDouble();
+        return u < (c - a) / (b - a)
+            ? a + Math.Sqrt(u * (b - a) * (c - a))
+            : b - Math.Sqrt((1 - u) * (b - a) * (b - c));
+    }
+}
+```
+
+```output
+soma dos prováveis: 21 dias
+chance de cumprir:  2%
+P50: 27,5 dias
+P85: 31,5 dias
+P95: 33,8 dias
+```
+
+```notes
+10 = "Semente fixa: a mesma saída em toda execução."
+25 = "Percentil é posição no vetor ordenado: P85 é o total que 85% das simulações não passaram."
+36 = "Sorteio triangular: simples e suficiente para estimativa. Não precisa decorar a fórmula."
+```
+
 ```panel
 kind = "bars"
 title = "Spike no adquirente: 3/5/15 vira 4/5/7, mais 2 dias de spike"
@@ -1014,6 +1120,35 @@ busca    2 a 9: discutir
 
 ```notes
 19 = "Diferença grande entre pessoas é onde a conversa começa, não um número para alisar."
+```
+
+```csharp name=riscos.cs
+Relatar("gateway", [
+    new("Ana", 3, 1), new("Bia", 3, 1), new("Caio", 2, 2)]);
+Relatar("busca", [
+    new("Ana", 1, 2), new("Bia", 2, 1), new("Caio", 3, 3)]);
+
+static void Relatar(string parte, Vote[] votos)
+{
+    var menor = votos.Min(v => v.Nota);
+    var maior = votos.Max(v => v.Nota);
+    var passo = maior - menor >= 3 ? "discutir" : "de acordo";
+    Console.WriteLine($"{parte,-8} {menor} a {maior}: {passo}");
+}
+
+record Vote(string Quem, int Impacto, int Chance)
+{
+    public int Nota => Impacto * Chance;
+}
+```
+
+```output
+gateway  3 a 4: de acordo
+busca    2 a 9: discutir
+```
+
+```notes
+10 = "Grande diferença entre pessoas é onde começa a conversa, não um número para alisar."
 ```
 
 ## incidente-sessao-risco.log
