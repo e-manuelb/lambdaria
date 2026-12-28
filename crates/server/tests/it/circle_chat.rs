@@ -485,8 +485,9 @@ async fn lesson_lines_are_exported_and_deleted_with_the_account(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
     let export: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let room = export["messages"][0]["room"].as_str().unwrap();
     assert_eq!(
-        export["messages"][0]["room"],
+        place(room.to_string()),
         format!("lesson:{RUST_MASTER}:en:1")
     );
     assert_eq!(export["messages"][0]["text"], "keep this");
@@ -516,6 +517,8 @@ async fn a_report_copies_nothing_of_an_earlier_circle(pool: PgPool) {
     assert_eq!(enter(&mut a, JVM_MASTER).await, 1);
     enter(&mut b, JVM_MASTER).await;
     speak(&mut a, "words of ana").await;
+    // Bia hears it too, so it is read before Bia's own line.
+    hear(&mut b, a.id, "words of ana").await;
     speak(&mut b, "words of bia").await;
     for player in [&mut a, &mut b] {
         send(player, ClientMsg::LeaveCircle).await;
