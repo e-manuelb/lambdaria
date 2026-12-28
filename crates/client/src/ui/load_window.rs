@@ -13,9 +13,9 @@ use web_sys::HtmlElement;
 
 use crate::file_door::{Why, Window};
 use crate::i18n::{Lang, t};
+use crate::ui::focus::{hold_focus, window_keys};
 use crate::ui::icon::Icon;
 use crate::ui::parts::{Button, EmptyState, Mark, Panel, TitleBar};
-use crate::ui::sanction::keep_keys;
 
 /// What differs between the windows of two programs.
 #[derive(Debug, Clone, Copy)]
@@ -72,13 +72,15 @@ pub fn LoadWindow(
             dialog.on_load(|dialog| {
                 let _ = dialog.focus();
             });
+            // Tab goes round in it, and comes back from the page behind.
+            hold_focus(dialog);
             view! {
                 <div class="report-veil" on:click=move |_| on_close.run(())></div>
                 <div class="report">
                     <div class="report-box mod-wide" id=look.dialog_id role="dialog" aria-modal="true"
                         aria-labelledby=look.title_id
                         aria-describedby=look.state_id tabindex="-1"
-                        node_ref=dialog on:keydown=|e| keep_keys(&e)>
+                        node_ref=dialog on:keydown=move |e| window_keys(dialog, &e)>
                         <Panel>
                             <Inside lang=lang look=look why=why unsent=unsent on_close=on_close
                                 on_retry=on_retry on_reload=on_reload />
