@@ -13,6 +13,47 @@ pub fn shows_focus(el: &Element) -> bool {
     el.matches(":focus-visible").unwrap_or(false)
 }
 
+/// Whether nothing on the page has the focus. The browser gives it to the
+/// body when the focused button is hidden or goes away.
+pub fn focus_is_lost() -> bool {
+    document()
+        .active_element()
+        .is_none_or(|focused| focused.tag_name() == "BODY")
+}
+
+/// Puts the focus in `window` as it opens, and again when the button that had
+/// it goes away after a change of what `watch` reads (new progress, an answer
+/// of the server).
+pub(super) fn keep_focus(window: NodeRef<Div>, watch: impl Fn() + 'static) {
+    // Book ch. 13 (closures): the effect gets what its last run returned,
+    // `None` the first time.
+    Effect::new(move |opened: Option<bool>| {
+        watch();
+        let Some(window) = window.get() else {
+            return false;
+        };
+        if opened != Some(true) || focus_is_lost() {
+            let _ = window.focus();
+        }
+        true
+    });
+}
+
+/// A key pressed in the open `window`. The game listens to the keys on the
+/// page, and the character must not walk behind a window, so they stop here.
+/// Esc goes on: the app closes the window with it. Tab goes round inside.
+pub(super) fn window_keys(window: NodeRef<Div>, e: &ev::KeyboardEvent) {
+    if e.key() != "Escape" {
+        e.stop_propagation();
+    }
+    if e.key() == "Tab"
+        && let Some(window) = window.get_untracked()
+        && wrap_focus(&window, e.shift_key())
+    {
+        e.prevent_default();
+    }
+}
+
 /// While `dialog` is on the page, brings the keyboard back into it. The focus
 /// can leave an open window, with a click on a notice above its veil or when
 /// the focused button goes away. Then the next Tab returns to a stop of the
@@ -67,12 +108,16 @@ pub(super) fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
     // What Tab stops at: not a disabled button, nor the closed tabs
     // (`tabindex="-1"`), nor what is hidden, such as the closed list of
     // islands on a phone.
-    let stops: Vec<HtmlElement> = (0..found.length())
+    let mut stops: Vec<HtmlElement> = (0..found.length())
         .filter_map(|n| found.item(n)?.dyn_into().ok())
         .filter(|stop: &HtmlElement| stop.tab_index() >= 0 && stop.offset_parent().is_some())
         .collect();
     let focused = document().active_element();
     let is_focused = |place: &HtmlElement| focused.as_ref() == Some(place.as_ref());
+    one_stop_per_group(&mut stops, radio_group, |stop| {
+        let chosen = stop.matches(":checked").unwrap_or(false);
+        (is_focused(stop), chosen)
+    });
     let at = if is_focused(window) {
         Place::Window
     } else {
@@ -87,6 +132,33 @@ pub(super) fn wrap_focus(window: &HtmlElement, back: bool) -> bool {
         return false;
     };
     stop.focus().is_ok()
+}
+
+/// The name of the group of a radio button; `None` for any other stop.
+fn radio_group(stop: &HtmlElement) -> Option<String> {
+    let radio = stop.matches("[type='radio']").unwrap_or(false);
+    radio.then(|| stop.get_attribute("name")).flatten()
+}
+
+/// The browser's Tab stops once at a whole group of radio buttons, and the
+/// arrows move inside it. So only one of each group stays: the one with the
+/// highest `rank`, or the first of equals.
+fn one_stop_per_group<T>(
+    stops: &mut Vec<T>,
+    group: impl Fn(&T) -> Option<String>,
+    rank: impl Fn(&T) -> (bool, bool),
+) {
+    // Book ch. 8 (vectors): `dedup_by` lends the next item and the last one
+    // kept, both to change, and drops the next one on `true`.
+    stops.dedup_by(|next, kept| {
+        let same = group(next).is_some_and(|name| group(kept) == Some(name));
+        // Tuples compare in order: the focus counts first, then
+        // the chosen answer.
+        if same && rank(next) > rank(kept) {
+            std::mem::swap(next, kept);
+        }
+        same
+    });
 }
 
 /// Where the focus is as Tab is pressed.
@@ -134,6 +206,32 @@ mod tests {
         assert_eq!(wrap_tab(Place::Stop(0), 1, false), Some(0));
         assert_eq!(wrap_tab(Place::Stop(0), 1, true), Some(0));
         assert_eq!(wrap_tab(Place::Window, 0, true), None);
+    }
+
+    #[test]
+    fn a_group_of_answers_is_one_stop() {
+        // A stop: its name, its group, and whether it has the focus and is
+        // chosen.
+        type Stop = (&'static str, Option<&'static str>, (bool, bool));
+        let kept = |a: (bool, bool), b: (bool, bool), c: (bool, bool)| {
+            let mut stops: Vec<Stop> = vec![
+                ("close", None, (false, false)),
+                ("a", Some("answer"), a),
+                ("b", Some("answer"), b),
+                ("c", Some("answer"), c),
+                ("other", Some("other"), (false, false)),
+                ("send", None, (false, false)),
+                ("back", None, (false, false)),
+            ];
+            one_stop_per_group(&mut stops, |s| s.1.map(String::from), |s| s.2);
+            stops.iter().map(|s| s.0).collect::<Vec<_>>()
+        };
+        let (no, chosen, focused) = ((false, false), (false, true), (true, false));
+        // Other buttons all stay, and so does another group.
+        assert_eq!(kept(no, no, no), ["close", "a", "other", "send", "back"]);
+        assert_eq!(kept(no, chosen, no)[1], "b");
+        assert_eq!(kept(focused, chosen, no)[1], "a");
+        assert_eq!(kept(no, chosen, focused)[1], "c");
     }
 
     #[test]

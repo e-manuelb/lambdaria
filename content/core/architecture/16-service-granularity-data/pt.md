@@ -249,6 +249,95 @@ jam: unknown
 53 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
 ```
 
+```go name=cache_de_preco.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Evento struct {
+	SKU      string
+	Centavos int
+	Versao   int
+}
+
+// dono: o único que escreve preços
+type Catalogo struct {
+	precos    map[string]int
+	pendentes []Evento
+	versao    int
+}
+
+func (c *Catalogo) DefinirPreco(sku string, centavos int) {
+	c.precos[sku] = centavos
+	c.versao++
+	c.pendentes = append(c.pendentes, Evento{sku, centavos, c.versao})
+}
+
+func (c *Catalogo) Esvaziar() []Evento {
+	saida := c.pendentes
+	c.pendentes = nil
+	return saida
+}
+
+// leitor: cópia local, mudada só por eventos
+type CopiaCarrinho struct {
+	copia  map[string]int
+	vistos map[string]int
+}
+
+func (c *CopiaCarrinho) Aplicar(e Evento) {
+	if e.Versao <= c.vistos[e.SKU] {
+		return
+	}
+	c.vistos[e.SKU] = e.Versao
+	c.copia[e.SKU] = e.Centavos
+}
+
+func (c *CopiaCarrinho) Preco(sku string) string {
+	centavos, ok := c.copia[sku]
+	if !ok {
+		return "desconhecido"
+	}
+	return fmt.Sprintf("%d centavos", centavos)
+}
+
+func main() {
+	catalogo := Catalogo{precos: map[string]int{}}
+	copia := CopiaCarrinho{copia: map[string]int{}, vistos: map[string]int{}}
+	catalogo.DefinirPreco("chá", 400)
+	for _, e := range catalogo.Esvaziar() {
+		copia.Aplicar(e)
+	}
+	fmt.Println("depois de sincronizar:", copia.Preco("chá"))
+	catalogo.DefinirPreco("chá", 450)
+	fmt.Println("evento não entregue:", copia.Preco("chá"))
+	catalogo.DefinirPreco("chá", 500)
+	atrasados := catalogo.Esvaziar()
+	slices.Reverse(atrasados)
+	for _, e := range atrasados {
+		copia.Aplicar(e)
+	}
+	fmt.Println("entrega invertida:", copia.Preco("chá"))
+	fmt.Println("geleia:", copia.Preco("geleia"))
+}
+```
+
+```output
+depois de sincronizar: 400 centavos
+evento não entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
+```
+
+```notes
+40 = "A cópia ignora qualquer evento que não seja mais novo que a versão que ela já tem."
+63 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e isso é o orçamento em ação."
+67 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
+```
+
 ```python name=cache_de_preco.py
 from dataclasses import dataclass
 
@@ -320,6 +409,71 @@ geleia: desconhecido
 35 = "A cópia ignora qualquer evento que não seja mais novo que a versão que ela já tem."
 51 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e isso é o orçamento em ação."
 54 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
+```
+
+```typescript name=cache-de-preco.ts
+type Evento = { sku: string; centavos: number; versao: number };
+
+// dono: o único que escreve preços
+function criarCatalogo() {
+  const precos = new Map<string, number>();
+  let pendentes: Evento[] = [];
+  let versao = 0;
+  return {
+    definirPreco(sku: string, centavos: number): void {
+      precos.set(sku, centavos);
+      versao += 1;
+      pendentes.push({ sku, centavos, versao });
+    },
+    esvaziar(): Evento[] {
+      const saida = pendentes;
+      pendentes = [];
+      return saida;
+    },
+  };
+}
+
+// leitor: cópia local, mudada só por eventos
+function criarCopiaCarrinho() {
+  const copia = new Map<string, number>();
+  const vistos = new Map<string, number>();
+  return {
+    aplicar({ sku, centavos, versao }: Evento): void {
+      if (versao <= (vistos.get(sku) ?? 0)) return;
+      vistos.set(sku, versao);
+      copia.set(sku, centavos);
+    },
+    preco(sku: string): string {
+      const centavos = copia.get(sku);
+      return centavos === undefined ? "desconhecido" : `${centavos} centavos`;
+    },
+  };
+}
+
+const catalogo = criarCatalogo();
+const copia = criarCopiaCarrinho();
+catalogo.definirPreco("chá", 400);
+for (const evento of catalogo.esvaziar()) copia.aplicar(evento);
+console.log(`depois do envio: ${copia.preco("chá")}`);
+catalogo.definirPreco("chá", 450);
+console.log(`evento não entregue: ${copia.preco("chá")}`);
+catalogo.definirPreco("chá", 500);
+for (const evento of catalogo.esvaziar().reverse()) copia.aplicar(evento);
+console.log(`entrega invertida: ${copia.preco("chá")}`);
+console.log(`geleia: ${copia.preco("geleia")}`);
+```
+
+```output
+depois do envio: 400 centavos
+evento não entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
+```
+
+```notes
+28 = "A cópia ignora qualquer evento que não seja mais novo que a versão que ela já tem."
+45 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e isso é o orçamento em ação."
+47 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
 ```
 
 ## incident-stale.txt
@@ -418,6 +572,84 @@ tolerant: Message[id=B2, cents=480]
 27 = "O leitor tolerante nunca olha para as chaves de que não precisa."
 ```
 
+```go name=leitor_tolerante.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Mensagem struct {
+	ID       string
+	Centavos int
+}
+
+// formato: pares chave=valor separados por ponto e vírgula
+func campos(texto string) map[string]string {
+	saida := map[string]string{}
+	for par := range strings.SplitSeq(texto, ";") {
+		chave, valor, _ := strings.Cut(par, "=")
+		saida[chave] = valor
+	}
+	return saida
+}
+
+func montar(f map[string]string) (Mensagem, error) {
+	centavos, err := strconv.Atoi(f["centavos"])
+	return Mensagem{f["id"], centavos}, err
+}
+
+// estrito: campo que não conhece é erro
+func estrito(texto string) (Mensagem, error) {
+	f := campos(texto)
+	for _, chave := range slices.Sorted(maps.Keys(f)) {
+		if chave != "id" && chave != "centavos" {
+			return Mensagem{}, fmt.Errorf("campo desconhecido %s", chave)
+		}
+	}
+	return montar(f)
+}
+
+// tolerante: pega os campos de que precisa e ignora o resto
+func tolerante(texto string) (Mensagem, error) {
+	return montar(campos(texto))
+}
+
+func mostrar(nome string, m Mensagem, err error) {
+	if err != nil {
+		fmt.Println(nome, "falhou,", err)
+		return
+	}
+	fmt.Printf("%s %+v\n", nome, m)
+}
+
+func main() {
+	textos := []string{"id=A1;centavos=1250", "id=B2;centavos=480;moeda=EUR"}
+	for _, texto := range textos {
+		m, err := estrito(texto)
+		mostrar("estrito:  ", m, err)
+		m, err = tolerante(texto)
+		mostrar("tolerante:", m, err)
+	}
+}
+```
+
+```output
+estrito:   {ID:A1 Centavos:1250}
+tolerante: {ID:A1 Centavos:1250}
+estrito:   falhou, campo desconhecido moeda
+tolerante: {ID:B2 Centavos:480}
+```
+
+```notes
+35 = "O leitor estrito falha em qualquer campo desconhecido."
+43 = "O leitor tolerante nunca olha as chaves de que não precisa."
+```
+
 ```python name=leitor_tolerante.py
 from dataclasses import dataclass
 
@@ -466,6 +698,54 @@ tolerante: Mensagem(codigo='B2', centavos=480)
 ```notes
 20 = "O leitor estrito falha com qualquer campo desconhecido."
 25 = "O leitor tolerante nunca olha para as chaves de que não precisa."
+```
+
+```typescript name=leitor-tolerante.ts
+type Mensagem = { codigo: string; centavos: number };
+
+// formato: pares chave=valor separados por ponto e vírgula
+function campos(texto: string): Record<string, string> {
+  return Object.fromEntries(texto.split(";").map((par) => par.split("=")));
+}
+
+// estrito: campo que não conhece é erro
+function estrito(texto: string): Mensagem {
+  const dados = campos(texto);
+  for (const chave of Object.keys(dados)) {
+    if (chave !== "id" && chave !== "cents") {
+      throw new Error(`campo desconhecido ${chave}`);
+    }
+  }
+  return { codigo: dados.id, centavos: Number(dados.cents) };
+}
+
+// tolerante: pega os campos de que precisa e ignora o resto
+function tolerante(texto: string): Mensagem {
+  const dados = campos(texto);
+  return { codigo: dados.id, centavos: Number(dados.cents) };
+}
+
+for (const texto of ["id=A1;cents=1250", "id=B2;cents=480;currency=EUR"]) {
+  try {
+    console.log("estrito:  ", estrito(texto));
+  } catch (erro) {
+    if (!(erro instanceof Error)) throw erro;
+    console.log(`estrito:   falhou, ${erro.message}`);
+  }
+  console.log("tolerante:", tolerante(texto));
+}
+```
+
+```output
+estrito:   { codigo: 'A1', centavos: 1250 }
+tolerante: { codigo: 'A1', centavos: 1250 }
+estrito:   falhou, campo desconhecido currency
+tolerante: { codigo: 'B2', centavos: 480 }
+```
+
+```notes
+12 = "O leitor estrito falha com qualquer campo desconhecido."
+22 = "O leitor tolerante nunca olha para as chaves de que não precisa."
 ```
 
 ## incident-unit.txt

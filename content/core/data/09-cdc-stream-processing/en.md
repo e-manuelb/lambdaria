@@ -130,6 +130,237 @@ compaction -> {user-1=ana@new.example, user-3=caio@example}
 33 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
 ```
 
+```kotlin name=compacted_log.kt
+data class Entry(val offset: Int, val key: String, val value: String?)
+
+fun replay(log: List<Entry>): Map<String, String> {
+    val state = sortedMapOf<String, String>()
+    for (e in log) {
+        if (e.value == null) state.remove(e.key)
+        else state[e.key] = e.value
+    }
+    return state
+}
+
+fun main() {
+    val writes = listOf(
+        "user-1" to "ana@old.example",
+        "user-2" to "bia@example",
+        "user-1" to "ana@new.example",
+        "user-3" to "caio@example",
+        "user-2" to null,
+    )
+    val log = writes.mapIndexed { i, (k, v) -> Entry(i, k, v) }
+    println("full log   -> ${replay(log)}")
+
+    // retention: keep only the newest records
+    val kept = log.drop(3)
+    println("retention  -> ${replay(kept)}")
+
+    // compaction: keep the last record of each key
+    val last = log.associateBy { it.key }.values
+    val compacted = last.sortedBy { it.offset }
+    println("compaction -> ${replay(compacted)}")
+    for (e in compacted)
+        println("  offset ${e.offset} ${e.key} = ${e.value}")
+}
+```
+
+```output
+full log   -> {user-1=ana@new.example, user-3=caio@example}
+retention  -> {user-3=caio@example}
+compaction -> {user-1=ana@new.example, user-3=caio@example}
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+24 = "Retention: only the newest two records are left, so user-1 is lost."
+28 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
+```python name=compacted_log.py
+from typing import NamedTuple
+
+
+class Entry(NamedTuple):
+    offset: int
+    key: str
+    value: str | None
+
+
+def replay(log: list[Entry]) -> dict[str, str]:
+    state: dict[str, str] = {}
+    for e in log:
+        if e.value is None:
+            state.pop(e.key, None)
+        else:
+            state[e.key] = e.value
+    return dict(sorted(state.items()))
+
+
+writes = [
+    ("user-1", "ana@old.example"),
+    ("user-2", "bia@example"),
+    ("user-1", "ana@new.example"),
+    ("user-3", "caio@example"),
+    ("user-2", None),
+]
+log = [Entry(offset, k, v) for offset, (k, v) in enumerate(writes)]
+print("full log   ->", replay(log))
+
+# retention: keep only the newest records
+kept = log[3:]
+print("retention  ->", replay(kept))
+
+# compaction: keep the last record of each key
+last = {e.key: e for e in log}
+compacted = sorted(last.values(), key=lambda e: e.offset)
+print("compaction ->", replay(compacted))
+for e in compacted:
+    print(f"  offset {e.offset} {e.key} = {e.value}")
+```
+
+```output
+full log   -> {'user-1': 'ana@new.example', 'user-3': 'caio@example'}
+retention  -> {'user-3': 'caio@example'}
+compaction -> {'user-1': 'ana@new.example', 'user-3': 'caio@example'}
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = None
+```
+
+```notes
+31 = "Retention: only the newest two records are left, so user-1 is lost."
+35 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
+```typescript name=compacted-log.ts
+type Entry = { offset: number; key: string; value: string | null };
+
+function replay(log: Entry[]): Map<string, string> {
+  const state = new Map<string, string>();
+  for (const e of log) {
+    if (e.value === null) state.delete(e.key);
+    else state.set(e.key, e.value);
+  }
+  return state;
+}
+
+const writes: [string, string | null][] = [
+  ["user-1", "ana@old.example"],
+  ["user-2", "bia@example"],
+  ["user-1", "ana@new.example"],
+  ["user-3", "caio@example"],
+  ["user-2", null],
+];
+const log: Entry[] = [];
+for (const [key, value] of writes) log.push({ offset: log.length, key, value });
+console.log("full log   ->", replay(log));
+
+// retention: keep only the newest records
+const kept = log.slice(3);
+console.log("retention  ->", replay(kept));
+
+// compaction: keep the last record of each key
+const last = new Map<string, Entry>();
+for (const e of log) last.set(e.key, e);
+const compacted = [...last.values()].sort((a, b) => a.offset - b.offset);
+console.log("compaction ->", replay(compacted));
+for (const e of compacted)
+  console.log(`  offset ${e.offset} ${e.key} = ${e.value}`);
+```
+
+```output
+full log   -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+retention  -> Map(1) { 'user-3' => 'caio@example' }
+compaction -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+24 = "Retention: only the newest two records are left, so user-1 is lost."
+29 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
+```go name=compacted_log.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Entry struct {
+	Offset     int
+	Key, Value string
+	Tombstone  bool // "this key is gone"
+}
+
+func replay(log []Entry) map[string]string {
+	state := map[string]string{}
+	for _, e := range log {
+		if e.Tombstone {
+			delete(state, e.Key)
+		} else {
+			state[e.Key] = e.Value
+		}
+	}
+	return state
+}
+
+func main() {
+	log := []Entry{
+		{0, "user-1", "ana@old.example", false},
+		{1, "user-2", "bia@example", false},
+		{2, "user-1", "ana@new.example", false},
+		{3, "user-3", "caio@example", false},
+		{4, "user-2", "", true},
+	}
+	fmt.Println("full log   ->", replay(log))
+
+	// retention: keep only the newest records
+	kept := log[3:]
+	fmt.Println("retention  ->", replay(kept))
+
+	// compaction: keep the last record of each key
+	last := map[string]Entry{}
+	for _, e := range log {
+		last[e.Key] = e
+	}
+	compacted := slices.SortedFunc(maps.Values(last), func(a, b Entry) int {
+		return cmp.Compare(a.Offset, b.Offset)
+	})
+	fmt.Println("compaction ->", replay(compacted))
+	for _, e := range compacted {
+		value := e.Value
+		if e.Tombstone {
+			value = "(tombstone)"
+		}
+		fmt.Println("  offset", e.Offset, e.Key, "=", value)
+	}
+}
+```
+
+```output
+full log   -> map[user-1:ana@new.example user-3:caio@example]
+retention  -> map[user-3:caio@example]
+compaction -> map[user-1:ana@new.example user-3:caio@example]
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = (tombstone)
+```
+
+```notes
+39 = "Retention: only the newest two records are left, so user-1 is lost."
+45 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -226,6 +457,278 @@ reading the log after position 2:
 40 = "The log keeps all three changes, with before and after, in commit order."
 ```
 
+```kotlin name=poll_vs_log.kt
+data class Row(val name: String, val plan: String, val updatedAt: Long)
+
+data class Change(
+    val pos: Int, val op: String, val id: String,
+    val before: String?, val after: String?,
+)
+
+val table = sortedMapOf<String, Row>()
+val wal = mutableListOf<Change>()
+var clock = 0L
+
+fun write(id: String, plan: String) {
+    val old = table[id]
+    table[id] = Row(id, plan, ++clock)
+    val op = if (old == null) "c" else "u"
+    wal += Change(wal.size + 1, op, id, old?.plan, plan)
+}
+
+fun delete(id: String) {
+    val old = table.remove(id)!!
+    clock++
+    wal += Change(wal.size + 1, "d", id, old.plan, null)
+}
+
+fun main() {
+    write("acme", "free")
+    write("zeta", "free")
+    val lastPoll = clock
+    val lastPos = wal.size
+
+    write("acme", "pro")        // the same row changes twice
+    write("acme", "team")
+    delete("zeta")              // and a row disappears
+
+    println("polling updatedAt > $lastPoll:")
+    for (r in table.values)
+        if (r.updatedAt > lastPoll)
+            println("  ${r.name} -> ${r.plan}")
+
+    println("reading the log after position $lastPos:")
+    for (c in wal.drop(lastPos))
+        println("  #${c.pos} ${c.op} ${c.id} ${c.before} -> ${c.after}")
+}
+```
+
+```output
+polling updatedAt > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+36 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+41 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+```python name=poll_vs_log.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Row:
+    name: str
+    plan: str
+    updated_at: int
+
+
+@dataclass
+class Change:
+    pos: int
+    op: str
+    id: str
+    before: str | None
+    after: str | None
+
+
+table: dict[str, Row] = {}
+wal: list[Change] = []
+clock = 0
+
+
+def write(id: str, plan: str) -> None:
+    global clock
+    old = table.get(id)
+    clock += 1
+    table[id] = Row(id, plan, clock)
+    op, before = ("u", old.plan) if old else ("c", None)
+    wal.append(Change(len(wal) + 1, op, id, before, plan))
+
+
+def delete(id: str) -> None:
+    global clock
+    old = table.pop(id)
+    clock += 1
+    wal.append(Change(len(wal) + 1, "d", id, old.plan, None))
+
+
+write("acme", "free")
+write("zeta", "free")
+last_poll, last_pos = clock, len(wal)
+
+write("acme", "pro")        # the same row changes twice
+write("acme", "team")
+delete("zeta")              # and a row disappears
+
+print(f"polling updated_at > {last_poll}:")
+for r in table.values():
+    if r.updated_at > last_poll:
+        print(f"  {r.name} -> {r.plan}")
+
+print(f"reading the log after position {last_pos}:")
+for c in wal[last_pos:]:
+    print(f"  #{c.pos} {c.op} {c.id} {c.before} -> {c.after}")
+```
+
+```output
+polling updated_at > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> None
+```
+
+```notes
+50 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+55 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+```typescript name=poll-vs-log.ts
+type Row = { name: string; plan: string; updatedAt: number };
+type Change = {
+  pos: number; op: string; id: string;
+  before: string | null; after: string | null;
+};
+
+const table = new Map<string, Row>();
+const wal: Change[] = [];
+let clock = 0;
+
+function write(id: string, plan: string) {
+  const old = table.get(id);
+  table.set(id, { name: id, plan, updatedAt: ++clock });
+  wal.push({ pos: wal.length + 1, op: old ? "u" : "c", id,
+    before: old?.plan ?? null, after: plan });
+}
+
+function remove(id: string) {
+  const old = table.get(id)!;
+  table.delete(id);
+  clock++;
+  wal.push({ pos: wal.length + 1, op: "d", id, before: old.plan, after: null });
+}
+
+write("acme", "free");
+write("zeta", "free");
+const lastPoll = clock;
+const lastPos = wal.length;
+
+write("acme", "pro");       // the same row changes twice
+write("acme", "team");
+remove("zeta");             // and a row disappears
+
+console.log(`polling updatedAt > ${lastPoll}:`);
+for (const r of table.values())
+  if (r.updatedAt > lastPoll)
+    console.log(`  ${r.name} -> ${r.plan}`);
+
+console.log(`reading the log after position ${lastPos}:`);
+for (const c of wal.slice(lastPos))
+  console.log(`  #${c.pos} ${c.op} ${c.id} ${c.before} -> ${c.after}`);
+```
+
+```output
+polling updatedAt > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+35 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+40 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+```go name=poll_vs_log.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Row struct {
+	Plan      string
+	UpdatedAt int
+}
+
+type Change struct {
+	Pos           int
+	Op, ID        string
+	Before, After string
+}
+
+var (
+	table = map[string]Row{}
+	wal   []Change
+	clock int
+)
+
+func write(id, plan string) {
+	old, found := table[id]
+	clock++
+	table[id] = Row{plan, clock}
+	op, before := "c", "(none)"
+	if found {
+		op, before = "u", old.Plan
+	}
+	wal = append(wal, Change{len(wal) + 1, op, id, before, plan})
+}
+
+func remove(id string) {
+	old := table[id]
+	delete(table, id)
+	clock++
+	wal = append(wal, Change{len(wal) + 1, "d", id, old.Plan, "(none)"})
+}
+
+func main() {
+	write("acme", "free")
+	write("zeta", "free")
+	lastPoll, lastPos := clock, len(wal)
+
+	write("acme", "pro") // the same row changes twice
+	write("acme", "team")
+	remove("zeta") // and a row disappears
+
+	fmt.Println("polling updatedAt >", lastPoll)
+	for _, id := range slices.Sorted(maps.Keys(table)) {
+		if row := table[id]; row.UpdatedAt > lastPoll {
+			fmt.Println(" ", id, "->", row.Plan)
+		}
+	}
+
+	fmt.Println("reading the log after position", lastPos)
+	for _, c := range wal[lastPos:] {
+		fmt.Printf("  #%d %s %s %s -> %s\n", c.Pos, c.Op, c.ID, c.Before, c.After)
+	}
+}
+```
+
+```output
+polling updatedAt > 2
+  acme -> team
+reading the log after position 2
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> (none)
+```
+
+```notes
+55 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+61 = "The log keeps all three changes, with before and after, in commit order."
+```
+
 ## incident-warehouse.txt
 
 {{quiz:c2-incident-1}}
@@ -312,6 +815,228 @@ replay, table as it is now:
 30 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
 ```
 
+```kotlin name=duality.kt
+data class Change(val time: Long, val key: String, val value: String?)
+data class Click(val time: Long, val user: String)
+
+val changelog = listOf(
+    Change(1, "u1", "free"), Change(1, "u2", "free"),
+    Change(5, "u1", "pro"), Change(7, "u2", null),
+)
+val clicks = listOf(Click(2, "u1"), Click(6, "u1"))
+
+// a table is the changelog folded: the last value of each key wins
+fun table(upTo: Long): Map<String, String> {
+    val state = sortedMapOf<String, String>()
+    for (c in changelog) {
+        if (c.time > upTo) break
+        if (c.value == null) state.remove(c.key)
+        else state[c.key] = c.value
+    }
+    return state
+}
+
+fun main() {
+    println("table at the end: ${table(Long.MAX_VALUE)}")
+    println("live, table as of the click:")
+    for (k in clicks)
+        println("  t=${k.time} ${k.user} ${table(k.time)[k.user]}")
+    println("replay, table as it is now:")
+    for (k in clicks)
+        println("  t=${k.time} ${k.user} ${table(Long.MAX_VALUE)[k.user]}")
+}
+```
+
+```output
+table at the end: {u1=pro}
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+11 = "The table at any moment is the changelog folded up to that moment."
+28 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
+```python name=duality.py
+import math
+from typing import NamedTuple
+
+
+class Change(NamedTuple):
+    time: int
+    key: str
+    value: str | None
+
+
+class Click(NamedTuple):
+    time: int
+    user: str
+
+
+changelog = [
+    Change(1, "u1", "free"), Change(1, "u2", "free"),
+    Change(5, "u1", "pro"), Change(7, "u2", None),
+]
+clicks = [Click(2, "u1"), Click(6, "u1")]
+
+
+# a table is the changelog folded: the last value of each key wins
+def table(up_to: float) -> dict[str, str]:
+    state: dict[str, str] = {}
+    for c in changelog:
+        if c.time > up_to:
+            break
+        if c.value is None:
+            state.pop(c.key, None)
+        else:
+            state[c.key] = c.value
+    return state
+
+
+print("table at the end:", table(math.inf))
+print("live, table as of the click:")
+for k in clicks:
+    print(f"  t={k.time} {k.user} {table(k.time)[k.user]}")
+print("replay, table as it is now:")
+for k in clicks:
+    print(f"  t={k.time} {k.user} {table(math.inf)[k.user]}")
+```
+
+```output
+table at the end: {'u1': 'pro'}
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+24 = "The table at any moment is the changelog folded up to that moment."
+42 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
+```typescript name=duality.ts
+type Change = { time: number; key: string; value: string | null };
+type Click = { time: number; user: string };
+
+const changelog: Change[] = [
+  { time: 1, key: "u1", value: "free" }, { time: 1, key: "u2", value: "free" },
+  { time: 5, key: "u1", value: "pro" }, { time: 7, key: "u2", value: null },
+];
+const clicks: Click[] = [{ time: 2, user: "u1" }, { time: 6, user: "u1" }];
+
+// a table is the changelog folded: the last value of each key wins
+function table(upTo: number): Map<string, string> {
+  const state = new Map<string, string>();
+  for (const c of changelog) {
+    if (c.time > upTo) break;
+    if (c.value === null) state.delete(c.key);
+    else state.set(c.key, c.value);
+  }
+  return state;
+}
+
+console.log("table at the end:", table(Infinity));
+console.log("live, table as of the click:");
+for (const k of clicks)
+  console.log(`  t=${k.time} ${k.user} ${table(k.time).get(k.user)}`);
+console.log("replay, table as it is now:");
+for (const k of clicks)
+  console.log(`  t=${k.time} ${k.user} ${table(Infinity).get(k.user)}`);
+```
+
+```output
+table at the end: Map(1) { 'u1' => 'pro' }
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+11 = "The table at any moment is the changelog folded up to that moment."
+27 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
+```go name=duality.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Change struct {
+	Time       int
+	Key, Value string
+	Deleted    bool
+}
+
+type Click struct {
+	Time int
+	User string
+}
+
+var changelog = []Change{
+	{1, "u1", "free", false}, {1, "u2", "free", false},
+	{5, "u1", "pro", false}, {7, "u2", "", true},
+}
+
+var clicks = []Click{{2, "u1"}, {6, "u1"}}
+
+// a table is the changelog folded: the last value of each key wins
+func table(upTo int) map[string]string {
+	state := map[string]string{}
+	for _, c := range changelog {
+		if c.Time > upTo {
+			break
+		}
+		if c.Deleted {
+			delete(state, c.Key)
+		} else {
+			state[c.Key] = c.Value
+		}
+	}
+	return state
+}
+
+func main() {
+	fmt.Println("table at the end:", table(math.MaxInt))
+	fmt.Println("live, table as of the click:")
+	for _, k := range clicks {
+		fmt.Println("  t =", k.Time, k.User, table(k.Time)[k.User])
+	}
+	fmt.Println("replay, table as it is now:")
+	for _, k := range clicks {
+		fmt.Println("  t =", k.Time, k.User, table(math.MaxInt)[k.User])
+	}
+}
+```
+
+```output
+table at the end: map[u1:pro]
+live, table as of the click:
+  t = 2 u1 free
+  t = 6 u1 pro
+replay, table as it is now:
+  t = 2 u1 pro
+  t = 6 u1 pro
+```
+
+```notes
+27 = "The table at any moment is the changelog folded up to that moment."
+50 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -394,6 +1119,187 @@ still open: [20,30) count=2
 21 = "The watermark trails the newest event time by the allowed delay."
 ```
 
+```kotlin name=windows.kt
+const val SIZE = 10L
+const val DELAY = 5L
+
+fun main() {
+    val arrivals = longArrayOf(3, 12, 8, 17, 21, 5, 26)
+    val counts = sortedMapOf<Long, Int>()
+    val closed = mutableSetOf<Long>()
+    var maxTime = Long.MIN_VALUE
+
+    for (t in arrivals) {
+        val start = t - t % SIZE
+        if (start in closed) {
+            println("t=$t is late, window [$start,${start + SIZE}) is closed: dropped")
+            continue
+        }
+        counts.merge(start, 1, Int::plus)
+        maxTime = maxOf(maxTime, t)
+        val watermark = maxTime - DELAY
+        for ((s, n) in counts) {
+            if (s + SIZE <= watermark && closed.add(s))
+                println("watermark $watermark: emit [$s,${s + SIZE}) count=$n")
+        }
+    }
+    for ((s, n) in counts)
+        if (s !in closed)
+            println("still open: [$s,${s + SIZE}) count=$n")
+}
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+12 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+18 = "The watermark trails the newest event time by the allowed delay."
+```
+
+```python name=windows.py
+SIZE = 10
+DELAY = 5
+
+arrivals = [3, 12, 8, 17, 21, 5, 26]
+counts: dict[int, int] = {}
+closed: set[int] = set()
+max_time = 0
+
+for t in arrivals:
+    start = t - t % SIZE
+    if start in closed:
+        print(f"t={t} is late, window [{start},{start + SIZE}) "
+              "is closed: dropped")
+        continue
+    counts[start] = counts.get(start, 0) + 1
+    max_time = max(max_time, t)
+    watermark = max_time - DELAY
+    for s, count in sorted(counts.items()):
+        if s + SIZE <= watermark and s not in closed:
+            closed.add(s)
+            print(f"watermark {watermark}: emit [{s},{s + SIZE}) "
+                  f"count={count}")
+for s, count in sorted(counts.items()):
+    if s not in closed:
+        print(f"still open: [{s},{s + SIZE}) count={count}")
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+11 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+17 = "The watermark trails the newest event time by the allowed delay."
+```
+
+```typescript name=windows.ts
+const SIZE = 10;
+const DELAY = 5;
+
+const arrivals = [3, 12, 8, 17, 21, 5, 26];
+const counts = new Map<number, number>();
+const closed = new Set<number>();
+let maxTime = -Infinity;
+
+for (const t of arrivals) {
+  const start = t - (t % SIZE);
+  if (closed.has(start)) {
+    console.log(`t=${t} is late, window [${start},${start + SIZE}) is closed: dropped`);
+    continue;
+  }
+  counts.set(start, (counts.get(start) ?? 0) + 1);
+  maxTime = Math.max(maxTime, t);
+  const watermark = maxTime - DELAY;
+  for (const [s, count] of counts) {
+    if (s + SIZE <= watermark && !closed.has(s)) {
+      closed.add(s);
+      console.log(`watermark ${watermark}: emit [${s},${s + SIZE}) count=${count}`);
+    }
+  }
+}
+for (const [s, count] of counts)
+  if (!closed.has(s))
+    console.log(`still open: [${s},${s + SIZE}) count=${count}`);
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+12 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+17 = "The watermark trails the newest event time by the allowed delay."
+```
+
+```go name=windows.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+)
+
+const (
+	size  = 10
+	delay = 5
+)
+
+func main() {
+	arrivals := []int{3, 12, 8, 17, 21, 5, 26}
+	counts := map[int]int{}
+	closed := map[int]bool{}
+	maxTime := math.MinInt
+
+	for _, t := range arrivals {
+		start := t - t%size
+		if closed[start] {
+			fmt.Printf("t=%d is late, window [%d,%d) is closed: dropped\n", t, start, start+size)
+			continue
+		}
+		counts[start]++
+		maxTime = max(maxTime, t)
+		watermark := maxTime - delay
+		for _, s := range slices.Sorted(maps.Keys(counts)) {
+			if s+size <= watermark && !closed[s] {
+				closed[s] = true
+				fmt.Printf("watermark %d: emit [%d,%d) count=%d\n", watermark, s, s+size, counts[s])
+			}
+		}
+	}
+	for _, s := range slices.Sorted(maps.Keys(counts)) {
+		if !closed[s] {
+			fmt.Printf("still open: [%d,%d) count=%d\n", s, s+size, counts[s])
+		}
+	}
+}
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+24 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+29 = "The watermark trails the newest event time by the allowed delay."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -474,6 +1380,177 @@ per-attempt key: 8 credits
 ```notes
 13 = "The key is built from the input position: the repeat lands on the same entry."
 14 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```kotlin name=replay.kt
+var committed = 0                           // the saved input position
+var attempt = 0                             // counts every effect made
+val appendSink = mutableListOf<String>()
+val upsertSink = sortedMapOf<String, Int>()
+val randomKeySink = sortedMapOf<String, Int>()
+
+fun run(amounts: IntArray, crashAfter: Int) {
+    for (offset in committed until amounts.size) {
+        appendSink += "credit ${amounts[offset]}"
+        upsertSink["p0:$offset"] = amounts[offset]
+        randomKeySink["effect-${++attempt}"] = amounts[offset]
+        if (offset == crashAfter) return    // dies before the next checkpoint
+        if ((offset + 1) % 3 == 0) committed = offset + 1
+    }
+}
+
+fun main() {
+    val amounts = intArrayOf(10, 20, 30, 40, 50, 60)
+    run(amounts, 4)                         // crash after offset 4
+    println("restart from position $committed")
+    run(amounts, -1)
+    println("append sink    : ${appendSink.size} credits")
+    println("offset key     : ${upsertSink.size} credits")
+    println("per-attempt key: ${randomKeySink.size} credits")
+}
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+10 = "The key is built from the input position: the repeat lands on the same entry."
+11 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```python name=replay.py
+committed = 0                           # the saved input position
+attempt = 0                             # counts every effect made
+append_sink: list[str] = []
+upsert_sink: dict[str, int] = {}
+random_key_sink: dict[str, int] = {}
+
+
+def run(amounts: list[int], crash_after: int) -> None:
+    global committed, attempt
+    for offset in range(committed, len(amounts)):
+        append_sink.append(f"credit {amounts[offset]}")
+        upsert_sink[f"p0:{offset}"] = amounts[offset]
+        attempt += 1
+        random_key_sink[f"effect-{attempt}"] = amounts[offset]
+        if offset == crash_after:
+            return                      # dies before the next checkpoint
+        if (offset + 1) % 3 == 0:
+            committed = offset + 1
+
+
+amounts = [10, 20, 30, 40, 50, 60]
+run(amounts, 4)                         # crash after offset 4
+print("restart from position", committed)
+run(amounts, -1)
+print(f"append sink    : {len(append_sink)} credits")
+print(f"offset key     : {len(upsert_sink)} credits")
+print(f"per-attempt key: {len(random_key_sink)} credits")
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+12 = "The key is built from the input position: the repeat lands on the same entry."
+14 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```typescript name=replay.ts
+let committed = 0;                       // the saved input position
+let attempt = 0;                         // counts every effect made
+const appendSink: string[] = [];
+const upsertSink = new Map<string, number>();
+const randomKeySink = new Map<string, number>();
+
+function run(amounts: number[], crashAfter: number) {
+  for (let offset = committed; offset < amounts.length; offset++) {
+    appendSink.push(`credit ${amounts[offset]}`);
+    upsertSink.set(`p0:${offset}`, amounts[offset]);
+    randomKeySink.set(`effect-${++attempt}`, amounts[offset]);
+    if (offset === crashAfter) return;       // dies before the next checkpoint
+    if ((offset + 1) % 3 === 0) committed = offset + 1;
+  }
+}
+
+const amounts = [10, 20, 30, 40, 50, 60];
+run(amounts, 4);                             // crash after offset 4
+console.log(`restart from position ${committed}`);
+run(amounts, -1);
+console.log(`append sink    : ${appendSink.length} credits`);
+console.log(`offset key     : ${upsertSink.size} credits`);
+console.log(`per-attempt key: ${randomKeySink.size} credits`);
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+10 = "The key is built from the input position: the repeat lands on the same entry."
+11 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```go name=replay.go
+package main
+
+import "fmt"
+
+var (
+	committed     int // the saved input position
+	attempt       int // counts every effect made
+	appendSink    []string
+	upsertSink    = map[string]int{}
+	randomKeySink = map[string]int{}
+)
+
+func run(amounts []int, crashAfter int) {
+	for offset := committed; offset < len(amounts); offset++ {
+		appendSink = append(appendSink, fmt.Sprint("credit ", amounts[offset]))
+		upsertSink[fmt.Sprint("p0:", offset)] = amounts[offset]
+		attempt++
+		randomKeySink[fmt.Sprint("effect-", attempt)] = amounts[offset]
+		if offset == crashAfter {
+			return // dies before the next checkpoint
+		}
+		if (offset+1)%3 == 0 {
+			committed = offset + 1
+		}
+	}
+}
+
+func main() {
+	amounts := []int{10, 20, 30, 40, 50, 60}
+	run(amounts, 4) // crash after offset 4
+	fmt.Println("restart from position", committed)
+	run(amounts, -1)
+	fmt.Println("append sink    :", len(appendSink), "credits")
+	fmt.Println("offset key     :", len(upsertSink), "credits")
+	fmt.Println("per-attempt key:", len(randomKeySink), "credits")
+}
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+16 = "The key is built from the input position: the repeat lands on the same entry."
+18 = "A key from a counter changes on every attempt, so the repeat is a new effect."
 ```
 
 ## trap-effect-key.txt

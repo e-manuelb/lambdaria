@@ -924,6 +924,11 @@ impl World {
             ServerMsg::Friends(_)
             | ServerMsg::FriendsHere { .. }
             | ServerMsg::FriendRefused { .. }
+            // Direct messages (M5): no screen yet either.
+            | ServerMsg::DirectUnread { .. }
+            | ServerMsg::DirectSent { .. }
+            | ServerMsg::DirectPage { .. }
+            | ServerMsg::DirectRefused { .. }
             | ServerMsg::Invited { .. }
             | ServerMsg::InviteSent { .. }
             | ServerMsg::InviteRefused { .. } => {}

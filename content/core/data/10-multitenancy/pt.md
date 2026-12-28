@@ -84,6 +84,110 @@ V8 falhou em cobalt
 11 = "Uma falha no meio deixa duas versões no ar."
 ```
 
+```kotlin name=atualizacao.kt
+fun main() {
+    val esquemas = linkedMapOf<String, Int>()
+    for (tenant in listOf("acme", "birch", "cobalt", "dune"))
+        esquemas[tenant] = 7
+    for (tenant in esquemas.keys) {
+        if (tenant == "cobalt") {
+            println("V8 falhou em $tenant")
+            break
+        }
+        esquemas[tenant] = 8
+    }
+    println(esquemas)
+}
+```
+
+```output
+V8 falhou em cobalt
+{acme=8, birch=8, cobalt=7, dune=7}
+```
+
+```notes
+4 = "Um schema por tenant, todos na versão 7."
+8 = "Uma falha no meio deixa duas versões no ar."
+```
+
+```python name=atualizacao.py
+esquemas: dict[str, int] = {}
+for tenant in ["acme", "birch", "cobalt", "dune"]:
+    esquemas[tenant] = 7
+for tenant in esquemas:
+    if tenant == "cobalt":
+        print(f"V8 falhou em {tenant}")
+        break
+    esquemas[tenant] = 8
+print(esquemas)
+```
+
+```output
+V8 falhou em cobalt
+{'acme': 8, 'birch': 8, 'cobalt': 7, 'dune': 7}
+```
+
+```notes
+3 = "Um schema por tenant, todos na versão 7."
+7 = "Uma falha no meio deixa duas versões no ar."
+```
+
+```typescript name=atualizacao.ts
+const esquemas = new Map<string, number>();
+for (const tenant of ["acme", "birch", "cobalt", "dune"])
+  esquemas.set(tenant, 7);
+for (const tenant of esquemas.keys()) {
+  if (tenant === "cobalt") {
+    console.log(`V8 falhou em ${tenant}`);
+    break;
+  }
+  esquemas.set(tenant, 8);
+}
+console.log(esquemas);
+```
+
+```output
+V8 falhou em cobalt
+Map(4) { 'acme' => 8, 'birch' => 8, 'cobalt' => 7, 'dune' => 7 }
+```
+
+```notes
+3 = "Um schema por tenant, todos na versão 7."
+7 = "Uma falha no meio deixa duas versões no ar."
+```
+
+```go name=atualizacao.go
+package main
+
+import "fmt"
+
+func main() {
+	tenants := []string{"acme", "birch", "cobalt", "dune"}
+	esquemas := map[string]int{}
+	for _, tenant := range tenants {
+		esquemas[tenant] = 7
+	}
+	for _, tenant := range tenants {
+		if tenant == "cobalt" {
+			fmt.Println("V8 falhou em", tenant)
+			break
+		}
+		esquemas[tenant] = 8
+	}
+	fmt.Println(esquemas)
+}
+```
+
+```output
+V8 falhou em cobalt
+map[acme:8 birch:8 cobalt:7 dune:7]
+```
+
+```notes
+9 = "Um schema por tenant, todos na versão 7."
+14 = "Uma falha no meio deixa duas versões em uso."
+```
+
 ## incidente-cupom.log
 
 {{quiz:c1-incident-1}}
@@ -137,6 +241,116 @@ birch, pelo tenant: fatura 1 de birch
 ```notes
 11 = "Todo tenant tem uma fatura número 1."
 12 = "O tenant faz parte da chave."
+```
+
+```kotlin name=cache_de_faturas.kt
+data class Chave(val tenant: String, val numero: Int)
+
+fun main() {
+    val porNumero = hashMapOf<Int, String>()
+    val porTenant = hashMapOf<Chave, String>()
+    for (tenant in listOf("acme", "birch")) {
+        val fatura = "fatura 1 de $tenant"
+        porNumero.putIfAbsent(1, fatura)
+        porTenant.putIfAbsent(Chave(tenant, 1), fatura)
+    }
+    println("birch, pelo número: ${porNumero[1]}")
+    println("birch, pelo tenant: ${porTenant[Chave("birch", 1)]}")
+}
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+8 = "Todo tenant tem uma fatura número 1."
+9 = "O tenant faz parte da chave."
+```
+
+```python name=cache_de_faturas.py
+por_numero: dict[int, str] = {}
+por_tenant: dict[tuple[str, int], str] = {}
+for tenant in ["acme", "birch"]:
+    fatura = f"fatura 1 de {tenant}"
+    por_numero.setdefault(1, fatura)
+    por_tenant.setdefault((tenant, 1), fatura)
+print("birch, pelo número:", por_numero[1])
+print("birch, pelo tenant:", por_tenant["birch", 1])
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+5 = "Todo tenant tem uma fatura número 1."
+6 = "O tenant faz parte da chave."
+```
+
+```typescript name=cache-de-faturas.ts
+const porNumero = new Map<number, string>();
+const porTenant = new Map<string, string>();
+const chaveDe = (tenant: string, numero: number) => `${tenant}:${numero}`;
+
+function guardarSeFalta<K>(cache: Map<K, string>, chave: K, valor: string) {
+  if (!cache.has(chave)) cache.set(chave, valor);
+}
+
+for (const tenant of ["acme", "birch"]) {
+  const fatura = `fatura 1 de ${tenant}`;
+  guardarSeFalta(porNumero, 1, fatura);
+  guardarSeFalta(porTenant, chaveDe(tenant, 1), fatura);
+}
+console.log(`birch, pelo número: ${porNumero.get(1)}`);
+console.log(`birch, pelo tenant: ${porTenant.get(chaveDe("birch", 1))}`);
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+11 = "Todo tenant tem uma fatura número 1."
+12 = "O tenant faz parte da chave."
+```
+
+```go name=cache_de_faturas.go
+package main
+
+import "fmt"
+
+type chave struct {
+	tenant string
+	numero int
+}
+
+func main() {
+	porNumero := map[int]string{}
+	porTenant := map[chave]string{}
+	for _, tenant := range []string{"acme", "birch"} {
+		fatura := "fatura 1 de " + tenant
+		if _, achou := porNumero[1]; !achou {
+			porNumero[1] = fatura
+		}
+		porTenant[chave{tenant, 1}] = fatura
+	}
+	fmt.Println("birch, pelo número:", porNumero[1])
+	fmt.Println("birch, pelo tenant:", porTenant[chave{"birch", 1}])
+}
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+16 = "Todo tenant tem uma fatura número 1."
+18 = "O tenant faz parte da chave."
 ```
 
 ## politica.sql
@@ -219,6 +433,127 @@ em rodízio: birch é o trabalho 2
 14 = "Um trabalho de cada tenant, na sua vez."
 ```
 
+```kotlin name=rodizio.kt
+fun main() {
+    val chegada = MutableList(100) { "acme" }
+    chegada.add("birch")
+    val filas = linkedMapOf<String, ArrayDeque<String>>()
+    for (tenant in chegada)
+        filas.getOrPut(tenant) { ArrayDeque() }.add(tenant)
+    val atendidos = mutableListOf<String>()
+    while (atendidos.size < chegada.size)
+        for (fila in filas.values)
+            fila.removeFirstOrNull()?.let { atendidos.add(it) }
+    println("fila única: birch é o trabalho ${chegada.indexOf("birch") + 1}")
+    println("em rodízio: birch é o trabalho ${atendidos.indexOf("birch") + 1}")
+}
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+3 = "Um trabalho da birch chega atrás de 100 da acme."
+10 = "Um trabalho de cada tenant, na sua vez."
+```
+
+```python name=rodizio.py
+from collections import deque
+
+chegada = ["acme"] * 100 + ["birch"]
+filas: dict[str, deque[str]] = {}
+for tenant in chegada:
+    filas.setdefault(tenant, deque()).append(tenant)
+atendidos: list[str] = []
+while len(atendidos) < len(chegada):
+    for fila in filas.values():
+        if fila:
+            atendidos.append(fila.popleft())
+print("fila única: birch é o trabalho", chegada.index("birch") + 1)
+print("em rodízio: birch é o trabalho", atendidos.index("birch") + 1)
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+3 = "Um trabalho da birch chega atrás de 100 da acme."
+9 = "Um trabalho de cada tenant, na sua vez."
+```
+
+```typescript name=rodizio.ts
+const chegada: string[] = new Array(100).fill("acme");
+chegada.push("birch");
+const filas = new Map<string, string[]>();
+for (const tenant of chegada) {
+  const fila = filas.get(tenant) ?? [];
+  filas.set(tenant, fila);
+  fila.push(tenant);
+}
+const atendidos: string[] = [];
+while (atendidos.length < chegada.length)
+  for (const fila of filas.values())
+    if (fila.length > 0) atendidos.push(fila.shift()!);
+console.log(`fila única: birch é o trabalho ${chegada.indexOf("birch") + 1}`);
+console.log(`em rodízio: birch é o trabalho ${atendidos.indexOf("birch") + 1}`);
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+2 = "Um trabalho da birch chega atrás de 100 da acme."
+12 = "Um trabalho de cada tenant, na sua vez."
+```
+
+```go name=rodizio.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	chegada := append(slices.Repeat([]string{"acme"}, 100), "birch")
+	filas := map[string][]string{}
+	var ordem []string // percorrer um map não tem ordem fixa
+	for _, tenant := range chegada {
+		if _, achou := filas[tenant]; !achou {
+			ordem = append(ordem, tenant)
+		}
+		filas[tenant] = append(filas[tenant], tenant)
+	}
+	var atendidos []string
+	for len(atendidos) < len(chegada) {
+		for _, tenant := range ordem {
+			if fila := filas[tenant]; len(fila) > 0 {
+				atendidos = append(atendidos, fila[0])
+				filas[tenant] = fila[1:]
+			}
+		}
+	}
+	fmt.Println("fila única: birch é o trabalho", slices.Index(chegada, "birch")+1)
+	fmt.Println("em rodízio: birch é o trabalho", slices.Index(atendidos, "birch")+1)
+}
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+9 = "Um trabalho da birch chega atrás de 100 da acme."
+20 = "Um trabalho de cada tenant, por vez."
+```
+
 ## incidente-fila.log
 
 {{quiz:c3-incident-1}}
@@ -273,6 +608,123 @@ requisições/s por shard: {1=900, 2=100}
 
 ```notes
 18 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```kotlin name=alocacao.kt
+val trafego = mapOf("baleia" to 900, "acme" to 40, "birch" to 30, "cobalt" to 30)
+
+fun mostrar(diretorio: Map<String, Int>) {
+    val shards = sortedMapOf<Int, Int>()
+    for ((tenant, rps) in trafego)
+        shards.merge(diretorio.getValue(tenant), rps, Int::plus)
+    println("requisições/s por shard: $shards")
+}
+
+fun main() {
+    val diretorio = mutableMapOf("baleia" to 1, "acme" to 1, "birch" to 2, "cobalt" to 2)
+    mostrar(diretorio)
+    diretorio["acme"] = 2
+    mostrar(diretorio)
+}
+```
+
+```output
+requisições/s por shard: {1=940, 2=60}
+requisições/s por shard: {1=900, 2=100}
+```
+
+```notes
+13 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```python name=alocacao.py
+trafego = {"baleia": 900, "acme": 40, "birch": 30, "cobalt": 30}
+
+
+def mostrar(diretorio: dict[str, int]) -> None:
+    shards: dict[int, int] = {}
+    for tenant, rps in trafego.items():
+        shard = diretorio[tenant]
+        shards[shard] = shards.get(shard, 0) + rps
+    print("requisições/s por shard:", dict(sorted(shards.items())))
+
+
+diretorio = {"baleia": 1, "acme": 1, "birch": 2, "cobalt": 2}
+mostrar(diretorio)
+diretorio["acme"] = 2
+mostrar(diretorio)
+```
+
+```output
+requisições/s por shard: {1: 940, 2: 60}
+requisições/s por shard: {1: 900, 2: 100}
+```
+
+```notes
+14 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```typescript name=alocacao.ts
+const trafego = new Map([
+  ["baleia", 900], ["acme", 40], ["birch", 30], ["cobalt", 30],
+]);
+
+function mostrar(diretorio: Map<string, number>) {
+  const shards = new Map<number, number>();
+  for (const [tenant, rps] of trafego) {
+    const shard = diretorio.get(tenant)!;
+    shards.set(shard, (shards.get(shard) ?? 0) + rps);
+  }
+  console.log("requisições/s por shard:", shards);
+}
+
+const diretorio = new Map([
+  ["baleia", 1], ["acme", 1], ["birch", 2], ["cobalt", 2],
+]);
+mostrar(diretorio);
+diretorio.set("acme", 2);
+mostrar(diretorio);
+```
+
+```output
+requisições/s por shard: Map(2) { 1 => 940, 2 => 60 }
+requisições/s por shard: Map(2) { 1 => 900, 2 => 100 }
+```
+
+```notes
+18 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```go name=alocacao.go
+package main
+
+import "fmt"
+
+var trafego = map[string]int{"baleia": 900, "acme": 40, "birch": 30, "cobalt": 30}
+
+func mostrar(diretorio map[string]int) {
+	shards := map[int]int{}
+	for tenant, rps := range trafego {
+		shards[diretorio[tenant]] += rps
+	}
+	fmt.Println("requisições/s por shard:", shards)
+}
+
+func main() {
+	diretorio := map[string]int{"baleia": 1, "acme": 1, "birch": 2, "cobalt": 2}
+	mostrar(diretorio)
+	diretorio["acme"] = 2
+	mostrar(diretorio)
+}
+```
+
+```output
+requisições/s por shard: map[1:940 2:60]
+requisições/s por shard: map[1:900 2:100]
+```
+
+```notes
+18 = "Os dados são copiados antes; esta linha só troca o endereço."
 ```
 
 ```panel

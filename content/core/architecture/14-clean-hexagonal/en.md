@@ -182,6 +182,103 @@ placed C3
 63 = "Only the entry point names both adapters. Swapping one for the other changes this line, nothing else."
 ```
 
+```go name=swap_adapter.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Order struct {
+	Code  string
+	Cents int
+}
+
+// port: owned by the use case, no technology in it
+type OrderStore interface {
+	Save(o Order)
+	All() []Order
+}
+
+// use case: knows the port, never the adapter
+type PlaceOrder struct {
+	store OrderStore
+}
+
+func (u PlaceOrder) Run(code string, cents int) string {
+	if cents <= 0 {
+		return "rejected " + code
+	}
+	u.store.Save(Order{code, cents})
+	return "placed " + code
+}
+
+// adapter 1: a list in memory
+type MemoryStore struct {
+	rows []Order
+}
+
+func (r *MemoryStore) Save(o Order) {
+	r.rows = append(r.rows, o)
+}
+
+func (r *MemoryStore) All() []Order {
+	return r.rows
+}
+
+// adapter 2: text lines, as a file would hold them
+type CSVStore struct {
+	file strings.Builder
+}
+
+func (r *CSVStore) Save(o Order) {
+	fmt.Fprintf(&r.file, "%s,%d\n", o.Code, o.Cents)
+}
+
+func (r *CSVStore) All() []Order {
+	var out []Order
+	for line := range strings.Lines(r.file.String()) {
+		code, rest, _ := strings.Cut(strings.TrimSpace(line), ",")
+		cents, _ := strconv.Atoi(rest)
+		out = append(out, Order{code, cents})
+	}
+	return out
+}
+
+func main() {
+	stores := []OrderStore{&MemoryStore{}, &CSVStore{}}
+	for _, store := range stores {
+		useCase := PlaceOrder{store}
+		fmt.Printf("%T\n", store)
+		fmt.Println(useCase.Run("A1", 1250))
+		fmt.Println(useCase.Run("B2", 0))
+		fmt.Println(useCase.Run("C3", 480))
+		fmt.Printf("%+v\n", store.All())
+	}
+}
+```
+
+```output
+*main.MemoryStore
+placed A1
+rejected B2
+placed C3
+[{Code:A1 Cents:1250} {Code:C3 Cents:480}]
+*main.CSVStore
+placed A1
+rejected B2
+placed C3
+[{Code:A1 Cents:1250} {Code:C3 Cents:480}]
+```
+
+```notes
+15 = "The port is an interface written in the words of the use case. No adapter declares that it implements it: having the methods is enough."
+22 = "The field has the port's type. No adapter name appears inside the use case."
+66 = "Only this line names both adapters. Swapping one for the other changes this line, nothing else."
+```
+
 ```python name=swap_adapter.py
 from dataclasses import dataclass
 from typing import Protocol
@@ -264,6 +361,78 @@ placed C3
 12 = "The `Protocol` is the port, written in the words of the use case. Adapters do not need to inherit from it."
 21 = "The attribute has the port's type. No adapter name appears inside the use case."
 55 = "Only this line names both adapters. Swapping one for the other changes this line, nothing else."
+```
+
+```typescript name=swap-adapter.ts
+type Order = { code: string; cents: number };
+
+// port: owned by the use case, no technology in it
+type OrderStore = {
+  save(order: Order): void;
+  all(): Order[];
+};
+
+// use case: knows the port, never the adapter
+function placeOrder(store: OrderStore) {
+  return (code: string, cents: number): string => {
+    if (cents <= 0) return `rejected ${code}`;
+    store.save({ code, cents });
+    return `placed ${code}`;
+  };
+}
+
+// adapter 1: a list in memory
+function memoryStore(): OrderStore {
+  const rows: Order[] = [];
+  return {
+    save: (order) => void rows.push(order),
+    all: () => rows,
+  };
+}
+
+// adapter 2: text lines, as a file would hold them
+function csvStore(): OrderStore {
+  let file = "";
+  return {
+    save: ({ code, cents }) => {
+      file += `${code},${cents}\n`;
+    },
+    all: () =>
+      file.trimEnd().split("\n").filter(Boolean).map((line) => {
+        const [code, cents] = line.split(",");
+        return { code, cents: Number(cents) };
+      }),
+  };
+}
+
+const options = { memory: memoryStore(), csv: csvStore() };
+for (const [name, store] of Object.entries(options)) {
+  const place = placeOrder(store);
+  console.log(name);
+  console.log(place("A1", 1250));
+  console.log(place("B2", 0));
+  console.log(place("C3", 480));
+  console.log(JSON.stringify(store.all()));
+}
+```
+
+```output
+memory
+placed A1
+rejected B2
+placed C3
+[{"code":"A1","cents":1250},{"code":"C3","cents":480}]
+csv
+placed A1
+rejected B2
+placed C3
+[{"code":"A1","cents":1250},{"code":"C3","cents":480}]
+```
+
+```notes
+4 = "The port is just a type, written in the words of the use case, and Node erases it. Adapters inherit from nothing."
+10 = "The parameter has the port's type. No adapter name appears inside the use case."
+42 = "Only this line creates both adapters. Swapping one for the other changes this line, nothing else."
 ```
 
 ## incident-slow-tests.txt
@@ -354,6 +523,15 @@ rows = [
 - **D**, dependency inversion: the rule does not know the database. Overdone: an interface for everything, even a record.
 ```
 
+```go name=idea.md
+# Five letters, five bugs
+- **S**, single responsibility: a type changes for one reason. Overdone: one flow spreads across ten files.
+- **O**, open/closed: a new case does not rewrite what works. Overdone: extension points nobody uses.
+- **L**, Liskov substitution: the subtype keeps the type's promise. Overdone: banning all embedding. Go has no inheritance: a type that embeds another and satisfies the interface makes the same promise.
+- **I**, interface segregation: nobody depends on what they do not use. Overdone: one interface per method.
+- **D**, dependency inversion: the rule does not know the database. Overdone: an interface for everything, even a data-only struct.
+```
+
 ```panel
 kind = "table"
 title = "The bug each one prevents"
@@ -420,6 +598,62 @@ batch stopped: locked period
 23 = "The third account is never charged: the loop dies on the second."
 ```
 
+```go name=substitution.go
+package main
+
+import "fmt"
+
+// the contract: withdraw takes the amount from the balance
+type Withdrawable interface {
+	Withdraw(amount int)
+	Balance() int
+}
+
+type Account struct{ balance int }
+
+func (c *Account) Withdraw(amount int) { c.balance -= amount }
+
+func (c *Account) Balance() int { return c.balance }
+
+// embeds the account, but breaks the promise
+type SavingsAccount struct{ *Account }
+
+func (SavingsAccount) Withdraw(amount int) {
+	panic("locked period")
+}
+
+func chargeFee(accounts []Withdrawable) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("batch stopped:", r)
+		}
+	}()
+	for _, c := range accounts {
+		c.Withdraw(10)
+		fmt.Println("fee ok, balance", c.Balance())
+	}
+}
+
+func main() {
+	chargeFee([]Withdrawable{
+		&Account{100},
+		SavingsAccount{&Account{100}},
+		&Account{100},
+	})
+}
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+18 = "Go has no inheritance: the type embeds the account and gets its methods."
+20 = "The signature is the same, so it compiles and satisfies the interface, and the method answers with a `panic`."
+40 = "The third account is never charged: the loop dies on the second."
+```
+
 ```python name=substitution.py
 class Account:
     def __init__(self) -> None:
@@ -455,6 +689,47 @@ batch stopped: locked period
 ```notes
 12 = "The signature is the same, so a type checker accepts it, and the subtype answers with an exception."
 17 = "The third account is never charged: the loop dies on the second."
+```
+
+```typescript name=substitution.ts
+class Account {
+  balance = 100;
+
+  withdraw(amount: number): void {
+    this.balance -= amount;
+  }
+}
+
+// inherits the type, breaks the promise
+class SavingsAccount extends Account {
+  withdraw(amount: number): void {
+    throw new Error("locked period");
+  }
+}
+
+function chargeFee(accounts: Account[]): void {
+  for (const account of accounts) {
+    account.withdraw(10);
+    console.log(`fee ok, balance ${account.balance}`);
+  }
+}
+
+try {
+  chargeFee([new Account(), new SavingsAccount(), new Account()]);
+} catch (error) {
+  if (!(error instanceof Error)) throw error;
+  console.log(`batch stopped: ${error.message}`);
+}
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+12 = "The signature is the same, so a type checker accepts it, and the subtype answers with an exception."
+24 = "The third account is never charged: the loop dies on the second."
 ```
 
 ## armadilha-solid.java

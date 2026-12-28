@@ -69,6 +69,61 @@ fan-out 100: 63,4% das telas lentas
 8 = "Todas rápidas: multiplique a chance de cada uma."
 ```
 
+```python name=leque.py
+DECIMAL = ","
+rapida = 0.99
+for n in (1, 10, 50, 100):
+    todas = rapida**n
+    parte = f"{100 * (1 - todas):.1f}".replace(".", DECIMAL)
+    print(f"fan-out {n:3}: {parte}% das telas lentas")
+```
+
+```output
+fan-out   1: 1,0% das telas lentas
+fan-out  10: 9,6% das telas lentas
+fan-out  50: 39,5% das telas lentas
+fan-out 100: 63,4% das telas lentas
+```
+
+```notes
+4 = "Todas rápidas: multiplique a chance de cada uma."
+```
+
+```go name=leque.go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+const (
+	rapida  = 0.99
+	virgula = ","
+)
+
+func main() {
+	for _, n := range []int{1, 10, 50, 100} {
+		todas := math.Pow(rapida, float64(n))
+		fatia := fmt.Sprintf("%.1f", 100*(1-todas))
+		fatia = strings.Replace(fatia, ".", virgula, 1)
+		fmt.Printf("fan-out %3d: %s%% das telas lentas\n", n, fatia)
+	}
+}
+```
+
+```output
+fan-out   1: 1,0% das telas lentas
+fan-out  10: 9,6% das telas lentas
+fan-out  50: 39,5% das telas lentas
+fan-out 100: 63,4% das telas lentas
+```
+
+```notes
+16 = "Todas rápidas: multiplique a chance de cada uma."
+```
+
 ```panel
 kind = "bars"
 title = "Telas lentas, com 1% de chamadas lentas"
@@ -128,6 +183,67 @@ lentas para o usuario:  100
 ```notes
 9 = "Contar só o tempo de serviço vê uma parada."
 10 = "Contar desde o horário marcado vê a fila que ela criou."
+```
+
+```python name=omissao.py
+livre = atrasadas = sentidas = 0
+for i in range(1000):
+    marcada = i * 10  # uma a cada 10 ms
+    servico = 1000 if i == 500 else 1
+    inicio = max(marcada, livre)
+    livre = inicio + servico
+    if servico > 100:
+        atrasadas += 1
+    if livre - marcada > 100:
+        sentidas += 1
+print(f"lentas para o servidor: {atrasadas}")
+print(f"lentas para o usuário:  {sentidas}")
+```
+
+```output
+lentas para o servidor: 1
+lentas para o usuário:  100
+```
+
+```notes
+7 = "Contar só o tempo de serviço vê uma parada."
+9 = "Contar desde o horário marcado vê a fila que ela criou."
+```
+
+```go name=omissao.go
+package main
+
+import "fmt"
+
+func main() {
+	livre, atrasadas, sentidas := 0, 0, 0
+	for i := range 1000 {
+		marcada := i * 10 // uma a cada 10 ms
+		servico := 1
+		if i == 500 {
+			servico = 1000
+		}
+		livre = max(marcada, livre) + servico
+		if servico > 100 {
+			atrasadas++
+		}
+		if livre-marcada > 100 {
+			sentidas++
+		}
+	}
+	fmt.Println("lentas para o servidor:", atrasadas)
+	fmt.Println("lentas para o usuário: ", sentidas)
+}
+```
+
+```output
+lentas para o servidor: 1
+lentas para o usuário:  100
+```
+
+```notes
+14 = "Contar só o tempo de serviço vê uma parada."
+17 = "Contar desde o horário marcado vê a fila que ela criou."
 ```
 
 ## incidente-pausa.log

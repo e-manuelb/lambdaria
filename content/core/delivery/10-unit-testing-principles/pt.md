@@ -165,6 +165,172 @@ v2 internals: FAIL: expected 2, got 0
 53 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
 ```
 
+```python name=fragil.py
+from collections.abc import Callable
+from typing import Protocol
+
+
+class Carrinho(Protocol):
+    def adicionar(self, sku: str, centavos: int) -> None: ...
+    def total(self) -> int: ...
+    def recalculos(self) -> int: ...
+
+
+# versão 1: guarda a lista e conta os próprios recálculos
+class CarrinhoV1:
+    def __init__(self) -> None:
+        self.precos: list[int] = []
+        self.contagem = 0
+
+    def adicionar(self, sku: str, centavos: int) -> None:
+        self.precos.append(centavos)
+        self.contagem += 1
+
+    def total(self) -> int:
+        return sum(self.precos)
+
+    def recalculos(self) -> int:
+        return self.contagem
+
+
+# versão 2: refatorada para uma soma corrente; mesmo comportamento
+class CarrinhoV2:
+    def __init__(self) -> None:
+        self.corrente = 0
+
+    def adicionar(self, sku: str, centavos: int) -> None:
+        self.corrente += centavos
+
+    def total(self) -> int:
+        return self.corrente
+
+    def recalculos(self) -> int:
+        return 0
+
+
+def igual(esperado: object, obtido: object) -> None:
+    assert obtido == esperado, f"esperado {esperado}, veio {obtido}"
+
+
+def rodar(teste: Callable[[], None]) -> str:
+    try:
+        teste()
+        return "ok"
+    except AssertionError as erro:
+        return f"FALHOU: {erro}"
+
+
+def conferir(rotulo: str, carrinho: Carrinho) -> None:
+    carrinho.adicionar("chá", 300)
+    carrinho.adicionar("geleia", 200)
+    # observável: o que o cliente do carrinho enxerga
+    comportamento = rodar(lambda: igual(500, carrinho.total()))
+    # interno: quantas vezes o código recalculou
+    interno = rodar(lambda: igual(2, carrinho.recalculos()))
+    print(f"{rotulo} comportamento: {comportamento}")
+    print(f"{rotulo} interno: {interno}")
+
+
+conferir("v1", CarrinhoV1())
+conferir("v2", CarrinhoV2())
+```
+
+```output
+v1 comportamento: ok
+v1 interno: ok
+v2 comportamento: ok
+v2 interno: FALHOU: esperado 2, veio 0
+```
+
+```notes
+59 = "As duas versões dão 500: o cliente vê a mesma coisa."
+61 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
+```
+
+```go name=fragil_test.go
+package carrinho
+
+import "testing"
+
+type carrinho interface {
+	Somar(centavos int)
+	Total() int
+	Recalculos() int
+}
+
+// versão 1: guarda a lista e conta os próprios recálculos
+type carrinhoLista struct {
+	precos     []int
+	recalculos int
+}
+
+func (c *carrinhoLista) Somar(centavos int) {
+	c.precos = append(c.precos, centavos)
+	c.recalculos++
+}
+
+func (c *carrinhoLista) Total() int {
+	total := 0
+	for _, p := range c.precos {
+		total += p
+	}
+	return total
+}
+
+func (c *carrinhoLista) Recalculos() int { return c.recalculos }
+
+// versão 2: refatorada para uma soma corrente; mesmo comportamento
+type carrinhoSoma struct{ soma int }
+
+func (c *carrinhoSoma) Somar(centavos int) { c.soma += centavos }
+func (c *carrinhoSoma) Total() int         { return c.soma }
+func (c *carrinhoSoma) Recalculos() int    { return 0 }
+
+func conferir(t *testing.T, c carrinho) {
+	c.Somar(300) // chá
+	c.Somar(200) // geleia
+	// observável: o que o cliente do carrinho enxerga
+	t.Run("comportamento", func(t *testing.T) {
+		if veio := c.Total(); veio != 500 {
+			t.Errorf("total = %d, quero 500", veio)
+		}
+	})
+	// interno: quantas vezes o código recalculou
+	t.Run("internos", func(t *testing.T) {
+		if veio := c.Recalculos(); veio != 2 {
+			t.Errorf("recalculos = %d, quero 2", veio)
+		}
+	})
+}
+
+func TestV1(t *testing.T) { conferir(t, &carrinhoLista{}) }
+func TestV2(t *testing.T) { conferir(t, &carrinhoSoma{}) }
+```
+
+```output
+=== RUN   TestV1
+=== RUN   TestV1/comportamento
+=== RUN   TestV1/internos
+--- PASS: TestV1 (0.00s)
+    --- PASS: TestV1/comportamento (0.00s)
+    --- PASS: TestV1/internos (0.00s)
+=== RUN   TestV2
+=== RUN   TestV2/comportamento
+=== RUN   TestV2/internos
+    fragil_test.go:51: recalculos = 0, quero 2
+--- FAIL: TestV2 (0.00s)
+    --- PASS: TestV2/comportamento (0.00s)
+    --- FAIL: TestV2/internos (0.00s)
+FAIL
+FAIL	command-line-arguments	0.063s
+FAIL
+```
+
+```notes
+44 = "As duas versões dão 500: o cliente vê a mesma coisa."
+50 = "A versão 2 nunca recalcula, e de fora ninguém perceberia. O teste percebeu."
+```
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -296,6 +462,202 @@ FAIL  asked the price table 2 times: expected 2, got 1
 77 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
 ```
 
+```python name=fronteira.py
+from collections.abc import Callable
+
+
+# o banco da própria aplicação: gerenciado, só nós o usamos
+class Deposito:
+    def __init__(self) -> None:
+        self.pedidos: list[str] = []
+
+
+# o mundo de fora vê estas mensagens: não gerenciado
+class CarteiroEspiao:
+    def __init__(self) -> None:
+        self.enviados: list[tuple[str, str]] = []
+
+    def enviar(self, para: str, corpo: str) -> None:
+        self.enviados.append((para, corpo))
+
+
+# uma consulta: o teste só a alimenta e nunca a conta
+class PrecosContados:
+    def __init__(self) -> None:
+        self.chamadas = 0
+
+    def de(self, sku: str) -> int:
+        self.chamadas += 1
+        return 300
+
+
+class FecharPedido:
+    def __init__(self, deposito: Deposito, carteiro: CarteiroEspiao,
+                 precos: PrecosContados) -> None:
+        self.deposito, self.carteiro, self.precos = deposito, carteiro, precos
+
+    def fazer(self, quem: str, sku: str, qtd: int) -> int:
+        total = 0
+        for _ in range(qtd):
+            total += self.precos.de(sku)
+        return self.fechar(quem, total)
+
+    def fechar(self, quem: str, total: int) -> int:
+        self.deposito.pedidos.append(f"{quem}:{total}")
+        self.carteiro.enviar(quem, f"total {total}")
+        return total
+
+
+# refatorado: pergunta o preço uma vez, qualquer que seja a quantidade
+class FecharPedidoV2(FecharPedido):
+    def fazer(self, quem: str, sku: str, qtd: int) -> int:
+        return self.fechar(quem, self.precos.de(sku) * qtd)
+
+
+def igual(esperado: object, obtido: object) -> None:
+    assert obtido == esperado, f"esperado {esperado}, veio {obtido}"
+
+
+def testar(nome: str, conferir: Callable[[], None]) -> None:
+    try:
+        conferir()
+        print(f"ok      {nome}")
+    except AssertionError as erro:
+        print(f"FALHOU  {nome}: {erro}")
+
+
+def bateria(rotulo: str, tipo: type[FecharPedido]) -> None:
+    deposito, carteiro, precos = Deposito(), CarteiroEspiao(), PrecosContados()
+    tipo(deposito, carteiro, precos).fazer("ana", "chá", 2)
+    print(rotulo)
+    testar("grava o pedido", lambda: igual(["ana:600"], deposito.pedidos))
+    testar("um e-mail saiu do sistema",
+         lambda: igual([("ana", "total 600")], carteiro.enviados))
+    testar("consultou a tabela 2 vezes",
+         lambda: igual(2, precos.chamadas))
+
+
+bateria("antes da refatoração", FecharPedido)
+bateria("depois da refatoração", FecharPedidoV2)
+```
+
+```output
+antes da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+ok      consultou a tabela 2 vezes
+depois da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
+```
+
+```notes
+71 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
+```
+
+```go name=fronteira_test.go
+package loja
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+// o banco da própria aplicação: gerenciado, só nós o usamos
+type banco struct{ pedidos []string }
+
+// o mundo de fora vê estas mensagens: não gerenciado
+type correioEspiao struct{ enviados []string }
+
+func (c *correioEspiao) Enviar(para, corpo string) {
+	c.enviados = append(c.enviados, para+"|"+corpo)
+}
+
+// uma consulta: o teste só a alimenta e nunca a conta
+type precosContados struct{ chamadas int }
+
+func (p *precosContados) De(sku string) int {
+	p.chamadas++
+	return 300
+}
+
+type caixa struct {
+	banco   *banco
+	correio *correioEspiao
+	precos  *precosContados
+}
+
+func (c caixa) fechar(quem, sku string, qtd int) {
+	total := 0
+	for range qtd {
+		total += c.precos.De(sku)
+	}
+	c.registrar(quem, total)
+}
+
+// refatorado: pergunta o preço uma vez, qualquer que seja a quantidade
+func (c caixa) fecharDeUmaVez(quem, sku string, qtd int) {
+	c.registrar(quem, c.precos.De(sku)*qtd)
+}
+
+func (c caixa) registrar(quem string, total int) {
+	c.banco.pedidos = append(c.banco.pedidos, fmt.Sprintf("%s:%d", quem, total))
+	c.correio.Enviar(quem, fmt.Sprintf("total %d", total))
+}
+
+func bateria(t *testing.T, fechar func(caixa, string, string, int)) {
+	deposito, correio, precos := &banco{}, &correioEspiao{}, &precosContados{}
+	fechar(caixa{deposito, correio, precos}, "ana", "cha", 2)
+	t.Run("grava o pedido", func(t *testing.T) {
+		if !slices.Equal(deposito.pedidos, []string{"ana:600"}) {
+			t.Errorf("pedidos = %q", deposito.pedidos)
+		}
+	})
+	t.Run("um e-mail saiu do sistema", func(t *testing.T) {
+		if !slices.Equal(correio.enviados, []string{"ana|total 600"}) {
+			t.Errorf("enviados = %q", correio.enviados)
+		}
+	})
+	t.Run("consultou a tabela 2 vezes", func(t *testing.T) {
+		if precos.chamadas != 2 {
+			t.Errorf("chamadas = %d, quero 2", precos.chamadas)
+		}
+	})
+}
+
+func TestAntes(t *testing.T)  { bateria(t, caixa.fechar) }
+func TestDepois(t *testing.T) { bateria(t, caixa.fecharDeUmaVez) }
+```
+
+```output
+=== RUN   TestAntes
+=== RUN   TestAntes/grava_o_pedido
+=== RUN   TestAntes/um_e-mail_saiu_do_sistema
+=== RUN   TestAntes/consultou_a_tabela_2_vezes
+--- PASS: TestAntes (0.00s)
+    --- PASS: TestAntes/grava_o_pedido (0.00s)
+    --- PASS: TestAntes/um_e-mail_saiu_do_sistema (0.00s)
+    --- PASS: TestAntes/consultou_a_tabela_2_vezes (0.00s)
+=== RUN   TestDepois
+=== RUN   TestDepois/grava_o_pedido
+=== RUN   TestDepois/um_e-mail_saiu_do_sistema
+=== RUN   TestDepois/consultou_a_tabela_2_vezes
+    fronteira_test.go:66: chamadas = 1, quero 2
+--- FAIL: TestDepois (0.00s)
+    --- PASS: TestDepois/grava_o_pedido (0.00s)
+    --- PASS: TestDepois/um_e-mail_saiu_do_sistema (0.00s)
+    --- FAIL: TestDepois/consultou_a_tabela_2_vezes (0.00s)
+FAIL
+FAIL	command-line-arguments	0.062s
+FAIL
+```
+
+```notes
+65 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
+```
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -402,6 +764,149 @@ ok    shell writes the new stock
 
 ```notes
 6 = "O teto é checado primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
+```python name=casca.py
+from collections.abc import Callable
+
+
+# núcleo: decisão pura, sem banco, sem relógio, sem dublês
+def decidir(estoque: int, qtd: int, teto: int) -> str:
+    if qtd > teto:
+        return "recusar: acima do teto"
+    if qtd > estoque:
+        return "encomendar"
+    return "enviar"
+
+
+# casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+def atender(estoque: dict[str, int], sku: str, qtd: int) -> str:
+    tem = estoque.get(sku, 0)
+    decisao = decidir(tem, qtd, teto=10)
+    if decisao == "enviar":
+        estoque[sku] = tem - qtd
+    return decisao
+
+
+def igual(esperado: object, obtido: object) -> None:
+    assert obtido == esperado, f"esperado {esperado}, veio {obtido}"
+
+
+def testar(nome: str, conferir: Callable[[], None]) -> None:
+    try:
+        conferir()
+        print(f"ok      {nome}")
+    except AssertionError as erro:
+        print(f"FALHOU  {nome}: {erro}")
+
+
+def casca_grava() -> None:
+    estoque = {"chá": 5}
+    atender(estoque, "chá", 3)
+    igual(2, estoque["chá"])
+
+
+# de saída: entra o valor, sai o valor, nada a montar
+testar("envia quando há estoque",
+     lambda: igual("enviar", decidir(5, 3, 10)))
+testar("encomenda acima do estoque",
+     lambda: igual("encomendar", decidir(5, 6, 10)))
+testar("o estoque exato é enviado",
+     lambda: igual("enviar", decidir(5, 5, 10)))
+testar("o teto vence o estoque",
+     lambda: igual("recusar: acima do teto", decidir(50, 11, 10)))
+# de estado: um teste para a casca, num dict de verdade
+testar("a casca grava o novo estoque", casca_grava)
+```
+
+```output
+ok      envia quando há estoque
+ok      encomenda acima do estoque
+ok      o estoque exato é enviado
+ok      o teto vence o estoque
+ok      a casca grava o novo estoque
+```
+
+```notes
+6 = "O teto é checado primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
+```go name=casca_test.go
+package casca
+
+import "testing"
+
+// núcleo: decisão pura, sem banco, sem relógio, sem dublês
+func decidir(estoque, qtd, teto int) string {
+	switch {
+	case qtd > teto:
+		return "recusar: acima do teto"
+	case qtd > estoque:
+		return "aguardar estoque"
+	}
+	return "enviar"
+}
+
+// casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+func tratar(estoque map[string]int, sku string, qtd int) string {
+	tem := estoque[sku]
+	decisao := decidir(tem, qtd, 10)
+	if decisao == "enviar" {
+		estoque[sku] = tem - qtd
+	}
+	return decisao
+}
+
+// de saída: entra o dado, sai o valor, nada para preparar
+func TestDecidir(t *testing.T) {
+	casos := []struct {
+		nome         string
+		estoque, qtd int
+		quero        string
+	}{
+		{"envia quando há estoque", 5, 3, "enviar"},
+		{"aguarda além do estoque", 5, 6, "aguardar estoque"},
+		{"o estoque exato é enviado", 5, 5, "enviar"},
+		{"o teto vence o estoque", 50, 11, "recusar: acima do teto"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			if veio := decidir(c.estoque, c.qtd, 10); veio != c.quero {
+				t.Errorf("veio %q, quero %q", veio, c.quero)
+			}
+		})
+	}
+}
+
+// de estado: um teste para a casca, num mapa de verdade
+func TestCascaGravaEstoque(t *testing.T) {
+	estoque := map[string]int{"cha": 5}
+	tratar(estoque, "cha", 3)
+	if estoque["cha"] != 2 {
+		t.Errorf("estoque = %d, quero 2", estoque["cha"])
+	}
+}
+```
+
+```output
+=== RUN   TestDecidir
+=== RUN   TestDecidir/envia_quando_há_estoque
+=== RUN   TestDecidir/aguarda_além_do_estoque
+=== RUN   TestDecidir/o_estoque_exato_é_enviado
+=== RUN   TestDecidir/o_teto_vence_o_estoque
+--- PASS: TestDecidir (0.00s)
+    --- PASS: TestDecidir/envia_quando_há_estoque (0.00s)
+    --- PASS: TestDecidir/aguarda_além_do_estoque (0.00s)
+    --- PASS: TestDecidir/o_estoque_exato_é_enviado (0.00s)
+    --- PASS: TestDecidir/o_teto_vence_o_estoque (0.00s)
+=== RUN   TestCascaGravaEstoque
+--- PASS: TestCascaGravaEstoque (0.00s)
+PASS
+ok  	command-line-arguments	0.088s
+```
+
+```notes
+8 = "O teto é conferido primeiro: com 50 no estoque, 11 unidades não passam."
 ```
 
 ## incident-mocks.log

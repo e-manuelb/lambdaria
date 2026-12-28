@@ -68,9 +68,19 @@ lang = "java"
 command = "java PriceCache.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "cache_de_preco.go"
+command = "go run cache_de_preco.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "cache_de_preco.py"
 command = "python3 cache_de_preco.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cache-de-preco.ts"
+command = "node cache-de-preco.ts"
 
 [[chapters.files]]
 name = "incident-stale.txt"
@@ -94,9 +104,19 @@ lang = "java"
 command = "java TolerantReader.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "leitor_tolerante.go"
+command = "go run leitor_tolerante.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "leitor_tolerante.py"
 command = "python3 leitor_tolerante.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "leitor-tolerante.ts"
+command = "node leitor-tolerante.ts"
 
 [[chapters.files]]
 name = "incident-unit.txt"

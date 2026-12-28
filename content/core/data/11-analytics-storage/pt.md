@@ -89,6 +89,122 @@ ordenada:    3 sequências
 18 = "Valores iguais ficam lado a lado."
 ```
 
+```kotlin name=sequencias.kt
+fun sequencias(coluna: List<String>): Int {
+    var total = 0
+    var anterior: String? = null
+    for (valor in coluna) {
+        if (valor != anterior) total++
+        anterior = valor
+    }
+    return total
+}
+
+fun main() {
+    val pais = mutableListOf(
+        "BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT")
+    println("como chegou: ${sequencias(pais)} sequências")
+    pais.sort()
+    println("ordenada:    ${sequencias(pais)} sequências")
+}
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+5 = "Uma sequência nova só começa quando o valor muda."
+15 = "Valores iguais ficam lado a lado."
+```
+
+```go name=sequencias.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func contarSequencias(coluna []string) int {
+	total := 0
+	for i, valor := range coluna {
+		if i == 0 || valor != coluna[i-1] {
+			total++
+		}
+	}
+	return total
+}
+
+func main() {
+	pais := []string{"BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"}
+	fmt.Printf("como chegou: %d sequências\n", contarSequencias(pais))
+	slices.Sort(pais)
+	fmt.Printf("ordenada:    %d sequências\n", contarSequencias(pais))
+}
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+11 = "Uma sequência nova só começa quando o valor muda."
+21 = "Valores iguais ficam lado a lado."
+```
+
+```typescript name=sequencias.ts
+function contarSequencias(coluna: string[]): number {
+  let total = 0;
+  let anterior: string | undefined;
+  for (const valor of coluna) {
+    if (valor !== anterior) total++;
+    anterior = valor;
+  }
+  return total;
+}
+
+const pais = ["BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"];
+console.log(`como chegou: ${contarSequencias(pais)} sequências`);
+pais.sort();
+console.log(`ordenada:    ${contarSequencias(pais)} sequências`);
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+5 = "Uma sequência nova só começa quando o valor muda."
+13 = "Valores iguais ficam lado a lado."
+```
+
+```python name=sequencias.py
+from itertools import groupby
+
+def contar_sequencias(coluna):
+    # groupby junta apenas vizinhos iguais
+    return sum(1 for _ in groupby(coluna))
+
+pais = ["BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"]
+print(f"como chegou: {contar_sequencias(pais)} sequências")
+pais.sort()
+print(f"ordenada:    {contar_sequencias(pais)} sequências")
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+5 = "Uma sequência nova só começa quando o valor muda."
+9 = "Valores iguais ficam lado a lado."
+```
+
 ## incidente-edicoes.log
 
 {{quiz:c1-incident-1}}
@@ -142,6 +258,114 @@ misturados: abriu 3 de 3
 
 ```notes
 9 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```kotlin name=grupos_de_linhas.kt
+fun buscar(rotulo: String, grupos: List<IntArray>, dia: Int) {
+    var abertos = 0
+    for (grupo in grupos) {
+        val menor = grupo.min()
+        val maior = grupo.max()
+        if (dia in menor..maior) abertos++
+    }
+    println("$rotulo: abriu $abertos de ${grupos.size}")
+}
+
+fun main() {
+    buscar("por dia   ", listOf(
+        intArrayOf(1, 4, 6, 9), intArrayOf(11, 14, 17, 19),
+        intArrayOf(21, 23, 26, 29)), 17)
+    buscar("misturados", listOf(
+        intArrayOf(1, 14, 26, 9), intArrayOf(11, 4, 17, 29),
+        intArrayOf(21, 23, 6, 19)), 17)
+}
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+6 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```go name=grupos_de_linhas.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func buscar(rotulo string, grupos [][]int, dia int) {
+	abertos := 0
+	for _, grupo := range grupos {
+		if dia >= slices.Min(grupo) && dia <= slices.Max(grupo) {
+			abertos++
+		}
+	}
+	fmt.Printf("%s: abriu %d de %d\n", rotulo, abertos, len(grupos))
+}
+
+func main() {
+	buscar("por dia   ", [][]int{{1, 4, 6, 9}, {11, 14, 17, 19}, {21, 23, 26, 29}}, 17)
+	buscar("misturados", [][]int{{1, 14, 26, 9}, {11, 4, 17, 29}, {21, 23, 6, 19}}, 17)
+}
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+11 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```typescript name=grupos-de-linhas.ts
+function buscar(rotulo: string, grupos: number[][], dia: number): void {
+  let abertos = 0;
+  for (const grupo of grupos) {
+    const menor = Math.min(...grupo);
+    const maior = Math.max(...grupo);
+    if (dia >= menor && dia <= maior) abertos++;
+  }
+  console.log(`${rotulo}: abriu ${abertos} de ${grupos.length}`);
+}
+
+buscar("por dia   ", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17);
+buscar("misturados", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17);
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+6 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```python name=grupos_de_linhas.py
+def buscar(rotulo, grupos, dia):
+    abertos = 0
+    for grupo in grupos:
+        if min(grupo) <= dia <= max(grupo):
+            abertos += 1
+    print(f"{rotulo}: abriu {abertos} de {len(grupos)}")
+
+buscar("por dia   ", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17)
+buscar("misturados", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17)
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+4 = "O intervalo só diz que o valor pode estar lá."
 ```
 
 ## armadilha.java
@@ -208,6 +432,104 @@ pedidos: 3, total: 50
 11 = "Nada falha; a soma só fica menor."
 ```
 
+```kotlin name=arquivos_crus.kt
+fun main() {
+    val arquivos = listOf(
+        "pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50")
+    var soma = 0
+    for (linha in arquivos)
+        for (par in linha.split(";"))
+            if (par.startsWith("total="))
+                soma += par.removePrefix("total=").toInt()
+    println("pedidos: ${arquivos.size}, total: $soma")
+}
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+3 = "O terceiro arquivo foi gravado com o campo renomeado."
+9 = "Nada falha; a soma só fica menor."
+```
+
+```go name=arquivos_crus.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	arquivos := []string{"pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"}
+	soma := 0
+	for _, linha := range arquivos {
+		for par := range strings.SplitSeq(linha, ";") {
+			if texto, ok := strings.CutPrefix(par, "total="); ok {
+				valor, err := strconv.Atoi(texto)
+				if err != nil {
+					panic(err)
+				}
+				soma += valor
+			}
+		}
+	}
+	fmt.Printf("pedidos: %d, total: %d\n", len(arquivos), soma)
+}
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+10 = "O terceiro arquivo foi gravado com o campo renomeado."
+14 = "Nada falha; a soma só fica menor."
+```
+
+```typescript name=arquivos-crus.ts
+const arquivos = ["pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"];
+let soma = 0;
+for (const linha of arquivos) {
+  for (const par of linha.split(";")) {
+    if (par.startsWith("total=")) {
+      soma += Number(par.slice("total=".length));
+    }
+  }
+}
+console.log(`pedidos: ${arquivos.length}, total: ${soma}`);
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+1 = "O terceiro arquivo foi gravado com o campo renomeado."
+6 = "Nada falha; a soma só fica menor."
+```
+
+```python name=arquivos_crus.py
+arquivos = ["pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"]
+soma = 0
+for linha in arquivos:
+    registro = dict(par.split("=") for par in linha.split(";"))
+    soma += int(registro.get("total", 0))
+print(f"pedidos: {len(arquivos)}, total: {soma}")
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+1 = "O terceiro arquivo foi gravado com o campo renomeado."
+5 = "Nada falha; a soma só fica menor."
+```
+
 ## incidente-pastas.log
 
 {{quiz:c3-incident-1}}
@@ -258,6 +580,103 @@ trocando:  [30, 20]
 ```notes
 8 = "O mesmo dia é processado duas vezes."
 10 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```kotlin name=reexecucao.kt
+fun main() {
+    val registros = listOf(30, 20)
+    val anexado = mutableListOf<Int>()
+    val trocado = mutableListOf<Int>()
+    repeat(2) {
+        anexado.addAll(registros)
+        trocado.clear()
+        trocado.addAll(registros)
+    }
+    println("anexando:  $anexado")
+    println("trocando:  $trocado")
+}
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+5 = "O mesmo dia é processado duas vezes."
+7 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```go name=reexecucao.go
+package main
+
+import "fmt"
+
+func main() {
+	registros := []int{30, 20}
+	var anexado, trocado []int
+	for vez := 1; vez <= 2; vez++ {
+		anexado = append(anexado, registros...)
+		trocado = append(trocado[:0], registros...)
+	}
+	fmt.Println("anexando: ", anexado)
+	fmt.Println("trocando: ", trocado)
+}
+```
+
+```output
+anexando:  [30 20 30 20]
+trocando:  [30 20]
+```
+
+```notes
+8 = "O mesmo dia é processado duas vezes."
+10 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```typescript name=reexecucao.ts
+const registros = [30, 20];
+const anexado: number[] = [];
+const trocado: number[] = [];
+for (let vez = 1; vez <= 2; vez++) {
+  anexado.push(...registros);
+  trocado.length = 0;
+  trocado.push(...registros);
+}
+console.log(`anexando:  [${anexado.join(", ")}]`);
+console.log(`trocando:  [${trocado.join(", ")}]`);
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+4 = "O mesmo dia é processado duas vezes."
+6 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```python name=reexecucao.py
+registros = [30, 20]
+anexado = []
+trocado = []
+for vez in range(2):
+    anexado.extend(registros)
+    trocado.clear()
+    trocado.extend(registros)
+print(f"anexando:  {anexado}")
+print(f"trocando:  {trocado}")
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+4 = "O mesmo dia é processado duas vezes."
+6 = "Trocar é tirar a fatia e gravar de novo."
 ```
 
 ```panel

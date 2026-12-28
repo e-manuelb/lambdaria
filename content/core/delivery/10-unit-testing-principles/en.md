@@ -165,6 +165,172 @@ v2 internals: FAIL: expected 2, got 0
 53 = "Version 2 never recalculates, and nobody outside could tell. The test could."
 ```
 
+```python name=fragile.py
+from collections.abc import Callable
+from typing import Protocol
+
+
+class Cart(Protocol):
+    def add(self, sku: str, cents: int) -> None: ...
+    def total(self) -> int: ...
+    def recalcs(self) -> int: ...
+
+
+# version 1: keeps the list and counts its own recalculations
+class CartV1:
+    def __init__(self) -> None:
+        self.prices: list[int] = []
+        self.count = 0
+
+    def add(self, sku: str, cents: int) -> None:
+        self.prices.append(cents)
+        self.count += 1
+
+    def total(self) -> int:
+        return sum(self.prices)
+
+    def recalcs(self) -> int:
+        return self.count
+
+
+# version 2: refactored to a running sum; same behavior
+class CartV2:
+    def __init__(self) -> None:
+        self.running = 0
+
+    def add(self, sku: str, cents: int) -> None:
+        self.running += cents
+
+    def total(self) -> int:
+        return self.running
+
+    def recalcs(self) -> int:
+        return 0
+
+
+def same(expected: object, actual: object) -> None:
+    assert actual == expected, f"expected {expected}, got {actual}"
+
+
+def run(test: Callable[[], None]) -> str:
+    try:
+        test()
+        return "ok"
+    except AssertionError as error:
+        return f"FAIL: {error}"
+
+
+def check(label: str, cart: Cart) -> None:
+    cart.add("tea", 300)
+    cart.add("jam", 200)
+    # observable: what the client of the cart sees
+    behavior = run(lambda: same(500, cart.total()))
+    # internal: how many times the code recalculated
+    internals = run(lambda: same(2, cart.recalcs()))
+    print(f"{label} behavior: {behavior}")
+    print(f"{label} internals: {internals}")
+
+
+check("v1", CartV1())
+check("v2", CartV2())
+```
+
+```output
+v1 behavior: ok
+v1 internals: ok
+v2 behavior: ok
+v2 internals: FAIL: expected 2, got 0
+```
+
+```notes
+59 = "Both versions give 500: the client sees the same thing."
+61 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
+```go name=fragile_test.go
+package cart
+
+import "testing"
+
+type cart interface {
+	Add(cents int)
+	Total() int
+	Recalcs() int
+}
+
+// version 1: keeps the list and counts its own recalculations
+type listCart struct {
+	prices  []int
+	recalcs int
+}
+
+func (c *listCart) Add(cents int) {
+	c.prices = append(c.prices, cents)
+	c.recalcs++
+}
+
+func (c *listCart) Total() int {
+	total := 0
+	for _, p := range c.prices {
+		total += p
+	}
+	return total
+}
+
+func (c *listCart) Recalcs() int { return c.recalcs }
+
+// version 2: refactored to a running sum; same behavior
+type sumCart struct{ sum int }
+
+func (c *sumCart) Add(cents int) { c.sum += cents }
+func (c *sumCart) Total() int    { return c.sum }
+func (c *sumCart) Recalcs() int  { return 0 }
+
+func check(t *testing.T, c cart) {
+	c.Add(300) // tea
+	c.Add(200) // jam
+	// observable: what the client of the cart sees
+	t.Run("behavior", func(t *testing.T) {
+		if got := c.Total(); got != 500 {
+			t.Errorf("total = %d, want 500", got)
+		}
+	})
+	// internal: how many times the code recalculated
+	t.Run("internals", func(t *testing.T) {
+		if got := c.Recalcs(); got != 2 {
+			t.Errorf("recalcs = %d, want 2", got)
+		}
+	})
+}
+
+func TestV1(t *testing.T) { check(t, &listCart{}) }
+func TestV2(t *testing.T) { check(t, &sumCart{}) }
+```
+
+```output
+=== RUN   TestV1
+=== RUN   TestV1/behavior
+=== RUN   TestV1/internals
+--- PASS: TestV1 (0.00s)
+    --- PASS: TestV1/behavior (0.00s)
+    --- PASS: TestV1/internals (0.00s)
+=== RUN   TestV2
+=== RUN   TestV2/behavior
+=== RUN   TestV2/internals
+    fragile_test.go:51: recalcs = 0, want 2
+--- FAIL: TestV2 (0.00s)
+    --- PASS: TestV2/behavior (0.00s)
+    --- FAIL: TestV2/internals (0.00s)
+FAIL
+FAIL	command-line-arguments	0.112s
+FAIL
+```
+
+```notes
+44 = "Both versions give 500: the client sees the same thing."
+50 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -296,6 +462,202 @@ FAIL  asked the price table 2 times: expected 2, got 1
 77 = "A refactoring changed how often the table is asked, not what the client gets."
 ```
 
+```python name=boundary.py
+from collections.abc import Callable
+
+
+# the application's own database: managed, used only by us
+class Store:
+    def __init__(self) -> None:
+        self.orders: list[str] = []
+
+
+# the outside world sees these messages: unmanaged
+class SpyMailer:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send(self, to: str, body: str) -> None:
+        self.sent.append((to, body))
+
+
+# a query: the test only feeds it, and must never count it
+class CountingPrices:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def of(self, sku: str) -> int:
+        self.calls += 1
+        return 300
+
+
+class Checkout:
+    def __init__(self, store: Store, mailer: SpyMailer,
+                 prices: CountingPrices) -> None:
+        self.store, self.mailer, self.prices = store, mailer, prices
+
+    def place(self, who: str, sku: str, qty: int) -> int:
+        total = 0
+        for _ in range(qty):
+            total += self.prices.of(sku)
+        return self.close(who, total)
+
+    def close(self, who: str, total: int) -> int:
+        self.store.orders.append(f"{who}:{total}")
+        self.mailer.send(who, f"total {total}")
+        return total
+
+
+# refactored: asks the price once, however many units
+class CheckoutV2(Checkout):
+    def place(self, who: str, sku: str, qty: int) -> int:
+        return self.close(who, self.prices.of(sku) * qty)
+
+
+def same(expected: object, actual: object) -> None:
+    assert actual == expected, f"expected {expected}, got {actual}"
+
+
+def test(name: str, check: Callable[[], None]) -> None:
+    try:
+        check()
+        print(f"ok    {name}")
+    except AssertionError as error:
+        print(f"FAIL  {name}: {error}")
+
+
+def suite(label: str, kind: type[Checkout]) -> None:
+    store, mail, prices = Store(), SpyMailer(), CountingPrices()
+    kind(store, mail, prices).place("ana", "tea", 2)
+    print(label)
+    test("stores the order", lambda: same(["ana:600"], store.orders))
+    test("one e-mail left the system",
+         lambda: same([("ana", "total 600")], mail.sent))
+    test("asked the price table 2 times",
+         lambda: same(2, prices.calls))
+
+
+suite("before the refactoring", Checkout)
+suite("after the refactoring", CheckoutV2)
+```
+
+```output
+before the refactoring
+ok    stores the order
+ok    one e-mail left the system
+ok    asked the price table 2 times
+after the refactoring
+ok    stores the order
+ok    one e-mail left the system
+FAIL  asked the price table 2 times: expected 2, got 1
+```
+
+```notes
+71 = "A refactoring changed how often the table is asked, not what the client gets."
+```
+
+```go name=boundary_test.go
+package shop
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+// the application's own database: managed, used only by us
+type store struct{ orders []string }
+
+// the outside world sees these messages: unmanaged
+type spyMailer struct{ sent []string }
+
+func (m *spyMailer) Send(to, body string) {
+	m.sent = append(m.sent, to+"|"+body)
+}
+
+// a query: the test only feeds it, and must never count it
+type countingPrices struct{ calls int }
+
+func (p *countingPrices) Of(sku string) int {
+	p.calls++
+	return 300
+}
+
+type checkout struct {
+	store  *store
+	mailer *spyMailer
+	prices *countingPrices
+}
+
+func (c checkout) place(who, sku string, qty int) {
+	total := 0
+	for range qty {
+		total += c.prices.Of(sku)
+	}
+	c.close(who, total)
+}
+
+// refactored: asks the price once, however many units
+func (c checkout) placeOnce(who, sku string, qty int) {
+	c.close(who, c.prices.Of(sku)*qty)
+}
+
+func (c checkout) close(who string, total int) {
+	c.store.orders = append(c.store.orders, fmt.Sprintf("%s:%d", who, total))
+	c.mailer.Send(who, fmt.Sprintf("total %d", total))
+}
+
+func suite(t *testing.T, place func(checkout, string, string, int)) {
+	db, mail, prices := &store{}, &spyMailer{}, &countingPrices{}
+	place(checkout{db, mail, prices}, "ana", "tea", 2)
+	t.Run("stores the order", func(t *testing.T) {
+		if !slices.Equal(db.orders, []string{"ana:600"}) {
+			t.Errorf("orders = %q", db.orders)
+		}
+	})
+	t.Run("one e-mail left the system", func(t *testing.T) {
+		if !slices.Equal(mail.sent, []string{"ana|total 600"}) {
+			t.Errorf("sent = %q", mail.sent)
+		}
+	})
+	t.Run("asked the price table 2 times", func(t *testing.T) {
+		if prices.calls != 2 {
+			t.Errorf("calls = %d, want 2", prices.calls)
+		}
+	})
+}
+
+func TestBefore(t *testing.T) { suite(t, checkout.place) }
+func TestAfter(t *testing.T)  { suite(t, checkout.placeOnce) }
+```
+
+```output
+=== RUN   TestBefore
+=== RUN   TestBefore/stores_the_order
+=== RUN   TestBefore/one_e-mail_left_the_system
+=== RUN   TestBefore/asked_the_price_table_2_times
+--- PASS: TestBefore (0.00s)
+    --- PASS: TestBefore/stores_the_order (0.00s)
+    --- PASS: TestBefore/one_e-mail_left_the_system (0.00s)
+    --- PASS: TestBefore/asked_the_price_table_2_times (0.00s)
+=== RUN   TestAfter
+=== RUN   TestAfter/stores_the_order
+=== RUN   TestAfter/one_e-mail_left_the_system
+=== RUN   TestAfter/asked_the_price_table_2_times
+    boundary_test.go:66: calls = 1, want 2
+--- FAIL: TestAfter (0.00s)
+    --- PASS: TestAfter/stores_the_order (0.00s)
+    --- PASS: TestAfter/one_e-mail_left_the_system (0.00s)
+    --- FAIL: TestAfter/asked_the_price_table_2_times (0.00s)
+FAIL
+FAIL	command-line-arguments	0.066s
+FAIL
+```
+
+```notes
+65 = "A refactoring changed how often the table is asked, not what the client gets."
+```
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -402,6 +764,149 @@ ok    shell writes the new stock
 
 ```notes
 6 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
+```python name=shell.py
+from collections.abc import Callable
+
+
+# core: pure decision, no database, no clock, no doubles
+def decide(stock: int, qty: int, cap: int) -> str:
+    if qty > cap:
+        return "reject: over the cap"
+    if qty > stock:
+        return "backorder"
+    return "ship"
+
+
+# shell: reads, calls the core, writes. No rule lives here.
+def handle(stock: dict[str, int], sku: str, qty: int) -> str:
+    have = stock.get(sku, 0)
+    decision = decide(have, qty, cap=10)
+    if decision == "ship":
+        stock[sku] = have - qty
+    return decision
+
+
+def same(expected: object, actual: object) -> None:
+    assert actual == expected, f"expected {expected}, got {actual}"
+
+
+def test(name: str, check: Callable[[], None]) -> None:
+    try:
+        check()
+        print(f"ok    {name}")
+    except AssertionError as error:
+        print(f"FAIL  {name}: {error}")
+
+
+def shell_writes() -> None:
+    stock = {"tea": 5}
+    handle(stock, "tea", 3)
+    same(2, stock["tea"])
+
+
+# output-based: input in, value out, nothing to set up
+test("ships when there is stock",
+     lambda: same("ship", decide(5, 3, 10)))
+test("backorder past the stock",
+     lambda: same("backorder", decide(5, 6, 10)))
+test("exactly the stock ships",
+     lambda: same("ship", decide(5, 5, 10)))
+test("the cap wins over the stock",
+     lambda: same("reject: over the cap", decide(50, 11, 10)))
+# state-based: one test for the shell, on a real dict
+test("shell writes the new stock", shell_writes)
+```
+
+```output
+ok    ships when there is stock
+ok    backorder past the stock
+ok    exactly the stock ships
+ok    the cap wins over the stock
+ok    shell writes the new stock
+```
+
+```notes
+6 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
+```go name=shell_test.go
+package shell
+
+import "testing"
+
+// core: pure decision, no database, no clock, no doubles
+func decide(stock, qty, limit int) string {
+	switch {
+	case qty > limit:
+		return "reject: over the cap"
+	case qty > stock:
+		return "backorder"
+	}
+	return "ship"
+}
+
+// shell: reads, calls the core, writes. No rule lives here.
+func handle(stock map[string]int, sku string, qty int) string {
+	have := stock[sku]
+	decision := decide(have, qty, 10)
+	if decision == "ship" {
+		stock[sku] = have - qty
+	}
+	return decision
+}
+
+// output-based: input in, value out, nothing to set up
+func TestDecide(t *testing.T) {
+	cases := []struct {
+		name       string
+		stock, qty int
+		want       string
+	}{
+		{"ships when there is stock", 5, 3, "ship"},
+		{"backorder past the stock", 5, 6, "backorder"},
+		{"exactly the stock ships", 5, 5, "ship"},
+		{"the cap wins over the stock", 50, 11, "reject: over the cap"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := decide(c.stock, c.qty, 10); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// state-based: one test for the shell, on a real map
+func TestShellWritesStock(t *testing.T) {
+	stock := map[string]int{"tea": 5}
+	handle(stock, "tea", 3)
+	if stock["tea"] != 2 {
+		t.Errorf("stock = %d, want 2", stock["tea"])
+	}
+}
+```
+
+```output
+=== RUN   TestDecide
+=== RUN   TestDecide/ships_when_there_is_stock
+=== RUN   TestDecide/backorder_past_the_stock
+=== RUN   TestDecide/exactly_the_stock_ships
+=== RUN   TestDecide/the_cap_wins_over_the_stock
+--- PASS: TestDecide (0.00s)
+    --- PASS: TestDecide/ships_when_there_is_stock (0.00s)
+    --- PASS: TestDecide/backorder_past_the_stock (0.00s)
+    --- PASS: TestDecide/exactly_the_stock_ships (0.00s)
+    --- PASS: TestDecide/the_cap_wins_over_the_stock (0.00s)
+=== RUN   TestShellWritesStock
+--- PASS: TestShellWritesStock (0.00s)
+PASS
+ok  	command-line-arguments	0.066s
+```
+
+```notes
+8 = "The cap is checked first: with 50 in stock, 11 units still go no further."
 ```
 
 ## incident-mocks.log

@@ -41,6 +41,16 @@ role = "example"
 lang = "java"
 command = "java Cadeia.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "cadeia.py"
+command = "python3 cadeia.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "cadeia.go"
+command = "go run cadeia.go"
+
 [[chapters.files]]
 name = "trap-sizing.java"
 role = "trap"
@@ -67,6 +77,16 @@ name = "Pagina.java"
 role = "example"
 lang = "java"
 command = "java Pagina.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "pagina.py"
+command = "python3 pagina.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "pagina.go"
+command = "go run pagina.go"
 
 [[chapters.files]]
 name = "trap-all-rows.java"

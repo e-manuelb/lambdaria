@@ -128,6 +128,65 @@ rollback: LegacyTax -> 4800
 32 = "The caller goes through the interface and never names a class."
 ```
 
+```go name=tax_switch.go
+package main
+
+import "fmt"
+
+type TaxCalc interface {
+	TaxCents(net int) int
+}
+
+// the old code, still the default
+type LegacyTax struct{}
+
+func (LegacyTax) TaxCents(net int) int {
+	return net * 20 / 100
+}
+
+// the replacement, built behind the same interface
+type RateTableTax struct {
+	rates map[string]int
+}
+
+func (i RateTableTax) TaxCents(net int) int {
+	return net * i.rates["standard"] / 100
+}
+
+var useNew = false
+
+// callers know only the interface; one flag picks the code
+func current() TaxCalc {
+	if useNew {
+		return RateTableTax{map[string]int{"standard": 20}}
+	}
+	return LegacyTax{}
+}
+
+func invoiceTotal(net int) int {
+	return net + current().TaxCents(net)
+}
+
+func main() {
+	fmt.Printf("flag off: %T -> %d\n", current(), invoiceTotal(4000))
+	useNew = true
+	fmt.Printf("flag on:  %T -> %d\n", current(), invoiceTotal(4000))
+	useNew = false
+	fmt.Printf("rollback: %T -> %d\n", current(), invoiceTotal(4000))
+}
+```
+
+```output
+flag off: main.LegacyTax -> 4800
+flag on:  main.RateTableTax -> 4800
+rollback: main.LegacyTax -> 4800
+```
+
+```notes
+28 = "The flag is the only place that chooses between the two implementations."
+36 = "The caller goes through the interface and never names an implementation."
+```
+
 ```python name=tax_switch.py
 from typing import Protocol
 
@@ -181,6 +240,48 @@ rollback: LegacyTax -> 4800
 ```notes
 27 = "The flag is the only place that knows both implementations."
 31 = "The caller goes through the interface and never names a class."
+```
+
+```typescript name=tax-switch.ts
+type TaxCalc = (netCents: number) => number;
+
+// the old code, still the default
+const legacyTax: TaxCalc = (netCents) =>
+  Math.floor((netCents * 20) / 100);
+
+// the replacement, built with the same function type
+const rates = { standard: 20 };
+const rateTableTax: TaxCalc = (netCents) =>
+  Math.floor((netCents * rates.standard) / 100);
+
+let useNew = false;
+
+// callers know only the type; one flag picks the code
+function current(): TaxCalc {
+  return useNew ? rateTableTax : legacyTax;
+}
+
+function invoiceTotal(netCents: number): number {
+  return netCents + current()(netCents);
+}
+
+console.log(`flag off: ${current().name} -> ${invoiceTotal(4000)}`);
+useNew = true;
+console.log(`flag on:  ${current().name} -> ${invoiceTotal(4000)}`);
+useNew = false;
+console.log(`rollback: ${current().name} -> ${invoiceTotal(4000)}`);
+```
+
+```output
+flag off: legacyTax -> 4800
+flag on:  rateTableTax -> 4800
+rollback: legacyTax -> 4800
+```
+
+```notes
+1 = "A function type: it vanishes at run time, and any function with that signature fits."
+16 = "The flag is the only place that knows both implementations."
+20 = "The caller goes through the function type and never names an implementation."
 ```
 
 ## armadilha-ramo.txt
@@ -284,6 +385,70 @@ loyalty saw: [A1:25]
 35 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
 ```
 
+```go name=loyalty_hook.go
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type OrderPlacer interface {
+	Place(orderID string, cents int) string
+}
+
+// the monolith's own code, untouched
+type MonolithPlacer struct{}
+
+func (MonolithPlacer) Place(orderID string, cents int) string {
+	return "placed " + orderID
+}
+
+var loyaltyUp = true
+var loyaltyLog []string
+
+func loyaltyService(orderID string, cents int) error {
+	if !loyaltyUp {
+		return errors.New("loyalty is down")
+	}
+	loyaltyLog = append(loyaltyLog, fmt.Sprintf("%s:%d", orderID, cents/100))
+	return nil
+}
+
+// the decorator forwards first, then tells the new service
+type LoyaltyDecorator struct {
+	inner OrderPlacer
+}
+
+func (d LoyaltyDecorator) Place(orderID string, cents int) string {
+	result := d.inner.Place(orderID, cents)
+	if err := loyaltyService(orderID, cents); err != nil {
+		fmt.Printf("  skipped %s: %v\n", orderID, err)
+	}
+	return result
+}
+
+func main() {
+	placer := LoyaltyDecorator{MonolithPlacer{}}
+	fmt.Println(placer.Place("A1", 2500))
+	loyaltyUp = false
+	fmt.Println(placer.Place("A2", 1800))
+	fmt.Println("loyalty saw:", loyaltyLog)
+}
+```
+
+```output
+placed A1
+  skipped A2: loyalty is down
+placed A2
+loyalty saw: [A1:25]
+```
+
+```notes
+36 = "The original runs first and its result is kept."
+37 = "The new service's error is recorded and goes no further: the order is placed anyway."
+```
+
 ```python name=loyalty_hook.py
 from typing import Protocol
 
@@ -339,6 +504,54 @@ loyalty saw: ['A1:25']
 ```notes
 30 = "The original runs first and its result is kept."
 33 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
+```
+
+```typescript name=loyalty-hook.ts
+type OrderPlacer = (orderId: string, cents: number) => string;
+
+// the monolith's own code, untouched
+const monolithPlacer: OrderPlacer = (orderId) =>
+  `placed ${orderId}`;
+
+let loyaltyUp = true;
+const loyaltyLog: string[] = [];
+
+function loyaltyService(orderId: string, cents: number): void {
+  if (!loyaltyUp) throw new Error("loyalty is down");
+  loyaltyLog.push(`${orderId}:${Math.floor(cents / 100)}`);
+}
+
+// the decorator forwards first, then tells the new service
+function withLoyalty(inner: OrderPlacer): OrderPlacer {
+  return (orderId, cents) => {
+    const result = inner(orderId, cents);
+    try {
+      loyaltyService(orderId, cents);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      console.log(`  skipped ${orderId}: ${error.message}`);
+    }
+    return result;
+  };
+}
+
+const place = withLoyalty(monolithPlacer);
+console.log(place("A1", 2500));
+loyaltyUp = false;
+console.log(place("A2", 1800));
+console.log(`loyalty saw: ${JSON.stringify(loyaltyLog)}`);
+```
+
+```output
+placed A1
+  skipped A2: loyalty is down
+placed A2
+loyalty saw: ["A1:25"]
+```
+
+```notes
+18 = "The original runs first and its result is kept."
+23 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
 ```
 
 ## incidente-notificacao.txt
@@ -431,6 +644,71 @@ diffs: 2 of 5
 25 = "A crash in the new code is logged and never reaches the caller."
 ```
 
+```go name=shadow_compare.go
+package main
+
+import "fmt"
+
+type Quote struct {
+	FeeCents     int
+	ComputedAtMs int64
+}
+
+func oldQuote(grams int) Quote {
+	return Quote{(grams*3 + 50) / 100, 1000}
+}
+
+func newQuote(grams int) Quote {
+	return Quote{grams * 3 / 100, 1007}
+}
+
+var diffs = 0
+
+func compare(grams int, served Quote) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("shadow failed:", r)
+		}
+	}()
+	shadow := newQuote(grams)
+	if served.FeeCents != shadow.FeeCents {
+		diffs++
+		fmt.Printf("DIFF grams=%d old=%d new=%d\n",
+			grams, served.FeeCents, shadow.FeeCents)
+	}
+}
+
+// the caller always gets the old answer; the new one is only compared
+func serve(grams int) Quote {
+	served := oldQuote(grams)
+	compare(grams, served)
+	return served
+}
+
+func main() {
+	inputs := []int{100, 250, 1000, 333, 840}
+	total := 0
+	for _, grams := range inputs {
+		total += serve(grams).FeeCents
+	}
+	fmt.Println("served total:", total)
+	fmt.Println("diffs:", diffs, "of", len(inputs))
+}
+```
+
+```output
+DIFF grams=250 old=8 new=7
+DIFF grams=333 old=10 new=9
+served total: 76
+diffs: 2 of 5
+```
+
+```notes
+22 = "A `panic` in the new code is recovered here and never reaches the caller."
+27 = "Only the fee is compared. The computation time differs in every request and is left out."
+38 = "What the caller receives always comes from the old code."
+```
+
 ```python name=shadow_compare.py
 from typing import NamedTuple
 
@@ -483,6 +761,55 @@ diffs: 2 of 5
 23 = "What the caller receives always comes from the old code."
 26 = "Only the fee is compared. The computation time differs in every request and is left out."
 30 = "A crash in the new code is logged and never reaches the caller."
+```
+
+```typescript name=shadow-compare.ts
+type Quote = { feeCents: number; computedAtMs: number };
+
+function oldQuote(grams: number): Quote {
+  return { feeCents: Math.floor((grams * 3 + 50) / 100), computedAtMs: 1000 };
+}
+
+function newQuote(grams: number): Quote {
+  return { feeCents: Math.floor((grams * 3) / 100), computedAtMs: 1007 };
+}
+
+let diffs = 0;
+
+// the caller always gets the old answer; the new one is only compared
+function serve(grams: number): Quote {
+  const served = oldQuote(grams);
+  try {
+    const shadow = newQuote(grams);
+    if (served.feeCents !== shadow.feeCents) {
+      diffs += 1;
+      console.log(
+        `DIFF grams=${grams} old=${served.feeCents} new=${shadow.feeCents}`,
+      );
+    }
+  } catch (error) {
+    console.log(`shadow failed: ${error}`);
+  }
+  return served;
+}
+
+const inputs = [100, 250, 1000, 333, 840];
+const total = inputs.reduce((sum, grams) => sum + serve(grams).feeCents, 0);
+console.log(`served total: ${total}`);
+console.log(`diffs: ${diffs} of ${inputs.length}`);
+```
+
+```output
+DIFF grams=250 old=8 new=7
+DIFF grams=333 old=10 new=9
+served total: 76
+diffs: 2 of 5
+```
+
+```notes
+18 = "Only the fee is compared. The computation time differs in every request and is left out."
+25 = "A crash in the new code is logged and never reaches the caller."
+27 = "What the caller receives always comes from the old code."
 ```
 
 ## armadilha-sombra.txt

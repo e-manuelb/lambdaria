@@ -38,9 +38,19 @@ lang = "java"
 command = "java PickPattern.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "escolher_padrao.go"
+command = "go run escolher_padrao.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "escolher_padrao.py"
 command = "python3 escolher_padrao.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "escolher-padrao.ts"
+command = "node escolher-padrao.ts"
 
 [[chapters.files]]
 name = "incident-pricing.txt"
@@ -77,9 +87,19 @@ lang = "java"
 command = "java AntiCorruption.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "anticorrupcao.go"
+command = "go run anticorrupcao.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "anticorrupcao.py"
 command = "python3 anticorrupcao.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "anticorrupcao.ts"
+command = "node anticorrupcao.ts"
 
 [[chapters.files]]
 name = "incident-vendor.txt"

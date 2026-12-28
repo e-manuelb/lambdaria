@@ -12,6 +12,8 @@ pub mod clock;
 pub mod config;
 pub mod content;
 pub mod db;
+mod direct;
+mod direct_link;
 mod duel;
 mod export_places;
 mod filter;
@@ -55,6 +57,8 @@ use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
 use crate::config::{Allowlist, HoldKeys, Owners};
+use lambdaria_shared::circle::HELP_EVERY_SECS;
+
 use crate::content::ContentState;
 use crate::content::store::Catalog;
 pub use crate::duel::{DuelHandle, StartError};
@@ -90,6 +94,9 @@ pub struct Settings {
     /// How many study messages a connection may send at once, above that
     /// average.
     pub study_burst: u32,
+    /// The shortest time between two requests for help of one person in a
+    /// lesson circle. Kept in memory; only the tests change it.
+    pub help_every: Duration,
     /// How long a connection may keep going over any of these limits
     /// before the server closes it.
     pub over_limit_close_after: Duration,
@@ -148,6 +155,14 @@ pub struct Settings {
     pub duel_pause: Duration,
     /// The time for one ban or pick.
     pub duel_step: Duration,
+    /// How long both players have to accept what the queue found.
+    pub duel_accept: Duration,
+    /// How often the rating difference the queue allows grows.
+    pub duel_widen: Duration,
+    /// How long two players are not offered to each other again.
+    pub duel_rematch: Duration,
+    /// How often the queue looks at its clocks.
+    pub duel_queue_tick: Duration,
     /// Where reviews read the time of day: the system clock, or a manual
     /// one in tests.
     pub clock: Clock,
@@ -176,6 +191,7 @@ impl Default for Settings {
             gestures_per_second: 2,
             study_per_second: 5,
             study_burst: 10,
+            help_every: Duration::from_secs(HELP_EVERY_SECS),
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),
@@ -195,6 +211,10 @@ impl Default for Settings {
             duel_round: Duration::from_secs(ROUND_SECS),
             duel_pause: Duration::from_secs(PAUSE_SECS),
             duel_step: Duration::from_secs(STEP_SECS),
+            duel_accept: duel::queue::ACCEPT,
+            duel_widen: duel::queue::WIDEN,
+            duel_rematch: duel::queue::REMATCH,
+            duel_queue_tick: duel::queue::TICK,
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
             github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),

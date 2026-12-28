@@ -22,15 +22,17 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::direct::DirectRefusal;
+use lambdaria_shared::duel::rating;
 use lambdaria_shared::friends::{FriendRefusal, InviteId, InviteKind, InviteRefusal};
 use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
-    ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelRefusal,
-    ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId,
-    ProgressView, QuestionId, QuestionReportRefusal, Receipt, ReceiptKind, RoomKind, RoomName,
-    SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
+    ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelId,
+    DuelRefusal, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION,
+    Pick, PlayerId, ProgressView, QuestionId, QuestionReportRefusal, Receipt, ReceiptKind,
+    RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use lambdaria_shared::world::{self, Barred, Place, Visitor};
@@ -43,6 +45,8 @@ use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
 use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
+use crate::direct_link::{self, DirectLink};
+use crate::duel::queue::{self, Accept, Joiner};
 use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
@@ -572,6 +576,8 @@ struct Session {
     hides: Hides,
     /// `None` for a guest (ADR 055, F2).
     friends: Option<FriendLink>,
+    /// Direct messages; `None` for a guest (ADR 059).
+    direct: Option<DirectLink>,
     /// The account's progress, sent after each `Welcome`; `None` for a
     /// guest, who has no stored progress (ADR 031; a guest's progress on
     /// this connection is `Study::guest_progress`). Kept fresh: every save
@@ -583,6 +589,8 @@ struct Session {
     notices: Option<mpsc::UnboundedReceiver<Notice>>,
     /// The way to the account's duel, while there is one (ADR 057).
     duel: Option<duel::Link>,
+    /// The account's place in the duel queue, while it has one.
+    queue: Option<queue::Place>,
     study: Study,
     /// The lesson circle this connection is in (M7).
     circle: CircleLink,
@@ -654,6 +662,14 @@ enum StudyRequest {
     Leave,
     GuestProgress(Vec<Receipt>),
     StartReview(MasterId),
+}
+
+/// A message about the duel queue, once decoded.
+enum QueueRequest {
+    Join,
+    Leave,
+    Accept(DuelId),
+    Decline(DuelId),
 }
 
 /// An invite message, once decoded (M5).
@@ -938,6 +954,15 @@ async fn next_friends(friends: &mut Option<FriendLink>) -> friend_link::Event {
     }
 }
 
+/// Completes with the next direct message [`direct_link::Event`], or never
+/// for a guest.
+async fn next_direct(direct: &mut Option<DirectLink>) -> direct_link::Event {
+    match direct {
+        Some(direct) => direct.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// The chat side of one connection.
 struct Chat {
     /// `None` for a guest, who reads but cannot write.
@@ -1128,6 +1153,25 @@ fn slow_down(wait: Duration) -> ChatRefusal {
     }
 }
 
+/// The direct message requests that count as moves for the rate limit.
+enum DirectRequest {
+    History {
+        handle: String,
+        before: Option<MessageId>,
+    },
+    Read {
+        handle: String,
+        upto: MessageId,
+    },
+    Report {
+        handle: String,
+        msg: MessageId,
+        category: Option<ReportCategory>,
+        details: Option<String>,
+        also_mute: bool,
+    },
+}
+
 /// What a client message asks the room for, once it passes its limit.
 // Book ch. 6 (enums): a door is not a plain command, since the connection
 // waits for the answer and may change rooms, so it gets its own variant.
@@ -1143,6 +1187,9 @@ enum Request {
     Friend(friend_link::Action),
     /// The typing indicator: relayed, never stored.
     Typing,
+    /// A direct message request other than sending, which goes the way of
+    /// `Say` (ADR 059).
+    Direct(DirectRequest),
     /// A report, stored with its context (ADR 027).
     Report {
         id: PlayerId,
@@ -1197,8 +1244,8 @@ async fn handle(
         Player::Guest { .. } => None,
         Player::Account { track, .. } => *track,
     };
-    let (member, writer, progress, notices, friends) = match player {
-        Player::Guest { lang } => (rooms.join(lang), None, None, None, None),
+    let (member, writer, progress, notices, (friends, direct)) = match player {
+        Player::Guest { lang } => (rooms.join(lang), None, None, None, (None, None)),
         Player::Account {
             mut name,
             mut look,
@@ -1285,6 +1332,13 @@ async fn handle(
                 }
             };
             let member = rooms.join_as(lang, name, look, Some(seat), hides.all());
+            let direct = DirectLink::new(
+                writer.pool.clone(),
+                writer.account,
+                hides.watchers.clone(),
+                rooms.friend_turns(),
+                settings.chat_messages,
+            );
             let friends = FriendLink::new(
                 writer.pool.clone(),
                 writer.account,
@@ -1293,7 +1347,13 @@ async fn handle(
                 rooms.friend_turns(),
                 rooms.presence(),
             );
-            (member, Some(writer), Some(progress), notices, Some(friends))
+            (
+                member,
+                Some(writer),
+                Some(progress),
+                notices,
+                (Some(friends), Some(direct)),
+            )
         }
     };
     let checker = writer.as_ref().map(|writer| Checker {
@@ -1327,9 +1387,11 @@ async fn handle(
         lines: Lines::new(settings.chat_messages),
         hides,
         friends,
+        direct,
         progress,
         notices,
         duel: None,
+        queue: None,
         study: Study {
             catalog,
             lang: player_lang,
@@ -1388,6 +1450,8 @@ async fn handle(
             // Friendships: a refusal, a list that was read, or the room to
             // ask about.
             event = next_friends(&mut session.friends) => session.on_friends(event).await,
+            // Direct messages: an answer, or the unread conversations.
+            event = next_direct(&mut session.direct) => session.on_direct(event).await,
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
                 session.reload_hides().await
@@ -1399,6 +1463,8 @@ async fn handle(
             notice = next_notice(&mut session.notices) => session.on_notice(notice).await,
             // The duel, while there is one.
             msg = duel::next(&mut session.duel) => session.on_duel_message(msg).await,
+            // The queue, while the account has a place in it.
+            msg = queue::next(&mut session.queue) => session.on_queue_message(msg).await,
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
@@ -1413,6 +1479,9 @@ async fn handle(
                 }
             },
         };
+        // Whatever the turn did (a frame, a duel that started), a request
+        // for help ends if its player moved on.
+        session.follow_help();
         if let Next::Close = next {
             break;
         }
@@ -1437,9 +1506,12 @@ async fn handle(
         member,
         check,
         duel,
+        queue,
         closing,
         ..
     } = session;
+    // A lost connection leaves the queue at once.
+    drop(queue);
     // The duel goes on without this connection, and its task hears of it
     // now.
     drop(duel);
@@ -1554,6 +1626,33 @@ impl Session {
             Ok(ClientMsg::BlockFriend { handle }) => {
                 (Request::Friend(friend_link::Action::Block(handle)), false)
             }
+            // A direct message is chat: same checks and limit as `Say`.
+            Ok(ClientMsg::SendDirect { handle, text }) => {
+                return self.on_send_direct(handle, &text).await;
+            }
+            Ok(ClientMsg::DirectHistory { handle, before }) => (
+                Request::Direct(DirectRequest::History { handle, before }),
+                false,
+            ),
+            Ok(ClientMsg::DirectRead { handle, upto }) => {
+                (Request::Direct(DirectRequest::Read { handle, upto }), false)
+            }
+            Ok(ClientMsg::ReportDirect {
+                handle,
+                msg,
+                category,
+                details,
+                also_mute,
+            }) => (
+                Request::Direct(DirectRequest::Report {
+                    handle,
+                    msg,
+                    category,
+                    details,
+                    also_mute,
+                }),
+                false,
+            ),
             // Invites count as moves too.
             Ok(ClientMsg::InviteFriend { handle, kind }) => {
                 (Request::Invite(InviteRequest::Send { handle, kind }), false)
@@ -1635,29 +1734,31 @@ impl Session {
             Ok(ClientMsg::Sail { to }) => return self.on_sail(to).await,
             // The duel has its own answers and limit.
             Ok(ClientMsg::DuelDraft { step, topic }) => {
-                return self.on_duel(Some(Play::Draft { step, topic })).await;
+                return self.on_duel(Play::Draft { step, topic }).await;
             }
             Ok(ClientMsg::DuelAnswer { round, pick }) => {
-                return self.on_duel(Some(Play::Answer { round, pick })).await;
+                return self.on_duel(Play::Answer { round, pick }).await;
             }
             Ok(ClientMsg::DuelGesture { gesture }) => {
-                return self.on_duel(Some(Play::Gesture(gesture))).await;
+                return self.on_duel(Play::Gesture(gesture)).await;
             }
-            Ok(ClientMsg::LeaveDuel) => return self.on_duel(Some(Play::Leave)).await,
-            Ok(ClientMsg::AcceptDuel { .. }) => return self.on_duel(None).await,
-            // The queue is not served yet: answered as by a server without
-            // these messages (ADR 020).
-            Ok(
-                ClientMsg::JoinDuelQueue
-                | ClientMsg::LeaveDuelQueue
-                | ClientMsg::DeclineDuel { .. },
-            ) => return self.reply_error(ErrorCode::BadMessage).await,
+            Ok(ClientMsg::LeaveDuel) => return self.on_duel(Play::Leave).await,
+            Ok(ClientMsg::JoinDuelQueue) => return self.on_queue(QueueRequest::Join).await,
+            Ok(ClientMsg::LeaveDuelQueue) => return self.on_queue(QueueRequest::Leave).await,
+            Ok(ClientMsg::AcceptDuel { duel }) => {
+                return self.on_queue(QueueRequest::Accept(duel)).await;
+            }
+            Ok(ClientMsg::DeclineDuel { duel }) => {
+                return self.on_queue(QueueRequest::Decline(duel)).await;
+            }
             Ok(ClientMsg::JoinCircle { master, chapter }) => {
                 return self.on_join_circle(master, chapter).await;
             }
             Ok(ClientMsg::LeaveCircle) => return self.on_leave_circle().await,
-            // Chat and help in a circle are not served yet (M7 Tasks 6, 7).
-            Ok(ClientMsg::SayInCircle { .. } | ClientMsg::AskForHelp | ClientMsg::HelpDone) => {
+            Ok(ClientMsg::AskForHelp) => return self.on_ask_for_help().await,
+            Ok(ClientMsg::HelpDone) => return self.on_help_done().await,
+            // Chat in a circle is not served yet (M7 Task 6).
+            Ok(ClientMsg::SayInCircle { .. }) => {
                 return self.reply_error(ErrorCode::BadMessage).await;
             }
             // The group fight is not served yet (M8 Task 6 serves it).
@@ -1718,6 +1819,7 @@ impl Session {
             Request::AskFriend(target) => return self.on_ask_friend(target).await,
             Request::Invite(request) => return self.on_invite(request).await,
             Request::Friend(action) => return self.on_friend_action(action).await,
+            Request::Direct(request) => return self.on_direct_request(request).await,
             Request::Typing => self.on_typing(),
             Request::Report {
                 id,
@@ -1745,48 +1847,148 @@ impl Session {
         Next::Continue
     }
 
-    /// A duel message. `None` is `AcceptDuel`: nothing offers a duel yet,
-    /// so it only says why it cannot be accepted. A gesture shares the
-    /// limit of gestures, the rest that of moves.
-    async fn on_duel(&mut self, play: Option<Play>) -> Next {
-        let gesture = matches!(play, Some(Play::Gesture(_)));
+    /// The limit of the duel's messages: a gesture shares that of
+    /// gestures, the rest that of moves. `Some` says the message goes no
+    /// further.
+    async fn over_duel_limit(&mut self, gesture: bool) -> Option<Next> {
         let limit = if gesture {
             &mut self.gesture_limit
         } else {
             &mut self.limit
         };
         match limit.check(Instant::now()) {
-            Verdict::Allow => {}
+            Verdict::Allow => None,
             // Book ch. 6 (match guards): a lost wave needs no answer.
-            Verdict::Drop if gesture => return Next::Continue,
-            Verdict::Drop => return self.refuse_duel(DuelRefusal::SlowDown).await,
+            Verdict::Drop if gesture => Some(Next::Continue),
+            Verdict::Drop => Some(self.refuse_duel(DuelRefusal::SlowDown).await),
             Verdict::Close => {
                 tracing::info!(
                     dropped = limit.dropped(),
                     "closing a client over the rate limit"
                 );
                 self.close(close_code::POLICY, "rate limit").await;
-                return Next::Close;
+                Some(Next::Close)
             }
         }
-        let Some(play) = play else {
-            let busy = self.study.current.is_some() || self.study.fight.is_some();
-            let reason = if self.member.seat.is_none() {
-                DuelRefusal::SignInToPlay
-            } else if self.in_duel() {
-                DuelRefusal::InDuel
-            } else if busy {
-                DuelRefusal::Busy
-            } else {
-                DuelRefusal::NotAvailable
-            };
-            return self.refuse_duel(reason).await;
-        };
+    }
+
+    /// A message of a duel going on.
+    async fn on_duel(&mut self, play: Play) -> Next {
+        let gesture = matches!(play, Play::Gesture(_));
+        if let Some(next) = self.over_duel_limit(gesture).await {
+            return next;
+        }
         let Some(link) = &self.duel else {
             return self.refuse_duel(DuelRefusal::NotAvailable).await;
         };
         link.play(play).await;
         Next::Continue
+    }
+
+    /// A message about the queue.
+    async fn on_queue(&mut self, request: QueueRequest) -> Next {
+        if let Some(next) = self.over_duel_limit(false).await {
+            return next;
+        }
+        if let QueueRequest::Leave = request {
+            self.queue = None;
+            return self.send(&ServerMsg::DuelQueue { waiting: false }).await;
+        }
+        let Some(account) = self.member.seat.as_ref().map(|seat| seat.account) else {
+            return self.refuse_duel(DuelRefusal::SignInToPlay).await;
+        };
+        if let QueueRequest::Decline(duel) = request {
+            let declined = self.queue.as_ref().is_some_and(|place| place.decline(duel));
+            if !declined {
+                return self.refuse_duel(DuelRefusal::NotAvailable).await;
+            }
+            self.queue = None;
+            return self.send(&ServerMsg::DuelQueue { waiting: false }).await;
+        }
+        if self.in_duel() {
+            return self.refuse_duel(DuelRefusal::InDuel).await;
+        }
+        if self.study.current.is_some() || self.study.fight.is_some() {
+            return self.refuse_duel(DuelRefusal::Busy).await;
+        }
+        match request {
+            QueueRequest::Join => self.join_queue(account).await,
+            QueueRequest::Accept(duel) => self.accept_duel(duel).await,
+            // Both answered above.
+            QueueRequest::Leave | QueueRequest::Decline(_) => Next::Continue,
+        }
+    }
+
+    async fn join_queue(&mut self, account: i64) -> Next {
+        // Another tab may have finished a master.
+        self.reload_progress().await;
+        let catalog =
+            self.study.catalog.clone().filter(|catalog| {
+                catalog.rules_outline().is_some() && catalog.duel_bank().is_some()
+            });
+        let Some(catalog) = catalog else {
+            return self.refuse_duel(DuelRefusal::NotAvailable).await;
+        };
+        let Some(progress) = self.progress.as_ref().map(|view| view.progress.clone()) else {
+            return self.refuse_duel(DuelRefusal::NotAvailable).await;
+        };
+        let joiner = Joiner {
+            account,
+            // Every rating is the first one until it is stored (M6 Task 13).
+            rating: rating::START,
+            progress,
+            track: self.study.track,
+            hidden: self.hidden_accounts(),
+        };
+        self.queue = Some(self.rooms.duels().queue().join(joiner));
+        // Sent before the queue's own messages are read, so it comes first.
+        let next = self.send(&ServerMsg::DuelQueue { waiting: true }).await;
+        queue::advance(&self.rooms, &catalog);
+        next
+    }
+
+    async fn accept_duel(&mut self, duel: DuelId) -> Next {
+        let accept = self.queue.as_ref().map(|place| place.accept(duel));
+        match accept {
+            None | Some(Accept::Refused) => self.refuse_duel(DuelRefusal::NotAvailable).await,
+            Some(Accept::Waiting) => Next::Continue,
+            Some(Accept::Ready(starting)) => {
+                let pool = self.chat.writer.as_ref().map(|writer| writer.pool.clone());
+                // Without them `starting` is dropped, which puts both back.
+                if let (Some(pool), Some(catalog)) = (pool, self.study.catalog.clone()) {
+                    starting.run(&self.rooms, &pool, &catalog).await;
+                }
+                Next::Continue
+            }
+        }
+    }
+
+    /// The accounts this connection does not hear.
+    fn hidden_accounts(&self) -> HashSet<i64> {
+        self.hides
+            .all()
+            .into_iter()
+            .filter_map(Who::account)
+            .collect()
+    }
+
+    /// A lesson, a review or a boss fight that started gives the place up.
+    async fn leave_queue(&mut self) -> Next {
+        if self.queue.take().is_none() {
+            return Next::Continue;
+        }
+        self.send(&ServerMsg::DuelQueue { waiting: false }).await
+    }
+
+    /// A message of the queue, or the end of the place in it.
+    async fn on_queue_message(&mut self, msg: Option<ServerMsg>) -> Next {
+        match msg {
+            Some(msg) => self.send(&msg).await,
+            None => {
+                self.queue = None;
+                Next::Continue
+            }
+        }
     }
 
     /// Whether this connection's account is in a duel.
@@ -1818,6 +2020,7 @@ impl Session {
         // nothing of it was saved yet.
         self.study.current = None;
         self.study.fight = None;
+        self.queue = None;
         self.duel = Some(link);
     }
 
@@ -2058,6 +2261,132 @@ impl Session {
             Some(msg) => self.send(&msg).await,
             None => Next::Continue,
         }
+    }
+
+    /// `SendDirect`: checked as room chat is (access, the shared limit,
+    /// the text and the word filter), then stored by the connection's direct
+    /// message task, which checks the friendship.
+    async fn on_send_direct(&mut self, handle: String, raw: &str) -> Next {
+        let text = match self.chat.judge(raw, tokio::time::Instant::now()) {
+            Ok(text) => text,
+            Err(why) => return self.refuse_direct(handle, why).await,
+        };
+        // `judge` lets only an account through, and every account has this.
+        let Some(direct) = &self.direct else {
+            return self.refuse_direct(handle, ChatRefusal::Guest).await;
+        };
+        let action = direct_link::Action::Send {
+            handle: handle.clone(),
+            text,
+        };
+        if direct.act(action) {
+            Next::Continue
+        } else {
+            // The database does not keep up: the player kept to the limit.
+            self.fail_direct(handle).await
+        }
+    }
+
+    async fn on_direct_request(&mut self, request: DirectRequest) -> Next {
+        // Book ch. 6 (match): each request gives the action for the task and
+        // whom to name if there is nobody to do it.
+        let (handle, action) = match request {
+            DirectRequest::History { handle, before } => (
+                Some(handle.clone()),
+                direct_link::Action::History { handle, before },
+            ),
+            DirectRequest::Read { handle, upto } => (
+                Some(handle.clone()),
+                direct_link::Action::Read { handle, upto },
+            ),
+            DirectRequest::Report {
+                handle,
+                msg,
+                category,
+                details,
+                also_mute,
+            } => {
+                if self.direct.is_none() {
+                    return self.refuse_report(ChatRefusal::Guest).await;
+                }
+                let Some(details) = clean_details(details.as_deref()) else {
+                    return self.refuse_report(ChatRefusal::Invalid).await;
+                };
+                let action = direct_link::Action::Report {
+                    handle,
+                    msg,
+                    category,
+                    details,
+                    also_mute,
+                };
+                (None, action)
+            }
+        };
+        let refusal = match &self.direct {
+            Some(direct) if direct.act(action) => return Next::Continue,
+            Some(_) => ChatRefusal::SlowDown {
+                retry_after_secs: 1,
+            },
+            None => ChatRefusal::Guest,
+        };
+        match handle {
+            Some(handle) => {
+                let reason = DirectRefusal::Chat { why: refusal };
+                self.send(&ServerMsg::DirectRefused { handle, reason })
+                    .await
+            }
+            // A report is answered as in a room.
+            None => self.refuse_report(refusal).await,
+        }
+    }
+
+    /// What the direct message task has for the client.
+    async fn on_direct(&mut self, event: direct_link::Event) -> Next {
+        let answer = match event {
+            direct_link::Event::Answer(answer) => answer,
+            direct_link::Event::Unread(read) => {
+                let msg = self.direct.as_mut().and_then(|direct| direct.learn(read));
+                return match msg {
+                    Some(msg) => self.send(&msg).await,
+                    None => Next::Continue,
+                };
+            }
+        };
+        match answer {
+            direct_link::Answer::Frame(msg) => self.send(&msg).await,
+            direct_link::Answer::Stored(msg) => {
+                self.chat.counts.sent += 1;
+                self.send(&msg).await
+            }
+            direct_link::Answer::Failed(handle) => self.fail_direct(handle).await,
+            direct_link::Answer::Sanctioned(handle) => self.direct_sanctioned(handle).await,
+        }
+    }
+
+    /// A message the database did not take: as [`Self::refuse_line`], not
+    /// flooding.
+    async fn fail_direct(&mut self, handle: String) -> Next {
+        let why = ChatRefusal::NotSent;
+        self.chat.counts.refused(why);
+        let reason = DirectRefusal::Chat { why };
+        self.send(&ServerMsg::DirectRefused { handle, reason })
+            .await
+    }
+
+    /// [`Self::refuse_sanctioned`], for a direct message.
+    async fn direct_sanctioned(&mut self, handle: String) -> Next {
+        if let Next::Close = self.reload_sanctions().await {
+            return Next::Close;
+        }
+        let access = self.chat.access();
+        // Without one, the sanction ended meanwhile: try again in a second.
+        let why = access.refusal().unwrap_or(ChatRefusal::SlowDown {
+            retry_after_secs: 1,
+        });
+        if let Next::Close = self.refuse_direct(handle, why).await {
+            return Next::Close;
+        }
+        self.tell_access(access).await
     }
 
     /// The invites of M5 (F8 of the M5 plan). Accounts only.
@@ -2338,6 +2667,9 @@ impl Session {
             }
         }
         self.send_hides();
+        if let Some(place) = &self.queue {
+            place.set_hidden(self.hidden_accounts());
+        }
         Next::Continue
     }
 
@@ -2502,6 +2834,20 @@ impl Session {
     /// Refuses a chat message: counts it, tells the sender why, and closes a
     /// connection that keeps sending them.
     async fn refuse_say(&mut self, reason: ChatRefusal) -> Next {
+        self.refuse_chat(reason, &ServerMsg::ChatRefused { reason })
+            .await
+    }
+
+    /// [`Self::refuse_say`], for a direct message.
+    async fn refuse_direct(&mut self, handle: String, why: ChatRefusal) -> Next {
+        let reason = DirectRefusal::Chat { why };
+        let msg = ServerMsg::DirectRefused { handle, reason };
+        self.refuse_chat(why, &msg).await
+    }
+
+    /// Counts a refused message and sends `msg`, which says why, unless the
+    /// connection has been refused too often: both chats count together.
+    async fn refuse_chat(&mut self, reason: ChatRefusal, msg: &ServerMsg) -> Next {
         self.chat.counts.refused(reason);
         // Tokio's clock, so a test can pause it and move it forward.
         let now = tokio::time::Instant::now();
@@ -2510,7 +2856,7 @@ impl Session {
             self.close(close_code::POLICY, "rate limit").await;
             return Next::Close;
         }
-        self.send(&ServerMsg::ChatRefused { reason }).await
+        self.send(msg).await
     }
 
     /// The database refused a message this connection had let through: the
@@ -2659,6 +3005,38 @@ impl Session {
         }
     }
 
+    /// `AskForHelp` carries nothing: the step comes from the chapter going
+    /// on in this connection (M7).
+    async fn on_ask_for_help(&mut self) -> Next {
+        match self.circle.check_limit() {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_circle(CircleRefusal::SlowDown).await,
+            Verdict::Close => return self.close_over_circle_limit().await,
+        }
+        let place = self.study.current.as_ref().and_then(study::Session::place);
+        let every = self.rooms.settings().help_every;
+        match self.circle.ask_for_help(place, every) {
+            Ok(()) => Next::Continue,
+            Err(reason) => self.refuse_circle(reason).await,
+        }
+    }
+
+    async fn on_help_done(&mut self) -> Next {
+        // Like leaving, never refused; the limit only stops a flood.
+        self.circle.end_help();
+        match self.circle.check_limit() {
+            Verdict::Allow | Verdict::Drop => Next::Continue,
+            Verdict::Close => self.close_over_circle_limit().await,
+        }
+    }
+
+    /// A request for help ends when its player moves on: called after each
+    /// turn of the connection's loop, whatever it changed in the lessons.
+    fn follow_help(&mut self) {
+        let now = self.study.current.as_ref().and_then(study::Session::place);
+        self.circle.follow(now.as_ref());
+    }
+
     async fn refuse_circle(&mut self, reason: CircleRefusal) -> Next {
         self.send(&ServerMsg::CircleRefused { reason }).await
     }
@@ -2743,6 +3121,9 @@ impl Session {
                 judged
             }
         };
+        if starts && answer.is_ok() && matches!(self.leave_queue().await, Next::Close) {
+            return Next::Close;
+        }
         match answer {
             Ok(msgs) => {
                 for msg in &msgs {
@@ -3120,6 +3501,9 @@ impl Session {
         match request {
             BossRequest::Start(boss) => match self.start_boss(&boss).await {
                 Ok(msgs) => {
+                    if let Next::Close = self.leave_queue().await {
+                        return Next::Close;
+                    }
                     for msg in &msgs {
                         if let Next::Close = self.send(msg).await {
                             return Next::Close;
@@ -3420,6 +3804,9 @@ impl Session {
         if let Some(friends) = &mut self.friends {
             friends.saw(msg);
         }
+        if let Some(direct) = &mut self.direct {
+            direct.saw(msg);
+        }
         if let Next::Close = self.send(msg).await {
             return Next::Close;
         }
@@ -3643,9 +4030,11 @@ mod tests {
                 local: HashSet::new(),
             },
             friends: None,
+            direct: None,
             progress: None,
             notices: None,
             duel: None,
+            queue: None,
             circle: CircleLink::new(rooms.circles(), &settings),
             study: Study {
                 catalog: None,

@@ -24,6 +24,26 @@ role = "example"
 lang = "java"
 command = "java Outbox.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "caixa_de_saida.kt"
+command = "kotlinc caixa_de_saida.kt -include-runtime -d caixa_de_saida.jar && java -jar caixa_de_saida.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "outbox.go"
+command = "go run outbox.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "outbox.ts"
+command = "node outbox.ts"
+
+[[chapters.files.variants]]
+track = "python"
+name = "outbox.py"
+command = "python3 outbox.py"
+
 [[chapters.files]]
 name = "incidente-tela-parada.log"
 role = "incident"
@@ -45,6 +65,26 @@ role = "example"
 lang = "java"
 command = "java Rebase.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "reaplicar.kt"
+command = "kotlinc reaplicar.kt -include-runtime -d reaplicar.jar && java -jar reaplicar.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rebase.go"
+command = "go run rebase.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rebase.ts"
+command = "node rebase.ts"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rebase.py"
+command = "python3 rebase.py"
+
 [[chapters.files]]
 name = "incidente-buraco.log"
 role = "incident"
@@ -65,6 +105,26 @@ name = "Counter.java"
 role = "example"
 lang = "java"
 command = "java Counter.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "contador.kt"
+command = "kotlinc contador.kt -include-runtime -d contador.jar && java -jar contador.jar"
+
+[[chapters.files.variants]]
+track = "go"
+name = "counter.go"
+command = "go run counter.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "counter.ts"
+command = "node counter.ts"
+
+[[chapters.files.variants]]
+track = "python"
+name = "counter.py"
+command = "python3 counter.py"
 
 [[chapters.files]]
 name = "armadilha.java"

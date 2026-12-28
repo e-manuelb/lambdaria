@@ -24,6 +24,16 @@ role = "example"
 lang = "java"
 command = "java FanOut.java"
 
+[[chapters.files.variants]]
+track = "python"
+name = "fan_out.py"
+command = "python3 fan_out.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "fan_out.go"
+command = "go run fan_out.go"
+
 [[chapters.files]]
 name = "incidente-vitrine.log"
 role = "incident"
@@ -44,6 +54,16 @@ name = "Omission.java"
 role = "example"
 lang = "java"
 command = "java Omission.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "omission.py"
+command = "python3 omission.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "omission.go"
+command = "go run omission.go"
 
 [[chapters.files]]
 name = "incidente-pausa.log"

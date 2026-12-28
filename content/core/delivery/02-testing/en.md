@@ -155,6 +155,86 @@ FAIL  forgotten script: expected AUT-1, got null
 39 = "The double returned null and the service passed it on: the error shows only in the assert. With MockitoExtension (strict), an unused stub fails the test: UnnecessaryStubbingException."
 ```
 
+```kotlin name=BenchTest.kt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+fun interface Gateway {
+    fun authorize(c: Long): String?
+}
+
+class Charge(private val g: Gateway) {
+    fun charge(c: Long): String? {
+        require(c > 0) { "amount <= 0" }
+        return g.authorize(c)
+    }
+}
+
+// double: returns what was agreed; otherwise, null
+fun stubbed(m: Map<Long, String>) = Gateway { c -> m[c] }
+
+class BenchTest {
+    // arrange, act, assert; own scenario
+    @Test
+    fun `authorizes 1990`() {
+        val g = stubbed(mapOf(1990L to "AUT-7"))
+        val s = Charge(g)
+        assertEquals("AUT-7", s.charge(1990))
+    }
+
+    @Test
+    fun `forgotten script`() {
+        val s = Charge(stubbed(emptyMap()))
+        assertEquals("AUT-1", s.charge(500))
+    }
+}
+```
+
+```output
+╷
+├─ JUnit Jupiter ✔
+│  └─ BenchTest ✔
+│     ├─ authorizes 1990() ✔
+│     └─ forgotten script() ✘ expected: <AUT-1> but was: <null>
+├─ JUnit Vintage ✔
+└─ JUnit Platform Suite ✔
+
+Failures (1):
+  JUnit Jupiter:BenchTest:forgotten script()
+    MethodSource [className = 'BenchTest', methodName = 'forgotten script', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: expected: <AUT-1> but was: <null>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+       org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:182)
+       org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:1156)
+       kotlin.test.junit5.JUnit5Asserter.assertEquals(JUnitSupport.kt:32)
+       kotlin.test.AssertionsKt__AssertionsKt.assertEquals(Assertions.kt:83)
+       kotlin.test.AssertionsKt.assertEquals(Unknown Source)
+       kotlin.test.AssertionsKt__AssertionsKt.assertEquals$default(Assertions.kt:82)
+       kotlin.test.AssertionsKt.assertEquals$default(Unknown Source)
+       [...]
+
+Test run finished after 0 ms
+[         4 containers found      ]
+[         0 containers skipped    ]
+[         4 containers started    ]
+[         0 containers aborted    ]
+[         4 containers successful ]
+[         0 containers failed     ]
+[         2 tests found           ]
+[         0 tests skipped         ]
+[         2 tests started         ]
+[         0 tests aborted         ]
+[         1 tests successful      ]
+[         1 tests failed          ]
+```
+
+```notes
+16 = "It's what Mockito does without when(...): it returns null, 0, false or an empty collection."
+28 = "The double returned null and the service passed it on: the error shows only in the assert. With MockitoExtension (strict), an unused stub fails the test: UnnecessaryStubbingException."
+```
+
 ```python name=test_bench.py
 from collections.abc import Callable
 
@@ -708,6 +788,115 @@ red: duplicate key value violates unique constraint "pix_key_value_key"
 
 {{quiz:c3-incident-4}}
 
+# Integration: a real database, a real transaction {track=kotlin}
+
+- A slice tests one layer: `testApplication` (Ktor) proves route and JSON; the repository test, query and migration.
+- H2 is not PostgreSQL: ON CONFLICT, JSONB, locks and constraint errors are only proven on the production database, with Testcontainers.
+- A write still held in memory is not in the database; I flush before the assert.
+- An Exposed `Query` is lazy: it reaches the database only when iterated, and iterating it needs an open transaction.
+
+## ideia.md
+
+```md
+# A full rehearsal on the real stage
+- `testApplication { }` (Ktor): the route in the same process, with no port opened.
+- Repository: inside a `transaction { }`, with `rollback()` at the end.
+- **Testcontainers** starts the same PostgreSQL as production; it is the Java library, used from Kotlin.
+- In **Exposed** (a Kotlin SQL library), the **DSL** `insert` (queries written in Kotlin) reaches the database at once; an ORM (object-relational mapper) such as Hibernate holds writes until `flush()`.
+- `selectAll()` returns a `Query`: nothing runs until you iterate it (`map`, `toList`).
+H2 is rehearsing in the living room.
+```
+
+```notes
+2 = "`testApplication` builds the application with only the modules the test installs."
+```
+
+```panel
+kind = "table"
+title = "What H2 does not prove"
+caption = "Testcontainers costs seconds per class; start a single container and reuse it."
+header = ["Feature", "In H2", "In PostgreSQL"]
+rows = [
+  ["`ON CONFLICT (key)`", "rejects the syntax even in MODE=PostgreSQL", "needs the migration's unique index"],
+  ["JSONB and operators", "not there", "there"],
+  ["Lock (`FOR UPDATE SKIP LOCKED`)", "different behavior", "production's"],
+  ["Constraint error message and code", "different", "what the code handles"],
+]
+```
+
+## delayed_write.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+object PixKey : Table("pix_key") {
+    val value = text("value").uniqueIndex()
+}
+
+class UnitOfWork {
+    private val pending = mutableListOf<String>()
+
+    fun add(value: String) {
+        pending.add(value) // in memory only
+    }
+
+    fun flush() {
+        for (next in pending) {
+            PixKey.insert { it[value] = next }
+        }
+        pending.clear()
+    }
+}
+
+fun addTwo(unit: UnitOfWork) {
+    unit.add("ana@example.com")
+    unit.add("ana@example.com")
+}
+
+fun main() {
+    Database.connect(System.getenv("JDBC_DATABASE_URL"))
+    transaction { SchemaUtils.create(PixKey) }
+
+    transaction {
+        addTwo(UnitOfWork())
+        rollback() // how a test with rollback ends
+    }
+    println("green: passed (false positive)")
+
+    try {
+        transaction {
+            maxAttempts = 1
+            val unit = UnitOfWork()
+            addTwo(unit)
+            unit.flush()
+        }
+    } catch (e: ExposedSQLException) {
+        val reason = e.cause?.message?.lineSequence()?.first()
+        println("red: $reason")
+    }
+}
+```
+
+```output
+green: passed (false positive)
+red: ERROR: duplicate key value violates unique constraint "pix_key_value_unique"
+```
+
+```notes
+16 = "Nothing reaches the database here: the write waits in a list."
+38 = "Rollback with the writes still queued: the constraint never runs."
+47 = "The flush sends both `insert`s; the constraint rejects the second."
+```
+
+## incidente-consulta.log
+
+{{quiz:c3-incident-5}}
+
 # End to end without a flaky test
 
 - End to end is @SpringBootTest with RANDOM_PORT and REST Assured: real HTTP, one test per critical flow.
@@ -879,6 +1068,50 @@ steps = [
 
 {{quiz:c4-incident-4}}
 
+# End to end without a flaky test {track=kotlin}
+
+- End to end is the Ktor server on a real port, called by an HTTP client: one test per critical flow.
+- `testApplication` calls the app in the same process: there is no server and no port.
+- For something asynchronous, I wait for the condition with a deadline, never a fixed `Thread.sleep`.
+- A flaky test is a bug: quarantine, a ticket with an owner and a hunt for the usual causes.
+
+## ideia.md
+
+```md
+# The mystery customer
+- `embeddedServer(Netty, port = 0) { ... }.start()` starts the app on a free port; `server.engine.resolvedConnectors()` says which.
+- An HTTP client makes the request: check status, the `Location` header and the body.
+- `testApplication` opens no port: its client hands the request straight to the app.
+- Few of them, only critical flows. The cousin is the smoke test, in the real environment, after the deploy.
+- An asynchronous effect (queue, Kafka) has no set time: a fixed wait is sometimes short, sometimes wasteful. Wait for the condition, with a ceiling.
+- `runBlocking` runs a coroutine on the real clock, and `withTimeout` gives it a deadline.
+- `runTest` (kotlinx-coroutines-test) uses virtual time: a `delay` there does not wait for the clock.
+- A flaky test is a bug, not bad luck: rerun teaches the team to ignore red. Take it out of the blocking pipeline (`@Disabled("ticket 42")`), give it an owner and find the cause: shared state, real clock, sleep.
+```
+
+```notes
+4 = "In a test that only uses `testApplication`, an ordinary HTTP client on localhost:8080 finds no server: nobody is listening."
+```
+
+```panel
+kind = "flow"
+title = "The OrdersApiTest flow"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-5}}
+
+## incidente-lista.log
+
+{{quiz:c4-incident-5}}
+
 # The consumer writes the contract
 
 - The consumer's test runs against a stand-in for the provider; the request it expects and the response it declares it needs go into a file: that is the contract.
@@ -947,6 +1180,45 @@ byType=true
 ```notes
 7 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
 12 = "Exact comparison turns a normal price change into a red build."
+```
+
+```kotlin name=matchers.kt
+fun broken(want: Map<String, Any>,
+        got: Map<String, Any>, byType: Boolean): List<String> =
+    want.entries.filter { (field, expected) ->
+        val g = got[field]
+        val ok = if (byType)
+            g != null && g::class == expected::class
+        else expected == g
+        !ok
+    }.map { it.key }
+
+fun main() {
+    val want = mapOf<String, Any>("price" to 12.5, "days" to 3)
+    val dearer = mapOf<String, Any>(
+        "price" to 19.9, "days" to 3, "carrier" to "Sul")
+    val renamed = mapOf<String, Any>(
+        "price" to 12.5, "eta" to 3)
+    for (byType in listOf(false, true)) {
+        println("byType=$byType")
+        println("  dearer: ${broken(want, dearer, byType)}")
+        println("  renamed: ${broken(want, renamed, byType)}")
+    }
+}
+```
+
+```output
+byType=false
+  dearer: [price]
+  renamed: [days]
+byType=true
+  dearer: []
+  renamed: [days]
+```
+
+```notes
+3 = "The filter walks the consumer's fields: `carrier`, which it never reads, is not looked at."
+7 = "Exact comparison turns a normal price change into a red build."
 ```
 
 ```python name=matchers.py

@@ -182,6 +182,103 @@ placed C3
 63 = "Só o ponto de entrada cita os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
 ```
 
+```go name=trocar_adaptador.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Pedido struct {
+	Codigo   string
+	Centavos int
+}
+
+// porta: do caso de uso, sem tecnologia nenhuma
+type RepositorioPedidos interface {
+	Salvar(p Pedido)
+	Todos() []Pedido
+}
+
+// caso de uso: conhece a porta, nunca o adaptador
+type RegistrarPedido struct {
+	repositorio RepositorioPedidos
+}
+
+func (c RegistrarPedido) Executar(codigo string, centavos int) string {
+	if centavos <= 0 {
+		return "recusado " + codigo
+	}
+	c.repositorio.Salvar(Pedido{codigo, centavos})
+	return "registrado " + codigo
+}
+
+// adaptador 1: uma lista em memória
+type RepositorioMemoria struct {
+	linhas []Pedido
+}
+
+func (r *RepositorioMemoria) Salvar(p Pedido) {
+	r.linhas = append(r.linhas, p)
+}
+
+func (r *RepositorioMemoria) Todos() []Pedido {
+	return r.linhas
+}
+
+// adaptador 2: linhas de texto, como um arquivo guardaria
+type RepositorioCSV struct {
+	arquivo strings.Builder
+}
+
+func (r *RepositorioCSV) Salvar(p Pedido) {
+	fmt.Fprintf(&r.arquivo, "%s,%d\n", p.Codigo, p.Centavos)
+}
+
+func (r *RepositorioCSV) Todos() []Pedido {
+	var saida []Pedido
+	for linha := range strings.Lines(r.arquivo.String()) {
+		codigo, resto, _ := strings.Cut(strings.TrimSpace(linha), ",")
+		centavos, _ := strconv.Atoi(resto)
+		saida = append(saida, Pedido{codigo, centavos})
+	}
+	return saida
+}
+
+func main() {
+	opcoes := []RepositorioPedidos{&RepositorioMemoria{}, &RepositorioCSV{}}
+	for _, repositorio := range opcoes {
+		caso := RegistrarPedido{repositorio}
+		fmt.Printf("%T\n", repositorio)
+		fmt.Println(caso.Executar("A1", 1250))
+		fmt.Println(caso.Executar("B2", 0))
+		fmt.Println(caso.Executar("C3", 480))
+		fmt.Printf("%+v\n", repositorio.Todos())
+	}
+}
+```
+
+```output
+*main.RepositorioMemoria
+registrado A1
+recusado B2
+registrado C3
+[{Codigo:A1 Centavos:1250} {Codigo:C3 Centavos:480}]
+*main.RepositorioCSV
+registrado A1
+recusado B2
+registrado C3
+[{Codigo:A1 Centavos:1250} {Codigo:C3 Centavos:480}]
+```
+
+```notes
+15 = "A porta é uma interface escrita no vocabulário do caso de uso. Nenhum adaptador declara que a implementa: basta ter os métodos."
+22 = "O campo tem o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
+66 = "Só esta linha cita os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
+```
+
 ```python name=trocar_adaptador.py
 from dataclasses import dataclass
 from typing import Protocol
@@ -264,6 +361,78 @@ registrado C3
 12 = "O `Protocol` é a porta, escrita no vocabulário do caso de uso. Os adaptadores não precisam herdar dele."
 21 = "O atributo tem o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
 55 = "Só esta linha cita os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
+```
+
+```typescript name=trocar-adaptador.ts
+type Pedido = { codigo: string; centavos: number };
+
+// porta: do caso de uso, sem tecnologia nenhuma
+type RepositorioPedidos = {
+  salvar(pedido: Pedido): void;
+  todos(): Pedido[];
+};
+
+// caso de uso: conhece a porta, nunca o adaptador
+function registrarPedido(repositorio: RepositorioPedidos) {
+  return (codigo: string, centavos: number): string => {
+    if (centavos <= 0) return `recusado ${codigo}`;
+    repositorio.salvar({ codigo, centavos });
+    return `registrado ${codigo}`;
+  };
+}
+
+// adaptador 1: uma lista em memória
+function repositorioMemoria(): RepositorioPedidos {
+  const linhas: Pedido[] = [];
+  return {
+    salvar: (pedido) => void linhas.push(pedido),
+    todos: () => linhas,
+  };
+}
+
+// adaptador 2: linhas de texto, como um arquivo guardaria
+function repositorioCsv(): RepositorioPedidos {
+  let arquivo = "";
+  return {
+    salvar: ({ codigo, centavos }) => {
+      arquivo += `${codigo},${centavos}\n`;
+    },
+    todos: () =>
+      arquivo.trimEnd().split("\n").filter(Boolean).map((linha) => {
+        const [codigo, centavos] = linha.split(",");
+        return { codigo, centavos: Number(centavos) };
+      }),
+  };
+}
+
+const opcoes = { memoria: repositorioMemoria(), csv: repositorioCsv() };
+for (const [nome, repositorio] of Object.entries(opcoes)) {
+  const registrar = registrarPedido(repositorio);
+  console.log(nome);
+  console.log(registrar("A1", 1250));
+  console.log(registrar("B2", 0));
+  console.log(registrar("C3", 480));
+  console.log(JSON.stringify(repositorio.todos()));
+}
+```
+
+```output
+memoria
+registrado A1
+recusado B2
+registrado C3
+[{"codigo":"A1","centavos":1250},{"codigo":"C3","centavos":480}]
+csv
+registrado A1
+recusado B2
+registrado C3
+[{"codigo":"A1","centavos":1250},{"codigo":"C3","centavos":480}]
+```
+
+```notes
+4 = "A porta é só um tipo, no vocabulário do caso de uso, e o Node o apaga. Os adaptadores não herdam de nada."
+10 = "O parâmetro tem o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
+42 = "Só esta linha cria os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
 ```
 
 ## incident-slow-tests.txt
@@ -354,6 +523,15 @@ rows = [
 - **D**, inversão de dependência: a regra não conhece o banco. Excesso: interface para tudo, inclusive um record.
 ```
 
+```go name=idea.md
+# Cinco letras, cinco bugs
+- **S**, responsabilidade única: um tipo muda por um motivo. Excesso: o fluxo se espalha em dez arquivos.
+- **O**, aberto/fechado: caso novo não reescreve o que funciona. Excesso: pontos de extensão que ninguém usa.
+- **L**, substituição de Liskov: o subtipo cumpre a promessa do tipo. Excesso: proibir todo embedding. Go não tem herança: quem embute outro tipo e satisfaz a interface promete o mesmo que ela.
+- **I**, segregação de interfaces: ninguém depende do que não usa. Excesso: uma interface por método.
+- **D**, inversão de dependência: a regra não conhece o banco. Excesso: interface para tudo, inclusive um struct só de dados.
+```
+
 ```panel
 kind = "table"
 title = "O bug que cada uma evita"
@@ -420,6 +598,62 @@ lote parou: carência
 23 = "A terceira conta nunca é cobrada: o laço morre na segunda."
 ```
 
+```go name=substituicao.go
+package main
+
+import "fmt"
+
+// o contrato: sacar desconta o valor do saldo
+type Sacavel interface {
+	Sacar(valor int)
+	Saldo() int
+}
+
+type Conta struct{ saldo int }
+
+func (c *Conta) Sacar(valor int) { c.saldo -= valor }
+
+func (c *Conta) Saldo() int { return c.saldo }
+
+// embute a conta, mas quebra a promessa
+type Poupanca struct{ *Conta }
+
+func (Poupanca) Sacar(valor int) {
+	panic("carência")
+}
+
+func cobrarTarifa(contas []Sacavel) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("lote parou:", r)
+		}
+	}()
+	for _, c := range contas {
+		c.Sacar(10)
+		fmt.Println("tarifa ok, saldo", c.Saldo())
+	}
+}
+
+func main() {
+	cobrarTarifa([]Sacavel{
+		&Conta{100},
+		Poupanca{&Conta{100}},
+		&Conta{100},
+	})
+}
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carência
+```
+
+```notes
+18 = "Go não tem herança: o tipo embute a conta e ganha os métodos dela."
+20 = "A assinatura é a mesma, então compila e satisfaz a interface, e o método responde com `panic`."
+40 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
 ```python name=substituicao.py
 class Conta:
     def __init__(self) -> None:
@@ -455,6 +689,47 @@ lote parou: carência
 ```notes
 12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
 17 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
+```typescript name=substituicao.ts
+class Conta {
+  saldo = 100;
+
+  sacar(valor: number): void {
+    this.saldo -= valor;
+  }
+}
+
+// herda o tipo, quebra a promessa
+class Poupanca extends Conta {
+  sacar(valor: number): void {
+    throw new Error("carência");
+  }
+}
+
+function cobrarTarifa(contas: Conta[]): void {
+  for (const conta of contas) {
+    conta.sacar(10);
+    console.log(`tarifa ok, saldo ${conta.saldo}`);
+  }
+}
+
+try {
+  cobrarTarifa([new Conta(), new Poupanca(), new Conta()]);
+} catch (erro) {
+  if (!(erro instanceof Error)) throw erro;
+  console.log(`lote parou: ${erro.message}`);
+}
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carência
+```
+
+```notes
+12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
+24 = "A terceira conta nunca é cobrada: o laço morre na segunda."
 ```
 
 ## armadilha-solid.java

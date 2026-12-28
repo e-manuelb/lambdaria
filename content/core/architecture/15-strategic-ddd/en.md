@@ -151,6 +151,71 @@ login                GENERIC    -> buy or adopt
 17 = "Only a core area reaches this line. History is the second question, not the first."
 ```
 
+```go name=pick_pattern.go
+package main
+
+import "fmt"
+
+type Kind string
+
+const (
+	Core       Kind = "core"
+	Supporting Kind = "supporting"
+	Generic    Kind = "generic"
+)
+
+type Area struct {
+	name         string
+	kind         Kind
+	richRules    bool
+	needsHistory bool
+}
+
+// the decision tree: the subdomain type is asked first
+func pick(a Area) string {
+	switch a.kind {
+	case Generic:
+		return "buy or adopt"
+	case Supporting:
+		if a.richRules {
+			return "active record"
+		}
+		return "transaction script"
+	}
+	// core: the full history decides between the last two
+	if a.needsHistory {
+		return "event-sourced model"
+	}
+	return "domain model"
+}
+
+func main() {
+	areas := []Area{
+		{"route planning", Core, true, false},
+		{"parcel custody", Core, true, true},
+		{"courier onboarding", Supporting, false, false},
+		{"delivery notices", Supporting, true, false},
+		{"login", Generic, true, false},
+	}
+	for _, a := range areas {
+		fmt.Printf("%-22s %-10s -> %s\n", a.name, a.kind, pick(a))
+	}
+}
+```
+
+```output
+route planning         core       -> domain model
+parcel custody         core       -> event-sourced model
+courier onboarding     supporting -> transaction script
+delivery notices       supporting -> active record
+login                  generic    -> buy or adopt
+```
+
+```notes
+22 = "The type is the first question."
+32 = "Only a core area gets here, and then history counts."
+```
+
 ```python name=pick_pattern.py
 from dataclasses import dataclass
 from enum import Enum
@@ -206,6 +271,60 @@ login                  generic    -> buy or adopt
 ```notes
 21 = "The type is the first question."
 27 = "Only a core area gets here, and then history counts."
+```
+
+```typescript name=pick-pattern.ts
+type Kind = "core" | "supporting" | "generic";
+
+type Area = {
+  name: string;
+  kind: Kind;
+  richRules: boolean;
+  needsHistory: boolean;
+};
+
+// the decision tree: the subdomain type is asked first
+function pick(area: Area): string {
+  switch (area.kind) {
+    case "generic":
+      return "buy or adopt";
+    case "supporting":
+      return area.richRules ? "active record" : "transaction script";
+    case "core":
+      // core: the full history decides between the last two
+      return area.needsHistory
+        ? "event-sourced model"
+        : "domain model";
+  }
+}
+
+function area(name: string, kind: Kind, richRules: boolean, needsHistory = false): Area {
+  return { name, kind, richRules, needsHistory };
+}
+
+const areas = [
+  area("route planning", "core", true),
+  area("parcel custody", "core", true, true),
+  area("courier onboarding", "supporting", false),
+  area("delivery notices", "supporting", true),
+  area("login", "generic", true),
+];
+for (const a of areas) {
+  console.log(`${a.name.padEnd(22)} ${a.kind.padEnd(10)} -> ${pick(a)}`);
+}
+```
+
+```output
+route planning         core       -> domain model
+parcel custody         core       -> event-sourced model
+courier onboarding     supporting -> transaction script
+delivery notices       supporting -> active record
+login                  generic    -> buy or adopt
+```
+
+```notes
+12 = "The type is the first question."
+17 = "Only a core area gets here, and then history counts."
 ```
 
 ## incident-pricing.txt
@@ -331,6 +450,85 @@ Parcel[stage=DELIVERED, kilos=2.3]
 22 = "Units change here too: grams in, kilos out."
 ```
 
+```go name=anti_corruption.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// upstream model: a legacy carrier feed, exactly as it arrives
+type CarrierRow struct {
+	Code  string
+	Grams string
+}
+
+// our own model, in our own words
+type Stage string
+
+const (
+	PickedUp  Stage = "PICKED_UP"
+	InTransit Stage = "IN_TRANSIT"
+	Delivered Stage = "DELIVERED"
+)
+
+type Parcel struct {
+	Stage Stage
+	Kilos float64
+}
+
+// the anti-corruption layer: the only code that knows the feed
+var stages = map[string]Stage{
+	"07": PickedUp,
+	"12": InTransit,
+	"13": InTransit,
+	"40": Delivered,
+}
+
+func translate(r CarrierRow) (Parcel, error) {
+	stage, ok := stages[r.Code]
+	if !ok {
+		return Parcel{}, fmt.Errorf("unknown carrier code %s", r.Code)
+	}
+	grams, err := strconv.Atoi(r.Grams)
+	if err != nil {
+		return Parcel{}, err
+	}
+	return Parcel{stage, float64(grams) / 1000}, nil
+}
+
+func main() {
+	feed := []CarrierRow{
+		{"07", "2300"},
+		{"13", "850"},
+		{"99", "400"},
+		{"40", "2300"},
+	}
+	for _, r := range feed {
+		parcel, err := translate(r)
+		if err != nil {
+			fmt.Println("rejected at the border:", err)
+			continue
+		}
+		fmt.Println(parcel.Stage, parcel.Kilos, "kg")
+	}
+}
+```
+
+```output
+PICKED_UP 2.3 kg
+IN_TRANSIT 0.85 kg
+rejected at the border: unknown carrier code 99
+DELIVERED 2.3 kg
+```
+
+```notes
+29 = "This is the only place that knows the foreign codes."
+38 = "An unknown code stops at the border instead of becoming a wrong status inside."
+45 = "Units change here too: grams in, kilos out."
+```
+
 ```python name=anti_corruption.py
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -398,6 +596,60 @@ DELIVERED 2.3 kg
 26 = "This is the only class that knows the foreign codes."
 37 = "An unknown code stops at the border instead of becoming a wrong status inside."
 38 = "Units change here too: grams in, kilos out."
+```
+
+```typescript name=anti-corruption.ts
+// upstream model: a legacy carrier feed, exactly as it arrives
+type CarrierRow = { code: string; grams: string };
+
+// our own model, in our own words
+type Stage = "PICKED_UP" | "IN_TRANSIT" | "DELIVERED";
+type Parcel = { stage: Stage; kilos: number };
+
+// the anti-corruption layer: the only code that knows the feed
+const STAGES = new Map<string, Stage>([
+  ["07", "PICKED_UP"],
+  ["12", "IN_TRANSIT"],
+  ["13", "IN_TRANSIT"],
+  ["40", "DELIVERED"],
+]);
+
+function translate(row: CarrierRow): Parcel {
+  const stage = STAGES.get(row.code);
+  if (stage === undefined) {
+    throw new Error(`unknown carrier code ${row.code}`);
+  }
+  return { stage, kilos: Number(row.grams) / 1000 };
+}
+
+const feed: CarrierRow[] = [
+  { code: "07", grams: "2300" },
+  { code: "13", grams: "850" },
+  { code: "99", grams: "400" },
+  { code: "40", grams: "2300" },
+];
+for (const row of feed) {
+  try {
+    const parcel = translate(row);
+    console.log(`${parcel.stage} ${parcel.kilos} kg`);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    console.log(`rejected at the border: ${error.message}`);
+  }
+}
+```
+
+```output
+PICKED_UP 2.3 kg
+IN_TRANSIT 0.85 kg
+rejected at the border: unknown carrier code 99
+DELIVERED 2.3 kg
+```
+
+```notes
+9 = "Only this table and `translate` know the foreign codes."
+19 = "An unknown code stops at the border instead of becoming a wrong status inside."
+21 = "Units change here too: grams in, kilos out."
 ```
 
 ## incident-vendor.txt

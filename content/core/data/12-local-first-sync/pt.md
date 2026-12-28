@@ -92,6 +92,121 @@ online:  tela=[leite, ovos] servidor=[leite, ovos]
 16 = "Esqueça a mudança só depois que o servidor a recebeu."
 ```
 
+```kotlin name=caixa_de_saida.kt
+fun main() {
+    val tela = mutableListOf<String>()
+    val pendentes = ArrayDeque<String>()
+    val servidor = mutableListOf<String>()
+    for (item in listOf("leite", "ovos")) {
+        tela.add(item)
+        pendentes.add(item)
+    }
+    println("offline: tela=$tela servidor=$servidor")
+    // a rede voltou
+    while (pendentes.isNotEmpty()) {
+        servidor.add(pendentes.first())
+        pendentes.removeFirst()
+    }
+    println("online:  tela=$tela servidor=$servidor")
+}
+```
+
+```output
+offline: tela=[leite, ovos] servidor=[]
+online:  tela=[leite, ovos] servidor=[leite, ovos]
+```
+
+```notes
+7 = "A mudança aparece na hora e espera o envio."
+13 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
+```go name=caixa_de_saida.go
+package main
+
+import "fmt"
+
+func main() {
+	var tela, pendentes, servidor []string
+	for _, item := range []string{"leite", "ovos"} {
+		tela = append(tela, item)
+		pendentes = append(pendentes, item)
+	}
+	fmt.Printf("offline: tela=%v servidor=%v\n", tela, servidor)
+	// a rede voltou
+	for len(pendentes) > 0 {
+		servidor = append(servidor, pendentes[0])
+		pendentes = pendentes[1:]
+	}
+	fmt.Printf("online:  tela=%v servidor=%v\n", tela, servidor)
+}
+```
+
+```output
+offline: tela=[leite ovos] servidor=[]
+online:  tela=[leite ovos] servidor=[leite ovos]
+```
+
+```notes
+9 = "A mudança aparece na hora e espera o envio."
+15 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
+```typescript name=caixa-de-saida.ts
+const tela: string[] = [];
+const pendentes: string[] = [];
+const servidor: string[] = [];
+const mostrar = (lista: string[]): string => `[${lista.join(", ")}]`;
+
+for (const item of ["leite", "ovos"]) {
+  tela.push(item);
+  pendentes.push(item);
+}
+console.log(`offline: tela=${mostrar(tela)} servidor=${mostrar(servidor)}`);
+// a rede voltou
+while (pendentes.length > 0) {
+  servidor.push(pendentes[0]!);
+  pendentes.shift();
+}
+console.log(`online:  tela=${mostrar(tela)} servidor=${mostrar(servidor)}`);
+```
+
+```output
+offline: tela=[leite, ovos] servidor=[]
+online:  tela=[leite, ovos] servidor=[leite, ovos]
+```
+
+```notes
+7 = "A mudança aparece na hora e espera o envio."
+14 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
+```python name=caixa_de_saida.py
+from collections import deque
+
+tela, servidor = [], []
+pendentes = deque()
+for item in ["leite", "ovos"]:
+    tela.append(item)
+    pendentes.append(item)
+print(f"offline: tela={tela} servidor={servidor}")
+# a rede voltou
+while pendentes:
+    servidor.append(pendentes[0])
+    pendentes.popleft()
+print(f"online:  tela={tela} servidor={servidor}")
+```
+
+```output
+offline: tela=['leite', 'ovos'] servidor=[]
+online:  tela=['leite', 'ovos'] servidor=['leite', 'ovos']
+```
+
+```notes
+6 = "A mudança aparece na hora e espera o envio."
+12 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -161,6 +276,131 @@ depois do pull: 12
 ```notes
 7 = "A tela é o valor confirmado mais o que ainda está pendente."
 18 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```kotlin name=reaplicar.kt
+data class Soma(val id: String, val valor: Int)
+
+fun tela(confirmado: Int, pendentes: List<Soma>): Int =
+    confirmado + pendentes.sumOf { it.valor }
+
+fun main() {
+    val pendentes = mutableListOf(Soma("p1", 2), Soma("p2", 1))
+    println("antes do pull:  ${tela(5, pendentes)}")
+    // pull: 5 + 4 de outro aparelho + p1, já aplicada
+    val confirmadas = setOf("p1")
+    pendentes.removeAll { it.id in confirmadas }
+    println("depois do pull: ${tela(11, pendentes)}")
+}
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+4 = "A tela é o valor confirmado mais o que ainda está pendente."
+11 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```go name=reaplicar.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Soma struct {
+	ID    string
+	Valor int
+}
+
+func tela(confirmado int, pendentes []Soma) int {
+	for _, op := range pendentes {
+		confirmado += op.Valor
+	}
+	return confirmado
+}
+
+func main() {
+	pendentes := []Soma{{"p1", 2}, {"p2", 1}}
+	fmt.Println("antes do pull: ", tela(5, pendentes))
+	// pull: 5 + 4 de outro aparelho + p1, já aplicada
+	confirmadas := map[string]bool{"p1": true}
+	pendentes = slices.DeleteFunc(pendentes, func(op Soma) bool {
+		return confirmadas[op.ID]
+	})
+	fmt.Println("depois do pull:", tela(11, pendentes))
+}
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+15 = "A tela é o valor confirmado mais o que ainda está pendente."
+25 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```typescript name=reaplicar.ts
+type Soma = { id: string; valor: number };
+
+function tela(confirmado: number, pendentes: Soma[]): number {
+  for (const op of pendentes) confirmado += op.valor;
+  return confirmado;
+}
+
+let pendentes: Soma[] = [];
+pendentes.push({ id: "p1", valor: 2 });
+pendentes.push({ id: "p2", valor: 1 });
+console.log(`antes do pull:  ${tela(5, pendentes)}`);
+// pull: 5 + 4 de outro aparelho + p1, já aplicada
+const confirmadas = new Set(["p1"]);
+pendentes = pendentes.filter((op) => !confirmadas.has(op.id));
+console.log(`depois do pull: ${tela(11, pendentes)}`);
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+4 = "A tela é o valor confirmado mais o que ainda está pendente."
+14 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```python name=reaplicar.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Soma:
+    id: str
+    valor: int
+
+def tela(confirmado, pendentes):
+    return confirmado + sum(op.valor for op in pendentes)
+
+pendentes = [Soma("p1", 2), Soma("p2", 1)]
+print(f"antes do pull:  {tela(5, pendentes)}")
+# pull: 5 + 4 de outro aparelho + p1, já aplicada
+confirmadas = {"p1"}
+pendentes = [op for op in pendentes if op.id not in confirmadas]
+print(f"depois do pull: {tela(11, pendentes)}")
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+9 = "A tela é o valor confirmado mais o que ainda está pendente."
+15 = "O que o servidor já tem sai da lista de pendentes."
 ```
 
 ## incidente-buraco.log
@@ -237,6 +477,153 @@ true
 ```notes
 7 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
 20 = "Juntar o que já foi juntado não muda nada."
+```
+
+```kotlin name=contador.kt
+fun juntar(a: Map<String, Int>, b: Map<String, Int>): Map<String, Int> {
+    val saida = a.toSortedMap()
+    for ((replica, n) in b) saida.merge(replica, n, ::maxOf)
+    return saida
+}
+
+fun total(contador: Map<String, Int>) = contador.values.sum()
+
+fun main() {
+    val celular = mapOf("celular" to 3)
+    val notebook = mapOf("notebook" to 2)
+    val uma = juntar(celular, notebook)
+    println("$uma = ${total(uma)}")
+    val outra = juntar(uma, celular)
+    println("$outra = ${total(outra)}")
+    println(juntar(notebook, celular) == uma)
+}
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+true
+```
+
+```notes
+3 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+14 = "Juntar o que já foi juntado não muda nada."
+```
+
+```go name=contador.go
+package main
+
+import (
+	"fmt"
+	"maps"
+)
+
+func juntar(a, b map[string]int) map[string]int {
+	saida := maps.Clone(a)
+	for replica, n := range b {
+		saida[replica] = max(saida[replica], n)
+	}
+	return saida
+}
+
+func total(contador map[string]int) int {
+	soma := 0
+	for _, n := range contador {
+		soma += n
+	}
+	return soma
+}
+
+func main() {
+	celular := map[string]int{"celular": 3}
+	notebook := map[string]int{"notebook": 2}
+	uma := juntar(celular, notebook)
+	fmt.Println(uma, "=", total(uma))
+	outra := juntar(uma, celular)
+	fmt.Println(outra, "=", total(outra))
+	fmt.Println(maps.Equal(juntar(notebook, celular), uma))
+}
+```
+
+```output
+map[celular:3 notebook:2] = 5
+map[celular:3 notebook:2] = 5
+true
+```
+
+```notes
+11 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+29 = "Juntar o que já foi juntado não muda nada."
+```
+
+```typescript name=contador.ts
+type Contador = Map<string, number>;
+
+function juntar(a: Contador, b: Contador): Contador {
+  const saida = new Map(a);
+  for (const [replica, n] of b) {
+    saida.set(replica, Math.max(saida.get(replica) ?? 0, n));
+  }
+  return saida;
+}
+
+function total(contador: Contador): number {
+  return [...contador.values()].reduce((soma, n) => soma + n, 0);
+}
+
+function mostrar(contador: Contador): string {
+  const partes = [...contador].sort().map(([replica, n]) => `${replica}=${n}`);
+  return `{${partes.join(", ")}}`;
+}
+
+const celular: Contador = new Map([["celular", 3]]);
+const notebook: Contador = new Map([["notebook", 2]]);
+const uma = juntar(celular, notebook);
+console.log(`${mostrar(uma)} = ${total(uma)}`);
+const outra = juntar(uma, celular);
+console.log(`${mostrar(outra)} = ${total(outra)}`);
+console.log(mostrar(juntar(notebook, celular)) === mostrar(uma));
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+true
+```
+
+```notes
+6 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+24 = "Juntar o que já foi juntado não muda nada."
+```
+
+```python name=contador.py
+def juntar(a, b):
+    saida = dict(a)
+    for replica, n in b.items():
+        saida[replica] = max(saida.get(replica, 0), n)
+    return saida
+
+def mostrar(contador):
+    partes = ", ".join(f"{r}={n}" for r, n in sorted(contador.items()))
+    return f"{{{partes}}} = {sum(contador.values())}"
+
+celular = {"celular": 3}
+notebook = {"notebook": 2}
+uma = juntar(celular, notebook)
+print(mostrar(uma))
+print(mostrar(juntar(uma, celular)))
+print(juntar(notebook, celular) == uma)
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+True
+```
+
+```notes
+4 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+15 = "Juntar o que já foi juntado não muda nada."
 ```
 
 ## armadilha.java

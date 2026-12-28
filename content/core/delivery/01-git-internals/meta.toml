@@ -28,6 +28,11 @@ lang = "java"
 command = "java ObjetosDoGit.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "objetos_do_git.kt"
+command = "kotlinc objetos_do_git.kt -include-runtime -d objetos_do_git.jar && java -jar objetos_do_git.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "objetos_do_git.py"
 command = "python3 objetos_do_git.py"
@@ -113,6 +118,11 @@ name = "TresVias.java"
 role = "example"
 lang = "java"
 command = "java TresVias.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tres_vias.kt"
+command = "kotlinc tres_vias.kt -include-runtime -d tres_vias.jar && java -jar tres_vias.jar"
 
 [[chapters.files.variants]]
 track = "python"

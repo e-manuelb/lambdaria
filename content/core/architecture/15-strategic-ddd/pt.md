@@ -151,6 +151,71 @@ login                GENERIC    -> buy or adopt
 17 = "Só uma área central chega a esta linha. O histórico é a segunda pergunta, não a primeira."
 ```
 
+```go name=escolher_padrao.go
+package main
+
+import "fmt"
+
+type Tipo string
+
+const (
+	Central  Tipo = "central"
+	Suporte  Tipo = "suporte"
+	Generico Tipo = "genérico"
+)
+
+type Area struct {
+	nome             string
+	tipo             Tipo
+	regrasRicas      bool
+	precisaHistorico bool
+}
+
+// a árvore de decisão: o tipo do subdomínio vem primeiro
+func escolher(a Area) string {
+	switch a.tipo {
+	case Generico:
+		return "comprar ou adotar"
+	case Suporte:
+		if a.regrasRicas {
+			return "active record"
+		}
+		return "transaction script"
+	}
+	// central: o histórico completo decide entre os dois últimos
+	if a.precisaHistorico {
+		return "modelo orientado a eventos"
+	}
+	return "modelo de domínio"
+}
+
+func main() {
+	areas := []Area{
+		{"planejar rotas", Central, true, false},
+		{"custódia do pacote", Central, true, true},
+		{"cadastro de entregador", Suporte, false, false},
+		{"avisos de entrega", Suporte, true, false},
+		{"login", Generico, true, false},
+	}
+	for _, a := range areas {
+		fmt.Printf("%-22s %-10s -> %s\n", a.nome, a.tipo, escolher(a))
+	}
+}
+```
+
+```output
+planejar rotas         central    -> modelo de domínio
+custódia do pacote     central    -> modelo orientado a eventos
+cadastro de entregador suporte    -> transaction script
+avisos de entrega      suporte    -> active record
+login                  genérico   -> comprar ou adotar
+```
+
+```notes
+22 = "O tipo é a primeira pergunta."
+32 = "Só área central chega aqui, e então pesa o histórico."
+```
+
 ```python name=escolher_padrao.py
 from dataclasses import dataclass
 from enum import Enum
@@ -206,6 +271,60 @@ login                  genérico -> comprar ou adotar
 ```notes
 21 = "O tipo é a primeira pergunta."
 27 = "Só área central chega aqui, e então pesa o histórico."
+```
+
+```typescript name=escolher-padrao.ts
+type Tipo = "central" | "suporte" | "genérico";
+
+type Area = {
+  nome: string;
+  tipo: Tipo;
+  regrasRicas: boolean;
+  precisaHistorico: boolean;
+};
+
+// a árvore de decisão: o tipo do subdomínio vem primeiro
+function escolher(area: Area): string {
+  switch (area.tipo) {
+    case "genérico":
+      return "comprar ou adotar";
+    case "suporte":
+      return area.regrasRicas ? "active record" : "transaction script";
+    case "central":
+      // central: o histórico completo decide entre os dois últimos
+      return area.precisaHistorico
+        ? "modelo orientado a eventos"
+        : "modelo de domínio";
+  }
+}
+
+function area(nome: string, tipo: Tipo, regrasRicas: boolean, precisaHistorico = false): Area {
+  return { nome, tipo, regrasRicas, precisaHistorico };
+}
+
+const areas = [
+  area("planejar rotas", "central", true),
+  area("custódia do pacote", "central", true, true),
+  area("cadastro de entregador", "suporte", false),
+  area("avisos de entrega", "suporte", true),
+  area("login", "genérico", true),
+];
+for (const a of areas) {
+  console.log(`${a.nome.padEnd(22)} ${a.tipo.padEnd(8)} -> ${escolher(a)}`);
+}
+```
+
+```output
+planejar rotas         central  -> modelo de domínio
+custódia do pacote     central  -> modelo orientado a eventos
+cadastro de entregador suporte  -> transaction script
+avisos de entrega      suporte  -> active record
+login                  genérico -> comprar ou adotar
+```
+
+```notes
+12 = "O tipo é a primeira pergunta."
+17 = "Só área central chega aqui, e então pesa o histórico."
 ```
 
 ## incident-pricing.txt
@@ -331,6 +450,85 @@ Parcel[stage=DELIVERED, kilos=2.3]
 22 = "As unidades mudam aqui também: gramas entram, quilos saem."
 ```
 
+```go name=anticorrupcao.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// modelo do upstream: o feed de uma transportadora antiga, como chega
+type LinhaTransportadora struct {
+	Codigo string
+	Gramas string
+}
+
+// o nosso modelo, com as nossas palavras
+type Etapa string
+
+const (
+	Coletado   Etapa = "COLETADO"
+	EmTransito Etapa = "EM_TRANSITO"
+	Entregue   Etapa = "ENTREGUE"
+)
+
+type Pacote struct {
+	Etapa  Etapa
+	Quilos float64
+}
+
+// a camada anticorrupção: o único trecho que conhece o feed
+var etapas = map[string]Etapa{
+	"07": Coletado,
+	"12": EmTransito,
+	"13": EmTransito,
+	"40": Entregue,
+}
+
+func traduzir(l LinhaTransportadora) (Pacote, error) {
+	etapa, ok := etapas[l.Codigo]
+	if !ok {
+		return Pacote{}, fmt.Errorf("código desconhecido %s", l.Codigo)
+	}
+	gramas, err := strconv.Atoi(l.Gramas)
+	if err != nil {
+		return Pacote{}, err
+	}
+	return Pacote{etapa, float64(gramas) / 1000}, nil
+}
+
+func main() {
+	remessas := []LinhaTransportadora{
+		{"07", "2300"},
+		{"13", "850"},
+		{"99", "400"},
+		{"40", "2300"},
+	}
+	for _, l := range remessas {
+		pacote, err := traduzir(l)
+		if err != nil {
+			fmt.Println("barrado na fronteira:", err)
+			continue
+		}
+		fmt.Println(pacote.Etapa, pacote.Quilos, "kg")
+	}
+}
+```
+
+```output
+COLETADO 2.3 kg
+EM_TRANSITO 0.85 kg
+barrado na fronteira: código desconhecido 99
+ENTREGUE 2.3 kg
+```
+
+```notes
+29 = "Este é o único trecho que conhece os códigos de fora."
+38 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
+45 = "As unidades mudam aqui também: gramas entram, quilos saem."
+```
+
 ```python name=anticorrupcao.py
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -398,6 +596,60 @@ ENTREGUE 2.3 kg
 26 = "Esta é a única classe que conhece os códigos de fora."
 37 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
 38 = "As unidades mudam aqui também: gramas entram, quilos saem."
+```
+
+```typescript name=anticorrupcao.ts
+// modelo do upstream: o feed de uma transportadora antiga, como chega
+type LinhaTransportadora = { codigo: string; gramas: string };
+
+// o nosso modelo, com as nossas palavras
+type Etapa = "COLETADO" | "EM_TRANSITO" | "ENTREGUE";
+type Pacote = { etapa: Etapa; quilos: number };
+
+// a camada anticorrupção: o único trecho que conhece o feed
+const ETAPAS = new Map<string, Etapa>([
+  ["07", "COLETADO"],
+  ["12", "EM_TRANSITO"],
+  ["13", "EM_TRANSITO"],
+  ["40", "ENTREGUE"],
+]);
+
+function traduzir(linha: LinhaTransportadora): Pacote {
+  const etapa = ETAPAS.get(linha.codigo);
+  if (etapa === undefined) {
+    throw new Error(`código desconhecido ${linha.codigo}`);
+  }
+  return { etapa, quilos: Number(linha.gramas) / 1000 };
+}
+
+const remessas: LinhaTransportadora[] = [
+  { codigo: "07", gramas: "2300" },
+  { codigo: "13", gramas: "850" },
+  { codigo: "99", gramas: "400" },
+  { codigo: "40", gramas: "2300" },
+];
+for (const linha of remessas) {
+  try {
+    const pacote = traduzir(linha);
+    console.log(`${pacote.etapa} ${pacote.quilos} kg`);
+  } catch (erro) {
+    if (!(erro instanceof Error)) throw erro;
+    console.log(`barrado na fronteira: ${erro.message}`);
+  }
+}
+```
+
+```output
+COLETADO 2.3 kg
+EM_TRANSITO 0.85 kg
+barrado na fronteira: código desconhecido 99
+ENTREGUE 2.3 kg
+```
+
+```notes
+9 = "Só esta tabela e `traduzir` conhecem os códigos de fora."
+19 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
+21 = "As unidades mudam aqui também: gramas entram, quilos saem."
 ```
 
 ## incident-vendor.txt

@@ -116,6 +116,62 @@ shrunk: 2 in 4 = [1, 1, 1, -1]
 31 = "Tries smaller inputs and keeps the first one that still fails."
 ```
 
+```kotlin name=property.kt
+import java.util.Random
+import kotlin.math.roundToLong
+
+// buggy: rounds and dumps the remainder on the last one
+fun split(total: Long, n: Int): LongArray {
+    val part = (total.toDouble() / n).roundToLong()
+    val p = LongArray(n) { part }
+    p[n - 1] = total - part * (n - 1)
+    return p
+}
+
+// holds for ANY valid input
+fun holds(total: Long, n: Int): Boolean {
+    val p = split(total, n)
+    return p.sum() == total && p.min() >= 0
+        && p.max() - p.min() <= 1
+}
+
+fun main() {
+    println("example 1000 in 4: " +
+        split(1000, 4).contentToString())
+    val rnd = Random(7)
+    for (i in 1..1000) {
+        var t = rnd.nextLong(1_000_000)
+        var n = 1 + rnd.nextInt(12)
+        if (holds(t, n)) continue
+        println("try $i: failed with $t in $n")
+        // shrink while the smaller one still fails
+        do {
+            var changed = false
+            val smaller = (0 until t).firstOrNull { !holds(it, n) }
+            if (smaller != null) { t = smaller; changed = true }
+            if (n > 1 && !holds(t, n - 1)) { n--; changed = true }
+        } while (changed)
+        println("shrunk: $t in $n = " +
+            split(t, n).contentToString())
+        return
+    }
+    println("1000 inputs, everything holds")
+}
+```
+
+```output
+example 1000 in 4: [250, 250, 250, 250]
+try 7: failed with 114151 in 11
+shrunk: 2 in 4 = [1, 1, 1, -1]
+```
+
+```notes
+6 = "Rounds each part, dumps the remainder on the last. With 2 in 4, the part is 1 and the last is 2 − 3 = −1."
+15 = "Three properties, no fixed expected value: sum equal to the total, none negative, difference of at most 1."
+22 = "Fixed seed: the same failure repeats. jqwik prints the seed for the same reason."
+31 = "Tries smaller inputs and keeps the first one that still fails."
+```
+
 ```python name=property.py
 import random
 
@@ -494,6 +550,76 @@ strong suite
 ```notes
 13 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
 30 = "PIT precondition: all tests pass on the original code. If one fails, there is nothing to compare."
+```
+
+```kotlin name=mutation.kt
+typealias Fee = (Long) -> Long
+
+class TestCase(val name: String, val ok: (Fee) -> Boolean)
+
+val mutants = listOf("v < 0", "v < 10_000",
+    "v * 3", "no minOf")
+
+// k = 0 is the original; 1 to 4 change a single spot
+fun fee(k: Int): Fee = { v ->
+    require(!(if (k == 1) v < 0 else v <= 0))
+    if (if (k == 2) v < 10_000 else v <= 10_000) 0L
+    else {
+        val x = v * (if (k == 3) 3 else 2) / 100
+        if (k == 4) x else minOf(500, x)
+    }
+}
+
+fun throwsError(t: Fee): Boolean =
+    try { t(0).let { false } }
+    catch (e: IllegalArgumentException) { true }
+
+fun run(name: String, ts: List<TestCase>) {
+    for (t in ts) check(t.ok(fee(0))) { t.name }
+    var killed = 0
+    println(name)
+    for (k in 1..4) {
+        val m = fee(k)
+        val killer = ts.firstOrNull { !it.ok(m) }
+        if (killer != null) killed++
+        println("  ${mutants[k - 1]}: " +
+            (killer?.let { "KILLED by ${it.name}" }
+                ?: "SURVIVED"))
+    }
+    println("  killed: $killed/4")
+}
+
+fun main() {
+    val weak = listOf(
+        TestCase("R$ 50") { it(5_000) == 0L },
+        TestCase("R$ 200") { it(20_000) == 400L })
+    val strong = weak + listOf(
+        TestCase("R$ 100.00") { it(10_000) == 0L },
+        TestCase("cap") { it(100_000) == 500L },
+        TestCase("zero", ::throwsError))
+    run("weak suite", weak)
+    run("strong suite", strong)
+}
+```
+
+```output
+weak suite
+  v < 0: SURVIVED
+  v < 10_000: SURVIVED
+  v * 3: KILLED by R$ 200
+  no minOf: SURVIVED
+  killed: 1/4
+strong suite
+  v < 0: KILLED by zero
+  v < 10_000: KILLED by R$ 100.00
+  v * 3: KILLED by R$ 200
+  no minOf: KILLED by cap
+  killed: 4/4
+```
+
+```notes
+10 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
+23 = "PIT precondition: all tests pass on the original code. If one fails, there is nothing to compare."
 ```
 
 ```python name=mutation.py
@@ -897,6 +1023,73 @@ shrunk: [A1, R1]
 ```notes
 18 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
 27 = "Tries removing each command, or halving the value, and keeps whichever still fails."
+```
+
+```kotlin name=sequences.kt
+import java.util.Random
+
+data class Cmd(val op: Char, val v: Int) {
+    override fun toString() = "$op$v"
+}
+
+fun fails(seq: List<Cmd>): Boolean {
+    var auth = 0
+    var capt = 0
+    var rev = 0
+    for ((op, v) in seq) {
+        when (op) {
+            'A' -> auth += v
+            'C' -> if (capt + v <= auth) capt += v
+            // bug: should compare with capt
+            else -> if (rev + v <= auth) rev += v
+        }
+        if (rev > capt) return true // invariant
+    }
+    return false
+}
+
+fun shrink(start: List<Cmd>): List<Cmd> {
+    var s = start
+    var changed = true
+    while (changed) {
+        changed = false
+        var i = 0
+        while (i < s.size && !changed) {
+            val t = s.toMutableList()
+            val c = t.removeAt(i)
+            if (fails(t)) { s = t; changed = true }
+            else if (c.v > 1) {
+                t.add(i, c.copy(v = c.v / 2))
+                if (fails(t)) { s = t; changed = true }
+            }
+            i++
+        }
+    }
+    return s
+}
+
+fun main() {
+    val r = Random(11)
+    for (n in 1..1000) {
+        val s = List(2 + r.nextInt(7)) {
+            Cmd("ACR"[r.nextInt(3)], 1 + r.nextInt(200))
+        }
+        if (!fails(s)) continue
+        println("failed on $n: $s")
+        println("shrunk: ${shrink(s)}")
+        return
+    }
+}
+```
+
+```output
+failed on 2: [A108, R95, A10, C119, R92]
+shrunk: [A1, R1]
+```
+
+```notes
+15 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
+31 = "Tries removing each command, or halving the value, and keeps whichever still fails."
 ```
 
 ```python name=sequences.py

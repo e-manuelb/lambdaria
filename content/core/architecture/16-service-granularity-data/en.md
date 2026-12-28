@@ -249,6 +249,95 @@ jam: unknown
 53 = "Events delivered in reverse order still end on the newest price."
 ```
 
+```go name=price_cache.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Event struct {
+	SKU     string
+	Cents   int
+	Version int
+}
+
+// owner: the only writer of prices
+type Catalog struct {
+	prices  map[string]int
+	outbox  []Event
+	version int
+}
+
+func (c *Catalog) SetPrice(sku string, cents int) {
+	c.prices[sku] = cents
+	c.version++
+	c.outbox = append(c.outbox, Event{sku, cents, c.version})
+}
+
+func (c *Catalog) Drain() []Event {
+	out := c.outbox
+	c.outbox = nil
+	return out
+}
+
+// reader: a local copy, changed only by events
+type CartCache struct {
+	copies map[string]int
+	seen   map[string]int
+}
+
+func (c *CartCache) Apply(e Event) {
+	if e.Version <= c.seen[e.SKU] {
+		return
+	}
+	c.seen[e.SKU] = e.Version
+	c.copies[e.SKU] = e.Cents
+}
+
+func (c *CartCache) Price(sku string) string {
+	cents, ok := c.copies[sku]
+	if !ok {
+		return "unknown"
+	}
+	return fmt.Sprintf("%d cents", cents)
+}
+
+func main() {
+	catalog := Catalog{prices: map[string]int{}}
+	cache := CartCache{copies: map[string]int{}, seen: map[string]int{}}
+	catalog.SetPrice("tea", 400)
+	for _, e := range catalog.Drain() {
+		cache.Apply(e)
+	}
+	fmt.Println("after sync:", cache.Price("tea"))
+	catalog.SetPrice("tea", 450)
+	fmt.Println("event not delivered:", cache.Price("tea"))
+	catalog.SetPrice("tea", 500)
+	late := catalog.Drain()
+	slices.Reverse(late)
+	for _, e := range late {
+		cache.Apply(e)
+	}
+	fmt.Println("reversed delivery:", cache.Price("tea"))
+	fmt.Println("jam:", cache.Price("jam"))
+}
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+40 = "A copy ignores any event not newer than the version it already holds."
+63 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
+67 = "Events delivered in reverse order still end on the newest price."
+```
+
 ```python name=price_cache.py
 from dataclasses import dataclass
 
@@ -320,6 +409,71 @@ jam: unknown
 35 = "A copy ignores any event not newer than the version it already holds."
 51 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
 54 = "Events delivered in reverse order still end on the newest price."
+```
+
+```typescript name=price-cache.ts
+type PriceEvent = { sku: string; cents: number; version: number };
+
+// owner: the only writer of prices
+function createCatalog() {
+  const prices = new Map<string, number>();
+  let outbox: PriceEvent[] = [];
+  let version = 0;
+  return {
+    setPrice(sku: string, cents: number): void {
+      prices.set(sku, cents);
+      version += 1;
+      outbox.push({ sku, cents, version });
+    },
+    drain(): PriceEvent[] {
+      const out = outbox;
+      outbox = [];
+      return out;
+    },
+  };
+}
+
+// reader: a local copy, changed only by events
+function createCartCache() {
+  const copy = new Map<string, number>();
+  const seen = new Map<string, number>();
+  return {
+    apply({ sku, cents, version }: PriceEvent): void {
+      if (version <= (seen.get(sku) ?? 0)) return;
+      seen.set(sku, version);
+      copy.set(sku, cents);
+    },
+    price(sku: string): string {
+      const cents = copy.get(sku);
+      return cents === undefined ? "unknown" : `${cents} cents`;
+    },
+  };
+}
+
+const catalog = createCatalog();
+const cache = createCartCache();
+catalog.setPrice("tea", 400);
+for (const event of catalog.drain()) cache.apply(event);
+console.log(`after sync: ${cache.price("tea")}`);
+catalog.setPrice("tea", 450);
+console.log(`event not delivered: ${cache.price("tea")}`);
+catalog.setPrice("tea", 500);
+for (const event of catalog.drain().reverse()) cache.apply(event);
+console.log(`reversed delivery: ${cache.price("tea")}`);
+console.log(`jam: ${cache.price("jam")}`);
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+28 = "A copy ignores any event not newer than the version it already holds."
+45 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
+47 = "Events delivered in reverse order still end on the newest price."
 ```
 
 ## incident-stale.txt
@@ -418,6 +572,84 @@ tolerant: Message[id=B2, cents=480]
 27 = "The tolerant reader never looks at keys it does not need."
 ```
 
+```go name=tolerant_reader.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Message struct {
+	ID    string
+	Cents int
+}
+
+// wire format: key=value pairs separated by semicolons
+func fields(wire string) map[string]string {
+	out := map[string]string{}
+	for pair := range strings.SplitSeq(wire, ";") {
+		key, value, _ := strings.Cut(pair, "=")
+		out[key] = value
+	}
+	return out
+}
+
+func build(f map[string]string) (Message, error) {
+	cents, err := strconv.Atoi(f["cents"])
+	return Message{f["id"], cents}, err
+}
+
+// strict: a field it does not know is an error
+func strict(wire string) (Message, error) {
+	f := fields(wire)
+	for _, key := range slices.Sorted(maps.Keys(f)) {
+		if key != "id" && key != "cents" {
+			return Message{}, fmt.Errorf("unknown field %s", key)
+		}
+	}
+	return build(f)
+}
+
+// tolerant: takes the fields it needs and ignores the rest
+func tolerant(wire string) (Message, error) {
+	return build(fields(wire))
+}
+
+func show(name string, m Message, err error) {
+	if err != nil {
+		fmt.Println(name, "failed,", err)
+		return
+	}
+	fmt.Printf("%s %+v\n", name, m)
+}
+
+func main() {
+	wires := []string{"id=A1;cents=1250", "id=B2;cents=480;currency=EUR"}
+	for _, wire := range wires {
+		m, err := strict(wire)
+		show("strict:  ", m, err)
+		m, err = tolerant(wire)
+		show("tolerant:", m, err)
+	}
+}
+```
+
+```output
+strict:   {ID:A1 Cents:1250}
+tolerant: {ID:A1 Cents:1250}
+strict:   failed, unknown field currency
+tolerant: {ID:B2 Cents:480}
+```
+
+```notes
+35 = "The strict reader fails on any unknown field."
+43 = "The tolerant reader never looks at keys it does not need."
+```
+
 ```python name=tolerant_reader.py
 from dataclasses import dataclass
 
@@ -466,6 +698,54 @@ tolerant: Message(code='B2', cents=480)
 ```notes
 20 = "The strict reader fails on any unknown field."
 25 = "The tolerant reader never looks at keys it does not need."
+```
+
+```typescript name=tolerant-reader.ts
+type Message = { code: string; cents: number };
+
+// wire format: key=value pairs separated by semicolons
+function fields(wire: string): Record<string, string> {
+  return Object.fromEntries(wire.split(";").map((pair) => pair.split("=")));
+}
+
+// strict: a field it does not know is an error
+function strict(wire: string): Message {
+  const data = fields(wire);
+  for (const key of Object.keys(data)) {
+    if (key !== "id" && key !== "cents") {
+      throw new Error(`unknown field ${key}`);
+    }
+  }
+  return { code: data.id, cents: Number(data.cents) };
+}
+
+// tolerant: takes the fields it needs and ignores the rest
+function tolerant(wire: string): Message {
+  const data = fields(wire);
+  return { code: data.id, cents: Number(data.cents) };
+}
+
+for (const wire of ["id=A1;cents=1250", "id=B2;cents=480;currency=EUR"]) {
+  try {
+    console.log("strict:  ", strict(wire));
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    console.log(`strict:   failed, ${error.message}`);
+  }
+  console.log("tolerant:", tolerant(wire));
+}
+```
+
+```output
+strict:   { code: 'A1', cents: 1250 }
+tolerant: { code: 'A1', cents: 1250 }
+strict:   failed, unknown field currency
+tolerant: { code: 'B2', cents: 480 }
+```
+
+```notes
+12 = "The strict reader fails on any unknown field."
+22 = "The tolerant reader never looks at keys it does not need."
 ```
 
 ## incident-unit.txt

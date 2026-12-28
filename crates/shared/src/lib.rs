@@ -20,6 +20,7 @@ pub mod build;
 pub mod chat;
 pub mod circle;
 pub mod content;
+pub mod direct;
 pub mod duel;
 pub mod friends;
 pub mod group;

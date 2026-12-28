@@ -25,6 +25,26 @@ role = "example"
 lang = "java"
 command = "java CompactedLog.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "log_compactado.kt"
+command = "kotlinc log_compactado.kt -include-runtime -d log_compactado.jar && java -jar log_compactado.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "log_compactado.py"
+command = "python3 log_compactado.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "log-compactado.ts"
+command = "node log-compactado.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "compacted_log.go"
+command = "go run compacted_log.go"
+
 [[chapters.files]]
 name = "trap-tombstone.txt"
 role = "trap"
@@ -46,6 +66,26 @@ role = "example"
 lang = "java"
 command = "java PollVsLog.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "consulta_vs_log.kt"
+command = "kotlinc consulta_vs_log.kt -include-runtime -d consulta_vs_log.jar && java -jar consulta_vs_log.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "consulta_vs_log.py"
+command = "python3 consulta_vs_log.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "consulta-vs-log.ts"
+command = "node consulta-vs-log.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "poll_vs_log.go"
+command = "go run poll_vs_log.go"
+
 [[chapters.files]]
 name = "incident-warehouse.txt"
 role = "incident"
@@ -65,6 +105,26 @@ name = "Duality.java"
 role = "example"
 lang = "java"
 command = "java Duality.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "dualidade.kt"
+command = "kotlinc dualidade.kt -include-runtime -d dualidade.jar && java -jar dualidade.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "dualidade.py"
+command = "python3 dualidade.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dualidade.ts"
+command = "node dualidade.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "duality.go"
+command = "go run duality.go"
 
 [[chapters.files]]
 name = "trap-join.txt"
@@ -86,6 +146,26 @@ role = "example"
 lang = "java"
 command = "java Windows.java"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "janelas.kt"
+command = "kotlinc janelas.kt -include-runtime -d janelas.jar && java -jar janelas.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "janelas.py"
+command = "python3 janelas.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "janelas.ts"
+command = "node janelas.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "windows.go"
+command = "go run windows.go"
+
 [[chapters.files]]
 name = "incident-late.txt"
 role = "incident"
@@ -106,6 +186,26 @@ name = "Replay.java"
 role = "example"
 lang = "java"
 command = "java Replay.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "releitura.kt"
+command = "kotlinc releitura.kt -include-runtime -d releitura.jar && java -jar releitura.jar"
+
+[[chapters.files.variants]]
+track = "python"
+name = "releitura.py"
+command = "python3 releitura.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "releitura.ts"
+command = "node releitura.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "replay.go"
+command = "go run replay.go"
 
 [[chapters.files]]
 name = "trap-effect-key.txt"

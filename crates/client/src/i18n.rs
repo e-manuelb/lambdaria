@@ -1,17 +1,18 @@
 //! Translations. Every text the player sees comes from a Fluent key that
 //! exists in both `locales/pt/main.ftl` and `locales/en/main.ftl`. The ones
 //! only the moderation panel shows are in `panel.ftl` beside them, and only
-//! [`panel`] reads those.
+//! [`panel`] reads those; the project panel has `project.ftl` and [`project`].
 //!
-//! The page and the panel are two programs, each with texts of its own inside.
-//! The code both use (a date, the name of a room) asks [`t`] all the same, and
-//! each program says at its start where that looks: [`use_main_texts`] or
-//! [`panel::use_texts`].
+//! The page and the panels are three programs, each with texts of its own
+//! inside. The code they share (a date, the name of a room) asks [`t`] all the
+//! same, and each program says at its start where that looks:
+//! [`use_main_texts`], [`panel::use_texts`] or [`project::use_texts`].
 //!
 //! Nothing here touches browser APIs, so the tests run on the host with
 //! `cargo test -p lambdaria-client`.
 
 pub mod panel;
+pub mod project;
 
 use std::cell::Cell;
 use std::sync::OnceLock;
@@ -507,64 +508,8 @@ const KEYS: &[&str] = &[
     "battle-key-enter",
     "hud-build",
     "build-title",
-    "build-tab-project",
-    "build-tab-workshop",
-    "build-tab-oncall",
-    "build-track",
     "build-external",
-    "build-intro",
-    "build-step-create",
-    "build-step-create-hint",
-    "build-create-button",
-    "build-step-link",
-    "build-link-label",
-    "build-link-placeholder",
-    "build-link-button",
-    "build-linking",
-    "build-refused-bad-url",
-    "build-refused-not-found",
-    "build-refused-private",
-    "build-refused-not-yours",
-    "build-refused-wrong-template",
-    "build-refused-already-linked",
-    "build-refused-no-project",
-    "build-dormant",
-    "build-open-workshop",
-    "build-branch",
-    "build-linked-on",
-    "build-stages-title",
-    "build-stages-count",
-    "build-stage-n",
-    "build-stage-passed",
-    "build-stage-failed",
-    "build-stage-not-checked",
-    "build-stage-waiting",
-    "build-stage-follows",
-    "build-stage-waiting-hint",
-    "build-next-title",
-    "build-open-guide",
-    "build-check-button",
-    "build-checking",
-    "build-last-check",
-    "build-xp",
-    "build-too-soon",
-    "build-busy",
-    "build-relink",
-    "build-relink-button",
-    "build-show-repo",
-    "build-show-repo-off",
-    "build-show-repo-on",
     "build-unlink",
-    "build-unlink-title",
-    "build-unlink-body",
-    "build-unlink-loss",
-    "build-cancel",
-    "build-complete-title",
-    "build-complete-body",
-    "workshop-intro",
-    "oncall-intro",
-    "oncall-no-project",
-    "oncall-go-project",
     // Build mode on the profile (M4.6 Task 7).
     "insignia-incident-untitled",
     "profile-build-xp-short",
@@ -1072,6 +1017,7 @@ mod tests {
     fn locales_have_same_keys() {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
         assert_eq!(keys(panel::PT_SOURCE), keys(panel::EN_SOURCE));
+        assert_eq!(keys(project::PT_SOURCE), keys(project::EN_SOURCE));
     }
 
     /// A text that says "sign in" either has another one for a banned guest
@@ -1092,7 +1038,9 @@ mod tests {
         // Their session ended: signing in again is how they get back to the
         // ban, and the server lets them.
         const SESSION_ENDED: [&str; 2] = ["account-export-signed-out", "appeal-error-signed-out"];
-        let lines = EN_SOURCE.lines().chain(panel::EN_SOURCE.lines());
+        let lines = [EN_SOURCE, panel::EN_SOURCE, project::EN_SOURCE]
+            .into_iter()
+            .flat_map(str::lines);
         for line in lines.filter(|line| !line.starts_with('#')) {
             // Book ch. 6 (`let ... else`): only the lines `key = text`.
             let Some((key, text)) = line.split_once(" = ") else {
@@ -1120,7 +1068,13 @@ mod tests {
             for key in panel::KEYS {
                 assert_ne!(panel::t(lang, key), *key, "{key} missing for {lang:?}");
             }
+            for key in project::KEYS {
+                assert_ne!(project::t(lang, key), *key, "{key} missing for {lang:?}");
+            }
         }
+        // The list is the whole file.
+        let listed: HashSet<String> = project::KEYS.iter().map(|key| key.to_string()).collect();
+        assert_eq!(listed, keys(project::EN_SOURCE));
     }
 
     /// The panel finds the texts of both files, and a player's screen only the
@@ -1147,16 +1101,55 @@ mod tests {
         assert!(date.ends_with(" · 18:42") && !date.contains("sanction-date"));
     }
 
-    /// The panel's program holds only the texts of the main file that
+    /// The same for the project panel.
+    #[test]
+    fn only_the_project_panel_reads_its_texts() {
+        use lambdaria_shared::content::Track;
+
+        let mine = keys(project::EN_SOURCE);
+        assert!(mine.is_disjoint(&keys(EN_SOURCE)), "a key in both files");
+        assert!(
+            mine.is_disjoint(&keys(panel::EN_SOURCE)),
+            "a key in both panels"
+        );
+        for key in &mine {
+            assert_eq!(t(Lang::En, key), *key);
+        }
+        assert_eq!(project::t(Lang::En, "build-title"), "Build mode");
+        assert_eq!(project::t(Lang::En, "hud-build"), "hud-build");
+        // A text of the panel that holds one of the main file.
+        let time = [("time", Arg::Text("18:42"))];
+        assert_eq!(
+            project::t_args(Lang::En, "build-busy", &time),
+            "GitHub is busy right now. Try again at 18:42."
+        );
+        // The names made of a number or of a track.
+        for lang in [Lang::Pt, Lang::En] {
+            let months = (1..=12).map(|month| format!("month-{month}"));
+            // "Core" is what every track shares, and has no name of its own.
+            let tracks = Track::ALL.into_iter().filter(|track| *track != Track::Core);
+            for key in months.chain(tracks.map(|track| format!("track-{}", track.id()))) {
+                assert_eq!(project::t(lang, &key), t(lang, &key));
+                assert_ne!(t(lang, &key), key);
+            }
+        }
+    }
+
+    /// The panels' programs hold only the texts of the main file that
     /// `build.rs` lists, as they are there.
     #[test]
     fn the_shared_texts_are_the_main_ones() {
-        for (shared, main) in [(panel::SHARED_PT, PT_TEXTS), (panel::SHARED_EN, EN_TEXTS)] {
+        for (shared, main) in [
+            (panel::SHARED_PT, PT_TEXTS),
+            (panel::SHARED_EN, EN_TEXTS),
+            (project::SHARED_PT, PT_TEXTS),
+            (project::SHARED_EN, EN_TEXTS),
+        ] {
             let main: HashSet<&str> = main.lines().collect();
             for line in shared.lines() {
                 assert!(main.contains(line), "{line}");
             }
-            assert!(shared.lines().count() < 40, "the panel holds too much");
+            assert!(shared.lines().count() < 50, "a panel holds too much");
         }
     }
 
@@ -1178,9 +1171,34 @@ mod tests {
             }
         }
         assert!(files.len() > 15, "{files:?}");
+        has_what_it_names(&files, panel::message);
+    }
+
+    /// The same for the project panel. `shared_code_says_the_same_in_the_project_panel`
+    /// is about the code it shares with the page.
+    #[test]
+    fn the_project_panel_has_every_text_it_names() {
+        let files = [
+            "src/project.rs",
+            "src/build.rs",
+            "src/incidents.rs",
+            "src/ui/build.rs",
+            "src/ui/workshop.rs",
+            "src/ui/incidents.rs",
+            "src/ui/ide/workshop.rs",
+            "src/workshop/mod.rs",
+            "src/workshop/indent.rs",
+            "src/workshop/outcome.rs",
+            "src/workshop/panel.rs",
+        ];
+        has_what_it_names(&files.map(str::to_string), project::message);
+    }
+
+    /// Every key of the main file that `files` name is one `find` finds.
+    fn has_what_it_names(files: &[String], find: Find) {
         let main = keys(EN_SOURCE);
         for file in files {
-            let code = css::read(&file);
+            let code = css::read(file);
             // The tests at the end of a file are not in the program.
             let code = code.split("mod tests {").next().unwrap_or_default();
             for key in main
@@ -1188,7 +1206,7 @@ mod tests {
                 .filter(|key| code.contains(&format!("\"{key}\"")))
             {
                 assert!(
-                    panel::message(Lang::En, key).is_some(),
+                    find(Lang::En, key).is_some(),
                     "{file} shows {key}, which the panel does not have"
                 );
             }
@@ -1242,19 +1260,52 @@ mod tests {
         assert_ne!(t(Lang::En, "hud-alone"), "hud-alone");
     }
 
+    /// The same for what the project panel shares with the page: a date, and
+    /// the names of the badges.
+    #[test]
+    fn shared_code_says_the_same_in_the_project_panel() {
+        use lambdaria_shared::build::Insignia;
+        use lambdaria_shared::content::Track;
+
+        use crate::build_profile::insignia_label;
+        use crate::ui::legal::date_text;
+
+        let texts = || {
+            let mut said: Vec<String> = (1..=12)
+                .map(|month| date_text(Lang::En, (2026, month, 28)))
+                .collect();
+            let track = Track::Java;
+            let id = "slow-query".to_string();
+            let badges = [
+                Insignia::Stage { track, n: 2 },
+                Insignia::Portfolio { track },
+                Insignia::Incident { track, id },
+            ];
+            for badge in &badges {
+                said.push(insignia_label(Lang::Pt, badge, None, false));
+                said.push(insignia_label(Lang::En, badge, Some("Slow query"), true));
+            }
+            said
+        };
+        let on_the_page = texts();
+        project::use_texts();
+        let in_the_panel = texts();
+        // Another test may run on this thread.
+        use_main_texts();
+        assert_eq!(in_the_panel, on_the_page);
+        assert!(on_the_page[0].contains("January"), "{on_the_page:?}");
+    }
+
     /// Every text of both languages, with every kind of argument, is the
     /// text Fluent itself gives for the same file.
     #[test]
     fn every_text_is_the_one_fluent_gives() {
         use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 
-        fn ours(of_panel: bool, lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
-            if of_panel {
-                panel::t_args(lang, key, args)
-            } else {
-                t_args(lang, key, args)
-            }
-        }
+        // Book ch. 20 (function pointers): each file has its own function.
+        type Ours = fn(Lang, &str, &[(&str, Arg)]) -> String;
+        let (of_main, of_panel, of_project): (Ours, Ours, Ours) =
+            (t_args, panel::t_args, project::t_args);
 
         // Every number and word a choice in the files looks for, others
         // around them, and texts that look like what the code looks for.
@@ -1263,23 +1314,37 @@ mod tests {
         values.extend(["today", "tomorrow", "this", "Zé", "{$n}|*=", ""].map(Arg::Text));
         // A number written as a text is a word to Fluent, not a number.
         values.extend(["0", "1", "12", "one", "other"].map(Arg::Text));
-        // Each file, the texts made of it, and for the panel's the main file
+        // Each file, the texts made of it, and for a panel's the main file
         // too, whose messages it may name.
-        for (of_panel, lang, source, texts, beside) in [
-            (false, Lang::Pt, PT_SOURCE, PT_TEXTS, None),
-            (false, Lang::En, EN_SOURCE, EN_TEXTS, None),
+        for (ours, lang, source, texts, beside) in [
+            (of_main, Lang::Pt, PT_SOURCE, PT_TEXTS, None),
+            (of_main, Lang::En, EN_SOURCE, EN_TEXTS, None),
             (
-                true,
+                of_panel,
                 Lang::Pt,
                 panel::PT_SOURCE,
                 panel::PT_TEXTS,
                 Some((PT_SOURCE, PT_TEXTS)),
             ),
             (
-                true,
+                of_panel,
                 Lang::En,
                 panel::EN_SOURCE,
                 panel::EN_TEXTS,
+                Some((EN_SOURCE, EN_TEXTS)),
+            ),
+            (
+                of_project,
+                Lang::Pt,
+                project::PT_SOURCE,
+                project::PT_TEXTS,
+                Some((PT_SOURCE, PT_TEXTS)),
+            ),
+            (
+                of_project,
+                Lang::En,
+                project::EN_SOURCE,
+                project::EN_TEXTS,
                 Some((EN_SOURCE, EN_TEXTS)),
             ),
         ] {
@@ -1324,19 +1389,11 @@ mod tests {
                         );
                     }
                     let expected = bundle.format_pattern(pattern, Some(&fluent), &mut Vec::new());
-                    assert_eq!(
-                        ours(of_panel, lang, &key, &args),
-                        expected,
-                        "{key} with {args:?}"
-                    );
+                    assert_eq!(ours(lang, &key, &args), expected, "{key} with {args:?}");
                 }
                 // With no arguments the gaps show the same way.
                 let expected = bundle.format_pattern(pattern, None, &mut Vec::new());
-                assert_eq!(
-                    ours(of_panel, lang, &key, &[]),
-                    expected,
-                    "{key} with no arguments"
-                );
+                assert_eq!(ours(lang, &key, &[]), expected, "{key} with no arguments");
             }
         }
     }
