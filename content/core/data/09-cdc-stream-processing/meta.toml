@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java CompactedLog.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "log-compactado.ts"
+command = "node log-compactado.ts"
+
 [[chapters.files]]
 name = "trap-tombstone.txt"
 role = "trap"
@@ -46,6 +51,11 @@ role = "example"
 lang = "java"
 command = "java PollVsLog.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "consulta-vs-log.ts"
+command = "node consulta-vs-log.ts"
+
 [[chapters.files]]
 name = "incident-warehouse.txt"
 role = "incident"
@@ -65,6 +75,11 @@ name = "Duality.java"
 role = "example"
 lang = "java"
 command = "java Duality.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "dualidade.ts"
+command = "node dualidade.ts"
 
 [[chapters.files]]
 name = "trap-join.txt"
@@ -86,6 +101,11 @@ role = "example"
 lang = "java"
 command = "java Windows.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "janelas.ts"
+command = "node janelas.ts"
+
 [[chapters.files]]
 name = "incident-late.txt"
 role = "incident"
@@ -106,6 +126,11 @@ name = "Replay.java"
 role = "example"
 lang = "java"
 command = "java Replay.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "releitura.ts"
+command = "node releitura.ts"
 
 [[chapters.files]]
 name = "trap-effect-key.txt"
