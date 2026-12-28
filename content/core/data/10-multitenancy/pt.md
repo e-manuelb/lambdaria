@@ -189,17 +189,17 @@ map[acme:8 birch:8 cobalt:7 dune:7]
 ```
 
 ```ruby name=atualizacao.rb
-schemas = %w[acme birch cobalt dune].to_h { [it, 7] }
+esquemas = %w[acme birch cobalt dune].to_h { [it, 7] }
 
-schemas.each_key do |tenant|
+esquemas.each_key do |tenant|
   if tenant == "cobalt"
     puts "V8 falhou em #{tenant}"
     break
   end
-  schemas[tenant] = 8
+  esquemas[tenant] = 8
 end
 
-puts schemas
+puts esquemas
 ```
 
 ```output
