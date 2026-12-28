@@ -607,17 +607,17 @@ func (c caixa) registrar(quem string, total int) {
 	c.correio.Enviar(quem, fmt.Sprintf("total %d", total))
 }
 
-func suite(t *testing.T, fechar func(caixa, string, string, int)) {
-	db, mail, precos := &banco{}, &correioEspiao{}, &precosContados{}
-	fechar(caixa{db, mail, precos}, "ana", "cha", 2)
+func bateria(t *testing.T, fechar func(caixa, string, string, int)) {
+	deposito, correio, precos := &banco{}, &correioEspiao{}, &precosContados{}
+	fechar(caixa{deposito, correio, precos}, "ana", "cha", 2)
 	t.Run("grava o pedido", func(t *testing.T) {
-		if !slices.Equal(db.pedidos, []string{"ana:600"}) {
-			t.Errorf("pedidos = %q", db.pedidos)
+		if !slices.Equal(deposito.pedidos, []string{"ana:600"}) {
+			t.Errorf("pedidos = %q", deposito.pedidos)
 		}
 	})
 	t.Run("um e-mail saiu do sistema", func(t *testing.T) {
-		if !slices.Equal(mail.enviados, []string{"ana|total 600"}) {
-			t.Errorf("enviados = %q", mail.enviados)
+		if !slices.Equal(correio.enviados, []string{"ana|total 600"}) {
+			t.Errorf("enviados = %q", correio.enviados)
 		}
 	})
 	t.Run("consultou a tabela 2 vezes", func(t *testing.T) {
@@ -627,8 +627,8 @@ func suite(t *testing.T, fechar func(caixa, string, string, int)) {
 	})
 }
 
-func TestAntes(t *testing.T)  { suite(t, caixa.fechar) }
-func TestDepois(t *testing.T) { suite(t, caixa.fecharDeUmaVez) }
+func TestAntes(t *testing.T)  { bateria(t, caixa.fechar) }
+func TestDepois(t *testing.T) { bateria(t, caixa.fecharDeUmaVez) }
 ```
 
 ```output
@@ -857,7 +857,7 @@ func tratar(estoque map[string]int, sku string, qtd int) string {
 	return decisao
 }
 
-// por saída: entra o dado, sai o valor, nada para preparar
+// de saída: entra o dado, sai o valor, nada para preparar
 func TestDecidir(t *testing.T) {
 	casos := []struct {
 		nome         string
@@ -878,7 +878,7 @@ func TestDecidir(t *testing.T) {
 	}
 }
 
-// por estado: um teste para a casca, num mapa de verdade
+// de estado: um teste para a casca, num mapa de verdade
 func TestCascaGravaEstoque(t *testing.T) {
 	estoque := map[string]int{"cha": 5}
 	tratar(estoque, "cha", 3)
