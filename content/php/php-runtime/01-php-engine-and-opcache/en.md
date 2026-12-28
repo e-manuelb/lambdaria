@@ -259,11 +259,10 @@ rows = [
 
 ```md
 # Zvals
-- A zval holds the value and its type; the variable name only points at it. That is why the type can change.
+- Each variable is stored in a zval, which carries the value and its type; that is why the type can change.
 - Integers, floats and booleans fit inside the zval itself.
 - Strings, arrays and objects are separate structures that the zval refers to.
-- In PHP 5, each zval was usually allocated separately in memory.
-- PHP 7 removed that allocation for simple values and made arrays compact: less memory and fewer trips to it.
+- PHP 7 made the internal structures and the representation of values more compact (the "phpng" RFC): less memory and more speed.
 - See the PHP manual, "Reference Counting Basics".
 ```
 
