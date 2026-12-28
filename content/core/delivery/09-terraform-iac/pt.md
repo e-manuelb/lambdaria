@@ -298,6 +298,58 @@ nome novo:     +   criar
 32 = "Renomear no código vira destruir um e criar outro. O capítulo 2 resolve isso."
 ```
 
+```kotlin name=plan.kt
+// atributos que não mudam no lugar (ForceNew)
+val forceNew = setOf("availability_zone", "bucket")
+
+// compara o state (tem) com o código (quer)
+fun acao(tem: Map<String, String>?,
+         quer: Map<String, String>?): String {
+    if (tem == null) return "+   criar"
+    if (quer == null) return "-   destruir"
+    val mudou = quer.keys.filter { quer[it] != tem[it] }
+    val fixo = mudou.firstOrNull { it in forceNew }
+    return when {
+        fixo != null -> "-/+ recriar ($fixo)"
+        mudou.isNotEmpty() -> "~   alterar ${mudou.last()}"
+        else -> "    nada a fazer"
+    }
+}
+
+fun db(cls: String, az: String) = sortedMapOf(
+    "instance_class" to cls, "availability_zone" to az)
+
+fun caso(nome: String, tem: Map<String, String>?,
+         quer: Map<String, String>?) =
+    println("%-14s %s".format(nome, acao(tem, quer)))
+
+fun main() {
+    val st = db("db.t3.medium", "eu-west-1a")
+    caso("igual:", st, db("db.t3.medium", "eu-west-1a"))
+    caso("classe maior:", st,
+        db("db.r6g.large", "eu-west-1a"))
+    caso("outra zona:", st,
+        db("db.t3.medium", "eu-west-1b"))
+    // renomeado no código, sem bloco moved:
+    caso("nome antigo:", st, null)
+    caso("nome novo:", null, st)
+}
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+2 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+30 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+33 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -649,6 +701,65 @@ com trava: [db api fila bucket] órfãos: []
 16 = "Um órfão existe na nuvem e não no state. O refresh só revê o que o state conhece; o bloco import liga um endereço a um ID real."
 17 = "A última escrita vence: quem leu a v1 passa por cima do que o outro gravou."
 21 = "O Terraform não faz fila por padrão: ele falha, e quem perdeu roda de novo com o state novo."
+```
+
+```kotlin name=trava.kt
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class State(val v: Int, val itens: List<String>)
+
+var state = State(1, listOf("db", "api"))
+var nuvem = mutableListOf<String>()
+val trava = AtomicBoolean()
+
+fun zera() {
+    state = State(1, listOf("db", "api"))
+    nuvem = state.itens.toMutableList()
+    trava.set(false)
+}
+
+// aplica: cria na nuvem e grava um state novo
+fun aplica(lido: State, novo: String) {
+    nuvem += novo
+    state = State(lido.v + 1, lido.itens + novo)
+}
+
+fun mostra(t: String) {
+    val orfaos = nuvem - state.itens.toSet()
+    println("$t${state.itens} órfãos: $orfaos")
+}
+
+fun main() {
+    zera() // sem trava: os dois leem a v1
+    var ana = state
+    val bruno = state
+    aplica(ana, "fila")
+    aplica(bruno, "bucket") // grava por cima
+    mostra("sem trava: ")
+
+    zera() // com trava: Ana pega primeiro
+    trava.compareAndSet(false, true)
+    ana = state
+    if (!trava.compareAndSet(false, true))
+        println("Bruno: Error acquiring the state lock")
+    aplica(ana, "fila")
+    trava.set(false) // Ana soltou
+    trava.compareAndSet(false, true)
+    aplica(state, "bucket") // relê a v2
+    mostra("com trava: ")
+}
+```
+
+```output
+sem trava: [db, api, bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db, api, fila, bucket] órfãos: []
+```
+
+```notes
+22 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+31 = "A última escrita vence: lost update, como duas transações sem @Version no JPA (Java Persistence API, API de Persistência Java)."
+37 = "O Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
 ```
 
 ## incidente-orfao.log

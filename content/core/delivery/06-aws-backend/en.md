@@ -342,6 +342,53 @@ processing takes 45 s, visibility 90 s:
 21 = "A second delivery shows up in ApproximateReceiveCount: an early sign that processing is slow."
 ```
 
+```kotlin name=queue.kt
+// SQS: whoever receives leaves the message invisible
+// for "vis" seconds; if it isn't deleted, it comes back.
+fun deliveries(duration: Int, vis: Int): Int {
+    var n = 0
+    var visibleAt = 0
+    var deleteAt = Int.MAX_VALUE
+    for (t in 0..120) {
+        if (t == deleteAt) break // deleted
+        if (t < visibleAt) continue
+        n++ // a consumer receives
+        visibleAt = t + vis
+        deleteAt = minOf(deleteAt, t + duration)
+        println("  t=${t}s delivery $n")
+    }
+    return n
+}
+
+fun main() {
+    // 12 s fits; 45 s overruns; visibility > worst case
+    val scenarios = listOf(12 to 30, 45 to 30, 45 to 90)
+    for ((duration, vis) in scenarios) {
+        println("processing takes $duration s, visibility $vis s:")
+        val n = deliveries(duration, vis)
+        println("  invoices issued: $n")
+    }
+}
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+11 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+24 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

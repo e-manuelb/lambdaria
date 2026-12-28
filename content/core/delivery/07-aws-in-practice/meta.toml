@@ -41,6 +41,11 @@ track = "js-ts"
 name = "fan-out.ts"
 command = "node fan-out.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fanout.kt"
+command = "kotlinc fanout.kt -include-runtime -d fanout.jar && java -jar fanout.jar"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -83,6 +88,11 @@ track = "js-ts"
 name = "assinar.ts"
 command = "node assinar.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "assinar.kt"
+command = "kotlinc assinar.kt -include-runtime -d assinar.jar && java -jar assinar.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -117,6 +127,11 @@ command = "go run tabela.go"
 track = "js-ts"
 name = "tabela.ts"
 command = "node tabela.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tabela.kt"
+command = "kotlinc tabela.kt -include-runtime -d tabela.jar && java -jar tabela.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -153,6 +168,11 @@ command = "go run particoes.go"
 track = "js-ts"
 name = "particoes.ts"
 command = "node particoes.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "particoes.kt"
+command = "kotlinc particoes.kt -include-runtime -d particoes.jar && java -jar particoes.jar"
 
 [[chapters]]
 index = 5
