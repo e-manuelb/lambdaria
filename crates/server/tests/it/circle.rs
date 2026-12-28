@@ -15,10 +15,8 @@ use lambdaria_server::{Settings, progress};
 use lambdaria_shared::content::BossId;
 use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
-    CircleMember, CircleRefusal, ClientMsg, Lang, Pick, PlayerId, ServerMsg, StudyStep, TilePos,
-    decode,
+    CircleMember, CircleRefusal, ClientMsg, Lang, Pick, PlayerId, ServerMsg, StudyStep, decode,
 };
-use lambdaria_shared::world::Place as Destination;
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -28,14 +26,15 @@ use crate::support::study::{
     RTT_TRAP_LINE, Recorder, answer_rtt_chapter_1, catalog, m, pick_for, slot, spawn_study_server,
     start, studier, study_settings,
 };
-use crate::support::world::{java_catalog, jvm, sail_from_dock, walk_to, welcomed, world_settings};
+use crate::support::world::{
+    ARENA_DOOR, java_catalog, jvm, play_jvm_master, sail_from_dock, walk_to, welcomed,
+    world_settings,
+};
 
 /// The first master of the fixtures: open to everyone, guests too.
 const OPEN: &str = "round-trip-time";
 /// A master on the second island: closed to guests and new accounts.
 const CLOSED: &str = "sorting";
-/// The study room's door on the plaza of the world maps.
-const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
 
 async fn server(pool: &PgPool, settings: Settings) -> SocketAddr {
     let catalog = catalog(pool, true).await;
@@ -695,6 +694,9 @@ async fn a_door_and_a_boat_keep_the_circle(pool: PgPool) {
     let mut watcher = join(addr, None, Lang::En).await;
     enter(&mut watcher, Some(1)).await;
     let mut a = join(addr, Some(&cookie), Lang::En).await;
+    // The arena door opens only after the JVM's first master. Played before
+    // the circle: starting another master's chapter would leave it.
+    play_jvm_master(&mut a).await;
     enter(&mut a, Some(1)).await;
     expect_joined(&mut watcher, a.id).await;
     let id = a.id;
@@ -705,8 +707,8 @@ async fn a_door_and_a_boat_keep_the_circle(pool: PgPool) {
     ask(&mut a, OPEN, Some(2)).await;
     expect_moved(&mut watcher, id, 2).await;
 
-    sail_from_dock(&mut a, Destination::Plaza).await;
-    walk_to(&mut a, STUDY_DOOR).await;
+    // The world maps' plaza has no door, so the island's arena door it is.
+    walk_to(&mut a, ARENA_DOOR).await;
     send(&mut a, ClientMsg::UseDoor).await;
     welcomed(&mut a).await;
     ask(&mut a, OPEN, Some(1)).await;
