@@ -111,7 +111,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 22 = "Publica uma vez; o SNS copia para cada fila assinante."
-29 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+29 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ```python name=fan_out.py
@@ -170,7 +170,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 23 = "Publica uma vez; o SNS copia para cada fila assinante."
-30 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+30 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ```go name=fan_out.go
@@ -231,7 +231,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 28 = "Publica uma vez; o SNS copia para cada fila assinante."
-35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+35 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ```typescript name=fan-out.ts
@@ -337,7 +337,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 18 = "Publica uma vez; o SNS copia para cada fila assinante."
-27 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+27 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ```csharp name=FanOut.cs
@@ -388,7 +388,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 12 = "Publica uma vez; o SNS copia para cada fila assinante."
-18 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+18 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ```ruby name=fan_out.rb
@@ -435,7 +435,7 @@ publicador enviou 6 mensagens, não 18
 
 ```notes
 15 = "Publica uma vez; o SNS copia para cada fila assinante."
-21 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+21 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ```cpp name=fan_out.cpp
@@ -497,8 +497,8 @@ publicador enviou 6 mensagens, não 18
 ```
 
 ```notes
-27 = "Publica uma vez; o SNS copia para cada fila assinante. `int&` muda o próprio array; sem o `&`, mudaria uma cópia."
-35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+27 = "Publica uma vez; o SNS copia para cada fila."
+35 = "Espera na fila; após N falhas, DLQ."
 ```
 
 ## incidente-pagamento.log
@@ -1134,7 +1134,7 @@ Scan leria: 2005
 
 ```notes
 25 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-32 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+32 = "O Scan paga os 2.005 itens."
 ```
 
 ```python name=tabela.py
@@ -1182,7 +1182,7 @@ Scan leria: 2005
 
 ```notes
 28 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-33 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+33 = "O Scan paga os 2.005 itens."
 ```
 
 ```go name=tabela.go
@@ -1247,7 +1247,7 @@ Scan leria: 2005
 
 ```notes
 40 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-46 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+46 = "O Scan paga os 2.005 itens."
 ```
 
 ```typescript name=tabela.ts
@@ -1342,7 +1342,7 @@ Scan leria: 2005
 
 ```notes
 22 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-28 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+28 = "O Scan paga os 2.005 itens."
 ```
 
 ```csharp name=Tabela.cs
@@ -1389,7 +1389,7 @@ Scan leria: 2005
 
 ```notes
 16 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-23 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+23 = "O Scan paga os 2.005 itens."
 ```
 
 ```ruby name=tabela.rb
@@ -1437,7 +1437,7 @@ Scan leria: 2005
 
 ```notes
 29 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
-34 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+34 = "O Scan paga os 2.005 itens."
 ```
 
 ```cpp name=tabela.cpp
@@ -1492,9 +1492,9 @@ Scan leria: 2005
 ```
 
 ```notes
-10 = "`std::map` mantém as chaves em ordem, como a sort key dentro de uma partição. `[]` cria a entrada que falta."
-29 = "Isto é a Query: uma PK e uma faixa de SK. `lower_bound` pula direto para o começo da faixa."
-38 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+10 = "`std::map` mantém as chaves em ordem."
+29 = "A Query: uma PK, uma faixa de SK."
+38 = "O Scan paga os 2.005 itens."
 ```
 
 ## armadilha.java
@@ -1573,7 +1573,7 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
 
 ```notes
 40 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-43 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+43 = "Calcule o sufixo do item para achá-lo depois."
 45 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1635,7 +1635,7 @@ PK = pedidoId (UUID)       ▂▆▂▆▆▂▂▆▆▂  rejeitadas    0
 
 ```notes
 41 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-44 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+44 = "Calcule o sufixo do item para achá-lo depois."
 45 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1716,7 +1716,7 @@ PK = pedidoId (UUID)       ▂▆▂▂▆▂▆▂▂▆  rejeitadas    0
 
 ```notes
 55 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-58 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+58 = "Calcule o sufixo do item para achá-lo depois."
 59 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1838,7 +1838,7 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
 
 ```notes
 33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-36 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+36 = "Calcule o sufixo do item para achá-lo depois."
 38 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1899,7 +1899,7 @@ PK = pedidoId (UUID)       ▂▂▂▆▂▆▆▆▆▂  rejeitadas    0
 
 ```notes
 12 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-14 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+14 = "Calcule o sufixo do item para achá-lo depois."
 16 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -1951,7 +1951,7 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▆▆▂  rejeitadas    0
 
 ```notes
 33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-35 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+35 = "Calcule o sufixo do item para achá-lo depois."
 36 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
@@ -2026,10 +2026,10 @@ PK = pedidoId              ▂▆▆▆▆▂▂▂▂▆  rejeitadas    0
 ```
 
 ```notes
-19 = "O DynamoDB faz o hash da PK para escolher a partição. O FNV-1a aqui faz o papel desse hash interno."
-48 = "Com a semente fixa, o `std::mt19937` dá a mesma sequência em toda execução."
+19 = "FNV-1a faz o papel do hash do DynamoDB."
+48 = "Semente fixa: mesma sequência sempre."
 56 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
-58 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+58 = "Calcule o sufixo do item para achá-lo depois."
 59 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 

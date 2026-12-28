@@ -516,7 +516,7 @@ new name:      +   create
 
 ```notes
 11 = "An attribute that can't change on an existing resource, such as a database's zone. The provider marks \"forces replacement\"."
-14 = "`std::optional` says the resource may not exist: an empty side means create or destroy."
+14 = "An empty `optional` means create or destroy."
 47 = "Same kind of code change, opposite effect to the class one: a new database starts empty."
 49 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
@@ -1124,8 +1124,8 @@ with lock: [db, api, queue, bucket] orphans: []
 ```
 
 ```notes
-25 = "`compare_exchange_strong` takes the lock only if it is free, in one atomic step. It doesn't wait: it returns false."
-30 = "Orphan: exists in the cloud and not in the state. Refresh only updates what the state knows; the import block links address to real ID."
+25 = "Takes the lock only if free; never waits."
+30 = "Orphan: in the cloud, not in the state. An import block adopts it."
 51 = "The last write wins: a lost update, like two transactions without a version column."
 57 = "By default Terraform doesn't queue either: it fails, and you run it again, now on the new state."
 ```

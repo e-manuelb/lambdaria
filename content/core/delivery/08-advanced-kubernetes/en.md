@@ -104,7 +104,7 @@ public class Rollout {
 
 ```notes
 20 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
-21 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+21 = "Extra pods, no lost capacity."
 ```
 
 ```python name=rollout.py
@@ -136,7 +136,7 @@ limits(4, 50, 0)  # never below 4
 
 ```notes
 16 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
-17 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+17 = "Extra pods, no lost capacity."
 ```
 
 ```go name=rollout.go
@@ -178,7 +178,7 @@ func main() {
 
 ```notes
 25 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
-26 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+26 = "Extra pods, no lost capacity."
 ```
 
 ```typescript name=rollout.ts
@@ -245,7 +245,7 @@ fun main() {
 
 ```notes
 18 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
-19 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+19 = "Extra pods, no lost capacity."
 ```
 
 ```ruby name=rollout.rb
@@ -275,7 +275,7 @@ limits(4, 50, 0)   # never below 4
 
 ```notes
 14 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
-15 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+15 = "Extra pods, no lost capacity."
 ```
 
 ```csharp name=Rollout.cs
@@ -306,7 +306,7 @@ static void Limits(int replicas, int surgePct, int unavailPct)
 
 ```notes
 3 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
-4 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+4 = "Extra pods, no lost capacity."
 ```
 
 ```cpp name=rollout.cpp
@@ -338,8 +338,8 @@ int main() {
 ```
 
 ```notes
-16 = "0.75 becomes 1 of surge and 0 of unavailable: with 3 replicas, the default never drops below 3 ready."
-17 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+16 = "With 3 replicas, never below 3 ready."
+17 = "Extra pods, no lost capacity."
 ```
 
 ## incidente-liveness.log
@@ -883,8 +883,8 @@ startup 8 s, 4 CPU 2000 ms -> 2000 ms (limit 4.0)
 ```
 
 ```notes
-18 = "Quota spent: the thread stays stopped until the next period. That is throttling."
-29 = "4 threads spend the 1-CPU quota in 25 ms of wall time and wait 75."
+18 = "Quota spent: wait. That is throttling."
+29 = "4 threads spend it in 25 ms."
 ```
 
 ## incidente-crashloop.log

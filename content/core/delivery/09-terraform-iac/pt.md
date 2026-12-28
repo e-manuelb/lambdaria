@@ -1124,7 +1124,7 @@ com trava: [db, api, fila, bucket] órfãos: []
 ```
 
 ```notes
-25 = "`compare_exchange_strong` pega a trava só se estiver livre, num passo atômico. Não espera: devolve false."
+25 = "Pega a trava só se livre; não espera."
 30 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 51 = "A última escrita vence: lost update, como duas transações sem coluna de versão."
 57 = "Por padrão o Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."

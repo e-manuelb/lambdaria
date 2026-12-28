@@ -497,8 +497,8 @@ publisher sent 6 messages, not 18
 ```
 
 ```notes
-27 = "Publish once; SNS copies to every subscribed queue. `int&` changes the array itself; without `&`, it would change a copy."
-35 = "The message waits in its queue. After N failures, it goes to the DLQ."
+27 = "Publish once; SNS copies to each queue."
+35 = "It waits in the queue; after N failures, DLQ."
 ```
 
 ## incidente-pagamento.log
@@ -1492,9 +1492,9 @@ Scan would read: 2005
 ```
 
 ```notes
-10 = "`std::map` keeps its keys in order, like the sort key inside a partition. `[]` creates the entry that is missing."
-29 = "This is the Query: one PK and an SK range. `lower_bound` jumps to the start of the range."
-38 = "A Scan's filter comes after the read: you pay for all 2,005 items."
+10 = "`std::map` keeps keys ordered, like a sort key."
+29 = "The Query: one PK, one SK range."
+38 = "A Scan pays for all 2,005 items."
 ```
 
 ## armadilha.java
@@ -2026,10 +2026,10 @@ PK = orderId               ▂▆▆▆▆▂▂▂▂▆  rejected    0
 ```
 
 ```notes
-19 = "DynamoDB hashes the PK to pick the partition. FNV-1a here stands in for that internal hash."
-48 = "With a fixed seed, `std::mt19937` gives the same sequence on every run."
+19 = "FNV-1a stands in for DynamoDB's hash."
+48 = "Fixed seed: same sequence every run."
 56 = "Every write of the day on the same key: 80% rejected."
-58 = "Here the suffix is random. Derive it from something in the item, such as the order id, to know where each one is."
+58 = "Derive the suffix from the item to find it again."
 59 = "It spreads well, but only answers \"order X\"."
 ```
 

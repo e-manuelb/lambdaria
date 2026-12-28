@@ -184,7 +184,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-11 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+11 = "Receber esconde, não apaga."
 28 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -232,7 +232,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-13 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+13 = "Receber esconde, não apaga."
 14 = "No boto3, quem apaga é você: `delete_message`."
 15 = "2ª entrega no ApproximateReceiveCount: sinal de processamento lento ou que falhou."
 ```
@@ -291,7 +291,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-17 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+17 = "Receber esconde, não apaga."
 35 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -385,7 +385,7 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-11 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+11 = "Receber esconde, não apaga."
 24 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -435,7 +435,7 @@ processa em 45 s, visibilidade 90 s:
 
 ```notes
 2 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
-23 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+23 = "Receber esconde, não apaga."
 24 = "No .NET, é o seu código que apaga: `DeleteMessageAsync`."
 ```
 
@@ -476,7 +476,7 @@ processa em 45 s, visibilidade 90 s:
 
 ```notes
 4 = "`Aws::SQS::QueuePoller` apaga após um bloco sem erro."
-5 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+5 = "Receber esconde, não apaga."
 7 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
@@ -530,9 +530,9 @@ processa em 45 s, visibilidade 90 s:
 ```
 
 ```notes
-16 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
-17 = "Num consumidor real, o seu código chama `DeleteMessage` só depois que o trabalho dá certo."
-18 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento ou com falha."
+16 = "Receber esconde, não apaga."
+17 = "Seu código chama `DeleteMessage` após o sucesso."
+18 = "A 2ª entrega indica lentidão ou falha."
 ```
 
 ## incidente-nota.log

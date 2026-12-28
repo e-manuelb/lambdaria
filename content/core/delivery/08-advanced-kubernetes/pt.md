@@ -103,8 +103,8 @@ public class Rollout {
 ```
 
 ```notes
-20 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-21 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+20 = "Com 3 réplicas, nunca menos de 3 prontos."
+21 = "Pods extras, sem perder capacidade."
 ```
 
 ```python name=rollout.py
@@ -135,8 +135,8 @@ limites(4, 50, 0)  # nunca abaixo de 4
 ```
 
 ```notes
-16 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-17 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+16 = "Com 3 réplicas, nunca menos de 3 prontos."
+17 = "Pods extras, sem perder capacidade."
 ```
 
 ```go name=rollout.go
@@ -177,8 +177,8 @@ func main() {
 ```
 
 ```notes
-25 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-26 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+25 = "Com 3 réplicas, nunca menos de 3 prontos."
+26 = "Pods extras, sem perder capacidade."
 ```
 
 ```typescript name=rollout.ts
@@ -244,8 +244,8 @@ fun main() {
 ```
 
 ```notes
-18 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-19 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+18 = "Com 3 réplicas, nunca menos de 3 prontos."
+19 = "Pods extras, sem perder capacidade."
 ```
 
 ```ruby name=rollout.rb
@@ -274,8 +274,8 @@ limites(4, 50, 0)   # nunca abaixo de 4
 ```
 
 ```notes
-14 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-15 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+14 = "Com 3 réplicas, nunca menos de 3 prontos."
+15 = "Pods extras, sem perder capacidade."
 ```
 
 ```csharp name=Rollout.cs
@@ -305,8 +305,8 @@ static void Limites(int replicas, int pctExtra, int pctFora)
 ```
 
 ```notes
-3 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-4 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+3 = "Com 3 réplicas, nunca menos de 3 prontos."
+4 = "Pods extras, sem perder capacidade."
 ```
 
 ```cpp name=rollout.cpp
@@ -338,8 +338,8 @@ int main() {
 ```
 
 ```notes
-16 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
-17 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+16 = "Com 3 réplicas, nunca menos de 3 prontos."
+17 = "Pods extras, sem perder capacidade."
 ```
 
 ## incidente-liveness.log
@@ -580,8 +580,8 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```
 
 ```notes
-15 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
-29 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+15 = "Cota acabou: espera. É o throttling."
+29 = "4 threads gastam tudo em 25 ms."
 ```
 
 ```python name=cota_de_cpu.py
@@ -664,7 +664,7 @@ relat. 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```
 
 ```notes
-17 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
+17 = "Cota acabou: espera. É o throttling."
 29 = "4 threads gastam a cota de 1 CPU em 25 ms e esperam 75. Go 1.25+ baixa o `GOMAXPROCS` padrão, nunca abaixo de 2."
 ```
 
@@ -751,8 +751,8 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```
 
 ```notes
-14 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
-26 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+14 = "Cota acabou: espera. É o throttling."
+26 = "4 threads gastam tudo em 25 ms."
 ```
 
 ```ruby name=cota_de_cpu.rb
@@ -836,8 +836,8 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```
 
 ```notes
-6 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
-20 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
+6 = "4 threads gastam tudo em 25 ms."
+20 = "Cota acabou: espera. É o throttling."
 ```
 
 ```cpp name=cota_de_cpu.cpp
@@ -883,8 +883,8 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```
 
 ```notes
-18 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
-29 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+18 = "Cota acabou: espera. É o throttling."
+29 = "4 threads gastam tudo em 25 ms."
 ```
 
 ## incidente-crashloop.log
