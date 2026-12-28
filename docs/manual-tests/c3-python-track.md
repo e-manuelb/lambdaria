@@ -37,7 +37,8 @@ check is pending: nothing below has been run yet.
 
 - [ ] **6.** Beats `python-indent-imp`, and `python-objects-and-types` opens.
 - [ ] **7.** Plays one chapter in `python-concurrency` and one in
-  `python-backend`, opened through the debug route or a seeded progress, as the
+  `python-backend`, opened with progress seeded in `progress_chapters` and
+  `boss_victories` through `psql`, as step A4.2 of the
   [M3 checklist](m3-lessons.md) does.
 - [ ] **8.** Opens a core master with a bound chapter (`fin-money`) and sees the
   Python chapter variant, Python file names and commands, and Python questions.
