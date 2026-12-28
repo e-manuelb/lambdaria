@@ -77,6 +77,15 @@ Stuck at minute 12? Code the brute force well and say where to optimize.
 Silence leaves nothing to write.
 ```
 
+```cpp name=ideia.md
+# Ask before you prescribe
+A good doctor asks first.
+Clarify, small example, brute force with Big-O, pattern, "Can I go ahead and code this?", code aloud, trace, time and space.
+Unsorted means std::unordered_map: average O(n) time, O(n) space; sorted means two pointers, O(1) space.
+Stuck at minute 12? Code the brute force well and say where to optimize.
+Silence leaves nothing to write.
+```
+
 ```panel
 kind = "table"
 title = "Where the minutes go"
@@ -310,6 +319,53 @@ n=100000 hash map: 100000 lookups
 2 = "Say this number out loud: it is your baseline."
 9 = "A map lookup gives `Int?`: only `null` means not seen, so index 0 is a valid answer."
 11 = "Look up before storing, or 5 pairs with itself."
+```
+
+```cpp name=two_sum.cpp
+#include <print>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+// brute force: every pair, O(n^2)
+constexpr long long pairs(long long n) { return n * (n - 1) / 2; }
+
+// one pass, O(n): look up the complement
+// BEFORE storing the current value
+std::vector<int> two_sum(std::span<const int> nums, int target) {
+    std::unordered_map<int, int> seen;
+    for (int i = 0; i < std::ssize(nums); ++i) {
+        auto it = seen.find(target - nums[i]);
+        if (it != seen.end()) {
+            return {it->second, i};
+        }
+        seen.emplace(nums[i], i);
+    }
+    return {}; // no pair
+}
+
+int main() {
+    const std::vector<int> nums{5, 9, 3, 7};
+    std::println("example: {}", two_sum(nums, 10));
+    // edge case: 5 must not pair with itself
+    std::println("edge case: {}", two_sum(std::vector{5, 1}, 10));
+    const int n = 100'000;
+    std::println("n={} brute force: {} pairs", n, pairs(n));
+    std::println("n={} hash map: {} lookups", n, n);
+}
+```
+
+```output
+example: [2, 3]
+edge case: []
+n=100000 brute force: 4999950000 pairs
+n=100000 hash map: 100000 lookups
+```
+
+```notes
+7 = "Say this number out loud: it is your baseline."
+14 = "`find` returns an iterator; `seen[x]` inserts a missing key with 0, the same value as a real hit at index 0."
+18 = "Look up before storing, or 5 pairs with itself."
 ```
 
 ```panel
@@ -586,6 +642,60 @@ fun main() {
 11 = "The heap never holds more than k: O(m log k)."
 ```
 
+```cpp name=top_sellers.cpp
+#include <print>
+#include <queue>
+#include <span>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+using Entry = std::pair<std::string, int>;
+
+std::vector<std::string> top_sellers(std::span<const std::string> sales, std::size_t k) {
+    std::unordered_map<std::string, int> counts;
+    for (const auto& product : sales) {
+        ++counts[product];
+    }
+    // better goes "first": the heap top is the worst
+    auto better = [](const Entry& a, const Entry& b) {
+        return std::tie(b.second, a.first) < std::tie(a.second, b.first);
+    };
+    std::priority_queue<Entry, std::vector<Entry>, decltype(better)> heap;
+    for (const auto& entry : counts) {
+        heap.emplace(entry);
+        if (heap.size() > k) {
+            heap.pop();
+        }
+    }
+    std::vector<std::string> top;
+    while (!heap.empty()) {
+        top.insert(top.begin(), heap.top().first);
+        heap.pop();
+    }
+    return top;
+}
+
+int main() {
+    const std::vector<std::string> sales{"pao",  "cafe", "pao",  "leite",
+                                         "cafe", "pao",  "cafe", "suco"};
+    std::println("{}", top_sellers(sales, 2));
+}
+```
+
+```output
+["cafe", "pao"]
+```
+
+```notes
+15 = "`operator[]` creates a missing key with 0, so counting takes one line."
+19 = "`std::tie` compares pair by pair, with no `a - b`: subtraction overflows near the `int` limits."
+21 = "`std::priority_queue` is a max-heap: the comparator decides what sits on top."
+24 = "The heap never holds more than k: O(m log k)."
+```
+
 ```panel
 kind = "table"
 title = "Signal in the prompt, pattern"
@@ -785,6 +895,43 @@ start advanced 2 positions in total (<= n = 7)
 11 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
 ```
 
+```cpp name=window.cpp
+#include <algorithm>
+#include <print>
+#include <unordered_map>
+#include <vector>
+
+int main() {
+    const std::vector<int> ids{7, 3, 7, 2, 5, 3, 8};
+    std::unordered_map<int, int> last;
+    int start = 0;
+    int best = 0;
+    int moved = 0;
+    for (int end = 0; end < std::ssize(ids); ++end) {
+        auto seen = last.find(ids[end]);
+        if (seen != last.end() && seen->second >= start) {
+            moved += seen->second + 1 - start;
+            start = seen->second + 1;
+        }
+        last[ids[end]] = end;
+        best = std::max(best, end - start + 1);
+    }
+    std::println("longest: {}", best);
+    std::println("start advanced {} positions in total (<= n = {})", moved, ids.size());
+}
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+13 = "`find` inserts nothing: a new id comes back as `end()`."
+14 = "The invariant: [start, end] never has a repeat. The second check keeps start from moving back."
+15 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
+```
+
 ```panel
 kind = "list"
 title = "Say it out loud"
@@ -923,6 +1070,25 @@ val queue = ArrayDeque<Int>()
 // rounds (unofficial Meta reports):
 // read code through its tests, decompose before prompting,
 // review what the AI writes out loud, prove it with a test.
+```
+
+```cpp name=cpp_details.cpp
+// C++ details they notice
+
+// std::unordered_map is O(1) on average, not worst case:
+// a bad hash can put every key in one bucket, O(n).
+// A rehash invalidates iterators, not references.
+std::unordered_map<int, int> seen;
+
+// std::vector and std::deque keep items in blocks:
+// good locality. std::list allocates one node per item.
+// std::stack is an adapter over std::deque.
+std::deque<int> queue;
+
+// Formats change: ask the recruiter. In AI-assisted
+// rounds (unofficial Meta reports): read code through
+// its tests, decompose before prompting, review what
+// the AI writes out loud, prove it with a test.
 ```
 
 ```panel

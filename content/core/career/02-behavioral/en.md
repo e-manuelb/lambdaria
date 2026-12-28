@@ -308,6 +308,70 @@ number in Result: true
 24 = "A number, or a fact someone can check."
 ```
 
+```cpp name=star_check.cpp
+#include <algorithm>
+#include <cctype>
+#include <print>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+std::vector<std::string> words(std::string_view text) {
+    std::vector<std::string> out;
+    std::string word;
+    for (unsigned char c : text) {
+        if (std::isalnum(c) || c == '_') {
+            word += static_cast<char>(std::tolower(c));
+        } else if (!word.empty()) {
+            out.push_back(std::exchange(word, {}));
+        }
+    }
+    if (!word.empty()) {
+        out.push_back(word);
+    }
+    return out;
+}
+
+int main() {
+    const std::vector<std::pair<char, std::string>> story{
+        {'S', "Our nightly billing job took 6 hours."},
+        {'T', "I owned the job and had to fix it."},
+        {'A', "I profiled it and found one query per row. I rewrote the hot path "
+              "with batch reads and paired with a junior on the tests."},
+        {'R', "The run dropped from 6 hours to 40 minutes."}};
+    int total = 0;
+    for (const auto& [step, text] : story) {
+        total += static_cast<int>(words(text).size());
+    }
+    for (const auto& [step, text] : story) {
+        const int n = static_cast<int>(words(text).size());
+        std::println("{} {:2} words {:3}%", step, n, 100 * n / total);
+    }
+    std::println("~{} s at 140 words/min", total * 60 / 140);
+    const auto we = std::ranges::count(words(story[2].second), "we");
+    std::println("'we' in Action: {}", we);
+    const auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
+    const bool number = std::ranges::any_of(story[3].second, digit);
+    std::println("number in Result: {}", number);
+}
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+40 = "Speaking in a second language is slower: record yourself and measure your own pace."
+44 = "A number, or a fact someone can check."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -652,6 +716,65 @@ beyond the team: 2
 27 = "A senior needs at least one story with another team or the whole company."
 ```
 
+```cpp name=story_bank.cpp
+#include <algorithm>
+#include <print>
+#include <set>
+#include <string>
+#include <vector>
+
+struct Story {
+    std::string id;
+    int year;
+    std::string reach;
+    std::set<std::string> answers;
+};
+
+int main() {
+    const std::vector<Story> bank{
+        {"kafka-vs-polling", 2025, "team", {"conflict", "disagreement"}},
+        {"boleto-deploy", 2024, "team", {"failure", "deadline"}},
+        {"db-proxy-limit", 2025, "company", {"influence", "conflict"}},
+        {"partner-503", 2025, "company", {"ambiguity", "failure"}},
+        {"pr-reviews", 2021, "team", {"conflict", "disagreement"}},
+        {"pix-launch", 2024, "team", {"ambiguity", "deadline"}},
+    };
+    for (const std::string theme : {"conflict", "failure", "influence", "ambiguity", "mentoring",
+                                    "deadline", "disagreement"}) {
+        const auto n =
+            std::ranges::count_if(bank, [&](const Story& h) { return h.answers.contains(theme); });
+        std::println("{}: {}{}", theme, n, n < 2 ? "  <- need 2" : "");
+    }
+    std::vector<std::string> old;
+    for (const Story& h : bank) {
+        if (h.year < 2023) {
+            old.push_back(h.id);
+        }
+    }
+    std::println("older than 3 years: {::s}", old);
+    const auto beyond_the_team =
+        std::ranges::count_if(bank, [](const Story& h) { return h.reach != "team"; });
+    std::println("beyond the team: {}", beyond_the_team);
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [pr-reviews]
+beyond the team: 2
+```
+
+```notes
+31 = "They ask for a recent one."
+37 = "Seniors need reach beyond the team."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -840,6 +963,36 @@ after-hours: 5 -> 1
 ```notes
 8 = "Ties the drop to its cause."
 11 = "Compare with an equivalent period: it rules out seasonality."
+```
+
+```cpp name=measure.cpp
+#include <algorithm>
+#include <print>
+
+int main() {
+    constexpr int before = 11; // pages per week
+    constexpr int after = 4;
+    constexpr int fixed = 7;      // noisy alerts fixed
+    constexpr int last_year = 10; // same weeks, last year
+    constexpr int drop = before - after;
+    std::println("drop: {} pages/week", drop);
+    std::println("explained by fixed sources: {} of {}", std::min(fixed, drop), drop);
+    const char* season = last_year >= before - 2 ? " -> not a quiet season" : "";
+    std::println("same weeks last year: {}{}", last_year, season);
+    std::println("after-hours: 5 -> 1");
+}
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+11 = "Ties the drop to its cause."
+12 = "Compares with an equivalent period: it rules out seasonality."
 ```
 
 ```panel

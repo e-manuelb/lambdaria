@@ -95,6 +95,8 @@ pub enum Icon {
     Moon,
     Settings,
     Heart,
+    // The appearance editor.
+    Dice,
 }
 
 /// The CSS class of each character of a drawing; `.` is transparent. `o` is a
@@ -112,7 +114,7 @@ pub(crate) const CLASSES: &[(char, &str)] = &[
 impl Icon {
     /// Every icon, for `?uiSheet` and the tests.
     #[cfg(any(test, debug_assertions))]
-    pub const ALL: [Icon; 66] = [
+    pub const ALL: [Icon; 67] = [
         Icon::Book,
         Icon::Pack,
         Icon::Hammer,
@@ -179,6 +181,7 @@ impl Icon {
         Icon::Moon,
         Icon::Settings,
         Icon::Heart,
+        Icon::Dice,
     ];
 
     /// The drawing, one text per pixel row: 12 × 12, but the hammer is
@@ -1111,6 +1114,20 @@ impl Icon {
                 "...#++++#...",
                 "....#++#....",
                 ".....##.....",
+                "............",
+            ],
+            Icon::Dice => &[
+                "............",
+                ".##########.",
+                ".#++++++++#.",
+                ".#+##+++++#.",
+                ".#+##+++++#.",
+                ".#+++##+++#.",
+                ".#+++##+++#.",
+                ".#+++++##+#.",
+                ".#+++++##+#.",
+                ".#++++++++#.",
+                ".##########.",
                 "............",
             ],
         }

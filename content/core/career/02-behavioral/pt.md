@@ -308,6 +308,70 @@ número no Resultado: true
 24 = "Um número, ou um fato que alguém possa verificar."
 ```
 
+```cpp name=checa_star.cpp
+#include <algorithm>
+#include <cctype>
+#include <print>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+std::vector<std::string> palavras(std::string_view texto) {
+    std::vector<std::string> saida;
+    std::string atual;
+    for (unsigned char c : texto) {
+        if (std::isalnum(c) || c == '_') {
+            atual += static_cast<char>(std::tolower(c));
+        } else if (!atual.empty()) {
+            saida.push_back(std::exchange(atual, {}));
+        }
+    }
+    if (!atual.empty()) {
+        saida.push_back(atual);
+    }
+    return saida;
+}
+
+int main() {
+    const std::vector<std::pair<char, std::string>> historia{
+        {'S', "Our nightly billing job took 6 hours."},
+        {'T', "I owned the job and had to fix it."},
+        {'A', "I profiled it and found one query per row. I rewrote the hot path "
+              "with batch reads and paired with a junior on the tests."},
+        {'R', "The run dropped from 6 hours to 40 minutes."}};
+    int total = 0;
+    for (const auto& [passo, texto] : historia) {
+        total += static_cast<int>(palavras(texto).size());
+    }
+    for (const auto& [passo, texto] : historia) {
+        const int n = static_cast<int>(palavras(texto).size());
+        std::println("{} {:2} palavras {:3}%", passo, n, 100 * n / total);
+    }
+    std::println("~{} s a 140 palavras/min", total * 60 / 140);
+    const auto we = std::ranges::count(palavras(historia[2].second), "we");
+    std::println("'we' na Ação: {}", we);
+    const auto digito = [](unsigned char c) { return std::isdigit(c) != 0; };
+    const bool numero = std::ranges::any_of(historia[3].second, digito);
+    std::println("número no Resultado: {}", numero);
+}
+```
+
+```output
+S  7 palavras  14%
+T  9 palavras  18%
+A 25 palavras  50%
+R  9 palavras  18%
+~21 s a 140 palavras/min
+'we' na Ação: 0
+número no Resultado: true
+```
+
+```notes
+40 = "Falar em segunda língua é mais lento: grave-se e meça o seu ritmo."
+44 = "Um número, ou um fato que alguém pode conferir."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -652,6 +716,65 @@ além do time: 2
 27 = "Um sênior precisa de ao menos uma história com outro time ou com a empresa toda."
 ```
 
+```cpp name=banco_historias.cpp
+#include <algorithm>
+#include <print>
+#include <set>
+#include <string>
+#include <vector>
+
+struct Historia {
+    std::string id;
+    int ano;
+    std::string alcance;
+    std::set<std::string> responde;
+};
+
+int main() {
+    const std::vector<Historia> banco{
+        {"kafka-vs-polling", 2025, "time", {"conflict", "disagreement"}},
+        {"boleto-deploy", 2024, "time", {"failure", "deadline"}},
+        {"db-proxy-limit", 2025, "empresa", {"influence", "conflict"}},
+        {"partner-503", 2025, "empresa", {"ambiguity", "failure"}},
+        {"pr-reviews", 2021, "time", {"conflict", "disagreement"}},
+        {"pix-launch", 2024, "time", {"ambiguity", "deadline"}},
+    };
+    for (const std::string tema : {"conflict", "failure", "influence", "ambiguity", "mentoring",
+                                   "deadline", "disagreement"}) {
+        const auto n = std::ranges::count_if(
+            banco, [&](const Historia& h) { return h.responde.contains(tema); });
+        std::println("{}: {}{}", tema, n, n < 2 ? "  <- precisa de 2" : "");
+    }
+    std::vector<std::string> antigas;
+    for (const Historia& h : banco) {
+        if (h.ano < 2023) {
+            antigas.push_back(h.id);
+        }
+    }
+    std::println("mais de 3 anos: {::s}", antigas);
+    const auto amplas =
+        std::ranges::count_if(banco, [](const Historia& h) { return h.alcance != "time"; });
+    std::println("além do time: {}", amplas);
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- precisa de 2
+ambiguity: 2
+mentoring: 0  <- precisa de 2
+deadline: 2
+disagreement: 2
+mais de 3 anos: [pr-reviews]
+além do time: 2
+```
+
+```notes
+31 = "Perguntam por um recente."
+37 = "Sênior precisa ir além do time."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -840,6 +963,36 @@ fora do horário: 5 -> 1
 ```notes
 8 = "Liga a queda à sua causa."
 11 = "Compare com um período equivalente: isso descarta sazonalidade."
+```
+
+```cpp name=medida.cpp
+#include <algorithm>
+#include <print>
+
+int main() {
+    constexpr int antes = 11; // páginas por semana
+    constexpr int depois = 4;
+    constexpr int corrigidos = 7;   // alertas ruidosos corrigidos
+    constexpr int ano_passado = 10; // mesmas semanas, ano passado
+    constexpr int queda = antes - depois;
+    std::println("queda: {} páginas/semana", queda);
+    std::println("explicada pelas fontes corrigidas: {} de {}", std::min(corrigidos, queda), queda);
+    const char* epoca = ano_passado >= antes - 2 ? " -> não era época calma" : "";
+    std::println("mesmas semanas no ano passado: {}{}", ano_passado, epoca);
+    std::println("fora do horário: 5 -> 1");
+}
+```
+
+```output
+queda: 7 páginas/semana
+explicada pelas fontes corrigidas: 7 de 7
+mesmas semanas no ano passado: 10 -> não era época calma
+fora do horário: 5 -> 1
+```
+
+```notes
+11 = "Liga a queda à causa."
+12 = "Compara com período equivalente: descarta a sazonalidade."
 ```
 
 ```panel

@@ -30,7 +30,7 @@ use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::moderation::{
     AppealRequest, OwnAppeal, OwnReport, OwnSanction, Role, SeenRequest,
 };
-use lambdaria_shared::protocol::{RoomKind, RoomName};
+use lambdaria_shared::protocol::{Look, RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
 use lambdaria_shared::world::{Place, track_set_by};
 use serde::{Deserialize, Serialize};
@@ -176,16 +176,21 @@ pub struct ProfileForm<'a> {
     pub track: &'a str,
     /// The terms version the player accepted.
     pub accept_terms: &'a str,
+    /// The look the player put together. Left out for a player asked again:
+    /// the server keeps the one they have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
 }
 
 /// The JSON body of a profile with these choices, accepting the current
 /// terms.
-pub fn profile_body(name: &str, lang: Lang, track: Track) -> String {
+pub fn profile_body(name: &str, lang: Lang, track: Track, look: Option<Look>) -> String {
     let form = ProfileForm {
         name,
         lang: lang.tag(),
         track: track.id(),
         accept_terms: TERMS_VERSION,
+        look,
     };
     serde_json::to_string(&form).expect("a struct of strings always serializes")
 }
@@ -199,6 +204,42 @@ struct NameForm<'a> {
 /// The JSON body of a new display name.
 pub fn name_body(name: &str) -> String {
     serde_json::to_string(&NameForm { name }).expect("a struct of strings always serializes")
+}
+
+/// The body of `POST /me/look`.
+#[derive(Debug, Serialize)]
+struct LookForm {
+    look: Look,
+}
+
+/// The JSON body of a new look.
+pub fn look_body(look: Look) -> String {
+    serde_json::to_string(&LookForm { look }).expect("a struct of numbers always serializes")
+}
+
+/// Why `POST /me/look` did not save, as the player is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookRefusal {
+    /// Too soon after the last one (429).
+    Wait,
+    /// No answer from the server, or none in time.
+    Network,
+    /// The session is gone (401): sign in again.
+    SignedOut,
+    /// Anything else, which the player cannot help.
+    Other,
+}
+
+/// Reads the answer of `POST /me/look`: its status, or why there was none.
+pub fn look_answer(answer: Result<u16, ApiError>) -> Result<(), LookRefusal> {
+    // Book ch. 6 (match): the whole table of answers in one place.
+    match answer {
+        Ok(200..=299) => Ok(()),
+        Ok(401) => Err(LookRefusal::SignedOut),
+        Ok(429) => Err(LookRefusal::Wait),
+        Err(ApiError::Network) => Err(LookRefusal::Network),
+        _ => Err(LookRefusal::Other),
+    }
 }
 
 /// The body of `POST /me/terms`.
@@ -565,7 +606,8 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 pub use browser::{
     accept_terms, build_post, build_project, claim_progress, delete_account, get_blocks, get_build,
     get_build_profile, get_export, get_me, get_own_reports, get_public, mark_reports_seen,
-    moderate, offer_incident, remove_block, save_name, save_profile, send_appeal, sign_out,
+    moderate, offer_incident, remove_block, save_look, save_name, save_profile, send_appeal,
+    sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -582,10 +624,10 @@ mod browser {
 
     use super::{
         ApiError, AppealRequest, BuildProfile, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY,
-        ExportFile, HiddenRow, IncidentOffer, Lang, Me, MeAnswer, OfferFailure, OwnReport,
-        ProfileRefusal, ProjectView, SeenRequest, blocks_answer, build_answer,
-        build_profile_answer, claim_answer, done, export_answer, export_url, me_answer,
-        offer_answer, profile_refusal, project_answer, terms_body,
+        ExportFile, HiddenRow, IncidentOffer, Lang, LookRefusal, Me, MeAnswer, OfferFailure,
+        OwnReport, ProfileRefusal, ProjectView, SeenRequest, blocks_answer, build_answer,
+        build_profile_answer, claim_answer, done, export_answer, export_url, look_answer,
+        me_answer, offer_answer, profile_refusal, project_answer, terms_body,
     };
 
     /// How long `GET /me` may take. The page starts with it, and a server
@@ -613,6 +655,15 @@ mod browser {
         let url = format!("{base}/me/name");
         let credentials = RequestCredentials::Include;
         saved(send("POST", &url, Some(body), credentials, Some(ME_LIMIT)).await)
+    }
+
+    /// `POST {base}/me/look` with `body` (see `look_body`). No answer within
+    /// [`ME_LIMIT`] is `Network`: "Save look" is off while it waits.
+    pub async fn save_look(base: &str, body: &str) -> Result<(), LookRefusal> {
+        let url = format!("{base}/me/look");
+        let credentials = RequestCredentials::Include;
+        let answer = send("POST", &url, Some(body), credentials, Some(ME_LIMIT)).await;
+        look_answer(answer.map(|(status, _)| status))
     }
 
     /// `POST {base}/me/terms`: the player accepted the current terms. No
@@ -1017,12 +1068,48 @@ mod tests {
 
     #[test]
     fn profile_body_accepts_the_current_terms() {
-        let body = profile_body("Lia", Lang::Pt, Track::JsTs);
+        let body = profile_body("Lia", Lang::Pt, Track::JsTs, None);
         let json: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(json["name"], "Lia");
         assert_eq!(json["lang"], "pt");
         assert_eq!(json["track"], "js-ts");
         assert_eq!(json["accept_terms"], TERMS_VERSION);
+        assert!(json.get("look").is_none(), "{body}");
+    }
+
+    const LOOK: Look = Look {
+        hair: 2,
+        hair_color: 4,
+        skin: 1,
+        shirt: 7,
+        cap: false,
+        glasses: true,
+        beard: false,
+    };
+
+    /// The same seven fields in both bodies.
+    #[test]
+    fn a_look_goes_whole_in_the_profile_and_alone() {
+        let fields = r#""look":{"hair":2,"hair_color":4,"skin":1,"shirt":7,"cap":false,"glasses":true,"beard":false}"#;
+        assert_eq!(look_body(LOOK), format!("{{{fields}}}"));
+        let profile = profile_body("Lia", Lang::En, Track::Rust, Some(LOOK));
+        assert!(profile.contains(fields), "{profile}");
+    }
+
+    #[test]
+    fn each_answer_to_a_new_look_has_its_meaning() {
+        assert_eq!(look_answer(Ok(204)), Ok(()));
+        for (answer, why) in [
+            (Ok(429), LookRefusal::Wait),
+            (Err(ApiError::Network), LookRefusal::Network),
+            (Ok(401), LookRefusal::SignedOut),
+            (Ok(400), LookRefusal::Other),
+            (Ok(403), LookRefusal::Other),
+            (Ok(500), LookRefusal::Other),
+            (Err(ApiError::BadBody), LookRefusal::Other),
+        ] {
+            assert_eq!(look_answer(answer), Err(why), "{answer:?}");
+        }
     }
 
     #[test]

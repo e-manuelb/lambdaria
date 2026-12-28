@@ -77,6 +77,15 @@ Travou aos 12 minutos? Faça bem a força bruta e diga onde otimizar.
 Silêncio não deixa nada para anotar.
 ```
 
+```cpp name=ideia.md
+# Pergunte antes de receitar
+Um bom médico pergunta antes de receitar.
+Esclareça, exemplo pequeno, força bruta com Big-O, padrão, "Can I go ahead and code this?", código em voz alta, rodar à mão, tempo e espaço.
+Não ordenado pede std::unordered_map: O(n) de tempo médio, O(n) de espaço; ordenado, dois ponteiros, O(1) de espaço.
+Travou aos 12 minutos? Codifique bem a força bruta e diga onde otimizaria.
+Silêncio não deixa nada para anotar.
+```
+
 ```panel
 kind = "table"
 title = "Para onde vão os minutos"
@@ -310,6 +319,53 @@ n=100000 hash map: 100000 buscas
 2 = "Diga este número em voz alta: é a sua base de comparação."
 9 = "A consulta ao map dá `Int?`: só `null` quer dizer não visto, então o índice 0 é uma resposta válida."
 11 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
+```
+
+```cpp name=soma_dois.cpp
+#include <print>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+// força bruta: todo par, O(n^2)
+constexpr long long pares(long long n) { return n * (n - 1) / 2; }
+
+// uma passada, O(n): procure o complemento
+// ANTES de guardar o valor atual
+std::vector<int> dois_somam(std::span<const int> nums, int alvo) {
+    std::unordered_map<int, int> vistos;
+    for (int i = 0; i < std::ssize(nums); ++i) {
+        auto it = vistos.find(alvo - nums[i]);
+        if (it != vistos.end()) {
+            return {it->second, i};
+        }
+        vistos.emplace(nums[i], i);
+    }
+    return {}; // nenhum par
+}
+
+int main() {
+    const std::vector<int> nums{5, 9, 3, 7};
+    std::println("exemplo: {}", dois_somam(nums, 10));
+    // caso de borda: o 5 não pode formar par consigo mesmo
+    std::println("caso de borda: {}", dois_somam(std::vector{5, 1}, 10));
+    const int n = 100'000;
+    std::println("n={} força bruta: {} pares", n, pares(n));
+    std::println("n={} hash map: {} consultas", n, n);
+}
+```
+
+```output
+exemplo: [2, 3]
+caso de borda: []
+n=100000 força bruta: 4999950000 pares
+n=100000 hash map: 100000 consultas
+```
+
+```notes
+7 = "Diga este número em voz alta: é a sua base de comparação."
+14 = "`find` devolve um iterador; `vistos[x]` insere a chave ausente com 0, o mesmo valor de um achado real no índice 0."
+18 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
 ```
 
 ```panel
@@ -586,6 +642,60 @@ fun main() {
 11 = "O heap nunca passa de k: O(m log k)."
 ```
 
+```cpp name=mais_vendidos.cpp
+#include <print>
+#include <queue>
+#include <span>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+using Item = std::pair<std::string, int>;
+
+std::vector<std::string> mais_vendidos(std::span<const std::string> vendas, std::size_t k) {
+    std::unordered_map<std::string, int> contagem;
+    for (const auto& produto : vendas) {
+        ++contagem[produto];
+    }
+    // quem é melhor vem "antes": o topo do heap é o pior
+    auto melhor = [](const Item& a, const Item& b) {
+        return std::tie(b.second, a.first) < std::tie(a.second, b.first);
+    };
+    std::priority_queue<Item, std::vector<Item>, decltype(melhor)> heap;
+    for (const auto& item : contagem) {
+        heap.emplace(item);
+        if (heap.size() > k) {
+            heap.pop();
+        }
+    }
+    std::vector<std::string> topo;
+    while (!heap.empty()) {
+        topo.insert(topo.begin(), heap.top().first);
+        heap.pop();
+    }
+    return topo;
+}
+
+int main() {
+    const std::vector<std::string> vendas{"pao",  "cafe", "pao",  "leite",
+                                          "cafe", "pao",  "cafe", "suco"};
+    std::println("{}", mais_vendidos(vendas, 2));
+}
+```
+
+```output
+["cafe", "pao"]
+```
+
+```notes
+15 = "`operator[]` cria a chave com 0 se ela não existe, então contar é uma linha."
+19 = "`std::tie` compara par a par, sem `a - b`: a subtração estoura perto dos limites do `int`."
+21 = "`std::priority_queue` é um heap de máximo: o comparador decide o que fica no topo."
+24 = "O heap nunca passa de k: O(m log k)."
+```
+
 ```panel
 kind = "table"
 title = "Sinal no enunciado, padrão"
@@ -785,6 +895,43 @@ inicio avançou 2 posições no total (<= n = 7)
 11 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
 ```
 
+```cpp name=janela.cpp
+#include <algorithm>
+#include <print>
+#include <unordered_map>
+#include <vector>
+
+int main() {
+    const std::vector<int> ids{7, 3, 7, 2, 5, 3, 8};
+    std::unordered_map<int, int> ultimo;
+    int inicio = 0;
+    int maior = 0;
+    int andou = 0;
+    for (int fim = 0; fim < std::ssize(ids); ++fim) {
+        auto visto = ultimo.find(ids[fim]);
+        if (visto != ultimo.end() && visto->second >= inicio) {
+            andou += visto->second + 1 - inicio;
+            inicio = visto->second + 1;
+        }
+        ultimo[ids[fim]] = fim;
+        maior = std::max(maior, fim - inicio + 1);
+    }
+    std::println("mais longa: {}", maior);
+    std::println("o início avançou {} posições ao todo (<= n = {})", andou, ids.size());
+}
+```
+
+```output
+mais longa: 5
+o início avançou 2 posições ao todo (<= n = 7)
+```
+
+```notes
+13 = "O `find` não insere nada: id novo volta como `end()`."
+14 = "O invariante: [início, fim] nunca tem repetição. A segunda checagem impede o início de voltar."
+15 = "O início só anda para frente: no máximo n na execução toda, então O(n), não O(n²)."
+```
+
 ```panel
 kind = "list"
 title = "Diga em voz alta"
@@ -923,6 +1070,25 @@ val fila = ArrayDeque<Int>()
 // IA (relatos não oficiais da Meta):
 // leia o código pelos testes, decomponha antes do prompt,
 // revise em voz alta o que a IA escreve, prove com um teste.
+```
+
+```cpp name=detalhes_cpp.cpp
+// Detalhes de C++ que reparam
+
+// std::unordered_map é O(1) em média, não no pior caso:
+// um hash ruim põe todas as chaves num bucket, O(n).
+// Um rehash invalida iteradores, não referências.
+std::unordered_map<int, int> vistos;
+
+// std::vector e std::deque guardam itens em blocos:
+// boa localidade. std::list aloca um nó por item.
+// std::stack é um adaptador sobre std::deque.
+std::deque<int> fila;
+
+// Formatos mudam: pergunte ao recrutador. Em rodadas com
+// assistente de IA (relatos não oficiais da Meta): leia o
+// código pelos testes, decomponha antes de pedir, revise
+// em voz alta o que a IA gera, prove com teste.
 ```
 
 ```panel
