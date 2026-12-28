@@ -827,7 +827,7 @@ piano: 35 via livro → lp → bateria → piano
 ```
 
 ```notes
-18 = "Menor custo primeiro; SplPriorityQueue é o contrário."
+18 = "Arrays são comparados item a item: o custo vai primeiro. A SplPriorityQueue recebe uma prioridade."
 25 = "O nó só fecha aqui."
 ```
 

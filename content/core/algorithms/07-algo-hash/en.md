@@ -1308,7 +1308,7 @@ key changed: null (size 1)
 # The key is an int or a string {track=php}
 
 - An array takes only int or string keys, and they compare by value.
-- `"8"` becomes the int 8, `"08"` stays a string, `true` becomes 1, and a float loses its fraction.
+- Before storing, the array may cast a key: `"8"` and `8` end up as one entry.
 - An object as a key throws TypeError. SplObjectStorage takes objects, by identity.
 - To find by content, build a string from fields that don't change.
 
@@ -1317,7 +1317,7 @@ key changed: null (size 1)
 ```md
 # Two kinds of key
 - **Array**: int or string. Equal value, same entry.
-- **Cast**: `"8"` and `8` are one key; `"08"` and `8` are two.
+- **Cast**: `"8"` and `8` are one key.
 - **SplObjectStorage** and **WeakMap**: each object is its own key, even with equal fields.
 - Key by content: a string such as zip, a separator, weight.
 - A key that changes later is not found by its new value.
@@ -1358,7 +1358,7 @@ $byNumber[new Cpf("123")->n] = true;
 echo "field: ", isset($byNumber["123"]) ? "found" : "missing", "\n";
 
 try {
-    // @phpstan-ignore-next-line (on purpose)
+    // @phpstan-ignore-next-line (on purpose: shows the TypeError)
     $byNumber[new Cpf("123")] = true;
 } catch (TypeError $e) {
     echo $e->getMessage(), "\n";
@@ -1372,7 +1372,7 @@ Cannot access offset of type Cpf on array
 ```
 
 ```notes
-12 = "Two equal objects, two keys: the second `new` is another one."
+14 = "Two equal objects, two keys: the second `new` is another one."
 ```
 
 ## incidente-cache.log

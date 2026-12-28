@@ -259,8 +259,8 @@ pop  fat(3) = 6
 ```
 
 ```notes
-10 = "Caso-base: responde sem chamar ninguém."
-11 = "fat(3) pausa aqui: o `$x *` só roda quando fat(2) voltar."
+8 = "Caso-base: responde sem chamar ninguém."
+9 = "fat(3) pausa aqui: o `$x *` só roda quando fat(2) voltar."
 ```
 
 ## armadilha.java
@@ -789,14 +789,15 @@ pilha explicita: 100000
 
 # Uma pilha que vai até a memória acabar {track=php}
 
-- O PHP não fixa profundidade: o teto é o `memory_limit`. Bater nele é erro fatal, não exceção.
+- Chamadas diretas de PHP para PHP não têm profundidade fixa: o teto é o `memory_limit`, e bater nele é fatal.
+- Chamadas pelo motor (`__toString`, `array_map`) param no `zend.max_allowed_stack_size` (8.3): Error.
 - Sem eliminação de cauda: recursão só com profundidade limitada; senão, loop com um array como pilha.
 
 ## ideia.md
 
 ```md
 # O teto é a memória
-- Cada chamada tira um quadro do `memory_limit`.
+- Cada chamada direta tira um quadro do `memory_limit`.
 - Encheu: **Allowed memory size exhausted**. O `catch` não vê.
 - Mesmo uma chamada na última posição abre um quadro novo.
 ```

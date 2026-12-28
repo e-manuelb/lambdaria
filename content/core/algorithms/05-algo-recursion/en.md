@@ -259,8 +259,8 @@ pop  fact(3) = 6
 ```
 
 ```notes
-10 = "Base case: answers without calling anyone."
-11 = "fact(3) pauses here: the `$x *` only runs when fact(2) returns."
+8 = "Base case: answers without calling anyone."
+9 = "fact(3) pauses here: the `$x *` only runs when fact(2) returns."
 ```
 
 ## armadilha.java
@@ -789,14 +789,15 @@ explicit stack: 100000
 
 # A stack that goes on until memory ends {track=php}
 
-- PHP sets no fixed depth: the ceiling is `memory_limit`. Reaching it is a fatal error, not an exception.
+- Plain PHP-to-PHP calls have no fixed depth: the ceiling is `memory_limit`, and reaching it is fatal.
+- Calls through the engine (`__toString`, `array_map`) stop at `zend.max_allowed_stack_size` (8.3): Error.
 - No tail-call elimination: recursion only with bounded depth; otherwise, a loop with an array as the stack.
 
 ## ideia.md
 
 ```md
 # The ceiling is memory
-- Each call takes a frame out of `memory_limit`.
+- Each plain call takes a frame out of `memory_limit`.
 - Filled up: **Allowed memory size exhausted**. `catch` doesn't see it.
 - Even a call in last position opens a new frame.
 ```

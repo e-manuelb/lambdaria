@@ -1308,7 +1308,7 @@ chave mudou: null (size 1)
 # A chave é int ou string {track=php}
 
 - O array só aceita chave int ou string, e elas são comparadas pelo valor.
-- `"8"` vira o int 8, `"08"` continua string, `true` vira 1, e um float perde a parte decimal.
+- Antes de guardar, o array pode converter a chave: `"8"` e `8` viram uma entrada só.
 - Objeto como chave lança TypeError. O SplObjectStorage aceita objetos, por identidade.
 - Para achar pelo conteúdo, monte uma string com campos que não mudam.
 
@@ -1317,7 +1317,7 @@ chave mudou: null (size 1)
 ```md
 # Dois tipos de chave
 - **Array**: int ou string. Valor igual, mesma entrada.
-- **Conversão**: `"8"` e `8` são uma chave; `"08"` e `8` são duas.
+- **Conversão**: `"8"` e `8` são uma chave.
 - **SplObjectStorage** e **WeakMap**: cada objeto é a sua própria chave, mesmo com campos iguais.
 - Chave por conteúdo: uma string como cep, um separador, peso.
 - Uma chave que muda depois não é achada pelo valor novo.
@@ -1358,7 +1358,7 @@ $porNumero[new Cpf("123")->n] = true;
 echo "campo: ", isset($porNumero["123"]) ? "achou" : "não achou", "\n";
 
 try {
-    // @phpstan-ignore-next-line (de propósito)
+    // @phpstan-ignore-next-line (de propósito: mostra o TypeError)
     $porNumero[new Cpf("123")] = true;
 } catch (TypeError $e) {
     echo $e->getMessage(), "\n";
@@ -1372,7 +1372,7 @@ Cannot access offset of type Cpf on array
 ```
 
 ```notes
-12 = "Dois objetos iguais, duas chaves: o segundo `new` é outro."
+14 = "Dois objetos iguais, duas chaves: o segundo `new` é outro."
 ```
 
 ## incidente-cache.log

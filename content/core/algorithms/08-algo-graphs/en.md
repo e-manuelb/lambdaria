@@ -827,7 +827,7 @@ piano: 35 via book → lp → drums → piano
 ```
 
 ```notes
-18 = "Smallest cost first. SplPriorityQueue does the opposite."
+18 = "Arrays compare item by item: the cost goes first. SplPriorityQueue takes a priority instead."
 25 = "The node only closes here."
 ```
 
