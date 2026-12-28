@@ -358,6 +358,88 @@ fun main() {
 22 = "Only poll() comes out in order. println(top) would show the internal array order."
 ```
 
+```ruby name=top_slowest.rb
+class MinHeap
+  def initialize(&rank)
+    @rank = rank
+    @items = []
+  end
+
+  def size = @items.size
+  def peek = @items.first
+
+  def push(item)
+    @items << item
+    rise(size - 1)
+    self
+  end
+
+  def pop
+    return if @items.empty?
+
+    swap(0, size - 1)
+    top = @items.pop
+    sink(0)
+    top
+  end
+
+  private
+
+  def rise(pos)
+    parent = (pos - 1) / 2
+    return unless pos.positive? && less?(pos, parent)
+
+    swap(pos, parent)
+    rise(parent)
+  end
+
+  def sink(pos)
+    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @rank.call(@items[it]) }
+    return unless child && less?(child, pos)
+
+    swap(pos, child)
+    sink(child)
+  end
+
+  def less?(one, other)
+    @rank.call(@items[one]) < @rank.call(@items[other])
+  end
+
+  def swap(one, other)
+    @items[one], @items[other] = @items[other], @items[one]
+  end
+end
+
+Call = Data.define(:route, :ms)
+
+stream = [
+  ["/statement", 120], ["/login", 45], ["/pix", 310], ["/balance", 30],
+  ["/boleto", 210], ["/profile", 60], ["/pix", 95], ["/statement", 180]
+].map { Call.new(*it) }
+
+k = 3
+top = MinHeap.new(&:ms)
+stream.each do |c|
+  top.push(c)
+  top.pop if top.size > k
+end
+slowest = Array.new(top.size) { top.pop }.reverse
+slowest.each { puts "#{it.route} #{it.ms}" }
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+61 = "The block says what to compare: with ms it is a min-heap. With -ms it would be a max-heap."
+64 = "The fastest of the slow ones leaves: the top of the min-heap. (/pix is Brazil's instant payment; /boleto, a payment slip.)"
+66 = "Only pop comes out in order. The internal array is only partly ordered."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -695,6 +777,95 @@ medians: 5.0 10.0 5.0 4.0
 15 = "Two Int.MAX_VALUE added as Int wrap around and become negative: convert to Long first."
 ```
 
+```ruby name=median_finder.rb
+class MinHeap
+  def initialize(&rank)
+    @rank = rank
+    @items = []
+  end
+
+  def size = @items.size
+  def peek = @items.first
+
+  def push(item)
+    @items << item
+    rise(size - 1)
+    self
+  end
+
+  def pop
+    return if @items.empty?
+
+    swap(0, size - 1)
+    top = @items.pop
+    sink(0)
+    top
+  end
+
+  private
+
+  def rise(pos)
+    parent = (pos - 1) / 2
+    return unless pos.positive? && less?(pos, parent)
+
+    swap(pos, parent)
+    rise(parent)
+  end
+
+  def sink(pos)
+    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @rank.call(@items[it]) }
+    return unless child && less?(child, pos)
+
+    swap(pos, child)
+    sink(child)
+  end
+
+  def less?(one, other)
+    @rank.call(@items[one]) < @rank.call(@items[other])
+  end
+
+  def swap(one, other)
+    @items[one], @items[other] = @items[other], @items[one]
+  end
+end
+
+class MedianFinder
+  def initialize
+    @low = MinHeap.new(&:-@) # lower half
+    @high = MinHeap.new { it } # upper half
+  end
+
+  def add_num(num)
+    @low.push(num)
+    @high.push(@low.pop)
+    @low.push(@high.pop) if @high.size > @low.size
+  end
+
+  def find_median
+    return @low.peek.to_f if @low.size > @high.size
+
+    (@low.peek + @high.peek).fdiv(2)
+  end
+end
+
+mf = MedianFinder.new
+medians = [5, 15, 1, 3].map do |x|
+  mf.add_num(x)
+  mf.find_median
+end
+puts "medians: #{medians.join(" ")}"
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+61 = "Ensures everything in low is less than or equal to everything in high."
+68 = "fdiv divides as a Float; / between two Integers would drop the decimals."
+```
+
 ```panel
 kind = "flow"
 title = "5, 15, 1, 3 come in"
@@ -993,6 +1164,41 @@ min v = 4
 ```notes
 2 = "Ceiling without Double. It's Long because 1e5 piles of 1e9 with v = 1 overflow Int."
 11 = "mid works and may be the answer: don't discard it."
+```
+
+```ruby name=bananas.rb
+def hours(piles, speed) = piles.sum { (it + speed - 1) / speed }
+
+def min_speed(piles, limit)
+  lo = 1
+  hi = piles.max
+  while lo < hi
+    mid = lo + ((hi - lo) / 2)
+    time = hours(piles, mid)
+    puts "[#{lo}, #{hi}] v=#{mid}: #{time} h"
+    time <= limit ? hi = mid : lo = mid + 1
+  end
+  lo
+end
+
+piles = [3, 6, 7, 11]
+puts "min v = #{min_speed(piles, 8)}"
+puts "bsearch: #{(1..piles.max).bsearch { hours(piles, it) <= 8 }}"
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+bsearch: 4
+```
+
+```notes
+1 = "Ceiling with integers only; Integer does not overflow."
+10 = "mid may be the answer: keep it."
+17 = "bsearch with a block finds the same boundary."
 ```
 
 ## armadilha.java
@@ -1371,6 +1577,51 @@ optimal: 2 (3 + 3)
 30 = "first finds a coin that explains dp[v]."
 ```
 
+```ruby name=change.rb
+def greedy(coins, amount)
+  coins.reverse.flat_map do |coin|
+    count, amount = amount.divmod(coin)
+    [coin] * count
+  end
+end
+
+def join(used) = "(#{used.join(" + ")})"
+
+coins = [1, 3, 4]
+amount = 6
+inf = amount + 1
+dp = Array.new(amount + 1, inf)
+dp[0] = 0
+1.upto(amount) do |v|
+  coins.each do |c|
+    dp[v] = [dp[v], dp[v - c] + 1].min if c <= v
+  end
+end
+
+used = greedy(coins, amount)
+puts "greedy: #{used.size} #{join(used)}"
+puts "dp: #{dp.join(" ")}"
+used = []
+v = amount
+while v.positive?
+  c = coins.find { it <= v && dp[v - it] + 1 == dp[v] }
+  used << c
+  v -= c
+end
+puts "optimal: #{dp[amount]} #{join(used)}"
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+12 = "amount + 1 is never a real answer: it means \"no way yet\"."
+16 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
 ```panel
 kind = "text"
 title = "And greedy?"
@@ -1639,4 +1890,37 @@ B: 4
 ```notes
 5 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp[] and walk backwards: O(n) memory."
 14 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```ruby name=circle.rb
+def rob(houses)
+  without = with = 0
+  houses.each do |c|
+    without, with = with, [with, without + c].max
+  end
+  with
+end
+
+def rob_circle(houses)
+  return houses[0] if houses.size == 1
+
+  [rob(houses[...-1]), rob(houses[1..])].max
+end
+
+a = [2, 3, 2]    # A
+b = [1, 2, 3, 1] # B
+puts "linear: #{rob(a)}"
+puts "A: #{rob_circle(a)}"
+puts "B: #{rob_circle(b)}"
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+4 = "The swap erases the past: variables hold the total, not the choices. To find the houses, keep each one's total in an Array and walk back: O(n) memory."
+12 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```

@@ -288,6 +288,38 @@ stack operations: 14 (n = 8, max 2n = 16)
 13 = "That is why the stack holds the index: the answer is a distance."
 ```
 
+```ruby name=temperatures.rb
+# days until warmer: the stack holds who is waiting
+def wait_for_warmer(temps)
+  answer = Array.new(temps.size, 0)
+  stack = []
+  temps.each_with_index do |t, i|
+    while stack.any? && temps[stack.last] < t
+      j = stack.pop
+      answer[j] = i - j
+    end
+    stack << i
+  end
+  [answer, (2 * temps.size) - stack.size]
+end
+
+temps = [73, 74, 75, 71, 69, 72, 76, 73]
+answer, ops = wait_for_warmer(temps)
+p answer
+puts "stack operations: #{ops} (n = #{temps.size}, max 2n = #{2 * temps.size})"
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+stack operations: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+8 = "Indices, because the answer is a distance."
+10 = "An Array is the stack."
+12 = "At most 2n operations."
+```
+
 ```panel
 kind = "list"
 title = "The math"
@@ -559,6 +591,38 @@ fun main() {
 ```notes
 6 = "i == n counts as height 0: it knocks out everyone left over."
 10 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+```
+
+```ruby name=histogram.rb
+def width(stack, pos) = pos - (stack.last || -1) - 1
+
+def largest_rectangle(heights)
+  stack = []
+  best = 0
+  [*heights, 0].each_with_index do |current, i|
+    while stack.any? && heights[stack.last] >= current
+      height = heights[stack.pop]
+      best = [best, height * width(stack, i)].max
+    end
+    stack << i
+  end
+  best
+end
+
+p largest_rectangle([2, 1, 5, 6, 2, 3])
+p largest_rectangle([2, 4])
+p largest_rectangle([3, 3, 3])
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+1 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+6 = "A final 0 goes on a copy of the heights: it knocks out everyone left over."
 ```
 
 ## armadilha.java
@@ -842,6 +906,41 @@ input: [8-10, 1-3, 2-6, 15-18, 17-20]
 ```notes
 4 = "sortedBy returns a sorted copy, so the caller's list keeps its order, and compares the keys without subtracting."
 6 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+```
+
+```ruby name=maintenance.rb
+# ranges [start, end]
+def merge(intervals)
+  out = []
+  intervals.sort_by(&:first).each do |from, to|
+    block = out.last
+    if block && from <= block[1]
+      block[1] = [block[1], to].max
+    else
+      out << [from, to]
+    end
+  end
+  out
+end
+
+input = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+p merge(input)
+puts "touching #{merge([[1, 4], [4, 5]])}"
+puts "contained #{merge([[1, 10], [2, 3]])}"
+puts "input: #{input}"
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+touching [[1, 5]]
+contained [[1, 10]]
+input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+4 = "sort_by returns a new array: the caller's array stays as it was."
+6 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+9 = "A new pair: changing the block later does not change the input."
 ```
 
 ```panel
@@ -1243,6 +1342,96 @@ two arrays: 2
 21 = "It does not matter which meeting ended at ends[j], only that one did."
 ```
 
+```ruby name=tatamis.rb
+class MinHeap
+  def initialize(&rank)
+    @rank = rank
+    @items = []
+  end
+
+  def size = @items.size
+  def peek = @items.first
+
+  def push(item)
+    @items << item
+    rise(size - 1)
+    self
+  end
+
+  def pop
+    return if @items.empty?
+
+    swap(0, size - 1)
+    top = @items.pop
+    sink(0)
+    top
+  end
+
+  private
+
+  def rise(pos)
+    parent = (pos - 1) / 2
+    return unless pos.positive? && less?(pos, parent)
+
+    swap(pos, parent)
+    rise(parent)
+  end
+
+  def sink(pos)
+    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @rank.call(@items[it]) }
+    return unless child && less?(child, pos)
+
+    swap(pos, child)
+    sink(child)
+  end
+
+  def less?(one, other)
+    @rank.call(@items[one]) < @rank.call(@items[other])
+  end
+
+  def swap(one, other)
+    @items[one], @items[other] = @items[other], @items[one]
+  end
+end
+
+# heap with the end of each lesson in progress
+def mats(lessons)
+  ends = MinHeap.new { it }
+  lessons.sort_by(&:first).each do |from, to|
+    ends.pop if ends.size.positive? && ends.peek <= from
+    ends.push(to)
+  end
+  ends.size
+end
+
+# without a heap: starts and ends in sorted arrays
+def two_arrays(lessons)
+  starts, ends = lessons.transpose.map(&:sort)
+  rooms = j = 0
+  starts.each do |s|
+    s >= ends[j] ? j += 1 : rooms += 1
+  end
+  rooms
+end
+
+lessons = [[0, 30], [5, 10], [15, 20], [10, 15]]
+puts "mats: #{mats(lessons)}"
+puts "touching: #{mats([[1, 5], [5, 9]])}"
+puts "two arrays: #{two_arrays(lessons)}"
+```
+
+```output
+mats: 2
+touching: 1
+two arrays: 2
+```
+
+```notes
+57 = "The mat that frees first has already freed: reuse it."
+68 = "It does not matter which lesson ended at ends[j], only that one did."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -1570,6 +1759,48 @@ circular: [2, -1, 2]
 22 = "The days it used to cover are also covered by the new one."
 ```
 
+```ruby name=span.rb
+def next_greater_circular(nums)
+  n = nums.size
+  answer = Array.new(n, -1)
+  stack = []
+  (2 * n).times do |i|
+    v = nums[i % n]
+    answer[stack.pop] = v while stack.any? && nums[stack.last] < v
+    stack << i if i < n
+  end
+  answer
+end
+
+class StockSpanner
+  def initialize
+    @stack = [] # [price, span] pairs
+  end
+
+  def next_span(price)
+    span = 1
+    span += @stack.pop[1] while @stack.any? && @stack.last[0] <= price
+    @stack << [price, span]
+    span
+  end
+end
+
+spanner = StockSpanner.new
+spans = [100, 80, 60, 70, 60, 75, 85].map { spanner.next_span(it) }
+puts "spans: #{spans.join(" ")}"
+puts "circular: #{next_greater_circular([1, 2, 1])}"
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+8 = "Only the 1st pass pushes: each index still goes in once."
+20 = "<= on purpose: the span counts days smaller OR EQUAL. The days the popped entry covered are also covered by the new one."
+```
+
 ## ideia.md
 
 ```md
@@ -1847,6 +2078,40 @@ booked 11-12
 
 ```notes
 5 = "floorEntry and ceilingEntry give the two neighbors of the new start. Only they can collide."
+```
+
+```ruby name=schedule.rb
+# one room: [start, end] pairs in start order, in minutes
+def book?(room, from, till)
+  i = room.bsearch_index { |start, _| start >= from } || room.size
+  return false if i.positive? && room[i - 1][1] > from
+  return false if i < room.size && room[i][0] < till
+
+  room.insert(i, [from, till])
+  true
+end
+
+def clock(minutes)
+  hour, rest = minutes.divmod(60)
+  rest.zero? ? hour.to_s : "#{hour}:#{rest}"
+end
+
+room = []
+[[600, 660], [630, 690], [660, 720]].each do |from, till|
+  word = book?(room, from, till) ? "booked" : "conflict"
+  puts "#{word} #{clock(from)}-#{clock(till)}"
+end
+```
+
+```output
+booked 10-11
+conflict 10:30-11:30
+booked 11-12
+```
+
+```notes
+3 = "Binary search for the first booking that starts at from or later; only it and the one before can clash."
+7 = "Inserting in the middle of an Array shifts what comes after: the search is O(log n), the insert O(n)."
 ```
 
 ```panel
