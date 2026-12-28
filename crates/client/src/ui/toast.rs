@@ -38,7 +38,10 @@ pub enum Toast {
     Moderation(PanelNotice),
     /// What the server refused about a group, or that the group is gone.
     /// Written in both languages when it happens, with the names of then.
-    Group { pt: String, en: String },
+    Group {
+        pt: String,
+        en: String,
+    },
 }
 
 /// How long a notice stays, as in the reference.
@@ -67,7 +70,9 @@ impl Toast {
     /// How long it stays, where most stay `usual`.
     fn stay_ms(&self, usual: u64) -> u64 {
         match self {
-            Toast::Moderation(_) | Toast::SanctionLifted | Toast::Group { .. } => usual.max(MODERATION_MS),
+            Toast::Moderation(_) | Toast::SanctionLifted | Toast::Group { .. } => {
+                usual.max(MODERATION_MS)
+            }
             _ => usual,
         }
     }

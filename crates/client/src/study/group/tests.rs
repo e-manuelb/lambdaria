@@ -1,6 +1,7 @@
 use lambdaria_shared::battle::BattleState;
 use lambdaria_shared::map::TilePos;
-use lambdaria_shared::protocol::{Lang, PlayerView, RoomKind};
+use lambdaria_shared::protocol::{Lang, PlayerView, RoomKind, decode};
+use lambdaria_shared::study::{BossPick, Pick};
 
 use super::*;
 
@@ -520,7 +521,27 @@ fn another_window_taking_the_seat_leaves_nothing_open() {
 
 #[test]
 fn the_messages_of_a_fight_only_say_that_it_goes_on() {
+    let pick = BossPick::Answer(Pick::Option(1));
+    // The turn as the server writes it: a field it gains later changes
+    // nothing here.
+    let turn = r#"{"v":2,"msg":{"type":"group_turn","turn":1,"target":7,"seconds":120,"view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":null,"options":["1","2"]}},"n":1,"of":8,"phase":2,"can_help":true}}"#;
     let fight = [
+        decode(turn).expect("a turn"),
+        ServerMsg::GroupHelped {
+            turn: 1,
+            by: RAFA,
+            removed: pick.clone(),
+            can_help: false,
+        },
+        ServerMsg::GroupResult {
+            turn: 1,
+            by: RAFA,
+            pick: pick.clone(),
+            right: true,
+            reveal: pick,
+            why: "Because.".to_string(),
+            state: health(),
+        },
         ServerMsg::GroupPassed { turn: 1, by: RAFA },
         ServerMsg::GroupCoffeeDrunk {
             by: RAFA,
@@ -589,4 +610,23 @@ fn the_lobby_closed_is_still_there() {
     assert!(groups.show_lobby());
     assert_eq!(groups.screen(), Some(&Screen::Lobby));
     assert!(!arena().show_lobby());
+}
+
+#[test]
+fn only_the_group_asked_for_is_being_joined() {
+    let mut groups = arena();
+    assert!(!groups.joining(THEIRS));
+    groups.join(THEIRS);
+    assert!(groups.joining(THEIRS) && !groups.joining(OURS));
+    groups.unsent();
+    assert!(!groups.joining(THEIRS));
+}
+
+#[test]
+fn hiding_goes_past_the_question_and_keeps_the_group() {
+    let mut groups = lobby(&[LIA, RAFA]);
+    groups.ask_remove(RAFA);
+    groups.hide();
+    assert_eq!(groups.screen(), None);
+    assert!(groups.lobby().is_some());
 }

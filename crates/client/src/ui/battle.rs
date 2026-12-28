@@ -1250,7 +1250,9 @@ fn group_foot_html(out: &mut String, l: Lang, opening: bool) {
         out.push_str(&icon::svg(lead));
         html::span(out, "", &t(l, key));
         if state == BUSY {
-            out.push_str("<span class=\"ui-load\" aria-hidden=\"true\"><i></i><i></i><i></i></span>");
+            out.push_str(
+                "<span class=\"ui-load\" aria-hidden=\"true\"><i></i><i></i><i></i></span>",
+            );
         }
         out.push_str("</button>");
     }
@@ -2848,6 +2850,63 @@ mod tests {
     }
 
     #[test]
+    fn a_group_is_offered_from_the_arena_only() {
+        let boss = BossId::new("lag-wraith").unwrap();
+        let (mut play, _) = BattlePlay::start(boss.clone());
+        play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
+            boss,
+            state: lambdaria_shared::battle::BattleState {
+                hp: 100,
+                coffees: 2,
+                boss_life: 3,
+                total: 3,
+                phase: 1,
+            },
+            lines: None,
+        });
+        assert_eq!(*play.screen(), Screen::Rules);
+        let info = BattleInfo {
+            boss: BossId::new("lag-wraith").unwrap(),
+            name: "Lag Wraith".to_string(),
+            island: IslandRef::try_from("core/networking".to_string()).unwrap(),
+            island_name: "Networking".to_string(),
+            island_n: 1,
+        };
+        let offered = |group: Option<bool>| {
+            let c = Ctx {
+                group,
+                ..ctx(&info)
+            };
+            let (mut body, mut foot) = (String::new(), String::new());
+            body_html(&mut body, &c, &play);
+            foot_html(&mut foot, &c, &play);
+            (body, foot)
+        };
+        let (body, foot) = offered(None);
+        assert!(!body.contains("bt-group") && !foot.contains("data-act=\"group\""));
+        let (body, foot) = offered(Some(false));
+        assert!(body.contains("one shared health"), "{body}");
+        let (group, start) = (
+            foot.find("data-act=\"group\""),
+            foot.find("data-act=\"start\""),
+        );
+        assert!(group.is_some() && group < start, "{foot}");
+        assert!(foot.contains("Fight with others"), "{foot}");
+        assert!(foot.contains("aria-keyshortcuts=\"Enter\"") && !foot.contains("aria-busy"));
+        // Asked for: both wait for the answer.
+        let (_, foot) = offered(Some(true));
+        assert!(
+            foot.contains("data-act=\"group\" aria-busy=\"true\""),
+            "{foot}"
+        );
+        assert_eq!(foot.matches("ui-load").count(), 1, "{foot}");
+        assert!(
+            foot.contains("data-act=\"start\" aria-disabled=\"true\""),
+            "{foot}"
+        );
+    }
+
+    #[test]
     fn the_coffee_is_off_until_it_can_heal() {
         let boss = BossId::new("lag-wraith").unwrap();
         let (mut play, _) = BattlePlay::start(boss.clone());
@@ -2874,30 +2933,6 @@ mod tests {
         foot_html(&mut foot, &ctx(&info), &play);
         assert!(foot.contains("data-act=\"start\""));
         assert!(!foot.contains("coffee"), "none before the fight");
-
-        // From the arena's mark: a group too, with what it is.
-        let offered = |group: Option<bool>| {
-            let c = Ctx {
-                group,
-                ..ctx(&info)
-            };
-            let (mut body, mut foot) = (String::new(), String::new());
-            body_html(&mut body, &c, &play);
-            foot_html(&mut foot, &c, &play);
-            (body, foot)
-        };
-        let (body, foot) = offered(None);
-        assert!(!body.contains("bt-group") && !foot.contains("data-act=\"group\""));
-        let (body, foot) = offered(Some(false));
-        assert!(body.contains("one shared health"), "{body}");
-        let (group, start) = (foot.find("data-act=\"group\""), foot.find("data-act=\"start\""));
-        assert!(group.is_some() && group < start, "{foot}");
-        assert!(foot.contains("Fight with others"), "{foot}");
-        assert!(foot.contains("aria-keyshortcuts=\"Enter\"") && !foot.contains("aria-busy"));
-        // Asked for: both wait for the answer.
-        let (_, foot) = offered(Some(true));
-        assert!(foot.contains("data-act=\"group\" aria-busy=\"true\""), "{foot}");
-        assert!(foot.contains("data-act=\"start\" aria-disabled=\"true\""), "{foot}");
 
         // At full health it is off, and says why; hurt, it is on.
         let view = QuestionView::Choice {

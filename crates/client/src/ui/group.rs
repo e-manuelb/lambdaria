@@ -284,9 +284,7 @@ fn window_view(
     actions: GroupActions,
 ) -> AnyView {
     match now {
-        Shown::Card(id) => {
-            view! { <CardPanel lang groups outline actions id /> }.into_any()
-        }
+        Shown::Card(id) => view! { <CardPanel lang groups outline actions id /> }.into_any(),
         Shown::List => view! { <ListPanel lang groups outline actions /> }.into_any(),
         Shown::Lobby => view! { <LobbyPanel lang groups outline actions /> }.into_any(),
         Shown::Lost(boss) => view! { <LostPanel lang outline actions boss /> }.into_any(),
@@ -382,7 +380,11 @@ fn CardPanel(
             let id = &s.as_ref()?.boss;
             Some(with_outline(outline, |o| boss_name(o, id)))
         });
-        t_text(lang.get(), "group-against", &[("boss", &boss.unwrap_or_default())])
+        t_text(
+            lang.get(),
+            "group-against",
+            &[("boss", &boss.unwrap_or_default())],
+        )
     };
     let state = Memo::new(move |_| sign.with(|s| s.as_ref().map(|s| s.state)));
     let look = Memo::new(move |_| sign.with(|s| s.as_ref().map(|s| s.look)));
@@ -431,9 +433,8 @@ fn ListPanel(
     outline: OutlineSignal,
     actions: GroupActions,
 ) -> impl IntoView {
-    let ids = Memo::new(move |_| {
-        groups.with(|g| g.signs().iter().map(|s| s.group).collect::<Vec<_>>())
-    });
+    let ids =
+        Memo::new(move |_| groups.with(|g| g.signs().iter().map(|s| s.group).collect::<Vec<_>>()));
     view! {
         <Panel>
             <TitleBar title=text(lang, "group-signs-title") icon=Icon::Flag id=TITLE_ID
@@ -463,7 +464,11 @@ fn ListRow(
     let sign = Memo::new(move |_| groups.with(|g| g.sign(id)));
     let leads = Memo::new(move |_| {
         let name = sign.with(|s| s.as_ref().map(|s| s.name.clone()));
-        t_text(lang.get(), "group-leads", &[("name", &name.unwrap_or_default())])
+        t_text(
+            lang.get(),
+            "group-leads",
+            &[("name", &name.unwrap_or_default())],
+        )
     });
     let about = move || {
         let l = lang.get();
@@ -580,9 +585,8 @@ fn LobbyPanel(
             .map(|_| view! { <li class="grp-row grp-free">{text(lang, "group-free")}</li> })
             .collect_view()
     };
-    let starts = Memo::new(move |_| {
-        lobby.with(|g| g.as_ref().is_some_and(|g| g.leads() && !g.fighting))
-    });
+    let starts =
+        Memo::new(move |_| lobby.with(|g| g.as_ref().is_some_and(|g| g.leads() && !g.fighting)));
     let ready = Memo::new(move |_| lobby.with(|g| g.as_ref().is_some_and(Lobby::can_start)));
     view! {
         <Panel>
@@ -657,13 +661,10 @@ fn MemberRow(
     let leads = is(|g, id| g.leader == id);
     let you = is(|g, id| g.you == id);
     let can_go = is(Lobby::can_remove);
-    let look = Memo::new(move |_| {
-        lobby.with(|g| g.as_ref().and_then(|g| g.member(id)).map(|m| m.look))
-    });
+    let look =
+        Memo::new(move |_| lobby.with(|g| g.as_ref().and_then(|g| g.member(id)).map(|m| m.look)));
     let who = name.clone();
-    let remove = Signal::derive(move || {
-        t_text(lang.get(), "group-remove-aria", &[("name", &who)])
-    });
+    let remove = Signal::derive(move || t_text(lang.get(), "group-remove-aria", &[("name", &who)]));
     view! {
         <li class="grp-row">
             {move || look.get().map(|look| face(look, actions.draw))}
@@ -782,10 +783,13 @@ pub fn RefusalSheet(
         .map(|reason| {
             // Debug writes a variant's name, then its fields.
             let name = format!("{reason:?}");
-            let name = name.split([' ', '{']).next().unwrap_or_default().to_string();
-            let said = move || {
-                with_outline(outline, |o| refusal_text(lang.get(), &reason, o, None))
-            };
+            let name = name
+                .split([' ', '{'])
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            let said =
+                move || with_outline(outline, |o| refusal_text(lang.get(), &reason, o, None));
             view! {
                 <li class="grp-row">
                     <span class="grp-grow"><Chip tone=Tone::Off>{name}</Chip><br />{said}</span>
