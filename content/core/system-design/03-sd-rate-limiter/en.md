@@ -333,6 +333,63 @@ minute turn: fixed=20 bucket=10 of 20
 23 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```ruby name=limiters.rb
+LIMIT = 10 # per minute
+
+# fixed window: the counter resets at the turn
+class FixedWindow
+  def initialize
+    @window = nil
+    @count = 0
+  end
+
+  def allow?(now)
+    window = now / 60_000
+    @count = 0 if window != @window
+    @window = window
+    return false if @count >= LIMIT
+
+    @count += 1
+    true
+  end
+end
+
+# bucket of 10 tokens, +1 token every 6 s
+class Bucket
+  def initialize
+    @tokens = LIMIT
+    @last = 0
+  end
+
+  def allow?(now)
+    fresh = (now - @last) / 6_000.0
+    @tokens = [LIMIT, @tokens + fresh].min
+    @last = now
+    return false if @tokens < 1
+
+    @tokens -= 1
+    true
+  end
+end
+
+# 10 requests at t=59s and 10 at t=61s
+requests = ([59_000] * 10) + ([61_000] * 10)
+fixed = FixedWindow.new
+bucket = Bucket.new
+f = requests.count { fixed.allow?(it) }
+b = requests.count { bucket.allow?(it) }
+puts "minute turn: fixed=#{f} bucket=#{b} of 20"
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+30 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+31 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 # One scoreboard for all instances
 
 - With N pods counting in memory, the quota becomes N × limit. An in-process limiter is per instance.
@@ -608,6 +665,47 @@ single scoreboard: 100 accepted
 24 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
 ```
 
+```ruby name=counting_pods.rb
+# 100 calls per one-minute window
+class Limiter
+  def initialize(limit)
+    @limit = limit
+    @used = 0
+  end
+
+  def allow?
+    return false if @used >= @limit
+
+    @used += 1
+    true
+  end
+end
+
+# 12 pods, each with its own limiter
+pods = Array.new(12) do
+  Limiter.new(100)
+end
+per_pod = (0...1_500).count do |i|
+  pods[i % 12].allow? # round robin
+end
+puts "one per pod: #{per_pod} accepted"
+
+# a single scoreboard that every call consults
+scoreboard = Limiter.new(100)
+single = (0...1_500).count { scoreboard.allow? }
+puts "single scoreboard: #{single} accepted"
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+18 = "Each pod only knows its own calls: 12 independent counters."
+26 = "Here the shared thing is an object in the same Ruby process. Between pods, Redis plays that role."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -674,6 +772,19 @@ The limit lives in the gateway or in a service middleware. On the client side it
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
 4 = "Fastify's `trustProxy` lists your proxies: request.ip is the first address, from the right of X-Forwarded-For, outside the list. With `true`, it takes the first, forgeable."
+```
+
+```ruby name=ideia.md
+# The edge in Rails
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "`request.remote_ip` reads X-Forwarded-For from the right up to the first untrusted IP. By default it trusts private networks and localhost; `trusted_proxies` replaces that list."
 ```
 
 ```panel

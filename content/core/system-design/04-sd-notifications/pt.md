@@ -247,6 +247,35 @@ e a campanha segue no tópico dela
 2 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```ruby name=prioridade.rb
+Lote = Data.define(:tipo, :qtd)
+ENVIOS_POR_SEG = 3_333
+
+# segundos até o worker chegar no OTP
+def espera_do_otp(fila)
+  antes = fila.take_while { it.tipo != :otp }
+  antes.sum(&:qtd) / ENVIOS_POR_SEG
+end
+
+campanha = Lote.new(tipo: :campanha, qtd: 8_000_000)
+otp = Lote.new(tipo: :otp, qtd: 1)
+s = espera_do_otp([campanha, otp])
+puts "um tópico só: OTP espera #{s} s (#{s / 60} min)"
+
+puts "tópico próprio: espera #{espera_do_otp([otp])} s"
+puts "e a campanha segue no tópico dela"
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+2 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```panel
 kind = "bars"
 title = "Espera do OTP"
@@ -537,6 +566,56 @@ t=200 reentrega: ALREADY_SENT
 22 = "SENT só depois do 200 do provedor."
 ```
 
+```ruby name=claim.rb
+class Entrega
+  def initialize
+    @status = :pendente
+    @lease_ate = nil
+  end
+
+  # UPDATE ... WHERE PENDING
+  #   OR (SENDING AND lease_until < agora)
+  def claim(agora)
+    return :ALREADY_SENT if @status == :enviada
+    return :IN_FLIGHT if ocupada?(agora)
+
+    @status = :enviando
+    @lease_ate = agora + 120 # 2 minutos
+    :CLAIMED
+  end
+
+  def enviada!
+    @status = :enviada
+  end
+
+  private
+
+  def ocupada?(agora)
+    @status == :enviando && @lease_ate >= agora
+  end
+end
+
+entrega = Entrega.new
+ver = ->(quem, t) { puts "t=#{t} #{quem}: #{entrega.claim(t)}" }
+ver.call("worker A", 0) # A morre
+ver.call("reentrega", 30)
+ver.call("worker B", 121)
+entrega.enviada! # SENT só depois do 200
+ver.call("reentrega", 200)
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+13 = "O UPDATE condicional é atômico no banco: só um worker vence."
+34 = "SENT só depois do 200 do provedor."
+```
+
 ```panel
 kind = "text"
 title = "O UPDATE do claim"
@@ -821,6 +900,56 @@ email-D esgota: DLT em t=15
 
 ```notes
 7 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```ruby name=retentativa.rb
+Msg = Data.define(:id, :falhas)
+Fim = Data.define(:enviada, :t)
+
+# até 5 tentativas; espera 1, 2, 4 e 8 s
+def tentar(msg, inicio)
+  t = inicio
+  5.times do |i|
+    return Fim.new(enviada: true, t:) if i >= msg.falhas
+
+    t += 2**i if i < 4
+  end
+  Fim.new(enviada: false, t:)
+end
+
+fila = [["email-A", 3], ["otp-B", 0], ["otp-C", 0]]
+       .map { |id, falhas| Msg.new(id:, falhas:) }
+
+puts "-- retenta na partição"
+relogio = 0
+fila.each do |msg|
+  relogio = tentar(msg, relogio).t # a partição espera
+  puts "#{msg.id} sai em t=#{relogio}"
+end
+puts "-- tópicos de retry"
+fila.each do |msg|
+  t = tentar(msg, 0).t # cada uma no seu
+  puts "#{msg.id} sai em t=#{t}"
+end
+fim = tentar(Msg.new(id: "email-D", falhas: 9), 0)
+destino = fim.enviada ? "enviada" : "DLT"
+puts "email-D esgota: #{destino} em t=#{fim.t}"
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+10 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -1148,6 +1277,63 @@ do zero: repetidas=65 recebidas=100 puladas=0
 ```notes
 11 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
 23 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```ruby name=campanha.rb
+TOTAL = 100
+PAGINA = 10
+
+class Campanha
+  attr_reader :repetidas, :unicas
+
+  def initialize
+    @unicas = Set.new
+    @repetidas = 0
+  end
+
+  # chave única: campanha + usuário + canal
+  def publicar(usuario)
+    return if unicas.add?("c7:#{usuario}:push")
+
+    @repetidas += 1 # vira no-op
+  end
+
+  # roda páginas de inicio; cai no usuário "cai"
+  def rodar(inicio, cai: nil)
+    checkpoint = inicio
+    inicio.step(TOTAL - 1, PAGINA) do |pagina|
+      (pagina...(pagina + PAGINA)).each do |usuario|
+        return checkpoint if usuario == cai
+
+        publicar(usuario)
+      end
+      checkpoint = pagina + PAGINA # a cada página
+    end
+    checkpoint
+  end
+end
+
+def caso(nome, do_zero:)
+  campanha = Campanha.new
+  checkpoint = campanha.rodar(0, cai: 65)
+  campanha.rodar(do_zero ? 0 : checkpoint)
+  n = campanha.unicas.size
+  puts "#{nome}: repetidas=#{campanha.repetidas} " \
+       "recebidas=#{n} puladas=#{TOTAL - n}"
+end
+
+caso("do checkpoint", do_zero: false)
+caso("do zero", do_zero: true)
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+14 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+28 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
 ## incidente-8h.log

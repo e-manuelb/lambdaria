@@ -333,6 +333,63 @@ virada do minuto: fixa=20 balde=10 de 20
 23 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```ruby name=limitadores.rb
+LIMITE = 10 # por minuto
+
+# janela fixa: o contador zera na virada
+class JanelaFixa
+  def initialize
+    @janela = nil
+    @cont = 0
+  end
+
+  def aceita?(agora)
+    janela = agora / 60_000
+    @cont = 0 if janela != @janela
+    @janela = janela
+    return false if @cont >= LIMITE
+
+    @cont += 1
+    true
+  end
+end
+
+# balde de 10 fichas, +1 ficha a cada 6 s
+class Balde
+  def initialize
+    @fichas = LIMITE
+    @ultimo = 0
+  end
+
+  def aceita?(agora)
+    novas = (agora - @ultimo) / 6_000.0
+    @fichas = [LIMITE, @fichas + novas].min
+    @ultimo = agora
+    return false if @fichas < 1
+
+    @fichas -= 1
+    true
+  end
+end
+
+# 10 pedidos em t=59s e 10 em t=61s
+pedidos = ([59_000] * 10) + ([61_000] * 10)
+fixa = JanelaFixa.new
+balde = Balde.new
+f = pedidos.count { fixa.aceita?(it) }
+b = pedidos.count { balde.aceita?(it) }
+puts "virada do minuto: fixa=#{f} balde=#{b} de 20"
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+30 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+31 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 # Um placar para todas as instâncias
 
 - Com N pods contando em memória, a cota vira N × limite. Um limitador dentro do processo é por instância.
@@ -608,6 +665,47 @@ placar único: 100 aceitas
 24 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
 ```
 
+```ruby name=pods_contando.rb
+# 100 chamadas por janela de um minuto
+class Limitador
+  def initialize(limite)
+    @limite = limite
+    @usadas = 0
+  end
+
+  def aceita?
+    return false if @usadas >= @limite
+
+    @usadas += 1
+    true
+  end
+end
+
+# 12 pods, cada um com o seu limitador
+pods = Array.new(12) do
+  Limitador.new(100)
+end
+por_pod = (0...1_500).count do |i|
+  pods[i % 12].aceita? # rodízio
+end
+puts "um por pod: #{por_pod} aceitas"
+
+# um placar só, que toda chamada consulta
+placar = Limitador.new(100)
+unico = (0...1_500).count { placar.aceita? }
+puts "placar único: #{unico} aceitas"
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+18 = "Cada pod só conhece as suas chamadas: 12 contadores independentes."
+26 = "Aqui o compartilhado é um objeto no mesmo processo Ruby. Entre pods, esse papel é do Redis."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -674,6 +772,19 @@ O limite mora no gateway ou num middleware do serviço. No cliente não adianta:
 ```notes
 3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
 4 = "O `trustProxy` do Fastify lista os seus proxies: request.ip é o primeiro endereço fora da lista, da direita do X-Forwarded-For. Com `true`, pega o primeiro, forjável."
+```
+
+```ruby name=ideia.md
+# A borda em Rails
+O limite mora no gateway ou num middleware do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real.
+- O plano do cliente define C e r.
+```
+
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
+4 = "`request.remote_ip` lê o X-Forwarded-For da direita até o primeiro IP não confiável. Por padrão, confia em redes privadas e localhost; `trusted_proxies` substitui essa lista."
 ```
 
 ```panel
