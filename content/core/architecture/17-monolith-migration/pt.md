@@ -245,18 +245,18 @@ volta atrás:     ImpostoAntigo -> 4800
 ```typescript name=troca-imposto.ts
 type CalculoImposto = (liquido: number) => number;
 
-// o codigo antigo, ainda o padrao
+// o código antigo, ainda o padrão
 const impostoAntigo: CalculoImposto = (liquido) =>
   Math.floor((liquido * 20) / 100);
 
-// a substituta, feita com o mesmo tipo de funcao
+// a substituta, feita com o mesmo tipo de função
 const aliquotas = { padrao: 20 };
 const impostoPorTabela: CalculoImposto = (liquido) =>
   Math.floor((liquido * aliquotas.padrao) / 100);
 
 let usarNova = false;
 
-// quem chama so conhece o tipo; uma chave escolhe o codigo
+// quem chama só conhece o tipo; uma chave escolhe o código
 function atual(): CalculoImposto {
   return usarNova ? impostoPorTabela : impostoAntigo;
 }
@@ -397,7 +397,7 @@ type RegistradorPedido interface {
 	Registrar(pedidoID string, centavos int) string
 }
 
-// o código do próprio monólito, intocado
+// o código do próprio monolito, intocado
 type RegistradorMonolito struct{}
 
 func (RegistradorMonolito) Registrar(pedidoID string, centavos int) string {
@@ -457,7 +457,7 @@ class RegistradorPedido(Protocol):
     def registrar(self, pedido_id: str, centavos: int) -> str: ...
 
 
-# o código do próprio monólito, intocado
+# o código do próprio monolito, intocado
 class RegistradorMonolito:
     def registrar(self, pedido_id: str, centavos: int) -> str:
         return f"registrado {pedido_id}"
@@ -509,7 +509,7 @@ fidelidade viu: ['A1:25']
 ```typescript name=gancho-fidelidade.ts
 type RegistradorPedido = (pedidoId: string, centavos: number) => string;
 
-// o codigo do proprio monolito, intocado
+// o código do próprio monolito, intocado
 const registrarNoMonolito: RegistradorPedido = (pedidoId) =>
   `registrado ${pedidoId}`;
 
@@ -521,7 +521,7 @@ function servicoFidelidade(pedidoId: string, centavos: number): void {
   logFidelidade.push(`${pedidoId}:${Math.floor(centavos / 100)}`);
 }
 
-// o decorador repassa primeiro, depois avisa o servico novo
+// o decorador repassa primeiro, depois avisa o serviço novo
 function comFidelidade(interno: RegistradorPedido): RegistradorPedido {
   return (pedidoId, centavos) => {
     const resultado = interno(pedidoId, centavos);
@@ -776,7 +776,7 @@ function cotacaoNova(gramas: number): Cotacao {
 
 let diferencas = 0;
 
-// quem chama sempre recebe a resposta antiga; a nova so e comparada
+// quem chama sempre recebe a resposta antiga; a nova só é comparada
 function atender(gramas: number): Cotacao {
   const entregue = cotacaoAntiga(gramas);
   try {

@@ -283,7 +283,7 @@ type Area = {
   precisaHistorico: boolean;
 };
 
-// a arvore de decisao: o tipo do subdominio vem primeiro
+// a árvore de decisão: o tipo do subdomínio vem primeiro
 function escolher(area: Area): string {
   switch (area.tipo) {
     case "generico":
@@ -291,7 +291,7 @@ function escolher(area: Area): string {
     case "suporte":
       return area.regrasRicas ? "active record" : "transaction script";
     case "central":
-      // central: o historico completo decide entre os dois ultimos
+      // central: o histórico completo decide entre os dois últimos
       return area.precisaHistorico
         ? "modelo orientado a eventos"
         : "modelo de dominio";
@@ -606,7 +606,7 @@ type LinhaTransportadora = { codigo: string; gramas: string };
 type Etapa = "COLETADO" | "EM_TRANSITO" | "ENTREGUE";
 type Pacote = { etapa: Etapa; quilos: number };
 
-// a camada anticorrupcao: o unico trecho que conhece o feed
+// a camada anticorrupção: o único trecho que conhece o feed
 const ETAPAS = new Map<string, Etapa>([
   ["07", "COLETADO"],
   ["12", "EM_TRANSITO"],

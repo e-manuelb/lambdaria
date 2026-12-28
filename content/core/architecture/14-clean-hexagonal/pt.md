@@ -381,7 +381,7 @@ function registrarPedido(repositorio: RepositorioPedidos) {
   };
 }
 
-// adaptador 1: uma lista em memoria
+// adaptador 1: uma lista em memória
 function repositorioMemoria(): RepositorioPedidos {
   const linhas: Pedido[] = [];
   return {
@@ -703,7 +703,7 @@ class Conta {
 // herda o tipo, quebra a promessa
 class Poupanca extends Conta {
   sacar(valor: number): void {
-    throw new Error("carencia");
+    throw new Error("carência");
   }
 }
 
@@ -724,7 +724,7 @@ try {
 
 ```output
 tarifa ok, saldo 90
-lote parou: carencia
+lote parou: carência
 ```
 
 ```notes

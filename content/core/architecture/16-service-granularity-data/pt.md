@@ -414,7 +414,7 @@ geleia: desconhecido
 ```typescript name=cache-de-preco.ts
 type Evento = { sku: string; centavos: number; versao: number };
 
-// dono: o unico que escreve precos
+// dono: o único que escreve preços
 function criarCatalogo() {
   const precos = new Map<string, number>();
   let pendentes: Evento[] = [];
@@ -433,7 +433,7 @@ function criarCatalogo() {
   };
 }
 
-// leitor: copia local, mudada so por eventos
+// leitor: cópia local, mudada só por eventos
 function criarCopiaCarrinho() {
   const copia = new Map<string, number>();
   const vistos = new Map<string, number>();
@@ -703,12 +703,12 @@ tolerante: Mensagem(codigo='B2', centavos=480)
 ```typescript name=leitor-tolerante.ts
 type Mensagem = { codigo: string; centavos: number };
 
-// formato: pares chave=valor separados por ponto e virgula
+// formato: pares chave=valor separados por ponto e vírgula
 function campos(texto: string): Record<string, string> {
   return Object.fromEntries(texto.split(";").map((par) => par.split("=")));
 }
 
-// estrito: campo que nao conhece e erro
+// estrito: campo que não conhece é erro
 function estrito(texto: string): Mensagem {
   const dados = campos(texto);
   for (const chave of Object.keys(dados)) {
