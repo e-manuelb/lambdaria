@@ -26,6 +26,7 @@ Every name, message and case here is invented.
 | "Pause chat" for 1 hour, 24 hours or 7 days | ✓ | ✓ |
 | "Ban" for 1 day, 7 days or 30 days | ✓ | ✓ |
 | "Ban" for 1 year | — | ✓ |
+| Hide a reported message | ✓, but not another moderator's, nor an owner's | ✓, but not an owner's |
 | Lift a sanction | only one they gave | any, but one on themselves |
 | "History" | what they did | what everyone did |
 | "Questions" | ✓ | ✓ |
@@ -33,8 +34,9 @@ Every name, message and case here is invented.
 | "Appeals" and "Moderators" | — | ✓ |
 | "Keep for authorities" and "Held reports" | — | ✓ |
 
-- **Nobody decides about themselves.** A moderator does not even see a report
-  about themselves, or about an owner. An owner can only dismiss one.
+- **Nobody decides about themselves,** nor hides their own message. A moderator
+  does not even see a report about themselves, or about an owner. An owner can
+  only dismiss one.
 - **A moderator sees a report about another moderator, but cannot decide it,**
   not even dismiss it. It waits for the owner.
 - **A moderator who is banned stops being one,** and does not become one again
@@ -63,10 +65,14 @@ the access right away.
 4. **Look at the past sanctions,** and at how many reports of this reporter were
    dismissed in 30 days. Many dismissed ones are a reason to read with care, not
    to dismiss without reading.
-5. **Press "Decide"** and choose under "What to do". A sanction also asks "For how
+5. **Hide the message first, if players should not go on reading it:** press "Hide
+   message" beside the marked line, and confirm. It is for someone's personal
+   data, a threat, sexual content, and anything about a child. It does not take
+   the place of the decision: the report stays open.
+6. **Press "Decide"** and choose under "What to do". A sanction also asks "For how
    long" and the "Broken rule". Everything but "Dismiss" asks for the "Message
    to the player".
-6. **"Review decision", read the sentence, and "Confirm".** It names the player and
+7. **"Review decision", read the sentence, and "Confirm".** It names the player and
    the length. This is the last chance to see that it is the right one.
 
 What you should know before you confirm:
@@ -79,9 +85,16 @@ What you should know before you confirm:
 - **A new pause takes the place of the active one, and a new ban of the active
   ban:** the times are not added. A moderator cannot replace someone else's
   sanction that ends later; the owner can.
-- **No button takes a message away.** The chat of a room shows nothing to who
-  arrives later, but whoever was there may still have it on the screen, and two
-  friends can still read their direct messages, for 30 days and while they are friends.
+- **"Hide message" takes one message off the other players' screens,** at once, in
+  the chat of a room or between two friends. Its author still sees it and is not
+  told. Somebody may already have read it, or have a copy of their own. It
+  cannot be undone. Nothing is erased: the report keeps its copy, and then
+  says "Hidden from other players".
+- **It hides only the marked line.** Another message needs a report of its own, and
+  a report made from a player's card has no button. A decided report still has
+  it, where you can open one.
+- **A decision hides nothing.** A pause or a ban leaves what was already written
+  where it is.
 - **A deleted account can only have its report dismissed.**
 
 A report of a direct message between friends shows "somewhere else" as the
@@ -210,9 +223,12 @@ threat. You do not need to be sure.
 2. **Do not decide it, and do not dismiss it.** A decided report leaves the
    queue. The owner could then reach it only if the player appeals, and a dismissed
    one not at all.
-3. **Copy nothing:** no screenshot, photo, download or note of the content, in no
+3. **You may hide the message,** with "Hide message" beside the marked line, so that
+   nobody else reads it. It stays in the report. It decides nothing, and the
+   owner still has to know now.
+4. **Copy nothing:** no screenshot, photo, download or note of the content, in no
    chat and on no personal device. The report has already saved it.
-4. **Do not write to the player, the child or the reporter,** and investigate
+5. **Do not write to the player, the child or the reporter,** and investigate
    nothing on your own.
 
 ### If you are the owner
@@ -225,12 +241,15 @@ threat. You do not need to be sure.
    an owner sees it, and nothing erases it until you release it. Each opening is
    recorded. If the panel says "Can't hold it: the server has no key set up
    yet.", follow [the key of held reports](deploy.md#the-key-of-held-reports).
-3. **Then stop the contact:** in "Held reports", open it and "Decide"; it stays held.
+3. **Then hide the message:** in "Held reports", open it and press "Hide message"
+   beside the marked line. The held copy stays the same. A report made from a
+   player's card has no message to hide.
+4. **Then stop the contact:** in the same report, "Decide"; it stays held.
    A ban of 1 year is the longest. In the message, do not mention the authority,
    the report or the child.
-4. **Take it to the authority yourself.** Nobody else does it for you, and the game
+5. **Take it to the authority yourself.** Nobody else does it for you, and the game
    sends nothing by itself. See the next section.
-5. **Do not press "Release for erasing"** until the authority has what it needs and
+6. **Do not press "Release for erasing"** until the authority has what it needs and
    says that the material may go. It may erase the report at once, and what is
    erased cannot be recovered.
 
@@ -281,7 +300,6 @@ is marked "to confirm" is not settled.
   for crimes the Polícia Federal investigates, and
   [Disque 100](https://www.gov.br/pt-br/servicos/denunciar-violacao-de-direitos-humanos),
   every day, 24 hours;
-- how to take a message away from players, since the panel has no button for it;
 - which channel to use for a case outside Brazil.
 
 Read these pages again before you use them: they are new and still changing.
@@ -311,7 +329,7 @@ sender.
 
 | What | How long |
 |---|---|
-| A chat message or a direct message | 30 days |
+| A chat message or a direct message, also a hidden one | 30 days |
 | A report nobody decided | 90 days after it was made |
 | A dismissed report | 30 days after the decision |
 | A report that led to a pause or a ban | 90 days after the sanction ended |
@@ -331,6 +349,7 @@ own "just in case": what players were promised is in the
 Who may do what is in [ADR 046](adr/046-moderation-roles.md), sanctions in
 [ADR 047](adr/047-timed-sanctions.md), the periods in
 [ADR 048](adr/048-moderation-evidence-retention.md), notes about questions in
-[ADR 050](adr/050-question-reports.md) and held reports in
-[ADR 054](adr/054-held-reports-encrypted.md). The script that tests all this is
+[ADR 050](adr/050-question-reports.md), held reports in
+[ADR 054](adr/054-held-reports-encrypted.md) and hidden messages in
+[ADR 066](adr/066-hiding-a-message.md). The script that tests all this is
 [m9-moderation-privacy.md](manual-tests/m9-moderation-privacy.md).
