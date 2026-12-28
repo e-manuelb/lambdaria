@@ -1,0 +1,111 @@
+id = "ruby-rack"
+order = 1
+techniques = ["ruby-middleware-wraps-app", "ruby-rack-test", "ruby-limit-request-body"]
+topic = "backend"
+
+[npc_look]
+skin = "#8a5a3b"
+hair = "#2b2b2b"
+shirt = "#7a3b2e"
+pants = "#22303c"
+hat = "#d8a23a"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-blocks-procs-and-lambdas"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contrato.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedido_e_resposta.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "incidente-cabecalho.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "camadas.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "incidente-ordem.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "armadilha-assinatura.rb"
+role = "trap"
+lang = "ruby"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "config.ru"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "servidor.sh"
+role = "example"
+lang = "bash"
