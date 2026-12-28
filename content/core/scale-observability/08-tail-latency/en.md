@@ -124,6 +124,32 @@ fan-out 100: 63.4% of screens slow
 16 = "All fast: multiply the chance of each one."
 ```
 
+```typescript name=fan-out.ts
+const oneDecimal = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const fast = 0.99;
+
+for (const n of [1, 10, 50, 100]) {
+  const all = fast ** n;
+  const share = oneDecimal.format(100 * (1 - all));
+  const count = String(n).padStart(3);
+  console.log(`fan-out ${count}: ${share}% of screens slow`);
+}
+```
+
+```output
+fan-out   1: 1.0% of screens slow
+fan-out  10: 9.6% of screens slow
+fan-out  50: 39.5% of screens slow
+fan-out 100: 63.4% of screens slow
+```
+
+```notes
+8 = "All fast: multiply the chance of each one."
+```
+
 ```panel
 kind = "bars"
 title = "Slow screens, with 1% of calls slow"
@@ -245,6 +271,33 @@ slow for the user:   100
 14 = "Counting service time only sees one stall."
 17 = "Counting from the due time sees the queue it created."
 ```
+
+```typescript name=omission.ts
+let free = 0;
+let stalled = 0;
+let felt = 0;
+for (let i = 0; i < 1000; i++) {
+  const due = i * 10; // one every 10 ms
+  const service = i === 500 ? 1000 : 1;
+  const start = Math.max(due, free);
+  free = start + service;
+  if (service > 100) stalled++;
+  if (free - due > 100) felt++;
+}
+console.log(`slow for the server: ${stalled}`);
+console.log(`slow for the user:   ${felt}`);
+```
+
+```output
+slow for the server: 1
+slow for the user:   100
+```
+
+```notes
+9 = "Counting service time only sees one stall."
+10 = "Counting from the due time sees the queue it created."
+```
+
 
 ## incidente-pausa.log
 

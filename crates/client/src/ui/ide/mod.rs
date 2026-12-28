@@ -45,10 +45,12 @@ use leptos::prelude::*;
 
 use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::question_report::Seen;
 use crate::study::chapter::{ChapterPlay, SlotPlay, refusal_key};
 use crate::ui::catalog::Drawer as PortraitDrawer;
 use crate::ui::icon::{Glyph, Icon, svg};
 use crate::ui::npc::portrait_look;
+use crate::ui::question::{QuestionDesk, spot_html};
 use crate::ui::sanction::guest_text;
 
 use editor::{Line, Marks, TYPE_TICK_MS, Typing, lay_out, lines_html};
@@ -357,6 +359,13 @@ impl IdeState {
                 .as_ref()
                 .is_some_and(|slot| play.is_some_and(|p| p.slot_solved(slot))),
         }
+    }
+
+    /// Straight to `quiz.sh`, for the pictures of `?question=chapter`.
+    #[cfg(debug_assertions)]
+    pub fn jump_to_quiz(&mut self, files: &[FileData]) {
+        self.typed.fill(true);
+        self.enter(files, files.len());
     }
 
     /// Whether the current step is `quiz.sh`.
@@ -709,6 +718,8 @@ pub fn Ide(
     play: RwSignal<Option<ChapterPlay>>,
     /// Sends a study message to the server.
     send: Callback<ClientMsg, bool>,
+    /// The reports of questions (M9 Task 24).
+    questions: QuestionDesk,
     /// Draws the master who asks the questions.
     draw: PortraitDrawer,
     on_close: Callback<()>,
@@ -777,6 +788,10 @@ pub fn Ide(
             });
         }
     };
+    #[cfg(debug_assertions)]
+    if crate::debug::ide_on_quiz() {
+        state.update(|s| files.with_value(|f| s.jump_to_quiz(f)));
+    }
     start_typing();
 
     // A trap or an incident asks the server for its view when its step
@@ -1096,7 +1111,10 @@ pub fn Ide(
                 // file, or a file to read.
                 match f.get(viewing) {
                     None => match p.filter(|p| !p.unavailable()) {
-                        Some(p) => judge::quiz_html(&mut out, l, p),
+                        Some(p) => {
+                            judge::quiz_html(&mut out, l, p);
+                            spot_html(&mut out, l, questions.spot(Seen::Lesson(p)));
+                        }
                         None => placeholder(&mut out, l),
                     },
                     Some(file) if file.slot.is_some() => {
@@ -1399,6 +1417,11 @@ pub fn Ide(
             "again" => play.update(|p| {
                 if let Some(p) = p {
                     p.answer_again();
+                }
+            }),
+            "question" => play.with_untracked(|p| {
+                if let Some(p) = p {
+                    questions.open(Seen::Lesson(p));
                 }
             }),
             "dim" => state.update(|s| s.open = None),

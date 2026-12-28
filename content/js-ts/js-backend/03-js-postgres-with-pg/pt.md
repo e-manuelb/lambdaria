@@ -284,7 +284,7 @@ import pg from "pg";
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   max: 2,
-  connectionTimeoutMillis: 200,
+  connectionTimeoutMillis: 2000,
 });
 const a = await pool.connect();
 const b = await pool.connect();

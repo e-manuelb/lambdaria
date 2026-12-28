@@ -34,6 +34,11 @@ track = "go"
 name = "fan_out.go"
 command = "go run fan_out.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "fan-out.ts"
+command = "node fan-out.ts"
+
 [[chapters.files]]
 name = "incidente-vitrine.log"
 role = "incident"
@@ -64,6 +69,11 @@ command = "python3 omission.py"
 track = "go"
 name = "omission.go"
 command = "go run omission.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "omission.ts"
+command = "node omission.ts"
 
 [[chapters.files]]
 name = "incidente-pausa.log"

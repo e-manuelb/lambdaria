@@ -4,12 +4,12 @@
 
 use lambdaria_shared::moderation::{
     AppealDecision, AppealEntry, AppealOutcome, AppointRequest, Appointment, Decision, HeldSummary,
-    HistoryEntry, ModeratorView, ReportDetail, ReportSummary,
+    HistoryEntry, ModeratorView, QuestionReports, ReportDetail, ReportSummary,
 };
 
 use crate::api::{moderate, remove_moderator_url};
 use crate::mod_common::{ModError, read, read_done};
-use crate::moderation::{AppealsAfter, Cursor, HeldAfter, Page};
+use crate::moderation::{AppealsAfter, Cursor, HeldAfter, Page, QuestionsAfter};
 
 /// One page of the moderation queue.
 pub async fn get_reports(base: &str, page: Page<Cursor>) -> Result<Vec<ReportSummary>, ModError> {
@@ -75,6 +75,23 @@ pub async fn decide_appeal(base: &str, id: i64, outcome: AppealOutcome) -> Resul
     let decision = AppealDecision { outcome };
     let body = serde_json::to_string(&decision).expect("a decision always serializes");
     let (status, body) = moderate("POST", &url, Some(&body)).await?;
+    read_done(status, &body)
+}
+
+/// The open reports about questions, by question.
+pub async fn get_questions(
+    base: &str,
+    page: Page<QuestionsAfter>,
+) -> Result<QuestionReports, ModError> {
+    let (status, body) = moderate("GET", &page.url(base), None).await?;
+    read(status, &body)
+}
+
+/// `POST {base}/mod/questions/{id}/close`: closes report `id` and the rest of
+/// its group.
+pub async fn close_question(base: &str, id: i64) -> Result<(), ModError> {
+    let url = format!("{base}/mod/questions/{id}/close");
+    let (status, body) = moderate("POST", &url, None).await?;
     read_done(status, &body)
 }
 

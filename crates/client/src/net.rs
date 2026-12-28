@@ -84,11 +84,12 @@ impl Session {
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
     /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
     /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`, a
-    /// report's `Reported` and the `Pong` of the ping behind it, the
-    /// lessons' `Progress` and `ChapterDone`, and the study session's
-    /// frames: `ChapterStarted`, `SlotOpened`, `SlotResult`,
-    /// `QuestionAsked`, `QuestionResult` and `StudyRefused`) received since
-    /// the last call, oldest first, for the world, the chat panel, the
+    /// report's `Reported` and the `Pong` of the ping behind it, the answers
+    /// about a question's report (`QuestionReported` and
+    /// `QuestionReportRefused`), the lessons' `Progress` and `ChapterDone`,
+    /// and the study session's frames: `ChapterStarted`, `SlotOpened`,
+    /// `SlotResult`, `QuestionAsked`, `QuestionResult` and `StudyRefused`)
+    /// received since the last call, oldest first, for the world, the chat panel, the
     /// report dialog, the lesson catalog and the IDE.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
@@ -139,6 +140,8 @@ impl Session {
                 | ServerMsg::Hidden { .. }
                 | ServerMsg::Typing { .. }
                 | ServerMsg::Reported
+                | ServerMsg::QuestionReported
+                | ServerMsg::QuestionReportRefused { .. }
                 | ServerMsg::Progress { .. }
                 | ServerMsg::ChapterDone { .. }
                 | ServerMsg::ChapterStarted { .. }
@@ -795,7 +798,9 @@ mod tests {
     /// the room messages.
     #[test]
     fn chat_messages_are_handed_over() {
-        use lambdaria_shared::protocol::{ChatAccess, ChatRefusal, Gesture, MessageId, PlayerId};
+        use lambdaria_shared::protocol::{
+            ChatAccess, ChatRefusal, Gesture, MessageId, PlayerId, QuestionReportRefusal,
+        };
 
         let mut session = Session::new();
         session.on_text(&hello());
@@ -821,6 +826,11 @@ mod tests {
             ServerMsg::Typing { player: id },
             // The answer to a report (M2 Task 17).
             ServerMsg::Reported,
+            // And to the report of a question (M9 Task 24).
+            ServerMsg::QuestionReported,
+            ServerMsg::QuestionReportRefused {
+                reason: QuestionReportRefusal::NotAnswered,
+            },
             // The lessons' progress and a chapter done (M3 Task 15).
             ServerMsg::Progress {
                 progress: Default::default(),

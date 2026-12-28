@@ -26,12 +26,14 @@ use web_sys::HtmlElement;
 
 use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::question_report::Seen;
 use crate::study::chapter::{ChapterPlay, Ended};
 use crate::ui::catalog::{Drawer, Load};
 use crate::ui::focus::{focus_is_lost, hold_focus, keep_focus, window_keys};
 use crate::ui::icon::{Icon, svg};
 use crate::ui::ide::question::{self, QuizHead};
 use crate::ui::ide::{clicked, clicked_n, html, judge, keep_snippet};
+use crate::ui::question::{QuestionDesk, spot_html};
 
 /// The id of the ending card, which takes the focus.
 const END_ID: &str = "review-end";
@@ -68,6 +70,8 @@ pub fn Review(
     mine: Option<Track>,
     play: RwSignal<Option<ChapterPlay>>,
     send: Callback<ClientMsg, bool>,
+    /// The reports of questions (M9 Task 24).
+    questions: QuestionDesk,
     on_close: Callback<()>,
     /// Opens chapter `index` of the master (the failed ending).
     on_chapter: Callback<u8>,
@@ -145,6 +149,7 @@ pub fn Review(
                 return;
             }
             judge::quiz_html(&mut out, l, p);
+            spot_html(&mut out, l, questions.spot(Seen::Lesson(p)));
         });
         out
     };
@@ -199,6 +204,11 @@ pub fn Review(
             Some("again") => play.update(|p| {
                 if let Some(p) = p {
                     p.answer_again();
+                }
+            }),
+            Some("question") => play.with_untracked(|p| {
+                if let Some(p) = p {
+                    questions.open(Seen::Lesson(p));
                 }
             }),
             _ => {}
