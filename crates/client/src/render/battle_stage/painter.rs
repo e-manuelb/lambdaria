@@ -21,6 +21,7 @@ use crate::render::palette::CHARACTERS;
 use crate::render::topdown::art::{INK, blob_rows, dark};
 use crate::render::topdown::cache::to_canvas;
 use crate::render::topdown::sprite::{self, Act, Heading, Pose, SpriteKey};
+use crate::sorting::order_by;
 
 /// The rooms kept: day and night of the size shown, and of the one before,
 /// so dragging a window's edge never piles up a picture per size.
@@ -194,10 +195,12 @@ impl BattleStage {
 
     /// The near players, the furthest back first.
     fn near(&mut self, ctx: &CanvasRenderingContext2d, scene: &Scene, at: &[Figure], now: &Shown) {
-        let mut order: Vec<_> = scene.near.looks().iter().zip(at).enumerate().collect();
-        // Book ch. 13 (closures): the key is the row the feet stand on.
-        order.sort_by_key(|(_, (_, figure))| figure.top);
-        for (i, (look, figure)) in order {
+        let looks = scene.near.looks();
+        // Each look has its figure at the same index.
+        let len = looks.len().min(at.len());
+        // Book ch. 13 (closures): the key is the row of the figure's top.
+        for i in order_by(len, |i| [i64::from(at[i].top), 0, 0, 0]) {
+            let (look, figure) = (&looks[i], &at[i]);
             shadow(ctx, scene.view.sane(), figure);
             let hurt = now.hurt.filter(|_| i == scene.target);
             let mark = hurt.map_or(Mark::None, |_| Mark::Hurt);
