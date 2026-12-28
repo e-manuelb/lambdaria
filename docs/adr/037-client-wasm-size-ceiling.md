@@ -61,6 +61,9 @@ chose one fixed limit instead.
 - A limit may rise if it must: first split what can be split, and only then
   take the smallest increase that solves it, measured, explained in the PR
   and noted here.
+- **2026-12-28: the second file on demand** is the project panel (Project,
+  Bench and On call), in `/project/`, with the same limit of 307,200 B. The
+  game's file goes from 1,034,009 B to TBD, and the project panel's is TBD.
 
 ## Links
 
