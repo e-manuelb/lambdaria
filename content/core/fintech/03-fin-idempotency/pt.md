@@ -330,18 +330,18 @@ using System.Text;
 var chaves = new ConcurrentDictionary<string, Reg>();
 var cobrancas = 0;
 
-// a chave nasce uma vez, antes da 1a tentativa
+// a chave nasce uma vez, antes da 1ª tentativa
 var k = "k-123";
 Console.WriteLine(Pagar(k, "valor=4990"));
 Console.WriteLine(Pagar(k, "valor=4990"));
 Console.WriteLine(Pagar(k, "valor=9990"));
-Console.WriteLine($"cobrancas: {cobrancas}");
+Console.WriteLine($"cobranças: {cobrancas}");
 
 string Pagar(string chave, string corpo)
 {
     var hash = Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(corpo)));
-    // grava a chave ANTES do efeito, de forma atomica
+    // grava a chave ANTES do efeito, de forma atômica
     var minha = new Reg(hash, null);
     if (!chaves.TryAdd(chave, minha))
     {
@@ -366,7 +366,7 @@ record Reg(string HashCorpo, string? Resposta);
 201 ch_1
 200 ch_1 (replay)
 422 outro corpo
-cobrancas: 1
+cobranças: 1
 ```
 
 ```notes
@@ -678,10 +678,10 @@ try
 }
 catch (InvalidOperationException)
 {
-    Console.WriteLine("1a tentativa: caiu depois de cobrar");
+    Console.WriteLine("1ª tentativa: caiu depois de cobrar");
 }
 Console.WriteLine($"retry: {Pagar("k-1", cai: false)}");
-Console.WriteLine($"cobrancas no adquirente: {adquirente.Count}");
+Console.WriteLine($"cobranças no adquirente: {adquirente.Count}");
 
 // o adquirente deduplica pela chave
 string Cobrar(string chave)
@@ -696,7 +696,7 @@ string Pagar(string chave, bool cai)
     var antes = respostas.GetOrAdd(chave, "");
     if (antes != "")
         return $"200 {antes} (replay)";
-    // novo, ou em andamento de uma copia que caiu
+    // novo, ou em andamento de uma cópia que caiu
     var cobranca = Cobrar(chave);
     if (cai)
         throw new InvalidOperationException();
@@ -706,9 +706,9 @@ string Pagar(string chave, bool cai)
 ```
 
 ```output
-1a tentativa: caiu depois de cobrar
+1ª tentativa: caiu depois de cobrar
 retry: 201 ch_1
-cobrancas no adquirente: 1
+cobranças no adquirente: 1
 ```
 
 ```notes
@@ -1081,7 +1081,7 @@ using System.Diagnostics;
 var p = new Pagamento();
 var a = Status.Autorizado;
 Console.WriteLine($"Criado -> Autorizado: {p.Mudar(a)}");
-Console.WriteLine($"de novo: {p.Mudar(a)}, versao {p.Versao}");
+Console.WriteLine($"de novo: {p.Mudar(a)}, versão {p.Versao}");
 try
 {
     p.Mudar(Status.Estornado);
@@ -1127,7 +1127,7 @@ class Pagamento
 
 ```output
 Criado -> Autorizado: True
-de novo: False, versao 1
+de novo: False, versão 1
 Autorizado -> Estornado ilegal
 ```
 

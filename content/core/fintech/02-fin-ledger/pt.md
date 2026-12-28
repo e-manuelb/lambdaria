@@ -1427,9 +1427,9 @@ async Task<string> Lancar(string id, params Perna[] pernas)
         foreach (var perna in pernas)
         {
             await Executar("INSERT INTO pernas VALUES (@id, @conta, @v)",
-                ("id", id), ("conta", perna.Account), ("v", perna.V));
+                ("id", id), ("conta", perna.Conta), ("v", perna.V));
             var alteradas = await Executar(Mover,
-                ("conta", perna.Account), ("v", perna.V));
+                ("conta", perna.Conta), ("v", perna.V));
             if (alteradas == 0)
                 throw new InvalidOperationException("sem saldo");
         }
@@ -1465,7 +1465,7 @@ async Task<long> Contar(string tabela, string coluna, string id)
     return (long)(await comando.ExecuteScalarAsync())!;
 }
 
-record Perna(string Account, long V);
+record Perna(string Conta, long V);
 ```
 
 ```output

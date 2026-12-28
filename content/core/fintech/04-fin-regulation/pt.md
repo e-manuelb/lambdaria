@@ -1185,10 +1185,10 @@ foreach (var horas in new[] { 2, 21 })
     var cls = det.AddHours(horas);
     var fim = PrazoInicial(det, cls);
     Console.WriteLine(
-        $"classificado {Mostrar(cls)} -> avisar ate {Mostrar(fim)}");
+        $"classificado {Mostrar(cls)} -> avisar até {Mostrar(fim)}");
 }
 
-// DORA: 4 h da classificacao, no maximo 24 h da deteccao
+// DORA: 4 h da classificação, no máximo 24 h da detecção
 static DateTimeOffset PrazoInicial(
     DateTimeOffset detectado, DateTimeOffset classificado)
 {
@@ -1205,8 +1205,8 @@ string Mostrar(DateTimeOffset momento) =>
 
 ```output
 detectado 29/10 02:10
-classificado 29/10 04:10 -> avisar ate 29/10 08:10
-classificado 29/10 23:10 -> avisar ate 30/10 02:10
+classificado 29/10 04:10 -> avisar até 29/10 08:10
+classificado 29/10 23:10 -> avisar até 30/10 02:10
 ```
 
 ```notes
@@ -1548,7 +1548,7 @@ catch (XmlSchemaValidationException e)
 Recebida Ler(string xml)
 {
     var doc = XDocument.Parse(xml);
-    doc.Validate(esquemas, null); // sem handler: lanca
+    doc.Validate(esquemas, null); // sem handler: lança
     var raiz = doc.Root!;
     return new Recebida(
         (string)raiz.Element("EndToEndId")!,
