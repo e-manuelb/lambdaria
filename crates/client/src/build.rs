@@ -42,7 +42,8 @@ pub fn has_bench(answer: Result<bool, ContentError>) -> bool {
 }
 
 /// Adds `track` to the tracks with exercises, once and in order. The list
-/// starts empty and grows only here, so it is always in order.
+/// must be in order, without repeats. It is: this function keeps it so, and
+/// the project panel sends it that way (`Workshop::tracks_beside`).
 pub fn add_bench(benches: &mut Vec<Track>, track: Track) {
     // Book ch. 6 (`if let`): the search gives `Ok` when the track is there
     // already, and otherwise `Err` with the place where it belongs.
