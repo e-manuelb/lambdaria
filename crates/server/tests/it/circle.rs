@@ -328,7 +328,7 @@ fn no_wait() -> Settings {
 }
 
 /// As [`circle_msg`], for a connection that keeps its frames.
-async fn heard(rec: &mut Recorder) -> ServerMsg {
+pub(crate) async fn heard(rec: &mut Recorder) -> ServerMsg {
     loop {
         let frame = tokio::time::timeout(FRAME_WAIT, rec.client.next())
             .await
@@ -346,7 +346,7 @@ async fn heard(rec: &mut Recorder) -> ServerMsg {
 }
 
 /// Joins the circle and returns its members.
-async fn sit(rec: &mut Recorder, chapter: Option<u8>) -> Vec<CircleMember> {
+pub(crate) async fn sit(rec: &mut Recorder, chapter: Option<u8>) -> Vec<CircleMember> {
     let master = m(OPEN);
     rec.send(ClientMsg::JoinCircle { master, chapter }).await;
     match heard(rec).await {
@@ -719,6 +719,35 @@ async fn a_door_and_a_boat_keep_the_circle(pool: PgPool) {
     welcomed(&mut a).await;
     ask(&mut a, OPEN, Some(1)).await;
     expect_moved(&mut watcher, id, 1).await;
+}
+
+#[sqlx::test]
+async fn each_guest_has_a_wait_of_its_own(pool: PgPool) {
+    let addr = server(&pool, study_settings()).await;
+    let (mut a, id, _) = studier(addr, None).await;
+    a.ask(start(OPEN, 1)).await;
+    sit(&mut a, Some(1)).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, help(id, StudyStep::Reading, Some(0)));
+
+    // Another guest has not asked yet, so it does not wait.
+    let (mut b, b_id, _) = studier(addr, None).await;
+    b.ask(start(OPEN, 1)).await;
+    sit(&mut b, Some(1)).await;
+    assert!(matches!(
+        heard(&mut a).await,
+        ServerMsg::CircleJoined { member } if member.id == b_id
+    ));
+    asks(&mut b, &mut a, b_id, StudyStep::Reading).await;
+
+    // The first one, on the same connection, still does.
+    a.send(ClientMsg::AskForHelp).await;
+    match heard(&mut a).await {
+        ServerMsg::CircleRefused {
+            reason: CircleRefusal::TooSoon { retry_after_secs },
+        } => assert!((1..=120).contains(&retry_after_secs)),
+        other => panic!("expected too soon, got {other:?}"),
+    }
 }
 
 #[sqlx::test]

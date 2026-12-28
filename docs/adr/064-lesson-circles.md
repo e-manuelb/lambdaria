@@ -22,7 +22,7 @@ Decided by the Tech Lead on 2026-12-22:
 - **Who may join:** whoever may study that master, by the rules the lesson itself applies to the island.
 - **What a member shows:** name, look, the chapter they are in and whether they asked for help. Never progress, answers or mistakes.
 - **No history:** you read what is written from the moment you join.
-- **Ask for help:** one tap; the server fills in the master, the chapter and the step (reading, trap, incident or question number). One open request per person, a new one after 2 minutes. It ends when the player taps "Got it", moves to another step or leaves.
+- **Ask for help:** one tap; the server fills in the master, the chapter and the step (reading, trap, incident or question number). One open request per person, a new one after 2 minutes. It ends when the player taps "Got it", moves to another step or leaves. A guest's wait is per connection and reconnecting resets it, which is acceptable because the room notice is already limited to one per 10 minutes per reader.
 - **Leaving:** closing the lesson, starting a review or a boss fight, starting a duel (and no joining during one), turning "Study on my own" on, or losing the connection. The client joins again when it is back, with the chapter it restarts.
 
 Who hears a request beyond the lesson, **accepted by the owner on 2026-12-22 (change 2):** the accounts in the same room (plaza, island or study room) that have finished that master also get one line with a "Go help" button. Each person gets at most one such line every 10 minutes, and none during a lesson, a review or a boss fight. Only those who can hear the asker get it ([ADR 065](065-who-sees-what-you-study.md)).

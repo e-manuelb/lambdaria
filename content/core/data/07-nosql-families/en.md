@@ -345,6 +345,52 @@ the screen shows 5 and reads 3906 KB
 30 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
 ```
 
+```ruby name=reviews.rb
+KB = 1024
+MB = KB * KB
+PER_REVIEW = 200 # bytes (assumption)
+BASE = 500 # product without reviews
+
+def report(count, doc, embedded, separate)
+  puts "#{count} reviews:"
+  puts "  document: #{doc / KB} KB"
+  puts "  embedded wrote #{embedded / MB} MB"
+  puts "  separate wrote #{separate / KB} KB"
+end
+
+doc = BASE
+embedded = separate = 0
+(1..20_000).each do |n|
+  doc += PER_REVIEW
+  embedded += doc # rewrites everything
+  separate += PER_REVIEW # 1 new doc
+  report(n, doc, embedded, separate) if [1_000, 20_000].include?(n)
+end
+
+ceiling = 16 * MB # 16 MiB per document
+puts "ceiling: #{(ceiling - BASE) / PER_REVIEW} reviews"
+puts "the screen shows 5 and reads #{doc / KB} KB"
+```
+
+```output
+1000 reviews:
+  document: 195 KB
+  embedded wrote 95 MB
+  separate wrote 195 KB
+20000 reviews:
+  document: 3906 KB
+  embedded wrote 38158 MB
+  separate wrote 3906 KB
+ceiling: 83883 reviews
+the screen shows 5 and reads 3906 KB
+```
+
+```notes
+17 = "Each `$push` rewrites the whole document: the cost of a new review grows with the size of the product."
+22 = "16 MiB is the limit of BSON (Binary JSON), the document format. The slowdown comes much earlier."
+24 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
+```
+
 # One document, one operation
 
 - An operation on a single document is atomic: $push and $inc in the same updateOne go together, no transaction.
@@ -368,6 +414,22 @@ the screen shows 5 and reads 3906 KB
 4 = "On a sharded cluster, only since 4.2. Modeling to change one document is cheaper."
 5 = "`@CompoundIndex` only declares: since Spring Data 3.0, `auto-index-creation` is off."
 6 = "Compare keys examined (totalKeysExamined) with returned (nReturned): near 1 to 1 is good."
+```
+
+```ruby name=ideia.md
+# One document, one operation
+- An operation on a single document is **atomic**, even when it touches several fields.
+- Changing an array in Ruby and calling `save` sends `$set` with the **whole array**: it **overwrites** whoever wrote in between.
+- Across documents, a **multi-document transaction**: available since 4.0 on a replica set, and costs more.
+- Compound index by the **ESR** (Equality, Sort, Range) rule.
+- In `explain`, **COLLSCAN** reads the whole collection; **IXSCAN** goes through the index.
+```
+
+```notes
+3 = "In Mongoid, separate `push` and `inc` are two updates; inside `atomically`, they go as one."
+4 = "Sharded clusters: only since 4.2. Changing just one document is cheaper."
+5 = "In Mongoid, `index` only declares: `rake db:mongoid:create_indexes` creates it, at deploy."
+6 = "totalKeysExamined close to nReturned is good."
 ```
 
 ```panel
@@ -661,6 +723,56 @@ push+inc in the db: 5 items, R$ 207.30
 ```notes
 22 = "One `UpdateOne` carries both changes: the item and the total never come apart."
 43 = "`FindOne` + `ReplaceOne`: the 2nd writes a stale copy. Expected: 5 items."
+```
+
+```ruby name=lost_item.rb
+Order = Data.define(:items, :total) do
+  def add_item(item, price)
+    Order.new(items: [*items, item], total: total + price)
+  end
+end
+
+LOCK = Mutex.new
+
+def fresh
+  Order.new(
+    items: ["COF-500 x2", "FLT-103", "MUG-01"], total: 11_730
+  )
+end
+
+def show(label, order)
+  total = order.total
+  puts "#{label}: #{order.items.size} items, " \
+       "R$ #{total / 100}.#{total % 100}"
+end
+
+price = 4500 # cents
+# two clicks on "Add mug"
+db = {}
+db[981] = fresh
+r1 = db[981] # find of the 1st click
+r2 = db[981] # find of the 2nd click
+db[981] = r1.add_item("MUG-01", price) # save
+db[981] = r2.add_item("MUG-01", price) # save
+show("whole save", db[981])
+
+db[981] = fresh
+# updateOne with $push and $inc: the server
+# applies the change to the current version
+2.times do
+  LOCK.synchronize { db[981] = db[981].add_item("MUG-01", price) }
+end
+show("push+inc in the db", db[981])
+```
+
+```output
+whole save: 4 items, R$ 162.30
+push+inc in the db: 5 items, R$ 207.30
+```
+
+```notes
+28 = "It is the trap's `find` + `save`: the 2nd save writes the copy read before the 1st. Expected: 5 items."
+35 = "Here the `Mutex` plays the server. MongoDB guarantees this per document: your code takes no lock."
 ```
 
 ## incidente-indice.log
@@ -1002,6 +1114,66 @@ func main() {
 46 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
 ```
 
+```ruby name=write_concern_replica_set.rb
+Node = Data.define(:name, :oplog) do
+  def to_s = "#{name}[#{oplog.join(", ")}]"
+end
+
+def node(name) = Node.new(name: name, oplog: ["980"])
+
+def write(first, second, majority)
+  first.oplog << "990" # writes on the primary
+  second.oplog << "990" if majority
+end
+
+# 2. A goes down before replicating more
+# 3. election between B and C
+def elect(first, second)
+  first.oplog.size >= second.oplog.size ? first : second
+end
+
+def roll_back(old, elected)
+  undone = old.oplog - elected.oplog
+  undone.empty? ? "nothing" : "[#{undone.join(", ")}]"
+end
+
+def scenario(majority)
+  puts(majority ? "== w: majority" : "== w: 1")
+  a, b, c = %w[A B C].map { node(it) }
+  write(a, b, majority)
+  puts "1. OK to the client: [#{[a, b, c].join(", ")}]"
+  elected = elect(b, c)
+  puts "3. elected: #{elected}"
+  # 4. order 991 enters the new primary
+  elected.oplog << "991"
+  # 5. A returns and compares with the primary
+  puts "5. rollback on A: #{roll_back(a, elected)}"
+  puts "6. does order 990 exist? #{elected.oplog.include?("990")}"
+end
+
+scenario(false)
+scenario(true)
+```
+
+```output
+== w: 1
+1. OK to the client: [A[980, 990], B[980], C[980]]
+3. elected: B[980]
+5. rollback on A: [990]
+6. does order 990 exist? false
+== w: majority
+1. OK to the client: [A[980, 990], B[980, 990], C[980]]
+3. elected: B[980, 990]
+5. rollback on A: nothing
+6. does order 990 exist? true
+```
+
+```notes
+9 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
+14 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
+19 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
+```
+
 ```panel
 kind = "flow"
 title = "With w: 1"
@@ -1278,6 +1450,55 @@ func main() {
 ```notes
 22 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
 31 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
+```
+
+```ruby name=job_queue.rb
+DEAD = :tombstone
+
+# n jobs inserted, processed and deleted;
+# 1 new job waits at the head of the queue
+def fill(jobs)
+  # the Hash keeps the ids in insertion order
+  partition = {}
+  jobs.times do |id|
+    partition[id] = "job" # INSERT
+    partition[id] = DEAD # DELETE
+  end
+  partition[jobs] = "job"
+  partition
+end
+
+def scan(partition)
+  dead = 0
+  partition.each_value do |value|
+    break unless value == DEAD
+
+    dead += 1
+    break if dead > 100_000
+  end
+  dead
+end
+
+def read(jobs)
+  dead = scan(fill(jobs))
+  return puts("#{jobs}: ERROR query aborted") if dead > 100_000
+
+  level = dead > 1_000 ? "WARN" : "ok"
+  puts "#{jobs}: #{level} 1 live, #{dead} tombstones"
+end
+
+[500, 50_000, 150_000].each { read(it) }
+```
+
+```output
+500: ok 1 live, 500 tombstones
+50000: WARN 1 live, 50000 tombstones
+150000: ERROR query aborted
+```
+
+```notes
+10 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
+22 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
 ```
 
 ## incidente-zumbi.log

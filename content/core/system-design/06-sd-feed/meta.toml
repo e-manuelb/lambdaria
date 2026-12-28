@@ -51,6 +51,11 @@ track = "ruby"
 name = "custo_do_feed.rb"
 command = "ruby custo_do_feed.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "custo_do_feed.cs"
+command = "dotnet run custo_do_feed.cs"
+
 [[chapters]]
 index = 2
 
@@ -89,6 +94,11 @@ command = "go run feed_hibrido.go"
 track = "ruby"
 name = "feed_hibrido.rb"
 command = "ruby feed_hibrido.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "feed_hibrido.cs"
+command = "dotnet run feed_hibrido.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -134,6 +144,11 @@ command = "go run juntar_feed.go"
 track = "ruby"
 name = "juntar_feed.rb"
 command = "ruby juntar_feed.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "juntar_feed.cs"
+command = "dotnet run juntar_feed.cs"
 
 [[chapters.files]]
 name = "incidente-timeline.log"
@@ -185,6 +200,11 @@ command = "go run pagina_offset.go"
 track = "ruby"
 name = "pagina_offset.rb"
 command = "ruby pagina_offset.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "pagina_offset.cs"
+command = "dotnet run pagina_offset.cs"
 
 [[chapters]]
 index = 5
