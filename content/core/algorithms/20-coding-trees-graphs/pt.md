@@ -1761,7 +1761,7 @@ com ciclo: [0, 3], 2 de 4
 
 ```notes
 6 = "Aresta antes → kata: o que é preciso vem primeiro. Trocar os dois inverte a ordem toda."
-21 = "Menos que n elementos: sobrou um ciclo."
+21 = "Menos que total elementos: sobrou um ciclo."
 ```
 
 ## incidente-ciclo.log

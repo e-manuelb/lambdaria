@@ -1921,6 +1921,6 @@ B: 4
 ```
 
 ```notes
-4 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, guarde o dp inteiro e volte por ele: O(n) de memória."
+4 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, guarde o total de cada casa num Array e volte por ele: O(n) de memória."
 12 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
 ```

@@ -963,7 +963,7 @@ end
 ```
 
 ```notes
-5 = "O conserto da armadilha: com max, repetida fora da janela não move o início."
+5 = "Com max, repetida fora da janela não move o início."
 9 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que faz o laço ser O(n)."
 ```
 

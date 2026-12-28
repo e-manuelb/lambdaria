@@ -1761,7 +1761,7 @@ with cycle: [0, 3], 2 of 4
 
 ```notes
 6 = "Edge needed → kata: what is needed comes first. Swapping the two flips the whole order."
-21 = "Fewer than n elements: a cycle is left."
+21 = "Fewer than total elements: a cycle is left."
 ```
 
 ## incidente-ciclo.log

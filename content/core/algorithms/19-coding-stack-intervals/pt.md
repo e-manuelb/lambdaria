@@ -316,7 +316,7 @@ operações de pilha: 14 (n = 8, máx. 2n = 16)
 
 ```notes
 8 = "A pilha guarda o índice: a resposta é uma distância."
-10 = "Um Array é a pilha: << empilha, pop tira."
+10 = "Um Array é a pilha."
 12 = "No máximo 2n operações."
 ```
 
@@ -1428,8 +1428,8 @@ dois arrays: 2
 ```
 
 ```notes
-57 = "A sala que libera primeiro já liberou: reaproveite."
-68 = "Não importa qual reunião terminou em ends[j], só que uma terminou."
+57 = "O tatame que libera primeiro já liberou: reaproveite."
+68 = "Não importa qual aula terminou em fins[j], só que uma terminou."
 ```
 
 ## incidente-reserva.log
@@ -2110,7 +2110,7 @@ reservou 11-12
 ```
 
 ```notes
-3 = "Busca binária pela primeira reserva que começa em s ou depois; só ela e a anterior podem conflitar."
+3 = "Busca binária pela primeira reserva que começa em inicio ou depois; só ela e a anterior podem conflitar."
 7 = "Inserir no meio de um Array desloca o que vem depois: a busca é O(log n), a inserção O(n)."
 ```
 

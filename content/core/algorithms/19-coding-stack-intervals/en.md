@@ -1428,8 +1428,8 @@ two arrays: 2
 ```
 
 ```notes
-57 = "The room that frees first has already freed: reuse it."
-68 = "It does not matter which meeting ended at ends[j], only that one did."
+57 = "The mat that frees first has already freed: reuse it."
+68 = "It does not matter which lesson ended at ends[j], only that one did."
 ```
 
 ## incidente-reserva.log
@@ -2110,7 +2110,7 @@ booked 11-12
 ```
 
 ```notes
-3 = "Binary search for the first booking that starts at s or later; only it and the one before can clash."
+3 = "Binary search for the first booking that starts at from or later; only it and the one before can clash."
 7 = "Inserting in the middle of an Array shifts what comes after: the search is O(log n), the insert O(n)."
 ```
 

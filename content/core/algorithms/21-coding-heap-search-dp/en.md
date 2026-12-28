@@ -1921,6 +1921,6 @@ B: 4
 ```
 
 ```notes
-4 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp and walk backwards: O(n) memory."
+4 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the total of each house in an Array and walk backwards: O(n) memory."
 12 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```

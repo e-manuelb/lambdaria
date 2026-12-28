@@ -963,7 +963,7 @@ end
 ```
 
 ```notes
-5 = "The trap's fix: with max, a repeat outside the window does not move the start."
+5 = "With max, a repeat outside the window does not move the start."
 9 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
