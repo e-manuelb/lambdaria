@@ -78,6 +78,22 @@
 .rv-end:focus {
   outline: none;
 }
+/* The title has a master's name, which can be long: it takes the lines it
+   needs. The close button is its icon, as in the backpack. */
+.ide.rvw .ide-h h2 {
+  display: block;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ide.rvw .ide-h .lbl {
+  display: none;
+}
+.ide.rvw .ide-h .close {
+  flex: none;
+  width: 44px;
+  padding: 0;
+}
 .ide.rvw .ide-body {
   display: flex;
   flex-direction: column;
