@@ -3029,7 +3029,7 @@ impl Session {
     }
 
     /// Gives the room this connection's list; it answers with `Hidden`.
-    fn send_hides(&self) {
+    fn send_hides(&mut self) {
         self.member.send(Command::SetHides {
             id: self.member.id,
             hides: self.hides.all(),
