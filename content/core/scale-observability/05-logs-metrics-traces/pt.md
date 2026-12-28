@@ -56,6 +56,20 @@ desc = "Tag de métrica só com poucos valores (método, status, rota); id de pe
 5 = "Monitoramento responde o que você previu (\"a CPU passou de 80%?\"). Observabilidade responde o que não previu, cruzando os sinais."
 ```
 
+```php name=ideia.md
+# Métrica avisa, trace mostra, log explica
+- **Métrica**: piorou? Quanto? Barata e agregada, boa para alertar.
+- **Trace**: onde, entre os serviços, foi o tempo.
+- **Log**: por quê. Detalhe caro, que cresce com o tráfego.
+- O que liga os três é o mesmo **trace id** em cada span e em cada linha de log.
+- **Instrumentação** automática no PHP: a extensão `opentelemetry` e pacotes que medem HTTP e banco. Manual: a operação de negócio.
+```
+
+```notes
+3 = "Os spans formam uma árvore: o tempo de quem chama inclui o dos filhos. A causa é o span que gasta o tempo sozinho."
+5 = "Monitoramento responde o que você previu (\"a CPU passou de 80%?\"). Observabilidade responde o que não previu, cruzando os sinais."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -97,6 +111,15 @@ rows = [
 - Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
 - Dentro de um serviço Node o contexto mora no **AsyncLocalStorage** (`node:async_hooks`): ele acompanha `await`, timers e callbacks da mesma cadeia.
 - Numa **fila de mensagens** o traceparent vai nos headers da mensagem, que a instrumentação de HTTP não toca.
+```
+
+```php name=ideia.md
+# O trace id viaja no cabeçalho
+- O 1º serviço cria o **trace id**. Cada operação vira um **span**, com o id do span pai.
+- Ao chamar o próximo, o serviço manda o cabeçalho `traceparent`: `00-<trace id>-<span pai>-<flags>`. É o padrão W3C (World Wide Web Consortium, Consórcio da Web Mundial).
+- Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
+- Uma variável do PHP não atravessa a rede: o contexto só chega ao outro serviço se for enviado.
+- Numa **fila de mensagens** o traceparent vai junto da mensagem, que a instrumentação de HTTP não toca.
 ```
 
 ```panel
@@ -447,6 +470,87 @@ pedidos sem cabeçalho:
 33 = "O bug clássico: pedidos chama sem o cabeçalho."
 ```
 
+```php name=traceparent.php
+<?php
+
+declare(strict_types=1);
+
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+final readonly class Ctx
+{
+    public function __construct(
+        public string $trace,
+        public string $span,
+    ) {}
+
+    public function header(): string
+    {
+        return "00-{$this->trace}-{$this->span}-01";
+    }
+
+    /** @param array<string, string> $headers */
+    public static function ler(array $headers): ?self
+    {
+        $tp = $headers['traceparent'] ?? null;
+        if ($tp === null) {
+            return null;
+        }
+        [, $trace, $span] = explode('-', $tp);
+        return new self($trace, $span);
+    }
+}
+
+const CADEIA = ['gateway', 'pedidos', 'pagamentos'];
+
+/** @param array<string, string> $headers */
+function salto(
+    int $i,
+    array $headers,
+    bool $propaga,
+    Randomizer $rnd,
+): void {
+    $pai = Ctx::ler($headers);
+    $trace = $pai === null
+        ? bin2hex($rnd->getBytes(16))
+        : $pai->trace;
+    $meu = new Ctx($trace, bin2hex($rnd->getBytes(8)));
+    echo '[', CADEIA[$i], '] trace=',
+        substr($trace, 0, 8), " recebido\n";
+    if ($i === count(CADEIA) - 1) {
+        return;
+    }
+    $saida = $propaga || $i !== 1
+        ? ['traceparent' => $meu->header()]
+        : [];
+    salto($i + 1, $saida, $propaga, $rnd);
+}
+
+$rnd = new Randomizer(new Mt19937(7));
+echo "com cabeçalho:\n";
+salto(0, [], true, $rnd);
+echo "pedidos sem cabeçalho:\n";
+salto(0, [], false, $rnd);
+```
+
+```output
+com cabeçalho:
+[gateway] trace=aff08813 recebido
+[pedidos] trace=aff08813 recebido
+[pagamentos] trace=aff08813 recebido
+pedidos sem cabeçalho:
+[gateway] trace=8eddda89 recebido
+[pedidos] trace=8eddda89 recebido
+[pagamentos] trace=a74cf87f recebido
+```
+
+```notes
+15 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
+45 = "O contexto é um objeto desta operação. Quem vem depois só o conhece pelo cabeçalho."
+51 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um `curl_init()` sem ele."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -475,6 +579,18 @@ pedidos sem cabeçalho:
 # Média mente, tag demais derruba
 - **prom-client** é uma biblioteca comum de métricas no Node (o npm a marca como substituída por `@prometheus-io/client`): **Counter** (só sobe), **Gauge** (sobe e desce), **Histogram** e **Summary**.
 - O Histogram publica uma contagem por bucket, mais a soma e o total. O Summary calcula percentis dentro do processo.
+- **Percentil não se soma**: a média dos p99 não é o p99. Publique os buckets e o servidor calcula.
+- Cada combinação de **tags** (labels, no Prometheus) é uma série. Tag boa tem poucos valores. Id vai no span ou no log.
+```
+
+```notes
+5 = "Painel padrão por serviço: RED, ou seja, taxa, erros e duração das requisições."
+```
+
+```php name=ideia.md
+# Média mente, tag demais derruba
+- **promphp/prometheus_client_php** é uma biblioteca comum de métricas: **Counter** (só sobe), **Gauge** (sobe e desce), **Histogram** e **Summary**.
+- O Histogram publica uma contagem por bucket, mais a soma e o total.
 - **Percentil não se soma**: a média dos p99 não é o p99. Publique os buckets e o servidor calcula.
 - Cada combinação de **tags** (labels, no Prometheus) é uma série. Tag boa tem poucos valores. Id vai no span ou no log.
 ```
@@ -672,6 +788,44 @@ p99   1500 ms
 2 = "É o percentil exato porque temos todas as leituras. De um histograma do Prometheus, só sai uma estimativa."
 9 = "Sem o `(a, b) => a - b`, os números são ordenados como texto: 1500 viria antes de 180."
 10 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
+```
+
+```php name=medidor.php
+<?php
+
+declare(strict_types=1);
+
+/** @param list<int> $ordenado */
+function percentil(array $ordenado, int $p): int
+{
+    $posicao = intdiv($p * count($ordenado) + 99, 100); // arredonda para cima
+    return $ordenado[$posicao - 1];
+}
+
+// 100 leituras: 97 rápidas, 3 lentas
+$ms = [];
+for ($i = 0; $i < 100; $i++) {
+    $ms[] = $i < 97 ? 180 + $i % 10 : 1500;
+}
+$ordenado = $ms;
+sort($ordenado);
+
+printf("média %.0f ms\n", array_sum($ms) / count($ms));
+foreach ([50, 95, 99] as $p) {
+    printf("p%d   %d ms\n", $p, percentil($ordenado, $p));
+}
+```
+
+```output
+média 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+8 = "É o percentil exato porque temos todas as leituras. De um histograma do Prometheus, só sai uma estimativa."
+20 = "3 lentas em 100 sobem a média só 40 ms. O p99 mostra 1,5 s."
 ```
 
 ## incidente-prometheus.log
@@ -1125,6 +1279,118 @@ métrica estornos: {em revisão=1, na hora=3}
 ## incidente-trace-trocado.log
 
 {{quiz:c4-incident-5}}
+
+# Instrumentando um serviço PHP sem perder o trace {track=php}
+
+- Métricas e traces saem pelo OpenTelemetry até um Collector.
+- O trace id entra no contexto do log.
+
+## ideia.md
+
+```md
+# Uma configuração, métricas e traces
+- **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol, Protocolo do OpenTelemetry) e repassa a Jaeger, Tempo ou Datadog.
+- Com `OTEL_PHP_AUTOLOAD_ENABLED=true`, o autoload do Composer monta o SDK a partir das variáveis de ambiente.
+- Sem thread de fundo, o `BatchSpanProcessor` envia no próprio processo: deixe o Collector perto.
+- `Psr\Log\LoggerInterface` recebe mensagem e contexto, e não sabe de traces: um logger em volta acrescenta o id.
+- **Amostragem na cabeça** decide antes de saber o resultado. A **na cauda**, no Collector, decide depois de ver o trace inteiro.
+```
+
+```notes
+3 = "Pacotes do Composer: open-telemetry/sdk e exporter-otlp."
+```
+
+```panel
+kind = "table"
+title = "Variáveis de ambiente do SDK"
+header = ["Variável", "Para quê"]
+rows = [
+  ["`OTEL_SERVICE_NAME`", "o nome do serviço nos sinais"],
+  ["`OTEL_EXPORTER_OTLP_ENDPOINT`", "para onde vai o OTLP (o Collector)"],
+  ["`OTEL_TRACES_SAMPLER`", "qual sampler decide no início"],
+]
+```
+
+## observacao.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+
+final class SaidaJson extends AbstractLogger
+{
+    public function log(
+        $level,
+        string|Stringable $message,
+        array $context = [],
+    ): void {
+        $linha = ['level' => $level, 'msg' => (string) $message];
+        echo json_encode(
+            $linha + $context,
+            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
+        ), PHP_EOL;
+    }
+}
+
+final class ComTrace extends AbstractLogger
+{
+    public function __construct(
+        private readonly LoggerInterface $proximo,
+        private readonly string $traceId,
+    ) {}
+
+    public function log(
+        $level,
+        string|Stringable $message,
+        array $context = [],
+    ): void {
+        $context = ['trace_id' => $this->traceId] + $context;
+        $this->proximo->log($level, $message, $context);
+    }
+}
+
+$log = new ComTrace(new SaidaJson(), '4bf92f35');
+$series = [];
+$pedidos = [['pix', 'A-101'], ['pix', 'A-102'], ['cartao', 'A-103']];
+
+foreach ($pedidos as [$metodo, $pedido]) {
+    $chave = "metodo=$metodo";
+    $series[$chave] = ($series[$chave] ?? 0) + 1;
+    $log->info('cobrança feita', ['pedido' => $pedido]);
+}
+
+foreach ($series as $serie => $total) {
+    echo "série $serie: $total\n";
+}
+```
+
+```output
+{"level":"info","msg":"cobrança feita","trace_id":"4bf92f35","pedido":"A-101"}
+{"level":"info","msg":"cobrança feita","trace_id":"4bf92f35","pedido":"A-102"}
+{"level":"info","msg":"cobrança feita","trace_id":"4bf92f35","pedido":"A-103"}
+série metodo=pix: 2
+série metodo=cartao: 1
+```
+
+```notes
+10 = "PSR-3 (PHP Standard Recommendation, Recomendação de Padrão PHP): o logger recebe mensagem e um array de contexto, que aqui viram campos do JSON."
+37 = "Este logger embrulha outro e acrescenta o trace id. Quem loga não precisa lembrar dele."
+48 = "A série leva só o método, que tem poucos valores. O pedido vai no log."
+```
+
+## armadilha.php
+
+{{quiz:c4-trap-6}}
+
+## incidente-p99.log
+
+{{quiz:c4-incident-6}}
 
 # Mais fundo: o que o entrevistador cava
 
