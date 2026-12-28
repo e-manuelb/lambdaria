@@ -1,0 +1,113 @@
+id = "ruby-vm-and-jit"
+order = 1
+techniques = ["ruby-read-bytecode-first", "ruby-stable-object-shapes", "ruby-yjit-in-production"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#a5674a"
+hair = "#2b1b14"
+shirt = "#b8482f"
+pants = "#3b2a26"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-metaprogramming"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "hora.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "leitor.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "contagem_de_shapes.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-pacote.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-linhas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "interruptor.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "opcao.rb"
+role = "example"
+lang = "ruby"
+command = "ruby --yjit opcao.rb"
+
+[[chapters.files]]
+name = "incidente-release.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comandos.txt"
+role = "example"
+lang = "text"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "busca.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-preco.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
