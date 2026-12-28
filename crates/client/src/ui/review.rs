@@ -267,13 +267,17 @@ fn focus_ending(first: bool) {
     }
 }
 
-/// The 3 · 7 · 30 · 90 ladder: a chip for each step, with a tick on the one
-/// the player is on now, `days` from the next review.
+/// The 3 · 7 · 30 · 90 ladder: a chip for each step, with a tick on the wait
+/// the player is in now, `days` from the next review. The one day after a
+/// review with a mistake is not a step, so it gets a chip of its own first.
 fn ladder_html(out: &mut String, l: Lang, days: u32) {
     out.push_str("<h3>");
     html::text(out, &t(l, "review-ladder"));
     out.push_str("</h3><ul class=\"rv-steps\">");
-    for step in LADDER_DAYS {
+    // Book ch. 13 (iterators): `Option` is an iterator of zero or one item,
+    // so `chain` puts the extra day before the steps only when there is one.
+    let retry = (!LADDER_DAYS.contains(&days)).then_some(days);
+    for step in retry.into_iter().chain(LADDER_DAYS) {
         if step == days {
             out.push_str("<li class=\"ui-chip ui-good\" aria-current=\"step\">");
             out.push_str(&svg(Icon::Check));
@@ -352,6 +356,7 @@ fn ending_html(l: Lang, ended: Ended, lesson: Option<&LessonView>, mine: Option<
         if let Some(lesson) = lesson {
             chapters_html(&mut out, l, &failed_chapters(lesson, &ended.missed, mine));
         }
+        ladder_html(&mut out, l, ended.next_due_in_days);
     }
     out.push_str("<div class=\"rv-acts\">");
     html::open(
@@ -427,8 +432,13 @@ mod tests {
         );
         assert!(failed.contains("Algumas coisas escaparam"));
         assert!(failed.contains("A revisão volta amanhã."));
-        // The server does not say which step a failed review went down to.
-        assert!(!failed.contains("Escada"));
+        // The day until the retry comes first and is the only current one.
+        let (_, ladder) = failed.split_once("Escada de revisões").unwrap();
+        let steps: Vec<&str> = ladder.split("<li ").skip(1).collect();
+        assert_eq!(steps.len(), 5, "{ladder}");
+        assert!(steps[0].contains("1 dia</li>"), "{ladder}");
+        assert!(steps[0].contains("aria-current=\"step\""), "{ladder}");
+        assert_eq!(ladder.matches("aria-current").count(), 1, "{ladder}");
     }
 
     /// The card takes the focus, and its name and description are what a
