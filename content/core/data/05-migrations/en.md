@@ -306,6 +306,50 @@ fix: a new V11
 31 = "goose and golang-migrate keep no checksum: the edit goes unnoticed."
 ```
 
+```php name=migrations.php
+<?php
+
+declare(strict_types=1);
+
+// folder: version => SQL
+$folder = [
+    10 => "create index ix on t(c);",
+    9 => "alter table t add c int;",
+    1 => "create table t(id int);",
+];
+ksort($folder); // numeric order of the versions
+
+// history in the database: version => checksum
+$history = [];
+foreach ($folder as $version => $sql) {
+    $history[$version] = crc32($sql);
+    echo "applied V", $version, "\n";
+}
+
+// someone "fixes" V1, which already ran
+$folder[1] = "create table t(id bigint);";
+foreach ($folder as $version => $sql) {
+    if ($history[$version] !== crc32($sql)) {
+        echo "REJECTED: V", $version,
+            " changed after being applied\n";
+    }
+}
+echo "fix: a new V11\n";
+```
+
+```output
+applied V1
+applied V9
+applied V10
+REJECTED: V1 changed after being applied
+fix: a new V11
+```
+
+```notes
+11 = "Integer keys sort as numbers: 9 comes before 10. As text, \"V10\" would come before \"V9\"."
+16 = "`crc32()` gives a 32-bit checksum: changing a single byte of the file changes it."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -800,6 +844,118 @@ waiting: 0 of 5
 84 = "The migration failed, the API did not."
 ```
 
+```php name=lock_queue.php
+<?php
+
+declare(strict_types=1);
+
+enum Mode
+{
+    case ACCESS_SHARE;
+    case ROW_EXCLUSIVE;
+    case SHARE_UPDATE_EXCLUSIVE;
+    case SHARE;
+    case ACCESS_EXCLUSIVE;
+
+    // what each mode conflicts with (Postgres docs)
+    /** @return list<Mode> */
+    public function conflicts(): array
+    {
+        return match ($this) {
+            self::ACCESS_SHARE => [self::ACCESS_EXCLUSIVE],
+            self::ROW_EXCLUSIVE => [
+                self::SHARE, self::ACCESS_EXCLUSIVE],
+            self::SHARE_UPDATE_EXCLUSIVE => [
+                self::SHARE_UPDATE_EXCLUSIVE,
+                self::SHARE, self::ACCESS_EXCLUSIVE],
+            self::SHARE => [self::ROW_EXCLUSIVE,
+                self::SHARE_UPDATE_EXCLUSIVE,
+                self::ACCESS_EXCLUSIVE],
+            self::ACCESS_EXCLUSIVE => self::cases(),
+        };
+    }
+}
+
+final class Table
+{
+    /** @var array<string, Mode> */
+    private array $held = [];
+    /** @var array<string, Mode> */
+    public array $queue = [];
+
+    // who blocks this mode, or null if it runs
+    private function blocker(Mode $mode): ?string
+    {
+        $conflicts = $mode->conflicts();
+        foreach ($this->held as $who => $held) {
+            if (in_array($held, $conflicts, true)) {
+                return $who;
+            }
+        }
+        foreach ($this->queue as $who => $queued) {
+            if (in_array($queued, $conflicts, true)) {
+                return "$who, queued";
+            }
+        }
+        return null;
+    }
+
+    /** @param array<string, Mode> $requests */
+    public function arrive(array $requests): void
+    {
+        foreach ($requests as $who => $mode) {
+            $blocker = $this->blocker($mode);
+            if ($blocker === null) {
+                $this->held[$who] = $mode;
+            } else {
+                $this->queue[$who] = $mode;
+            }
+            printf("%-9s %-16s %s\n", $who, $mode->name,
+                $blocker ? "waits for $blocker" : "runs");
+        }
+        echo "waiting: ", count($this->queue), " of 5\n";
+    }
+}
+
+$table = new Table();
+echo "== ADD COLUMN\n";
+$table->arrive([
+    "report" => Mode::ACCESS_SHARE,
+    "flyway" => Mode::ACCESS_EXCLUSIVE,
+    "api-1" => Mode::ACCESS_SHARE,
+    "api-2" => Mode::ROW_EXCLUSIVE,
+    "api-3" => Mode::ACCESS_SHARE,
+]);
+
+echo "== 3 s later: lock_timeout\n";
+unset($table->queue["flyway"]);
+echo "flyway    canceling statement due to lock timeout\n";
+$rest = $table->queue;
+$table->queue = [];
+$table->arrive($rest);
+```
+
+```output
+== ADD COLUMN
+report    ACCESS_SHARE     runs
+flyway    ACCESS_EXCLUSIVE waits for report
+api-1     ACCESS_SHARE     waits for flyway, queued
+api-2     ROW_EXCLUSIVE    waits for flyway, queued
+api-3     ACCESS_SHARE     waits for flyway, queued
+waiting: 4 of 5
+== 3 s later: lock_timeout
+flyway    canceling statement due to lock timeout
+api-1     ACCESS_SHARE     runs
+api-2     ROW_EXCLUSIVE    runs
+api-3     ACCESS_SHARE     runs
+waiting: 0 of 5
+```
+
+```notes
+48 = "The SELECT does not conflict with the report, but it conflicts with the ACCESS EXCLUSIVE requested before it."
+84 = "The migration failed, the API did not."
+```
+
 ## incidente-pg-locks.log
 
 {{quiz:c2-incident-1}}
@@ -1234,6 +1390,87 @@ V23 contract    v4 ok
 30 = "A NOT NULL column the version does not write breaks the INSERT: that is why V22 comes before v4."
 17 = "v1 runs on old pods: the rollback target."
 19 = "v3 still writes amount: the contract waits."
+```
+
+```php name=expand_contract.php
+<?php
+
+declare(strict_types=1);
+
+const OLD = "amount";
+const NEW_COLUMN = "amount_cents";
+
+final readonly class Version
+{
+    /**
+     * @param list<string> $uses
+     * @param list<string> $writes
+     */
+    public function __construct(public string $name,
+        public array $uses, public array $writes) {}
+
+    // null if the version works with the schema
+    /**
+     * @param list<string> $columns
+     * @param list<string> $notNull
+     */
+    public function error(array $columns, array $notNull): ?string
+    {
+        $missing = array_diff($this->uses, $columns);
+        if ($missing !== []) {
+            return "missing " . array_first($missing);
+        }
+        $unwritten = array_diff($notNull, $this->writes);
+        return $unwritten !== []
+            ? "INSERT without " . array_first($unwritten) : null;
+    }
+}
+
+/**
+ * @param list<string> $columns
+ * @param list<string> $notNull
+ */
+function step(string $name, array $columns, array $notNull,
+    Version ...$live): void
+{
+    $line = str_pad($name, 15);
+    foreach ($live as $version) {
+        $error = $version->error($columns, $notNull);
+        $line .= " {$version->name} "
+            . ($error === null ? "ok" : "BREAKS: $error");
+    }
+    echo $line, "\n";
+}
+
+// v2 reads amount, v3 reads amount_cents
+$v1 = new Version("v1", [OLD], [OLD]);
+$v2 = new Version("v2", [OLD, NEW_COLUMN], [OLD, NEW_COLUMN]);
+$v3 = new Version("v3", [OLD, NEW_COLUMN], [OLD, NEW_COLUMN]);
+$v4 = new Version("v4", [NEW_COLUMN], [NEW_COLUMN]);
+
+$both = [OLD, NEW_COLUMN];
+echo "== a single migration\n";
+step("V20 converts", [NEW_COLUMN], [NEW_COLUMN], $v1, $v4);
+echo "== expand/contract\n";
+step("V20 expand", $both, [OLD], $v1, $v2);
+step("V21 not null", $both, $both, $v2, $v3);
+step("V22 null amount", $both, [NEW_COLUMN], $v3, $v4);
+step("V23 contract", [NEW_COLUMN], [NEW_COLUMN], $v4);
+```
+
+```output
+== a single migration
+V20 converts    v1 BREAKS: missing amount v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 null amount v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+26 = "`array_first()` (PHP 8.5) returns the first value."
+28 = "An unwritten NOT NULL breaks the INSERT: V22 comes before v4."
 ```
 
 # Going deeper: what the interviewer digs into
