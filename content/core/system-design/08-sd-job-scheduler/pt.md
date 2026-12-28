@@ -869,26 +869,26 @@ class Trava
     @ultimo += 1
   end
 
-  def escrever?(token, value, fencing:)
+  def escrever?(token, valor, fencing:)
     return false if fencing && token < @maior
 
     @maior = [@maior, token].max
-    @escritas << "#{value} (token #{token})"
+    @escritas << "#{valor} (token #{token})"
     true
   end
 end
 
 def pausa(fencing:)
-  lock = Trava.new(ultimo: 32)
-  a = lock.adquirir("A", 0)
+  trava = Trava.new(ultimo: 32)
+  a = trava.adquirir("A", 0)
   # t=1s: A fica congelado por 15 s
-  b = lock.adquirir("B", 11_000)
-  lock.escrever?(b, "fatura por B", fencing:)
+  b = trava.adquirir("B", 11_000)
+  trava.escrever?(b, "fatura por B", fencing:)
   # t=16s: A acorda achando que ainda tem o lock
-  ok = lock.escrever?(a, "fatura por A", fencing:)
+  ok = trava.escrever?(a, "fatura por A", fencing:)
   puts "fencing #{fencing ? "ligado" : "desligado"}: " \
        "A #{ok ? "aceita" : "RECUSADA"}"
-  puts lock.escritas.inspect
+  puts trava.escritas.inspect
 end
 
 pausa(fencing: false)
@@ -1317,8 +1317,8 @@ lisboa = ActiveSupport::TimeZone["Europe/Lisbon"]
 mostra("gap", lisboa.local(2026, 3, 29, 1, 30))
 mostra("overlap 1a", lisboa.local(2026, 10, 25, 1, 30))
 # a 2a vez: o bloco escolhe o último período
-wall = Time.utc(2026, 10, 25, 1, 30)
-utc = lisboa.tzinfo.local_to_utc(wall, &:last)
+parede = Time.utc(2026, 10, 25, 1, 30)
+utc = lisboa.tzinfo.local_to_utc(parede, &:last)
 mostra("overlap 2a", utc.in_time_zone(lisboa))
 ```
 
