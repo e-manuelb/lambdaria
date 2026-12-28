@@ -276,6 +276,41 @@ for (const [name, slo, requires] of targets) {
 2 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```ruby name=nines.rb
+# minutes of downtime for an SLO target
+def downtime(slo, minutes) = minutes * (1 - slo)
+
+def readable(minutes)
+  return format("%.1f h", minutes / 60) if minutes >= 60
+  return format("%.1f min", minutes) if minutes >= 1
+
+  "#{(minutes * 60).round} s"
+end
+
+targets = [
+  ["99%", 0.99, "automatic restart"],
+  ["99.9%", 0.999, "redundancy"],
+  ["99.99%", 0.9999, "multiple zones"],
+  ["99.999%", 0.99999, "multiple regions"]
+]
+targets.each do |name, slo, requires|
+  month = readable(downtime(slo, 43_200))
+  year = readable(downtime(slo, 525_600))
+  puts "#{name}: #{month}/month, #{year}/year, #{requires}"
+end
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+2 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -512,6 +547,41 @@ conclusion: reads rule; cache in front
 ```notes
 8 = "Size for this number."
 15 = "Only writes accumulate; reads take no disk."
+```
+
+```ruby name=estimate.rb
+DAY = 86_400.0 # seconds
+
+def per_sec(per_day, peak: 1) = (per_day / DAY * peak).round
+
+dau = 10_000_000
+reads = dau * 10 # per day
+writes = dau / 10 # per day
+peak = 3
+
+puts "reads/s: #{per_sec(reads)} average, " \
+     "#{per_sec(reads, peak:)} peak"
+puts "writes/s: #{per_sec(writes)} average, " \
+     "#{per_sec(writes, peak:)} peak"
+puts "read:write = #{reads / writes}:1"
+
+# 500 bytes, 5 years, 3 replicas
+bytes = writes * 500 * 365 * 5
+puts format("disk: %.1f TB", bytes * 3 / 1e12)
+puts "conclusion: reads rule; cache in front"
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+11 = "Size for this number."
+17 = "Only writes accumulate; reads take no disk."
 ```
 
 ```panel
@@ -844,6 +914,51 @@ peak 10x: 34720
 7 = "The database only sees the misses."
 ```
 
+```ruby name=bottleneck.rb
+Stage = Data.define(:name, :cap)
+
+def smallest(api, hit)
+  [
+    Stage.new("API", api * 2_000),
+    Stage.new("redis", hit.positive? ? 100_000 : 1e9),
+    Stage.new("database", 10_000 / (1.0 - hit))
+  ].min_by(&:cap)
+end
+
+def show(cfg, api, hit)
+  stage = smallest(api, hit)
+  puts "#{cfg}: #{stage.cap.to_i} req/s, " \
+       "limited by #{stage.name}"
+end
+
+show("no cache, 10 API", 10, 0)
+show("cache 90%, 10 API", 10, 0.9)
+show("cache 90%, 40 API", 40, 0.9)
+show("cache 80%, 40 API", 40, 0.8)
+peak = 3_472 * 10
+puts "peak 10x: #{peak}"
+[10, 20].each do |n|
+  cap = smallest(n, 0.9).cap
+  verdict = cap >= peak ? "holds" : "breaks"
+  puts "#{n} API: #{verdict} (#{cap.to_i})"
+end
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+5 = "It comes from load testing or from Little's law (Plant): 200 requests at once ÷ 0.1 s."
+7 = "The database only sees the misses."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -1111,6 +1226,36 @@ R=1 W=3: R+W>N true, crosses true
 ```notes
 13 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 14 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```ruby name=quorum.rb
+N = 3
+
+# does every read cross every write?
+def crosses?(read, written)
+  replicas = (1..N).to_a
+  replicas.combination(written).all? do |write_set|
+    replicas.combination(read).all? do |read_set|
+      write_set.intersect?(read_set)
+    end
+  end
+end
+
+[[2, 2], [1, 1], [1, 3]].each do |r, w|
+  puts "R=#{r} W=#{w}: R+W>N #{r + w > N}, " \
+       "crosses #{crosses?(r, w)}"
+end
+```
+
+```output
+R=2 W=2: R+W>N true, crosses true
+R=1 W=1: R+W>N false, crosses false
+R=1 W=3: R+W>N true, crosses true
+```
+
+```notes
+13 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+15 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 ```
 
 ```panel

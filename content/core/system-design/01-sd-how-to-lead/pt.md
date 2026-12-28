@@ -276,6 +276,41 @@ for (const [nome, slo, exige] of metas) {
 2 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```ruby name=noves.rb
+# minutos fora do ar para uma meta de SLO
+def fora_do_ar(slo, minutos) = minutos * (1 - slo)
+
+def legivel(minutos)
+  return format("%.1f h", minutos / 60) if minutos >= 60
+  return format("%.1f min", minutos) if minutos >= 1
+
+  "#{(minutos * 60).round} s"
+end
+
+metas = [
+  ["99%", 0.99, "reinício automático"],
+  ["99.9%", 0.999, "redundância"],
+  ["99.99%", 0.9999, "várias zonas"],
+  ["99.999%", 0.99999, "várias regiões"]
+]
+metas.each do |nome, slo, exige|
+  mes = legivel(fora_do_ar(slo, 43_200))
+  ano = legivel(fora_do_ar(slo, 525_600))
+  puts "#{nome}: #{mes}/mês, #{ano}/ano, #{exige}"
+end
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+2 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -512,6 +547,41 @@ conclusão: leitura manda; cache na frente
 ```notes
 8 = "Dimensione por este número."
 15 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```ruby name=estimativa.rb
+DIA = 86_400.0 # segundos
+
+def por_seg(por_dia, pico: 1) = (por_dia / DIA * pico).round
+
+dau = 10_000_000
+leituras = dau * 10 # por dia
+escritas = dau / 10 # por dia
+pico = 3
+
+puts "leituras/s: #{por_seg(leituras)} média, " \
+     "#{por_seg(leituras, pico:)} pico"
+puts "escritas/s: #{por_seg(escritas)} média, " \
+     "#{por_seg(escritas, pico:)} pico"
+puts "leitura:escrita = #{leituras / escritas}:1"
+
+# 500 bytes, 5 anos, 3 réplicas
+bytes = escritas * 500 * 365 * 5
+puts format("disco: %.1f TB", bytes * 3 / 1e12)
+puts "conclusão: leitura manda; cache na frente"
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+11 = "Dimensione por este número."
+17 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```panel
@@ -844,6 +914,51 @@ pico 10x: 34720
 7 = "O banco só vê as faltas."
 ```
 
+```ruby name=gargalo.rb
+Etapa = Data.define(:nome, :teto)
+
+def menor(api, acerto)
+  [
+    Etapa.new("API", api * 2_000),
+    Etapa.new("redis", acerto.positive? ? 100_000 : 1e9),
+    Etapa.new("banco", 10_000 / (1.0 - acerto))
+  ].min_by(&:teto)
+end
+
+def mostrar(cfg, api, acerto)
+  etapa = menor(api, acerto)
+  puts "#{cfg}: #{etapa.teto.to_i} req/s, " \
+       "limita #{etapa.nome}"
+end
+
+mostrar("sem cache, 10 API", 10, 0)
+mostrar("cache 90%, 10 API", 10, 0.9)
+mostrar("cache 90%, 40 API", 40, 0.9)
+mostrar("cache 80%, 40 API", 40, 0.8)
+pico = 3_472 * 10
+puts "pico 10x: #{pico}"
+[10, 20].each do |n|
+  teto = menor(n, 0.9).teto
+  veredito = teto >= pico ? "aguenta" : "quebra"
+  puts "#{n} API: #{veredito} (#{teto.to_i})"
+end
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+5 = "Vem de teste de carga ou da lei de Little (Usina): 200 requisições ao mesmo tempo ÷ 0,1 s."
+7 = "O banco só vê as faltas."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -1111,6 +1226,36 @@ R=1 W=3: R+W>N true, cruza true
 ```notes
 13 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 14 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+```
+
+```ruby name=quorum.rb
+N = 3
+
+# toda leitura cruza toda escrita?
+def cruza?(lidas, gravadas)
+  replicas = (1..N).to_a
+  replicas.combination(gravadas).all? do |escrita|
+    replicas.combination(lidas).all? do |leitura|
+      escrita.intersect?(leitura)
+    end
+  end
+end
+
+[[2, 2], [1, 1], [1, 3]].each do |r, w|
+  puts "R=#{r} W=#{w}: R+W>N #{r + w > N}, " \
+       "cruza #{cruza?(r, w)}"
+end
+```
+
+```output
+R=2 W=2: R+W>N true, cruza true
+R=1 W=1: R+W>N false, cruza false
+R=1 W=3: R+W>N true, cruza true
+```
+
+```notes
+13 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+15 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 ```
 
 ```panel

@@ -262,6 +262,7 @@ The editor goes first because it needs nothing from friendship and is small. It 
 - [ ] Unread marks on the HUD button and in the list; reading clears them in every place.
 - [ ] A message that was not accepted stays in the box with the reason. A lost connection never sends it twice.
 - [ ] The message menu offers Report and Mute, as in the room chat.
+- [ ] A message hidden by moderation leaves the open conversation (`MessageHidden`, M9 Task 26A). Whichever merges second, this task or M9 Task 26B, adds it.
 - [ ] While writing, the movement keys do not move the character.
 
 **Done when:** two browsers talk with one of them offline part of the time, on desktop and on a phone, and a report is sent from a conversation. QA and the Designer approve the same head SHA.

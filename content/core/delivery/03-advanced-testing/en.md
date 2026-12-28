@@ -390,6 +390,74 @@ shrunk: 2 in 4 = [1, 1, 1, -1]
 51 = "fast-check runs this loop for you: `await fc.assert(fc.property(...))` draws 100 inputs by default and reports the seed and the shrunk counterexample."
 ```
 
+```cpp name=property.cpp
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <print>
+#include <random>
+#include <vector>
+
+// buggy: rounds and dumps the remainder on the last one
+std::vector<long> split(long total, int n) {
+    long part = std::lround(static_cast<double>(total) / n);
+    std::vector<long> p(n, part);
+    p[n - 1] = total - part * (n - 1);
+    return p;
+}
+
+// holds for ANY valid input
+bool holds(long total, int n) {
+    auto p = split(total, n);
+    auto [min, max] = std::ranges::minmax(p);
+    return std::accumulate(p.begin(), p.end(), 0L) == total && min >= 0 && max - min <= 1;
+}
+
+int main() {
+    std::println("example 1000 in 4: {}", split(1000, 4));
+    std::mt19937 rnd(7);
+    std::uniform_int_distribution<long> totals(0, 999'999);
+    std::uniform_int_distribution<int> parts(1, 12);
+    for (int i = 1; i <= 1000; i++) {
+        long t = totals(rnd);
+        int n = parts(rnd);
+        if (holds(t, n))
+            continue;
+        std::println("try {}: failed with {} in {}", i, t, n);
+        // shrink while the smaller one still fails
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (long m = 0; m < t; m++)
+                if (!holds(m, n)) {
+                    t = m;
+                    changed = true;
+                    break;
+                }
+            if (n > 1 && !holds(t, n - 1)) {
+                n--;
+                changed = true;
+            }
+        }
+        std::println("shrunk: {} in {} = {}", t, n, split(t, n));
+        return 0;
+    }
+    std::println("1000 inputs, everything holds");
+}
+```
+
+```output
+example 1000 in 4: [250, 250, 250, 250]
+try 1: failed with 585903 in 5
+shrunk: 2 in 4 = [1, 1, 1, -1]
+```
+
+```notes
+12 = "Rounds each part, dumps the remainder on the last. With 2 in 4, the part is 1 and the last is 2 − 3 = −1."
+20 = "Three properties, no fixed expected value: sum equal to the total, none negative, difference of at most 1."
+25 = "Fixed seed: the same failure repeats. Without recording the seed, a random failure doesn't come back."
+37 = "Tries smaller inputs and keeps the first one that still fails."
+```
+
 ## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
@@ -881,6 +949,95 @@ strong suite
 28 = "These four are written by hand. StrykerJS creates them itself: `mutate` picks the files, and `thresholds.break` fails the run below that score."
 ```
 
+```cpp name=mutation.cpp
+#include <algorithm>
+#include <functional>
+#include <print>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using Fee = std::function<long(long)>;
+
+struct TestCase {
+    std::string name;
+    std::function<bool(const Fee&)> ok;
+};
+
+const std::string M[] = {"v < 0", "v < 10'000", "v * 3", "no std::min"};
+
+// k = 0 is the original; 1 to 4 change a single spot
+Fee fee(int k) {
+    return [k](long v) {
+        if (k == 1 ? v < 0 : v <= 0)
+            throw std::invalid_argument("amount");
+        if (k == 2 ? v < 10'000 : v <= 10'000)
+            return 0L;
+        long x = v * (k == 3 ? 3 : 2) / 100;
+        return k == 4 ? x : std::min(500L, x);
+    };
+}
+
+bool throws_error(const Fee& t) {
+    try {
+        t(0);
+        return false;
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+}
+
+void run(const std::string& name, const std::vector<TestCase>& ts) {
+    for (const auto& t : ts)
+        if (!t.ok(fee(0)))
+            throw std::logic_error(t.name);
+    int killed = 0;
+    std::println("{}", name);
+    for (int k = 1; k <= 4; k++) {
+        auto m = fee(k);
+        auto killer = std::ranges::find_if(ts, [&](const auto& t) { return !t.ok(m); });
+        if (killer != ts.end()) {
+            killed++;
+            std::println("  {}: KILLED by {}", M[k - 1], killer->name);
+        } else {
+            std::println("  {}: SURVIVED", M[k - 1]);
+        }
+    }
+    std::println("  killed: {}/4", killed);
+}
+
+int main() {
+    std::vector<TestCase> weak{{"R$ 50", [](const Fee& t) { return t(5'000) == 0; }},
+                               {"R$ 200", [](const Fee& t) { return t(20'000) == 400; }}};
+    auto strong = weak;
+    strong.push_back({"R$ 100.00", [](const Fee& t) { return t(10'000) == 0; }});
+    strong.push_back({"cap", [](const Fee& t) { return t(100'000) == 500; }});
+    strong.push_back({"zero", throws_error});
+    run("weak suite", weak);
+    run("strong suite", strong);
+}
+```
+
+```output
+weak suite
+  v < 0: SURVIVED
+  v < 10'000: SURVIVED
+  v * 3: KILLED by R$ 200
+  no std::min: SURVIVED
+  killed: 1/4
+strong suite
+  v < 0: KILLED by zero
+  v < 10'000: KILLED by R$ 100.00
+  v * 3: KILLED by R$ 200
+  no std::min: KILLED by cap
+  killed: 4/4
+```
+
+```notes
+20 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
+40 = "Precondition of mutation testing: all tests pass on the original code. If one fails, there is nothing to compare."
+```
+
 ```panel
 kind = "text"
 title = "The code under test"
@@ -1321,6 +1478,96 @@ shrunk: A1 R1
 ```notes
 13 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
 29 = "Candidates: the sequence without one command, or with one amount halved. The first that still fails is kept."
+```
+
+```cpp name=sequences.cpp
+#include <print>
+#include <random>
+#include <string>
+#include <vector>
+
+struct Cmd {
+    char op;
+    int v;
+};
+
+bool fails(const std::vector<Cmd>& seq) {
+    int auth = 0, capt = 0, rev = 0;
+    for (const Cmd& c : seq) {
+        switch (c.op) {
+        case 'A':
+            auth += c.v;
+            break;
+        case 'C':
+            if (capt + c.v <= auth)
+                capt += c.v;
+            break;
+        default:
+            // bug: should compare with capt
+            if (rev + c.v <= auth)
+                rev += c.v;
+        }
+        if (rev > capt)
+            return true; // invariant
+    }
+    return false;
+}
+
+std::vector<Cmd> shrink(std::vector<Cmd> s) {
+    for (bool m = true; m;) {
+        m = false;
+        for (std::size_t i = 0; i < s.size() && !m; i++) {
+            auto t = s;
+            Cmd c = t[i];
+            t.erase(t.begin() + i);
+            if (fails(t)) {
+                s = t;
+                m = true;
+            } else if (c.v > 1) {
+                t.insert(t.begin() + i, Cmd{c.op, c.v / 2});
+                if (fails(t)) {
+                    s = t;
+                    m = true;
+                }
+            }
+        }
+    }
+    return s;
+}
+
+std::vector<std::string> text(const std::vector<Cmd>& s) {
+    std::vector<std::string> out;
+    for (const Cmd& c : s)
+        out.push_back(c.op + std::to_string(c.v));
+    return out;
+}
+
+int main() {
+    std::mt19937 r(11);
+    std::uniform_int_distribution<int> sizes(2, 8), ops(0, 2), values(1, 200);
+    for (int n = 1; n <= 1000; n++) {
+        std::vector<Cmd> s(sizes(r));
+        for (Cmd& c : s) {
+            c.op = "ACR"[ops(r)];
+            c.v = values(r);
+        }
+        if (!fails(s))
+            continue;
+        std::println("failed on {}: {::}", n, text(s));
+        std::println("shrunk: {::}", text(shrink(s)));
+        return 0;
+    }
+}
+```
+
+```output
+failed on 3: [A126, A35, A130, R38, C82, A146, R172]
+shrunk: [A1, R1]
+```
+
+```notes
+24 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
+39 = "Tries removing each command, or halving the value, and keeps whichever still fails."
 ```
 
 ```panel

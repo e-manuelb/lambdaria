@@ -390,6 +390,74 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 51 = "O fast-check faz este laço: `await fc.assert(fc.property(...))` sorteia 100 entradas por padrão e informa semente e contraexemplo encolhido."
 ```
 
+```cpp name=propriedade.cpp
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <print>
+#include <random>
+#include <vector>
+
+// com bug: arredonda e joga a sobra na ultima
+std::vector<long> dividir(long total, int n) {
+    long parte = std::lround(static_cast<double>(total) / n);
+    std::vector<long> p(n, parte);
+    p[n - 1] = total - parte * (n - 1);
+    return p;
+}
+
+// vale para QUALQUER entrada valida
+bool vale(long total, int n) {
+    auto p = dividir(total, n);
+    auto [min, max] = std::ranges::minmax(p);
+    return std::accumulate(p.begin(), p.end(), 0L) == total && min >= 0 && max - min <= 1;
+}
+
+int main() {
+    std::println("exemplo 1000 em 4: {}", dividir(1000, 4));
+    std::mt19937 rnd(7);
+    std::uniform_int_distribution<long> totais(0, 999'999);
+    std::uniform_int_distribution<int> partes(1, 12);
+    for (int i = 1; i <= 1000; i++) {
+        long t = totais(rnd);
+        int n = partes(rnd);
+        if (vale(t, n))
+            continue;
+        std::println("tentativa {}: falhou com {} em {}", i, t, n);
+        // encolher enquanto o menor ainda falha
+        for (bool mudou = true; mudou;) {
+            mudou = false;
+            for (long m = 0; m < t; m++)
+                if (!vale(m, n)) {
+                    t = m;
+                    mudou = true;
+                    break;
+                }
+            if (n > 1 && !vale(t, n - 1)) {
+                n--;
+                mudou = true;
+            }
+        }
+        std::println("encolhido: {} em {} = {}", t, n, dividir(t, n));
+        return 0;
+    }
+    std::println("1000 entradas, tudo vale");
+}
+```
+
+```output
+exemplo 1000 em 4: [250, 250, 250, 250]
+tentativa 1: falhou com 585903 em 5
+encolhido: 2 em 4 = [1, 1, 1, -1]
+```
+
+```notes
+12 = "Arredonda cada parte e joga a sobra na última. Com 2 em 4, a parte é 1 e a última fica 2 − 3 = −1."
+20 = "Três propriedades, nenhum valor esperado fixo: soma igual ao total, nenhuma negativa, diferença de no máximo 1."
+25 = "Semente fixa: a mesma falha se repete. Sem anotar a semente, uma falha sorteada não volta."
+37 = "Tenta entradas menores e fica com a primeira que ainda falha."
+```
+
 ## incidente-desconto.log
 
 {{quiz:c1-incident-1}}
@@ -881,6 +949,95 @@ suíte forte
 28 = "Estes quatro foram escritos à mão. O StrykerJS os cria sozinho: `mutate` escolhe os arquivos, e `thresholds.break` reprova a execução abaixo da pontuação."
 ```
 
+```cpp name=mutacao.cpp
+#include <algorithm>
+#include <functional>
+#include <print>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using Taxa = std::function<long(long)>;
+
+struct Teste {
+    std::string nome;
+    std::function<bool(const Taxa&)> ok;
+};
+
+const std::string M[] = {"v < 0", "v < 10'000", "v * 3", "sem std::min"};
+
+// k = 0 e o original; 1 a 4 mudam um ponto so
+Taxa taxa(int k) {
+    return [k](long v) {
+        if (k == 1 ? v < 0 : v <= 0)
+            throw std::invalid_argument("valor");
+        if (k == 2 ? v < 10'000 : v <= 10'000)
+            return 0L;
+        long x = v * (k == 3 ? 3 : 2) / 100;
+        return k == 4 ? x : std::min(500L, x);
+    };
+}
+
+bool lanca(const Taxa& t) {
+    try {
+        t(0);
+        return false;
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+}
+
+void rodar(const std::string& nome, const std::vector<Teste>& ts) {
+    for (const auto& t : ts)
+        if (!t.ok(taxa(0)))
+            throw std::logic_error(t.nome);
+    int mortos = 0;
+    std::println("{}", nome);
+    for (int k = 1; k <= 4; k++) {
+        auto m = taxa(k);
+        auto matou = std::ranges::find_if(ts, [&](const auto& t) { return !t.ok(m); });
+        if (matou != ts.end()) {
+            mortos++;
+            std::println("  {}: MORTO por {}", M[k - 1], matou->nome);
+        } else {
+            std::println("  {}: SOBREVIVEU", M[k - 1]);
+        }
+    }
+    std::println("  mortos: {}/4", mortos);
+}
+
+int main() {
+    std::vector<Teste> fraca{{"R$ 50", [](const Taxa& t) { return t(5'000) == 0; }},
+                             {"R$ 200", [](const Taxa& t) { return t(20'000) == 400; }}};
+    auto forte = fraca;
+    forte.push_back({"R$ 100,00", [](const Taxa& t) { return t(10'000) == 0; }});
+    forte.push_back({"teto", [](const Taxa& t) { return t(100'000) == 500; }});
+    forte.push_back({"zero", lanca});
+    rodar("suite fraca", fraca);
+    rodar("suite forte", forte);
+}
+```
+
+```output
+suite fraca
+  v < 0: SOBREVIVEU
+  v < 10'000: SOBREVIVEU
+  v * 3: MORTO por R$ 200
+  sem std::min: SOBREVIVEU
+  mortos: 1/4
+suite forte
+  v < 0: MORTO por zero
+  v < 10'000: MORTO por R$ 100,00
+  v * 3: MORTO por R$ 200
+  sem std::min: MORTO por teto
+  mortos: 4/4
+```
+
+```notes
+20 = "Mutante de fronteira: `v < 0` deixa o zero passar. Só um teste com o zero exato o mata."
+40 = "Pré-condição do teste de mutação: todos os testes passam no código original. Se algum falhar, não há o que comparar."
+```
+
 ```panel
 kind = "text"
 title = "O código sob teste"
@@ -1321,6 +1478,96 @@ encolhida: A1 E1
 ```notes
 13 = "O bug: o estorno confere com o valor autorizado, não com o capturado. Estornar sem capturar passa."
 29 = "Candidatas: a sequência sem um comando, ou com um valor pela metade. Fica a primeira que ainda falha."
+```
+
+```cpp name=sequencias.cpp
+#include <print>
+#include <random>
+#include <string>
+#include <vector>
+
+struct Cmd {
+    char op;
+    int v;
+};
+
+bool falha(const std::vector<Cmd>& seq) {
+    int aut = 0, cap = 0, est = 0;
+    for (const Cmd& c : seq) {
+        switch (c.op) {
+        case 'A':
+            aut += c.v;
+            break;
+        case 'C':
+            if (cap + c.v <= aut)
+                cap += c.v;
+            break;
+        default:
+            // bug: devia comparar com cap
+            if (est + c.v <= aut)
+                est += c.v;
+        }
+        if (est > cap)
+            return true; // invariante
+    }
+    return false;
+}
+
+std::vector<Cmd> encolher(std::vector<Cmd> s) {
+    for (bool m = true; m;) {
+        m = false;
+        for (std::size_t i = 0; i < s.size() && !m; i++) {
+            auto t = s;
+            Cmd c = t[i];
+            t.erase(t.begin() + i);
+            if (falha(t)) {
+                s = t;
+                m = true;
+            } else if (c.v > 1) {
+                t.insert(t.begin() + i, Cmd{c.op, c.v / 2});
+                if (falha(t)) {
+                    s = t;
+                    m = true;
+                }
+            }
+        }
+    }
+    return s;
+}
+
+std::vector<std::string> texto(const std::vector<Cmd>& s) {
+    std::vector<std::string> saida;
+    for (const Cmd& c : s)
+        saida.push_back(c.op + std::to_string(c.v));
+    return saida;
+}
+
+int main() {
+    std::mt19937 r(11);
+    std::uniform_int_distribution<int> tamanhos(2, 8), ops(0, 2), valores(1, 200);
+    for (int n = 1; n <= 1000; n++) {
+        std::vector<Cmd> s(tamanhos(r));
+        for (Cmd& c : s) {
+            c.op = "ACE"[ops(r)];
+            c.v = valores(r);
+        }
+        if (!falha(s))
+            continue;
+        std::println("falhou na {}: {::}", n, texto(s));
+        std::println("encolhida: {::}", texto(encolher(s)));
+        return 0;
+    }
+}
+```
+
+```output
+falhou na 3: [A126, A35, A130, E38, C82, A146, E172]
+encolhida: [A1, E1]
+```
+
+```notes
+24 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
+39 = "Tenta tirar cada comando, ou cortar o valor ao meio, e fica com o que ainda falha."
 ```
 
 ```panel

@@ -341,6 +341,64 @@ last of 1000000: 20 guesses
 12 = "The middle was already checked: cut with ±1."
 ```
 
+```cpp name=binary_search.cpp
+#include <cstddef>
+#include <numeric>
+#include <print>
+#include <span>
+#include <vector>
+
+int search(std::span<const int> list, int target) {
+    int low = 0;
+    int high = static_cast<int>(list.size()) - 1;
+    int guesses = 0;
+    while (low <= high) {
+        int mid = low + (high - low) / 2;
+        ++guesses;
+        if (list[mid] == target) {
+            std::println("{} guesses", guesses);
+            return mid;
+        }
+        if (list[mid] > target) {
+            high = mid - 1;
+        } else {
+            low = mid + 1;
+        }
+    }
+    return -1;
+}
+
+std::vector<int> from_1_to(std::size_t n) {
+    std::vector<int> list(n);
+    std::iota(list.begin(), list.end(), 1);
+    return list;
+}
+
+int main() {
+    std::print("63 in 1..100: ");
+    search(from_1_to(100), 63);
+
+    // worst case: search for the last one
+    for (int n : {100, 200, 1'000'000}) {
+        std::print("last of {}: ", n);
+        search(from_1_to(n), n);
+    }
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+11 = "While there is still an item left to check."
+12 = "Middle without overflow: see chapter 3."
+19 = "The middle was already checked: it leaves the range."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -582,6 +640,45 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 9 = "k linear searches: k · n."
 11 = "An O(n log n) sort, plus k binary searches of log n."
+```
+
+```cpp name=sort_pays_off.cpp
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <print>
+#include <string>
+
+// thousands separator with a comma, as in the US
+std::string with_commas(std::int64_t n) {
+    std::string s = std::to_string(n);
+    for (std::size_t i = s.size(); i > 3; i -= 3) {
+        s.insert(i - 3, ",");
+    }
+    return s;
+}
+
+int main() {
+    std::int64_t n = 1'000'000;
+    double log = std::log2(static_cast<double>(n));
+    for (std::int64_t k : {1, 20, 1000}) {
+        std::int64_t linear = k * n;
+        std::int64_t sort = std::llround(n * log + k * log);
+        std::string winner = linear < sort ? "linear" : "sort";
+        std::println("k={}: {} x {}, {} wins", k, with_commas(linear), with_commas(sort), winner);
+    }
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+20 = "k linear searches: k × n steps."
+21 = "Sort once (n log n) and do k binary searches."
 ```
 
 ```panel
@@ -1192,6 +1289,127 @@ stdlib, 25: -5
 9 = "Found it: save it and keep going left."
 18 = "With duplicates, the stdlib returns any one occurrence."
 20 = "-(4) - 1: the 25 would go in position 4."
+```
+
+# Writing it bug-free and reading what the std returns {track=c-cpp}
+
+- Every line comes from the invariant: if the target exists, it is in [low, high]; a loop with `<=` and cuts with ±1.
+- `(low + high) / 2` can overflow: with `int` it is undefined behavior, unsigned wraps in silence. I use `low + (high - low) / 2` or `std::midpoint`.
+- `std::binary_search` only says yes or no; `std::lower_bound` returns an iterator to the first item not less than the target, or `end()`.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+Invariant: **if the target exists, it is in [low, high]**.
+Start with `low = 0` and `high = size() - 1`: the whole vector.
+`while (low <= high)`: the range is not empty yet.
+Cuts `mid + 1` and `mid - 1`: a[mid] was already checked, and the range always shrinks.
+Middle: `low + (high - low) / 2`. The sum `low + high` can go past the limit of the type.
+`std::midpoint(low, high)` does this math without overflowing.
+```
+
+```notes
+4 = "With `low == high` there is still one item left to check."
+```
+
+## armadilha.cpp
+
+{{quiz:c3-trap-7}}
+
+## safe_midpoint.cpp
+
+```cpp
+#include <cstdint>
+#include <numeric>
+#include <print>
+
+// unsigned 32-bit indexes
+std::uint32_t naive_mid(std::uint32_t lo, std::uint32_t hi) { return (lo + hi) / 2; }
+
+std::uint32_t safe_mid(std::uint32_t lo, std::uint32_t hi) { return lo + (hi - lo) / 2; }
+
+int main() {
+    std::uint32_t lo = 3'000'000'000;
+    std::uint32_t hi = 4'000'000'000;
+    std::println("sum in 64 bits: {}", std::uint64_t{lo} + hi);
+    std::println("(lo + hi) / 2: {}", naive_mid(lo, hi));
+    std::println("lo + (hi - lo) / 2: {}", safe_mid(lo, hi));
+    std::println("std::midpoint: {}", std::midpoint(lo, hi));
+}
+```
+
+```output
+sum in 64 bits: 7000000000
+(lo + hi) / 2: 1352516352
+lo + (hi - lo) / 2: 3500000000
+std::midpoint: 3500000000
+```
+
+```notes
+6 = "The sum goes past 2^32 and wraps."
+8 = "`hi - lo` fits in the type whenever `lo <= hi`."
+```
+
+## first_occurrence.cpp
+
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <print>
+#include <span>
+#include <vector>
+
+int first(std::span<const int> a, int target) {
+    std::size_t lo = 0;
+    std::size_t hi = a.size(); // half-open: [lo, hi)
+    while (lo < hi) {
+        std::size_t mid = lo + (hi - lo) / 2;
+        if (a[mid] < target) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    bool found = lo < a.size() && a[lo] == target;
+    return found ? static_cast<int>(lo) : -1;
+}
+
+int main() {
+    std::vector<int> a{10, 20, 20, 20, 30};
+    std::println("binary_search, 20: {}", std::ranges::binary_search(a, 20));
+    std::println("first, 20: {}", first(a, 20));
+
+    auto it = std::ranges::lower_bound(a, 20);
+    std::println("lower_bound, 20: {}", it - a.begin());
+    auto gap = std::ranges::lower_bound(a, 25);
+    std::println("lower_bound, 25: {}", gap - a.begin());
+    std::println("*gap: {}", *gap);
+}
+```
+
+```output
+binary_search, 20: true
+first, 20: 1
+lower_bound, 20: 1
+lower_bound, 25: 4
+*gap: 30
+```
+
+```notes
+9 = "Another invariant, another loop: `<` and `hi = mid`."
+28 = "Iterator minus `begin()` is the position."
+31 = "25 is not there: the iterator stops at 30."
+```
+
+```panel
+kind = "text"
+title = "What the std returns"
+lines = [
+  "`binary_search`: a `bool`.",
+  "`lower_bound`: an iterator; `end()` if all are smaller. Check before using `*it`.",
+  "Both require the sequence to be sorted already.",
+]
 ```
 
 # Going deeper: from the database index to the problem with no shortcut

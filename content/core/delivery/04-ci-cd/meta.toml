@@ -45,6 +45,11 @@ track = "js-ts"
 name = "esteira.ts"
 command = "node esteira.ts"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "esteira.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app esteira.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-imagem-reconstruida.log"
 role = "incident"
@@ -84,6 +89,11 @@ command = "go run analise_canary.go"
 track = "js-ts"
 name = "analise_canary.ts"
 command = "node analise_canary.ts"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "analise_canary.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app analise_canary.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-limite-fixo.log"
@@ -131,6 +141,11 @@ track = "js-ts"
 name = "expand_contract.ts"
 command = "node expand_contract.ts"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "expand_contract.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app expand_contract.cpp && ./app"
+
 [[chapters]]
 index = 4
 
@@ -164,6 +179,11 @@ command = "go run feature_flags.go"
 track = "js-ts"
 name = "feature_flags.ts"
 command = "node feature_flags.ts"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "feature_flags.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app feature_flags.cpp && ./app"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -204,6 +224,11 @@ command = "go run lancamento_escuro.go"
 track = "js-ts"
 name = "lancamento_escuro.ts"
 command = "node lancamento_escuro.ts"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "lancamento_escuro.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app lancamento_escuro.cpp && ./app"
 
 [[chapters.files]]
 name = "armadilha-escuro.java"

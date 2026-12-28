@@ -213,8 +213,8 @@
 .battle .question-spot {
   margin: 4px 2px 2px;
 }
-/* The fight is dark in both themes, and gives its light text to what is in
-   it; the button has its own background. */
+/* The theme's text on the button's own background, whatever the screen behind
+   gives to its text. */
 .question-spot > button {
   color: var(--text);
 }

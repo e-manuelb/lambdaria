@@ -51,6 +51,11 @@ track = "kotlin"
 name = "gavetas.kt"
 command = "kotlinc gavetas.kt -include-runtime -d gavetas.jar && java -jar gavetas.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "gavetas.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app gavetas.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -178,6 +183,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-6"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app crescimento.cpp && ./app"
+
+[[chapters.variants.files]]
+name = "incidente-sessoes.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-7"
+
 [[chapters]]
 index = 3
 
@@ -216,6 +241,11 @@ command = "node setas.ts"
 track = "kotlin"
 name = "setas.kt"
 command = "kotlinc setas.kt -include-runtime -d setas.jar && java -jar setas.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "setas.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app setas.cpp && ./app"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -333,6 +363,25 @@ name = "incidente-heap.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-6"
+
+[[chapters.variants.files]]
+name = "ciclo.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-7"
 
 [[chapters.variants.files]]
 name = "ciclo.md"

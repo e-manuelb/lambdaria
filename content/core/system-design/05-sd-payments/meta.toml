@@ -46,6 +46,11 @@ name = "capacidade-psp.ts"
 command = "node capacidade-psp.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "capacidadePsp.kt"
+command = "kotlinc capacidadePsp.kt -include-runtime -d capacidadePsp.jar && java -jar capacidadePsp.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "capacidade_psp.go"
 command = "go run capacidade_psp.go"
@@ -85,6 +90,11 @@ command = "python3 chave_no_psp.py"
 track = "js-ts"
 name = "chave-no-psp.ts"
 command = "node chave-no-psp.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "chaveNoPsp.kt"
+command = "kotlinc chaveNoPsp.kt -include-runtime -d chaveNoPsp.jar && java -jar chaveNoPsp.jar"
 
 [[chapters.files.variants]]
 track = "go"
@@ -132,6 +142,11 @@ name = "desfecho.ts"
 command = "node desfecho.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "desfecho.kt"
+command = "kotlinc desfecho.kt -include-runtime -d desfecho.jar && java -jar desfecho.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "desfecho.go"
 command = "go run desfecho.go"
@@ -171,6 +186,11 @@ command = "python3 recuperacao.py"
 track = "js-ts"
 name = "recuperacao.ts"
 command = "node recuperacao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "recuperacao.kt"
+command = "kotlinc recuperacao.kt -include-runtime -d recuperacao.jar && java -jar recuperacao.jar"
 
 [[chapters.files.variants]]
 track = "go"

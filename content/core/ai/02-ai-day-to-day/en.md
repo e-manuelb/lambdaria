@@ -388,6 +388,46 @@ setScale(2): Rounding necessary
 15 = "Combined with the trap's swallowed error, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
+```csharp name=Discount.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+Console.WriteLine($"double: {0.1.ToString("F25", culture)}");
+Console.WriteLine($"cast:   {((decimal)0.1).ToString(culture)}");
+Console.WriteLine($"m:      {0.10m.ToString(culture)}");
+
+var amount = 19.99m;
+var raw = amount - amount * 0.10m;
+Show("raw", raw);
+Show("rounded", Math.Round(raw, 2));
+Show("2.125", Math.Round(2.125m, 2));
+Show("2.125 away",
+    Math.Round(2.125m, 2, MidpointRounding.AwayFromZero));
+
+// decimal does not warn when a digit is lost: compare
+if (Math.Round(raw, 2) != raw)
+    Console.WriteLine("lost a digit in 2 places");
+
+void Show(string label, decimal value) =>
+    Console.WriteLine($"{label}: {value.ToString(culture)}");
+```
+
+```output
+double: 0.1000000000000000055511151
+cast:   0.1000000000000000055511151231
+m:      0.10
+raw: 17.9910
+rounded: 17.99
+2.125: 2.12
+2.125 away: 2.13
+lost a digit in 2 places
+```
+
+```notes
+5 = "On .NET 11, casting a `double` carries the binary error into the `decimal`. Start money from an `m` literal or a string."
+12 = "`Math.Round` goes to the even neighbor by default. Name the mode when the rule is another one."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -705,6 +745,53 @@ kg=0 capital=false: 0 -> 15
 ```notes
 8 = "The clean version changed kg=0: it used to return 0, now it charges the base."
 15 = "A characterization test doesn't say what is right: it says what changed."
+```
+
+```csharp name=Characterization.cs
+var cases = 0;
+var changed = 0;
+
+foreach (var kg in (int[])[0, 1, 5])
+{
+    Check(kg, true);
+    Check(kg, false);
+}
+Console.WriteLine(
+    $"{changed} of {cases} cases changed: do not approve");
+
+// characterization test: pins down what exists
+void Check(int kg, bool capital)
+{
+    var before = Legacy(kg, capital);
+    var after = Cleaned(kg, capital);
+    cases++;
+    if (before == after) return;
+    changed++;
+    Console.WriteLine(
+        $"kg={kg} capital={capital}: {before} -> {after}");
+}
+
+// version in production, no tests
+static int Legacy(int kg, bool capital)
+{
+    if (kg <= 0) return 0;
+    return (capital ? 10 : 15) + 2 * kg;
+}
+
+// "clean" version the assistant returned
+static int Cleaned(int kg, bool capital) =>
+    (capital ? 10 : 15) + 2 * Math.Max(kg, 0);
+```
+
+```output
+kg=0 capital=True: 0 -> 10
+kg=0 capital=False: 0 -> 15
+2 of 6 cases changed: do not approve
+```
+
+```notes
+33 = "The clean version changed kg=0: it used to return 0, now it charges the base."
+12 = "A characterization test doesn't say what is right: it says what changed."
 ```
 
 ## incidente-pr.txt

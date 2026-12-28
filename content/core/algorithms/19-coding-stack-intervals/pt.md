@@ -288,6 +288,38 @@ operações de pilha: 14 (n = 8, máx. 2n = 16)
 13 = "Por isso a pilha guarda índice: a resposta é uma distância."
 ```
 
+```ruby name=temperaturas.rb
+# dias até esquentar: a pilha guarda quem espera
+def esperar(temps)
+  resp = Array.new(temps.size, 0)
+  pilha = []
+  temps.each_with_index do |t, i|
+    while pilha.any? && temps[pilha.last] < t
+      j = pilha.pop
+      resp[j] = i - j
+    end
+    pilha << i
+  end
+  [resp, (2 * temps.size) - pilha.size]
+end
+
+temps = [73, 74, 75, 71, 69, 72, 76, 73]
+resp, ops = esperar(temps)
+p resp
+puts "operações de pilha: #{ops} (n = #{temps.size}, máx. 2n = #{2 * temps.size})"
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+operações de pilha: 14 (n = 8, máx. 2n = 16)
+```
+
+```notes
+8 = "A pilha guarda o índice: a resposta é uma distância."
+10 = "Um Array é a pilha."
+12 = "No máximo 2n operações."
+```
+
 ```panel
 kind = "list"
 title = "A conta"
@@ -559,6 +591,38 @@ fun main() {
 ```notes
 6 = "i == n vale altura 0: derruba todo mundo que sobrou."
 10 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+```
+
+```ruby name=histograma.rb
+def largura(pilha, pos) = pos - (pilha.last || -1) - 1
+
+def maior_retangulo(alturas)
+  pilha = []
+  melhor = 0
+  [*alturas, 0].each_with_index do |atual, i|
+    while pilha.any? && alturas[pilha.last] >= atual
+      altura = alturas[pilha.pop]
+      melhor = [melhor, altura * largura(pilha, i)].max
+    end
+    pilha << i
+  end
+  melhor
+end
+
+p maior_retangulo([2, 1, 5, 6, 2, 3])
+p maior_retangulo([2, 4])
+p maior_retangulo([3, 3, 3])
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+1 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
+6 = "Um 0 no fim entra numa cópia das alturas: derruba todos os que sobraram."
 ```
 
 ## armadilha.java
@@ -842,6 +906,41 @@ entrada: [8-10, 1-3, 2-6, 15-18, 17-20]
 ```notes
 4 = "sortedBy devolve uma cópia ordenada, então a lista de quem chamou mantém a ordem, e compara as chaves sem subtrair."
 6 = "<= junta os que se encostam; com < eles ficam separados: é decisão do negócio, pergunte."
+```
+
+```ruby name=manutencao.rb
+# faixas [início, fim]
+def merge(faixas)
+  saida = []
+  faixas.sort_by(&:first).each do |de, ate|
+    bloco = saida.last
+    if bloco && de <= bloco[1]
+      bloco[1] = [bloco[1], ate].max
+    else
+      saida << [de, ate]
+    end
+  end
+  saida
+end
+
+entrada = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+p merge(entrada)
+puts "encostados #{merge([[1, 4], [4, 5]])}"
+puts "contido #{merge([[1, 10], [2, 3]])}"
+puts "entrada: #{entrada}"
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+encostados [[1, 5]]
+contido [[1, 10]]
+entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+4 = "sort_by devolve um array novo: o array de quem chamou fica como estava."
+6 = "<= junta os que se encostam; com < eles ficam separados: é decisão de negócio, pergunte."
+9 = "Um par novo: mudar o bloco depois não muda a entrada."
 ```
 
 ```panel
@@ -1243,6 +1342,96 @@ dois arrays: 2
 21 = "Não importa qual reunião terminou em finais[j], só que alguma terminou."
 ```
 
+```ruby name=tatames.rb
+class HeapMinimo
+  def initialize(&criterio)
+    @criterio = criterio
+    @itens = []
+  end
+
+  def size = @itens.size
+  def peek = @itens.first
+
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
+    self
+  end
+
+  def pop
+    return if @itens.empty?
+
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
+  end
+
+  private
+
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
+
+    trocar(pos, pai)
+    subir(pai)
+  end
+
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
+
+    trocar(pos, filho)
+    descer(filho)
+  end
+
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
+  end
+
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
+  end
+end
+
+# heap com o fim de cada aula em curso
+def tatames(aulas)
+  fins = HeapMinimo.new { it }
+  aulas.sort_by(&:first).each do |de, ate|
+    fins.pop if fins.size.positive? && fins.peek <= de
+    fins.push(ate)
+  end
+  fins.size
+end
+
+# sem heap: inícios e fins em arrays ordenados
+def dois_arrays(aulas)
+  inicios, fins = aulas.transpose.map(&:sort)
+  salas = j = 0
+  inicios.each do |s|
+    s >= fins[j] ? j += 1 : salas += 1
+  end
+  salas
+end
+
+aulas = [[0, 30], [5, 10], [15, 20], [10, 15]]
+puts "tatames: #{tatames(aulas)}"
+puts "encostadas: #{tatames([[1, 5], [5, 9]])}"
+puts "dois arrays: #{dois_arrays(aulas)}"
+```
+
+```output
+tatames: 2
+encostadas: 1
+dois arrays: 2
+```
+
+```notes
+57 = "O tatame que libera primeiro já liberou: reaproveite."
+68 = "Não importa qual aula terminou em fins[j], só que uma terminou."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -1570,6 +1759,48 @@ circular: [2, -1, 2]
 22 = "Os dias que ele cobria também são cobertos pelo novo."
 ```
 
+```ruby name=span.rb
+def proximo_maior_circular(nums)
+  n = nums.size
+  resp = Array.new(n, -1)
+  pilha = []
+  (2 * n).times do |i|
+    v = nums[i % n]
+    resp[pilha.pop] = v while pilha.any? && nums[pilha.last] < v
+    pilha << i if i < n
+  end
+  resp
+end
+
+class CalculaSpan
+  def initialize
+    @pilha = [] # pares [preço, span]
+  end
+
+  def proximo_span(preco)
+    span = 1
+    span += @pilha.pop[1] while @pilha.any? && @pilha.last[0] <= preco
+    @pilha << [preco, span]
+    span
+  end
+end
+
+calculo = CalculaSpan.new
+spans = [100, 80, 60, 70, 60, 75, 85].map { calculo.proximo_span(it) }
+puts "spans: #{spans.join(" ")}"
+puts "circular: #{proximo_maior_circular([1, 2, 1])}"
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+8 = "Só a 1ª volta empilha: cada índice continua entrando uma vez."
+20 = "<= de propósito: o span conta dias menores OU IGUAIS. Os dias que a entrada retirada cobria também são cobertos pela nova."
+```
+
 ## ideia.md
 
 ```md
@@ -1847,6 +2078,40 @@ reservou 11-12
 
 ```notes
 5 = "floorEntry e ceilingEntry dão os dois vizinhos do novo início. Só eles podem colidir."
+```
+
+```ruby name=agenda.rb
+# uma sala: pares [início, fim] em ordem de início, em minutos
+def reservar?(sala, inicio, fim)
+  i = sala.bsearch_index { |ini, _| ini >= inicio } || sala.size
+  return false if i.positive? && sala[i - 1][1] > inicio
+  return false if i < sala.size && sala[i][0] < fim
+
+  sala.insert(i, [inicio, fim])
+  true
+end
+
+def hora(minutos)
+  h, resto = minutos.divmod(60)
+  resto.zero? ? h.to_s : "#{h}:#{resto}"
+end
+
+sala = []
+[[600, 660], [630, 690], [660, 720]].each do |de, ate|
+  palavra = reservar?(sala, de, ate) ? "reservou" : "conflito"
+  puts "#{palavra} #{hora(de)}-#{hora(ate)}"
+end
+```
+
+```output
+reservou 10-11
+conflito 10:30-11:30
+reservou 11-12
+```
+
+```notes
+3 = "Busca binária pela primeira reserva que começa em inicio ou depois; só ela e a anterior podem conflitar."
+7 = "Inserir no meio de um Array desloca o que vem depois: a busca é O(log n), a inserção O(n)."
 ```
 
 ```panel

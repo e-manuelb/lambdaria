@@ -24,6 +24,7 @@ mod build_store;
 mod chat;
 mod chat_mute;
 mod circle;
+mod circle_chat;
 mod content;
 mod db;
 mod deadlines;

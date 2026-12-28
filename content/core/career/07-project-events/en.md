@@ -364,6 +364,52 @@ notifications sent=2
 31 = "The inbox row, in the same COMMIT as the effect."
 ```
 
+```kotlin name=outbox.kt
+import java.util.concurrent.atomic.AtomicLong
+
+val outbox = mutableListOf<String>()
+val topic = mutableListOf<String>()
+val pending = AtomicLong() // the gauge
+var kafkaUp = false
+
+// polling relay: one round
+fun relay(diesAfterAck: Boolean = false) {
+    for (event in outbox.toList()) {
+        if (!kafkaUp) break
+        topic += event
+        if (diesAfterAck) break
+        outbox -= event
+    }
+    pending.set(outbox.size.toLong())
+}
+
+fun main() {
+    // a single commit
+    outbox += listOf("ev-1", "ev-2")
+    relay()
+    println("kafka down: pending=$pending")
+    kafkaUp = true
+    relay(diesAfterAck = true)
+    relay()
+    println("topic=$topic pending=$pending")
+    val inbox = mutableSetOf<String>()
+    val sent = topic.count { inbox.add(it) }
+    println("notifications sent=$sent")
+}
+```
+
+```output
+kafka down: pending=2
+topic=[ev-1, ev-1, ev-2] pending=0
+notifications sent=2
+```
+
+```notes
+12 = "Not marked."
+13 = "Duplicate."
+29 = "ON CONFLICT."
+```
+
 # The message that never gets better
 
 - A transient error (DB down) gets better with retry and backoff. A permanent one (invalid JSON, unknown event version) goes straight to the DLT.
@@ -780,6 +826,58 @@ restored: same trace = true
 ```notes
 29 = "Version, trace-id, parent-id, flags; 01 means sampled."
 31 = "The relay's context is another one."
+```
+
+```kotlin name=traceparent.kt
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.*
+
+class Trace(val parent: String) :
+    AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<Trace>
+}
+
+// the span of this coroutine; without one, a new trace
+suspend fun currentSpan(): String =
+    currentCoroutineContext()[Trace]?.parent
+        ?: ("00-0af7651916cd43dd8448eb211c80319c" +
+            "-b7ad6b7169203331-01")
+
+fun show(label: String, a: String, b: String) {
+    val same = a.split("-")[1] == b.split("-")[1]
+    println("$label: same trace = $same")
+}
+
+fun main() = runBlocking {
+    // the relay has its own scope, outside any request
+    val relay = CoroutineScope(Dispatchers.Default)
+    val row = mutableMapOf<String, String>() // outbox row
+    val tp = "00-4bf92f3577b34da6" +
+        "a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+    withContext(Trace(tp)) { // the request
+        row["traceparent"] = currentSpan()
+        val fresh = relay.async { currentSpan() }.await()
+        show("without restore", tp, fresh)
+    }
+
+    val saved = Trace(row.getValue("traceparent"))
+    val kept = relay.async(saved) { currentSpan() }.await()
+    show("restored", tp, kept)
+    println(kept) // the header
+}
+```
+
+```output
+without restore: same trace = false
+restored: same trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+25 = "Four fields: version, trace-id, parent-id, flags. Flag 01 means sampled."
+30 = "`relay.async` uses the relay scope: the context of the request does not go along."
 ```
 
 ```panel

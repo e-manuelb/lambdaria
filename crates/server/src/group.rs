@@ -278,8 +278,8 @@ struct Lobby {
 
 /// The group's task: it ends when the last member leaves.
 // Book ch. 17 (async): it waits for its inbox and, in a fight, for the
-// clock. What comes after its end is never answered: `commands` is dropped
-// with it, and with it the `reply` of a join that came too late.
+// clock. A join that comes after its end is refused: the inbox is closed and
+// emptied, which drops the join's `reply`.
 async fn run(mut lobby: Lobby, mut commands: mpsc::UnboundedReceiver<Command>) {
     lobby.stale = true;
     lobby.settle();
@@ -294,6 +294,13 @@ async fn run(mut lobby: Lobby, mut commands: mpsc::UnboundedReceiver<Command>) {
         }
         lobby.settle();
     }
+    // Book ch. 17 (channels): a send running while the receiver is dropped can
+    // leave its message in the channel, which lives as long as any sender. A
+    // join would then wait forever for a `reply` that its own sender keeps
+    // alive. After `close`, `recv` returns `None` only once every send that
+    // got in has arrived, and each `reply` dropped here refuses its join.
+    commands.close();
+    while commands.recv().await.is_some() {}
 }
 
 /// The deadline came before a command did.
@@ -847,6 +854,21 @@ mod tests {
         ServerMsg::GroupRefused { reason, line: None }
     }
 
+    /// [`GroupLink::join`], which must be answered: a lost request fails the
+    /// test here instead of hanging it.
+    // Book ch. 17 (futures): `timeout` can cut it off because it yields while
+    // it waits.
+    async fn join(
+        link: &mut GroupLink,
+        group: GroupId,
+        arena: &Arena,
+        player: Newcomer,
+    ) -> Result<(), GroupRefusal> {
+        timeout(LIMIT, link.join(group, arena, player))
+            .await
+            .expect("an answer to the join")
+    }
+
     /// A group led by player 1, whose first state was read.
     pub(super) async fn opened(groups: &Arc<Groups>, arena: &Arena) -> (GroupLink, GroupId) {
         let mut link = GroupLink::new(Arc::clone(groups));
@@ -928,11 +950,11 @@ mod tests {
 
         // A refused one leaves no trace.
         let (elsewhere, _other_room) = mpsc::unbounded_channel();
-        let refusal = link.join(group, &elsewhere, ana()).await;
+        let refusal = join(&mut link, group, &elsewhere, ana()).await;
         assert_eq!(refusal, Err(GroupRefusal::NotAvailable));
         assert!(!groups.has_account(ANA));
 
-        link.join(group, &arena, ana()).await.unwrap();
+        join(&mut link, group, &arena, ana()).await.unwrap();
         assert!(groups.has_account(ANA));
         // From one group to another, she is never out.
         link.open(golem(), &arena, ana(), setup()).unwrap();
@@ -949,8 +971,8 @@ mod tests {
         let (mut one, group) = opened(&groups, &arena).await;
         let mut two = GroupLink::new(Arc::clone(&groups));
         let mut three = GroupLink::new(Arc::clone(&groups));
-        two.join(group, &arena, player(2)).await.unwrap();
-        three.join(group, &arena, player(3)).await.unwrap();
+        join(&mut two, group, &arena, player(2)).await.unwrap();
+        join(&mut three, group, &arena, player(3)).await.unwrap();
         assert_eq!(state(&mut two).await.1, [1, 2]);
         assert_eq!(state(&mut two).await.1, [1, 2, 3]);
         assert_eq!(signs_left(&mut room), HashSet::from([group]));
@@ -965,7 +987,7 @@ mod tests {
         assert_eq!(next(&mut three).await, refused(GroupRefusal::Removed));
         assert!(!three.in_group());
         assert_eq!(
-            three.join(group, &arena, player(3)).await,
+            join(&mut three, group, &arena, player(3)).await,
             Err(GroupRefusal::Removed)
         );
 
@@ -979,30 +1001,30 @@ mod tests {
         let (arena, mut room) = arena();
         let (one, group) = opened(&groups, &arena).await;
         let mut two = GroupLink::new(Arc::clone(&groups));
-        two.join(group, &arena, player(2)).await.unwrap();
+        join(&mut two, group, &arena, player(2)).await.unwrap();
 
         // The hides of the newcomer, then of a member who does not lead.
         let mut late = GroupLink::new(Arc::clone(&groups));
         let no = Err(GroupRefusal::NotAvailable);
-        assert_eq!(late.join(group, &arena, hiding(9, 2)).await, no);
+        assert_eq!(join(&mut late, group, &arena, hiding(9, 2)).await, no);
         two.set_hides(HashSet::from([Who::Guest(PlayerId(9))]));
-        assert_eq!(late.join(group, &arena, player(9)).await, no);
+        assert_eq!(join(&mut late, group, &arena, player(9)).await, no);
         two.set_hides(HashSet::new());
 
         // Another arena, and an id nobody has.
         let (other, _other_room) = mpsc::unbounded_channel();
-        assert_eq!(late.join(group, &other, player(9)).await, no);
+        assert_eq!(join(&mut late, group, &other, player(9)).await, no);
         assert_eq!(late.boss_of(group, &other), None);
         let nobody = GroupId(group.0.wrapping_add(1));
-        assert_eq!(late.join(nobody, &arena, player(9)).await, no);
+        assert_eq!(join(&mut late, nobody, &arena, player(9)).await, no);
 
         // Two at once for the last place: one gets it.
         let mut three = GroupLink::new(Arc::clone(&groups));
-        three.join(group, &arena, player(3)).await.unwrap();
+        join(&mut three, group, &arena, player(3)).await.unwrap();
         let mut four = GroupLink::new(Arc::clone(&groups));
         let (a, b) = tokio::join!(
-            four.join(group, &arena, player(4)),
-            late.join(group, &arena, player(9)),
+            join(&mut four, group, &arena, player(4)),
+            join(&mut late, group, &arena, player(9)),
         );
         assert_ne!(a.is_ok(), b.is_ok());
         assert_eq!(a.and(b), no);
@@ -1041,7 +1063,7 @@ mod tests {
         // Joining the group one is in, or one that is not there.
         for group in [first, GroupId(first.0.wrapping_add(1))] {
             assert_eq!(
-                one.join(group, &arena, player(1)).await,
+                join(&mut one, group, &arena, player(1)).await,
                 Err(GroupRefusal::NotAvailable)
             );
         }
@@ -1071,7 +1093,7 @@ mod tests {
         let mut two = GroupLink::new(Arc::clone(&groups));
         assert_eq!(two.start(), Err(GroupRefusal::NoGroup));
         assert_eq!(two.remove(PlayerId(1)), Err(GroupRefusal::NoGroup));
-        two.join(group, &arena, player(2)).await.unwrap();
+        join(&mut two, group, &arena, player(2)).await.unwrap();
         state(&mut one).await;
         state(&mut two).await;
 
@@ -1094,7 +1116,7 @@ mod tests {
         let (arena, mut room) = arena();
         let (mut one, group) = opened(&groups, &arena).await;
         let mut slow = GroupLink::new(Arc::clone(&groups));
-        slow.join(group, &arena, player(2)).await.unwrap();
+        join(&mut slow, group, &arena, player(2)).await.unwrap();
         assert_eq!(state(&mut one).await.1, [1, 2]);
 
         // Each visit is news twice; the leader reads all of it.
@@ -1103,7 +1125,7 @@ mod tests {
             visits += 1;
             assert!(visits <= MEMBER_QUEUE, "the slow member is still in");
             let mut visitor = GroupLink::new(Arc::clone(&groups));
-            visitor.join(group, &arena, player(3)).await.unwrap();
+            join(&mut visitor, group, &arena, player(3)).await.unwrap();
             while !state(&mut one).await.1.contains(&3) {}
             visitor.leave();
             let mut ids = state(&mut one).await.1;
@@ -1133,7 +1155,7 @@ mod tests {
         let (arena, _room) = arena();
         let (mut one, group) = opened(&groups, &arena).await;
         let mut slow = GroupLink::new(Arc::clone(&groups));
-        slow.join(group, &arena, player(2)).await.unwrap();
+        join(&mut slow, group, &arena, player(2)).await.unwrap();
         assert_eq!(state(&mut one).await.1, [1, 2]);
 
         // Their queue holds the state above, so the last refusal is one too
@@ -1158,11 +1180,12 @@ mod tests {
     async fn joining_as_the_last_member_leaves_leaves_nothing_behind() {
         let groups = Arc::new(Groups::default());
         let (arena, mut room) = arena();
-        for _ in 0..200 {
+        // The two only sometimes cross, so they get many chances to.
+        for _ in 0..1000 {
             let (one, group) = opened(&groups, &arena).await;
             let mut two = GroupLink::new(Arc::clone(&groups));
             let leaving = tokio::spawn(async move { drop(one) });
-            match two.join(group, &arena, player(2)).await {
+            match join(&mut two, group, &arena, player(2)).await {
                 Ok(()) => {
                     // In for good: the states end with this player alone.
                     while state(&mut two).await.1 != [2] {}

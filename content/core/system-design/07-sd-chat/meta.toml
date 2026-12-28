@@ -38,6 +38,11 @@ name = "capacidade.ts"
 command = "node capacidade.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "capacidade.kt"
+command = "kotlinc capacidade.kt -include-runtime -d capacidade.jar && java -jar capacidade.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "capacidade.go"
 command = "go run capacidade.go"
@@ -87,6 +92,11 @@ name = "ordem-mensagens.ts"
 command = "node ordem-mensagens.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ordemMensagens.kt"
+command = "kotlinc ordemMensagens.kt -include-runtime -d ordemMensagens.jar && java -jar ordemMensagens.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ordem_mensagens.go"
 command = "go run ordem_mensagens.go"
@@ -114,6 +124,11 @@ command = "python3 cursores.py"
 track = "js-ts"
 name = "cursores.ts"
 command = "node cursores.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cursores.kt"
+command = "kotlinc cursores.kt -include-runtime -d cursores.jar && java -jar cursores.jar"
 
 [[chapters.files.variants]]
 track = "go"

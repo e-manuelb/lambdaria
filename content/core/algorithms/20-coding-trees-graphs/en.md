@@ -457,6 +457,63 @@ valid BST: false
 27 = "The left side inherits the node as its ceiling: everything below it must be smaller."
 ```
 
+```ruby name=tree.rb
+Node = Data.define(:val, :left, :right) do
+  def initialize(val:, left: nil, right: nil) = super
+end
+
+def leaf(val) = Node.new(val)
+
+def max_depth(node)
+  return 0 unless node
+
+  1 + [max_depth(node.left), max_depth(node.right)].max
+end
+
+def level_order(root)
+  out = []
+  queue = [root].compact
+  until queue.empty?
+    out << Array.new(queue.size) do
+      x = queue.shift
+      queue.push(*[x.left, x.right].compact)
+      x.val
+    end
+  end
+  out
+end
+
+def valid?(node, min = -Float::INFINITY, max = Float::INFINITY)
+  return true unless node
+  return false unless node.val > min && node.val < max
+
+  valid?(node.left, min, node.val) &&
+    valid?(node.right, node.val, max)
+end
+
+t = Node.new(
+  3,
+  Node.new(5, leaf(6), Node.new(2, leaf(7), leaf(4))),
+  Node.new(1, leaf(0), leaf(8))
+)
+p level_order(t)
+puts "height: #{max_depth(t)}"
+bst = Node.new(5, Node.new(3, nil, leaf(6)), nil)
+puts "valid BST: #{valid?(bst)}"
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+height: 4
+valid BST: false
+```
+
+```notes
+8 = "Each call uses a stack frame: a chain-shaped tree can overflow (SystemStackError). An explicit stack avoids it."
+17 = "Read once: this number is the size of the level. Inside the block the queue changes."
+30 = "The left side takes the node as ceiling: all below is smaller."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -888,6 +945,57 @@ on dequeue: dist 58, add 1741
 26 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
 ```
 
+```ruby name=grid.rb
+DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]].freeze
+
+def neighbors(grid, row, col)
+  cells = DIRS.map { |down, right| [row + down, col + right] }
+  cells.select do |y, x|
+    y.between?(0, grid.size - 1) && x.between?(0, grid[0].size - 1) && grid[y][x] != "#"
+  end
+end
+
+def enqueueable(cells, seen, early)
+  return cells.select { seen.add?(it) } if early
+
+  cells.reject { seen.include?(it) }
+end
+
+def goal(grid) = [grid.size - 1, grid[0].size - 1]
+
+def steps(grid, early)
+  seen = Set.new(early ? [[0, 0]] : [])
+  queue = [[0, 0, 0]] # no shift: each also visits what is appended
+  queue.each do |row, col, dist|
+    next unless early || seen.add?([row, col])
+    return [dist, queue.size] if [row, col] == goal(grid)
+
+    fresh = enqueueable(neighbors(grid, row, col), seen, early)
+    queue.concat(fresh.map { [*it, dist + 1] })
+  end
+  [-1, queue.size]
+end
+
+small = ["..#.", ".##.", "....", "#.#."]
+puts "4x4: #{steps(small, true).first}"
+[true, false].each do |early|
+  d, adds = steps(Array.new(30, "." * 30), early)
+  name = early ? "on enqueue" : "on dequeue"
+  puts "#{name}: dist #{d}, add #{adds}"
+end
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+11 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+20 = "The queue only grows: each also visits what concat appends. At the end, its size is the number of adds."
+```
+
 ## Network.java
 
 ```java
@@ -1229,6 +1337,112 @@ time to reach all: 3
 14 = "Removing the stale one from the queue with remove(element) is O(n): don't. Skipping is O(1)."
 ```
 
+```ruby name=network.rb
+class MinHeap
+  def initialize(&rank)
+    @rank = rank
+    @items = []
+  end
+
+  def size = @items.size
+  def peek = @items.first
+
+  def push(item)
+    @items << item
+    rise(size - 1)
+    self
+  end
+
+  def pop
+    return if @items.empty?
+
+    swap(0, size - 1)
+    top = @items.pop
+    sink(0)
+    top
+  end
+
+  private
+
+  def rise(pos)
+    parent = (pos - 1) / 2
+    return unless pos.positive? && less?(pos, parent)
+
+    swap(pos, parent)
+    rise(parent)
+  end
+
+  def sink(pos)
+    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @rank.call(@items[it]) }
+    return unless child && less?(child, pos)
+
+    swap(pos, child)
+    sink(child)
+  end
+
+  def less?(one, other)
+    @rank.call(@items[one]) < @rank.call(@items[other])
+  end
+
+  def swap(one, other)
+    @items[one], @items[other] = @items[other], @items[one]
+  end
+end
+
+# times: [from, to, weight]
+def adjacency(times)
+  adj = Hash.new { |hash, key| hash[key] = [] }
+  times.each { |from, to, weight| adj[from] << [to, weight] }
+  adj
+end
+
+def relax(edges, node, dist, heap)
+  edges.each do |to, weight|
+    best = dist[node] + weight
+    next unless best < dist[to]
+
+    dist[to] = best
+    heap.push([to, best])
+  end
+end
+
+def skip(node, cost, known)
+  puts "skipped (#{node}, #{cost}): dist[#{node}] is already #{known}"
+end
+
+def farthest(dist)
+  max = dist.drop(1).max
+  max.infinite? ? -1 : max
+end
+
+def delay(times, nodes, source)
+  adj = adjacency(times)
+  dist = Array.new(nodes + 1, Float::INFINITY)
+  dist[source] = 0
+  heap = MinHeap.new(&:last).push([source, 0]) # [node, distance]
+  while (node, cost = heap.pop)
+    next skip(node, cost, dist[node]) if cost > dist[node]
+
+    relax(adj[node], node, dist, heap)
+  end
+  farthest(dist)
+end
+
+network = [[1, 2, 7], [1, 3, 2], [3, 2, 1]]
+puts "time to reach all: #{delay(network, 3, 1)}"
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+66 = "A better distance goes in as a new entry. Ruby has no built-in heap, so the class above is ours."
+85 = "The stale entry stays in the queue: skipping it on the way out costs one comparison."
+```
+
 # Dependencies: in-degree zero and cycles
 
 - Kahn queues whatever has in-degree 0; each removal lowers the in-degree of its neighbors, and whoever reaches 0 goes in. O(V + E).
@@ -1508,6 +1722,46 @@ with cycle: [0, 3], 2 of 4
 
 ```notes
 6 = "Edge b → a: b comes first."
+```
+
+```ruby name=katas.rb
+# pre: [kata, needed] means that, to train kata, you need needed
+def graph(total, pre)
+  adj = Array.new(total) { [] }
+  degree = Array.new(total, 0)
+  pre.each do |kata, needed|
+    adj[needed] << kata
+    degree[kata] += 1
+  end
+  [adj, degree]
+end
+
+def order(total, pre)
+  adj, degree = graph(total, pre)
+  queue = (0...total).select { degree[it].zero? }
+  queue.each do |done|
+    adj[done].each do |unlocked|
+      degree[unlocked] -= 1
+      queue << unlocked if degree[unlocked].zero?
+    end
+  end
+  queue # fewer than total: there is a cycle
+end
+
+katas = [[1, 0], [2, 0], [3, 1], [3, 2]]
+puts "order: #{order(4, katas)}"
+o = order(4, [[1, 0], [2, 1], [1, 2], [3, 0]])
+puts "with cycle: #{o}, #{o.size} of 4"
+```
+
+```output
+order: [0, 1, 2, 3]
+with cycle: [0, 3], 2 of 4
+```
+
+```notes
+6 = "Edge needed → kata: what is needed comes first. Swapping the two flips the whole order."
+21 = "Fewer than total elements: a cycle is left."
 ```
 
 ## incidente-ciclo.log
@@ -1966,6 +2220,66 @@ pair (5, 3): already the same
 20 = "The smaller hangs from the larger: the tree grows slowly and find stays short. also swaps the two without a temporary."
 ```
 
+```ruby name=accounts.rb
+class UnionFind
+  attr_reader :groups
+
+  def initialize(total)
+    @parent = Array.new(total) { it }
+    @size = Array.new(total, 1)
+    @groups = total
+  end
+
+  def find(item)
+    while @parent[item] != item
+      @parent[item] = @parent[@parent[item]]
+      item = @parent[item]
+    end
+    item
+  end
+
+  # nil when already together
+  def union(one, other)
+    ra = find(one)
+    rb = find(other)
+    return if ra == rb
+
+    ra, rb = rb, ra if @size[ra] < @size[rb]
+    @parent[rb] = ra
+    @size[ra] += @size[rb]
+    @groups -= 1
+  end
+end
+
+uf = UnionFind.new(6)
+pairs = [
+  [0, 1, "CPF"], [1, 2, "email"], [3, 4, "phone"],
+  [4, 5, "CPF"], [5, 3, "email"]
+]
+pairs.each do |a, b, by|
+  if uf.union(a, b)
+    puts "#{a} and #{b} (#{by}): #{uf.groups} groups"
+  else
+    puts "pair (#{a}, #{b}): already the same"
+  end
+end
+p (0...6).group_by { uf.find(it) }.values
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+12 = "Compression: each step skips a level, and the path gets shorter for next time."
+25 = "The smaller hangs from the larger: the tree grows slowly and find stays short."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -2203,6 +2517,39 @@ no limit (Dijkstra): 3
 
 ```notes
 10 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
+```
+
+```ruby name=flights.rb
+Flight = Data.define(:from, :to, :cost)
+
+def relax(flights, dist, copy)
+  prev = copy ? dist.dup : dist
+  flights.each do |f|
+    dist[f.to] = [dist[f.to], prev[f.from] + f.cost].min
+  end
+end
+
+def price(flights, src, dst, stops, copy:)
+  dist = Hash.new(Float::INFINITY)
+  dist[src] = 0
+  (stops + 1).times { relax(flights, dist, copy) }
+  dist[dst].infinite? ? -1 : dist[dst]
+end
+
+v = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]].map { Flight.new(*it) }
+puts "with copy, 1 stop: #{price(v, 0, 3, 1, copy: true)}"
+puts "without copy, 1 stop: #{price(v, 0, 3, 1, copy: false)}"
+puts "no limit (Dijkstra): #{price(v, 0, 3, 4, copy: true)}"
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+4 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
 ```
 
 ```panel

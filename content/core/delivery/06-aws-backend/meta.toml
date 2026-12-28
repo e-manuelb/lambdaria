@@ -79,6 +79,11 @@ track = "kotlin"
 name = "fila.kt"
 command = "kotlinc fila.kt -include-runtime -d fila.jar && java -jar fila.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Fila.cs"
+command = "dotnet run Fila.cs"
+
 [[chapters.files]]
 name = "incidente-nota.log"
 role = "incident"
