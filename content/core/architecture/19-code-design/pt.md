@@ -115,6 +115,16 @@ rows = [
 - O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em TypeScript, uma classe que confere no construtor e guarda o valor num campo `#`, para um objeto parecido não passar por ela.
 ```
 
+```kotlin name=ideia.md
+# Inchaços
+- **Método longo**: ao escrever um comentário para abrir um bloco, extraia o bloco e use o comentário como nome.
+- **Classe grande** (*god class*): métodos que usam campos diferentes e mudam por pedidos diferentes são classes diferentes.
+- **Lista longa de parâmetros**: no quarto argumento, pergunte quais andam juntos.
+- **Grupo de dados** (*data clump*): os mesmos três campos em várias assinaturas pedem um tipo.
+- **Obsessão por primitivos**: e-mail e nome como `String`, preço e quantidade como `Int`. Um passa pelo outro sem erro.
+- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Kotlin, um `value class` para um valor só ou um `data class` para o grupo, com `require` no bloco `init`.
+```
+
 ```panel
 kind = "table"
 title = "Sinal e saída"
@@ -294,6 +304,41 @@ email inválido: Lia Prado
 24 = "Com o tipo, o texto errado nem vira Email."
 ```
 
+```kotlin name=convites.kt
+@JvmInline
+value class Email(val valor: String) {
+    init {
+        require("@" in valor) { "e-mail inválido: $valor" }
+    }
+}
+
+fun convidar(nome: String, email: String) =
+    "convite para $email ($nome)"
+
+fun convidarTipado(nome: String, email: Email) =
+    "convite para ${email.valor} ($nome)"
+
+fun main() {
+    println(convidar("lia@clube.org", "Lia Prado"))
+    try {
+        println(convidarTipado("lia@clube.org", Email("Lia Prado")))
+    } catch (e: IllegalArgumentException) {
+        println(e.message)
+    }
+}
+```
+
+```output
+convite para Lia Prado (lia@clube.org)
+e-mail inválido: Lia Prado
+```
+
+```notes
+4 = "A regra do formato mora no tipo."
+15 = "Duas String trocadas: compila e sai errado."
+17 = "Com o tipo, o texto errado nem vira Email."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c2-incident-1}}
@@ -469,6 +514,40 @@ depois: 13500
 13 = "A conta usa os campos do próprio plano."
 20 = "Inveja: três leituras de outro objeto."
 26 = "Mesmo resultado, com um só dono."
+```
+
+```kotlin name=mensalidade.kt
+data class Plano(
+    val base: Int,
+    val porAulaExtra: Int,
+    val aulasInclusas: Int,
+) {
+    fun valorDoMes(aulas: Int) =
+        base + maxOf(0, aulas - aulasInclusas) * porAulaExtra
+}
+
+// antes: a fatura abre o plano e faz a conta dele
+fun valorNaFatura(plano: Plano, aulas: Int): Int {
+    val extras = maxOf(0, aulas - plano.aulasInclusas)
+    return plano.base + extras * plano.porAulaExtra
+}
+
+fun main() {
+    val plano = Plano(base = 9000, porAulaExtra = 1500, aulasInclusas = 8)
+    println("antes:  ${valorNaFatura(plano, 11)}")
+    println("depois: ${plano.valorDoMes(11)}")
+}
+```
+
+```output
+antes:  13500
+depois: 13500
+```
+
+```notes
+7 = "A conta usa os campos do próprio plano."
+12 = "Inveja: três leituras de outro objeto."
+19 = "Mesmo resultado, com um só dono."
 ```
 
 ## incidente-moeda.txt
@@ -715,6 +794,48 @@ palco 3h: 295 = 295
 5 = "Cada variante responde pelo próprio preço."
 17 = "O antigo fica até a comparação passar."
 23 = "Compara os dois antes de apagar o velho."
+```
+
+```kotlin name=aluguel.kt
+sealed interface Sala {
+    fun preco(horas: Int): Int
+}
+
+data object Ensaio : Sala {
+    override fun preco(horas: Int) = horas * 40
+}
+
+data object Palco : Sala {
+    override fun preco(horas: Int) = horas * 90 + 25
+}
+
+fun antigo(tipo: String, horas: Int) =
+    if (tipo == "ENSAIO") horas * 40 else horas * 90 + 25
+
+fun comparar(tipo: String, sala: Sala, horas: Int) {
+    val nome = tipo.lowercase()
+    println("$nome ${horas}h: ${antigo(tipo, horas)} = ${sala.preco(horas)}")
+}
+
+fun main() {
+    for (horas in listOf(1, 3)) {
+        comparar("ENSAIO", Ensaio, horas)
+        comparar("PALCO", Palco, horas)
+    }
+}
+```
+
+```output
+ensaio 1h: 40 = 40
+palco 1h: 115 = 115
+ensaio 3h: 120 = 120
+palco 3h: 295 = 295
+```
+
+```notes
+6 = "Cada variante responde pelo próprio preço."
+13 = "O antigo fica até a comparação passar."
+18 = "Compara os dois antes de apagar o velho."
 ```
 
 ## Frete.java

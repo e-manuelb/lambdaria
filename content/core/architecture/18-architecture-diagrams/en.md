@@ -381,6 +381,63 @@ build stopped: no label on app -> api
 18 = "The Mermaid line is generated from the model, never typed by hand."
 ```
 
+```kotlin name=diagram_as_code.kt
+data class Element(val id: String, val name: String, val kind: String)
+data class Link(val from: String, val to: String, val label: String)
+
+// one model, rendered as Mermaid text; a bad link stops the build
+fun render(elements: List<Element>, links: List<Link>): String {
+    val ids = elements.map { it.id }.toSet()
+    return buildString {
+        appendLine("flowchart LR")
+        for ((id, name, kind) in elements) {
+            appendLine("""  $id["$name ($kind)"]""")
+        }
+        for ((from, to, label) in links) {
+            check(from in ids && to in ids) {
+                "unknown element in $from -> $to"
+            }
+            check(label.isNotBlank()) { "no label on $from -> $to" }
+            appendLine("  $from -->|$label| $to")
+        }
+    }
+}
+
+fun main() {
+    val elements = listOf(
+        Element("app", "Reader app", "web app"),
+        Element("api", "Loan API", "service"),
+        Element("db", "Loan database", "database"),
+    )
+    val good = listOf(
+        Link("app", "api", "asks for loans, HTTPS"),
+        Link("api", "db", "reads and writes loans, SQL"),
+    )
+    print(render(elements, good))
+    try {
+        render(elements, listOf(Link("app", "api", " ")))
+    } catch (e: IllegalStateException) {
+        println("build stopped: ${e.message}")
+    }
+}
+```
+
+```output
+flowchart LR
+  app["Reader app (web app)"]
+  api["Loan API (service)"]
+  db["Loan database (database)"]
+  app -->|asks for loans, HTTPS| api
+  api -->|reads and writes loans, SQL| db
+build stopped: no label on app -> api
+```
+
+```notes
+13 = "A link to an element that is not in the model stops the build."
+16 = "So does a link without a label."
+17 = "The Mermaid line is generated from the model, never typed by hand."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

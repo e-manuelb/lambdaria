@@ -276,6 +276,55 @@ start, recorded=2
 19 = "The crash comes after two recorded steps."
 ```
 
+```kotlin name=resume.kt
+val history = mutableListOf<String>()
+var position = 0
+
+fun step(name: String, activity: () -> String): String {
+    if (position < history.size) return history[position++]
+    println("  runs $name")
+    return activity().also {
+        history += it
+        position++
+    }
+}
+
+fun enroll(crash: Boolean) {
+    position = 0
+    val account = step("create-account") { "a-7" }
+    val mailbox = step("create-mailbox") { "$account@school" }
+    check(!crash) { "power cut" }
+    step("welcome") { "sent to $mailbox" }
+}
+
+fun main() {
+    for (crash in listOf(true, false)) {
+        println("start, recorded=${history.size}")
+        try {
+            enroll(crash)
+        } catch (e: IllegalStateException) {
+            println("  ${e.message}")
+        }
+    }
+    println(history)
+}
+```
+
+```output
+start, recorded=0
+  runs create-account
+  runs create-mailbox
+  power cut
+start, recorded=2
+  runs welcome
+[a-7, a-7@school, sent to a-7@school]
+```
+
+```notes
+5 = "Already recorded: returns without calling the activity."
+17 = "The crash comes after two recorded steps."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -433,6 +482,35 @@ diverged at step 2: recorded morning-note, asked evening-note
 12 = "The clock picks the activity: replayed in the afternoon, the path changes."
 ```
 
+```kotlin name=drift.kt
+fun replay(history: List<String>, asked: List<String>): String {
+    val i = history.indices.firstOrNull { asked[it] != history[it] }
+        ?: return "ok"
+    return "diverged at step ${i + 1}: " +
+        "recorded ${history[i]}, asked ${asked[i]}"
+}
+
+fun order(hour: Int): List<String> {
+    val notice = if (hour < 12) "morning-note" else "evening-note"
+    return listOf("reserve", notice, "charge")
+}
+
+fun main() {
+    val history = listOf("reserve", "morning-note")
+    println(replay(history, order(11)))
+    println(replay(history, order(15)))
+}
+```
+
+```output
+ok
+diverged at step 2: recorded morning-note, asked evening-note
+```
+
+```notes
+9 = "The clock picks the activity: replayed in the afternoon, the path changes."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -560,6 +638,30 @@ function attempt(count: number): boolean {
 
 let count = 1;
 while (!attempt(count)) count++;
+```
+
+```output
+attempt 1: deliveries=1 recorded=false
+attempt 2: deliveries=2 recorded=true
+```
+
+```notes
+4 = "The effect leaves your process before the engine knows."
+```
+
+```kotlin name=failure_gap.kt
+var deliveries = 0
+
+fun attempt(number: Int): Boolean {
+    deliveries++                     // the effect on the world
+    val recorded = number > 1        // the 1st dies before saving
+    println("attempt $number: deliveries=$deliveries recorded=$recorded")
+    return recorded
+}
+
+fun main() {
+    generateSequence(1) { it + 1 }.first(::attempt)
+}
 ```
 
 ```output
