@@ -759,7 +759,7 @@ with lock: [db, api, queue, bucket] orphans: []
 ```notes
 22 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 31 = "Last write wins: a lost update, like two transactions without @Version in JPA (Java Persistence API)."
-37 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
+37 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
 ```
 
 ## incidente-orfao.log

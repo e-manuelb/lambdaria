@@ -732,7 +732,7 @@ bytes do arquivo na API: 0
 
 ```notes
 8 = "Em produção, nada de chave aqui: sem `credentialsProvider`, o SDK acha a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico)."
-41 = "Assinatura V4 à mão com o JDK, para ver por dentro; num serviço, use o `S3Presigner`, um por aplicação, como o `S3Client`. Conta local: sem rede."
+41 = "Assinatura V4 à mão com o JDK, para ver por dentro; num serviço, use o `presignPutObject` do SDK da AWS para Kotlin, no seu único `S3Client`. Conta local: sem rede."
 ```
 
 ```panel

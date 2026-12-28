@@ -732,7 +732,7 @@ file bytes through the API: 0
 
 ```notes
 8 = "In production, no keys here: without a `credentialsProvider`, the SDK finds the ECS (Elastic Container Service) task role."
-41 = "Signature V4 by hand with the JDK, to see inside; in a service, use `S3Presigner`, one per application, like `S3Client`. Local math: no network."
+41 = "Signature V4 by hand with the JDK, to see inside; in a service, use `presignPutObject` from the AWS SDK for Kotlin on your one `S3Client`. Local math: no network."
 ```
 
 ```panel

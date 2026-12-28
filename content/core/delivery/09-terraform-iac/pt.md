@@ -759,7 +759,7 @@ com trava: [db, api, fila, bucket] órfãos: []
 ```notes
 22 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 31 = "A última escrita vence: lost update, como duas transações sem @Version no JPA (Java Persistence API, API de Persistência Java)."
-37 = "O Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
+37 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
 ```
 
 ## incidente-orfao.log
