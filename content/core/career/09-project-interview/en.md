@@ -541,7 +541,7 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 - An outside call inside the transaction holds a DB connection: a slow PSP drains the pool for every endpoint.
 - 3 retries of 1 s pass 3 s, over a 500 ms p99: move the PSP off the POST (outbox + consumer, alert on lag).
 - Retry only timeouts and 5xx, with YOUR idempotency key (the charge id), backoff and jitter.
-- Retries multiply load; the circuit breaker opens on failures and slow calls and answers at once.
+- Retries multiply load; after enough failures, the circuit breaker opens and answers at once.
 
 ## incidente-checkout.log
 
@@ -567,7 +567,7 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 **PSP** (Payment Service Provider): the budget math comes first. Retries on the sync path blow the p99.
 Take it off the sync path: outbox plus consumer, and alert on consumer lag.
 Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, jitter. Timeouts: see the port's chapter.
-**Circuit breaker**: opens on failures and on slow calls, without counting 4xx.
+**Circuit breaker**: opens on failures (a timeout counts), without counting 4xx.
 ```
 
 ```notes
@@ -587,8 +587,8 @@ package main
 // Retry only the transient (timeout, 5xx), with the PSP
 // idempotency key, backoff, jitter. Timeouts: see the
 // port's chapter.
-// Circuit breaker: opens on failures and on slow calls,
-// without counting 4xx.
+// Circuit breaker: opens on failures (a timeout
+// counts), without counting 4xx.
 ```
 
 ```notes
@@ -601,7 +601,7 @@ package main
 **PSP** (Payment Service Provider): the budget math comes first. Retries on the synchronous path blow the p99.
 Take it off the synchronous path: outbox plus consumer, and alert on consumer lag.
 Retry only the transient (timeout, 5xx), with the idempotency key at the PSP, backoff and jitter. Timeouts: see the deadlines chapter of the port.
-**Circuit breaker**: opens on failures and on slowness, without counting 4xx.
+**Circuit breaker**: opens on failures (a timeout counts), without counting 4xx.
 ```
 
 ```notes
@@ -614,7 +614,7 @@ Retry only the transient (timeout, 5xx), with the idempotency key at the PSP, ba
 **PSP** (Payment Service Provider): the budget math comes first. Retries on the sync path blow the p99.
 Take it off the sync path: outbox plus consumer, and alert on consumer lag.
 Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, jitter. Timeouts: see the port's chapter.
-**Circuit breaker**: opens on failures and on slow calls, without counting 4xx.
+**Circuit breaker**: opens on failures (a timeout counts), without counting 4xx.
 ```
 
 ```notes
@@ -627,7 +627,7 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 **PSP** (Payment Service Provider): the budget math comes first. Retries on the sync path blow the p99.
 Take it off the sync path: outbox plus consumer, and alert on consumer lag.
 Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, jitter. Timeouts: see the port's chapter.
-**Circuit breaker**: opens on failures and on slow calls, without counting 4xx.
+**Circuit breaker**: opens on failures (a Polly timeout counts), not on a 422.
 ```
 
 ```notes

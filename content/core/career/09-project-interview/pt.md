@@ -541,7 +541,7 @@ C 150 ms, HPA 4:  ocupa 30 de 20 (150%), pico  55/100 OK
 - Chamada externa dentro da transação segura uma conexão: um PSP lento esgota o pool de todos os endpoints.
 - 3 tentativas de 1 s passam de 3 s, acima de um p99 de 500 ms: tire o PSP do POST (outbox + consumidor, alerta no lag).
 - Retry só para timeout e 5xx, com a SUA chave de idempotência (o id da cobrança), backoff e jitter.
-- Retry multiplica a carga; o circuit breaker abre por falhas e lentidão e responde na hora.
+- Retry multiplica a carga; com falhas demais, o circuit breaker abre e responde na hora.
 
 ## incidente-checkout.log
 
@@ -567,7 +567,7 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
 Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
 Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
-**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+**Circuit breaker**: abre por falhas (um timeout conta), sem contar 4xx.
 ```
 
 ```notes
@@ -587,8 +587,8 @@ package main
 // Repita só o transitório (timeout, 5xx), com a chave
 // de idempotência no PSP, backoff e jitter. Timeouts:
 // veja o capítulo de prazos do porto.
-// Circuit breaker: abre por falhas e por lentidão,
-// sem contar 4xx.
+// Circuit breaker: abre por falhas (um timeout
+// conta), sem contar 4xx.
 ```
 
 ```notes
@@ -601,7 +601,7 @@ package main
 **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
 Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
 Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
-**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+**Circuit breaker**: abre por falhas (um timeout conta), sem contar 4xx.
 ```
 
 ```notes
@@ -614,7 +614,7 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
 Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
 Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
-**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+**Circuit breaker**: abre por falhas (um timeout conta), sem contar 4xx.
 ```
 
 ```notes
@@ -624,10 +624,10 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 
 ```csharp name=ideia.md
 # Um PSP lento, passo a passo
-**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
+**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retry no caminho síncrono estoura o p99.
 Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
-Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
-**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+Repita só o transitório (timeout, 5xx), com chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
+**Circuit breaker**: abre por falhas (timeout do Polly conta), não por 422.
 ```
 
 ```notes
@@ -1136,7 +1136,7 @@ retry + circuito: PSP levou 10 chamadas, 17 pedidos recusados na hora, OPEN
 ```
 
 ```notes
-19 = "Circuito aberto (`BrokenCircuitException`) não é repetido. Em produção, ligue o `UseJitter`."
+19 = "Só o transitório. Circuito aberto (`BrokenCircuitException`) não é repetido. Em produção, ligue o `UseJitter`."
 35 = "Retry primeiro, ou seja, por fora: cada tentativa passa pelo circuito."
 ```
 
@@ -1544,14 +1544,14 @@ pod gave [Y] errors of [Z]; after [change],
 
 ```csharp name=ideia.md
 # O esqueleto STAR do projeto
-**S**: um sistema pequeno de cobranças, feito para fechar lacunas. **STAR** (Situation, Task, Action, Result).
+**S**: um sistema pequeno de cobranças para fechar lacunas. **STAR** (Situation, Task, Action, Result).
 **T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem derrubar pedidos.
 **A**: uma frase de arquitetura: dois serviços ASP.NET Core, Kafka com outbox e inbox, Kubernetes local.
 **R**: "[N] req/s, p99 [X] ms com dois pods; matar um pod deu [Y] erros de [Z]; depois de [mudança], [número novo]."
 ```
 
 ```notes
-5 = "Os colchetes vêm do docs/diario.md."
+5 = "Colchetes: do seu docs/diario.md, não deste exemplo."
 ```
 
 ```panel
