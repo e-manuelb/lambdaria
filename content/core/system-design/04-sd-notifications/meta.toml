@@ -46,6 +46,11 @@ track = "js-ts"
 name = "prioridade.ts"
 command = "node prioridade.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "prioridade.rb"
+command = "ruby prioridade.rb"
+
 [[chapters.files]]
 name = "incidente-preferencias.log"
 role = "incident"
@@ -92,6 +97,11 @@ track = "js-ts"
 name = "claim.ts"
 command = "node claim.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "claim.rb"
+command = "ruby claim.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -126,6 +136,11 @@ command = "go run retentativa.go"
 track = "js-ts"
 name = "retentativa.ts"
 command = "node retentativa.ts"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "retentativa.rb"
+command = "ruby retentativa.rb"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -167,6 +182,11 @@ command = "go run campanha.go"
 track = "js-ts"
 name = "campanha.ts"
 command = "node campanha.ts"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "campanha.rb"
+command = "ruby campanha.rb"
 
 [[chapters.files]]
 name = "incidente-8h.log"

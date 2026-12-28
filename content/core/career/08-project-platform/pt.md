@@ -101,6 +101,69 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 {{quiz:c1-incident-1}}
 
+# O serviço Kotlin dentro do pod {track=kotlin}
+
+- Imagem final: só o JRE e os jars da aplicação, rodando com UID numérico.
+- Sem flags, a JVM dá ao heap 25% do limite; MaxRAMPercentage=75 aumenta isso.
+- Abaixo de 2 CPUs ou 1.792 MB a JVM escolhe o Serial: peça o G1.
+- O Dispatchers.Default tem tantas threads quantas CPUs a JVM enxerga, nunca menos de 2.
+
+## ideia.md
+
+```md
+# O serviço Kotlin dentro do pod
+Build em estágios: a imagem final leva só o **JRE** (Java Runtime Environment, Ambiente de Execução Java) e os jars da aplicação.
+Roda com **UID** (User ID, Identificador de Usuário) numérico: `USER 10001`, não root.
+`JAVA_TOOL_OPTIONS` é uma variável de ambiente que a **JVM** (Java Virtual Machine, Máquina Virtual Java) lê por conta própria.
+Sem flags, o heap fica com 25% do limite do contêiner: use `-XX:MaxRAMPercentage=75`, não um `-Xmx` fixo.
+Abaixo de 2 **CPUs** (Central Processing Units, Unidades Centrais de Processamento) ou 1.792 MB a JVM escolhe o coletor Serial: peça `-XX:+UseG1GC`.
+O `Dispatchers.Default` tem uma thread por CPU que a JVM enxerga, no mínimo 2.
+O `Dispatchers.IO` é limitado a 64 threads por padrão, mais só com mais de 64 CPUs.
+Sem limite de CPU a JVM enxerga o nó todo: fixe `-XX:ActiveProcessorCount`.
+```
+
+```notes
+2 = "Mudança de casa: a betoneira fica. O Gradle e o compilador ficam no estágio de build."
+3 = "O `runAsNonRoot` só confere UID numérico. Com nome, o Kubernetes não consegue verificar."
+```
+
+## orcamentoHeap.kt
+
+```kotlin
+data class Orcamento(val heapMb: Int, val restoMb: Int)
+
+// resto: metaspace, pilhas de threads, buffers diretos
+fun orcamento(limiteMb: Int, pct: Int): Orcamento {
+    val heap = limiteMb * pct / 100
+    return Orcamento(heap, limiteMb - heap)
+}
+
+fun main() {
+    for (limite in listOf(768, 1536)) {
+        for (pct in listOf(25, 75)) {
+            val (heap, resto) = orcamento(limite, pct)
+            println("$limite MB a $pct%: heap $heap, resto $resto")
+        }
+    }
+}
+```
+
+```output
+768 MB a 25%: heap 192, resto 576
+768 MB a 75%: heap 576, resto 192
+1536 MB a 25%: heap 384, resto 1152
+1536 MB a 75%: heap 1152, resto 384
+```
+
+```notes
+5 = "A JVM real arredonda um pouco: em 1 GB sem flags ela informou 247 MB, não 256."
+12 = "Uma data class pode ser separada em dois valores de uma vez."
+```
+
+## incidente-heap.log
+
+{{quiz:c1-incident-5}}
+
 # Go dentro do pod {track=go}
 
 - Imagem final: só o binário estático, rodando com UID numérico.
@@ -339,6 +402,18 @@ O banco na readiness é escolha de um **ADR** (Architecture Decision Record, Reg
 4 = "O `/actuator/health` sem sufixo agrega todos os indicadores, inclusive o do banco."
 ```
 
+```kotlin name=ideia.md
+# Três probes, três efeitos
+**Liveness** reinicia o contêiner. **Readiness** tira o pod do Service. **Startup** espera o boot.
+A liveness só olha o estado interno, nunca o banco.
+No Ktor você mesmo escreve `/health/live` e `/health/ready`: duas rotas sobre **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto).
+Banco na readiness é uma escolha para um **ADR** (Architecture Decision Record, Registro de Decisão de Arquitetura).
+```
+
+```notes
+3 = "Condomínio: o porteiro (Service, readiness) barra visitas numa porta quebrada; o zelador (kubelet, liveness) conserta."
+```
+
 ```go name=ideia.go
 // Três probes, três efeitos
 package main
@@ -465,6 +540,41 @@ out of Service 10 s to 40 s
 ```notes
 11 = "Período x limite = 30 s até reiniciar."
 24 = "São essas 30 conexões que derrubam o primário recém-promovido."
+```
+
+```kotlin name=sondas.kt
+enum class Efeito { ATENDE, SEM_TRAFEGO, REINICIA }
+
+data class Estado(val banco: Boolean, val travado: Boolean)
+
+fun efeito(estado: Estado): Efeito {
+    val vivo = !estado.travado
+    val pronto = vivo && estado.banco
+    return when {
+        !vivo -> Efeito.REINICIA
+        !pronto -> Efeito.SEM_TRAFEGO
+        else -> Efeito.ATENDE
+    }
+}
+
+fun main() {
+    val casos = mapOf(
+        "tudo certo" to Estado(banco = true, travado = false),
+        "banco fora" to Estado(banco = false, travado = false),
+        "threads travadas" to Estado(banco = true, travado = true),
+    )
+    for ((nome, estado) in casos) println("$nome: ${efeito(estado)}")
+}
+```
+
+```output
+tudo certo: ATENDE
+banco fora: SEM_TRAFEGO
+threads travadas: REINICIA
+```
+
+```notes
+6 = "A liveness só lê o próprio processo."
 ```
 
 ```go name=sondas.go
@@ -653,6 +763,22 @@ O `ENTRYPOINT ["java", ...]` na forma exec faz o java ser o **PID** (Process ID,
 4 = "Vale POR FASE: some os piores casos de todas."
 ```
 
+```kotlin name=ideia.md
+# Desligar em ordem
+Rolling update com `maxUnavailable: 0`: a capacidade nunca cai.
+Sair dos endpoints é assíncrono: o `preStop` dorme 10 s para o tráfego parar antes.
+Depois o **SIGTERM** (signal terminate, sinal de término): a JVM roda os shutdown hooks e sai quando eles retornam. O `embeddedServer` do Ktor registra um.
+Testado com Ktor 3.6.2 sobre Netty: uma requisição ainda rodando quando o motor para é cortada, mesmo com um `shutdownTimeout` maior.
+Então conte as requisições em andamento e espere chegar a zero, com um prazo, no `ApplicationStopPreparing`.
+Depois feche o consumidor Kafka e o relay.
+O grace period conta do início do preStop: 60 s no manifesto (padrão 30). Passou dele, **SIGKILL** (signal kill, sinal de morte imediata).
+`ENTRYPOINT ["java", ...]` na forma exec faz o java ser o **PID** (Process ID, Identificador de Processo) 1, então ele recebe o sinal.
+```
+
+```notes
+6 = "`monitor.subscribe(ApplicationStopPreparing)` roda antes de o servidor fechar as conexões."
+```
+
 ```go name=ideia.go
 // Desligar em ordem
 package main
@@ -772,6 +898,41 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```notes
 5 = "O grace conta desde o início, inclusive o preStop."
 9 = "Valor ilustrativo: no seu cluster, meça com k6."
+```
+
+```kotlin name=desligamento.kt
+data class Passo(val nome: String, val segundos: Int)
+
+fun relatorio(prazo: Int, passos: List<Passo>) {
+    var relogio = 0
+    for ((nome, segundos) in passos) {
+        relogio += segundos
+        val tarde = if (relogio > prazo) ", depois do SIGKILL" else ""
+        println("$nome: termina em $relogio s$tarde")
+    }
+}
+
+fun main() {
+    val passos = listOf(
+        Passo("preStop", 10),
+        Passo("pedidos", 20),
+        Passo("consumidor", 15),
+        Passo("relay", 10),
+    )
+    relatorio(prazo = 45, passos)
+}
+```
+
+```output
+preStop: termina em 10 s
+pedidos: termina em 30 s
+consumidor: termina em 45 s
+relay: termina em 55 s, depois do SIGKILL
+```
+
+```notes
+6 = "Os piores casos se somam: cada passo começa quando o anterior termina."
+19 = "Valores de exemplo: no seu cluster, meça com k6."
 ```
 
 ```go name=desligamento.go
@@ -990,6 +1151,14 @@ rows = [
 # Memória fora do heap
 Compare o working set do contêiner (`container_memory_working_set_bytes`) com o heap.
 No Java, o **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) detalha: Heap, Class, Thread, Code, GC, Other.
+```
+
+```kotlin name=memoria-fora-do-heap.md
+# Memória fora do heap
+Compare o working set do contêiner (`container_memory_working_set_bytes`) com o heap.
+O **NMT** (Native Memory Tracking, Rastreamento de Memória Nativa) da JVM detalha: Heap, Class, Thread, Code, GC, Other.
+O estado de uma coroutine suspensa fica no heap; cada thread tem uma pilha fora dele.
+Ligue com `-XX:NativeMemoryTracking=summary` e leia `jcmd 1 VM.native_memory summary` numa imagem de debug: o JRE não traz o jcmd.
 ```
 
 ```go name=memoria-fora-do-heap.go

@@ -280,6 +280,45 @@ revisoes nos dias 3 e 10
 6 = "Uma revisão aos 3 dias e outra aos 10."
 ```
 
+```kotlin name=plano.kt
+import java.util.Locale
+import kotlin.math.ceil
+
+const val MIN_NOVO = 40    // estimativa
+const val MIN_REVISAO = 15 // estimativa
+
+fun plano(nome: String, problemas: Int, semanas: Int) {
+    val novos = ceil(problemas / semanas.toDouble())
+        .toInt()               // por semana
+    val revisoes = novos * 2   // 3 e 10 dias
+    val min = novos * MIN_NOVO + revisoes * MIN_REVISAO
+    val linha = "%-9s %d novos + %d rev = %.1f h/semana"
+    println(linha.format(Locale.forLanguageTag("pt-BR"),
+        nome, novos, revisoes, min / 60.0))
+}
+
+fun main() {
+    // semanas de problemas novos (+1 de revisão)
+    plano("núcleo", 78, 9)
+    plano("completo", 122, 14)
+    plano("leve", 78, 14)
+    val dia = 0 // resolveu hoje
+    println("revisões nos dias ${dia + 3} e ${dia + 10}")
+}
+```
+
+```output
+núcleo    9 novos + 18 rev = 10,5 h/semana
+completo  9 novos + 18 rev = 10,5 h/semana
+leve      6 novos + 12 rev = 7,0 h/semana
+revisões nos dias 3 e 10
+```
+
+```notes
+8 = "`ceil` arredonda para cima: 78 em 9 semanas dá 9 por semana, não 8."
+10 = "Uma revisão aos 3 dias e outra aos 10."
+```
+
 ## incidente-semana.log
 
 {{quiz:c3-incident-1}}

@@ -47,6 +47,11 @@ track = "kotlin"
 name = "tokens.kt"
 command = "kotlinc tokens.kt -include-runtime -d tokens.jar && java -jar tokens.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Tokens.cs"
+command = "dotnet run Tokens.cs"
+
 [[chapters.files]]
 name = "trap-budget.java"
 role = "trap"
@@ -93,6 +98,11 @@ track = "kotlin"
 name = "atencao.kt"
 command = "kotlinc atencao.kt -include-runtime -d atencao.jar && java -jar atencao.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Atencao.cs"
+command = "dotnet run Atencao.cs"
+
 [[chapters.files]]
 name = "incident-slow-start.log"
 role = "incident"
@@ -132,6 +142,11 @@ command = "node amostrador.ts"
 track = "kotlin"
 name = "amostrador.kt"
 command = "kotlinc amostrador.kt -include-runtime -d amostrador.jar && java -jar amostrador.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Amostrador.cs"
+command = "dotnet run Amostrador.cs"
 
 [[chapters.files]]
 name = "incident-invented-flag.txt"
@@ -173,6 +188,11 @@ track = "kotlin"
 name = "cache_kv.kt"
 command = "kotlinc cache_kv.kt -include-runtime -d cache_kv.jar && java -jar cache_kv.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "CacheKv.cs"
+command = "dotnet run CacheKv.cs"
+
 [[chapters.files]]
 name = "incident-oom.log"
 role = "incident"
@@ -213,6 +233,11 @@ command = "node servindo.ts"
 track = "kotlin"
 name = "servindo.kt"
 command = "kotlinc servindo.kt -include-runtime -d servindo.jar && java -jar servindo.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Servindo.cs"
+command = "dotnet run Servindo.cs"
 
 [[chapters.files]]
 name = "trap-prompt.java"
