@@ -83,10 +83,16 @@ pub fn width(text_w: i32, view_w: i32) -> i32 {
 /// place, and up before to the side, as a stack over one spot is still read
 /// as that spot's.
 pub fn place(spots: &[Spot], view: (i32, i32), taken: &[Rect]) -> Vec<Option<Rect>> {
-    let mut order: Vec<usize> = (0..spots.len()).collect();
-    order.sort_by_key(|&i| (-spots[i].ground, spots[i].x));
+    // The nearest to the viewer first. Each one is put in its place in the
+    // order: a room has few signs, and `sort` is a few kilobytes of the page
+    // for each type it sorts.
+    let key = |i: usize| (-spots[i].ground, spots[i].x);
+    let mut order: Vec<usize> = Vec::new();
+    for i in 0..spots.len() {
+        let after = order.iter().position(|&other| key(other) > key(i));
+        order.insert(after.unwrap_or(order.len()), i);
+    }
     let mut placed: Vec<Option<Rect>> = vec![None; spots.len()];
-    let mut moves: Vec<(i32, i32)> = Vec::new();
     for i in order {
         let spot = spots[i];
         let first = Rect {
@@ -115,37 +121,43 @@ pub fn place(spots: &[Spot], view: (i32, i32), taken: &[Rect]) -> Vec<Option<Rec
                 // have no place (yet).
                 && !placed.iter().flatten().any(|p| p.intersects(&room))
         };
-        // Most signs are alone, so the list of moves is made only for the
-        // first one that is not.
+        // Most signs are alone, and stay there.
         placed[i] = if free(&first) {
             Some(first)
         } else {
-            if moves.is_empty() {
-                moves = nearest_first();
-            }
-            moves
-                .iter()
-                .map(|&(dx, dy)| Rect {
-                    x: first.x + dx,
-                    y: first.y + dy,
-                    ..first
-                })
-                .find(free)
+            nearest(first, free)
         };
     }
     placed
 }
 
-/// The moves tried from a sign's first place: up to seven signs higher, two
-/// lower (beside the head, or over the body) and 200 pixels to each side.
-fn nearest_first() -> Vec<(i32, i32)> {
-    let mut all: Vec<(i32, i32)> = (-7 * (SIGN_H + GAP)..=2 * (SIGN_H + GAP))
-        .step_by(4)
-        .flat_map(|dy| (-200..=200).step_by(8).map(move |dx| (dx, dy)))
-        .collect();
-    // Twice the price to the side, and three times down, where bodies are.
-    all.sort_by_key(|&(dx, dy)| 2 * dx.abs() + if dy > 0 { 3 * dy } else { -dy });
-    all
+/// The free place nearest to `first`: up to seven signs higher, two lower
+/// (beside the head, or over the body) and 200 pixels to each side.
+fn nearest(first: Rect, free: impl Fn(&Rect) -> bool) -> Option<Rect> {
+    let mut best = None;
+    let mut best_price = i32::MAX;
+    let mut dy = -7 * (SIGN_H + GAP);
+    while dy <= 2 * (SIGN_H + GAP) {
+        let mut dx = -200;
+        while dx <= 200 {
+            // Twice the price to the side, and three times down, where bodies
+            // are.
+            let price = 2 * dx.abs() + if dy > 0 { 3 * dy } else { -dy };
+            let r = Rect {
+                x: first.x + dx,
+                y: first.y + dy,
+                ..first
+            };
+            // The price is the quick question, so it is asked first.
+            if price < best_price && free(&r) {
+                best = Some(r);
+                best_price = price;
+            }
+            dx += 8;
+        }
+        dy += 4;
+    }
+    best
 }
 
 /// The sign at `(x, y)`, if a tap there is on one. They never overlap, so
