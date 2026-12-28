@@ -399,6 +399,94 @@ cadastro fora do ar:
 30 = "Só os campos que o frete usa, não a tabela inteira."
 ```
 
+```php name=notificacao_vs_estado.php
+<?php
+declare(strict_types=1);
+
+// o serviço de cadastro, dono dos dados
+final class Cadastro
+{
+    /** @var array<string, string> */
+    public array $cidades = [];
+    public bool $noAr = true;
+    public int $chamadas = 0;
+
+    public function buscarPorApi(string $id): string
+    {
+        $this->chamadas++; // como um GET /clientes/{id}
+        if (!$this->noAr) {
+            throw new RuntimeException('cadastro fora do ar');
+        }
+        return $this->cidades[$id];
+    }
+}
+
+final readonly class ClienteAlterado
+{
+    public function __construct(public string $clienteId) {}
+}
+
+final readonly class ClienteComDados
+{
+    public function __construct(
+        public string $clienteId,
+        public string $cidade,
+    ) {}
+}
+
+final class Frete
+{
+    /** @var array<string, string> */
+    private array $copia = [];
+
+    public function __construct(private Cadastro $cad) {}
+
+    public function porNotificacao(ClienteAlterado $e): string
+    {
+        try {
+            return 'recalcula frete para '
+                . $this->cad->buscarPorApi($e->clienteId);
+        } catch (RuntimeException $ex) {
+            return "FALHOU ({$ex->getMessage()})";
+        }
+    }
+
+    public function porEstado(ClienteComDados $e): string
+    {
+        $this->copia[$e->clienteId] = $e->cidade;
+        return 'recalcula frete para '
+            . $this->copia[$e->clienteId] . ' (cópia local)';
+    }
+}
+
+$cad = new Cadastro();
+$frete = new Frete($cad);
+$cad->cidades['c-1'] = 'Recife';
+for ($i = 0; $i < 3; $i++) {
+    $frete->porNotificacao(new ClienteAlterado('c-1'));
+}
+echo "chamadas de volta ao cadastro: {$cad->chamadas}\n";
+
+$cad->noAr = false;
+echo "cadastro fora do ar:\n";
+echo '  notificação: ', $frete->porNotificacao(
+    new ClienteAlterado('c-2')), "\n";
+echo '  estado: ', $frete->porEstado(
+    new ClienteComDados('c-2', 'Porto Alegre')), "\n";
+```
+
+```output
+chamadas de volta ao cadastro: 3
+cadastro fora do ar:
+  notificação: FALHOU (cadastro fora do ar)
+  estado: recalcula frete para Porto Alegre (cópia local)
+```
+
+```notes
+14 = "Como um GET no HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto): uma chamada de volta por evento, por consumidor."
+31 = "Só os campos que o frete usa, não a tabela inteira."
+```
+
 ## incidente-cadastro.log
 
 {{quiz:c1-incident-1}}
@@ -920,6 +1008,111 @@ PAGO duas vezes, deduplicando:
 32 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
 ```
 
+```php name=ordem_e_idempotencia.php
+<?php
+declare(strict_types=1);
+
+final readonly class Evento
+{
+    public function __construct(
+        public string $id,
+        public string $pedido,
+        public string $tipo,
+    ) {}
+}
+
+const PARTICOES = 3;
+// o status exigido antes de cada transição
+const ANTES = [
+    'CRIADO' => '-', 'PAGO' => 'CRIADO', 'ENVIADO' => 'PAGO',
+];
+
+// a partição de número maior é lida primeiro:
+// consumidores andam em ritmos diferentes
+/**
+ * @param list<Evento> $eventos
+ * @return list<Evento>
+ */
+function ler(array $eventos, bool $chavePedido): array
+{
+    $parts = array_fill(0, PARTICOES, []);
+    foreach ($eventos as $e) {
+        $chave = $chavePedido ? $e->pedido : $e->id;
+        $parts[crc32($chave) % PARTICOES][] = $e;
+    }
+    return array_merge(...array_reverse($parts));
+}
+
+/** @param list<Evento> $lidos */
+function aplicar(array $lidos, bool $deduplicar): string
+{
+    $status = '-';
+    $comissoes = 0;
+    $recusados = 0;
+    $processados = [];
+    foreach ($lidos as $e) {
+        if ($deduplicar && isset($processados[$e->id])) {
+            continue;
+        }
+        $processados[$e->id] = true;
+        $t = $e->tipo;
+        // repetir o status atual é aceito
+        if (ANTES[$t] !== $status && $t !== $status) {
+            $recusados++;
+            continue;
+        }
+        $status = $t;
+        if ($t === 'PAGO') {
+            $comissoes++;
+        }
+    }
+    return "status = $status, comissões = $comissoes, "
+        . "recusados = $recusados";
+}
+
+/** @param list<Evento> $eventos */
+function tipos(array $eventos): string
+{
+    return '[' . implode(', ', array_column($eventos, 'tipo')) . ']';
+}
+
+$fluxo = [
+    new Evento('ev-1', 'pedido-7', 'CRIADO'),
+    new Evento('ev-2', 'pedido-7', 'PAGO'),
+    new Evento('ev-3', 'pedido-7', 'ENVIADO'),
+];
+$errado = ler($fluxo, false);
+echo 'chave = id do evento: ', tipos($errado), "\n";
+echo '  ', aplicar($errado, true), "\n";
+$certo = ler($fluxo, true);
+echo 'chave = id do pedido: ', tipos($certo), "\n";
+echo '  ', aplicar($certo, true), "\n";
+
+// rebalance: o PAGO chega de novo
+$repetido = $certo;
+array_splice($repetido, 1, 0, [$fluxo[1]]);
+echo "PAGO duas vezes, sem deduplicar:\n";
+echo '  ', aplicar($repetido, false), "\n";
+echo "PAGO duas vezes, deduplicando:\n";
+echo '  ', aplicar($repetido, true), "\n";
+```
+
+```output
+chave = id do evento: [PAGO, CRIADO, ENVIADO]
+  status = CRIADO, comissões = 0, recusados = 2
+chave = id do pedido: [CRIADO, PAGO, ENVIADO]
+  status = ENVIADO, comissões = 1, recusados = 0
+PAGO duas vezes, sem deduplicar:
+  status = ENVIADO, comissões = 2, recusados = 0
+PAGO duas vezes, deduplicando:
+  status = ENVIADO, comissões = 1, recusados = 0
+```
+
+```notes
+29 = "A chave errada: o id do evento espalha o mesmo pedido por partições. Publicar sem chave dá no mesmo."
+46 = "Em produção: tabela com chave única, na mesma transação da comissão. Um array em memória some quando o processo termina."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -1257,6 +1450,70 @@ FORWARD + remover cupom sem padrão: recusado
 ```notes
 3 = "Simplificado: o registry real também confere tipos."
 11 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), sem autorregistro de schema: o incompatível quebra o build."
+```
+
+```php name=compat.php
+<?php
+declare(strict_types=1);
+
+// schema: campo -> tem valor padrão?
+/**
+ * @param array<string, bool> $leitor
+ * @param array<string, bool> $dado
+ */
+function le(array $leitor, array $dado): bool
+{
+    foreach ($leitor as $campo => $temPadrao) {
+        if (!array_key_exists($campo, $dado) && !$temPadrao) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param array<string, bool> $velho
+ * @param array<string, bool> $novo
+ */
+function checar(string $modo, array $velho, array $novo): string
+{
+    $ok = match ($modo) {
+        // leitor novo, dado velho
+        'BACKWARD' => le($novo, $velho),
+        // leitor velho, dado novo
+        'FORWARD' => le($velho, $novo),
+        default => le($novo, $velho)
+            && le($velho, $novo), // FULL
+    };
+    return $ok ? 'aceito' : 'recusado';
+}
+
+$v1 = ['pedidoId' => false, 'cupom' => false];
+$comPadrao = $v1 + ['canal' => true];
+$semPadrao = $v1 + ['canal' => false];
+$semCupom = ['pedidoId' => false];
+
+echo 'BACKWARD + canal com padrão: ',
+    checar('BACKWARD', $v1, $comPadrao), "\n";
+echo 'BACKWARD + canal sem padrão: ',
+    checar('BACKWARD', $v1, $semPadrao), "\n";
+echo 'BACKWARD + remover cupom: ',
+    checar('BACKWARD', $v1, $semCupom),
+    le($v1, $semCupom) ? '' : ' (consumidor antigo quebra)', "\n";
+echo 'FORWARD + remover cupom sem padrão: ',
+    checar('FORWARD', $v1, $semCupom), "\n";
+```
+
+```output
+BACKWARD + canal com padrão: aceito
+BACKWARD + canal sem padrão: recusado
+BACKWARD + remover cupom: aceito (consumidor antigo quebra)
+FORWARD + remover cupom sem padrão: recusado
+```
+
+```notes
+9 = "Simplificado: o registry real também confere tipos."
+23 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
 ```
 
 ## incidente-cupom.log
@@ -1716,6 +1973,99 @@ incluir o CRM, quem muda:
 52 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
 ```
 
+```php name=onboarding.php
+<?php
+declare(strict_types=1);
+
+const FORA_DO_AR = ['antifraude'];
+// coreografia: serviço -> evento que assina
+const ASSINA = [
+    'antifraude' => 'ClienteCadastrado',
+    'contas' => 'ClienteAprovado',
+    'boas-vindas' => 'ContaAberta',
+];
+// orquestração: o fluxo escrito num lugar só
+const PASSOS = ['antifraude', 'contas', 'boas-vindas'];
+
+/** @param array<string, list<string>> $filas */
+function publicar(string $evento, string $corr, array &$filas): void
+{
+    // o broker aceita: quem publica não vê erro
+    foreach (ASSINA as $servico => $esperado) {
+        if ($esperado === $evento && in_array($servico, FORA_DO_AR, true)) {
+            $filas[$servico][] = "$evento $corr";
+        }
+    }
+}
+
+function orquestrar(string $cliente): string
+{
+    foreach (PASSOS as $passo) {
+        if (in_array($passo, FORA_DO_AR, true)) {
+            return "$cliente parado em $passo"
+                . ': timeout 30 s, retry 1/3';
+        }
+    }
+    return "$cliente concluído";
+}
+
+/**
+ * @param array<string, mixed> $antes
+ * @param array<string, mixed> $depois
+ */
+function mudou(array $antes, array $depois): string
+{
+    $nomes = [];
+    foreach ($depois as $nome => $valor) {
+        if (($antes[$nome] ?? null) !== $valor) {
+            $nomes[] = $nome;
+        }
+    }
+    sort($nomes);
+    return '[' . implode(', ', $nomes) . ']';
+}
+
+$filas = [];
+$erros = 0;
+publicar('ClienteCadastrado', 'onb-123', $filas);
+echo "coreografia:\n";
+echo "  erros vistos: $erros\n";
+echo "  onde está o 123? ninguém sabe\n";
+foreach ($filas as $servico => $paradas) {
+    echo "  fila: $servico = [", implode(', ', $paradas), "]\n";
+}
+echo "orquestração:\n";
+echo '  ', orquestrar('123'), "\n";
+
+$cor = ASSINA + ['crm' => 'ClienteAprovado'];
+$orq = ['orquestrador' => PASSOS];
+$orq2 = [
+    'orquestrador' => ['antifraude', 'crm', 'contas', 'boas-vindas'],
+    'crm' => ['CriarLead'],
+];
+echo "incluir o CRM, quem muda:\n";
+echo '  coreografia: ', mudou(ASSINA, $cor), "\n";
+echo '  orquestração: ', mudou($orq, $orq2), "\n";
+```
+
+```output
+coreografia:
+  erros vistos: 0
+  onde está o 123? ninguém sabe
+  fila: antifraude = [ClienteCadastrado onb-123]
+orquestração:
+  123 parado em antifraude: timeout 30 s, retry 1/3
+incluir o CRM, quem muda:
+  coreografia: [crm]
+  orquestração: [crm, orquestrador]
+```
+
+```notes
+54 = "O id de correlação vai em todo evento: é ele que deixa o trace atravessar o broker."
+58 = "Ninguém recebe erro: a mensagem só espera. O sinal é o consumer lag, se houver alerta."
+64 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
+```
+
 ## ticket-onboarding.txt
 
 {{quiz:c4-incident-1}}
@@ -1977,6 +2327,60 @@ um só escritor:
 ```notes
 13 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
 20 = "Um dono numera 2 e depois 3: toda cópia termina igual."
+```
+
+```php name=um_so_escritor.php
+<?php
+declare(strict_types=1);
+
+final readonly class PrecoMudou
+{
+    public function __construct(
+        public int $versao,
+        public int $centavos,
+    ) {}
+}
+
+function copiaDe(PrecoMudou ...$eventos): int
+{
+    $versao = 0;
+    $centavos = 0;
+    foreach ($eventos as $e) {
+        if ($e->versao > $versao) {
+            $versao = $e->versao;
+            $centavos = $e->centavos;
+        }
+    }
+    return $centavos;
+}
+
+// dois escritores, cada um com o seu contador
+$catalogo = new PrecoMudou(2, 900);
+$promo = new PrecoMudou(2, 700);
+echo "dois escritores:\n";
+echo '  busca:    ', copiaDe($catalogo, $promo), "\n";
+echo '  carrinho: ', copiaDe($promo, $catalogo), "\n";
+
+// um escritor: a promoção manda um comando
+$primeiro = new PrecoMudou(2, 900);
+$segundo = new PrecoMudou(3, 700);
+echo "um só escritor:\n";
+echo '  busca:    ', copiaDe($primeiro, $segundo), "\n";
+echo '  carrinho: ', copiaDe($segundo, $primeiro), "\n";
+```
+
+```output
+dois escritores:
+  busca:    900
+  carrinho: 700
+um só escritor:
+  busca:    700
+  carrinho: 700
+```
+
+```notes
+27 = "Os dois dizem versão 2, então cada cópia fica com o que chegou primeiro."
+34 = "Um dono numera 2 e depois 3: toda cópia termina igual."
 ```
 
 ## armadilha-comando.java

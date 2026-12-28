@@ -399,6 +399,94 @@ registration down:
 30 = "Only the fields shipping uses, not the whole table."
 ```
 
+```php name=notification_vs_state.php
+<?php
+declare(strict_types=1);
+
+// the registration service, owner of the data
+final class Registration
+{
+    /** @var array<string, string> */
+    public array $cities = [];
+    public bool $online = true;
+    public int $calls = 0;
+
+    public function fetchByApi(string $id): string
+    {
+        $this->calls++; // like a GET /customers/{id}
+        if (!$this->online) {
+            throw new RuntimeException('registration down');
+        }
+        return $this->cities[$id];
+    }
+}
+
+final readonly class CustomerUpdated
+{
+    public function __construct(public string $customerId) {}
+}
+
+final readonly class CustomerWithData
+{
+    public function __construct(
+        public string $customerId,
+        public string $city,
+    ) {}
+}
+
+final class Shipping
+{
+    /** @var array<string, string> */
+    private array $copy = [];
+
+    public function __construct(private Registration $reg) {}
+
+    public function byNotification(CustomerUpdated $e): string
+    {
+        try {
+            return 'recalculates shipping for '
+                . $this->reg->fetchByApi($e->customerId);
+        } catch (RuntimeException $ex) {
+            return "FAILED ({$ex->getMessage()})";
+        }
+    }
+
+    public function byState(CustomerWithData $e): string
+    {
+        $this->copy[$e->customerId] = $e->city;
+        return 'recalculates shipping for '
+            . $this->copy[$e->customerId] . ' (local copy)';
+    }
+}
+
+$reg = new Registration();
+$shipping = new Shipping($reg);
+$reg->cities['c-1'] = 'Recife';
+for ($i = 0; $i < 3; $i++) {
+    $shipping->byNotification(new CustomerUpdated('c-1'));
+}
+echo "calls back to registration: {$reg->calls}\n";
+
+$reg->online = false;
+echo "registration down:\n";
+echo '  notification: ', $shipping->byNotification(
+    new CustomerUpdated('c-2')), "\n";
+echo '  state: ', $shipping->byState(
+    new CustomerWithData('c-2', 'Porto Alegre')), "\n";
+```
+
+```output
+calls back to registration: 3
+registration down:
+  notification: FAILED (registration down)
+  state: recalculates shipping for Porto Alegre (local copy)
+```
+
+```notes
+14 = "Like a GET in HTTP (Hypertext Transfer Protocol): one call back per event, per consumer."
+31 = "Only the fields shipping uses, not the whole table."
+```
+
 ## incidente-cadastro.log
 
 {{quiz:c1-incident-1}}
@@ -920,6 +1008,111 @@ PAID twice, with dedup:
 32 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory Set vanishes on restart."
 ```
 
+```php name=order_and_idempotency.php
+<?php
+declare(strict_types=1);
+
+final readonly class Event
+{
+    public function __construct(
+        public string $id,
+        public string $order,
+        public string $type,
+    ) {}
+}
+
+const PARTITIONS = 3;
+// the status required before each transition
+const BEFORE = [
+    'CREATED' => '-', 'PAID' => 'CREATED', 'SHIPPED' => 'PAID',
+];
+
+// the higher-numbered partition is read first:
+// consumers run at different paces
+/**
+ * @param list<Event> $events
+ * @return list<Event>
+ */
+function read(array $events, bool $keyByOrder): array
+{
+    $parts = array_fill(0, PARTITIONS, []);
+    foreach ($events as $e) {
+        $key = $keyByOrder ? $e->order : $e->id;
+        $parts[crc32($key) % PARTITIONS][] = $e;
+    }
+    return array_merge(...array_reverse($parts));
+}
+
+/** @param list<Event> $consumed */
+function apply(array $consumed, bool $dedupe): string
+{
+    $status = '-';
+    $commissions = 0;
+    $rejected = 0;
+    $processed = [];
+    foreach ($consumed as $e) {
+        if ($dedupe && isset($processed[$e->id])) {
+            continue;
+        }
+        $processed[$e->id] = true;
+        $t = $e->type;
+        // repeating the current status is accepted
+        if (BEFORE[$t] !== $status && $t !== $status) {
+            $rejected++;
+            continue;
+        }
+        $status = $t;
+        if ($t === 'PAID') {
+            $commissions++;
+        }
+    }
+    return "status = $status, commissions = $commissions, "
+        . "rejected = $rejected";
+}
+
+/** @param list<Event> $events */
+function types(array $events): string
+{
+    return '[' . implode(', ', array_column($events, 'type')) . ']';
+}
+
+$stream = [
+    new Event('ev-1', 'order-7', 'CREATED'),
+    new Event('ev-2', 'order-7', 'PAID'),
+    new Event('ev-3', 'order-7', 'SHIPPED'),
+];
+$wrong = read($stream, false);
+echo 'key = event id: ', types($wrong), "\n";
+echo '  ', apply($wrong, true), "\n";
+$right = read($stream, true);
+echo 'key = order id: ', types($right), "\n";
+echo '  ', apply($right, true), "\n";
+
+// rebalance: the PAID arrives again
+$repeated = $right;
+array_splice($repeated, 1, 0, [$stream[1]]);
+echo "PAID twice, without dedup:\n";
+echo '  ', apply($repeated, false), "\n";
+echo "PAID twice, with dedup:\n";
+echo '  ', apply($repeated, true), "\n";
+```
+
+```output
+key = event id: [PAID, CREATED, SHIPPED]
+  status = CREATED, commissions = 0, rejected = 2
+key = order id: [CREATED, PAID, SHIPPED]
+  status = SHIPPED, commissions = 1, rejected = 0
+PAID twice, without dedup:
+  status = SHIPPED, commissions = 2, rejected = 0
+PAID twice, with dedup:
+  status = SHIPPED, commissions = 1, rejected = 0
+```
+
+```notes
+29 = "The wrong key: the event id spreads the same order across partitions. Publishing without a key gives the same result."
+46 = "In production: a table with a unique key, in the same transaction as the commission. An in-memory array vanishes when the process ends."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -1257,6 +1450,70 @@ FORWARD + remove coupon without default: rejected
 ```notes
 3 = "Simplified: the real registry also checks types."
 11 = "Run it in CI (Continuous Integration), with schema auto-registration off: incompatible breaks the build."
+```
+
+```php name=compat.php
+<?php
+declare(strict_types=1);
+
+// schema: field -> has a default value?
+/**
+ * @param array<string, bool> $reader
+ * @param array<string, bool> $data
+ */
+function reads(array $reader, array $data): bool
+{
+    foreach ($reader as $field => $hasDefault) {
+        if (!array_key_exists($field, $data) && !$hasDefault) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param array<string, bool> $old
+ * @param array<string, bool> $newer
+ */
+function check(string $mode, array $old, array $newer): string
+{
+    $ok = match ($mode) {
+        // new reader, old data
+        'BACKWARD' => reads($newer, $old),
+        // old reader, new data
+        'FORWARD' => reads($old, $newer),
+        default => reads($newer, $old)
+            && reads($old, $newer), // FULL
+    };
+    return $ok ? 'accepted' : 'rejected';
+}
+
+$v1 = ['orderId' => false, 'coupon' => false];
+$withDefault = $v1 + ['channel' => true];
+$noDefault = $v1 + ['channel' => false];
+$noCoupon = ['orderId' => false];
+
+echo 'BACKWARD + channel with default: ',
+    check('BACKWARD', $v1, $withDefault), "\n";
+echo 'BACKWARD + channel without default: ',
+    check('BACKWARD', $v1, $noDefault), "\n";
+echo 'BACKWARD + remove coupon: ',
+    check('BACKWARD', $v1, $noCoupon),
+    reads($v1, $noCoupon) ? '' : ' (old consumer breaks)', "\n";
+echo 'FORWARD + remove coupon without default: ',
+    check('FORWARD', $v1, $noCoupon), "\n";
+```
+
+```output
+BACKWARD + channel with default: accepted
+BACKWARD + channel without default: rejected
+BACKWARD + remove coupon: accepted (old consumer breaks)
+FORWARD + remove coupon without default: rejected
+```
+
+```notes
+9 = "Simplified: the real registry also checks types."
+23 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
 ```
 
 ## incidente-cupom.log
@@ -1716,6 +1973,99 @@ adding the CRM, who changes:
 52 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
 ```
 
+```php name=onboarding.php
+<?php
+declare(strict_types=1);
+
+const DOWN = ['anti-fraud'];
+// choreography: service -> event it subscribes to
+const SUBSCRIBES = [
+    'anti-fraud' => 'CustomerSignedUp',
+    'accounts' => 'CustomerApproved',
+    'welcome' => 'AccountOpened',
+];
+// orchestration: the flow written in one place
+const STEPS = ['anti-fraud', 'accounts', 'welcome'];
+
+/** @param array<string, list<string>> $queues */
+function publish(string $event, string $corr, array &$queues): void
+{
+    // the broker accepts: the publisher sees no error
+    foreach (SUBSCRIBES as $service => $wanted) {
+        if ($wanted === $event && in_array($service, DOWN, true)) {
+            $queues[$service][] = "$event $corr";
+        }
+    }
+}
+
+function orchestrate(string $customer): string
+{
+    foreach (STEPS as $step) {
+        if (in_array($step, DOWN, true)) {
+            return "$customer stuck at $step"
+                . ': timeout 30 s, retry 1/3';
+        }
+    }
+    return "$customer completed";
+}
+
+/**
+ * @param array<string, mixed> $before
+ * @param array<string, mixed> $after
+ */
+function changed(array $before, array $after): string
+{
+    $names = [];
+    foreach ($after as $name => $value) {
+        if (($before[$name] ?? null) !== $value) {
+            $names[] = $name;
+        }
+    }
+    sort($names);
+    return '[' . implode(', ', $names) . ']';
+}
+
+$queues = [];
+$errors = 0;
+publish('CustomerSignedUp', 'onb-123', $queues);
+echo "choreography:\n";
+echo "  errors seen: $errors\n";
+echo "  where is 123? nobody knows\n";
+foreach ($queues as $service => $waiting) {
+    echo "  queue: $service = [", implode(', ', $waiting), "]\n";
+}
+echo "orchestration:\n";
+echo '  ', orchestrate('123'), "\n";
+
+$choreo = SUBSCRIBES + ['crm' => 'CustomerApproved'];
+$orch = ['orchestrator' => STEPS];
+$orch2 = [
+    'orchestrator' => ['anti-fraud', 'crm', 'accounts', 'welcome'],
+    'crm' => ['CreateLead'],
+];
+echo "adding the CRM, who changes:\n";
+echo '  choreography: ', changed(SUBSCRIBES, $choreo), "\n";
+echo '  orchestration: ', changed($orch, $orch2), "\n";
+```
+
+```output
+choreography:
+  errors seen: 0
+  where is 123? nobody knows
+  queue: anti-fraud = [CustomerSignedUp onb-123]
+orchestration:
+  123 stuck at anti-fraud: timeout 30 s, retry 1/3
+adding the CRM, who changes:
+  choreography: [crm]
+  orchestration: [crm, orchestrator]
+```
+
+```notes
+54 = "The correlation id goes in every event: it's what lets the trace cross the broker."
+58 = "Nobody gets an error: the message just waits. The signal is the consumer lag, if there is an alert."
+64 = "CRM (Customer Relationship Management): the new step creates the lead when the customer is approved."
+```
+
 ## ticket-onboarding.txt
 
 {{quiz:c4-incident-1}}
@@ -1977,6 +2327,60 @@ single writer:
 ```notes
 13 = "Both say version 2, so each copy keeps whichever came first."
 20 = "One owner numbers 2 then 3: every copy ends the same."
+```
+
+```php name=single_writer.php
+<?php
+declare(strict_types=1);
+
+final readonly class PriceChanged
+{
+    public function __construct(
+        public int $version,
+        public int $cents,
+    ) {}
+}
+
+function copyOf(PriceChanged ...$events): int
+{
+    $version = 0;
+    $cents = 0;
+    foreach ($events as $e) {
+        if ($e->version > $version) {
+            $version = $e->version;
+            $cents = $e->cents;
+        }
+    }
+    return $cents;
+}
+
+// two writers, each with its own counter
+$catalog = new PriceChanged(2, 900);
+$promo = new PriceChanged(2, 700);
+echo "two writers:\n";
+echo '  search: ', copyOf($catalog, $promo), "\n";
+echo '  cart:   ', copyOf($promo, $catalog), "\n";
+
+// one writer: promo sends a command to it
+$first = new PriceChanged(2, 900);
+$second = new PriceChanged(3, 700);
+echo "single writer:\n";
+echo '  search: ', copyOf($first, $second), "\n";
+echo '  cart:   ', copyOf($second, $first), "\n";
+```
+
+```output
+two writers:
+  search: 900
+  cart:   700
+single writer:
+  search: 700
+  cart:   700
+```
+
+```notes
+27 = "Both say version 2, so each copy keeps whichever came first."
+34 = "One owner numbers 2 then 3: every copy ends the same."
 ```
 
 ## trap-command.java
