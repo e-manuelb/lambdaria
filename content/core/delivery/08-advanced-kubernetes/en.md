@@ -199,6 +199,41 @@ limits(4, 50, 0); // never below 4
 17 = "maxUnavailable 0 pays with extra pods and never gives up capacity."
 ```
 
+```kotlin name=rollout.kt
+import kotlin.math.ceil
+import kotlin.math.floor
+
+// maxSurge rounds up;
+// maxUnavailable rounds down
+fun limits(replicas: Int, surgePct: Int, unavailPct: Int) {
+    val surge = ceil(replicas * surgePct / 100.0).toInt()
+    val unavail = floor(replicas * unavailPct / 100.0).toInt()
+    println(("%2d replicas (%d%%/%d%%): up to %2d pods," +
+        " at least %2d ready").format(
+        replicas, surgePct, unavailPct,
+        replicas + surge, replicas - unavail))
+}
+
+fun main() {
+    limits(4, 25, 25)  // the default
+    limits(10, 25, 25) // 2.5 becomes 3 and 2
+    limits(3, 25, 25)  // 0.75 becomes 1 and 0
+    limits(4, 50, 0)   // never below 4
+}
+```
+
+```output
+ 4 replicas (25%/25%): up to  5 pods, at least  3 ready
+10 replicas (25%/25%): up to 13 pods, at least  8 ready
+ 3 replicas (25%/25%): up to  4 pods, at least  3 ready
+ 4 replicas (50%/0%): up to  6 pods, at least  4 ready
+```
+
+```notes
+18 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
+19 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -509,6 +544,50 @@ startup 3 s, 1 th. 3000 ms -> 3000 ms (limit 1.0)
 19 = "Work on a single thread is only throttled when the limit is under 1 CPU."
 ```
 
+```kotlin name=quota.kt
+import java.util.Locale
+
+const val PERIOD = 100 // ms
+
+// clock of a job of cpuMs on n threads
+fun clock(cpuMs: Double, n: Int, limit: Double): Double {
+    val quota = limit * PERIOD
+    var left = cpuMs
+    var t = 0.0
+    while (true) {
+        val use = minOf(quota, left)
+        left -= use
+        if (left <= 1e-9) return t + use / n
+        t += PERIOD // quota ran out: wait
+    }
+}
+
+fun run(name: String, cpuMs: Int, n: Int, limit: Double) {
+    val text = "%-18s %4d ms -> %4.0f ms (limit %.1f)"
+    println(text.format(Locale.ROOT, name, cpuMs / n,
+        clock(cpuMs.toDouble(), n, limit), limit))
+}
+
+fun main() {
+    run("request 120 ms", 120, 1, 0.5)
+    run("GC 200 ms, 4 thr.", 200, 4, 1.0)
+    run("startup 8 s, 1 CPU", 8000, 4, 1.0)
+    run("startup 8 s, 4 CPU", 8000, 4, 4.0)
+}
+```
+
+```output
+request 120 ms      120 ms ->  220 ms (limit 0.5)
+GC 200 ms, 4 thr.    50 ms ->  125 ms (limit 1.0)
+startup 8 s, 1 CPU 2000 ms -> 7925 ms (limit 1.0)
+startup 8 s, 4 CPU 2000 ms -> 2000 ms (limit 4.0)
+```
+
+```notes
+14 = "Quota ran out: the thread sits idle until the next period. That is what throttling is."
+26 = "4 threads burn the quota of 1 CPU in 25 ms of clock time and wait for 75."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -721,6 +800,48 @@ calculate(5, 0, 1500, 500);
 ```notes
 12 = "Pods still starting get no traffic, so they count as 0% and the HPA does not scale twice."
 14 = "The 10% tolerance keeps metric noise from adding and removing pods all the time."
+```
+
+```kotlin name=hpa.kt
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+
+const val TOLERANCE = 0.1
+const val TARGET = 70
+const val MAX_PODS = 10
+
+// usage and request: millicores per pod
+fun calculate(ready: Int, starting: Int, usage: Int, request: Int) {
+    val current = ready + starting
+    val util = 100.0 * usage / request
+    var ratio = util / TARGET
+    if (ratio > 1 && starting > 0)
+        ratio = util * ready / current / TARGET
+    val n = if (abs(ratio - 1) <= TOLERANCE) current
+            else ceil(current * ratio).toInt()
+    println("%d+%d pods at %3.0f%%: wants %2d, gets %2d".format(
+        Locale.ROOT, ready, starting, util, n, minOf(n, MAX_PODS)))
+}
+
+fun main() {
+    calculate(3, 0, 700, 500)
+    calculate(4, 0, 370, 250)
+    calculate(3, 3, 700, 500)
+    calculate(5, 0, 1500, 500)
+}
+```
+
+```output
+3+0 pods at 140%: wants  6, gets  6
+4+0 pods at 148%: wants  9, gets  9
+3+3 pods at 140%: wants  6, gets  6
+5+0 pods at 300%: wants 22, gets 10
+```
+
+```notes
+15 = "The new pods do not receive traffic yet: counting them as 0% avoids scaling twice."
+16 = "Without the 10%, metric noise would make pods go up and down all the time."
 ```
 
 # Going deeper: what the interviewer digs into

@@ -392,6 +392,10 @@ Delivery. The honorifics are in the table above.
 | Mestre Honório Esteira | Master Honorio Belt | `Esteira` is a conveyor belt |
 | Mestre Amadeu Torno | Master Amadeu Lathe | `Torno` is a lathe |
 | Mestra Graça Vassoura | Master Graça Broom | `Vassoura` is a broom |
+| Mestre Ramiro Biela | Master Ramiro Biela | `Biela` is a connecting rod, an engine part; kept as his surname |
+| Mestra Clotilde Ralo | Master Clotilde Ralo | `Ralo` is a drain; kept as her surname |
+| Mestra Quitéria Manivela | Master Quitéria Manivela | `Manivela` is a crank; kept as her surname |
+| Mestre Teodoro Prumo | Master Teodoro Prumo | `Prumo` is a plumb line; kept as his surname |
 
 ### Epithets and qualifiers
 

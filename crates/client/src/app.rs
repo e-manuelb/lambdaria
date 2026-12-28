@@ -66,7 +66,7 @@ use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, focus_dock, island_place};
 use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
-use crate::ui::focus::shows_focus;
+use crate::ui::focus::{focus_is_lost, shows_focus};
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
@@ -2564,7 +2564,36 @@ pub fn App() -> impl IntoView {
     });
     let on_undone = Callback::new(move |done: Toast| toast.update(|t| t.show(done)));
 
+    // Where the focus goes when the lessons or the backpack closes, as for a
+    // report: the button that opened it from the keyboard. It stays while one
+    // window leads to another (the backpack to a review).
+    let lessons_from = StoredValue::new_local(None::<HtmlElement>);
+    let keep_opener = move || {
+        if lessons.with_untracked(Option::is_none) {
+            let opener = document().active_element().filter(shows_focus);
+            lessons_from.set_value(opener.and_then(|el| el.dyn_into().ok()));
+        }
+    };
+    Effect::new(move |was_open: Option<bool>| {
+        let open = lessons.with(Option::is_some);
+        if was_open == Some(true) && !open {
+            // On the next frame the window is gone, and with it the focus.
+            request_animation_frame(move || {
+                let opener = lessons_from.try_update_value(Option::take).flatten();
+                if let Some(el) = opener.filter(|el| el.is_connected() && focus_is_lost()) {
+                    let _ = el.focus();
+                    // Closed with the mouse: Enter must open the chat, not
+                    // press this button again.
+                    if !shows_focus(&el) {
+                        let _ = el.blur();
+                    }
+                }
+            });
+        }
+        open
+    });
     let open_catalog = move || {
+        keep_opener();
         pop.set(None);
         profile_open.set(false);
         lessons.set(Some(Lessons::Catalog));
@@ -2573,6 +2602,7 @@ pub fn App() -> impl IntoView {
     // The backpack (M3 Task 18) on `tab`: it needs the outline (masters
     // and islands) and the technique names.
     let open_backpack = move |tab: Tab| {
+        keep_opener();
         pop.set(None);
         profile_open.set(false);
         lessons.set(Some(Lessons::Backpack(tab)));
@@ -2762,7 +2792,6 @@ pub fn App() -> impl IntoView {
             techniques.set(Load::Loading);
             load_techniques();
         }),
-        draw: drawer,
     };
     // A notice's button.
     let on_notice = Callback::new(move |action: NoticeAction| match action {

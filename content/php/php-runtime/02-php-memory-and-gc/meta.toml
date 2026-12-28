@@ -1,0 +1,109 @@
+id = "php-memory-and-gc"
+order = 2
+techniques = ["php-release-cycles-explicitly", "php-write-as-you-read", "php-drop-state-between-jobs"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#d2a06f"
+hair = "#7a7a7a"
+shirt = "#3f5f7a"
+pants = "#2f2f38"
+dress = true
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["php-values-and-references"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ciclo.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-trava.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estouro.php"
+role = "example"
+lang = "php"
+command = "php -d memory_limit=16M estouro.php"
+
+[[chapters.files]]
+name = "gerador.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-csv.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "memoria_do_worker.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "EnviarRecibo.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "medir.php"
+role = "example"
+lang = "php"

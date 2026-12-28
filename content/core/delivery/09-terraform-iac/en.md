@@ -298,6 +298,58 @@ new name:      +   create
 32 = "A rename in the code turns into destroying one and creating another. Chapter 2 solves it."
 ```
 
+```kotlin name=plan.kt
+// attributes that don't change in place (ForceNew)
+val forceNew = setOf("availability_zone", "bucket")
+
+// compares the state (has) with the code (wants)
+fun action(has: Map<String, String>?,
+           wants: Map<String, String>?): String {
+    if (has == null) return "+   create"
+    if (wants == null) return "-   destroy"
+    val changed = wants.keys.filter { wants[it] != has[it] }
+    val fixed = changed.firstOrNull { it in forceNew }
+    return when {
+        fixed != null -> "-/+ recreate ($fixed)"
+        changed.isNotEmpty() -> "~   change ${changed.last()}"
+        else -> "    nothing to do"
+    }
+}
+
+fun db(cls: String, az: String) = sortedMapOf(
+    "instance_class" to cls, "availability_zone" to az)
+
+fun scenario(name: String, has: Map<String, String>?,
+             wants: Map<String, String>?) =
+    println("%-14s %s".format(name, action(has, wants)))
+
+fun main() {
+    val st = db("db.t3.medium", "eu-west-1a")
+    scenario("same:", st, db("db.t3.medium", "eu-west-1a"))
+    scenario("bigger class:", st,
+        db("db.r6g.large", "eu-west-1a"))
+    scenario("other zone:", st,
+        db("db.t3.medium", "eu-west-1b"))
+    // renamed in the code, with no moved block:
+    scenario("old name:", st, null)
+    scenario("new name:", null, st)
+}
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+2 = "An attribute that doesn't change on an existing resource, like a database's zone. The provider marks \"forces replacement\"."
+30 = "Same code change, opposite effect to the class: a new database is born empty."
+33 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
 ```panel
 kind = "table"
 title = "The symbols on a database"
@@ -649,6 +701,65 @@ with lock: [db api queue bucket] orphans: []
 16 = "An orphan exists in the cloud and not in the state. A refresh only revisits what the state knows; an import block ties an address to a real ID."
 17 = "The last write wins: whoever read v1 overwrites what the other one saved."
 21 = "Terraform keeps no waiting line by default: it fails, and the loser runs again with the new state."
+```
+
+```kotlin name=lock.kt
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class State(val v: Int, val items: List<String>)
+
+var state = State(1, listOf("db", "api"))
+var cloud = mutableListOf<String>()
+val lock = AtomicBoolean()
+
+fun reset() {
+    state = State(1, listOf("db", "api"))
+    cloud = state.items.toMutableList()
+    lock.set(false)
+}
+
+// deploy: creates in the cloud and saves a new state
+fun deploy(read: State, added: String) {
+    cloud += added
+    state = State(read.v + 1, read.items + added)
+}
+
+fun show(t: String) {
+    val orphans = cloud - state.items.toSet()
+    println("$t${state.items} orphans: $orphans")
+}
+
+fun main() {
+    reset() // no lock: both read v1
+    var ana = state
+    val bruno = state
+    deploy(ana, "queue")
+    deploy(bruno, "bucket") // overwrites
+    show("no lock: ")
+
+    reset() // with lock: Ana gets it first
+    lock.compareAndSet(false, true)
+    ana = state
+    if (!lock.compareAndSet(false, true))
+        println("Bruno: Error acquiring the state lock")
+    deploy(ana, "queue")
+    lock.set(false) // Ana released it
+    lock.compareAndSet(false, true)
+    deploy(state, "bucket") // rereads v2
+    show("with lock: ")
+}
+```
+
+```output
+no lock: [db, api, bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db, api, queue, bucket] orphans: []
+```
+
+```notes
+22 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
+31 = "Last write wins: a lost update, like two transactions without @Version in JPA (Java Persistence API)."
+37 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
 ```
 
 ## incidente-orfao.log

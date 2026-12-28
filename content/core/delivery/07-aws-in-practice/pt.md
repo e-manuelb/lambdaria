@@ -287,6 +287,59 @@ publicador enviou 6 mensagens, não 18
 28 = "Pendentes ficam na fila. Após N falhas, vão para a DLQ."
 ```
 
+```kotlin name=fanout.kt
+val servicos = listOf("antifraude", "e-mail", "contabilidade")
+
+fun ver(titulo: String, n: IntArray) {
+    println(titulo)
+    servicos.forEachIndexed { i, s -> println("  $s: ${n[i]}") }
+}
+
+fun main() {
+    // uma fila: cada mensagem vai para um só
+    val fila = IntArray(3)
+    repeat(6) { fila[it % 3]++ }
+    ver("uma fila (de 6):", fila)
+
+    // tópico + uma fila por serviço
+    val filas = IntArray(3)
+    var enviadas = 0
+    repeat(6) {
+        for (i in filas.indices) filas[i]++
+        enviadas++
+    }
+    // o publicador enviou cada mensagem uma vez
+    ver("tópico + filas (de 6):", filas)
+
+    // o e-mail cai; os outros consomem tudo
+    filas[0] = 0
+    filas[2] = 0
+    ver("e-mail caiu (pendentes):", filas)
+    println("publicador enviou $enviadas mensagens, não 18")
+}
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+18 = "Publica uma vez; o SNS copia para cada fila assinante."
+27 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -303,7 +356,7 @@ publicador enviou 6 mensagens, não 18
 # Quem assina, quem recebe
 - O **S3** (Simple Storage Service, Serviço de Armazenamento Simples) guarda o arquivo. A **API** (Application Programming Interface, Interface de Programação de Aplicações) só assina uma **URL** (Uniform Resource Locator, Localizador Uniforme de Recursos) pré-assinada.
 - A URL é uma permissão curta: vale poucos minutos.
-- Arquivo grande vai em **multipart**: partes em paralelo e retomada de falha. O **SDK** (Software Development Kit, Kit de Desenvolvimento de Software) faz isso por você.
+- Arquivo grande vai em **multipart**: partes em paralelo e retomada de falha. Alguns **SDKs** (Software Development Kit, Kit de Desenvolvimento de Software) têm gerenciador de transferências; sem ele, você envia as partes.
 - **Block Public Access** ligado, sempre: bucket público por engano é vazamento clássico.
 - Uma regra de **ciclo de vida** apaga multipart incompleto, que cobra calado.
 - Objeto criado vira evento numa fila, e um worker processa.
@@ -607,6 +660,81 @@ bytes do arquivo na API: 0
 41 = "SDK v3: o getSignedUrl recebe um S3Client e assina localmente."
 ```
 
+```kotlin name=assinar.kt
+import java.net.URI
+import java.net.URLEncoder
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// chaves falsas, só para rodar offline
+const val CHAVE = "AKIAFALSA"
+const val SEGREDO = "segredo-falso"
+const val REGIAO = "eu-west-1"
+
+fun mac(k: ByteArray, texto: String): ByteArray =
+    Mac.getInstance("HmacSHA256").run {
+        init(SecretKeySpec(k, algorithm))
+        doFinal(texto.toByteArray())
+    }
+
+fun cod(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+fun assinarPut(bucket: String, objeto: String,
+               expira: Int, agora: String): String {
+    val host = "$bucket.s3.$REGIAO.amazonaws.com"
+    val dia = agora.take(8)
+    val escopo = "$dia/$REGIAO/s3/aws4_request"
+    val consulta = listOf(
+        "X-Amz-Algorithm" to "AWS4-HMAC-SHA256",
+        "X-Amz-Credential" to "$CHAVE/$escopo",
+        "X-Amz-Date" to agora,
+        "X-Amz-Expires" to "$expira",
+        "X-Amz-SignedHeaders" to "host",
+    ).joinToString("&") { (k, v) -> "$k=${cod(v)}" }
+    val pedido = listOf("PUT", "/$objeto", consulta,
+        "host:$host", "", "host", "UNSIGNED-PAYLOAD")
+        .joinToString("\n")
+    val resumo = MessageDigest.getInstance("SHA-256")
+        .digest(pedido.toByteArray()).toHexString()
+    val aAssinar = "AWS4-HMAC-SHA256\n$agora\n$escopo\n$resumo"
+    val derivada = listOf(dia, REGIAO, "s3", "aws4_request")
+        .fold("AWS4$SEGREDO".toByteArray(), ::mac)
+    val assinatura = mac(derivada, aAssinar).toHexString()
+    return "https://$host/$objeto?$consulta" +
+        "&X-Amz-Signature=$assinatura"
+}
+
+fun main() {
+    // data fixa, para a saída se repetir
+    val url = URI(assinarPut("acme-comprovantes",
+        "pagamentos/p233.pdf", 600, "20261001T120000Z"))
+    val params = url.query.split("&").associate {
+        it.substringBefore("=") to it.substringAfter("=")
+    }
+    println("método: PUT")
+    println("host: ${url.host}")
+    println("caminho: ${url.path}")
+    println("expira (s): ${params["X-Amz-Expires"]}")
+    println("assinados: ${params["X-Amz-SignedHeaders"]}")
+    println("bytes do arquivo na API: 0")
+}
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+8 = "Em produção, nada de chave aqui: sem `credentialsProvider`, o SDK acha a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico)."
+41 = "Assinatura V4 à mão com o JDK, para ver por dentro; num serviço, use o `presignPutObject` do SDK da AWS para Kotlin, no seu único `S3Client`. Conta local: sem rede."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -873,6 +1001,50 @@ Scan leria: 2005
 ```notes
 30 = "Este é o Query: uma PK e uma faixa de SK. Ele lê só o que devolve."
 35 = "O Scan filtra depois de ler: os 2.005 itens entram na conta."
+```
+
+```kotlin name=tabela.kt
+import java.util.TreeMap
+
+// PK -> (SK em ordem -> valor)
+val tabela = HashMap<String, TreeMap<String, String>>()
+
+fun put(pk: String, sk: String, v: String) {
+    tabela.getOrPut(pk) { TreeMap() }[sk] = v
+}
+
+fun main() {
+    val pk = "CLIENTE#42"
+    put(pk, "PERFIL", "Ana")
+    put(pk, "PEDIDO#2026-09-12", "39,90")
+    put(pk, "PEDIDO#2026-10-01", "120,00")
+    put(pk, "PEDIDO#2026-10-15", "15,50")
+    put(pk, "PEDIDO#2026-11-02", "42,00")
+    for (c in 1..2000)
+        put("CLIENTE#${1000 + c}",
+            "PEDIDO#2026-10-05", "10,00")
+
+    // Query: uma PK e uma faixa de SK
+    val outubro = tabela.getValue(pk)
+        .subMap("PEDIDO#2026-10", "PEDIDO#2026-11")
+    println("Query: $outubro")
+    println("itens lidos: ${outubro.size}")
+
+    // Scan: lê a tabela toda e filtra depois
+    val lidos = tabela.values.sumOf { it.size }
+    println("Scan leria: $lidos")
+}
+```
+
+```output
+Query: {PEDIDO#2026-10-01=120,00, PEDIDO#2026-10-15=15,50}
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+22 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
+28 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ## armadilha.java
@@ -1161,6 +1333,63 @@ PK = pedidoId (sorteado)   ▆▆▂▆▆▂▂▂▂▆  rejeitadas    0
 45 = "Todas as escritas do dia caem numa só chave: 80% rejeitadas."
 48 = "Aqui o sufixo é sorteado. Calcule-o de um campo do item, como o id do pedido, para saber onde cada um foi parar."
 49 = "Espalha bem, mas só responde à pergunta \"pedido X\"."
+```
+
+```kotlin name=particoes.kt
+import java.util.Random
+import java.util.UUID
+
+const val N = 10
+const val LIMITE = 1000
+
+fun particao(pk: String) =
+    (pk.hashCode() * 0x9E3779B1.toInt()).mod(N)
+
+fun barra(x: Int) = when {
+    x > LIMITE -> "█"
+    x > LIMITE / 2 -> "▆"
+    x > 0 -> "▂"
+    else -> "·"
+}
+
+// 5.000 escritas/s; cada chave cai numa partição
+fun carga(nome: String, chave: () -> String) {
+    val p = IntArray(N)
+    repeat(5000) { p[particao(chave())]++ }
+    val rej = p.sumOf { maxOf(0, it - LIMITE) }
+    val barras = p.joinToString("") { barra(it) }
+    println("%-26s %s  rejeitadas %4d".format(nome, barras, rej))
+}
+
+fun main() {
+    val r = Random(1)
+    // 200 lojas; a loja-1 tem 40% do tráfego
+    val loja = {
+        if (r.nextDouble() < 0.4) "loja-1"
+        else "loja-${2 + r.nextInt(199)}"
+    }
+    carga("PK = data") { "2026-10-29" }
+    carga("PK = lojaId", loja)
+    carga("PK = lojaId + sufixo 0..9") {
+        "${loja()}#${r.nextInt(10)}"
+    }
+    carga("PK = pedidoId (UUID)") {
+        UUID(r.nextLong(), r.nextLong()).toString()
+    }
+}
+```
+
+```output
+PK = data                  ····█·····  rejeitadas 4000
+PK = lojaId                ▂▂▂▂█▂▂▂▂▂  rejeitadas 1287
+PK = lojaId + sufixo 0..9  ▂▂▂▂▆▆▆▆▂▆  rejeitadas    0
+PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
+```
+
+```notes
+33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+36 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+38 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
 ```panel

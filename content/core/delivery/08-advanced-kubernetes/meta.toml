@@ -40,6 +40,11 @@ track = "js-ts"
 name = "rollout.ts"
 command = "node rollout.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rollout.kt"
+command = "kotlinc rollout.kt -include-runtime -d rollout.jar && java -jar rollout.jar"
+
 [[chapters.files]]
 name = "incidente-liveness.log"
 role = "incident"
@@ -106,6 +111,11 @@ track = "js-ts"
 name = "cota-de-cpu.ts"
 command = "node cota-de-cpu.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cota.kt"
+command = "kotlinc cota.kt -include-runtime -d cota.jar && java -jar cota.jar"
+
 [[chapters.files]]
 name = "incidente-crashloop.log"
 role = "incident"
@@ -146,6 +156,11 @@ command = "go run hpa_calculo.go"
 track = "js-ts"
 name = "hpa-calculo.ts"
 command = "node hpa-calculo.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "hpa.kt"
+command = "kotlinc hpa.kt -include-runtime -d hpa.jar && java -jar hpa.jar"
 
 [[chapters]]
 index = 5

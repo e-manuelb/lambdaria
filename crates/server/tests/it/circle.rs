@@ -2,21 +2,29 @@
 //! whom, and every way out. The content is the synthetic study fixtures.
 //! The full queue of a slow member and the registry itself are tested next
 //! to the code, in `src/circle.rs`.
+//! Asking for help (M7 Task 7) is at the end.
 //!
 //! The tests need a PostgreSQL through `DATABASE_URL`, as in
 //! `tests/it/chat.rs`.
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
-use lambdaria_server::Settings;
+use futures_util::StreamExt;
+use lambdaria_server::{Settings, progress};
 use lambdaria_shared::content::BossId;
+use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
-    CircleMember, CircleRefusal, ClientMsg, Lang, PlayerId, ServerMsg,
+    CircleMember, CircleRefusal, ClientMsg, Lang, Pick, PlayerId, ServerMsg, StudyStep, decode,
 };
 use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
 
-use crate::support::chat::{Player, account, join, next_msg, send};
-use crate::support::study::{catalog, m, spawn_study_server, study_settings};
+use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
+use crate::support::study::{
+    RTT_TRAP_LINE, Recorder, answer_rtt_chapter_1, catalog, m, pick_for, slot, spawn_study_server,
+    start, studier, study_settings,
+};
 
 /// The first master of the fixtures: open to everyone, guests too.
 const OPEN: &str = "round-trip-time";
@@ -28,18 +36,23 @@ async fn server(pool: &PgPool, settings: Settings) -> SocketAddr {
     spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await
 }
 
+fn is_circle(msg: &ServerMsg) -> bool {
+    matches!(
+        msg,
+        ServerMsg::Circle { .. }
+            | ServerMsg::CircleJoined { .. }
+            | ServerMsg::CircleLeft { .. }
+            | ServerMsg::CircleMoved { .. }
+            | ServerMsg::CircleHelp { .. }
+            | ServerMsg::CircleRefused { .. }
+    )
+}
+
 /// The next circle message, leaving out what the room says meanwhile.
 pub(crate) async fn circle_msg(player: &mut Player) -> ServerMsg {
     loop {
         let msg = next_msg(&mut player.client).await;
-        if matches!(
-            msg,
-            ServerMsg::Circle { .. }
-                | ServerMsg::CircleJoined { .. }
-                | ServerMsg::CircleLeft { .. }
-                | ServerMsg::CircleMoved { .. }
-                | ServerMsg::CircleRefused { .. }
-        ) {
+        if is_circle(&msg) {
             return msg;
         }
     }
@@ -293,4 +306,319 @@ async fn joining_too_fast_is_refused(pool: PgPool) {
     }
     // The refusals and the circle come from different queues, in any order.
     while circle_msg(&mut a).await != refused(CircleRefusal::SlowDown) {}
+}
+
+/// Settings in which a second request for help need not wait.
+fn no_wait() -> Settings {
+    Settings {
+        help_every: Duration::ZERO,
+        ..study_settings()
+    }
+}
+
+/// As [`circle_msg`], for a connection that keeps its frames.
+async fn heard(rec: &mut Recorder) -> ServerMsg {
+    loop {
+        let frame = tokio::time::timeout(FRAME_WAIT, rec.client.next())
+            .await
+            .expect("a frame within FRAME_WAIT");
+        let text = match frame {
+            Some(Ok(Message::Text(text))) => text.to_string(),
+            other => panic!("expected a text frame, got {other:?}"),
+        };
+        rec.frames.push(format!("< {text}"));
+        let msg: ServerMsg = decode(&text).unwrap();
+        if is_circle(&msg) {
+            return msg;
+        }
+    }
+}
+
+/// Joins the circle and returns its members.
+async fn sit(rec: &mut Recorder, chapter: Option<u8>) -> Vec<CircleMember> {
+    let master = m(OPEN);
+    rec.send(ClientMsg::JoinCircle { master, chapter }).await;
+    match heard(rec).await {
+        ServerMsg::Circle { members, .. } => members,
+        other => panic!("expected the circle, got {other:?}"),
+    }
+}
+
+fn help(id: PlayerId, step: StudyStep, told: Option<u8>) -> ServerMsg {
+    ServerMsg::CircleHelp {
+        id,
+        step: Some(step),
+        told,
+    }
+}
+
+fn over(id: PlayerId) -> ServerMsg {
+    ServerMsg::CircleHelp {
+        id,
+        step: None,
+        told: None,
+    }
+}
+
+/// `asker` asks, and both it and the one `other` member hear of `step`.
+async fn asks(asker: &mut Recorder, other: &mut Recorder, id: PlayerId, step: StudyStep) {
+    asker.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(asker).await, help(id, step, Some(1)));
+    assert_eq!(heard(other).await, help(id, step, None));
+}
+
+async fn ended(asker: &mut Recorder, other: &mut Recorder, id: PlayerId) {
+    assert_eq!(heard(asker).await, over(id));
+    assert_eq!(heard(other).await, over(id));
+}
+
+#[sqlx::test]
+async fn help_names_each_step_and_the_next_one_ends_it(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(&pool, ana, &m(OPEN), done, None)
+        .await
+        .unwrap();
+    let addr = server(&pool, no_wait()).await;
+    let (mut a, id, _) = studier(addr, Some(&cookie)).await;
+    let (mut b, b_id, _) = studier(addr, None).await;
+    a.ask(start(OPEN, 1)).await;
+    sit(&mut a, Some(1)).await;
+    sit(&mut b, Some(1)).await;
+    assert!(matches!(
+        heard(&mut a).await,
+        ServerMsg::CircleJoined { member } if member.id == b_id
+    ));
+
+    asks(&mut a, &mut b, id, StudyStep::Reading).await;
+    let trap = slot("c1-trap-1");
+    a.ask(ClientMsg::OpenSlot { slot: trap.clone() }).await;
+    ended(&mut a, &mut b, id).await;
+
+    asks(&mut a, &mut b, id, StudyStep::Trap).await;
+    // A wrong answer keeps the player on the trap; a right one moves on.
+    for line in [1, RTT_TRAP_LINE] {
+        a.ask(ClientMsg::AnswerSlot {
+            slot: trap.clone(),
+            pick: Pick::Line(line),
+        })
+        .await;
+    }
+    ended(&mut a, &mut b, id).await;
+
+    let asked = a.ask(ClientMsg::NextQuestion).await;
+    asks(&mut a, &mut b, id, StudyStep::Question { n: 1 }).await;
+    // Wrong, then right: the same question all along.
+    let (question, pick) = pick_for(&asked, false);
+    a.ask(ClientMsg::AnswerQuestion { question, pick }).await;
+    let again = a.next().await;
+    let (question, pick) = pick_for(&again, true);
+    a.ask(ClientMsg::AnswerQuestion { question, pick }).await;
+    a.ask(ClientMsg::NextQuestion).await;
+    ended(&mut a, &mut b, id).await;
+    asks(&mut a, &mut b, id, StudyStep::Question { n: 2 }).await;
+
+    // Another chapter. The circle was not told of it: asking says so.
+    a.ask(start(OPEN, 2)).await;
+    ended(&mut a, &mut b, id).await;
+    let incident = slot("c2-incident-1");
+    a.ask(ClientMsg::OpenSlot { slot: incident }).await;
+    a.send(ClientMsg::AskForHelp).await;
+    expect_chapter(&mut a, id, 2).await;
+    expect_chapter(&mut b, id, 2).await;
+    assert_eq!(heard(&mut a).await, help(id, StudyStep::Incident, Some(1)));
+    assert_eq!(heard(&mut b).await, help(id, StudyStep::Incident, None));
+
+    // Nothing of a question, a trap or an incident went through the circle.
+    let circle = a
+        .received()
+        .into_iter()
+        .filter(|frame| frame.contains("\"type\":\"circle"));
+    for frame in b.received().into_iter().chain(circle) {
+        for secret in [
+            "What does a round-trip time measure?",
+            "Which line makes this RTT negative?",
+            "Complete the line so it prints the RTT.",
+            "int timeoutMs",
+            "c1-q",
+            "c2-q",
+            "c1-trap",
+            "c2-incident",
+        ] {
+            assert!(!frame.contains(secret), "{secret:?} in {frame}");
+        }
+    }
+}
+
+async fn expect_chapter(rec: &mut Recorder, id: PlayerId, chapter: u8) {
+    let chapter = Some(chapter);
+    assert_eq!(heard(rec).await, ServerMsg::CircleMoved { id, chapter });
+}
+
+#[sqlx::test]
+async fn a_guest_asks_and_a_late_arrival_sees_it(pool: PgPool) {
+    let addr = server(&pool, study_settings()).await;
+    let (mut a, id, _) = studier(addr, None).await;
+    a.send(ClientMsg::AskForHelp).await;
+    // Outside a circle there is nobody to ask.
+    assert_eq!(heard(&mut a).await, refused(CircleRefusal::NotAllowed));
+    sit(&mut a, Some(1)).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, refused(CircleRefusal::NoChapter));
+
+    a.ask(start(OPEN, 1)).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, help(id, StudyStep::Reading, Some(0)));
+    let (mut late, ..) = studier(addr, None).await;
+    let members = sit(&mut late, None).await;
+    assert_eq!(members[0].id, id);
+    assert_eq!(members[0].help, Some(StudyStep::Reading));
+    assert_eq!(members[1].help, None);
+}
+
+#[sqlx::test]
+async fn twice_in_a_row_is_too_soon(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let addr = server(&pool, study_settings()).await;
+    let (mut a, id, _) = studier(addr, Some(&cookie)).await;
+    a.ask(start(OPEN, 1)).await;
+    sit(&mut a, Some(1)).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, help(id, StudyStep::Reading, Some(0)));
+    // At once, after "Got it", and after leaving and coming back.
+    for again in 0..3 {
+        if again == 1 {
+            a.send(ClientMsg::HelpDone).await;
+            assert_eq!(heard(&mut a).await, over(id));
+        }
+        if again == 2 {
+            a.send(ClientMsg::LeaveCircle).await;
+            sit(&mut a, Some(1)).await;
+        }
+        a.send(ClientMsg::AskForHelp).await;
+        match heard(&mut a).await {
+            ServerMsg::CircleRefused {
+                reason: CircleRefusal::TooSoon { retry_after_secs },
+            } => assert!((1..=120).contains(&retry_after_secs)),
+            other => panic!("expected too soon, got {other:?}"),
+        }
+    }
+}
+
+#[sqlx::test]
+async fn a_request_ends_in_each_way(pool: PgPool) {
+    let addr = server(&pool, no_wait()).await;
+    let (mut b, ..) = studier(addr, None).await;
+    sit(&mut b, None).await;
+    let (mut a, id, _) = studier(addr, None).await;
+    answer_rtt_chapter_1(&mut a).await;
+    sit(&mut a, Some(1)).await;
+    assert!(matches!(
+        heard(&mut b).await,
+        ServerMsg::CircleJoined { .. }
+    ));
+    let last = StudyStep::Question { n: 3 };
+
+    // "Got it"; a second one finds nothing to end.
+    asks(&mut a, &mut b, id, last).await;
+    a.send(ClientMsg::HelpDone).await;
+    ended(&mut a, &mut b, id).await;
+    a.send(ClientMsg::HelpDone).await;
+
+    // The circle hears of another chapter.
+    asks(&mut a, &mut b, id, last).await;
+    let master = m(OPEN);
+    a.send(ClientMsg::JoinCircle {
+        master,
+        chapter: None,
+    })
+    .await;
+    ended(&mut a, &mut b, id).await;
+    assert_eq!(
+        heard(&mut b).await,
+        ServerMsg::CircleMoved { id, chapter: None }
+    );
+    assert_eq!(
+        heard(&mut a).await,
+        ServerMsg::CircleMoved { id, chapter: None }
+    );
+
+    // The chapter is finished; with none open there is no asking.
+    a.send(ClientMsg::AskForHelp).await;
+    expect_chapter(&mut a, id, 1).await;
+    expect_chapter(&mut b, id, 1).await;
+    assert_eq!(heard(&mut a).await, help(id, last, Some(1)));
+    assert_eq!(heard(&mut b).await, help(id, last, None));
+    a.ask(ClientMsg::FinishChapter).await;
+    ended(&mut a, &mut b, id).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, refused(CircleRefusal::NoChapter));
+
+    // Leaving: the member goes, and the request with it.
+    for way in [ClientMsg::LeaveCircle, ClientMsg::LeaveStudy] {
+        a.ask(start(OPEN, 1)).await;
+        a.send(way).await;
+        // `LeaveStudy` closed the circle and the chapter; both come back.
+        assert_eq!(heard(&mut b).await, ServerMsg::CircleLeft { id });
+        a.ask(start(OPEN, 1)).await;
+        sit(&mut a, Some(1)).await;
+        assert!(matches!(
+            heard(&mut b).await,
+            ServerMsg::CircleJoined { .. }
+        ));
+        asks(&mut a, &mut b, id, StudyStep::Reading).await;
+    }
+
+    // Losing the connection.
+    drop(a);
+    assert_eq!(heard(&mut b).await, ServerMsg::CircleLeft { id });
+}
+
+#[sqlx::test]
+async fn help_is_not_heard_or_counted_across_a_block(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::En, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::En, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::En, 0).await;
+    let addr = server(&pool, study_settings()).await;
+    let (mut a, a_id, _) = studier(addr, Some(&ana)).await;
+    let (mut b, b_id, _) = studier(addr, Some(&bia)).await;
+    let (mut c, c_id, _) = studier(addr, Some(&caio)).await;
+    let (mut d, d_id, _) = studier(addr, None).await;
+    a.ask(start(OPEN, 1)).await;
+    for rec in [&mut a, &mut b, &mut c, &mut d] {
+        sit(rec, Some(1)).await;
+    }
+    // Each hears of those who came after them.
+    for (rec, later) in [(&mut a, 3), (&mut b, 2), (&mut c, 1)] {
+        for _ in 0..later {
+            assert!(matches!(heard(rec).await, ServerMsg::CircleJoined { .. }));
+        }
+    }
+    // Bia blocks Ana; Ana mutes Caio, who still sees her.
+    b.send(ClientMsg::Block { id: a_id }).await;
+    assert_eq!(heard(&mut b).await, ServerMsg::CircleLeft { id: a_id });
+    assert_eq!(heard(&mut a).await, ServerMsg::CircleLeft { id: b_id });
+    a.send(ClientMsg::Mute { id: c_id }).await;
+    assert_eq!(heard(&mut a).await, ServerMsg::CircleLeft { id: c_id });
+
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, help(a_id, StudyStep::Reading, Some(1)));
+    assert_eq!(heard(&mut c).await, help(a_id, StudyStep::Reading, None));
+    assert_eq!(heard(&mut d).await, help(a_id, StudyStep::Reading, None));
+    // Bia's next news is Dan's move, so nothing of the request came first.
+    d.send(ClientMsg::JoinCircle {
+        master: m(OPEN),
+        chapter: None,
+    })
+    .await;
+    assert_eq!(
+        heard(&mut b).await,
+        ServerMsg::CircleMoved {
+            id: d_id,
+            chapter: None
+        }
+    );
 }

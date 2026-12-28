@@ -342,6 +342,53 @@ processa em 45 s, visibilidade 90 s:
 21 = "Uma segunda entrega aparece em ApproximateReceiveCount: sinal cedo de que o processamento está lento."
 ```
 
+```kotlin name=fila.kt
+// SQS: quem recebe deixa a mensagem invisível
+// por "vis" segundos; se não apagar, ela volta.
+fun entregas(duracao: Int, vis: Int): Int {
+    var n = 0
+    var visivelEm = 0
+    var apagaEm = Int.MAX_VALUE
+    for (t in 0..120) {
+        if (t == apagaEm) break // apagada
+        if (t < visivelEm) continue
+        n++ // um consumidor recebe
+        visivelEm = t + vis
+        apagaEm = minOf(apagaEm, t + duracao)
+        println("  t=${t}s entrega $n")
+    }
+    return n
+}
+
+fun main() {
+    // 12 s cabe; 45 s estoura; visibilidade > pior caso
+    val casos = listOf(12 to 30, 45 to 30, 45 to 90)
+    for ((duracao, vis) in casos) {
+        println("processa em $duracao s, visibilidade $vis s:")
+        val n = entregas(duracao, vis)
+        println("  notas emitidas: $n")
+    }
+}
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+11 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+24 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}
