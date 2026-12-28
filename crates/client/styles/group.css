@@ -2,7 +2,7 @@
    reference m8-group-battle. The panel, the buttons and the chips are the
    shared parts (styles/parts.css); here is where they stand and what no
    part draws. The signs in the arena are on the canvas
-   (src/render/signs.rs). */
+   (src/render/group_signs.rs). */
 .grp-veil {
   position: fixed;
   inset: 0;

@@ -16,6 +16,7 @@ use lambdaria_shared::protocol::{ClientMsg, GroupId, PlayerId};
 use lambdaria_shared::study::GroupRefusal;
 use lambdaria_shared::world::Barred;
 use leptos::html;
+use leptos::prelude::Track as _;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;

@@ -341,9 +341,14 @@ fn the_player_own_group_in_the_list_opens_it() {
         },
     });
     groups.show_list();
-    let html = html(Lang::En, groups);
-    assert!(html.contains("Your group"), "{html}");
-    assert!(!html.contains("Join the group"), "{html}");
+    let list = html(Lang::En, groups.clone());
+    assert!(list.contains("Your group"), "{list}");
+    assert!(!list.contains("Join the group"), "{list}");
+    // The X, and the row's own button.
+    assert_eq!(buttons(&list), 2);
+    // What that button does when pressed.
+    groups.show_sign(OURS);
+    assert_eq!(groups.screen(), Some(&Screen::Lobby));
 }
 
 #[test]
