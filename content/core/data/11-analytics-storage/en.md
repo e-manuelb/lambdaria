@@ -89,6 +89,33 @@ sorted:        3 runs
 18 = "Equal values end up side by side."
 ```
 
+```typescript name=runs.ts
+function countRuns(column: string[]): number {
+  let runs = 0;
+  let previous: string | undefined;
+  for (const value of column) {
+    if (value !== previous) runs++;
+    previous = value;
+  }
+  return runs;
+}
+
+const country = ["BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"];
+console.log(`as it arrived: ${countRuns(country)} runs`);
+country.sort();
+console.log(`sorted:        ${countRuns(country)} runs`);
+```
+
+```output
+as it arrived: 8 runs
+sorted:        3 runs
+```
+
+```notes
+5 = "A new run starts only when the value changes."
+13 = "Equal values end up side by side."
+```
+
 ## incidente-edicoes.log
 
 {{quiz:c1-incident-1}}
@@ -142,6 +169,30 @@ mixed : opened 3 of 3
 
 ```notes
 9 = "The range only says the value may be inside."
+```
+
+```typescript name=row-groups.ts
+function find(label: string, groups: number[][], day: number): void {
+  let opened = 0;
+  for (const group of groups) {
+    const min = Math.min(...group);
+    const max = Math.max(...group);
+    if (day >= min && day <= max) opened++;
+  }
+  console.log(`${label}: opened ${opened} of ${groups.length}`);
+}
+
+find("by day", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17);
+find("mixed ", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17);
+```
+
+```output
+by day: opened 1 of 3
+mixed : opened 3 of 3
+```
+
+```notes
+6 = "The range only says the value may be inside."
 ```
 
 ## armadilha.java
@@ -208,6 +259,28 @@ orders: 3, total: 50
 11 = "Nothing fails; the sum is just smaller."
 ```
 
+```typescript name=raw-files.ts
+const files = ["order=1;total=30", "order=2;total=20", "order=3;amount=50"];
+let sum = 0;
+for (const line of files) {
+  for (const pair of line.split(";")) {
+    if (pair.startsWith("total=")) {
+      sum += Number(pair.slice("total=".length));
+    }
+  }
+}
+console.log(`orders: ${files.length}, total: ${sum}`);
+```
+
+```output
+orders: 3, total: 50
+```
+
+```notes
+1 = "The third file was written with a renamed field."
+6 = "Nothing fails; the sum is just smaller."
+```
+
 ## incidente-pastas.log
 
 {{quiz:c3-incident-1}}
@@ -258,6 +331,29 @@ replace: [30, 20]
 ```notes
 8 = "The same day is processed twice."
 10 = "Replacing means removing the slice and writing it again."
+```
+
+```typescript name=rerun.ts
+const records = [30, 20];
+const appended: number[] = [];
+const replaced: number[] = [];
+for (let run = 1; run <= 2; run++) {
+  appended.push(...records);
+  replaced.length = 0;
+  replaced.push(...records);
+}
+console.log(`append:  [${appended.join(", ")}]`);
+console.log(`replace: [${replaced.join(", ")}]`);
+```
+
+```output
+append:  [30, 20, 30, 20]
+replace: [30, 20]
+```
+
+```notes
+4 = "The same day is processed twice."
+6 = "Replacing means removing the slice and writing it again."
 ```
 
 ```panel
