@@ -226,6 +226,56 @@ inicio, gravados=2
 24 = "A queda acontece depois de dois passos gravados."
 ```
 
+```typescript name=retomada.ts
+const historico: string[] = [];
+let posicao = 0;
+
+function passo(nome: string, atividade: () => string): string {
+  if (posicao < historico.length) {
+    return historico[posicao++];
+  }
+  console.log(`  executa ${nome}`);
+  const resultado = atividade();
+  historico.push(resultado);
+  posicao++;
+  return resultado;
+}
+
+function matricular(cai: boolean): void {
+  posicao = 0;
+  const conta = passo("criar-conta", () => "c-7");
+  const caixa = passo("criar-caixa", () => `${conta}@escola`);
+  if (cai) throw new Error("queda de energia");
+  passo("boas-vindas", () => `enviado a ${caixa}`);
+}
+
+for (const cai of [true, false]) {
+  console.log(`início, gravados=${historico.length}`);
+  try {
+    matricular(cai);
+  } catch (erro) {
+    if (!(erro instanceof Error)) throw erro;
+    console.log(`  ${erro.message}`);
+  }
+}
+console.log(historico);
+```
+
+```output
+início, gravados=0
+  executa criar-conta
+  executa criar-caixa
+  queda de energia
+início, gravados=2
+  executa boas-vindas
+[ 'c-7', 'c-7@escola', 'enviado a c-7@escola' ]
+```
+
+```notes
+6 = "Já gravado: devolve sem chamar a atividade."
+19 = "A queda acontece depois de dois passos gravados."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -353,6 +403,36 @@ divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
 13 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
 ```
 
+```typescript name=desvio.ts
+function reexecutar(historico: string[], pede: string[]): string {
+  for (const [indice, gravado] of historico.entries()) {
+    if (pede[indice] !== gravado) {
+      return `divergiu no passo ${indice + 1}: `
+        + `gravado ${gravado}, pedido ${pede[indice]}`;
+    }
+  }
+  return "ok";
+}
+
+function pedido(hora: number): string[] {
+  const aviso = hora < 12 ? "aviso-manha" : "aviso-tarde";
+  return ["reservar", aviso, "cobrar"];
+}
+
+const historico = ["reservar", "aviso-manha"];
+console.log(reexecutar(historico, pedido(11)));
+console.log(reexecutar(historico, pedido(15)));
+```
+
+```output
+ok
+divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
+```
+
+```notes
+12 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -466,6 +546,29 @@ tentativa 2: entregas=2 gravado=True
 
 ```notes
 8 = "O efeito sai do seu processo antes de o motor saber."
+```
+
+```typescript name=janela-de-falha.ts
+let entregas = 0;
+
+function tentativa(numero: number): boolean {
+  entregas++; // o efeito no mundo
+  const registrou = numero > 1; // a 1ª cai antes de gravar
+  console.log(`tentativa ${numero}: entregas=${entregas} gravado=${registrou}`);
+  return registrou;
+}
+
+let numero = 1;
+while (!tentativa(numero)) numero++;
+```
+
+```output
+tentativa 1: entregas=1 gravado=false
+tentativa 2: entregas=2 gravado=true
+```
+
+```notes
+4 = "O efeito sai do seu processo antes de o motor saber."
 ```
 
 ## incidente-video.log

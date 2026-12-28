@@ -146,6 +146,7 @@ mod tests {
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
     use crate::ui::icon::{CLASSES, Icon};
+    use crate::ui::pixel::{ISLANDS, TOKEN_EDGE};
 
     #[test]
     fn auto_follows_the_sky() {
@@ -394,6 +395,21 @@ mod tests {
         assert!(bad.is_empty(), "{bad:#?}");
     }
 
+    /// A technique's token keeps its island's colours in both themes, so one
+    /// of its edges must stand out on the card: the dark frame on the light
+    /// one, the lit edge on the dark one.
+    #[test]
+    fn technique_tokens_stand_out_in_both_themes() {
+        let css = read("styles/tokens.css");
+        let (light, night) = (tokens(&css, Theme::Light), tokens(&css, Theme::Night));
+        let frame = contrast(TOKEN_EDGE, &light["--bg"]);
+        assert!(frame >= 3.0, "the frame on light: {frame:.2}");
+        for (island, colours) in ISLANDS {
+            let lit = contrast(colours.light, &night["--bg"]);
+            assert!(lit >= 3.0, "{island} on night: {lit:.2}");
+        }
+    }
+
     /// The classes `highlight.rs` gives to code, read from its own `match`, so
     /// a new kind is in these tests from its first day.
     fn code_classes() -> Vec<String> {
@@ -552,7 +568,7 @@ mod tests {
         };
         let lesson = names(".ide");
         assert!(lesson.len() > 20, "{lesson:?}");
-        for older in [".ide.ws", ".ide .qz.end", ".battle"] {
+        for older in [".ide.ws", ".battle"] {
             let own = names(older);
             let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
             assert!(missing.is_empty(), "{older}: {missing:?}");

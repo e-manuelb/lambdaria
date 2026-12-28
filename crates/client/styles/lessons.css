@@ -298,8 +298,8 @@
   }
 }
 
-/* ===== M3 Task 15, in the look of that time: the panel that the backpack
-   and the workshop still use (`.cat`). ===== */
+/* ===== M3 Task 15, in the look of that time: the panel that the workshop
+   still uses (`.cat`), and what the battle shares with it. ===== */
 .cat,
 .battle {
   position: fixed;
@@ -358,60 +358,6 @@
   flex-direction: column;
   overflow: hidden;
 }
-.cat-h {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 0 6px 0 16px;
-  border-bottom: 1px solid #3a3346;
-  flex: none;
-}
-.cat-h .bk {
-  display: flex;
-  color: #ffd75e;
-}
-.cat-h .bk svg {
-  width: 24px;
-  height: 24px;
-}
-.cat-h h2 {
-  flex: 1;
-  margin: 0;
-  font: 800 18px/1.2 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 12px;
-  border-bottom: 1px solid #3a3346;
-  flex: none;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  padding: 0 12px;
-  margin: 0;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: none;
-  color: #cfc8dc;
-  font: 700 14px/1.1 system-ui, sans-serif;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.tab[aria-selected="true"] {
-  color: #fff3c4;
-  border-bottom-color: #ffd75e;
-}
 .cat-b {
   flex: 1;
   min-height: 0;
@@ -435,64 +381,6 @@
 .cat-msg p {
   margin: 0;
 }
-.isl {
-  margin: 0 0 14px;
-  padding: 12px 14px 14px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 2px solid #3a3346;
-}
-.isl.locked {
-  background: rgba(0, 0, 0, 0.14);
-  border-style: dashed;
-}
-.isl-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.isl-n {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 800 16px/1 system-ui, sans-serif;
-  color: #1d1a24;
-  background: #ffd75e;
-  margin: 2px;
-}
-.isl.locked .isl-n {
-  background: #4a4258;
-  color: #cfc8dc;
-}
-.isl.cleared .isl-n {
-  background: #7fe08a;
-}
-.isl-t {
-  flex: 1;
-  min-width: 0;
-}
-.isl-t .ey {
-  margin: 0;
-  font: 700 11.5px/1.2 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.isl-t h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 1px 0 0;
-  font: 800 17px/1.25 system-ui, sans-serif;
-  color: #f4efe4;
-}
-.isl-t p {
-  margin: 3px 0 0;
-  font: 13px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
 .chip {
   display: inline-flex;
   align-items: center;
@@ -509,10 +397,6 @@
 .chip.locked {
   background: #3a3346;
   color: #cfc8dc;
-}
-.chip.cleared {
-  background: rgba(127, 224, 138, 0.16);
-  color: #b8f0be;
 }
 /* The master's portrait: the character at 1:1 on the light card
    background of the player card. */
@@ -533,20 +417,6 @@
   flex: none;
   image-rendering: pixelated;
 }
-.rev {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 900 13px/1 system-ui, sans-serif;
-}
-.rev {
-  background: #3f8fe0;
-  color: #fff;
-  box-shadow: 0 0 0 2px #1d1a24, 0 0 0 3px #7fc8ff;
-}
 @media (max-width: 699px) {
   .cat {
     inset: 0;
@@ -560,8 +430,5 @@
   }
   .cat-b {
     padding: 12px 12px 20px;
-  }
-  .isl {
-    padding: 10px 10px 12px;
   }
 }

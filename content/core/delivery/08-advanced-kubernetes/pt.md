@@ -199,6 +199,41 @@ limites(4, 50, 0); // nunca abaixo de 4
 17 = "maxUnavailable 0 paga com pods a mais e nunca abre mão de capacidade."
 ```
 
+```kotlin name=rollout.kt
+import kotlin.math.ceil
+import kotlin.math.floor
+
+// maxSurge arredonda para cima;
+// maxUnavailable arredonda para baixo
+fun limites(replicas: Int, surgePct: Int, indispPct: Int) {
+    val surge = ceil(replicas * surgePct / 100.0).toInt()
+    val indisp = floor(replicas * indispPct / 100.0).toInt()
+    println(("%2d réplicas (%d%%/%d%%): até %2d pods," +
+        " no mínimo %2d prontos").format(
+        replicas, surgePct, indispPct,
+        replicas + surge, replicas - indisp))
+}
+
+fun main() {
+    limites(4, 25, 25)  // o padrão
+    limites(10, 25, 25) // 2,5 vira 3 e 2
+    limites(3, 25, 25)  // 0,75 vira 1 e 0
+    limites(4, 50, 0)   // nunca abaixo de 4
+}
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+18 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
+19 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -509,6 +544,50 @@ subida 3 s, 1 th.  3000 ms -> 3000 ms (limit 1.0)
 19 = "Trabalho numa única thread só sofre throttling quando o limit fica abaixo de 1 CPU."
 ```
 
+```kotlin name=cota.kt
+import java.util.Locale
+
+const val PERIODO = 100 // ms
+
+// relógio de um trabalho de cpuMs em n threads
+fun relogio(cpuMs: Double, n: Int, limit: Double): Double {
+    val cota = limit * PERIODO
+    var resta = cpuMs
+    var t = 0.0
+    while (true) {
+        val usa = minOf(cota, resta)
+        resta -= usa
+        if (resta <= 1e-9) return t + usa / n
+        t += PERIODO // cota acabou: espera
+    }
+}
+
+fun caso(nome: String, cpuMs: Int, n: Int, limit: Double) {
+    val texto = "%-18s %4d ms -> %4.0f ms (limit %.1f)"
+    println(texto.format(Locale.ROOT, nome, cpuMs / n,
+        relogio(cpuMs.toDouble(), n, limit), limit))
+}
+
+fun main() {
+    caso("requisição 120 ms", 120, 1, 0.5)
+    caso("GC 200 ms, 4 thr.", 200, 4, 1.0)
+    caso("subida 8 s, 1 CPU", 8000, 4, 1.0)
+    caso("subida 8 s, 4 CPU", 8000, 4, 4.0)
+}
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+GC 200 ms, 4 thr.    50 ms ->  125 ms (limit 1.0)
+subida 8 s, 1 CPU  2000 ms -> 7925 ms (limit 1.0)
+subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
+```
+
+```notes
+14 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
+26 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -721,6 +800,48 @@ calcular(5, 0, 1500, 500);
 ```notes
 12 = "Pods que ainda estão subindo não recebem tráfego: contam como 0% e o HPA não escala duas vezes."
 14 = "A tolerância de 10% impede que o ruído da métrica fique criando e removendo pods."
+```
+
+```kotlin name=hpa.kt
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+
+const val TOLERANCIA = 0.1
+const val ALVO = 70
+const val MAXIMO = 10
+
+// uso e request: milicores por pod
+fun calcular(prontos: Int, subindo: Int, uso: Int, request: Int) {
+    val atuais = prontos + subindo
+    val util = 100.0 * uso / request
+    var razao = util / ALVO
+    if (razao > 1 && subindo > 0)
+        razao = util * prontos / atuais / ALVO
+    val n = if (abs(razao - 1) <= TOLERANCIA) atuais
+            else ceil(atuais * razao).toInt()
+    println("%d+%d pods a %3.0f%%: pede %2d, fica %2d".format(
+        Locale.ROOT, prontos, subindo, util, n, minOf(n, MAXIMO)))
+}
+
+fun main() {
+    calcular(3, 0, 700, 500)
+    calcular(4, 0, 370, 250)
+    calcular(3, 3, 700, 500)
+    calcular(5, 0, 1500, 500)
+}
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+15 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
+16 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
 ```
 
 # Mais fundo: o que o entrevistador cava

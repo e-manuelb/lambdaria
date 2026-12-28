@@ -226,6 +226,56 @@ start, recorded=2
 24 = "The crash comes after two recorded steps."
 ```
 
+```typescript name=resume.ts
+const history: string[] = [];
+let position = 0;
+
+function step(name: string, activity: () => string): string {
+  if (position < history.length) {
+    return history[position++];
+  }
+  console.log(`  runs ${name}`);
+  const result = activity();
+  history.push(result);
+  position++;
+  return result;
+}
+
+function enroll(crash: boolean): void {
+  position = 0;
+  const account = step("create-account", () => "a-7");
+  const mailbox = step("create-mailbox", () => `${account}@school`);
+  if (crash) throw new Error("power cut");
+  step("welcome", () => `sent to ${mailbox}`);
+}
+
+for (const crash of [true, false]) {
+  console.log(`start, recorded=${history.length}`);
+  try {
+    enroll(crash);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    console.log(`  ${error.message}`);
+  }
+}
+console.log(history);
+```
+
+```output
+start, recorded=0
+  runs create-account
+  runs create-mailbox
+  power cut
+start, recorded=2
+  runs welcome
+[ 'a-7', 'a-7@school', 'sent to a-7@school' ]
+```
+
+```notes
+6 = "Already recorded: returns without calling the activity."
+19 = "The crash comes after two recorded steps."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -353,6 +403,36 @@ diverged at step 2: recorded morning-note, asked evening-note
 13 = "The clock picks the activity: replayed in the afternoon, the path changes."
 ```
 
+```typescript name=drift.ts
+function replay(history: string[], asked: string[]): string {
+  for (const [index, recorded] of history.entries()) {
+    if (asked[index] !== recorded) {
+      return `diverged at step ${index + 1}: `
+        + `recorded ${recorded}, asked ${asked[index]}`;
+    }
+  }
+  return "ok";
+}
+
+function order(hour: number): string[] {
+  const notice = hour < 12 ? "morning-note" : "evening-note";
+  return ["reserve", notice, "charge"];
+}
+
+const history = ["reserve", "morning-note"];
+console.log(replay(history, order(11)));
+console.log(replay(history, order(15)));
+```
+
+```output
+ok
+diverged at step 2: recorded morning-note, asked evening-note
+```
+
+```notes
+12 = "The clock picks the activity: replayed in the afternoon, the path changes."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -466,6 +546,29 @@ attempt 2: deliveries=2 recorded=True
 
 ```notes
 8 = "The effect leaves your process before the engine knows."
+```
+
+```typescript name=failure-gap.ts
+let deliveries = 0;
+
+function attempt(count: number): boolean {
+  deliveries++; // the effect on the world
+  const recorded = count > 1; // the 1st dies before saving
+  console.log(`attempt ${count}: deliveries=${deliveries} recorded=${recorded}`);
+  return recorded;
+}
+
+let count = 1;
+while (!attempt(count)) count++;
+```
+
+```output
+attempt 1: deliveries=1 recorded=false
+attempt 2: deliveries=2 recorded=true
+```
+
+```notes
+4 = "The effect leaves your process before the engine knows."
 ```
 
 ## incidente-video.log
