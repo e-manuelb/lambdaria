@@ -8,6 +8,7 @@
 
 use std::cell::Cell;
 
+use lambdaria_shared::moderation::Role;
 use leptos::mount::mount_to;
 use leptos::prelude::*;
 use web_sys::js_sys::Function;
@@ -96,10 +97,7 @@ impl Signals {
                 islands,
                 lessons,
             } => {
-                self.lang.set(lang);
-                self.islands.set(islands);
-                self.lessons.set(lessons);
-                state.account(&login, Some(role));
+                self.fill(lang, &login, role, islands, lessons);
                 self.open();
             }
             ToPanel::Account { login, role } => state.account(&login, role),
@@ -112,6 +110,22 @@ impl Signals {
             ToPanel::TakenOver => state.taken_over(),
             ToPanel::Close => state.close(),
         }
+    }
+
+    /// Takes in what `Open` carries. Apart from [`Signals::open`], which
+    /// needs a browser, so this part is tested on the host.
+    fn fill(
+        self,
+        lang: Lang,
+        login: &str,
+        role: Role,
+        islands: Vec<IslandName>,
+        lessons: Vec<LessonName>,
+    ) {
+        self.lang.set(lang);
+        self.islands.set(islands);
+        self.lessons.set(lessons);
+        self.state.account(login, Some(role));
     }
 
     /// Opens on the queue, or on what `?moderation=` asks for (debug.rs).
@@ -158,7 +172,6 @@ impl Signals {
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::content::{IslandRef, MasterId, Track};
-    use lambdaria_shared::moderation::Role;
 
     use super::*;
 
@@ -208,5 +221,24 @@ mod tests {
             signals.hear(close);
             assert!(!signals.state.is_open());
         }
+    }
+
+    #[test]
+    fn the_panel_keeps_what_it_is_opened_with() {
+        let owner = Owner::new();
+        owner.set();
+        let signals = Signals::new(Callback::new(|_: ToPage| ()));
+        let master = MasterId::new("paper-boats").unwrap();
+        let lessons = vec![LessonName {
+            master: master.clone(),
+            title: "Paper boats".to_string(),
+        }];
+
+        signals.fill(Lang::En, "ana", Role::Moderator, Vec::new(), lessons);
+
+        let name = signals.content_name(&Named::Lesson(master));
+        assert_eq!(name.as_deref(), Some("Paper boats"));
+        assert_eq!(signals.lang.get_untracked(), Lang::En);
+        assert_eq!(signals.state.role.get_untracked(), Some(Role::Moderator));
     }
 }

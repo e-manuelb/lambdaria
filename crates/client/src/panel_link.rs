@@ -205,6 +205,18 @@ mod tests {
             lessons: Vec::new(),
         };
         assert_eq!(read(&old.to_string()), Ok(empty));
+        let old = json!({ "v": VERSION, "message": {
+            "kind": "open", "lang": "pt", "login": "ana", "role": "moderator",
+            "islands": [],
+        } });
+        let empty = ToPanel::Open {
+            lang: Lang::Pt,
+            login: "ana".into(),
+            role: Role::Moderator,
+            islands: Vec::new(),
+            lessons: Vec::new(),
+        };
+        assert_eq!(read(&old.to_string()), Ok(empty));
         travels(
             ToPanel::Lang { lang: Lang::En },
             json!({ "kind": "lang", "lang": "en" }),

@@ -309,8 +309,8 @@ pub fn PanelWindow(
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::content::{IslandRef, Track};
-    use lambdaria_shared::lesson::{IslandOutline, TrackOutline};
+    use lambdaria_shared::content::{IslandRef, MasterId, Track};
+    use lambdaria_shared::lesson::{IslandOutline, MasterOutline, TrackOutline};
 
     use super::*;
 
@@ -355,6 +355,58 @@ mod tests {
         assert_eq!(
             names,
             expected.map(|(id, name)| (id.to_string(), name.to_string()))
+        );
+    }
+
+    #[test]
+    fn the_panel_gets_the_title_of_every_lesson() {
+        let master = |id: &str, title: &str| MasterOutline {
+            id: MasterId::new(id).unwrap(),
+            title: title.to_string(),
+            track_titles: Default::default(),
+            npc: String::new(),
+            npc_look: None,
+            required_chapters: 1,
+            has_extra: false,
+            techniques: Vec::new(),
+        };
+        let track = |track, masters| TrackOutline {
+            track,
+            name: String::new(),
+            islands: vec![IslandOutline {
+                island: IslandRef::new(track, "one").unwrap(),
+                order: 1,
+                name: String::new(),
+                intro: String::new(),
+                masters,
+                bosses: Vec::new(),
+            }],
+        };
+        let outline = Outline {
+            version: 1,
+            tracks: vec![
+                track(Track::Python, vec![master("paper-boats", "Paper boats")]),
+                track(
+                    Track::Java,
+                    vec![
+                        master("tin-kites", "Tin kites"),
+                        master("glass-drums", "Glass drums"),
+                    ],
+                ),
+            ],
+        };
+        let titles: Vec<_> = lesson_names(&outline)
+            .into_iter()
+            .map(|named| (named.master, named.title))
+            .collect();
+        let expected = [
+            ("paper-boats", "Paper boats"),
+            ("tin-kites", "Tin kites"),
+            ("glass-drums", "Glass drums"),
+        ];
+        assert_eq!(
+            titles,
+            expected.map(|(id, title)| (MasterId::new(id).unwrap(), title.to_string()))
         );
     }
 }
