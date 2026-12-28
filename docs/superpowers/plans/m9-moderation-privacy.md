@@ -527,9 +527,9 @@ A moderator gets 403 `owner_only` on all three routes, before the login or the h
 
 **Files:** create `docs/moderation.md`, `docs/manual-tests/m9-moderation-privacy.md` (moderation half).
 
-**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel to use in Brazil is still to be read at the official source, with ECA Digital Art. 27 (see "Legal points: working notes").
+**The handbook:** which rule means what, with invented examples; a suggested ladder (warn by name reset or a short mute, then longer); how to write the message; when to call the owner; never discuss a case in the public chat. **Child safety:** the owner is told at once, the report is held (`/hold`), nothing is copied to chats or personal devices, and the owner reports to the authority. The channel in Brazil was read at the official sources on 2026-12-28: the Polícia Federal's CNCA, through the Sistema NIDUS. The handbook says what is still to confirm (see "Legal points: working notes").
 
-- [ ] **Step 1: Write both files.**
+- [x] **Step 1: Write both files.** The test script was `m9-moderation.md`; it was renamed, and has a staging section.
 - [ ] **Step 2: Run the moderation half on staging** with three test accounts (owner, moderator, player). It stays inside the login allowlist.
 - [ ] **Step 3: Commit.** `docs: moderation handbook and manual test`
 
@@ -788,7 +788,7 @@ Notes for whoever plans question 8 and M10. They are not part of the policy or t
 | Is a 16+ learning game "of probable access" by teenagers, so that the ECA Digital applies? | Lei 15.211/2025, Art. 1 | Acts as if the reporting parts apply |
 | Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8, still open |
 | Is a declared age enough? Art. 9 bans it for content unfit for minors, which we do not have | Same, Art. 9 | Keeps the 16+ declaration |
-| Reporting apparent child abuse to the authorities: channel, form and what to keep | Same, Arts. 27 and 28 | Hold button and handbook |
+| Reporting apparent child abuse to the authorities: channel, form and what to keep | Same, Arts. 27 and 28; Decreto 12.880/2026, Arts. 36, 37 and 39; Portaria MJSP 1.312/2026 (read 2026-12-28) | Hold button and handbook, which lists what the owner has to confirm |
 | Complaint channel, answer to the reporter, review of penalties, transparency numbers | Lei 14.852/2024, Art. 16, through ECA Digital Art. 21 | First three built; numbers not published |
 | Does the EU's DSA reach a free hobby game, and does the small-enterprise exemption help? It covers Art. 20, not Arts. 11 to 18 | Regulation (EU) 2022/2065, Arts. 11–19 | Follows the idea of Art. 16 (notices) and Art. 17 (reasons given to the player) |
 | Representatives in the EU and in Brazil | GDPR Art. 27; DSA Art. 13; ECA Digital Art. 40 | None named |

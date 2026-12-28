@@ -150,6 +150,31 @@ fan-out 100: 63.4% of screens slow
 8 = "All fast: multiply the chance of each one."
 ```
 
+```kotlin name=fan_out.kt
+import java.util.Locale
+import kotlin.math.pow
+
+fun main() {
+    val fast = 0.99
+    for (n in listOf(1, 10, 50, 100)) {
+        val all = fast.pow(n)
+        val line = "fan-out %3d: %.1f%% of screens slow"
+        println(line.format(Locale.US, n, 100 * (1 - all)))
+    }
+}
+```
+
+```output
+fan-out   1: 1.0% of screens slow
+fan-out  10: 9.6% of screens slow
+fan-out  50: 39.5% of screens slow
+fan-out 100: 63.4% of screens slow
+```
+
+```notes
+7 = "All fast: multiply the chance of each one."
+```
+
 ```panel
 kind = "bars"
 title = "Slow screens, with 1% of calls slow"
@@ -286,6 +311,33 @@ for (let i = 0; i < 1000; i++) {
 }
 console.log(`slow for the server: ${stalled}`);
 console.log(`slow for the user:   ${felt}`);
+```
+
+```output
+slow for the server: 1
+slow for the user:   100
+```
+
+```notes
+9 = "Counting service time only sees one stall."
+10 = "Counting from the due time sees the queue it created."
+```
+
+```kotlin name=omission.kt
+fun main() {
+    var free = 0
+    var stalled = 0
+    var felt = 0
+    for (i in 0..<1000) {
+        val due = i * 10 // one every 10 ms
+        val service = if (i == 500) 1000 else 1
+        free = maxOf(due, free) + service
+        if (service > 100) stalled++
+        if (free - due > 100) felt++
+    }
+    println("slow for the server: $stalled")
+    println("slow for the user:   $felt")
+}
 ```
 
 ```output

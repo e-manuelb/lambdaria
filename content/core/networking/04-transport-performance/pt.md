@@ -279,6 +279,54 @@ bytes   conexão nova      conexão quente
 10 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
 ```
 
+```php name=inicio_lento.php
+<?php
+
+declare(strict_types=1);
+
+const MSS = 1460;
+const JANELA_INICIAL = 10;
+const JANELA_QUENTE = 64;
+const RTT_MS = 50;
+const RTTS_DE_ABERTURA = 2;
+
+function rodadas(int $bytes, int $janela): int
+{
+    $rodadas = 0;
+    $enviado = 0;
+    while ($enviado < $bytes) {
+        $enviado += $janela * MSS;
+        $janela *= 2;
+        $rodadas++;
+    }
+    return $rodadas;
+}
+
+echo "bytes   conexão nova      conexão quente\n";
+foreach ([8_000, 14_000, 15_000, 60_000, 200_000] as $bytes) {
+    $fria = rodadas($bytes, JANELA_INICIAL);
+    $quente = rodadas($bytes, JANELA_QUENTE);
+    printf("%-7d %d RTT, %3d ms      %d RTT, %3d ms\n",
+        $bytes, $fria, (RTTS_DE_ABERTURA + $fria) * RTT_MS,
+        $quente, $quente * RTT_MS);
+}
+```
+
+```output
+bytes   conexão nova      conexão quente
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+6 = "A primeira rajada: 10 segmentos de 1.460 bytes, uns 14.600 bytes."
+9 = "Handshake do TCP mais o do TLS 1.3: duas idas e voltas antes do pedido."
+17 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -579,6 +627,49 @@ C         79 ms      36 ms
 22 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
 ```
 
+```php name=cabeca_de_fila.php
+<?php
+
+declare(strict_types=1);
+
+const IDA_MS = 25;
+const RTT_MS = 50;
+
+$fio = [];
+$enviadoEm = 0;
+for ($seq = 1; $seq <= 4; $seq++) {
+    foreach (["A", "B", "C"] as $fluxo) {
+        $perdido = $fluxo === "B" && $seq === 2;
+        $chegada = $enviadoEm++ + IDA_MS + ($perdido ? RTT_MS : 0);
+        $fio[] = [$fluxo, $chegada];
+    }
+}
+$umaFila = $porFluxo = ["A" => 0, "B" => 0, "C" => 0];
+$corrente = 0;
+foreach ($fio as [$fluxo, $chegada]) {
+    $corrente = max($corrente, $chegada);
+    $umaFila[$fluxo] = $corrente;
+    $porFluxo[$fluxo] = max($porFluxo[$fluxo] ?? 0, $chegada);
+}
+echo "fluxo   uma fila  fila por fluxo\n";
+foreach ($umaFila as $fluxo => $ms) {
+    printf("%s       %4d ms    %4d ms\n", $fluxo, $ms, $porFluxo[$fluxo]);
+}
+```
+
+```output
+fluxo   uma fila  fila por fluxo
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+12 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
+20 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
+22 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
+```
+
 ## incidente-celular.log
 
 {{quiz:c2-incident-1}}
@@ -841,6 +932,36 @@ rtt     janela precisa   vazão
 
 ```notes
 3 = "Ilustrativo: uma janela fixa de 64 KB."
+11 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
+```
+
+```php name=janela.php
+<?php
+
+declare(strict_types=1);
+
+const JANELA_BYTES = 65_536;
+const ENLACE_MBIT = 1_000;
+
+echo "rtt     janela precisa   vazão\n";
+foreach ([1, 20, 80, 150] as $rtt) {
+    $precisa = ENLACE_MBIT * 1e6 / 8 * $rtt / 1000;
+    $limite = JANELA_BYTES * 8 / ($rtt / 1000) / 1e6;
+    printf("%3d ms  %8.0f KB     %6.1f Mbit/s\n",
+        $rtt, $precisa / 1024, min(ENLACE_MBIT, $limite));
+}
+```
+
+```output
+rtt     janela precisa   vazão
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+5 = "Ilustrativo: uma janela fixa de 64 KB."
 11 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
 ```
 

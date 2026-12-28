@@ -39,6 +39,11 @@ track = "js-ts"
 name = "fan-out.ts"
 command = "node fan-out.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fan_out.kt"
+command = "kotlinc fan_out.kt -include-runtime -d fan_out.jar && java -jar fan_out.jar"
+
 [[chapters.files]]
 name = "incidente-vitrine.log"
 role = "incident"
@@ -74,6 +79,11 @@ command = "go run omission.go"
 track = "js-ts"
 name = "omission.ts"
 command = "node omission.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "omission.kt"
+command = "kotlinc omission.kt -include-runtime -d omission.jar && java -jar omission.jar"
 
 [[chapters.files]]
 name = "incidente-pausa.log"
