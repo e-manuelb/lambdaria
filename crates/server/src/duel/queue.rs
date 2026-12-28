@@ -446,7 +446,9 @@ pub(crate) enum Accept {
     /// The other has not answered yet.
     Waiting,
     /// Both accepted: start the duel.
-    Ready(Starting),
+    // Book ch. 15 (`Box<T>`): the big value lives on the heap, so the other
+    // variants do not pay for its size.
+    Ready(Box<Starting>),
 }
 
 impl Place {
@@ -468,12 +470,12 @@ impl Place {
             return Accept::Waiting;
         }
         offer.starting = true;
-        Accept::Ready(Starting {
+        Accept::Ready(Box::new(Starting {
             queue: self.queue.clone(),
             duel,
             accounts: [0, 1].map(|i| offer.players[i].candidate.account),
             claimed: None,
-        })
+        }))
     }
 
     /// Turns the offer down and leaves the queue, which cancels a duel
@@ -681,7 +683,7 @@ mod tests {
         let Accept::Ready(starting) = places[1].accept(duel) else {
             panic!("both accepted");
         };
-        (queue, places, starting)
+        (queue, places, *starting)
     }
 
     const BACK: ServerMsg = ServerMsg::DuelQueue { waiting: true };
