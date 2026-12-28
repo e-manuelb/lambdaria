@@ -1491,7 +1491,7 @@ class Dinheiro
     public function __construct(public int $centavos) {}
 }
 
-// vindo de um form ou arquivo, o PHP só sabe o tipo
+// vindo de um form ou arquivo, o código só sabe que é uma string
 function recebido(string $texto): string
 {
     return $texto;
@@ -1529,7 +1529,7 @@ estrito: false
 
 ```notes
 17 = "`$c` e `$a` são o mesmo objeto: guardar num array não o copia."
-23 = "Os dois lados parecem números: 7 e 7."
+25 = "Os dois lados parecem números: 7 e 7."
 32 = "Estrito: mesmo tipo e mesmo texto, então '10' não é '010'."
 ```
 

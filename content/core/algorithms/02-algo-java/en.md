@@ -1491,7 +1491,7 @@ class Money
     public function __construct(public int $cents) {}
 }
 
-// from a form or a file, PHP only knows the type
+// from a form or a file, the code only knows it is a string
 function received(string $text): string
 {
     return $text;
@@ -1529,7 +1529,7 @@ strict: false
 
 ```notes
 17 = "`$c` and `$a` are the same object: keeping it in an array does not copy it."
-23 = "Both sides look like numbers: 7 and 7."
+25 = "Both sides look like numbers: 7 and 7."
 32 = "Strict: same type and same text, so '10' is not '010'."
 ```
 
