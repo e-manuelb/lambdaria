@@ -319,7 +319,7 @@ resign 2026-03-02, earliest start 2026-06-02
 ```
 
 ```notes
-7 = "`ZoneId` follows daylight saving, a fixed offset does not. Moving by `plusWeeks` or by a `Duration`? Check the clock time."
+7 = "`ZoneId` follows daylight saving, a fixed offset does not. Also: `plusWeeks`, `toOffsetDateTime`."
 ```
 
 ```panel

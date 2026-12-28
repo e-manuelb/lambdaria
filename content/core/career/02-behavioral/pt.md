@@ -648,8 +648,8 @@ além do time: 2
 ```
 
 ```notes
-1 = "\"Você tem um exemplo mais recente?\" é uma sondagem comum."
-2 = "Um sênior precisa de ao menos uma história com outro time ou com a empresa toda."
+25 = "\"Você tem um exemplo mais recente?\" é uma sondagem comum."
+27 = "Um sênior precisa de ao menos uma história com outro time ou com a empresa toda."
 ```
 
 ## incidente-debrief.log

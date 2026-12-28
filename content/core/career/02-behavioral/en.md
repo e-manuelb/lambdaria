@@ -648,8 +648,8 @@ beyond the team: 2
 ```
 
 ```notes
-1 = "\"Do you have a more recent example?\" is a common probe."
-2 = "A senior needs at least one story with another team or the whole company."
+25 = "\"Do you have a more recent example?\" is a common probe."
+27 = "A senior needs at least one story with another team or the whole company."
 ```
 
 ## incidente-debrief.log

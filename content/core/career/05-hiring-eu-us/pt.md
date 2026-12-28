@@ -319,7 +319,7 @@ saída 2026-03-02, início 2026-06-02
 ```
 
 ```notes
-7 = "`ZoneId` segue o horário de verão, offset fixo não. `plusWeeks` ou `Duration`? Confira."
+7 = "`ZoneId` segue o horário de verão, offset fixo não. Veja `plusWeeks`, `toOffsetDateTime`."
 ```
 
 ```panel

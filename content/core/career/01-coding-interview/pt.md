@@ -781,7 +781,7 @@ inicio avançou 2 posições no total (<= n = 7)
 
 ```notes
 8 = "`ultimo[id]` é `null` para um id novo; depois do teste `!= null`, o Kotlin faz smart cast de `visto` para `Int`."
-9 = "O invariante: a janela [inicio, fim] (start, end) nunca tem repetição. A segunda checagem impede o inicio de voltar."
+9 = "O invariante: a janela [inicio, fim] nunca tem repetição. A segunda checagem impede o inicio de voltar."
 11 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
 ```
 
