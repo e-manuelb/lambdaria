@@ -306,6 +306,52 @@ djb2    : maior listinha = 1
 5 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
 ```
 
+```php name=tabela_hash.php
+<?php
+
+declare(strict_types=1);
+
+function primeiraLetra(string $s, int $n): int
+{
+    return ord($s[0]) % $n;
+}
+
+function djb2(string $s, int $n): int
+{
+    $h = 5381;
+    foreach (str_split($s) as $c) {
+        $h = ($h * 33 + ord($c)) & 0xFFFFFFFF;
+    }
+    return $h % $n;
+}
+
+function encher(string $nome, callable $hash): void
+{
+    $itens = ["abacate", "abacaxi", "alface", "alho", "ameixa",
+        "amora", "arroz", "azeite"];
+    $gavetas = array_fill(0, 16, 0);
+    foreach ($itens as $item) {
+        $gavetas[$hash($item, 16)]++;
+    }
+    echo $nome, ": maior lista = ", max($gavetas), "\n";
+}
+
+echo "8 itens em 16 gavetas: fator ", 8 / 16, "\n";
+encher("1a letra  ", primeiraLetra(...));
+encher("djb2      ", djb2(...));
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1a letra  : maior lista = 8
+djb2      : maior lista = 1
+```
+
+```notes
+7 = "Todos começam com \"a\": 97 % 16 = 1. Tudo na gaveta 1."
+14 = "Corta em 32 bits, sempre do mesmo jeito. O array do PHP faz essa conta por dentro e guarda a ordem de inserção, não a das chaves."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -696,6 +742,70 @@ fun main() {
 ## armadilha.kt
 
 {{quiz:c2-trap-6}}
+
+# Cheio demais: o array dobra sozinho {track=php}
+
+- O array do PHP é uma tabela hash: o tamanho é potência de 2, no mínimo 8, e dobra quando enche.
+- Dobrar refaz o índice das gavetas, porque o número de gavetas mudou.
+- Custa O(n), raramente: cada inserção é O(1) amortizado.
+- O(1) é o caso médio: chaves que colidem todas formam uma cadeia só, O(n). O PHP nunca vira árvore numa cadeia.
+
+## ideia.md
+
+```md
+# O array se redimensiona
+- **Capacidade**: 8, 16, 32, 64... Dobra quando uma chave nova não cabe.
+- Dobrar refaz o índice: **gaveta = hash e tamanho**.
+- Chave **int** é o próprio hash; o hash de uma string é uma conta sobre os bytes.
+```
+
+```panel
+kind = "table"
+title = "Espaço no array"
+header = ["Chaves", "Capacidade"]
+rows = [
+  ["1 a 8", "8"],
+  ["9 a 16", "16"],
+  ["17 a 32", "32"],
+]
+```
+
+## capacidade.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+$mapa = [];
+$mapa["k0"] = 0;
+$antes = memory_get_usage();
+for ($i = 2; $i <= 40; $i++) {
+    $chave = "k$i"; // criadas antes de medir
+    $valor = $i;
+    $mapa[$chave] = $valor;
+    $agora = memory_get_usage();
+    if ($agora - $antes > 200) {
+        echo "item $i: a tabela dobrou\n";
+    }
+    unset($chave);
+    $antes = memory_get_usage();
+}
+```
+
+```output
+item 9: a tabela dobrou
+item 17: a tabela dobrou
+item 33: a tabela dobrou
+```
+
+```notes
+12 = "Um salto de memória é a tabela nova, maior."
+```
+
+## armadilha.php
+
+{{quiz:c2-trap-7}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -1195,6 +1305,80 @@ chave mudou: null (size 1)
 
 {{quiz:c3-incident-6}}
 
+# A chave é int ou string {track=php}
+
+- O array só aceita chave int ou string, e elas são comparadas pelo valor.
+- Antes de guardar, o array pode converter a chave: `"8"` e `8` viram uma entrada só.
+- Objeto como chave lança TypeError. O SplObjectStorage aceita objetos, por identidade.
+- Para achar pelo conteúdo, monte uma string com campos que não mudam.
+
+## ideia.md
+
+```md
+# Dois tipos de chave
+- **Array**: int ou string. Valor igual, mesma entrada.
+- **Conversão**: `"8"` e `8` são uma chave.
+- **SplObjectStorage** e **WeakMap**: cada objeto é a sua própria chave, mesmo com campos iguais.
+- Chave por conteúdo: uma string como cep, um separador, peso.
+- Uma chave que muda depois não é achada pelo valor novo.
+```
+
+```panel
+kind = "flow"
+title = "O que $mapa[$chave] faz"
+steps = [
+  "int ou string",
+  "hash",
+  "chave igual",
+  "valor",
+]
+```
+
+## contrato.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+final class Cpf
+{
+    public function __construct(public string $n)
+    {
+    }
+}
+
+$vistos = new SplObjectStorage();
+$vistos[new Cpf("123")] = true;
+echo "objeto: ", isset($vistos[new Cpf("123")]) ? "achou" : "não achou", "\n";
+
+/** @var array<int|string, bool> $porNumero */
+$porNumero = [];
+$porNumero[new Cpf("123")->n] = true;
+echo "campo: ", isset($porNumero["123"]) ? "achou" : "não achou", "\n";
+
+try {
+    // @phpstan-ignore-next-line (de propósito: mostra o TypeError)
+    $porNumero[new Cpf("123")] = true;
+} catch (TypeError $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```output
+objeto: não achou
+campo: achou
+Cannot access offset of type Cpf on array
+```
+
+```notes
+14 = "Dois objetos iguais, duas chaves: o segundo `new` é outro."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-7}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -1439,6 +1623,48 @@ duplicada: m2
 1 = "Só minúsculas? IntArray(26) indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
 2 = "Soma 1 na gaveta da chave, ou cria com 1."
 3 = "Percorre a String, não o mapa: quem dá a ordem é o texto."
+```
+
+```php name=usos.php
+<?php
+
+declare(strict_types=1);
+
+function primeiroUnico(string $s): int
+{
+    $conta = [];
+    foreach (str_split($s) as $c) {
+        $conta[$c] = ($conta[$c] ?? 0) + 1;
+    }
+    for ($i = 0; $i < strlen($s); $i++) {
+        if ($conta[$s[$i]] === 1) {
+            return $i;
+        }
+    }
+    return -1;
+}
+
+$vistos = [];
+foreach (["m1", "m2", "m3", "m2"] as $id) {
+    if (isset($vistos[$id])) {
+        echo "repetida: $id\n";
+    }
+    $vistos[$id] = true;
+}
+
+$s = "aabbcdc";
+$i = primeiroUnico($s);
+echo "1o único: '{$s[$i]}' no índice $i\n";
+```
+
+```output
+repetida: m2
+1o único: 'd' no índice 5
+```
+
+```notes
+9 = "Soma 1 na gaveta da chave, ou cria com 1."
+21 = "isset vai pelo hash: uma consulta, não importa quantos ids há."
 ```
 
 ## armadilha.java
@@ -1829,6 +2055,95 @@ anel: 2164 mudam de nó
 
 ```notes
 22 = "ceilingEntry é o \"próximo no sentido horário\": o mesmo TreeMap do cap. 1. Passou do fim, volta ao começo."
+```
+
+```php name=mod_vs_anel.php
+<?php
+
+declare(strict_types=1);
+
+// multiplica em 32 bits sem estourar o int do PHP
+function mul32(int $a, int $b): int
+{
+    $alto = ($a * ($b >> 16)) & 0xFFFF;
+    return ($a * ($b & 0xFFFF) + ($alto << 16)) & 0xFFFFFFFF;
+}
+
+// o hashCode do Java e o misturador MurmurHash3
+function mix(string $s): int
+{
+    $h = 0;
+    foreach (str_split($s) as $c) {
+        $h = (31 * $h + ord($c)) & 0xFFFFFFFF;
+    }
+    $h = mul32($h ^ ($h >> 16), 0x85ebca6b);
+    $h = mul32($h ^ ($h >> 13), 0xc2b2ae35);
+    return $h ^ ($h >> 16);
+}
+
+// 32 bits com sinal, depois o resto, como o floorMod do Java
+function mod(string $chave, int $n): int
+{
+    $h = mix($chave);
+    $sinal = $h >= 2 ** 31 ? $h - 2 ** 32 : $h;
+    return ($sinal % $n + $n) % $n;
+}
+
+// 100 pontos por servidor no anel
+/** @return array{list<int>, array<int, int>} */
+function anel(int $n): array
+{
+    $dono = [];
+    for ($node = 0; $node < $n; $node++) {
+        for ($v = 0; $v < 100; $v++) {
+            $dono[mix("$node#$v")] = $node;
+        }
+    }
+    ksort($dono);
+    return [array_keys($dono), $dono];
+}
+
+/** @param array{list<int>, array<int, int>} $anel */
+function noAnel(array $anel, string $chave): int
+{
+    [$pontos, $dono] = $anel;
+    $ponto = mix($chave);
+    $lo = 0;
+    $hi = count($pontos);
+    while ($lo < $hi) { // 1o ponto >= o da chave
+        $meio = ($lo + $hi) >> 1;
+        if ($pontos[$meio] < $ponto) {
+            $lo = $meio + 1;
+        } else {
+            $hi = $meio;
+        }
+    }
+    return $dono[$pontos[$lo % count($pontos)]];
+}
+
+$r4 = anel(4);
+$r5 = anel(5);
+$n = 10_000;
+$porResto = $porAnel = 0;
+for ($i = 0; $i < $n; $i++) {
+    $chave = "pedido:$i";
+    $porResto += (int) (mod($chave, 4) !== mod($chave, 5));
+    $porAnel += (int) (noAnel($r4, $chave) !== noAnel($r5, $chave));
+}
+echo "4 -> 5 nós, $n chaves\n";
+echo "% n : $porResto mudam de nó\n";
+echo "anel: $porAnel mudam de nó\n";
+```
+
+```output
+4 -> 5 nós, 10000 chaves
+% n : 8006 mudam de nó
+anel: 2164 mudam de nó
+```
+
+```notes
+6 = "O int do PHP tem 64 bits e vira float além do limite: multiplique em duas metades."
+53 = "O primeiro ponto igual ou depois da chave é o \"próximo no sentido horário\". No fim, volta ao começo."
 ```
 
 ```panel

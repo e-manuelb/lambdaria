@@ -23,6 +23,7 @@ use sqlx::PgPool;
 use super::chat::{Player, next_msg, progress_and_hidden, send};
 use super::content::fixtures;
 use super::study::{copy_tree, m, shown_at, study_trees};
+use super::temp::TempSubdir;
 
 /// The fixture plaza's spawn and the front tile of its boat.
 pub const PLAZA_SPAWN: TilePos = TilePos { x: 5, y: 3 };
@@ -124,8 +125,7 @@ pub const RUST_MASTER: &str = "rust-ownership";
 /// each, so there are lessons of three tracks to study (M7 Task 6). They
 /// are copies of the synthetic Java one under ids of their own.
 pub async fn lesson_catalog(pool: &PgPool) -> Arc<Catalog> {
-    let (content, quiz) = study_trees();
-    add_java(&content, &quiz);
+    let (content, quiz) = java_trees();
     for (track, master) in [("go", GO_MASTER), ("rust", RUST_MASTER)] {
         add_track(&content, track);
         let trees: [&Path; 2] = [&content, &quiz];
@@ -147,9 +147,28 @@ pub async fn lesson_catalog(pool: &PgPool) -> Arc<Catalog> {
     load(pool, &content, &quiz).await
 }
 
-async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
+/// [`java_catalog`] plus the island of the duel tests: two accounts that
+/// finished three of its [`MASTERS`](super::duel::MASTERS) can duel, and
+/// fight the JVM's bosses, on the same server (M8 Task 6).
+pub async fn java_and_duel_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
+    super::duel::write_island(&content, &quiz);
+    load(pool, &content, &quiz).await
+}
+
+/// The study fixtures with the boss and Java fixtures on top.
+fn java_trees() -> (TempSubdir, TempSubdir) {
     let (content, quiz) = study_trees();
-    add_java(&content, &quiz);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for extra in ["boss", "java"] {
+        copy_tree(&fixtures.join(extra).join("content"), &content);
+        copy_tree(&fixtures.join(extra).join("quiz"), &quiz);
+    }
+    (content, quiz)
+}
+
+async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
     if jvm_second {
         let java = content.join("java");
         std::fs::write(
@@ -169,15 +188,6 @@ async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Ca
     load(pool, &content, &quiz).await
 }
 
-/// The boss and Java fixtures on top of the trees.
-fn add_java(content: &Path, quiz: &Path) {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    for extra in ["boss", "java"] {
-        copy_tree(&fixtures.join(extra).join("content"), content);
-        copy_tree(&fixtures.join(extra).join("quiz"), quiz);
-    }
-}
-
 /// A made-up track with one island, `<track>/<track>-basics`.
 fn add_track(content: &Path, track: &str) {
     let name = format!("{track}-basics");
@@ -194,7 +204,7 @@ fn add_track(content: &Path, track: &str) {
     std::fs::write(island.join("island.toml"), toml).unwrap();
 }
 
-/// Imports the trees with the quiz and loads the active catalog.
+/// Imports the trees and loads the active catalog.
 async fn load(pool: &PgPool, content: &Path, quiz: &Path) -> Arc<Catalog> {
     import::run(pool, content, Some(quiz), None)
         .await

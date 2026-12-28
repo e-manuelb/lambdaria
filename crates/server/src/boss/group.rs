@@ -70,6 +70,10 @@ pub struct GroupAsked {
 }
 
 /// What an answer did.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the fight reads these fields (M8 Task 7)")
+)]
 #[derive(Debug)]
 pub struct GroupAnswered {
     pub verdict: Verdict,
@@ -152,6 +156,11 @@ impl From<GroupRefused> for AnswerRefused {
     }
 }
 
+// The lobby is open (M8 Task 6), but no group fights yet.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the group task starts the fight in M8 Task 7")
+)]
 impl GroupFight {
     /// Starts a fight of `players`, by seat, against `boss`, and asks turn 1
     /// of a random one. Each of them must be allowed to fight the boss alone
