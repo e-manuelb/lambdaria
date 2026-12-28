@@ -28,6 +28,7 @@ use lambdaria_content::bundle::{
     AnswerKey, IncidentItemText, MasterAssessment, QuestionItem, QuestionItemText, TrapItemText,
 };
 use lambdaria_content::quiz;
+use lambdaria_shared::circle::StudyStep;
 use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, SlotId, Track};
 use lambdaria_shared::lesson::{FileRoleView, LessonView, MasterOutline, Outline};
 use lambdaria_shared::moderation::QuestionPlace;
@@ -112,7 +113,32 @@ pub struct Session {
     questions: Vec<Question>,
     /// The question asked now; `None` before the first one.
     asked: Option<Asked>,
+    /// What the player is on now, for a request for help (M7).
+    spot: Spot,
     rng: Rng,
+}
+
+/// What the player of a session is on: the last thing they opened or were
+/// asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    /// No trap, incident or question on screen.
+    Reading,
+    /// Into `Session::slots`.
+    Slot(usize),
+    /// Into `Session::questions`.
+    Question(usize),
+}
+
+/// Where in a chapter a player is, as the session on the server has it.
+/// Two equal places are the same step: two traps of one chapter are not,
+/// although both are shown as [`StudyStep::Trap`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) master: MasterId,
+    pub(crate) chapter: u8,
+    pub(crate) step: StudyStep,
+    spot: Spot,
 }
 
 /// What the session is for.
@@ -339,6 +365,7 @@ pub fn start(
         slots,
         questions,
         asked: None,
+        spot: Spot::Reading,
         rng,
     })
 }
@@ -431,6 +458,7 @@ pub fn start_review(
         slots: Vec::new(),
         questions,
         asked: None,
+        spot: Spot::Reading,
         rng,
     })
 }
@@ -606,11 +634,42 @@ impl Session {
         }
     }
 
+    /// Where the player of a chapter is; `None` for a review, which is
+    /// not shared (M7).
+    pub(crate) fn place(&self) -> Option<Place> {
+        let Mode::Chapter { chapter, .. } = self.mode else {
+            return None;
+        };
+        // Book ch. 6 (match): every spot has its step, and the compiler
+        // refuses a new one that is not handled here.
+        let step = match self.spot {
+            Spot::Reading => StudyStep::Reading,
+            Spot::Slot(at) => match self.slots[at].item {
+                SlotItem::Trap { .. } => StudyStep::Trap,
+                SlotItem::Incident { .. } => StudyStep::Incident,
+            },
+            Spot::Question(at) => StudyStep::Question {
+                n: u8::try_from(at + 1).unwrap_or(u8::MAX),
+            },
+        };
+        Some(Place {
+            master: self.master.clone(),
+            chapter,
+            step,
+            spot: self.spot,
+        })
+    }
+
     /// Shows the trap or incident `id` of this chapter. It may be opened
     /// again (a reload of the IDE), even once solved.
     pub fn open_slot(&mut self, id: &SlotId) -> Result<ServerMsg, StudyRefusal> {
-        let slot = self.slot_mut(id).ok_or(StudyRefusal::NotAsked)?;
+        let at = self.slot_at(id).ok_or(StudyRefusal::NotAsked)?;
+        let slot = &mut self.slots[at];
         slot.opened = true;
+        // Looking back at a solved one is not moving on.
+        if !slot.solved {
+            self.spot = Spot::Slot(at);
+        }
         let view = match &slot.item {
             SlotItem::Trap {
                 lang,
@@ -653,7 +712,8 @@ impl Session {
     /// Judges an answer to the open slot `id`: a wrong one sends the hint,
     /// a right one the explanation (and a trap's line).
     pub fn answer_slot(&mut self, id: &SlotId, pick: Pick) -> Result<ServerMsg, StudyRefusal> {
-        let slot = self.slot_mut(id).ok_or(StudyRefusal::NotAsked)?;
+        let at = self.slot_at(id).ok_or(StudyRefusal::NotAsked)?;
+        let slot = &mut self.slots[at];
         if !slot.opened || slot.solved {
             return Err(StudyRefusal::NotAsked);
         }
@@ -674,6 +734,10 @@ impl Session {
             }
         };
         slot.solved = right;
+        // Solved: the player goes on reading.
+        if right && self.spot == Spot::Slot(at) {
+            self.spot = Spot::Reading;
+        }
         let msg = if right {
             ServerMsg::SlotResult {
                 slot: slot.id.clone(),
@@ -834,11 +898,12 @@ impl Session {
             order,
             solved: false,
         });
+        self.spot = Spot::Question(index);
         msg
     }
 
-    fn slot_mut(&mut self, id: &SlotId) -> Option<&mut Slot> {
-        self.slots.iter_mut().find(|slot| slot.id == *id)
+    fn slot_at(&self, id: &SlotId) -> Option<usize> {
+        self.slots.iter().position(|slot| slot.id == *id)
     }
 }
 
