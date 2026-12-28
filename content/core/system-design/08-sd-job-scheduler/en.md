@@ -88,6 +88,21 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
 ```
 
+```ruby name=ideia.md
+# Scheduler: the peak rules, not the average
+- Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
+- 100 million executions a day give 1.16k/s. But 5 million renewals at 00:00, charged within 10 min, need 8.3k/s: a factor of 7.2.
+- The peak hits the database, the workers and the **PSP** (Payment Service Provider). Undo it: spread `run_at` with a random offset.
+- The table is registry and queue. The dispatcher reads the partial index `(run_at) where status = 'SCHEDULED'`.
+- Several dispatchers take batches with `FOR UPDATE SKIP LOCKED`. One job per query stalls at ~200/s; a batch of 500 gives ~5k/s.
+```
+
+```notes
+3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
+5 = "Tables and dispatchers suit millions of jobs. For a few, rufus-scheduler on every pod fires everywhere: a lock picks one. Solid Queue's recurring jobs dedupe themselves."
+6 = "FOR UPDATE locks rows until commit; with SKIP LOCKED, others skip them. In Active Record: `jobs.lock(\"FOR UPDATE SKIP LOCKED\").pluck(:id)`."
+```
+
 ```panel
 kind = "bars"
 title = "Executions per second"
@@ -158,6 +173,19 @@ items = [
 - The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
 - The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
 - During execution, a **heartbeat** renews the lease. In Go, a `panic` not recovered in its own goroutine takes down the whole process, even one raised in the heartbeat goroutine.
+```
+
+```notes
+3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
+```
+
+```ruby name=ideia.md
+# The deadline starts at the claim
+- Cycle: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. On failure, it goes back with a new `run_at` (backoff). Out of attempts, it goes to the **DLQ** (Dead Letter Queue).
+- `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
+- The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
+- The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
+- During execution, a **heartbeat** renews the lease. In Ruby, an exception that escapes the heartbeat thread kills only that thread: a warning goes to stderr and the job goes on without renewal until someone calls `join`. Use `rescue` inside the loop.
 ```
 
 ```notes
@@ -373,6 +401,39 @@ lease on the claim: 0 expire
 ```notes
 9 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
 25 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
+```ruby name=lease_in_queue.rb
+jobs = 5_000_000 # due 00:00
+window = 600 # accepted: 10 min
+average = 100_000_000 / 86_400
+needed = jobs.fdiv(window).ceil
+puts "average: #{average}/s, drains in #{jobs / average / 60} min"
+puts "for 10 min: #{needed}/s"
+# 5 min lease from enqueueing
+lease = 300
+[average, needed].each do |rate|
+  on_time = [jobs, rate * lease].min
+  puts "at #{rate}/s, expire in the queue: #{jobs - on_time}"
+end
+# lease on the claim: measures only the execution
+exec_ms = 200
+lease_ms = 60_000
+expired = exec_ms > lease_ms ? jobs : 0
+puts "lease on the claim: #{expired} expire"
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+3 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+16 = "The lease measures 200 ms of execution, not minutes of queue."
 ```
 
 ## incidente-meia-noite.log
@@ -788,6 +849,77 @@ charges: [R$ 39.90 of 4521]
 67 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
 ```
 
+```ruby name=fencing_token.rb
+# lock with lease: increasing token per grant
+class Lock
+  attr_reader :writes
+
+  def initialize(last:)
+    @last = last
+    @highest = 0
+    @owner = nil
+    @writes = []
+  end
+
+  def acquire(who, now)
+    return if @owner && now < @expires_at
+
+    @owner = who
+    @expires_at = now + 10_000
+    @last += 1
+  end
+
+  def write?(token, value, fencing:)
+    return false if fencing && token < @highest
+
+    @highest = [@highest, token].max
+    @writes << "#{value} (token #{token})"
+    true
+  end
+end
+
+def gc_pause(fencing:)
+  lock = Lock.new(last: 32)
+  a = lock.acquire("A", 0)
+  # t=1s: A freezes for 15 s
+  b = lock.acquire("B", 11_000)
+  lock.write?(b, "invoice by B", fencing:)
+  # t=16s: A wakes up thinking it still has the lock
+  ok = lock.write?(a, "invoice by A", fencing:)
+  puts "fencing #{fencing ? "on" : "off"}: " \
+       "A #{ok ? "accepted" : "REFUSED"}"
+  puts lock.writes.inspect
+end
+
+gc_pause(fencing: false)
+gc_pause(fencing: true)
+psp_keys = Set[]
+charges = []
+key = "9912001:2026-11-01T03:00:00Z"
+%w[worker-1 worker-2].each do |worker|
+  is_new = psp_keys.add?(key)
+  charges << "R$ 39.90 of 4521" if is_new
+  puts "#{worker}: " \
+       "#{is_new ? "new charge" : "PSP returns the original"}"
+end
+puts "charges: #{charges}"
+```
+
+```output
+fencing off: A accepted
+["invoice by B (token 34)", "invoice by A (token 33)"]
+fencing on: A REFUSED
+["invoice by B (token 34)"]
+worker-1: new charge
+worker-2: PSP returns the original
+charges: ["R$ 39.90 of 4521"]
+```
+
+```notes
+21 = "The one who refuses is the one who holds the data, not the client."
+48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -953,6 +1085,28 @@ cleanup by DROP: +0
 ```notes
 8 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
 10 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
+```ruby name=retention.rb
+jobs_per_day = 100_000_000
+# QUEUED, RUNNING, DONE and 1 heartbeat
+changes = 4
+dead = jobs_per_day * changes
+deleted = jobs_per_day # cleans up the DONE
+puts "dead versions per day: #{dead}"
+puts "cleanup by DELETE: +#{deleted}"
+puts "cleanup by DROP: +0"
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+3 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+5 = "A mass DELETE still adds one more dead version per job. DROP generates none."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -1148,6 +1302,35 @@ overlap 2nd: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
 ```notes
 20 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: `time.Date` returns no error and here gives 2:30. Its docs don't guarantee which side."
 22 = "In autumn 1:30 happens twice, one hour apart. From local time alone, `time.Date` picks one without telling, so I start from UTC."
+```
+
+```ruby name=daylight_saving.rb
+require "active_support"
+require "active_support/time"
+
+def show(name, time)
+  puts "#{name}: #{time.strftime("%FT%R%:z")} " \
+       "= #{time.utc.iso8601}"
+end
+
+lisbon = ActiveSupport::TimeZone["Europe/Lisbon"]
+show("gap", lisbon.local(2026, 3, 29, 1, 30))
+show("overlap 1st", lisbon.local(2026, 10, 25, 1, 30))
+# 2nd time: the block picks the last period
+wall = Time.utc(2026, 10, 25, 1, 30)
+utc = lisbon.tzinfo.local_to_utc(wall, &:last)
+show("overlap 2nd", utc.in_time_zone(lisbon))
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1st: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2nd: 2026-10-25T01:30+00:00 = 2026-10-25T01:30:00Z
+```
+
+```notes
+10 = "At **DST** (Daylight Saving Time), in spring 1:30 doesn't exist: `ActiveSupport::TimeZone#local` pushes it to 2:30."
+11 = "In autumn, 1:30 happens twice. `local` keeps the first; the second comes from `local_to_utc` with a block that picks the last period."
 ```
 
 ## ideia.md

@@ -88,6 +88,21 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
 ```
 
+```ruby name=ideia.md
+# Agendador: o pico manda, não a média
+- Perto da hora, segundos de atraso sim, minutos não. Nenhum job perdido. Cobrar uma vez.
+- 100 milhões de execuções por dia dão 1,16 mil/s. Mas 5 milhões de renovações às 00:00, cobradas em 10 min, pedem 8,3 mil/s: fator 7,2.
+- O pico bate no banco, nos workers e no **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento). Desfaça-o: espalhe o `run_at` com um deslocamento aleatório.
+- A tabela é cadastro e fila. O despachante lê o índice parcial `(run_at) where status = 'SCHEDULED'`.
+- Vários despachantes pegam lotes com `FOR UPDATE SKIP LOCKED`. Um job por consulta trava em ~200/s; lote de 500 dá ~5 mil/s.
+```
+
+```notes
+3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
+5 = "Tabela e despachante compensam com milhões de jobs. Para poucos, o rufus-scheduler em cada pod dispara em todos: um lock escolhe um. O recorrente do Solid Queue já deduplica."
+6 = "FOR UPDATE trava as linhas até o commit; com SKIP LOCKED, os outros pulam. No Active Record: `jobs.lock(\"FOR UPDATE SKIP LOCKED\").pluck(:id)`."
+```
+
 ```panel
 kind = "bars"
 title = "Execuções por segundo"
@@ -158,6 +173,19 @@ items = [
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
 - Durante a execução, um **heartbeat** renova o lease. Em Go, um `panic` não recuperado na própria goroutine derruba o processo inteiro, mesmo que nasça na goroutine do heartbeat.
+```
+
+```notes
+3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
+```
+
+```ruby name=ideia.md
+# O prazo nasce no claim
+- Ciclo: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. Se falha, volta com novo `run_at` (backoff). Sem tentativas, vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas).
+- `QUEUED` não tem lease: no pico, o job espera minutos na fila.
+- O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
+- A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
+- Durante a execução, um **heartbeat** renova o lease. Em Ruby, uma exceção que escapa da thread do heartbeat mata só essa thread: sai um aviso no stderr e o job segue sem renovação até alguém chamar `join`. Use `rescue` dentro do laço.
 ```
 
 ```notes
@@ -373,6 +401,39 @@ lease no claim: 0 vencem
 ```notes
 9 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
 25 = "O lease mede 200 ms de execução, não minutos de fila."
+```
+
+```ruby name=lease_na_fila.rb
+jobs = 5_000_000 # vencem 00:00
+janela = 600 # aceito: 10 min
+media = 100_000_000 / 86_400
+precisa = jobs.fdiv(janela).ceil
+puts "média: #{media}/s, drena em #{jobs / media / 60} min"
+puts "para 10 min: #{precisa}/s"
+# lease de 5 min desde o enfileiramento
+lease = 300
+[media, precisa].each do |taxa|
+  a_tempo = [jobs, taxa * lease].min
+  puts "a #{taxa}/s, vencem na fila: #{jobs - a_tempo}"
+end
+# lease no claim: mede só a execução
+exec_ms = 200
+lease_ms = 60_000
+vencidos = exec_ms > lease_ms ? jobs : 0
+puts "lease no claim: #{vencidos} vencem"
+```
+
+```output
+média: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
+```
+
+```notes
+3 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
+16 = "O lease mede 200 ms de execução, não minutos de fila."
 ```
 
 ## incidente-meia-noite.log
@@ -788,6 +849,77 @@ cobrancas: [R$ 39,90 de 4521]
 67 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
 ```
 
+```ruby name=fencing_token.rb
+# lock com lease: token crescente por concessão
+class Trava
+  attr_reader :escritas
+
+  def initialize(ultimo:)
+    @ultimo = ultimo
+    @maior = 0
+    @dono = nil
+    @escritas = []
+  end
+
+  def adquirir(quem, agora)
+    return if @dono && agora < @vence_em
+
+    @dono = quem
+    @vence_em = agora + 10_000
+    @ultimo += 1
+  end
+
+  def escrever?(token, value, fencing:)
+    return false if fencing && token < @maior
+
+    @maior = [@maior, token].max
+    @escritas << "#{value} (token #{token})"
+    true
+  end
+end
+
+def pausa(fencing:)
+  lock = Trava.new(ultimo: 32)
+  a = lock.adquirir("A", 0)
+  # t=1s: A fica congelado por 15 s
+  b = lock.adquirir("B", 11_000)
+  lock.escrever?(b, "fatura por B", fencing:)
+  # t=16s: A acorda achando que ainda tem o lock
+  ok = lock.escrever?(a, "fatura por A", fencing:)
+  puts "fencing #{fencing ? "ligado" : "desligado"}: " \
+       "A #{ok ? "aceita" : "RECUSADA"}"
+  puts lock.escritas.inspect
+end
+
+pausa(fencing: false)
+pausa(fencing: true)
+chaves_no_psp = Set[]
+cobrancas = []
+chave = "9912001:2026-11-01T03:00:00Z"
+%w[worker-1 worker-2].each do |worker|
+  nova = chaves_no_psp.add?(chave)
+  cobrancas << "R$ 39,90 de 4521" if nova
+  puts "#{worker}: " \
+       "#{nova ? "cobrança nova" : "PSP devolve a original"}"
+end
+puts "cobrancas: #{cobrancas}"
+```
+
+```output
+fencing desligado: A aceita
+["fatura por B (token 34)", "fatura por A (token 33)"]
+fencing ligado: A RECUSADA
+["fatura por B (token 34)"]
+worker-1: cobrança nova
+worker-2: PSP devolve a original
+cobrancas: ["R$ 39,90 de 4521"]
+```
+
+```notes
+21 = "Quem recusa é quem guarda o dado, não o cliente."
+48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -953,6 +1085,28 @@ limpeza por DROP: +0
 ```notes
 8 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
 10 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
+```
+
+```ruby name=retencao.rb
+jobs_por_dia = 100_000_000
+# QUEUED, RUNNING, DONE e 1 heartbeat
+mudancas = 4
+mortas = jobs_por_dia * mudancas
+apagados = jobs_por_dia # limpa os DONE
+puts "versões mortas por dia: #{mortas}"
+puts "limpeza por DELETE: +#{apagados}"
+puts "limpeza por DROP: +0"
+```
+
+```output
+versões mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
+```
+
+```notes
+3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
+5 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -1148,6 +1302,35 @@ overlap 2a: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
 ```notes
 20 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o `time.Date` não devolve erro e aqui dá 2:30. A documentação não garante qual lado."
 22 = "No outono 1:30 acontece duas vezes, com uma hora de diferença. Só pela hora local, o `time.Date` escolhe uma sem avisar, então parto do UTC."
+```
+
+```ruby name=horario_de_verao.rb
+require "active_support"
+require "active_support/time"
+
+def mostra(nome, time)
+  puts "#{nome}: #{time.strftime("%FT%R%:z")} " \
+       "= #{time.utc.iso8601}"
+end
+
+lisboa = ActiveSupport::TimeZone["Europe/Lisbon"]
+mostra("gap", lisboa.local(2026, 3, 29, 1, 30))
+mostra("overlap 1a", lisboa.local(2026, 10, 25, 1, 30))
+# a 2a vez: o bloco escolhe o último período
+wall = Time.utc(2026, 10, 25, 1, 30)
+utc = lisboa.tzinfo.local_to_utc(wall, &:last)
+mostra("overlap 2a", utc.in_time_zone(lisboa))
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1a: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2a: 2026-10-25T01:30+00:00 = 2026-10-25T01:30:00Z
+```
+
+```notes
+10 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o `local` do `ActiveSupport::TimeZone` empurra para 2:30."
+11 = "No outono 1:30 acontece duas vezes. O `local` fica com a primeira; a segunda vem do `local_to_utc` com um bloco que escolhe o último período."
 ```
 
 ## ideia.md
