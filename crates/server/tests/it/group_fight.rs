@@ -19,16 +19,17 @@ use lambdaria_shared::battle::{BattleState, HP};
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::group::{HELPS, MAX_PLAYERS};
 use lambdaria_shared::protocol::{
-    BossPick, BossView, ClientMsg, GroupRefusal, GroupSign, QuestionCategory, QuestionId,
-    QuestionPlace, QuestionReportRefusal, QuestionView, ServerMsg, decode,
+    BossPick, BossView, ClientMsg, GroupRefusal, GroupSign, Lang, PlayerId, QuestionCategory,
+    QuestionId, QuestionPlace, QuestionReportRefusal, QuestionView, ServerMsg, decode,
 };
 use sqlx::PgPool;
 
 use crate::group::World;
 use crate::support::chat::next_msg;
 use crate::support::group::{
-    GOLEM, NEXT_ISLAND, NULL_POINTER, RUST_WORD, Raider, answer, asked, boss, gather,
-    group_catalog, leak, pick, play, question_of, read_on, right_place, start,
+    Asked, GOLEM, NEXT_ISLAND, NULL_POINTER, RUST_WORD, Raider, START_EN, START_PT, answer, asked,
+    boss, gather, group_catalog, leak, pick, play, question_of, read_on, right_place, start,
+    start_and_listen,
 };
 use crate::support::study::m;
 use crate::support::world::{JVM_MASTER, world_settings};
@@ -206,12 +207,12 @@ async fn a_lost_fight_stores_nothing_and_the_group_plays_again(pool: PgPool) {
 }
 
 /// The clock: a missed turn passes, a second one in a row is the way out,
-/// and the last player left has all the time in the world.
+/// and the last player left has all the time in the world. Nobody answers
+/// while there is a clock, so a slow machine changes nothing.
 #[sqlx::test]
 async fn who_misses_two_turns_is_out_and_the_last_one_wins_alone(pool: PgPool) {
     let settings = Settings {
-        // Long enough for the players who do answer.
-        group_turn: Duration::from_secs(4),
+        group_turn: Duration::from_secs(1),
         ..world_settings()
     };
     let world = serve(&pool, settings).await;
@@ -220,76 +221,75 @@ async fn who_misses_two_turns_is_out_and_the_last_one_wins_alone(pool: PgPool) {
     let group = gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
 
-    // Whoever is asked first never answers.
-    let missed = asked(&mut raiders).await;
-    assert_eq!(missed.seconds, Some(4));
-    let idle = missed.by;
-    let idle_id = raiders[idle].player.id;
-    passed(&mut raiders, missed.turn, idle).await;
+    let mut missed: Vec<(PlayerId, Asked)> = Vec::new();
+    let mut out = Vec::new();
+    while raiders.len() > 1 {
+        let now = asked(&mut raiders).await;
+        assert_eq!(now.seconds, Some(1));
+        let (turn, by) = (now.turn, raiders[now.by].player.id);
+        let again = missed.iter().any(|(id, _)| *id == by);
+        if again {
+            // Their next message is that they are out...
+            let mut gone = raiders.remove(now.by);
+            let last = gone.next().await;
+            assert!(
+                matches!(
+                    last,
+                    ServerMsg::GroupRefused {
+                        reason: GroupRefusal::Away,
+                        line: None,
+                    }
+                ),
+                "{last:?}"
+            );
+            // ... and they are: there is nothing to leave, nor a way back.
+            assert_eq!(
+                gone.refused(ClientMsg::LeaveGroup).await,
+                GroupRefusal::NoGroup
+            );
+            assert_eq!(
+                gone.refused(ClientMsg::JoinGroup { group }).await,
+                GroupRefusal::NotAvailable
+            );
+            out.push(gone);
+        } else {
+            missed.push((by, now));
+        }
+        // The others hear of the turn, and of the group without them. A
+        // refusal here, such as an `Away` meant for the other, would fail.
+        let here = raiders.len();
+        for raider in &mut raiders {
+            let msg = raider
+                .until(|msg| matches!(msg, ServerMsg::GroupPassed { .. }))
+                .await;
+            assert_eq!(msg, ServerMsg::GroupPassed { turn, by });
+            if again {
+                raider.group_of(here).await;
+            }
+        }
+    }
 
-    let mut now = asked(&mut raiders).await;
-    // Too late, and it changes nothing.
+    // Three missed one turn each, and then two of them another.
+    let alone = asked(&mut raiders).await;
+    assert_eq!((alone.turn, alone.seconds), (6, None));
+    // An answer to the turn they missed is too late, and changes nothing.
+    let id = raiders[0].player.id;
+    let (_, before) = missed
+        .iter()
+        .find(|(by, _)| *by == id)
+        .expect("everyone missed a turn");
     let late = ClientMsg::GroupAnswer {
-        turn: missed.turn,
-        pick: pick(&missed.view, true),
+        turn: before.turn,
+        pick: pick(&before.view, true),
     };
-    assert_eq!(raiders[idle].refused(late).await, GroupRefusal::NotYourTurn);
-    let mut state = None;
-    while now.by != idle {
-        state = Some(answer(&mut raiders, &now, true).await);
-        read_on(&mut raiders, now.turn).await;
-        now = asked(&mut raiders).await;
-    }
-    let state = state.expect("the two others answered");
-    // Two right answers, and no health lost for the missed turn.
-    assert_eq!((state.hp, state.boss_life), (HP, state.total - 2));
+    assert_eq!(raiders[0].refused(late).await, GroupRefusal::NotYourTurn);
+    let state = answer(&mut raiders, &alone, true).await;
+    // One right answer, and no health lost for the missed turns.
+    assert_eq!((state.hp, state.boss_life), (HP, state.total - 1));
+    read_on(&mut raiders, alone.turn).await;
 
-    // The second one in a row. Their next message is that they are out...
-    let mut out = raiders.remove(idle);
-    let last = out.next().await;
-    assert!(
-        matches!(
-            last,
-            ServerMsg::GroupRefused {
-                reason: GroupRefusal::Away,
-                line: None,
-            }
-        ),
-        "{last:?}"
-    );
-    // ... and they are: there is nothing to leave, nor a way back.
-    assert_eq!(
-        out.refused(ClientMsg::LeaveGroup).await,
-        GroupRefusal::NoGroup
-    );
-    assert_eq!(
-        out.refused(ClientMsg::JoinGroup { group }).await,
-        GroupRefusal::NotAvailable
-    );
-    // The others hear of the turn and of the group without them. A refusal
-    // here, such as an `Away` meant for the other, would fail.
-    for raider in &mut raiders {
-        let msg = raider
-            .until(|msg| matches!(msg, ServerMsg::GroupPassed { .. }))
-            .await;
-        assert_eq!(
-            msg,
-            ServerMsg::GroupPassed {
-                turn: now.turn,
-                by: idle_id,
-            }
-        );
-        raider.group_of(2).await;
-    }
-
-    // Now the player asked closes the tab: the turn goes to the other, who
-    // is alone and has no clock.
-    let now = asked(&mut raiders).await;
-    assert_eq!(now.seconds, Some(4));
-    drop(raiders.remove(now.by));
-    raiders[0].group_of(1).await;
     let turns = play(&mut raiders, |_| true).await;
-    assert_eq!(turns[0].turn, now.turn + 1);
+    assert_eq!(turns[0].turn, alone.turn + 1);
     assert!(turns.iter().all(|turn| turn.seconds.is_none()));
     let over = raiders[0].over().await;
     assert!(
@@ -309,26 +309,46 @@ async fn who_misses_two_turns_is_out_and_the_last_one_wins_alone(pool: PgPool) {
     world.nothing_left().await;
 }
 
-/// Everyone hears that `turn`, of the player at `by`, ended with no answer.
-async fn passed(raiders: &mut [Raider], turn: u32, by: usize) {
-    let by = raiders[by].player.id;
-    for raider in raiders {
-        let msg = raider
-            .until(|msg| matches!(msg, ServerMsg::GroupPassed { .. }))
-            .await;
-        assert_eq!(msg, ServerMsg::GroupPassed { turn, by });
-    }
-}
-
-/// What comes out of turn, twice or late is refused and changes nothing, and
-/// a group where nobody presses "Continue" goes on by itself.
+/// Nobody presses "Continue": the next turn comes when the time to read ends.
 #[sqlx::test]
-async fn late_and_repeated_messages_change_nothing(pool: PgPool) {
+async fn a_result_nobody_leaves_ends_by_itself(pool: PgPool) {
     let settings = Settings {
-        group_result: Duration::from_secs(3),
+        group_result: Duration::from_secs(1),
         ..world_settings()
     };
     let world = serve(&pool, settings).await;
+    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    gather(&mut raiders, GOLEM).await;
+    start(&mut raiders).await;
+    let first = asked(&mut raiders).await;
+    answer(&mut raiders, &first, true).await;
+    let second = asked(&mut raiders).await;
+    assert_eq!((second.turn, second.by), (first.turn + 1, 1 - first.by));
+    drop(raiders);
+    world.nothing_left().await;
+}
+
+/// The boss speaks the language of the room, whatever the server's default.
+#[sqlx::test]
+async fn a_fight_is_in_the_language_of_its_room(pool: PgPool) {
+    let world = serve(&pool, world_settings()).await;
+    for (lang, names, words) in [
+        (Lang::En, ["Ana", "Bia"], START_EN),
+        (Lang::Pt, ["Caio", "Davi"], START_PT),
+    ] {
+        let joining = names.map(|name| Raider::join_in(lang, world.addr, &pool, name, "java"));
+        let mut raiders = join_all(joining).await;
+        gather(&mut raiders, GOLEM).await;
+        let (_, said) = start_and_listen(&mut raiders).await;
+        assert_eq!(said, words);
+    }
+    world.nothing_left().await;
+}
+
+/// What comes out of turn, twice or late is refused and changes nothing.
+#[sqlx::test]
+async fn late_and_repeated_messages_change_nothing(pool: PgPool) {
+    let world = serve(&pool, world_settings()).await;
     let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
     gather(&mut raiders, GOLEM).await;
     let before = start(&mut raiders).await;
@@ -368,7 +388,7 @@ async fn late_and_repeated_messages_change_nothing(pool: PgPool) {
         GroupRefusal::CannotHelp
     );
 
-    // Nobody presses "Continue", and the next turn comes.
+    read_on(&mut raiders, turn).await;
     let second = asked(&mut raiders).await;
     assert_eq!((second.turn, second.by), (turn + 1, other));
     assert_eq!(
@@ -469,38 +489,46 @@ async fn helps_at_the_same_moment_take_different_wrong_options(pool: PgPool) {
 }
 
 /// Whoever starts a lesson instead leaves the fight, and the others do not
-/// wait for them to press "Continue".
+/// wait for them to press "Continue". Nor do they wait for the player asked
+/// who closes the tab.
 #[sqlx::test]
 async fn who_leaves_while_a_result_is_read_is_not_waited_for(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    let names = [("Ana", "java"), ("Caio", "java"), ("Bia", "java")];
+    let mut raiders = raiders(&world, &names).await;
     gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
     let now = asked(&mut raiders).await;
     answer(&mut raiders, &now, true).await;
 
-    raiders[0]
-        .send(ClientMsg::GroupReady { turn: now.turn })
-        .await;
+    // Everyone but Bia.
+    read_on(&mut raiders[..2], now.turn).await;
     for raider in &mut raiders {
         raider
-            .until(|msg| matches!(msg, ServerMsg::GroupWaiting { .. }))
+            .until(|msg| matches!(msg, ServerMsg::GroupWaiting { ready, .. } if ready.len() == 2))
             .await;
     }
-    let mut bia = raiders.pop().expect("two players");
+    let mut bia = raiders.pop().expect("three players");
     bia.send(ClientMsg::StartChapter {
         master: m(JVM_MASTER),
         chapter: 1,
     })
     .await;
-    raiders[0].group_of(1).await;
+    for raider in &mut raiders {
+        raider.group_of(2).await;
+    }
     // Without another "Continue", and long before the 30 seconds.
     let next = asked(&mut raiders).await;
-    assert_eq!((next.turn, next.seconds), (now.turn + 1, None));
+    assert_eq!((next.turn, next.seconds), (now.turn + 1, Some(120)));
     assert_eq!(
         bia.refused(ClientMsg::GroupReady { turn: next.turn }).await,
         GroupRefusal::NoGroup
     );
+    // The player asked closes the tab: the other one is alone, with no clock.
+    drop(raiders.remove(next.by));
+    raiders[0].group_of(1).await;
+    let last = asked(&mut raiders).await;
+    assert_eq!((last.turn, last.seconds), (next.turn + 1, None));
     drop(raiders);
     world.nothing_left().await;
     drop(bia);

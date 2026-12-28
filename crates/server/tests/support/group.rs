@@ -97,6 +97,11 @@ fn question(meta: &mut String, text: &mut String, table: &str, id: &str) {
     ));
 }
 
+/// What a boss says as the fight starts, the one text here that is not the
+/// same in both languages.
+pub const START_EN: &str = "We start.";
+pub const START_PT: &str = "Vamos lá.";
+
 /// Writes a boss of the JVM island.
 fn write_boss(quiz: &Path, id: &str, after: &[&str], attacks: usize, phase2: usize) {
     let mut meta = format!(
@@ -104,7 +109,7 @@ fn write_boss(quiz: &Path, id: &str, after: &[&str], attacks: usize, phase2: usi
          requires_bosses = {after:?}\n"
     );
     let mut text = format!(
-        "name = \"The {id}\"\n\n[lines]\nstart = \"We start.\"\nphase2 = \"Now answer.\"\n\
+        "name = \"The {id}\"\n\n[lines]\nstart = \"{START_EN}\"\nphase2 = \"Now answer.\"\n\
          defeat = \"I lost.\"\nvictory = \"I won.\"\nlocked = \"Learn first.\"\n"
     );
     for (attack, right) in &ATTACKS[..attacks] {
@@ -121,9 +126,10 @@ fn write_boss(quiz: &Path, id: &str, after: &[&str], attacks: usize, phase2: usi
     }
     let folder = quiz.join("bosses").join(id);
     write(&folder.join("meta.toml"), &meta);
-    // The same text in both languages: these tests read English.
+    // Almost the same text in both languages: most of these tests read
+    // English.
     write(&folder.join("en.toml"), &text);
-    write(&folder.join("pt.toml"), &text);
+    write(&folder.join("pt.toml"), &text.replace(START_EN, START_PT));
 }
 
 /// The Java fixtures with other bosses and questions on the JVM island: the
@@ -304,9 +310,20 @@ pub struct Raider {
 
 impl Raider {
     /// An account that studies `track` and may fight the golem, inside the
-    /// JVM arena.
+    /// JVM arena, in the rooms in English.
     pub async fn join(addr: SocketAddr, pool: &PgPool, name: &str, track: &str) -> Raider {
-        let (id, cookie) = account(pool, name, Lang::En, 0).await;
+        Raider::join_in(Lang::En, addr, pool, name, track).await
+    }
+
+    /// [`Raider::join`] in the rooms in `lang`.
+    pub async fn join_in(
+        lang: Lang,
+        addr: SocketAddr,
+        pool: &PgPool,
+        name: &str,
+        track: &str,
+    ) -> Raider {
+        let (id, cookie) = account(pool, name, lang, 0).await;
         sqlx::query("UPDATE accounts SET track = $2 WHERE id = $1")
             .bind(id)
             .bind(track)
@@ -320,7 +337,7 @@ impl Raider {
         progress::save_chapters(pool, id, &m(JVM_MASTER), done, None)
             .await
             .unwrap();
-        let mut player = join(addr, Some(&cookie), Lang::En).await;
+        let mut player = join(addr, Some(&cookie), lang).await;
         into_arena(&mut player).await;
         Raider {
             account: Some(id),
@@ -506,14 +523,19 @@ pub async fn gather(raiders: &mut [Raider], against: &str) -> GroupId {
 
 /// The first one, who leads, starts the fight. Returns its first state.
 pub async fn start(raiders: &mut [Raider]) -> BattleState {
+    start_and_listen(raiders).await.0
+}
+
+/// [`start`], and what the boss says first.
+pub async fn start_and_listen(raiders: &mut [Raider]) -> (BattleState, String) {
     raiders[0].send(ClientMsg::StartGroup).await;
     let mut first = None;
     for raider in raiders {
         let started = raider
             .until(|msg| matches!(msg, ServerMsg::BossStarted { .. }))
             .await;
-        if let ServerMsg::BossStarted { state, .. } = started {
-            first = Some(state);
+        if let ServerMsg::BossStarted { state, lines, .. } = started {
+            first = Some((state, lines.expect("the boss has lines").start));
         }
     }
     first.expect("somebody is in the group")
