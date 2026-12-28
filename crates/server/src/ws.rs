@@ -47,6 +47,7 @@ use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
 use crate::direct_link::{self, DirectLink};
 use crate::duel::queue::{self, Accept, Joiner};
+use crate::duel::record;
 use crate::duel::{self, Play, StartError};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
@@ -1964,10 +1965,10 @@ impl Session {
         let Some(progress) = self.progress.as_ref().map(|view| view.progress.clone()) else {
             return self.refuse_duel(DuelRefusal::NotAvailable).await;
         };
+        let rating = self.stored_rating(account).await;
         let joiner = Joiner {
             account,
-            // Every rating is the first one until it is stored (M6 Task 13).
-            rating: rating::START,
+            rating,
             progress,
             track: self.study.track,
             hidden: self.hidden_accounts(),
@@ -1977,6 +1978,22 @@ impl Session {
         let next = self.send(&ServerMsg::DuelQueue { waiting: true }).await;
         queue::advance(&self.rooms, &catalog);
         next
+    }
+
+    /// The rating the queue pairs by. A read that fails leaves the first
+    /// rating, which only changes who is offered.
+    async fn stored_rating(&mut self, account: i64) -> u32 {
+        let Some(writer) = &self.chat.writer else {
+            return rating::START;
+        };
+        // Book ch. 9 (errors): the failure is logged, and there is a value
+        // to go on with.
+        record::rating_of(&writer.pool, account)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!("reading a duel rating failed: {error}");
+                rating::START
+            })
     }
 
     async fn accept_duel(&mut self, duel: DuelId) -> Next {
