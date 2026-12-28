@@ -3475,18 +3475,15 @@ impl Session {
         self.circle.follow(now.as_ref());
     }
 
-    /// Tells the room when the connection's circle changed: joined, left for
-    /// any reason, or another master's.
+    /// Tells the room and the friends when the connection's circle changed:
+    /// joined, left for any reason, or another master's.
     fn follow_mark(&mut self) {
         let master = self.circle.master();
         if self.marked.as_ref() == master {
             return;
         }
         self.marked = master.cloned();
-        self.member.send(Command::Studying {
-            id: self.member.id,
-            master: self.marked.clone(),
-        });
+        self.member.mark(self.marked.clone());
     }
 
     /// Counts who studies at each master of this island, without the people

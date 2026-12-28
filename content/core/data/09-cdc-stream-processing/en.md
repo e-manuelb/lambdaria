@@ -361,6 +361,54 @@ compaction -> map[user-1:ana@new.example user-3:caio@example]
 45 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
 ```
 
+```ruby name=compacted_log.rb
+Entry = Data.define(:offset, :key, :value)
+
+def replay(log)
+  state = log.each_with_object({}) do |e, live|
+    if e.value.nil?
+      live.delete(e.key)
+    else
+      live[e.key] = e.value
+    end
+  end
+  state.sort.to_h
+end
+
+writes = [
+  ["user-1", "ana@old.example"],
+  ["user-2", "bia@example"],
+  ["user-1", "ana@new.example"],
+  ["user-3", "caio@example"],
+  ["user-2", nil]
+]
+log = writes.map.with_index { |(key, value), i| Entry.new(i, key, value) }
+puts "full log   -> #{replay(log)}"
+
+# retention: keep only the newest records
+kept = log.drop(3)
+puts "retention  -> #{replay(kept)}"
+
+# compaction: keep the last record of each key
+compacted = log.to_h { [it.key, it] }.values.sort_by(&:offset)
+puts "compaction -> #{replay(compacted)}"
+compacted.each { puts "  offset #{it.offset} #{it.key} = #{it.value.inspect}" }
+```
+
+```output
+full log   -> {"user-1" => "ana@new.example", "user-3" => "caio@example"}
+retention  -> {"user-3" => "caio@example"}
+compaction -> {"user-1" => "ana@new.example", "user-3" => "caio@example"}
+  offset 2 user-1 = "ana@new.example"
+  offset 3 user-3 = "caio@example"
+  offset 4 user-2 = nil
+```
+
+```notes
+26 = "Retention: only the newest two records are left, so user-1 is lost."
+30 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -729,6 +777,72 @@ reading the log after position 2
 61 = "The log keeps all three changes, with before and after, in commit order."
 ```
 
+```ruby name=poll_vs_log.rb
+Row = Data.define(:name, :plan, :updated_at)
+Change = Data.define(:pos, :op, :id, :before, :after)
+
+class Database
+  attr_reader :rows, :wal, :clock
+
+  def initialize
+    @rows = {}
+    @wal = []
+    @clock = 0
+  end
+
+  def write(name, plan)
+    old = @rows[name]
+    @rows[name] = Row.new(name, plan, @clock += 1)
+    record(old ? "u" : "c", name, old&.plan, plan)
+  end
+
+  def delete(name)
+    old = @rows.delete(name)
+    @clock += 1
+    record("d", name, old.plan, nil)
+  end
+
+  private
+
+  def record(kind, name, before, after)
+    @wal << Change.new(@wal.size + 1, kind, name, before, after)
+  end
+end
+
+db = Database.new
+db.write("acme", "free")
+db.write("zeta", "free")
+last_poll = db.clock
+last_pos = db.wal.size
+
+db.write("acme", "pro") # the same row changes twice
+db.write("acme", "team")
+db.delete("zeta") # and a row disappears
+
+puts "polling updated_at > #{last_poll}:"
+db.rows.values.select { it.updated_at > last_poll }
+  .each { puts "  #{it.name} -> #{it.plan}" }
+
+puts "reading the log after position #{last_pos}:"
+db.wal.drop(last_pos).each do |c|
+  puts "  ##{c.pos} #{c.op} #{c.id} #{c.before} -> #{c.after || "(none)"}"
+end
+```
+
+```output
+polling updated_at > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> (none)
+```
+
+```notes
+43 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+47 = "The log keeps all three changes, with before and after, in commit order."
+```
+
 ## incident-warehouse.txt
 
 {{quiz:c2-incident-1}}
@@ -1037,6 +1151,47 @@ replay, table as it is now:
 50 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
 ```
 
+```ruby name=duality.rb
+Change = Data.define(:time, :key, :value)
+Click = Data.define(:time, :user)
+
+CHANGELOG = [
+  Change.new(1, "u1", "free"), Change.new(1, "u2", "free"),
+  Change.new(5, "u1", "pro"), Change.new(7, "u2", nil)
+].freeze
+CLICKS = [Click.new(2, "u1"), Click.new(6, "u1")].freeze
+
+# a table is the changelog folded: the last value of each key wins
+def table(up_to)
+  CHANGELOG.take_while { it.time <= up_to }.each_with_object({}) do |c, state|
+    c.value ? state[c.key] = c.value : state.delete(c.key)
+  end
+end
+
+puts "table at the end: #{table(Float::INFINITY)}"
+puts "live, table as of the click:"
+CLICKS.each { puts "  t=#{it.time} #{it.user} #{table(it.time)[it.user]}" }
+puts "replay, table as it is now:"
+CLICKS.each do |click|
+  puts "  t=#{click.time} #{click.user} #{table(Float::INFINITY)[click.user]}"
+end
+```
+
+```output
+table at the end: {"u1" => "pro"}
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+12 = "The table at any moment is the changelog folded up to that moment."
+21 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -1300,6 +1455,47 @@ still open: [20,30) count=2
 29 = "The watermark trails the newest event time by the allowed delay."
 ```
 
+```ruby name=windows.rb
+SIZE = 10
+DELAY = 5
+
+counts = Hash.new(0)
+closed = Set.new
+max_time = 0
+
+[3, 12, 8, 17, 21, 5, 26].each do |t|
+  start = t - (t % SIZE)
+  if closed.include?(start)
+    puts "t=#{t} is late, window [#{start},#{start + SIZE}) is closed: dropped"
+    next
+  end
+  counts[start] += 1
+  max_time = [max_time, t].max
+  watermark = max_time - DELAY
+  counts.sort.each do |s, n|
+    next unless s + SIZE <= watermark && closed.add?(s)
+
+    puts "watermark #{watermark}: emit [#{s},#{s + SIZE}) count=#{n}"
+  end
+end
+
+counts.except(*closed).sort.each do |s, n|
+  puts "still open: [#{s},#{s + SIZE}) count=#{n}"
+end
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+10 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+16 = "The watermark trails the newest event time by the allowed delay."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -1551,6 +1747,52 @@ per-attempt key: 8 credits
 ```notes
 16 = "The key is built from the input position: the repeat lands on the same entry."
 18 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```ruby name=replay.rb
+class Job
+  attr_reader :committed, :append_sink, :offset_sink, :attempt_sink
+
+  def initialize
+    @committed = 0 # the saved input position
+    @attempt = 0 # counts every effect made
+    @append_sink = []
+    @offset_sink = {}
+    @attempt_sink = {}
+  end
+
+  def run(amounts, crash_after = nil)
+    (committed...amounts.size).each do |offset|
+      @append_sink << "credit #{amounts[offset]}"
+      @offset_sink["p0:#{offset}"] = amounts[offset]
+      @attempt_sink["effect-#{@attempt += 1}"] = amounts[offset]
+      break if offset == crash_after # dies before the next checkpoint
+
+      @committed = offset + 1 if ((offset + 1) % 3).zero?
+    end
+  end
+end
+
+amounts = [10, 20, 30, 40, 50, 60]
+job = Job.new
+job.run(amounts, 4) # crash after offset 4
+puts "restart from position #{job.committed}"
+job.run(amounts)
+puts "append sink    : #{job.append_sink.size} credits"
+puts "offset key     : #{job.offset_sink.size} credits"
+puts "per-attempt key: #{job.attempt_sink.size} credits"
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+15 = "The key is built from the input position: the repeat lands on the same entry."
+16 = "A key from a counter changes on every attempt, so the repeat is a new effect."
 ```
 
 ## trap-effect-key.txt
