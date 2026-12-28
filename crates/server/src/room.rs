@@ -42,6 +42,11 @@ pub enum Command {
         /// player is only back (see `rooms::announces_arrival`).
         announce: bool,
     },
+    /// Sends the member `id` the room's `Welcome` and hidden list again,
+    /// as on arrival. Nothing moves and the others hear nothing.
+    Resync {
+        id: PlayerId,
+    },
     /// The guest's connection closed.
     Leave {
         id: PlayerId,
@@ -69,6 +74,14 @@ pub enum Command {
         // Book ch. 16 (channels): a oneshot channel carries exactly one
         // answer back to the one connection waiting for it.
         reply: oneshot::Sender<Result<Exit, DoorRefused>>,
+    },
+    /// An invite (M5): let the member go to `to` from wherever they stand.
+    /// No tile is checked; the connection and the directory already
+    /// judged the move. `None` for a member the room does not know.
+    Depart {
+        id: PlayerId,
+        to: Destination,
+        reply: oneshot::Sender<Option<Exit>>,
     },
     /// Sail to `to` from the sailing point the room has the guest on
     /// (ADR 040). The connection has already judged `to` with
@@ -416,10 +429,21 @@ impl Room {
                 };
                 self.join(view, outbox, who, hides, announce);
             }
+            Command::Resync { id } => {
+                if self.members.contains_key(&id) {
+                    self.welcome(id);
+                }
+            }
             Command::Leave { id } => self.leave(id),
             Command::MoveTo { id, to } => self.move_to(id, to, now),
             Command::Step { id, to, seq } => self.step(id, to, seq, now),
             Command::UseDoor { id, arena, reply } => self.use_door(id, arena, reply, now),
+            // Book ch. 16 (oneshot): the answer goes back to the one
+            // connection that asked. If it is gone, the exit is dropped
+            // with its outbox.
+            Command::Depart { id, to, reply } => {
+                let _ = reply.send(self.let_go(id, to));
+            }
             Command::Sail { id, to, reply } => self.sail(id, &to, reply, now),
             Command::Sit { id, at } => self.sit(id, at, now),
             Command::Gesture { id, gesture } => {
@@ -493,16 +517,7 @@ impl Room {
             hides,
         };
         self.members.insert(id, member);
-        let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
-        // `HashMap` has no fixed order; sorting makes the snapshot stable.
-        players.sort_by_key(|p| p.id);
-        let welcome = ServerMsg::Welcome {
-            you: id,
-            room: self.name.clone(),
-            players,
-        };
-        self.send_to(id, welcome);
-        self.send_hidden(id);
+        self.welcome(id);
         // Members who do not hear the newcomer get a fresh list naming
         // them too.
         let hiding: Vec<PlayerId> = self
@@ -514,6 +529,21 @@ impl Room {
         for other in hiding {
             self.send_hidden(other);
         }
+    }
+
+    /// Sends the member `id` the room as it is now: `Welcome`, then who in
+    /// it they do not hear.
+    fn welcome(&mut self, id: PlayerId) {
+        let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
+        // `HashMap` has no fixed order; sorting makes the snapshot stable.
+        players.sort_by_key(|p| p.id);
+        let welcome = ServerMsg::Welcome {
+            you: id,
+            room: self.name.clone(),
+            players,
+        };
+        self.send_to(id, welcome);
+        self.send_hidden(id);
     }
 
     /// Sends `Hidden` to the member `id`: the players in this room whose

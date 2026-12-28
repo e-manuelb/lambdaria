@@ -412,11 +412,11 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/ide/{judge,mod}.rs`, `src/ui/review.rs` where it shares the question card, `styles/ide.css`, both `main.ftl`.
 
-- [ ] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
-- [ ] Choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
-- [ ] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
-- [ ] Traps (tap the line) and incidents keep their way of answering.
-- [ ] The page never holds the right answer before the server's verdict, as today.
+- [x] The question card: portrait and master, "pergunta 3 de 5", code, options A to D and "Errar não tira vida: o mestre explica o porquê." That line shows in lessons and reviews only: in the battle a mistake does cost health.
+- [x] Choosing marks the option, and "Responder" sends it. The choice can change until then. The message to the server is today's, sent once. By keyboard, the options behave as a group of radio buttons.
+- [x] Right and wrong with icon and words, never colour alone. The explanation is announced to screen readers, as today.
+- [x] Traps (tap the line) and incidents keep their way of answering.
+- [x] The page never holds the right answer before the server's verdict, as today.
 
 **Tests (host):** `choosing_sends_nothing`, `answer_sends_once`, `choice_can_change_before_answering`, `lost_connection_clears_the_choice`, and today's judge tests.
 

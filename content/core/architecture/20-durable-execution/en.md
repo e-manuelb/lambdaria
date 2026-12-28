@@ -173,6 +173,59 @@ start, recorded=2
 30 = "The crash comes after two recorded steps."
 ```
 
+```python name=resume.py
+from collections.abc import Callable
+
+history: list[str] = []
+position = 0
+
+
+def step(name: str, activity: Callable[[], str]) -> str:
+    global position
+    if position < len(history):
+        position += 1
+        return history[position - 1]
+    print("  runs", name)
+    result = activity()
+    history.append(result)
+    position += 1
+    return result
+
+
+def enroll(crash: bool) -> None:
+    global position
+    position = 0
+    account = step("create-account", lambda: "a-7")
+    mailbox = step("create-mailbox", lambda: f"{account}@school")
+    if crash:
+        raise RuntimeError("power cut")
+    step("welcome", lambda: f"sent to {mailbox}")
+
+
+for crash in (True, False):
+    print(f"start, recorded={len(history)}")
+    try:
+        enroll(crash)
+    except RuntimeError as error:
+        print(" ", error)
+print(history)
+```
+
+```output
+start, recorded=0
+  runs create-account
+  runs create-mailbox
+  power cut
+start, recorded=2
+  runs welcome
+['a-7', 'a-7@school', 'sent to a-7@school']
+```
+
+```notes
+9 = "Already recorded: returns without calling the activity."
+24 = "The crash comes after two recorded steps."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -269,6 +322,37 @@ diverged at step 2: recorded morning-note, asked evening-note
 17 = "The clock picks the activity: replayed in the afternoon, the path changes."
 ```
 
+```python name=drift.py
+def replay(history: list[str], asked: list[str]) -> str:
+    for number, recorded in enumerate(history, start=1):
+        wanted = asked[number - 1]
+        if wanted != recorded:
+            return (
+                f"diverged at step {number}: "
+                f"recorded {recorded}, asked {wanted}"
+            )
+    return "ok"
+
+
+def order(hour: int) -> list[str]:
+    notice = "morning-note" if hour < 12 else "evening-note"
+    return ["reserve", notice, "charge"]
+
+
+history = ["reserve", "morning-note"]
+print(replay(history, order(11)))
+print(replay(history, order(15)))
+```
+
+```output
+ok
+diverged at step 2: recorded morning-note, asked evening-note
+```
+
+```notes
+13 = "The clock picks the activity: replayed in the afternoon, the path changes."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -350,6 +434,34 @@ func main() {
 ```output
 attempt 1: deliveries=1 recorded=false
 attempt 2: deliveries=2 recorded=true
+```
+
+```notes
+8 = "The effect leaves your process before the engine knows."
+```
+
+```python name=failure_gap.py
+from itertools import count
+
+deliveries = 0
+
+
+def attempt(number: int) -> bool:
+    global deliveries
+    deliveries += 1          # the effect on the world
+    recorded = number > 1    # the 1st dies before saving
+    print(f"attempt {number}: deliveries={deliveries} recorded={recorded}")
+    return recorded
+
+
+for number in count(1):
+    if attempt(number):
+        break
+```
+
+```output
+attempt 1: deliveries=1 recorded=False
+attempt 2: deliveries=2 recorded=True
 ```
 
 ```notes

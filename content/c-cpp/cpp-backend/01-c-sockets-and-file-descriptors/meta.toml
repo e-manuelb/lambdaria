@@ -1,0 +1,122 @@
+id = "c-sockets-and-file-descriptors"
+order = 1
+techniques = ["c-close-every-descriptor", "c-loop-until-every-byte", "c-retry-on-eintr", "c-timeout-on-every-socket"]
+topic = "backend"
+
+[npc_look]
+skin = "#a56a43"
+hair = "#1f1a17"
+shirt = "#2f5d6b"
+pants = "#3b3226"
+hat = "#b5452f"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["c-error-codes-and-cleanup", "processes-and-signals"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "descritores.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "vazamento.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_proxy.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["c-error-codes-and-cleanup", "how-the-internet-works"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saudacao.c"
+role = "example"
+lang = "c"
+
+[[chapters]]
+index = 3
+prerequisites = ["c-error-codes-and-cleanup", "how-the-internet-works"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_tudo.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "escrever_tudo.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "interrompida.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "armadilha_pedido.c"
+role = "trap"
+lang = "c"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["c-error-codes-and-cleanup", "how-the-internet-works"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cliente_calado.c"
+role = "example"
+lang = "c"
+
+[[chapters.files]]
+name = "incidente_trabalhadores.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["c-error-codes-and-cleanup", "processes-and-signals"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "duas_fontes.c"
+role = "example"
+lang = "c"
