@@ -289,6 +289,7 @@ taxa.cpp:3:21: remark: '_ZL14preco_com_taxai' inlined into 'main' with (cost=-15
 - Duas threads escrevendo em variáveis diferentes da mesma linha atrapalham uma à outra: falso compartilhamento.
 - `alignas(64)` faz um objeto começar numa linha nova, ao preço de mais memória.
 - Veja o cppreference, "alignas".
+- Compare com Rust: a lição `rust-zero-cost-and-memory-layout`.
 ```
 
 ## linhas_de_cache.cpp

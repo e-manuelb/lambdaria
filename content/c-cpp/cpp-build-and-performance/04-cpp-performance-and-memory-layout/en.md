@@ -289,6 +289,7 @@ fee.cpp:3:21: remark: '_ZL14price_with_feei' inlined into 'main' with (cost=-150
 - Two threads writing to different variables in one line slow each other down: false sharing.
 - `alignas(64)` starts an object on a new line, at the price of more memory.
 - See cppreference, "alignas".
+- Compare with Rust: the lesson `rust-zero-cost-and-memory-layout`.
 ```
 
 ## cache_lines.cpp
