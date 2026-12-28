@@ -130,6 +130,62 @@ compaction -> {user-1=ana@new.example, user-3=caio@example}
 33 = "Compactação: o último registro de cada chave vence. A tumba fica até acabar a retenção do delete."
 ```
 
+```python name=log_compactado.py
+from typing import NamedTuple
+
+
+class Registro(NamedTuple):
+    offset: int
+    chave: str
+    valor: str | None
+
+
+def reler(log: list[Registro]) -> dict[str, str]:
+    estado: dict[str, str] = {}
+    for r in log:
+        if r.valor is None:
+            estado.pop(r.chave, None)
+        else:
+            estado[r.chave] = r.valor
+    return dict(sorted(estado.items()))
+
+
+escritas = [
+    ("user-1", "ana@old.example"),
+    ("user-2", "bia@example"),
+    ("user-1", "ana@new.example"),
+    ("user-3", "caio@example"),
+    ("user-2", None),
+]
+log = [Registro(offset, c, v) for offset, (c, v) in enumerate(escritas)]
+print("log inteiro  ->", reler(log))
+
+# retenção: ficam só os registros mais novos
+mantidos = log[3:]
+print("retenção     ->", reler(mantidos))
+
+# compactação: fica o último registro de cada chave
+ultimos = {r.chave: r for r in log}
+compactado = sorted(ultimos.values(), key=lambda r: r.offset)
+print("compactação  ->", reler(compactado))
+for r in compactado:
+    print(f"  offset {r.offset} {r.chave} = {r.valor}")
+```
+
+```output
+log inteiro  -> {'user-1': 'ana@new.example', 'user-3': 'caio@example'}
+retenção     -> {'user-3': 'caio@example'}
+compactação  -> {'user-1': 'ana@new.example', 'user-3': 'caio@example'}
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = None
+```
+
+```notes
+31 = "Retenção: só sobram os dois registros mais novos, e o user-1 se perde."
+35 = "Compactação: o último registro de cada chave vence. A tumba fica até acabar a retenção do delete."
+```
+
 ```typescript name=log-compactado.ts
 type Registro = { offset: number; chave: string; valor: string | null };
 
@@ -349,6 +405,79 @@ reading the log after position 2:
 ```notes
 35 = "O polling lê a tabela como ela está agora: uma linha, a última versão, e nenhum sinal do delete."
 40 = "O log guarda as três mudanças, com before e after, na ordem do commit."
+```
+
+```python name=consulta_vs_log.py
+from dataclasses import dataclass
+
+
+@dataclass
+class Linha:
+    nome: str
+    plano: str
+    atualizado_em: int
+
+
+@dataclass
+class Mudanca:
+    pos: int
+    op: str
+    id: str
+    antes: str | None
+    depois: str | None
+
+
+tabela: dict[str, Linha] = {}
+wal: list[Mudanca] = []
+relogio = 0
+
+
+def gravar(id: str, plano: str) -> None:
+    global relogio
+    antiga = tabela.get(id)
+    relogio += 1
+    tabela[id] = Linha(id, plano, relogio)
+    op, antes = ("u", antiga.plano) if antiga else ("c", None)
+    wal.append(Mudanca(len(wal) + 1, op, id, antes, plano))
+
+
+def apagar(id: str) -> None:
+    global relogio
+    antiga = tabela.pop(id)
+    relogio += 1
+    wal.append(Mudanca(len(wal) + 1, "d", id, antiga.plano, None))
+
+
+gravar("acme", "free")
+gravar("zeta", "free")
+ultima_consulta, ultima_pos = relogio, len(wal)
+
+gravar("acme", "pro")                   # a mesma linha muda duas vezes
+gravar("acme", "team")
+apagar("zeta")                          # e uma linha some
+
+print(f"consulta atualizado_em > {ultima_consulta}:")
+for li in tabela.values():
+    if li.atualizado_em > ultima_consulta:
+        print(f"  {li.nome} -> {li.plano}")
+
+print(f"lendo o log depois da posição {ultima_pos}:")
+for m in wal[ultima_pos:]:
+    print(f"  #{m.pos} {m.op} {m.id} {m.antes} -> {m.depois}")
+```
+
+```output
+consulta atualizado_em > 2:
+  acme -> team
+lendo o log depois da posição 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> None
+```
+
+```notes
+50 = "O polling lê a tabela como ela está agora: uma linha, a última versão, e nenhum sinal do delete."
+55 = "O log guarda as três mudanças, com before e after, na ordem do commit."
 ```
 
 ```typescript name=consulta-vs-log.ts
@@ -576,6 +705,66 @@ replay, table as it is now:
 30 = "Um replay que lê a tabela como ela está agora dá ao clique de t=2 um plano que ele não tinha."
 ```
 
+```python name=dualidade.py
+import math
+from typing import NamedTuple
+
+
+class Mudanca(NamedTuple):
+    instante: int
+    chave: str
+    valor: str | None
+
+
+class Clique(NamedTuple):
+    instante: int
+    usuario: str
+
+
+changelog = [
+    Mudanca(1, "u1", "free"), Mudanca(1, "u2", "free"),
+    Mudanca(5, "u1", "pro"), Mudanca(7, "u2", None),
+]
+cliques = [Clique(2, "u1"), Clique(6, "u1")]
+
+
+# uma tabela é o changelog dobrado: o último valor de cada chave vence
+def tabela(ate: float) -> dict[str, str]:
+    estado: dict[str, str] = {}
+    for m in changelog:
+        if m.instante > ate:
+            break
+        if m.valor is None:
+            estado.pop(m.chave, None)
+        else:
+            estado[m.chave] = m.valor
+    return estado
+
+
+print("tabela no fim:", tabela(math.inf))
+print("ao vivo, tabela no momento do clique:")
+for c in cliques:
+    print(f"  t={c.instante} {c.usuario} {tabela(c.instante)[c.usuario]}")
+print("releitura, tabela como está agora:")
+for c in cliques:
+    print(f"  t={c.instante} {c.usuario} {tabela(math.inf)[c.usuario]}")
+```
+
+```output
+tabela no fim: {'u1': 'pro'}
+ao vivo, tabela no momento do clique:
+  t=2 u1 free
+  t=6 u1 pro
+releitura, tabela como está agora:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+24 = "A tabela em qualquer momento é o changelog dobrado até aquele momento."
+42 = "Um replay que lê a tabela como ela está agora dá ao clique de t=2 um plano que ele não tinha."
+```
+
 ```typescript name=dualidade.ts
 type Mudanca = { instante: number; chave: string; valor: string | null };
 type Clique = { instante: number; usuario: string };
@@ -773,6 +962,46 @@ still open: [20,30) count=2
 21 = "O watermark fica atrás do maior tempo de evento pelo atraso permitido."
 ```
 
+```python name=janelas.py
+TAMANHO = 10
+ATRASO = 5
+
+chegadas = [3, 12, 8, 17, 21, 5, 26]
+contagens: dict[int, int] = {}
+fechadas: set[int] = set()
+maior_instante = 0
+
+for t in chegadas:
+    inicio = t - t % TAMANHO
+    if inicio in fechadas:
+        print(f"t={t} atrasado, janela [{inicio},{inicio + TAMANHO}) "
+              "já fechada: descartado")
+        continue
+    contagens[inicio] = contagens.get(inicio, 0) + 1
+    maior_instante = max(maior_instante, t)
+    watermark = maior_instante - ATRASO
+    for j, total in sorted(contagens.items()):
+        if j + TAMANHO <= watermark and j not in fechadas:
+            fechadas.add(j)
+            print(f"watermark {watermark}: emite [{j},{j + TAMANHO}) "
+                  f"total={total}")
+for j, total in sorted(contagens.items()):
+    if j not in fechadas:
+        print(f"ainda aberta: [{j},{j + TAMANHO}) total={total}")
+```
+
+```output
+watermark 12: emite [0,10) total=2
+t=5 atrasado, janela [0,10) já fechada: descartado
+watermark 21: emite [10,20) total=2
+ainda aberta: [20,30) total=2
+```
+
+```notes
+11 = "O t=5 pertence a uma janela que já emitiu. Aqui ele é descartado e avisado."
+17 = "O watermark fica atrás do maior tempo de evento pelo atraso permitido."
+```
+
 ```typescript name=janelas.ts
 const TAMANHO = 10;
 const ATRASO = 5;
@@ -951,6 +1180,48 @@ per-attempt key: 8 credits
 
 ```notes
 13 = "A chave é montada com a posição da entrada: a repetição cai na mesma entrada."
+14 = "Uma chave vinda de um contador muda a cada tentativa, então a repetição é um efeito novo."
+```
+
+```python name=releitura.py
+confirmada = 0                          # a posição de entrada salva
+tentativa = 0                           # conta cada efeito feito
+destino_anexo: list[str] = []
+destino_upsert: dict[str, int] = {}
+destino_aleatorio: dict[str, int] = {}
+
+
+def rodar(valores: list[int], queda_apos: int) -> None:
+    global confirmada, tentativa
+    for offset in range(confirmada, len(valores)):
+        destino_anexo.append(f"crédito {valores[offset]}")
+        destino_upsert[f"p0:{offset}"] = valores[offset]
+        tentativa += 1
+        destino_aleatorio[f"efeito-{tentativa}"] = valores[offset]
+        if offset == queda_apos:
+            return                      # cai antes do próximo checkpoint
+        if (offset + 1) % 3 == 0:
+            confirmada = offset + 1
+
+
+valores = [10, 20, 30, 40, 50, 60]
+rodar(valores, 4)                       # queda depois do offset 4
+print("recomeça da posição", confirmada)
+rodar(valores, -1)
+print(f"só acrescenta      : {len(destino_anexo)} créditos")
+print(f"chave do offset    : {len(destino_upsert)} créditos")
+print(f"chave por tentativa: {len(destino_aleatorio)} créditos")
+```
+
+```output
+recomeça da posição 3
+só acrescenta      : 8 créditos
+chave do offset    : 6 créditos
+chave por tentativa: 8 créditos
+```
+
+```notes
+12 = "A chave é montada com a posição da entrada: a repetição cai na mesma entrada."
 14 = "Uma chave vinda de um contador muda a cada tentativa, então a repetição é um efeito novo."
 ```
 

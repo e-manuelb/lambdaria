@@ -152,6 +152,32 @@ online:  tela=[leite, ovos] servidor=[leite, ovos]
 14 = "Esqueça a mudança só depois que o servidor a recebeu."
 ```
 
+```python name=caixa_de_saida.py
+from collections import deque
+
+tela, servidor = [], []
+pendentes = deque()
+for item in ["leite", "ovos"]:
+    tela.append(item)
+    pendentes.append(item)
+print(f"offline: tela={tela} servidor={servidor}")
+# a rede voltou
+while pendentes:
+    servidor.append(pendentes[0])
+    pendentes.popleft()
+print(f"online:  tela={tela} servidor={servidor}")
+```
+
+```output
+offline: tela=['leite', 'ovos'] servidor=[]
+online:  tela=['leite', 'ovos'] servidor=['leite', 'ovos']
+```
+
+```notes
+6 = "A mudança aparece na hora e espera o envio."
+12 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -291,6 +317,35 @@ depois do pull: 12
 ```notes
 4 = "A tela é o valor confirmado mais o que ainda está pendente."
 14 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```python name=reaplicar.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Soma:
+    id: str
+    valor: int
+
+def tela(confirmado, pendentes):
+    return confirmado + sum(op.valor for op in pendentes)
+
+pendentes = [Soma("p1", 2), Soma("p2", 1)]
+print(f"antes do pull:  {tela(5, pendentes)}")
+# pull: 5 + 4 de outro aparelho + p1, já aplicada
+confirmadas = {"p1"}
+pendentes = [op for op in pendentes if op.id not in confirmadas]
+print(f"depois do pull: {tela(11, pendentes)}")
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+9 = "A tela é o valor confirmado mais o que ainda está pendente."
+15 = "O que o servidor já tem sai da lista de pendentes."
 ```
 
 ## incidente-buraco.log
@@ -453,6 +508,36 @@ true
 ```notes
 6 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
 24 = "Juntar o que já foi juntado não muda nada."
+```
+
+```python name=contador.py
+def juntar(a, b):
+    saida = dict(a)
+    for replica, n in b.items():
+        saida[replica] = max(saida.get(replica, 0), n)
+    return saida
+
+def mostrar(contador):
+    partes = ", ".join(f"{r}={n}" for r, n in sorted(contador.items()))
+    return f"{{{partes}}} = {sum(contador.values())}"
+
+celular = {"celular": 3}
+notebook = {"notebook": 2}
+uma = juntar(celular, notebook)
+print(mostrar(uma))
+print(mostrar(juntar(uma, celular)))
+print(juntar(notebook, celular) == uma)
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+True
+```
+
+```notes
+4 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+15 = "Juntar o que já foi juntado não muda nada."
 ```
 
 ## armadilha.java
