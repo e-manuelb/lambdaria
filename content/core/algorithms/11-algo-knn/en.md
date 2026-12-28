@@ -439,6 +439,65 @@ K=15: grapefruit (3x12)
 23 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, even the far ones."
 ```
 
+```cpp name=neighbors.cpp
+#include <algorithm>
+#include <cmath>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Fruit {
+    double cm;
+    double color;
+    std::string type;
+};
+
+Fruit o(double c, double r) { return {c, r, "orange"}; }
+Fruit g(double c, double r) { return {c, r, "grapefruit"}; }
+
+const std::vector<Fruit> fruits = {
+    o(9.7, 4.9),  o(9.8, 5.4),  o(10.8, 3.5), o(6.6, 4.0),  o(7.3, 4.7),  o(6.3, 3.8),
+    o(7.5, 6.0),  o(5.6, 5.0),  o(6.2, 4.5),  o(9.1, 2.2),  o(7.3, 3.5),  o(9.0, 3.4),
+    o(9.7, 4.4),  o(9.7, 2.6),  g(10.2, 8.9), g(12.7, 4.8), g(13.4, 5.6), g(13.2, 5.6),
+    g(13.5, 8.1), g(12.2, 6.8), g(14.9, 7.7), g(12.9, 7.0), g(11.7, 7.3), g(12.8, 6.6),
+    g(12.4, 6.3), g(10.3, 6.9), g(12.7, 6.2), g(13.9, 7.3), o(12.2, 6.4), g(8.6, 4.6)};
+
+double dist(const Fruit& a, const Fruit& b) { return std::hypot(a.cm - b.cm, a.color - b.color); }
+
+std::string knn(const Fruit& q, int k) {
+    auto sorted = fruits;
+    std::ranges::stable_sort(sorted, {}, [&](const Fruit& f) { return dist(f, q); });
+    int n_orange = 0;
+    for (int i = 0; i < k; ++i) {
+        if (sorted[i].type == "orange")
+            ++n_orange;
+    }
+    const int n_grapefruit = k - n_orange;
+    const std::string winner = n_orange > n_grapefruit ? "orange" : "grapefruit";
+    return winner + " (" + std::to_string(n_orange) + "x" + std::to_string(n_grapefruit) + ")";
+}
+
+int main() {
+    const Fruit new_fruit{12.0, 6.2, "?"};
+    for (int k : {1, 3, 5, 15}) {
+        std::println("K={}: {}", k, knn(new_fruit, k));
+    }
+}
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+21 = "The stray orange (12.2; 6.4), in the middle of the grapefruits. The new fruit lands right next to it."
+27 = "Sorting everything is O(n log n). Ch. 3 does better."
+40 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -899,6 +958,69 @@ norm: grapefruit (1x4)
 ```notes
 32 = "Minimum and maximum come from the history."
 40 = "Only the unit changed."
+```
+
+```cpp name=scale.cpp
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <print>
+#include <string>
+#include <vector>
+
+// {size cm, redness 0-10, 1 = orange}
+struct Row {
+    double x, y;
+    int orange;
+};
+
+const std::vector<Row> data = {
+    {9.7, 4.9, 1},  {9.8, 5.4, 1},  {10.8, 3.5, 1}, {6.6, 4.0, 1},  {7.3, 4.7, 1},  {6.3, 3.8, 1},
+    {7.5, 6.0, 1},  {5.6, 5.0, 1},  {6.2, 4.5, 1},  {9.1, 2.2, 1},  {7.3, 3.5, 1},  {9.0, 3.4, 1},
+    {9.7, 4.4, 1},  {9.7, 2.6, 1},  {10.2, 8.9, 0}, {12.7, 4.8, 0}, {13.4, 5.6, 0}, {13.2, 5.6, 0},
+    {13.5, 8.1, 0}, {12.2, 6.8, 0}, {14.9, 7.7, 0}, {12.9, 7.0, 0}, {11.7, 7.3, 0}, {12.8, 6.6, 0},
+    {12.4, 6.3, 0}, {10.3, 6.9, 0}, {12.7, 6.2, 0}, {13.9, 7.3, 0}, {12.2, 6.4, 1}, {8.6, 4.6, 0}};
+
+using Transform = std::function<double(double)>;
+
+// fx, fy: transform each feature
+std::string knn(double x, double y, int k, const Transform& fx, const Transform& fy) {
+    const double qx = fx(x);
+    const double qy = fy(y);
+    auto sorted = data;
+    auto distance = [&](const Row& f) { return std::hypot(fx(f.x) - qx, fy(f.y) - qy); };
+    std::ranges::stable_sort(sorted, {}, distance);
+    int n_orange = 0;
+    for (int i = 0; i < k; ++i)
+        n_orange += sorted[i].orange;
+    const std::string winner = n_orange > k - n_orange ? "orange" : "grapefruit";
+    return winner + " (" + std::to_string(n_orange) + "x" + std::to_string(k - n_orange) + ")";
+}
+
+Transform min_max(double Row::* feature) {
+    const auto [lo, hi] = std::ranges::minmax(data, {}, feature);
+    const double min = lo.*feature;
+    const double span = hi.*feature - min;
+    return [=](double v) { return (v - min) / span; };
+}
+
+int main() {
+    const Transform same = [](double v) { return v; };
+    std::println("cm:   {}", knn(9.0, 8.0, 5, same, same));
+    std::println("mm:   {}", knn(9.0, 8.0, 5, [](double v) { return v * 10; }, same));
+    std::println("norm: {}", knn(9.0, 8.0, 5, min_max(&Row::x), min_max(&Row::y)));
+}
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+38 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
+47 = "Nothing changed in the fruit, only the unit, and the answer flipped."
 ```
 
 ## incidente-similares.log
@@ -1448,6 +1570,80 @@ votes: 4 orange x 1 grapefruit
 51 = "The output follows the heap's array order, not distance order; only the first one is guaranteed to be the farthest."
 ```
 
+```cpp name=neighbors_heap.cpp
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <print>
+#include <queue>
+#include <string>
+#include <vector>
+
+struct Fruit {
+    double cm;
+    double color;
+    std::string type;
+};
+
+// the mystery fruit: 10.4 cm, redness 5.4
+constexpr double X = 10.4, Y = 5.4;
+constexpr char mark = '.'; // decimal mark
+
+// squared distance: no root, same order
+double d2(const Fruit& f) {
+    const double dx = f.cm - X, dy = f.color - Y;
+    return dx * dx + dy * dy;
+}
+
+std::string decimal(double v) {
+    std::string s = std::format("{:.2f}", v);
+    std::ranges::replace(s, '.', mark);
+    return s;
+}
+
+int main() {
+    const std::vector<Fruit> known = {
+        {9.8, 5.4, "orange"}, {12.7, 6.2, "grapefruit"}, {9.7, 4.9, "orange"},
+        {9.7, 4.4, "orange"}, {10.3, 6.9, "grapefruit"}, {10.8, 3.5, "orange"},
+    };
+    const int k = 5;
+    // MAX heap: the farthest stays on top
+    auto closer = [](const Fruit& a, const Fruit& b) { return d2(a) < d2(b); };
+    std::priority_queue<Fruit, std::vector<Fruit>, decltype(closer)> heap(closer);
+    for (const Fruit& f : known) {
+        heap.push(f);
+        // went past k? the worst (the top) leaves
+        if (heap.size() > k)
+            heap.pop();
+    }
+    int oranges = 0;
+    // leaves from the farthest to the nearest
+    while (!heap.empty()) {
+        const Fruit f = heap.top();
+        heap.pop();
+        if (f.type == "orange")
+            ++oranges;
+        std::println("{} at {}", f.type, decimal(std::sqrt(d2(f))));
+    }
+    std::println("votes: {} orange x {} grapefruit", oranges, k - oranges);
+}
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+20 = "No std::sqrt: if a < b, √a < √b. The root only comes in to print."
+39 = "std::priority_queue keeps the largest on top: comparing by distance, that is the farthest."
+48 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1779,6 +1975,68 @@ d=1000 far/near = 1.11
 10 = "Near 1, the closest and the farthest almost tie: neighbor loses its meaning."
 ```
 
+```cpp name=dimensions.cpp
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <limits>
+#include <print>
+#include <random>
+#include <string>
+#include <vector>
+
+constexpr char mark = '.'; // decimal mark
+
+std::vector<double> point(std::mt19937& rnd, int d) {
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    std::vector<double> p(d);
+    for (double& v : p)
+        v = unit(rnd);
+    return p;
+}
+
+double dist(const std::vector<double>& a, const std::vector<double>& b) {
+    double s = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        s += (a[i] - b[i]) * (a[i] - b[i]);
+    return std::sqrt(s);
+}
+
+// 1,000 random points and a query
+double ratio(int d) {
+    std::mt19937 rnd(42); // fixed seed
+    const auto q = point(rnd, d);
+    double near = std::numeric_limits<double>::max();
+    double far = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const double x = dist(q, point(rnd, d));
+        near = std::min(near, x);
+        far = std::max(far, x);
+    }
+    return far / near;
+}
+
+int main() {
+    for (int d : {2, 10, 100, 1000}) {
+        std::string value = std::format("{:.2f}", ratio(d));
+        std::ranges::replace(value, '.', mark);
+        std::println("d={:<4} far/near = {}", d, value);
+    }
+}
+```
+
+```output
+d=2    far/near = 327.80
+d=10   far/near = 4.30
+d=100  far/near = 1.42
+d=1000 far/near = 1.15
+```
+
+```notes
+39 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
 # Going deeper: millions of vectors
 
 - With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
@@ -2086,6 +2344,69 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 9 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```cpp name=unit_vectors.cpp
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <print>
+#include <string>
+
+using Vec = std::array<double, 3>;
+
+constexpr char mark = '.'; // decimal mark
+
+double dot(const Vec& a, const Vec& b) {
+    double s = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        s += a[i] * b[i];
+    return s;
+}
+
+// vector divided by its own length: |v| = 1
+Vec unit(Vec v) {
+    const double n = std::sqrt(dot(v, v));
+    for (double& x : v)
+        x /= n;
+    return v;
+}
+
+std::string decimal(double v) {
+    std::string s = std::format("{:.4f}", v);
+    std::ranges::replace(s, '.', mark);
+    return s;
+}
+
+int main() {
+    const Vec q = unit({3, 4, 0});
+    const std::array<Vec, 3> docs = {
+        unit({4, 3, 0}),
+        unit({0, 1, 1}),
+        unit({1, 1, 1}),
+    };
+    for (std::size_t i = 0; i < docs.size(); ++i) {
+        double d2 = 0;
+        for (std::size_t j = 0; j < q.size(); ++j) {
+            const double x = q[j] - docs[i][j];
+            d2 += x * x;
+        }
+        const double cos = dot(q, docs[i]);
+        std::println("doc{}: |q-d|²={}  2-2cos={}", i, decimal(d2), decimal(2 - 2 * cos));
+    }
+}
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+48 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel
