@@ -152,6 +152,8 @@ pub fn demo(query: &str) -> Option<GroupDemo> {
         "arena-several" | "sign-list" => THREE,
         "arena-eight" => EIGHT,
         "rules" | "arena-open" | "sign-open" | "refusal-toast" | "refusal-removed" => ONE,
+        // The lobby under the page's own window (`super::group_loading`).
+        "load-wait" | "load-fail" | "load-stale" | "load-stale-draft" => &[],
         _ if word.starts_with("lobby-") => &[],
         _ => return None,
     };
@@ -186,7 +188,7 @@ pub fn demo(query: &str) -> Option<GroupDemo> {
     // The group you are in, one message after another: the first of each
     // list leads.
     let lobbies: &[&[PlayerId]] = match word {
-        "lobby-alone" => &[&[LIA]],
+        "lobby-alone" | "load-wait" | "load-fail" | "load-stale" | "load-stale-draft" => &[&[LIA]],
         "lobby-leader" | "lobby-remove" => &[&[LIA, RAFA, DUDA]],
         "lobby-full" => &[&[LIA, RAFA, DUDA, GABI]],
         "lobby-member" | "lobby-lost" => &[&[RAFA, LIA]],
@@ -369,6 +371,10 @@ mod tests {
             ("lobby-new-leader", 0, Some(Screen::Lobby), 2),
             ("lobby-other-leader", 0, Some(Screen::Lobby), 2),
             ("lobby-lost", 0, Some(Screen::Lost(boss)), 0),
+            ("load-wait", 0, Some(Screen::Lobby), 1),
+            ("load-fail", 0, Some(Screen::Lobby), 1),
+            ("load-stale", 0, Some(Screen::Lobby), 1),
+            ("load-stale-draft", 0, Some(Screen::Lobby), 1),
             ("refusal-toast", 1, None, 0),
             ("refusal-removed", 1, None, 0),
             ("refusals", 0, None, 0),
@@ -383,7 +389,7 @@ mod tests {
             assert_eq!(demo.notice.is_some(), holds_toast(&query), "{word}");
             assert_eq!(refusals(&query).is_some(), word == "refusals", "{word}");
         }
-        for word in ["other", "lobby-other"] {
+        for word in ["other", "lobby-other", "load-other"] {
             assert!(demo(&format!("?map=arena_jvm&group={word}")).is_none());
         }
         assert!(demo("?group=rules").is_none(), "without a map");

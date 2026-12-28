@@ -1875,11 +1875,7 @@ pub fn App() -> impl IntoView {
     #[cfg(debug_assertions)]
     let group_demo = move || {
         let query = window().location().search().unwrap_or_default();
-        if let Some((window, waits)) = crate::debug::group_loading(&query) {
-            unsent.set(waits);
-            group_panel.show(window);
-            return;
-        }
+        let loading = crate::debug::group_loading(&query);
         let Some(demo) = crate::debug::group::demo(&query) else {
             return;
         };
@@ -1889,6 +1885,12 @@ pub fn App() -> impl IntoView {
                 battle_from.set_value(BattleFrom::Mark);
                 battle_play.set(Some(*play));
                 lessons.set(Some(Lessons::Battle(info)));
+            }
+            // Before the groups, which find this window there and download
+            // nothing. They open `Lessons::Group`, which takes the keys.
+            if let Some((window, waits)) = loading {
+                unsent.set(waits);
+                group_panel.show(window);
             }
             groups.set(demo.groups);
             if let Some(notice) = demo.notice {

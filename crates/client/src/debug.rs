@@ -208,8 +208,8 @@
 //!   refusal's text on one page: `refusals`. What is pressed goes nowhere:
 //!   a request waits for no answer, and only leaving closes the group.
 //!   `load-wait`, `load-fail`, `load-stale` and `load-stale-draft` show the
-//!   page's own window, while the file of the windows is on its way or did
-//!   not come.
+//!   page's own window over your lobby, while the file of the windows is on
+//!   its way or did not come.
 //! - `?artSheet` (M4 Task 9): instead of the game, the island and arena
 //!   art (`draw_art_sheet`): every new object kind alone, the boat's,
 //!   braziers' and roaster smoke's frames, the four drying floors and the

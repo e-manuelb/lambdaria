@@ -13,7 +13,7 @@ use lambdaria_shared::Lang;
 use crate::envelope::Unread;
 use crate::file_door::{FileDoor, Step, Window};
 use crate::group_link::{Face, Press, ToPage, ToPanel};
-use crate::study::group::View;
+use crate::study::group::{Groups, Notice, View};
 
 /// What the page has to do now, in this order.
 // Book ch. 6 (enums): what the door decides is a value, which a test compares
@@ -27,6 +27,8 @@ pub enum Act {
     Press(Press),
     /// The panel made a canvas for a player's picture.
     Draw(Face),
+    /// Tell the player what no window said.
+    Tell(Notice),
 }
 
 /// See the top of this file.
@@ -80,10 +82,17 @@ impl GroupDoor {
     }
 
     /// The close button, a tap on the veil or Escape on the page's own
-    /// window.
-    pub fn cancel(&mut self) -> Vec<Act> {
+    /// window. The group stays, and the button of the list or the sign opens
+    /// it again. That window said nothing of a connection that dropped
+    /// meanwhile, so it is told now.
+    // Book ch. 4 (references): the groups are the page's, and are lent to
+    // this for one change.
+    pub fn cancel(&mut self, groups: &mut Groups) -> Vec<Act> {
         let steps = self.door.cancel();
-        self.acts(steps)
+        let mut acts = self.acts(steps);
+        // Book ch. 13 (iterators): an `Option` is a list of one or none.
+        acts.extend(groups.dismiss().map(Act::Tell));
+        acts
     }
 
     /// The time is `now`: maybe the wait was too long.
@@ -172,7 +181,7 @@ mod tests {
 
     use super::*;
     use crate::file_door::{LIMIT_MS, Why};
-    use crate::study::group::{Groups, Notice, Screen};
+    use crate::study::group::Screen;
     use crate::ui::group::tests::{LIA, RAFA, arena, lobby, members};
     use crate::ui::group::view_of;
 
@@ -234,7 +243,7 @@ mod tests {
         let mut acts = page.follow(0.0);
         acts.extend(page.door.lang(Lang::En));
         acts.extend(page.door.retry(0.0));
-        acts.extend(page.door.cancel());
+        acts.extend(page.door.cancel(&mut page.groups));
         page.door.tick(1e9);
         assert_eq!(acts, []);
         assert_eq!(page.door.window(), Window::Shut);
@@ -292,8 +301,9 @@ mod tests {
     #[test]
     fn a_file_that_comes_after_the_close_opens_nothing() {
         let mut page = waiting();
-        page.door.cancel();
-        assert_eq!(page.groups.dismiss(), None);
+        // Nothing to tell.
+        let closed = [Act::File(Step::FocusBack)];
+        assert_eq!(page.door.cancel(&mut page.groups), closed);
         assert_eq!(page.follow(1.0), []);
         assert_eq!(page.door.said(1, Ok(ToPage::Ready)), []);
         assert_eq!(page.door.window(), Window::Shut);
@@ -356,8 +366,7 @@ mod tests {
     fn a_failed_window_that_was_closed_tries_again_when_the_group_is_opened() {
         let mut page = waiting();
         page.door.broke(1);
-        page.door.cancel();
-        page.groups.dismiss();
+        page.door.cancel(&mut page.groups);
         assert_eq!(page.follow(1.0), []);
         assert!(page.groups.show_lobby());
         assert!(page.follow(2.0).contains(&Act::File(Step::Load(2))));
@@ -372,8 +381,7 @@ mod tests {
             assert_eq!(page.door.window(), Window::Failed(Why::OtherVersion));
             assert_eq!(page.door.retry(1.0), []);
             // Closed and opened again, it says the same.
-            page.door.cancel();
-            page.groups.dismiss();
+            page.door.cancel(&mut page.groups);
             page.follow(2.0);
             assert!(page.groups.show_lobby());
             assert_eq!(page.follow(3.0), []);
@@ -405,8 +413,8 @@ mod tests {
         let mut page = waiting();
         page.groups.connection_lost(false);
         page.follow(1.0);
-        page.door.cancel();
-        assert_eq!(page.groups.dismiss(), Some(Notice::Lost));
+        let told = [Act::File(Step::FocusBack), Act::Tell(Notice::Lost)];
+        assert_eq!(page.door.cancel(&mut page.groups), told);
         assert_eq!(page.follow(2.0), []);
         assert_eq!(page.door.window(), Window::Shut);
     }

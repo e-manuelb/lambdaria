@@ -14,7 +14,7 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlCanvasElement;
 
-use crate::file_door::{LIMIT_MS, Step, Window};
+use crate::file_door::{LIMIT_MS, Step};
 use crate::group_door::{Act, GroupDoor};
 use crate::group_link::{self, Face, Press, ToPanel};
 use crate::i18n::Lang;
@@ -94,21 +94,19 @@ impl GroupPanel {
         self.change(|door| door.retry(page_now_ms()));
     }
 
-    /// The page's own window is closed. The group stays, and the button of
-    /// the list or the sign opens it again. That window said nothing of a
-    /// connection that dropped meanwhile, so it is told now.
+    /// The page's own window is closed ([`GroupDoor::cancel`]).
     pub fn cancel(self) {
-        self.change(GroupDoor::cancel);
-        let mut unsaid = None;
-        self.page.groups.update(|groups| unsaid = groups.dismiss());
-        if let Some(notice) = unsaid {
-            self.page.tell.run(notice);
-        }
+        let groups = self.page.groups;
+        self.change(|door| {
+            groups
+                .try_update(|groups| door.cancel(groups))
+                .unwrap_or_default()
+        });
     }
 
     /// `?group=load-…`: the page's own window, with no download.
     #[cfg(debug_assertions)]
-    pub fn show(self, window: Window) {
+    pub fn show(self, window: crate::file_door::Window) {
         self.door.set(GroupDoor::made_up(window));
     }
 
@@ -128,6 +126,7 @@ impl GroupPanel {
             Act::Send(message) => self.send(&message),
             Act::Press(press) => self.pressed(press),
             Act::Draw(face) => self.draw(&face),
+            Act::Tell(notice) => self.page.tell.run(notice),
         }
     }
 
