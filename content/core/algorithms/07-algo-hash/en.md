@@ -352,6 +352,56 @@ djb2      : longest list = 1
 14 = "Cuts to 32 bits, always the same way. A PHP array does this math inside, and keeps insertion order, not key order."
 ```
 
+```cpp name=hash_table.cpp
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <print>
+#include <string_view>
+
+std::size_t first_letter(std::string_view s, std::size_t n) {
+    return static_cast<unsigned char>(s[0]) % n;
+}
+
+std::size_t djb2(std::string_view s, std::size_t n) {
+    std::uint32_t h = 5381;
+    for (unsigned char c : s) {
+        h = h * 33 + c;
+    }
+    return h % n;
+}
+
+void fill(std::string_view name, bool good) {
+    constexpr std::array<std::string_view, 8> items = {
+        "avocado", "apple", "almond", "anise", "acorn", "arugula", "asparagus", "artichoke",
+    };
+    std::array<int, 16> slots{};
+    for (std::string_view s : items) {
+        ++slots[good ? djb2(s, 16) : first_letter(s, 16)];
+    }
+    int longest = std::ranges::max(slots);
+    std::println("{}: longest list = {}", name, longest);
+}
+
+int main() {
+    std::println("8 items in 16 slots: factor {}", 8 / 16.0);
+    fill("1st letter", false);
+    fill("djb2      ", true);
+}
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+9 = "All start with 'a' (97): every item lands in slot 1."
+17 = "`% n` turns the 32-bit number into a slot."
+```
+
 ```panel
 kind = "list"
 title = "Machines that don't work"
@@ -806,6 +856,74 @@ item 33: the table doubled
 ## armadilha.php
 
 {{quiz:c2-trap-7}}
+
+# Too full: more buckets, new places {track=c-cpp}
+
+- `std::unordered_map` chains items in buckets. Past `max_load_factor()` items per bucket (1.0 by default), it rehashes: more buckets, every item redistributed.
+- A rehash invalidates iterators, but references and pointers to the elements stay valid.
+- It's O(n) but rare: each insert is amortized O(1). `reserve(n)` prepares room for n items.
+- O(1) is the average case: keys that collide make it O(n).
+
+## ideia.md
+
+```md
+# Too full: more buckets
+- **Load factor**: items / buckets; `load_factor()` answers it.
+- Past **`max_load_factor()`**, the table **rehashes**: every item gets its bucket again.
+- A rehash invalidates **iterators**; references stay valid: each item lives in its own node.
+- O(n), but rare: each insert is **amortized O(1)**.
+- `reserve(n)` counts **items**; `rehash(n)` counts **buckets**.
+- O(1) is the **average case**: everything in one bucket is **O(n)**.
+```
+
+## capacity.cpp
+
+```cpp
+#include <cstddef>
+#include <print>
+#include <string>
+#include <unordered_map>
+
+int main() {
+    std::unordered_map<std::string, int> stock;
+    std::println("max load factor: {}", stock.max_load_factor());
+
+    std::size_t buckets = stock.bucket_count();
+    for (int i = 1; i <= 30; ++i) {
+        stock.emplace("item-" + std::to_string(i), i);
+        if (stock.bucket_count() != buckets) {
+            buckets = stock.bucket_count();
+            std::println("{:2} items -> {:2} buckets", stock.size(), buckets);
+        }
+    }
+
+    const int& first = stock.at("item-1");
+    stock.reserve(100);
+    std::println("after reserve(100): {} buckets", stock.bucket_count());
+    std::println("still in place: {}", &first == &stock.at("item-1"));
+}
+```
+
+```output
+max load factor: 1
+ 1 items ->  2 buckets
+ 3 items ->  5 buckets
+ 6 items -> 11 buckets
+12 items -> 23 buckets
+24 items -> 47 buckets
+after reserve(100): 101 buckets
+still in place: true
+```
+
+```notes
+8 = "The default limit is 1 item per bucket (`max_load_factor()`)."
+13 = "Prints only when `bucket_count()` changes."
+20 = "`reserve` asks for room for 100 items."
+```
+
+## armadilha.cpp
+
+{{quiz:c2-trap-8}}
 
 # hashCode picks the slot, equals decides
 
@@ -1379,6 +1497,105 @@ Cannot access offset of type Cpf on array
 
 {{quiz:c3-incident-7}}
 
+# std::hash picks the bucket, == decides {track=c-cpp}
+
+- `std::hash` picks the bucket; `==` decides which item there is the right one.
+- Keys equal by `==` must have the same hash. The reverse doesn't hold: an equal hash is just a collision.
+- A type of yours needs `==` and a hash: a `std::hash` specialization or a hasher given to the map. Without them it doesn't compile.
+- The key is `const` in the map, what it points to isn't: changing what the hash reads is undefined behavior.
+
+## ideia.md
+
+```md
+# Two pieces: hash and ==
+- `std::hash<T>` picks the bucket. `==` decides which item in it is the right one.
+- **Contract**: equal keys have the same hash. The reverse doesn't hold.
+- No `std::hash` and no hasher of your own: the map **doesn't compile**. `operator==` can be `= default`.
+- A pointer key is hashed and compared by **address**.
+- Changing what the hash reads after the insert is undefined behavior; in practice, the search fails.
+```
+
+```panel
+kind = "flow"
+title = "What find does"
+steps = [
+  "`find(key)`",
+  "`std::hash`",
+  "`==`",
+  "item or `end()`",
+]
+```
+
+## contract.cpp
+
+```cpp
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+struct Cpf {
+    std::string n;
+    bool operator==(const Cpf&) const = default;
+};
+
+template <> struct std::hash<Cpf> {
+    std::size_t operator()(const Cpf& c) const { return std::hash<std::string>{}(c.n); }
+};
+
+using Tags = std::shared_ptr<std::vector<std::string>>;
+
+struct ContentHash {
+    std::size_t operator()(const Tags& t) const {
+        std::size_t h = 0;
+        for (const std::string& s : *t) {
+            h = h * 31 + std::hash<std::string>{}(s);
+        }
+        return h;
+    }
+};
+
+struct ContentEq {
+    bool operator()(const Tags& a, const Tags& b) const { return *a == *b; }
+};
+
+int main() {
+    std::unordered_set<std::shared_ptr<Cpf>> by_address;
+    by_address.insert(std::make_shared<Cpf>("123"));
+    std::println("pointer key: {}", by_address.contains(std::make_shared<Cpf>("123")));
+
+    std::unordered_set<Cpf> by_value;
+    by_value.insert(Cpf{"123"});
+    std::println("value key: {}", by_value.contains(Cpf{"123"}));
+
+    Tags key = std::make_shared<std::vector<std::string>>(1, "a");
+    std::unordered_map<Tags, int, ContentHash, ContentEq> tags;
+    tags.emplace(key, 1);
+    key->push_back("b");
+    std::println("key changed: {} (size {})", tags.contains(key), tags.size());
+}
+```
+
+```output
+pointer key: false
+value key: true
+key changed: false (size 1)
+```
+
+```notes
+16 = "`std::hash<Cpf>` reuses the string's hash: same `n`, same bucket."
+38 = "Two `make_shared` calls give two addresses, whatever `n` holds."
+47 = "Undefined behavior; here the hash changed and the search missed the item."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-8}}
+
 # Seen it, count and cache
 
 - Three uses solve almost everything: "seen it?" with HashSet, "how many?" with merge, and cache.
@@ -1665,6 +1882,52 @@ duplicate: m2
 ```notes
 9 = "Adds 1 in the key's slot, or creates it with 1."
 21 = "isset goes by the hash: one lookup, however many ids there are."
+```
+
+```cpp name=uses.cpp
+#include <cstddef>
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+std::size_t first_unique(const std::string& s) {
+    std::unordered_map<char, int> count;
+    for (char c : s) {
+        ++count[c];
+    }
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (count[s[i]] == 1) {
+            return i;
+        }
+    }
+    return std::string::npos;
+}
+
+int main() {
+    std::unordered_set<std::string> seen;
+    std::vector<std::string> ids = {"m1", "m2", "m3", "m2"};
+    for (const std::string& id : ids) {
+        if (!seen.insert(id).second) {
+            std::println("duplicate: {}", id);
+        }
+    }
+
+    std::string s = "aabbcdc";
+    std::size_t i = first_unique(s);
+    std::println("1st unique: '{}' at index {}", s[i], i);
+}
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+13 = "A second pass, in the string's order, finds the first with count 1."
+25 = "`insert(...).second` is false when the id was already in the set."
 ```
 
 ## armadilha.java
@@ -2144,6 +2407,80 @@ ring: 2196 change node
 ```notes
 6 = "PHP's int has 64 bits and turns into float past its limit: multiply in two halves."
 53 = "The first point at or after the key is the \"next one clockwise\". Past the end, it wraps to the start."
+```
+
+```cpp name=mod_vs_ring.cpp
+#include <cstdint>
+#include <map>
+#include <print>
+#include <string>
+
+// Java's String.hashCode, to compare the same keys
+std::uint32_t java_hash(const std::string& s) {
+    std::uint32_t h = 0;
+    for (unsigned char c : s) {
+        h = 31 * h + c;
+    }
+    return h;
+}
+
+// spreads the bits (MurmurHash3)
+std::int32_t mix(const std::string& s) {
+    std::uint32_t h = java_hash(s);
+    h ^= h >> 16;
+    h *= 0x85ebca6b;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35;
+    return static_cast<std::int32_t>(h ^ (h >> 16));
+}
+
+int mod(const std::string& k, int n) { return ((mix(k) % n) + n) % n; }
+
+// 100 points per server on the ring
+std::map<std::int32_t, int> ring(int n) {
+    std::map<std::int32_t, int> r;
+    for (int node = 0; node < n; ++node) {
+        for (int v = 0; v < 100; ++v) {
+            r[mix(std::to_string(node) + "#" + std::to_string(v))] = node;
+        }
+    }
+    return r;
+}
+
+int on_ring(const std::map<std::int32_t, int>& r, const std::string& k) {
+    auto e = r.lower_bound(mix(k));
+    if (e == r.end()) {
+        e = r.begin();
+    }
+    return e->second;
+}
+
+int main() {
+    auto r4 = ring(4);
+    auto r5 = ring(5);
+    int n = 10'000;
+    int by_mod = 0;
+    int by_ring = 0;
+    for (int i = 0; i < n; ++i) {
+        std::string k = "order:" + std::to_string(i);
+        by_mod += mod(k, 4) != mod(k, 5);
+        by_ring += on_ring(r4, k) != on_ring(r5, k);
+    }
+    std::println("4 -> 5 nodes, {} keys", n);
+    std::println("% n : {} change node", by_mod);
+    std::println("ring: {} change node", by_ring);
+}
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7912 change node
+ring: 2196 change node
+```
+
+```notes
+10 = "The same 32-bit arithmetic as Java's `String.hashCode`."
+39 = "`lower_bound` is the next point clockwise; past the end it wraps."
 ```
 
 ```panel

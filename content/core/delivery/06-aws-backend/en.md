@@ -439,6 +439,47 @@ processing takes 45 s, visibility 90 s:
 24 = "In .NET, your code deletes it: `DeleteMessageAsync`."
 ```
 
+```ruby name=message_queue.rb
+# SQS: whoever receives leaves the message invisible
+# for "vis" seconds; if it isn't deleted, it comes back.
+def deliveries(duration, vis)
+  delete_at = duration # the first consumer finishes here
+  receipts = 0.step(by: vis, to: 120).take_while { it < delete_at }
+  receipts.each.with_index(1) do |t, n|
+    puts "  t=#{t}s delivery #{n}"
+  end
+  receipts.size
+end
+
+def scenario(duration, vis)
+  puts "processing takes #{duration} s, visibility #{vis} s:"
+  puts "  invoices issued: #{deliveries(duration, vis)}"
+end
+
+scenario(12, 30)
+scenario(45, 30) # went past the timeout
+scenario(45, 90) # timeout > worst case
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+4 = "`Aws::SQS::QueuePoller` deletes after a block without errors."
+5 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+7 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

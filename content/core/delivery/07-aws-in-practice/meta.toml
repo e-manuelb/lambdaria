@@ -51,6 +51,11 @@ track = "csharp"
 name = "FanOut.cs"
 command = "dotnet run FanOut.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "fan_out.rb"
+command = "ruby fan_out.rb"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -103,6 +108,11 @@ track = "csharp"
 name = "Assinar.cs"
 command = "dotnet run Assinar.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "assinar.rb"
+command = "ruby assinar.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -147,6 +157,11 @@ command = "kotlinc tabela.kt -include-runtime -d tabela.jar && java -jar tabela.
 track = "csharp"
 name = "Tabela.cs"
 command = "dotnet run Tabela.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "tabela.rb"
+command = "ruby tabela.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -193,6 +208,11 @@ command = "kotlinc particoes.kt -include-runtime -d particoes.jar && java -jar p
 track = "csharp"
 name = "Particoes.cs"
 command = "dotnet run Particoes.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "particoes.rb"
+command = "ruby particoes.rb"
 
 [[chapters]]
 index = 5
