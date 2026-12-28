@@ -877,7 +877,7 @@ with lock: [db, api, queue, bucket] orphans: []
 
 ```notes
 9 = "Last write wins: a lost update, like two EF Core saves without a concurrency token."
-16 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
+16 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
 44 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 ```
 
