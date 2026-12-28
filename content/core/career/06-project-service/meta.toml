@@ -33,6 +33,10 @@ name = "ideia.md"
 track = "js-ts"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-boleto.log"
 role = "incident"
@@ -60,6 +64,11 @@ track = "js-ts"
 name = "cobrancas.ts"
 command = "node cobrancas.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cobrancas.kt"
+command = "kotlinc cobrancas.kt -include-runtime -d cobrancas.jar && java -jar cobrancas.jar"
+
 [[chapters]]
 index = 2
 
@@ -78,6 +87,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "kotlin"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -131,6 +144,12 @@ track = "js-ts"
 name = "duas-fases.ts"
 command = "node duas-fases.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "duas_fases.kt"
+command = 'kotlinc -cp "libs/*" duas_fases.kt -d out && java -cp "out:libs/*" Duas_fasesKt'
+deps = ["coroutines"]
+
 [[chapters]]
 index = 4
 
@@ -149,6 +168,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "kotlin"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -171,6 +194,11 @@ command = "python3 ver_falhar.py"
 track = "js-ts"
 name = "ver-falhar.ts"
 command = "node ver-falhar.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ver_falhar.kt"
+command = "kotlinc ver_falhar.kt -include-runtime -d ver_falhar.jar && java -jar ver_falhar.jar"
 
 [[chapters.files]]
 name = "incidente-ci.log"
@@ -230,6 +258,20 @@ name = "incidente-ts.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-4"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "incidente-json.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-5"
 
 [[chapters.variants.files]]
 name = "ideia.md"

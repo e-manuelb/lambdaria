@@ -88,7 +88,36 @@ slower system, less load: the closed test looks fine
 ```
 
 ```notes
-10 = "The cycle is latency + sleep. This is the formula you complete in the quiz."
+10 = "The cycle is latency + sleep: a VU sends again only after its answer and the pause."
+```
+
+```kotlin name=openVsClosed.kt
+import java.util.Locale
+
+fun main() {
+    val vus = 100     // closed: fixed VUs
+    val pause = 1.0   // seconds between requests
+    val rate = 100    // open: arrivals per second
+    for (latency in listOf(0.005, 0.5, 2.0)) {
+        // a VU waits for its answer, then sleeps
+        val closed = vus / (latency + pause)
+        println("latency %4.0f ms: closed %5.1f/s, open %d/s"
+            .format(Locale.ROOT, latency * 1000, closed, rate))
+    }
+    println("slower system, less load:" +
+        " the closed test looks fine")
+}
+```
+
+```output
+latency    5 ms: closed  99.5/s, open 100/s
+latency  500 ms: closed  66.7/s, open 100/s
+latency 2000 ms: closed  33.3/s, open 100/s
+slower system, less load: the closed test looks fine
+```
+
+```notes
+9 = "The cycle is latency + pause: a VU starts its next request only after both."
 ```
 
 ```go name=open_vs_closed.go
@@ -275,6 +304,41 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 18 = "150 ms holding the connection: 30 busy against 20 in the pool, so requests queue in Hikari. An HTTP call inside a transaction does this (ch. 3)."
 ```
 
+```kotlin name=poolMath.kt
+const val OTHERS = 15
+const val MAX_CONN = 100
+
+fun report(name: String, ms: Int, hpaMax: Int) {
+    val rps = 200
+    val pool = 10
+    val pods = 2
+    val busy = rps * ms / 1000            // Little
+    val peak = hpaMax * pool + OTHERS     // sum
+    val usage = 100 * busy / (pods * pool)
+    val state = if (peak <= MAX_CONN) "OK" else "OVER"
+    println("$name busy ${"%2d".format(busy)} of ${pods * pool} " +
+        "(${"%3d".format(usage)}%), " +
+        "peak ${"%3d".format(peak)}/$MAX_CONN $state")
+}
+
+fun main() {
+    report("A  20 ms, HPA 4: ", ms = 20, hpaMax = 4)
+    report("B  20 ms, HPA 12:", ms = 20, hpaMax = 12)
+    report("C 150 ms, HPA 4: ", ms = 150, hpaMax = 4)
+}
+```
+
+```output
+A  20 ms, HPA 4:  busy  4 of 20 ( 20%), peak  55/100 OK
+B  20 ms, HPA 12: busy  4 of 20 ( 20%), peak 135/100 OVER
+C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
+```
+
+```notes
+9 = "Each pod opens the whole pool: 12 pods × 10 + 15 others = 135 > 100."
+20 = "150 ms holding the connection: 30 busy against 20 in the pool, so requests queue in Hikari. An HTTP call inside a transaction does this (ch. 3)."
+```
+
 ```go name=pool_math.go
 package main
 
@@ -414,6 +478,19 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 5 = "If it must be synchronous: one short attempt and almost no retry."
 ```
 
+```kotlin name=ideia.md
+# A slow PSP, step by step
+**PSP** (Payment Service Provider): the budget math comes first. Retries on the sync path blow the p99.
+Take it off the sync path: outbox plus consumer, and alert on consumer lag.
+Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, jitter. Timeouts: see the port's chapter.
+**Circuit breaker**: opens on failures and on slow calls, without counting 4xx.
+```
+
+```notes
+4 = "Ktor client: `HttpTimeout` sets the deadline; a 4xx or 5xx only throws with `expectSuccess = true`."
+5 = "`HttpRequestRetry` repeats whatever its rules match, up to `maxRetries` extra attempts."
+```
+
 ```go name=ideia.go
 // A slow PSP, step by step
 package main
@@ -551,6 +628,94 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
 18 = "Only the transient. An open circuit (CallNotPermittedException) is not retried. In production, add jitter; the demo skips it to stay deterministic."
 47 = "Retry outside: each attempt counts in the circuit's window."
 59 = "OPEN answers in microseconds: the PSP gets to breathe."
+```
+
+```kotlin name=pspResilient.kt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+
+class PspTimeout : Exception("PSP timeout")
+class CircuitOpen : Exception("circuit open")
+
+class Psp {
+    var calls = 0
+        private set
+
+    fun charge(): Nothing {
+        calls++              // always times out
+        throw PspTimeout()
+    }
+}
+
+// 3 attempts, only for the transient
+suspend fun <T> withRetry(block: () -> T): T {
+    repeat(2) {
+        try {
+            return block()
+        } catch (e: PspTimeout) {
+            delay(10)
+        }
+    }
+    return block()
+}
+
+// window of 10, 50% failures; no half-open state
+class Circuit {
+    private val window = ArrayDeque<Boolean>()
+    var isOpen = false
+        private set
+
+    fun <T> call(block: () -> T): T {
+        if (isOpen) throw CircuitOpen()
+        var failed = true
+        try {
+            return block().also { failed = false }
+        } finally {
+            window.addLast(failed)
+            if (window.size > 10) window.removeFirst()
+            isOpen = window.size == 10 && window.count { it } >= 5
+        }
+    }
+}
+
+fun main() = runBlocking {
+    val alone = Psp()
+    repeat(20) {
+        try {
+            withRetry { alone.charge() }
+        } catch (e: PspTimeout) {
+        }
+    }
+    println("retry only: PSP got ${alone.calls}" +
+        " calls for 20 orders")
+
+    val psp = Psp()
+    val circuit = Circuit()
+    var refused = 0
+    // retry outside: each attempt hits the circuit
+    repeat(20) {
+        try {
+            withRetry { circuit.call { psp.charge() } }
+        } catch (e: CircuitOpen) {
+            refused++
+        } catch (e: PspTimeout) {
+        }
+    }
+    val state = if (circuit.isOpen) "OPEN" else "CLOSED"
+    println("retry + circuit: PSP got ${psp.calls} calls, " +
+        "$refused orders refused instantly, $state")
+}
+```
+
+```output
+retry only: PSP got 60 calls for 20 orders
+retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
+```
+
+```notes
+18 = "Only the transient. `CircuitOpen` is another type, so it is not retried. In production, add jitter; the demo skips it to stay deterministic."
+62 = "Retry outside: each attempt counts in the circuit window."
+71 = "OPEN answers without calling: the PSP gets to breathe."
 ```
 
 ```go name=psp_resilient.go
@@ -833,6 +998,21 @@ Evidence first (error type, timing, log), then one change, repeated.
 3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
 ```
 
+```kotlin name=ideia.md
+# The shutdown race
+On delete, **SIGTERM** and the endpoints update start together: the pod can close before the traffic stops.
+`preStop` with a `sleep` of a few seconds: the pod keeps serving while it leaves the endpoints.
+Ktor 3.6 on Netty: `stop()` closes open connections at once, even with a long grace period. The handler runs on; the client gets no reply.
+So turn Ktor's own hook off (system property `io.ktor.server.engine.ShutdownHook=false`); in yours, wait for zero requests in flight, then `stop()`.
+Stop your own loops with `cancelAndJoin`, and give every wait a limit: past the grace period comes **SIGKILL** (Signal Kill).
+Evidence first (error type, timing, log), then one change, repeated.
+```
+
+```notes
+3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
+5 = "Count in flight with an `AtomicInteger`, raised and lowered around each call."
+```
+
 ```go name=ideia.go
 // The shutdown race
 package main
@@ -938,6 +1118,36 @@ preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
 
 ```notes
 14 = "Before fixing, explain the number k6 counted."
+```
+
+```kotlin name=inFlight.kt
+fun deadline(preStop: Int, drain: Int, grace: Int) {
+    val fits = preStop + drain <= grace
+    val verdict = if (fits) "OK" else "SIGKILL mid-flight"
+    println("preStop $preStop + drain $drain " +
+        "vs grace $grace: $verdict")
+}
+
+fun main() {
+    val rps = 100.0
+    val latency = 0.05
+    val pods = 2
+    // Little again: requests in flight on one pod
+    val inFlight = rps * latency / pods
+    println("in flight on the dead pod: $inFlight -> ~2 to 3 errors")
+    deadline(preStop = 5, drain = 20, grace = 30)
+    deadline(preStop = 10, drain = 30, grace = 30)
+}
+```
+
+```output
+in flight on the dead pod: 2.5 -> ~2 to 3 errors
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
+```
+
+```notes
+13 = "Before fixing, explain the number k6 counted."
 ```
 
 ```go name=in_flight.go
@@ -1047,6 +1257,18 @@ preStop 10 + drain 30 vs grace 30: SIGKILL midway
 **S**: a small collections system, built to close gaps in what I knew. **STAR** (Situation, Task, Action, Result).
 **T**: three properties: no double charge, no lost notification, deploys that do not drop requests.
 **A**: one sentence of architecture: two Spring Boot services, Kafka with an outbox and an inbox, on a local Kubernetes.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "The brackets come from your docs/diario.md, not from this example."
+```
+
+```kotlin name=ideia.md
+# The STAR skeleton of the project
+**S**: a small collections system, built to close gaps in what I knew. **STAR** (Situation, Task, Action, Result).
+**T**: three properties: no double charge, no lost notification, deploys that do not drop requests.
+**A**: one sentence of architecture: two Ktor services in Kotlin, Kafka with an outbox and an inbox, on a local Kubernetes.
 **R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
 ```
 
