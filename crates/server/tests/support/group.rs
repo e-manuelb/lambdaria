@@ -5,8 +5,8 @@
 //! Every text here is invented. The words `TMARKER`, `QMARKER`, `OMARKER`
 //! and `WMARKER` mark attacks, questions, options and explanations, so a test
 //! can look for them in frames and logs. The right option of every question
-//! ends with [`RIGHT_WORD`], and [`ATTACKS`] has the right technique of every
-//! attack: the tests know the answers without asking the server.
+//! ends with [`RIGHT_WORD`], and [`Isle::attacks`] has the right technique of
+//! every attack: the tests know the answers without asking the server.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -22,6 +22,7 @@ use lambdaria_shared::protocol::{
     BattleState, BossPick, BossView, ClientMsg, GroupId, GroupRefusal, GroupSign, Lang, Pick,
     QuestionId, QuestionView, RoomKind, ServerMsg, decode,
 };
+use lambdaria_shared::world::Place;
 use serde_json::Value;
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
@@ -30,7 +31,8 @@ use super::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
 use super::duel::write;
 use super::study::m;
 use super::world::{
-    ARENA_DOOR, JVM_MASTER, java_trees, jvm, load, next_own, sail_from_dock, walk_to, welcomed,
+    ARENA_DOOR, JVM_MASTER, island, java_trees, jvm, load, next_own, sail_from_dock, walk_to,
+    welcomed,
 };
 
 pub const GOLEM: &str = "jvm-golem";
@@ -39,19 +41,55 @@ pub const GOLEM: &str = "jvm-golem";
 pub const NULL_POINTER: &str = "jvm-null-pointer";
 pub const NEXT_ISLAND: &str = "java/spring";
 
-/// The golem's attacks, each with its right technique, which are the four
-/// techniques of the JVM's master. The other boss has the first one only.
-const ATTACKS: [(&str, &str); 4] = [
-    ("cold-start", "warm-up-before-ready"),
-    ("full-queue", "drain-the-queue"),
-    ("lost-page", "keep-a-copy"),
-    ("slow-lamp", "trim-the-wick"),
-];
-/// The golem's own questions. The other boss has the first one only.
+/// The boss of [`LIGHTHOUSE`], as strong as the golem.
+pub const FOG_KEEPER: &str = "fog-keeper";
+
+/// An island of these tests, with one master, whose four techniques are the
+/// right ones of the four attacks its bosses have.
+struct Isle {
+    /// The island, as `track/id`.
+    key: &'static str,
+    /// The master's folder, and its id.
+    folder: &'static str,
+    master: &'static str,
+    /// Each attack with its right technique. A boss may have only the first
+    /// ones.
+    attacks: [(&'static str, &'static str); 4],
+}
+
+/// The first island of the Java track. Sailing there puts an account on that
+/// track, so everybody who fights here reads the Java versions.
+const JVM: Isle = Isle {
+    key: "java/jvm",
+    folder: "01-java-code-to-jvm",
+    master: JVM_MASTER,
+    attacks: [
+        ("cold-start", "warm-up-before-ready"),
+        ("full-queue", "drain-the-queue"),
+        ("lost-page", "keep-a-copy"),
+        ("slow-lamp", "trim-the-wick"),
+    ],
+};
+
+/// The first island of the core. The core is no track, so everybody keeps
+/// their own: only on such an island can a group have players of several.
+const LIGHTHOUSE: Isle = Isle {
+    key: "core/lighthouse",
+    folder: "01-keep-the-light-on",
+    master: "keep-the-light-on",
+    attacks: [
+        ("dark-lens", "polish-the-glass"),
+        ("thick-fog", "sound-the-horn"),
+        ("high-tide", "raise-the-dock"),
+        ("torn-chart", "draw-it-again"),
+    ],
+};
+
+/// A boss's own questions. The JVM's last boss has the first one only.
 const PHASE2: [&str; 2] = ["p2-1", "p2-2"];
 /// How the right option of every question ends.
 const RIGHT_WORD: &str = "alpha";
-/// Questions of the master's only chapter: what a full group needs.
+/// Questions of a master's only chapter: what a full group needs.
 const QUESTIONS: usize = EXTRA_PER_PLAYER * (MAX_PLAYERS - 1);
 /// In the options that only players of the Rust track read.
 pub const RUST_WORD: &str = "rusty";
@@ -102,17 +140,18 @@ fn question(meta: &mut String, text: &mut String, table: &str, id: &str) {
 pub const START_EN: &str = "We start.";
 pub const START_PT: &str = "Vamos lá.";
 
-/// Writes a boss of the JVM island.
-fn write_boss(quiz: &Path, id: &str, after: &[&str], attacks: usize, phase2: usize) {
+/// Writes a boss of `isle`, with its first `attacks` and the first `phase2`
+/// of [`PHASE2`].
+fn write_boss(quiz: &Path, isle: &Isle, id: &str, after: &[&str], attacks: usize, phase2: usize) {
     let mut meta = format!(
-        "id = \"{id}\"\nisland = \"java/jvm\"\nrequires = [\"{JVM_MASTER}\"]\n\
-         requires_bosses = {after:?}\n"
+        "id = \"{id}\"\nisland = \"{}\"\nrequires = [\"{}\"]\nrequires_bosses = {after:?}\n",
+        isle.key, isle.master
     );
     let mut text = format!(
         "name = \"The {id}\"\n\n[lines]\nstart = \"{START_EN}\"\nphase2 = \"Now answer.\"\n\
          defeat = \"I lost.\"\nvictory = \"I won.\"\nlocked = \"Learn first.\"\n"
     );
-    for (attack, right) in &ATTACKS[..attacks] {
+    for (attack, right) in &isle.attacks[..attacks] {
         meta.push_str(&format!(
             "\n[[attacks]]\nid = \"{attack}\"\nformat = \"log\"\nright = \"{right}\"\n"
         ));
@@ -132,23 +171,21 @@ fn write_boss(quiz: &Path, id: &str, after: &[&str], attacks: usize, phase2: usi
     write(&folder.join("pt.toml"), &text.replace(START_EN, START_PT));
 }
 
-/// The Java fixtures with other bosses and questions on the JVM island: the
-/// golem has 4 attacks and 2 questions, the other boss one of each, and their
-/// master lends up to 9 more. Every question has a Rust version.
-pub async fn group_catalog(pool: &PgPool) -> Arc<Catalog> {
-    let (content, quiz) = java_trees();
-    let master = Path::new("java/jvm/01-java-code-to-jvm");
-
-    let techniques = ATTACKS.map(|(_, right)| right);
+/// Writes the master of `isle`: a lesson of one chapter that teaches its
+/// techniques, and the questions of that chapter.
+fn write_master(content: &Path, quiz: &Path, isle: &Isle) {
+    let folder = Path::new(isle.key).join(isle.folder);
+    let techniques = isle.attacks.map(|(_, right)| right);
     write(
-        &content.join(master).join("meta.toml"),
+        &content.join(&folder).join("meta.toml"),
         &format!(
-            "id = \"{JVM_MASTER}\"\norder = 1\ntechniques = {techniques:?}\n\n\
+            "id = \"{}\"\norder = 1\ntechniques = {techniques:?}\n\n\
              [[chapters]]\nindex = 1\n\n\
-             [[chapters.files]]\nname = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"\n"
+             [[chapters.files]]\nname = \"idea.md\"\nrole = \"idea\"\nlang = \"md\"\n",
+            isle.master
         ),
     );
-    let mut lesson = "+++\ntitle = \"From code to the JVM\"\nnpc = \"Builder Jo\"\n\
+    let mut lesson = "+++\ntitle = \"An invented lesson\"\nnpc = \"Builder Jo\"\n\
                       hello = [\"Welcome.\"]\nafter = \"Well done.\"\n"
         .to_string();
     for technique in techniques {
@@ -158,27 +195,70 @@ pub async fn group_catalog(pool: &PgPool) -> Arc<Catalog> {
     }
     lesson.push_str("+++\n\n# Idea\n\n- Read this.\n\n## idea.md\n\n```md\nOne idea.\n```\n");
     for file in ["en.md", "pt.md"] {
-        write(&content.join(master).join(file), &lesson);
+        write(&content.join(&folder).join(file), &lesson);
     }
 
-    let mut meta = format!("master = \"{JVM_MASTER}\"\n");
+    let mut meta = format!("master = \"{}\"\n", isle.master);
     let mut text = String::new();
     for n in 1..=QUESTIONS {
         question(&mut meta, &mut text, "questions", &format!("c1-q{n}"));
     }
-    write(&quiz.join(master).join("meta.toml"), &meta);
+    write(&quiz.join(&folder).join("meta.toml"), &meta);
     for file in ["en.toml", "pt.toml"] {
-        write(&quiz.join(master).join(file), &text);
+        write(&quiz.join(&folder).join(file), &text);
     }
+}
 
-    write_boss(&quiz, GOLEM, &[], ATTACKS.len(), PHASE2.len());
-    write_boss(&quiz, NULL_POINTER, &[GOLEM], 1, 1);
+/// Puts [`LIGHTHOUSE`] before the other islands of the core. As the first
+/// one it is open to everybody: no test has to store a victory over another
+/// island's boss, which would be among those it counts.
+fn write_lighthouse(content: &Path) {
+    let core = content.join("core");
+    // The importer wants the orders of a track to be 1, 2, 3...
+    for (id, order, boss) in [
+        ("lighthouse", 1, FOG_KEEPER),
+        ("networking", 2, "lag-wraith"),
+        ("algorithms", 3, "sort-golem"),
+    ] {
+        write(
+            &core.join(id).join("island.toml"),
+            &format!("id = \"{id}\"\norder = {order}\nbosses = [\"{boss}\"]\n"),
+        );
+    }
+    for (file, name) in [("en.toml", "Lighthouse"), ("pt.toml", "Farol")] {
+        write(
+            &core.join("lighthouse").join(file),
+            &format!("name = \"{name}\"\nintro = \"Invented, for the group fights.\"\n"),
+        );
+    }
+}
+
+/// The Java fixtures with other bosses and questions on the JVM island, and
+/// one more island in the core, [`LIGHTHOUSE`]. The golem and the fog keeper
+/// have 4 attacks and 2 questions, the JVM's last boss one of each, and each
+/// island's master lends up to 9 more. Every question has a Rust version.
+pub async fn group_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
+    write_lighthouse(&content);
+    for isle in [&JVM, &LIGHTHOUSE] {
+        write_master(&content, &quiz, isle);
+    }
+    write_boss(&quiz, &JVM, GOLEM, &[], 4, 2);
+    write_boss(&quiz, &JVM, NULL_POINTER, &[GOLEM], 1, 1);
+    write_boss(&quiz, &LIGHTHOUSE, FOG_KEEPER, &[], 4, 2);
     load(pool, &content, &quiz).await
 }
 
 /// From the plaza to the JVM arena. Returns the signs shown on arrival.
 pub async fn into_arena(player: &mut Player) -> Vec<GroupSign> {
-    sail_from_dock(player, jvm()).await;
+    into_arena_of(player, jvm()).await
+}
+
+/// From the plaza to the arena of the island `to`. The JVM's map and the
+/// generic one, which is every other island's, have the boat and the arena
+/// door on the same tiles.
+async fn into_arena_of(player: &mut Player, to: Place) -> Vec<GroupSign> {
+    sail_from_dock(player, to).await;
     walk_to(player, ARENA_DOOR).await;
     send(player, ClientMsg::UseDoor).await;
     let room = welcomed(player).await;
@@ -215,7 +295,9 @@ fn choices(view: &BossView) -> Vec<(BossPick, String)> {
 /// Whether the choice with this `text` is the right one of `view`.
 fn is_right(view: &BossView, text: &str) -> bool {
     match view {
-        BossView::Attack { id, .. } => ATTACKS.contains(&(id.as_str(), text)),
+        BossView::Attack { id, .. } => [JVM, LIGHTHOUSE]
+            .iter()
+            .any(|isle| isle.attacks.contains(&(id.as_str(), text))),
         BossView::Question { .. } => text.ends_with(RIGHT_WORD),
     }
 }
@@ -309,36 +391,53 @@ pub struct Raider {
 }
 
 impl Raider {
-    /// An account that studies `track` and may fight the golem, inside the
-    /// JVM arena, in the rooms in English.
-    pub async fn join(addr: SocketAddr, pool: &PgPool, name: &str, track: &str) -> Raider {
-        Raider::join_in(Lang::En, addr, pool, name, track).await
+    /// An account that may fight the golem, inside the JVM arena, in the
+    /// rooms in English. The sail there made it a Java player, whatever its
+    /// track was: for another one, see [`Raider::join_core`].
+    pub async fn join(addr: SocketAddr, pool: &PgPool, name: &str) -> Raider {
+        Raider::join_in(Lang::En, addr, pool, name).await
     }
 
     /// [`Raider::join`] in the rooms in `lang`.
-    pub async fn join_in(
-        lang: Lang,
-        addr: SocketAddr,
-        pool: &PgPool,
-        name: &str,
-        track: &str,
-    ) -> Raider {
+    pub async fn join_in(lang: Lang, addr: SocketAddr, pool: &PgPool, name: &str) -> Raider {
         let (id, cookie) = account(pool, name, lang, 0).await;
+        Raider::enter(addr, pool, id, &cookie, lang, &JVM).await
+    }
+
+    /// An account that studies `track` and may fight the fog keeper, inside
+    /// the arena of the core's first island, in the rooms in English. A sail
+    /// to the core leaves the track as it is.
+    pub async fn join_core(addr: SocketAddr, pool: &PgPool, name: &str, track: &str) -> Raider {
+        let (id, cookie) = account(pool, name, Lang::En, 0).await;
+        // Before the player connects: the server reads the track then.
         sqlx::query("UPDATE accounts SET track = $2 WHERE id = $1")
             .bind(id)
             .bind(track)
             .execute(pool)
             .await
             .unwrap();
+        Raider::enter(addr, pool, id, &cookie, Lang::En, &LIGHTHOUSE).await
+    }
+
+    /// The account `id`, signed in with `cookie`, finishes the master of
+    /// `isle` and goes into the arena there.
+    async fn enter(
+        addr: SocketAddr,
+        pool: &PgPool,
+        id: i64,
+        cookie: &str,
+        lang: Lang,
+        isle: &Isle,
+    ) -> Raider {
         let done = ChapterProgress {
             required_done: 1,
             extra_done: false,
         };
-        progress::save_chapters(pool, id, &m(JVM_MASTER), done, None)
+        progress::save_chapters(pool, id, &m(isle.master), done, None)
             .await
             .unwrap();
-        let mut player = join(addr, Some(&cookie), lang).await;
-        into_arena(&mut player).await;
+        let mut player = join(addr, Some(cookie), lang).await;
+        into_arena_of(&mut player, Place::Island(island(isle.key))).await;
         Raider {
             account: Some(id),
             player,
@@ -346,7 +445,7 @@ impl Raider {
         }
     }
 
-    /// A guest who plays the master's chapter, which opens the arena.
+    /// A guest who plays the JVM master's chapter, which opens the arena.
     pub async fn guest(addr: SocketAddr) -> Raider {
         let mut player = join(addr, None, Lang::En).await;
         let chapter = ClientMsg::StartChapter {

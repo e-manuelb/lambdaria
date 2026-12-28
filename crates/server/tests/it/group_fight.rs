@@ -27,9 +27,9 @@ use sqlx::PgPool;
 use crate::group::World;
 use crate::support::chat::next_msg;
 use crate::support::group::{
-    Asked, GOLEM, NEXT_ISLAND, NULL_POINTER, RUST_WORD, Raider, START_EN, START_PT, answer, asked,
-    boss, gather, group_catalog, leak, pick, play, question_of, read_on, right_place, start,
-    start_and_listen,
+    Asked, FOG_KEEPER, GOLEM, NEXT_ISLAND, NULL_POINTER, RUST_WORD, Raider, START_EN, START_PT,
+    answer, asked, boss, gather, group_catalog, leak, pick, play, question_of, read_on,
+    right_place, start, start_and_listen,
 };
 use crate::support::study::m;
 use crate::support::world::{JVM_MASTER, world_settings};
@@ -40,13 +40,22 @@ async fn serve(pool: &PgPool, settings: Settings) -> World {
     World::serve(pool, group_catalog(pool).await, settings).await
 }
 
-/// Players with these names and tracks, inside the arena.
-async fn raiders(world: &World, who: &[(&str, &str)]) -> Vec<Raider> {
+/// Players with these names, all on the Java track, inside the JVM arena.
+async fn raiders(world: &World, names: &[&str]) -> Vec<Raider> {
     // Book ch. 17 (futures): they all walk to the arena at the same time.
-    let joining = who
+    let joining = names
         .iter()
-        .map(|(name, track)| Raider::join(world.addr, &world.pool, name, track));
+        .map(|name| Raider::join(world.addr, &world.pool, name));
     join_all(joining).await
+}
+
+/// The track stored for the account of `raider`.
+async fn stored_track(pool: &PgPool, raider: &Raider) -> String {
+    sqlx::query_scalar("SELECT track FROM accounts WHERE id = $1")
+        .bind(raider.account.expect("an account"))
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 /// Every victory stored, by account.
@@ -80,7 +89,8 @@ async fn sign(raider: &mut Raider, open: bool) -> GroupSign {
 }
 
 /// The done-when of the task: four players of three tracks finish a fight,
-/// and the victories stored are exactly those that count.
+/// and the victories stored are exactly those that count. They meet on an
+/// island of the core: the sail to a track's island would change theirs.
 #[sqlx::test]
 async fn four_players_of_three_tracks_win_and_only_who_helped_scores(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
@@ -90,8 +100,9 @@ async fn four_players_of_three_tracks_win_and_only_who_helped_scores(pool: PgPoo
         ("Caio", "rust"),
         ("Davi", "java"),
     ];
-    let mut raiders = raiders(&world, &tracks).await;
-    gather(&mut raiders, GOLEM).await;
+    let joining = tracks.map(|(name, track)| Raider::join_core(world.addr, &pool, name, track));
+    let mut raiders = join_all(joining).await;
+    gather(&mut raiders, FOG_KEEPER).await;
     let state = start(&mut raiders).await;
     assert_eq!((state.hp, state.coffees), (HP, 4));
 
@@ -141,7 +152,11 @@ async fn four_players_of_three_tracks_win_and_only_who_helped_scores(pool: PgPoo
         assert_eq!(receipt, None, "an account needs none");
         raider.lobby().await;
     }
-    assert_eq!(victories(&pool).await, won_by(&raiders[..3], GOLEM));
+    assert_eq!(victories(&pool).await, won_by(&raiders[..3], FOG_KEEPER));
+    // Nothing on the way here changed a track: they were three until the end.
+    for (raider, (name, track)) in raiders.iter().zip(tracks) {
+        assert_eq!(stored_track(&pool, raider).await, track, "{name}");
+    }
     drop(raiders);
     world.nothing_left().await;
 }
@@ -151,7 +166,7 @@ async fn four_players_of_three_tracks_win_and_only_who_helped_scores(pool: PgPoo
 #[sqlx::test]
 async fn a_lost_fight_stores_nothing_and_the_group_plays_again(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let names = [("Ana", "java"), ("Bia", "java"), ("Caio", "go")];
+    let names = ["Ana", "Bia", "Caio"];
     let mut raiders = raiders(&world, &names).await;
     let mut caio = raiders.pop().expect("three players");
     let group = gather(&mut raiders, GOLEM).await;
@@ -216,7 +231,7 @@ async fn who_misses_two_turns_is_out_and_the_last_one_wins_alone(pool: PgPool) {
         ..world_settings()
     };
     let world = serve(&pool, settings).await;
-    let names = [("Ana", "java"), ("Bia", "go"), ("Caio", "rust")];
+    let names = ["Ana", "Bia", "Caio"];
     let mut raiders = raiders(&world, &names).await;
     let group = gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
@@ -317,7 +332,7 @@ async fn a_result_nobody_leaves_ends_by_itself(pool: PgPool) {
         ..world_settings()
     };
     let world = serve(&pool, settings).await;
-    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    let mut raiders = raiders(&world, &["Ana", "Bia"]).await;
     gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
     let first = asked(&mut raiders).await;
@@ -336,7 +351,7 @@ async fn a_fight_is_in_the_language_of_its_room(pool: PgPool) {
         (Lang::En, ["Ana", "Bia"], START_EN),
         (Lang::Pt, ["Caio", "Davi"], START_PT),
     ] {
-        let joining = names.map(|name| Raider::join_in(lang, world.addr, &pool, name, "java"));
+        let joining = names.map(|name| Raider::join_in(lang, world.addr, &pool, name));
         let mut raiders = join_all(joining).await;
         gather(&mut raiders, GOLEM).await;
         let (_, said) = start_and_listen(&mut raiders).await;
@@ -349,7 +364,7 @@ async fn a_fight_is_in_the_language_of_its_room(pool: PgPool) {
 #[sqlx::test]
 async fn late_and_repeated_messages_change_nothing(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    let mut raiders = raiders(&world, &["Ana", "Bia"]).await;
     gather(&mut raiders, GOLEM).await;
     let before = start(&mut raiders).await;
 
@@ -411,12 +426,7 @@ async fn late_and_repeated_messages_change_nothing(pool: PgPool) {
 #[sqlx::test]
 async fn helps_at_the_same_moment_take_different_wrong_options(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let names = [
-        ("Ana", "java"),
-        ("Bia", "go"),
-        ("Caio", "rust"),
-        ("Davi", "java"),
-    ];
+    let names = ["Ana", "Bia", "Caio", "Davi"];
     let mut raiders = raiders(&world, &names).await;
     gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
@@ -494,7 +504,7 @@ async fn helps_at_the_same_moment_take_different_wrong_options(pool: PgPool) {
 #[sqlx::test]
 async fn who_leaves_while_a_result_is_read_is_not_waited_for(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let names = [("Ana", "java"), ("Caio", "java"), ("Bia", "java")];
+    let names = ["Ana", "Caio", "Bia"];
     let mut raiders = raiders(&world, &names).await;
     gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
@@ -550,7 +560,7 @@ async fn when_won(pool: &PgPool) -> Vec<(i64, String, String)> {
 #[sqlx::test]
 async fn a_second_victory_changes_nothing(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    let mut raiders = raiders(&world, &["Ana", "Bia"]).await;
     for raider in &raiders {
         let account = raider.account.expect("an account");
         progress::save_victory(&pool, account, &boss(GOLEM))
@@ -610,7 +620,7 @@ async fn a_second_victory_changes_nothing(pool: PgPool) {
 #[sqlx::test]
 async fn a_save_that_fails_is_that_players_alone(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    let mut raiders = raiders(&world, &["Ana", "Bia"]).await;
     gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
     // The same row, not committed: Bia's save waits for it until its time
@@ -664,7 +674,7 @@ async fn a_save_that_fails_is_that_players_alone(pool: PgPool) {
 async fn a_guest_wins_a_receipt(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
     let (ana, guest) = tokio::join!(
-        Raider::join(world.addr, &pool, "Ana", "java"),
+        Raider::join(world.addr, &pool, "Ana"),
         Raider::guest(world.addr),
     );
     let mut raiders = vec![ana, guest];
@@ -695,7 +705,7 @@ async fn a_guest_wins_a_receipt(pool: PgPool) {
 #[sqlx::test]
 async fn only_who_answered_a_question_may_report_it(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
-    let mut raiders = raiders(&world, &[("Ana", "java"), ("Bia", "java")]).await;
+    let mut raiders = raiders(&world, &["Ana", "Bia"]).await;
     gather(&mut raiders, GOLEM).await;
     start(&mut raiders).await;
     let turns = play(&mut raiders, |_| true).await;

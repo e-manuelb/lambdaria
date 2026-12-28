@@ -25,8 +25,8 @@ async fn a_group_fight_logs_counts_only(pool: PgPool) {
     let (_guard, logs) = capture();
     let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
     let (first, second) = tokio::join!(
-        Raider::join(addr, &pool, "Zuleide", "java"),
-        Raider::join(addr, &pool, "Ortolan", "rust"),
+        Raider::join(addr, &pool, "Zuleide"),
+        Raider::join(addr, &pool, "Ortolan"),
     );
     let mut raiders = vec![first, second];
     gather(&mut raiders, GOLEM).await;
@@ -106,8 +106,8 @@ async fn a_missed_turn_is_counted_in_the_logs(pool: PgPool) {
     };
     let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
     let (first, second) = tokio::join!(
-        Raider::join(addr, &pool, "Zuleide", "java"),
-        Raider::join(addr, &pool, "Ortolan", "java"),
+        Raider::join(addr, &pool, "Zuleide"),
+        Raider::join(addr, &pool, "Ortolan"),
     );
     let mut raiders = vec![first, second];
     gather(&mut raiders, GOLEM).await;
