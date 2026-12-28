@@ -1,5 +1,5 @@
-/* The windows of a group (src/ui/group.rs, M8 Task 8), as in the approved
-   reference m8-group-battle. The panel, the buttons and the chips are the
+/* The windows of a group (src/ui/group/windows.rs, M8 Task 8), as in the
+   approved reference m8-group-battle. The panel, the buttons and the chips are the
    shared parts (styles/parts.css); here is where they stand and what no
    part draws. The signs in the arena are on the canvas
    (src/render/group_signs.rs). */

@@ -103,6 +103,22 @@ const PROJECT_SHARED: [&str; 40] = [
     "track-rust",
 ];
 
+/// The same for the windows of a group, the third program of this kind.
+const GROUP_SHARED: [&str; 12] = [
+    "battle-back",
+    "battle-island-chip",
+    "catalog-boss",
+    "chat-button",
+    "dialog-cancel",
+    "dialog-close",
+    "group-lost-lobby",
+    "group-sign",
+    "group-sign-fighting",
+    "group-sign-full",
+    "group-sign-own",
+    "group-signs-title",
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_texts.rs");
@@ -120,6 +136,7 @@ fn main() {
         };
         let main = read("main.ftl");
         let (panel, project) = (read("panel.ftl"), read("project.ftl"));
+        let group = read("group.ftl");
         // The page has the first table, and each panel two of the others.
         for (file, name, texts) in [
             (
@@ -146,6 +163,16 @@ fn main() {
                 "main.ftl",
                 format!("project-shared-{lang}.txt"),
                 build_texts::only(&main, &PROJECT_SHARED),
+            ),
+            (
+                "group.ftl",
+                format!("group-{lang}.txt"),
+                build_texts::messages_beside(&group, &main),
+            ),
+            (
+                "main.ftl",
+                format!("group-shared-{lang}.txt"),
+                build_texts::only(&main, &GROUP_SHARED),
             ),
         ] {
             // Book ch. 9 (`panic!` or `Result`): a build script has nobody to

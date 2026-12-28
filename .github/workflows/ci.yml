@@ -275,9 +275,10 @@ jobs:
           over=0
           sizes=()
           # The game, which every player downloads; the moderation panel, which
-          # only a moderator does; and the project panel, which a player does
-          # when they open it.
-          for dir in dist dist/moderation dist/project; do
+          # only a moderator does; the project panel, which a player does when
+          # they open it; and the windows of a group, which a player does with
+          # the first of them.
+          for dir in dist dist/moderation dist/project dist/group; do
             files=("$dir"/*.wasm)
             if [ "${#files[@]}" -ne 1 ]; then
               echo "::error::expected exactly one .wasm in $dir, found ${#files[@]}"
@@ -341,6 +342,8 @@ jobs:
           check moderation mod-queue-intro 'Child safety first, then the oldest.'
           # locales/en/project.ftl
           check project oncall-how-2 'You review it and create the issue with your own click.'
+          # locales/en/group.ftl
+          check group group-rule-victory 'The win counts for those who stay to the end and get at least one right.'
 
   # The debug build of the client, for screen captures: the test screens
   # (`?map=plaza` and the like) exist only with debug assertions. A job of its

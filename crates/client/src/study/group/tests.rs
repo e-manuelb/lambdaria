@@ -1,6 +1,6 @@
 use lambdaria_shared::battle::BattleState;
 use lambdaria_shared::map::TilePos;
-use lambdaria_shared::protocol::{Lang, PlayerView, RoomKind, decode};
+use lambdaria_shared::protocol::{GroupMember, Lang, PlayerView, RoomKind, decode};
 use lambdaria_shared::study::{BossPick, Pick};
 
 use super::*;
@@ -668,4 +668,74 @@ fn hiding_goes_past_the_question_and_keeps_the_group() {
     groups.hide();
     assert_eq!(groups.screen(), None);
     assert!(groups.lobby().is_some());
+}
+
+/// The names, as the page gives them.
+fn label(id: &BossId) -> Option<BossLabel> {
+    Some(BossLabel {
+        id: id.clone(),
+        name: "The Borrow Checker".to_string(),
+        island_n: 1,
+        island_name: "Ownership".to_string(),
+    })
+}
+
+/// The windows are drawn from the view alone, so each finds in it what it
+/// shows, and a change it does not show makes no new one.
+#[test]
+fn a_view_has_what_its_window_shows_and_no_more() {
+    let mut groups = arena();
+    assert_eq!(groups.view(label), None, "no window is open");
+    groups.on_server(&ServerMsg::GroupSign {
+        sign: sign(OURS, DUDA, 1, true),
+    });
+
+    groups.show_list();
+    let list = groups.view(label).expect("the list is open");
+    assert_eq!(list.screen, Screen::List);
+    assert_eq!(list.signs, groups.signs());
+    assert_eq!(list.bosses.len(), 1, "both groups are against the same one");
+
+    groups.show_sign(THEIRS);
+    let card = groups.view(label).expect("the card is open");
+    assert_eq!(card.signs.len(), 1);
+    assert_eq!(card.sign(THEIRS), groups.sign(THEIRS).as_ref());
+    assert_eq!(card.sign(OURS), None);
+    assert!(!card.busy());
+    groups.join(THEIRS);
+    let asked = groups.view(label).expect("the card is open");
+    assert!(asked.busy() && asked.joining(THEIRS) && !asked.joining(OURS));
+
+    let mut groups = lobby(&[LIA, RAFA]);
+    let before = groups.view(label).expect("the lobby is open");
+    assert_eq!(before.lobby.as_ref(), groups.lobby());
+    assert_eq!(before.boss_name(&boss()), "The Borrow Checker");
+    groups.on_server(&ServerMsg::GroupSign {
+        sign: sign(THEIRS, RAFA, 3, true),
+    });
+    assert_eq!(groups.view(label), Some(before));
+    groups.start();
+    assert!(groups.view(label).is_some_and(|view| view.busy()));
+
+    // With no name yet, the id stands for it.
+    groups.connection_lost(false);
+    let lost = groups.view(|_| None).expect("it says so");
+    assert_eq!(lost.screen, Screen::Lost(boss()));
+    assert_eq!(lost.boss_name(&boss()), "the-borrow-checker");
+}
+
+/// The page's own window is closed while the file loads: the group is not
+/// left, and what only the window under it would say is not lost.
+#[test]
+fn closing_the_window_that_waits_keeps_the_group() {
+    let mut groups = lobby(&[LIA, RAFA]);
+    groups.ask_remove(RAFA);
+    assert_eq!(groups.dismiss(), None);
+    assert_eq!(groups.screen(), None);
+    assert!(groups.show_lobby());
+
+    groups.connection_lost(false);
+    assert_eq!(groups.dismiss(), Some(Notice::Lost));
+    assert_eq!(groups.screen(), None);
+    assert_eq!(groups.dismiss(), None, "it is said once");
 }

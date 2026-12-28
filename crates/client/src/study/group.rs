@@ -8,6 +8,10 @@
 //! changes nothing here before the answer, except leaving: the server does
 //! not answer that one.
 //!
+//! All of it lives in the page. The windows are another program (`group.rs`),
+//! which gets a copy of what to draw, a [`View`], and keeps nothing: it can
+//! come late, break or come again, and the group is still here.
+//!
 //! The fight itself is not drawn yet (M8 Task 9). Its messages only keep
 //! [`Lobby::fighting`] right.
 //!
@@ -16,100 +20,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lambdaria_shared::content::BossId;
-use lambdaria_shared::group::{MAX_PLAYERS, MIN_PLAYERS};
+use lambdaria_shared::group::MAX_PLAYERS;
 use lambdaria_shared::protocol::{
-    ClientMsg, GroupId, GroupMember, GroupSign, Look, PlayerId, RoomName, ServerMsg,
+    ClientMsg, GroupId, GroupSign, Look, PlayerId, RoomName, ServerMsg,
 };
 use lambdaria_shared::study::GroupRefusal;
 
-/// Which window about groups is open.
-// Book ch. 6 (one enum per screen): there is never a card over the lobby or
-// a lobby beside the list, and the type has no way to write one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Screen {
-    /// The groups of this arena, the text of the signs.
-    List,
-    /// The card of one sign.
-    Card(GroupId),
-    /// The player's group.
-    Lobby,
-    /// The lobby, asking whether this member is to be taken out.
-    Removing(PlayerId),
-    /// The connection dropped with the lobby open: which boss it was for.
-    Lost(BossId),
-}
+mod view;
 
-/// What a sign says of its group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignState {
-    Open,
-    Full,
-    Fighting,
-}
-
-/// One sign, with what its picture and its row in the list need.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sign {
-    pub group: GroupId,
-    pub leader: PlayerId,
-    /// The leader's name and look, from the room.
-    pub name: String,
-    pub look: Look,
-    pub boss: BossId,
-    pub players: u8,
-    pub state: SignState,
-    /// The player's own group.
-    pub own: bool,
-}
-
-/// The leader left, and who leads now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Led {
-    pub gone: String,
-    pub leader: String,
-    /// The player leads now.
-    pub you: bool,
-}
-
-/// The group the player is in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Lobby {
-    pub group: GroupId,
-    pub boss: BossId,
-    pub leader: PlayerId,
-    pub you: PlayerId,
-    /// In the order they joined, as the server sends them.
-    pub members: Vec<GroupMember>,
-    /// The fight goes on.
-    pub fighting: bool,
-    /// Shown once the leader changed, until the lobby is closed.
-    pub led: Option<Led>,
-}
-
-impl Lobby {
-    pub fn leads(&self) -> bool {
-        self.leader == self.you
-    }
-
-    /// Whether the fight can be asked for: the leader's to do, with someone
-    /// else there and no fight going on.
-    pub fn can_start(&self) -> bool {
-        self.leads() && !self.fighting && self.members.len() >= MIN_PLAYERS
-    }
-
-    /// Whether the player may take `id` out of the group.
-    pub fn can_remove(&self, id: PlayerId) -> bool {
-        self.leads() && !self.fighting && id != self.you && self.member(id).is_some()
-    }
-
-    pub fn member(&self, id: PlayerId) -> Option<&GroupMember> {
-        self.members.iter().find(|m| m.id == id)
-    }
-
-    pub fn leader_name(&self) -> &str {
-        self.member(self.leader).map_or("", |m| m.name.as_str())
-    }
-}
+pub use view::{Asked, BossLabel, Led, Lobby, Screen, Sign, SignState, View};
 
 /// Something to tell the player that no window shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,15 +36,6 @@ pub enum Notice {
     Refused(GroupRefusal),
     /// The connection dropped, and the group with it.
     Lost,
-}
-
-/// A request that waits for its answer. One at a time, so a double click
-/// asks once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ask {
-    Open,
-    Join(GroupId),
-    Start,
 }
 
 /// What the player knows of the groups around them, and of their own.
@@ -138,7 +48,7 @@ pub struct Groups {
     signs: BTreeMap<GroupId, GroupSign>,
     lobby: Option<Lobby>,
     screen: Option<Screen>,
-    asked: Option<Ask>,
+    asked: Option<Asked>,
     /// The group just left. A state sent before the server heard of it must
     /// not bring the lobby back.
     left: Option<Lobby>,
@@ -269,9 +179,9 @@ impl Groups {
             return;
         }
         let answers = match self.asked {
-            Some(Ask::Open) => self.lobby.as_ref().is_none_or(|l| l.group != now.group),
-            Some(Ask::Join(group)) => group == now.group,
-            Some(Ask::Start) => now.fighting || !now.leads(),
+            Some(Asked::Open) => self.lobby.as_ref().is_none_or(|l| l.group != now.group),
+            Some(Asked::Join(group)) => group == now.group,
+            Some(Asked::Start) => now.fighting || !now.leads(),
             None => false,
         };
         if answers {
@@ -308,7 +218,7 @@ impl Groups {
         };
         lobby.fighting = fighting;
         if fighting {
-            if self.asked == Some(Ask::Start) {
+            if self.asked == Some(Asked::Start) {
                 self.asked = None;
             }
             if matches!(self.screen, Some(Screen::Removing(_))) {
@@ -321,7 +231,7 @@ impl Groups {
         let notice = Some(Notice::Refused(reason.clone()));
         // The answer to a new try at a group that took the player out says
         // the same as being taken out of the one they are in now.
-        if let (GroupRefusal::Removed, Some(Ask::Join(group))) = (reason, self.asked)
+        if let (GroupRefusal::Removed, Some(Asked::Join(group))) = (reason, self.asked)
             && self.removed_from.contains(&group)
         {
             self.asked = None;
@@ -335,7 +245,7 @@ impl Groups {
             if *reason == GroupRefusal::Removed {
                 self.removed_from.insert(lobby.group);
             }
-            if self.asked == Some(Ask::Start) {
+            if self.asked == Some(Asked::Start) {
                 self.asked = None;
             }
             if self.shows_lobby() {
@@ -371,7 +281,7 @@ impl Groups {
         }
         self.screen = None;
         // The answer to a request on its way will say it.
-        let answer_comes = matches!(self.asked, Some(Ask::Join(_)));
+        let answer_comes = matches!(self.asked, Some(Asked::Join(_)));
         (!answer_comes).then_some(Notice::Refused(GroupRefusal::NoGroup))
     }
 
@@ -428,7 +338,7 @@ impl Groups {
         if self.asked.is_some() || self.lobby.is_some() {
             return None;
         }
-        self.asked = Some(Ask::Open);
+        self.asked = Some(Asked::Open);
         Some(ClientMsg::OpenGroup { boss: boss.clone() })
     }
 
@@ -438,7 +348,7 @@ impl Groups {
         if self.asked.is_some() || sign.own || sign.state != SignState::Open {
             return None;
         }
-        self.asked = Some(Ask::Join(group));
+        self.asked = Some(Asked::Join(group));
         // Coming back to the group just left: its state counts again.
         if self.left.as_ref().is_some_and(|l| l.group == group) {
             self.left = None;
@@ -450,7 +360,7 @@ impl Groups {
         if self.asked.is_some() || !self.lobby.as_ref()?.can_start() {
             return None;
         }
-        self.asked = Some(Ask::Start);
+        self.asked = Some(Asked::Start);
         Some(ClientMsg::StartGroup)
     }
 
@@ -534,6 +444,47 @@ impl Groups {
         self.screen = None;
     }
 
+    /// The player closed the page's own window, the one that waits for the
+    /// windows' program or says that it did not come. Nothing drew the screen
+    /// under it, so what only that screen says comes back as a notice. The
+    /// group stays: the player's sign, the list and the mark lead to it.
+    pub fn dismiss(&mut self) -> Option<Notice> {
+        let lost = matches!(self.screen, Some(Screen::Lost(_)));
+        self.hide();
+        lost.then_some(Notice::Lost)
+    }
+
+    /// What the open window shows, or `None` with no window open. `label`
+    /// gives the name of a boss, if it is known yet.
+    pub fn view(&self, label: impl Fn(&BossId) -> Option<BossLabel>) -> Option<View> {
+        let screen = self.screen.clone()?;
+        // Only what this window reads: a sign that changes behind the lobby
+        // draws nothing there.
+        let signs = match &screen {
+            Screen::List => self.signs(),
+            // Book ch. 13 (iterators): an `Option` is a list of one or none.
+            Screen::Card(group) => self.sign(*group).into_iter().collect(),
+            Screen::Lobby | Screen::Removing(_) | Screen::Lost(_) => Vec::new(),
+        };
+        let lobby = self.shows_lobby().then(|| self.lobby.clone()).flatten();
+        let mut named: Vec<&BossId> = signs.iter().map(|s| &s.boss).collect();
+        named.extend(lobby.as_ref().map(|l| &l.boss));
+        if let Screen::Lost(boss) = &screen {
+            named.push(boss);
+        }
+        // Each boss once.
+        named.sort();
+        named.dedup();
+        let bosses = named.into_iter().filter_map(label).collect();
+        Some(View {
+            screen,
+            signs,
+            lobby,
+            asked: self.asked,
+            bosses,
+        })
+    }
+
     pub fn screen(&self) -> Option<&Screen> {
         self.screen.as_ref()
     }
@@ -542,19 +493,22 @@ impl Groups {
         self.lobby.as_ref()
     }
 
-    /// Whether a request waits for its answer.
+    /// Whether a request waits for its answer. The windows read the same from
+    /// their [`View`], so only the tests ask here.
+    #[cfg(test)]
     pub fn busy(&self) -> bool {
         self.asked.is_some()
     }
 
     /// Whether the place asked for in `group` waits for its answer.
+    #[cfg(test)]
     pub fn joining(&self, group: GroupId) -> bool {
-        self.asked == Some(Ask::Join(group))
+        self.asked == Some(Asked::Join(group))
     }
 
     /// Whether the group being opened waits for its answer.
     pub fn opening(&self) -> bool {
-        self.asked == Some(Ask::Open)
+        self.asked == Some(Asked::Open)
     }
 
     fn shows_lobby(&self) -> bool {
@@ -571,7 +525,7 @@ impl Groups {
 
     /// The sign of `group`, if it is there to be seen.
     pub fn sign(&self, group: GroupId) -> Option<Sign> {
-        self.view(self.signs.get(&group)?)
+        self.sign_of(self.signs.get(&group)?)
     }
 
     /// The signs to show, always in the same order. One whose leader is not
@@ -579,10 +533,13 @@ impl Groups {
     // Book ch. 13 (iterators): `filter_map` keeps what the closure gives and
     // drops each `None`.
     pub fn signs(&self) -> Vec<Sign> {
-        self.signs.values().filter_map(|s| self.view(s)).collect()
+        self.signs
+            .values()
+            .filter_map(|s| self.sign_of(s))
+            .collect()
     }
 
-    fn view(&self, sign: &GroupSign) -> Option<Sign> {
+    fn sign_of(&self, sign: &GroupSign) -> Option<Sign> {
         let (name, look) = self.people.get(&sign.leader)?;
         let state = if !sign.open {
             SignState::Fighting

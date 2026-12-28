@@ -37,6 +37,7 @@ use crate::content::{self, ContentCache};
 use crate::crossing;
 #[cfg(debug_assertions)]
 use crate::debug::{ModerationShown, QuestionPlay, SanctionDemo};
+use crate::group;
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
@@ -72,9 +73,8 @@ use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, focus_dock, 
 use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::focus::{focus_is_lost, shows_focus};
-use crate::ui::group::{
-    GROUP_ENTRY, GroupActions, GroupWindow, GroupsButton, notice_toast, request, sign_text,
-};
+use crate::ui::group::{GROUP_ENTRY, GroupsButton, notice_toast, request, sign_text};
+use crate::ui::group_window::{GroupLoadWindow, GroupPanel, Page as GroupPage};
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
@@ -372,7 +372,9 @@ enum Lessons {
     Review(Box<MasterOutline>),
     /// A boss battle (M3 Task 19).
     Battle(Box<BattleInfo>),
-    /// A window about groups (M8 Task 8); which one, `Groups::screen` says.
+    /// A window about groups (M8 Task 8); which one, `Groups::screen` says. A
+    /// program of its own draws it: the page has only the window that waits
+    /// for it (`ui/group_window.rs`).
     Group,
     /// Build mode's panel (M4.5 Task 10), a program of its own: the page has
     /// only the window that waits for it (`ui/project_window.rs`).
@@ -871,6 +873,32 @@ pub fn App() -> impl IntoView {
             _ => notice_toast(&notice, banned, None, mine),
         })]);
     };
+    // The scene draws the masters' portraits: it holds the characters.
+    let draw_portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.draw_portrait(canvas, look, size, zoom);
+            }
+        });
+    });
+    let drawer: Drawer = StoredValue::new_local(draw_portrait);
+    // The windows of a group are drawn by a program of their own, which only
+    // shows what `groups` says and tells which button was pressed. The state,
+    // the messages to the server, the signs, the notices and which window is
+    // open stay here.
+    let group_panel = GroupPanel::new(GroupPage {
+        lang,
+        groups,
+        outline,
+        send: send_study,
+        chat: Callback::new(move |()| {
+            groups.update(Groups::hide);
+            chat_log.update(|log| log.set_open(true));
+            focus_the_chat();
+        }),
+        draw: drawer,
+        tell: Callback::new(tell_group),
+    });
     let guest = Memo::new(move |_| gate.with(Gate::is_guest));
     let questions = QuestionDesk::new(question_notes, guest, send_study);
     #[cfg(debug_assertions)]
@@ -1830,6 +1858,11 @@ pub fn App() -> impl IntoView {
     #[cfg(debug_assertions)]
     let group_demo = move || {
         let query = window().location().search().unwrap_or_default();
+        if let Some((window, waits)) = crate::debug::group_loading(&query) {
+            unsent.set(waits);
+            group_panel.show(window);
+            return;
+        }
         let Some(demo) = crate::debug::group::demo(&query) else {
             return;
         };
@@ -2833,15 +2866,6 @@ pub fn App() -> impl IntoView {
         lessons.set(Some(Lessons::Review(Box::new(head))));
         load_lesson(id);
     };
-    // The scene draws the masters' portraits: it holds the characters.
-    let draw_portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
-        scene_slot.with_value(|scene| {
-            if let Some(scene) = scene {
-                scene.draw_portrait(canvas, look, size, zoom);
-            }
-        });
-    });
-    let drawer: Drawer = StoredValue::new_local(draw_portrait);
     // Leaves the fight on the server, if one is on or asked for.
     let leave_fight = move || {
         battle_play.with_untracked(|p| {
@@ -2981,16 +3005,6 @@ pub fn App() -> impl IntoView {
             }
         }),
         opening: Signal::derive(move || groups.with(Groups::opening)),
-    };
-    let group_actions = GroupActions {
-        send: send_study,
-        close: close_lessons,
-        chat: Callback::new(move |()| {
-            groups.update(Groups::hide);
-            chat_log.update(|log| log.set_open(true));
-            focus_the_chat();
-        }),
-        draw: drawer,
     };
     // What the groups say is open decides the window. It takes the place of
     // any other one: to get into a group is to stop studying alone.
@@ -3258,6 +3272,12 @@ pub fn App() -> impl IntoView {
         // An open exercise or download card closes before its panel.
         if project_panel.is_open_now() {
             project_panel.escape();
+            return;
+        }
+        // Closing the window that waits for a group's program leaves the
+        // group as it is.
+        if group_panel.waits_now() {
+            group_panel.cancel();
             return;
         }
         if lessons.with_untracked(Option::is_some) {
@@ -3582,8 +3602,9 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any()
             }
-            // It draws itself in its own place (`<ProjectWindow>`).
-            Lessons::Build => return None,
+            // They draw themselves in places of their own
+            // (`<ProjectWindow>` and `<GroupLoadWindow>`).
+            Lessons::Build | Lessons::Group => return None,
             Lessons::Battle(info) => {
                 let Load::Ready(outline) = outline.get_untracked() else {
                     return None;
@@ -3607,10 +3628,6 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any()
             }
-            Lessons::Group => view! {
-                <GroupWindow lang=lang groups=groups outline=outline actions=group_actions />
-            }
-            .into_any(),
         })
     };
     // The dock panel, rebuilt only when it opens or closes; its title names
@@ -4022,6 +4039,9 @@ pub fn App() -> impl IntoView {
             // The project panel draws itself in here, like the moderation
             // panel below.
             <div id=project::PLACE_ID></div>
+            <GroupLoadWindow lang=lang panel=group_panel unsent=unsent />
+            // The windows of a group, likewise.
+            <div id=group::PLACE_ID></div>
             {dock_view}
             {crossing_view}
             {arrival_view}

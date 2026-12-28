@@ -9,13 +9,14 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Object, Promise, Reflect};
 
-use crate::{panel, project};
+use crate::{group, panel, project};
 
 /// A program that the page downloads only when a player opens it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Program {
     Moderation,
     Project,
+    Group,
 }
 
 impl Program {
@@ -28,6 +29,7 @@ impl Program {
                 "/moderation/moderation_bg.wasm",
             ),
             Program::Project => ("/project/project.js", "/project/project_bg.wasm"),
+            Program::Group => ("/group/group.js", "/group/group_bg.wasm"),
         }
     }
 
@@ -36,6 +38,7 @@ impl Program {
         match self {
             Program::Moderation => panel::PLACE_ID,
             Program::Project => project::PLACE_ID,
+            Program::Group => group::PLACE_ID,
         }
     }
 }
@@ -49,7 +52,8 @@ extern "C" {
 }
 
 // What the loaded file exports: `default` starts the WebAssembly, and `start`
-// and `hear` are the functions of `bin/moderation.rs` and `bin/project.rs`.
+// and `hear` are the functions of `bin/moderation.rs`, `bin/project.rs` and
+// `bin/group.rs`.
 // `catch` turns a JavaScript exception into an `Err`.
 #[wasm_bindgen]
 extern "C" {
@@ -164,11 +168,14 @@ pub fn forget(program: Program) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
-    const PROGRAMS: [(Program, &str); 2] = [
+    const PROGRAMS: [(Program, &str); 3] = [
         (Program::Moderation, "moderation"),
         (Program::Project, "project"),
+        (Program::Group, "group"),
     ];
 
     #[test]
@@ -216,6 +223,10 @@ mod tests {
     /// Two programs on one page never draw in the same place.
     #[test]
     fn each_program_has_its_own_place() {
-        assert_ne!(Program::Moderation.place_id(), Program::Project.place_id());
+        let places: HashSet<&str> = PROGRAMS
+            .iter()
+            .map(|(program, _)| program.place_id())
+            .collect();
+        assert_eq!(places.len(), PROGRAMS.len());
     }
 }

@@ -24,6 +24,7 @@ pub mod export;
 pub mod first_login;
 pub mod focus;
 pub mod group;
+pub mod group_window;
 pub mod hud;
 pub mod icon;
 pub mod ide;

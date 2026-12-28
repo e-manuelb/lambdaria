@@ -1,6 +1,7 @@
 //! The page's own window while a program that it downloads is on its way, or
-//! when it did not come: the moderation panel (`ui/panel_window.rs`) and the
-//! project panel (`ui/project_window.rs`).
+//! when it did not come: the moderation panel (`ui/panel_window.rs`), the
+//! project panel (`ui/project_window.rs`) and the windows of a group
+//! (`ui/group_window.rs`).
 //!
 //! The window looks like the panel's own, so nothing jumps when it arrives:
 //! approved reference `briefs/m9-moderation/carga`. It uses the styles of
@@ -149,10 +150,12 @@ fn Inside(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::ui::{panel_window, project_window};
+    use std::collections::HashSet;
 
-    const LOOKS: [Look; 2] = [panel_window::LOOK, project_window::LOOK];
+    use super::*;
+    use crate::ui::{group_window, panel_window, project_window};
+
+    const LOOKS: [Look; 3] = [panel_window::LOOK, project_window::LOOK, group_window::LOOK];
 
     fn html(look: Look, lang: Lang, why: Option<Why>, unsent: bool) -> String {
         let owner = Owner::new();
@@ -192,7 +195,7 @@ mod tests {
             ),
         ];
         for (lang, failed, retry, updated, reload) in texts {
-            // Every state of both windows.
+            // Every state of every window.
             for (look, why) in LOOKS
                 .iter()
                 .flat_map(|look| EVERY_WHY.map(|why| (*look, why)))
@@ -222,14 +225,18 @@ mod tests {
         }
     }
 
-    /// Both windows may be on the page at once.
+    /// Two windows may be on the page at once.
     #[test]
-    fn the_two_windows_share_no_id() {
-        let ids = LOOKS.map(|look| [look.dialog_id, look.title_id, look.state_id]);
-        for id in ids[0] {
-            assert!(!ids[1].contains(&id), "{id}");
-        }
-        assert_ne!(t(Lang::En, LOOKS[0].title), t(Lang::En, LOOKS[1].title));
+    fn the_windows_share_no_id() {
+        let ids: Vec<&str> = LOOKS
+            .iter()
+            .flat_map(|look| [look.dialog_id, look.title_id, look.state_id])
+            .collect();
+        // Book ch. 8 (hash sets): a set keeps each value once.
+        let once: HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(once.len(), ids.len(), "{ids:?}");
+        let titles = LOOKS.map(|look| t(Lang::En, look.title));
+        assert_eq!(HashSet::from(titles).len(), LOOKS.len());
     }
 
     #[test]

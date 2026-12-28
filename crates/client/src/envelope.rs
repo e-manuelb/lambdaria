@@ -1,6 +1,6 @@
 //! How the page and a program it downloads write to each other: JSON text
-//! with a version around it. Which messages there are is in `panel_link.rs`
-//! and `project_link.rs`, each with a version of its own.
+//! with a version around it. Which messages there are is in `panel_link.rs`,
+//! `project_link.rs` and `group_link.rs`, each with a version of its own.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

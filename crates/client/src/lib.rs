@@ -1,7 +1,8 @@
-//! The Lambdaria browser client. It is a library, as three programs are made
-//! of it: `main.rs`, the page, and two that the page downloads only when
-//! somebody opens them: `bin/moderation.rs`, the moderation panel, and
-//! `bin/project.rs`, the project panel with the workshop.
+//! The Lambdaria browser client. It is a library, as four programs are made
+//! of it: `main.rs`, the page, and three that the page downloads only when
+//! somebody opens them: `bin/moderation.rs`, the moderation panel;
+//! `bin/project.rs`, the project panel with the workshop; and `bin/group.rs`,
+//! the windows of a group.
 
 // Each view is one type that holds the types of everything inside it, and the
 // workshop's is deeper than the 128 levels the compiler follows by default.
@@ -29,6 +30,9 @@ mod debug;
 mod door;
 mod envelope;
 mod file_door;
+mod group;
+mod group_door;
+mod group_link;
 mod hud;
 mod i18n;
 mod incidents;
@@ -64,6 +68,7 @@ mod visited;
 mod workshop;
 mod world;
 
+pub use group::{open_group, tell_group};
 pub use panel::{open_panel, tell_panel};
 pub use project::{open_project, tell_project};
 

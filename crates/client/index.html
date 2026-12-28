@@ -49,6 +49,13 @@
       data-wasm-opt="z" data-keep-debug
       data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
       data-cargo-profile-release="wasm-release" />
+    <!-- The windows of a group, a fourth program (src/bin/group.rs), the same
+         way: a player downloads it with the first of them that opens. -->
+    <link data-trunk rel="rust" data-type="worker" data-bin="group"
+      data-bindgen-target="web" data-target-path="group"
+      data-wasm-opt="z" data-keep-debug
+      data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
+      data-cargo-profile-release="wasm-release" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, kept
          from the M1.5 art), the Worker's response headers and the list of
          files Wrangler must not upload. -->

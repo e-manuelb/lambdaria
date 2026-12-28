@@ -207,6 +207,9 @@
 //!   notices, for a minute: `refusal-toast` and `refusal-removed`; every
 //!   refusal's text on one page: `refusals`. What is pressed goes nowhere:
 //!   a request waits for no answer, and only leaving closes the group.
+//!   `load-wait`, `load-fail`, `load-stale` and `load-stale-draft` show the
+//!   page's own window, while the file of the windows is on its way or did
+//!   not come.
 //! - `?artSheet` (M4 Task 9): instead of the game, the island and arena
 //!   art (`draw_art_sheet`): every new object kind alone, the boat's,
 //!   braziers' and roaster smoke's frames, the four drying floors and the
@@ -705,6 +708,11 @@ fn loading_demo(word: &str) -> Option<(PanelWindow, bool)> {
 /// `?build=load-…`: the same window for the project panel.
 pub fn project_loading(query: &str) -> Option<(PanelWindow, bool)> {
     loading_demo(param(query, "build")?)
+}
+
+/// `?group=load-…`: the same window for the windows of a group.
+pub fn group_loading(query: &str) -> Option<(PanelWindow, bool)> {
+    loading_demo(param(query, "group")?)
 }
 
 /// `?moderation=`: the panel, taken to the state asked for by the same steps
@@ -4113,7 +4121,9 @@ mod tests {
                 panic!("{word} is not the page's own window");
             };
             assert_eq!((window, unsent), shown, "{word}");
+            assert_eq!(group_loading(&format!("?group={word}")), Some(shown));
         }
+        assert_eq!(group_loading("?group=lobby-full"), None);
         for word in ["team", "held", "held-report", "hold", "release", "appeals"] {
             let query = format!("?moderation={word}&role=moderator");
             assert!(
