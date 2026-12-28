@@ -254,6 +254,33 @@ console.log(JSON.stringify(clean));
 15 = "Cover both paths in every sensitive DTO (Data Transfer Object): `toJSON` for JSON and `inspect.custom` for the console."
 ```
 
+```csharp name=Charge.cs
+var pan = "4111111111111111";
+Console.WriteLine(new Leaky(pan, 4_990));
+Console.WriteLine(new Clean(pan, 4_990));
+
+record Leaky(string Pan, long Cents);
+
+record Clean(string Pan, long Cents)
+{
+    static string Mask(string pan) => pan[..6]
+        + new string('*', pan.Length - 10) + pan[^4..];
+
+    public override string ToString() =>
+        $"Clean {{ Pan = {Mask(Pan)}, Cents = {Cents} }}";
+}
+```
+
+```output
+Leaky { Pan = 4111111111111111, Cents = 4990 }
+Clean { Pan = 411111******1111, Cents = 4990 }
+```
+
+```notes
+5 = "A record generates a ToString with its public properties. Logging the object is enough to leak the PAN."
+12 = "Override the ToString of every DTO (Data Transfer Object) that holds sensitive data."
+```
+
 ```panel
 kind = "list"
 title = "Where the card escapes"
@@ -262,6 +289,15 @@ items = [
   "An exception's message.",
   "The trace and the span.",
   "A queue dump.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "In ASP.NET Core"
+items = [
+  "HTTP logging with `HttpLoggingFields.RequestBody` (or `All`) logs the request body. The default leaves it out.",
 ]
 ```
 
@@ -522,6 +558,41 @@ show: insufficient funds
 ```notes
 3 = "The soft decline has its own code, like authentication_required, apart from funds and suspicion."
 15 = "With `never`, a new result without a `case` does not compile: the compiler forces you to handle it."
+```
+
+```csharp name=Checkout.cs
+Result[] cases =
+[
+    new Approved("ch_1"),
+    new SoftDecline("authentication_required"),
+    new Declined("insufficient funds"),
+];
+foreach (var r in cases)
+    Console.WriteLine(Handle(r));
+
+static string Handle(Result r) => r switch
+{
+    Approved a => "confirm " + a.Id,
+    SoftDecline => "3DS challenge and charge again",
+    Declined d => "show: " + d.Reason,
+};
+
+record Approved(string Id);
+record SoftDecline(string Code);
+record Declined(string Reason);
+
+union Result(Approved, SoftDecline, Declined);
+```
+
+```output
+confirm ch_1
+3DS challenge and charge again
+show: insufficient funds
+```
+
+```notes
+4 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and suspicion."
+10 = "A union with switch needs no `_` arm: leave a case out and the compiler warns you."
 ```
 
 ## incidente-conversao.log
@@ -815,6 +886,42 @@ under 1.2 s: true
 16 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
 ```
 
+```csharp name=Vop.cs
+var a = new Payment("E2E-1", await Check(10));
+var b = new Payment("E2E-2", await Check(30_000));
+Console.WriteLine($"{a.E2E} vop={a.Vop}");
+Console.WriteLine($"{b.E2E} vop={b.Vop}");
+
+static async Task<Result> Check(int bankMs)
+{
+    using var timeout = new CancellationTokenSource(800);
+    try
+    {
+        await Task.Delay(bankMs, timeout.Token);
+        return Result.Match;
+    }
+    catch (OperationCanceledException)
+    {
+        return Result.Unavailable;
+    }
+}
+
+enum Result { Match, Partial, NoMatch, Unavailable }
+
+record Payment(string E2E, Result Vop);
+```
+
+```output
+E2E-1 vop=Match
+E2E-2 vop=Unavailable
+```
+
+```notes
+1 = "The vop stored in the record is proof of what the customer saw."
+8 = "Short timeout: VoP spends the user's budget, not the 10 s one."
+16 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -1063,6 +1170,47 @@ classified 29/10 23:10 -> notify by 30/10 02:10
 
 ```notes
 6 = "The sum runs on the instant, in real hours. Adding on the local clock is off by 1 h when the clock changes."
+```
+
+```csharp name=Regulation.cs
+using System.Globalization;
+
+var lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+var local = new DateTime(2026, 10, 29, 2, 10, 0);
+var det = new DateTimeOffset(local, lisbon.GetUtcOffset(local));
+
+Console.WriteLine($"detected {Show(det)}");
+foreach (var hours in new[] { 2, 21 })
+{
+    var cls = det.AddHours(hours);
+    var end = InitialDeadline(det, cls);
+    Console.WriteLine(
+        $"classified {Show(cls)} -> notify by {Show(end)}");
+}
+
+// DORA: 4 h from classification, max 24 h from detection
+static DateTimeOffset InitialDeadline(
+    DateTimeOffset detected, DateTimeOffset classified)
+{
+    var byClassification = classified.AddHours(4);
+    var byDetection = detected.AddHours(24);
+    return byClassification < byDetection
+        ? byClassification : byDetection;
+}
+
+string Show(DateTimeOffset moment) =>
+    TimeZoneInfo.ConvertTime(moment, lisbon)
+        .ToString("dd/MM HH:mm", CultureInfo.InvariantCulture);
+```
+
+```output
+detected 29/10 02:10
+classified 29/10 04:10 -> notify by 29/10 08:10
+classified 29/10 23:10 -> notify by 30/10 02:10
+```
+
+```notes
+5 = "DateTimeOffset marks an instant, so AddHours counts real hours. With a local DateTime, a clock change mid-incident gets the deadline wrong by 1 h."
 ```
 
 ## incidente-nuvem.log
@@ -1361,6 +1509,64 @@ rejected: wrong shape
 ```notes
 2 = "In production, an XML parser with the official XSD (XML Schema Definition), or types generated from it."
 13 = "The bank's format doesn't leave the boundary: the rest of the service sees your type."
+```
+
+```csharp name=Iso20022.cs
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
+using System.Xml.Schema;
+
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+const string Xsd = """
+    <schema xmlns="http://www.w3.org/2001/XMLSchema">
+      <element name="pacs"><complexType><sequence>
+        <element name="EndToEndId" type="string"/>
+        <element name="Amt" type="decimal"/>
+        <element name="CdtrIBAN" type="string"/>
+      </sequence></complexType></element>
+    </schema>
+    """;
+var schemas = new XmlSchemaSet();
+schemas.Add(null, XmlReader.Create(new StringReader(Xsd)));
+
+var ok = "<pacs><EndToEndId>E2E-9</EndToEndId>"
+    + "<Amt>8000.00</Amt>"
+    + "<CdtrIBAN>PT50000201231234567890154"
+    + "</CdtrIBAN></pacs>";
+var missing = "<pacs><Amt>8000.00</Amt></pacs>";
+Console.WriteLine(Read(ok));
+try
+{
+    Read(missing);
+}
+catch (XmlSchemaValidationException e)
+{
+    Console.WriteLine($"rejected: {e.Message.Split('.')[0]}");
+}
+
+Received Read(string xml)
+{
+    var doc = XDocument.Parse(xml);
+    doc.Validate(schemas, null); // no handler: it throws
+    var root = doc.Root!;
+    return new Received(
+        (string)root.Element("EndToEndId")!,
+        (decimal)root.Element("Amt")!,
+        (string)root.Element("CdtrIBAN")!);
+}
+
+record Received(string E2E, decimal Amount, string Iban);
+```
+
+```output
+Received { E2E = E2E-9, Amount = 8000.00, Iban = PT50000201231234567890154 }
+rejected: The element 'pacs' has invalid child element 'Amt'
+```
+
+```notes
+37 = "In production, classes generated from the official XSD (XML Schema Definition) replace the hand-written reading."
+39 = "The XML types don't leave the boundary: the rest of the service sees your record."
 ```
 
 ## pci-v4.md

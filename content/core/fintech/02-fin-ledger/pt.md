@@ -344,6 +344,58 @@ tarifas: -100
 32 = "Negativo é crédito: a empresa deve à Ana, e o livro fecha em zero."
 ```
 
+```csharp name=Ledger.cs
+// débito +, crédito -, em centavos
+var diario = new List<Perna[]>(); // só acrescenta
+
+// Ana deposita; pix-7: 30,00 e tarifa 1,00
+Lancar(P("banco", 10_000), P("ana", -10_000));
+Lancar(P("ana", 3_100), P("bruno", -3_000),
+    P("tarifas", -100));
+try
+{
+    Lancar(P("banco", 500), P("tarifas", -400));
+}
+catch (ArgumentException e)
+{
+    Console.WriteLine($"recusado: {e.Message}");
+}
+Console.WriteLine($"diário: {diario.Count}");
+foreach (var a in new[] { "banco", "ana", "bruno", "tarifas" })
+    Console.WriteLine($"{a}: {Saldo(a)}");
+
+void Lancar(params Perna[] pernas)
+{
+    var soma = pernas.Sum(l => l.Centavos);
+    if (soma != 0)
+        throw new ArgumentException($"desbalanceado, soma {soma}");
+    diario.Add(pernas);
+}
+
+long Saldo(string conta) =>
+    diario.SelectMany(pernas => pernas)
+        .Where(l => l.Conta == conta)
+        .Sum(l => l.Centavos);
+
+static Perna P(string conta, long centavos) => new(conta, centavos);
+
+record Perna(string Conta, long Centavos);
+```
+
+```output
+recusado: desbalanceado, soma 100
+diário: 2
+banco: 10000
+ana: -6900
+bruno: -3000
+tarifas: -100
+```
+
+```notes
+7 = "Três pernas, soma zero: 3.100 - 3.000 - 100."
+17 = "Negativo é crédito: a empresa deve à Ana, e o livro fecha em zero."
+```
+
 # Nada se apaga
 
 - O diário só cresce: o erro se corrige com estorno, um lançamento novo de pernas invertidas.
@@ -748,6 +800,71 @@ conferir: projeção divergiu em bruno
 ```notes
 16 = "O mesmo id com outro conteúdo é bug de quem chamou, não retry."
 28 = "A semente do job noturno de invariantes: recalcular do diário e comparar."
+```
+
+```csharp name=LivroImutavel.cs
+var diario = new OrderedDictionary<string, Perna[]>();
+var saldos = new Dictionary<string, long>();
+
+Perna[] pix = [new("ana", 3_100), new("bruno", -3_000),
+    new("tarifas", -100)];
+Lancar("pix-7", pix);
+Lancar("pix-7", pix);
+Console.WriteLine($"diário: {diario.Count}");
+
+Lancar("tar-erro", new Perna("bruno", 200), new Perna("tarifas", -200));
+Estornar("tar-erro");
+Console.WriteLine($"diário: {diario.Count}");
+Console.WriteLine($"conferir: {Conferir()}");
+
+saldos["bruno"] = -3_200; // ajuste do suporte
+Console.WriteLine($"conferir: {Conferir()}");
+
+void Lancar(string id, params Perna[] pernas)
+{
+    if (diario.TryGetValue(id, out var antigas))
+    {
+        if (antigas.SequenceEqual(pernas)) return;
+        throw new InvalidOperationException(
+            $"id {id} com outro conteúdo");
+    }
+    diario.Add(id, [.. pernas]);
+    foreach (var l in pernas)
+        saldos[l.Conta] = saldos.GetValueOrDefault(l.Conta) + l.V;
+}
+
+void Estornar(string id)
+{
+    var inversas = diario[id]
+        .Select(l => l with { V = -l.V })
+        .ToArray();
+    Lancar(id + "-estorno", inversas);
+}
+
+string Conferir()
+{
+    var calc = diario.Values.SelectMany(pernas => pernas)
+        .GroupBy(l => l.Conta)
+        .ToDictionary(g => g.Key, g => g.Sum(l => l.V));
+    foreach (var a in calc.Keys.Order(StringComparer.Ordinal))
+        if (calc[a] != saldos[a])
+            return "projeção divergiu em " + a;
+    return "ok";
+}
+
+record Perna(string Conta, long V);
+```
+
+```output
+diário: 1
+diário: 3
+conferir: ok
+conferir: projeção divergiu em bruno
+```
+
+```notes
+22 = "Records comparam por valor, então isto compara perna a perna. O mesmo id com outro conteúdo é bug de quem chamou, não reenvio."
+39 = "A semente do job noturno de invariantes: recalcule a partir do diário e compare."
 ```
 
 ## incidente-ajuste.log
@@ -1269,6 +1386,100 @@ pix-7 de novo: já existia, 1 lançamento
 45 = "A chave primária recusa o id repetido com o código 23505. Isso vale entre pods."
 ```
 
+```csharp name=LedgerNpgsql.cs
+#:package Npgsql
+using Npgsql;
+
+const string Mover = """
+    UPDATE saldos SET centavos = centavos + @v
+    WHERE conta = @conta
+    AND (tipo <> 'PASSIVO' OR centavos + @v <= 0)
+    """;
+
+// uma conexão: as tabelas temporárias vivem nela
+await using var source = NpgsqlDataSource.Create(
+    Environment.GetEnvironmentVariable("ConnectionStrings__Default")!);
+await using var db = await source.OpenConnectionAsync();
+
+await Executar("""
+    CREATE TEMP TABLE lancamentos(id text PRIMARY KEY);
+    CREATE TEMP TABLE pernas(lancamento text, conta text, centavos bigint);
+    CREATE TEMP TABLE saldos(conta text PRIMARY KEY,
+        tipo text, centavos bigint);
+    INSERT INTO saldos VALUES
+        ('banco', 'ATIVO', 10000), ('ana', 'PASSIVO', -10000),
+        ('bruno', 'PASSIVO', 0), ('tarifas', 'RECEITA', 0);
+    """);
+
+Perna[] pix = [new("ana", 3_100), new("bruno", -3_000),
+    new("tarifas", -100)];
+Console.WriteLine(await Lancar("pix-7", pix));
+Console.WriteLine(await Lancar("saque-9",
+    new("ana", 8_000), new("banco", -8_000)));
+Console.WriteLine(await Lancar("pix-7", pix));
+
+async Task<string> Lancar(string id, params Perna[] pernas)
+{
+    try
+    {
+        await using var tx = await db.BeginTransactionAsync();
+        await Executar("INSERT INTO lancamentos VALUES (@id)", ("id", id));
+        foreach (var perna in pernas)
+        {
+            await Executar("INSERT INTO pernas VALUES (@id, @conta, @v)",
+                ("id", id), ("conta", perna.Conta), ("v", perna.V));
+            var alteradas = await Executar(Mover,
+                ("conta", perna.Conta), ("v", perna.V));
+            if (alteradas == 0)
+                throw new InvalidOperationException("sem saldo");
+        }
+        await tx.CommitAsync();
+        return $"{id}: lançado";
+    }
+    catch (InvalidOperationException)
+    {
+        var n = await Contar("pernas", "lancamento", id);
+        return $"{id}: recusado, {n} pernas gravadas";
+    }
+    catch (PostgresException e)
+        when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+    {
+        var n = await Contar("lancamentos", "id", id);
+        return $"{id} de novo: já existia, {n} lançamento";
+    }
+}
+
+async Task<int> Executar(string sql, params (string, object)[] valores)
+{
+    await using var comando = new NpgsqlCommand(sql, db);
+    foreach (var (nome, valor) in valores)
+        comando.Parameters.AddWithValue(nome, valor);
+    return await comando.ExecuteNonQueryAsync();
+}
+
+async Task<long> Contar(string tabela, string coluna, string id)
+{
+    await using var comando = new NpgsqlCommand(
+        $"SELECT count(*) FROM {tabela} WHERE {coluna} = @id", db);
+    comando.Parameters.AddWithValue("id", id);
+    return (long)(await comando.ExecuteScalarAsync())!;
+}
+
+record Perna(string Conta, long V);
+```
+
+```output
+pix-7: lançado
+saque-9: recusado, 0 pernas gravadas
+pix-7 de novo: já existia, 1 lançamento
+```
+
+```notes
+7 = "A regra do saldo fica no UPDATE: zero linhas alteradas quer dizer sem saldo."
+36 = "Sair do bloco sem commit descarta a transação, o que a desfaz."
+56 = "A chave primária de `lancamentos` transforma um id repetido em erro, mesmo entre pods."
+```
+
 # Reconciliação: o livro contra o banco
 
 - Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por referência e valor, todo dia.
@@ -1558,6 +1769,59 @@ valor diferente: [taxa-1 (livro -50, banco -55)]
 ```notes
 14 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que a duplicada aparece."
 28 = "O banco mexeu em dinheiro e o livro não sabe."
+```
+
+```csharp name=Reconciliacao.cs
+var livro = new OrderedDictionary<string, long>
+{
+    ["dep-1"] = 10_000,
+    ["taxa-1"] = -50,
+    ["dep-2"] = 5_000,
+};
+Linha[] extrato =
+[
+    new("dep-1", 10_000),
+    new("taxa-1", -55),
+    new("chargeback-9", -2_500),
+];
+
+var banco = extrato.GroupBy(l => l.Ref)
+    .ToDictionary(g => g.Key, g => g.Sum(l => l.Centavos));
+
+var conferidos = new List<string>();
+var soLivro = new List<string>();
+var dif = new List<string>();
+foreach (var (id, centavos) in livro)
+{
+    if (!banco.TryGetValue(id, out var visto))
+        soLivro.Add(id);
+    else if (visto != centavos)
+        dif.Add($"{id} (livro {centavos}, banco {visto})");
+    else
+        conferidos.Add(id);
+}
+var soBanco = extrato.Select(l => l.Ref)
+    .Distinct()
+    .Where(id => !livro.ContainsKey(id));
+
+Console.WriteLine($"conferidos:      [{string.Join(", ", conferidos)}]");
+Console.WriteLine($"só no livro:     [{string.Join(", ", soLivro)}]");
+Console.WriteLine($"só no banco:     [{string.Join(", ", soBanco)}]");
+Console.WriteLine($"valor diferente: [{string.Join(", ", dif)}]");
+
+record Linha(string Ref, long Centavos);
+```
+
+```output
+conferidos:      [dep-1]
+só no livro:     [dep-2]
+só no banco:     [chargeback-9]
+valor diferente: [taxa-1 (livro -50, banco -55)]
+```
+
+```notes
+14 = "Some por referência primeiro: o banco pode partir uma operação em duas linhas."
+30 = "Uma referência que aparece duas vezes no extrato é listada uma vez."
 ```
 
 ## incidente-liquidacao.log

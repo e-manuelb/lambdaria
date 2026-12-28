@@ -84,6 +84,20 @@ desc = "The endpoint verifies, writes the event to the inbox and replies 2xx rig
 6 = "Little's law from the Plant: threads ÷ wait time. In Puma, that's processes × threads: waiting on the PSP, a thread releases the GVL but stays busy."
 ```
 
+```csharp name=ideia.md
+# Payments: the problem is correctness
+- 10 million a day is ~116/s. At a 5x peak, ~580/s. Postgres can take it.
+- A payment in 3 s is acceptable. A duplicate charge or a lost record is not.
+- The ceiling comes from outside: the **PSP** (Payment Service Provider) quota is per account.
+- The PSP stores the card and gives you a token. That takes you out of most of **PCI DSS** (Payment Card Industry Data Security Standard).
+- The **API** (Application Programming Interface) saturates first: 200 calls to the PSP in flight ÷ 0.5 s = 400/s per instance.
+```
+
+```notes
+2 = "That is 30 million ledger entries a day, kept for years by tax requirement."
+6 = "It's Little's law from the Plant: calls in flight ÷ wait time. `await` holds no thread, and `HttpClient` only caps connections per server with `MaxConnectionsPerServer`."
+```
+
 ```panel
 kind = "table"
 title = "Must have x can give up"
@@ -397,6 +411,52 @@ headroom over peak: sync 15%, with queue 57%
 ```notes
 21 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
 22 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
+```csharp name=psp_capacity.cs
+// assumptions from the page (illustrative)
+const double InFlight = 200; // calls to PSP
+const double Wait = 0.5;    // s at the PSP
+const double Quota = 1_000; // req/s
+const double Others = 0.5;  // per payment
+const double Peak = 5;
+
+void P(string name, double v) =>
+    Console.WriteLine($"{name,-28} {v,4:F0} pay/s");
+
+var average = 10_000_000 / 86_400.0;
+var peak = average * Peak;
+P("average", average);
+P("peak", peak);
+// Little's law: calls in flight / wait
+P("API, per instance", InFlight / Wait);
+// computed: quota / PSP calls
+// per payment at peak
+var sync = Quota / (1 + Others);
+var queued = Quota / (1 + Others / Peak);
+P("PSP ceiling, all sync", sync);
+P("PSP ceiling, rest queued", queued);
+// 8 writes per payment, 10 thousand/s
+P("database", 10_000 / 8.0);
+var slackSync = Math.Round((sync / peak - 1) * 100);
+var slackQueue = Math.Round((queued / peak - 1) * 100);
+Console.WriteLine($"headroom over peak: sync {slackSync}%, "
+    + $"with queue {slackQueue}%");
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all sync         667 pay/s
+PSP ceiling, rest queued      909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+19 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+20 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
 ```
 
 ```panel
@@ -860,6 +920,67 @@ charge
 38 = "The different body is checked before the state: the same key with another request is a client error."
 ```
 
+```csharp name=key_at_psp.cs
+using System.Collections.Concurrent;
+
+var psp = new Dictionary<string, string>();
+var charges = 0;
+
+// PSP that honors the key: repeated, returns the charge
+string Charge(string? key)
+{
+    if (key is null) return "ch_" + ++charges;
+    if (!psp.TryGetValue(key, out var charge))
+        psp[key] = charge = "ch_" + ++charges;
+    return charge;
+}
+
+void Scenario(string name, string? key)
+{
+    charges = 0;
+    psp.Clear();
+    Charge(key);             // timeout
+    var retry = Charge(key); // service repeats
+    Console.WriteLine($"{name}: charges {charges}, "
+        + $"retry {retry}");
+}
+
+var keys = new ConcurrentDictionary<string, Key>();
+
+string Receive(string k, string body)
+{
+    if (keys.TryAdd(k, new Key(body, false)))
+        return "charge";
+    var before = keys[k];
+    if (before.Body != body) return "422";
+    return before.Done ? "201 stored" : "409";
+}
+
+Scenario("no key", null);
+Scenario("with paymentId", "pay_81");
+Console.WriteLine(Receive("k1", "100"));
+Console.WriteLine(Receive("k1", "100"));
+keys["k1"] = new Key("100", true);
+Console.WriteLine(Receive("k1", "100"));
+Console.WriteLine(Receive("k1", "999"));
+
+record Key(string Body, bool Done);
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+29 = "`TryAdd` returns false to whoever arrived second. In the database, the primary key does it: with EF Core, `SaveChangesAsync` then throws `DbUpdateException`."
+32 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -892,6 +1013,19 @@ Inside the transaction, a slow PSP holds pool connections. And the rollback does
 3. Short transaction: write payment, ledger, outbox and response together.
 The PSP's **HTTP** (Hypertext Transfer Protocol) client decides the outcome by the returned error.
 Inside the transaction, a slow PSP holds pool connections. And the rollback doesn't undo the charge.
+```
+
+```notes
+2 = "The payment is born before the call: if the service dies, recovery finds the paymentId and knows which key to repeat."
+```
+
+```csharp name=ideia.md
+# Three steps, and the PSP in the middle
+1. Short transaction: lock the key and create the payment `CREATED`.
+2. Call the PSP, with no transaction open.
+3. Short transaction: write payment, ledger, outbox and response together.
+The PSP's **HTTP** (Hypertext Transfer Protocol) client decides the outcome by the exception: an answer slower than `HttpClient.Timeout` shows up as `TaskCanceledException`.
+In EF Core, a transaction runs from `BeginTransactionAsync` to `CommitAsync` and keeps its pool connection: a slow PSP in between holds it. And the rollback doesn't undo the charge.
 ```
 
 ```notes
@@ -1159,6 +1293,43 @@ Unknown      PENDING 202 IN_PROGRESS
 ```notes
 11 = "Nothing left: releasing the key lets the customer try again."
 12 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
+```csharp name=outcome.cs
+// payment status, HTTP, key state
+string Handle(PspResult r) => r switch
+{
+    Approved => "CAPTURED 201 COMPLETED",
+    Declined => "FAILED 402 COMPLETED",
+    NotSent => "CANCELED error, key deleted",
+    Unknown => "PENDING 202 IN_PROGRESS",
+    _ => throw new InvalidOperationException(),
+};
+
+PspResult[] all =
+    [new Approved(), new Declined(),
+     new NotSent(), new Unknown()];
+foreach (var r in all)
+    Console.WriteLine(
+        $"{r.GetType().Name,-12} {Handle(r)}");
+
+abstract record PspResult;
+record Approved : PspResult;
+record Declined : PspResult;
+record NotSent : PspResult;
+record Unknown : PspResult;
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+6 = "Nothing left: releasing the key lets the customer try again."
+7 = "The PSP decides: retry with the same key, webhook or reconciliation."
 ```
 
 ```panel
@@ -1479,6 +1650,48 @@ webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```notes
 19 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
 23 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```csharp name=recovery.cs
+using System.Collections.Concurrent;
+
+var psp = new Dictionary<string, string>();
+var charges = 3; // ch_1 to ch_3 exist
+var status = new ConcurrentDictionary<string, string>();
+status["pay_3"] = "PENDING";
+
+string Charge(string key)
+{
+    if (!psp.TryGetValue(key, out var charge))
+        psp[key] = charge = "ch_" + ++charges;
+    return charge;
+}
+
+// UPDATE payment SET status = :new
+//   WHERE id = :id AND status = :expected
+int Transition(string expected, string next) =>
+    status.TryUpdate("pay_3", next, expected) ? 1 : 0;
+
+psp["pay_3"] = "ch_3"; // charged and died
+// job: same call, same key
+var ch = Charge("pay_3");
+Transition("PENDING", "CAPTURED");
+Console.WriteLine($"recovered: pay_3 -> {ch} "
+    + "(no new charge)");
+// late webhook: AUTHORIZED
+var rows = Transition("PENDING", "AUTHORIZED");
+Console.WriteLine($"webhook AUTHORIZED: {rows} rows, "
+    + $"status stays {status["pay_3"]}");
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+22 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+27 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
 ```
 
 # The ledger doesn't lock by itself

@@ -153,6 +153,26 @@ role = "trap"
 lang = "cpp"
 slot = "c1-trap-7"
 
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "colecoes.php"
+role = "example"
+lang = "php"
+command = "php colecoes.php"
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c1-trap-8"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -335,6 +355,32 @@ name = "incidente-dono.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-7"
+
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "igualdade.php"
+role = "example"
+lang = "php"
+command = "php igualdade.php"
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-8"
+
+[[chapters.variants.files]]
+name = "incidente-dono.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-8"
 
 [[chapters]]
 index = 3
@@ -519,6 +565,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-7"
 
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "execucao.php"
+role = "example"
+lang = "php"
+command = "php execucao.php"
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-8"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-8"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -660,3 +732,23 @@ name = "faixas.cpp"
 role = "example"
 lang = "cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app faixas.cpp && ./app"
+
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-8"
+
+[[chapters.variants.files]]
+name = "faixas.php"
+role = "example"
+lang = "php"
+command = "php faixas.php"

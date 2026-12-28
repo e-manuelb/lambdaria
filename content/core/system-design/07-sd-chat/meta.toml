@@ -52,6 +52,11 @@ track = "ruby"
 name = "capacidade.rb"
 command = "ruby capacidade.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "capacidade.cs"
+command = "dotnet run capacidade.cs"
+
 [[chapters]]
 index = 2
 
@@ -111,6 +116,11 @@ track = "ruby"
 name = "ordem_mensagens.rb"
 command = "ruby ordem_mensagens.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "ordem_mensagens.cs"
+command = "dotnet run ordem_mensagens.cs"
+
 [[chapters]]
 index = 4
 
@@ -149,6 +159,11 @@ command = "go run cursores.go"
 track = "ruby"
 name = "cursores.rb"
 command = "ruby cursores.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "cursores.cs"
+command = "dotnet run cursores.cs"
 
 [[chapters]]
 index = 5

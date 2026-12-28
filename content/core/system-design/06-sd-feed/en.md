@@ -249,6 +249,36 @@ reads per write: 20x
 9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
 ```
 
+```csharp name=feed_cost.cs
+long posts = 2_300;   // posts per second
+long opens = 46_000;  // feed opens/s
+long followers = 200; // on average
+var ratio = opens / posts;
+
+// push: the id goes to each timeline
+var pushWrites = posts * followers;
+// pull: each open fetches each followed account
+var pullReads = opens * followers;
+
+Console.WriteLine($"push: {pushWrites} writes/s, "
+    + $"{opens} reads/s");
+Console.WriteLine($"pull: {posts} writes/s, "
+    + $"{pullReads} reads/s");
+Console.WriteLine($"reads per write: {ratio}x");
+```
+
+```output
+push: 460000 writes/s, 46000 reads/s
+pull: 2300 writes/s, 9200000 reads/s
+reads per write: 20x
+```
+
+```notes
+4 = "Opening the feed is 20x more frequent than posting."
+7 = "Push: 2,300 × 200 = 460 thousand inserts/s, on the rare side."
+9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
+```
+
 # The celebrity and the hybrid
 
 - The cost of push is proportional to followers: an account with 50 million becomes 50 million inserts.
@@ -570,6 +600,55 @@ last fan, push only: 500 s
 19 = "It goes back to push only below 800 thousand, not 1 million."
 ```
 
+```csharp name=hybrid_feed.cs
+const long Limit = 1_000_000;
+const long Back = 800_000;
+const long Rate = 100_000; // ins./s
+
+var authors = new SortedDictionary<string, long>
+{
+    ["ana"] = 200,
+    ["bia"] = 350,
+    ["singer"] = 50_000_000,
+};
+long push = 0, hybrid = 0;
+foreach (var fol in authors.Values)
+{
+    push += fol;
+    if (fol < Limit) hybrid += fol;
+}
+Console.WriteLine($"push only: {push}");
+Console.WriteLine($"hybrid: {hybrid}");
+Console.WriteLine("last fan, push only: "
+    + $"{authors["singer"] / Rate} s");
+// hysteresis: two limits, no flicker
+var pull = false;
+foreach (var s in new long[]
+    { 990_000, 1_010_000, 950_000, 1_001_000, 790_000 })
+{
+    if (!pull && s > Limit) pull = true;
+    else if (pull && s < Back) pull = false;
+    Console.WriteLine($"{s} -> {(pull ? "pull" : "push")}");
+}
+```
+
+```output
+push only: 50000550
+hybrid: 550
+last fan, push only: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
+26 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
+27 = "It goes back to push only below 800 thousand, not 1 million."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -861,6 +940,44 @@ feed: [95, 90, 80, 70, 60]
 14 = "`add?` returns nil if the id is already there: the post pushed before the mode switch also arrives through the celebrity."
 ```
 
+```csharp name=merge_feed.cs
+int[][] lists =
+[
+    [90, 70, 50, 30], // ready timeline
+    [95, 60],         // celebrity A
+    [80, 70],         // celebrity B
+];
+// min-heap: -id as priority, newest comes out first
+var heap = new PriorityQueue<IEnumerator<int>, int>();
+foreach (var list in lists)
+{
+    var it = ((IEnumerable<int>)list).GetEnumerator();
+    it.MoveNext();
+    heap.Enqueue(it, -it.Current);
+}
+var seen = new HashSet<int>();
+var feed = new List<int>();
+while (feed.Count < 5 && heap.Count > 0)
+{
+    var it = heap.Dequeue();
+    if (!seen.Add(it.Current))
+        Console.WriteLine($"duplicate dropped: {it.Current}");
+    else feed.Add(it.Current);
+    if (it.MoveNext()) heap.Enqueue(it, -it.Current);
+}
+Console.WriteLine($"feed: [{string.Join(", ", feed)}]");
+```
+
+```output
+duplicate dropped: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+8 = "`PriorityQueue` dequeues the lowest priority, so the id goes in negated. Merging k sorted lists this way costs O(n log k), with no full re-sort."
+20 = "The post pushed before the mode switch can also arrive through the celebrity: the `HashSet` drops the duplicate."
+```
+
 ## incidente-timeline.log
 
 {{quiz:c3-incident-1}}
@@ -1140,6 +1257,40 @@ cursor: repeated []
 ```notes
 11 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
 12 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen`. In Active Record, `where(id: ...last).order(id: :desc).limit(20)`, with no COUNT."
+```
+
+```csharp name=offset_page.cs
+// ids grow over time; the newest comes first
+var feed = new List<int>();
+
+List<int> Offset(int off) => feed.GetRange(off, 20);
+
+List<int> Cursor(int last) =>
+    feed.Where(id => id < last).Take(20).ToList();
+
+List<int> Repeated(List<int> a, List<int> b) =>
+    b.Where(a.Contains).ToList();
+
+for (var id = 100; id >= 61; id--) feed.Add(id);
+var p1 = Offset(0);
+for (var id = 101; id <= 103; id++)
+    feed.Insert(0, id); // 3 new posts arrive
+var p2 = Offset(20);
+var c2 = Cursor(p1[19]);
+Console.WriteLine("offset: repeated "
+    + $"[{string.Join(", ", Repeated(p1, p2))}]");
+Console.WriteLine("cursor: repeated "
+    + $"[{string.Join(", ", Repeated(p1, c2))}]");
+```
+
+```output
+offset: repeated [83, 82, 81]
+cursor: repeated []
+```
+
+```notes
+6 = "In **SQL** (Structured Query Language): `WHERE id < :lastSeen`. In EF Core, `Where(p => p.Id < lastSeen).OrderByDescending(p => p.Id).Take(20)`, with no COUNT."
+16 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
 ```
 
 # Going deeper: what the interviewer digs into
