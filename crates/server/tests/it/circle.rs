@@ -2,33 +2,39 @@
 //! whom, and every way out. The content is the synthetic study fixtures.
 //! The full queue of a slow member and the registry itself are tested next
 //! to the code, in `src/circle.rs`.
-//! Asking for help (M7 Task 7) is at the end.
+//! Asking for help (M7 Task 7) follows, and who is at which master (M7
+//! Task 5) is at the end.
 //!
 //! The tests need a PostgreSQL through `DATABASE_URL`, as in
 //! `tests/it/chat.rs`.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::{Settings, progress};
 use lambdaria_shared::content::BossId;
 use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
-    CircleMember, CircleRefusal, ClientMsg, Lang, Pick, PlayerId, ServerMsg, StudyStep, decode,
+    CircleMember, CircleRefusal, ClientMsg, Gesture, Lang, MasterId, Pick, PlayerId, PlayerView,
+    ServerMsg, StudyStep, decode,
 };
+use serde::Deserialize;
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
+use crate::support::chat::{
+    FRAME_WAIT, Player, account, connect, join, next_msg, progress_and_hidden, send,
+};
 use crate::support::duel::{duel_catalog, duel_server, duel_settings, entrant};
 use crate::support::study::{
     RTT_TRAP_LINE, Recorder, answer_rtt_chapter_1, catalog, m, pick_for, slot, spawn_study_server,
     start, studier, study_settings,
 };
 use crate::support::world::{
-    ARENA_DOOR, java_catalog, jvm, play_jvm_master, sail_from_dock, walk_to, welcomed,
-    world_settings,
+    ARENA_DOOR, ISLAND_DOCK, JVM_MASTER, java_catalog, jvm, play_jvm_master, sail_from_dock,
+    walk_to, welcomed, world_settings,
 };
 
 /// The first master of the fixtures: open to everyone, guests too.
@@ -749,4 +755,279 @@ async fn connecting_again_does_not_reset_the_wait_for_help(pool: PgPool) {
         ),
         "{msg:?}"
     );
+}
+
+/// The next `Studying`, leaving out everything else.
+async fn next_mark(player: &mut Player) -> (PlayerId, Option<MasterId>) {
+    loop {
+        if let ServerMsg::Studying { id, master } = next_msg(&mut player.client).await {
+            return (id, master);
+        }
+    }
+}
+
+/// Joins the circle of `master` and returns the player's own mark. The
+/// circle and the room answer in either order, so both are awaited here.
+async fn settle(player: &mut Player, master: &str) -> Option<MasterId> {
+    ask(player, master, Some(1)).await;
+    let (mut sat, mut mark) = (false, None);
+    loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::Circle { .. } => sat = true,
+            ServerMsg::Studying { id, master } if id == player.id => mark = Some(master),
+            _ => {}
+        }
+        if let (true, Some(mark)) = (sat, &mark) {
+            return mark.clone();
+        }
+    }
+}
+
+/// The next `StudyCounts`, leaving out everything else.
+async fn next_counts(player: &mut Player) -> BTreeMap<MasterId, u32> {
+    loop {
+        if let ServerMsg::StudyCounts { counts } = next_msg(&mut player.client).await {
+            return counts;
+        }
+    }
+}
+
+/// Reads up to the next `Welcome` and what follows it, and returns the
+/// players it lists. `player` takes its new id.
+async fn arrival(player: &mut Player) -> Vec<PlayerView> {
+    loop {
+        if let ServerMsg::Welcome { you, players, .. } = next_msg(&mut player.client).await {
+            let ServerMsg::ChatAccess { .. } = next_msg(&mut player.client).await else {
+                panic!("expected ChatAccess right after the Welcome");
+            };
+            progress_and_hidden(&mut player.client).await;
+            player.id = you;
+            return players;
+        }
+    }
+}
+
+/// What the `Welcome` of a new connection says `of` studies.
+async fn welcome_mark(addr: SocketAddr, cookie: Option<&str>, of: PlayerId) -> Option<MasterId> {
+    let mut client = connect(addr, cookie, Lang::En).await;
+    let hello = next_msg(&mut client).await;
+    assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+    match next_msg(&mut client).await {
+        ServerMsg::Welcome { players, .. } => mark_in(&players, of),
+        other => panic!("expected a Welcome, got {other:?}"),
+    }
+}
+
+fn mark_in(players: &[PlayerView], of: PlayerId) -> Option<MasterId> {
+    let player = players.iter().find(|p| p.id == of).expect("in the room");
+    player.studying.clone()
+}
+
+#[sqlx::test]
+async fn the_mark_comes_and_goes(pool: PgPool) {
+    let addr = server(&pool, study_settings()).await;
+    let mut a = join(addr, None, Lang::En).await;
+    let mut b = join(addr, None, Lang::En).await;
+    assert_eq!(settle(&mut a, OPEN).await, Some(m(OPEN)));
+    assert_eq!(next_mark(&mut b).await, (a.id, Some(m(OPEN))));
+    assert_eq!(welcome_mark(addr, None, a.id).await, Some(m(OPEN)));
+
+    // Another chapter of the same lesson is no news: the next mark `b`
+    // gets is the end of it.
+    ask(&mut a, OPEN, Some(2)).await;
+    send(&mut a, ClientMsg::LeaveCircle).await;
+    assert_eq!(next_mark(&mut b).await, (a.id, None));
+    assert_eq!(welcome_mark(addr, None, a.id).await, None);
+}
+
+#[sqlx::test]
+async fn a_door_in_the_middle_of_a_lesson_keeps_the_mark(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut a = join(addr, None, Lang::En).await;
+    play_jvm_master(&mut a).await;
+    let lesson = Some(m(OPEN));
+    assert_eq!(settle(&mut a, OPEN).await, lesson);
+
+    // By boat, then through the island's arena door.
+    walk_to(&mut a, crate::support::world::PLAZA_DOCK).await;
+    send(&mut a, ClientMsg::Sail { to: jvm() }).await;
+    let players = arrival(&mut a).await;
+    assert_eq!(mark_in(&players, a.id), lesson);
+    a.pos = players.iter().find(|p| p.id == a.id).unwrap().pos;
+    walk_to(&mut a, ARENA_DOOR).await;
+    send(&mut a, ClientMsg::UseDoor).await;
+    assert_eq!(mark_in(&arrival(&mut a).await, a.id), lesson);
+}
+
+#[sqlx::test]
+async fn a_mute_and_a_block_hide_the_mark(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::En, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::En, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::En, 0).await;
+    let addr = server(&pool, study_settings()).await;
+    let mut a = join(addr, Some(&ana), Lang::En).await;
+    let mut b = join(addr, Some(&bia), Lang::En).await;
+    let mut c = join(addr, Some(&caio), Lang::En).await;
+    let (b_id, c_id) = (b.id, c.id);
+    let lesson = Some(m(OPEN));
+    assert_eq!(settle(&mut b, OPEN).await, lesson);
+    for player in [&mut a, &mut c] {
+        assert_eq!(next_mark(player).await, (b_id, lesson.clone()));
+    }
+
+    // Ana mutes Bia: the mark goes for Ana only, at once.
+    send(&mut a, ClientMsg::Mute { id: b_id }).await;
+    assert_eq!(next_mark(&mut a).await, (b_id, None));
+    send(&mut b, ClientMsg::LeaveCircle).await;
+    assert_eq!(next_mark(&mut b).await, (b_id, None));
+    assert_eq!(next_mark(&mut c).await, (b_id, None));
+    assert_eq!(settle(&mut b, OPEN).await, lesson);
+    assert_eq!(next_mark(&mut c).await, (b_id, lesson.clone()));
+    // Ana heard nothing of it: her next mark is Caio's.
+    assert_eq!(settle(&mut c, OPEN).await, lesson);
+    for player in [&mut a, &mut b] {
+        assert_eq!(next_mark(player).await, (c_id, lesson.clone()));
+    }
+
+    // Caio blocks Bia: neither sees the other's mark.
+    send(&mut c, ClientMsg::Block { id: b_id }).await;
+    assert_eq!(next_mark(&mut c).await, (b_id, None));
+    assert_eq!(next_mark(&mut b).await, (c_id, None));
+
+    // In a `Welcome` too: Ana connects again, with the mute stored.
+    let mut client = connect(addr, Some(&ana), Lang::En).await;
+    next_msg(&mut client).await;
+    let ServerMsg::Welcome { players, .. } = next_msg(&mut client).await else {
+        panic!("expected a Welcome");
+    };
+    assert_eq!(mark_in(&players, b_id), None);
+    assert_eq!(mark_in(&players, c_id), lesson);
+}
+
+/// The world maps' server, looking at the counts again after `every`.
+async fn island_server(pool: &PgPool, every: Duration) -> SocketAddr {
+    let catalog = java_catalog(pool).await;
+    let settings = Settings {
+        study_counts_every: every,
+        ..world_settings()
+    };
+    spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await
+}
+
+fn studiers(n: u32) -> BTreeMap<MasterId, u32> {
+    BTreeMap::from([(m(JVM_MASTER), n)])
+}
+
+async fn join_jvm_lesson(player: &mut Player) {
+    ask(player, JVM_MASTER, Some(1)).await;
+    let msg = circle_msg(player).await;
+    assert!(matches!(msg, ServerMsg::Circle { .. }), "{msg:?}");
+}
+
+#[sqlx::test]
+async fn the_island_counts_follow_who_studies(pool: PgPool) {
+    let addr = island_server(&pool, Duration::from_millis(50)).await;
+    let mut a = join(addr, None, Lang::En).await;
+    sail_from_dock(&mut a, jvm()).await;
+
+    // Studying from the plaza counts, and a lesson of another island does
+    // not.
+    let mut b = join(addr, None, Lang::En).await;
+    enter(&mut b, Some(1)).await;
+    let mut c = join(addr, None, Lang::En).await;
+    join_jvm_lesson(&mut c).await;
+    assert_eq!(next_counts(&mut a).await, studiers(1));
+
+    // A second one, who then comes to the island and is muted there.
+    join_jvm_lesson(&mut b).await;
+    assert_eq!(next_counts(&mut a).await, studiers(2));
+    sail_from_dock(&mut b, jvm()).await;
+    send(&mut a, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_counts(&mut a).await, studiers(1));
+
+    send(&mut c, ClientMsg::LeaveCircle).await;
+    assert_eq!(next_counts(&mut a).await, BTreeMap::new());
+}
+
+#[sqlx::test]
+async fn the_counts_come_on_arrival_and_then_wait_for_their_turn(pool: PgPool) {
+    // A period no test reaches: whatever comes, comes from arriving.
+    let addr = island_server(&pool, Duration::from_secs(3_600)).await;
+    let mut b = join(addr, None, Lang::En).await;
+    join_jvm_lesson(&mut b).await;
+    let mut a = join(addr, None, Lang::En).await;
+    sail_from_dock(&mut a, jvm()).await;
+    assert_eq!(next_counts(&mut a).await, studiers(1));
+
+    // A change before the period is over is not sent: up to the answer to
+    // a move, no counts come.
+    send(&mut b, ClientMsg::LeaveCircle).await;
+    send(&mut a, ClientMsg::MoveTo { to: ISLAND_DOCK }).await;
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::Walk { id, .. } if id == a.id => break,
+            ServerMsg::StudyCounts { counts } => panic!("counts too soon: {counts:?}"),
+            _ => {}
+        }
+    }
+}
+
+/// What a client from before M7 reads of the room: no `Studying`, no
+/// counts, and players with no mark.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum OldMsg {
+    Welcome { players: Vec<OldPlayer> },
+    Gesture { id: PlayerId },
+}
+
+#[derive(Debug, Deserialize)]
+struct OldPlayer {
+    id: PlayerId,
+}
+
+/// The next frame an old client understands; it skips the others.
+async fn old_msg(client: &mut crate::support::chat::Client) -> OldMsg {
+    loop {
+        let frame = tokio::time::timeout(FRAME_WAIT, client.next())
+            .await
+            .expect("a frame within FRAME_WAIT");
+        let text = match frame {
+            Some(Ok(Message::Text(text))) => text.to_string(),
+            other => panic!("expected a text frame, got {other:?}"),
+        };
+        if let Ok(msg) = decode::<OldMsg>(&text) {
+            return msg;
+        }
+    }
+}
+
+#[sqlx::test]
+async fn an_m4_5_client_in_the_same_room_keeps_working(pool: PgPool) {
+    let addr = server(&pool, study_settings()).await;
+    let mut a = join(addr, None, Lang::En).await;
+    assert_eq!(settle(&mut a, OPEN).await, Some(m(OPEN)));
+    let mut old = connect(addr, None, Lang::En).await;
+    let OldMsg::Welcome { players } = old_msg(&mut old).await else {
+        panic!("expected a Welcome");
+    };
+    assert!(players.iter().any(|p| p.id == a.id));
+    let me = players.iter().map(|p| p.id).find(|&id| id != a.id).unwrap();
+
+    // The end of the lesson reaches the room, and the old client goes on.
+    send(&mut a, ClientMsg::LeaveCircle).await;
+    assert_eq!(next_mark(&mut a).await, (a.id, None));
+    let wave = ClientMsg::Gesture {
+        gesture: Gesture::Wave,
+    };
+    let text = lambdaria_shared::protocol::encode(&wave);
+    old.send(Message::text(text)).await.unwrap();
+    loop {
+        if let OldMsg::Gesture { id } = old_msg(&mut old).await
+            && id == me
+        {
+            return;
+        }
+    }
 }
