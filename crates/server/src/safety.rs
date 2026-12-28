@@ -89,6 +89,14 @@ pub(crate) async fn hidden_for(
     Ok(rows.into_iter().map(|(id,)| Who::Account(id)).collect())
 }
 
+// The friend lists read who is hidden too (ADR 065), so `?` there turns this
+// error into theirs (Book ch. 9).
+impl From<SafetyError> for friends::FriendError {
+    fn from(error: SafetyError) -> Self {
+        error.0.into()
+    }
+}
+
 /// What one account does to another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Change {
@@ -178,9 +186,7 @@ pub(crate) async fn apply_and_tell(
     };
     tracing::error!("{error}");
     watchers.changed(by);
-    if change == Change::Block {
-        watchers.friends_changed(by);
-    }
+    watchers.friends_changed(by);
     if db::maybe_stored(&error.0) {
         look_later(pool, watchers, change, by, of);
     }
@@ -763,14 +769,16 @@ impl Watchers {
     }
 
     /// `change` holds now: tells the connections of `by`, and those of `of`
-    /// when it hides both ways. A block also ends a friendship.
+    /// when it hides both ways. The friend lists of `by` are read again for
+    /// every change, as a muted friend's lesson leaves them (ADR 065); those
+    /// of `of` for a block, which also ends a friendship.
     fn tell(&self, change: Change, by: i64, of: i64) {
         self.changed(by);
+        self.friends_changed(by);
         if matches!(change, Change::Block | Change::Unblock) {
             self.changed(of);
         }
         if change == Change::Block {
-            self.friends_changed(by);
             self.friends_changed(of);
         }
     }

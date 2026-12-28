@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use lambdaria_shared::study::{ClaimRequest, ClaimResult, Receipt, ReceiptKind};
 
 use crate::api::ApiError;
+use crate::sorting::{Key, sorted};
 use crate::storage::{StorageError, Store};
 
 pub use lambdaria_shared::study::MAX_RECEIPTS;
@@ -49,6 +50,15 @@ fn identity(kind: &ReceiptKind) -> (u8, String, u8, bool) {
     }
 }
 
+/// The key that puts the newest receipt first. `issued_at` is read from the
+/// browser's storage, so it can be any `u64`, and half of those do not fit in
+/// an `i64`. Split into its half and its last bit, every one does.
+fn newest_first(receipt: &Receipt) -> Key {
+    let half = (receipt.issued_at / 2) as i64;
+    let last_bit = (receipt.issued_at % 2) as i64;
+    [-half, -last_bit, 0, 0]
+}
+
 /// `kept` and `new` together: one receipt per chapter or boss (the newest
 /// one), none older than 30 days at `now`, and at most [`MAX_RECEIPTS`]
 /// (the newest), oldest first.
@@ -67,9 +77,9 @@ pub fn merge(kept: Vec<Receipt>, new: Vec<Receipt>, now: u64) -> Vec<Receipt> {
             }
         }
     }
-    let mut list: Vec<Receipt> = by_kind.into_values().collect();
+    let list: Vec<Receipt> = by_kind.into_values().collect();
     // Newest first, so the cap keeps the newest; then back to oldest first.
-    list.sort_by_key(|r| std::cmp::Reverse(r.issued_at));
+    let mut list = sorted(list, newest_first);
     list.truncate(MAX_RECEIPTS);
     list.reverse();
     list
@@ -299,6 +309,20 @@ mod tests {
             add(&mut store, boss("lag", NOW), NOW),
             Err(StorageError::Write)
         );
+    }
+
+    #[test]
+    fn receipts_sort_by_any_time_a_u64_holds() {
+        let middle = i64::MAX as u64;
+        let times = [5, u64::MAX, middle + 1, 0, middle, u64::MAX - 1, 4, 5];
+        // The chapter's number tells the two receipts of the same time apart.
+        let list: Vec<Receipt> = (1..)
+            .zip(times)
+            .map(|(n, time)| chapter("rtt", n, time))
+            .collect();
+        let mut expected = list.clone();
+        expected.sort_by_key(|r| std::cmp::Reverse(r.issued_at));
+        assert_eq!(sorted(list, newest_first), expected);
     }
 
     #[test]

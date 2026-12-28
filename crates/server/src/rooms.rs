@@ -20,7 +20,7 @@ use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::friends::{InviteId, InviteKind};
 use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
 use lambdaria_shared::protocol::{
-    DuelPlayer, Lang, Look, MessageId, PlayerId, RoomKind, RoomName, ServerMsg,
+    DuelPlayer, Lang, Look, MasterId, MessageId, PlayerId, RoomKind, RoomName, ServerMsg,
 };
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
@@ -970,6 +970,22 @@ impl Membership {
         let _ = self.inbox.send(command);
     }
 
+    /// Shows this player as studying `master`, or, with `None`, no longer:
+    /// to the room they are in, and to their friends (M7). The language is
+    /// not looked at here: a friend who plays in the other one is told too.
+    pub(crate) fn mark(&self, master: Option<MasterId>) {
+        // A guest has no seat, and no friends.
+        if let Some(seat) = &self.seat {
+            self.rooms
+                .presence
+                .studying(seat.account, seat.number, master.clone());
+        }
+        self.send(Command::Studying {
+            id: self.id,
+            master,
+        });
+    }
+
     /// Asks the room who the player `id` is (ADR 027): `None` when they
     /// are not in this guest's room.
     pub async fn identify(&self, id: PlayerId) -> Option<Who> {
@@ -1423,7 +1439,13 @@ mod tests {
     async fn presence_follows_the_account_from_room_to_room() {
         let rooms = rooms(50, 60_000);
         let (watch, mut moves) = rooms.presence.watch();
-        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        let shown = || {
+            rooms
+                .presence
+                .look(watch.id, &[1])
+                .remove(&1)
+                .map(|s| s.room)
+        };
         assert_eq!(shown(), None);
 
         let mut member = seated(&rooms, 1);
@@ -1443,6 +1465,42 @@ mod tests {
         }
     }
 
+    /// M7: the lesson is news to friends, only the connection shown may set
+    /// it, and it ends with that connection, before the room does.
+    #[tokio::test(start_paused = true)]
+    async fn the_lesson_shown_is_the_seat_holders_and_ends_with_it() {
+        let rooms = rooms(50, 60_000);
+        let (watch, mut moves) = rooms.presence.watch();
+        let look = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        let lesson = || look().and_then(|shown| shown.studying);
+        let master = MasterId::new("paper-boats").ok();
+        look();
+
+        let old = seated(&rooms, 1);
+        assert!(moves.try_recv().is_ok());
+        old.mark(master.clone());
+        assert!(moves.try_recv().is_ok());
+        assert_eq!(lesson(), master);
+        old.mark(master.clone());
+        assert!(moves.try_recv().is_err(), "the same lesson is no news");
+
+        // A newer connection starts in no lesson, and the old one can set
+        // none.
+        let newer = seated(&rooms, 1);
+        assert!(moves.try_recv().is_ok());
+        old.mark(master.clone());
+        assert_eq!(lesson(), None);
+        newer.mark(master.clone());
+        assert!(moves.try_recv().is_ok());
+        drop(old);
+        assert_eq!(lesson(), master);
+
+        drop(newer);
+        assert!(moves.try_recv().is_ok());
+        assert_eq!(lesson(), None);
+        assert!(look().is_some(), "the room stays for the quiet period");
+    }
+
     /// Lets the tasks that are due run.
     async fn run_due_tasks() {
         for _ in 0..5 {
@@ -1455,7 +1513,13 @@ mod tests {
     async fn a_reload_does_not_blink_and_leaving_shows_after_the_quiet_period() {
         let rooms = rooms(50, 60_000);
         let (watch, mut moves) = rooms.presence.watch();
-        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        let shown = || {
+            rooms
+                .presence
+                .look(watch.id, &[1])
+                .remove(&1)
+                .map(|s| s.room)
+        };
         shown();
 
         let first = seated(&rooms, 1);
@@ -1483,7 +1547,13 @@ mod tests {
     async fn a_second_tab_takes_the_presence() {
         let rooms = rooms(50, 60_000);
         let (watch, _moves) = rooms.presence.watch();
-        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        let shown = || {
+            rooms
+                .presence
+                .look(watch.id, &[1])
+                .remove(&1)
+                .map(|s| s.room)
+        };
         let english = Some(room_name(RoomKind::Plaza, Lang::En, None));
 
         let mut phone = seated(&rooms, 1);
@@ -1515,7 +1585,13 @@ mod tests {
     async fn only_the_seat_holder_is_shown_and_a_deleted_account_goes_at_once() {
         let rooms = rooms(50, 60_000);
         let (watch, mut moves) = rooms.presence.watch();
-        let shown = || rooms.presence.look(watch.id, &[1]).remove(&1);
+        let shown = || {
+            rooms
+                .presence
+                .look(watch.id, &[1])
+                .remove(&1)
+                .map(|s| s.room)
+        };
         shown();
 
         // Replaced while it was joining.

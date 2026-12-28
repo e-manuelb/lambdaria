@@ -23,6 +23,7 @@ use super::color::Rgba;
 use super::paint::Paint;
 use super::topdown::art::{INK, Pixels, hash};
 use super::worldmap_outlines as baked;
+use crate::sorting::sorted;
 use crate::theme::Theme;
 
 /// The map's size in map pixels; it is shown at a whole-number zoom.
@@ -666,6 +667,16 @@ fn bezier(a: (f32, f32), c: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
     )
 }
 
+/// `spots` with the nearest to `anchor` first; equally near ones from top to
+/// bottom, then from left to right.
+fn nearest_first(spots: Vec<(i32, i32)>, anchor: (i32, i32)) -> Vec<(i32, i32)> {
+    sorted(spots, |&(x, y)| {
+        // The distance squared: it gives the same order, with whole numbers.
+        let far = (x - anchor.0).pow(2) + (y - anchor.1).pow(2);
+        [i64::from(far), i64::from(y), i64::from(x), 0]
+    })
+}
+
 /// JavaScript's `Math.round`: halves go up, also below zero.
 fn js_round(v: f32) -> i32 {
     (v + 0.5).floor() as i32
@@ -815,11 +826,11 @@ impl Geometry {
         let (a, b, c, d) = g.bounds;
         // Book ch. 13 (iterators): every top-left corner around the island
         // that keeps the boat on the map, nearest to the anchor first.
-        let mut spots: Vec<(i32, i32)> = (b - bh - 4..=d + 4)
+        let spots: Vec<(i32, i32)> = (b - bh - 4..=d + 4)
             .flat_map(|y| (a - bw - 4..=c + 4).map(move |x| (x, y)))
             .filter(|(x, y)| *x >= 0 && *y >= 0 && x + bw <= MAP_W && y + bh <= MAP_H)
             .collect();
-        spots.sort_by_key(|(x, y)| ((x - anchor.0).pow(2) + (y - anchor.1).pow(2), *y, *x));
+        let spots = nearest_first(spots, anchor);
         // Where islands crowd, settle for just "nearer to its own".
         [2.0, 0.5]
             .into_iter()

@@ -136,6 +136,8 @@ pub(crate) async fn remove(
     // connection of the account reads its list again and gets a new
     // `Hidden`. A block hid both ways, so the other side hears too.
     state.watchers.changed(account.id);
+    // An unmuted friend's lesson comes back to the friends list (ADR 065).
+    state.watchers.friends_changed(account.id);
     if removed.kind == Kind::Block {
         state.watchers.changed(removed.other);
     }
