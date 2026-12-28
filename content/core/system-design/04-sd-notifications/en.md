@@ -1081,7 +1081,7 @@ email-D exhausts: DLT at t=15
 ```
 
 ```notes
-23 = "The simulated send works once `i` reaches `Failures`: before that, each attempt fails and may wait."
+23 = "The simulated send works once `i` reaches `Failures`; before that it fails as a real `HttpClient` send would, with a `StatusCode` in the exception (`NotFound` 404, `Gone` 410)."
 29 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 

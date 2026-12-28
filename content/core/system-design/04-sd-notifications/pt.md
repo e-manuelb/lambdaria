@@ -1081,7 +1081,7 @@ email-D esgota: DLT em t=15
 ```
 
 ```notes
-23 = "O envio simulado dá certo quando `i` chega a `Falhas`: antes disso, cada tentativa falha e pode esperar."
+23 = "O envio simulado dá certo quando `i` chega a `Falhas`; antes, falha como um envio real por `HttpClient`, com `StatusCode` na exceção (`NotFound` 404, `Gone` 410)."
 29 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
