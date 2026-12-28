@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::RoomName;
+use crate::protocol::{MasterId, RoomName};
 use crate::world::Barred;
 
 /// One person in a list. Outside a room a person has no id, only the random
@@ -21,6 +21,14 @@ pub struct FriendEntry {
     // is no second flag that could disagree with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub online: Option<RoomName>,
+    /// The master whose lesson an online friend is studying (M7, R7: also
+    /// a friend who plays in the other language). `None` for everyone else:
+    /// offline, studying on their own, in no lesson, and in the requests.
+    // Book ch. 10 (serde's traits): a field added later. `default` reads a
+    // message without it as `None`, and `skip_serializing_if` writes
+    // nothing for `None`, so old and new sides still read each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studying: Option<MasterId>,
 }
 
 /// Everything one account sees, each list newest first.
@@ -199,6 +207,7 @@ mod tests {
             name: None,
             handle: "h".into(),
             online,
+            studying: None,
         };
         let lists = ServerMsg::Friends(FriendLists {
             friends: vec![
@@ -219,5 +228,24 @@ mod tests {
             "{wire}"
         );
         assert_eq!(decode::<ServerMsg>(&wire), Ok(lists));
+    }
+
+    /// The lesson is an added field (ADR 020): absent when there is none,
+    /// and an entry from an older server reads as none.
+    #[test]
+    fn the_lesson_of_a_friend_is_an_optional_field() {
+        let mut entry = FriendEntry {
+            name: None,
+            handle: "h".into(),
+            online: None,
+            studying: None,
+        };
+        let older = serde_json::to_string(&entry).unwrap();
+        assert!(!older.contains("studying"), "{older}");
+        assert_eq!(serde_json::from_str::<FriendEntry>(&older).unwrap(), entry);
+        entry.studying = MasterId::new("paper-boats").ok();
+        let wire = serde_json::to_string(&entry).unwrap();
+        assert!(wire.contains(r#""studying":"paper-boats""#), "{wire}");
+        assert_eq!(serde_json::from_str::<FriendEntry>(&wire).unwrap(), entry);
     }
 }

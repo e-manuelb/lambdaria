@@ -12,6 +12,8 @@ use lambdaria_shared::build::{
 };
 use lambdaria_shared::content::Track;
 
+use crate::sorting::sorted;
+
 /// Where an incident stands on the list.
 // Book ch. 6 (enums with data): each state carries only what its row needs,
 // so a locked row cannot have an issue number by mistake.
@@ -100,17 +102,18 @@ pub fn rows(project: &ProjectView) -> Vec<Row> {
             RowState::Locked
         },
     });
-    let mut rows: Vec<Row> = seen.chain(unseen).collect();
-    // `sort_by_key` is stable: rows of the same state keep the catalog's
-    // order.
-    rows.sort_by_key(|row| match row.state {
-        RowState::Closed { .. } => 0,
-        RowState::Open { .. } => 1,
-        RowState::Offered { .. } => 2,
-        RowState::Available => 3,
-        RowState::Locked => 4,
-    });
-    rows
+    let rows: Vec<Row> = seen.chain(unseen).collect();
+    // `sorted` is stable: rows of the same state keep the catalog's order.
+    sorted(rows, |row| {
+        let rank = match row.state {
+            RowState::Closed { .. } => 0,
+            RowState::Open { .. } => 1,
+            RowState::Offered { .. } => 2,
+            RowState::Available => 3,
+            RowState::Locked => 4,
+        };
+        [rank, 0, 0, 0]
+    })
 }
 
 /// The incident "Give me a ticket" asks for: the first available one.

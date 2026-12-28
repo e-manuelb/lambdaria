@@ -56,6 +56,7 @@ mod render;
 mod safety;
 mod sanction;
 mod scene;
+mod sorting;
 mod start;
 mod storage;
 mod study;

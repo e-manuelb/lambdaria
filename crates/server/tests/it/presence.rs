@@ -1,29 +1,34 @@
 //! Who is online and where (M5 Task 6, ADR 055 F7), over the WebSocket. The
 //! quiet period after a connection ends, and the islands of other tracks, are
 //! tested on a paused clock and without sockets in `rooms.rs`.
+//! What friends are studying (M7 Task 11) is at the end.
 //!
 //! The content is synthetic. The tests need a PostgreSQL through
 //! `DATABASE_URL`, as in `chat.rs`.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use lambdaria_server::app_and_notifier;
 use lambdaria_server::progress;
+use lambdaria_shared::content::BossId;
 use lambdaria_shared::friends::FriendLists;
 use lambdaria_shared::progress::ChapterProgress;
-use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind, RoomName, ServerMsg, TilePos};
+use lambdaria_shared::protocol::{
+    ClientMsg, Lang, MasterId, RoomKind, RoomName, ServerMsg, TilePos,
+};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tower::ServiceExt;
 
 use crate::support::chat::{
-    Client, Player, account, join, next_frame, send, settings, spawn_server,
+    CLIENT_ORIGIN, Client, Player, account, join, next_frame, real_pause, send, settings,
+    spawn_server,
 };
-use crate::support::study::{m, spawn_study_server};
+use crate::support::study::{catalog, m, spawn_study_server, study_settings};
 use crate::support::world::{
     ARENA_DOOR, ARENA_EXIT, JVM_MASTER, java_catalog, jvm, sail_from_dock, walk_to, welcomed,
     world_settings,
@@ -316,4 +321,250 @@ async fn presence_is_neither_stored_nor_exported(pool: PgPool) {
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(!text.contains("room-study") && !text.contains(r#""online""#));
     }
+}
+
+/// The first master of the study fixtures, open to everyone.
+const FIRST: &str = "round-trip-time";
+/// A master of the second island, open once its boss is beaten.
+const SECOND: &str = "sorting";
+
+async fn study_server(pool: &PgPool) -> std::net::SocketAddr {
+    let catalog = catalog(pool, true).await;
+    spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await
+}
+
+/// Opens the lesson of `master`, seen by others.
+async fn study(player: &mut Player, master: &str) {
+    let master = m(master);
+    let chapter = Some(1);
+    send(player, ClientMsg::JoinCircle { master, chapter }).await;
+}
+
+/// The lesson the friend called `name` is shown in.
+fn lesson_of<'a>(lists: &'a FriendLists, name: &str) -> Option<&'a MasterId> {
+    let friend = lists
+        .friends
+        .iter()
+        .find(|f| f.name.as_deref() == Some(name));
+    friend.and_then(|f| f.studying.as_ref())
+}
+
+/// Waits until `watcher` is shown `name` studying `master`, or nothing.
+async fn sees_lesson(watcher: &mut Player, name: &str, master: Option<&str>) -> FriendLists {
+    let master = master.map(m);
+    until(&mut watcher.client, |l| {
+        place_of(l, name).is_some() && lesson_of(l, name) == master.as_ref()
+    })
+    .await
+}
+
+/// Every list sent to `player` by the end of `time`, which is long enough
+/// for one that was due at the server's pace to have been sent.
+async fn lists_after(player: &mut Player, time: Duration) -> Vec<FriendLists> {
+    real_pause(time).await;
+    send(player, ClientMsg::Ping { nonce: 7 }).await;
+    let mut got = Vec::new();
+    loop {
+        match next_frame(&mut player.client).await {
+            ServerMsg::Friends(lists) => got.push(lists),
+            ServerMsg::Pong { nonce: 7 } => return got,
+            _ => {}
+        }
+    }
+}
+
+/// Two friends, Ana watching Bia, who has a lesson open.
+async fn ana_watches_bia_study(pool: &PgPool) -> (Player, Player) {
+    let (ana, ana_cookie) = account(pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(pool, "Bia", Lang::Pt, 0).await;
+    befriend(pool, ana, bia).await;
+    let url = study_server(pool).await;
+    let mut watcher = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut studier = join(url, Some(&bia_cookie), Lang::Pt).await;
+    study(&mut studier, FIRST).await;
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+    (watcher, studier)
+}
+
+/// "Study on my own" leaves the circle: the friend keeps the place and loses
+/// the lesson.
+#[sqlx::test]
+async fn a_friend_sees_the_lesson_only_while_it_is_shared(pool: PgPool) {
+    let (mut watcher, mut studier) = ana_watches_bia_study(&pool).await;
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    sees_lesson(&mut watcher, "Bia", None).await;
+    study(&mut studier, FIRST).await;
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+}
+
+#[sqlx::test]
+async fn a_friend_in_the_other_language_sees_the_lesson(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(&pool, "Bia", Lang::En, 0).await;
+    befriend(&pool, ana, bia).await;
+    let url = study_server(&pool).await;
+    let mut watcher = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut studier = join(url, Some(&bia_cookie), Lang::En).await;
+    study(&mut studier, FIRST).await;
+    let lists = sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+    assert_eq!(
+        place_of(&lists, "Bia").map(|room| room.lang),
+        Some(Lang::En)
+    );
+}
+
+#[sqlx::test]
+async fn a_friendship_that_ends_takes_the_lesson_with_it(pool: PgPool) {
+    let (mut watcher, mut studier) = ana_watches_bia_study(&pool).await;
+    let lists = sees_lesson(&mut studier, "Ana", None).await;
+    let handle = lists.friends[0].handle.clone();
+    send(&mut studier, ClientMsg::RemoveFriend { handle }).await;
+    until(&mut watcher.client, |l| l.friends.is_empty()).await;
+
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    study(&mut studier, FIRST).await;
+    let later = lists_after(&mut watcher, Duration::from_millis(2_500)).await;
+    assert!(later.iter().all(|l| l.friends.is_empty()), "{later:?}");
+}
+
+#[sqlx::test]
+async fn a_block_takes_the_lesson_away(pool: PgPool) {
+    let (mut watcher, mut studier) = ana_watches_bia_study(&pool).await;
+    let lists = sees_lesson(&mut studier, "Ana", None).await;
+    let handle = lists.friends[0].handle.clone();
+    send(&mut studier, ClientMsg::BlockFriend { handle }).await;
+    until(&mut watcher.client, |l| l.friends.is_empty()).await;
+
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    study(&mut studier, FIRST).await;
+    let later = lists_after(&mut watcher, Duration::from_millis(2_500)).await;
+    assert!(later.iter().all(|l| l.friends.is_empty()), "{later:?}");
+}
+
+/// A mute works one way (ADR 065): the muter loses the lesson, not the place,
+/// and the muted friend still sees the muter's. Both changes reach the list of
+/// the connection that is already open.
+#[sqlx::test]
+async fn a_mute_hides_the_lesson_from_the_muter_alone(pool: PgPool) {
+    let (mut watcher, mut studier) = ana_watches_bia_study(&pool).await;
+    // The helper has read the list that shows Bia; another change brings one
+    // with the handle.
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    let lists = sees_lesson(&mut watcher, "Bia", None).await;
+    let handle = lists.friends[0].handle.clone();
+    study(&mut studier, FIRST).await;
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+    send(&mut watcher, ClientMsg::MuteFriend { handle }).await;
+    sees_lesson(&mut watcher, "Bia", None).await;
+
+    study(&mut watcher, FIRST).await;
+    sees_lesson(&mut studier, "Ana", Some(FIRST)).await;
+
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    study(&mut studier, FIRST).await;
+    for lists in lists_after(&mut watcher, Duration::from_millis(2_500)).await {
+        assert_eq!(lesson_of(&lists, "Bia"), None, "{lists:?}");
+        assert_eq!(place_of(&lists, "Bia"), Some(&studier.room), "{lists:?}");
+    }
+
+    send(&mut watcher, ClientMsg::Unmute { id: studier.id }).await;
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+}
+
+/// Unmuting from the account menu brings the lesson back too.
+#[sqlx::test]
+async fn an_unmute_from_the_menu_brings_the_lesson_back(pool: PgPool) {
+    let catalog = catalog(&pool, true).await;
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
+    befriend(&pool, ana, bia).await;
+    let server_pool = crate::support::server_pool(&pool);
+    let (app, _) = app_and_notifier(study_settings(), Some(server_pool), Some(catalog));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = listener.local_addr().unwrap();
+    let serving = app.clone();
+    tokio::spawn(async move { axum::serve(listener, serving).await.unwrap() });
+    let mut watcher = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut studier = join(url, Some(&bia_cookie), Lang::Pt).await;
+    study(&mut studier, FIRST).await;
+    let lists = sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+    let handle = lists.friends[0].handle.clone();
+    send(&mut watcher, ClientMsg::MuteFriend { handle }).await;
+    sees_lesson(&mut watcher, "Bia", None).await;
+
+    let request = Request::get("/me/blocks")
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .header(header::COOKIE, ana_cookie.clone())
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+    let row = rows[0]["handle"].as_str().unwrap();
+    let request = Request::post(format!("/me/blocks/{row}/remove"))
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .header(header::COOKIE, ana_cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+}
+
+/// Neither a stranger nor someone with a request still waiting is told.
+#[sqlx::test]
+async fn who_is_not_a_friend_is_told_no_lesson(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (caio, caio_cookie) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let (_, duda_cookie) = account(&pool, "Duda", Lang::Pt, 0).await;
+    befriend(&pool, ana, bia).await;
+    sqlx::query("INSERT INTO friend_requests (sender_id, recipient_id) VALUES ($1, $2)")
+        .bind(bia)
+        .bind(caio)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let url = study_server(&pool).await;
+    let mut friend = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut asked = join(url, Some(&caio_cookie), Lang::Pt).await;
+    let mut stranger = join(url, Some(&duda_cookie), Lang::Pt).await;
+    let mut studier = join(url, Some(&bia_cookie), Lang::Pt).await;
+    study(&mut studier, FIRST).await;
+    sees_lesson(&mut friend, "Bia", Some(FIRST)).await;
+
+    for player in [&mut asked, &mut stranger] {
+        for lists in lists_after(player, Duration::from_millis(1_500)).await {
+            assert!(lists.friends.is_empty(), "{lists:?}");
+            let mut requests = lists.received.iter().chain(&lists.sent);
+            assert!(requests.all(|e| e.studying.is_none()), "{lists:?}");
+        }
+    }
+}
+
+/// Lessons changing faster than M5's pace still make one list a second at
+/// most, and the last one has the last lesson.
+#[sqlx::test]
+async fn lessons_changing_fast_make_one_message_a_second(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
+    befriend(&pool, ana, bia).await;
+    let boss = BossId::new("lag-wraith").unwrap();
+    progress::save_victory(&pool, bia, &boss).await.unwrap();
+    let url = study_server(&pool).await;
+    let mut watcher = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut studier = join(url, Some(&bia_cookie), Lang::Pt).await;
+    sees(&mut watcher, "Bia", &studier.room).await;
+
+    let started = Instant::now();
+    for master in [FIRST, SECOND].repeat(6) {
+        study(&mut studier, master).await;
+        real_pause(Duration::from_millis(200)).await;
+    }
+    let lists = lists_after(&mut watcher, Duration::from_millis(1_500)).await;
+    // One more than the seconds, and one for a list already on its way.
+    let most = started.elapsed().as_secs() as usize + 2;
+    assert!(lists.len() <= most, "{} lists, at most {most}", lists.len());
+    let last = lists.last().expect("a list with the lesson");
+    assert_eq!(lesson_of(last, "Bia"), Some(&m(SECOND)));
 }
