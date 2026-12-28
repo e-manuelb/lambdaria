@@ -1504,6 +1504,76 @@ password is over 72 bytes: rejected
 15 = "The `bcrypt` package raises `ValueError` by itself since 5.0; before that it silently ignored the rest."
 ```
 
+```go name=bcrypt72.go
+package main
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+const limit = 72 // bytes bcrypt reads
+
+func checkSize(password string) error {
+	if len(password) > limit {
+		return fmt.Errorf(
+			"password is over %d bytes: rejected", limit)
+	}
+	return nil
+}
+
+func main() {
+	phrase := "ação, paixão, coração, " +
+		"emoção, açúcar, não, são, já, até é só"
+	fmt.Printf("%d characters, %d bytes\n",
+		utf8.RuneCountInString(phrase), len(phrase))
+	if err := checkSize(phrase); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+```output
+61 characters, 76 bytes
+password is over 72 bytes: rejected
+```
+
+```notes
+11 = "The limit is in bytes, in UTF-8 (Unicode Transformation Format). In Go, `len` of a string counts bytes: \"ç\" takes 2."
+23 = "This check is my own: the Go standard library has no bcrypt, so I check the size before the password reaches any hash."
+```
+
+```typescript name=bcrypt72.ts
+const LIMIT = 72; // bytes bcrypt reads
+
+function checkSize(password: string): void {
+  if (Buffer.byteLength(password, "utf8") > LIMIT) {
+    throw new RangeError(
+      `password is over ${LIMIT} bytes: rejected`);
+  }
+}
+
+const phrase = "ação, paixão, coração, "
+  + "emoção, açúcar, não, são, já, até é só";
+const bytes = Buffer.byteLength(phrase, "utf8");
+console.log(`${phrase.length} characters, ${bytes} bytes`);
+try {
+  checkSize(phrase);
+} catch (e) {
+  console.log((e as Error).message);
+}
+```
+
+```output
+61 characters, 76 bytes
+password is over 72 bytes: rejected
+```
+
+```notes
+4 = "The limit is in bytes, in UTF-8 (Unicode Transformation Format). `Buffer.byteLength` counts bytes, and \"ç\" takes 2; `length` counts UTF-16 units."
+15 = "This check is my own: `node:crypto` has no bcrypt, so I check the size before the password reaches any hash."
+```
+
 ```kotlin name=bcrypt72.kt
 const val LIMIT = 72 // bytes bcrypt reads
 
