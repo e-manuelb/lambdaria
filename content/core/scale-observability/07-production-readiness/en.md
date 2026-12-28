@@ -220,6 +220,41 @@ n=5 carries 400 after one loss
 10 = "Above the capacity, the survivors fall together, not one by one."
 ```
 
+```typescript name=chain.ts
+const CAP = 100; // req/s per instance
+
+function lose(n: number, peak: number): void {
+  const share = Math.floor(peak / (n - 1));
+  console.log(`${n} instances, peak ${peak}: ${share} each`);
+  console.log(share <= CAP
+    ? "  survivors hold"
+    : "  survivors fall: none left");
+}
+
+lose(4, 280);
+lose(4, 340);
+for (let n = 2; n <= 5; n++) {
+  console.log(`n=${n} carries ${(n - 1) * CAP} after one loss`);
+}
+```
+
+```output
+4 instances, peak 280: 93 each
+  survivors hold
+4 instances, peak 340: 113 each
+  survivors fall: none left
+n=2 carries 100 after one loss
+n=3 carries 200 after one loss
+n=4 carries 300 after one loss
+n=5 carries 400 after one loss
+```
+
+```notes
+4 = "With one instance gone, n - 1 share the peak."
+8 = "Above the capacity, the survivors fall together, not one by one."
+```
+
+
 ## trap-sizing.java
 
 {{quiz:c2-trap-1}}
@@ -400,6 +435,41 @@ table 5,000,000: open 10,000,000 KB
 ```notes
 16 = "maxRows + 1: the extra row only proves there is more. It is not shown to the caller."
 ```
+
+```typescript name=page.ts
+const MAX = 100;
+const ROW = 2_000; // bytes, illustrative
+const grouped = new Intl.NumberFormat("en-US");
+
+function fetched(table: number, capped: boolean): number {
+  return capped ? Math.min(table, MAX + 1) : table;
+}
+
+function kb(rows: number): string {
+  return grouped.format(Math.floor(rows * ROW / 1000));
+}
+
+for (const t of [50, 20_000, 5_000_000]) {
+  const everything = kb(fetched(t, false));
+  console.log(`table ${grouped.format(t)}: open ${everything} KB`);
+  const limited = kb(fetched(t, true));
+  console.log(`  capped ${limited} KB, more=${t > MAX}`);
+}
+```
+
+```output
+table 50: open 100 KB
+  capped 100 KB, more=false
+table 20,000: open 40,000 KB
+  capped 202 KB, more=true
+table 5,000,000: open 10,000,000 KB
+  capped 202 KB, more=true
+```
+
+```notes
+6 = "MAX + 1: the extra row only proves there is more. It is not shown to the caller."
+```
+
 
 ## trap-all-rows.java
 

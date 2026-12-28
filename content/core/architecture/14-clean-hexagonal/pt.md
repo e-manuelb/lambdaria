@@ -435,6 +435,82 @@ registrado C3
 42 = "Só esta linha cria os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
 ```
 
+```kotlin name=trocar_adaptador.kt
+data class Pedido(val codigo: String, val centavos: Int)
+
+// porta: do caso de uso, sem tecnologia nenhuma
+interface RepositorioPedidos {
+    fun salvar(pedido: Pedido)
+    fun todos(): List<Pedido>
+}
+
+// caso de uso: conhece a porta, nunca o adaptador
+class RegistrarPedido(private val repositorio: RepositorioPedidos) {
+    fun executar(codigo: String, centavos: Int): String {
+        if (centavos <= 0) return "recusado $codigo"
+        repositorio.salvar(Pedido(codigo, centavos))
+        return "registrado $codigo"
+    }
+}
+
+// adaptador 1: uma lista em memória
+class RepositorioMemoria : RepositorioPedidos {
+    private val linhas = mutableListOf<Pedido>()
+
+    override fun salvar(pedido: Pedido) {
+        linhas.add(pedido)
+    }
+
+    override fun todos(): List<Pedido> = linhas
+}
+
+// adaptador 2: linhas de texto, como um arquivo guardaria
+class RepositorioCSV : RepositorioPedidos {
+    private val arquivo = StringBuilder()
+
+    override fun salvar(pedido: Pedido) {
+        arquivo.append(pedido.codigo).append(',')
+            .append(pedido.centavos).append('\n')
+    }
+
+    override fun todos(): List<Pedido> =
+        arquivo.lines().filter { it.isNotEmpty() }.map { linha ->
+            val (codigo, centavos) = linha.split(",")
+            Pedido(codigo, centavos.toInt())
+        }
+}
+
+fun main() {
+    for (repositorio in listOf(RepositorioMemoria(), RepositorioCSV())) {
+        val caso = RegistrarPedido(repositorio)
+        println(repositorio::class.simpleName)
+        println(caso.executar("A1", 1250))
+        println(caso.executar("B2", 0))
+        println(caso.executar("C3", 480))
+        println(repositorio.todos())
+    }
+}
+```
+
+```output
+RepositorioMemoria
+registrado A1
+recusado B2
+registrado C3
+[Pedido(codigo=A1, centavos=1250), Pedido(codigo=C3, centavos=480)]
+RepositorioCSV
+registrado A1
+recusado B2
+registrado C3
+[Pedido(codigo=A1, centavos=1250), Pedido(codigo=C3, centavos=480)]
+```
+
+```notes
+4 = "A porta fala a língua do caso de uso: salvar e listar pedidos, nada de arquivo ou SQL."
+10 = "O construtor recebe o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
+46 = "Só o ponto de entrada nomeia os dois adaptadores. Trocar um pelo outro muda esta linha e mais nada."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -730,6 +806,51 @@ lote parou: carência
 ```notes
 12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
 24 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
+```kotlin name=substituicao.kt
+// open: sem isso, o Kotlin não deixa herdar nem sobrescrever
+open class Conta {
+    var saldo = 100
+        protected set
+
+    open fun sacar(v: Int) {
+        saldo -= v
+    }
+}
+
+// herda o tipo, quebra a promessa
+class Poupanca : Conta() {
+    override fun sacar(v: Int) {
+        throw UnsupportedOperationException("carência")
+    }
+}
+
+fun cobrarTarifa(contas: List<Conta>) {
+    for (c in contas) {
+        c.sacar(10)
+        println("tarifa ok, saldo ${c.saldo}")
+    }
+}
+
+fun main() {
+    try {
+        cobrarTarifa(listOf(Conta(), Poupanca(), Conta()))
+    } catch (e: UnsupportedOperationException) {
+        println("lote parou: ${e.message}")
+    }
+}
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carência
+```
+
+```notes
+2 = "No Kotlin, classes e funções são finais se não tiverem `open`. Abri-las permite a subclasse, mas o compilador continua sem conferir se ela cumpre a promessa."
+14 = "Compila: o tipo diz que sacar existe, e o subtipo responde com uma exceção."
+20 = "A terceira conta nunca é cobrada: o laço morre na segunda."
 ```
 
 ## armadilha-solid.java

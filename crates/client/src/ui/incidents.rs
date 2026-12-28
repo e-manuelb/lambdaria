@@ -27,7 +27,8 @@ use super::player_card::Icon;
 use crate::api::{self, ApiError, OfferFailure};
 use crate::build::{failure_key, issue_url};
 use crate::build_profile::insignia_label;
-use crate::i18n::{Arg, Lang, t, t_args};
+use crate::i18n::project::{t, t_args};
+use crate::i18n::{Arg, Lang};
 use crate::incidents::{
     Row, RowState, first_available, first_stage_needed, none_left_key, offer_refusal_key, rows,
     with_offered,
