@@ -122,7 +122,7 @@ checks_test.cpp:9: FATAL ERROR: REQUIRE( boxes == 5 ) is NOT correct!
 - `MESSAGE(x)` prints a value from inside a test.
 - A table test keeps inputs and expected values in rows and checks them in one loop.
 - `CAPTURE(x)` adds the value of `x` to the failure message.
-- See the doctest documentation, "Subcases".
+- See the doctest documentation, "Test cases".
 ```
 
 ## subcases_test.cpp

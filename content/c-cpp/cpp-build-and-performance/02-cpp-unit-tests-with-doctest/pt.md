@@ -122,7 +122,7 @@ teste_verificacoes.cpp:9: FATAL ERROR: REQUIRE( caixas == 5 ) is NOT correct!
 - `MESSAGE(x)` imprime um valor de dentro de um teste.
 - Um teste em tabela guarda entradas e valores esperados em linhas e confere tudo num laço.
 - `CAPTURE(x)` junta o valor de `x` à mensagem de falha.
-- Veja a documentação do doctest, "Subcases".
+- Veja a documentação do doctest, "Test cases".
 ```
 
 ## teste_subcasos.cpp
