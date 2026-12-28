@@ -90,23 +90,24 @@ workshop-run-error = O código parou com um erro:
 workshop-run-timeout = Parado após { $s } s: o código demorou demais (laço infinito?)
 workshop-marked-toast = Exercício marcado como feito neste navegador.
 workshop-mark-not-kept = Este navegador não deixou guardar a marca: ela some ao recarregar.
-oncall-intro = Incidentes de treino no seu próprio projeto. Cada um vira uma issue no seu repositório; você conserta e fecha com um commit.
-oncall-no-project = Vincule seu projeto na aba Projeto para receber incidentes.
+oncall-intro = Chamados de treino no seu próprio projeto. Cada um abre uma issue no seu repositório: você conserta e fecha com um commit.
+oncall-no-project = Vincule seu projeto na aba Projeto para receber chamados.
 oncall-go-project = Abrir a aba Projeto
-# The incident list (M4.5 Task 20).
-oncall-give-me = Me dá um incidente
+# The list of tickets (M4.5 Task 20). A ticket still open says only that it
+# waits for the player: the game does not know why its tests are not green.
+oncall-give-me = Quero um chamado
 oncall-how-title = Como funciona
 oncall-how-1 = O Lambdaria abre o GitHub com a issue já preenchida e a etiqueta { $label }.
 oncall-how-2 = Você confere e cria a issue com o seu próprio clique.
-oncall-how-3 = Conserte e feche com um commit que diga “Fixes #n”. Com o CI verde, o incidente fecha.
+oncall-how-3 = Conserte e feche com um commit que diga “Fixes #n”. Com os testes verdes, o chamado fica resolvido.
 oncall-needs = Pede a etapa { $n }
-oncall-state-closed = Resolvido
-oncall-state-open = Esperando você · CI vermelho
-oncall-state-offered = Oferecido
+oncall-state-closed = resolvido
+oncall-state-open = esperando você
+oncall-state-offered = novo
 oncall-state-locked = Trancado até a etapa { $n }
 oncall-open-issue = Abrir a issue no GitHub
 oncall-view-issue = Ver a issue #{ $n }
-oncall-empty = Passe a etapa { $n } para receber incidentes.
-oncall-none-left = Nenhum incidente novo agora. Passe a próxima etapa para liberar outros.
-oncall-no-catalog = Os incidentes desta trilha ainda estão sendo preparados.
+oncall-empty = Passe a etapa { $n } para receber chamados.
+oncall-none-left = Nenhum chamado novo agora. Passe a próxima etapa para liberar outros.
+oncall-no-catalog = Os chamados desta trilha ainda estão sendo preparados.
 oncall-stale = A lista estava desatualizada. Tente de novo.

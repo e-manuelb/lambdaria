@@ -142,7 +142,7 @@ mod tests {
     use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
-    use crate::css::{Rule, read, rules, rules_for, value};
+    use crate::css::{Rule, read, rules, value};
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
     use crate::ui::icon::{CLASSES, Icon};
@@ -554,28 +554,6 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{bad:#?}");
-    }
-
-    /// The workshop still has the old look inside the lesson's rules. If it
-    /// lacked a variable of `.ide`, it would get the theme's colour in the
-    /// middle of its dark ones.
-    #[test]
-    fn older_screens_keep_every_color_of_their_own() {
-        let ide = rules(&read("styles/ide.css"));
-        let names = |selector: &str| -> Vec<String> {
-            let all = rules_for(&ide, selector).into_iter();
-            all.flat_map(Rule::variables).map(str::to_string).collect()
-        };
-        let lesson = names(".ide");
-        assert!(lesson.len() > 20, "{lesson:?}");
-        let older = ".ide.ws";
-        let own = names(older);
-        let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
-        assert!(missing.is_empty(), "{older}: {missing:?}");
-        for name in &own {
-            let value = value(&ide, "", older, name).unwrap_or_default();
-            assert!(!value.contains("var("), "{older} {name}: {value}");
-        }
     }
 
     /// The contrast of `--bar-fill` only counts if the bar is painted with it.

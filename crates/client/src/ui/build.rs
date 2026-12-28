@@ -1,11 +1,10 @@
 //! Build mode's panel (M4.5 Task 10), in the look of the approved interface
-//! (M4.6 Task 18): the Project tab, where a player links a GitHub repository
+//! (M4.6 Tasks 18 and 19): the Project tab, where a player links a GitHub repository
 //! made from the track's template and follows its stages, beside the Bench
 //! tab (`ui/workshop.rs`) and the On call tab (`ui/incidents.rs`).
 //!
 //! What to show is decided in `crate::build`, tested on the host; this file
-//! only draws it (`styles/build.css`) and sends the requests. The other two
-//! tabs keep their older look, on a dark plate, until their own task.
+//! only draws it (`styles/build.css`) and sends the requests.
 
 use lambdaria_shared::build::{BuildScreen, CheckRefused, LinkRefused, ProjectView, StageView};
 use lambdaria_shared::content::{IslandRef, Track};
@@ -29,7 +28,6 @@ use crate::build::{
 use crate::i18n::project::{t, t_args};
 use crate::i18n::{Arg, Lang};
 use crate::net::SERVER_URL;
-use crate::render::insignia;
 use crate::ui::focus::{hold_focus, wrap_focus};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::workshop::exercise_view;
@@ -42,13 +40,6 @@ use crate::ui::parts::{
     Tone,
 };
 use crate::ui::workshop::{Workshop, card_view, workshop_view};
-
-// The three round marks of the older look, for the Bench and On call tabs.
-pub(super) const WARN_ICON: &str = r#"<path d="M12 3.8 21.2 19.5H2.8z"/><path d="M12 9.5v4.8"/><circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>"#;
-pub(super) const PASSED_ICON: &str =
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
-pub(super) const FAILED_ICON: &str =
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>"#;
 
 /// The panel's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -168,7 +159,7 @@ fn when_time_comes(utc: &str, then: impl FnOnce() + 'static) {
 }
 
 /// A link to GitHub that opens in a new tab, read out as such.
-fn link_out(l: Lang, text: String, href: String) -> AnyView {
+pub(super) fn link_out(l: Lang, text: String, href: String) -> AnyView {
     let label = t_args(l, "build-external", &[("label", Arg::Text(&text))]);
     view! {
         <a class="bm-link" href=href target="_blank" rel="noopener noreferrer" aria-label=label>
@@ -285,10 +276,8 @@ fn window_view(
             return;
         }
         e.stop_propagation();
-        // What is on top: the Bench's download card, or a question.
-        let top = [".bm-dl .cfm", ".bm-ask", ".bm-win"]
-            .into_iter()
-            .find_map(find);
+        // What is on top: the Bench's download card or a question.
+        let top = [".bm-ask", ".bm-win"].into_iter().find_map(find);
         let top = top.and_then(|top| top.dyn_into::<HtmlElement>().ok());
         if e.key() == "Tab" && top.is_some_and(|top| wrap_focus(&top, e.shift_key())) {
             e.prevent_default();
@@ -306,6 +295,8 @@ fn window_view(
     // The tab the body last drew.
     let drawn = StoredValue::new(ctx.tab.get_untracked());
     let ws = ctx.ws;
+    // Only whether the card is there: its own signals follow the download.
+    let asking = Memo::new(move |_| ws.card.with(Option::is_some));
     view! {
         <div class="bm" tabindex="-1" node_ref=root on:keydown=on_key>
             <div class="bm-veil" on:click=move |_| on_close.run(())></div>
@@ -322,16 +313,14 @@ fn window_view(
                 </Panel>
             </div>
             {move || ctx.question.get().map(|track| confirm_view(ctx, track))}
-            <div class="cat bm-old bm-dl">
-                {move || ws.card.get().map(|card| card_view(ws, l, card))}
-            </div>
+            {move || asking.get().then(|| card_view(ws, l))}
         </div>
     }
     .into_any()
 }
 
 /// The first element of the page that fits `selector`.
-fn find(selector: &str) -> Option<Element> {
+pub(super) fn find(selector: &str) -> Option<Element> {
     document().query_selector(selector).ok().flatten()
 }
 
@@ -344,13 +333,13 @@ fn track_picker(ctx: Ctx, all: Vec<Track>) -> AnyView {
     }
     // Book ch. 19 (slice patterns): a list of exactly one track.
     if let [track] = all.as_slice() {
-        let (_, _, label) = chip_parts(l, *track);
+        let (_, label) = chip_parts(l, *track);
         return view! { <div class="bm-pick"><Chip>{label}</Chip></div> }.into_any();
     }
     let buttons: Vec<_> = all
         .into_iter()
         .map(|track| {
-            let (_, name, _) = chip_parts(l, track);
+            let (name, _) = chip_parts(l, track);
             view! {
                 <Button label=name
                     pressed=Signal::derive(move || ctx.track.get() == Some(track))
@@ -375,27 +364,17 @@ fn show_track(ctx: Ctx, track: Track) {
     settle_offer(ctx);
 }
 
-/// A track's chip that only names it.
+/// A track's chip that only names it, for the exercise's window.
 pub(super) fn track_mark(l: Lang, track: Track) -> impl IntoView {
-    let (style, name, label) = chip_parts(l, track);
-    view! {
-        <span class="tchip" aria-label=label>
-            <i style=style></i>
-            {name}
-        </span>
-    }
+    let (_, label) = chip_parts(l, track);
+    view! { <Chip>{label}</Chip> }
 }
 
-/// A chip's colour band, name and label.
-fn chip_parts(l: Lang, track: Track) -> (String, String, String) {
-    let band = insignia::track_band(track);
-    let style = format!(
-        "background:{};box-shadow:inset 1px 1px 0 {},inset -1px -1px 0 {}",
-        band.base, band.light, band.dark
-    );
+/// A track's name, and "Track: name".
+fn chip_parts(l: Lang, track: Track) -> (String, String) {
     let name = t(l, &format!("track-{}", track.id()));
     let label = t_args(l, "build-track", &[("track", Arg::Text(&name))]);
-    (style, name, label)
+    (name, label)
 }
 
 /// Forgets how the last offer ended. One still running stays: it settles
@@ -424,7 +403,7 @@ fn body(
     let l = ctx.lang;
     let tab = ctx.tab.get();
     // The On call tab looks after the focus by itself while it is open.
-    if tab == BuildTab::Project || tab != drawn.get_value() {
+    if tab != BuildTab::OnCall || tab != drawn.get_value() {
         keep_focus();
     }
     drawn.set_value(tab);
@@ -448,16 +427,10 @@ fn body(
             </EmptyState>
         }
         .into_any(),
-        (BuildTab::Workshop, _) => old_plate(workshop_view(ctx.ws, l, track)),
-        (BuildTab::OnCall, ProjectTab::Linked(project)) => old_plate(incidents_view(ctx, project)),
-        (BuildTab::OnCall, _) => old_plate(oncall_no_project(ctx)),
+        (BuildTab::Workshop, _) => workshop_view(ctx.ws, l, track),
+        (BuildTab::OnCall, ProjectTab::Linked(project)) => incidents_view(ctx, project),
+        (BuildTab::OnCall, _) => oncall_no_project(ctx),
     }
-}
-
-/// The dark plate under the tabs that still have the older look, whose
-/// colours are readable only on it.
-fn old_plate(inside: AnyView) -> AnyView {
-    view! { <div class="cat bm-old"><div class="cat-b">{inside}</div></div> }.into_any()
 }
 
 /// The controls that are still there after the Project tab is redrawn.
@@ -479,7 +452,7 @@ fn keep_focus() {
 
 /// Gives the focus to `control`, if it is there, or to the open tab; only
 /// when nothing else has it.
-fn return_focus(control: Option<&str>) {
+pub(super) fn return_focus(control: Option<&str>) {
     let open_tab = || find(r#".bm-win [role="tab"][aria-selected="true"]"#);
     give_focus(control.and_then(find).or_else(open_tab));
 }
@@ -491,7 +464,7 @@ fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
 
 /// A message in a box of its own: an icon and the text, which says the same
 /// as the colour.
-fn note(class: &'static str, icon: Icon, text: String) -> AnyView {
+pub(super) fn note(class: &'static str, icon: Icon, text: String) -> AnyView {
     view! { <p class=class><Glyph icon=icon /><span>{text}</span></p> }.into_any()
 }
 
@@ -1067,7 +1040,7 @@ fn question_view(ctx: Ctx, track: Track) -> AnyView {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use lambdaria_shared::build::{RepoRef, StageState};
 
     use super::*;
@@ -1105,7 +1078,7 @@ mod tests {
     }
 
     /// A panel with a Rust and a Java project linked, and Rust's on screen.
-    fn two_projects() -> Ctx {
+    pub(in crate::ui) fn two_projects() -> Ctx {
         let screen = BuildScreen {
             projects: vec![
                 project(Track::Rust, vec![stage(true)]),
@@ -1364,16 +1337,12 @@ mod tests {
     }
 
     /// Light and Night change the tokens, so a colour written by hand would
-    /// be wrong in one of them. The older look below still has its own.
+    /// be wrong in one of them.
     #[test]
-    fn the_new_look_has_only_the_colours_of_the_tokens() {
-        let sheet = sheet();
-        let (new, _) = sheet
-            .split_once("/* ===== The older look")
-            .expect("the older look, until Task 19");
-        let new = css::without_comments(new);
+    fn the_panel_has_only_the_colours_of_the_tokens() {
+        let sheet = css::without_comments(&sheet());
         for colour in ["#", "rgb", "hsl"] {
-            assert!(!new.contains(colour), "{colour}");
+            assert!(!sheet.contains(colour), "{colour}");
         }
     }
 }
