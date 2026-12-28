@@ -24,6 +24,11 @@ role = "example"
 lang = "java"
 command = "java Outbox.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "outbox.ts"
+command = "node outbox.ts"
+
 [[chapters.files]]
 name = "incidente-tela-parada.log"
 role = "incident"
@@ -45,6 +50,11 @@ role = "example"
 lang = "java"
 command = "java Rebase.java"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rebase.ts"
+command = "node rebase.ts"
+
 [[chapters.files]]
 name = "incidente-buraco.log"
 role = "incident"
@@ -65,6 +75,11 @@ name = "Counter.java"
 role = "example"
 lang = "java"
 command = "java Counter.java"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "counter.ts"
+command = "node counter.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
