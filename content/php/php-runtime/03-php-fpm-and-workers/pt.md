@@ -204,7 +204,7 @@ saindo depois de 3 tarefas, restam 2
 ```md
 # O bilhete na bandeja
 - E-mail, relatórios e chamadas a outros serviços podem sair da requisição: ela coloca uma tarefa e responde.
-- Filas em geral entregam pelo menos uma vez: um worker que morre antes de confirmar recebe a tarefa de novo.
+- Filas em geral entregam pelo menos uma vez: se um worker morre antes de confirmar, a tarefa é entregue de novo.
 - Por isso a tarefa precisa ser segura de rodar duas vezes (idempotente).
 - Uma chave única no banco pode transformar a segunda execução em nada.
 - Compare: os mestres do núcleo sobre brokers de mensagens, sobre entrega garantida e sobre systemd e logs.

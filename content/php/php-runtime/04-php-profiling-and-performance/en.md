@@ -112,7 +112,7 @@ handleRequest             1            180              4
 
 ```notes
 1 = "A shortened profile, with made-up numbers."
-5 = "Almost all of `renderList` is inside this call."
+5 = "Most of the time of `renderList` is spent in this function."
 ```
 
 ## incident-laptop.log
@@ -134,7 +134,7 @@ handleRequest             1            180              4
 - With `--classmap-authoritative`, a class that is not in the map is not searched for.
 - PHP keeps resolved file paths in the realpath cache (`realpath_cache_size`).
 - Collect pieces in an array and join them with `implode`: no stray separators.
-- See the Composer docs, "Autoloader optimization", and the PHP manual, "Performance Considerations".
+- See the Composer docs, "Autoloader optimization", and the PHP manual, "Description of core php.ini directives", entry `realpath_cache_size`.
 ```
 
 ## names.php

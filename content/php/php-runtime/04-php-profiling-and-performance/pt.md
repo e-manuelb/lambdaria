@@ -112,7 +112,7 @@ tratarRequisicao             1            180              4
 
 ```notes
 1 = "Um perfil resumido, com números inventados."
-5 = "Quase todo o `mostrarLista` está nesta chamada."
+5 = "Quase todo o tempo de `mostrarLista` é gasto nesta função."
 ```
 
 ## incidente-notebook.log
@@ -134,7 +134,7 @@ tratarRequisicao             1            180              4
 - Com `--classmap-authoritative`, uma classe fora do mapa não é procurada.
 - O PHP guarda caminhos de arquivo resolvidos no cache de realpath (`realpath_cache_size`).
 - Junte os pedaços num array e una com `implode`: sem separadores sobrando.
-- Veja a documentação do Composer, "Autoloader optimization", e o manual do PHP, "Performance Considerations".
+- Veja a documentação do Composer, "Autoloader optimization", e o manual do PHP, "Description of core php.ini directives", entrada `realpath_cache_size`.
 ```
 
 ## nomes.php

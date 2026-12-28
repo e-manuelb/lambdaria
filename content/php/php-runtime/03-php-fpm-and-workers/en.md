@@ -204,7 +204,7 @@ leaving after 3 jobs, 2 left
 ```md
 # The note in the tray
 - Email, reports and calls to other services can leave the request: it pushes a job and answers.
-- Queues usually deliver at least once: a worker that dies before acknowledging sees the job again.
+- Queues usually deliver at least once: if a worker dies before acknowledging, the job is delivered again.
 - So a job must be safe to run twice (idempotent).
 - A unique key in the database can turn the second run into nothing.
 - Compare: the core masters on message brokers, on guaranteed delivery and on systemd and logs.
