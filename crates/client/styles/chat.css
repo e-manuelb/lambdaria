@@ -1,29 +1,6 @@
 [hidden] {
   display: none !important;
 }
-/* The older screens' square button with an outline icon. */
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: #f4efe4;
-  cursor: pointer;
-}
-.icon-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.icon-btn svg {
-  width: 22px;
-  height: 22px;
-}
 
 /* The chat (M4.6 Task 6): src/ui/chat.rs builds it from the parts of
    styles/parts.css, in the colours and sizes of styles/tokens.css. On a wide

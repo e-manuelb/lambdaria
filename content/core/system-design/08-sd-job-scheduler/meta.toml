@@ -34,6 +34,10 @@ name = "ideia.md"
 track = "go"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -58,6 +62,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "go"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "ruby"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -85,6 +93,11 @@ command = "kotlinc leaseNaFila.kt -include-runtime -d leaseNaFila.jar && java -j
 track = "go"
 name = "lease_na_fila.go"
 command = "go run lease_na_fila.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "lease_na_fila.rb"
+command = "ruby lease_na_fila.rb"
 
 [[chapters.files]]
 name = "incidente-meia-noite.log"
@@ -125,6 +138,11 @@ command = "kotlinc fencingToken.kt -include-runtime -d fencingToken.jar && java 
 track = "go"
 name = "fencing_token.go"
 command = "go run fencing_token.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "fencing_token.rb"
+command = "ruby fencing_token.rb"
 
 [[chapters.files]]
 name = "incidente-gc.log"
@@ -172,6 +190,11 @@ track = "go"
 name = "retencao.go"
 command = "go run retencao.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "retencao.rb"
+command = "ruby retencao.rb"
+
 [[chapters]]
 index = 5
 extra = true
@@ -207,6 +230,12 @@ command = "kotlinc horarioDeVerao.kt -include-runtime -d horarioDeVerao.jar && j
 track = "go"
 name = "horario_de_verao.go"
 command = "go run horario_de_verao.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "horario_de_verao.rb"
+command = "ruby horario_de_verao.rb"
+deps = ["rails"]
 
 [[chapters.files]]
 name = "ideia.md"

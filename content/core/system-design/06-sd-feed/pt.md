@@ -219,6 +219,36 @@ leitura por escrita: 20x
 14 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
 ```
 
+```ruby name=custo_do_feed.rb
+posts = 2_300      # posts por segundo
+aberturas = 46_000 # aberturas do feed/s
+seguidores = 200   # em media
+razao = aberturas / posts
+
+# push: o id vai para cada timeline
+escritas_push = posts * seguidores
+# pull: cada abertura busca cada seguido
+leituras_pull = aberturas * seguidores
+
+puts "push: #{escritas_push} escritas/s, " \
+     "#{aberturas} leituras/s"
+puts "pull: #{posts} escritas/s, " \
+     "#{leituras_pull} leituras/s"
+puts "leitura por escrita: #{razao}x"
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+4 = "Abrir o feed é 20x mais frequente que postar."
+7 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
 # A celebridade e o híbrido
 
 - O custo do push é proporcional aos seguidores: uma conta de 50 milhões vira 50 milhões de inserções.
@@ -497,6 +527,49 @@ ultimo fa, so push: 500 s
 37 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
 ```
 
+```ruby name=feed_hibrido.rb
+LIMITE = 1_000_000
+VOLTA = 800_000
+RITMO = 100_000 # ins./s
+
+autores = {
+  "ana" => 200, "bia" => 350, "cantora" => 50_000_000
+}
+puts "so push: #{autores.values.sum}"
+puts "hibrido: #{autores.values.select { it < LIMITE }.sum}"
+puts "ultimo fa, so push: #{autores["cantora"] / RITMO} s"
+
+# histerese: dois limites, sem pisca-pisca
+pull = false
+totais = [990_000, 1_010_000, 950_000,
+          1_001_000, 790_000]
+totais.each do |seguidores|
+  if !pull && seguidores > LIMITE
+    pull = true
+  elsif pull && seguidores < VOLTA
+    pull = false
+  end
+  puts "#{seguidores} -> #{pull ? "pull" : "push"}"
+end
+```
+
+```output
+so push: 50000550
+hibrido: 550
+ultimo fa, so push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+17 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+19 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -755,6 +828,39 @@ feed: [95 90 80 70 60]
 34 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o map descarta o repetido."
 ```
 
+```ruby name=juntar_feed.rb
+listas = [
+  [90, 70, 50, 30], # timeline pronta
+  [95, 60],         # celebridade A
+  [80, 70]          # celebridade B
+]
+vistos = Set.new
+feed = []
+while feed.size < 5
+  # a lista com o topo mais novo (id maior)
+  nova = listas.reject(&:empty?).max_by(&:first)
+  break unless nova
+
+  id = nova.shift
+  if vistos.add?(id)
+    feed << id
+  else
+    puts "repetido descartado: #{id}"
+  end
+end
+puts "feed: #{feed}"
+```
+
+```output
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+10 = "A biblioteca padrão do Ruby não tem heap: `max_by` nos k topos custa O(k) por id. Basta para ~10 listas; para muitas, use um heap."
+14 = "`add?` devolve nil se o id já está lá: o post empurrado antes da troca de modo também chega pela celebridade."
+```
+
 ## incidente-timeline.log
 
 {{quiz:c3-incident-1}}
@@ -1007,6 +1113,33 @@ cursor: repetidos []
 ```notes
 43 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
 44 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto ORDER BY id DESC LIMIT 20`, com o último id como parâmetro da consulta e sem COUNT."
+```
+
+```ruby name=pagina_offset.rb
+# ids crescem com o tempo; o mais novo vem primeiro
+feed = 100.downto(61).to_a
+
+offset = ->(pula) { feed[pula, 20] }
+cursor = lambda do |ultimo|
+  feed.lazy.select { it < ultimo }.first(20)
+end
+
+pagina1 = offset.call(0)
+feed.unshift(103, 102, 101) # chegam 3 posts novos
+pagina2 = offset.call(20)
+seguinte = cursor.call(pagina1.last)
+puts "offset: repetidos #{pagina1 & pagina2}"
+puts "cursor: repetidos #{pagina1 & seguinte}"
+```
+
+```output
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
+```
+
+```notes
+11 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
+12 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto`. No Active Record, `where(id: ...ultimo).order(id: :desc).limit(20)`, sem COUNT."
 ```
 
 # Mais fundo: o que o entrevistador cava

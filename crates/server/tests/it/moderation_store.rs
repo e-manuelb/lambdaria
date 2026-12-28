@@ -301,7 +301,7 @@ async fn an_unknown_rule_still_bans(pool: PgPool) {
 /// The table's list of kinds is written by hand: a missing one would only
 /// show in the task that first writes it, after the migration is frozen.
 #[sqlx::test]
-async fn the_history_takes_every_action(pool: PgPool) {
+async fn each_kind_of_action_is_accepted_by_the_table(pool: PgPool) {
     for action in ModAction::ALL {
         let stored = sqlx::query("INSERT INTO mod_actions (kind) VALUES ($1)")
             .bind(action.id())
@@ -309,6 +309,13 @@ async fn the_history_takes_every_action(pool: PgPool) {
             .await;
         assert!(stored.is_ok(), "{}", action.id());
     }
+    // And no other: 0027 replaced the check, it did not take it away.
+    let unknown = sqlx::query("INSERT INTO mod_actions (kind) VALUES ('from_the_future')")
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    let code = unknown.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23514"), "{unknown}"); // check_violation
 }
 
 #[sqlx::test]

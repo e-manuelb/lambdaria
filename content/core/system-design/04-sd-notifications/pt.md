@@ -276,6 +276,32 @@ e a campanha segue no tópico dela
 2 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```csharp name=prioridade.cs
+const int EnviosPorSeg = 3_333;
+
+var s = EsperaDoOtp([new("campanha", 8_000_000), new("otp", 1)]);
+Console.WriteLine($"um tópico só: OTP espera {s} s ({s / 60} min)");
+
+Console.WriteLine($"tópico próprio: espera {EsperaDoOtp([new("otp", 1)])} s");
+Console.WriteLine("e a campanha segue no tópico dela");
+
+// segundos até o worker chegar no OTP
+static long EsperaDoOtp(IEnumerable<Lote> fila) =>
+    fila.TakeWhile(l => l.Tipo != "otp").Sum(l => l.Qtd) / EnviosPorSeg;
+
+record Lote(string Tipo, long Qtd);
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+1 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```panel
 kind = "bars"
 title = "Espera do OTP"
@@ -616,6 +642,58 @@ t=200 reentrega: ALREADY_SENT
 34 = "SENT só depois do 200 do provedor."
 ```
 
+```csharp name=claim.cs
+var entrega = new Entrega();
+Ver("worker A", 0); // A morre
+Ver("reentrega", 30);
+Ver("worker B", 121);
+entrega.MarcarEnviada(); // SENT só depois do 200
+Ver("reentrega", 200);
+
+void Ver(string quem, long t) =>
+    Console.WriteLine($"t={t} {quem}: {entrega.Reservar(t)}");
+
+enum Resultado { Reservada, EmAndamento, JaEnviada }
+
+enum Estado { Pendente, Enviando, Enviada }
+
+sealed class Entrega
+{
+    private Estado _estado = Estado.Pendente;
+    private long _leaseAte;
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < agora)
+    public Resultado Reservar(long agora)
+    {
+        if (_estado is Estado.Enviada)
+        {
+            return Resultado.JaEnviada;
+        }
+        if (_estado is Estado.Enviando && _leaseAte >= agora)
+        {
+            return Resultado.EmAndamento;
+        }
+        (_estado, _leaseAte) = (Estado.Enviando, agora + 120); // 2 minutos
+        return Resultado.Reservada;
+    }
+
+    public void MarcarEnviada() => _estado = Estado.Enviada;
+}
+```
+
+```output
+t=0 worker A: Reservada
+t=30 reentrega: EmAndamento
+t=121 worker B: Reservada
+t=200 reentrega: JaEnviada
+```
+
+```notes
+32 = "O UPDATE condicional é atômico no banco: só um worker vence."
+5 = "SENT só depois do 200 do provedor."
+```
+
 ```panel
 kind = "text"
 title = "O UPDATE do claim"
@@ -950,6 +1028,61 @@ email-D esgota: DLT em t=15
 
 ```notes
 10 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```csharp name=retentativa.cs
+Msg[] fila = [new("email-A", 3), new("otp-B", 0), new("otp-C", 0)];
+Console.WriteLine("-- retenta na partição");
+var t = 0;
+foreach (var m in fila)
+{
+    t = Tentar(m, t).Tempo; // a partição espera
+    Console.WriteLine($"{m.Id} sai em t={t}");
+}
+Console.WriteLine("-- tópicos de retry");
+foreach (var m in fila) // cada uma no seu
+{
+    Console.WriteLine($"{m.Id} sai em t={Tentar(m).Tempo}");
+}
+var (enviada, fim) = Tentar(new("email-D", 9));
+var destino = enviada ? "enviada" : "DLT";
+Console.WriteLine($"email-D esgota: {destino} em t={fim}");
+
+// até 5 tentativas; espera 1, 2, 4 e 8 s
+static (bool Enviada, int Tempo) Tentar(Msg m, int tempo = 0)
+{
+    for (var i = 0; i < 5; i++)
+    {
+        if (i >= m.Falhas)
+        {
+            return (true, tempo);
+        }
+        if (i < 4)
+        {
+            tempo += 1 << i;
+        }
+    }
+    return (false, tempo);
+}
+
+record Msg(string Id, int Falhas);
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+23 = "O envio simulado dá certo quando `i` chega a `Falhas`; antes, falha como um envio real por `HttpClient`, com `StatusCode` na exceção (`NotFound` 404, `Gone` 410)."
+29 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -1334,6 +1467,70 @@ do zero: repetidas=65 recebidas=100 puladas=0
 ```notes
 14 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
 28 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```csharp name=campanha.cs
+Caso("do checkpoint", doZero: false);
+Caso("do zero", doZero: true);
+
+static void Caso(string nome, bool doZero)
+{
+    var campanha = new Campanha();
+    var checkpoint = campanha.Rodar(0, cai: 65);
+    campanha.Rodar(doZero ? 0 : checkpoint);
+    var n = campanha.Recebidas;
+    Console.WriteLine($"{nome}: repetidas={campanha.Repetidas} "
+        + $"recebidas={n} puladas={Campanha.Total - n}");
+}
+
+sealed class Campanha
+{
+    public const int Total = 100;
+    private const int Pagina = 10;
+
+    private readonly HashSet<string> _unicas = [];
+
+    public int Repetidas { get; private set; }
+    public int Recebidas => _unicas.Count;
+
+    // chave única: campanha + usuário + canal
+    private void Publicar(int usuario)
+    {
+        if (!_unicas.Add($"c7:{usuario}:push"))
+        {
+            Repetidas++; // vira no-op
+        }
+    }
+
+    // roda páginas de inicio; cai no usuário "cai"
+    public int Rodar(int inicio, int cai = -1)
+    {
+        var checkpoint = inicio;
+        for (var p = inicio; p < Total; p += Pagina)
+        {
+            for (var u = p; u < p + Pagina; u++)
+            {
+                if (u == cai)
+                {
+                    return checkpoint;
+                }
+                Publicar(u);
+            }
+            checkpoint = p + Pagina; // a cada página
+        }
+        return checkpoint;
+    }
+}
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+27 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+47 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
 ## incidente-8h.log

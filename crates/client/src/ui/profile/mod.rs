@@ -20,13 +20,13 @@ mod security;
 mod you;
 
 use lambdaria_shared::build::BuildProfile;
-use lambdaria_shared::content::IslandRef;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, remove_block_url};
 use crate::i18n::{Lang, t, t_text};
+use crate::mod_common::Named;
 use crate::my_reports::MyReports;
 use crate::net::SERVER_URL;
 use crate::theme::Choice;
@@ -359,8 +359,8 @@ pub fn Profile(
     moderates: Signal<bool>,
     on_moderation: Callback<()>,
     reports: ReportsState,
-    /// An island's name, once the outline is here.
-    island_name: Callback<IslandRef, Option<String>>,
+    /// The content's names, once the outline is here.
+    content_name: Callback<Named, Option<String>>,
     /// Answers to reports were read: `/me` has another count.
     on_reports_read: Callback<()>,
     on_close: Callback<()>,
@@ -493,7 +493,7 @@ pub fn Profile(
                         .into_any()
                     } else if reading.get() {
                         view! {
-                            <Reports lang=lang state=reports island_name=island_name
+                            <Reports lang=lang state=reports content_name=content_name
                                 on_leave=on_leave on_news=on_reports_read on_close=close />
                         }
                         .into_any()

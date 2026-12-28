@@ -666,8 +666,8 @@ build-unlink = Unlink
 # XP on the own profile and on a player card.
 insignia-stage = Stage { $n } badge: { $title }
 insignia-portfolio = { $track } portfolio badge
-insignia-incident = Incident badge: { $title }
-insignia-incident-untitled = Incident badge
+insignia-incident = Ticket insignia: { $title }
+insignia-incident-untitled = Ticket insignia
 insignia-unearned = { $name } (not earned yet)
 profile-build-xp-short = Project XP: { $xp }
 profile-build-repo-hidden = The repository link is hidden.
@@ -723,6 +723,9 @@ mod-panel-draft-lost = Your unsent chat text will be lost.
 mod-room-other = somewhere else
 # An island whose name is not known yet.
 mod-room-island = Island
+# The chat of a lesson, and one whose title is not known.
+mod-room-lesson = Lesson: { $name }
+mod-room-lesson-unknown = A lesson
 
 # A player's own appeal, on the ban screen and in "See why".
 sanction-appeal = Appeal

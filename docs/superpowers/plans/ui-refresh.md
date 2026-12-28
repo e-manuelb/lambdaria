@@ -522,10 +522,10 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{incidents,workshop}.rs`, `src/incidents.rs`, `styles/build.css`, both `main.ftl`.
 
-- [ ] Incidents become **chamados**: "Quero um chamado", "novo", "esperando você", "resolvido". EN: "ticket", "Give me a ticket".
-- [ ] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (product decision 3).
-- [ ] The label `lambdaria-incident:<id>` and the "Fixes #n" rule do not change: GitHub and the server read them (ADR 044).
-- [ ] The bench (Python exercises) uses Task 13's editor: download prompt with the size, run, pass, fail, error and time limit.
+- [x] Incidents become **chamados**: "Quero um chamado", "novo", "esperando você", "resolvido". EN: "ticket", "Give me a ticket".
+- [x] An open ticket says "esperando você" and offers "Ver a issue #15". The mockup's "os testes falharam" and "Ver o que falhou" are left out: `IncidentState::Open` covers both an issue not solved yet and a test run that has not passed, and the client cannot tell them apart (product decision 3).
+- [x] The label `lambdaria-incident:<id>` and the "Fixes #n" rule do not change: GitHub and the server read them (ADR 044).
+- [x] The bench (Python exercises) uses Task 13's editor: download prompt with the size, run, pass, fail, error and time limit.
 
 **Tests (host):** `open_ticket_never_claims_a_failure`, and today's state tests with the new keys.
 

@@ -1,7 +1,6 @@
 //! One report: what it says, the conversation saved with it, who was
 //! reported and who reported.
 
-use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{
     ContextLineView, ReportDetail, ReportedPlayer, Role, SanctionView,
 };
@@ -12,7 +11,7 @@ use super::{ModState, Problem, TITLE_ID};
 use crate::chat_wait::LocalTime;
 use crate::i18n::Lang;
 use crate::i18n::panel::{t, t_text, t_with};
-use crate::mod_common::place_text;
+use crate::mod_common::{Named, place_text};
 use crate::moderation::{
     Desk, Opened, Origin, Person, age_text, closed_reason, date_text, dismissed_text, kind_key,
     period_text, when_text,
@@ -29,7 +28,7 @@ pub const LABELLED: &str = "mod-title mod-sub";
 pub fn ReportView(
     lang: RwSignal<Lang>,
     state: ModState,
-    island_name: Callback<IslandRef, Option<String>>,
+    content_name: Callback<Named, Option<String>>,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let desk = state.desk;
@@ -79,7 +78,7 @@ pub fn ReportView(
         Opened::Ready(report) => Some(facts(
             lang.get(),
             &report,
-            island_name,
+            content_name,
             unix_now(),
             local_time,
         )),
@@ -149,14 +148,12 @@ pub fn foot(lang: Lang, state: ModState, report: &ReportDetail) -> AnyView {
 pub fn facts(
     lang: Lang,
     report: &ReportDetail,
-    island_name: Callback<IslandRef, Option<String>>,
+    content_name: Callback<Named, Option<String>>,
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
 ) -> AnyView {
     let text = move |key: &str| t(lang, key);
-    let place = place_text(lang, &report.place, |island| {
-        island_name.run(island.clone())
-    });
+    let place = place_text(lang, &report.place, |named| content_name.run(named));
     let details = report
         .details
         .clone()

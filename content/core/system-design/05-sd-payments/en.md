@@ -70,6 +70,20 @@ desc = "The endpoint verifies, writes the event to the inbox and replies 2xx rig
 6 = "It's Little's law from the Plant: calls in flight ÷ wait time. In Go, `Transport.MaxConnsPerHost` can cap the connections to the PSP."
 ```
 
+```ruby name=ideia.md
+# Payments: the problem is correctness
+- 10 million a day is ~116/s. At a 5x peak, ~580/s. Postgres can take it.
+- A payment in 3 s is acceptable. A duplicate charge or a lost record is not.
+- The ceiling comes from outside: the **PSP** (Payment Service Provider) quota is per account.
+- The PSP stores the card and gives you a token. That takes you out of most of **PCI DSS** (Payment Card Industry Data Security Standard).
+- The **API** (Application Programming Interface) saturates first: 200 Puma threads ÷ 0.5 s = 400/s per instance.
+```
+
+```notes
+2 = "That is 30 million ledger entries a day, kept for years by tax requirement."
+6 = "Little's law from the Plant: threads ÷ wait time. In Puma, that's processes × threads: waiting on the PSP, a thread releases the GVL but stays busy."
+```
+
 ```panel
 kind = "table"
 title = "Must have x can give up"
@@ -335,6 +349,54 @@ headroom over peak: sync 15%, with queue 57%
 ```notes
 27 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
 28 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
+```ruby name=psp_capacity.rb
+# assumptions from the page (illustrative)
+THREADS = 200
+WAIT = 0.5 # s at the PSP
+QUOTA = 1_000 # req/s
+OTHERS = 0.5 # per pay.
+PEAK = 5
+
+def report(name, rate)
+  line = "%<name>-28s %<rate>4.0f pay/s"
+  puts format(line, name:, rate:)
+end
+
+average = 10_000_000 / 86_400.0
+peak = average * PEAK
+report("average", average)
+report("peak", peak)
+# Little's law: threads / wait
+report("API, per instance", THREADS / WAIT)
+# computed: quota / PSP calls
+# per payment at peak
+sync = QUOTA / (1 + OTHERS)
+queued = QUOTA / (1 + (OTHERS / PEAK))
+report("PSP ceiling, all synchronous", sync)
+report("PSP ceiling, rest on queue", queued)
+# 8 writes per payment, 10 thousand/s
+report("database", 10_000 / 8.0)
+spare = ->(ceiling) { (((ceiling / peak) - 1) * 100).round }
+puts "headroom over peak: " \
+     "sync #{spare.call(sync)}%, " \
+     "with queue #{spare.call(queued)}%"
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+21 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+22 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
 ```
 
 ```panel
@@ -732,6 +794,72 @@ charge
 56 = "The different body is checked before the state: the same key with another request is a client error."
 ```
 
+```ruby name=key_at_psp.rb
+require "concurrent"
+
+# PSP that honors the key: repeated, returns the charge
+class Psp
+  attr_reader :charges
+
+  def initialize
+    @by_key = Concurrent::Map.new
+    @charges = 0
+  end
+
+  def charge(key)
+    return new_charge if key.nil?
+
+    @by_key.compute_if_absent(key) { new_charge }
+  end
+
+  private
+
+  def new_charge = "ch_#{@charges += 1}"
+end
+
+def scenario(name, key)
+  psp = Psp.new
+  psp.charge(key) # timeout
+  retried = psp.charge(key) # service retries
+  puts "#{name}: charges #{psp.charges}, " \
+       "retry #{retried}"
+end
+
+Key = Data.define(:body, :ready)
+KEYS = Concurrent::Map.new
+
+def receive(key, body)
+  fresh = Key.new(body:, ready: false)
+  before = KEYS.put_if_absent(key, fresh)
+  return "charge" if before.nil?
+  return "422" if before.body != body
+
+  before.ready ? "201 stored" : "409"
+end
+
+scenario("no key", nil)
+scenario("with payment_id", "pay_81")
+puts receive("k1", "100")
+puts receive("k1", "100")
+KEYS["k1"] = Key.new(body: "100", ready: true)
+puts receive("k1", "100")
+puts receive("k1", "999")
+```
+
+```output
+no key: charges 2, retry ch_2
+with payment_id: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+36 = "`put_if_absent` returns nil to whoever inserted. In the database, it's `INSERT ... ON CONFLICT DO NOTHING`: zero rows means it lost the race."
+38 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -997,6 +1125,40 @@ Unknown      PENDING 202 IN_PROGRESS
 ```notes
 21 = "Nothing left: releasing the key lets the customer try again."
 23 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
+```ruby name=outcome.rb
+Approved = Data.define
+Declined = Data.define
+NotSent = Data.define
+Unknown = Data.define
+
+# payment status, HTTP, key state
+def handle(result)
+  case result
+  in Approved then "CAPTURED 201 COMPLETED"
+  in Declined then "FAILED 402 COMPLETED"
+  in NotSent then "CANCELED error, key deleted"
+  in Unknown then "PENDING 202 IN_PROGRESS"
+  end
+end
+
+kinds = [Approved, Declined, NotSent, Unknown]
+kinds.each do |kind|
+  puts "#{kind.name.ljust(12)} #{handle(kind.new)}"
+end
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+11 = "Nothing left: releasing the key lets the customer try again."
+12 = "The PSP decides: retry with the same key, webhook or reconciliation."
 ```
 
 ```panel
@@ -1279,6 +1441,44 @@ webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```notes
 36 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
 41 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```ruby name=recovery.rb
+require "concurrent"
+
+psp = Concurrent::Map.new
+charges = 3 # ch_1 to ch_3 exist
+status = Concurrent::AtomicReference.new(:PENDING)
+
+charge = lambda do |key|
+  psp.compute_if_absent(key) { "ch_#{charges += 1}" }
+end
+
+# UPDATE payments SET status = :next
+#   WHERE id = :id AND status = :expected
+transition = lambda do |expected, next_status|
+  status.compare_and_set(expected, next_status) ? 1 : 0
+end
+
+psp["pay_3"] = "ch_3" # charged and crashed
+# job: same call, same key
+id = charge.call("pay_3")
+transition.call(:PENDING, :CAPTURED)
+puts "recovered: pay_3 -> #{id} (no new charge)"
+# late webhook: AUTHORIZED
+rows = transition.call(:PENDING, :AUTHORIZED)
+puts "webhook AUTHORIZED: #{rows} rows, " \
+     "status stays #{status.get}"
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+19 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+23 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
 ```
 
 # The ledger doesn't lock by itself
