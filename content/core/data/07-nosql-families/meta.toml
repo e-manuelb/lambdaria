@@ -65,6 +65,11 @@ track = "go"
 name = "avaliacoes.go"
 command = "go run avaliacoes.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "avaliacoes.rb"
+command = "ruby avaliacoes.rb"
+
 [[chapters]]
 index = 3
 
@@ -72,6 +77,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -104,6 +113,11 @@ command = "node item-perdido.ts"
 track = "go"
 name = "item_perdido.go"
 command = "go run item_perdido.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "item_perdido.rb"
+command = "ruby item_perdido.rb"
 
 [[chapters.files]]
 name = "incidente-indice.log"
@@ -145,6 +159,11 @@ track = "go"
 name = "write_concern_replica_set.go"
 command = "go run write_concern_replica_set.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "write_concern_replica_set.rb"
+command = "ruby write_concern_replica_set.rb"
+
 [[chapters.files]]
 name = "incidente-rollback.log"
 role = "incident"
@@ -185,6 +204,11 @@ command = "node fila.ts"
 track = "go"
 name = "fila.go"
 command = "go run fila.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "fila.rb"
+command = "ruby fila.rb"
 
 [[chapters.files]]
 name = "incidente-zumbi.log"

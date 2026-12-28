@@ -46,6 +46,11 @@ track = "go"
 name = "indice_invertido.go"
 command = "go run indice_invertido.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "indice_invertido.rb"
+command = "ruby indice_invertido.rb"
+
 [[chapters.files]]
 name = "incidente-campanha.log"
 role = "incident"
@@ -85,6 +90,11 @@ command = "node analisador.ts"
 track = "go"
 name = "analisador.go"
 command = "go run analisador.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "analisador.rb"
+command = "ruby analisador.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -126,6 +136,11 @@ track = "go"
 name = "busca.go"
 command = "go run busca.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "busca.rb"
+command = "ruby busca.rb"
+
 [[chapters.files]]
 name = "incidente-ranking.txt"
 role = "incident"
@@ -165,6 +180,11 @@ command = "node roteamento.ts"
 track = "go"
 name = "roteamento.go"
 command = "go run roteamento.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "roteamento.rb"
+command = "ruby roteamento.rb"
 
 [[chapters.files]]
 name = "incidente-teste.log"
