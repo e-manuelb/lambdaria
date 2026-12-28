@@ -3415,6 +3415,7 @@ impl Session {
         let every = self.rooms.settings().help_line_every;
         // The wait is counted last, so only a line really shown uses it.
         let admit = || circles.board().may_line(who, every, Instant::now());
+        // The room filtered by these already; a mute may have come since.
         match self.help.show(call, &self.hides.all(), admit) {
             Some(line) => self.send(&line).await,
             None => Next::Continue,

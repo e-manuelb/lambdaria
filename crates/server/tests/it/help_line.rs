@@ -390,6 +390,31 @@ async fn one_line_in_ten_minutes_even_after_connecting_again(pool: PgPool) {
     reads_nothing(&mut b, b_id, &mut ana.client, ana.id).await;
 }
 
+#[sqlx::test]
+async fn a_line_not_read_does_not_start_the_ten_minutes(pool: PgPool) {
+    let settings = Settings {
+        help_line_every: Settings::default().help_line_every,
+        ..settings()
+    };
+    let (addr, _) = server(&pool, settings).await;
+    let mut ana = reader(&pool, addr, "Ana").await;
+    send(&mut ana, start(OPEN, 1)).await;
+    let started = next_own(&mut ana).await;
+    assert!(
+        matches!(started, ServerMsg::ChapterStarted { .. }),
+        "{started:?}"
+    );
+    let (mut a, id) = asker(addr, None).await;
+    raise(&mut a).await;
+    reads_nothing(&mut a, id, &mut ana.client, ana.id).await;
+
+    // Her own wave coming back shows the chapter is closed by now.
+    send(&mut ana, ClientMsg::LeaveStudy).await;
+    lines_until_wave(&mut ana.client, ana.id).await;
+    raise(&mut a).await;
+    assert_eq!(wanted(&mut ana.client).await, line(id, Some(1)));
+}
+
 /// A request read by two: `near` stays in the asker's room and `far`, who
 /// got the line there too, has sailed away since.
 struct Scene {
