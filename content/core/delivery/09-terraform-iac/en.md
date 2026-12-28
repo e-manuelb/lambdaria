@@ -350,6 +350,60 @@ new name:      +   create
 33 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
 
+```csharp name=Plan.cs
+// attributes that don't change in place (ForceNew)
+HashSet<string> forceNew = ["availability_zone", "bucket"];
+
+var st = Db("db.t3.medium", "eu-west-1a");
+Scenario("same:", st, Db("db.t3.medium", "eu-west-1a"));
+Scenario("bigger class:", st,
+    Db("db.r6g.large", "eu-west-1a"));
+Scenario("other zone:", st,
+    Db("db.t3.medium", "eu-west-1b"));
+// renamed in the code, with no moved block:
+Scenario("old name:", st, null);
+Scenario("new name:", null, st);
+
+// compares the state (has) with the code (wants)
+string Action(IDictionary<string, string>? has,
+              IDictionary<string, string>? wants)
+{
+    if (has is null) return "+   create";
+    if (wants is null) return "-   destroy";
+    var changed = wants.Keys
+        .Where(key => wants[key] != has[key]).ToList();
+    if (changed.Find(forceNew.Contains) is { } blocker)
+        return $"-/+ recreate ({blocker})";
+    return changed is [var first, ..]
+        ? $"~   change {first}" : "    nothing to do";
+}
+
+static SortedDictionary<string, string> Db(
+    string cls, string az) => new()
+    {
+        ["instance_class"] = cls,
+        ["availability_zone"] = az,
+    };
+
+void Scenario(string name, IDictionary<string, string>? has,
+              IDictionary<string, string>? wants) =>
+    Console.WriteLine($"{name,-14} {Action(has, wants)}");
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+2 = "An attribute that doesn't change on an existing resource, like a database's zone. The provider marks \"forces replacement\"."
+8 = "Same code change, opposite effect to the class: a new database is born empty."
+11 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
 ```panel
 kind = "table"
 title = "The symbols on a database"
@@ -760,6 +814,71 @@ with lock: [db, api, queue, bucket] orphans: []
 22 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 31 = "Last write wins: a lost update, like two transactions without @Version in JPA (Java Persistence API)."
 37 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
+```
+
+```csharp name=Lock.cs
+State state;
+List<string> cloud;
+var holder = 0; // 0: the lock is free
+
+Reset(); // no lock: both read v1
+var ana = state;
+var bruno = state;
+Apply(ana, "queue");
+Apply(bruno, "bucket"); // overwrites
+Show("no lock: ");
+
+Reset(); // with lock: Ana gets it first
+TryLock();
+ana = state;
+if (!TryLock())
+    Console.WriteLine("Bruno: Error acquiring the state lock");
+Apply(ana, "queue");
+Unlock(); // Ana released it
+TryLock();
+Apply(state, "bucket"); // rereads v2
+Show("with lock: ");
+
+void Reset()
+{
+    state = new(1, ["db", "api"]);
+    cloud = [.. state.Items];
+    Unlock();
+}
+
+bool TryLock() =>
+    Interlocked.CompareExchange(ref holder, 1, 0) == 0;
+
+void Unlock() => Volatile.Write(ref holder, 0);
+
+// apply: creates in the cloud and saves a new state
+void Apply(State read, string added)
+{
+    cloud.Add(added);
+    state = new(read.Version + 1, [.. read.Items, added]);
+}
+
+void Show(string title)
+{
+    var orphans = cloud.Except(state.Items);
+    Console.WriteLine(
+        $"{title}[{string.Join(", ", state.Items)}] "
+        + $"orphans: [{string.Join(", ", orphans)}]");
+}
+
+record State(int Version, string[] Items);
+```
+
+```output
+no lock: [db, api, bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db, api, queue, bucket] orphans: []
+```
+
+```notes
+9 = "Last write wins: a lost update, like two EF Core saves without a concurrency token."
+16 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
+44 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
 ```
 
 ## incidente-orfao.log

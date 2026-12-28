@@ -60,6 +60,12 @@ track = "kotlin"
 name = "fragile.kt"
 command = "kotlinc fragile.kt -include-runtime -d fragile.jar && java -jar fragile.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "FragilTests.cs"
+command = "dotnet run FragilTests.cs"
+deps = ["xunit"]
+
 [[chapters.files]]
 name = "trap-internals.java"
 role = "trap"
@@ -107,6 +113,12 @@ track = "kotlin"
 name = "boundary.kt"
 command = "kotlinc boundary.kt -include-runtime -d boundary.jar && java -jar boundary.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "FronteiraTests.cs"
+command = "dotnet run FronteiraTests.cs"
+deps = ["xunit"]
+
 [[chapters.files]]
 name = "trap-mock-store.java"
 role = "trap"
@@ -153,6 +165,12 @@ command = "node shell.ts"
 track = "kotlin"
 name = "shell.kt"
 command = "kotlinc shell.kt -include-runtime -d shell.jar && java -jar shell.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "CascaTests.cs"
+command = "dotnet run CascaTests.cs"
+deps = ["xunit"]
 
 [[chapters.files]]
 name = "incident-mocks.log"
