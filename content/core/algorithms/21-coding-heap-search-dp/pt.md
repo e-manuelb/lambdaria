@@ -836,7 +836,7 @@ class Mediana
     @alto = HeapMinimo.new { it } # metade maior
   end
 
-  def inserir(valor)
+  def adicionar(valor)
     @baixo.push(valor)
     @alto.push(@baixo.pop)
     @baixo.push(@alto.pop) if @alto.size > @baixo.size
