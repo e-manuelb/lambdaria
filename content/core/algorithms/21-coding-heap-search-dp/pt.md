@@ -1618,7 +1618,7 @@ dp: 0 1 2 1 1 2 2
 ```
 
 ```notes
-12 = "amount + 1 nunca é uma resposta real: quer dizer \"ainda sem jeito\"."
+12 = "valor + 1 nunca é uma resposta real: quer dizer \"ainda sem jeito\"."
 16 = "Cada moeda é testada como a última: é o que o guloso não faz."
 ```
 

@@ -458,8 +458,8 @@ BST válida: false
 ```
 
 ```ruby name=arvore.rb
-No = Data.define(:val, :left, :right) do
-  def initialize(val:, left: nil, right: nil) = super
+No = Data.define(:val, :esq, :dir) do
+  def initialize(val:, esq: nil, dir: nil) = super
 end
 
 def folha(val) = No.new(val)
@@ -467,7 +467,7 @@ def folha(val) = No.new(val)
 def altura(nodo)
   return 0 unless nodo
 
-  1 + [altura(nodo.left), altura(nodo.right)].max
+  1 + [altura(nodo.esq), altura(nodo.dir)].max
 end
 
 def por_nivel(raiz)
@@ -476,7 +476,7 @@ def por_nivel(raiz)
   until fila.empty?
     saida << Array.new(fila.size) do
       x = fila.shift
-      fila.push(*[x.left, x.right].compact)
+      fila.push(*[x.esq, x.dir].compact)
       x.val
     end
   end
@@ -487,8 +487,8 @@ def valida?(nodo, min = -Float::INFINITY, max = Float::INFINITY)
   return true unless nodo
   return false unless nodo.val > min && nodo.val < max
 
-  valida?(nodo.left, min, nodo.val) &&
-    valida?(nodo.right, nodo.val, max)
+  valida?(nodo.esq, min, nodo.val) &&
+    valida?(nodo.dir, nodo.val, max)
 end
 
 t = No.new(
@@ -2520,12 +2520,12 @@ sem limite (Dijkstra): 3
 ```
 
 ```ruby name=voos.rb
-Voo = Data.define(:from, :to, :cost)
+Voo = Data.define(:de, :para, :valor)
 
 def relaxar(voos, dist, copiar)
   ant = copiar ? dist.dup : dist
   voos.each do |f|
-    dist[f.to] = [dist[f.to], ant[f.from] + f.cost].min
+    dist[f.para] = [dist[f.para], ant[f.de] + f.valor].min
   end
 end
 
