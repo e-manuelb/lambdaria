@@ -254,6 +254,43 @@ n=5 aguenta 400 após uma perda
 8 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
 ```
 
+```kotlin name=cadeia.kt
+const val LIMITE = 100 // req/s por instância
+
+fun perder(n: Int, pico: Int) {
+    val parte = pico / (n - 1)
+    println("$n instâncias, pico $pico: $parte cada")
+    println(
+        if (parte <= LIMITE) "  sobreviventes aguentam"
+        else "  sobreviventes caem: nenhuma sobra"
+    )
+}
+
+fun main() {
+    perder(4, 280)
+    perder(4, 340)
+    for (n in 2..5) {
+        println("n=$n aguenta ${(n - 1) * LIMITE} após uma perda")
+    }
+}
+```
+
+```output
+4 instâncias, pico 280: 93 cada
+  sobreviventes aguentam
+4 instâncias, pico 340: 113 cada
+  sobreviventes caem: nenhuma sobra
+n=2 aguenta 100 após uma perda
+n=3 aguenta 200 após uma perda
+n=4 aguenta 300 após uma perda
+n=5 aguenta 400 após uma perda
+```
+
+```notes
+4 = "Com uma instância a menos, n - 1 dividem o pico."
+7 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
+```
+
 
 ## trap-sizing.java
 
@@ -468,6 +505,42 @@ tabela 5.000.000: aberta 10.000.000 KB
 
 ```notes
 6 = "MAXIMO + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
+```
+
+```kotlin name=pagina.kt
+import java.util.Locale
+
+const val MAXIMO = 100L
+const val LINHA = 2_000L // bytes, ilustrativo
+
+fun buscadas(tabela: Long, limitado: Boolean): Long =
+    if (limitado) minOf(tabela, MAXIMO + 1) else tabela
+
+fun kbs(linhas: Long): Long = linhas * LINHA / 1000
+
+fun Long.agrupado(): String = "%,d".format(Locale.of("pt", "BR"), this)
+
+fun main() {
+    for (t in longArrayOf(50, 20_000, 5_000_000)) {
+        val aberta = kbs(buscadas(t, false)).agrupado()
+        println("tabela ${t.agrupado()}: aberta $aberta KB")
+        val limitada = kbs(buscadas(t, true)).agrupado()
+        println("  limitada $limitada KB, mais=${t > MAXIMO}")
+    }
+}
+```
+
+```output
+tabela 50: aberta 100 KB
+  limitada 100 KB, mais=false
+tabela 20.000: aberta 40.000 KB
+  limitada 202 KB, mais=true
+tabela 5.000.000: aberta 10.000.000 KB
+  limitada 202 KB, mais=true
+```
+
+```notes
+7 = "MAXIMO + 1: a linha extra só prova que há mais. Não é mostrada."
 ```
 
 
