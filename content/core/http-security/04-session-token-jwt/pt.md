@@ -609,6 +609,113 @@ GET    A  200 ana
 42 = "hashCode no lugar de uma assinatura só para encurtar; o cap. 2 assina de verdade."
 ```
 
+```ruby name=sessao_instancias.rb
+require "digest"
+
+class Inst
+  attr_reader :nome, :mem
+
+  def initialize(nome)
+    @nome = nome
+    @mem = {} # o heap deste processo
+  end
+end
+
+# em memória: só a réplica do login conhece
+class EmMemoria
+  def login(inst, usuario)
+    inst.mem["SESSION=s1"] = usuario
+    "SESSION=s1"
+  end
+
+  def quem_e(inst, cred) = inst.mem[cred]
+
+  def logout(inst, cred) = inst.mem.delete(cred)
+end
+
+# um armazenamento fora das réplicas, como o Redis
+class Compartilhada
+  def initialize = @redis = {}
+
+  def login(_inst, usuario)
+    @redis["SESSION=r1"] = usuario
+    "SESSION=r1"
+  end
+
+  def quem_e(_inst, cred) = @redis[cred]
+
+  def logout(_inst, cred) = @redis.delete(cred)
+end
+
+# token: ninguém guarda nada, todos têm a chave
+class TokenAssinado
+  def login(_inst, usuario)
+    "#{usuario}.#{selo(usuario)}"
+  end
+
+  def quem_e(_inst, cred)
+    usuario, recebido = cred.split(".")
+    usuario if recebido == selo(usuario)
+  end
+
+  def logout(_inst, _cred) = nil
+
+  private
+
+  def selo(usuario)
+    Digest::SHA256.hexdigest("#{usuario}chave")[0, 8]
+  end
+end
+
+def atender(inst, estrategia, cred)
+  usuario = estrategia.quem_e(inst, cred)
+  puts "GET    #{inst.nome}  #{usuario ? "200 #{usuario}" : "401"}"
+end
+
+def rodar(titulo, estrategia)
+  pool = %w[A B C].map { Inst.new(it) }
+  puts "== #{titulo}"
+  cred = estrategia.login(pool[0], "ana")
+  puts "login  A  #{cred}"
+  # o balanceador: B, C, B, A
+  pool.values_at(1, 2).each { atender(it, estrategia, cred) }
+  estrategia.logout(pool[1], cred)
+  puts "logout B"
+  atender(pool[0], estrategia, cred)
+end
+
+rodar("memória", EmMemoria.new)
+rodar("Redis", Compartilhada.new)
+rodar("token", TokenAssinado.new)
+```
+
+```output
+== memória
+login  A  SESSION=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.67abaac0
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+8 = "Como o `:memory_store` do Rails: vive no heap de um processo, e cada worker do Puma tem o seu. Reiniciou o processo, a sessão some junto."
+49 = "Não há o que apagar no logout: o cap. 3 resolve isso."
+54 = "Um SHA-256 cortado no lugar de uma assinatura só para encurtar; o cap. 2 assina de verdade."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -938,6 +1045,48 @@ virou admin: false
 22 = "Conferir é refazer a assinatura com a mesma chave: quem confere pode assinar. No **RS256** (RSA com SHA-256), a privada assina e a pública confere."
 24 = "Compara em tempo constante: não vaza quantos bytes bateram."
 39 = "O atacante troca o payload e mantém a assinatura antiga: ele não tem a chave."
+```
+
+```ruby name=jwt.rb
+require "openssl"
+
+CHAVE = "segredo-de-exemplo-com-32-bytes!".freeze # 256 bits
+
+def b64(bytes)
+  [bytes].pack("m0").tr("+/", "-_").delete("=")
+end
+
+def hmac(dados)
+  b64(OpenSSL::HMAC.digest("SHA256", CHAVE, dados))
+end
+
+def confere?(jwt)
+  dados, _, assinatura = jwt.rpartition(".")
+  OpenSSL.secure_compare(hmac(dados), assinatura)
+end
+
+h = b64('{"alg":"HS256"}')
+pl = b64('{"sub":"ana","papel":"cliente"}')
+jwt = "#{h}.#{pl}.#{hmac("#{h}.#{pl}")}"
+puts jwt.split(".")
+puts "original: #{confere?(jwt)}"
+
+admin = b64('{"sub":"ana","papel":"admin"}')
+puts "virou admin: #{confere?(jwt.sub(pl, admin))}"
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJwYXBlbCI6ImNsaWVudGUifQ
+3gmuNgtaypk4nSqEaQZj8QQ_0jIoeFOfLS0TMaI7TBA
+original: true
+virou admin: false
+```
+
+```notes
+13 = "Conferir refaz a assinatura: quem confere pode assinar. No **RS256** (RSA com SHA-256), a privada assina, a pública confere."
+15 = "Compara em tempo constante: não vaza quantos bytes bateram."
+25 = "O atacante troca o payload, mas não tem a chave."
 ```
 
 ## armadilha.java
@@ -1295,6 +1444,65 @@ negado: sessão revogada
 ```notes
 17 = "Se o banco vazar, os refresh não vazam: só o hash é guardado, como senha."
 33 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com duas requisições simultâneas, só uma ganha."
+```
+
+```ruby name=refresh_rotacao.rb
+require "digest"
+require "securerandom"
+
+Reg = Data.define(:familia, :usado)
+
+class Cofre
+  def initialize
+    @banco = {}
+    @revogadas = Set.new
+  end
+
+  def emitir(familia)
+    refresh = SecureRandom.hex(32) # 256 bits
+    @banco[sha256(refresh)] = Reg.new(familia, false)
+    refresh
+  end
+
+  def renovar(refresh)
+    hash = sha256(refresh)
+    reg = @banco.fetch(hash)
+    return puts "negado: sessão revogada" if @revogadas.include?(reg.familia)
+    return revogar(reg.familia) if reg.usado
+
+    @banco[hash] = reg.with(usado: true)
+    puts "renovado: refresh novo"
+    emitir(reg.familia)
+  end
+
+  private
+
+  def sha256(texto) = Digest::SHA256.hexdigest(texto)
+
+  def revogar(familia)
+    @revogadas << familia
+    puts "reuso: família revogada"
+  end
+end
+
+cofre = Cofre.new
+r1 = cofre.emitir("familia-1")
+puts "login: emite r1"
+r2 = cofre.renovar(r1) # o usuário
+cofre.renovar(r1) # atacante, com a cópia
+cofre.renovar(r2) # o usuário, de novo
+```
+
+```output
+login: emite r1
+renovado: refresh novo
+reuso: família revogada
+negado: sessão revogada
+```
+
+```notes
+14 = "Se o banco vazar, os refresh não vazam: só o hash é guardado, como senha."
+24 = "No banco é UPDATE ... SET usado = true WHERE hash = ? AND usado = false: com duas requisições simultâneas, só uma ganha."
 ```
 
 # Cookie, header e o navegador

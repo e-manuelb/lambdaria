@@ -25,6 +25,7 @@
 //! the host. Everything is in screen (CSS) pixels.
 
 use super::rect::Rect;
+use crate::sorting::order_by;
 
 /// A pill's height, and the space around its text (each side).
 pub const PILL_H: i32 = 18;
@@ -177,6 +178,16 @@ pub fn layout(
     layout_with(tags, view_w, (HEAD_W, HEAD_H), text_w)
 }
 
+/// The indices of `tags`, front first: the lowest ground point on screen,
+/// then left to right.
+fn front_first(tags: &[NameTag<'_>]) -> Vec<usize> {
+    // The larger `ground` is lower on screen. It becomes an `i64` before the
+    // minus: every `i32` has its negative there.
+    order_by(tags.len(), |i| {
+        [-i64::from(tags[i].ground), i64::from(tags[i].x), 0, 0]
+    })
+}
+
 /// `layout` with heads of `head` = (width, height) screen pixels: the
 /// top-down characters' heads grow with the zoom.
 #[cfg(test)]
@@ -204,14 +215,7 @@ pub fn layout_around(
         .map(|t| head_box(t, head))
         .chain(taken.iter().copied())
         .collect();
-    // Front first: the lowest ground point on screen, then left to right.
-    let mut order: Vec<usize> = (0..tags.len()).collect();
-    order.sort_by(|&a, &b| {
-        tags[b]
-            .ground
-            .cmp(&tags[a].ground)
-            .then(tags[a].x.cmp(&tags[b].x))
-    });
+    let order = front_first(tags);
     // Book ch. 8 (vectors): `into[i]` is the tag whose pill tag `i`'s name
     // went into, `None` while it has its own.
     let mut into: Vec<Option<usize>> = vec![None; tags.len()];
@@ -351,13 +355,17 @@ fn leader_for(
 /// spot and 80 pixels to either side, nearest first.
 fn offsets() -> Vec<(i32, i32)> {
     // Book ch. 13 (iterators): `flat_map` pairs every lift with every
-    // shift; `sort_by_key` puts the nearest first.
-    let mut all: Vec<(i32, i32)> = (0..=MAX_LIFT)
+    // shift; `order_by` puts the nearest first, and equally near ones stay
+    // as they were built, the lowest first.
+    let all: Vec<(i32, i32)> = (0..=MAX_LIFT)
         .step_by(4)
         .flat_map(|dy| (-80..=80).step_by(8).map(move |dx| (dx, dy)))
         .collect();
-    all.sort_by_key(|&(dx, dy)| dx.abs() + dy);
-    all
+    let order = order_by(all.len(), |i| {
+        let (dx, dy) = all[i];
+        [i64::from(dx.abs() + dy), 0, 0, 0]
+    });
+    order.into_iter().map(|i| all[i]).collect()
 }
 
 /// How many free spots `relocate` routes a leader for before it gives up:
@@ -780,6 +788,44 @@ pub fn hint_clear_of((x, y): (i32, i32), height: i32, view_w: i32, pills: &[Rect
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sorting::Dice;
+
+    #[test]
+    fn front_first_is_the_same_order_as_the_standard_sort() {
+        let mut dice = Dice(191);
+        for _ in 0..300 {
+            // Few different places, so many players tie.
+            let tags: Vec<NameTag<'_>> = (0..dice.roll(0, 60))
+                .map(|_| NameTag {
+                    text: "",
+                    x: dice.roll(-3, 4),
+                    head_top: 0,
+                    ground: dice.roll(-3, 4),
+                    tile: (0, 0),
+                    you: false,
+                    crown: 0,
+                })
+                .collect();
+            let mut expected: Vec<usize> = (0..tags.len()).collect();
+            expected.sort_by(|&a, &b| {
+                tags[b]
+                    .ground
+                    .cmp(&tags[a].ground)
+                    .then(tags[a].x.cmp(&tags[b].x))
+            });
+            assert_eq!(front_first(&tags), expected);
+        }
+    }
+
+    #[test]
+    fn offsets_are_in_the_same_order_as_the_standard_sort() {
+        let mut expected: Vec<(i32, i32)> = (0..=MAX_LIFT)
+            .step_by(4)
+            .flat_map(|dy| (-80..=80).step_by(8).map(move |dx| (dx, dy)))
+            .collect();
+        expected.sort_by_key(|&(dx, dy)| dx.abs() + dy);
+        assert_eq!(offsets(), expected);
+    }
 
     #[test]
     fn a_masters_gold_tag_has_cut_corners() {

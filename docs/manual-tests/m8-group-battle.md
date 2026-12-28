@@ -69,10 +69,9 @@ door.
   sign, "Groups here" and the mark each open the lobby again. "Chat" in the
   lobby hides it and opens the chat.
 - [ ] **A7 Start.** Alice presses "Start with the group" with bob in it.
-  **Expected:** while the server has no group fight (Task 7), she reads that
-  the group is not available, and both are still in the lobby. With Task 7
-  in the server, both lobbies say that the group has started the fight, and
-  nothing of the fight is drawn.
+  **Expected:** both lobbies say that the group has started the fight, and
+  nothing of the fight is drawn (Task 9). Nobody can answer yet, so whoever
+  misses two turns in a row leaves the group and reads why.
 - [ ] **A8 The connection.** With both in a group, stop the server.
   **Expected:** the lobby becomes "The connection dropped and you left the
   group.", and its button closes it. Start the server again: both play on, in

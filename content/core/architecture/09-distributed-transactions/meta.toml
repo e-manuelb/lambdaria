@@ -28,6 +28,11 @@ name = "ideia.md"
 track = "go"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "php"
+name = "ideia.md"
+
+
 [[chapters.files]]
 name = "incidente-email.log"
 role = "incident"
@@ -60,6 +65,12 @@ track = "js-ts"
 name = "escrita-dupla.ts"
 command = "node escrita-dupla.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "escrita_dupla.php"
+command = "php escrita_dupla.php"
+
+
 [[chapters]]
 index = 2
 
@@ -75,6 +86,11 @@ name = "ideia.md"
 [[chapters.files.variants]]
 track = "go"
 name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "php"
+name = "ideia.md"
+
 
 [[chapters.files]]
 name = "DoisPCBloqueado.java"
@@ -101,6 +117,12 @@ command = "go run dois_pc_bloqueado.go"
 track = "js-ts"
 name = "dois-pc-bloqueado.ts"
 command = "node dois-pc-bloqueado.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "dois_pc_bloqueado.php"
+command = "php dois_pc_bloqueado.php"
+
 
 [[chapters]]
 index = 3
@@ -135,6 +157,12 @@ command = "go run saga.go"
 track = "js-ts"
 name = "saga.ts"
 command = "node saga.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "saga.php"
+command = "php saga.php"
+
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -172,6 +200,11 @@ name = "ideia.md"
 track = "go"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "php"
+name = "ideia.md"
+
+
 [[chapters.files]]
 name = "EventSourcingConta.java"
 role = "example"
@@ -197,6 +230,12 @@ command = "go run event_sourcing_conta.go"
 track = "js-ts"
 name = "event-sourcing-conta.ts"
 command = "node event-sourcing-conta.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "event_sourcing_conta.php"
+command = "php event_sourcing_conta.php"
+
 
 [[chapters.files]]
 name = "incidente-review.txt"
@@ -238,6 +277,12 @@ track = "js-ts"
 name = "formas-da-saga.ts"
 command = "node formas-da-saga.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "formas_da_saga.php"
+command = "php formas_da_saga.php"
+
+
 [[chapters]]
 index = 7
 extra = true
@@ -267,6 +312,12 @@ command = "go run append_otimista.go"
 track = "js-ts"
 name = "append-otimista.ts"
 command = "node append-otimista.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "append_otimista.php"
+command = "php append_otimista.php"
+
 
 [[chapters.files]]
 name = "com-o-tempo.md"

@@ -35,8 +35,9 @@ use crate::question_report::{Seen, Spot};
 use crate::render::battle_stage::Near;
 use crate::render::boss::{self, BossLook};
 use crate::sanction::guest_key;
+use crate::sorting::sorted;
 use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
-use crate::ui::catalog::{Load, find_master};
+use crate::ui::catalog::{Load, find_master, islands_in_order};
 use crate::ui::focus::{focus_is_lost, hold_focus, wrap_focus};
 use crate::ui::icon::{self, Glyph, Icon};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
@@ -216,12 +217,13 @@ pub fn ticket_header(
             let (tags, body) = ticket_parts(text);
             // Book ch. 8 (vectors): `into_iter` moves each tag out of the
             // old vector into the new one, nothing is copied.
-            let mut tags: Vec<_> = tags
+            let tags: Vec<_> = tags
                 .into_iter()
                 .map(|tag| (if tag.starts_with("SEV") { "sev" } else { "svc" }, tag))
                 .collect();
-            // The severity first; the sort keeps the order of the others.
-            tags.sort_by_key(|(class, _)| *class != "sev");
+            // The severity first (`false` is 0 and `true` is 1); the sort
+            // keeps the order of the others.
+            let tags = sorted(tags, |(class, _)| [i64::from(*class != "sev"), 0, 0, 0]);
             (tags, body)
         }
     }
@@ -384,8 +386,7 @@ impl BattleInfo {
     /// Boss `id` of the outline, with its island.
     pub fn find(outline: &Outline, id: &BossId) -> Option<BattleInfo> {
         outline.tracks.iter().find_map(|track| {
-            let mut islands: Vec<_> = track.islands.iter().collect();
-            islands.sort_by_key(|i| i.order);
+            let islands = islands_in_order(track);
             islands.into_iter().enumerate().find_map(|(n, island)| {
                 let boss = island.bosses.iter().find(|b| &b.id == id)?;
                 Some(BattleInfo {

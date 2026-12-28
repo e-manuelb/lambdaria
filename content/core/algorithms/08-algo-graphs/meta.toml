@@ -58,6 +58,11 @@ track = "php"
 name = "vendedor.php"
 command = "php vendedor.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "vendedor.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app vendedor.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -114,6 +119,11 @@ track = "php"
 name = "dijkstra.php"
 command = "php dijkstra.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "dijkstra.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app dijkstra.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -164,6 +174,11 @@ track = "php"
 name = "kahn.php"
 command = "php kahn.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "kahn.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app kahn.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -209,6 +224,11 @@ command = "kotlinc ciclo.kt -include-runtime -d ciclo.jar && java -jar ciclo.jar
 track = "php"
 name = "ciclo.php"
 command = "php ciclo.php"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "ciclo.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app ciclo.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-subida.log"

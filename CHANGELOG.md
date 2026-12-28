@@ -8,6 +8,14 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M5 · Friendship
+
+#### Added
+
+- The appearance editor, on the first sign-in and in the profile: hair, skin,
+  shirt and extras, with a preview that turns and walks. A new look shows at
+  once to everyone in the room.
+
 ### C5 · Go track
 
 #### Added
@@ -34,6 +42,15 @@ The project has no releases yet; entries are grouped by delivery (see the
   chapters and 8 bosses, and the Python variants of the core masters with Java
   code. The staging check is pending
   ([manual test](docs/manual-tests/c3-python-track.md)).
+
+### C2 · Kotlin track
+
+#### Added
+
+- The content of the Kotlin track in PT and EN: 8 islands, 31 masters, 155
+  chapters and 8 bosses, and the Kotlin variants of the core masters with Java
+  code. The staging check is pending
+  ([manual test](docs/manual-tests/c2-kotlin-track.md)).
 
 ### M4.6 · Interface refresh
 

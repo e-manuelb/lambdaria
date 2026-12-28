@@ -57,6 +57,11 @@ track = "c-cpp"
 name = "contar_passos.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app contar_passos.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "php"
+name = "contar_passos.php"
+command = "php contar_passos.php"
+
 [[chapters]]
 index = 2
 
@@ -100,6 +105,11 @@ command = "kotlinc estimar.kt -include-runtime -d estimar.jar && java -jar estim
 track = "c-cpp"
 name = "estimar.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app estimar.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "php"
+name = "estimar.php"
+command = "php estimar.php"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -156,6 +166,11 @@ command = "kotlinc interseccao.kt -include-runtime -d interseccao.jar && java -j
 track = "c-cpp"
 name = "interseccao.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app interseccao.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "php"
+name = "intersecao.php"
+command = "php intersecao.php"
 
 [[chapters]]
 index = 4

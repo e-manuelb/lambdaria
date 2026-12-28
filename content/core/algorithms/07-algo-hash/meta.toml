@@ -55,6 +55,11 @@ track = "php"
 name = "tabela_hash.php"
 command = "php tabela_hash.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "tabela_hash.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app tabela_hash.cpp && ./app"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -189,6 +194,26 @@ name = "armadilha.php"
 role = "trap"
 lang = "php"
 slot = "c2-trap-7"
+
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "capacidade.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app capacidade.cpp && ./app"
+
+[[chapters.variants.files]]
+name = "armadilha.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c2-trap-8"
 
 [[chapters]]
 index = 3
@@ -331,6 +356,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-7"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app contrato.cpp && ./app"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-8"
+
 [[chapters]]
 index = 4
 
@@ -374,6 +419,11 @@ command = "kotlinc usos.kt -include-runtime -d usos.jar && java -jar usos.jar"
 track = "php"
 name = "usos.php"
 command = "php usos.php"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "usos.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app usos.cpp && ./app"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -431,3 +481,8 @@ command = "kotlinc mod_vs_anel.kt -include-runtime -d mod_vs_anel.jar && java -j
 track = "php"
 name = "mod_vs_anel.php"
 command = "php mod_vs_anel.php"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "mod_vs_anel.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app mod_vs_anel.cpp && ./app"

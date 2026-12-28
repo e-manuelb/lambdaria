@@ -1259,6 +1259,7 @@ mod tests {
         ];
         let hud = without_comments(include_str!("../../styles/hud.css"));
         let profile = without_comments(include_str!("../../styles/profile.css"));
+        let look = without_comments(include_str!("../../styles/look.css"));
         let dock = without_comments(include_str!("../../styles/dock.css"));
         let crossing = without_comments(include_str!("../../styles/crossing.css"));
         let group = without_comments(include_str!("../../styles/group.css"));
@@ -1267,6 +1268,7 @@ mod tests {
             ("parts.css", css()),
             ("hud.css", hud),
             ("profile.css", profile),
+            ("look.css", look),
             ("dock.css", dock),
             ("crossing.css", crossing),
             ("group.css", group),

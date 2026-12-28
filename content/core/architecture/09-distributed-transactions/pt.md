@@ -71,6 +71,20 @@ Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hi
 6 = "Como o relay busca o pendente é assunto da Entrega garantida."
 ```
 
+```php name=ideia.md
+# Sem borracha para dois livros
+O cartório recusou depois que o banco liberou o financiamento: o banco faz um lançamento novo, não apaga o antigo.
+O `$pdo->beginTransaction()` abre uma transação **ACID** (Atomicity, Consistency, Isolation, Durability, Atomicidade, Consistência, Isolamento, Durabilidade) numa conexão, com um banco só.
+Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto), mensagem no Kafka e e-mail ficam fora: o rollback não os desfaz.
+**Escrita dupla** (gravar e publicar) erra dos dois jeitos: antes do commit, espalha evento falso; depois, perde o evento se o processo cair no meio.
+**Outbox**: o evento vai para uma tabela no mesmo commit do dado, e um relay publica depois, pelo menos uma vez.
+```
+
+```notes
+5 = "O `commit()` pode falhar no fim, por deadlock ou constraint adiada, e o PDO lança PDOException."
+6 = "Como o relay busca o pendente é assunto da Entrega garantida."
+```
+
 ```panel
 kind = "table"
 title = "Onde publicar o evento"
@@ -383,6 +397,82 @@ C broker: [PedidoFechado 42] | banco: [Pedido 42]
 30 = "Mesmo commit: os dois ou nenhum."
 ```
 
+```php name=escrita_dupla.php
+<?php
+
+declare(strict_types=1);
+
+final class Banco
+{
+    /** @var list<string> */
+    public array $pedidos = [];
+    /** @var list<string> */
+    public array $outbox = [];
+}
+
+final class Broker
+{
+    /** @var list<string> */
+    public array $enviados = [];
+}
+
+// a transação: no fim, COMMIT ou ROLLBACK
+function tx(Banco $db, bool $commitOk, Closure $work): void
+{
+    $antes = clone $db; // o clone copia os arrays
+    $work();
+    if (!$commitOk) { // constraint no COMMIT
+        $db->pedidos = $antes->pedidos;
+        $db->outbox = $antes->outbox;
+    }
+}
+
+/** @param list<string> $itens */
+function mostra(array $itens): string
+{
+    return '[' . implode(', ', $itens) . ']';
+}
+
+$db = new Banco();
+$broker = new Broker();
+
+// A: publica antes do commit
+tx($db, false, function () use ($db, $broker): void {
+    $db->pedidos[] = 'Pedido 42';
+    $broker->enviados[] = 'PedidoFechado 42';
+});
+echo 'A broker: ', mostra($broker->enviados),
+    ' | banco: ', mostra($db->pedidos), PHP_EOL;
+
+$broker->enviados = [];
+// B: evento na outbox, mesma transação
+$fechar = function () use ($db): void {
+    $db->pedidos[] = 'Pedido 42';
+    $db->outbox[] = 'PedidoFechado 42';
+};
+tx($db, false, $fechar);
+echo 'B outbox: ', mostra($db->outbox),
+    ' | banco: ', mostra($db->pedidos), PHP_EOL;
+
+// C: o commit passa; o relay publica depois
+tx($db, true, $fechar);
+$broker->enviados = $db->outbox; // relay
+$db->outbox = [];
+echo 'C broker: ', mostra($broker->enviados),
+    ' | banco: ', mostra($db->pedidos), PHP_EOL;
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+42 = "Publicado antes do commit: o mundo já ouviu, e o rollback não alcança o broker."
+58 = "Mesmo commit: os dois ou nenhum."
+```
+
 # 2PC: atômico, mas trava
 
 - No 2PC, o coordenador pede prepare. Quem vota SIM grava, segura os locks e não decide mais sozinho.
@@ -416,6 +506,15 @@ Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém s
 Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
 Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
 Em Go, o `database/sql` não tem API de XA nem de duas fases: o `PREPARE TRANSACTION` vai por sua conta. E a disponibilidade de todos fica presa à do coordenador.
+```
+
+```php name=ideia.md
+# Todos dizem sim, depois alguém decide
+Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém sabe se casou.
+**2PC** (two-phase commit, confirmação em duas fases). Fase 1: o coordenador pede **prepare**. Quem vota SIM grava, segura os locks e não decide mais sozinho.
+Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
+Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
+Em PHP, o `PDO` não tem API de duas fases (o `prepare()` dele é de statements): você mesmo envia `PREPARE TRANSACTION`. E a disponibilidade de todos fica amarrada à do coordenador.
 ```
 
 ```panel
@@ -916,6 +1015,143 @@ Coordenador volta, lê o log e termina a fase 2: COMMIT
 67 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
 ```
 
+```php name=dois_pc_bloqueado.php
+<?php
+
+declare(strict_types=1);
+
+enum Estado
+{
+    case ATIVO;
+    case PREPARADO;
+    case CONFIRMADO;
+    case ABORTADO;
+}
+
+// faz o papel do lock de linha: flock() num arquivo
+final class LockDeLinha
+{
+    private string $arquivo;
+
+    public function __construct()
+    {
+        $this->arquivo = (string) tempnam(sys_get_temp_dir(), 'row');
+    }
+
+    /** @return resource|null o handle que segura o lock */
+    public function tentarLock(int $ms)
+    {
+        $handle = fopen($this->arquivo, 'r')
+            ?: throw new RuntimeException('não abriu');
+        $prazo = hrtime(true) + $ms * 1_000_000;
+        do {
+            if (flock($handle, LOCK_EX | LOCK_NB)) {
+                return $handle;
+            }
+            usleep(10_000);
+        } while (hrtime(true) < $prazo);
+        fclose($handle);
+        return null;
+    }
+}
+
+final class Participante
+{
+    public readonly LockDeLinha $lockDaLinha;
+    private Estado $estado = Estado::ATIVO;
+    /** @var resource|null */
+    private $preso = null;
+
+    public function __construct(public readonly string $nome)
+    {
+        $this->lockDaLinha = new LockDeLinha();
+    }
+
+    public function estado(): string
+    {
+        return $this->estado->name;
+    }
+
+    public function preparar(): bool // fase 1
+    {
+        $this->preso = $this->lockDaLinha->tentarLock(300);
+        $this->estado = Estado::PREPARADO;
+        diz("{$this->nome}: PREPARADO, vota SIM"
+            . ' e segura o lock da linha');
+        return true;
+    }
+
+    public function decidir(bool $commit): void // fase 2
+    {
+        $this->estado = $commit ? Estado::CONFIRMADO : Estado::ABORTADO;
+        if ($this->preso !== null) {
+            fclose($this->preso); // fechar libera o lock
+            $this->preso = null;
+        }
+        diz("{$this->nome}: {$this->estado()}, lock liberado");
+    }
+}
+
+function diz(string $linha): void
+{
+    echo '  ', $linha, PHP_EOL;
+}
+
+// outra transação quer a mesma linha
+function outraTenta(Participante $p): void
+{
+    $handle = $p->lockDaLinha->tentarLock(300);
+    diz("outra transação em {$p->nome}: " . ($handle !== null
+        ? 'conseguiu o lock'
+        : 'esperou 300 ms e desistiu (linha'
+            . " travada, estado {$p->estado()})"));
+    if ($handle !== null) {
+        fclose($handle);
+    }
+}
+
+$estoque = new Participante('estoque-db');
+$pagto = new Participante('pagamentos-db');
+$logDuravel = [];
+echo 'Fase 1 (prepare):', PHP_EOL;
+$votos = [$estoque->preparar(), $pagto->preparar()];
+$logDuravel[] = in_array(false, $votos, true) ? 'ABORT' : 'COMMIT';
+diz('coordenador grava a decisão no log: ['
+    . implode(', ', $logDuravel) . ']');
+echo 'Coordenador CAI antes de mandar a fase 2.', PHP_EOL;
+outraTenta($estoque);
+outraTenta($pagto);
+diz("os participantes não podem desfazer sozinhos: "
+    . 'o coordenador pode ter decidido COMMIT');
+$d = $logDuravel[0];
+echo 'Coordenador volta, lê o log'
+    . " e termina a fase 2: $d", PHP_EOL;
+$estoque->decidir($d === 'COMMIT');
+$pagto->decidir($d === 'COMMIT');
+outraTenta($estoque);
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+59 = "Faz o papel do lock de linha do banco, preso até a fase 2."
+86 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
+100 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
+```
+
 ```panel
 kind = "list"
 title = "No PostgreSQL"
@@ -1200,6 +1436,57 @@ desfaz: cancela o pedido
 27 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
 ```
 
+```php name=saga.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Etapa
+{
+    public function __construct(
+        public string $faz,
+        public string $desfaz,
+    ) {}
+}
+
+$etapas = [
+    new Etapa('cria pedido PENDENTE', 'cancela o pedido'),
+    new Etapa('reserva 2 unidades', 'libera a reserva'),
+    new Etapa('cobra R$ 180,00', 'estorna R$ 180,00'),
+    new Etapa('agenda a entrega', 'cancela a coleta'),
+];
+
+$feitas = [];
+$falhou = false;
+foreach ($etapas as $etapa) {
+    if (str_starts_with($etapa->faz, 'agenda')) {
+        echo 'FALHOU: endereço sem transportadora', PHP_EOL;
+        $falhou = true;
+        break;
+    }
+    echo 'ok: ', $etapa->faz, PHP_EOL;
+    $feitas[] = $etapa; // a última fica no fim
+}
+// da última feita para a primeira
+while ($falhou && $feitas !== []) {
+    echo 'desfaz: ', array_pop($feitas)->desfaz, PHP_EOL;
+}
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+33 = "Um array usado como pilha: array_pop() tira primeiro a última feita, então o desfazer roda na ordem inversa."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1274,6 +1561,19 @@ Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, 
 ```
 
 ```go name=ideia.md
+# O extrato, não o saldo
+O extrato guarda cada depósito, Pix e estorno. O saldo é a conta feita em cima.
+**Event sourcing**: guarda os eventos (PixEnviado, PixEstornado), imutáveis, e só acrescenta.
+O estado é o **fold** dos eventos: aplicados em ordem. "Como estava no dia 4" sai relendo até o dia 4.
+Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, snapshots e consultas difíceis.
+**CQRS** (Command Query Responsibility Segregation, Separação de Responsabilidade entre Comando e Consulta): o lado que valida comandos fica separado do lado de leitura, feito de projeções e eventualmente consistente.
+```
+
+```notes
+5 = "Para só auditar, uma tabela de histórico basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
+```
+
+```php name=ideia.md
 # O extrato, não o saldo
 O extrato guarda cada depósito, Pix e estorno. O saldo é a conta feita em cima.
 **Event sourcing**: guarda os eventos (PixEnviado, PixEstornado), imutáveis, e só acrescenta.
@@ -1732,6 +2032,126 @@ em 2026-10-04: 380.00
 33 = "Só acrescenta. Nada se edita nem se apaga."
 ```
 
+```php name=event_sourcing_conta.php
+<?php
+
+declare(strict_types=1);
+
+abstract readonly class Evento
+{
+    public function __construct(
+        public string $conta,
+        public DateTimeImmutable $data,
+    ) {}
+}
+
+// dinheiro em centavos inteiros, nunca float
+abstract readonly class EventoComValor extends Evento
+{
+    public function __construct(
+        string $conta,
+        DateTimeImmutable $data,
+        public int $centavos,
+    ) {
+        parent::__construct($conta, $data);
+    }
+}
+
+final readonly class ContaAberta extends Evento {}
+final readonly class Depositado extends EventoComValor {}
+final readonly class PixEnviado extends EventoComValor {}
+final readonly class PixEstornado extends EventoComValor {}
+
+final readonly class Conta
+{
+    public function __construct(public int $saldo = 0) {}
+
+    public function aplicar(Evento $e): self
+    {
+        return match (true) {
+            $e instanceof ContaAberta => new self(),
+            $e instanceof Depositado, $e instanceof PixEstornado
+                => new self($this->saldo + $e->centavos),
+            $e instanceof PixEnviado
+                => new self($this->saldo - $e->centavos),
+            default => throw new LogicException('evento desconhecido'),
+        };
+    }
+}
+
+function reais(int $centavos): string
+{
+    return number_format($centavos / 100, 2, '.', '');
+}
+
+final class EventStore
+{
+    /** @var list<Evento> */
+    private array $events = [];
+
+    public function append(Evento $e): void
+    {
+        $this->events[] = $e;
+    }
+
+    public function carregar(
+        string $id,
+        ?DateTimeImmutable $ate = null,
+    ): Conta {
+        $conta = new Conta();
+        foreach ($this->events as $e) {
+            if ($e->conta === $id
+                && ($ate === null || $e->data <= $ate)) {
+                $conta = $conta->aplicar($e);
+            }
+        }
+        return $conta;
+    }
+}
+
+function enviarPix(
+    EventStore $store,
+    string $id,
+    DateTimeImmutable $dia,
+    int $centavos,
+): void {
+    $saldo = $store->carregar($id)->saldo;
+    if ($saldo < $centavos) {
+        echo 'recusado: Pix de ', reais($centavos),
+            ' com saldo ', reais($saldo), PHP_EOL;
+        return;
+    }
+    $store->append(new PixEnviado($id, $dia, $centavos));
+}
+
+$store = new EventStore();
+$d1 = new DateTimeImmutable('2026-10-01');
+$store->append(new ContaAberta('c-77', $d1));
+$store->append(new Depositado('c-77', $d1, 500_00));
+enviarPix($store, 'c-77', $d1->modify('+2 days'), 120_00);
+enviarPix($store, 'c-77', $d1->modify('+4 days'), 900_00);
+$store->append(
+    new PixEstornado('c-77', $d1->modify('+5 days'), 120_00),
+);
+echo 'saldo atual: ',
+    reais($store->carregar('c-77')->saldo), PHP_EOL;
+$dia4 = $d1->modify('+3 days');
+echo 'em ', $dia4->format('Y-m-d'), ': ',
+    reais($store->carregar('c-77', $dia4)->saldo), PHP_EOL;
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+70 = "Isto é o fold: estado = eventos aplicados em ordem."
+83 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
+89 = "Só acrescenta. Nada se edita nem se apaga."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -1931,6 +2351,40 @@ formatos: 8
 ```notes
 1 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
 9 = "A fila é mais uma peça que precisa estar de pé."
+```
+
+```php name=formas_da_saga.php
+<?php
+
+declare(strict_types=1);
+
+function porcento(float $p): string
+{
+    return round($p * 10000) / 100 . '%';
+}
+
+$noAr = 0.999; // cada serviço
+$passos = 4;
+
+// síncrono: todos respondem na mesma chamada
+echo 'cadeia síncrona:    ', porcento($noAr ** $passos), PHP_EOL;
+
+// assíncrono: só a entrada e a fila
+echo 'entrada assíncrona: ', porcento($noAr * 0.9999), PHP_EOL;
+
+// três escolhas de sim ou não
+echo 'formas: ', 2 * 2 * 2, PHP_EOL;
+```
+
+```output
+cadeia síncrona:    99.6%
+entrada assíncrona: 99.89%
+formas: 8
+```
+
+```notes
+10 = "Os mesmos 99,9% por serviço: o que importa é como se somam."
+17 = "A fila é mais uma peça que precisa estar de pé."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -2252,6 +2706,96 @@ console.log("2º Pix de 400: "
 
 ```notes
 9 = "Mesma ideia de uma coluna de versão no SQL: só grava se ninguém mexeu."
+```
+
+```php name=append_otimista.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Evento
+{
+    public function __construct(
+        public string $tipo,
+        public int $valor,
+    ) {}
+}
+
+final class ConflitoDeVersao extends RuntimeException {}
+
+final class EventStore
+{
+    /** @var array<string, list<Evento>> */
+    private array $streams = [];
+
+    public function append(
+        string $stream,
+        int $versaoEsperada,
+        Evento $evento,
+    ): void {
+        if (count($this->ler($stream)) !== $versaoEsperada) {
+            throw new ConflitoDeVersao();
+        }
+        $this->streams[$stream][] = $evento;
+    }
+
+    /** @return list<Evento> */
+    public function ler(string $stream): array
+    {
+        return $this->streams[$stream] ?? [];
+    }
+}
+
+/** @param list<Evento> $eventos */
+function saldo(array $eventos): int
+{
+    return array_sum(array_map(
+        fn (Evento $e): int => $e->valor,
+        $eventos,
+    ));
+}
+
+// o comando lembra a versão que leu
+function pix(
+    EventStore $store,
+    string $id,
+    int $versao,
+    int $saldo,
+    int $valor,
+): string {
+    if ($saldo < $valor) {
+        return "recusado, saldo $saldo";
+    }
+    try {
+        $store->append($id, $versao, new Evento('PixEnviado', -$valor));
+        return 'gravou a v' . ($versao + 1);
+    } catch (ConflitoDeVersao) {
+        $eventos = $store->ler($id); // recarrega
+        $agora = count($eventos);
+        echo "  conflito: o stream já está na v$agora", PHP_EOL;
+        return pix($store, $id, $agora, saldo($eventos), $valor);
+    }
+}
+
+$store = new EventStore();
+$store->append('c-77', 0, new Evento('Aberta', 0));
+$store->append('c-77', 1, new Evento('Deposito', 500));
+// os dois comandos leram v2, saldo 500
+$eventos = $store->ler('c-77');
+$v = count($eventos);
+$s = saldo($eventos);
+echo '1º Pix de 400: ' . pix($store, 'c-77', $v, $s, 400), PHP_EOL;
+echo '2º Pix de 400: ' . pix($store, 'c-77', $v, $s, 400), PHP_EOL;
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+25 = "Mesma ideia do `#[ORM\\Version]` do Doctrine: a gravação só passa se a versão não mudou."
 ```
 
 ```panel

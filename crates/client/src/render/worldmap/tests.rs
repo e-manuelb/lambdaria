@@ -2,6 +2,7 @@
 //! game shows.
 
 use super::*;
+use crate::sorting::Dice;
 
 /// A text width rule close to a bold system font: 0.6 of the font size
 /// per character.
@@ -476,4 +477,19 @@ fn island_indexes_do_not_collide() {
     }
     // Every baked island but the plaza belongs to exactly one track's slot.
     assert_eq!(seen.len(), baked::ISLANDS.len() - 1);
+}
+
+#[test]
+fn boat_spots_are_in_the_same_order_as_the_standard_sort() {
+    let mut dice = Dice(822);
+    for _ in 0..300 {
+        // A small square, so many spots are equally far from the anchor.
+        let spots: Vec<(i32, i32)> = (0..dice.roll(0, 90))
+            .map(|_| (dice.roll(0, 9), dice.roll(0, 9)))
+            .collect();
+        let anchor = (dice.roll(-2, 11), dice.roll(-2, 11));
+        let mut expected = spots.clone();
+        expected.sort_by_key(|(x, y)| ((x - anchor.0).pow(2) + (y - anchor.1).pow(2), *y, *x));
+        assert_eq!(nearest_first(spots, anchor), expected);
+    }
 }

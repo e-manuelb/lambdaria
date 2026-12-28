@@ -58,6 +58,11 @@ track = "c-cpp"
 name = "busca_binaria.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app busca_binaria.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "php"
+name = "busca_binaria.php"
+command = "php busca_binaria.php"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -107,6 +112,11 @@ command = "kotlinc ordenar_compensa.kt -include-runtime -d ordenar_compensa.jar 
 track = "c-cpp"
 name = "ordenar_compensa.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app ordenar_compensa.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "php"
+name = "ordenar_compensa.php"
+command = "php ordenar_compensa.php"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -290,6 +300,32 @@ name = "primeira_ocorrencia.cpp"
 role = "example"
 lang = "cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app primeira_ocorrencia.cpp && ./app"
+
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-8"
+
+[[chapters.variants.files]]
+name = "meio_sem_estouro.php"
+role = "example"
+lang = "php"
+command = "php meio_sem_estouro.php"
+
+[[chapters.variants.files]]
+name = "primeira_ocorrencia.php"
+role = "example"
+lang = "php"
+command = "php primeira_ocorrencia.php"
 
 [[chapters]]
 index = 4

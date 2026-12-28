@@ -327,6 +327,48 @@ parallel: 37 ms
 21 = "Assumes replicas fail independently."
 ```
 
+```ruby name=availability.rb
+MONTH_MINUTES = 30 * 24 * 60
+
+# in series: only works if ALL of them work
+def series(*parts) = parts.reduce(1.0, :*)
+
+def show(name, uptime)
+  downtime = (1 - uptime) * MONTH_MINUTES
+  puts format("%<name>-13s %<pct>8.4f%% %<downtime>6.1f min/month down",
+              name:, pct: uptime * 100, downtime:)
+end
+
+single = 0.999
+show("monolith", single)
+show("3 in series", series(*[single] * 3))
+show("6 in series", series(*[single] * 6))
+replica = 1 - ((1 - single)**2)
+show("3 w/ replica", series(*[replica] * 3))
+
+# latency: series adds up, parallel is the worst one
+orders = 12
+inventory = 18
+payment = 25
+total = [orders, inventory, payment].sum
+slowest = orders + [inventory, payment].max
+puts "series:   #{total} ms"
+puts "parallel: #{slowest} ms"
+```
+
+```output
+monolith       99.9000%   43.2 min/month down
+3 in series    99.7003%  129.5 min/month down
+6 in series    99.4015%  258.6 min/month down
+3 w/ replica   99.9997%    0.1 min/month down
+series:   55 ms
+parallel: 37 ms
+```
+
+```notes
+16 = "Down only if both replicas fail, assuming independent failures."
+```
+
 ```panel
 kind = "bars"
 title = "Minutes down per month"
@@ -794,6 +836,70 @@ wrong          6      3       3
 38 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
 ```
 
+```ruby name=boundaries.rb
+MODULES = %w[
+  orders payment inventory shipping
+  catalog customers invoice
+].freeze
+TEAMS = %w[
+  Checkout Checkout Logistics Logistics
+  Catalog Registration Registration
+].freeze
+# synchronous calls from checkout
+CHECKOUT = [
+  %w[orders customers], %w[orders catalog],
+  %w[orders inventory], %w[orders shipping],
+  %w[orders payment], %w[shipping inventory],
+  %w[payment customers]
+].freeze
+# modules that each feature changes
+FEATURES = [
+  %w[orders payment catalog], # coupon
+  %w[shipping], # new carrier
+  %w[payment], # Pix in installments (Brazil's instant payment)
+  %w[inventory orders], # 15 min reservation
+  %w[invoice customers], # new invoice
+  %w[shipping orders] # free shipping
+].freeze
+
+# how many services these modules land in
+def services(layout, modules)
+  modules.map { layout[MODULES.index(it)] }.uniq.size
+end
+
+def cut(name, layout)
+  network = CHECKOUT.count { services(layout, it) > 1 }
+  coordinated = FEATURES.count { services(layout, it) > 1 }
+  owners = layout.chars.zip(TEAMS).group_by(&:first)
+  two_teams = owners.values.count do |pairs|
+    pairs.map(&:last).uniq.size > 1
+  end
+  puts format("%<name>-11s %<net>4d %<co>6d %<two>7d",
+              name:, net: network, co: coordinated, two: two_teams)
+end
+
+puts "cut          net  coord  2 teams"
+# digit i = service of module i
+cut("monolith", "1111111")
+cut("entity", "1234567")
+cut("capability", "1122344")
+cut("wrong", "1221334")
+```
+
+```output
+cut          net  coord  2 teams
+monolith       0      0       1
+entity         7      4       0
+capability     5      3       0
+wrong          6      3       3
+```
+
+```notes
+32 = "A call between modules in different services is network: latency and one more point of failure."
+35 = "A service with two teams: every deploy is a negotiation. In the monolith, the four teams share one deploy."
+45 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
+```
+
 ## incidente-ordem-de-deploy.log
 
 {{quiz:c2-incident-1}}
@@ -1091,6 +1197,51 @@ Route("/api/payments/42");
 ```notes
 12 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
 25 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
+```
+
+```ruby name=facade.rb
+ROUTES = {
+  "/" => "monolith",
+  "/api/payments/" => "payments"
+}.freeze
+
+class Facade
+  attr_writer :payments_in_new
+
+  def initialize = @payments_in_new = true
+
+  def destination(path)
+    prefixes = ROUTES.keys.select { path.start_with?(it) }
+    target = ROUTES.fetch(prefixes.max_by(&:length))
+    return "monolith" if target == "payments" && !@payments_in_new
+
+    target
+  end
+
+  def route(path)
+    puts format("%<path>-20s -> %<to>s",
+                path:, to: destination(path))
+  end
+end
+
+facade = Facade.new
+facade.route("/api/payments/42")
+facade.route("/api/orders/7")
+facade.route("/home")
+facade.payments_in_new = false # it went wrong
+facade.route("/api/payments/42")
+```
+
+```output
+/api/payments/42     -> payments
+/api/orders/7        -> monolith
+/home                -> monolith
+/api/payments/42     -> monolith
+```
+
+```notes
+13 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
+29 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
 ```
 
 ## incidente-duas-verdades.log
@@ -1396,6 +1547,50 @@ divergences: 1 of 5
 1 = "GitHub published this pattern as the Scientist library."
 22 = "In a real facade, the comparison runs in the background."
 28 = "Whoever answers the user is always the monolith. The new one is only compared."
+```
+
+```ruby name=parallel_run.rb
+# 1st installment in cents: the remainder goes in it
+def monolith(total, count) = (total / count) + (total % count)
+
+# new service: the remainder stayed in the last one
+def new_service(total, count) = total / count
+
+class ParallelRun
+  attr_reader :divergences
+
+  def initialize = @divergences = []
+
+  def facade(total, count)
+    response = monolith(total, count)
+    shadow = new_service(total, count)
+    if response != shadow
+      difference = "monolith #{response}, new #{shadow}"
+      @divergences << "#{total} in #{count}x: #{difference}"
+    end
+    response
+  end
+end
+
+orders = [
+  [9000, 3], [12_000, 4], [10_000, 3], [5990, 1], [25_000, 5]
+]
+run = ParallelRun.new
+orders.each { |total, count| run.facade(total, count) }
+count = run.divergences.size
+puts "divergences: #{count} of #{orders.size}"
+puts run.divergences
+```
+
+```output
+divergences: 1 of 5
+10000 in 3x: monolith 3334, new 3333
+```
+
+```notes
+10 = "GitHub published this pattern as the Scientist library."
+14 = "In a real facade, the comparison runs in the background."
+19 = "Whoever answers the user is always the monolith. The new one is only compared."
 ```
 
 ```panel

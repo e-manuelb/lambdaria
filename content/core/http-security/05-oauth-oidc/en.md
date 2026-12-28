@@ -317,6 +317,46 @@ replay:     400 code already used
 31 = "The code arrived through the redirect; the verifier never went through there."
 ```
 
+```ruby name=pkce.rb
+require "digest"
+
+def s256(verifier)
+  Digest::SHA256.base64digest(verifier)
+                .tr("+/", "-_").delete("=")
+end
+
+# the server keeps each code's challenge
+def exchange(codes, code, verifier)
+  challenge = codes.delete(code) # single use
+  return "400 code already used" unless challenge
+  return "400 invalid_grant" unless verifier && s256(verifier) == challenge
+
+  "200 tokens"
+end
+
+# verifier from RFC 7636, appendix B
+v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r" \
+    "_wW1gFWFOEjXk"
+challenge = s256(v)
+puts "challenge: #{challenge}"
+codes = { "c1" => challenge, "c2" => challenge }
+puts "attacker:   #{exchange(codes, "c1", nil)}"
+puts "legitimate: #{exchange(codes, "c2", v)}"
+puts "replay:     #{exchange(codes, "c2", v)}"
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+attacker:   400 invalid_grant
+legitimate: 200 tokens
+replay:     400 code already used
+```
+
+```notes
+12 = "Single use: the code vanishes on the 1st exchange, right or wrong."
+23 = "The code arrived through the redirect; the verifier never went through there."
+```
+
 ```panel
 kind = "table"
 title = "What travels where"

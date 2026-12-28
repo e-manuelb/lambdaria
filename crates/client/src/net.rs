@@ -173,7 +173,8 @@ impl Session {
                 | ServerMsg::GroupCoffeeDrunk { .. }
                 | ServerMsg::GroupWaiting { .. }
                 | ServerMsg::GroupOver { .. }
-                | ServerMsg::GroupRefused { .. }),
+                | ServerMsg::GroupRefused { .. }
+                | ServerMsg::LookChanged { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -804,6 +805,31 @@ mod tests {
         }
         assert_eq!(session.take_room_msgs(), msgs);
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
+    /// A player with another look (M5 Task 2): the character, an open card
+    /// and the editor all hear of it.
+    #[test]
+    fn a_changed_look_is_handed_over() {
+        use lambdaria_shared::protocol::{Look, PlayerId};
+
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let look = Look {
+            hair: 2,
+            hair_color: 4,
+            skin: 1,
+            shirt: 4,
+            cap: false,
+            glasses: true,
+            beard: false,
+        };
+        let msg = ServerMsg::LookChanged {
+            id: PlayerId(3),
+            look,
+        };
+        assert_eq!(session.on_text(&encode(&msg)), Action::None);
+        assert_eq!(session.take_room_msgs(), vec![msg]);
     }
 
     /// Chat messages (ADR 025), the hidden list and a report's answer

@@ -45,6 +45,11 @@ track = "kotlin"
 name = "repetir.kt"
 command = "kotlinc repetir.kt -include-runtime -d repetir.jar && java -jar repetir.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "repetir.rb"
+command = "ruby repetir.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -90,6 +95,11 @@ command = "node repetir-com-chave.ts"
 track = "kotlin"
 name = "repetir_com_chave.kt"
 command = "kotlinc repetir_com_chave.kt -include-runtime -d repetir_com_chave.jar && java -jar repetir_com_chave.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "repetir_com_chave.rb"
+command = "ruby repetir_com_chave.rb"
 
 [[chapters]]
 index = 3
@@ -166,6 +176,11 @@ track = "kotlin"
 name = "reserva.kt"
 command = "kotlinc -cp \"libs/*\" reserva.kt -d out && java -cp \"out:libs/*\" ReservaKt"
 deps = ["coroutines"]
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "reserva.rb"
+command = "ruby reserva.rb"
 
 [[chapters.files]]
 name = "incidente-presa.log"

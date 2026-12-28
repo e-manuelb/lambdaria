@@ -229,6 +229,39 @@ the instance delivers: 100 req/s (limit: CPU)
 13 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
 ```
 
+```cpp name=little.cpp
+#include <algorithm>
+#include <print>
+
+int main() {
+    double arrival = 800; // req/s
+    double hold = 0.050;  // s holding the connection
+    std::println("connections in use: {:.0f}", arrival * hold);
+
+    int cores = 2;
+    double cpu_per_req = 0.020; // 20 ms of CPU
+    int pool = 10;
+    double cpu = cores / cpu_per_req;
+    double connections = pool / hold;
+    std::println("instance CPU: {:.0f} req/s", cpu);
+    std::println("instance pool: {:.0f} req/s", connections);
+    std::println("the instance delivers: {:.0f} req/s (limit: {})", std::min(cpu, connections),
+                 cpu < connections ? "CPU" : "pool");
+}
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+7 = "L = λ × W: items in progress = arrival rate × time each one takes."
+13 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -413,6 +446,37 @@ fun main() {
 
 ```notes
 9 = "The 10th instance gets 7 of the pool's 10 connections (3 missing); from the 11th on, none at all."
+```
+
+```cpp name=pods_vs_database.cpp
+#include <algorithm>
+#include <print>
+
+void check(int n, int pool) {
+    int free_slots = 100 - 3; // 3 belong to the superuser
+    int requested = n * pool;
+    int missing = std::max(0, requested - free_slots);
+    std::println("{} inst. x pool {} ask for {}, missing {}", n, pool, requested, missing);
+}
+
+int main() {
+    // libpq has no pool: the size is the one your server opens
+    for (int n : {8, 10, 12}) {
+        check(n, 10);
+    }
+    check(12, 5); // smaller pool
+}
+```
+
+```output
+8 inst. x pool 10 ask for 80, missing 0
+10 inst. x pool 10 ask for 100, missing 3
+12 inst. x pool 10 ask for 120, missing 23
+12 inst. x pool 5 ask for 60, missing 0
+```
+
+```notes
+7 = "The 10th instance gets 7 of the pool's 10 connections (3 missing); from the 11th on, none at all."
 ```
 
 ## armadilha.java
@@ -855,6 +919,91 @@ POST grinder -> app-2  cart: [coffee, filter, mug, grinder]
 25 = "In Redis mode they all read the same place: the cart survives the failure."
 ```
 
+```cpp name=cart.cpp
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Cluster {
+    std::string mode; // "memory", "sticky" or "redis"
+    std::array<bool, 3> up{true, true, true};
+    std::array<std::vector<std::string>, 3> local{}; // one cart per instance
+    std::vector<std::string> redis{};                // one cart for all
+    std::size_t next = 0;
+    std::optional<std::size_t> pinned{};
+
+    std::size_t pick() {
+        if (pinned && up[*pinned]) {
+            return *pinned; // only picks the destination
+        }
+        while (true) {
+            std::size_t i = next;
+            next = (next + 1) % 3;
+            if (up[i]) {
+                if (mode == "sticky") {
+                    pinned = i;
+                }
+                return i;
+            }
+        }
+    }
+
+    void add(const std::string& item) {
+        std::size_t i = pick();
+        auto& cart = mode == "redis" ? redis : local[i];
+        cart.push_back(item);
+        std::println("POST {} -> app-{}  cart: {}", item, i + 1, cart);
+    }
+};
+
+int main() {
+    const std::array<std::array<std::string, 2>, 3> modes{{
+        {"memory", "in memory, round robin"},
+        {"sticky", "in memory, sticky session"},
+        {"redis", "external (Redis), round robin"},
+    }};
+    for (const auto& [mode, title] : modes) {
+        Cluster cluster{.mode = mode};
+        std::println("== session {}", title);
+        for (const auto& item : {"coffee", "filter", "mug"}) {
+            cluster.add(item);
+        }
+        cluster.up[0] = false;
+        std::println("   app-1 went down");
+        cluster.add("grinder");
+    }
+}
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: ["coffee"]
+POST filter -> app-2  cart: ["filter"]
+POST mug -> app-3  cart: ["mug"]
+   app-1 went down
+POST grinder -> app-2  cart: ["filter", "grinder"]
+== session in memory, sticky session
+POST coffee -> app-1  cart: ["coffee"]
+POST filter -> app-1  cart: ["coffee", "filter"]
+POST mug -> app-1  cart: ["coffee", "filter", "mug"]
+   app-1 went down
+POST grinder -> app-2  cart: ["grinder"]
+== session external (Redis), round robin
+POST coffee -> app-1  cart: ["coffee"]
+POST filter -> app-2  cart: ["coffee", "filter"]
+POST mug -> app-3  cart: ["coffee", "filter", "mug"]
+   app-1 went down
+POST grinder -> app-2  cart: ["coffee", "filter", "mug", "grinder"]
+```
+
+```notes
+18 = "Sticky only picks the destination, it doesn't copy the session."
+34 = "In Redis mode they all read the same place: the cart survives the failure."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -999,6 +1148,29 @@ fun main() {
     for (n in listOf(16, 1024))
         println("N=%d: %.2fx".format(us, n, 1 / ((1 - p) + p / n)))
     println("ceiling: %.0fx".format(us, 1 / (1 - p)))
+}
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+6 = "64 times more machines than 16 yield only double: the serial part rules."
+```
+
+```cpp name=amdahl.cpp
+#include <print>
+
+int main() {
+    double p = 0.95; // 95% parallelizes, 5% is serial
+    for (int n : {16, 1024}) {
+        double gain = 1 / ((1 - p) + p / n);
+        std::println("N={}: {:.2f}x", n, gain);
+    }
+    std::println("ceiling: {:.0f}x", 1 / (1 - p));
 }
 ```
 

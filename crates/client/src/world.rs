@@ -934,12 +934,15 @@ impl World {
             | ServerMsg::InviteRefused { .. }
             | ServerMsg::Challenged { .. }
             | ServerMsg::ChallengeSent { .. } => {}
+            // Somebody saved another look, or you did. It may come twice.
+            ServerMsg::LookChanged { id, look } => {
+                if let Some(p) = self.players.get_mut(&id) {
+                    p.look = look;
+                }
+            }
             // A hidden message leaves the chat with M9 Task 26B; until then
             // `Session::on_text` does not hand it over.
             ServerMsg::MessageHidden { .. } => {}
-            // Drawn with the appearance editor (M5 Task 2): until then
-            // `Session::on_text` does not hand it over.
-            ServerMsg::LookChanged { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
@@ -1487,6 +1490,30 @@ mod tests {
         // Standing still: no walk frame, however much time passes.
         let idle = room();
         assert_eq!(frame(&idle, 1000.0 + FRAME_MS * 3.0), None);
+    }
+
+    /// Somebody's new look, and your own: the characters are drawn with it
+    /// at once, also when it comes twice.
+    #[test]
+    fn a_changed_look_is_drawn_on_its_player_alone() {
+        let mut w = room();
+        w.apply(joined(view(BIA, tile(3, 4))), 0.0);
+        let of = |w: &World, id| w.get(id).map(|p| p.look);
+        let (ana, bia) = (of(&w, ANA), of(&w, BIA));
+        let mut look = bia.expect("she is here");
+        look.cap = !look.cap;
+        for _ in 0..2 {
+            w.apply(ServerMsg::LookChanged { id: BIA, look }, 10.0);
+            assert_eq!((of(&w, ANA), of(&w, BIA)), (ana, Some(look)));
+        }
+        let drawn = w.drawn(FADE_MS);
+        assert_eq!(drawn.iter().filter(|d| d.look == look).count(), 1);
+        w.apply(ServerMsg::LookChanged { id: ANA, look }, 20.0);
+        assert_eq!(of(&w, ANA), Some(look));
+        // Somebody who just left.
+        let gone = PlayerId(999);
+        w.apply(ServerMsg::LookChanged { id: gone, look }, 30.0);
+        assert_eq!(of(&w, gone), None);
     }
 
     #[test]

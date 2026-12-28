@@ -42,6 +42,20 @@ desc = "A preStop sleep of a few seconds lets the pod leave the endpoints before
 5 = "Spring Boot turns on the liveness and readiness groups by itself when it detects it runs on Kubernetes."
 ```
 
+```ruby name=ideia.md
+# Switching without taking anyone down
+- In a **rolling update**, the Deployment starts new pods and removes old ones within two numbers.
+- **maxSurge**: how many extra pods. Rounds up.
+- **maxUnavailable**: how many fewer. Rounds down.
+- "Ready" means passed the **readiness**. Only a ready pod counts as available. Without a readiness probe, the container merely starting is enough.
+- The **liveness** restarts the stuck one. The **startup** holds both back while Rails boots.
+```
+
+```notes
+2 = "Kubernetes does not go back to the previous version by itself: `kubectl rollout undo` is run by you or the pipeline."
+5 = "Rails ships the `/up` health route. Point each probe at a route that answers that probe's question."
+```
+
 ```panel
 kind = "table"
 title = "The three probes"
@@ -234,6 +248,36 @@ fun main() {
 19 = "maxUnavailable 0 costs extra pods, but never loses capacity."
 ```
 
+```ruby name=rollout.rb
+# maxSurge rounds up;
+# maxUnavailable rounds down
+def limits(replicas, surge_pct, unavail_pct)
+  surge = (replicas * surge_pct).fdiv(100).ceil
+  unavail = (replicas * unavail_pct).fdiv(100).floor
+  printf("%2d replicas (%d%%/%d%%): up to %2d pods, " \
+         "at least %2d ready\n",
+         replicas, surge_pct, unavail_pct,
+         replicas + surge, replicas - unavail)
+end
+
+limits(4, 25, 25)  # the default
+limits(10, 25, 25) # 2.5 becomes 3 and 2
+limits(3, 25, 25)  # 0.75 becomes 1 and 0
+limits(4, 50, 0)   # never below 4
+```
+
+```output
+ 4 replicas (25%/25%): up to  5 pods, at least  3 ready
+10 replicas (25%/25%): up to 13 pods, at least  8 ready
+ 3 replicas (25%/25%): up to  4 pods, at least  3 ready
+ 4 replicas (50%/0%): up to  6 pods, at least  4 ready
+```
+
+```notes
+14 = "0.75 becomes 1 of surge and 0 unavailable: with 3 replicas, the default never drops below 3 ready."
+15 = "maxUnavailable 0 costs extra pods, but never loses capacity."
+```
+
 ```csharp name=Rollout.cs
 Limits(4, 25, 25);  // the default
 Limits(10, 25, 25); // 2.5 becomes 3 and 2
@@ -288,6 +332,20 @@ static void Limits(int replicas, int surgePct, int unavailPct)
 
 ```notes
 2 = "SIGTERM only reaches the JVM if the container's ENTRYPOINT is in exec form. See Containers and twelve factors."
+3 = "The native `sleep` action is beta and on by default since Kubernetes 1.30, and stable in 1.34."
+```
+
+```ruby name=ideia.md
+# The right order of shutdown
+- On exit, the pod leaves the Service **endpoints** and receives **SIGTERM** (Signal Terminate) at the same time. The proxies are slow to find out.
+- A **preStop** with a 5 s sleep holds the SIGTERM during that gap.
+- Then, on SIGTERM, **Puma** stops accepting connections and finishes the requests in flight. `force_shutdown_after` caps that wait.
+- It all fits inside **terminationGracePeriodSeconds** (30 s). What is left gets **SIGKILL** (signal kill).
+- Both versions coexist in the rollout: the database schema must be compatible.
+```
+
+```notes
+2 = "SIGTERM only reaches Puma if the container's ENTRYPOINT is in exec form. See Containers and twelve factors."
 3 = "The native `sleep` action is beta and on by default since Kubernetes 1.30, and stable in 1.34."
 ```
 
@@ -365,6 +423,20 @@ process.once("SIGTERM", () => {
 10 = "app.close() stops taking new connections and waits for the requests in flight."
 ```
 
+```ruby name=puma.rb
+# pod: grace 30 s, preStop sleep 5 s
+port 8000
+workers 2
+threads 5, 5
+force_shutdown_after 20
+worker_shutdown_timeout 22
+```
+
+```notes
+5 = "On SIGTERM, Puma stops accepting and finishes what is in flight, for up to 20 s."
+6 = "5 s of preStop plus 22 s of worker shutdown fit in the 30 s."
+```
+
 ```csharp name=Server.cs
 #:sdk Microsoft.NET.Sdk.Web
 // pod: grace 30 s, preStop sleep 5 s
@@ -402,6 +474,20 @@ app.Run("http://0.0.0.0:8000");
 ```notes
 2 = "QoS (Quality of Service): requests equal to limits give Guaranteed, the last to be evicted."
 6 = "The heap comes from MaxRAMPercentage, leaving room for what lives outside it. See Containers and twelve factors."
+```
+
+```ruby name=ideia.md
+# Request reserves, limit cuts
+- The scheduler picks the node by the **requests**. The **limit** only acts when usage goes past it.
+- **CPU** (Central Processing Unit) is compressible: the limit becomes a quota every 100 ms. When it runs out, the thread waits. That is **throttling**.
+- **Memory** is not: past the limit, the kernel kills the process, the **OOMKilled** (OOM, Out Of Memory), exit 137.
+- In Ruby, the threads of one process take turns on the **GVL** (Global VM Lock). Puma **workers**, one process each, spend the pod's quota together.
+- In Rails: memory with request equal to the limit; CPU with a realistic request and a high limit or none.
+```
+
+```notes
+2 = "QoS (Quality of Service): requests equal to limits give Guaranteed, the last to be evicted."
+6 = "Since Rails 7.2, YJIT is on by default, and its compiled code takes memory too. See Containers and twelve factors."
 ```
 
 ```panel
@@ -634,6 +720,46 @@ startup 8 s, 4 CPU 2000 ms -> 2000 ms (limit 4.0)
 ```notes
 14 = "Quota ran out: the thread sits idle until the next period. That is what throttling is."
 26 = "4 threads burn the quota of 1 CPU in 25 ms of clock time and wait for 75."
+```
+
+```ruby name=cpu_quota.rb
+PERIOD = 100 # ms
+
+# clock of a job of cpu_ms on n processes
+def clock(cpu_ms, processes, limit)
+  quota = limit * PERIOD
+  left = cpu_ms.to_f
+  waited = 0.0
+  while left > quota + 1e-9
+    left -= quota
+    waited += PERIOD # quota ran out: wait
+  end
+  waited + (left / processes)
+end
+
+def run(name, cpu_ms, processes, limit)
+  puts format("%<name>-18s %<free>4.0f ms -> %<real>4.0f ms " \
+              "(limit %<limit>.1f)",
+              name: name, free: cpu_ms.fdiv(processes),
+              real: clock(cpu_ms, processes, limit), limit: limit)
+end
+
+run("request 120 ms", 120, 1, 0.5)
+run("200 ms, 4 workers", 200, 4, 1.0)
+run("boot 4 s, 1 thread", 4000, 1, 0.5)
+run("boot 4 s, 1 thread", 4000, 1, 1.0)
+```
+
+```output
+request 120 ms      120 ms ->  220 ms (limit 0.5)
+200 ms, 4 workers    50 ms ->  125 ms (limit 1.0)
+boot 4 s, 1 thread 4000 ms -> 7950 ms (limit 0.5)
+boot 4 s, 1 thread 4000 ms -> 4000 ms (limit 1.0)
+```
+
+```notes
+10 = "Quota ran out: the process sits idle until the next period. That is what throttling is."
+23 = "4 workers burn the quota of 1 CPU in 25 ms of clock time and wait for 75."
 ```
 
 ```csharp name=CpuQuota.cs
@@ -937,6 +1063,42 @@ fun main() {
 16 = "Without the 10%, metric noise would make pods go up and down all the time."
 ```
 
+```ruby name=hpa_calc.rb
+TOLERANCE = 0.1
+TARGET = 70
+MAX_PODS = 10
+
+# usage and request: millicores per pod
+def calculate(ready, starting, usage, request)
+  current = ready + starting
+  util = 100.0 * usage / request
+  ratio = util / TARGET
+  ratio = util * ready / current / TARGET if ratio > 1 && starting.positive?
+  wanted = (ratio - 1).abs <= TOLERANCE ? current : (current * ratio).ceil
+  puts format("%<ready>d+%<starting>d pods at %<util>3.0f%%: " \
+              "wants %<wanted>2d, gets %<got>2d",
+              ready: ready, starting: starting, util: util,
+              wanted: wanted, got: [wanted, MAX_PODS].min)
+end
+
+calculate(3, 0, 700, 500)
+calculate(4, 0, 370, 250)
+calculate(3, 3, 700, 500)
+calculate(5, 0, 1500, 500)
+```
+
+```output
+3+0 pods at 140%: wants  6, gets  6
+4+0 pods at 148%: wants  9, gets  9
+3+3 pods at 140%: wants  6, gets  6
+5+0 pods at 300%: wants 22, gets 10
+```
+
+```notes
+10 = "The new pods do not receive traffic yet: counting them as 0% avoids scaling twice."
+11 = "Without the 10%, metric noise would make pods go up and down all the time."
+```
+
 ```csharp name=HpaCalc.cs
 const double Tolerance = 0.1;
 
@@ -993,6 +1155,20 @@ static void Calculate(int ready, int starting,
 - **Mounted volume**: updates after a while, except with `subPath`.
 - Spring Boot reads the folder with `spring.config.import=configtree:/etc/config/`.
 - A new file does not change the JVM: the DataSource and Hikari's pool were born with the old password.
+- Safe rotation: two valid credentials, a rolling restart, and only then revoke the old one.
+- A Secret is just base64: external vault or encryption at rest.
+```
+
+```notes
+6 = "An annotation with the Secret's checksum on the pod changes the template, and a changed template triggers the rollout."
+```
+
+```ruby name=config-viva.md
+# Configuration and secret in the pod
+- **Environment variable**: read once, when the container starts. Only a restart changes it.
+- **Mounted volume**: updates after a while, except with `subPath`.
+- Rails can read a mounted file from `config/database.yml`, with ERB, while it boots.
+- A new file does not change the running app: the Active Record pool was born with the old password.
 - Safe rotation: two valid credentials, a rolling restart, and only then revoke the old one.
 - A Secret is just base64: external vault or encryption at rest.
 ```

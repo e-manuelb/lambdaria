@@ -50,6 +50,11 @@ track = "php"
 name = "migracoes.php"
 command = "php migracoes.php"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "migracoes.rb"
+command = "ruby migracoes.rb"
+
 [[chapters.files]]
 name = "incidente-typo.log"
 role = "incident"
@@ -94,6 +99,11 @@ command = "go run fila_de_locks.go"
 track = "php"
 name = "fila_de_locks.php"
 command = "php fila_de_locks.php"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "fila_de_locks.rb"
+command = "ruby fila_de_locks.rb"
 
 [[chapters.files]]
 name = "incidente-pg-locks.log"
@@ -165,6 +175,11 @@ command = "go run expand_contract.go"
 track = "php"
 name = "expandir_contrair.php"
 command = "php expandir_contrair.php"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "expandir_contrair.rb"
+command = "ruby expandir_contrair.rb"
 
 [[chapters]]
 index = 5

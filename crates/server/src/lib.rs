@@ -21,6 +21,7 @@ mod friend_link;
 pub mod friends;
 mod group;
 mod guest;
+mod help;
 mod http_client;
 mod invites;
 mod limit;
@@ -48,6 +49,7 @@ use axum::routing::get;
 use axum::{Json, response::IntoResponse};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::duel::{PAUSE_SECS, ROUND_SECS, STEP_SECS};
+use lambdaria_shared::group::{RESULT_SECS, TURN_SECS};
 use lambdaria_shared::map::MapSet;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
@@ -58,7 +60,7 @@ use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
 use crate::config::{Allowlist, HoldKeys, Owners};
-use lambdaria_shared::circle::HELP_EVERY_SECS;
+use lambdaria_shared::circle::{HELP_EVERY_SECS, HELP_LINE_EVERY_SECS};
 
 use crate::content::ContentState;
 use crate::content::store::Catalog;
@@ -99,6 +101,9 @@ pub struct Settings {
     /// The shortest time between two requests for help of one person in a
     /// lesson circle. Kept in memory; only the tests change it.
     pub help_every: Duration,
+    /// The shortest time between two requests for help shown to one person
+    /// (M7). Kept in memory; only the tests change it.
+    pub help_line_every: Duration,
     /// The shortest time between two `StudyCounts` to one connection on the
     /// same island (M7). Only the tests change it.
     pub study_counts_every: Duration,
@@ -168,6 +173,10 @@ pub struct Settings {
     pub duel_rematch: Duration,
     /// How often the queue looks at its clocks.
     pub duel_queue_tick: Duration,
+    /// How long a turn of a group fight stays open. Only the tests change it.
+    pub group_turn: Duration,
+    /// How long a group reads a result, at most. Only the tests change it.
+    pub group_result: Duration,
     /// Where reviews read the time of day: the system clock, or a manual
     /// one in tests.
     pub clock: Clock,
@@ -197,6 +206,7 @@ impl Default for Settings {
             study_per_second: 5,
             study_burst: 10,
             help_every: Duration::from_secs(HELP_EVERY_SECS),
+            help_line_every: Duration::from_secs(HELP_LINE_EVERY_SECS),
             study_counts_every: Duration::from_secs(10),
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
@@ -221,6 +231,8 @@ impl Default for Settings {
             duel_widen: duel::queue::WIDEN,
             duel_rematch: duel::queue::REMATCH,
             duel_queue_tick: duel::queue::TICK,
+            group_turn: Duration::from_secs(TURN_SECS.into()),
+            group_result: Duration::from_secs(RESULT_SECS.into()),
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
             github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),

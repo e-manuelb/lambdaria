@@ -103,6 +103,21 @@ desc = "Jobs particionados por run_at; a retenção faz DROP da partição já e
 6 = "FOR UPDATE trava as linhas até o commit; com SKIP LOCKED, os outros pulam. No Active Record: `jobs.lock(\"FOR UPDATE SKIP LOCKED\").pluck(:id)`."
 ```
 
+```csharp name=ideia.md
+# Agendador: o pico manda, não a média
+- Perto da hora, segundos de atraso sim, minutos não. Nenhum job perdido. Cobrar uma vez.
+- 100 milhões de execuções por dia dão 1,16 mil/s. Mas 5 milhões de renovações às 00:00, cobradas em 10 min, pedem 8,3 mil/s: fator 7,2.
+- O pico bate no banco, nos workers e no **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento). Desfaça-o: espalhe o `run_at` com um deslocamento aleatório.
+- A tabela é cadastro e fila. O despachante lê o índice parcial `(run_at) where status = 'SCHEDULED'`.
+- Vários despachantes pegam lotes com `FOR UPDATE SKIP LOCKED`. Um job por consulta trava em ~200/s; lote de 500 dá ~5 mil/s.
+```
+
+```notes
+3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
+5 = "Tabela e despachante se pagam com milhões de jobs de hora própria. Para poucas, um `PeriodicTimer` roda em cada pod: um lock compartilhado escolhe um."
+6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
+```
+
 ```panel
 kind = "bars"
 title = "Execuções por segundo"
@@ -186,6 +201,19 @@ items = [
 - O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
 - A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
 - Durante a execução, um **heartbeat** renova o lease. Em Ruby, uma exceção que escapa da thread do heartbeat mata só essa thread: sai um aviso no stderr e o job segue sem renovação até alguém chamar `join`. Use `rescue` dentro do laço.
+```
+
+```notes
+3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
+```
+
+```csharp name=ideia.md
+# O prazo nasce no claim
+- Ciclo: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. Se falha, volta com novo `run_at` (backoff). Sem tentativas, vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas).
+- `QUEUED` não tem lease: no pico, o job espera minutos na fila.
+- O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
+- A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
+- Durante a execução, um **heartbeat** renova o lease. No .NET, uma exceção que escapa do laço deixa a `Task` do heartbeat em falha, e ninguém fica sabendo até alguém dar await nela: use try/catch dentro do laço.
 ```
 
 ```notes
@@ -434,6 +462,44 @@ lease no claim: 0 vencem
 ```notes
 3 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
 16 = "O lease mede 200 ms de execução, não minutos de fila."
+```
+
+```csharp name=lease_na_fila.cs
+const long Jobs = 5_000_000; // vencem 00:00
+const long Janela = 600; // aceito: 10 min
+const long Media = 100_000_000 / 86_400;
+const long Precisa = (Jobs + Janela - 1) / Janela;
+Console.WriteLine($"média: {Media}/s, " +
+    $"drena em {Jobs / Media / 60} min");
+Console.WriteLine($"para 10 min: {Precisa}/s");
+
+// lease de 5 min desde o enfileiramento
+const long Lease = 300;
+foreach (var taxa in (long[])[Media, Precisa])
+{
+    var aTempo = Math.Min(Jobs, taxa * Lease);
+    Console.WriteLine(
+        $"a {taxa}/s, vencem na fila: {Jobs - aTempo}");
+}
+
+// lease no claim: mede só a execução
+var execucao = TimeSpan.FromMilliseconds(200);
+var prazo = TimeSpan.FromSeconds(60);
+Console.WriteLine("lease no claim: " +
+    $"{(execucao > prazo ? Jobs : 0)} vencem");
+```
+
+```output
+média: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
+```
+
+```notes
+6 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
+19 = "O lease mede 200 ms de execução, não minutos de fila."
 ```
 
 ## incidente-meia-noite.log
@@ -920,6 +986,92 @@ cobrancas: ["R$ 39,90 de 4521"]
 48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
 ```
 
+```csharp name=fencing_token.cs
+RodarPausaDeGc(fencing: false);
+RodarPausaDeGc(fencing: true);
+
+var chavesNoPsp = new HashSet<string>();
+List<string> cobrancas = [];
+var chave = "9912001:2026-11-01T03:00:00Z";
+foreach (var worker in (string[])["worker-1", "worker-2"])
+{
+    var nova = chavesNoPsp.Add(chave);
+    if (nova)
+    {
+        cobrancas.Add("R$ 39,90 de 4521");
+    }
+    var resultado = nova
+        ? "cobrança nova"
+        : "PSP devolve a original";
+    Console.WriteLine($"{worker}: {resultado}");
+}
+Console.WriteLine($"cobranças: [{string.Join(", ", cobrancas)}]");
+
+static void RodarPausaDeGc(bool fencing)
+{
+    var locks = new LockComLease(ultimoToken: 32);
+    var banco = new Banco(fencing);
+    var a = locks.Adquirir(agora: 0)!.Value;
+    // t=1s: A entra numa pausa de GC de 15 s
+    var b = locks.Adquirir(agora: 11_000)!.Value;
+    banco.Gravar(b, "fatura por B");
+    // t=16s: A acorda achando que ainda tem o lock
+    var ok = banco.Gravar(a, "fatura por A");
+    Console.WriteLine($"fencing {(fencing ? "ligado" : "desligado")}: " +
+        $"A {(ok ? "aceita" : "RECUSADA")}");
+    Console.WriteLine($"[{string.Join(", ", banco.Escritas)}]");
+}
+
+// lock com lease: token crescente por concessão
+class LockComLease(long ultimoToken)
+{
+    private long _ultimoToken = ultimoToken;
+    private long? _venceEm;
+
+    public long? Adquirir(long agora)
+    {
+        if (agora < _venceEm)
+        {
+            return null;
+        }
+        _venceEm = agora + 10_000;
+        return ++_ultimoToken;
+    }
+}
+
+class Banco(bool fencing)
+{
+    private long _maiorToken;
+    public List<string> Escritas { get; } = [];
+
+    public bool Gravar(long token, string valor)
+    {
+        if (fencing && token < _maiorToken)
+        {
+            return false;
+        }
+        _maiorToken = Math.Max(_maiorToken, token);
+        Escritas.Add($"{valor} (token {token})");
+        return true;
+    }
+}
+```
+
+```output
+fencing desligado: A aceita
+[fatura por B (token 34), fatura por A (token 33)]
+fencing ligado: A RECUSADA
+[fatura por B (token 34)]
+worker-1: cobrança nova
+worker-2: PSP devolve a original
+cobranças: [R$ 39,90 de 4521]
+```
+
+```notes
+9 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
+60 = "Quem recusa é quem guarda o dado, não o cliente."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -1107,6 +1259,29 @@ limpeza por DROP: +0
 ```notes
 3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
 5 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
+```
+
+```csharp name=retencao.cs
+const long JobsPorDia = 100_000_000;
+// QUEUED, RUNNING, DONE e 1 heartbeat
+const long Mudancas = 4;
+
+var mortas = JobsPorDia * Mudancas;
+var porDelete = JobsPorDia; // limpa os DONE
+Console.WriteLine($"versões mortas por dia: {mortas}");
+Console.WriteLine($"limpeza por DELETE: +{porDelete}");
+Console.WriteLine("limpeza por DROP: +0");
+```
+
+```output
+versões mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
+```
+
+```notes
+3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
+6 = "O DELETE em massa soma mais uma versão morta por job. O DROP não gera nenhuma. No EF Core, `ExecuteDeleteAsync` é esse `DELETE`: roda no banco, sem carregar nada."
 ```
 
 # Mais fundo: o que o entrevistador cava
@@ -1331,6 +1506,42 @@ overlap 2a: 2026-10-25T01:30+00:00 = 2026-10-25T01:30:00Z
 ```notes
 10 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o `local` do `ActiveSupport::TimeZone` empurra para 2:30."
 11 = "No outono 1:30 acontece duas vezes. O `local` fica com a primeira; a segunda vem do `local_to_utc` com um bloco que escolhe o último período."
+```
+
+```csharp name=horario_de_verao.cs
+using System.Globalization;
+
+var lisboa = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+
+var gap = new DateTime(2026, 3, 29, 1, 30, 0);
+Mostrar("gap", new DateTimeOffset(gap, lisboa.GetUtcOffset(gap)));
+
+var overlap = new DateTime(2026, 10, 25, 1, 30, 0);
+var offsets = lisboa.GetAmbiguousTimeOffsets(overlap)
+    .OrderDescending()
+    .ToArray();
+Mostrar("overlap 1a", new DateTimeOffset(overlap, offsets[0]));
+Mostrar("overlap 2a", new DateTimeOffset(overlap, offsets[1]));
+
+void Mostrar(string nome, DateTimeOffset momento)
+{
+    var local = TimeZoneInfo.ConvertTime(momento, lisboa);
+    var cultura = CultureInfo.InvariantCulture;
+    Console.WriteLine($"{nome}: " +
+        local.ToString("yyyy-MM-ddTHH:mmzzz", cultura) + " = " +
+        momento.UtcDateTime.ToString("s", cultura) + "Z");
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1a: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2a: 2026-10-25T01:30+00:00 = 2026-10-25T01:30:00Z
+```
+
+```notes
+6 = "No **DST** (Daylight Saving Time, Horário de Verão), 1:30 não existe na primavera: `IsInvalidTime` acusa, mas `GetUtcOffset` responde +00:00, que aparece como 2:30."
+9 = "No outono 1:30 acontece duas vezes. Só `GetUtcOffset` escolhe o horário padrão, a segunda; `GetAmbiguousTimeOffsets` devolve os dois."
 ```
 
 ## ideia.md

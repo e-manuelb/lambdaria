@@ -67,6 +67,11 @@
 //!   empty, with the longest message, with a name too short, one the server
 //!   refused, one on its way, and each other refusal. No server needed; what
 //!   is pressed goes to the real one, and "Later" starts the game.
+//! - `?look=` (M5 Task 2): the appearance editor, no server. `first`, the
+//!   first sign-in; `first-editor`, its editor; `first-dress`, there with a
+//!   dress. In the profile: `look` (nothing changed), `changed`, `bald`,
+//!   `saving` (for good), `wait` and `offline` (refused), `saved`, and
+//!   `waiting` (the look has not come from the server).
 //! - `?terms=form|sending|offline|busy|stale|age|delete` (M9 Task 19): the
 //!   screen of an account with old terms: as it opens, the acceptance on its
 //!   way, each refusal the player can meet there, and the question before the
@@ -279,9 +284,10 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use lambdaria_shared::Lang;
 
-use crate::api::{HiddenKind, HiddenRow, Me, ProfileRefusal};
+use crate::api::{HiddenKind, HiddenRow, LookRefusal, Me, ProfileRefusal};
 use crate::appeal::Appeals;
 use crate::file_door::{Why, Window as PanelWindow};
+use crate::look_edit::LookEdit;
 use crate::masters::{IslandMaster, Marker};
 use crate::mod_common::ModError;
 use crate::moderation::{Action, Ask, Desk, Step, Tab};
@@ -490,6 +496,62 @@ pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
         name_reset: Some(message),
     };
     Some((Box::new(me), form))
+}
+
+/// The first sign-in of `?look=`: the account, and whether the editor is open.
+pub type FirstLook = (Box<Me>, bool);
+
+/// The editor of `?look=`, taken to the state asked for as in the game.
+/// `calm`: the system asks for less motion.
+pub fn look_demo(query: &str, calm: bool) -> Option<(Option<FirstLook>, LookEdit)> {
+    let word = param(query, "look")?;
+    let start = look(0, 2, 2, 1, NONE);
+    let shirt = |shirt| Look { shirt, ..start };
+    let (draft, answer) = match word {
+        "first" | "first-editor" | "look" | "waiting" => (start, None),
+        "first-dress" => (look(1, 0, 5, 3, NONE), None),
+        "changed" => (look(2, 4, 1, 4, (false, true, false)), None),
+        "bald" => (look(3, 5, 7, 7, (true, true, true)), None),
+        "saving" => (shirt(6), None),
+        "wait" => (shirt(2), Some(Err(LookRefusal::Wait))),
+        "offline" => (shirt(5), Some(Err(LookRefusal::Network))),
+        "saved" => (shirt(2), Some(Ok(()))),
+        _ => return None,
+    };
+    let mut edit = LookEdit::new(start, calm);
+    let first = word.starts_with("first");
+    // "waiting": the profile before the room said how the player looks.
+    if word == "waiting" {
+        return Some((None, edit));
+    }
+    if !first {
+        edit.follow(start);
+    }
+    edit.choose(|look| *look = draft);
+    if word == "bald" {
+        edit.face(1);
+    }
+    if word == "saving" || answer.is_some() {
+        edit.start_save();
+    }
+    if let Some(answer) = answer {
+        edit.answered(answer);
+    }
+    let me = Me {
+        login: ACCOUNT_LOGIN.to_string(),
+        name: None,
+        lang: None,
+        track: None,
+        needs_profile: true,
+        needs_terms: false,
+        ban: None,
+        mute: None,
+        role: None,
+        appeals: Vec::new(),
+        reports_news: 0,
+        name_reset: None,
+    };
+    Some((first.then(|| (Box::new(me), word != "first")), edit))
 }
 
 /// The form of `?terms=`, taken to the state asked for as in the game, and
@@ -3958,6 +4020,53 @@ mod tests {
         assert_eq!(message.chars().count(), MAX_MOD_MESSAGE_CHARS);
         assert!(demo("other").is_none());
         assert!(rename_demo("?map=plaza").is_none());
+    }
+
+    /// Each word of `?look=` shows its state.
+    #[test]
+    fn look_demos_show_their_state() {
+        use crate::look_edit::Note;
+
+        let demo = |word: &str| look_demo(&format!("?look={word}"), false);
+        for (word, opened) in [
+            ("first", false),
+            ("first-editor", true),
+            ("first-dress", true),
+        ] {
+            let (first, edit) = demo(word).unwrap();
+            let (me, editing) = first.unwrap();
+            assert!(me.name.is_none() && editing == opened, "{word}");
+            assert_eq!(edit.note(), None, "{word}");
+        }
+        for (word, dirty, note) in [
+            ("look", false, None),
+            ("changed", true, Some(Note::Unsaved)),
+            ("bald", true, Some(Note::Unsaved)),
+            ("saving", true, None),
+            ("wait", true, Some(Note::Refused(LookRefusal::Wait))),
+            ("offline", true, Some(Note::Refused(LookRefusal::Network))),
+            ("saved", false, Some(Note::Saved)),
+        ] {
+            let (first, edit) = demo(word).unwrap();
+            assert!(first.is_none(), "{word}");
+            assert_eq!((edit.dirty(), edit.note()), (dirty, note), "{word}");
+            assert_eq!(edit.is_sending(), word == "saving", "{word}");
+            assert!(edit.draft().in_range(), "{word}");
+        }
+        let (first, edit) = demo("waiting").unwrap();
+        assert!(first.is_none() && !edit.known());
+        assert!(demo("other").is_none());
+        // Less motion counts here as in the game.
+        for word in ["first-editor", "look", "changed"] {
+            for calm in [false, true] {
+                let (_, edit) = look_demo(&format!("?look={word}"), calm).unwrap();
+                assert_eq!(edit.walking(), !calm, "{word}");
+            }
+        }
+        let app = crate::css::code("src/app.rs");
+        let (_, call) = app.split_once("crate::debug::look_demo(").unwrap();
+        let (args, _) = call.split_once("{\n").unwrap();
+        assert!(args.contains("scene::reduced_motion(),"), "{args}");
     }
 
     /// Each word of `?terms=` shows its state.

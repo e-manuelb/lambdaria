@@ -421,6 +421,92 @@ console.log(new Set(same).size);
 
 {{quiz:c1-incident-5}}
 
+# Money is not a double {track=csharp}
+
+- A double stores fractions in base 2, so 0.1 has no exact form and 0.1 + 0.2 gives 0.30000000000000004.
+- Keep balances as a long of cents, and do rates and intermediate math in decimal, which works in base 10.
+- Comparing two decimals looks at the value, so 2.0m equals 2.00m, but the text keeps the places.
+
+## ideia.md
+
+```md
+# Money is not a double
+- A **double** stores fractions in base 2: 0.1 repeats forever, like 1/3 in decimal.
+- Balance and entry: cents in a **long**. It's exact and fits in a BIGINT.
+- Rate and intermediate math: **decimal**, written with an `m`, as in `0.1m`. It holds 28 to 29 significant digits.
+- `decimal` and `double` don't mix: `total * 1.1` doesn't compile.
+- A `decimal` is immutable: `decimal.Add(total, x)` returns a new value.
+```
+
+```notes
+2 = "A double's ruler marks powers of 2. A tenth doesn't land on any mark."
+3 = "A `long` of cents has a ceiling far above any balance, and it's the same size as a BIGINT column."
+```
+
+```panel
+kind = "table"
+title = "Which type, for what"
+header = ["Type", "Use for"]
+rows = [
+  ["`long` of cents", "balance, entry, payment amount"],
+  ["`decimal`", "rate, interest, exchange, intermediate math"],
+  ["`double`", "never for amounts; fine for metrics"],
+]
+```
+
+## MoneyBasics.cs
+
+```csharp
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+Console.WriteLine(0.1 + 0.2);
+Console.WriteLine(0.1m + 0.2m);
+Console.WriteLine(new decimal(0.1));
+Console.WriteLine((decimal)(0.1 + 0.2));
+Console.WriteLine(0.1 + 0.2 == 0.3);
+
+var a = 2.0m;
+var b = 2.00m;
+Console.WriteLine(a == b);
+Console.WriteLine(new HashSet<decimal> { a, b }.Count);
+Console.WriteLine($"{a} {b}");
+
+var total = a;
+decimal.Add(total, b);
+Console.WriteLine(total);
+total += b;
+Console.WriteLine(total);
+```
+
+```output
+0.30000000000000004
+0.3
+0.1000000000000000055511151231
+0.3000000000000000444089209850
+False
+True
+1
+2.0 2.00
+2.0
+4.00
+```
+
+```notes
+7 = "Built from a double, the decimal copies the double's error. In .NET 11 that goes for `new decimal` and the cast alike; earlier versions rounded to 15 digits."
+14 = "2.0m and 2.00m are equal and have the same hash code: one element in the set."
+18 = "The result is thrown away, and `total` stays 2.0."
+```
+
+## armadilha.cs
+
+{{quiz:c1-trap-6}}
+
+## incidente-pedido.log
+
+{{quiz:c1-incident-6}}
+
 # Round once, by the contract's rule
 
 - Any math that creates decimal places needs an explicit scale and mode: divide without a scale on a repeating fraction throws ArithmeticException.
@@ -830,6 +916,80 @@ console.log((1.005).toFixed(2));
 
 {{quiz:c2-incident-5}}
 
+# Round once, by the contract's rule {track=csharp}
+
+- 10m / 3 throws nothing: the result is cut at 28 to 29 digits, and the cent comes from Math.Round with a stated mode.
+- Math.Round with no mode sends a tie to the even digit; AwayFromZero is half up and builds a bias.
+- Take the mode from the contract, and round a single time, at the end.
+
+## ideia.md
+
+```md
+# A new decimal place needs a scale and a mode
+- Say both: how many places, and which **MidpointRounding** mode.
+- **AwayFromZero** takes a tie up on positive amounts. **ToEven** takes it to the even digit: 2.345 becomes 2.34 and 2.355 becomes 2.36.
+- `Math.Round(x, 2)` with no mode is **ToEven**. The mode is the third argument.
+- The rule comes from the **contract**, not from the engineer's taste.
+- Round **once**, at the end. Intermediate math keeps all the digits.
+- To get a whole number, the `(long)` cast drops the fraction, and `Convert.ToInt64` rounds it.
+```
+
+```notes
+3 = "Over many ties, always going up piles up a cent after a cent. Going to even, the ups and downs cancel out."
+4 = "`ToZero` just cuts. `ToNegativeInfinity` and `ToPositiveInfinity` don't wait for a tie: each goes toward its own side."
+```
+
+```panel
+kind = "bars"
+title = "Adding up 10,000 amounts with half a cent"
+caption = "Exact sum: 500,000.00. Sending every half cent up adds a whole 50.00 to it."
+unit = "R$"
+items = [
+  { label = "AwayFromZero", value = 50.0, color = "erro", text = "+50.00" },
+  { label = "ToEven", value = 0.0, color = "ok", text = "+0.00" },
+]
+```
+
+## Rounding.cs
+
+```csharp
+using System.Globalization;
+using static System.MidpointRounding;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+foreach (var v in new[] { 2.345m, 2.355m, -2.345m })
+{
+    Console.WriteLine($"{v} UP={Math.Round(v, 2, AwayFromZero)}"
+        + $" EVEN={Math.Round(v, 2, ToEven)}"
+        + $" DOWN={Math.Round(v, 2, ToZero)}"
+        + $" FLOOR={Math.Round(v, 2, ToNegativeInfinity)}");
+}
+
+var third = 10m / 3;
+Console.WriteLine(third);
+Console.WriteLine(Math.Round(third, 2, ToEven));
+Console.WriteLine(Math.Round(2.665m, 2));
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+3.3333333333333333333333333333
+3.33
+2.66
+```
+
+```notes
+10 = "`ToZero` truncates toward zero, on both signs."
+17 = "No mode given: the tie in 2.665 goes to the even digit, 6."
+```
+
+## incidente-recibo.log
+
+{{quiz:c2-incident-6}}
+
 # The leftover cent
 
 - Rounding each share almost never adds up: 100.00 split in 3 gives 99.99.
@@ -1216,6 +1376,65 @@ console.log("100k splits: " + (ok ? "ok" : "FAILED"));
 ```notes
 6 = "`sort` is stable: on a remainder tie, the lowest index wins. That's the fixed tie-break."
 35 = "Property test: draws 100k cases, with a fixed seed, and checks the invariant."
+```
+
+```csharp name=Split.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+
+Console.WriteLine(Show(Split(10_000, [1, 1, 1])));
+Console.WriteLine(Show(Split(10_000, [50, 30, 20])));
+Console.WriteLine(Show(Split(1_999, [85, 10, 5])));
+
+var draw = new Random(3);
+var ok = true;
+for (var t = 0; t < 100_000; t++)
+{
+    long total = draw.Next(10_000_000);
+    var weights = new long[draw.Next(1, 13)];
+    for (var i = 0; i < weights.Length; i++)
+        weights[i] = draw.Next(1, 1000);
+    ok &= Holds(total, weights);
+}
+Console.WriteLine("100k splits: " + (ok ? "ok" : "FAILED"));
+
+static long[] Split(long total, long[] weights)
+{
+    var sum = weights.Sum();
+    var exact = weights.Select(w => checked(total * w)).ToArray();
+    var share = exact.Select(e => e / sum).ToArray();
+    var order = Enumerable.Range(0, weights.Length)
+        .OrderByDescending(i => exact[i] % sum);
+    foreach (var i in order.Take((int)(total - share.Sum())))
+        share[i]++;
+    return share;
+}
+
+string Show(long[] shares) =>
+    "[" + string.Join(", ",
+        shares.Select(c => (c / 100m).ToString("F2", culture))) + "]";
+
+static bool Holds(long total, long[] weights)
+{
+    var share = Split(total, weights);
+    var sum = weights.Sum();
+    var close = share.Zip(weights,
+        (s, w) => Math.Abs(s * sum - total * w) < sum);
+    return close.All(x => x) && share.Sum() == total;
+}
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100k splits: ok
+```
+
+```notes
+17 = "Property test: draws 100k cases, with a fixed seed, and checks the invariant."
+27 = "`OrderByDescending` is stable: on a remainder tie, the lowest index wins. That's the fixed tie-break."
 ```
 
 # An amount has a currency, and the edge brings the double back
@@ -1801,6 +2020,133 @@ rows = [
 ]
 ```
 
+# An amount has a currency, and the edge brings the double back {track=csharp}
+
+- An amount without a currency is a loose number: the sum refuses different currencies.
+- Each currency has its own decimal places (EUR 2, JPY 0, KWD 3): I keep a table by ISO 4217 code, never a fixed × 100.
+- In the API the amount goes as an integer in the minor unit plus the currency, and in the database as NUMERIC or BIGINT, never a floating-point column.
+
+## ideia.md
+
+```md
+# An amount has a currency
+- Amount and **currency** travel together in one type, such as `record Money`.
+- Adding euro to real is an error, not a conversion.
+- .NET has no currency type with its places: keep a table by **ISO 4217** code.
+- Refuse input with more places than the currency has: silent rounding hides a bug in the sender.
+```
+
+```notes
+2 = "A record compares by value: two amounts are equal only if number and currency both match."
+```
+
+```panel
+kind = "table"
+title = "Decimal places by currency"
+header = ["Currency", "Places", "1 unit in the minor unit"]
+rows = [
+  ["EUR", "2", "100"],
+  ["BRL", "2", "100"],
+  ["JPY", "0", "1"],
+  ["KWD", "3", "1000"],
+]
+```
+
+## Currencies.cs
+
+```csharp
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+Console.WriteLine($"{Money.Of("1500", "JPY")} · {Money.Of("12.345", "KWD")}");
+Attempt("10.005 EUR", () => Money.Of("10.005", "EUR"));
+Attempt("EUR + BRL", () => Money.Of("10", "EUR") + Money.Of("10", "BRL"));
+
+static void Attempt(string label, Func<Money> make)
+{
+    try
+    {
+        make();
+    }
+    catch (ArgumentException e)
+    {
+        Console.WriteLine($"{label}: {e.Message}");
+    }
+}
+
+record Money(long Cents, string Currency)
+{
+    static readonly Dictionary<string, int> Places =
+        new() { ["EUR"] = 2, ["BRL"] = 2, ["JPY"] = 0, ["KWD"] = 3 };
+
+    static decimal Unit(string code)
+    {
+        var unit = 1m;
+        for (var i = 0; i < Places[code]; i++) unit *= 10;
+        return unit;
+    }
+
+    public static Money Of(string amount, string code)
+    {
+        var minor = decimal.Parse(amount, CultureInfo.InvariantCulture)
+            * Unit(code);
+        if (minor != decimal.Truncate(minor))
+            throw new ArgumentException("too many decimal places");
+        return new Money((long)minor, code);
+    }
+
+    public static Money operator +(Money a, Money b)
+    {
+        if (a.Currency != b.Currency)
+            throw new ArgumentException("different currencies");
+        return new Money(checked(a.Cents + b.Cents), a.Currency);
+    }
+
+    public override string ToString() =>
+        (Cents / Unit(Currency)).ToString($"F{Places[Currency]}",
+            CultureInfo.InvariantCulture) + " " + Currency;
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: too many decimal places
+EUR + BRL: different currencies
+```
+
+```notes
+24 = "The table is the source of the places. A code that isn't in it throws, instead of assuming 2."
+37 = "A third place in EUR is refused, not rounded away."
+```
+
+## incidente-dinar.log
+
+{{quiz:c4-incident-6}}
+
+## bordas.md
+
+```md
+# At the edge, the double comes back
+- In the **API** (Application Programming Interface), the amount goes as an integer in the minor unit plus the currency: `{"amount": 1999, "currency": "BRL"}`.
+- A **JSON** (JavaScript Object Notation) number becomes a `double` in a JavaScript client: `19.99` arrives in binary.
+- With **System.Text.Json**, declare the property as `decimal`, which is read from the text of the number. Never `double`.
+- In the database, `NUMERIC(19,4)` or a `BIGINT` of cents, with the currency in a column next to it.
+- With **EF Core** (Entity Framework Core), state the column's size: `HasPrecision(19, 4)`.
+```
+
+```panel
+kind = "table"
+title = "At the edge"
+header = ["Layer", "Do", "Never"]
+rows = [
+  ["JSON", "integer `amount` + `currency`", "the number 19.99"],
+  ["DTO", "`long` of cents, or `decimal`", "a `double` property"],
+  ["Database", "`NUMERIC(19,4)` or `BIGINT` + currency", "`double precision` or `real`"],
+]
+```
+
+
 # Deeper: interest, spreadsheet and exchange
 
 - Simple interest is one calculation and a setScale at the end. For compound interest, the MathContext fixes the intermediate precision.
@@ -2134,3 +2480,65 @@ digits of the divisor: 236
 ## incidente-projecao.log
 
 {{quiz:c5-incident-5}}
+
+# Deeper: interest, spreadsheet and exchange {track=csharp}
+
+- Simple interest is one calculation and one Math.Round. For compound interest, multiply in decimal, one day at a time.
+- A difference against the spreadsheet: compare the rule before the code and a sample before the total.
+- An exchange rate is a historical fact: I store the rate, the source and the moment, and never recalculate with today's rate.
+
+## juros.md
+
+```md
+# Interest: one calculation, one rounding
+- **Simple**: principal × daily rate × days, and one `Math.Round` at the end.
+- **Compound**: principal × (1 + rate)^n. Rounding every day makes the error compound.
+- `Math.Pow` takes and returns `double`: for money, multiply the `decimal` in a loop.
+- A `decimal` holds 28 to 29 significant digits; places beyond that are rounded away in silence.
+- **Precision** is the total number of digits. **Scale** is the places after the decimal point.
+- **Exchange** is a historical fact: store source and target currency, rate, rate source and time.
+```
+
+```notes
+2 = "The rate comes in as text or from the database as NUMERIC, never through a `double`."
+7 = "The ledger posts both legs, and the difference goes to an FX gain or loss account."
+```
+
+## Interest.cs
+
+```csharp
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+var principal = 1234.56m;
+var rate = 0.00033m; // per day
+var days = 47;
+
+var simple = Math.Round(principal * rate * days, 2,
+    MidpointRounding.ToEven);
+
+var factor = 1m;
+for (var day = 0; day < days; day++)
+    factor *= 1 + rate;
+var compound = Math.Round(principal * factor - principal, 2,
+    MidpointRounding.ToEven);
+
+Console.WriteLine($"simple:   {simple}");
+Console.WriteLine($"compound: {compound}");
+Console.WriteLine($"factor scale: {factor.Scale}");
+```
+
+```output
+simple:   19.15
+compound: 19.29
+factor scale: 28
+```
+
+```notes
+14 = "Each multiplication adds places until the type is full, and from there on it rounds."
+```
+
+## incidente-prazo.log
+
+{{quiz:c5-incident-6}}

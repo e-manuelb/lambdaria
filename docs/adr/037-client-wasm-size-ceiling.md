@@ -49,6 +49,9 @@ chose one fixed limit instead.
     are about 14 KB.
   - The world map's outlines are stored as steps from corner to corner
     (`worldmap::fill_shape`).
+  - Since 2026-12-28: sort a new list with `order_by` or `sorted`
+    (`crates/client/src/sorting.rs`) where its key fits in numbers. They
+    share one copy of the sort.
 
 ## Note (2026-12-25, decided by the owner): files downloaded on demand
 
