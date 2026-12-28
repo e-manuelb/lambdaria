@@ -133,6 +133,7 @@ mod-kind-appeal-lifted = lifted the sanction on { $name }’s appeal
 mod-kind-appeal = decided { $name }’s appeal
 mod-kind-held = kept a report about { $name } for the authorities
 mod-kind-released = released the kept report about { $name }
+mod-kind-message-hidden = hid a message from { $name }
 mod-until = until { $end }
 # Lifting a sanction.
 mod-lift = Lift

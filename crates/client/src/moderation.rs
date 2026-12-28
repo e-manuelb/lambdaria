@@ -1884,6 +1884,7 @@ pub mod tests {
             details: None,
             status: ReportStatus::Open,
             held: false,
+            message: None,
             context: Vec::new(),
             reported: Some(ReportedPlayer {
                 name: "Ana".to_string(),

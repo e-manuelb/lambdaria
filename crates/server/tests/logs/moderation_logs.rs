@@ -1,5 +1,5 @@
 //! The panel's logs carry no text, no name, no login and no id (M9 Tasks 7A,
-//! 8, 7B, 15 and 19).
+//! 8, 7B, 15, 19 and 26A).
 
 use axum::Router;
 use axum::body::Body;
@@ -403,6 +403,109 @@ async fn no_content_id_or_key_of_a_held_report_in_logs(pool: PgPool) {
     // Its first digits are enough to know the key was printed.
     secrets.push(HOLD_KEY[..12].to_string());
     for number in [owner, ana, bia, id, again] {
+        secrets.push(number.to_string());
+    }
+    for secret in secrets {
+        let line = logs.lines().find(|line| line.contains(&secret));
+        assert_eq!(line, None, "{secret:?} in the logs");
+    }
+}
+
+/// Hiding a message, and every way it fails, logs neither what it says nor
+/// which one it is, nor who is in it.
+#[sqlx::test]
+async fn hiding_leaves_nothing_in_the_logs(pool: PgPool) {
+    for sql in [
+        "ALTER TABLE accounts ALTER COLUMN id RESTART WITH 730000000001",
+        "ALTER TABLE reports ALTER COLUMN id RESTART WITH 840000000001",
+        "ALTER TABLE messages ALTER COLUMN id RESTART WITH 960000000001",
+        "ALTER TABLE direct_messages ALTER COLUMN id RESTART WITH 970000000001",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+
+    let (_guard, captured) = capture();
+
+    let (owner, cookie) = account(&pool, "Olga", Lang::Pt, 0).await;
+    let (ana, _) = account(&pool, "Anastacia", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bianca", Lang::Pt, 0).await;
+    let settings = Settings {
+        owners: [github_id(&pool, owner).await].into_iter().collect(),
+        ..settings()
+    };
+    let app = app_with(settings, Some(pool.clone()));
+    let hide = async |report: i64| {
+        let uri = format!("/mod/reports/{report}/hide-message");
+        call(&app, "POST", &uri, &cookie, "").await
+    };
+    // A report of Bianca's about message `message` of `room`.
+    let report_on = async |room: &str, message: i64| {
+        let id = report(&pool, bia, ana).await;
+        sqlx::query("UPDATE reports SET room = $2, message_id = $3 WHERE id = $1")
+            .bind(id)
+            .bind(room)
+            .bind(message)
+            .execute(&pool)
+            .await
+            .unwrap();
+        id
+    };
+    let mut messages: Vec<i64> = Vec::new();
+    for _ in 0..2 {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO messages (room, account_id, text)
+             VALUES ('plaza:pt:1', $1, $2) RETURNING id",
+        )
+        .bind(ana)
+        .bind(SAID)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        messages.push(id);
+    }
+    let direct: i64 = sqlx::query_scalar(
+        "INSERT INTO direct_messages (sender_id, recipient_id, text)
+         VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(ana)
+    .bind(bia)
+    .bind(SAID)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let in_room = report_on("plaza:pt:1", messages[0]).await;
+    let between = report_on("direct", direct).await;
+    for id in [in_room, in_room, between] {
+        assert_eq!(hide(id).await, StatusCode::NO_CONTENT);
+    }
+    // Without a message, and with one that is not there.
+    let card = report(&pool, bia, ana).await;
+    assert_eq!(hide(card).await, StatusCode::CONFLICT);
+    sqlx::query("UPDATE reports SET message_id = NULL WHERE id = $1")
+        .bind(card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(hide(card).await, StatusCode::CONFLICT);
+    // An error of the database that quotes the row.
+    sqlx::query("ALTER TABLE mod_actions ADD CHECK (kind <> 'message_hidden') NOT VALID")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failing = report_on("plaza:pt:1", messages[1]).await;
+    assert_eq!(hide(failing).await, StatusCode::INTERNAL_SERVER_ERROR);
+
+    let logs = captured.text();
+    for expected in ["a reported message was hidden", "a moderation query failed"] {
+        assert!(logs.contains(expected), "{expected:?} is not in the logs");
+    }
+    assert!(!logs.contains("out of time"), "{logs}");
+    let mut secrets: Vec<String> = [DETAILS, SAID, "Olga", "Anastacia", "Bianca"]
+        .map(String::from)
+        .to_vec();
+    let ids = [owner, ana, bia, in_room, between, card, failing, direct];
+    for number in ids.into_iter().chain(messages) {
         secrets.push(number.to_string());
     }
     for secret in secrets {

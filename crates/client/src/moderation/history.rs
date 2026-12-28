@@ -70,6 +70,7 @@ fn action_key(entry: &HistoryEntry) -> &'static str {
         ModAction::AppealDecided => appeal_key(entry),
         ModAction::Held => "mod-kind-held",
         ModAction::Released => "mod-kind-released",
+        ModAction::MessageHidden => "mod-kind-message-hidden",
     }
 }
 
@@ -296,6 +297,11 @@ mod tests {
                 entry(Released),
                 "liberou a denúncia guardada sobre Ana",
                 "released the kept report about Ana",
+            ),
+            (
+                entry(MessageHidden),
+                "escondeu uma mensagem de Ana",
+                "hid a message from Ana",
             ),
         ];
         for (entry, pt, en) in &texts {
