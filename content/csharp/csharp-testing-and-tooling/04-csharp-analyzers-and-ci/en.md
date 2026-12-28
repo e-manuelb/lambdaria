@@ -226,6 +226,7 @@ dotnet format --verify-no-changes
 - Restore in locked mode, so versions cannot move on their own.
 - Check the format, build with warnings as errors, run the tests.
 - A step that fails must fail the job.
+- A workflow can have several jobs, and by default they run at the same time.
 - A shell pipe ends with the last exit code; bash's `pipefail` changes that.
 - Turn NuGet audit warnings into errors too.
 - Compare: `.github/workflows/ci.yml` in this game.

@@ -226,6 +226,7 @@ dotnet format --verify-no-changes
 - Restaure em modo travado, para nenhuma versão mudar sozinha.
 - Confira a formatação, compile com avisos como erros, rode os testes.
 - Um passo que falha precisa derrubar o job.
+- Um workflow pode ter vários jobs, e por padrão eles rodam ao mesmo tempo.
 - Um pipe no shell termina com o último código; o `pipefail` do bash muda isso.
 - Transforme também os avisos da auditoria do NuGet em erros.
 - Compare: `.github/workflows/ci.yml` neste jogo.

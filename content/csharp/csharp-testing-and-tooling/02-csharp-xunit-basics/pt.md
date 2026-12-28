@@ -30,10 +30,10 @@ desc = "Cada teste cria os dados que altera, então o resultado não depende de 
 
 ```md
 # Um arquivo de teste
-- Um arquivo `*Tests.cs` que referencia o xUnit roda como testes: `dotnet run PrecoTests.cs`.
+- Um único arquivo C# que referencia `xunit.v3` roda os testes com `dotnet run PrecoTests.cs`; o final `Tests` é só um costume de nome.
 - `[Fact]` marca um método como um teste. O método não recebe argumentos.
 - `Assert.Equal(esperado, obtido)`: o valor esperado vem primeiro, e o relatório de falha dá um rótulo a cada um.
-- Em duas coleções, `Assert.Equal` compara os itens na ordem. `Assert.Same` pergunta se os dois são o mesmo objeto, e `Assert.NotEqual` pede uma diferença.
+- Em dois arrays ou listas, `Assert.Equal` compara os itens na ordem. `Assert.Same` pergunta se os dois são o mesmo objeto, e `Assert.NotEqual` pede uma diferença.
 - O relatório termina com os totais. Um teste que falha faz o comando sair com erro, então a CI para.
 - Veja a documentação do xUnit, "Getting Started with xUnit.net v3".
 - Compare: `crates/content/tests/`, onde Rust marca o teste com `#[test]` e verifica com `assert_eq!`.

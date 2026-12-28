@@ -30,10 +30,10 @@ desc = "Each test builds the data it changes, so the result does not depend on w
 
 ```md
 # A test file
-- A file named `*Tests.cs` that references xUnit runs as tests: `dotnet run PriceTests.cs`.
+- A single C# file that references `xunit.v3` runs its tests with `dotnet run PriceTests.cs`; the `Tests` ending is only a naming habit.
 - `[Fact]` marks a method as one test. The method takes no arguments.
 - `Assert.Equal(expected, actual)`: the expected value comes first, and the failure report labels both.
-- For two collections, `Assert.Equal` compares the items in order. `Assert.Same` asks if both are the very same object, and `Assert.NotEqual` asks for a difference.
+- For two arrays or lists, `Assert.Equal` compares the items in order. `Assert.Same` asks if both are the very same object, and `Assert.NotEqual` asks for a difference.
 - The report ends with the totals. A failed test makes the command exit with an error, so CI stops.
 - See the xUnit docs, "Getting Started with xUnit.net v3".
 - Compare: `crates/content/tests/`, where Rust marks a test with `#[test]` and checks with `assert_eq!`.
