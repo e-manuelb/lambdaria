@@ -283,6 +283,50 @@ parallel: 37 ms
 29 = "Both down only if both fail; replicas with one bug go down together."
 ```
 
+```csharp name=availability.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+const double MinutesPerMonth = 30 * 24 * 60;
+
+// in series: only works if ALL of them work
+static double Series(params double[] parts) =>
+    parts.Aggregate(1.0, (a, p) => a * p);
+
+void Show(string name, double a)
+{
+    var down = (1 - a) * MinutesPerMonth;
+    Console.WriteLine(string.Create(culture,
+        $"{name,-13} {a * 100,8:F4}% {down,6:F1} min/month down"));
+}
+
+var s = 0.999;
+Show("monolith", s);
+Show("3 in series", Series(s, s, s));
+Show("6 in series", Series(s, s, s, s, s, s));
+var par = 1 - Math.Pow(1 - s, 2);
+Show("3 w/ replica", Series(par, par, par));
+
+// latency: series adds up, parallel is the worst one
+int order = 12, inventory = 18, payment = 25;
+Console.WriteLine($"series:   {order + inventory + payment} ms");
+var slowest = Math.Max(inventory, payment);
+Console.WriteLine($"parallel: {order + slowest} ms");
+```
+
+```output
+monolith       99.9000%   43.2 min/month down
+3 in series    99.7003%  129.5 min/month down
+6 in series    99.4015%  258.6 min/month down
+3 w/ replica   99.9997%    0.1 min/month down
+series:   55 ms
+parallel: 37 ms
+```
+
+```notes
+21 = "Assumes replicas fail independently."
+```
+
 ```panel
 kind = "bars"
 title = "Minutes down per month"
@@ -693,6 +737,63 @@ wrong          6      3       3
 73 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
 ```
 
+```csharp name=boundaries.cs
+string[] modules = ["orders", "payment", "inventory",
+    "shipping", "catalog", "customers", "invoice"];
+string[] team = ["Checkout", "Checkout", "Logistics",
+    "Logistics", "Catalog", "Registration", "Registration"];
+// synchronous calls from checkout
+string[] checkout = [
+    "orders customers", "orders catalog",
+    "orders inventory", "orders shipping",
+    "orders payment", "shipping inventory",
+    "payment customers"];
+// modules that each feature changes
+string[] features = [
+    "orders payment catalog", // coupon
+    "shipping",        // new carrier
+    "payment",       // Pix in installments (Brazil's instant payment)
+    "inventory orders", // 15 min reservation
+    "invoice customers", // new invoice
+    "shipping orders"];  // free shipping
+
+// how many services these modules land in
+int Services(string map, string mods) => mods.Split(' ')
+    .Select(m => map[Array.IndexOf(modules, m)])
+    .Distinct().Count();
+
+void Cut(string name, string map)
+{
+    var network = checkout.Count(c => Services(map, c) > 1);
+    var coord = features.Count(f => Services(map, f) > 1);
+    var twoTeams = team.Select((t, i) => (Service: map[i], Team: t))
+        .GroupBy(x => x.Service, x => x.Team)
+        .Count(g => g.Distinct().Count() > 1);
+    Console.WriteLine($"{name,-11} {network,4} {coord,6} {twoTeams,7}");
+}
+
+Console.WriteLine("cut          net  coord  2 teams");
+// digit i = service of module i
+Cut("monolith", "1111111");
+Cut("entity", "1234567");
+Cut("capability", "1122344");
+Cut("wrong", "1221334");
+```
+
+```output
+cut          net  coord  2 teams
+monolith       0      0       1
+entity         7      4       0
+capability     5      3       0
+wrong          6      3       3
+```
+
+```notes
+27 = "A call between modules in different services is network: latency and one more point of failure."
+31 = "A service with two teams: every deploy is a negotiation. In the monolith, the four teams share one deploy."
+38 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
+```
+
 ## incidente-ordem-de-deploy.log
 
 {{quiz:c2-incident-1}}
@@ -949,6 +1050,47 @@ func main() {
 ```notes
 26 = "The most specific pattern wins: `/api/payments/42` matches `/` and `/api/payments/`, and `ServeMux` picks the second."
 36 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
+```
+
+```csharp name=facade.cs
+var routes = new Dictionary<string, string>
+{
+    ["/"] = "monolith",
+    ["/api/payments/"] = "payments",
+};
+var paymentsInNew = true;
+
+string Destination(string path)
+{
+    var best = routes.Keys
+        .Where(path.StartsWith)
+        .MaxBy(p => p.Length)!;
+    var target = routes[best];
+    return target == "payments" && !paymentsInNew
+        ? "monolith"
+        : target;
+}
+
+void Route(string path) =>
+    Console.WriteLine($"{path,-20} -> {Destination(path)}");
+
+Route("/api/payments/42");
+Route("/api/orders/7");
+Route("/home");
+paymentsInNew = false; // it went wrong
+Route("/api/payments/42");
+```
+
+```output
+/api/payments/42     -> payments
+/api/orders/7        -> monolith
+/home                -> monolith
+/api/payments/42     -> monolith
+```
+
+```notes
+12 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
+25 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
 ```
 
 ## incidente-duas-verdades.log
@@ -1211,6 +1353,49 @@ divergences: 1 of 5
 13 = "GitHub published this pattern as the Scientist library."
 15 = "In a real facade, the comparison runs in the background."
 21 = "Whoever answers the user is always the monolith. The new one is only compared."
+```
+
+```csharp name=parallel_run.cs
+List<string> divergences = [];
+
+(long, int)[] orders = [(9000, 3), (12000, 4),
+    (10000, 3), (5990, 1), (25000, 5)];
+foreach (var (total, n) in orders)
+{
+    Facade(total, n);
+}
+Console.WriteLine(
+    $"divergences: {divergences.Count} of {orders.Length}");
+divergences.ForEach(Console.WriteLine);
+
+// 1st installment in cents: the remainder goes in it
+static long Monolith(long total, int n) => total / n + total % n;
+
+// new service: the remainder stayed in the last one
+static long NewService(long total, int n) => total / n;
+
+long Facade(long total, int n)
+{
+    var response = Monolith(total, n);
+    var shadow = NewService(total, n);
+    if (response != shadow)
+    {
+        divergences.Add($"{total} in {n}x: "
+            + $"monolith {response}, new {shadow}");
+    }
+    return response;
+}
+```
+
+```output
+divergences: 1 of 5
+10000 in 3x: monolith 3334, new 3333
+```
+
+```notes
+1 = "GitHub published this pattern as the Scientist library."
+22 = "In a real facade, the comparison runs in the background."
+28 = "Whoever answers the user is always the monolith. The new one is only compared."
 ```
 
 ```panel

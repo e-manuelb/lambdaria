@@ -824,7 +824,7 @@ rename-later = Depois
 # since the account accepted them. The summary says only what the terms cover.
 terms-changed-title = Os termos mudaram
 terms-changed-lead = Leia o que mudou para continuar com sua conta. Nada do que você fez se perde.
-terms-summary-contact = Como falar com o responsável pelo jogo.
+terms-summary-name = Um nome ofensivo pode ser trocado.
 terms-accept = Li e aceito
 terms-guest = Enquanto isso, você joga como convidado.
 # A new privacy policy is told, not accepted.

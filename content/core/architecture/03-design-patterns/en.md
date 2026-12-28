@@ -433,6 +433,77 @@ duplicate code: PIX
 37 = "Writing a repeated map key overwrites silently; without this check, startup would not fail."
 ```
 
+```csharp name=strategy.cs
+using System.Globalization;
+
+// in ASP.NET Core: one registration per class, and the
+// constructor receives an IEnumerable with all of them
+var p = new Payments([new Pix(), new Boleto(),
+    new Card(), new InstallmentPix(3)]);
+var culture = CultureInfo.GetCultureInfo("en-US");
+long order = 25_000;   // R$ 250.00
+foreach (var m in p.ByCode.Values)
+{
+    var t = m.Fee(order) / 100m;
+    Console.WriteLine(string.Create(culture, $"{m.Code,-7} fee R$ {t:F2}"));
+}
+try
+{
+    _ = new Payments([new Pix(), new Pix()]);
+}
+catch (ArgumentException)
+{
+    Console.WriteLine("duplicate code: PIX");
+}
+
+interface IMethod
+{
+    string Code { get; }
+    long Fee(long cents);
+}
+sealed class Pix : IMethod
+{
+    public string Code => "PIX";
+    public long Fee(long v) => 0;
+}
+sealed class Boleto : IMethod
+{
+    public string Code => "BOLETO";
+    public long Fee(long v) => 350;
+}
+sealed class Card : IMethod
+{
+    public string Code => "CARD";
+    public long Fee(long v) => v * 299 / 10_000;   // 2.99%
+}
+// new method: one new class, nothing else changes
+sealed class InstallmentPix(int n) : IMethod
+{
+    public string Code => "PIX_3X";
+    public long Fee(long v) => v * 149 / 10_000 * n;   // 1.49%
+}
+
+// picks the method by its code
+sealed class Payments(IEnumerable<IMethod> methods)
+{
+    public Dictionary<string, IMethod> ByCode { get; } =
+        methods.ToDictionary(m => m.Code);
+}
+```
+
+```output
+PIX     fee R$ 0.00
+BOLETO  fee R$ 3.50
+CARD    fee R$ 7.47
+PIX_3X  fee R$ 11.16
+duplicate code: PIX
+```
+
+```notes
+5 = "In the app, `services.AddSingleton<IMethod, Pix>()` and friends replace this list; the constructor stays the same."
+54 = "`ToDictionary` throws `ArgumentException` on a repeated key: the failure shows up as soon as `Payments` is built."
+```
+
 # Pick by the axis that changes
 
 - Strategy makes adding types easy; a switch over sealed types makes adding operations easy.
@@ -721,6 +792,53 @@ main.Card   tax 500 days 30
 30 = "With Strategy, this operation would be a new method on the interface and on each of the types."
 ```
 
+```csharp name=taxes.cs
+Payment[] ps = [new Pix(10_000), new Boleto(10_000), new Card(10_000)];
+foreach (var p in ps)
+{
+    Console.WriteLine($"{Name(p),-6} tax {Tax(p),3} days {DaysToClear(p)}");
+}
+
+// illustrative rates, in cents
+static long Tax(Payment p) => p switch
+{
+    Pix => 0,
+    Boleto b => b.V * 2 / 100,
+    Card c => c.V * 5 / 100,
+};
+
+// new operation: one method, no record changes
+static int DaysToClear(Payment p) => p switch
+{
+    Pix => 0,
+    Boleto => 2,
+    Card => 30,
+};
+
+static string Name(Payment p) => p switch
+{
+    Pix => "Pix",
+    Boleto => "Boleto",
+    Card => "Card",
+};
+
+record Pix(long V);
+record Boleto(long V);
+record Card(long V);
+union Payment(Pix, Boleto, Card);
+```
+
+```output
+Pix    tax   0 days 0
+Boleto tax 200 days 2
+Card   tax 500 days 30
+```
+
+```notes
+12 = "No `_` arm. Add `Debit` to the union and the compiler warns with CS8509 on this switch."
+16 = "With Strategy, this operation would be a new member on the interface and on each of the classes."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -1003,6 +1121,46 @@ NewCharge refused: amount must be positive
 ```notes
 25 = "Default set before the options: only whoever needs to changes it. These option functions play the builder's role."
 32 = "Runs after the options: NewCharge never returns an invalid charge. A Charge{} literal goes around it."
+```
+
+```csharp name=charge.cs
+Console.WriteLine(new Charge { Order = "P-1", Amount = 1990 });
+try
+{
+    Console.WriteLine(new Charge { Order = "P-2", Amount = 0 });
+}
+catch (ArgumentOutOfRangeException)
+{
+    Console.WriteLine("object refused: the amount must be positive");
+}
+
+record Charge
+{
+    public required string Order { get; init; }
+
+    public required long Amount
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    }
+
+    public string Method { get; init; } = "PIX";
+    public DateOnly? DueDate { get; init; }
+}
+```
+
+```output
+Charge { Order = P-1, Amount = 1990, Method = PIX, DueDate =  }
+object refused: the amount must be positive
+```
+
+```notes
+20 = "The check lives in the property, so a bad amount never gets in, whoever writes the initializer."
+25 = "Default on the property: only whoever needs to changes it. With `required`, named members do the builder's job."
 ```
 
 ## incidente-builder.log
@@ -1495,6 +1653,97 @@ effective charges: [CB-1 (P-8)]
 34 = "Every layer satisfies the same interface: stack them in any order; the order changes what each sees."
 ```
 
+```csharp name=wrapping.cs
+Console.WriteLine("== without key");
+Run("P-7", false);
+Console.WriteLine("== with key");
+Run("P-8", true);
+
+static void Run(string order, bool key)
+{
+    var gw = new FlakyGateway(key);
+    IGateway g = new WithLog(new WithRetry(gw, 3));
+    g.Charge(order, 19_990);
+    Console.WriteLine($"effective charges: [{string.Join(", ", gw.Effective)}]");
+}
+
+interface IGateway
+{
+    string Charge(string order, long cents);
+}
+
+// charges and loses the 1st response on the way
+sealed class FlakyGateway(bool honorsKey) : IGateway
+{
+    readonly Dictionary<string, string> byKey = [];
+    public List<string> Effective { get; } = [];
+    int calls;
+
+    public string Charge(string order, long c)
+    {
+        calls++;
+        if (honorsKey && byKey.TryGetValue(order, out var known))
+        {
+            return known;
+        }
+        var id = $"CB-{Effective.Count + 1}";
+        Effective.Add($"{id} ({order})");
+        byKey[order] = id;
+        return calls == 1
+            ? throw new TimeoutException("timeout reading the response")
+            : id;
+    }
+}
+
+sealed class WithLog(IGateway target) : IGateway
+{
+    public string Charge(string order, long c)
+    {
+        Console.WriteLine($"  log: {order}");
+        var r = target.Charge(order, c);
+        Console.WriteLine($"  log: ok {r}");
+        return r;
+    }
+}
+
+sealed class WithRetry(IGateway target, int attempts) : IGateway
+{
+    public string Charge(string order, long c)
+    {
+        for (var i = 1; ; i++)
+        {
+            try
+            {
+                return target.Charge(order, c);
+            }
+            catch (TimeoutException)
+            {
+                Console.WriteLine($"  retry: {i} failed");
+                if (i == attempts) throw;
+            }
+        }
+    }
+}
+```
+
+```output
+== without key
+  log: P-7
+  retry: 1 failed
+  log: ok CB-2
+effective charges: [CB-1 (P-7), CB-2 (P-7)]
+== with key
+  log: P-8
+  retry: 1 failed
+  log: ok CB-1
+effective charges: [CB-1 (P-8)]
+```
+
+```notes
+9 = "Every layer has the same interface: stack them in any order; the order changes what each sees."
+34 = "The gateway charged; the caller does not know. Repeating charges again."
+```
+
 ```panel
 kind = "text"
 title = "Retry only on an idempotent operation"
@@ -1760,6 +2009,35 @@ shallow: [cost]
 
 ```notes
 16 = "Both slices point at the same array: changing an element shows in the base. The trap of prototype."
+```
+
+```csharp name=creational.cs
+Console.WriteLine(Money.FromReais(3));
+var original = new Report(["date"]);
+var safe = original with { Columns = [.. original.Columns] };
+safe.Columns.Add("tax");
+Console.WriteLine($"deep:    [{string.Join(", ", original.Columns)}]");
+var risky = original with { }; // prototype
+risky.Columns.Add("cost");
+Console.WriteLine($"shallow: [{string.Join(", ", original.Columns)}]");
+
+record Money(long Cents)
+{
+    // static factory: a name and a unit
+    public static Money FromReais(long reais) => new(reais * 100);
+}
+
+record Report(List<string> Columns);
+```
+
+```output
+Money { Cents = 300 }
+deep:    [date]
+shallow: [date, cost]
+```
+
+```notes
+6 = "`with` copies the record, not what it points to: both reports hold the same list."
 ```
 
 ## trap-family.java
@@ -2098,6 +2376,53 @@ log after auth
 47 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
 ```
 
+```csharp name=chain.cs
+Link auth = (r, next) => r.User is null ? "401" : next(r);
+Link rateLimit = (r, next) => r.Calls > 100 ? "429" : next(r);
+Link log = (r, next) =>
+{
+    var status = next(r);
+    Console.WriteLine($"  log {r.Path} {status}");
+    return status;
+};
+
+var anonymous = new Request(null, "/balance", 1);
+var greedy = new Request("bea", "/balance", 101);
+Console.WriteLine("log first");
+Link[] a = [log, auth, rateLimit];
+Console.WriteLine(Run(a, 0, anonymous));
+Console.WriteLine(Run(a, 0, greedy));
+Console.WriteLine("log after auth");
+Link[] b = [auth, log, rateLimit];
+Console.WriteLine(Run(b, 0, anonymous));
+Console.WriteLine(Run(b, 0, greedy));
+
+static string Run(Link[] links, int i, Request r) =>
+    i == links.Length
+        ? "200"
+        : links[i](r, forwarded => Run(links, i + 1, forwarded));
+
+record Request(string? User, string Path, int Calls);
+
+delegate string Link(Request r, Func<Request, string> next);
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+17 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
 ## OrderFlow.java
 
 ```java
@@ -2396,6 +2721,55 @@ rejected: SHIPPED -> CANCELLED
 ```notes
 23 = "The command carries the id and the target, never the live object: the handler reads the current state."
 32 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+```csharp name=order_flow.cs
+var orders = new Dictionary<string, State> { ["P1"] = State.Created };
+var queue = new Queue<Command>([
+    new("P1", State.Shipped),
+    new("P1", State.Paid),
+    new("P1", State.Paid),
+    new("P1", State.Shipped),
+    new("P1", State.Cancelled)]);
+while (queue.TryDequeue(out var c))
+{
+    Console.WriteLine(Execute(c));
+}
+
+string Execute(Command c)
+{
+    var current = orders[c.Order];
+    if (current == c.Target) return "duplicate, ignored";
+    if (!NextStates(current).Contains(c.Target))
+        return $"rejected: {current} -> {c.Target}";
+    orders[c.Order] = c.Target;
+    return $"ok: {current} -> {c.Target}";
+}
+
+static State[] NextStates(State s) => s switch
+{
+    State.Created => [State.Paid, State.Cancelled],
+    State.Paid => [State.Shipped, State.Cancelled],
+    _ => [],
+};
+
+// a command is plain data: it fits a queue
+record Command(string Order, State Target);
+
+enum State { Created, Paid, Shipped, Cancelled }
+```
+
+```output
+rejected: Created -> Shipped
+ok: Created -> Paid
+duplicate, ignored
+ok: Paid -> Shipped
+rejected: Shipped -> Cancelled
+```
+
+```notes
+15 = "The command carries the id and the target, never the live object: the handler reads the current state."
+16 = "Redelivery: it is already in the target, so there is nothing to do."
 ```
 
 ## incidente-cota.log
@@ -2713,6 +3087,47 @@ empty all(): true
 59 = "Vacuous truth: with no rule at all, the cart gets free shipping."
 ```
 
+```csharp name=rules.cs
+Rule newcomer = c => c.FirstPurchase;
+
+Rule freeShipping = Any(
+    AtLeast(20_000),
+    All(newcomer, InState("SP")));
+Cart[] carts = [
+    new(25_000, false, "BA"),
+    new(5_000, true, "SP"),
+    new(5_000, true, "BA")];
+foreach (var c in carts)
+{
+    Console.WriteLine($"{c.State} {c.Cents} {freeShipping(c)}");
+}
+Console.WriteLine($"empty All(): {All()(carts[2])}");
+
+// leaves
+static Rule AtLeast(int v) => c => c.Cents >= v;
+static Rule InState(string state) => c => c.State == state;
+
+// composites: each is also a Rule
+static Rule All(params Rule[] parts) => c => parts.All(r => r(c));
+static Rule Any(params Rule[] parts) => c => parts.Any(r => r(c));
+
+record Cart(int Cents, bool FirstPurchase, string State);
+
+delegate bool Rule(Cart c);
+```
+
+```output
+BA 25000 True
+SP 5000 True
+BA 5000 False
+empty All(): True
+```
+
+```notes
+14 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+22 = "A group returns the same type as a leaf: you can put a group inside a group."
+```
+
 ## HomeScreen.java
 
 ```java
@@ -2953,6 +3368,45 @@ func main() {
 
 ```notes
 23 = "Only the showcase is optional; profile and orders still return the error."
+```
+
+```csharp name=home_screen.cs
+var facade = new Facade(
+    () => Task.FromResult("Lia"),
+    () => Task.FromResult<string[]>(["P7", "P9"]),
+    () => Task.FromException<string[]>(new InvalidOperationException("down")));
+Console.WriteLine(await facade.HomeAsync());
+
+sealed class Facade(
+    Func<Task<string>> profile,
+    Func<Task<string[]>> orders,
+    Func<Task<string[]>> showcase)
+{
+    public async Task<Response> HomeAsync()
+    {
+        string[] suggestions;
+        try
+        {
+            suggestions = await showcase();
+        }
+        catch (InvalidOperationException)
+        {
+            suggestions = []; // optional
+        }
+        var open = await orders();
+        return new($"Hi, {await profile()}", open.Length, suggestions.Length);
+    }
+}
+
+record Response(string Greeting, int OpenOrders, int Suggestions);
+```
+
+```output
+Response { Greeting = Hi, Lia, OpenOrders = 2, Suggestions = 0 }
+```
+
+```notes
+21 = "Only the showcase is optional; profile and orders still propagate the failure."
 ```
 
 ```panel
