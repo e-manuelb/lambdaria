@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_text_that_cannot_be_read_says_why() {
-        for text in ["", "{}", "[1]", r#"{"message":{"kind":"ready"}}"#] {
+        for text in ["", "{}", "[]", r#"{"message":{"kind":"ready"}}"#] {
             assert_eq!(read::<ToPage>(text), Err(Unread::Broken), "{text}");
         }
         let newer = VERSION + 1;
