@@ -2004,17 +2004,17 @@ impl Session {
     }
 
     /// Links this connection to its account's duel, if it is in one and not
-    /// linked yet. `fresh` is for a connection that was there when the duel
-    /// started.
-    async fn join_duel(&mut self, fresh: bool) {
+    /// linked yet, and takes it out of its lesson circle. `fresh` is for a
+    /// connection that was there when the duel started.
+    async fn join_duel(&mut self, fresh: bool) -> Next {
         let Some(seat) = &self.member.seat else {
-            return;
+            return Next::Continue;
         };
         let (account, number) = (seat.account, seat.number());
         let linked = self.duel.as_ref().map(duel::Link::duel);
         let duels = self.rooms.duels();
         let Some(link) = duels.attach(account, number, fresh, linked).await else {
-            return;
+            return Next::Continue;
         };
         // A chapter, a review or a boss fight cannot go on beside a duel:
         // nothing of it was saved yet.
@@ -2022,6 +2022,12 @@ impl Session {
         self.study.fight = None;
         self.queue = None;
         self.duel = Some(link);
+        // Every start of a duel comes through here, so no duellist stays in
+        // a lesson circle.
+        match self.circle.leave_and_tell() {
+            Some(left) => self.send(&left).await,
+            None => Next::Continue,
+        }
     }
 
     /// A message of the duel, or the end of the link to it.
@@ -2947,7 +2953,8 @@ impl Session {
             Verdict::Drop => return self.refuse_circle(CircleRefusal::SlowDown).await,
             Verdict::Close => return self.close_over_circle_limit().await,
         }
-        if !self.may_join_circle(&master, chapter).await {
+        // No lesson circle beside a duel.
+        if self.in_duel() || !self.may_join_circle(&master, chapter).await {
             self.circle.leave();
             return self.refuse_circle(CircleRefusal::NotAllowed).await;
         }
@@ -3725,10 +3732,7 @@ impl Session {
                 let access = self.chat.access();
                 self.tell_access(access).await
             }
-            Notice::Duel => {
-                self.join_duel(true).await;
-                Next::Continue
-            }
+            Notice::Duel => self.join_duel(true).await,
             Notice::Renamed => self.end(Ended::Renamed).await,
             Notice::Look => {
                 self.reload_look().await;
@@ -3737,7 +3741,8 @@ impl Session {
         }
     }
 
-    /// Reads the account's stored look and hands it to the room. Door and
+    /// Reads the account's stored look and hands it to the room and to the
+    /// lesson circle. Door and
     /// sail are awaited by this same loop, so the command reaches the room
     /// the player is in, and later rooms get the look from there.
     async fn reload_look(&mut self) {
@@ -3745,10 +3750,15 @@ impl Session {
             return;
         };
         match look::stored(&writer.pool, writer.account).await {
-            Ok(Some(look)) => self.member.send(Command::SetLook {
-                id: self.member.id,
-                look,
-            }),
+            Ok(Some(look)) => {
+                // Kept here too: a later `JoinCircle` reads it.
+                self.member.look = look;
+                self.circle.set_look(look);
+                self.member.send(Command::SetLook {
+                    id: self.member.id,
+                    look,
+                });
+            }
             // A deleted account: its connections are being closed.
             Ok(None) => {}
             // The room keeps the old look until the next connection.
@@ -3827,7 +3837,9 @@ impl Session {
             }
             // A reload, a lost network or another device finds its duel
             // here (ADR 057).
-            self.join_duel(false).await;
+            if let Next::Close = self.join_duel(false).await {
+                return Next::Close;
+            }
         }
         Next::Continue
     }
