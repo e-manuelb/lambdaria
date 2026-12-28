@@ -22,8 +22,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 | 8. Players aged 16 and 17 | None yet. Recommendation: minimum age 18 at launch. Staging stays 16+, where only invited people sign in | Open; the owner decides before M10 |
 | 9. Paying a lawyer | No lawyer and no spending on legal review; short, generic texts | Decided by the owner on 2026-12-22 |
 | 10. "Report this question" | The recommendation | Decided |
-| 11. Telling the author of a hidden message (2026-12-28) | None yet. Recommendation: not in Task 26 | Open; blocks no task |
-| 12. Policy and terms, for hidden messages (2026-12-28) | None yet. Recommendation: the policy with Task 26A, the terms later | Open; Task 26A merges with the owner's ok |
+| 11. Telling the author of a hidden message (2026-12-28) | The author is not told | Closed on 2026-12-28 |
+| 12. Policy and terms, for hidden messages (2026-12-28) | The policy changes with Task 26A, the terms later | Closed on 2026-12-28 |
 
 ### The questions
 

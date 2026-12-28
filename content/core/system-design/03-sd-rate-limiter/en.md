@@ -390,6 +390,71 @@ minute turn: fixed=20 bucket=10 of 20
 29 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```csharp name=limiters.cs
+// 10 requests at t=59s and 10 at t=61s
+List<TimeSpan> arrivals = [
+    .. Enumerable.Repeat(TimeSpan.FromSeconds(59), 10),
+    .. Enumerable.Repeat(TimeSpan.FromSeconds(61), 10),
+];
+var window = new FixedWindow(limit: 10);
+var pail = new TokenBucket(capacity: 10);
+var fixedCount = arrivals.Count(window.Allow);
+var bucketCount = arrivals.Count(pail.Allow);
+Console.WriteLine(
+    $"minute turn: fixed={fixedCount} bucket={bucketCount} of 20");
+
+// fixed window: the counter resets at the turn
+sealed class FixedWindow(int limit)
+{
+    private long _window = -1;
+    private int _count;
+
+    public bool Allow(TimeSpan now)
+    {
+        var current = (long)now.TotalMinutes;
+        if (current != _window)
+        {
+            (_window, _count) = (current, 0);
+        }
+        if (_count >= limit)
+        {
+            return false;
+        }
+        _count++;
+        return true;
+    }
+}
+
+// bucket of 10 tokens, +1 token every 6 s
+sealed class TokenBucket(int capacity)
+{
+    private double _tokens = capacity;
+    private TimeSpan _last;
+
+    public bool Allow(TimeSpan now)
+    {
+        _tokens = Math.Min(
+            capacity, _tokens + (now - _last).TotalSeconds / 6);
+        _last = now;
+        if (_tokens < 1)
+        {
+            return false;
+        }
+        _tokens--;
+        return true;
+    }
+}
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+43 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+44 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 # One scoreboard for all instances
 
 - With N pods counting in memory, the quota becomes N × limit. An in-process limiter is per instance.
@@ -706,6 +771,58 @@ single scoreboard: 100 accepted
 26 = "Here the shared thing is an object in the same Ruby process. Between pods, Redis plays that role."
 ```
 
+```csharp name=counting_pods.cs
+#:sdk Microsoft.NET.Sdk.Web
+using System.Threading.RateLimiting;
+
+// 12 pods, each with its own limiter
+var pods = Enumerable.Range(0, 12).Select(_ => Create()).ToArray();
+var perPod = 0;
+for (var i = 0; i < 1_500; i++)
+{
+    if (Accepts(pods[i % pods.Length])) // round robin
+    {
+        perPod++;
+    }
+}
+Console.WriteLine($"one per pod: {perPod} accepted");
+
+// a single scoreboard that every call consults
+using var single = Create();
+var scoreboard = 0;
+for (var i = 0; i < 1_500; i++)
+{
+    if (Accepts(single))
+    {
+        scoreboard++;
+    }
+}
+Console.WriteLine($"single scoreboard: {scoreboard} accepted");
+
+// the framework's limiter: counts inside this process
+static FixedWindowRateLimiter Create() => new(new()
+{
+    PermitLimit = 100,
+    Window = TimeSpan.FromMinutes(1),
+});
+
+static bool Accepts(RateLimiter limiter)
+{
+    using var lease = limiter.AttemptAcquire();
+    return lease.IsAcquired;
+}
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+5 = "Each pod only knows its own calls: 12 independent counters. ASP.NET Core's rate limiting middleware uses these same in-memory limiters, so it also counts per instance."
+17 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -785,6 +902,19 @@ The limit lives in the gateway or in a service middleware. On the client side it
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
 4 = "`request.remote_ip` reads X-Forwarded-For from the right up to the first untrusted IP. By default it trusts private networks and localhost; `trusted_proxies` replaces that list."
+```
+
+```csharp name=ideia.md
+# The edge in ASP.NET Core
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP (`Connection.RemoteIpAddress`).
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft. ASP.NET Core's limiter answers 503 by default, with no Retry-After."
+4 = "`UseForwardedHeaders` reads X-Forwarded-For from the right, one hop by default, only from `KnownProxies` or `KnownIPNetworks`. Clear both lists and any caller is believed."
 ```
 
 ```panel

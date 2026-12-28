@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgExecutor, PgTransaction};
 
+use super::hiding::{self, ReportedMessage};
 use super::history::{self, Action, secs};
 use super::reports::{ToDecide, dismissed_reports, lock_accounts, player};
 use super::routes::{Actor, ModError};
@@ -35,7 +36,7 @@ const NO_ROOM: &str = "other";
 /// since nothing could take it out when the account is deleted (ADR 054).
 // No `Debug`: it would print the content.
 #[derive(Serialize, Deserialize)]
-struct Content {
+pub(super) struct Content {
     room: String,
     category: Option<String>,
     details: Option<String>,
@@ -43,6 +44,16 @@ struct Content {
     /// `None` if that account was already gone at the hold.
     reported_name: Option<String>,
     lines: Vec<Line>,
+}
+
+impl Content {
+    /// The reported message, if the report was about one.
+    pub(super) fn message(&self) -> Option<ReportedMessage> {
+        // Book ch. 13 (iterators): `find` stops at the first line the closure
+        // accepts; only one is the reported message.
+        let line = self.lines.iter().find(|line| line.reported);
+        ReportedMessage::new(&self.room, line.map(|line| line.message_id))
+    }
 }
 
 /// One copied chat message.
@@ -200,13 +211,36 @@ struct Held {
 impl Held {
     /// The content of report `id`, decrypted.
     fn open(self, keys: &HoldKeys, id: i64) -> Result<Content, SealError> {
-        let bytes = seal::open(keys, id, self.stored)?;
-        serde_json::from_slice(&bytes).map_err(|_| SealError::CannotOpen)
+        decrypt(keys, id, self.stored)
     }
 
     /// The report, for the history to name it.
     fn in_history(&self, id: i64) -> Option<i64> {
         self.in_reports.then_some(id)
+    }
+}
+
+/// What `stored` says about report `id`.
+fn decrypt(keys: &HoldKeys, id: i64, stored: Sealed) -> Result<Content, SealError> {
+    let bytes = seal::open(keys, id, stored)?;
+    serde_json::from_slice(&bytes).map_err(|_| SealError::CannotOpen)
+}
+
+/// The content of report `id` if it is held, for a caller that has locked it
+/// ([`lock_to_decide`]) and shows none of it.
+pub(super) async fn content(
+    tx: &mut PgTransaction<'_>,
+    keys: &HoldKeys,
+    id: i64,
+) -> Result<Option<Content>, ModError> {
+    let stored: Option<Sealed> =
+        sqlx::query_as("SELECT key_id, nonce, sealed FROM held_reports WHERE report_id = $1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    match stored {
+        Some(stored) => Ok(Some(decrypt(keys, id, stored)?)),
+        None => Ok(None),
     }
 }
 
@@ -251,7 +285,7 @@ async fn lock_held(
     }
 }
 
-/// Locks report `id` for an owner to decide it, held or not, until the
+/// Locks report `id` for an owner to act on it, held or not, until the
 /// transaction ends: the accounts, its row in `reports` and the sealed one.
 ///
 /// A hold, a release and a deletion of either account take the same locks, so
@@ -335,6 +369,7 @@ pub(super) async fn open(
     // Book ch. 4 (ownership): `open` takes `held` itself, so the sealed
     // bytes are decrypted where they are and not copied.
     let content = held.open(keys, id)?;
+    let message = hiding::state(tx, content.message(), target).await?;
     record(tx, ModAction::Viewed, actor, target, report).await?;
 
     Ok(ReportDetail {
@@ -347,6 +382,7 @@ pub(super) async fn open(
         details: content.details,
         status,
         held: true,
+        message,
         context: content
             .lines
             .into_iter()
