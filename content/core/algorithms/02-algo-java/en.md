@@ -1465,7 +1465,7 @@ NaN == NaN: false
 ```
 
 ```notes
-4 = "Since PHP 8, `0 == 'abc'` is false: a non-numeric string is compared as text."
+2 = "Since PHP 8, `0 == 'abc'` is false: a non-numeric string is compared as text."
 ```
 
 ```panel
@@ -2884,7 +2884,7 @@ rows = [
 ```
 
 ```notes
-3 = "The technical name is pointer chasing: following pointer after pointer, each somewhere else in memory."
+4 = "The technical name is pointer chasing: following pointer after pointer, each somewhere else in memory."
 ```
 
 ```panel
