@@ -409,6 +409,62 @@ api-2: 1001 a 2000, sem rede
 16 = "No Postgres: sequência com INCREMENT BY 1000. Buracos não importam."
 ```
 
+```php name=base62.php
+<?php
+
+declare(strict_types=1);
+
+const ALFABETO = '0123456789'
+    . 'abcdefghijklmnopqrstuvwxyz'
+    . 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+function codificar(int $n): string
+{
+    $digitos = '';
+    do {
+        $digitos .= ALFABETO[$n % 62];
+        $n = intdiv($n, 62);
+    } while ($n > 0);
+    return strrev($digitos);
+}
+
+final class Sequencia
+{
+    private int $proximo = 1; // SEQUENCE no banco
+
+    public function reservar(int $tamanho): int
+    {
+        $inicio = $this->proximo; // 1 ida ao banco
+        $this->proximo += $tamanho;
+        return $inicio;
+    }
+}
+
+foreach ([61, 62, 1_000_000] as $id) {
+    echo "$id -> ", codificar($id), "\n";
+}
+$sequencia = new Sequencia();
+$a = $sequencia->reservar(1000);
+$b = $sequencia->reservar(1000);
+echo "api-1: $a a ", $a + 999, ", sem rede\n";
+echo "api-2: $b a ", $b + 999, ", sem rede\n";
+echo '62^7 = ', 62 ** 7, "\n";
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+16 = "O primeiro resto é o último dígito: o strrev devolve a ordem."
+26 = "No Postgres: sequência com INCREMENT BY 1000. Buracos não importam."
+```
+
 ```panel
 kind = "list"
 title = "Por que faixa e não um id por link"
@@ -518,6 +574,20 @@ items = [
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
 6 = "No Confluent.Kafka, ProduceAsync devolve uma Task que completa quando o broker responde; Produce só enfileira e retorna."
+```
+
+```php name=ideia.md
+# Dois caminhos, um é o produto
+- **Criar** é raro: id da faixa, base62, grava.
+- **Redirecionar** é o produto: Redis primeiro e, na falta, o banco, com **TTL** (Time To Live, Tempo de Vida). É o cache-aside.
+- O 404 também vai ao cache, por pouco tempo.
+- **302**: todo acesso volta ao servidor. O 301 o navegador guarda.
+- O **clique** sai como evento, sem esperar.
+```
+```notes
+2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
+4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
+6 = "O PHP não traz cliente Kafka: o usual é a extensão php-rdkafka, sobre a librdkafka."
 ```
 
 ```panel
@@ -770,6 +840,38 @@ cache 95%, clique na fila:  6000
 ```notes
 7 = "Cada leitura vira uma escrita."
 13 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
+```php name=carga_no_banco.php
+<?php
+
+declare(strict_types=1);
+
+const LEITURAS = 100_000;
+const CRIACOES = 1_000;
+
+// operações no banco para LEITURAS redirecionamentos
+function banco(float $acerto, bool $sync): int
+{
+    $faltas = (int) round(LEITURAS * (1 - $acerto));
+    $cliques = $sync ? LEITURAS : 0;
+    return $faltas + $cliques + CRIACOES;
+}
+
+echo 'sem cache, clique síncrono: ', banco(0, sync: true), "\n";
+echo 'cache 95%, clique síncrono: ', banco(0.95, sync: true), "\n";
+echo 'cache 95%, clique na fila:  ', banco(0.95, sync: false), "\n";
+```
+
+```output
+sem cache, clique síncrono: 201000
+cache 95%, clique síncrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+12 = "Cada leitura vira uma escrita."
+18 = "O Kafka absorve, e o banco principal só vê faltas e criações."
 ```
 
 ## incidente-kafka.log
@@ -1077,6 +1179,46 @@ cache local 1 s, 50 pods:
 18 = "O preço: um link desativado segue redirecionando até o TTL vencer."
 ```
 
+```php name=chave_quente.php
+<?php
+
+declare(strict_types=1);
+
+const RPS = 200_000; // um link viral
+
+// a chave mora em um nó só: os outros ficam livres
+function noMaisCheio(int $nos): int
+{
+    $carga = array_fill(0, $nos, 0);
+    $dono = crc32('aZ3k9Qx') % $nos;
+    $carga[$dono] = RPS;
+    return max($carga);
+}
+
+// cada instância busca no Redis 1 vez por TTL
+function redisVe(int $instancias, int $ttlSeg): int
+{
+    return intdiv($instancias, $ttlSeg);
+}
+
+foreach ([3, 12] as $nos) {
+    echo "$nos nós: mais cheio ", noMaisCheio($nos), " req/s\n";
+}
+echo "cache local 1 s, 50 pods:\n";
+echo '  Redis vê ', redisVe(50, 1), " req/s\n";
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+19 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1165,6 +1307,17 @@ cache local 1 s, 50 pods:
 - Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
 ```
 
+```notes
+3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
+```
+
+```php name=fundo.md
+# Mais fundo
+- Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
+- Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
+- Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
+- Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
+```
 ```notes
 3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
 ```

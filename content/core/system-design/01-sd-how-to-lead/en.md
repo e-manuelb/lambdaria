@@ -352,6 +352,50 @@ foreach (var (name, slo, requires) in targets)
 6 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```php name=nines.php
+<?php
+
+declare(strict_types=1);
+
+// minutes of downtime for an SLO target
+function downtime(float $slo, int $minutes): float
+{
+    return $minutes * (1 - $slo);
+}
+
+function readable(float $min): string
+{
+    return match (true) {
+        $min >= 60 => sprintf('%.1f h', $min / 60),
+        $min >= 1 => sprintf('%.1f min', $min),
+        default => sprintf('%.0f s', $min * 60),
+    };
+}
+
+$targets = [
+    ['99%', 0.99, 'automatic restart'],
+    ['99.9%', 0.999, 'redundancy'],
+    ['99.99%', 0.9999, 'multiple zones'],
+    ['99.999%', 0.99999, 'multiple regions'],
+];
+foreach ($targets as [$name, $slo, $requires]) {
+    $month = readable(downtime($slo, 43_200));
+    $year = readable(downtime($slo, 525_600));
+    echo "$name: $month/month, $year/year, $requires\n";
+}
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+8 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -664,6 +708,48 @@ conclusion: reads rule; cache in front
 ```notes
 14 = "Size for this number."
 22 = "Only writes accumulate; reads take no disk."
+```
+
+```php name=estimate.php
+<?php
+
+declare(strict_types=1);
+
+const DAY = 86_400; // seconds
+
+function perSec(int $perDay, int $peak = 1): int
+{
+    return (int) round($perDay / DAY * $peak);
+}
+
+$dau = 10_000_000;
+$reads = $dau * 10;          // per day
+$writes = intdiv($dau, 10);  // per day
+$peak = 3;
+
+echo 'reads/s: ', perSec($reads), ' average, ',
+    perSec($reads, $peak), " peak\n";
+echo 'writes/s: ', perSec($writes), ' average, ',
+    perSec($writes, $peak), " peak\n";
+printf("read:write = %.0f:1\n", $reads / $writes);
+
+// 500 bytes, 5 years, 3 replicas
+$bytes = $writes * 500 * 365 * 5;
+printf("disk: %.1f TB\n", $bytes * 3 / 1e12);
+echo "conclusion: reads rule; cache in front\n";
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+15 = "Size for this number."
+24 = "Only writes accumulate; reads take no disk."
 ```
 
 ```panel
@@ -1086,6 +1172,65 @@ peak 10x: 34720
 5 = "The database only sees the misses."
 ```
 
+```php name=bottleneck.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Stage
+{
+    public function __construct(public string $name, public float $cap) {}
+}
+
+function smallest(int $api, float $hit): Stage
+{
+    $min = new Stage('API', $api * 2_000);
+    $rest = [
+        new Stage('redis', $hit > 0 ? 100_000 : 1e9),
+        new Stage('database', 10_000 / (1 - $hit)),
+    ];
+    foreach ($rest as $stage) {
+        if ($stage->cap < $min->cap) {
+            $min = $stage;
+        }
+    }
+    return $min;
+}
+
+function show(string $cfg, int $api, float $hit): void
+{
+    $m = smallest($api, $hit);
+    echo "$cfg: ", (int) $m->cap, " req/s, limited by {$m->name}\n";
+}
+
+show('no cache, 10 API', 10, 0);
+show('cache 90%, 10 API', 10, 0.9);
+show('cache 90%, 40 API', 40, 0.9);
+show('cache 80%, 40 API', 40, 0.8);
+$peak = 3_472 * 10;
+echo "peak 10x: $peak\n";
+foreach ([10, 20] as $n) {
+    $m = smallest($n, 0.9);
+    $verdict = $m->cap >= $peak ? 'holds' : 'breaks';
+    echo "$n API: $verdict (", (int) $m->cap, ")\n";
+}
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+12 = "It comes from load testing or from Little's law (Plant): 200 requests at once ÷ 0.1 s."
+15 = "The database only sees the misses."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -1416,6 +1561,46 @@ R=1 W=3: R+W>N True, crosses True
 ```notes
 12 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 15 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+```
+
+```php name=quorum.php
+<?php
+
+declare(strict_types=1);
+
+const N = 3;
+
+// does every read cross every write?
+function crosses(int $r, int $w): bool
+{
+    $sets = range(0, (1 << N) - 1);
+    $size = fn (int $s): int => substr_count(decbin($s), '1');
+    foreach ($sets as $ws) {
+        foreach ($sets as $rs) {
+            $apart = ($ws & $rs) === 0;
+            if ($size($ws) === $w && $size($rs) === $r && $apart) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+foreach ([[2, 2], [1, 1], [1, 3]] as [$r, $w]) {
+    echo "R=$r W=$w: R+W>N ", var_export($r + $w > N, true),
+        ', crosses ', var_export(crosses($r, $w), true), "\n";
+}
+```
+
+```output
+R=2 W=2: R+W>N true, crosses true
+R=1 W=1: R+W>N false, crosses false
+R=1 W=3: R+W>N true, crosses true
+```
+
+```notes
+5 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+23 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
 ```
 
 ```panel

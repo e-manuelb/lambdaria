@@ -455,6 +455,72 @@ minute turn: fixed=20 bucket=10 of 20
 44 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
+```php name=limiters.php
+<?php
+
+declare(strict_types=1);
+
+const LIMIT = 10; // per minute
+
+// fixed window: the counter resets at the turn
+final class FixedWindow
+{
+    private int $window = -1;
+    private int $count = 0;
+
+    public function allow(int $t): bool
+    {
+        if (intdiv($t, 60_000) !== $this->window) {
+            $this->window = intdiv($t, 60_000);
+            $this->count = 0;
+        }
+        if ($this->count >= LIMIT) {
+            return false;
+        }
+        $this->count++;
+        return true;
+    }
+}
+
+// bucket of 10 tokens, +1 token every 6 s
+final class Bucket
+{
+    private float $tokens = LIMIT;
+    private int $last = 0;
+
+    public function allow(int $t): bool
+    {
+        $this->tokens = min(
+            LIMIT,
+            $this->tokens + ($t - $this->last) / 6_000,
+        );
+        $this->last = $t;
+        if ($this->tokens < 1) {
+            return false;
+        }
+        $this->tokens--;
+        return true;
+    }
+}
+
+// 10 requests at t=59s and 10 at t=61s
+$arrivals = [...array_fill(0, 10, 59_000), ...array_fill(0, 10, 61_000)];
+$window = new FixedWindow();
+$bucket = new Bucket();
+$f = count(array_filter($arrivals, $window->allow(...)));
+$b = count(array_filter($arrivals, $bucket->allow(...)));
+echo "minute turn: fixed=$f bucket=$b of 20\n";
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+35 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+37 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
 # One scoreboard for all instances
 
 - With N pods counting in memory, the quota becomes N × limit. An in-process limiter is per instance.
@@ -823,6 +889,71 @@ single scoreboard: 100 accepted
 17 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
 ```
 
+```php name=counting_pods.php
+<?php
+
+declare(strict_types=1);
+
+// in-memory limiter: lives inside one process
+final class Limiter
+{
+    private int $window = 0;
+    private int $used = 0;
+
+    public function __construct(
+        private readonly int $limit,
+        private readonly int $period,
+    ) {}
+
+    public function accepts(int $second): bool
+    {
+        $current = intdiv($second, $this->period);
+        if ($current !== $this->window) {
+            $this->window = $current;
+            $this->used = 0;
+        }
+        if ($this->used >= $this->limit) {
+            return false;
+        }
+        $this->used++;
+        return true;
+    }
+}
+
+// 12 pods, each with its own limiter
+$pods = [];
+for ($i = 0; $i < 12; $i++) {
+    $pods[] = new Limiter(100, 60);
+}
+$perPod = 0;
+for ($i = 0; $i < 1_500; $i++) {
+    if ($pods[$i % 12]->accepts(0)) { // round robin
+        $perPod++;
+    }
+}
+echo "one per pod: $perPod accepted\n";
+
+// a single scoreboard that every call consults
+$single = new Limiter(100, 60);
+$scoreboard = 0;
+for ($i = 0; $i < 1_500; $i++) {
+    if ($single->accepts(0)) {
+        $scoreboard++;
+    }
+}
+echo "single scoreboard: $scoreboard accepted\n";
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+34 = "Each pod only knows its own calls: 12 independent counters. Under PHP-FPM, a PHP object lives only until the request ends."
+45 = "Here the shared thing is an object in the same process. Between pods, Redis plays that role."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -915,6 +1046,18 @@ The limit lives in the gateway or in a service middleware. On the client side it
 ```notes
 3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft. ASP.NET Core's limiter answers 503 by default, with no Retry-After."
 4 = "`UseForwardedHeaders` reads X-Forwarded-For from the right, one hop by default, only from `KnownProxies` or `KnownIPNetworks`. Clear both lists and any caller is believed."
+```
+
+```php name=ideia.md
+# The edge in PHP
+The limit lives in the gateway or in a service middleware. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP (`$_SERVER['REMOTE_ADDR']`).
+- The client's plan defines C and r.
+```
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "Behind a proxy, REMOTE_ADDR is the proxy's address: nginx's realip module rewrites it, trusting only the `set_real_ip_from` addresses you list."
 ```
 
 ```panel

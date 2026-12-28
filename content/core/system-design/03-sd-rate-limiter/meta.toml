@@ -56,6 +56,11 @@ track = "csharp"
 name = "limitadores.cs"
 command = "dotnet run limitadores.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "limitadores.php"
+command = "php limitadores.php"
+
 [[chapters]]
 index = 2
 
@@ -103,6 +108,11 @@ track = "csharp"
 name = "pods_contando.cs"
 command = "dotnet run pods_contando.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "pods_contando.php"
+command = "php pods_contando.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -141,6 +151,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "csharp"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "php"
 name = "ideia.md"
 
 [[chapters]]

@@ -455,6 +455,72 @@ virada do minuto: fixa=20 balde=10 de 20
 44 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
+```php name=limitadores.php
+<?php
+
+declare(strict_types=1);
+
+const LIMITE = 10; // por minuto
+
+// janela fixa: o contador zera na virada
+final class JanelaFixa
+{
+    private int $janela = -1;
+    private int $cont = 0;
+
+    public function permitir(int $t): bool
+    {
+        if (intdiv($t, 60_000) !== $this->janela) {
+            $this->janela = intdiv($t, 60_000);
+            $this->cont = 0;
+        }
+        if ($this->cont >= LIMITE) {
+            return false;
+        }
+        $this->cont++;
+        return true;
+    }
+}
+
+// balde de 10 fichas, +1 ficha a cada 6 s
+final class Balde
+{
+    private float $fichas = LIMITE;
+    private int $ultimo = 0;
+
+    public function permitir(int $t): bool
+    {
+        $this->fichas = min(
+            LIMITE,
+            $this->fichas + ($t - $this->ultimo) / 6_000,
+        );
+        $this->ultimo = $t;
+        if ($this->fichas < 1) {
+            return false;
+        }
+        $this->fichas--;
+        return true;
+    }
+}
+
+// 10 pedidos em t=59s e 10 em t=61s
+$chegadas = [...array_fill(0, 10, 59_000), ...array_fill(0, 10, 61_000)];
+$janela = new JanelaFixa();
+$balde = new Balde();
+$f = count(array_filter($chegadas, $janela->permitir(...)));
+$b = count(array_filter($chegadas, $balde->permitir(...)));
+echo "virada do minuto: fixa=$f balde=$b de 20\n";
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+35 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+37 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
 # Um placar para todas as instâncias
 
 - Com N pods contando em memória, a cota vira N × limite. Um limitador dentro do processo é por instância.
@@ -823,6 +889,71 @@ placar único: 100 aceitas
 17 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
 ```
 
+```php name=pods_contando.php
+<?php
+
+declare(strict_types=1);
+
+// limitador em memória: vive dentro de um processo
+final class Limitador
+{
+    private int $janela = 0;
+    private int $usados = 0;
+
+    public function __construct(
+        private readonly int $limite,
+        private readonly int $periodo,
+    ) {}
+
+    public function aceita(int $segundo): bool
+    {
+        $atual = intdiv($segundo, $this->periodo);
+        if ($atual !== $this->janela) {
+            $this->janela = $atual;
+            $this->usados = 0;
+        }
+        if ($this->usados >= $this->limite) {
+            return false;
+        }
+        $this->usados++;
+        return true;
+    }
+}
+
+// 12 pods, cada um com o seu limitador
+$pods = [];
+for ($i = 0; $i < 12; $i++) {
+    $pods[] = new Limitador(100, 60);
+}
+$porPod = 0;
+for ($i = 0; $i < 1_500; $i++) {
+    if ($pods[$i % 12]->aceita(0)) { // rodízio
+        $porPod++;
+    }
+}
+echo "um por pod: $porPod aceitas\n";
+
+// um placar só, que toda chamada consulta
+$unico = new Limitador(100, 60);
+$placar = 0;
+for ($i = 0; $i < 1_500; $i++) {
+    if ($unico->aceita(0)) {
+        $placar++;
+    }
+}
+echo "placar único: $placar aceitas\n";
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+34 = "Cada pod só conhece as suas chamadas: 12 contadores independentes. No PHP-FPM, um objeto PHP vive só até o fim do pedido."
+45 = "Aqui o compartilhado é um objeto no mesmo processo. Entre pods, esse papel é do Redis."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -915,6 +1046,18 @@ O limite mora no gateway ou num middleware do serviço. No cliente não adianta:
 ```notes
 3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho. O ASP.NET Core, por padrão, responde 503 sem Retry-After."
 4 = "O `UseForwardedHeaders` lê o X-Forwarded-For da direita, um salto por padrão, só vindo de `KnownProxies` ou `KnownIPNetworks`. Limpe as duas listas e todo chamador é aceito."
+```
+
+```php name=ideia.md
+# A borda no PHP
+O limite mora no gateway ou num middleware do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real (`$_SERVER['REMOTE_ADDR']`).
+- O plano do cliente define C e r.
+```
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
+4 = "Atrás de um proxy, REMOTE_ADDR é o endereço do proxy: o módulo realip do nginx o reescreve, confiando só nos endereços de `set_real_ip_from`."
 ```
 
 ```panel
