@@ -55,6 +55,11 @@ track = "js-ts"
 name = "fragile.ts"
 command = "node fragile.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fragile.kt"
+command = "kotlinc fragile.kt -include-runtime -d fragile.jar && java -jar fragile.jar"
+
 [[chapters.files]]
 name = "trap-internals.java"
 role = "trap"
@@ -97,6 +102,11 @@ track = "js-ts"
 name = "boundary.ts"
 command = "node boundary.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "boundary.kt"
+command = "kotlinc boundary.kt -include-runtime -d boundary.jar && java -jar boundary.jar"
+
 [[chapters.files]]
 name = "trap-mock-store.java"
 role = "trap"
@@ -138,6 +148,11 @@ command = "go test -v shell_test.go"
 track = "js-ts"
 name = "shell.ts"
 command = "node shell.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "shell.kt"
+command = "kotlinc shell.kt -include-runtime -d shell.jar && java -jar shell.jar"
 
 [[chapters.files]]
 name = "incident-mocks.log"
