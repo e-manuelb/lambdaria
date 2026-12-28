@@ -1,4 +1,5 @@
-/* The report dialog (src/ui/report.rs, M9 Task 9), as in the approved
+/* The report dialogs (src/ui/report.rs, M9 Task 9, and src/ui/question.rs,
+   Task 24), as in the approved
    reference docs/superpowers/specs/assets/m9-moderation/. The panel, the
    buttons, the options and the check box are the shared parts
    (styles/parts.css); here is where they stand and what no part draws. */
@@ -52,10 +53,11 @@
 }
 /* Where the scroll ends, when the line about the missing choice follows:
    half a row there must not look like part of that line. */
-.report-body:has(~ #report-needs:not([hidden])) {
+.report-body:has(~ :is(#report-needs, #question-needs):not([hidden])) {
   border-bottom: 1px solid var(--line);
 }
-#report-needs {
+#report-needs,
+#question-needs {
   margin-top: var(--s2);
 }
 /* Panels inside the panel: a thin outline, and no shadow of their own. */
@@ -143,7 +145,8 @@
 .report-text > textarea {
   flex: 1;
   min-width: 0;
-  min-height: 50px;
+  /* Two whole rows, so a longer text never shows a slice of the third. */
+  height: calc(2em * var(--lh));
   margin: 0;
   padding: 0;
   border: 0;
@@ -181,6 +184,52 @@
   margin-top: var(--s3);
 }
 
+/* ---- A question (src/ui/question.rs): one column of options ---- */
+/* The lesson and the fight are layers over the game, and this window stands
+   over them. */
+.question-over {
+  position: relative;
+  z-index: 32;
+}
+.report-narrow {
+  width: 460px;
+}
+.report-narrow .report-grid {
+  grid-template-columns: 1fr;
+}
+.question-count {
+  margin-top: 4px;
+  text-align: right;
+}
+/* Under the question's card, lined up with it. */
+.question-spot {
+  font-family: var(--font-mono);
+  white-space: normal;
+}
+.ide-les .question-spot {
+  max-width: 828px;
+  margin: var(--s3) auto 0;
+}
+.battle .question-spot {
+  margin: 4px 2px 2px;
+}
+/* The theme's text on the button's own background, whatever the screen behind
+   gives to its text. */
+.question-spot > button {
+  color: var(--text);
+}
+.question-thanks {
+  --ico-line: currentColor;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.question-thanks:focus {
+  outline: none;
+}
+
 @media (max-width: 699px) {
   .report-box {
     width: 100%;
@@ -194,6 +243,18 @@
   }
   .report-foot > button {
     flex: 1;
+  }
+  .report-narrow {
+    width: 100%;
+  }
+}
+/* A phone on its side: two columns, so the text field is in sight too. */
+@media (min-width: 560px) and (max-height: 480px) {
+  .report-narrow {
+    width: 560px;
+  }
+  .report-narrow .report-grid {
+    grid-template-columns: 1fr 1fr;
   }
 }
 /* As the one-line field in styles/parts.css: iOS zooms into a field with

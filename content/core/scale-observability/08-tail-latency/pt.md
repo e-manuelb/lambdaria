@@ -124,6 +124,32 @@ fan-out 100: 63,4% das telas lentas
 16 = "Todas rápidas: multiplique a chance de cada uma."
 ```
 
+```typescript name=leque.ts
+const umaCasa = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const rapida = 0.99;
+
+for (const n of [1, 10, 50, 100]) {
+  const todas = rapida ** n;
+  const parte = umaCasa.format(100 * (1 - todas));
+  const conta = String(n).padStart(3);
+  console.log(`fan-out ${conta}: ${parte}% das telas lentas`);
+}
+```
+
+```output
+fan-out   1: 1,0% das telas lentas
+fan-out  10: 9,6% das telas lentas
+fan-out  50: 39,5% das telas lentas
+fan-out 100: 63,4% das telas lentas
+```
+
+```notes
+8 = "Todas rápidas: multiplique a chance de cada uma."
+```
+
 ```panel
 kind = "bars"
 title = "Telas lentas, com 1% de chamadas lentas"
@@ -245,6 +271,33 @@ lentas para o usuário:  100
 14 = "Contar só o tempo de serviço vê uma parada."
 17 = "Contar desde o horário marcado vê a fila que ela criou."
 ```
+
+```typescript name=omissao.ts
+let livre = 0;
+let atrasadas = 0;
+let sentidas = 0;
+for (let i = 0; i < 1000; i++) {
+  const marcada = i * 10; // uma a cada 10 ms
+  const servico = i === 500 ? 1000 : 1;
+  const inicio = Math.max(marcada, livre);
+  livre = inicio + servico;
+  if (servico > 100) atrasadas++;
+  if (livre - marcada > 100) sentidas++;
+}
+console.log(`lentas para o servidor: ${atrasadas}`);
+console.log(`lentas para o usuário:  ${sentidas}`);
+```
+
+```output
+lentas para o servidor: 1
+lentas para o usuário:  100
+```
+
+```notes
+9 = "Contar só o tempo de serviço vê uma parada."
+10 = "Contar desde o horário marcado vê a fila que ela criou."
+```
+
 
 ## incidente-pausa.log
 

@@ -39,6 +39,10 @@ name = "ideia.md"
 track = "js-ts"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Invites.java"
 role = "example"
@@ -59,6 +63,11 @@ command = "go run convites.go"
 track = "js-ts"
 name = "invites.ts"
 command = "node invites.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "convites.kt"
+command = "kotlinc convites.kt -include-runtime -d convites.jar && java -jar convites.jar"
 
 [[chapters.files]]
 name = "incident-booking.log"
@@ -95,6 +104,11 @@ command = "go run mensalidade.go"
 track = "js-ts"
 name = "membership.ts"
 command = "node membership.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "mensalidade.kt"
+command = "kotlinc mensalidade.kt -include-runtime -d mensalidade.jar && java -jar mensalidade.jar"
 
 [[chapters.files]]
 name = "incident-currency.txt"
@@ -146,6 +160,11 @@ command = "go run aluguel.go"
 track = "js-ts"
 name = "rental.ts"
 command = "node rental.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "aluguel.kt"
+command = "kotlinc aluguel.kt -include-runtime -d aluguel.jar && java -jar aluguel.jar"
 
 [[chapters.files]]
 name = "Shipping.java"

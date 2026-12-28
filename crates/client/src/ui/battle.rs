@@ -31,6 +31,7 @@ use web_sys::{HtmlCanvasElement, HtmlElement};
 use self::stage::{Fight, Stage, moment_of};
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::is_typing_target;
+use crate::question_report::{Seen, Spot};
 use crate::render::battle_stage::Near;
 use crate::render::boss::{self, BossLook};
 use crate::sanction::guest_key;
@@ -43,6 +44,7 @@ use crate::ui::ide::judge::snippet_html;
 use crate::ui::ide::question::{line_key, second_click};
 use crate::ui::ide::{clicked, clicked_n, html};
 use crate::ui::player_card::SizeWatch;
+use crate::ui::question::{QuestionDesk, spot_html};
 use crate::ui::sanction::{guest_text, is_banned_guest};
 
 // ---------------------------------------------------------------------------
@@ -420,6 +422,8 @@ pub struct Ctx<'a> {
     pub missing: Vec<&'a MasterOutline>,
     /// The island the victory opened, as the server's progress shows it.
     pub opened: Option<&'a str>,
+    /// What stands under a question's result (M9 Task 24).
+    pub report: Spot,
 }
 
 /// One part of the screen: the element it fills, and who writes it.
@@ -1156,7 +1160,10 @@ fn body_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
                     techniques_html(out, c, play, options);
                     out.push_str("</div></div>");
                 }
-                Some(BossView::Question { view, .. }) => question_html(out, c, play, view),
+                Some(BossView::Question { view, .. }) => {
+                    question_html(out, c, play, view);
+                    spot_html(out, l, c.report);
+                }
                 None => classed(out, "p", "", &t(l, "lessons-loading")),
             }
         }
@@ -1387,6 +1394,8 @@ pub fn Battle(
     techniques: RwSignal<Load<Rc<Vec<TechniqueView>>>, LocalStorage>,
     play: RwSignal<Option<BattlePlay>>,
     send: Callback<ClientMsg, bool>,
+    /// The reports of questions (M9 Task 24).
+    questions: QuestionDesk,
     guest: bool,
     /// The player's track (`None` for a guest).
     mine: Option<Track>,
@@ -1479,6 +1488,7 @@ pub fn Battle(
                             .filter_map(|id| find_master(outline, id))
                             .collect(),
                         opened: p.opened(),
+                        report: questions.spot(Seen::Fight(p)),
                     };
                     written.update_value(|written| {
                         write_parts(&el, &c, p, written, new_moment);
@@ -1558,6 +1568,11 @@ pub fn Battle(
             }),
             Some("coffee") => act(&BattlePlay::drink),
             Some("again") => again.with_value(|again| again()),
+            Some("question") => play.with_untracked(|p| {
+                if let Some(p) = p {
+                    questions.open(Seen::Fight(p));
+                }
+            }),
             _ => {}
         }
     };
@@ -1571,6 +1586,10 @@ pub fn Battle(
     hold_focus(root);
     // The keys: 1–8 pick, C drinks, Enter goes on.
     let on_key = window_event_listener(leptos::ev::keydown, move |e| {
+        // With the dialog of a report open, the keys are its own.
+        if questions.is_open() {
+            return;
+        }
         // A focused line of a `bug` question takes its keys first.
         if line_key(&e) {
             return;
@@ -2045,6 +2064,7 @@ mod tests {
             technique: &id_as_name,
             missing: Vec::new(),
             opened: None,
+            report: Spot::Nothing,
         }
     }
 
@@ -2501,6 +2521,30 @@ mod tests {
         let html = play_screen(&play);
         assert_eq!(html.matches(line).count(), 2, "balloon and panel: {html}");
         assert!(!html.contains("<mine>"), "escaped");
+    }
+
+    #[test]
+    fn a_question_can_be_reported_under_its_result() {
+        let info = golem();
+        let play = asked(QuestionView::Choice {
+            q: None,
+            options: vec!["a".to_string(), "b".to_string()],
+            snippet: None,
+            lang: None,
+        });
+        // Book ch. 5 (struct update): the same screen, with another spot.
+        let html = |report: Spot| {
+            let c = Ctx {
+                report,
+                ..ctx(&info)
+            };
+            let mut out = String::new();
+            body_html(&mut out, &c, &play);
+            out
+        };
+        assert!(!html(Spot::Nothing).contains("data-question"));
+        assert!(html(Spot::Button).contains("data-act=\"question\""));
+        assert!(html(Spot::Sent).contains("question-thanks"));
     }
 
     #[test]

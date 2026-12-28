@@ -687,6 +687,29 @@ mod-child-emergency = If someone is in danger right now, call your local emergen
 mod-note-player = Moderators see the latest messages of the room.
 mod-report-needs-category = Pick the problem to send.
 
+# The report of a question (Task 24): the button under its result, the dialog,
+# and what became of it. One text per `QuestionCategory` and per refusal.
+question-report = Report this question
+question-report-title = What is wrong?
+question-wrong-answer = The right answer is wrong
+question-unclear = It is hard to understand
+question-typo = Typo
+question-other = Something else
+question-details = Want to explain? (optional)
+question-send = Send note
+question-sent = Note sent. Thank you.
+question-offline = No connection: the note was not sent. Try again in a moment.
+question-no-answer = The server did not answer. The note may not have arrived. Try again.
+question-guest = Only players with an account can report a question.
+question-too-long = The text is over { $count } characters. Make it shorter.
+question-not-answered = The server no longer has your answer to this question. Answer it again to report it.
+question-already-open = You already sent a note about this question. It is waiting for review.
+question-slow-down = { $count ->
+    [one] Too many notes in a short time. Try again in 1 minute.
+   *[other] Too many notes in a short time. Try again in { $count } minutes.
+}
+question-failed = The server failed. The note may not have been kept. Try again.
+
 # The panel's own texts are in `panel.ftl`. These are the ones the players'
 # screens show too: the entry of the account menu, and the places that have no
 # better name, also in "My reports".
