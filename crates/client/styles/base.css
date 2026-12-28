@@ -21,7 +21,7 @@ body {
 }
 /* The page's own <main> looks like the page; the legal pages have one
    inside, which takes nothing from here. Each screen sets these on its own
-   root too (`the_old_look_of_main_stops_at_the_page` in src/ui/mod.rs). */
+   root too (`the_look_of_main_stops_at_the_page` in src/ui/mod.rs). */
 body > main {
   color: var(--text);
   font-variant-ligatures: none;
