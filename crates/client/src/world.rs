@@ -934,6 +934,9 @@ impl World {
             | ServerMsg::InviteRefused { .. }
             | ServerMsg::Challenged { .. }
             | ServerMsg::ChallengeSent { .. } => {}
+            // A hidden message leaves the chat with M9 Task 26B; until then
+            // `Session::on_text` does not hand it over.
+            ServerMsg::MessageHidden { .. } => {}
             // Drawn with the appearance editor (M5 Task 2): until then
             // `Session::on_text` does not hand it over.
             ServerMsg::LookChanged { .. } => {}

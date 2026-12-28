@@ -1140,6 +1140,9 @@ Everything else is as it was on the day of the backup:
   Somebody banned after the backup who then deleted the account has no ban
   mark, and can sign up again;
 - a decision on a report or an appeal since then is undone;
+- a message hidden since then is visible again (ADR 066): a direct one to the
+  friend, for the rest of its 30 days. If its report is in the backup, hide it
+  again from there; if not, somebody has to report it again;
 - old names, mutes, blocks and progress are back, and what came after is lost;
 - the lesson content is the backup's until the next deploy imports it.
 
@@ -1202,6 +1205,14 @@ expand-only: it drops `accounts.github_id` and `accounts.github_login`
 writes those columns, so after 0014 its logins fail: do not roll back to
 such an image once 0014 has run. Images from Task 4 on never touch the
 columns and keep working.
+
+**Hidden messages (M9 Task 26A).** Migration 0027 only adds: an older image
+works with it, but does not know the mark. While it runs, a hidden direct
+message shows again to the friend and counts as unread if it was never read;
+the author sees no difference. Rooms and lessons show no old lines anyway. The
+history of the panel leaves out the entries of the kind it does not know.
+Nothing is lost: with the newer image back, the message is hidden again,
+without anybody doing anything.
 
 Re-running a deploy from before PostgreSQL came to staging also installs
 that commit's `compose.yml`, which has no `db` service: `--remove-orphans`
