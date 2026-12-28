@@ -837,7 +837,9 @@ fn covered(a: &Area, rows: &[(Pose, Area)], pose: Pose) -> f64 {
         under += w.max(0.0) * h.max(0.0);
         whole += r.w * r.h;
     }
-    under / whole
+    // A player on the far side has one pose. Nothing of the others is drawn,
+    // so nothing of them is covered: 0 / 0 would be a NaN.
+    if whole > 0.0 { under / whole } else { 0.0 }
 }
 
 /// The figures stand inside the stage and apart, but for what a phone has no
