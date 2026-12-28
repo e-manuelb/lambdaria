@@ -142,7 +142,7 @@ mod tests {
     use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
-    use crate::css::{Rule, read, rules, rules_for, value};
+    use crate::css::{Rule, read, rules, value};
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
     use crate::ui::icon::{CLASSES, Icon};

@@ -49,12 +49,6 @@ impl Rule {
         all.find(|(name, _)| name == property)
             .map(|(_, value)| value.as_str())
     }
-
-    /// The names of the variables (`--name`) this rule sets.
-    pub fn variables(&self) -> impl Iterator<Item = &str> {
-        let names = self.declarations.iter().map(|(name, _)| name.as_str());
-        names.filter(|name| name.starts_with("--"))
-    }
 }
 
 /// `text` with one way of spacing, so two of the same CSS compare equal.
