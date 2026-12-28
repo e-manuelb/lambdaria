@@ -145,6 +145,39 @@ n=5 carries 400 after one loss
 10 = "Above the capacity, the survivors fall together, not one by one."
 ```
 
+```python name=chain.py
+CAP = 100  # req/s per instance
+
+
+def lose(n: int, peak: int) -> None:
+    share = peak // (n - 1)
+    print(f"{n} instances, peak {peak}: {share} each")
+    print("  survivors hold" if share <= CAP
+          else "  survivors fall: none left")
+
+
+lose(4, 280)
+lose(4, 340)
+for n in range(2, 6):
+    print(f"n={n} carries {(n - 1) * CAP} after one loss")
+```
+
+```output
+4 instances, peak 280: 93 each
+  survivors hold
+4 instances, peak 340: 113 each
+  survivors fall: none left
+n=2 carries 100 after one loss
+n=3 carries 200 after one loss
+n=4 carries 300 after one loss
+n=5 carries 400 after one loss
+```
+
+```notes
+5 = "With one instance gone, n - 1 share the peak."
+7 = "Above the capacity, the survivors fall together, not one by one."
+```
+
 ## trap-sizing.java
 
 {{quiz:c2-trap-1}}
@@ -225,6 +258,46 @@ table 20,000: open 40,000 KB
   capped 202 KB, more=true
 table 5,000,000: open 10,000,000 KB
   capped 202 KB, more=true
+```
+
+```notes
+8 = "MAX + 1: the extra row only proves there is more. It is not shown to the caller."
+```
+
+```python name=page.py
+MAX = 100
+ROW = 2_000  # bytes, illustrative
+SEPARATOR = ","
+
+
+def fetched(table: int, capped: bool) -> int:
+    if capped and table > MAX:
+        return MAX + 1
+    return table
+
+
+def kb(rows: int) -> int:
+    return rows * ROW // 1000
+
+
+def grouped(value: int) -> str:
+    return f"{value:,}".replace(",", SEPARATOR)
+
+
+for t in (50, 20_000, 5_000_000):
+    everything = grouped(kb(fetched(t, False)))
+    print(f"table {grouped(t)}: open {everything} KB")
+    limited = grouped(kb(fetched(t, True)))
+    print(f"  capped {limited} KB, more={t > MAX}")
+```
+
+```output
+table 50: open 100 KB
+  capped 100 KB, more=False
+table 20,000: open 40,000 KB
+  capped 202 KB, more=True
+table 5,000,000: open 10,000,000 KB
+  capped 202 KB, more=True
 ```
 
 ```notes
