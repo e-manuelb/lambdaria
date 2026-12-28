@@ -409,11 +409,11 @@ impl BattlePlay {
     fn refused(&mut self, reason: &BossRefusal) {
         match reason {
             BossRefusal::Locked { missing } => self.screen = Screen::Locked(missing.clone()),
-            BossRefusal::SignInToPlay => self.screen = Screen::Stopped(Stop::SignIn),
-            BossRefusal::AssessmentUnavailable => self.screen = Screen::Stopped(Stop::Unavailable),
-            BossRefusal::ServerError => self.screen = Screen::Stopped(Stop::ServerError),
+            BossRefusal::SignInToPlay => self.stop(Stop::SignIn),
+            BossRefusal::AssessmentUnavailable => self.stop(Stop::Unavailable),
+            BossRefusal::ServerError => self.stop(Stop::ServerError),
             // The server forgot the fight (a reconnect).
-            BossRefusal::NoBattle => self.screen = Screen::Stopped(Stop::Lost),
+            BossRefusal::NoBattle => self.stop(Stop::Lost),
             // Nothing changed on the server: the pick may be made again.
             BossRefusal::SlowDown | BossRefusal::InvalidPick | BossRefusal::NoCoffee => {
                 self.pending = None;
@@ -424,9 +424,17 @@ impl BattlePlay {
     /// The connection dropped: the server forgot the fight.
     pub fn on_disconnect(&mut self) {
         if !matches!(self.screen, Screen::Ended { .. } | Screen::Locked(_)) {
-            self.screen = Screen::Stopped(Stop::Lost);
-            self.pending = None;
+            self.stop(Stop::Lost);
         }
+    }
+
+    /// The fight cannot go on. What its last turn left goes with it, so the
+    /// screen that says why shows nothing else.
+    fn stop(&mut self, why: Stop) {
+        self.screen = Screen::Stopped(why);
+        self.pending = None;
+        self.result = None;
+        self.healed = None;
     }
 
     /// "Start" on the rules: the first turn.
@@ -942,6 +950,37 @@ mod tests {
             state: state(100, 2, 3, 1),
             lines: None,
         }));
+    }
+
+    /// A fight that stops leaves nothing of its last turn on the screen.
+    #[test]
+    fn a_stopped_fight_forgets_its_last_turn() {
+        let mut hurt = fighting(attack(&["a", "b"]), state(100, 2, 3, 1));
+        hurt.answer(BossPick::Technique(tech("a")));
+        hurt.on_server(&ServerMsg::BossResult {
+            right: false,
+            reveal: BossPick::Technique(tech("b")),
+            why: "It only waits.".to_string(),
+            state: state(75, 2, 3, 1),
+        });
+        hurt.on_server(&ServerMsg::BossCoffee {
+            healed: 25,
+            state: state(100, 1, 3, 1),
+        });
+        assert!(hurt.result().is_some() && hurt.healed().is_some());
+
+        let mut lost = hurt.clone();
+        lost.on_disconnect();
+        let mut refused = hurt;
+        refused.on_server(&ServerMsg::BossRefused {
+            reason: BossRefusal::ServerError,
+            line: None,
+        });
+        for play in [lost, refused] {
+            assert!(matches!(play.screen(), Screen::Stopped(_)));
+            assert!(play.result().is_none());
+            assert_eq!(play.healed(), None);
+        }
     }
 
     #[test]
