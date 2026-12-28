@@ -229,6 +229,7 @@ dotnet format --verify-no-changes
 - A workflow can have several jobs, and by default they run at the same time.
 - A shell pipe ends with the last exit code; bash's `pipefail` changes that.
 - Turn NuGet audit warnings into errors too.
+- For xUnit v3 on the .NET 10 SDK or later, add `"test": { "runner": "Microsoft.Testing.Platform" }` to `global.json`, or `dotnet test` fails.
 - Compare: `.github/workflows/ci.yml` in this game.
 ```
 

@@ -229,6 +229,7 @@ dotnet format --verify-no-changes
 - Um workflow pode ter vários jobs, e por padrão eles rodam ao mesmo tempo.
 - Um pipe no shell termina com o último código; o `pipefail` do bash muda isso.
 - Transforme também os avisos da auditoria do NuGet em erros.
+- Com xUnit v3 no SDK .NET 10 ou mais novo, ponha `"test": { "runner": "Microsoft.Testing.Platform" }` no `global.json`, ou o `dotnet test` falha.
 - Compare: `.github/workflows/ci.yml` neste jogo.
 ```
 

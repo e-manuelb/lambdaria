@@ -359,7 +359,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 ```md
 # Extra: saída e cobertura
 - Receba `ITestOutputHelper` no construtor para escrever linhas que pertencem ao teste atual.
-- Projetos de teste de uma solução rodam com `dotnet test`.
+- Projetos de teste de uma solução rodam com `dotnet test`. Com xUnit v3 no .NET 10 ou mais novo, o `global.json` precisa de `"test": { "runner": "Microsoft.Testing.Platform" }`.
 - A cobertura de código registra quais linhas rodaram durante os testes. Ela não diz se algum resultado foi verificado.
 - Veja a documentação do xUnit, "Capturing Output".
 ```
