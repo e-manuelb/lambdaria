@@ -265,10 +265,10 @@ Technical choices settled here, so no task has to reopen them:
 
 **Files:** create `crates/client/src/study/group.rs` and `ui/group.rs`; modify `arena.rs`, `scene.rs`, `app.rs`, `ui/battle.rs`, both `main.ftl`.
 
-- [ ] `study/group.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
-- [ ] "Fight with others" on the rules screen, only when the fight was opened from the arena. Choosing it ends the solo fight that was waiting.
-- [ ] The sign in the arena, by click, tap and keyboard, with a text equivalent; the lobby; one text per refusal.
-- [ ] Losing the connection closes the lobby with a clear line.
+- [x] `study/group.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
+- [x] "Fight with others" on the rules screen, only when the fight was opened from the arena. Choosing it ends the solo fight that was waiting.
+- [x] The sign in the arena, by click, tap and keyboard, with a text equivalent; the lobby; one text per refusal.
+- [x] Losing the connection closes the lobby with a clear line.
 
 **Rust Book:** ch. 6 (one enum per screen), ch. 18 (patterns).
 
