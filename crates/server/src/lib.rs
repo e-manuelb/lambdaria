@@ -12,6 +12,8 @@ pub mod clock;
 pub mod config;
 pub mod content;
 pub mod db;
+mod direct;
+mod direct_link;
 mod duel;
 mod export_places;
 mod filter;

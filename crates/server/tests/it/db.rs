@@ -69,6 +69,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "mod_actions",
         "held_reports",
         "account_deletions",
+        "direct_messages",
         "question_reports",
         "_sqlx_migrations",
     ] {
@@ -80,7 +81,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
         ]
     );
 }
@@ -93,7 +94,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
         ]
     );
 }
@@ -114,7 +115,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25,
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
             9999
         ]
     );
@@ -211,7 +212,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
         ]
     );
 
@@ -574,6 +575,33 @@ async fn friendships_migration_is_expand_only(pool: PgPool) {
     // A server from before 0022 deletes an account and knows neither table.
     let (one, two) = (insert_account(&pool).await, insert_account(&pool).await);
     sqlx::query("INSERT INTO friend_requests (sender_id, recipient_id) VALUES ($1, $2)")
+        .bind(one)
+        .bind(two)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(one)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+/// Migration 0024 adds one table and touches no other (ADR 059).
+#[sqlx::test(migrations = false)]
+async fn direct_messages_migration_is_expand_only(pool: PgPool) {
+    let dir = format!("lambdaria-before-0024-{}", std::process::id());
+    migrator_up_to(23, &dir).await.run(&pool).await.unwrap();
+    let before = tables(&pool).await;
+    let dir = format!("lambdaria-up-to-0024-{}", std::process::id());
+    migrator_up_to(24, &dir).await.run(&pool).await.unwrap();
+    let after = tables(&pool).await;
+    let added: Vec<&String> = after.iter().filter(|t| !before.contains(t)).collect();
+    assert_eq!(added, ["direct_messages"]);
+    // A server from before 0024 deletes an account and knows nothing of it:
+    // the cascade takes the rows along.
+    let (one, two) = (insert_account(&pool).await, insert_account(&pool).await);
+    sqlx::query("INSERT INTO direct_messages (sender_id, recipient_id, text) VALUES ($1, $2, 'x')")
         .bind(one)
         .bind(two)
         .execute(&pool)
