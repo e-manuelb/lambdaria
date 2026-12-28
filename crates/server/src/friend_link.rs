@@ -22,6 +22,7 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use crate::db;
 use crate::friends::{self, Accepted, Asked, FriendError, RequestLimit};
 use crate::presence::{Presence, Watch};
 use crate::safety::{self, Change, Watchers, Who};
@@ -381,13 +382,23 @@ async fn read(
     // the lists, and one removed after them was a friend when the place was
     // taken. So nobody gets a place from after a friendship ended.
     let places = presence.look(watcher, &friends);
+    // Anything that says where someone studies passes the hide check of
+    // ADR 027 (ADR 065). If it cannot be read, no list is built at all.
+    let hidden = db::limited(&pool, async |tx| {
+        safety::hidden_for(&mut **tx, account).await
+    })
+    .await?;
     let (mut lists, of) = friends::list_with_ids(&pool, account).await?;
     // Book ch. 13 (`zip`): the entries and their ids, side by side. Only the
-    // friends get a place and a lesson, never the requests.
+    // friends get a place and a lesson, never the requests. A mute hides the
+    // lesson one way only, and leaves the place.
     for (entry, id) in lists.friends.iter_mut().zip(of) {
         if let Some(shown) = places.get(&id) {
             entry.online = Some(shown.room.clone());
-            entry.studying = shown.studying.clone();
+            // Book ch. 6 (Option): `filter` turns `Some` into `None` when
+            // the check fails.
+            let heard = !hidden.contains(&Who::Account(id));
+            entry.studying = shown.studying.clone().filter(|_| heard);
         }
     }
     Ok((lists, friends.into_iter().map(Who::Account).collect()))

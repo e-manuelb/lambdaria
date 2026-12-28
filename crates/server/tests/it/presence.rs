@@ -25,7 +25,8 @@ use tokio::task::JoinSet;
 use tower::ServiceExt;
 
 use crate::support::chat::{
-    Client, Player, account, join, next_frame, real_pause, send, settings, spawn_server,
+    CLIENT_ORIGIN, Client, Player, account, join, next_frame, real_pause, send, settings,
+    spawn_server,
 };
 use crate::support::study::{catalog, m, spawn_study_server, study_settings};
 use crate::support::world::{
@@ -438,6 +439,76 @@ async fn a_block_takes_the_lesson_away(pool: PgPool) {
     study(&mut studier, FIRST).await;
     let later = lists_after(&mut watcher, Duration::from_millis(2_500)).await;
     assert!(later.iter().all(|l| l.friends.is_empty()), "{later:?}");
+}
+
+/// A mute works one way (ADR 065): the muter loses the lesson, not the place,
+/// and the muted friend still sees the muter's. Both changes reach the list of
+/// the connection that is already open.
+#[sqlx::test]
+async fn a_mute_hides_the_lesson_from_the_muter_alone(pool: PgPool) {
+    let (mut watcher, mut studier) = ana_watches_bia_study(&pool).await;
+    // The helper has read the list that shows Bia; another change brings one
+    // with the handle.
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    let lists = sees_lesson(&mut watcher, "Bia", None).await;
+    let handle = lists.friends[0].handle.clone();
+    study(&mut studier, FIRST).await;
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+    send(&mut watcher, ClientMsg::MuteFriend { handle }).await;
+    sees_lesson(&mut watcher, "Bia", None).await;
+
+    study(&mut watcher, FIRST).await;
+    sees_lesson(&mut studier, "Ana", Some(FIRST)).await;
+
+    send(&mut studier, ClientMsg::LeaveCircle).await;
+    study(&mut studier, FIRST).await;
+    for lists in lists_after(&mut watcher, Duration::from_millis(2_500)).await {
+        assert_eq!(lesson_of(&lists, "Bia"), None, "{lists:?}");
+        assert_eq!(place_of(&lists, "Bia"), Some(&studier.room), "{lists:?}");
+    }
+
+    send(&mut watcher, ClientMsg::Unmute { id: studier.id }).await;
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+}
+
+/// Unmuting from the account menu brings the lesson back too.
+#[sqlx::test]
+async fn an_unmute_from_the_menu_brings_the_lesson_back(pool: PgPool) {
+    let catalog = catalog(&pool, true).await;
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
+    befriend(&pool, ana, bia).await;
+    let server_pool = crate::support::server_pool(&pool);
+    let (app, _) = app_and_notifier(study_settings(), Some(server_pool), Some(catalog));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = listener.local_addr().unwrap();
+    let serving = app.clone();
+    tokio::spawn(async move { axum::serve(listener, serving).await.unwrap() });
+    let mut watcher = join(url, Some(&ana_cookie), Lang::Pt).await;
+    let mut studier = join(url, Some(&bia_cookie), Lang::Pt).await;
+    study(&mut studier, FIRST).await;
+    let lists = sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
+    let handle = lists.friends[0].handle.clone();
+    send(&mut watcher, ClientMsg::MuteFriend { handle }).await;
+    sees_lesson(&mut watcher, "Bia", None).await;
+
+    let request = Request::get("/me/blocks")
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .header(header::COOKIE, ana_cookie.clone())
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+    let row = rows[0]["handle"].as_str().unwrap();
+    let request = Request::post(format!("/me/blocks/{row}/remove"))
+        .header(header::ORIGIN, CLIENT_ORIGIN)
+        .header(header::COOKIE, ana_cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    sees_lesson(&mut watcher, "Bia", Some(FIRST)).await;
 }
 
 /// Neither a stranger nor someone with a request still waiting is told.
