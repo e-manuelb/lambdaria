@@ -40,6 +40,11 @@ lang = "java"
 command = "java SwapAdapter.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "trocar_adaptador.go"
+command = "go run trocar_adaptador.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "trocar_adaptador.py"
 command = "python3 trocar_adaptador.py"
@@ -86,11 +91,20 @@ name = "idea.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "go"
+name = "idea.md"
+
 [[chapters.files]]
 name = "Substituicao.java"
 role = "example"
 lang = "java"
 command = "java Substituicao.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "substituicao.go"
+command = "go run substituicao.go"
 
 [[chapters.files.variants]]
 track = "python"
