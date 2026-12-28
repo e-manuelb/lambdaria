@@ -207,6 +207,33 @@ online:  screen=['milk', 'eggs'] server=['milk', 'eggs']
 12 = "Forget a change only after the server has taken it."
 ```
 
+```ruby name=outbox.rb
+screen = []
+pending = []
+server = []
+%w[milk eggs].each do |item|
+  screen << item
+  pending << item
+end
+puts "offline: screen=#{screen} server=#{server}"
+# the network is back
+while (item = pending.first)
+  server << item
+  pending.shift
+end
+puts "online:  screen=#{screen} server=#{server}"
+```
+
+```output
+offline: screen=["milk", "eggs"] server=[]
+online:  screen=["milk", "eggs"] server=["milk", "eggs"]
+```
+
+```notes
+6 = "The change is visible at once and waits to be sent."
+12 = "Forget a change only after the server has taken it."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -401,6 +428,31 @@ after pull:  12
 ```notes
 9 = "The screen is the confirmed value plus what is still pending."
 15 = "Changes the server already holds leave the pending list."
+```
+
+```ruby name=rebase.rb
+Add = Data.define(:id, :amount)
+
+def screen(confirmed, pending)
+  confirmed + pending.sum(&:amount)
+end
+
+pending = [Add.new(id: "p1", amount: 2), Add.new(id: "p2", amount: 1)]
+puts "before pull: #{screen(5, pending)}"
+# pull: 5 + 4 from another device + p1, already applied
+acknowledged = Set["p1"]
+pending.reject! { acknowledged.include?(it.id) }
+puts "after pull:  #{screen(11, pending)}"
+```
+
+```output
+before pull: 8
+after pull:  12
+```
+
+```notes
+4 = "The screen is the confirmed value plus what is still pending."
+11 = "Changes the server already holds leave the pending list."
 ```
 
 ## incidente-buraco.log
@@ -624,6 +676,35 @@ True
 ```notes
 4 = "Each replica only raises its own number, so the highest one is the newest."
 15 = "Merging what was already merged changes nothing."
+```
+
+```ruby name=counter.rb
+def merge(one, two)
+  one.merge(two) { |_replica, x, y| [x, y].max }
+end
+
+def show(counter)
+  parts = counter.sort.map { |replica, n| "#{replica}=#{n}" }
+  "{#{parts.join(", ")}} = #{counter.values.sum}"
+end
+
+phone = { "phone" => 3 }
+laptop = { "laptop" => 2 }
+once = merge(phone, laptop)
+puts show(once)
+puts show(merge(once, phone))
+puts merge(laptop, phone) == once
+```
+
+```output
+{laptop=2, phone=3} = 5
+{laptop=2, phone=3} = 5
+true
+```
+
+```notes
+2 = "Each replica only raises its own number, so the highest one is the newest."
+14 = "Merging what was already merged changes nothing."
 ```
 
 ## armadilha.java
