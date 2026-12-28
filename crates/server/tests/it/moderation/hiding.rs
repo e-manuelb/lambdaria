@@ -219,8 +219,9 @@ async fn a_player_who_changed_rooms_is_not_disturbed(pool: PgPool) {
 
     let id = report_on(&pool, &c.bia, &c.ana, ROOM, msg.0).await;
     assert_eq!(hide_there(addr, &c.moderator, id).await, 204);
-    // The line may still be on her screen, so she is told in the study room.
-    // She stays there: her next line is heard, and nothing moved her.
+    // Every open room is told, so she is told in the study room too, where
+    // the line is no longer on her screen. She stays there: her next line is
+    // heard, and nothing moved her.
     say(&mut bia, "aqui dentro").await;
     let mut told = Vec::new();
     loop {

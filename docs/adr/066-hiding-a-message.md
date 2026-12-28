@@ -29,6 +29,7 @@ Alternatives that lost:
 - **Rule:** the logs say that a message was hidden, never which one, whose or what it said.
 - The panel cannot undo it. The text is still there until its period ends.
 - A page of a conversation that is being read at that very moment may bring the line once; the next one does not.
+- Whoever is between two rooms when the notice goes out does not get it. Room lines leave the screen at a door anyway; a line of a lesson's chat may stay until the request is sent again.
 - An older client ignores the notice ([ADR 020](020-interiors-as-rooms.md)) and shows the line until it reloads.
 - **Rollback:** an older server ignores the mark, so a friend reads a hidden direct message again until the newer one is back. A restored backup may be from before the mark. Both are in [deploy.md](../deploy.md).
 - Code: `crates/server/src/moderation/hiding.rs`, migration `0027_hidden_messages.sql`.

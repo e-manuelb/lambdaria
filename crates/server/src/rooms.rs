@@ -670,10 +670,10 @@ impl Rooms {
     }
 
     /// Tells every open room that a moderator hid the chat message `msg`
-    /// (ADR 066). Not only the room it was said in: whoever read it there may
-    /// have gone through a door since, with the line still on the screen. That
-    /// covers a lesson's chat too: its circle crosses plazas, and everyone in
-    /// it is also in a room.
+    /// (ADR 066). Not only the room it was said in: a lesson's chat crosses
+    /// plazas, and everyone in its circle is also in a room. A room where
+    /// nobody has the line loses nothing. Whoever is between two rooms at
+    /// that moment misses it; a second request tells them.
     pub(crate) fn hide_message(&self, msg: MessageId, author: Who) {
         // Book ch. 16 (message passing): one message for each room, and each
         // room tells its own members. Nothing here waits for them.
