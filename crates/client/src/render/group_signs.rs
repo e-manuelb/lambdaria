@@ -138,7 +138,7 @@ fn nearest(first: Rect, free: impl Fn(&Rect) -> bool) -> Option<Rect> {
     let mut best_price = i32::MAX;
     let mut dy = -7 * (SIGN_H + GAP);
     while dy <= 2 * (SIGN_H + GAP) {
-        let mut dx = -200;
+        let mut dx: i32 = -200;
         while dx <= 200 {
             // Twice the price to the side, and three times down, where bodies
             // are.
