@@ -310,6 +310,10 @@
   height: var(--icon-btn);
   margin-right: 0;
 }
+.mod-said .mod-hit-state svg {
+  width: 16px;
+  height: 16px;
+}
 /* The reports about one question: which one and how many, what they say, and
    the button under them. */
 .mod-question h3 {

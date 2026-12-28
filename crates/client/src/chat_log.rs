@@ -164,6 +164,16 @@ impl ChatLog {
         }
     }
 
+    /// Whether the message `msg` of `place` is one of the lines here. Never a
+    /// direct message, which counts apart.
+    pub fn holds(&self, place: MessagePlace, msg: MessageId) -> bool {
+        place == MessagePlace::Chat
+            && self
+                .lines
+                .iter()
+                .any(|line| matches!(&line.kind, LineKind::Said { msg: said, .. } if *said == msg))
+    }
+
     fn push(&mut self, from: PlayerId, kind: LineKind) {
         self.next_key += 1;
         self.lines.push_back(Line {
@@ -834,6 +844,10 @@ mod tests {
         log.apply(&hide(MessagePlace::Chat, 9));
         log.apply(&hide(MessagePlace::Direct, 1));
         assert_eq!(texts(&log), ["Bia: oi", "Caio: bora"]);
+        // So the keyboard, on another line, stays where it is.
+        assert!(log.holds(MessagePlace::Chat, MessageId(1)));
+        assert!(!log.holds(MessagePlace::Chat, MessageId(9)));
+        assert!(!log.holds(MessagePlace::Direct, MessageId(1)));
         assert_eq!(log.unread(), 2);
         log.apply(&hide(MessagePlace::Chat, 1));
         log.apply(&hide(MessagePlace::Chat, 1));

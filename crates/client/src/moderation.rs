@@ -800,8 +800,8 @@ pub struct Desk {
     notice: Option<Outcome>,
     /// The number of the last request that is not for a list (a report, a
     /// decision, a hold, a hidden message, a lift, a change of the team, the
-    /// end of an appeal or of the reports about a question), and whether its answer is still to
-    /// come.
+    /// end of an appeal or of the reports about a question), and whether its
+    /// answer is still to come.
     asked: u32,
     waiting: bool,
 }

@@ -1313,7 +1313,9 @@ pub fn App() -> impl IntoView {
             // A moderator hid a line (M9 Task 26B): it goes, and so does the
             // menu open about it. A report being written about it stays.
             ServerMsg::MessageHidden { place, msg: gone } => {
-                if keyboard_on_a_line() {
+                // The keyboard stays put when no line goes.
+                let here = chat_log.with_untracked(|log| log.holds(*place, *gone));
+                if here && keyboard_on_a_line() {
                     focus_the_chat();
                 }
                 chat_log.update(|log| log.apply(&msg));

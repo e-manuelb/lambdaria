@@ -472,13 +472,13 @@ sign-in, in the plaza. Direct messages have no screen in the game yet.
   and "Hidden from other players".
 - [ ] **P85 Who may not.** A report from a player's card has no button. With bob as
   a moderator too, carla is refused in the window and alice is not. For a line of
-  alice's, alice is refused. A refusal leaves the line on every screen.
+  alice's, alice is refused. A refusal leaves the line on every screen. Then remove
+  bob's role.
 - [ ] **P86 A direct message.** Dora reports one from bob, and carla hides it with the
   button. The rest is read with two WebSocket clients, one for each of them: dora's
   gets `message_hidden` with the place `direct` and bob's gets nothing; asked
   for again, the conversation has the message for bob and not for dora, and it is not
-  counted as unread. A line of the room with the same number stays on dora's
-  screen.
+  counted as unread.
 - [ ] **P87 A held report.** As alice, hold a report and hide its message from "Held
   reports": it works, and the content is the same. For the refusal, use another
   held report: open it, restart the server without `LAMBDARIA_HOLD_KEYS`, and
@@ -566,7 +566,8 @@ and S9 in Portuguese and on a phone.
   the next click.
 - [ ] **S16 A hidden message** (P84). Before S15, while the moderator still has the
   role: they report a line of the player, open the report and hide the message. A
-  guest in the room no longer sees it, and the player still does.
+  guest in the room no longer sees it, and the player still does. Then dismiss the
+  report, before S15.
 
 **After:** no sanction is active and no report is open or held. The history keeps
 the test for at least 1 year, and the reports stay 30 or 90 days, as any other.
