@@ -796,7 +796,7 @@ POST /cobrancas
 ```
 
 ```notes
-6 = "Um Hash sem trava: um pedido por vez. Em produção, uma tabela com chave única; o Hash só cobre um processo, como o Extra mostra."
+6 = "Um Hash sem trava: um pedido por vez. Em produção, uma tabela com chave única barra o segundo write; o Hash só cobre um processo, como o Extra mostra."
 ```
 
 # O número do selo
