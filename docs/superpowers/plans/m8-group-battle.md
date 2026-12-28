@@ -225,13 +225,13 @@ Technical choices settled here, so no task has to reopen them:
 
 **Files:** create `crates/server/src/group.rs` and `crates/server/tests/it/group.rs`; modify `lib.rs`, `room.rs`, `rooms.rs`, `ws.rs`.
 
-- [ ] A registry inside `Rooms`: group id to the task's inbox. An entry is removed when its task ends, by any path.
-- [ ] `OpenGroup`: the connection must be in the arena of the boss's island. It reloads its progress and applies the same check as `StartBoss` (`boss_available`, the guest rule), then ends any chapter, review or solo fight, and starts the task.
-- [ ] `JoinGroup`: same arena room, same check with the joiner's own progress, then the group checks places, state and hides in both directions. The leader may remove a player before the start; that player gets `Removed`, and gets it again if they try to join the same group. A group that is full or already fighting refuses with `NotAvailable`.
-- [ ] The connection's `select!` loop gains one branch: messages from its group.
-- [ ] Leaving happens in one place, called when the player leaves the group, goes through a door, sails, starts a chapter, a review or a solo fight, or disconnects. The oldest member becomes the leader; an empty group ends.
-- [ ] The room keeps the signs, sends them after `Welcome` and on a change, and skips players who hide the leader or whom the leader hides, reading the hides it already has. A ninth open group is `TooManyGroups`.
-- [ ] Tests with real sockets: open, join, full, remove, leader leaves, tab closed, seat taken over (ADR 039), boss locked for the joiner, guest on a first island and elsewhere, another arena, mute and block in both directions with the same refusal, signs for someone who arrives later, registry empty at the end.
+- [x] A registry inside `Rooms`: group id to the task's inbox. An entry is removed when its task ends, by any path.
+- [x] `OpenGroup`: the connection must be in the arena of the boss's island. It reloads its progress and applies the same check as `StartBoss` (`boss_available`, the guest rule), then ends any chapter, review or solo fight, and starts the task.
+- [x] `JoinGroup`: same arena room, same check with the joiner's own progress, then the group checks places, state and hides in both directions. The leader may remove a player before the start; that player gets `Removed`, and gets it again if they try to join the same group. A group that is full or already fighting refuses with `NotAvailable`.
+- [x] The connection's `select!` loop gains one branch: messages from its group.
+- [x] Leaving happens in one place, called when the player leaves the group, goes through a door, sails, starts a chapter, a review or a solo fight, or disconnects. The oldest member becomes the leader; an empty group ends.
+- [x] The room keeps the signs, sends them after `Welcome` and on a change, and skips players who hide the leader or whom the leader hides, reading the hides it already has. A ninth open group is `TooManyGroups`.
+- [x] Tests with real sockets: open, join, full, remove, leader leaves, tab closed, seat taken over (ADR 039), boss locked for the joiner, guest on a first island and elsewhere, another arena, mute and block in both directions with the same refusal, signs for someone who arrives later, registry empty at the end.
 
 **Rust Book:** ch. 16 (channels), ch. 17 (`select!`, tasks), ch. 15 (`Drop`, so an entry never stays behind).
 

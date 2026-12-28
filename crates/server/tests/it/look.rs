@@ -31,7 +31,7 @@ use crate::support::world::{java_catalog, jvm, sail_from_dock, walk_to, world_se
 const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
 
 /// Every index at its last value; `account` starts with every index at 0.
-const LAST: Look = Look {
+pub(crate) const LAST: Look = Look {
     hair: Look::HAIR_STYLES - 1,
     hair_color: Look::HAIR_COLORS - 1,
     skin: Look::SKIN_TONES - 1,
@@ -122,12 +122,12 @@ async fn post_from(
 }
 
 /// `POST /me/look` with `look`.
-async fn change(app: &Router, cookie: &str, look: &Value) -> (StatusCode, Value) {
+pub(crate) async fn change(app: &Router, cookie: &str, look: &Value) -> (StatusCode, Value) {
     let body = json!({ "look": look }).to_string();
     post_from(app, "/me/look", Some(cookie), body, CLIENT_ORIGIN).await
 }
 
-fn changed() -> (StatusCode, Value) {
+pub(crate) fn changed() -> (StatusCode, Value) {
     (StatusCode::NO_CONTENT, Value::Null)
 }
 
