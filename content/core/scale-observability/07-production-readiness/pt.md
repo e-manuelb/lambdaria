@@ -220,6 +220,41 @@ n=5 aguenta 400 após uma perda
 10 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
 ```
 
+```typescript name=cadeia.ts
+const LIMITE = 100; // req/s por instância
+
+function perder(n: number, pico: number): void {
+  const parte = Math.floor(pico / (n - 1));
+  console.log(`${n} instâncias, pico ${pico}: ${parte} cada`);
+  console.log(parte <= LIMITE
+    ? "  sobreviventes aguentam"
+    : "  sobreviventes caem: nenhuma sobra");
+}
+
+perder(4, 280);
+perder(4, 340);
+for (let n = 2; n <= 5; n++) {
+  console.log(`n=${n} aguenta ${(n - 1) * LIMITE} após uma perda`);
+}
+```
+
+```output
+4 instâncias, pico 280: 93 cada
+  sobreviventes aguentam
+4 instâncias, pico 340: 113 cada
+  sobreviventes caem: nenhuma sobra
+n=2 aguenta 100 após uma perda
+n=3 aguenta 200 após uma perda
+n=4 aguenta 300 após uma perda
+n=5 aguenta 400 após uma perda
+```
+
+```notes
+4 = "Com uma instância a menos, n - 1 dividem o pico."
+8 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
+```
+
+
 ## trap-sizing.java
 
 {{quiz:c2-trap-1}}
@@ -400,6 +435,41 @@ tabela 5.000.000: aberta 10.000.000 KB
 ```notes
 16 = "maximo + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
 ```
+
+```typescript name=pagina.ts
+const MAXIMO = 100;
+const LINHA = 2_000; // bytes, ilustrativo
+const agrupado = new Intl.NumberFormat("pt-BR");
+
+function buscadas(tabela: number, limitado: boolean): number {
+  return limitado ? Math.min(tabela, MAXIMO + 1) : tabela;
+}
+
+function kbs(linhas: number): string {
+  return agrupado.format(Math.floor(linhas * LINHA / 1000));
+}
+
+for (const t of [50, 20_000, 5_000_000]) {
+  const aberta = kbs(buscadas(t, false));
+  console.log(`tabela ${agrupado.format(t)}: aberta ${aberta} KB`);
+  const limitada = kbs(buscadas(t, true));
+  console.log(`  limitada ${limitada} KB, mais=${t > MAXIMO}`);
+}
+```
+
+```output
+tabela 50: aberta 100 KB
+  limitada 100 KB, mais=false
+tabela 20.000: aberta 40.000 KB
+  limitada 202 KB, mais=true
+tabela 5.000.000: aberta 10.000.000 KB
+  limitada 202 KB, mais=true
+```
+
+```notes
+6 = "MAXIMO + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
+```
+
 
 ## trap-all-rows.java
 

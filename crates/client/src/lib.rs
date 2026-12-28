@@ -1,6 +1,7 @@
-//! The Lambdaria browser client. It is a library, as two programs are made of
-//! it: `main.rs`, the page, and `bin/moderation.rs`, the moderation panel,
-//! which the page downloads only when a moderator opens it.
+//! The Lambdaria browser client. It is a library, as three programs are made
+//! of it: `main.rs`, the page, and two that the page downloads only when
+//! somebody opens them: `bin/moderation.rs`, the moderation panel, and
+//! `bin/project.rs`, the project panel with the workshop.
 
 // Each view is one type that holds the types of everything inside it, and the
 // workshop's is deeper than the 128 levels the compiler follows by default.
@@ -26,6 +27,8 @@ mod css;
 #[cfg(debug_assertions)]
 mod debug;
 mod door;
+mod envelope;
+mod file_door;
 mod hud;
 mod i18n;
 mod incidents;
@@ -36,11 +39,15 @@ mod moderation;
 mod my_reports;
 mod net;
 mod over;
+mod page_talk;
 mod panel;
 mod panel_door;
 mod panel_link;
 mod panel_load;
 mod policy;
+mod project;
+mod project_door;
+mod project_link;
 mod receipts;
 mod render;
 mod safety;
@@ -57,6 +64,7 @@ mod workshop;
 mod world;
 
 pub use panel::{open_panel, tell_panel};
+pub use project::{open_project, tell_project};
 
 /// Puts the game on the page.
 pub fn open_game() {

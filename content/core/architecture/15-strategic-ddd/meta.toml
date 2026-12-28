@@ -52,6 +52,11 @@ track = "js-ts"
 name = "escolher-padrao.ts"
 command = "node escolher-padrao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "escolher_padrao.kt"
+command = "kotlinc escolher_padrao.kt -include-runtime -d escolher_padrao.jar && java -jar escolher_padrao.jar"
+
 [[chapters.files]]
 name = "incident-pricing.txt"
 role = "incident"
@@ -100,6 +105,11 @@ command = "python3 anticorrupcao.py"
 track = "js-ts"
 name = "anticorrupcao.ts"
 command = "node anticorrupcao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "anticorrupcao.kt"
+command = "kotlinc anticorrupcao.kt -include-runtime -d anticorrupcao.jar && java -jar anticorrupcao.jar"
 
 [[chapters.files]]
 name = "incident-vendor.txt"

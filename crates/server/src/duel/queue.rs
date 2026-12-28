@@ -550,9 +550,17 @@ impl Starting {
     /// it, and the players only read that they are waiting again (ADR 027).
     pub(crate) async fn run(mut self, rooms: &Arc<Rooms>, pool: &PgPool, catalog: &Catalog) {
         let started = match hidden_between(pool, self.accounts).await {
-            Ok(false) => duel::start_as(rooms, pool, catalog, self.accounts, true, Some(self.duel))
-                .await
-                .is_ok(),
+            Ok(false) => duel::start_as(
+                rooms,
+                pool,
+                catalog,
+                self.accounts,
+                true,
+                Some(self.duel),
+                || true,
+            )
+            .await
+            .is_ok(),
             Ok(true) => false,
             Err(error) => {
                 tracing::error!("{error}");
@@ -598,7 +606,7 @@ impl Drop for Starting {
 }
 
 /// Whether either of the two does not hear the other, as stored now.
-async fn hidden_between(pool: &PgPool, [a, b]: [i64; 2]) -> Result<bool, SafetyError> {
+pub(crate) async fn hidden_between(pool: &PgPool, [a, b]: [i64; 2]) -> Result<bool, SafetyError> {
     for (one, other) in [(a, b), (b, a)] {
         let hidden = db::limited(pool, async |tx| safety::hidden_for(&mut **tx, one).await).await?;
         if hidden.contains(&Who::Account(other)) {

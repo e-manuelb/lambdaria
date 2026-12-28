@@ -26,6 +26,11 @@ lang = "java"
 command = "java CompactedLog.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "log_compactado.kt"
+command = "kotlinc log_compactado.kt -include-runtime -d log_compactado.jar && java -jar log_compactado.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "log_compactado.py"
 command = "python3 log_compactado.py"
@@ -60,6 +65,11 @@ name = "PollVsLog.java"
 role = "example"
 lang = "java"
 command = "java PollVsLog.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "consulta_vs_log.kt"
+command = "kotlinc consulta_vs_log.kt -include-runtime -d consulta_vs_log.jar && java -jar consulta_vs_log.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -97,6 +107,11 @@ lang = "java"
 command = "java Duality.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "dualidade.kt"
+command = "kotlinc dualidade.kt -include-runtime -d dualidade.jar && java -jar dualidade.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "dualidade.py"
 command = "python3 dualidade.py"
@@ -130,6 +145,11 @@ name = "Windows.java"
 role = "example"
 lang = "java"
 command = "java Windows.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "janelas.kt"
+command = "kotlinc janelas.kt -include-runtime -d janelas.jar && java -jar janelas.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -166,6 +186,11 @@ name = "Replay.java"
 role = "example"
 lang = "java"
 command = "java Replay.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "releitura.kt"
+command = "kotlinc releitura.kt -include-runtime -d releitura.jar && java -jar releitura.jar"
 
 [[chapters.files.variants]]
 track = "python"
