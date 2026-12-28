@@ -84,6 +84,11 @@ track = "csharp"
 name = "Fila.cs"
 command = "dotnet run Fila.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "fila.rb"
+command = "ruby fila.rb"
+
 [[chapters.files]]
 name = "incidente-nota.log"
 role = "incident"

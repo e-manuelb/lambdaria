@@ -391,6 +391,53 @@ publisher sent 6 messages, not 18
 18 = "The message waits in the queue. After N failures, it goes to the DLQ."
 ```
 
+```ruby name=fan_out.rb
+SERVICES = %w[antifraud email accounting].freeze
+
+def show(title, totals)
+  puts title
+  totals.each { |name, total| puts "  #{name}: #{total}" }
+end
+
+# one queue: each message goes to only one
+show("one queue (of 6):", SERVICES.cycle.take(6).tally)
+
+# topic + one queue per service
+queues = SERVICES.to_h { [it, []] }
+sent = 0
+6.times do |payment|
+  sent += 1 # the publisher sends once
+  queues.each_value { it << payment }
+end
+show("topic + queues (of 6):", queues.transform_values(&:size))
+
+# email goes down; the others consume everything
+queues.except("email").each_value(&:clear)
+show("email is down (pending):", queues.transform_values(&:size))
+puts "publisher sent #{sent} messages, not 18"
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+15 = "Publishes once; SNS copies it to each subscribing queue."
+21 = "The message waits in the queue. After N failures, it goes to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -857,6 +904,72 @@ file bytes through the API: 0
 25 = "Signed by hand to see inside; in a service, call `GetPreSignedURL` on your one `IAmazonS3`. Local math: no network."
 ```
 
+```ruby name=presign.rb
+require "openssl"
+require "uri"
+
+# fake keys, just to run offline
+ACCESS_KEY = "AKIAFAKE".freeze
+SECRET_KEY = "fake-secret".freeze
+REGION = "eu-west-1".freeze
+
+def mac(key, text) = OpenSSL::HMAC.digest("SHA256", key, text)
+
+def query_for(scope, expires, now)
+  URI.encode_www_form(
+    "X-Amz-Algorithm" => "AWS4-HMAC-SHA256",
+    "X-Amz-Credential" => "#{ACCESS_KEY}/#{scope}",
+    "X-Amz-Date" => now,
+    "X-Amz-Expires" => expires,
+    "X-Amz-SignedHeaders" => "host"
+  )
+end
+
+def signature(scope, now, request)
+  hash = OpenSSL::Digest::SHA256.hexdigest(request)
+  to_sign = ["AWS4-HMAC-SHA256", now, scope, hash].join("\n")
+  day_key = scope.split("/").reduce("AWS4#{SECRET_KEY}") do |key, part|
+    mac(key, part)
+  end
+  OpenSSL::HMAC.hexdigest("SHA256", day_key, to_sign)
+end
+
+def presign_put(bucket:, key:, expires:, now:)
+  host = "#{bucket}.s3.#{REGION}.amazonaws.com"
+  scope = "#{now[0, 8]}/#{REGION}/s3/aws4_request"
+  query = query_for(scope, expires, now)
+  request = ["PUT", "/#{key}", query, "host:#{host}", "",
+             "host", "UNSIGNED-PAYLOAD"].join("\n")
+  signed = "#{query}&X-Amz-Signature=#{signature(scope, now, request)}"
+  URI("https://#{host}/#{key}?#{signed}")
+end
+
+# fixed date, so the output repeats
+url = presign_put(bucket: "acme-receipts", key: "payments/p233.pdf",
+                  expires: 600, now: "20261001T120000Z")
+params = URI.decode_www_form(url.query).to_h
+puts "method: PUT"
+puts "host: #{url.host}"
+puts "path: #{url.path}"
+puts "expires (s): #{params["X-Amz-Expires"]}"
+puts "signed: #{params["X-Amz-SignedHeaders"]}"
+puts "file bytes through the API: 0"
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+5 = "In production, no keys here: the default credential chain finds the ECS (Elastic Container Service) task role."
+30 = "By hand only to show it: use `Aws::S3::Presigner`."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -1214,6 +1327,54 @@ Scan would read: 2005
 ```notes
 16 = "This is the Query: one PK and an SK range. It reads only what it returns."
 23 = "The Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
+```ruby name=table.rb
+# PK -> [SK, value] pairs, kept in SK order
+TABLE = Hash.new { |table, pk| table[pk] = [] }
+
+def position(items, sort_key)
+  items.bsearch_index { |key, _| key >= sort_key } || items.size
+end
+
+def put(partition, sort_key, value)
+  items = TABLE[partition]
+  items.insert(position(items, sort_key), [sort_key, value])
+end
+
+def query(partition, first, limit)
+  items = TABLE.fetch(partition)
+  items[position(items, first)...position(items, limit)]
+end
+
+pk = "CUSTOMER#42"
+put(pk, "PROFILE", "Ana")
+put(pk, "ORDER#2026-09-12", "39.90")
+put(pk, "ORDER#2026-10-01", "120.00")
+put(pk, "ORDER#2026-10-15", "15.50")
+put(pk, "ORDER#2026-11-02", "42.00")
+1.upto(2000) do |c|
+  put("CUSTOMER#{1000 + c}", "ORDER#2026-10-05", "10.00")
+end
+
+# Query: one PK and an SK range
+october = query(pk, "ORDER#2026-10", "ORDER#2026-11")
+puts "Query: #{october.to_h}"
+puts "items read: #{october.size}"
+
+# Scan: reads the whole table and filters later
+puts "Scan would read: #{TABLE.values.sum(&:size)}"
+```
+
+```output
+Query: {"ORDER#2026-10-01" => "120.00", "ORDER#2026-10-15" => "15.50"}
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+29 = "This is the Query: one PK and an SK range. It reads only what it returns."
+34 = "The Scan's filter comes after the read: you pay for all 2,005 items."
 ```
 
 ## armadilha.java
@@ -1620,6 +1781,58 @@ PK = orderId (UUID)        ▂▂▂▆▂▆▆▆▆▂  rejected    0
 12 = "All the day's writes on the same key: 80% rejected."
 14 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
 16 = "It spreads well, but only answers \"order X\"."
+```
+
+```ruby name=partitions.rb
+require "random/formatter"
+require "zlib"
+
+PARTITIONS = 10
+LIMIT = 1000
+
+def partition(key) = Zlib.crc32(key) % PARTITIONS
+
+def bar(writes)
+  case writes
+  when 0 then "·"
+  when ..(LIMIT / 2) then "▂"
+  when ..LIMIT then "▆"
+  else "█"
+  end
+end
+
+# 5,000 writes/s; each key lands on a partition
+def simulate(name)
+  counts = Array.new(5000) { partition(yield) }.tally
+  writes = Array.new(PARTITIONS) { counts.fetch(it, 0) }
+  rejected = writes.sum { [it - LIMIT, 0].max }
+  bars = writes.map { bar(it) }.join
+  label = name.ljust(26)
+  puts "#{label} #{bars}  rejected #{rejected.to_s.rjust(4)}"
+end
+
+rng = Random.new(1)
+
+# 200 stores; store-1 has 40% of the traffic
+store = -> { rng.rand < 0.4 ? "store-1" : "store-#{rng.rand(2..200)}" }
+
+simulate("PK = date") { "2026-10-29" }
+simulate("PK = storeId") { store.call }
+simulate("PK = storeId + suffix 0..9") { "#{store.call}##{rng.rand(10)}" }
+simulate("PK = orderId (UUID)") { rng.uuid }
+```
+
+```output
+PK = date                  ········█·  rejected 4000
+PK = storeId               ▂▂█▂▂▂▂▂▂▂  rejected 1315
+PK = storeId + suffix 0..9 ▆▂▆▂▂▆▆▆▂▂  rejected    0
+PK = orderId (UUID)        ▂▂▆▆▂▆▂▆▆▂  rejected    0
+```
+
+```notes
+33 = "All the day's writes on the same key: 80% rejected."
+35 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
+36 = "It spreads well, but only answers \"order X\"."
 ```
 
 ```panel
