@@ -75,7 +75,7 @@ use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
-use crate::ui::look_editor::{DrawShot, Drawer, roll_look};
+use crate::ui::look_editor::{DrawShot, ShotPen, roll_look};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::minimap::{Minimap, focus_expand};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
@@ -596,7 +596,7 @@ pub fn App() -> impl IntoView {
     let first_look = RwSignal::new(drawn_by_lot);
     let first_editing = RwSignal::new(false);
     // Book ch. 15 (`Rc<T>`): every picture of the editors shares it.
-    let draw_shot: Drawer = Rc::new(move |canvas, shot| {
+    let draw_shot: ShotPen = Rc::new(move |canvas, shot| {
         scene_slot.with_value(|scene| {
             if let Some(scene) = scene {
                 scene.draw_shot(canvas, shot);
