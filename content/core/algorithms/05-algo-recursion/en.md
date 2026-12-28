@@ -232,6 +232,37 @@ pop  fact(3) = 6
 4 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
 ```
 
+```php name=call_stack.php
+<?php
+
+declare(strict_types=1);
+
+function fact(int $x, string $indent): int
+{
+    echo "{$indent}push fact($x)\n";
+    $r = $x === 1 ? 1
+        : $x * fact($x - 1, "$indent  ");
+    echo "{$indent}pop  fact($x) = $r\n";
+    return $r;
+}
+
+fact(3, "");
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+8 = "Base case: answers without calling anyone."
+9 = "fact(3) pauses here: the `$x *` only runs when fact(2) returns."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -756,6 +787,93 @@ explicit stack: 100000
 34 = "Only for the demo: in production you don't catch an Error."
 ```
 
+# A stack that goes on until memory ends {track=php}
+
+- Plain PHP-to-PHP calls have no fixed depth: the ceiling is `memory_limit`, and reaching it is fatal.
+- Calls through the engine (`__toString`, `array_map`) stop at `zend.max_allowed_stack_size` (8.3): Error.
+- No tail-call elimination: recursion only with bounded depth; otherwise, a loop with an array as the stack.
+
+## ideia.md
+
+```md
+# The ceiling is memory
+- Each plain call takes a frame out of `memory_limit`.
+- Filled up: **Allowed memory size exhausted**. `catch` doesn't see it.
+- Even a call in last position opens a new frame.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with an array"],
+  ["nested JSON (JavaScript Object Notation) from a third party", "unbounded", "loop"],
+]
+```
+
+## incidente-importacao.log
+
+{{quiz:c2-incident-7}}
+
+## nested_sum.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+/** @param array<mixed> $list */
+function recursive(array $list): int
+{
+    $total = 0;
+    foreach ($list as $e) {
+        $total += is_int($e) ? $e : recursive($e);
+    }
+    return $total;
+}
+
+/** @param array<mixed> $root */
+function explicit(array $root): int
+{
+    $pending = [$root];
+    $total = 0;
+    while ($pending !== []) {
+        $e = array_pop($pending);
+        if (is_int($e)) {
+            $total += $e;
+        } else {
+            array_push($pending, ...$e);
+        }
+    }
+    return $total;
+}
+
+// [1, [1, [1, ...]]] with 100,000 levels
+$root = [1];
+for ($i = 1; $i < 100_000; $i++) {
+    $root = [1, $root];
+}
+
+echo "recursive: ", recursive($root), "\n";
+echo "explicit stack: ", explicit($root), "\n";
+json_encode($root);
+echo "json_encode: ", json_last_error_msg(), "\n";
+```
+
+```output
+recursive: 100000
+explicit stack: 100000
+json_encode: Maximum stack depth exceeded
+```
+
+```notes
+10 = "100,000 levels fit in 128 MB."
+21 = "The call stack's pop, in your own array."
+39 = "`json_encode` stops at 512 levels by default."
+```
+
 # Fibonacci: the cost is time, not stack
 
 - fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
@@ -1150,6 +1268,72 @@ fibWithLoop(90) = 2880067194370816120
 3 = "`Long`: fib(47) no longer fits in an `Int`."
 6 = "Two calls: the tree doubles at each level."
 25 = "Already computed? `?.let` hands it back: each fib(k) is computed once."
+```
+
+```php name=fibonacci.php
+<?php
+
+declare(strict_types=1);
+
+function fib(int $n, int &$calls): int
+{
+    $calls++;
+    if ($n < 2) {
+        return $n; // base case
+    }
+    return fib($n - 1, $calls) + fib($n - 2, $calls);
+}
+
+function fibWithLoop(int $n): int
+{
+    [$a, $b] = [0, 1];
+    for ($i = 0; $i < $n; $i++) {
+        [$a, $b] = [$b, $a + $b];
+    }
+    return $a;
+}
+
+/** @param array<int, int> $notebook */
+function fibMemo(int $n, array &$notebook, int &$calls): int
+{
+    $calls++;
+    if ($n < 2) {
+        return $n;
+    }
+    if (isset($notebook[$n])) {
+        return $notebook[$n];
+    }
+    $answer = fibMemo($n - 1, $notebook, $calls)
+        + fibMemo($n - 2, $notebook, $calls);
+    $notebook[$n] = $answer;
+    return $answer;
+}
+
+echo " n |   answer |   plain | memo | loop\n";
+foreach ([10, 20, 30] as $n) {
+    $plain = 0;
+    $result = fib($n, $plain);
+    $memo = 0;
+    $notebook = [];
+    fibMemo($n, $notebook, $memo);
+    printf("%2d | %8d | %7d | %4d | %d\n", $n, $result, $plain, $memo, $n);
+}
+echo "fibWithLoop(90) = ", fibWithLoop(90), "\n";
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibWithLoop(90) = 2880067194370816120
+```
+
+```notes
+5 = "`&$calls`: passed by reference, so every call adds to the same counter."
+11 = "Two calls: the tree doubles at each level."
+18 = "`int` has 64 bits on a 64-bit PHP: past fib(92) the sum turns into a `float`."
+30 = "Already computed? Just read it: each fib(k) is computed once."
 ```
 
 # Deeper: what the interviewer digs into
