@@ -641,6 +641,7 @@
 .bt-res p > svg {
   display: inline-block;
   vertical-align: -4px;
+  margin-right: 6px;
 }
 .battle .bt-rows {
   padding: 0;
