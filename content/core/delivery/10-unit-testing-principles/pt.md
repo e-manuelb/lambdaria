@@ -247,6 +247,90 @@ v2 interno: FALHOU: esperado 2, veio 0
 61 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
 ```
 
+```go name=fragil_test.go
+package carrinho
+
+import "testing"
+
+type carrinho interface {
+	Somar(centavos int)
+	Total() int
+	Recalculos() int
+}
+
+// versão 1: guarda a lista e conta os próprios recálculos
+type carrinhoLista struct {
+	precos     []int
+	recalculos int
+}
+
+func (c *carrinhoLista) Somar(centavos int) {
+	c.precos = append(c.precos, centavos)
+	c.recalculos++
+}
+
+func (c *carrinhoLista) Total() int {
+	total := 0
+	for _, p := range c.precos {
+		total += p
+	}
+	return total
+}
+
+func (c *carrinhoLista) Recalculos() int { return c.recalculos }
+
+// versão 2: refatorada para uma soma corrente; mesmo comportamento
+type carrinhoSoma struct{ soma int }
+
+func (c *carrinhoSoma) Somar(centavos int) { c.soma += centavos }
+func (c *carrinhoSoma) Total() int         { return c.soma }
+func (c *carrinhoSoma) Recalculos() int    { return 0 }
+
+func conferir(t *testing.T, c carrinho) {
+	c.Somar(300) // chá
+	c.Somar(200) // geleia
+	// observável: o que o cliente do carrinho enxerga
+	t.Run("comportamento", func(t *testing.T) {
+		if veio := c.Total(); veio != 500 {
+			t.Errorf("total = %d, quero 500", veio)
+		}
+	})
+	// interno: quantas vezes o código recalculou
+	t.Run("internos", func(t *testing.T) {
+		if veio := c.Recalculos(); veio != 2 {
+			t.Errorf("recalculos = %d, quero 2", veio)
+		}
+	})
+}
+
+func TestV1(t *testing.T) { conferir(t, &carrinhoLista{}) }
+func TestV2(t *testing.T) { conferir(t, &carrinhoSoma{}) }
+```
+
+```output
+=== RUN   TestV1
+=== RUN   TestV1/comportamento
+=== RUN   TestV1/internos
+--- PASS: TestV1 (0.00s)
+    --- PASS: TestV1/comportamento (0.00s)
+    --- PASS: TestV1/internos (0.00s)
+=== RUN   TestV2
+=== RUN   TestV2/comportamento
+=== RUN   TestV2/internos
+    fragil_test.go:51: recalculos = 0, quero 2
+--- FAIL: TestV2 (0.00s)
+    --- PASS: TestV2/comportamento (0.00s)
+    --- FAIL: TestV2/internos (0.00s)
+FAIL
+FAIL	command-line-arguments	0.063s
+FAIL
+```
+
+```notes
+44 = "As duas versões dão 500: o cliente vê a mesma coisa."
+50 = "A versão 2 nunca recalcula, e de fora ninguém perceberia. O teste percebeu."
+```
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -472,6 +556,108 @@ FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
 71 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
 ```
 
+```go name=fronteira_test.go
+package loja
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+// o banco da própria aplicação: gerenciado, só nós o usamos
+type banco struct{ pedidos []string }
+
+// o mundo de fora vê estas mensagens: não gerenciado
+type correioEspiao struct{ enviados []string }
+
+func (c *correioEspiao) Enviar(para, corpo string) {
+	c.enviados = append(c.enviados, para+"|"+corpo)
+}
+
+// uma consulta: o teste só a alimenta e nunca a conta
+type precosContados struct{ chamadas int }
+
+func (p *precosContados) De(sku string) int {
+	p.chamadas++
+	return 300
+}
+
+type caixa struct {
+	banco   *banco
+	correio *correioEspiao
+	precos  *precosContados
+}
+
+func (c caixa) fechar(quem, sku string, qtd int) {
+	total := 0
+	for range qtd {
+		total += c.precos.De(sku)
+	}
+	c.registrar(quem, total)
+}
+
+// refatorado: pergunta o preço uma vez, qualquer que seja a quantidade
+func (c caixa) fecharDeUmaVez(quem, sku string, qtd int) {
+	c.registrar(quem, c.precos.De(sku)*qtd)
+}
+
+func (c caixa) registrar(quem string, total int) {
+	c.banco.pedidos = append(c.banco.pedidos, fmt.Sprintf("%s:%d", quem, total))
+	c.correio.Enviar(quem, fmt.Sprintf("total %d", total))
+}
+
+func suite(t *testing.T, fechar func(caixa, string, string, int)) {
+	db, mail, precos := &banco{}, &correioEspiao{}, &precosContados{}
+	fechar(caixa{db, mail, precos}, "ana", "cha", 2)
+	t.Run("grava o pedido", func(t *testing.T) {
+		if !slices.Equal(db.pedidos, []string{"ana:600"}) {
+			t.Errorf("pedidos = %q", db.pedidos)
+		}
+	})
+	t.Run("um e-mail saiu do sistema", func(t *testing.T) {
+		if !slices.Equal(mail.enviados, []string{"ana|total 600"}) {
+			t.Errorf("enviados = %q", mail.enviados)
+		}
+	})
+	t.Run("consultou a tabela 2 vezes", func(t *testing.T) {
+		if precos.chamadas != 2 {
+			t.Errorf("chamadas = %d, quero 2", precos.chamadas)
+		}
+	})
+}
+
+func TestAntes(t *testing.T)  { suite(t, caixa.fechar) }
+func TestDepois(t *testing.T) { suite(t, caixa.fecharDeUmaVez) }
+```
+
+```output
+=== RUN   TestAntes
+=== RUN   TestAntes/grava_o_pedido
+=== RUN   TestAntes/um_e-mail_saiu_do_sistema
+=== RUN   TestAntes/consultou_a_tabela_2_vezes
+--- PASS: TestAntes (0.00s)
+    --- PASS: TestAntes/grava_o_pedido (0.00s)
+    --- PASS: TestAntes/um_e-mail_saiu_do_sistema (0.00s)
+    --- PASS: TestAntes/consultou_a_tabela_2_vezes (0.00s)
+=== RUN   TestDepois
+=== RUN   TestDepois/grava_o_pedido
+=== RUN   TestDepois/um_e-mail_saiu_do_sistema
+=== RUN   TestDepois/consultou_a_tabela_2_vezes
+    fronteira_test.go:66: chamadas = 1, quero 2
+--- FAIL: TestDepois (0.00s)
+    --- PASS: TestDepois/grava_o_pedido (0.00s)
+    --- PASS: TestDepois/um_e-mail_saiu_do_sistema (0.00s)
+    --- FAIL: TestDepois/consultou_a_tabela_2_vezes (0.00s)
+FAIL
+FAIL	command-line-arguments	0.062s
+FAIL
+```
+
+```notes
+65 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
+```
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -643,6 +829,84 @@ ok      a casca grava o novo estoque
 
 ```notes
 6 = "O teto é checado primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
+```go name=casca_test.go
+package casca
+
+import "testing"
+
+// núcleo: decisão pura, sem banco, sem relógio, sem dublês
+func decidir(estoque, qtd, teto int) string {
+	switch {
+	case qtd > teto:
+		return "recusar: acima do teto"
+	case qtd > estoque:
+		return "aguardar estoque"
+	}
+	return "enviar"
+}
+
+// casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+func tratar(estoque map[string]int, sku string, qtd int) string {
+	tem := estoque[sku]
+	decisao := decidir(tem, qtd, 10)
+	if decisao == "enviar" {
+		estoque[sku] = tem - qtd
+	}
+	return decisao
+}
+
+// por saída: entra o dado, sai o valor, nada para preparar
+func TestDecidir(t *testing.T) {
+	casos := []struct {
+		nome         string
+		estoque, qtd int
+		quero        string
+	}{
+		{"envia quando há estoque", 5, 3, "enviar"},
+		{"aguarda além do estoque", 5, 6, "aguardar estoque"},
+		{"o estoque exato é enviado", 5, 5, "enviar"},
+		{"o teto vence o estoque", 50, 11, "recusar: acima do teto"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			if veio := decidir(c.estoque, c.qtd, 10); veio != c.quero {
+				t.Errorf("veio %q, quero %q", veio, c.quero)
+			}
+		})
+	}
+}
+
+// por estado: um teste para a casca, num mapa de verdade
+func TestCascaGravaEstoque(t *testing.T) {
+	estoque := map[string]int{"cha": 5}
+	tratar(estoque, "cha", 3)
+	if estoque["cha"] != 2 {
+		t.Errorf("estoque = %d, quero 2", estoque["cha"])
+	}
+}
+```
+
+```output
+=== RUN   TestDecidir
+=== RUN   TestDecidir/envia_quando_há_estoque
+=== RUN   TestDecidir/aguarda_além_do_estoque
+=== RUN   TestDecidir/o_estoque_exato_é_enviado
+=== RUN   TestDecidir/o_teto_vence_o_estoque
+--- PASS: TestDecidir (0.00s)
+    --- PASS: TestDecidir/envia_quando_há_estoque (0.00s)
+    --- PASS: TestDecidir/aguarda_além_do_estoque (0.00s)
+    --- PASS: TestDecidir/o_estoque_exato_é_enviado (0.00s)
+    --- PASS: TestDecidir/o_teto_vence_o_estoque (0.00s)
+=== RUN   TestCascaGravaEstoque
+--- PASS: TestCascaGravaEstoque (0.00s)
+PASS
+ok  	command-line-arguments	0.088s
+```
+
+```notes
+8 = "O teto é conferido primeiro: com 50 no estoque, 11 unidades não passam."
 ```
 
 ## incident-mocks.log
