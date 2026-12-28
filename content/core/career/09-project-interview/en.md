@@ -316,7 +316,7 @@ track = "csharp"
 title = "Pool defaults in .NET"
 header = ["Piece", "Default"]
 rows = [
-  ["Npgsql, per `NpgsqlDataSource`", "`Maximum Pool Size` 100"],
+  ["Npgsql", "`Maximum Pool Size` 100"],
   ["Wait for a free connection", "`Timeout` 15 s"],
 ]
 ```
