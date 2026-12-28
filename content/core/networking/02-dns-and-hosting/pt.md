@@ -362,6 +362,54 @@ t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
 9 = "O NS do .br venceu aos 3.600 s. O da raiz dura 2 dias: em t=4000 ainda está no cache."
 ```
 
+```php name=resolvedor.php
+<?php
+
+declare(strict_types=1);
+
+// a quem pergunta, o que guarda e o TTL (s)
+const ARVORE = [
+    ["raiz", "NS de br.", "a.dns.br", 172800],
+    [".br", "NS de lojaexemplo", "ns1.prov", 3600],
+    ["autoritativo", "A api", "203.0.113.20", 60],
+];
+
+/** @param array<string, array{string, int}> $cache */
+function resolver(array &$cache, int $agora): string
+{
+    $perguntou = [];
+    $valor = "";
+    foreach (ARVORE as [$quem, $chave, $resposta, $ttl]) {
+        if (!isset($cache[$chave]) || $agora >= $cache[$chave][1]) {
+            $perguntou[] = $quem;
+            $cache[$chave] = [$resposta, $agora + $ttl];
+        }
+        $valor = $cache[$chave][0];
+    }
+    $lista = $perguntou
+        ? "[" . implode(", ", $perguntou) . "]"
+        : "ninguém (cache)";
+    return "$valor  perguntou a $lista";
+}
+
+$cache = [];
+foreach ([0, 30, 61, 4000] as $t) {
+    printf("t=%4ds  %s\n", $t, resolver($cache, $t));
+}
+```
+
+```output
+t=   0s  203.0.113.20  perguntou a [raiz, .br, autoritativo]
+t=  30s  203.0.113.20  perguntou a ninguém (cache)
+t=  61s  203.0.113.20  perguntou a [autoritativo]
+t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
+```
+
+```notes
+18 = "Só pergunta o que ainda não sabe ou o que já venceu: cada resposta tem o próprio prazo."
+20 = "Cada linha é um encaminhamento, e o resolvedor também o guarda."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -1002,6 +1050,108 @@ items = [
 
 {{quiz:c2-incident-6}}
 
+# Cache de DNS em PHP {track=php}
+
+- No PHP-FPM, o handle do curl e o cache de DNS dele morrem com a requisição.
+- Num worker longo, o cache dura 120 s, sem olhar o TTL.
+- Conexão aberta não consulta o nome.
+
+## ideia.md
+
+```md
+# Quem guarda o IP velho num serviço PHP
+- O PHP não tem cache de DNS próprio: resolve o sistema, ou o libcurl.
+- `curl_init('https://api.example.com')` dá um handle, com o cache dele.
+- O prazo no PHP é 120 s (no curl puro, 60), e não o **TTL** (Time To Live, tempo de vida).
+- `curl_share_init_persistent` (PHP 8.5) mantém DNS e conexões entre requisições.
+- `CURLOPT_MAXAGE_CONN` limita o tempo parada; `CURLOPT_MAXLIFETIME_CONN`, a idade da conexão.
+```
+
+```notes
+2 = "`dns_get_record` devolve o TTL."
+4 = "`CURLOPT_DNS_CACHE_TIMEOUT` muda o prazo; `-1` é para sempre."
+```
+
+## cache_de_dns.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+const TTL_DO_REGISTRO = 300; // definido pelo dono
+const TTL_DO_CURL = 120;     // padrão no PHP, ignora o registro
+
+final class Dns
+{
+    public string $autoritativo = "203.0.113.10";
+    /** @var array{string, int} */
+    private array $recursivo = ["", 0];
+    /** @var array{string, int} */
+    private array $curl = ["", 0];
+
+    public function resolver(int $t): string
+    {
+        [$ip, $venceEm] = $this->curl;
+        if ($t < $venceEm) {
+            return "$ip <- cache do curl, faltam " . $venceEm - $t . " s";
+        }
+        $origem = "perguntou ao autoritativo";
+        [$ip, $venceEm] = $this->recursivo;
+        if ($t < $venceEm) {
+            $origem = "cache do recursivo, faltam " . $venceEm - $t . " s";
+        } else {
+            $this->recursivo = [$this->autoritativo, $t + TTL_DO_REGISTRO];
+        }
+        $this->curl = [$this->recursivo[0], $t + TTL_DO_CURL];
+        return "{$this->curl[0]} <- $origem";
+    }
+}
+
+$dns = new Dns();
+$visto = null;
+foreach ([0, 20, 130, 200, 260, 310, 380] as $t) {
+    if ($t === 200) {
+        $dns->autoritativo = "198.51.100.20";
+        echo "--- o IP mudou ---\n";
+    }
+    $resposta = $dns->resolver($t);
+    if (str_starts_with($resposta, "198.51.100.20")) {
+        $visto ??= $t;
+    }
+    printf("t=%3ds  %s\n", $t, $resposta);
+}
+echo "IP novo em t={$visto}s\n";
+echo "Pior caso: ", TTL_DO_REGISTRO + TTL_DO_CURL, " s\n";
+```
+
+```output
+t=  0s  203.0.113.10 <- perguntou ao autoritativo
+t= 20s  203.0.113.10 <- cache do curl, faltam 100 s
+t=130s  203.0.113.10 <- cache do recursivo, faltam 170 s
+--- o IP mudou ---
+t=200s  203.0.113.10 <- cache do curl, faltam 50 s
+t=260s  203.0.113.10 <- cache do recursivo, faltam 40 s
+t=310s  203.0.113.10 <- cache do curl, faltam 70 s
+t=380s  198.51.100.20 <- perguntou ao autoritativo
+IP novo em t=380s
+Pior caso: 420 s
+```
+
+```notes
+6 = "O curl do PHP usa 120 s."
+27 = "O recursivo respeita o TTL do dono."
+```
+
+
+## armadilha.php
+
+{{quiz:c2-trap-7}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-7}}
+
 # Registros e a migração sem susto
 
 - Registrador e TLD dizem quem responde pelo domínio. Da zona para baixo, é tudo seu.
@@ -1069,6 +1219,16 @@ rows = [
 ]
 ```
 
+```panel
+kind = "list"
+track = "php"
+title = "PHP num PaaS"
+items = [
+  "O PHP-FPM fala FastCGI, não HTTP: um servidor web (Nginx, Caddy, FrankenPHP) recebe os pedidos na frente.",
+  "É esse servidor que a plataforma enxerga: a configuração dele decide onde escutar.",
+]
+```
+
 ## incidente-deploy-paas.log
 
 {{quiz:c4-incident-1}}
@@ -1105,6 +1265,16 @@ header = ["Mecanismo", "Decide"]
 rows = [
   ["Geo / latência", "no autoritativo, pelo resolvedor"],
   ["Anycast", "no roteamento: mesmo IP em vários lugares"],
+]
+```
+
+```panel
+kind = "list"
+track = "php"
+title = "No PHP"
+items = [
+  "Não há cache da JVM: num processo de longa duração, conte o cache do curl (120 s por padrão).",
+  "Conexão aberta segue no IP antigo até fechar.",
 ]
 ```
 

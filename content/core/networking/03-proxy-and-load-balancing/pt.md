@@ -529,6 +529,109 @@ sem proxy: 198.51.100.9
 
 {{quiz:c1-trap-6}}
 
+# Duas metades: o proxy avisa, seu código confia {track=php}
+
+- O Nginx termina o TLS e repassa por HTTP ao servidor do PHP. Para o seu código, quem conectou foi o Nginx.
+- O IP do cliente e o https chegam em $_SERVER como HTTP_X_FORWARDED_FOR e HTTP_X_FORWARDED_PROTO.
+- Quem escreve o 1º IP é o cliente. Leio da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security) e repassa ao seu servidor.
+- Para o PHP, `REMOTE_ADDR` é o Nginx (10.0.0.5), e `HTTPS` não vem definido.
+- Cada cabeçalho do pedido vira uma entrada `HTTP_*` em `$_SERVER`, até os que o cliente inventar.
+- Metade 1: o Nginx envia (`proxy_set_header ... $scheme`).
+- Metade 2: o seu código lê o cabeçalho, só se `REMOTE_ADDR` estiver na lista de proxies.
+- Com o Nginx da borda falando FastCGI com o PHP (`fastcgi_pass`), `REMOTE_ADDR` já é quem falou com ele.
+```
+
+```notes
+2 = "O proxy reverso trabalha para o servidor. O comum (forward) trabalha para o cliente."
+5 = "`$proxy_add_x_forwarded_for` só acrescenta o IP de quem conectou ao **fim** da lista. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare `REMOTE_ADDR` com a sua lista. Se não estiver nela, ignore todo X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP que não é de confiança.",
+  "Frameworks fazem isso com a lista configurada: `framework.trusted_proxies` no Symfony, `trustProxies` no Laravel.",
+]
+```
+
+## proxy_confiavel.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+// os únicos proxies que podem falar por um cliente
+const PROXIES = ["10.0.0.5", "10.0.0.6"];
+
+/** @param array<string, string> $servidor o $_SERVER do pedido */
+function ipDoCliente(array $servidor): string
+{
+    $atual = $servidor["REMOTE_ADDR"]; // quem abriu a conexão
+    if (!in_array($atual, PROXIES, true)) {
+        return $atual; // não é nosso proxy: o cabeçalho não vale
+    }
+    $cadeia = explode(",", $servidor["HTTP_X_FORWARDED_FOR"] ?? "");
+    foreach (array_reverse($cadeia) as $salto) {
+        $ip = trim($salto);
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            break;
+        }
+        $atual = $ip;
+        if (!in_array($atual, PROXIES, true)) {
+            break; // o primeiro que não é nosso é o cliente
+        }
+    }
+    return $atual;
+}
+
+/** @return array<string, string> */
+function pedido(string $par, string $cadeia): array
+{
+    return ["REMOTE_ADDR" => $par, "HTTP_X_FORWARDED_FOR" => $cadeia];
+}
+
+$proxy = "10.0.0.5";
+$direto = "198.51.100.9";
+echo "um proxy: ",
+    ipDoCliente(pedido($proxy, "200.150.10.7")), "\n";
+echo "cliente forjou: ",
+    ipDoCliente(pedido($proxy, "1.2.3.4, 200.150.10.7")), "\n";
+echo "dois proxies: ",
+    ipDoCliente(pedido($proxy, "200.150.10.7, 10.0.0.6")), "\n";
+echo "sem proxy: ",
+    ipDoCliente(pedido($direto, "1.2.3.4")), "\n";
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+12 = "Quem não é proxy seu fala por si: o cabeçalho é ignorado."
+16 = "Da direita para a esquerda: cada proxy acrescenta ao fim o IP de quem conectou a ele."
+```
+
+
+## armadilha.php
+
+{{quiz:c1-trap-7}}
+
+## incidente-login.log
+
+{{quiz:c1-incident-7}}
+
 # 502, 504, 499: quem escreveu o erro
 
 - 500 é do Spring. 502 e 504 são escritos pelo proxy, e o motivo está no error.log do Nginx.
@@ -1093,6 +1196,113 @@ fun main() {
 61 = "Deploy, OOM, crash: ninguém escuta, e a recusa vira 502."
 ```
 
+```php name=mini_proxy.php
+<?php
+
+declare(strict_types=1);
+
+/** @return array{string, int} URL e pid do processo filho. */
+function servir(Closure $tratar): array
+{
+    $servidor = stream_socket_server("tcp://127.0.0.1:0")
+        ?: throw new RuntimeException("sem servidor");
+    $url = "http://" . stream_socket_get_name($servidor, false);
+    $pid = pcntl_fork();
+    if ($pid === 0) {
+        while ($conexao = stream_socket_accept($servidor, -1)) {
+            [, $caminho] = explode(" ", (string) fgets($conexao));
+            $cabecalhos = [];
+            while (($linha = trim((string) fgets($conexao))) !== "") {
+                [$nome, $valor] = explode(": ", $linha, 2);
+                $cabecalhos[$nome] = $valor;
+            }
+            [$status, $corpo] = $tratar($caminho, $cabecalhos);
+            fwrite($conexao, "HTTP/1.1 $status X\r\nConnection: close\r\n"
+                . "Content-Length: " . strlen($corpo) . "\r\n\r\n$corpo");
+            fclose($conexao);
+        }
+        exit;
+    }
+    fclose($servidor); // só o filho fica escutando
+    return [$url, $pid];
+}
+
+/**
+ * @param list<string> $cabecalhos
+ * @return array<mixed>
+ */
+function enviar(string $url, array $cabecalhos = []): array
+{
+    $http = curl_init($url) ?: throw new RuntimeException("sem curl");
+    curl_setopt_array($http, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $cabecalhos,
+        CURLOPT_TIMEOUT => 1,
+    ]);
+    $corpo = curl_exec($http);
+    return [curl_getinfo($http, CURLINFO_RESPONSE_CODE), $corpo, curl_errno($http)];
+}
+
+[$app, $pidApp] = servir(function (string $caminho, array $h): array {
+    if ($caminho === "/lento") {
+        sleep(3);
+    }
+    return [200, "app viu IP={$h['X-Forwarded-For']} proto={$h['X-Forwarded-Proto']}"];
+});
+
+[$proxy, $pidProxy] = servir(function (string $caminho) use ($app): array {
+    [$status, $corpo, $erro] = enviar($app . $caminho, [
+        "X-Forwarded-For: 200.150.10.7",
+        "X-Forwarded-Proto: https",
+    ]);
+    return match ($erro) {
+        0 => [$status, $corpo],
+        CURLE_OPERATION_TIMEDOUT => [504, "Gateway Timeout"],
+        default => [502, "Bad Gateway: " . curl_strerror($erro)],
+    };
+});
+
+function chamar(string $proxy, string $caminho): void
+{
+    $http = curl_init($proxy . $caminho) ?: throw new RuntimeException("sem curl");
+    curl_setopt($http, CURLOPT_RETURNTRANSFER, true);
+    $corpo = curl_exec($http);
+    $status = curl_getinfo($http, CURLINFO_RESPONSE_CODE);
+    echo "$caminho → $status | $corpo\n";
+}
+
+chamar($proxy, "/pedidos");
+chamar($proxy, "/lento");
+posix_kill($pidApp, SIGKILL); // deploy, OOM, crash
+pcntl_waitpid($pidApp, $fim);
+chamar($proxy, "/pedidos");
+posix_kill($pidProxy, SIGKILL);
+pcntl_waitpid($pidProxy, $fim);
+```
+
+```output
+/pedidos → 200 | app viu IP=200.150.10.7 proto=https
+/lento → 504 | Gateway Timeout
+/pedidos → 502 | Bad Gateway: Could not connect to server
+```
+
+```notes
+11 = "`pcntl_fork`: dois processos (só CLI)."
+41 = "O `proxy_read_timeout`."
+61 = "Desistiu: 504, e a app segue dormindo."
+77 = "Ninguém escuta: a recusa vira 502."
+```
+
+```panel
+kind = "list"
+track = "php"
+title = "PHP atrás do Nginx"
+items = [
+  
+  "Com FastCGI, o prazo é `fastcgi_read_timeout`.",
+]
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -1413,6 +1623,56 @@ menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
 17 = "O pior caso da app-3 explode no rodízio: é por isso que se olha o p99, e não a média."
 ```
 
+```php name=balanceador.php
+<?php
+
+declare(strict_types=1);
+
+// ticks para atender: a app-3 é 5x mais lenta
+const DURACAO = [1, 1, 5];
+
+function rodar(string $nome, bool $menos): void
+{
+    $livreEm = $qtd = $pior = [0, 0, 0];
+    $fins = [[], [], []];
+    for ($t = 0; $t < 60; $t++) { // 1 pedido/tick
+        $alvo = $t % 3;          // a vez de cada um
+        if ($menos) {
+            $ativas = array_map(
+                fn (array $f): int => count(array_filter($f, fn (int $fim): bool => $fim > $t)),
+                $fins,
+            );
+            foreach ($ativas as $i => $n) {
+                if ($n < $ativas[$alvo]) {
+                    $alvo = $i;
+                }
+            }
+        }
+        $fim = max($t, $livreEm[$alvo]) + DURACAO[$alvo];
+        $livreEm[$alvo] = $fim;
+        $fins[$alvo][] = $fim;
+        $qtd[$alvo]++;
+        $pior[$alvo] = max($pior[$alvo], $fim - $t);
+    }
+    echo $nome, "  pedidos [", implode(", ", $qtd),
+        "]  pior espera [", implode(", ", $pior), "] ticks\n";
+}
+
+rodar("round robin   ", false);
+rodar("menos conexões", true);
+```
+
+```output
+round robin     pedidos [20, 20, 20]  pior espera [1, 1, 43] ticks
+menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
+```
+
+```notes
+13 = "Round robin: a vez de cada um, sem olhar a carga."
+14 = "Menos conexões: troca para quem tem menos pedidos em andamento."
+29 = "A pior espera da app-3 dispara no rodízio: por isso se olha o p99, não a média."
+```
+
 ## upstream.conf
 
 {{quiz:c3-trap-1}}
@@ -1458,6 +1718,18 @@ items = [
   "`spring.lifecycle.timeout-per-shutdown-phase: 20s`",
   "`readinessProbe` em `/actuator/health/readiness`",
   "`livenessProbe` em `/actuator/health/liveness`",
+  "`terminationGracePeriodSeconds: 40`",
+]
+```
+
+```panel
+kind = "list"
+track = "php"
+title = "O essencial no PHP-FPM"
+items = [
+  "`process_control_timeout = 20s`: sem ele, o SIGQUIT não espera os pedidos em andamento.",
+  "Pare com SIGQUIT (o `STOPSIGNAL` da imagem oficial); SIGTERM corta na hora.",
+  "`readinessProbe` em `/health/ready`, `livenessProbe` em `/health/live`",
   "`terminationGracePeriodSeconds: 40`",
 ]
 ```
@@ -1842,6 +2114,75 @@ anel: 24% mudaram
 14 = "Este anel é o ketama do `hash $tenant consistent` do Nginx. O Maglev, do Envoy, espalha mais parelho."
 25 = "Com `hash % N`, ir de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
 26 = "No anel, só muda quem é vizinho do servidor novo. Tenant gigante ainda estoura a instância dele: o bounded load transborda."
+```
+
+```php name=hash_anel.php
+<?php
+
+declare(strict_types=1);
+
+// 16 dígitos hex: mesma entrada, mesmo valor em todo processo
+function espalhar(string $chave): string
+{
+    return hash("xxh64", $chave);
+}
+
+/** @return list<array{string, int}> */
+function montar(int $n): array
+{
+    $anel = [];
+    for ($s = 0; $s < $n; $s++) {
+        for ($v = 0; $v < 100; $v++) { // virtuais
+            $anel[] = [espalhar("srv$s#$v"), $s];
+        }
+    }
+    usort($anel, fn (array $a, array $b): int => strcmp($a[0], $b[0]));
+    return $anel;
+}
+
+/** @param list<array{string, int}> $anel */
+function dono(array $anel, string $chave): int
+{
+    $ponto = espalhar($chave);
+    $ini = 0;
+    $fim = count($anel);
+    while ($ini < $fim) { // 1º ponto do anel >= chave
+        $meio = intdiv($ini + $fim, 2);
+        if (strcmp($anel[$meio][0], $ponto) < 0) {
+            $ini = $meio + 1;
+        } else {
+            $fim = $meio;
+        }
+    }
+    return $anel[$ini % count($anel)][1]; // fecha o anel
+}
+
+$com3 = montar(3);
+$com4 = montar(4);
+$simples = $consistente = 0;
+for ($i = 0; $i < 10_000; $i++) {
+    $chave = "tenant-$i";
+    $h = hexdec(substr(espalhar($chave), 0, 8));
+    if ($h % 3 !== $h % 4) {
+        $simples++;
+    }
+    if (dono($com3, $chave) !== dono($com4, $chave)) {
+        $consistente++;
+    }
+}
+echo "hash % N: ", intdiv($simples, 100), "% das chaves mudaram\n";
+echo "anel: ", intdiv($consistente, 100), "% mudaram\n";
+```
+
+```output
+hash % N: 74% das chaves mudaram
+anel: 20% mudaram
+```
+
+```notes
+17 = "Este anel é o ketama do `hash $tenant consistent` do Nginx. O Maglev, do Envoy, espalha mais uniforme."
+47 = "Com `hash % N`, passar de 3 para 4 servidores muda o dono da maioria das chaves: o deploy zera os caches."
+50 = "No anel, só mudam de dono as chaves que o servidor novo assume. Um tenant gigante ainda sobrecarrega a instância dele."
 ```
 
 ```panel

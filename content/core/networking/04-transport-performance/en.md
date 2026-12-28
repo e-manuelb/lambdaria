@@ -279,6 +279,54 @@ bytes   new connection   warm connection
 10 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
 ```
 
+```php name=slow_start.php
+<?php
+
+declare(strict_types=1);
+
+const MSS = 1460;
+const INITIAL_WINDOW = 10;
+const WARM_WINDOW = 64;
+const RTT_MS = 50;
+const OPENING_RTTS = 2;
+
+function rounds(int $bytes, int $window): int
+{
+    $rounds = 0;
+    $sent = 0;
+    while ($sent < $bytes) {
+        $sent += $window * MSS;
+        $window *= 2;
+        $rounds++;
+    }
+    return $rounds;
+}
+
+echo "bytes   new connection    warm connection\n";
+foreach ([8_000, 14_000, 15_000, 60_000, 200_000] as $bytes) {
+    $cold = rounds($bytes, INITIAL_WINDOW);
+    $warm = rounds($bytes, WARM_WINDOW);
+    printf("%-7d %d RTT, %3d ms      %d RTT, %3d ms\n",
+        $bytes, $cold, (OPENING_RTTS + $cold) * RTT_MS,
+        $warm, $warm * RTT_MS);
+}
+```
+
+```output
+bytes   new connection    warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+6 = "The first burst: 10 segments of 1,460 bytes, about 14,600 bytes."
+9 = "TCP handshake plus the TLS 1.3 one: two round trips before the request."
+17 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -579,6 +627,49 @@ C         79 ms      36 ms
 22 = "One queue per stream: wait only for this stream's earlier packets."
 ```
 
+```php name=head_of_line.php
+<?php
+
+declare(strict_types=1);
+
+const ONE_WAY_MS = 25;
+const RTT_MS = 50;
+
+$wire = [];
+$sentAt = 0;
+for ($seq = 1; $seq <= 4; $seq++) {
+    foreach (["A", "B", "C"] as $stream) {
+        $lost = $stream === "B" && $seq === 2;
+        $arrival = $sentAt++ + ONE_WAY_MS + ($lost ? RTT_MS : 0);
+        $wire[] = [$stream, $arrival];
+    }
+}
+$oneQueue = $perStream = ["A" => 0, "B" => 0, "C" => 0];
+$current = 0;
+foreach ($wire as [$stream, $arrival]) {
+    $current = max($current, $arrival);
+    $oneQueue[$stream] = $current;
+    $perStream[$stream] = max($perStream[$stream] ?? 0, $arrival);
+}
+echo "stream  one queue  per-stream queue\n";
+foreach ($oneQueue as $stream => $ms) {
+    printf("%s       %4d ms    %4d ms\n", $stream, $ms, $perStream[$stream]);
+}
+```
+
+```output
+stream  one queue  per-stream queue
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+12 = "Only stream B's second packet is lost. It arrives one RTT late."
+20 = "One queue: nothing is delivered before everything sent earlier has arrived."
+22 = "One queue per stream: it waits only for this stream's earlier packets."
+```
+
 ## incidente-celular.log
 
 {{quiz:c2-incident-1}}
@@ -841,6 +932,36 @@ rtt     needed window   throughput
 
 ```notes
 3 = "Illustrative: a fixed 64 KB window."
+11 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```php name=window.php
+<?php
+
+declare(strict_types=1);
+
+const WINDOW_BYTES = 65_536;
+const LINK_MBIT = 1_000;
+
+echo "rtt     window needed    throughput\n";
+foreach ([1, 20, 80, 150] as $rtt) {
+    $needed = LINK_MBIT * 1e6 / 8 * $rtt / 1000;
+    $limit = WINDOW_BYTES * 8 / ($rtt / 1000) / 1e6;
+    printf("%3d ms  %8.0f KB     %6.1f Mbit/s\n",
+        $rtt, $needed / 1024, min(LINK_MBIT, $limit));
+}
+```
+
+```output
+rtt     window needed    throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+5 = "Illustrative: a fixed 64 KB window."
 11 = "Window / RTT: the ceiling of one connection, whatever the link."
 ```
 
