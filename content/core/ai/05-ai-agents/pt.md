@@ -344,6 +344,56 @@ vagando: parou: teto de passos
 12 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
 ```
 
+```csharp name=OrcamentoRodada.cs
+const int MaxPassos = 5, MaxTokens = 900;
+
+Chamada[] estavel = [new("buscar", "garantia", 200), new("ler", "doc-7", 300)];
+Chamada[] emLaco = [.. Enumerable.Repeat(new Chamada("buscar", "peca", 150), 3)];
+Chamada[] pesado =
+[
+    new("buscar", "termos", 300),
+    new("ler", "doc-1", 400),
+    new("ler", "doc-2", 500),
+];
+Chamada[] vagando =
+    [.. Enumerable.Range(1, 6).Select(i => new Chamada("a", $"{i}", 50))];
+
+Console.WriteLine($"estavel: {Rodar(estavel)}");
+Console.WriteLine($"em laco: {Rodar(emLaco)}");
+Console.WriteLine($"pesado:  {Rodar(pesado)}");
+Console.WriteLine($"vagando: {Rodar(vagando)}");
+
+static string Rodar(Chamada[] roteiro)
+{
+    HashSet<(string, string)> vistas = [];
+    var gasto = 0;
+    foreach (var (passo, chamada) in roteiro.Index())
+    {
+        if (passo == MaxPassos) return "parou: teto de passos";
+        if (!vistas.Add((chamada.Tool, chamada.Arg)))
+            return $"parou no passo {passo + 1}: chamada repetida";
+        gasto += chamada.Tokens;
+        if (gasto > MaxTokens)
+            return $"parou no passo {passo + 1}: "
+                + $"orçamento de tokens, gasto {gasto}";
+    }
+    return $"terminou, gasto {gasto}";
+}
+
+record Chamada(string Tool, string Arg, int Tokens);
+```
+
+```output
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orçamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+26 = "A chave é ferramenta mais argumentos: outros argumentos fazem uma chamada nova."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -600,6 +650,43 @@ ana, correio: []
 12 = "O filtro de dono roda em toda leitura, não só na escrita."
 ```
 
+```csharp name=Memoria.cs
+const int ValidadeDias = 30;
+List<Nota> repositorio = [];
+
+Lembrar("ana", "prefere fatura por email", dia: 10);
+Lembrar("ana", "prefere respostas curtas", dia: 70);
+Lembrar("bia", "prefere fatura por correio", dia: 75);
+Imprimir("ana, prefere", Recuperar("ana", "prefere", hoje: 80));
+Imprimir("bia, fatura", Recuperar("bia", "fatura", hoje: 80));
+Imprimir("ana, correio", Recuperar("ana", "correio", hoje: 80));
+
+void Lembrar(string dono, string texto, int dia) =>
+    repositorio.Add(new(dono, texto, dia));
+
+IEnumerable<string> Recuperar(string dono, string palavra, int hoje) =>
+    repositorio
+        .Where(nota => nota.Dono == dono
+            && hoje - nota.Dia <= ValidadeDias
+            && nota.Texto.Contains(palavra))
+        .Select(nota => nota.Texto);
+
+void Imprimir(string rotulo, IEnumerable<string> achadas) =>
+    Console.WriteLine($"{rotulo}: [{string.Join(", ", achadas)}]");
+
+record Nota(string Dono, string Texto, int Dia);
+```
+
+```output
+ana, prefere: [prefere respostas curtas]
+bia, fatura: [prefere fatura por correio]
+ana, correio: []
+```
+
+```notes
+16 = "O filtro por dono vale em toda leitura, não só na escrita."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -846,6 +933,41 @@ kb-05 0.0159
 
 ```notes
 9 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+```csharp name=Fusao.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+const int K = 60;
+string[] vetor = ["kb-02", "kb-17", "kb-05"];
+string[] palavra = ["kb-17", "kb-31", "kb-02"];
+Console.WriteLine($"vetor primeiro:   {vetor[0]}");
+Console.WriteLine($"palavra primeiro: {palavra[0]}");
+
+// cada lista soma 1 / (K + posição) aos trechos que traz
+var fundidos = new[] { vetor, palavra }
+    .SelectMany(lista => lista.Index())
+    .GroupBy(achado => achado.Item,
+        achado => 1.0 / (K + achado.Index + 1))
+    .Select(grupo => (Id: grupo.Key, Nota: grupo.Sum()))
+    .OrderByDescending(entrada => entrada.Nota);
+
+foreach (var (id, nota) in fundidos)
+    Console.WriteLine(string.Create(cultura, $"{id} {nota:F4}"));
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+15 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
 ```
 
 ## armadilha.java
@@ -1187,6 +1309,57 @@ nova versao do prompt: falha
 29 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
 ```
 
+```csharp name=CacheSemantico.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+List<Entrada> cache =
+    [new("acme", 3, [0.90, 0.40, 0.10], "cancelar um pedido")];
+double[] igual = [0.88, 0.42, 0.12]; // cancelar um pedido
+double[] outra = [0.90, 0.10, 0.40]; // cancelar um plano
+
+Console.WriteLine(string.Create(cultura,
+    $"similaridade igual={Cosseno(cache[0].Vetor, igual):F3} "
+    + $"outra={Cosseno(cache[0].Vetor, outra):F3}"));
+foreach (var t in (double[])[0.85, 0.95])
+    Console.WriteLine(string.Create(cultura, $"limite {t}: ")
+        + $"igual {Consultar("acme", 3, igual, t)}, "
+        + $"outra {Consultar("acme", 3, outra, t)}");
+Console.WriteLine($"outro tenant: {Consultar("zeta", 3, igual, 0.95)}");
+Console.WriteLine(
+    $"nova versão do prompt: {Consultar("acme", 4, igual, 0.95)}");
+
+string Consultar(
+    string tenant, int versao, double[] busca, double limite) =>
+    cache.Any(entrada => entrada.Tenant == tenant
+        && entrada.Versao == versao
+        && Cosseno(entrada.Vetor, busca) >= limite)
+        ? "acerto"
+        : "falha";
+
+static double Cosseno(double[] a, double[] b)
+{
+    static double Escalar(double[] x, double[] y) =>
+        x.Zip(y, (i, j) => i * j).Sum();
+    return Escalar(a, b) / Math.Sqrt(Escalar(a, a) * Escalar(b, b));
+}
+
+record Entrada(
+    string Tenant, int Versao, double[] Vetor, string Resposta);
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versão do prompt: falha
+```
+
+```notes
+7 = "Intenção diferente, palavras parecidas: os vetores ficam perto, como os reais podem ficar."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1448,6 +1621,44 @@ caso de avaliacao de t4: mudar endereco de entrega
 
 ```notes
 22 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
+```
+
+```csharp name=CasosDeFeedback.cs
+using System.Text.RegularExpressions;
+
+Trace[] traces =
+[
+    new("t1", "Cade minha fatura?", false, false, false),
+    new("t2", "Como exporto o relatorio?", true, false, false),
+    new("t3", "como exporto o relatorio ?", false, true, false),
+    new("t4", "Mudar endereco de entrega", false, false, true),
+    new("t5", "Horario de atendimento?", false, false, false),
+];
+
+HashSet<string> vistos = [];
+foreach (var trace in traces)
+{
+    var ruim = trace.PolegarBaixo || trace.Repergunta || trace.Escalou;
+    var chave = Regex.Replace(
+        trace.Pergunta.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
+    if (ruim && vistos.Add(chave))
+        Console.WriteLine($"caso de avaliação de {trace.Id}: {chave}");
+}
+Console.WriteLine(
+    $"{vistos.Count} casos novos de {traces.Length} traces");
+
+record Trace(string Id, string Pergunta,
+    bool PolegarBaixo, bool Repergunta, bool Escalou);
+```
+
+```output
+caso de avaliação de t2: como exporto o relatorio
+caso de avaliação de t4: mudar endereco de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+16 = "Normalizar junta em um caso só a mesma queixa escrita de dois jeitos."
 ```
 
 ## incidente-painel.log

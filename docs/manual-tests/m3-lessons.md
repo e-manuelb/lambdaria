@@ -268,6 +268,12 @@ Client `https://staging.lambdaria.dev`, server
    the coffee, right and wrong answers and the end (win or defeat) in both
    languages, on desktop and phone. There is no countdown in the battle, so
    the screenshots are: intro, attack, question and end.
+   Since M4.6 (Task 16B) the battle is a screen of its own: the stage on top,
+   with the boss's plate at the top left and the player's at the bottom right,
+   and the question's panel below (beside it on a phone held sideways). Only
+   the middle of the panel scrolls. An option answers at once; so do its
+   number key, `C` for a coffee and Enter for "Continue". After each of them
+   the focus is on a control of the battle, never on the page.
    - [x] B5
 6. **Java track.** Open the tab "Tracks" ("Trilhas") and pick Java.
    **Expected:** the JVM island is

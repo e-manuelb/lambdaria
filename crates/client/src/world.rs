@@ -1115,6 +1115,11 @@ impl World {
         self.players.get(&id)
     }
 
+    /// You, as everyone sees you: the name and the look.
+    pub fn yourself(&self) -> Option<&Player> {
+        self.players.get(&self.you?)
+    }
+
     /// Your gesture going on at `now_ms`, and how long ago it began.
     pub fn your_gesture(&self, now_ms: f64) -> Option<(Gesture, f64)> {
         self.you
