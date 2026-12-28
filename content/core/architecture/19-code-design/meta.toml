@@ -35,6 +35,10 @@ name = "ideia.md"
 track = "python"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Invites.java"
 role = "example"
@@ -50,6 +54,11 @@ command = "python3 convites.py"
 track = "go"
 name = "convites.go"
 command = "go run convites.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "invites.ts"
+command = "node invites.ts"
 
 [[chapters.files]]
 name = "incident-booking.log"
@@ -81,6 +90,11 @@ command = "python3 mensalidade.py"
 track = "go"
 name = "mensalidade.go"
 command = "go run mensalidade.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "membership.ts"
+command = "node membership.ts"
 
 [[chapters.files]]
 name = "incident-currency.txt"
@@ -127,6 +141,11 @@ command = "python3 aluguel.py"
 track = "go"
 name = "aluguel.go"
 command = "go run aluguel.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rental.ts"
+command = "node rental.ts"
 
 [[chapters.files]]
 name = "Shipping.java"

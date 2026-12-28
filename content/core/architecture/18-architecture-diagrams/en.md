@@ -324,6 +324,63 @@ build stopped: no label on app -> api
 29 = "The Mermaid line is generated from the model, never typed by hand."
 ```
 
+```typescript name=diagram-as-code.ts
+type Box = { id: string; name: string; kind: string };
+type Link = { from: string; to: string; label: string };
+
+// one model, rendered as Mermaid text; a bad link stops the build
+function render(boxes: Box[], links: Link[]): string {
+  const ids = new Set(boxes.map((box) => box.id));
+  const lines = ["flowchart LR"];
+  for (const box of boxes) {
+    lines.push(`  ${box.id}["${box.name} (${box.kind})"]`);
+  }
+  for (const { from, to, label } of links) {
+    if (!ids.has(from) || !ids.has(to)) {
+      throw new Error(`unknown element in ${from} -> ${to}`);
+    }
+    if (label.trim() === "") {
+      throw new Error(`no label on ${from} -> ${to}`);
+    }
+    lines.push(`  ${from} -->|${label}| ${to}`);
+  }
+  return lines.join("\n");
+}
+
+const boxes: Box[] = [
+  { id: "app", name: "Reader app", kind: "web app" },
+  { id: "api", name: "Loan API", kind: "service" },
+  { id: "db", name: "Loan database", kind: "database" },
+];
+const good: Link[] = [
+  { from: "app", to: "api", label: "asks for loans, HTTPS" },
+  { from: "api", to: "db", label: "reads and writes loans, SQL" },
+];
+console.log(render(boxes, good));
+try {
+  render(boxes, [{ from: "app", to: "api", label: " " }]);
+} catch (error) {
+  if (!(error instanceof Error)) throw error;
+  console.log(`build stopped: ${error.message}`);
+}
+```
+
+```output
+flowchart LR
+  app["Reader app (web app)"]
+  api["Loan API (service)"]
+  db["Loan database (database)"]
+  app -->|asks for loans, HTTPS| api
+  api -->|reads and writes loans, SQL| db
+build stopped: no label on app -> api
+```
+
+```notes
+12 = "A link to an element that is not in the model stops the build."
+15 = "So does a link without a label."
+18 = "The Mermaid line is generated from the model, never typed by hand."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}
