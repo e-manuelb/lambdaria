@@ -273,8 +273,8 @@ end
 
 p agrupar(%w[eat tea tan ate nat bat])
 
-index = { [1, 0] => "a" }
-p index[[1, 0]]
+indice = { [1, 0] => "a" }
+p indice[[1, 0]]
 ```
 
 ```output
@@ -1412,11 +1412,11 @@ def tres_soma(nums)
   end
 end
 
-def pares_de(ordem, first, saida)
-  esq = first + 1
+def pares_de(ordem, primeiro, saida)
+  esq = primeiro + 1
   dir = ordem.size - 1
   while esq < dir
-    trinca = ordem.values_at(first, esq, dir)
+    trinca = ordem.values_at(primeiro, esq, dir)
     soma = trinca.sum
     saida << trinca if soma.zero?
     esq = pular(ordem, esq, 1) if soma <= 0
@@ -1424,9 +1424,9 @@ def pares_de(ordem, first, saida)
   end
 end
 
-def pular(ordem, pos, step)
+def pular(ordem, pos, passo)
   valor = ordem[pos]
-  pos += step while pos.between?(0, ordem.size - 1) && ordem[pos] == valor
+  pos += passo while pos.between?(0, ordem.size - 1) && ordem[pos] == valor
   pos
 end
 
@@ -1777,13 +1777,13 @@ mod: 7
 
 ```ruby name=variacoes.rb
 def maior_trecho(nums, alvo)
-  first = { 0 => -1 }
+  primeiro = { 0 => -1 }
   soma = melhor = 0
   nums.each_with_index do |x, i|
     soma += x
-    ini = first[soma - alvo]
+    ini = primeiro[soma - alvo]
     melhor = [melhor, i - ini].max if ini
-    first[soma] ||= i
+    primeiro[soma] ||= i
   end
   melhor
 end

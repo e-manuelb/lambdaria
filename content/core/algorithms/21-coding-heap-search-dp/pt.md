@@ -362,52 +362,52 @@ fun main() {
 class HeapMinimo
   def initialize(&criterio)
     @criterio = criterio
-    @items = []
+    @itens = []
   end
 
-  def size = @items.size
-  def peek = @items.first
+  def size = @itens.size
+  def peek = @itens.first
 
-  def push(item)
-    @items << item
-    rise(size - 1)
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
     self
   end
 
   def pop
-    return if @items.empty?
+    return if @itens.empty?
 
-    swap(0, size - 1)
-    top = @items.pop
-    sink(0)
-    top
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
   end
 
   private
 
-  def rise(pos)
-    parent = (pos - 1) / 2
-    return unless pos.positive? && less?(pos, parent)
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
 
-    swap(pos, parent)
-    rise(parent)
+    trocar(pos, pai)
+    subir(pai)
   end
 
-  def sink(pos)
-    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
-                                          .min_by { @criterio.call(@items[it]) }
-    return unless child && less?(child, pos)
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
 
-    swap(pos, child)
-    sink(child)
+    trocar(pos, filho)
+    descer(filho)
   end
 
-  def less?(one, other)
-    @criterio.call(@items[one]) < @criterio.call(@items[other])
+  def menor?(um, outro)
+    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
   end
 
-  def swap(one, other)
-    @items[one], @items[other] = @items[other], @items[one]
+  def trocar(um, outro)
+    @itens[um], @itens[outro] = @itens[outro], @itens[um]
   end
 end
 
@@ -419,12 +419,12 @@ fluxo = [
 ].map { Chamada.new(*it) }
 
 k = 3
-top = HeapMinimo.new(&:ms)
+topo = HeapMinimo.new(&:ms)
 fluxo.each do |c|
-  top.push(c)
-  top.pop if top.size > k
+  topo.push(c)
+  topo.pop if topo.size > k
 end
-lentas = Array.new(top.size) { top.pop }.reverse
+lentas = Array.new(topo.size) { topo.pop }.reverse
 lentas.each { puts "#{it.rota} #{it.ms}" }
 ```
 
@@ -781,78 +781,78 @@ medianas: 5.0 10.0 5.0 4.0
 class HeapMinimo
   def initialize(&criterio)
     @criterio = criterio
-    @items = []
+    @itens = []
   end
 
-  def size = @items.size
-  def peek = @items.first
+  def size = @itens.size
+  def peek = @itens.first
 
-  def push(item)
-    @items << item
-    rise(size - 1)
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
     self
   end
 
   def pop
-    return if @items.empty?
+    return if @itens.empty?
 
-    swap(0, size - 1)
-    top = @items.pop
-    sink(0)
-    top
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
   end
 
   private
 
-  def rise(pos)
-    parent = (pos - 1) / 2
-    return unless pos.positive? && less?(pos, parent)
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
 
-    swap(pos, parent)
-    rise(parent)
+    trocar(pos, pai)
+    subir(pai)
   end
 
-  def sink(pos)
-    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
-                                          .min_by { @criterio.call(@items[it]) }
-    return unless child && less?(child, pos)
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
 
-    swap(pos, child)
-    sink(child)
+    trocar(pos, filho)
+    descer(filho)
   end
 
-  def less?(one, other)
-    @criterio.call(@items[one]) < @criterio.call(@items[other])
+  def menor?(um, outro)
+    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
   end
 
-  def swap(one, other)
-    @items[one], @items[other] = @items[other], @items[one]
+  def trocar(um, outro)
+    @itens[um], @itens[outro] = @itens[outro], @itens[um]
   end
 end
 
-class MedianFinder
+class Mediana
   def initialize
     @baixo = HeapMinimo.new(&:-@) # metade menor
     @alto = HeapMinimo.new { it } # metade maior
   end
 
-  def add_num(num)
-    @baixo.push(num)
+  def inserir(valor)
+    @baixo.push(valor)
     @alto.push(@baixo.pop)
     @baixo.push(@alto.pop) if @alto.size > @baixo.size
   end
 
-  def find_median
+  def mediana
     return @baixo.peek.to_f if @baixo.size > @alto.size
 
     (@baixo.peek + @alto.peek).fdiv(2)
   end
 end
 
-mf = MedianFinder.new
+med = Mediana.new
 medianas = [5, 15, 1, 3].map do |x|
-  mf.add_num(x)
-  mf.find_median
+  med.adicionar(x)
+  med.mediana
 end
 puts "medianas: #{medianas.join(" ")}"
 ```
@@ -1173,10 +1173,10 @@ def menor_v(pilhas, limite)
   lo = 1
   hi = pilhas.max
   while lo < hi
-    mid = lo + ((hi - lo) / 2)
-    tempo = horas(pilhas, mid)
-    puts "[#{lo}, #{hi}] v=#{mid}: #{tempo} h"
-    tempo <= limite ? hi = mid : lo = mid + 1
+    meio = lo + ((hi - lo) / 2)
+    tempo = horas(pilhas, meio)
+    puts "[#{lo}, #{hi}] v=#{meio}: #{tempo} h"
+    tempo <= limite ? hi = meio : lo = meio + 1
   end
   lo
 end

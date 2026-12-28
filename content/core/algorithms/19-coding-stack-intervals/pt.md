@@ -1346,52 +1346,52 @@ dois arrays: 2
 class HeapMinimo
   def initialize(&criterio)
     @criterio = criterio
-    @items = []
+    @itens = []
   end
 
-  def size = @items.size
-  def peek = @items.first
+  def size = @itens.size
+  def peek = @itens.first
 
-  def push(item)
-    @items << item
-    rise(size - 1)
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
     self
   end
 
   def pop
-    return if @items.empty?
+    return if @itens.empty?
 
-    swap(0, size - 1)
-    top = @items.pop
-    sink(0)
-    top
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
   end
 
   private
 
-  def rise(pos)
-    parent = (pos - 1) / 2
-    return unless pos.positive? && less?(pos, parent)
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
 
-    swap(pos, parent)
-    rise(parent)
+    trocar(pos, pai)
+    subir(pai)
   end
 
-  def sink(pos)
-    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
-                                          .min_by { @criterio.call(@items[it]) }
-    return unless child && less?(child, pos)
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
 
-    swap(pos, child)
-    sink(child)
+    trocar(pos, filho)
+    descer(filho)
   end
 
-  def less?(one, other)
-    @criterio.call(@items[one]) < @criterio.call(@items[other])
+  def menor?(um, outro)
+    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
   end
 
-  def swap(one, other)
-    @items[one], @items[other] = @items[other], @items[one]
+  def trocar(um, outro)
+    @itens[um], @itens[outro] = @itens[outro], @itens[um]
   end
 end
 
@@ -1760,7 +1760,7 @@ circular: [2, -1, 2]
 ```
 
 ```ruby name=span.rb
-def next_greater_circular(nums)
+def proximo_maior_circular(nums)
   n = nums.size
   resp = Array.new(n, -1)
   pilha = []
@@ -1772,12 +1772,12 @@ def next_greater_circular(nums)
   resp
 end
 
-class StockSpanner
+class CalculaSpan
   def initialize
     @pilha = [] # pares [preço, span]
   end
 
-  def next_span(preco)
+  def proximo_span(preco)
     span = 1
     span += @pilha.pop[1] while @pilha.any? && @pilha.last[0] <= preco
     @pilha << [preco, span]
@@ -1785,10 +1785,10 @@ class StockSpanner
   end
 end
 
-spanner = StockSpanner.new
-spans = [100, 80, 60, 70, 60, 75, 85].map { spanner.next_span(it) }
+calculo = CalculaSpan.new
+spans = [100, 80, 60, 70, 60, 75, 85].map { calculo.proximo_span(it) }
 puts "spans: #{spans.join(" ")}"
-puts "circular: #{next_greater_circular([1, 2, 1])}"
+puts "circular: #{proximo_maior_circular([1, 2, 1])}"
 ```
 
 ```output
@@ -2082,12 +2082,12 @@ reservou 11-12
 
 ```ruby name=agenda.rb
 # uma sala: pares [início, fim] em ordem de início, em minutos
-def reservar?(sala, from, till)
-  i = sala.bsearch_index { |start, _| start >= from } || sala.size
-  return false if i.positive? && sala[i - 1][1] > from
-  return false if i < sala.size && sala[i][0] < till
+def reservar?(sala, de, ate)
+  i = sala.bsearch_index { |ini, _| ini >= de } || sala.size
+  return false if i.positive? && sala[i - 1][1] > de
+  return false if i < sala.size && sala[i][0] < ate
 
-  sala.insert(i, [from, till])
+  sala.insert(i, [de, ate])
   true
 end
 
@@ -2097,9 +2097,9 @@ def hora(minutos)
 end
 
 sala = []
-[[600, 660], [630, 690], [660, 720]].each do |from, till|
-  palavra = reservar?(sala, from, till) ? "reservou" : "conflito"
-  puts "#{palavra} #{hora(from)}-#{hora(till)}"
+[[600, 660], [630, 690], [660, 720]].each do |de, ate|
+  palavra = reservar?(sala, de, ate) ? "reservou" : "conflito"
+  puts "#{palavra} #{hora(de)}-#{hora(ate)}"
 end
 ```
 

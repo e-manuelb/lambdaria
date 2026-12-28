@@ -464,10 +464,10 @@ end
 
 def folha(val) = No.new(val)
 
-def altura(node)
-  return 0 unless node
+def altura(no)
+  return 0 unless no
 
-  1 + [altura(node.left), altura(node.right)].max
+  1 + [altura(no.left), altura(no.right)].max
 end
 
 def por_nivel(raiz)
@@ -483,12 +483,12 @@ def por_nivel(raiz)
   saida
 end
 
-def valida?(node, min = -Float::INFINITY, max = Float::INFINITY)
-  return true unless node
-  return false unless node.val > min && node.val < max
+def valida?(no, min = -Float::INFINITY, max = Float::INFINITY)
+  return true unless no
+  return false unless no.val > min && no.val < max
 
-  valida?(node.left, min, node.val) &&
-    valida?(node.right, node.val, max)
+  valida?(no.left, min, no.val) &&
+    valida?(no.right, no.val, max)
 end
 
 t = No.new(
@@ -948,8 +948,8 @@ ao desenfileirar: dist 58, add 1741
 ```ruby name=grade.rb
 DIRECOES = [[1, 0], [-1, 0], [0, 1], [0, -1]].freeze
 
-def vizinhos(grid, row, col)
-  casas = DIRECOES.map { |down, right| [row + down, col + right] }
+def vizinhos(grid, lin, col)
+  casas = DIRECOES.map { |baixo, direita| [lin + baixo, col + direita] }
   casas.select do |y, x|
     y.between?(0, grid.size - 1) && x.between?(0, grid[0].size - 1) && grid[y][x] != "#"
   end
@@ -966,11 +966,11 @@ def meta(grid) = [grid.size - 1, grid[0].size - 1]
 def passos(grid, cedo)
   vistos = Set.new(cedo ? [[0, 0]] : [])
   fila = [[0, 0, 0]] # sem shift: o each visita o que entra depois
-  fila.each do |row, col, dist|
-    next unless cedo || vistos.add?([row, col])
-    return [dist, fila.size] if [row, col] == meta(grid)
+  fila.each do |lin, col, dist|
+    next unless cedo || vistos.add?([lin, col])
+    return [dist, fila.size] if [lin, col] == meta(grid)
 
-    novas = entram(vizinhos(grid, row, col), vistos, cedo)
+    novas = entram(vizinhos(grid, lin, col), vistos, cedo)
     fila.concat(novas.map { [*it, dist + 1] })
   end
   [-1, fila.size]
@@ -1341,65 +1341,65 @@ tempo para chegar a todos: 3
 class HeapMinimo
   def initialize(&criterio)
     @criterio = criterio
-    @items = []
+    @itens = []
   end
 
-  def size = @items.size
-  def peek = @items.first
+  def size = @itens.size
+  def peek = @itens.first
 
-  def push(item)
-    @items << item
-    rise(size - 1)
+  def push(elemento)
+    @itens << elemento
+    subir(size - 1)
     self
   end
 
   def pop
-    return if @items.empty?
+    return if @itens.empty?
 
-    swap(0, size - 1)
-    top = @items.pop
-    sink(0)
-    top
+    trocar(0, size - 1)
+    topo = @itens.pop
+    descer(0)
+    topo
   end
 
   private
 
-  def rise(pos)
-    parent = (pos - 1) / 2
-    return unless pos.positive? && less?(pos, parent)
+  def subir(pos)
+    pai = (pos - 1) / 2
+    return unless pos.positive? && menor?(pos, pai)
 
-    swap(pos, parent)
-    rise(parent)
+    trocar(pos, pai)
+    subir(pai)
   end
 
-  def sink(pos)
-    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
-                                          .min_by { @criterio.call(@items[it]) }
-    return unless child && less?(child, pos)
+  def descer(pos)
+    filho = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@itens[it]) }
+    return unless filho && menor?(filho, pos)
 
-    swap(pos, child)
-    sink(child)
+    trocar(pos, filho)
+    descer(filho)
   end
 
-  def less?(one, other)
-    @criterio.call(@items[one]) < @criterio.call(@items[other])
+  def menor?(um, outro)
+    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
   end
 
-  def swap(one, other)
-    @items[one], @items[other] = @items[other], @items[one]
+  def trocar(um, outro)
+    @itens[um], @itens[outro] = @itens[outro], @itens[um]
   end
 end
 
 # arestas: [origem, destino, peso]
 def vizinhanca(arestas)
-  adj = Hash.new { |hash, key| hash[key] = [] }
-  arestas.each { |de, para, weight| adj[de] << [para, weight] }
+  adj = Hash.new { |hash, chave| hash[chave] = [] }
+  arestas.each { |de, para, peso| adj[de] << [para, peso] }
   adj
 end
 
 def relaxar(saidas, atual, dist, heap)
-  saidas.each do |para, weight|
-    melhor = dist[atual] + weight
+  saidas.each do |para, peso|
+    melhor = dist[atual] + peso
     next unless melhor < dist[para]
 
     dist[para] = melhor
@@ -2225,27 +2225,27 @@ class UnionFind
   attr_reader :grupos
 
   def initialize(total)
-    @parent = Array.new(total) { it }
+    @pai = Array.new(total) { it }
     @size = Array.new(total, 1)
     @grupos = total
   end
 
-  def find(item)
-    while @parent[item] != item
-      @parent[item] = @parent[@parent[item]]
-      item = @parent[item]
+  def find(elemento)
+    while @pai[elemento] != elemento
+      @pai[elemento] = @pai[@pai[elemento]]
+      elemento = @pai[elemento]
     end
-    item
+    elemento
   end
 
   # nil quando já estavam juntos
-  def union(one, other)
-    ra = find(one)
-    rb = find(other)
+  def unir(um, outro)
+    ra = find(um)
+    rb = find(outro)
     return if ra == rb
 
     ra, rb = rb, ra if @size[ra] < @size[rb]
-    @parent[rb] = ra
+    @pai[rb] = ra
     @size[ra] += @size[rb]
     @grupos -= 1
   end
@@ -2257,7 +2257,7 @@ pares = [
   [4, 5, "CPF"], [5, 3, "e-mail"]
 ]
 pares.each do |a, b, por|
-  if uf.union(a, b)
+  if uf.unir(a, b)
     puts "#{a} e #{b} (#{por}): #{uf.grupos} grupos"
   else
     puts "par (#{a}, #{b}): já era o mesmo"
