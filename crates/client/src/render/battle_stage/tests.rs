@@ -1,7 +1,8 @@
 use lambdaria_shared::protocol::Look;
 
 use super::layout::{
-    Area, BALLOON_LEAST, Body, Figure, LEAST_TAG, Layout, POSES, is_phone, layout, whole_zoom,
+    Area, BALLOON_LEAST, Body, Figure, LEAST_TAG, Layout, POSES, is_low, is_phone, layout,
+    whole_zoom,
 };
 use super::moments::{BLOCK_LEAST, BLOW_STEPS, Moment, blow, shown, sparks};
 use super::painter::{RoomKey, oval_rows};
@@ -418,10 +419,18 @@ fn plates_and_tags_never_cover_a_figure() {
         let mut hung: Vec<(&str, Area)> = p.tags.iter().flatten().map(|a| ("tag", *a)).collect();
         hung.extend(p.far_tag.map(|a| ("far tag", a)));
         hung.extend(p.balloon.map(|a| ("balloon", a)));
-        // At the reference's sizes there is room for everything.
-        hung.push(("-1", p.far_damage.expect(what)));
         hung.push(("lost health", p.near_damage.expect(what)));
-        assert!(p.tags.iter().all(Option::is_some), "{what}");
+        hung.extend(p.far_damage.map(|a| ("-1", a)));
+        // At the reference's sizes there is room for everything, but for a
+        // group before a boss on a low phone stage: the boss is whole there
+        // and its face clear, so the "-1" may be left to the bar, and one of
+        // four names (the last one's, before the boss) to the panel.
+        let full = is_low(v) && matches!(far, Far::Boss { .. });
+        let group = l.near.len();
+        assert!(p.far_damage.is_some() || (full && group > 1), "{what}");
+        let left_out = p.tags.iter().filter(|tag| tag.is_none()).count();
+        let may = usize::from(full && group == 4 && v.w <= 360.0);
+        assert!(left_out <= may, "{left_out} names left out: {what}");
         let fixed = [
             ("far plate", p.far_plate),
             ("near plate", p.near_plate),
@@ -439,13 +448,13 @@ fn plates_and_tags_never_cover_a_figure() {
         }
         // A group's lost health rises from its plate, which on a phone is
         // before the far side, as in the approved reference: there it keeps off
-        // the upper part.
-        let rises = is_phone(v) && l.near.len() > 1;
+        // the upper part. A boss leaves no other room for one player's either.
+        let rises = is_phone(v) && (l.near.len() > 1 || matches!(far, Far::Boss { .. }));
         let low = l.far.body.y + l.far.body.h * 0.4;
         for (name, a) in &hung {
             // The narrowest tag has no room left to give to a passing arm.
             let narrow = is_phone(v) && a.w <= LEAST_TAG + 1.0;
-            let allowed = rises && *name == "lost health" && a.y > low;
+            let allowed = rises && *name == "lost health" && a.y >= low;
             // The "-1" comes with a right answer, never with an attack or
             // with an ending.
             let shares = |pose: Pose| match *name {
@@ -471,15 +480,12 @@ fn plates_and_tags_never_cover_a_figure() {
         for (name, a) in &fixed {
             let covered = far_rows.iter().filter(|(_, r)| a.meets(r));
             // A boss is up to 180 px tall and a phone's short stage 236, with
-            // a plate at each end. There, and only there, the near plate
-            // stands before its lower half (as in the approved reference),
-            // and an arm thrown out in a passing pose goes behind a corner.
-            let short = is_phone(v) && v.h < 300.0 && matches!(far, Far::Boss { .. });
-            let half = l.far.body.y + l.far.body.h / 2.0;
+            // a plate at each end. There, and only there, a plate may stand
+            // before a part of it (`may_cover` says which).
+            let boss = matches!(far, Far::Boss { .. });
             for (pose, r) in covered {
-                let below = *name == "near plate" && r.y > half;
                 assert!(
-                    short && (below || *pose != Pose::Idle),
+                    is_low(v) && may_cover(v, l, boss, (*name, a.w), (*pose, r)),
                     "{name} {a:?} covers {r:?}, {pose:?}: {what}"
                 );
             }
@@ -646,10 +652,28 @@ fn the_room_is_the_arenas_wall_over_a_brick_floor() {
     // Bricks grow towards the front: joints are further apart lower down.
     let joints = |y: i32| row(&day, y).windows(2).filter(|p| p[0] != p[1]).count();
     assert!(joints(hz + 40) > joints(day.h - 4));
-    // A phone's wall has a banner too.
-    let phone = room::draw(view((360.0, 236.0), 3.0), false);
-    let hz = room::horizon(phone.h);
-    assert!((0..hz).any(|y| row(&phone, y).into_iter().any(near)));
+    // A banner hangs whole or not at all. Its amber on the wall: the first and
+    // the last line of the cloth are 36 rows apart, and the pole is above.
+    for size in ALONE.into_iter().chain(GROUP) {
+        for dpr in DPRS {
+            let px = room::draw(view(size, dpr), false);
+            let hz = room::horizon(px.h);
+            let amber: Vec<i32> = (0..hz)
+                .filter(|&y| row(&px, y).into_iter().any(near))
+                .collect();
+            let whole = match amber[..] {
+                [first, .., last] => first >= 5 && last - first == 36,
+                _ => false,
+            };
+            assert!(
+                whole || amber.is_empty(),
+                "{size:?} {dpr}: cut at {amber:?}"
+            );
+            // The usual stages have their banners; a phone's low one has none.
+            assert!(whole || size.1 < 380.0, "{size:?} {dpr}");
+            assert!(!whole || size.1 >= 300.0, "{size:?} {dpr}");
+        }
+    }
 }
 
 #[test]
@@ -703,18 +727,24 @@ fn may_cover(
     let (phone, group) = (is_phone(v), l.near.len() > 1);
     match place {
         // The approved reference: on a phone the near plate stands before a
-        // boss's lower half.
-        "near plate" if phone && boss && row.y > body.y + body.h / 2.0 => true,
+        // boss's lower half. Never higher, whatever the pose: a boss that lies
+        // on the ground shows its face over it.
+        "near plate" => phone && boss && row.y > body.y + body.h / 2.0,
+        // An arm thrown out or up for an instant, or raised at the end, goes
+        // behind a corner. A resting or a fallen boss is clear of both.
+        "far plate" | "close" => {
+            phone && boss && matches!(pose, Pose::Attack | Pose::Hit | Pose::Victorious)
+        }
         // The approved reference: a phone group's lost health rises from its
-        // plate, before the far side's lower part.
-        "lost health" if phone && group && row.y > body.y + body.h * 0.4 => true,
+        // plate, before the far side's lower part. A boss leaves no other room
+        // for one player's either.
+        "lost health" if phone && (group || boss) && row.bottom() > body.y + body.h * 0.4 => true,
         // Nobody loses health when the far side falls.
-        "lost health" if pose == Pose::Defeated => true,
-        // An arm thrown out for an instant goes behind a corner's plate.
-        "near plate" | "far plate" | "close" => phone && boss && pose != Pose::Idle,
+        "lost health" => pose == Pose::Defeated,
         // The "-1" comes with a right answer, never with the other poses.
         "-1" => !matches!(pose, Pose::Idle | Pose::Hit),
-        // The narrowest tag has nothing left to give to a passing arm.
+        // The narrowest tag has nothing left to give to a passing arm, or to a
+        // boss that falls wider than it stood.
         "tag" => phone && wide <= LEAST_TAG + 1.0 && pose != Pose::Idle,
         _ => false,
     }
@@ -783,8 +813,33 @@ fn places_are_free(v: View, far: &Far, l: &Layout, rows: &[(Pose, Area)], what: 
             .iter()
             .find(|(pose, r)| a.meets(r) && !may_cover(v, l, boss, (name, a.w), (*pose, r)));
         assert!(hit.is_none(), "{name} {a:?} covers {hit:?}: {what}");
+        // And what is allowed is a corner of the picture, not most of it.
+        let most = match *name {
+            "near plate" => 0.3,
+            "far plate" | "close" => 0.1,
+            _ => 1.0,
+        };
+        for pose in POSES {
+            let share = covered(a, rows, pose);
+            assert!(share <= most, "{name} covers {share} of {pose:?}: {what}");
+        }
     }
     assert_eq!(p.tags.len(), l.near.len(), "one answer per player: {what}");
+}
+
+/// How much of the far side `a` covers in `pose`, from 0 to 1. All the frames
+/// of a pose count together.
+fn covered(a: &Area, rows: &[(Pose, Area)], pose: Pose) -> f64 {
+    let (mut under, mut whole) = (0.0, 0.0);
+    for (_, r) in rows.iter().filter(|(p, _)| *p == pose) {
+        let w = a.right().min(r.right()) - a.x.max(r.x);
+        let h = a.bottom().min(r.bottom()) - a.y.max(r.y);
+        under += w.max(0.0) * h.max(0.0);
+        whole += r.w * r.h;
+    }
+    // A player on the far side has one pose. Nothing of the others is drawn,
+    // so nothing of them is covered: 0 / 0 would be a NaN.
+    if whole > 0.0 { under / whole } else { 0.0 }
 }
 
 /// The figures stand inside the stage and apart, but for what a phone has no
@@ -803,13 +858,18 @@ fn figures_keep_apart(v: View, far: &Far, l: &Layout, rows: &[(Pose, Area)], wha
     }
     let tight = match n {
         4 => v.w < 400.0,
-        3 => v.w < 350.0 && v.h < 240.0,
+        3 => v.w < 350.0,
         _ => false,
     };
     for pair in l.near.windows(2) {
         let (a, b) = (pair[0].body, pair[1].body);
-        // Even there, about half of everybody is clear of the next one.
-        let least = if tight { a.w * 0.45 } else { a.w };
+        // Even there, about half of everybody is clear of the next one, and
+        // almost all on a low stage, where the last stands before the boss.
+        let least = match (tight, is_low(v)) {
+            (false, _) => a.w,
+            (true, true) => a.w * 0.9,
+            (true, false) => a.w * 0.45,
+        };
         let apart = b.x - a.x;
         assert!(apart >= least, "{apart} apart: {what}");
     }
@@ -847,6 +907,32 @@ fn a_place_without_room_is_left_out() {
     assert!(balloon(1000.0).is_some_and(|b| b.w >= BALLOON_LEAST));
 }
 
+/// What has no place on the stage goes to the panel, which grows and leaves
+/// a lower stage. Were there room for it again there, it would come back, the
+/// panel would shrink, and the two would go on changing for ever.
+#[test]
+fn a_lower_stage_never_has_room_a_higher_one_lacks() {
+    for (id, look) in &bosses() {
+        let far = Far::Boss { id, look };
+        let body = Body::of(&far);
+        for dpr in [1.0, 1.25, 1.5, 2.0] {
+            for w in (320..=1120).step_by(20) {
+                let mut had = [false; 2];
+                for h in (200..=600).step_by(4) {
+                    let stage = view((f64::from(w), f64::from(h)), dpr);
+                    let p = layout(stage, &far, body, &near(1), 0).places;
+                    let has = [p.balloon.is_some(), p.tags[0].is_some()];
+                    // Book ch. 13 (iterators): `zip` pairs each piece with
+                    // itself on the stage before, a little lower.
+                    let kept = had.iter().zip(&has).all(|(had, has)| *has || !*had);
+                    assert!(kept, "{id:?}, {w} x {h} at {dpr}: {had:?}, then {has:?}");
+                    had = has;
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_room_is_not_kept_for_another_arrangement() {
     let key = |size| RoomKey::of(view(size, 1.0), false);
@@ -861,4 +947,147 @@ fn a_room_is_not_kept_for_another_arrangement() {
     assert_eq!(key((1000.0, 520.0)), key((1000.0, 520.0)));
     let v = view((1000.0, 520.0), 1.0);
     assert_ne!(RoomKey::of(v, true), RoomKey::of(v, false));
+}
+
+/// The faces of a boss, in the art pixels of its picture: per pose and frame,
+/// `(x, y, w, h)` of the head, or of what is left to see of it when the boss
+/// lies in a heap.
+fn faces(id: &str) -> [(Pose, u8, [i32; 4]); 12] {
+    // Resting; how far the head bobs while breathing; the three of the fall.
+    let (rest, bob, fall) = match id {
+        "harbor-timeout" => (
+            [32, 22, 28, 27],
+            1,
+            [[32, 26, 28, 27], [32, 36, 28, 27], [40, 64, 28, 16]],
+        ),
+        "jvm-golem" => (
+            [34, 8, 28, 27],
+            1,
+            [[34, 11, 28, 27], [36, 24, 28, 27], [34, 40, 28, 27]],
+        ),
+        "jvm-null-pointer" => (
+            [35, 14, 26, 24],
+            -1,
+            [[35, 16, 26, 24], [35, 19, 26, 24], [42, 81, 12, 1]],
+        ),
+        _ => (
+            [34, 13, 28, 28],
+            1,
+            [[34, 18, 28, 28], [36, 29, 28, 28], [36, 40, 28, 28]],
+        ),
+    };
+    let by = |dx: i32, dy: i32| [rest[0] + dx, rest[1] + dy, rest[2], rest[3]];
+    [
+        (Pose::Idle, 0, rest),
+        (Pose::Idle, 1, by(0, bob)),
+        (Pose::Hit, 0, by(1, 0)),
+        (Pose::Hit, 1, by(2, 0)),
+        (Pose::Hit, 2, by(1, 0)),
+        (Pose::Attack, 0, rest),
+        (Pose::Attack, 1, rest),
+        (Pose::Victorious, 0, rest),
+        (Pose::Victorious, 1, by(0, -1)),
+        (Pose::Defeated, 0, fall[0]),
+        (Pose::Defeated, 1, fall[1]),
+        (Pose::Defeated, 2, fall[2]),
+    ]
+}
+
+/// The Designer's condition (2026-12-23): in every moment a boss is whole
+/// inside the stage, and no plate nor the close button is on its face.
+#[test]
+fn a_boss_is_whole_and_its_face_is_clear_in_every_moment() {
+    let sizes = ALONE.into_iter().chain(GROUP);
+    let reference: Vec<View> = sizes
+        .flat_map(|size| DPRS.map(|dpr| view(size, dpr)))
+        .collect();
+    for (id, look) in &bosses() {
+        let far = Far::Boss { id, look };
+        let (body, shape) = (Body::of(&far), silhouette(&far));
+        // Book ch. 13 (`chain`): one list of stages after the other.
+        for v in views_between().chain(reference.iter().copied()) {
+            // The far side stands the same for any group, whoever's turn.
+            for n in [1, 4] {
+                let l = layout(v, &far, body, &near(n), 0);
+                let what = format!("{id}, {n} near, {v:?}");
+                for (pose, r) in placed(&shape, &l.far, v.dpr) {
+                    assert!(inside(v, &r), "{pose:?} cut at {r:?}: {what}");
+                }
+                let p = &l.places;
+                for (pose, frame, [x, y, w, h]) in faces(id.as_str()) {
+                    let css = |device: i32| f64::from(device) / v.dpr;
+                    let face = Area {
+                        x: css(l.far.left + x * l.far.zoom),
+                        y: css(l.far.top + y * l.far.zoom),
+                        w: css(w * l.far.zoom),
+                        h: css(h * l.far.zoom),
+                    };
+                    for (name, a) in [
+                        ("far plate", p.far_plate),
+                        ("near plate", p.near_plate),
+                        ("close", p.close),
+                    ] {
+                        assert!(
+                            !a.meets(&face),
+                            "{name} on its face, {pose:?} {frame}: {what}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_player_on_the_far_side_settles_after_an_answer() {
+    // Nobody breathes there, so once the moment is over nothing asks for
+    // another frame.
+    let moving = |m, ms: f64| shown(m, false, 1000.0, 1000.0 + ms, false).moving;
+    for (m, over) in [(Moment::Right, 330.0), (Moment::Wrong, 480.0)] {
+        assert!(moving(m, 0.0) && moving(m, over - 1.0), "{m:?}");
+        assert!(!moving(m, over) && !moving(m, 60_000.0), "{m:?}");
+    }
+}
+
+#[test]
+fn no_place_is_on_a_player_on_the_lowest_stage() {
+    // Lower than any window the game is played in, the "-1" under a boss's
+    // plate has nowhere to go but onto somebody's head: it is left out.
+    let all = bosses();
+    let far = Far::Boss {
+        id: &all[1].0,
+        look: &all[1].1,
+    };
+    let body = Body::of(&far);
+    for h in 160..=218 {
+        for n in 1..=4 {
+            let l = layout(view((320.0, f64::from(h)), 1.0), &far, body, &near(n), 0);
+            let p = &l.places;
+            for a in p
+                .tags
+                .iter()
+                .chain([&p.far_damage, &p.near_damage])
+                .flatten()
+            {
+                let on = l.near.iter().any(|f| f.body.meets(a));
+                assert!(!on, "{a:?} is on a player: 320×{h}, {n} near");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_name_with_no_room_to_be_read_is_left_out() {
+    let all = bosses();
+    let far = Far::Boss {
+        id: &all[1].0,
+        look: &all[1].1,
+    };
+    // Over the first of three there are 34 px between the stage's edge and
+    // the next head: free, but too narrow for three letters. The stage is 300
+    // high, not 220 as before: on a lower one the three stand further apart
+    // now, and that name fits.
+    let tags = laid(view((320.0, 300.0), 1.0), &far, 3, 0).places.tags;
+    assert_eq!(tags[0], None);
+    assert!(tags.iter().flatten().all(|tag| tag.w >= LEAST_TAG));
 }
