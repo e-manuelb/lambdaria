@@ -50,6 +50,11 @@ track = "c-cpp"
 name = "cache_ao_lado.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app cache_ao_lado.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "cache_ao_lado.rb"
+command = "ruby cache_ao_lado.rb"
+
 [[chapters.files]]
 name = "incidente-promocao.log"
 role = "incident"
@@ -96,6 +101,11 @@ deps = ["coroutines"]
 track = "c-cpp"
 name = "estampida.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app estampida.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "estampida.rb"
+command = "ruby estampida.rb"
 
 [[chapters.files]]
 name = "incidente-jitter.log"
@@ -214,6 +224,21 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-6"
 
+[[chapters.variants]]
+track = "ruby"
+
+[[chapters.variants.files]]
+name = "cache_delegado.rb"
+role = "example"
+lang = "ruby"
+command = "ruby cache_delegado.rb"
+
+[[chapters.variants.files]]
+name = "incidente-acertos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-7"
+
 [[chapters]]
 index = 5
 
@@ -247,6 +272,11 @@ command = "kotlinc remocaoLruLfu.kt -include-runtime -d remocaoLruLfu.jar && jav
 track = "c-cpp"
 name = "remocao_lru_lfu.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app remocao_lru_lfu.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "remocao_lru_lfu.rb"
+command = "ruby remocao_lru_lfu.rb"
 
 [[chapters.files]]
 name = "incidente-oom.log"

@@ -262,6 +262,35 @@ a instancia entrega: 100 req/s (limite: CPU)
 13 = "L ÷ W: um pool de 10 a 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
 ```
 
+```ruby name=little.rb
+taxa = 800 # req/s
+tempo = 0.050 # s com a conexão
+puts "conexões em uso: #{(taxa * tempo).round}"
+
+workers = 2 # processos do Puma, um por núcleo
+cpu_por_req = 0.020 # 20 ms de CPU
+pool = 10 # 2 workers x 5 conexões
+cpu = workers / cpu_por_req
+conexoes = pool / tempo
+puts "CPU da instância: #{cpu.round} req/s"
+puts "pool da instância: #{conexoes.round} req/s"
+limite = cpu < conexoes ? "CPU" : "pool"
+entrega = [cpu, conexoes].min.round
+puts "a instância entrega: #{entrega} req/s (limite: #{limite})"
+```
+
+```output
+conexões em uso: 40
+CPU da instância: 100 req/s
+pool da instância: 200 req/s
+a instância entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+3 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+9 = "L ÷ W: um pool de 10 a 50 ms aguenta no máximo 200 req/s. A instância entrega o menor número."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -477,6 +506,32 @@ int main() {
 
 ```notes
 7 = "A 10ª instância ganha 7 das 10 conexões do pool (faltam 3); da 11ª em diante, nenhuma."
+```
+
+```ruby name=pods_no_banco.rb
+LIVRES = 100 - 3 # 3 são do superusuário
+
+def testar(pods, workers, pool)
+  pedidas = pods * workers * pool
+  faltam = [0, pedidas - LIVRES].max
+  puts "#{pods} pods x #{workers} worker#{"s" if workers > 1} x pool #{pool} " \
+       "pedem #{pedidas}, faltam #{faltam}"
+end
+
+[8, 10, 12].each { testar(it, 2, 5) } # pool 5: o padrão
+testar(12, 1, 5) # um worker por pod
+```
+
+```output
+8 pods x 2 workers x pool 5 pedem 80, faltam 0
+10 pods x 2 workers x pool 5 pedem 100, faltam 3
+12 pods x 2 workers x pool 5 pedem 120, faltam 23
+12 pods x 1 worker x pool 5 pedem 60, faltam 0
+```
+
+```notes
+4 = "No Puma, cada worker é um processo com pool próprio: a conta multiplica pods, workers e max_connections."
+11 = "Com um worker por pod, os mesmos 12 pods cabem."
 ```
 
 ## armadilha.java
@@ -1004,6 +1059,83 @@ POST moedor -> app-2  carrinho: ["cafe", "filtro", "caneca", "moedor"]
 34 = "No modo Redis todas leem do mesmo lugar: o carrinho sobrevive à queda."
 ```
 
+```ruby name=carrinho.rb
+class Balanceador
+  APPS = %w[app-1 app-2 app-3].freeze
+
+  def initialize(modo)
+    @modo = modo # :memoria, :sticky ou :redis
+    @local = Array.new(3) { {} }
+    @redis = {}
+    @no_ar = [true, true, true]
+    @proxima = 0
+    @fixa = nil
+  end
+
+  def adicionar(item)
+    i = escolher
+    onde = @modo == :redis ? @redis : @local[i]
+    carrinho = onde["sessao:8f3a"] ||= []
+    carrinho << item
+    puts "POST #{item} -> #{APPS[i]}  carrinho: #{carrinho.join(", ")}"
+  end
+
+  def derrubar(indice)
+    @no_ar[indice] = false
+    puts "   #{APPS[indice]} caiu"
+  end
+
+  private
+
+  def escolher
+    # sticky só escolhe o destino
+    return @fixa if @modo == :sticky && @fixa && @no_ar[@fixa]
+
+    i = @proxima
+    i = (i + 1) % 3 until @no_ar[i]
+    @proxima = (i + 1) % 3
+    @fixa = i if @modo == :sticky
+    i
+  end
+end
+
+{ memoria: "em memória, round robin",
+  sticky: "em memória, sticky session",
+  redis: "externa (Redis), round robin" }.each do |modo, nome|
+  puts "== sessão #{nome}"
+  balanceador = Balanceador.new(modo)
+  %w[café filtro caneca].each { balanceador.adicionar(it) }
+  balanceador.derrubar(0)
+  balanceador.adicionar("moedor")
+end
+```
+
+```output
+== sessão em memória, round robin
+POST café -> app-1  carrinho: café
+POST filtro -> app-2  carrinho: filtro
+POST caneca -> app-3  carrinho: caneca
+   app-1 caiu
+POST moedor -> app-2  carrinho: filtro, moedor
+== sessão em memória, sticky session
+POST café -> app-1  carrinho: café
+POST filtro -> app-1  carrinho: café, filtro
+POST caneca -> app-1  carrinho: café, filtro, caneca
+   app-1 caiu
+POST moedor -> app-2  carrinho: moedor
+== sessão externa (Redis), round robin
+POST café -> app-1  carrinho: café
+POST filtro -> app-2  carrinho: café, filtro
+POST caneca -> app-3  carrinho: café, filtro, caneca
+   app-1 caiu
+POST moedor -> app-2  carrinho: café, filtro, caneca, moedor
+```
+
+```notes
+30 = "Sticky só escolhe o destino, não copia a sessão."
+15 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1182,6 +1314,26 @@ teto: 20x
 
 ```notes
 6 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+```ruby name=amdahl.rb
+p = 0.95 # 95% paraleliza, 5% é serial
+
+[16, 1024].each do |n|
+  ganho = 1 / ((1 - p) + (p / n))
+  puts "N=#{n}: #{format("%.2f", ganho).tr(".", ",")}x"
+end
+puts "teto: #{(1 / (1 - p)).round}x"
+```
+
+```output
+N=16: 9,14x
+N=1024: 19,64x
+teto: 20x
+```
+
+```notes
+3 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
 ```
 
 ## incidente-linha-quente.log

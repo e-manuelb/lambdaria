@@ -364,6 +364,54 @@ t=70s  18.90 (database)  <- invalidated
 34 = "Invalidation: the next reader misses and fetches the new value."
 ```
 
+```ruby name=cache_aside.rb
+Entry = Struct.new(:value, :expires_at)
+
+class Prices
+  attr_reader :cache, :database
+
+  def initialize
+    @cache = {}
+    @database = { "42" => "19.90" }
+  end
+
+  def read(id, now, ttl: 60)
+    entry = cache[id]
+    return "#{entry.value} (cache)" if entry && now < entry.expires_at
+
+    cache[id] = Entry.new(database[id], now + ttl)
+    "#{database[id]} (database)"
+  end
+
+  def step(now, note = "")
+    puts "t=#{now}s  #{read("42", now)}#{note}"
+  end
+end
+
+prices = Prices.new
+prices.step(0)
+prices.step(10)
+prices.database["42"] = "21.90" # nobody deleted the key
+prices.step(30, "  <- stale data")
+prices.step(61)
+prices.database["42"] = "18.90"
+prices.cache.delete("42") # the write deletes the key
+prices.step(70, "  <- invalidated")
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+27 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+31 = "Invalidation: the next reader misses and fetches the new value."
+```
+
 ```panel
 kind = "table"
 title = "Where the cache lives"
@@ -726,6 +774,52 @@ single-flight: database trips = 1
 ```notes
 23 = "operator[] leaves an empty future for a new key; the mutex makes checking and starting one step."
 41 = "All 100 requests arrive before the database answers."
+```
+
+```ruby name=stampede.rb
+class Storefront
+  attr_reader :queries
+
+  def initialize(single_flight)
+    @single_flight = single_flight
+    @queries = 0
+    @lock = Mutex.new
+    @in_flight = {}
+  end
+
+  def query
+    @lock.synchronize { @queries += 1 }
+    sleep 0.5 # the database is slow
+    "9.90"
+  end
+
+  def read(key)
+    return query unless @single_flight
+
+    flight = @lock.synchronize do
+      @in_flight[key] ||= Thread.new { query }
+    end
+    flight.value
+  end
+end
+
+[false, true].each do |single_flight|
+  storefront = Storefront.new(single_flight)
+  # the hot key expired: 100 requests before the reload
+  100.times.map { Thread.new { storefront.read("home") } }.each(&:join)
+  mode = single_flight ? "single-flight" : "no protection"
+  puts "#{mode}: database trips = #{storefront.queries}"
+end
+```
+
+```output
+no protection: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+21 = "Under the same Mutex only the first one creates the Thread; the others get it and wait on value."
+13 = "sleep releases the GVL (Global VM Lock): the other threads go on and miss while the database answers."
 ```
 
 ## incidente-jitter.log
@@ -1206,6 +1300,89 @@ items = [
 
 {{quiz:c4-incident-6}}
 
+# Who goes through the cache {track=ruby}
+
+- A SimpleDelegator is another object in front: only callers that go through it get what it redefines.
+- A prepended module comes before the class in method lookup: a call on self goes through it too, and super reaches the original.
+- `||=` computes again when the stored value is nil or false.
+- The cache lives in an @ivar: it lasts as long as the object, and each process has its own.
+
+## delegated_cache.rb
+
+```ruby
+require "delegate"
+
+class Catalog
+  attr_accessor :trips
+
+  def initialize
+    @trips = 0
+  end
+
+  def price(id)
+    @trips += 1 # the expensive part: SELECT in the database
+    "R$ #{10 + id}.90"
+  end
+
+  def cart(*ids) = ids.map { price(it) }
+end
+
+class Cached < SimpleDelegator
+  def price(id)
+    @prices ||= {}
+    @prices[id] ||= __getobj__.price(id)
+  end
+end
+
+module PriceCache
+  def price(id)
+    @prices ||= {}
+    @prices[id] ||= super
+  end
+end
+
+class CatalogWithModule < Catalog
+  prepend PriceCache
+end
+
+[Cached.new(Catalog.new), CatalogWithModule.new].each do |catalog|
+  puts catalog.class.name
+  3.times { catalog.price(1) }
+  puts "  3 calls from outside: trips = #{catalog.trips}"
+  catalog.trips = 0
+  catalog.cart(2, 2, 2)
+  puts "  cart(2, 2, 2): trips = #{catalog.trips}"
+end
+```
+
+```output
+Cached
+  3 calls from outside: trips = 1
+  cart(2, 2, 2): trips = 3
+CatalogWithModule
+  3 calls from outside: trips = 1
+  cart(2, 2, 2): trips = 1
+```
+
+```notes
+15 = "Inside Catalog, self is the Catalog itself: the SimpleDelegator is not in the way."
+33 = "In CatalogWithModule.ancestors, PriceCache comes before CatalogWithModule and Catalog."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: what to check"
+items = [
+  "Who calls: from outside, through the wrapper, or from inside, on `self`.",
+  "How long the object that holds `@prices` lives.",
+  "The type of the key: `1` and `\"1\"` are different keys in a Hash.",
+]
+```
+
+## incident-hits.log
+
+{{quiz:c4-incident-7}}
+
 # Full memory and the single thread
 
 - Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
@@ -1632,6 +1809,64 @@ LFU: 6 hits; evicted ['C', 'D']
 ```notes
 17 = "splice moves the node to the front without copying, and the stored iterator stays valid."
 47 = "min_element returns the first smallest: among equal counts, the oldest arrival leaves."
+```
+
+```ruby name=lru_lfu_eviction.rb
+class Lru
+  attr_reader :evicted
+
+  def initialize(cap)
+    @cap = cap
+    @data = {} # Hash keeps insertion order
+    @evicted = []
+  end
+
+  def access(key)
+    hit = @data.delete(key)
+    @data[key] = true # back to the end
+    @evicted << @data.shift.first if @data.size > @cap
+    hit
+  end
+end
+
+# Naive LFU: drops the least used
+class Lfu
+  attr_reader :evicted
+
+  def initialize(cap)
+    @cap = cap
+    @uses = {}
+    @evicted = []
+  end
+
+  def access(key)
+    hit = @uses.key?(key)
+    if !hit && @uses.size == @cap
+      victim, = @uses.min_by { |_, times| times }
+      @uses.delete(victim)
+      @evicted << victim
+    end
+    @uses[key] = @uses.fetch(key, 0) + 1
+    hit
+  end
+end
+
+# A and B sell the most; a report reads C, D, E, F
+sequence = "A B A B A B C D E F A B".split
+{ "LRU" => Lru.new(4), "LFU" => Lfu.new(4) }.each do |name, cache|
+  hits = sequence.count { cache.access(it) }
+  puts "#{name}: #{hits} hits; evicted #{cache.evicted.join(", ")}"
+end
+```
+
+```output
+LRU: 4 hits; evicted A, B, C, D
+LFU: 6 hits; evicted C, D
+```
+
+```notes
+11 = "Deleting and inserting again moves the read key to the end of the Hash order."
+13 = "shift removes the oldest pair: LRU from what Hash already guarantees."
 ```
 
 ```panel

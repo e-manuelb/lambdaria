@@ -52,6 +52,11 @@ track = "c-cpp"
 name = "revalida.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app revalida.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "revalida.rb"
+command = "ruby revalida.rb"
+
 [[chapters.files]]
 name = "incidente-catalogo.log"
 role = "incident"
@@ -101,6 +106,12 @@ track = "c-cpp"
 name = "politicas.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app politicas.cpp && ./app"
 deps = ["httplib"]
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "politicas.rb"
+command = "ruby politicas.rb"
+deps = ["rails"]
 
 [[chapters.files]]
 name = "incidente-cdn.log"
@@ -262,6 +273,33 @@ name = "incidente-app.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-6"
+
+[[chapters.variants]]
+track = "ruby"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "rota_etag.rb"
+role = "example"
+lang = "ruby"
+command = "ruby rota_etag.rb"
+deps = ["rails", "rack"]
+
+[[chapters.variants.files]]
+name = "armadilha.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-7"
+
+[[chapters.variants.files]]
+name = "incidente-categoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-7"
 
 [[chapters]]
 index = 4

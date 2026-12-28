@@ -357,6 +357,61 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 34 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
 ```
 
+```ruby name=revalidate.rb
+class Origin
+  attr_accessor :version # the row's lock_version
+
+  def initialize(version)
+    @version = version
+  end
+
+  def respond(if_none_match)
+    etag = %("42-v#{version}")
+    return [304, etag] if if_none_match == etag # no body
+
+    [200, etag] # whole body
+  end
+end
+
+class Browser
+  def initialize(origin)
+    @origin = origin
+    @etag = nil
+    @fresh_until = -1 # max-age=60
+  end
+
+  def get(now)
+    stamp = "t=#{now.to_s.rjust(3)}s  "
+    return puts "#{stamp}fresh, uses #{@etag}" if now < @fresh_until
+
+    request = @etag ? "If-None-Match: #{@etag}" : "GET"
+    status, @etag = @origin.respond(@etag)
+    @fresh_until = now + 60 # 200 and 304 both renew
+    puts "#{stamp}#{request} -> #{status} #{@etag}"
+  end
+end
+
+origin = Origin.new(7)
+browser = Browser.new(origin)
+[0, 30, 90].each { browser.get(it) }
+origin.version = 8 # the price changes at the origin
+browser.get(120) # still fresh: old price
+browser.get(160)
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+29 = "A 304 also renews the lifetime: the copy gets 60 more seconds without downloading anything."
+37 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age is the maximum delay."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -671,6 +726,52 @@ int main() {
 ```notes
 17 = "no-cache stores the copy but asks before using it; no-store does not keep it at all."
 19 = "The hash in the file name changes when the content changes, so this URL can stay for a year."
+```
+
+```ruby name=policies.rb
+require "action_controller"
+require "rack/mock"
+
+class PoliciesController < ActionController::Base
+  def catalog
+    expires_in 60, public: true, "s-maxage": 300,
+                   stale_while_revalidate: 30
+    head :ok
+  end
+
+  def orders
+    expires_now # on its own, writes just no-cache
+    response.cache_control[:extras] = ["private"]
+    head :ok
+  end
+
+  def statement
+    no_store
+    head :ok
+  end
+
+  def app_js
+    expires_in 365.days, public: true, immutable: true
+    head :ok
+  end
+end
+
+%i[catalog orders statement app_js].each do |route|
+  app = Rack::MockRequest.new(PoliciesController.action(route))
+  puts "#{route.to_s.ljust(9)} #{app.get("/")["cache-control"]}"
+end
+```
+
+```output
+catalog   max-age=60, public, stale-while-revalidate=30, s-maxage=300
+orders    no-cache, private
+statement no-store
+app_js    max-age=31536000, public, immutable
+```
+
+```notes
+7 = "It may serve the stale copy for 30 more seconds while it revalidates in the background (RFC 5861)."
+23 = "Only with a hash in the file name: the browser does not even revalidate."
 ```
 
 ## incidente-cdn.log
@@ -1143,6 +1244,115 @@ int main() {
 ## incident-app.log
 
 {{quiz:c3-incident-6}}
+
+# ETag in Rails without fooling anyone {track=ruby}
+
+- stale? and fresh_when build the ETag from what you pass and answer 304 before rendering.
+- Rack::ETag, on by default in Rails, hashes the finished body: it saves bandwidth, not database or CPU.
+- The ETag must come out the same in every process and instance, and change when the response changes.
+- The Rails default is `max-age=0, private, must-revalidate`: a public route declares its own policy.
+
+## idea.md
+
+```md
+# Who builds the ETag in Rails
+- **stale?** takes a record or a value, compares with If-None-Match and, on a match, already answers **304**: render does not run.
+- **Rack::ETag** (middleware): the whole action runs, then the hash of the body decides. It saves bandwidth only.
+- With a record, Rails uses its key and `updated_at`; with `lock_version`, you can build the tag by hand.
+```
+
+```notes
+2 = "The 304 must repeat the Cache-Control of the 200 (RFC 9110, 15.4.5)."
+```
+
+```panel
+kind = "table"
+title = "What each ETag saves on a 304"
+header = ["ETag from", "Saves"]
+rows = [
+  ["Rack::ETag (body hash)", "bandwidth only"],
+  ["stale? with the record", "serialization and bandwidth"],
+  ["stale? with the version read on its own", "load, serialization and bandwidth"],
+]
+```
+
+## etag_route.rb
+
+```ruby
+require "rails"
+require "action_controller/railtie"
+require "rack/test"
+
+Product = Struct.new(:id, :lock_version, :name)
+COFFEE_MAKER = Product.new(42, 7, "Coffee maker")
+LOADS = Hash.new(0)
+
+class App < Rails::Application
+  config.eager_load = false
+  config.logger = Logger.new(nil)
+  config.hosts.clear
+  config.secret_key_base = "x" * 64
+  routes.append do
+    get "/catalog/42" => "catalog#show"
+    get "/catalog/42/hash" => "catalog#unchecked"
+  end
+end
+
+class CatalogController < ActionController::API
+  def show
+    expires_in 60, public: true
+    etag = "42-v#{COFFEE_MAKER.lock_version}"
+    return unless stale?(strong_etag: etag)
+
+    render json: load_product
+  end
+
+  def unchecked = render(json: load_product)
+
+  private
+
+  def load_product
+    LOADS[action_name] += 1 # the expensive load
+    COFFEE_MAKER.to_h
+  end
+end
+
+App.initialize!
+client = Rack::Test::Session.new(Rails.application)
+
+["/catalog/42", "/catalog/42/hash"].each do |path|
+  first = client.get(path)
+  etag = first.headers["etag"]
+  again = client.get(path, {}, "HTTP_IF_NONE_MATCH" => etag)
+  action = path.end_with?("hash") ? "unchecked" : "show"
+  puts path
+  puts "  #{first.status} then #{again.status}, " \
+       "body=#{again.body.bytesize} bytes, loads=#{LOADS[action]}"
+  puts "  #{again.headers["cache-control"]}"
+end
+```
+
+```output
+/catalog/42
+  200 then 304, body=0 bytes, loads=1
+  max-age=60, public
+/catalog/42/hash
+  200 then 304, body=0 bytes, loads=2
+  max-age=0, private, must-revalidate
+```
+
+```notes
+24 = "stale? returns false when If-None-Match matches: the 304 response is already built."
+29 = "Without stale? the 304 still goes out, through Rack::ETag, but the expensive load ran again."
+```
+
+## trap.rb
+
+{{quiz:c3-trap-7}}
+
+## incident-category.log
+
+{{quiz:c3-incident-7}}
 
 # Going deeper: what the interviewer digs into
 
