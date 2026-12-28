@@ -586,7 +586,7 @@ track = "ruby"
 title = "In Ruby"
 lines = [
   "`stub.get_charge(req, deadline: Time.now + 0.3)`",
-  "Without `deadline:`, the call has no time limit.",
+  "With no `deadline:` and no `timeout:` on the stub, there is no time limit.",
   "Channel option: `\"grpc.lb_policy_name\" => \"round_robin\"`.",
   "Server option: `grpc.max_connection_age_ms`.",
 ]

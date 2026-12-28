@@ -586,7 +586,7 @@ track = "ruby"
 title = "No Ruby"
 lines = [
   "`stub.buscar_cobranca(req, deadline: Time.now + 0.3)`",
-  "Sem `deadline:`, a chamada não tem limite de tempo.",
+  "Sem `deadline:` nem `timeout:` no stub, não há limite de tempo.",
   "Opção do canal: `\"grpc.lb_policy_name\" => \"round_robin\"`.",
   "Opção do servidor: `grpc.max_connection_age_ms`.",
 ]
