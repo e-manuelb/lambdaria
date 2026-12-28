@@ -43,6 +43,21 @@ In Spring, each case is a `@Component`, and the service receives `List<Interface
 6 = "A pattern is a tool, not a goal: each interface and factory is one more file to follow. It pays off only when the same if repeats in several places."
 ```
 
+```ruby name=ideia.md
+# One class per case
+The `if method == "PIX"` (Pix is Brazil's instant payment; a boleto is a Brazilian payment slip) started with 3 branches. Today it has 12, spread across 5 services.
+Each new method edits every place: fee, reversal, reconciliation. Forgetting one goes unnoticed until that path runs.
+The maps app has one calculator per mode. The scooter joins as one more.
+**Strategy**: each case is a class that answers the same methods, and the code just asks the object.
+A new case is a new class, without editing what works: the **open-closed principle**.
+In Ruby you declare no interface: the object only has to respond to the call (duck typing). The list is built once, at startup.
+```
+
+```notes
+5 = "The block you pass to `sort_by` is a one-method strategy."
+6 = "A pattern is a tool, not a goal: each class is one more file to follow. It pays off only when the same if repeats in several places."
+```
+
 ```panel
 kind = "table"
 title = "Installment Pix arrived"
@@ -51,6 +66,16 @@ header = ["", "scattered if", "Strategy"]
 rows = [
   ["existing files edited", "3", "0"],
   ["forgot one place", "compiles; error in the 3 a.m. reconciliation", "does not compile"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "In Ruby"
+lines = [
+  "Nothing is compiled ahead: a class that misses a method raises NoMethodError only when someone calls it.",
+  "A test that calls every method of every class does the compiler's job here.",
 ]
 ```
 
@@ -504,6 +529,78 @@ duplicate code: PIX
 54 = "`ToDictionary` throws `ArgumentException` on a repeated key: the failure shows up as soon as `Payments` is built."
 ```
 
+```ruby name=strategy.rb
+class Pix
+  def code = "PIX"
+
+  def fee(_cents) = 0
+end
+
+class Boleto
+  def code = "BOLETO"
+
+  def fee(_cents) = 350
+end
+
+class Card
+  def code = "CARD"
+
+  # 2.99%
+  def fee(cents) = cents * 299 / 10_000
+end
+
+# new method: one new class, nothing else changes
+class InstallmentPix
+  def initialize(times) = @times = times
+
+  def code = "PIX_3X"
+
+  # 1.49%
+  def fee(cents) = cents * 149 / 10_000 * @times
+end
+
+# picks the method by its code
+class Payments
+  attr_reader :by_code
+
+  # the list comes from whoever builds the application
+  def initialize(list)
+    @by_code = {}
+    list.each do |m|
+      raise ArgumentError, "duplicate code: #{m.code}" if @by_code[m.code]
+
+      @by_code[m.code] = m
+    end
+  end
+end
+
+payments = Payments.new([Pix.new, Boleto.new, Card.new,
+                         InstallmentPix.new(3)])
+order = 25_000 # R$ 250.00
+payments.by_code.each_value do |m|
+  reais, cents = m.fee(order).divmod(100)
+  puts "#{m.code.ljust(7)} fee R$ #{reais}.#{format("%02d", cents)}"
+end
+begin
+  Payments.new([Pix.new, Pix.new])
+rescue ArgumentError => e
+  puts e.message
+end
+```
+
+```output
+PIX     fee R$ 0.00
+BOLETO  fee R$ 3.50
+CARD    fee R$ 7.47
+PIX_3X  fee R$ 11.16
+duplicate code: PIX
+```
+
+```notes
+35 = "No container here: whoever builds the application passes the list; a new method is one more item in it."
+38 = "Writing to a Hash key that already exists replaces the value with no error: without this check, the second one would silently win."
+```
+
 # Pick by the axis that changes
 
 - Strategy makes adding types easy; a switch over sealed types makes adding operations easy.
@@ -517,6 +614,15 @@ duplicate code: PIX
 Strategy makes a **new type** cheap, but a **new operation** edits every class.
 `sealed interface` + pattern switch (Java 21) does the opposite: a new operation is one method, in one place.
 Types fixed by regulation and a new operation every week (report, tax, export)? sealed.
+**Pick by the axis that changes most.**
+```
+
+```ruby name=ideia.md
+# Two axes: types and operations
+Strategy makes a **new type** cheap, but a **new operation** edits every class.
+`Data` types + `case/in` do the opposite: a new operation is one method, in one place.
+Ruby checks no coverage ahead: without `else`, a forgotten type raises `NoMatchingPatternError` when it reaches that line.
+Types fixed by regulation and a new operation every week (report, tax, export)? `case/in`.
 **Pick by the axis that changes most.**
 ```
 
@@ -839,6 +945,46 @@ Card   tax 500 days 30
 16 = "With Strategy, this operation would be a new member on the interface and on each of the classes."
 ```
 
+```ruby name=taxes.rb
+Pix = Data.define(:cents)
+Boleto = Data.define(:cents)
+Card = Data.define(:cents)
+
+# illustrative rates, in cents
+def tax(payment)
+  case payment
+  in Pix then 0
+  in Boleto(cents:) then cents * 2 / 100
+  in Card(cents:) then cents * 5 / 100
+  end
+end
+
+# new operation: one method, no type changes
+def days_to_clear(payment)
+  case payment
+  in Pix then 0
+  in Boleto then 2
+  in Card then 30
+  end
+end
+
+[Pix.new(10_000), Boleto.new(10_000), Card.new(10_000)].each do |p|
+  days = days_to_clear(p)
+  puts "#{p.class.name.ljust(6)} tax #{format("%3d", tax(p))} days #{days}"
+end
+```
+
+```output
+Pix    tax   0 days 0
+Boleto tax 200 days 2
+Card   tax 500 days 30
+```
+
+```notes
+7 = "No `else`: give `tax` a type it does not list and `case/in` raises `NoMatchingPatternError`."
+15 = "With Strategy, this operation would be a new method in each of the classes."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -856,6 +1002,16 @@ title = "Try it"
 items = [
   "Delete `is Card -> p.v * 5 / 100` from `tax` and compile: `taxes.kt:7:29: error: 'when' expression must be exhaustive. Add the 'is Card' branch or an 'else' branch.`.",
   "With `else`, the new type slips through silently.",
+]
+```
+
+```panel
+kind = "list"
+track = "ruby"
+title = "Try it"
+items = [
+  "Delete `in Card then 30` and run: after the Pix and Boleto lines, the script stops with `NoMatchingPatternError`.",
+  "With an `else`, the new type passes silently.",
 ]
 ```
 
@@ -879,6 +1035,20 @@ The dependency comes in the constructor. `getBean` in the middle of a method is 
 
 ```notes
 5 = "Effective Java, items 1 and 2: prefer a static factory to a constructor; a builder when there are many parameters."
+```
+
+```ruby name=ideia.md
+# Ask for it ready-made or assemble it step by step
+At the pizzeria you ask for "one pepperoni" and the kitchen decides how: **factory**.
+At the build-your-own sandwich shop, each step has a name, and what you skip stays at the default: **builder**.
+A factory hides how an object is born: `Set[1, 2]`, `Time.at(0)`. It has a name and can return an existing object or a subclass.
+A builder serves many optionals: `Charge.new("P-1", 1990, nil, nil, true)` says nothing. Ruby rarely needs one: keyword arguments with defaults name each value.
+With two or three required values, a plain `new` is enough.
+The dependency comes in `initialize`. Fetching it from a global registry in the middle of a method is a **Service Locator**.
+```
+
+```notes
+5 = "A keyword left out takes its default; one the method does not declare raises `ArgumentError`."
 ```
 
 ## Charge.java
@@ -1163,6 +1333,33 @@ object refused: the amount must be positive
 25 = "Default on the property: only whoever needs to changes it. With `required`, named members do the builder's job."
 ```
 
+```ruby name=charge.rb
+Charge = Data.define(:order, :amount, :payment_method, :due_date) do
+  # defaults and validation in one place
+  def initialize(order:, amount:, payment_method: "PIX", due_date: nil)
+    raise ArgumentError, "amount must be positive" unless amount.positive?
+
+    super
+  end
+end
+
+puts Charge.new(order: "P-1", amount: 1990).inspect
+begin
+  Charge.new(order: "P-2", amount: 0)
+rescue ArgumentError => e
+  puts "Charge.new refused: #{e.message}"
+end
+```
+
+```output
+#<data Charge order="P-1", amount=1990, payment_method="PIX", due_date=nil>
+Charge.new refused: amount must be positive
+```
+
+```notes
+3 = "Keyword arguments and defaults do the job of a builder."
+```
+
 ## incidente-builder.log
 
 {{quiz:c3-incident-1}}
@@ -1190,6 +1387,21 @@ The gift gets a box, paper and ribbon: each layer adds, and the order matters. T
 6 = "`@EventListener` runs right away, on the same thread and inside the publisher's transaction. `@TransactionalEventListener` waits for the transaction: by default, it only runs after the commit."
 ```
 
+```ruby name=ideia.md
+# Wrap without touching, notify without knowing
+The gift gets a box, paper and ribbon: each layer adds, and the order matters. The plug adapter adds nothing: it only fits.
+- **Decorator**: same interface, adds and stacks: `Zlib::GzipWriter.new(file)`.
+- **Proxy**: same shape, but controls access: a `has_many` association stands in for the list and loads it on first use.
+- **Adapter**: swaps the interface. The gateway's gem sits behind your own `Gateway` object.
+- **Observer**: the publisher does not know the listeners: `ActiveSupport::Notifications`.
+- **Template Method**: the base fixes the script and you fill in one step.
+```
+
+```notes
+4 = "`customer.orders` runs no query until you use the list."
+6 = "`instrument` calls its subscribers right away, on the same thread as the publisher."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -1203,6 +1415,22 @@ rows = [
   ["Adapter", "HandlerAdapter; InputStreamReader"],
   ["Observer", "ApplicationEventPublisher, @EventListener"],
   ["Template Method", "OncePerRequestFilter; by callback, JdbcTemplate and TransactionTemplate"],
+]
+```
+
+```panel
+kind = "table"
+track = "ruby"
+title = "Where Ruby and Rails already use them"
+header = ["Pattern", "Where"]
+rows = [
+  ["Strategy", "blocks for sort_by and min_by"],
+  ["Factory", "Set[], Time.at"],
+  ["Builder", "the Active Record query chain: where, order, limit"],
+  ["Decorator / Proxy", "Zlib::GzipWriter; association proxies"],
+  ["Adapter", "Active Record database adapters"],
+  ["Observer", "ActiveSupport::Notifications, model callbacks"],
+  ["Template Method", "Active Job: you write perform; Comparable: you write <=>"],
 ]
 ```
 
@@ -1744,6 +1972,94 @@ effective charges: [CB-1 (P-8)]
 34 = "The gateway charged; the caller does not know. Repeating charges again."
 ```
 
+```ruby name=wrapping.rb
+require "timeout"
+
+# charges and loses the 1st response on the way
+class FlakyGateway
+  attr_reader :effective
+
+  def initialize(honors_key)
+    @honors_key = honors_key
+    @effective = []
+    @by_key = {}
+    @calls = 0
+  end
+
+  def charge(order, _cents)
+    @calls += 1
+    return @by_key[order] if @honors_key && @by_key.key?(order)
+
+    id = "CB-#{@effective.size + 1}"
+    @effective << "#{id} (#{order})"
+    @by_key[order] = id
+    raise Timeout::Error, "timeout reading the response" if @calls == 1
+
+    id
+  end
+end
+
+class WithLog
+  def initialize(target) = @target = target
+
+  def charge(order, cents)
+    puts "  log: #{order}"
+    result = @target.charge(order, cents)
+    puts "  log: ok #{result}"
+    result
+  end
+end
+
+class WithRetry
+  def initialize(target, attempts)
+    @target = target
+    @attempts = attempts
+  end
+
+  def charge(order, cents)
+    attempt = 0
+    begin
+      attempt += 1
+      @target.charge(order, cents)
+    rescue Timeout::Error
+      puts "  retry: #{attempt} failed"
+      retry if attempt < @attempts
+      raise
+    end
+  end
+end
+
+def run(order, key)
+  gateway = FlakyGateway.new(key)
+  wrapped = WithLog.new(WithRetry.new(gateway, 3))
+  wrapped.charge(order, 19_990)
+  puts "effective charges: [#{gateway.effective.join(", ")}]"
+end
+
+puts "== without key"
+run("P-7", false)
+puts "== with key"
+run("P-8", true)
+```
+
+```output
+== without key
+  log: P-7
+  retry: 1 failed
+  log: ok CB-2
+effective charges: [CB-1 (P-7), CB-2 (P-7)]
+== with key
+  log: P-8
+  retry: 1 failed
+  log: ok CB-1
+effective charges: [CB-1 (P-8)]
+```
+
+```notes
+21 = "The gateway charged; the caller does not know. Repeating charges again."
+51 = "`retry` runs the `begin` block again; after the last attempt, `raise` sends the error up."
+```
+
 ```panel
 kind = "text"
 title = "Retry only on an idempotent operation"
@@ -1772,6 +2088,15 @@ lines = [
 - **Abstract factory**: one per payment provider, returning its client *and* its signature checker, so they never mix. Skip it for one product.
 - **Singleton**: let the container do it. Skip `getInstance()`.
 - **Prototype**: copy a configured object. Skip it if building is cheap.
+```
+
+```ruby name=idea.md
+# Who decides what gets born
+- **Static factory** (`Money.of_reais(3)`): a clear name. Skip it when `new` is plain enough.
+- **Factory method**: a `new_parser` the base calls and each subclass fills. Skip it with a single product.
+- **Abstract factory**: one per payment provider, returning its client *and* its signature checker, so they never mix. Skip it for one product.
+- **Singleton**: build one object at startup and pass it on. Skip `include Singleton`.
+- **Prototype**: `dup` a configured object; it copies only the top level. Skip it if building is cheap.
 ```
 
 ```panel
@@ -2040,6 +2365,43 @@ shallow: [date, cost]
 6 = "`with` copies the record, not what it points to: both reports hold the same list."
 ```
 
+```ruby name=creational.rb
+Money = Data.define(:cents) do
+  # named factory: the name says the unit
+  def self.of_reais(reais) = new(cents: reais * 100)
+end
+
+class Report
+  attr_reader :columns
+
+  def initialize(columns) = @columns = columns
+
+  # prototype
+  def shallow_copy = dup
+
+  def deep_copy = Report.new(columns.map(&:dup))
+end
+
+puts Money.of_reais(3).inspect
+base = Report.new([+"date"])
+safe = base.deep_copy
+safe.columns << "tax"
+puts "deep:    #{base.columns}"
+risky = base.shallow_copy
+risky.columns << "cost"
+puts "shallow: #{base.columns}"
+```
+
+```output
+#<data Money cents=300>
+deep:    ["date"]
+shallow: ["date", "cost"]
+```
+
+```notes
+12 = "`dup` makes a new Report that still points to the same array: the trap of prototype."
+```
+
 ## trap-family.java
 
 {{quiz:c5-trap-1}}
@@ -2061,6 +2423,16 @@ shallow: [date, cost]
 - A job may arrive twice: the handler checks the state.
 - **Mediator**: one object coordinates the others, which do not know each other.
 - **Visitor**: on your own `sealed` types, a pattern `switch` usually suffices.
+```
+
+```ruby name=ideia.md
+# Who handles it, what is allowed, what was asked
+- **Chain of Responsibility**: Rack middleware and `before_action` in Rails. Each link lets it go on, or not.
+- **State**: a payment "refunded" before "paid" is a bug. A table of transitions, in one place.
+- **Command**: "send the receipt for order P1" becomes a small object with the ids. CQRS uses the same word for its write side; reads go another way.
+- A job may arrive twice: the handler checks the state.
+- **Mediator**: one object coordinates the others, which do not know each other.
+- **Visitor**: on your own `Data` types, a `case/in` usually suffices.
 ```
 
 ## Chain.java
@@ -2423,6 +2795,53 @@ log after auth
 17 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
 ```
 
+```ruby name=chain.rb
+Request = Data.define(:user, :path, :calls)
+
+# each link gets the request and what comes next
+AUTH = ->(req, nxt) { req.user.nil? ? "401" : nxt.call(req) }
+RATE_LIMIT = ->(req, nxt) { req.calls > 100 ? "429" : nxt.call(req) }
+LOG = lambda do |req, nxt|
+  status = nxt.call(req)
+  puts "  log #{req.path} #{status}"
+  status
+end
+
+def run(links, req)
+  first, *rest = links
+  return "200" unless first
+
+  first.call(req, ->(forwarded) { run(rest, forwarded) })
+end
+
+anonymous = Request.new(user: nil, path: "/balance", calls: 1)
+greedy = Request.new(user: "bea", path: "/balance", calls: 101)
+puts "log first"
+a = [LOG, AUTH, RATE_LIMIT]
+puts run(a, anonymous)
+puts run(a, greedy)
+puts "log after auth"
+b = [AUTH, LOG, RATE_LIMIT]
+puts run(b, anonymous)
+puts run(b, greedy)
+```
+
+```output
+log first
+  log /balance 401
+401
+  log /balance 429
+429
+log after auth
+401
+  log /balance 429
+429
+```
+
+```notes
+22 = "With no auth before it, the log sees even the anonymous call; after it, the 401 never reaches the log."
+```
+
 ## OrderFlow.java
 
 ```java
@@ -2770,6 +3189,50 @@ rejected: Shipped -> Cancelled
 ```notes
 15 = "The command carries the id and the target, never the live object: the handler reads the current state."
 16 = "Redelivery: it is already in the target, so there is nothing to do."
+```
+
+```ruby name=order_flow.rb
+NEXT_STATES = {
+  created: %i[paid cancelled],
+  paid: %i[shipped cancelled],
+  shipped: [],
+  cancelled: []
+}.freeze
+
+# a command is plain data: it fits a queue
+Command = Data.define(:order, :target)
+
+def execute(orders, command)
+  current = orders.fetch(command.order)
+  return "duplicate, ignored" if current == command.target
+
+  step = "#{current} -> #{command.target}"
+  allowed = NEXT_STATES.fetch(current)
+  return "rejected: #{step}" unless allowed.include?(command.target)
+
+  orders[command.order] = command.target
+  "ok: #{step}"
+end
+
+orders = { "P1" => :created }
+queue = %i[shipped paid paid shipped cancelled].map do |target|
+  Command.new(order: "P1", target:)
+end
+puts execute(orders, queue.shift) until queue.empty?
+```
+
+```output
+rejected: created -> shipped
+ok: created -> paid
+duplicate, ignored
+ok: paid -> shipped
+rejected: shipped -> cancelled
+```
+
+```notes
+9 = "The command carries the id and the target, never the live object: the handler reads the current state."
+13 = "Redelivery: it is already in the target, so there is nothing to do."
+16 = "Every state needs an entry: without one, `fetch` raises `KeyError`, only at run time."
 ```
 
 ## incidente-cota.log
@@ -3128,6 +3591,46 @@ empty All(): True
 22 = "A group returns the same type as a leaf: you can put a group inside a group."
 ```
 
+```ruby name=rules.rb
+Cart = Data.define(:cents, :first_purchase, :state)
+
+# leaves
+def at_least(min) = ->(cart) { cart.cents >= min }
+def in_state(state) = ->(cart) { cart.state == state }
+
+NEWCOMER = lambda(&:first_purchase)
+
+# composites: each is also a rule
+def all(*parts) = ->(cart) { parts.all? { |rule| rule.call(cart) } }
+def any(*parts) = ->(cart) { parts.any? { |rule| rule.call(cart) } }
+
+free_shipping = any(
+  at_least(20_000),
+  all(NEWCOMER, in_state("SP"))
+)
+carts = [
+  Cart.new(cents: 25_000, first_purchase: false, state: "BA"),
+  Cart.new(cents: 5_000, first_purchase: true, state: "SP"),
+  Cart.new(cents: 5_000, first_purchase: true, state: "BA")
+]
+carts.each do |c|
+  puts "#{c.state} #{c.cents} #{free_shipping.call(c)}"
+end
+puts "empty all: #{all.call(carts.last)}"
+```
+
+```output
+BA 25000 true
+SP 5000 true
+BA 5000 false
+empty all: true
+```
+
+```notes
+10 = "A group returns the same kind of thing as a leaf: you can put a group inside a group."
+25 = "Vacuous truth: with no rule at all, the cart gets free shipping."
+```
+
 ## HomeScreen.java
 
 ```java
@@ -3409,6 +3912,48 @@ Response { Greeting = Hi, Lia, OpenOrders = 2, Suggestions = 0 }
 21 = "Only the showcase is optional; profile and orders still propagate the failure."
 ```
 
+```ruby name=home_screen.rb
+Response = Data.define(:greeting, :open_orders, :suggestions)
+
+class Facade
+  def initialize(profile:, orders:, showcase:)
+    @profile = profile
+    @orders = orders
+    @showcase = showcase
+  end
+
+  def home
+    Response.new(greeting: "Hi, #{@profile.call}",
+                 open_orders: @orders.call.size,
+                 suggestions: suggestions)
+  end
+
+  private
+
+  # optional: an outage leaves the list empty
+  def suggestions
+    @showcase.call
+  rescue IOError
+    []
+  end
+end
+
+facade = Facade.new(
+  profile: -> { "Lia" },
+  orders: -> { %w[P7 P9] },
+  showcase: -> { raise IOError, "down" }
+)
+puts facade.home.inspect
+```
+
+```output
+#<data Response greeting="Hi, Lia", open_orders=2, suggestions=[]>
+```
+
+```notes
+21 = "Only the showcase is optional; profile and orders still propagate the failure."
+```
+
 ```panel
 kind = "list"
 title = "Before you add the facade"
@@ -3442,6 +3987,14 @@ items = [
 - The fix is `@Transactional(propagation = REQUIRES_NEW)`. Since Spring 6.1, any other propagation there (except NOT_SUPPORTED) breaks startup.
 - An application event lives in memory: a crash between the commit and the listener loses it. A mandatory effect goes to an outbox or to Modulith's registry.
 - Choosing an implementation by name without `getBean`: an injected `Map<String, Interface>`, or `ObjectProvider` for a lazy, optional or new instance.
+```
+
+```ruby name=limites.md
+# The limits of the wrapper and the callback
+- A wrapper object has a boundary: `self.reserve` inside the wrapped object skips it. `prepend` wraps those calls too.
+- `after_commit` runs after the transaction has ended: what it does is no longer covered by it.
+- An error raised there reaches the caller, but the row is already saved.
+- An in-memory callback dies with the process. A mandatory effect goes to an outbox table, written in the same transaction.
 ```
 
 ```panel

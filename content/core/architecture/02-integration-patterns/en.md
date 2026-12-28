@@ -458,6 +458,80 @@ P3 2/2 Card R$ 50 -> invalid
 32 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
 ```
 
+```ruby name=split.rb
+Item = Data.define(:type, :name)
+Message = Data.define(:headers, :body)
+
+# splitter: one message per item
+def splitter(id, items)
+  items.map.with_index(1) do |body, number|
+    headers = {
+      correlation_id: id,
+      sequence_number: number,
+      sequence_size: items.size
+    }
+    Message.new(headers:, body:)
+  end
+end
+
+class Router
+  def initialize
+    @invalid = []
+    @routes = {
+      "physical" => channel("warehouse"),
+      "digital" => channel("licenses"),
+      "service" => channel("schedule")
+    }
+  end
+
+  # content router: reads the item type
+  def route(message)
+    fallback = @invalid.method(:push)
+    @routes.fetch(message.body.type, fallback).call(message)
+  end
+
+  def flush_invalid = @invalid.each { show(it, "invalid") }
+
+  private
+
+  def channel(name) = ->(message) { show(message, name) }
+
+  def show(message, target)
+    h = message.headers
+    puts "#{h[:correlation_id]} #{h[:sequence_number]}" \
+         "/#{h[:sequence_size]} " \
+         "#{message.body.name} -> #{target}"
+  end
+end
+
+router = Router.new
+p1 = [
+  Item.new("physical", "Laptop"),
+  Item.new("digital", "Antivirus"),
+  Item.new("service", "Installation")
+]
+p3 = [
+  Item.new("digital", "E-book"),
+  Item.new("gift-card", "Card R$ 50")
+]
+splitter("P1", p1).each { router.route(it) }
+splitter("P3", p3).each { router.route(it) }
+router.flush_invalid
+```
+
+```output
+P1 1/3 Laptop -> warehouse
+P1 2/3 Antivirus -> licenses
+P1 3/3 Installation -> schedule
+P3 1/2 E-book -> licenses
+P3 2/2 Card R$ 50 -> invalid
+```
+
+```notes
+10 = "The aggregator can only join because the splitter said where it came from and how many parts to expect."
+29 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -940,6 +1014,78 @@ set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
 36 = "Here the deadline is called by hand; in a real service a timer calls it."
 ```
 
+```ruby name=aggregator.rb
+Reply = Data.define(:order, :item_id, :total, :body)
+Group = Data.define(:total, :ids, :bodies)
+
+class Aggregator
+  def initialize(by_set:)
+    @by_set = by_set
+    @groups = {}
+  end
+
+  def receive(reply)
+    group = group_for(reply)
+    fresh = group.ids.add?(reply.item_id)
+    again = @by_set && !fresh
+    return log("duplicate #{reply.item_id} ignored") if again
+
+    group.bodies << reply.body
+    complete(reply.order, group)
+  end
+
+  # group timeout expired: release the partial
+  def expire_groups
+    @groups.each do |order, group|
+      log "#{order} PARTIAL on timeout (#{group.bodies.size} " \
+          "of #{group.total}) -> [#{group.bodies.join(", ")}]"
+    end
+    @groups.clear
+  end
+
+  private
+
+  def group_for(reply)
+    @groups[reply.order] ||=
+      Group.new(total: reply.total, ids: Set[], bodies: [])
+  end
+
+  def complete(order, group)
+    n = @by_set ? group.ids.size : group.bodies.size
+    return unless n == group.total
+
+    log "#{order} COMPLETE -> [#{group.bodies.join(", ")}]"
+    @groups.delete(order)
+  end
+
+  def log(text)
+    puts "#{@by_set ? "set" : "counter"}: #{text}"
+  end
+end
+
+# P2 = Chair + Table. The Table is still in the warehouse;
+# the broker delivers the Chair twice.
+chair = Reply.new("P2", "P2-1", 2, "warehouse:Chair")
+[false, true].each do |mode|
+  aggregator = Aggregator.new(by_set: mode)
+  aggregator.receive(chair)
+  aggregator.receive(chair)
+  aggregator.expire_groups
+end
+```
+
+```output
+counter: P2 COMPLETE -> [warehouse:Chair, warehouse:Chair]
+set: duplicate P2-1 ignored
+set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
+```
+
+```notes
+12 = "`add?` returns `nil` for a repeated id."
+37 = "Counting misses repeats: two chairs, no table."
+21 = "By hand here: on expiry, release the partial."
+```
+
 ## incidente-replicas.log
 
 {{quiz:c2-incident-1}}
@@ -1338,6 +1484,63 @@ audit: 3 messages
 20 = "A copy of each message for audit: the main flow doesn't change."
 33 = "Money never in double: `decimal` keeps 89.90 exact."
 38 = "The ERP line only carries the customer id; the enricher looks up the city in the customer registrations."
+```
+
+```ruby name=boundary.rb
+require "bigdecimal"
+
+# the canonical event, which the services know
+InvoiceIssued = Data.define(:number, :customer_id, :amount, :city)
+
+class Boundary
+  REGISTRATIONS = { "C-42" => "Recife", "C-7" => "Natal" }.freeze
+
+  # translator: ERP format -> canonical
+  def translate(line)
+    number, customer_id, text = line.split(";")
+    amount = BigDecimal(text.tr(",", "."))
+    InvoiceIssued.new(number:, customer_id:, amount:, city: nil)
+  end
+
+  # enricher: completes with another source
+  def enrich(invoice)
+    city = REGISTRATIONS[invoice.customer_id]
+    city && invoice.with(city:)
+  end
+end
+
+# adapter: the file the ERP left behind
+file = <<~CSV
+  NF-881;C-42;150,00
+  NF-882;C-7;89,90
+  NF-883;C-99;42,00
+CSV
+boundary = Boundary.new
+audit = []
+# splitter: one message per line
+file.each_line(chomp: true) do |line|
+  audit << line # wire tap
+  n = boundary.enrich(boundary.translate(line))
+  puts(if n
+         "#{n.number} #{format("%.2f", n.amount)} #{n.city}"
+       else
+         "invalid: #{line}"
+       end)
+end
+puts "audit: #{audit.size} messages"
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+invalid: NF-883;C-99;42,00
+audit: 3 messages
+```
+
+```notes
+12 = "Money never in Float: `BigDecimal` keeps 89.90 exact."
+18 = "The ERP sends only the id; the city comes from the registrations."
+33 = "A copy of each message for audit: the main flow doesn't change."
 ```
 
 ```panel
@@ -1773,6 +1976,65 @@ void Log(string s) => Console.WriteLine($"[{now} s] {s}");
 31 = "`TryRemove` false = nobody is waiting for this correlation anymore."
 37 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
 45 = "The error to the client doesn't cancel anything in the credit system."
+```
+
+```ruby name=request_reply.rb
+class RequestReply
+  attr_writer :now
+
+  def initialize
+    @pending = {}
+    @now = 0 # logical clock, in s
+  end
+
+  # the request goes out with replyTo and correlationId
+  def request(corr)
+    replies = @pending[corr] = Thread::Queue.new
+    Thread.new do
+      result = replies.pop
+      text = result ? " #{result}: client ok" : ": client gets error"
+      log("#{corr}#{text}")
+    end
+  end
+
+  # arrives on the reply queue, with the correlation
+  def respond(corr, result)
+    replies = @pending.delete(corr)
+    return replies << result if replies
+
+    log "#{corr} #{result} arrived late: discarded"
+  end
+
+  def expire(corr) = @pending.delete(corr)&.close
+
+  def log(text) = puts("[#{@now} s] #{text}")
+end
+
+bus = RequestReply.new
+c1 = bus.request("C-1")
+c2 = bus.request("C-2")
+bus.now = 2
+bus.respond("C-1", "APPROVED")
+c1.join
+bus.now = 5 # 5 s deadline
+bus.expire("C-2")
+c2.join
+bus.now = 7
+bus.respond("C-2", "APPROVED")
+bus.log("but C-2's credit was approved")
+```
+
+```output
+[2 s] C-1 APPROVED: client ok
+[5 s] C-2: client gets error
+[7 s] C-2 APPROVED arrived late: discarded
+[7 s] but C-2's credit was approved
+```
+
+```notes
+21 = "`nil` = nobody is waiting for this correlation anymore."
+24 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
+27 = "The error to the client doesn't cancel anything in the credit system."
 ```
 
 ```panel

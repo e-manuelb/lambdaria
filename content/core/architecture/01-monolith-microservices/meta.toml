@@ -52,6 +52,11 @@ track = "csharp"
 name = "disponibilidade.cs"
 command = "dotnet run disponibilidade.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "disponibilidade.rb"
+command = "ruby disponibilidade.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -103,6 +108,11 @@ track = "csharp"
 name = "fronteiras.cs"
 command = "dotnet run fronteiras.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "fronteiras.rb"
+command = "ruby fronteiras.rb"
+
 [[chapters.files]]
 name = "incidente-ordem-de-deploy.log"
 role = "incident"
@@ -147,6 +157,11 @@ command = "go run fachada.go"
 track = "csharp"
 name = "fachada.cs"
 command = "dotnet run fachada.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "fachada.rb"
+command = "ruby fachada.rb"
 
 [[chapters.files]]
 name = "incidente-duas-verdades.log"
@@ -193,6 +208,11 @@ command = "go run execucao_paralela.go"
 track = "csharp"
 name = "execucao_paralela.cs"
 command = "dotnet run execucao_paralela.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "execucao_paralela.rb"
+command = "ruby execucao_paralela.rb"
 
 [[chapters.files]]
 name = "incidente-p99.log"
