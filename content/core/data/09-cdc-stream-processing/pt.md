@@ -130,6 +130,131 @@ compaction -> {user-1=ana@new.example, user-3=caio@example}
 33 = "Compactação: o último registro de cada chave vence. A tumba fica até acabar a retenção do delete."
 ```
 
+```typescript name=log-compactado.ts
+type Registro = { offset: number; chave: string; valor: string | null };
+
+function reler(log: Registro[]): Map<string, string> {
+  const estado = new Map<string, string>();
+  for (const r of log) {
+    if (r.valor === null) estado.delete(r.chave);
+    else estado.set(r.chave, r.valor);
+  }
+  return estado;
+}
+
+const escritas: [string, string | null][] = [
+  ["user-1", "ana@old.example"],
+  ["user-2", "bia@example"],
+  ["user-1", "ana@new.example"],
+  ["user-3", "caio@example"],
+  ["user-2", null],
+];
+const log: Registro[] = [];
+for (const [chave, valor] of escritas) log.push({ offset: log.length, chave, valor });
+console.log("log inteiro  ->", reler(log));
+
+// retenção: ficam só os registros mais novos
+const mantidos = log.slice(3);
+console.log("retenção     ->", reler(mantidos));
+
+// compactação: fica o último registro de cada chave
+const ultimos = new Map<string, Registro>();
+for (const r of log) ultimos.set(r.chave, r);
+const compactado = [...ultimos.values()].sort((a, b) => a.offset - b.offset);
+console.log("compactação  ->", reler(compactado));
+for (const r of compactado)
+  console.log(`  offset ${r.offset} ${r.chave} = ${r.valor}`);
+```
+
+```output
+log inteiro  -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+retenção     -> Map(1) { 'user-3' => 'caio@example' }
+compactação  -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+24 = "Retenção: só sobram os dois registros mais novos, e o user-1 se perde."
+29 = "Compactação: o último registro de cada chave vence. A tumba fica até acabar a retenção do delete."
+```
+
+```go name=log_compactado.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Registro struct {
+	Offset       int
+	Chave, Valor string
+	Tombstone    bool // "esta chave acabou"
+}
+
+func reler(log []Registro) map[string]string {
+	estado := map[string]string{}
+	for _, r := range log {
+		if r.Tombstone {
+			delete(estado, r.Chave)
+		} else {
+			estado[r.Chave] = r.Valor
+		}
+	}
+	return estado
+}
+
+func main() {
+	log := []Registro{
+		{0, "user-1", "ana@old.example", false},
+		{1, "user-2", "bia@example", false},
+		{2, "user-1", "ana@new.example", false},
+		{3, "user-3", "caio@example", false},
+		{4, "user-2", "", true},
+	}
+	fmt.Println("log inteiro  ->", reler(log))
+
+	// retenção: ficam só os registros mais novos
+	mantidos := log[3:]
+	fmt.Println("retenção     ->", reler(mantidos))
+
+	// compactação: fica o último registro de cada chave
+	ultimos := map[string]Registro{}
+	for _, r := range log {
+		ultimos[r.Chave] = r
+	}
+	compactado := slices.SortedFunc(maps.Values(ultimos), func(a, b Registro) int {
+		return cmp.Compare(a.Offset, b.Offset)
+	})
+	fmt.Println("compactação  ->", reler(compactado))
+	for _, r := range compactado {
+		valor := r.Valor
+		if r.Tombstone {
+			valor = "(tombstone)"
+		}
+		fmt.Println("  offset", r.Offset, r.Chave, "=", valor)
+	}
+}
+```
+
+```output
+log inteiro  -> map[user-1:ana@new.example user-3:caio@example]
+retenção     -> map[user-3:caio@example]
+compactação  -> map[user-1:ana@new.example user-3:caio@example]
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = (tombstone)
+```
+
+```notes
+39 = "Retenção: sobram só os dois registros mais novos, e user-1 se perde."
+45 = "Compactação: vence o último registro de cada chave. A tumba fica até acabar o prazo de retenção de remoções."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -226,6 +351,145 @@ reading the log after position 2:
 40 = "O log guarda as três mudanças, com before e after, na ordem do commit."
 ```
 
+```typescript name=consulta-vs-log.ts
+type Linha = { nome: string; plano: string; atualizadoEm: number };
+type Mudanca = {
+  pos: number; op: string; id: string;
+  antes: string | null; depois: string | null;
+};
+
+const tabela = new Map<string, Linha>();
+const wal: Mudanca[] = [];
+let relogio = 0;
+
+function gravar(id: string, plano: string) {
+  const antiga = tabela.get(id);
+  tabela.set(id, { nome: id, plano, atualizadoEm: ++relogio });
+  wal.push({ pos: wal.length + 1, op: antiga ? "u" : "c", id,
+    antes: antiga?.plano ?? null, depois: plano });
+}
+
+function apagar(id: string) {
+  const antiga = tabela.get(id)!;
+  tabela.delete(id);
+  relogio++;
+  wal.push({ pos: wal.length + 1, op: "d", id, antes: antiga.plano, depois: null });
+}
+
+gravar("acme", "free");
+gravar("zeta", "free");
+const ultimaConsulta = relogio;
+const ultimaPos = wal.length;
+
+gravar("acme", "pro");       // a mesma linha muda duas vezes
+gravar("acme", "team");
+apagar("zeta");              // e uma linha some
+
+console.log(`consulta atualizadoEm > ${ultimaConsulta}:`);
+for (const l of tabela.values())
+  if (l.atualizadoEm > ultimaConsulta)
+    console.log(`  ${l.nome} -> ${l.plano}`);
+
+console.log(`lendo o log depois da posição ${ultimaPos}:`);
+for (const m of wal.slice(ultimaPos))
+  console.log(`  #${m.pos} ${m.op} ${m.id} ${m.antes} -> ${m.depois}`);
+```
+
+```output
+consulta atualizadoEm > 2:
+  acme -> team
+lendo o log depois da posição 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+35 = "O polling lê a tabela como ela está agora: uma linha, a última versão, e nenhum sinal do delete."
+40 = "O log guarda as três mudanças, com before e after, na ordem do commit."
+```
+
+```go name=consulta_vs_log.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Linha struct {
+	Plano        string
+	AtualizadoEm int
+}
+
+type Mudanca struct {
+	Pos           int
+	Op, ID        string
+	Antes, Depois string
+}
+
+var (
+	tabela  = map[string]Linha{}
+	wal     []Mudanca
+	relogio int
+)
+
+func gravar(id, plano string) {
+	antiga, existe := tabela[id]
+	relogio++
+	tabela[id] = Linha{plano, relogio}
+	op, antes := "c", "(nada)"
+	if existe {
+		op, antes = "u", antiga.Plano
+	}
+	wal = append(wal, Mudanca{len(wal) + 1, op, id, antes, plano})
+}
+
+func apagar(id string) {
+	antiga := tabela[id]
+	delete(tabela, id)
+	relogio++
+	wal = append(wal, Mudanca{len(wal) + 1, "d", id, antiga.Plano, "(nada)"})
+}
+
+func main() {
+	gravar("acme", "free")
+	gravar("zeta", "free")
+	ultimaConsulta, ultimaPos := relogio, len(wal)
+
+	gravar("acme", "pro") // a mesma linha muda duas vezes
+	gravar("acme", "team")
+	apagar("zeta") // e uma linha some
+
+	fmt.Println("consulta atualizadoEm >", ultimaConsulta)
+	for _, id := range slices.Sorted(maps.Keys(tabela)) {
+		if linha := tabela[id]; linha.AtualizadoEm > ultimaConsulta {
+			fmt.Println(" ", id, "->", linha.Plano)
+		}
+	}
+
+	fmt.Println("lendo o log depois da posição", ultimaPos)
+	for _, m := range wal[ultimaPos:] {
+		fmt.Printf("  #%d %s %s %s -> %s\n", m.Pos, m.Op, m.ID, m.Antes, m.Depois)
+	}
+}
+```
+
+```output
+consulta atualizadoEm > 2
+  acme -> team
+lendo o log depois da posição 2
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> (nada)
+```
+
+```notes
+55 = "A consulta lê a tabela como está agora: uma linha, a última versão, e nenhum sinal da remoção."
+61 = "O log guarda as três mudanças, com antes e depois, na ordem dos commits."
+```
+
 ## incident-warehouse.txt
 
 {{quiz:c2-incident-1}}
@@ -312,6 +576,121 @@ replay, table as it is now:
 30 = "Um replay que lê a tabela como ela está agora dá ao clique de t=2 um plano que ele não tinha."
 ```
 
+```typescript name=dualidade.ts
+type Mudanca = { instante: number; chave: string; valor: string | null };
+type Clique = { instante: number; usuario: string };
+
+const changelog: Mudanca[] = [
+  { instante: 1, chave: "u1", valor: "free" }, { instante: 1, chave: "u2", valor: "free" },
+  { instante: 5, chave: "u1", valor: "pro" }, { instante: 7, chave: "u2", valor: null },
+];
+const cliques: Clique[] = [{ instante: 2, usuario: "u1" }, { instante: 6, usuario: "u1" }];
+
+// uma tabela é o changelog dobrado: o último valor de cada chave vence
+function tabela(ate: number): Map<string, string> {
+  const estado = new Map<string, string>();
+  for (const m of changelog) {
+    if (m.instante > ate) break;
+    if (m.valor === null) estado.delete(m.chave);
+    else estado.set(m.chave, m.valor);
+  }
+  return estado;
+}
+
+console.log("tabela no fim:", tabela(Infinity));
+console.log("ao vivo, tabela no momento do clique:");
+for (const c of cliques)
+  console.log(`  t=${c.instante} ${c.usuario} ${tabela(c.instante).get(c.usuario)}`);
+console.log("releitura, tabela como está agora:");
+for (const c of cliques)
+  console.log(`  t=${c.instante} ${c.usuario} ${tabela(Infinity).get(c.usuario)}`);
+```
+
+```output
+tabela no fim: Map(1) { 'u1' => 'pro' }
+ao vivo, tabela no momento do clique:
+  t=2 u1 free
+  t=6 u1 pro
+releitura, tabela como está agora:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+11 = "A tabela em qualquer momento é o changelog dobrado até aquele momento."
+27 = "Um replay que lê a tabela como ela está agora dá ao clique de t=2 um plano que ele não tinha."
+```
+
+```go name=dualidade.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Mudanca struct {
+	Instante     int
+	Chave, Valor string
+	Apagada      bool
+}
+
+type Clique struct {
+	Instante int
+	Usuario  string
+}
+
+var changelog = []Mudanca{
+	{1, "u1", "free", false}, {1, "u2", "free", false},
+	{5, "u1", "pro", false}, {7, "u2", "", true},
+}
+
+var cliques = []Clique{{2, "u1"}, {6, "u1"}}
+
+// uma tabela é o changelog dobrado: o último valor de cada chave vence
+func tabela(ate int) map[string]string {
+	estado := map[string]string{}
+	for _, m := range changelog {
+		if m.Instante > ate {
+			break
+		}
+		if m.Apagada {
+			delete(estado, m.Chave)
+		} else {
+			estado[m.Chave] = m.Valor
+		}
+	}
+	return estado
+}
+
+func main() {
+	fmt.Println("tabela no fim:", tabela(math.MaxInt))
+	fmt.Println("ao vivo, tabela no momento do clique:")
+	for _, c := range cliques {
+		fmt.Println("  t =", c.Instante, c.Usuario, tabela(c.Instante)[c.Usuario])
+	}
+	fmt.Println("releitura, tabela como está agora:")
+	for _, c := range cliques {
+		fmt.Println("  t =", c.Instante, c.Usuario, tabela(math.MaxInt)[c.Usuario])
+	}
+}
+```
+
+```output
+tabela no fim: map[u1:pro]
+ao vivo, tabela no momento do clique:
+  t = 2 u1 free
+  t = 6 u1 pro
+releitura, tabela como está agora:
+  t = 2 u1 pro
+  t = 6 u1 pro
+```
+
+```notes
+27 = "A tabela em qualquer momento é o changelog dobrado até ali."
+50 = "Uma releitura que lê a tabela como está agora dá ao clique em t=2 um plano que ele não tinha."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -394,6 +773,105 @@ still open: [20,30) count=2
 21 = "O watermark fica atrás do maior tempo de evento pelo atraso permitido."
 ```
 
+```typescript name=janelas.ts
+const TAMANHO = 10;
+const ATRASO = 5;
+
+const chegadas = [3, 12, 8, 17, 21, 5, 26];
+const contagens = new Map<number, number>();
+const fechadas = new Set<number>();
+let maiorInstante = -Infinity;
+
+for (const t of chegadas) {
+  const inicio = t - (t % TAMANHO);
+  if (fechadas.has(inicio)) {
+    console.log(`t=${t} atrasado, janela [${inicio},${inicio + TAMANHO}) já fechada: descartado`);
+    continue;
+  }
+  contagens.set(inicio, (contagens.get(inicio) ?? 0) + 1);
+  maiorInstante = Math.max(maiorInstante, t);
+  const watermark = maiorInstante - ATRASO;
+  for (const [j, total] of contagens) {
+    if (j + TAMANHO <= watermark && !fechadas.has(j)) {
+      fechadas.add(j);
+      console.log(`watermark ${watermark}: emite [${j},${j + TAMANHO}) total=${total}`);
+    }
+  }
+}
+for (const [j, total] of contagens)
+  if (!fechadas.has(j))
+    console.log(`ainda aberta: [${j},${j + TAMANHO}) total=${total}`);
+```
+
+```output
+watermark 12: emite [0,10) total=2
+t=5 atrasado, janela [0,10) já fechada: descartado
+watermark 21: emite [10,20) total=2
+ainda aberta: [20,30) total=2
+```
+
+```notes
+12 = "O t=5 pertence a uma janela que já emitiu. Aqui ele é descartado e avisado."
+17 = "O watermark fica atrás do maior tempo de evento pelo atraso permitido."
+```
+
+```go name=janelas.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+)
+
+const (
+	tamanho = 10
+	atraso  = 5
+)
+
+func main() {
+	chegadas := []int{3, 12, 8, 17, 21, 5, 26}
+	contagens := map[int]int{}
+	fechadas := map[int]bool{}
+	maiorInstante := math.MinInt
+
+	for _, t := range chegadas {
+		inicio := t - t%tamanho
+		if fechadas[inicio] {
+			fmt.Printf("t=%d atrasado, janela [%d,%d) já fechada: descartado\n", t, inicio, inicio+tamanho)
+			continue
+		}
+		contagens[inicio]++
+		maiorInstante = max(maiorInstante, t)
+		watermark := maiorInstante - atraso
+		for _, j := range slices.Sorted(maps.Keys(contagens)) {
+			if j+tamanho <= watermark && !fechadas[j] {
+				fechadas[j] = true
+				fmt.Printf("watermark %d: emite [%d,%d) total=%d\n", watermark, j, j+tamanho, contagens[j])
+			}
+		}
+	}
+	for _, j := range slices.Sorted(maps.Keys(contagens)) {
+		if !fechadas[j] {
+			fmt.Printf("ainda aberta: [%d,%d) total=%d\n", j, j+tamanho, contagens[j])
+		}
+	}
+}
+```
+
+```output
+watermark 12: emite [0,10) total=2
+t=5 atrasado, janela [0,10) já fechada: descartado
+watermark 21: emite [10,20) total=2
+ainda aberta: [20,30) total=2
+```
+
+```notes
+24 = "t=5 é de uma janela que já saiu. Aqui ele é descartado e avisado."
+29 = "O watermark fica atrás do tempo de evento mais novo pelo atraso tolerado."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -474,6 +952,95 @@ per-attempt key: 8 credits
 ```notes
 13 = "A chave é montada com a posição da entrada: a repetição cai na mesma entrada."
 14 = "Uma chave vinda de um contador muda a cada tentativa, então a repetição é um efeito novo."
+```
+
+```typescript name=releitura.ts
+let confirmada = 0;                      // a posição de entrada salva
+let tentativa = 0;                       // conta cada efeito feito
+const destinoAnexo: string[] = [];
+const destinoUpsert = new Map<string, number>();
+const destinoAleatorio = new Map<string, number>();
+
+function rodar(valores: number[], quedaApos: number) {
+  for (let offset = confirmada; offset < valores.length; offset++) {
+    destinoAnexo.push(`crédito ${valores[offset]}`);
+    destinoUpsert.set(`p0:${offset}`, valores[offset]);
+    destinoAleatorio.set(`efeito-${++tentativa}`, valores[offset]);
+    if (offset === quedaApos) return;        // cai antes do próximo checkpoint
+    if ((offset + 1) % 3 === 0) confirmada = offset + 1;
+  }
+}
+
+const valores = [10, 20, 30, 40, 50, 60];
+rodar(valores, 4);                           // queda depois do offset 4
+console.log(`recomeça da posição ${confirmada}`);
+rodar(valores, -1);
+console.log(`só acrescenta      : ${destinoAnexo.length} créditos`);
+console.log(`chave do offset    : ${destinoUpsert.size} créditos`);
+console.log(`chave por tentativa: ${destinoAleatorio.size} créditos`);
+```
+
+```output
+recomeça da posição 3
+só acrescenta      : 8 créditos
+chave do offset    : 6 créditos
+chave por tentativa: 8 créditos
+```
+
+```notes
+10 = "A chave é montada com a posição da entrada: a repetição cai na mesma entrada."
+11 = "Uma chave vinda de um contador muda a cada tentativa, então a repetição é um efeito novo."
+```
+
+```go name=releitura.go
+package main
+
+import "fmt"
+
+var (
+	confirmada       int // a posição de entrada salva
+	tentativa        int // conta cada efeito feito
+	destinoAnexo     []string
+	destinoUpsert    = map[string]int{}
+	destinoAleatorio = map[string]int{}
+)
+
+func rodar(valores []int, quedaApos int) {
+	for offset := confirmada; offset < len(valores); offset++ {
+		destinoAnexo = append(destinoAnexo, fmt.Sprint("crédito ", valores[offset]))
+		destinoUpsert[fmt.Sprint("p0:", offset)] = valores[offset]
+		tentativa++
+		destinoAleatorio[fmt.Sprint("efeito-", tentativa)] = valores[offset]
+		if offset == quedaApos {
+			return // cai antes do próximo checkpoint
+		}
+		if (offset+1)%3 == 0 {
+			confirmada = offset + 1
+		}
+	}
+}
+
+func main() {
+	valores := []int{10, 20, 30, 40, 50, 60}
+	rodar(valores, 4) // queda depois do offset 4
+	fmt.Println("recomeça da posição", confirmada)
+	rodar(valores, -1)
+	fmt.Println("só acrescenta      :", len(destinoAnexo), "créditos")
+	fmt.Println("chave do offset    :", len(destinoUpsert), "créditos")
+	fmt.Println("chave por tentativa:", len(destinoAleatorio), "créditos")
+}
+```
+
+```output
+recomeça da posição 3
+só acrescenta      : 8 créditos
+chave do offset    : 6 créditos
+chave por tentativa: 8 créditos
+```
+
+```notes
+16 = "A chave nasce da posição da entrada: a repetição cai no mesmo registro."
+18 = "Uma chave de contador muda a cada tentativa, e a repetição vira um efeito novo."
 ```
 
 ## trap-effect-key.txt

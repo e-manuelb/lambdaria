@@ -38,6 +38,11 @@ lang = "java"
 command = "java PickPattern.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "escolher_padrao.go"
+command = "go run escolher_padrao.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "escolher_padrao.py"
 command = "python3 escolher_padrao.py"
@@ -75,6 +80,11 @@ name = "AntiCorruption.java"
 role = "example"
 lang = "java"
 command = "java AntiCorruption.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "anticorrupcao.go"
+command = "go run anticorrupcao.go"
 
 [[chapters.files.variants]]
 track = "python"

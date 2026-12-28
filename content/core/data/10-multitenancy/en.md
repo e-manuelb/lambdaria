@@ -84,6 +84,62 @@ V8 failed on cobalt
 11 = "A failure midway leaves two versions running."
 ```
 
+```typescript name=upgrade.ts
+const schemas = new Map<string, number>();
+for (const tenant of ["acme", "birch", "cobalt", "dune"])
+  schemas.set(tenant, 7);
+for (const tenant of schemas.keys()) {
+  if (tenant === "cobalt") {
+    console.log(`V8 failed on ${tenant}`);
+    break;
+  }
+  schemas.set(tenant, 8);
+}
+console.log(schemas);
+```
+
+```output
+V8 failed on cobalt
+Map(4) { 'acme' => 8, 'birch' => 8, 'cobalt' => 7, 'dune' => 7 }
+```
+
+```notes
+3 = "One schema per tenant, all at version 7."
+7 = "A failure midway leaves two versions running."
+```
+
+```go name=upgrade.go
+package main
+
+import "fmt"
+
+func main() {
+	tenants := []string{"acme", "birch", "cobalt", "dune"}
+	schemas := map[string]int{}
+	for _, tenant := range tenants {
+		schemas[tenant] = 7
+	}
+	for _, tenant := range tenants {
+		if tenant == "cobalt" {
+			fmt.Println("V8 failed on", tenant)
+			break
+		}
+		schemas[tenant] = 8
+	}
+	fmt.Println(schemas)
+}
+```
+
+```output
+V8 failed on cobalt
+map[acme:8 birch:8 cobalt:7 dune:7]
+```
+
+```notes
+9 = "One schema per tenant, all at version 7."
+14 = "A failure midway leaves two versions running."
+```
+
 ## incidente-cupom.log
 
 {{quiz:c1-incident-1}}
@@ -137,6 +193,69 @@ birch, by tenant: invoice 1 of birch
 ```notes
 11 = "Every tenant has an invoice number 1."
 12 = "The tenant is part of the key."
+```
+
+```typescript name=invoice-cache.ts
+const byNumber = new Map<number, string>();
+const byTenant = new Map<string, string>();
+const keyOf = (tenant: string, number: number) => `${tenant}:${number}`;
+
+function putIfAbsent<K>(cache: Map<K, string>, key: K, value: string) {
+  if (!cache.has(key)) cache.set(key, value);
+}
+
+for (const tenant of ["acme", "birch"]) {
+  const invoice = `invoice 1 of ${tenant}`;
+  putIfAbsent(byNumber, 1, invoice);
+  putIfAbsent(byTenant, keyOf(tenant, 1), invoice);
+}
+console.log(`birch, by number: ${byNumber.get(1)}`);
+console.log(`birch, by tenant: ${byTenant.get(keyOf("birch", 1))}`);
+```
+
+```output
+birch, by number: invoice 1 of acme
+birch, by tenant: invoice 1 of birch
+```
+
+```notes
+11 = "Every tenant has an invoice number 1."
+12 = "The tenant is part of the key."
+```
+
+```go name=invoice_cache.go
+package main
+
+import "fmt"
+
+type key struct {
+	tenant string
+	number int
+}
+
+func main() {
+	byNumber := map[int]string{}
+	byTenant := map[key]string{}
+	for _, tenant := range []string{"acme", "birch"} {
+		invoice := "invoice 1 of " + tenant
+		if _, found := byNumber[1]; !found {
+			byNumber[1] = invoice
+		}
+		byTenant[key{tenant, 1}] = invoice
+	}
+	fmt.Println("birch, by number:", byNumber[1])
+	fmt.Println("birch, by tenant:", byTenant[key{"birch", 1}])
+}
+```
+
+```output
+birch, by number: invoice 1 of acme
+birch, by tenant: invoice 1 of birch
+```
+
+```notes
+16 = "Every tenant has an invoice number 1."
+18 = "The tenant is part of the key."
 ```
 
 ## policy.sql
@@ -219,6 +338,75 @@ take turns: birch is job 2
 14 = "One job from each tenant, in turn."
 ```
 
+```typescript name=turns.ts
+const arrival: string[] = new Array(100).fill("acme");
+arrival.push("birch");
+const queues = new Map<string, string[]>();
+for (const tenant of arrival) {
+  const queue = queues.get(tenant) ?? [];
+  queues.set(tenant, queue);
+  queue.push(tenant);
+}
+const served: string[] = [];
+while (served.length < arrival.length)
+  for (const queue of queues.values())
+    if (queue.length > 0) served.push(queue.shift()!);
+console.log(`one queue:  birch is job ${arrival.indexOf("birch") + 1}`);
+console.log(`take turns: birch is job ${served.indexOf("birch") + 1}`);
+```
+
+```output
+one queue:  birch is job 101
+take turns: birch is job 2
+```
+
+```notes
+2 = "One job of birch arrives behind 100 of acme."
+12 = "One job from each tenant, in turn."
+```
+
+```go name=turns.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	arrival := append(slices.Repeat([]string{"acme"}, 100), "birch")
+	queues := map[string][]string{}
+	var order []string // map iteration has no fixed order
+	for _, tenant := range arrival {
+		if _, found := queues[tenant]; !found {
+			order = append(order, tenant)
+		}
+		queues[tenant] = append(queues[tenant], tenant)
+	}
+	var served []string
+	for len(served) < len(arrival) {
+		for _, tenant := range order {
+			if queue := queues[tenant]; len(queue) > 0 {
+				served = append(served, queue[0])
+				queues[tenant] = queue[1:]
+			}
+		}
+	}
+	fmt.Println("one queue:  birch is job", slices.Index(arrival, "birch")+1)
+	fmt.Println("take turns: birch is job", slices.Index(served, "birch")+1)
+}
+```
+
+```output
+one queue:  birch is job 101
+take turns: birch is job 2
+```
+
+```notes
+9 = "One job of birch arrives behind 100 of acme."
+20 = "One job from each tenant, in turn."
+```
+
 ## incidente-fila.log
 
 {{quiz:c3-incident-1}}
@@ -269,6 +457,69 @@ public class Placement {
 ```output
 requests/s per shard: {1=940, 2=60}
 requests/s per shard: {1=900, 2=100}
+```
+
+```notes
+18 = "The data is copied first; this line only changes the address."
+```
+
+```typescript name=placement.ts
+const traffic = new Map([
+  ["whale", 900], ["acme", 40], ["birch", 30], ["cobalt", 30],
+]);
+
+function show(directory: Map<string, number>) {
+  const shards = new Map<number, number>();
+  for (const [tenant, rps] of traffic) {
+    const shard = directory.get(tenant)!;
+    shards.set(shard, (shards.get(shard) ?? 0) + rps);
+  }
+  console.log("requests/s per shard:", shards);
+}
+
+const directory = new Map([
+  ["whale", 1], ["acme", 1], ["birch", 2], ["cobalt", 2],
+]);
+show(directory);
+directory.set("acme", 2);
+show(directory);
+```
+
+```output
+requests/s per shard: Map(2) { 1 => 940, 2 => 60 }
+requests/s per shard: Map(2) { 1 => 900, 2 => 100 }
+```
+
+```notes
+18 = "The data is copied first; this line only changes the address."
+```
+
+```go name=placement.go
+package main
+
+import "fmt"
+
+var traffic = map[string]int{"whale": 900, "acme": 40, "birch": 30, "cobalt": 30}
+
+func show(directory map[string]int) {
+	shards := map[int]int{}
+	for tenant, rps := range traffic {
+		shards[directory[tenant]] += rps
+	}
+	fmt.Println("requests/s per shard:", shards)
+}
+
+func main() {
+	directory := map[string]int{"whale": 1, "acme": 1, "birch": 2, "cobalt": 2}
+	show(directory)
+	directory["acme"] = 2
+	show(directory)
+}
+```
+
+```output
+requests/s per shard: map[1:940 2:60]
+requests/s per shard: map[1:900 2:100]
 ```
 
 ```notes

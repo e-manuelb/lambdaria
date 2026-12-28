@@ -130,6 +130,131 @@ compaction -> {user-1=ana@new.example, user-3=caio@example}
 33 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
 ```
 
+```typescript name=compacted-log.ts
+type Entry = { offset: number; key: string; value: string | null };
+
+function replay(log: Entry[]): Map<string, string> {
+  const state = new Map<string, string>();
+  for (const e of log) {
+    if (e.value === null) state.delete(e.key);
+    else state.set(e.key, e.value);
+  }
+  return state;
+}
+
+const writes: [string, string | null][] = [
+  ["user-1", "ana@old.example"],
+  ["user-2", "bia@example"],
+  ["user-1", "ana@new.example"],
+  ["user-3", "caio@example"],
+  ["user-2", null],
+];
+const log: Entry[] = [];
+for (const [key, value] of writes) log.push({ offset: log.length, key, value });
+console.log("full log   ->", replay(log));
+
+// retention: keep only the newest records
+const kept = log.slice(3);
+console.log("retention  ->", replay(kept));
+
+// compaction: keep the last record of each key
+const last = new Map<string, Entry>();
+for (const e of log) last.set(e.key, e);
+const compacted = [...last.values()].sort((a, b) => a.offset - b.offset);
+console.log("compaction ->", replay(compacted));
+for (const e of compacted)
+  console.log(`  offset ${e.offset} ${e.key} = ${e.value}`);
+```
+
+```output
+full log   -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+retention  -> Map(1) { 'user-3' => 'caio@example' }
+compaction -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+24 = "Retention: only the newest two records are left, so user-1 is lost."
+29 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
+```go name=compacted_log.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Entry struct {
+	Offset     int
+	Key, Value string
+	Tombstone  bool // "this key is gone"
+}
+
+func replay(log []Entry) map[string]string {
+	state := map[string]string{}
+	for _, e := range log {
+		if e.Tombstone {
+			delete(state, e.Key)
+		} else {
+			state[e.Key] = e.Value
+		}
+	}
+	return state
+}
+
+func main() {
+	log := []Entry{
+		{0, "user-1", "ana@old.example", false},
+		{1, "user-2", "bia@example", false},
+		{2, "user-1", "ana@new.example", false},
+		{3, "user-3", "caio@example", false},
+		{4, "user-2", "", true},
+	}
+	fmt.Println("full log   ->", replay(log))
+
+	// retention: keep only the newest records
+	kept := log[3:]
+	fmt.Println("retention  ->", replay(kept))
+
+	// compaction: keep the last record of each key
+	last := map[string]Entry{}
+	for _, e := range log {
+		last[e.Key] = e
+	}
+	compacted := slices.SortedFunc(maps.Values(last), func(a, b Entry) int {
+		return cmp.Compare(a.Offset, b.Offset)
+	})
+	fmt.Println("compaction ->", replay(compacted))
+	for _, e := range compacted {
+		value := e.Value
+		if e.Tombstone {
+			value = "(tombstone)"
+		}
+		fmt.Println("  offset", e.Offset, e.Key, "=", value)
+	}
+}
+```
+
+```output
+full log   -> map[user-1:ana@new.example user-3:caio@example]
+retention  -> map[user-3:caio@example]
+compaction -> map[user-1:ana@new.example user-3:caio@example]
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = (tombstone)
+```
+
+```notes
+39 = "Retention: only the newest two records are left, so user-1 is lost."
+45 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -226,6 +351,145 @@ reading the log after position 2:
 40 = "The log keeps all three changes, with before and after, in commit order."
 ```
 
+```typescript name=poll-vs-log.ts
+type Row = { name: string; plan: string; updatedAt: number };
+type Change = {
+  pos: number; op: string; id: string;
+  before: string | null; after: string | null;
+};
+
+const table = new Map<string, Row>();
+const wal: Change[] = [];
+let clock = 0;
+
+function write(id: string, plan: string) {
+  const old = table.get(id);
+  table.set(id, { name: id, plan, updatedAt: ++clock });
+  wal.push({ pos: wal.length + 1, op: old ? "u" : "c", id,
+    before: old?.plan ?? null, after: plan });
+}
+
+function remove(id: string) {
+  const old = table.get(id)!;
+  table.delete(id);
+  clock++;
+  wal.push({ pos: wal.length + 1, op: "d", id, before: old.plan, after: null });
+}
+
+write("acme", "free");
+write("zeta", "free");
+const lastPoll = clock;
+const lastPos = wal.length;
+
+write("acme", "pro");       // the same row changes twice
+write("acme", "team");
+remove("zeta");             // and a row disappears
+
+console.log(`polling updatedAt > ${lastPoll}:`);
+for (const r of table.values())
+  if (r.updatedAt > lastPoll)
+    console.log(`  ${r.name} -> ${r.plan}`);
+
+console.log(`reading the log after position ${lastPos}:`);
+for (const c of wal.slice(lastPos))
+  console.log(`  #${c.pos} ${c.op} ${c.id} ${c.before} -> ${c.after}`);
+```
+
+```output
+polling updatedAt > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+35 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+40 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+```go name=poll_vs_log.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Row struct {
+	Plan      string
+	UpdatedAt int
+}
+
+type Change struct {
+	Pos           int
+	Op, ID        string
+	Before, After string
+}
+
+var (
+	table = map[string]Row{}
+	wal   []Change
+	clock int
+)
+
+func write(id, plan string) {
+	old, found := table[id]
+	clock++
+	table[id] = Row{plan, clock}
+	op, before := "c", "(none)"
+	if found {
+		op, before = "u", old.Plan
+	}
+	wal = append(wal, Change{len(wal) + 1, op, id, before, plan})
+}
+
+func remove(id string) {
+	old := table[id]
+	delete(table, id)
+	clock++
+	wal = append(wal, Change{len(wal) + 1, "d", id, old.Plan, "(none)"})
+}
+
+func main() {
+	write("acme", "free")
+	write("zeta", "free")
+	lastPoll, lastPos := clock, len(wal)
+
+	write("acme", "pro") // the same row changes twice
+	write("acme", "team")
+	remove("zeta") // and a row disappears
+
+	fmt.Println("polling updatedAt >", lastPoll)
+	for _, id := range slices.Sorted(maps.Keys(table)) {
+		if row := table[id]; row.UpdatedAt > lastPoll {
+			fmt.Println(" ", id, "->", row.Plan)
+		}
+	}
+
+	fmt.Println("reading the log after position", lastPos)
+	for _, c := range wal[lastPos:] {
+		fmt.Printf("  #%d %s %s %s -> %s\n", c.Pos, c.Op, c.ID, c.Before, c.After)
+	}
+}
+```
+
+```output
+polling updatedAt > 2
+  acme -> team
+reading the log after position 2
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> (none)
+```
+
+```notes
+55 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+61 = "The log keeps all three changes, with before and after, in commit order."
+```
+
 ## incident-warehouse.txt
 
 {{quiz:c2-incident-1}}
@@ -312,6 +576,121 @@ replay, table as it is now:
 30 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
 ```
 
+```typescript name=duality.ts
+type Change = { time: number; key: string; value: string | null };
+type Click = { time: number; user: string };
+
+const changelog: Change[] = [
+  { time: 1, key: "u1", value: "free" }, { time: 1, key: "u2", value: "free" },
+  { time: 5, key: "u1", value: "pro" }, { time: 7, key: "u2", value: null },
+];
+const clicks: Click[] = [{ time: 2, user: "u1" }, { time: 6, user: "u1" }];
+
+// a table is the changelog folded: the last value of each key wins
+function table(upTo: number): Map<string, string> {
+  const state = new Map<string, string>();
+  for (const c of changelog) {
+    if (c.time > upTo) break;
+    if (c.value === null) state.delete(c.key);
+    else state.set(c.key, c.value);
+  }
+  return state;
+}
+
+console.log("table at the end:", table(Infinity));
+console.log("live, table as of the click:");
+for (const k of clicks)
+  console.log(`  t=${k.time} ${k.user} ${table(k.time).get(k.user)}`);
+console.log("replay, table as it is now:");
+for (const k of clicks)
+  console.log(`  t=${k.time} ${k.user} ${table(Infinity).get(k.user)}`);
+```
+
+```output
+table at the end: Map(1) { 'u1' => 'pro' }
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+11 = "The table at any moment is the changelog folded up to that moment."
+27 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
+```go name=duality.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Change struct {
+	Time       int
+	Key, Value string
+	Deleted    bool
+}
+
+type Click struct {
+	Time int
+	User string
+}
+
+var changelog = []Change{
+	{1, "u1", "free", false}, {1, "u2", "free", false},
+	{5, "u1", "pro", false}, {7, "u2", "", true},
+}
+
+var clicks = []Click{{2, "u1"}, {6, "u1"}}
+
+// a table is the changelog folded: the last value of each key wins
+func table(upTo int) map[string]string {
+	state := map[string]string{}
+	for _, c := range changelog {
+		if c.Time > upTo {
+			break
+		}
+		if c.Deleted {
+			delete(state, c.Key)
+		} else {
+			state[c.Key] = c.Value
+		}
+	}
+	return state
+}
+
+func main() {
+	fmt.Println("table at the end:", table(math.MaxInt))
+	fmt.Println("live, table as of the click:")
+	for _, k := range clicks {
+		fmt.Println("  t =", k.Time, k.User, table(k.Time)[k.User])
+	}
+	fmt.Println("replay, table as it is now:")
+	for _, k := range clicks {
+		fmt.Println("  t =", k.Time, k.User, table(math.MaxInt)[k.User])
+	}
+}
+```
+
+```output
+table at the end: map[u1:pro]
+live, table as of the click:
+  t = 2 u1 free
+  t = 6 u1 pro
+replay, table as it is now:
+  t = 2 u1 pro
+  t = 6 u1 pro
+```
+
+```notes
+27 = "The table at any moment is the changelog folded up to that moment."
+50 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -394,6 +773,105 @@ still open: [20,30) count=2
 21 = "The watermark trails the newest event time by the allowed delay."
 ```
 
+```typescript name=windows.ts
+const SIZE = 10;
+const DELAY = 5;
+
+const arrivals = [3, 12, 8, 17, 21, 5, 26];
+const counts = new Map<number, number>();
+const closed = new Set<number>();
+let maxTime = -Infinity;
+
+for (const t of arrivals) {
+  const start = t - (t % SIZE);
+  if (closed.has(start)) {
+    console.log(`t=${t} is late, window [${start},${start + SIZE}) is closed: dropped`);
+    continue;
+  }
+  counts.set(start, (counts.get(start) ?? 0) + 1);
+  maxTime = Math.max(maxTime, t);
+  const watermark = maxTime - DELAY;
+  for (const [s, count] of counts) {
+    if (s + SIZE <= watermark && !closed.has(s)) {
+      closed.add(s);
+      console.log(`watermark ${watermark}: emit [${s},${s + SIZE}) count=${count}`);
+    }
+  }
+}
+for (const [s, count] of counts)
+  if (!closed.has(s))
+    console.log(`still open: [${s},${s + SIZE}) count=${count}`);
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+12 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+17 = "The watermark trails the newest event time by the allowed delay."
+```
+
+```go name=windows.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+)
+
+const (
+	size  = 10
+	delay = 5
+)
+
+func main() {
+	arrivals := []int{3, 12, 8, 17, 21, 5, 26}
+	counts := map[int]int{}
+	closed := map[int]bool{}
+	maxTime := math.MinInt
+
+	for _, t := range arrivals {
+		start := t - t%size
+		if closed[start] {
+			fmt.Printf("t=%d is late, window [%d,%d) is closed: dropped\n", t, start, start+size)
+			continue
+		}
+		counts[start]++
+		maxTime = max(maxTime, t)
+		watermark := maxTime - delay
+		for _, s := range slices.Sorted(maps.Keys(counts)) {
+			if s+size <= watermark && !closed[s] {
+				closed[s] = true
+				fmt.Printf("watermark %d: emit [%d,%d) count=%d\n", watermark, s, s+size, counts[s])
+			}
+		}
+	}
+	for _, s := range slices.Sorted(maps.Keys(counts)) {
+		if !closed[s] {
+			fmt.Printf("still open: [%d,%d) count=%d\n", s, s+size, counts[s])
+		}
+	}
+}
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+24 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+29 = "The watermark trails the newest event time by the allowed delay."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -474,6 +952,95 @@ per-attempt key: 8 credits
 ```notes
 13 = "The key is built from the input position: the repeat lands on the same entry."
 14 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```typescript name=replay.ts
+let committed = 0;                       // the saved input position
+let attempt = 0;                         // counts every effect made
+const appendSink: string[] = [];
+const upsertSink = new Map<string, number>();
+const randomKeySink = new Map<string, number>();
+
+function run(amounts: number[], crashAfter: number) {
+  for (let offset = committed; offset < amounts.length; offset++) {
+    appendSink.push(`credit ${amounts[offset]}`);
+    upsertSink.set(`p0:${offset}`, amounts[offset]);
+    randomKeySink.set(`effect-${++attempt}`, amounts[offset]);
+    if (offset === crashAfter) return;       // dies before the next checkpoint
+    if ((offset + 1) % 3 === 0) committed = offset + 1;
+  }
+}
+
+const amounts = [10, 20, 30, 40, 50, 60];
+run(amounts, 4);                             // crash after offset 4
+console.log(`restart from position ${committed}`);
+run(amounts, -1);
+console.log(`append sink    : ${appendSink.length} credits`);
+console.log(`offset key     : ${upsertSink.size} credits`);
+console.log(`per-attempt key: ${randomKeySink.size} credits`);
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+10 = "The key is built from the input position: the repeat lands on the same entry."
+11 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```go name=replay.go
+package main
+
+import "fmt"
+
+var (
+	committed     int // the saved input position
+	attempt       int // counts every effect made
+	appendSink    []string
+	upsertSink    = map[string]int{}
+	randomKeySink = map[string]int{}
+)
+
+func run(amounts []int, crashAfter int) {
+	for offset := committed; offset < len(amounts); offset++ {
+		appendSink = append(appendSink, fmt.Sprint("credit ", amounts[offset]))
+		upsertSink[fmt.Sprint("p0:", offset)] = amounts[offset]
+		attempt++
+		randomKeySink[fmt.Sprint("effect-", attempt)] = amounts[offset]
+		if offset == crashAfter {
+			return // dies before the next checkpoint
+		}
+		if (offset+1)%3 == 0 {
+			committed = offset + 1
+		}
+	}
+}
+
+func main() {
+	amounts := []int{10, 20, 30, 40, 50, 60}
+	run(amounts, 4) // crash after offset 4
+	fmt.Println("restart from position", committed)
+	run(amounts, -1)
+	fmt.Println("append sink    :", len(appendSink), "credits")
+	fmt.Println("offset key     :", len(upsertSink), "credits")
+	fmt.Println("per-attempt key:", len(randomKeySink), "credits")
+}
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+16 = "The key is built from the input position: the repeat lands on the same entry."
+18 = "A key from a counter changes on every attempt, so the repeat is a new effect."
 ```
 
 ## trap-effect-key.txt

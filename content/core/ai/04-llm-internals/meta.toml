@@ -37,6 +37,16 @@ track = "go"
 name = "tokens.go"
 command = "go run tokens.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "tokens.ts"
+command = "node tokens.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "tokens.kt"
+command = "kotlinc tokens.kt -include-runtime -d tokens.jar && java -jar tokens.jar"
+
 [[chapters.files]]
 name = "trap-budget.java"
 role = "trap"
@@ -73,6 +83,16 @@ track = "go"
 name = "atencao.go"
 command = "go run atencao.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "atencao.ts"
+command = "node atencao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "atencao.kt"
+command = "kotlinc atencao.kt -include-runtime -d atencao.jar && java -jar atencao.jar"
+
 [[chapters.files]]
 name = "incident-slow-start.log"
 role = "incident"
@@ -102,6 +122,16 @@ command = "python3 amostrador.py"
 track = "go"
 name = "amostrador.go"
 command = "go run amostrador.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "amostrador.ts"
+command = "node amostrador.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "amostrador.kt"
+command = "kotlinc amostrador.kt -include-runtime -d amostrador.jar && java -jar amostrador.jar"
 
 [[chapters.files]]
 name = "incident-invented-flag.txt"
@@ -133,6 +163,16 @@ track = "go"
 name = "cache_kv.go"
 command = "go run cache_kv.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cache_kv.ts"
+command = "node cache_kv.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cache_kv.kt"
+command = "kotlinc cache_kv.kt -include-runtime -d cache_kv.jar && java -jar cache_kv.jar"
+
 [[chapters.files]]
 name = "incident-oom.log"
 role = "incident"
@@ -163,6 +203,16 @@ command = "python3 servindo.py"
 track = "go"
 name = "servindo.go"
 command = "go run servindo.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "servindo.ts"
+command = "node servindo.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "servindo.kt"
+command = "kotlinc servindo.kt -include-runtime -d servindo.jar && java -jar servindo.jar"
 
 [[chapters.files]]
 name = "trap-prompt.java"

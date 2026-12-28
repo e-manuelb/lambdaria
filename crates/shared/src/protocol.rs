@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::friends::{FriendLists, FriendRefusal};
+use crate::direct::{DirectMessage, DirectRefusal, DirectUnread};
+use crate::friends::{FriendLists, FriendRefusal, InviteId, InviteKind, InviteRefusal};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -513,6 +514,41 @@ pub enum ClientMsg {
     MuteFriend { handle: String },
     /// [`ClientMsg::Block`] for a friend, wherever they are.
     BlockFriend { handle: String },
+    // Direct messages (M5, ADR 059), between friends; `handle` is the
+    // friend's. Answered by [`ServerMsg::DirectRefused`] when refused.
+    /// Send `text`; answered by [`ServerMsg::DirectSent`].
+    SendDirect { handle: String, text: String },
+    /// The 50 messages before `before` (the latest without one); answered by
+    /// [`ServerMsg::DirectPage`].
+    DirectHistory {
+        handle: String,
+        before: Option<MessageId>,
+    },
+    /// The friend's messages up to `upto` were read.
+    DirectRead { handle: String, upto: MessageId },
+    /// [`ClientMsg::Report`] of the friend's message `msg`; answered by
+    /// [`ServerMsg::Reported`] or [`ServerMsg::ChatRefused`].
+    ReportDirect {
+        handle: String,
+        msg: MessageId,
+        #[serde(default)]
+        category: Option<ReportCategory>,
+        details: Option<String>,
+        also_mute: bool,
+    },
+
+    // Invites (M5, ADR 055 F8). Accounts only.
+    /// Invite the friend under `handle`. Answered by
+    /// [`ServerMsg::InviteSent`] or [`ServerMsg::InviteRefused`].
+    InviteFriend { handle: String, kind: InviteKind },
+    /// Accept the invite received as `invite`. The server moves the player
+    /// (a new `Welcome`) or answers [`ServerMsg::InviteRefused`]. A player
+    /// already in the friend's room gets the `Welcome` of that room again.
+    /// A move to a plaza of the other language also leaves the lesson
+    /// circle ([`ServerMsg::CircleLeft`] with the player's own id).
+    AcceptInvite { invite: InviteId },
+    /// Put the invite away. Nobody is told.
+    DismissInvite { invite: InviteId },
     // The group fight (M8, ADR 061 and 062). A connection is in one group at
     // most, so only joining names the group. A refused message changes
     // nothing and is answered by [`ServerMsg::GroupRefused`].
@@ -898,6 +934,48 @@ pub enum ServerMsg {
     FriendsHere { ids: Vec<PlayerId> },
     /// The last friendship message did nothing.
     FriendRefused { reason: FriendRefusal },
+    // Direct messages (M5, ADR 059), to accounts only.
+    /// The conversations with unread messages, newest first: after a
+    /// [`ServerMsg::Welcome`] if there are any, and after every change, at
+    /// most one per second. It replaces the one before.
+    DirectUnread { conversations: Vec<DirectUnread> },
+    /// The sender's message to `handle` is stored.
+    DirectSent {
+        handle: String,
+        message: DirectMessage,
+    },
+    /// A page of the conversation with `handle`, newest first. `more` says
+    /// that older messages are left.
+    DirectPage {
+        handle: String,
+        before: Option<MessageId>,
+        messages: Vec<DirectMessage>,
+        more: bool,
+    },
+    /// The last direct message request did nothing.
+    DirectRefused {
+        handle: String,
+        reason: DirectRefusal,
+    },
+    // Invites (M5, ADR 055 F8), to accounts only.
+    /// The friend under `handle` (as in [`ServerMsg::Friends`]) invites
+    /// you; the invite lasts `seconds`. It replaces an earlier one from the
+    /// same friend.
+    Invited {
+        invite: InviteId,
+        handle: String,
+        kind: InviteKind,
+        seconds: u16,
+    },
+    /// Your invite to the friend under `handle` reached them.
+    InviteSent { handle: String, kind: InviteKind },
+    /// An invite was not sent, or not accepted, and nothing changed.
+    /// `invite` names the one you tried to accept.
+    InviteRefused {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        invite: Option<InviteId>,
+        reason: InviteRefusal,
+    },
     /// The player `id`, who may be the receiver, changed their look
     /// (`POST /me/look`, ADR 060). An older client drops it and keeps
     /// drawing the old look until it joins a room again.
@@ -3492,5 +3570,106 @@ mod tests {
         assert_eq!(decode::<ClientMsg>(off), Err(DecodeError::Malformed));
         let negative = r#"{"v":2,"msg":{"type":"step","to":{"x":-1,"y":1},"seq":1}}"#;
         assert_eq!(decode::<ClientMsg>(negative), Err(DecodeError::Malformed));
+    }
+
+    /// What a client from before M5 Task 10 makes of the direct message
+    /// frames: their `type` is unknown to it, so it drops them, and goes on
+    /// reading the ones it knows.
+    #[test]
+    fn old_client_drops_the_direct_message_frames() {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum OldServerMsg {
+            Pong {},
+        }
+        // Book ch. 9 (Result): an unknown `type` is an ordinary decoding
+        // error, not a panic.
+        for new in [
+            r#"{"type":"direct_unread","conversations":[]}"#,
+            r#"{"type":"direct_sent"}"#,
+            r#"{"type":"direct_page"}"#,
+            r#"{"type":"direct_refused"}"#,
+        ] {
+            assert!(serde_json::from_str::<OldServerMsg>(new).is_err(), "{new}");
+        }
+        let pong = serde_json::to_string(&ServerMsg::Pong { nonce: 1 }).unwrap();
+        assert!(serde_json::from_str::<OldServerMsg>(&pong).is_ok());
+    }
+
+    #[test]
+    fn direct_message_wire_format() {
+        let handle = || "h1".to_string();
+        pinned(
+            ClientMsg::SendDirect {
+                handle: handle(),
+                text: "oi".to_string(),
+            },
+            r#"{"v":2,"msg":{"type":"send_direct","handle":"h1","text":"oi"}}"#,
+        );
+        pinned(
+            ClientMsg::DirectHistory {
+                handle: handle(),
+                before: Some(MessageId(9)),
+            },
+            r#"{"v":2,"msg":{"type":"direct_history","handle":"h1","before":9}}"#,
+        );
+        pinned(
+            ClientMsg::DirectRead {
+                handle: handle(),
+                upto: MessageId(9),
+            },
+            r#"{"v":2,"msg":{"type":"direct_read","handle":"h1","upto":9}}"#,
+        );
+        pinned(
+            ClientMsg::ReportDirect {
+                handle: handle(),
+                msg: MessageId(9),
+                category: Some(ReportCategory::Hate),
+                details: None,
+                also_mute: true,
+            },
+            r#"{"v":2,"msg":{"type":"report_direct","handle":"h1","msg":9,"category":"hate","details":null,"also_mute":true}}"#,
+        );
+        let message = || DirectMessage {
+            id: MessageId(9),
+            mine: true,
+            text: "oi".to_string(),
+            at: 5,
+        };
+        pinned(
+            ServerMsg::DirectUnread {
+                conversations: vec![DirectUnread {
+                    handle: handle(),
+                    unread: 2,
+                    last: MessageId(9),
+                }],
+            },
+            r#"{"v":2,"msg":{"type":"direct_unread","conversations":[{"handle":"h1","unread":2,"last":9}]}}"#,
+        );
+        pinned(
+            ServerMsg::DirectSent {
+                handle: handle(),
+                message: message(),
+            },
+            r#"{"v":2,"msg":{"type":"direct_sent","handle":"h1","message":{"id":9,"mine":true,"text":"oi","at":5}}}"#,
+        );
+        pinned(
+            ServerMsg::DirectPage {
+                handle: handle(),
+                before: None,
+                messages: vec![message()],
+                more: false,
+            },
+            r#"{"v":2,"msg":{"type":"direct_page","handle":"h1","before":null,"messages":[{"id":9,"mine":true,"text":"oi","at":5}],"more":false}}"#,
+        );
+        pinned(
+            ServerMsg::DirectRefused {
+                handle: handle(),
+                reason: DirectRefusal::Chat {
+                    why: ChatRefusal::Invalid,
+                },
+            },
+            r#"{"v":2,"msg":{"type":"direct_refused","handle":"h1","reason":{"type":"chat","why":{"kind":"invalid"}}}}"#,
+        );
     }
 }

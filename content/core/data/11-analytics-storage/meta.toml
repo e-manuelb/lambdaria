@@ -24,6 +24,16 @@ role = "example"
 lang = "java"
 command = "java Runs.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "runs.go"
+command = "go run runs.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "runs.ts"
+command = "node runs.ts"
+
 [[chapters.files]]
 name = "incidente-edicoes.log"
 role = "incident"
@@ -44,6 +54,16 @@ name = "RowGroups.java"
 role = "example"
 lang = "java"
 command = "java RowGroups.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "row_groups.go"
+command = "go run row_groups.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "row-groups.ts"
+command = "node row-groups.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -72,6 +92,16 @@ role = "example"
 lang = "java"
 command = "java RawFiles.java"
 
+[[chapters.files.variants]]
+track = "go"
+name = "raw_files.go"
+command = "go run raw_files.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "raw-files.ts"
+command = "node raw-files.ts"
+
 [[chapters.files]]
 name = "incidente-pastas.log"
 role = "incident"
@@ -92,6 +122,16 @@ name = "Rerun.java"
 role = "example"
 lang = "java"
 command = "java Rerun.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "rerun.go"
+command = "go run rerun.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "rerun.ts"
+command = "node rerun.ts"
 
 [[chapters.files]]
 name = "incidente-correcao.log"

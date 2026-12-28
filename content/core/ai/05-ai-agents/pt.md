@@ -241,6 +241,109 @@ vagando: parou: teto de passos
 23 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
 ```
 
+```typescript name=orcamento_rodada.ts
+type Chamada = { tool: string; arg: string; tokens: number };
+
+const MAX_PASSOS = 5;
+const MAX_TOKENS = 900;
+
+function executar(roteiro: Chamada[]): string {
+  const vistas = new Set<string>();
+  let gasto = 0;
+  for (const [indice, { tool, arg, tokens }] of roteiro.entries()) {
+    const passo = indice + 1;
+    if (passo > MAX_PASSOS) return "parou: teto de passos";
+    const chave = JSON.stringify([tool, arg]);
+    if (vistas.has(chave)) return `parou no passo ${passo}: chamada repetida`;
+    vistas.add(chave);
+    gasto += tokens;
+    if (gasto > MAX_TOKENS) {
+      return `parou no passo ${passo}: ` +
+        `orçamento de tokens, gasto ${gasto}`;
+    }
+  }
+  return `terminou, gasto ${gasto}`;
+}
+
+const chamada = (tool: string, arg: string, tokens: number): Chamada =>
+  ({ tool, arg, tokens });
+const estavel = [
+  chamada("buscar", "garantia", 200),
+  chamada("ler", "doc-7", 300),
+];
+const emLaco = Array.from({ length: 3 }, () =>
+  chamada("buscar", "peça", 150));
+const pesado = [
+  chamada("buscar", "termos", 300),
+  chamada("ler", "doc-1", 400),
+  chamada("ler", "doc-2", 500),
+];
+const vagando = [1, 2, 3, 4, 5, 6].map((n) => chamada("a", `${n}`, 50));
+console.log(`estável: ${executar(estavel)}`);
+console.log(`em laço: ${executar(emLaco)}`);
+console.log(`pesado:  ${executar(pesado)}`);
+console.log(`vagando: ${executar(vagando)}`);
+```
+
+```output
+estável: terminou, gasto 500
+em laço: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orçamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+12 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
+```
+
+```kotlin name=orcamento_rodada.kt
+data class Chamada(val tool: String, val arg: String, val tokens: Int)
+
+const val MAX_PASSOS = 5
+const val MAX_TOKENS = 900
+
+fun rodar(roteiro: List<Chamada>): String {
+    val vistas = mutableSetOf<Pair<String, String>>()
+    var gasto = 0
+    for ((indice, chamada) in roteiro.withIndex()) {
+        val passo = indice + 1
+        if (passo > MAX_PASSOS) return "parou: teto de passos"
+        if (!vistas.add(chamada.tool to chamada.arg)) {
+            return "parou no passo $passo: chamada repetida"
+        }
+        gasto += chamada.tokens
+        if (gasto > MAX_TOKENS) {
+            return "parou no passo $passo: orcamento de tokens, gasto $gasto"
+        }
+    }
+    return "terminou, gasto $gasto"
+}
+
+fun main() {
+    val estavel = listOf(Chamada("buscar", "garantia", 200),
+        Chamada("ler", "doc-7", 300))
+    val emLaco = List(3) { Chamada("buscar", "peca", 150) }
+    val pesado = listOf(Chamada("buscar", "termos", 300),
+        Chamada("ler", "doc-1", 400), Chamada("ler", "doc-2", 500))
+    val vagando = (1..6).map { Chamada("a", "$it", 50) }
+    println("estavel: ${rodar(estavel)}")
+    println("em laco: ${rodar(emLaco)}")
+    println("pesado:  ${rodar(pesado)}")
+    println("vagando: ${rodar(vagando)}")
+}
+```
+
+```output
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orcamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+12 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -426,6 +529,77 @@ ana, correio: []
 24 = "O filtro de dono roda em toda leitura, não só na escrita."
 ```
 
+```typescript name=memoria.ts
+type Nota = { dono: string; texto: string; dia: number };
+
+const TTL_DIAS = 30;
+const notas: Nota[] = [];
+
+function lembrar(dono: string, texto: string, dia: number): void {
+  notas.push({ dono, texto, dia });
+}
+
+function recuperar(dono: string, palavra: string, hoje: number): string[] {
+  return notas
+    .filter((n) => n.dono === dono && hoje - n.dia <= TTL_DIAS)
+    .filter((n) => n.texto.includes(palavra))
+    .map((n) => n.texto);
+}
+
+lembrar("ana", "prefere fatura por email", 10);
+lembrar("ana", "prefere respostas curtas", 70);
+lembrar("bia", "prefere fatura por correio", 75);
+console.log("ana, prefere:", recuperar("ana", "prefere", 80));
+console.log("bia, fatura:", recuperar("bia", "fatura", 80));
+console.log("ana, correio:", recuperar("ana", "correio", 80));
+```
+
+```output
+ana, prefere: [ 'prefere respostas curtas' ]
+bia, fatura: [ 'prefere fatura por correio' ]
+ana, correio: []
+```
+
+```notes
+12 = "O filtro de dono roda em toda leitura, não só na escrita."
+```
+
+```kotlin name=memoria.kt
+data class Nota(val dono: String, val texto: String, val dia: Int)
+
+const val VALIDADE_DIAS = 30
+val repositorio = mutableListOf<Nota>()
+
+fun lembrar(dono: String, texto: String, dia: Int) {
+    repositorio += Nota(dono, texto, dia)
+}
+
+fun recuperar(dono: String, palavra: String, hoje: Int): List<String> =
+    repositorio
+        .filter { it.dono == dono && hoje - it.dia <= VALIDADE_DIAS }
+        .filter { palavra in it.texto }
+        .map { it.texto }
+
+fun main() {
+    lembrar("ana", "prefere fatura por email", 10)
+    lembrar("ana", "prefere respostas curtas", 70)
+    lembrar("bia", "prefere fatura por correio", 75)
+    println("ana, prefere: ${recuperar("ana", "prefere", 80)}")
+    println("bia, fatura: ${recuperar("bia", "fatura", 80)}")
+    println("ana, correio: ${recuperar("ana", "correio", 80)}")
+}
+```
+
+```output
+ana, prefere: [prefere respostas curtas]
+bia, fatura: [prefere fatura por correio]
+ana, correio: []
+```
+
+```notes
+12 = "O filtro de dono roda em toda leitura, não só na escrita."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -594,6 +768,84 @@ kb-05 0.0159
 
 ```notes
 28 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+```typescript name=fusao.ts
+const K = 60;
+
+function fundir(listas: string[][]): Map<string, number> {
+  const notas = new Map<string, number>();
+  for (const lista of listas) {
+    for (const [i, doc] of lista.entries()) {
+      notas.set(doc, (notas.get(doc) ?? 0) + 1 / (K + i + 1));
+    }
+  }
+  return notas;
+}
+
+const vetorial = ["kb-02", "kb-17", "kb-05"];
+const palavraChave = ["kb-17", "kb-31", "kb-02"];
+console.log(`vetor primeiro:   ${vetorial[0]}`);
+console.log(`palavra primeiro: ${palavraChave[0]}`);
+const fundidos = [...fundir([vetorial, palavraChave])]
+  .toSorted((a, b) => b[1] - a[1]);
+for (const [doc, nota] of fundidos) {
+  console.log(`${doc} ${nota.toFixed(4)}`);
+}
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+18 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+```kotlin name=fusao.kt
+import java.util.Locale
+
+const val K = 60
+
+fun fundir(listas: List<List<String>>): Map<String, Double> {
+    val nota = mutableMapOf<String, Double>()
+    for (lista in listas) {
+        lista.forEachIndexed { i, doc ->
+            nota[doc] = (nota[doc] ?: 0.0) + 1.0 / (K + i + 1)
+        }
+    }
+    return nota
+}
+
+fun main() {
+    val vetor = listOf("kb-02", "kb-17", "kb-05")
+    val palavra = listOf("kb-17", "kb-31", "kb-02")
+    println("vetor primeiro:   ${vetor.first()}")
+    println("palavra primeiro: ${palavra.first()}")
+    fundir(listOf(vetor, palavra)).entries
+        .sortedByDescending { it.value }
+        .forEach { (doc, nota) ->
+            println("%s %.4f".format(Locale.ROOT, doc, nota))
+        }
+}
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+9 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
 ```
 
 ## armadilha.java
@@ -828,6 +1080,113 @@ nova versão do prompt: falha
 45 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
 ```
 
+```typescript name=cache_semantico.ts
+type Entrada = {
+  tenant: string;
+  versao: number;
+  vec: number[];
+  resposta: string;
+};
+
+const cache: Entrada[] = [];
+
+function cos(a: number[], b: number[]): number {
+  const escalar = a.reduce((soma, x, i) => soma + x * (b[i] ?? 0), 0);
+  return escalar / (Math.hypot(...a) * Math.hypot(...b));
+}
+
+function buscar(tenant: string, versao: number, q: number[],
+  limite: number): string {
+  const notas = cache
+    .filter((e) => e.tenant === tenant && e.versao === versao)
+    .map((e) => cos(e.vec, q));
+  return notas.some((s) => s >= limite) ? "acerto" : "falha";
+}
+
+const guardada: Entrada = {
+  tenant: "acme",
+  versao: 3,
+  vec: [0.9, 0.4, 0.1],
+  resposta: "cancelar um pedido",
+};
+cache.push(guardada);
+const igual = [0.88, 0.42, 0.12]; // cancelar um pedido
+const outra = [0.9, 0.1, 0.4]; // cancelar um plano
+console.log(`similaridade igual=${cos(guardada.vec, igual).toFixed(3)} ` +
+  `outra=${cos(guardada.vec, outra).toFixed(3)}`);
+for (const t of [0.85, 0.95]) {
+  console.log(`limite ${t}: igual ${buscar("acme", 3, igual, t)}, ` +
+    `outra ${buscar("acme", 3, outra, t)}`);
+}
+console.log(`outro tenant: ${buscar("zeta", 3, igual, 0.95)}`);
+console.log(`nova versão do prompt: ${buscar("acme", 4, igual, 0.95)}`);
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versão do prompt: falha
+```
+
+```notes
+31 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
+```
+
+```kotlin name=cache_semantico.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+data class Entrada(
+    val tenant: String, val versao: Int,
+    val vet: List<Double>, val resposta: String,
+)
+
+val cache = mutableListOf<Entrada>()
+
+fun cos(a: List<Double>, b: List<Double>): Double {
+    val escalar = a.zip(b).sumOf { (x, y) -> x * y }
+    return escalar / sqrt(a.sumOf { it * it } * b.sumOf { it * it })
+}
+
+fun consultar(tenant: String, versao: Int, q: List<Double>,
+              limite: Double): String {
+    val achou = cache
+        .filter { it.tenant == tenant && it.versao == versao }
+        .any { cos(it.vet, q) >= limite }
+    return if (achou) "acerto" else "falha"
+}
+
+fun main() {
+    val guardada = Entrada("acme", 3, listOf(0.90, 0.40, 0.10),
+        "cancelar um pedido")
+    cache += guardada
+    val igual = listOf(0.88, 0.42, 0.12) // cancelar um pedido
+    val outra = listOf(0.90, 0.10, 0.40) // cancelar um plano
+    println("similaridade igual=%.3f outra=%.3f"
+        .format(Locale.ROOT, cos(guardada.vet, igual), cos(guardada.vet, outra)))
+    for (t in listOf(0.85, 0.95)) {
+        println("limite $t: igual ${consultar("acme", 3, igual, t)}, " +
+            "outra ${consultar("acme", 3, outra, t)}")
+    }
+    println("outro tenant: ${consultar("zeta", 3, igual, 0.95)}")
+    println("nova versao do prompt: ${consultar("acme", 4, igual, 0.95)}")
+}
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versao do prompt: falha
+```
+
+```notes
+29 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1009,6 +1368,86 @@ caso de avaliação de t4: mudar endereço de entrega
 
 ```notes
 33 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
+```
+
+```typescript name=casos_de_feedback.ts
+type Trace = {
+  id: string;
+  pergunta: string;
+  polegarBaixo?: boolean;
+  reperguntou?: boolean;
+  escalado?: boolean;
+};
+
+const traces: Trace[] = [
+  { id: "t1", pergunta: "Cadê minha fatura?" },
+  { id: "t2", pergunta: "Como exporto o relatório?", polegarBaixo: true },
+  { id: "t3", pergunta: "como exporto o relatório ?", reperguntou: true },
+  { id: "t4", pergunta: "Mudar endereço de entrega", escalado: true },
+  { id: "t5", pergunta: "Horário de atendimento?" },
+];
+
+const vistas = new Set<string>();
+for (const { id, pergunta, polegarBaixo, reperguntou, escalado } of traces) {
+  const ruim = polegarBaixo || reperguntou || escalado;
+  const chave = pergunta.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  if (ruim && !vistas.has(chave)) {
+    vistas.add(chave);
+    console.log(`caso de avaliação de ${id}: ${chave}`);
+  }
+}
+console.log(`${vistas.size} casos novos de ${traces.length} traces`);
+```
+
+```output
+caso de avaliação de t2: como exporto o relatório
+caso de avaliação de t4: mudar endereço de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+20 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
+```
+
+```kotlin name=casos_de_feedback.kt
+data class Trace(
+    val id: String,
+    val pergunta: String,
+    val polegarBaixo: Boolean = false,
+    val repergunta: Boolean = false,
+    val escalou: Boolean = false,
+)
+
+val separadores = Regex("""[^\p{L}\p{N}]+""")
+
+fun main() {
+    val traces = listOf(
+        Trace("t1", "Cade minha fatura?"),
+        Trace("t2", "Como exporto o relatorio?", polegarBaixo = true),
+        Trace("t3", "como exporto o relatorio ?", repergunta = true),
+        Trace("t4", "Mudar endereco de entrega", escalou = true),
+        Trace("t5", "Horario de atendimento?"),
+    )
+    val vistos = mutableSetOf<String>()
+    for (t in traces) {
+        val ruim = t.polegarBaixo || t.repergunta || t.escalou
+        val chave = t.pergunta.lowercase().replace(separadores, " ").trim()
+        if (ruim && vistos.add(chave)) {
+            println("caso de avaliacao de ${t.id}: $chave")
+        }
+    }
+    println("${vistos.size} casos novos de ${traces.size} traces")
+}
+```
+
+```output
+caso de avaliacao de t2: como exporto o relatorio
+caso de avaliacao de t4: mudar endereco de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+22 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
 ```
 
 ## incidente-painel.log

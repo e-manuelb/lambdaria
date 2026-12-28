@@ -116,6 +116,54 @@ public class Esteira {
 28 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
 ```
 
+```kotlin name=esteira.kt
+import java.security.MessageDigest
+
+fun digest(s: String): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    val h = md.digest(s.toByteArray())
+    return "sha256:" + h.toHexString(0, 6)
+}
+
+fun rodar(commit: String, falha: Set<String>) {
+    println("== commit $commit")
+    // build once: a imagem nasce uma vez só
+    val img = "pedidos@" + digest(commit)
+    for (etapa in listOf("build", "testes", "imagem",
+            "staging", "smoke", "producao")) {
+        if (etapa in falha) {
+            println("  X $etapa: esteira para aqui")
+            return
+        }
+        val deploy = etapa == "staging" || etapa == "producao"
+        println("  ok $etapa" + if (deploy) " <- $img" else "")
+    }
+}
+
+fun main() {
+    rodar("a1b2c3d", emptySet())
+    rodar("e4f5a6b", setOf("testes"))
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok testes
+  ok imagem
+  ok staging <- pedidos@sha256:c660617cef9b
+  ok smoke
+  ok producao <- pedidos@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X testes: esteira para aqui
+```
+
+```notes
+12 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
+20 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
+```
+
 ```python name=esteira.py
 from hashlib import sha256
 
@@ -374,6 +422,71 @@ PROMOVIDO
 17 = "Compara com a estável do mesmo intervalo: banco lento para todos não é culpa do canary."
 34 = "A estável nunca saiu do ar. Rollback é só roteamento."
 45 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
+```
+
+```kotlin name=analise_canary.kt
+import java.util.Locale
+
+data class Janela(val peso: Int, val reqE: Long, val errE: Long,
+    val reqC: Long, val errC: Long)
+
+const val AMOSTRA_MINIMA = 500L
+const val MARGEM = 0.01
+const val FALHAS_TOLERADAS = 1
+
+fun avaliar(j: Janela): String {
+    if (j.reqC < AMOSTRA_MINIMA) return "INCONCLUSIVO"
+    val estavel = j.errE.toDouble() / j.reqE
+    val canary = j.errC.toDouble() / j.reqC
+    return if (canary <= estavel + MARGEM) "PASSOU" else "FALHOU"
+}
+
+fun executar(nome: String, js: List<Janela>) {
+    println("== $nome")
+    var falhas = 0
+    for (j in js) {
+        val v = avaliar(j)
+        println("peso %2d%% | estável %.2f%% | canary %.2f%% (%d req) -> %s"
+            .format(Locale.ROOT, j.peso, 100.0 * j.errE / j.reqE,
+                100.0 * j.errC / j.reqC, j.reqC, v))
+        if (v == "FALHOU" && ++falhas > FALHAS_TOLERADAS) {
+            println("ROLLBACK: peso 0%")
+            return
+        }
+        if (v == "PASSOU") falhas = 0
+    }
+    println("PROMOVIDO")
+}
+
+fun main() {
+    executar("bug que só aparece com carga", listOf(
+        Janela(5, 19_000, 95, 1_000, 7),
+        Janela(25, 15_000, 75, 5_000, 160),
+        Janela(25, 15_000, 78, 5_000, 410),
+        Janela(50, 10_000, 50, 10_000, 1_200)))
+    executar("madrugada com pouco tráfego", listOf(
+        Janela(5, 2_280, 11, 120, 3),
+        Janela(5, 11_400, 57, 600, 3)))
+}
+```
+
+```output
+== bug que só aparece com carga
+peso  5% | estável 0.50% | canary 0.70% (1000 req) -> PASSOU
+peso 25% | estável 0.50% | canary 3.20% (5000 req) -> FALHOU
+peso 25% | estável 0.52% | canary 8.20% (5000 req) -> FALHOU
+ROLLBACK: peso 0%
+== madrugada com pouco tráfego
+peso  5% | estável 0.48% | canary 2.50% (120 req) -> INCONCLUSIVO
+peso  5% | estável 0.50% | canary 0.50% (600 req) -> PASSOU
+PROMOVIDO
+```
+
+```notes
+6 = "Com 120 requisições, 1 erro vale quase 1 ponto percentual. Amostra pequena engana."
+14 = "Compara com a estável do mesmo intervalo: banco lento para todos não é culpa do canary."
+26 = "A estável nunca saiu do ar. Rollback é só roteamento."
+37 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
 ```
 
 ```python name=analise_canary.py
@@ -720,6 +833,56 @@ expand/contract
 42 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
 ```
 
+```kotlin name=expand_contract.kt
+val usa = mapOf(
+    "v1" to setOf("cpf"),
+    "v2" to setOf("cpf", "documento"),
+    "v3" to setOf("documento"))
+
+data class Passo(val nome: String, val esquema: Set<String>,
+    val rodando: List<String>, val volta: String)
+
+fun serve(p: Passo, v: String) =
+    p.esquema.containsAll(usa.getValue(v))
+
+fun rodar(nome: String, ps: List<Passo>) {
+    println(nome)
+    for (p in ps) {
+        val quebram = p.rodando.filterNot { serve(p, it) }
+        println("  ${p.nome}: quebram $quebram | volta p/ ${p.volta}: " +
+            if (serve(p, p.volta)) "ok" else "QUEBRA")
+    }
+}
+
+fun main() {
+    val cd = setOf("cpf", "documento")
+    val d = setOf("documento")
+    rodar("tudo de uma vez", listOf(
+        Passo("RENAME cpf p/ documento", d,
+            listOf("v1", "v3"), "v1")))
+    rodar("expand/contract", listOf(
+        Passo("ADD documento", cd, listOf("v1"), "v1"),
+        Passo("deploy v2", cd, listOf("v1", "v2"), "v1"),
+        Passo("deploy v3", cd, listOf("v2", "v3"), "v2"),
+        Passo("DROP cpf", d, listOf("v3"), "v2")))
+}
+```
+
+```output
+tudo de uma vez
+  RENAME cpf p/ documento: quebram [v1] | volta p/ v1: QUEBRA
+expand/contract
+  ADD documento: quebram [] | volta p/ v1: ok
+  deploy v2: quebram [] | volta p/ v1: ok
+  deploy v3: quebram [] | volta p/ v2: ok
+  DROP cpf: quebram [] | volta p/ v2: QUEBRA
+```
+
+```notes
+10 = "O esquema serve à versão se tiver todas as colunas que ela usa."
+31 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
+```
+
 ```python name=expand_contract.py
 from typing import NamedTuple
 
@@ -1015,6 +1178,56 @@ flag que não existe: false
 47 = "Nenhum build, nenhum deploy: só zerar o percentual."
 ```
 
+```kotlin name=feature_flags.kt
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.CRC32
+
+// flag -> % liberado (vem de um serviço de flags)
+val pct = ConcurrentHashMap<String, Int>()
+
+// balde 0 a 99: depende da flag e do cliente
+fun balde(flag: String, cli: String): Int {
+    val crc = CRC32()
+    crc.update("$flag:$cli".toByteArray())
+    return (crc.value % 100).toInt()
+}
+
+fun ligada(flag: String, cli: String) =
+    balde(flag, cli) < pct.getOrDefault(flag, 0)
+
+fun ligados(flag: String) =
+    (1..10_000).count { ligada(flag, "cliente-$it") }
+
+fun main() {
+    val f = "pix-parcelado"
+    pct[f] = 10
+    println("10%: ${ligados(f)} de 10000")
+    val antes = (1..10_000).filter { ligada(f, "cliente-$it") }
+    pct[f] = 50
+    val perderam = antes.count { !ligada(f, "cliente-$it") }
+    println("50%: ${ligados(f)} de 10000, perderam: $perderam")
+    val c = "cliente-42"
+    println("$c no balde ${balde(f, c)}: ${ligada(f, c)}")
+    pct[f] = 0
+    println("kill switch: ${ligados(f)}")
+    println("flag que não existe: ${ligada("flag-esquecida", c)}")
+}
+```
+
+```output
+10%: 981 de 10000
+50%: 5008 de 10000, perderam: 0
+cliente-42 no balde 50: false
+kill switch: 0
+flag que não existe: false
+```
+
+```notes
+10 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem todas as novidades primeiro."
+15 = "Flag desconhecida é desligada: padrão seguro."
+30 = "Nenhum build, nenhum deploy: só zerar o percentual."
+```
+
 ```python name=feature_flags.py
 from zlib import crc32
 
@@ -1264,6 +1477,40 @@ diferenças: 1
 
 ```notes
 17 = "O resultado novo é calculado e nunca devolvido."
+```
+
+```kotlin name=lancamento_escuro.kt
+fun freteAntigo(gramas: Int) =
+    if (gramas <= 1000) 1500 else 2500
+
+fun freteNovo(gramas: Int) =
+    if (gramas < 1000) 1500 else 2500
+
+fun main() {
+    var diferencas = 0
+    val exibidos = mutableListOf<Int>()
+    for (gramas in listOf(300, 1000, 1800)) {
+        val frete = freteAntigo(gramas)
+        val escuro = freteNovo(gramas) // ninguém vê
+        if (escuro != frete) {
+            diferencas++
+            println("difere em $gramas g: antigo $frete, novo $escuro")
+        }
+        exibidos.add(frete)
+    }
+    println("cliente viu: $exibidos")
+    println("diferenças: $diferencas")
+}
+```
+
+```output
+difere em 1000 g: antigo 1500, novo 2500
+cliente viu: [1500, 1500, 2500]
+diferenças: 1
+```
+
+```notes
+12 = "O resultado novo é calculado e nunca devolvido."
 ```
 
 ```python name=lancamento_escuro.py

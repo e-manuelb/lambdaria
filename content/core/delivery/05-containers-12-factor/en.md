@@ -184,6 +184,67 @@ Boot layers, changed pom: 4 of 5
 28 = "RUN doesn't look at files: only at the command text and the layer below."
 ```
 
+```kotlin name=layers.kt
+// Dockerfile instruction and what it reads
+data class Step(val text: String, val reads: String)
+
+fun build(name: String, dockerfile: List<Step>, changed: String) {
+    var rebuilt = 0
+    var cache = true
+    val out = buildString {
+        for (s in dockerfile) {
+            // lost the cache: the ones above redo
+            cache = cache && changed !in s.reads
+            if (!cache) rebuilt++
+            append(if (cache) "  CACHE " else "  REDO  ")
+            appendLine(s.text)
+        }
+    }
+    println("$name, changed $changed: $rebuilt of ${dockerfile.size}")
+    print(out)
+}
+
+fun main() {
+    val allTogether = listOf(
+        Step("FROM maven:3.9", "base"),
+        Step("COPY . .", "pom src"),
+        Step("RUN mvn package", ""))
+    val layers = listOf(
+        Step("FROM temurin:21-jre", "base"),
+        Step("COPY dependencies/", "pom"),
+        Step("COPY spring-boot-loader/", ""),
+        Step("COPY snapshot-deps/", ""),
+        Step("COPY application/", "src"))
+    build("COPY . . first", allTogether, "src")
+    build("Boot layers", layers, "src")
+    build("Boot layers", layers, "pom")
+}
+```
+
+```output
+COPY . . first, changed src: 2 of 3
+  CACHE FROM maven:3.9
+  REDO  COPY . .
+  REDO  RUN mvn package
+Boot layers, changed src: 1 of 5
+  CACHE FROM temurin:21-jre
+  CACHE COPY dependencies/
+  CACHE COPY spring-boot-loader/
+  CACHE COPY snapshot-deps/
+  REDO  COPY application/
+Boot layers, changed pom: 4 of 5
+  CACHE FROM temurin:21-jre
+  REDO  COPY dependencies/
+  REDO  COPY spring-boot-loader/
+  REDO  COPY snapshot-deps/
+  REDO  COPY application/
+```
+
+```notes
+10 = "Lose the cache once and you lose it for everything above, even layers with identical content."
+24 = "RUN doesn't look at files: only at the command text and the layer below."
+```
+
 ```python name=layers.py
 # each step: Dockerfile instruction and what it reads
 def build(name: str, dockerfile: list, changed: str) -> None:
@@ -709,6 +770,88 @@ for (const [processes, heap] of plans) {
 ## incidente-oom.log
 
 {{quiz:c3-incident-4}}
+
+# The JVM inside the limit {track=kotlin}
+
+- Since JDK 10 the JVM reads the cgroup limit, and the default max heap is 25% of it.
+- Metaspace, stacks, code cache and direct buffers live outside the heap and count against the same limit: I start at 50 to 75% and leave headroom.
+- OutOfMemoryError is the JVM giving up; OOMKilled, exit 137, is the kernel with SIGKILL, with no log line.
+- Below ~1.8 GB or 2 CPUs the JVM picks Serial GC (up to JDK 26): I check with -Xlog:gc.
+- Coroutines' `Dispatchers.Default` has as many threads as the CPUs the JVM sees, at least 2.
+
+## ideia.md
+
+```md
+# Ask how much fits in the room
+Backend Kotlin runs on the **JVM** (Java Virtual Machine), which picks heap and **GC** (Garbage Collector) threads from what it sees.
+Before JDK 10 it saw the host: a 1 GiB container on a 64 GiB host got a 16 GiB heap.
+Today the default is **25% of the limit** (`MaxRAMPercentage`).
+Whatever lives **outside the heap** also counts against the limit.
+`Runtime.getRuntime()` shows what the JVM sees: `availableProcessors()`, `maxMemory()`, `totalMemory()` and `freeMemory()`.
+The default wastes; 90% blows at the peak.
+```
+
+```notes
+2 = "Below 2 CPUs or ~1.8 GB it uses Serial GC: one thread, everything paused. Ask for G1 with -XX:+UseG1GC."
+4 = "In a very small container MinRAMPercentage applies, 50%: 256 MiB give 126 MiB of heap."
+5 = "Measure with -XX:NativeMemoryTracking=summary and jcmd <pid> VM.native_memory."
+```
+
+```panel
+kind = "table"
+title = "Measured on Temurin 21, docker run -m 1g --cpus=2"
+caption = "Pass the option without touching the ENTRYPOINT: env JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 in the Deployment."
+header = ["What", "Result"]
+rows = [
+  ["CPUs seen", "2"],
+  ["Memory seen", "1024 MiB"],
+  ["Max heap, default", "247 MiB (25% → 256 MiB)"],
+  ["With MaxRAMPercentage=75", "768 MiB"],
+]
+```
+
+## fits.kt
+
+```kotlin
+const val LIMIT = 1024 // MiB
+const val OUTSIDE = 200 // outside the heap
+
+fun verdict(sum: Int): String {
+    val diff = LIMIT - sum
+    return when {
+        diff < 0 -> "over the limit: OOMKilled"
+        diff > 256 -> "fits, but $diff MiB paid for and unused"
+        else -> "fits, $diff MiB to spare"
+    }
+}
+
+fun main() {
+    for (pct in listOf(25, 75, 90)) {
+        val heap = LIMIT * pct / 100
+        val sum = heap + OUTSIDE
+        println("$pct%: heap $heap + outside $OUTSIDE = $sum")
+        println("    ${verdict(sum)}")
+    }
+}
+```
+
+```output
+25%: heap 256 + outside 200 = 456
+    fits, but 568 MiB paid for and unused
+75%: heap 768 + outside 200 = 968
+    fits, 56 MiB to spare
+90%: heap 921 + outside 200 = 1121
+    over the limit: OOMKilled
+```
+
+```notes
+7 = "It only shows up at the peak, when the heap grows to its maximum."
+16 = "The GC only cleans the heap; it doesn't know the rest counts against the same limit."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-5}}
 
 # Disposable and stateless
 

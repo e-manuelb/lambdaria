@@ -182,6 +182,103 @@ placed C3
 63 = "Only the entry point names both adapters. Swapping one for the other changes this line, nothing else."
 ```
 
+```go name=swap_adapter.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Order struct {
+	Code  string
+	Cents int
+}
+
+// port: owned by the use case, no technology in it
+type OrderStore interface {
+	Save(o Order)
+	All() []Order
+}
+
+// use case: knows the port, never the adapter
+type PlaceOrder struct {
+	store OrderStore
+}
+
+func (u PlaceOrder) Run(code string, cents int) string {
+	if cents <= 0 {
+		return "rejected " + code
+	}
+	u.store.Save(Order{code, cents})
+	return "placed " + code
+}
+
+// adapter 1: a list in memory
+type MemoryStore struct {
+	rows []Order
+}
+
+func (r *MemoryStore) Save(o Order) {
+	r.rows = append(r.rows, o)
+}
+
+func (r *MemoryStore) All() []Order {
+	return r.rows
+}
+
+// adapter 2: text lines, as a file would hold them
+type CSVStore struct {
+	file strings.Builder
+}
+
+func (r *CSVStore) Save(o Order) {
+	fmt.Fprintf(&r.file, "%s,%d\n", o.Code, o.Cents)
+}
+
+func (r *CSVStore) All() []Order {
+	var out []Order
+	for line := range strings.Lines(r.file.String()) {
+		code, rest, _ := strings.Cut(strings.TrimSpace(line), ",")
+		cents, _ := strconv.Atoi(rest)
+		out = append(out, Order{code, cents})
+	}
+	return out
+}
+
+func main() {
+	stores := []OrderStore{&MemoryStore{}, &CSVStore{}}
+	for _, store := range stores {
+		useCase := PlaceOrder{store}
+		fmt.Printf("%T\n", store)
+		fmt.Println(useCase.Run("A1", 1250))
+		fmt.Println(useCase.Run("B2", 0))
+		fmt.Println(useCase.Run("C3", 480))
+		fmt.Printf("%+v\n", store.All())
+	}
+}
+```
+
+```output
+*main.MemoryStore
+placed A1
+rejected B2
+placed C3
+[{Code:A1 Cents:1250} {Code:C3 Cents:480}]
+*main.CSVStore
+placed A1
+rejected B2
+placed C3
+[{Code:A1 Cents:1250} {Code:C3 Cents:480}]
+```
+
+```notes
+15 = "The port is an interface written in the words of the use case. No adapter declares that it implements it: having the methods is enough."
+22 = "The field has the port's type. No adapter name appears inside the use case."
+66 = "Only this line names both adapters. Swapping one for the other changes this line, nothing else."
+```
+
 ```python name=swap_adapter.py
 from dataclasses import dataclass
 from typing import Protocol
@@ -354,6 +451,15 @@ rows = [
 - **D**, dependency inversion: the rule does not know the database. Overdone: an interface for everything, even a record.
 ```
 
+```go name=idea.md
+# Five letters, five bugs
+- **S**, single responsibility: a type changes for one reason. Overdone: one flow spreads across ten files.
+- **O**, open/closed: a new case does not rewrite what works. Overdone: extension points nobody uses.
+- **L**, Liskov substitution: the subtype keeps the type's promise. Overdone: banning all embedding. Go has no inheritance: a type that embeds another and satisfies the interface makes the same promise.
+- **I**, interface segregation: nobody depends on what they do not use. Overdone: one interface per method.
+- **D**, dependency inversion: the rule does not know the database. Overdone: an interface for everything, even a data-only struct.
+```
+
 ```panel
 kind = "table"
 title = "The bug each one prevents"
@@ -418,6 +524,62 @@ batch stopped: locked period
 ```notes
 16 = "It compiles: the type says withdraw exists, and the subtype answers with an exception."
 23 = "The third account is never charged: the loop dies on the second."
+```
+
+```go name=substitution.go
+package main
+
+import "fmt"
+
+// the contract: withdraw takes the amount from the balance
+type Withdrawable interface {
+	Withdraw(amount int)
+	Balance() int
+}
+
+type Account struct{ balance int }
+
+func (c *Account) Withdraw(amount int) { c.balance -= amount }
+
+func (c *Account) Balance() int { return c.balance }
+
+// embeds the account, but breaks the promise
+type SavingsAccount struct{ *Account }
+
+func (SavingsAccount) Withdraw(amount int) {
+	panic("locked period")
+}
+
+func chargeFee(accounts []Withdrawable) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("batch stopped:", r)
+		}
+	}()
+	for _, c := range accounts {
+		c.Withdraw(10)
+		fmt.Println("fee ok, balance", c.Balance())
+	}
+}
+
+func main() {
+	chargeFee([]Withdrawable{
+		&Account{100},
+		SavingsAccount{&Account{100}},
+		&Account{100},
+	})
+}
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+18 = "Go has no inheritance: the type embeds the account and gets its methods."
+20 = "The signature is the same, so it compiles and satisfies the interface, and the method answers with a `panic`."
+40 = "The third account is never charged: the loop dies on the second."
 ```
 
 ```python name=substitution.py

@@ -193,6 +193,92 @@ bytes   conexão nova      conexão quente
 15 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
 ```
 
+```typescript name=inicio_lento.ts
+const MSS = 1460;
+const JANELA_INICIAL = 10;
+const JANELA_QUENTE = 64;
+const RTT_MS = 50;
+const RTTS_DE_ABERTURA = 2;
+
+function rodadas(tamanho: number, janela: number): number {
+  let total = 0;
+  for (let enviado = 0; enviado < tamanho; janela *= 2) {
+    enviado += janela * MSS;
+    total++;
+  }
+  return total;
+}
+
+console.log("bytes   conexão nova      conexão quente");
+for (const tamanho of [8_000, 14_000, 15_000, 60_000, 200_000]) {
+  const fria = rodadas(tamanho, JANELA_INICIAL);
+  const quente = rodadas(tamanho, JANELA_QUENTE);
+  const abertura = String((RTTS_DE_ABERTURA + fria) * RTT_MS).padStart(3);
+  const reuso = String(quente * RTT_MS).padStart(3);
+  console.log(`${String(tamanho).padEnd(7)} ${fria} RTT, ${abertura} ms` +
+    `      ${quente} RTT, ${reuso} ms`);
+}
+```
+
+```output
+bytes   conexão nova      conexão quente
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "A primeira rajada: 10 segmentos de 1.460 bytes, uns 14.600 bytes."
+5 = "Handshake do TCP mais o do TLS 1.3: duas idas e voltas antes do pedido."
+9 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
+```
+
+```kotlin name=inicio_lento.kt
+import java.util.Locale
+
+const val MSS = 1460
+const val JANELA_INICIAL = 10
+const val JANELA_QUENTE = 64
+const val RTT_MS = 50
+const val RTTS_DE_ABERTURA = 2
+
+fun rodadas(tamanho: Int, janela: Int): Int =
+    generateSequence(janela.toLong()) { it * 2 }
+        .runningFold(0L) { enviado, segmentos -> enviado + segmentos * MSS }
+        .indexOfFirst { it >= tamanho }
+
+fun main() {
+    println("bytes   conexão nova      conexão quente")
+    for (tamanho in listOf(8_000, 14_000, 15_000, 60_000, 200_000)) {
+        val fria = rodadas(tamanho, JANELA_INICIAL)
+        val quente = rodadas(tamanho, JANELA_QUENTE)
+        println(
+            "%-7d %d RTT, %3d ms      %d RTT, %3d ms".format(
+                Locale.ROOT, tamanho, fria, (RTTS_DE_ABERTURA + fria) * RTT_MS,
+                quente, quente * RTT_MS,
+            )
+        )
+    }
+}
+```
+
+```output
+bytes   conexão nova      conexão quente
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+4 = "A primeira rajada: 10 segmentos de 1.460 bytes, uns 14.600 bytes."
+7 = "Handshake do TCP mais o do TLS 1.3: duas idas e voltas antes do pedido."
+10 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -390,6 +476,107 @@ C         79 ms      36 ms
 31 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
 39 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
 41 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
+```
+
+```typescript name=cabeca_de_fila.ts
+const IDA_MS = 25;
+const RTT_MS = 50;
+
+interface Pacote {
+  fluxo: string;
+  enviadoEm: number;
+  perdido: boolean;
+}
+
+function chegada(p: Pacote): number {
+  return p.enviadoEm + IDA_MS + (p.perdido ? RTT_MS : 0);
+}
+
+const fio: Pacote[] = [];
+for (let seq = 1; seq <= 4; seq++) {
+  for (const fluxo of "ABC") {
+    const perdido = fluxo === "B" && seq === 2;
+    fio.push({ fluxo, enviadoEm: fio.length, perdido });
+  }
+}
+
+const umaFila = new Map<string, number>();
+const porFluxo = new Map<string, number>();
+let corrente = 0;
+for (const p of fio) {
+  corrente = Math.max(corrente, chegada(p));
+  umaFila.set(p.fluxo, corrente);
+  const antes = porFluxo.get(p.fluxo) ?? 0;
+  porFluxo.set(p.fluxo, Math.max(antes, chegada(p)));
+}
+
+console.log("fluxo   uma fila  fila por fluxo");
+for (const s of [...umaFila.keys()].sort()) {
+  const naFila = String(umaFila.get(s)).padStart(4);
+  const separada = String(porFluxo.get(s)).padStart(4);
+  console.log(`${s}       ${naFila} ms    ${separada} ms`);
+}
+```
+
+```output
+fluxo   uma fila  fila por fluxo
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+17 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
+26 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
+29 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
+```
+
+```kotlin name=cabeca_de_fila.kt
+import java.util.Locale
+
+const val IDA_MS = 25
+const val RTT_MS = 50
+
+data class Pacote(val fluxo: Char, val enviadoEm: Int, val perdido: Boolean) {
+    val chegada get() = enviadoEm + IDA_MS + if (perdido) RTT_MS else 0
+}
+
+fun main() {
+    val fio = (1..4)
+        .flatMap { seq -> "ABC".map { it to seq } }
+        .mapIndexed { enviadoEm, (fluxo, seq) ->
+            Pacote(fluxo, enviadoEm, perdido = fluxo == 'B' && seq == 2)
+        }
+    val umaFila = mutableMapOf<Char, Int>()
+    var corrente = 0
+    for (p in fio) {
+        corrente = maxOf(corrente, p.chegada)
+        umaFila[p.fluxo] = corrente
+    }
+    val porFluxo = fio.groupBy { it.fluxo }
+        .mapValues { (_, pacotes) -> pacotes.maxOf { it.chegada } }
+    println("fluxo   uma fila  fila por fluxo")
+    for ((fluxo, ms) in umaFila) {
+        println(
+            "%c       %4d ms    %4d ms".format(
+                Locale.ROOT, fluxo, ms, porFluxo[fluxo],
+            )
+        )
+    }
+}
+```
+
+```output
+fluxo   uma fila  fila por fluxo
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+14 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
+19 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
+22 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
 ```
 
 ## incidente-celular.log
@@ -593,6 +780,68 @@ rtt     janela precisa   vazão
 ```notes
 6 = "Ilustrativo: uma janela fixa de 64 KB."
 15 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
+```
+
+```typescript name=janela.ts
+const JANELA_BYTES = 65_536;
+const ENLACE_MBIT = 1_000;
+
+console.log("rtt     janela precisa   vazão");
+for (const rtt of [1, 20, 80, 150]) {
+  const precisa = (ENLACE_MBIT * 1e6 / 8) * rtt / 1000;
+  const limite = JANELA_BYTES * 8 / (rtt / 1000) / 1e6;
+  const kb = (precisa / 1024).toFixed(0).padStart(8);
+  const vazao = Math.min(ENLACE_MBIT, limite).toFixed(1).padStart(6);
+  const ms = String(rtt).padStart(3);
+  console.log(`${ms} ms  ${kb} KB     ${vazao} Mbit/s`);
+}
+```
+
+```output
+rtt     janela precisa   vazão
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Ilustrativo: uma janela fixa de 64 KB."
+7 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
+```
+
+```kotlin name=janela.kt
+import java.util.Locale
+
+const val JANELA_BYTES = 65_536
+const val ENLACE_MBIT = 1_000.0
+
+fun main() {
+    println("rtt     janela precisa   vazão")
+    for (rtt in listOf(1, 20, 80, 150)) {
+        val segundos = rtt / 1000.0
+        val precisa = ENLACE_MBIT * 1e6 / 8 * segundos
+        val limite = JANELA_BYTES * 8 / segundos / 1e6
+        println(
+            "%3d ms  %8.0f KB     %6.1f Mbit/s".format(
+                Locale.ROOT, rtt, precisa / 1024, minOf(ENLACE_MBIT, limite),
+            )
+        )
+    }
+}
+```
+
+```output
+rtt     janela precisa   vazão
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+3 = "Ilustrativo: uma janela fixa de 64 KB."
+11 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
 ```
 
 ## incidente-replicacao.log

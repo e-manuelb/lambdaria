@@ -69,6 +69,26 @@ fan-out 100: 63.4% of screens slow
 8 = "All fast: multiply the chance of each one."
 ```
 
+```python name=fan_out.py
+DECIMAL = "."
+fast = 0.99
+for n in (1, 10, 50, 100):
+    all_fast = fast**n
+    share = f"{100 * (1 - all_fast):.1f}".replace(".", DECIMAL)
+    print(f"fan-out {n:3}: {share}% of screens slow")
+```
+
+```output
+fan-out   1: 1.0% of screens slow
+fan-out  10: 9.6% of screens slow
+fan-out  50: 39.5% of screens slow
+fan-out 100: 63.4% of screens slow
+```
+
+```notes
+4 = "All fast: multiply the chance of each one."
+```
+
 ```panel
 kind = "bars"
 title = "Slow screens, with 1% of calls slow"
@@ -128,6 +148,31 @@ slow for the user:   100
 ```notes
 9 = "Counting service time only sees one stall."
 10 = "Counting from the due time sees the queue it created."
+```
+
+```python name=omission.py
+free = stalled = felt = 0
+for i in range(1000):
+    due = i * 10  # one every 10 ms
+    service = 1000 if i == 500 else 1
+    start = max(due, free)
+    free = start + service
+    if service > 100:
+        stalled += 1
+    if free - due > 100:
+        felt += 1
+print(f"slow for the server: {stalled}")
+print(f"slow for the user:   {felt}")
+```
+
+```output
+slow for the server: 1
+slow for the user:   100
+```
+
+```notes
+7 = "Counting service time only sees one stall."
+9 = "Counting from the due time sees the queue it created."
 ```
 
 ## incidente-pausa.log

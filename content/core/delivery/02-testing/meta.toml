@@ -40,6 +40,12 @@ lang = "java"
 command = "java Bancada.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "BancadaTest.kt"
+command = 'kotlinc -cp "libs/*" BancadaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class BancadaTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files.variants]]
 track = "python"
 name = "test_bancada.py"
 command = "python3 -m pytest -q test_bancada.py"
@@ -144,6 +150,27 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-4"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "escrita_atrasada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" escrita_atrasada.kt -d out && java -cp "out:libs/*" Escrita_atrasadaKt'
+deps = ["exposed", "postgresql"]
+
+[[chapters.variants.files]]
+name = "incidente-consulta.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-5"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -225,6 +252,26 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-4"
 
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-5"
+
+[[chapters.variants.files]]
+name = "incidente-lista.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-5"
+
 [[chapters]]
 index = 5
 
@@ -238,6 +285,11 @@ name = "Comparadores.java"
 role = "example"
 lang = "java"
 command = "java Comparadores.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "comparadores.kt"
+command = "kotlinc comparadores.kt -include-runtime -d comparadores.jar && java -jar comparadores.jar"
 
 [[chapters.files.variants]]
 track = "python"

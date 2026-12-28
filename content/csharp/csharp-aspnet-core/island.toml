@@ -1,4 +1,4 @@
 id = "csharp-aspnet-core"
 order = 6
 atlas_regions = []
-bosses = []
+bosses = ["csharp-captive-dependency"]

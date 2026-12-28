@@ -48,7 +48,9 @@ impl Choice {
 }
 
 /// The look on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Book ch. 8 (hash maps): `Hash` lets it be part of a cache's key, as in the
+// world map's pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Theme {
     Light,
     Night,
@@ -467,6 +469,14 @@ mod tests {
         (".bar", &[".pn"]),
         (".bar .bv", &[".pn"]),
         (".legend", &[".pn"]),
+        (".ask", &["=", ".ask.err", ".ask.ok"]),
+        (".qz-by h3", &[".ed.quiz"]),
+        (".qz", &[".ed.quiz", ".qz.boxed", ".qz .res"]),
+        (".foot", &[".ed.quiz"]),
+        (".qz .sub", &[".ed.quiz"]),
+        (".qblank.fill", &["="]),
+        (".opt", &[".qz.boxed", ".opt.right", ".opt.wrong"]),
+        (".qz .res b", &[".qz .res"]),
     ];
 
     /// Marks and drawings: a note's square, a step's outline, a bar.
@@ -542,7 +552,7 @@ mod tests {
         };
         let lesson = names(".ide");
         assert!(lesson.len() > 20, "{lesson:?}");
-        for older in [".ide.ws", ".ide.rvw", ".ide .qz", ".ide .ask", ".battle"] {
+        for older in [".ide.ws", ".ide .qz.end", ".battle"] {
             let own = names(older);
             let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
             assert!(missing.is_empty(), "{older}: {missing:?}");

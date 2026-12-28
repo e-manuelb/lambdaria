@@ -241,6 +241,109 @@ wandering: stopped: step cap
 23 = "The key is tool plus arguments: other arguments make a new call."
 ```
 
+```typescript name=run_budget.ts
+type Call = { tool: string; arg: string; tokens: number };
+
+const MAX_STEPS = 5;
+const MAX_TOKENS = 900;
+
+function run(script: Call[]): string {
+  const seen = new Set<string>();
+  let spent = 0;
+  for (const [index, { tool, arg, tokens }] of script.entries()) {
+    const step = index + 1;
+    if (step > MAX_STEPS) return "stopped: step cap";
+    const key = JSON.stringify([tool, arg]);
+    if (seen.has(key)) return `stopped at step ${step}: repeated call`;
+    seen.add(key);
+    spent += tokens;
+    if (spent > MAX_TOKENS) {
+      return `stopped at step ${step}: ` +
+        `token budget, spent ${spent}`;
+    }
+  }
+  return `finished, spent ${spent}`;
+}
+
+const call = (tool: string, arg: string, tokens: number): Call =>
+  ({ tool, arg, tokens });
+const steady = [
+  call("search", "warranty", 200),
+  call("read", "doc-7", 300),
+];
+const looping = Array.from({ length: 3 }, () =>
+  call("search", "part", 150));
+const heavy = [
+  call("search", "terms", 300),
+  call("read", "doc-1", 400),
+  call("read", "doc-2", 500),
+];
+const wandering = [1, 2, 3, 4, 5, 6].map((n) => call("a", `${n}`, 50));
+console.log(`steady:    ${run(steady)}`);
+console.log(`looping:   ${run(looping)}`);
+console.log(`heavy:     ${run(heavy)}`);
+console.log(`wandering: ${run(wandering)}`);
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+12 = "The key is tool plus arguments: other arguments make a new call."
+```
+
+```kotlin name=run_budget.kt
+data class Call(val tool: String, val arg: String, val tokens: Int)
+
+const val MAX_STEPS = 5
+const val MAX_TOKENS = 900
+
+fun run(script: List<Call>): String {
+    val seen = mutableSetOf<Pair<String, String>>()
+    var spent = 0
+    for ((index, call) in script.withIndex()) {
+        val step = index + 1
+        if (step > MAX_STEPS) return "stopped: step cap"
+        if (!seen.add(call.tool to call.arg)) {
+            return "stopped at step $step: repeated call"
+        }
+        spent += call.tokens
+        if (spent > MAX_TOKENS) {
+            return "stopped at step $step: token budget, spent $spent"
+        }
+    }
+    return "finished, spent $spent"
+}
+
+fun main() {
+    val steady = listOf(Call("search", "warranty", 200),
+        Call("read", "doc-7", 300))
+    val looping = List(3) { Call("search", "part", 150) }
+    val heavy = listOf(Call("search", "terms", 300),
+        Call("read", "doc-1", 400), Call("read", "doc-2", 500))
+    val wandering = (1..6).map { Call("a", "$it", 50) }
+    println("steady:    ${run(steady)}")
+    println("looping:   ${run(looping)}")
+    println("heavy:     ${run(heavy)}")
+    println("wandering: ${run(wandering)}")
+}
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+12 = "The key is tool plus arguments: other arguments make a new call."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -426,6 +529,77 @@ ana, post: []
 24 = "The owner filter runs on every read, not only on write."
 ```
 
+```typescript name=memory.ts
+type Note = { owner: string; text: string; day: number };
+
+const TTL_DAYS = 30;
+const store: Note[] = [];
+
+function remember(owner: string, text: string, day: number): void {
+  store.push({ owner, text, day });
+}
+
+function recall(owner: string, word: string, today: number): string[] {
+  return store
+    .filter((n) => n.owner === owner && today - n.day <= TTL_DAYS)
+    .filter((n) => n.text.includes(word))
+    .map((n) => n.text);
+}
+
+remember("ana", "prefers invoices by email", 10);
+remember("ana", "prefers short answers", 70);
+remember("bia", "prefers invoices by post", 75);
+console.log("ana, prefers:", recall("ana", "prefers", 80));
+console.log("bia, invoices:", recall("bia", "invoices", 80));
+console.log("ana, post:", recall("ana", "post", 80));
+```
+
+```output
+ana, prefers: [ 'prefers short answers' ]
+bia, invoices: [ 'prefers invoices by post' ]
+ana, post: []
+```
+
+```notes
+12 = "The owner filter runs on every read, not only on write."
+```
+
+```kotlin name=memory.kt
+data class Note(val owner: String, val text: String, val day: Int)
+
+const val TTL_DAYS = 30
+val store = mutableListOf<Note>()
+
+fun remember(owner: String, text: String, day: Int) {
+    store += Note(owner, text, day)
+}
+
+fun recall(owner: String, word: String, today: Int): List<String> =
+    store
+        .filter { it.owner == owner && today - it.day <= TTL_DAYS }
+        .filter { word in it.text }
+        .map { it.text }
+
+fun main() {
+    remember("ana", "prefers invoices by email", 10)
+    remember("ana", "prefers short answers", 70)
+    remember("bia", "prefers invoices by post", 75)
+    println("ana, prefers: ${recall("ana", "prefers", 80)}")
+    println("bia, invoices: ${recall("bia", "invoices", 80)}")
+    println("ana, post: ${recall("ana", "post", 80)}")
+}
+```
+
+```output
+ana, prefers: [prefers short answers]
+bia, invoices: [prefers invoices by post]
+ana, post: []
+```
+
+```notes
+12 = "The owner filter runs on every read, not only on write."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -594,6 +768,84 @@ kb-05 0.0159
 
 ```notes
 28 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```typescript name=fusion.ts
+const K = 60;
+
+function fuse(rankings: string[][]): Map<string, number> {
+  const score = new Map<string, number>();
+  for (const ranking of rankings) {
+    for (const [i, doc] of ranking.entries()) {
+      score.set(doc, (score.get(doc) ?? 0) + 1 / (K + i + 1));
+    }
+  }
+  return score;
+}
+
+const vector = ["kb-02", "kb-17", "kb-05"];
+const keyword = ["kb-17", "kb-31", "kb-02"];
+console.log(`vector first:  ${vector[0]}`);
+console.log(`keyword first: ${keyword[0]}`);
+const fused = [...fuse([vector, keyword])]
+  .toSorted((a, b) => b[1] - a[1]);
+for (const [doc, score] of fused) {
+  console.log(`${doc} ${score.toFixed(4)}`);
+}
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+18 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```kotlin name=fusion.kt
+import java.util.Locale
+
+const val K = 60
+
+fun fuse(rankings: List<List<String>>): Map<String, Double> {
+    val score = mutableMapOf<String, Double>()
+    for (ranking in rankings) {
+        ranking.forEachIndexed { i, doc ->
+            score[doc] = (score[doc] ?: 0.0) + 1.0 / (K + i + 1)
+        }
+    }
+    return score
+}
+
+fun main() {
+    val vector = listOf("kb-02", "kb-17", "kb-05")
+    val keyword = listOf("kb-17", "kb-31", "kb-02")
+    println("vector first:  ${vector.first()}")
+    println("keyword first: ${keyword.first()}")
+    fuse(listOf(vector, keyword)).entries
+        .sortedByDescending { it.value }
+        .forEach { (doc, score) ->
+            println("%s %.4f".format(Locale.ROOT, doc, score))
+        }
+}
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+9 = "kb-17 wins by being high in both lists, not by topping one."
 ```
 
 ## armadilha.java
@@ -828,6 +1080,113 @@ new prompt version: miss
 45 = "Different intent, similar words: the vectors sit close, as real ones can."
 ```
 
+```typescript name=semantic_cache.ts
+type Entry = {
+  tenant: string;
+  version: number;
+  vec: number[];
+  answer: string;
+};
+
+const cache: Entry[] = [];
+
+function cos(a: number[], b: number[]): number {
+  const dot = a.reduce((sum, x, i) => sum + x * (b[i] ?? 0), 0);
+  return dot / (Math.hypot(...a) * Math.hypot(...b));
+}
+
+function lookup(tenant: string, version: number, q: number[],
+  threshold: number): string {
+  const scores = cache
+    .filter((e) => e.tenant === tenant && e.version === version)
+    .map((e) => cos(e.vec, q));
+  return scores.some((s) => s >= threshold) ? "hit" : "miss";
+}
+
+const stored: Entry = {
+  tenant: "acme",
+  version: 3,
+  vec: [0.9, 0.4, 0.1],
+  answer: "cancel an order",
+};
+cache.push(stored);
+const same = [0.88, 0.42, 0.12]; // cancel an order
+const other = [0.9, 0.1, 0.4]; // cancel a plan
+console.log(`similarity same=${cos(stored.vec, same).toFixed(3)} ` +
+  `other=${cos(stored.vec, other).toFixed(3)}`);
+for (const t of [0.85, 0.95]) {
+  console.log(`threshold ${t}: same ${lookup("acme", 3, same, t)}, ` +
+    `other ${lookup("acme", 3, other, t)}`);
+}
+console.log(`another tenant: ${lookup("zeta", 3, same, 0.95)}`);
+console.log(`new prompt version: ${lookup("acme", 4, same, 0.95)}`);
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+31 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
+```kotlin name=semantic_cache.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+data class Entry(
+    val tenant: String, val version: Int,
+    val vec: List<Double>, val answer: String,
+)
+
+val cache = mutableListOf<Entry>()
+
+fun cos(a: List<Double>, b: List<Double>): Double {
+    val dot = a.zip(b).sumOf { (x, y) -> x * y }
+    return dot / sqrt(a.sumOf { it * it } * b.sumOf { it * it })
+}
+
+fun lookup(tenant: String, version: Int, q: List<Double>,
+           threshold: Double): String {
+    val hit = cache
+        .filter { it.tenant == tenant && it.version == version }
+        .any { cos(it.vec, q) >= threshold }
+    return if (hit) "hit" else "miss"
+}
+
+fun main() {
+    val stored = Entry("acme", 3, listOf(0.90, 0.40, 0.10),
+        "cancel an order")
+    cache += stored
+    val same = listOf(0.88, 0.42, 0.12) // cancel an order
+    val other = listOf(0.90, 0.10, 0.40) // cancel a plan
+    println("similarity same=%.3f other=%.3f"
+        .format(Locale.ROOT, cos(stored.vec, same), cos(stored.vec, other)))
+    for (t in listOf(0.85, 0.95)) {
+        println("threshold $t: same ${lookup("acme", 3, same, t)}, " +
+            "other ${lookup("acme", 3, other, t)}")
+    }
+    println("another tenant: ${lookup("zeta", 3, same, 0.95)}")
+    println("new prompt version: ${lookup("acme", 4, same, 0.95)}")
+}
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+29 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1009,6 +1368,86 @@ eval case from t4: change delivery address
 
 ```notes
 33 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```typescript name=feedback_cases.ts
+type Trace = {
+  id: string;
+  question: string;
+  thumbsDown?: boolean;
+  reAsked?: boolean;
+  escalated?: boolean;
+};
+
+const traces: Trace[] = [
+  { id: "t1", question: "Where is my invoice?" },
+  { id: "t2", question: "How do I export the report?", thumbsDown: true },
+  { id: "t3", question: "how do I export the report ?", reAsked: true },
+  { id: "t4", question: "Change delivery address", escalated: true },
+  { id: "t5", question: "Opening hours?" },
+];
+
+const seen = new Set<string>();
+for (const { id, question, thumbsDown, reAsked, escalated } of traces) {
+  const bad = thumbsDown || reAsked || escalated;
+  const key = question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  if (bad && !seen.has(key)) {
+    seen.add(key);
+    console.log(`eval case from ${id}: ${key}`);
+  }
+}
+console.log(`${seen.size} new cases from ${traces.length} traces`);
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+20 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```kotlin name=feedback_cases.kt
+data class Trace(
+    val id: String,
+    val question: String,
+    val thumbsDown: Boolean = false,
+    val reAsked: Boolean = false,
+    val escalated: Boolean = false,
+)
+
+val separators = Regex("""[^\p{L}\p{N}]+""")
+
+fun main() {
+    val traces = listOf(
+        Trace("t1", "Where is my invoice?"),
+        Trace("t2", "How do I export the report?", thumbsDown = true),
+        Trace("t3", "how do I export the report ?", reAsked = true),
+        Trace("t4", "Change delivery address", escalated = true),
+        Trace("t5", "Opening hours?"),
+    )
+    val seen = mutableSetOf<String>()
+    for (t in traces) {
+        val bad = t.thumbsDown || t.reAsked || t.escalated
+        val key = t.question.lowercase().replace(separators, " ").trim()
+        if (bad && seen.add(key)) {
+            println("eval case from ${t.id}: $key")
+        }
+    }
+    println("${seen.size} new cases from ${traces.size} traces")
+}
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+22 = "Normalizing merges one complaint written two ways into one case."
 ```
 
 ## incidente-painel.log

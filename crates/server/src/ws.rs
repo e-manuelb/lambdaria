@@ -22,8 +22,9 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::direct::DirectRefusal;
 use lambdaria_shared::duel::rating;
-use lambdaria_shared::friends::FriendRefusal;
+use lambdaria_shared::friends::{FriendRefusal, InviteId, InviteKind, InviteRefusal};
 use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
 use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
@@ -44,10 +45,11 @@ use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
 use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
+use crate::direct_link::{self, DirectLink};
 use crate::duel::queue::{self, Accept, Joiner};
 use crate::duel::{self, Play};
 use crate::friend_link::{self, FriendLink};
-use crate::friends::RequestLimit;
+use crate::friends::{self, RequestLimit};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
@@ -55,7 +57,7 @@ use crate::receipt::{self, KeyStore};
 use crate::room::{Command, DoorRefused};
 use crate::rooms::{Ended, Membership, Notice, Rooms, Seat};
 use crate::safety::{self, Change, SafetyError, Watchers, Who};
-use crate::{AppState, boss, chat, db, filter, progress, study};
+use crate::{AppState, boss, chat, db, filter, invites, progress, study};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -574,6 +576,8 @@ struct Session {
     hides: Hides,
     /// `None` for a guest (ADR 055, F2).
     friends: Option<FriendLink>,
+    /// Direct messages; `None` for a guest (ADR 059).
+    direct: Option<DirectLink>,
     /// The account's progress, sent after each `Welcome`; `None` for a
     /// guest, who has no stored progress (ADR 031; a guest's progress on
     /// this connection is `Study::guest_progress`). Kept fresh: every save
@@ -666,6 +670,13 @@ enum QueueRequest {
     Leave,
     Accept(DuelId),
     Decline(DuelId),
+}
+
+/// An invite message, once decoded (M5).
+enum InviteRequest {
+    Send { handle: String, kind: InviteKind },
+    Accept(InviteId),
+    Dismiss(InviteId),
 }
 
 /// A boss message, once decoded (ADR 033).
@@ -943,6 +954,15 @@ async fn next_friends(friends: &mut Option<FriendLink>) -> friend_link::Event {
     }
 }
 
+/// Completes with the next direct message [`direct_link::Event`], or never
+/// for a guest.
+async fn next_direct(direct: &mut Option<DirectLink>) -> direct_link::Event {
+    match direct {
+        Some(direct) => direct.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// The chat side of one connection.
 struct Chat {
     /// `None` for a guest, who reads but cannot write.
@@ -1133,6 +1153,25 @@ fn slow_down(wait: Duration) -> ChatRefusal {
     }
 }
 
+/// The direct message requests that count as moves for the rate limit.
+enum DirectRequest {
+    History {
+        handle: String,
+        before: Option<MessageId>,
+    },
+    Read {
+        handle: String,
+        upto: MessageId,
+    },
+    Report {
+        handle: String,
+        msg: MessageId,
+        category: Option<ReportCategory>,
+        details: Option<String>,
+        also_mute: bool,
+    },
+}
+
 /// What a client message asks the room for, once it passes its limit.
 // Book ch. 6 (enums): a door is not a plain command, since the connection
 // waits for the answer and may change rooms, so it gets its own variant.
@@ -1143,10 +1182,14 @@ enum Request {
     Hide(Change, PlayerId),
     /// Ask the player in the room to be friends (ADR 055).
     AskFriend(PlayerId),
+    Invite(InviteRequest),
     /// The other friendship messages, which name a person by a handle.
     Friend(friend_link::Action),
     /// The typing indicator: relayed, never stored.
     Typing,
+    /// A direct message request other than sending, which goes the way of
+    /// `Say` (ADR 059).
+    Direct(DirectRequest),
     /// A report, stored with its context (ADR 027).
     Report {
         id: PlayerId,
@@ -1201,8 +1244,8 @@ async fn handle(
         Player::Guest { .. } => None,
         Player::Account { track, .. } => *track,
     };
-    let (member, writer, progress, notices, friends) = match player {
-        Player::Guest { lang } => (rooms.join(lang), None, None, None, None),
+    let (member, writer, progress, notices, (friends, direct)) = match player {
+        Player::Guest { lang } => (rooms.join(lang), None, None, None, (None, None)),
         Player::Account {
             mut name,
             mut look,
@@ -1289,6 +1332,13 @@ async fn handle(
                 }
             };
             let member = rooms.join_as(lang, name, look, Some(seat), hides.all());
+            let direct = DirectLink::new(
+                writer.pool.clone(),
+                writer.account,
+                hides.watchers.clone(),
+                rooms.friend_turns(),
+                settings.chat_messages,
+            );
             let friends = FriendLink::new(
                 writer.pool.clone(),
                 writer.account,
@@ -1297,7 +1347,13 @@ async fn handle(
                 rooms.friend_turns(),
                 rooms.presence(),
             );
-            (member, Some(writer), Some(progress), notices, Some(friends))
+            (
+                member,
+                Some(writer),
+                Some(progress),
+                notices,
+                (Some(friends), Some(direct)),
+            )
         }
     };
     let checker = writer.as_ref().map(|writer| Checker {
@@ -1331,6 +1387,7 @@ async fn handle(
         lines: Lines::new(settings.chat_messages),
         hides,
         friends,
+        direct,
         progress,
         notices,
         duel: None,
@@ -1393,6 +1450,8 @@ async fn handle(
             // Friendships: a refusal, a list that was read, or the room to
             // ask about.
             event = next_friends(&mut session.friends) => session.on_friends(event).await,
+            // Direct messages: an answer, or the unread conversations.
+            event = next_direct(&mut session.direct) => session.on_direct(event).await,
             // This account's mutes or blocks changed, maybe on another tab.
             () = next_change(&mut session.hides.changes) => {
                 session.reload_hides().await
@@ -1564,6 +1623,43 @@ impl Session {
             Ok(ClientMsg::BlockFriend { handle }) => {
                 (Request::Friend(friend_link::Action::Block(handle)), false)
             }
+            // A direct message is chat: same checks and limit as `Say`.
+            Ok(ClientMsg::SendDirect { handle, text }) => {
+                return self.on_send_direct(handle, &text).await;
+            }
+            Ok(ClientMsg::DirectHistory { handle, before }) => (
+                Request::Direct(DirectRequest::History { handle, before }),
+                false,
+            ),
+            Ok(ClientMsg::DirectRead { handle, upto }) => {
+                (Request::Direct(DirectRequest::Read { handle, upto }), false)
+            }
+            Ok(ClientMsg::ReportDirect {
+                handle,
+                msg,
+                category,
+                details,
+                also_mute,
+            }) => (
+                Request::Direct(DirectRequest::Report {
+                    handle,
+                    msg,
+                    category,
+                    details,
+                    also_mute,
+                }),
+                false,
+            ),
+            // Invites count as moves too.
+            Ok(ClientMsg::InviteFriend { handle, kind }) => {
+                (Request::Invite(InviteRequest::Send { handle, kind }), false)
+            }
+            Ok(ClientMsg::AcceptInvite { invite }) => {
+                (Request::Invite(InviteRequest::Accept(invite)), false)
+            }
+            Ok(ClientMsg::DismissInvite { invite }) => {
+                (Request::Invite(InviteRequest::Dismiss(invite)), false)
+            }
             // Reports count as moves too.
             Ok(ClientMsg::Report {
                 id,
@@ -1716,7 +1812,9 @@ impl Session {
             Request::Door => self.on_door().await,
             Request::Hide(change, target) => self.on_hide(change, target).await,
             Request::AskFriend(target) => return self.on_ask_friend(target).await,
+            Request::Invite(request) => return self.on_invite(request).await,
             Request::Friend(action) => return self.on_friend_action(action).await,
+            Request::Direct(request) => return self.on_direct_request(request).await,
             Request::Typing => self.on_typing(),
             Request::Report {
                 id,
@@ -2049,16 +2147,26 @@ impl Session {
     /// may have finished a master, a guest with what its receipts and
     /// this connection's chapters say. Without content no island is known.
     async fn may_enter(&mut self, place: &Place) -> Result<(), Barred> {
+        if *place != Place::Plaza {
+            self.reload_progress().await;
+        }
+        self.judge(place)
+    }
+
+    /// [`Session::may_enter`] with the progress as it is in memory: nothing
+    /// to wait for.
+    fn judge(&self, place: &Place) -> Result<(), Barred> {
         if *place == Place::Plaza {
             return Ok(());
         }
-        let Some(catalog) = self.study.catalog.clone() else {
-            return Err(Barred::UnknownIsland);
-        };
-        let Some(outline) = catalog.rules_outline() else {
-            return Err(Barred::UnknownIsland);
-        };
-        self.reload_progress().await;
+        // Book ch. 13 (closures): `and_then` runs the method only when there
+        // is a catalog.
+        let outline = self
+            .study
+            .catalog
+            .as_deref()
+            .and_then(Catalog::rules_outline)
+            .ok_or(Barred::UnknownIsland)?;
         let (progress, visitor) = match &self.progress {
             Some(view) => (&view.progress, Visitor::Account),
             None => (&self.study.guest_progress, Visitor::Guest),
@@ -2148,6 +2256,247 @@ impl Session {
             Some(msg) => self.send(&msg).await,
             None => Next::Continue,
         }
+    }
+
+    /// `SendDirect`: checked as room chat is (access, the shared limit,
+    /// the text and the word filter), then stored by the connection's direct
+    /// message task, which checks the friendship.
+    async fn on_send_direct(&mut self, handle: String, raw: &str) -> Next {
+        let text = match self.chat.judge(raw, tokio::time::Instant::now()) {
+            Ok(text) => text,
+            Err(why) => return self.refuse_direct(handle, why).await,
+        };
+        // `judge` lets only an account through, and every account has this.
+        let Some(direct) = &self.direct else {
+            return self.refuse_direct(handle, ChatRefusal::Guest).await;
+        };
+        let action = direct_link::Action::Send {
+            handle: handle.clone(),
+            text,
+        };
+        if direct.act(action) {
+            Next::Continue
+        } else {
+            // The database does not keep up: the player kept to the limit.
+            self.fail_direct(handle).await
+        }
+    }
+
+    async fn on_direct_request(&mut self, request: DirectRequest) -> Next {
+        // Book ch. 6 (match): each request gives the action for the task and
+        // whom to name if there is nobody to do it.
+        let (handle, action) = match request {
+            DirectRequest::History { handle, before } => (
+                Some(handle.clone()),
+                direct_link::Action::History { handle, before },
+            ),
+            DirectRequest::Read { handle, upto } => (
+                Some(handle.clone()),
+                direct_link::Action::Read { handle, upto },
+            ),
+            DirectRequest::Report {
+                handle,
+                msg,
+                category,
+                details,
+                also_mute,
+            } => {
+                if self.direct.is_none() {
+                    return self.refuse_report(ChatRefusal::Guest).await;
+                }
+                let Some(details) = clean_details(details.as_deref()) else {
+                    return self.refuse_report(ChatRefusal::Invalid).await;
+                };
+                let action = direct_link::Action::Report {
+                    handle,
+                    msg,
+                    category,
+                    details,
+                    also_mute,
+                };
+                (None, action)
+            }
+        };
+        let refusal = match &self.direct {
+            Some(direct) if direct.act(action) => return Next::Continue,
+            Some(_) => ChatRefusal::SlowDown {
+                retry_after_secs: 1,
+            },
+            None => ChatRefusal::Guest,
+        };
+        match handle {
+            Some(handle) => {
+                let reason = DirectRefusal::Chat { why: refusal };
+                self.send(&ServerMsg::DirectRefused { handle, reason })
+                    .await
+            }
+            // A report is answered as in a room.
+            None => self.refuse_report(refusal).await,
+        }
+    }
+
+    /// What the direct message task has for the client.
+    async fn on_direct(&mut self, event: direct_link::Event) -> Next {
+        let answer = match event {
+            direct_link::Event::Answer(answer) => answer,
+            direct_link::Event::Unread(read) => {
+                let msg = self.direct.as_mut().and_then(|direct| direct.learn(read));
+                return match msg {
+                    Some(msg) => self.send(&msg).await,
+                    None => Next::Continue,
+                };
+            }
+        };
+        match answer {
+            direct_link::Answer::Frame(msg) => self.send(&msg).await,
+            direct_link::Answer::Stored(msg) => {
+                self.chat.counts.sent += 1;
+                self.send(&msg).await
+            }
+            direct_link::Answer::Failed(handle) => self.fail_direct(handle).await,
+            direct_link::Answer::Sanctioned(handle) => self.direct_sanctioned(handle).await,
+        }
+    }
+
+    /// A message the database did not take: as [`Self::refuse_line`], not
+    /// flooding.
+    async fn fail_direct(&mut self, handle: String) -> Next {
+        let why = ChatRefusal::NotSent;
+        self.chat.counts.refused(why);
+        let reason = DirectRefusal::Chat { why };
+        self.send(&ServerMsg::DirectRefused { handle, reason })
+            .await
+    }
+
+    /// [`Self::refuse_sanctioned`], for a direct message.
+    async fn direct_sanctioned(&mut self, handle: String) -> Next {
+        if let Next::Close = self.reload_sanctions().await {
+            return Next::Close;
+        }
+        let access = self.chat.access();
+        // Without one, the sanction ended meanwhile: try again in a second.
+        let why = access.refusal().unwrap_or(ChatRefusal::SlowDown {
+            retry_after_secs: 1,
+        });
+        if let Next::Close = self.refuse_direct(handle, why).await {
+            return Next::Close;
+        }
+        self.tell_access(access).await
+    }
+
+    /// The invites of M5 (F8 of the M5 plan). Accounts only.
+    async fn on_invite(&mut self, request: InviteRequest) -> Next {
+        // Book ch. 6 (`let ... else`): only an account has a writer.
+        let Some(writer) = &self.chat.writer else {
+            return match request {
+                InviteRequest::Send { .. } => self.refuse_invite(None, InviteRefusal::Guest).await,
+                InviteRequest::Accept(invite) => {
+                    self.refuse_invite(Some(invite), InviteRefusal::Guest).await
+                }
+                InviteRequest::Dismiss(_) => Next::Continue,
+            };
+        };
+        let (me, pool) = (writer.account, writer.pool.clone());
+        match request {
+            InviteRequest::Send { handle, kind } => {
+                match invites::send(&self.rooms, &pool, me, &handle, kind).await {
+                    Ok(handle) => self.send(&ServerMsg::InviteSent { handle, kind }).await,
+                    Err(reason) => self.refuse_invite(None, reason).await,
+                }
+            }
+            InviteRequest::Accept(invite) => match self.accept_invite(&pool, me, invite).await {
+                Ok(()) => Next::Continue,
+                Err(reason) => self.refuse_invite(Some(invite), reason).await,
+            },
+            // Silently: its sender is told nothing.
+            InviteRequest::Dismiss(invite) => {
+                self.rooms.invites().close(invite, me);
+                Next::Continue
+            }
+        }
+    }
+
+    /// Goes to where the friend who sent `invite` is now. Everything is
+    /// checked again at this moment: the invite, what the player is doing,
+    /// the friendship and blocks, then, in one step of the directory, the
+    /// friend's place, its gate and its plaza's cap. A refusal moves nobody
+    /// and leaves the invite open.
+    async fn accept_invite(
+        &mut self,
+        pool: &PgPool,
+        me: i64,
+        id: InviteId,
+    ) -> Result<(), InviteRefusal> {
+        // Book ch. 6 (Option): `ok_or` turns "no such invite" into the
+        // refusal, and `?` returns it.
+        let invite = self
+            .rooms
+            .invites()
+            .find(id, me, tokio::time::Instant::now())
+            .ok_or(InviteRefusal::Expired)?;
+        // Moving would not end these, but the player is busy with them.
+        if self.study.current.is_some() || self.study.fight.is_some() {
+            return Err(InviteRefusal::Busy);
+        }
+        // Book ch. 6 (match): a new kind of invite will not compile until it
+        // says what accepting it does.
+        match invite.kind {
+            InviteKind::Come => {}
+        }
+        // Progress first: the gate is judged inside the directory, which
+        // cannot wait for the database.
+        self.reload_progress().await;
+        let turns = self.rooms.friend_turns();
+        let friends = {
+            // As in `invites::send`: one of the friendship turns.
+            let _turn = turns.acquire().await;
+            friends::still_friends(pool, me, invite.from).await
+        };
+        match friends {
+            Ok(true) => {}
+            Ok(false) => return Err(InviteRefusal::NotAvailable),
+            Err(error) => {
+                tracing::error!("{error}");
+                return Err(InviteRefusal::NotAvailable);
+            }
+        }
+        let way = self
+            .rooms
+            .reserve(&self.member, invite.from, |place| self.judge(place))?;
+        // Book ch. 6 (match): `None` is already being in the friend's room.
+        match way {
+            Some(way) => {
+                let place = way.place();
+                if !self.member.travel(way).await {
+                    return Err(InviteRefusal::NotAvailable);
+                }
+                // A circle is for one language (ADR 064), and a friend's
+                // plaza may be in the other one.
+                let lang = self.member.room().lang;
+                if let Some(left) = self.circle.leave_other_language(lang) {
+                    // A dead socket closes at the next send; the move is done.
+                    let _ = self.send(&left).await;
+                }
+                // The boat crossing to a track's island sets the track, as
+                // a sail does.
+                if let Some(track) = place.as_ref().and_then(world::track_set_by) {
+                    self.switch_track(track).await;
+                }
+            }
+            // Nobody moves, but the accept is still answered: the room says
+            // again where the player is.
+            None => {
+                let id = self.member.id;
+                self.member.send(Command::Resync { id });
+            }
+        }
+        self.rooms.invites().close(id, me);
+        Ok(())
+    }
+
+    async fn refuse_invite(&mut self, invite: Option<InviteId>, reason: InviteRefusal) -> Next {
+        self.send(&ServerMsg::InviteRefused { invite, reason })
+            .await
     }
 
     /// The player is typing: the room tells the others who hear them.
@@ -2480,6 +2829,20 @@ impl Session {
     /// Refuses a chat message: counts it, tells the sender why, and closes a
     /// connection that keeps sending them.
     async fn refuse_say(&mut self, reason: ChatRefusal) -> Next {
+        self.refuse_chat(reason, &ServerMsg::ChatRefused { reason })
+            .await
+    }
+
+    /// [`Self::refuse_say`], for a direct message.
+    async fn refuse_direct(&mut self, handle: String, why: ChatRefusal) -> Next {
+        let reason = DirectRefusal::Chat { why };
+        let msg = ServerMsg::DirectRefused { handle, reason };
+        self.refuse_chat(why, &msg).await
+    }
+
+    /// Counts a refused message and sends `msg`, which says why, unless the
+    /// connection has been refused too often: both chats count together.
+    async fn refuse_chat(&mut self, reason: ChatRefusal, msg: &ServerMsg) -> Next {
         self.chat.counts.refused(reason);
         // Tokio's clock, so a test can pause it and move it forward.
         let now = tokio::time::Instant::now();
@@ -2488,7 +2851,7 @@ impl Session {
             self.close(close_code::POLICY, "rate limit").await;
             return Next::Close;
         }
-        self.send(&ServerMsg::ChatRefused { reason }).await
+        self.send(msg).await
     }
 
     /// The database refused a message this connection had let through: the
@@ -2590,7 +2953,8 @@ impl Session {
             chapter,
             help: None,
         };
-        // The language is the plaza's: a door or a voyage keeps it.
+        // The language is the plaza's: a door or a voyage keeps it, and an
+        // invite that changes it leaves the circle (`accept_invite`).
         let lang = self.member.room().lang;
         let hides = self.hides.all();
         self.circle.join(lang, master, view, self.member.who, hides);
@@ -3303,6 +3667,20 @@ impl Session {
                 }
                 self.send_opened(opened).await
             }
+            Notice::Invited {
+                invite,
+                handle,
+                kind,
+            } => {
+                let seconds = u16::try_from(invites::INVITE_LIFE.as_secs()).unwrap_or(u16::MAX);
+                self.send(&ServerMsg::Invited {
+                    invite,
+                    handle,
+                    kind,
+                    seconds,
+                })
+                .await
+            }
             Notice::Sanctions => {
                 if let Next::Close = self.reload_sanctions().await {
                     return Next::Close;
@@ -3388,6 +3766,9 @@ impl Session {
     async fn forward(&mut self, msg: &ServerMsg) -> Next {
         if let Some(friends) = &mut self.friends {
             friends.saw(msg);
+        }
+        if let Some(direct) = &mut self.direct {
+            direct.saw(msg);
         }
         if let Next::Close = self.send(msg).await {
             return Next::Close;
@@ -3612,6 +3993,7 @@ mod tests {
                 local: HashSet::new(),
             },
             friends: None,
+            direct: None,
             progress: None,
             notices: None,
             duel: None,

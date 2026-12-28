@@ -228,8 +228,8 @@ after).
    the arena door (A4) and the count stays 2. Put the line back to 50.
    - [x] A2.3
 4. **Sailing back lands at the plaza's dock.** From the island's boat
-   (tile 24,33), open the panel, pick the plaza and "Set sail" (PT:
-   "Zarpar"). **Expected:** you land on the plaza's pier, in front of the
+   (tile 24,33), open the panel and press "Quick return" (PT: "Volta
+   rápida"). **Expected:** you land on the plaza's pier, in front of the
    boat, not on the spawn; Alice and Bob see each other again.
    - [x] A2.4
 5. **A reconnect lands in the plaza.** On the island, reload the page.
@@ -374,7 +374,7 @@ On the JVM island and on the generic islands of the two other tracks (and
    **Expected:** an `island_opened` frame with `"island":"java/spring"`
    arrives after the `progress` frame, the "Island open: ..." notice shows
    in the battle screen, and, after leaving the arena and opening the dock
-   panel, Spring shows as open ("Quick return" is only for visited islands)
+   panel, Spring shows as "Open" ("Visited" is only for islands she sailed to)
    and "Set sail" to it is accepted, with no reload. A re-fought boss sends
    no new `island_opened`. A guest's win sends it too, but the catalog says
    "Sign in to play this island." for it.
@@ -422,8 +422,8 @@ On the JVM island and on the generic islands of the two other tracks (and
 - [x] **A6.3** A guest sails to an island and back. **Expected:** nothing is
   stored on the server (`select count(*) from accounts;` is the same).
   The browser's `localStorage` key `lambdaria.visited.v1` lists the islands
-  visited (display only: delete it and the panel only loses "Quick
-  return"). — PASS (the `localStorage` key was not tested)
+  visited (display only: delete it and the panel only loses
+  "Visited"). — PASS (the `localStorage` key was not tested)
 
 ### A7. Other checks of the local build
 
