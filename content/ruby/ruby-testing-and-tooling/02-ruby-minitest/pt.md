@@ -67,7 +67,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-9 = "Primeiro o esperado, depois o obtido."
+7 = "Primeiro o esperado, depois o obtido."
 ```
 
 ## desconto_test.rb
@@ -103,7 +103,7 @@ Expected: 180
 ```
 
 ```notes
-9 = "O último argumento é a mensagem, mostrada na falha."
+7 = "O último argumento é a mensagem, mostrada na falha."
 ```
 
 # Preparar e afirmar
@@ -117,8 +117,8 @@ Expected: 180
 # Preparar e afirmar
 - `setup` roda antes de cada teste, e `teardown` depois de cada um. Cada teste usa um objeto novo da classe, então as variáveis `@` não passam de um para outro.
 - `assert_raises(Classe) { ... }` passa se o bloco levantar essa classe ou uma subclasse, e devolve a exceção para você examinar.
-- Floats raramente são exatos: compare com `assert_in_delta esperado, obtido, folga`.
-- Cada afirmação tem a negação: `refute`, `refute_equal`, `refute_nil`, `refute_empty`.
+- Contas com Float muitas vezes não são exatas: compare com `assert_in_delta esperado, obtido, folga`.
+- Muitas afirmações têm a negação: `refute`, `refute_equal`, `refute_nil`, `refute_empty`.
 ```
 
 ## diario_test.rb
@@ -165,8 +165,8 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-13 = "Roda mesmo quando o teste falha."
-21 = "O bloco tem de levantar este erro."
+11 = "Roda mesmo quando o teste falha."
+19 = "O bloco tem de levantar este erro."
 ```
 
 ## incidente-media.log
@@ -184,7 +184,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 # Ordem e seed
 - O Minitest sorteia a ordem dos testes a cada execução. A primeira linha do relatório, `Run options: --seed N`, guarda o sorteio.
 - `SEED=N ruby arquivo_test.rb` repete a mesma ordem, enquanto os testes forem os mesmos.
-- O que fica fora do objeto do teste, como constantes, variáveis globais, `ENV` e arquivos, sobrevive de um teste para o outro.
+- O que fica fora do objeto do teste, como constantes, variáveis globais, arquivos e `ENV` (a `DATABASE_URL`, por exemplo), sobrevive de um teste para o outro.
 - O conserto é cada teste criar o que usa e desfazer o que mudou fora dele.
 ```
 
@@ -226,7 +226,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-11 = "Um só rádio para todos os testes."
+9 = "Um só rádio para todos os testes."
 ```
 
 ## radio_de_novo_test.rb
@@ -309,7 +309,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-12 = "Cada teste recebe um rádio novo."
+10 = "Cada teste recebe um rádio novo."
 ```
 
 ## armadilha_porto_test.rb
@@ -377,7 +377,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-10 = "Um objeto comum que responde a `altura`."
+9 = "Um objeto comum que responde a `altura`."
 ```
 
 ## incidente-cambio.log
@@ -396,7 +396,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 - O Minitest também tem a sintaxe de spec: `describe`, `it`, `before` e `after`. Por baixo, cada `describe` vira uma classe e cada `it`, um método de teste.
 - Nela, a afirmação começa em `_(valor)`: `must_equal`, `must_be_empty`, `must_include`, e as formas `wont_`.
 - `-n nome` roda só o teste com esse nome, e `-n /trecho/` todos os que casarem com a expressão regular.
-- Use isso para investigar uma falha. O CI roda a suíte inteira.
+- Use isso para investigar uma falha. No CI, rode a suíte inteira.
 ```
 
 ## guindaste_test.rb

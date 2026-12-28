@@ -35,9 +35,9 @@ desc = "O comando roda com as versões do lockfile, e não com as que a máquina
 # O que é uma gem
 - Uma gem é um pacote: código Ruby, um número de versão e a lista das gems de que ele precisa.
 - `require` procura o arquivo nas pastas de `$LOAD_PATH`, uma a uma, e carrega a primeira cópia que achar. Ativar uma gem põe a pasta `lib` dela nessa lista.
-- Carregado uma vez, o arquivo não é lido de novo.
+- O `require` não lê de novo um arquivo que já carregou.
 - Gems **padrão** (default), como `json`, vêm com o Ruby e podem ser carregadas sem constar no `Gemfile`.
-- Gems **embutidas** (bundled), como `minitest`, `bigdecimal` e `logger`, também vêm instaladas, mas sob o Bundler precisam ser declaradas. `bigdecimal` virou embutida no Ruby 3.4, e `logger` no 4.0.
+- Gems **embutidas** (bundled), como `minitest`, `bigdecimal` e `logger`, também vêm instaladas, mas sob o Bundler só carregam se fizerem parte do bundle. `bigdecimal` virou embutida no Ruby 3.4, e `logger` no 4.0.
 - Veja os guias do RubyGems, \"What is a gem?\", e as notícias do Ruby 4.0, \"Stdlib updates\".
 ```
 

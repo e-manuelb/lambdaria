@@ -67,7 +67,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-9 = "Expected first, actual second."
+7 = "Expected first, actual second."
 ```
 
 ## discount_test.rb
@@ -103,7 +103,7 @@ Expected: 180
 ```
 
 ```notes
-9 = "The last argument is the message, shown on failure."
+7 = "The last argument is the message, shown on failure."
 ```
 
 # Set up and assert
@@ -117,8 +117,8 @@ Expected: 180
 # Set up and assert
 - `setup` runs before each test, and `teardown` after each one. Each test uses a new object of the class, so `@` variables do not travel from one to another.
 - `assert_raises(Class) { ... }` passes if the block raises that class or a subclass, and returns the exception for you to examine.
-- Floats are rarely exact: compare with `assert_in_delta expected, actual, slack`.
-- Each assertion has a negation: `refute`, `refute_equal`, `refute_nil`, `refute_empty`.
+- Float arithmetic is often not exact: compare with `assert_in_delta expected, actual, slack`.
+- Many assertions have a negation: `refute`, `refute_equal`, `refute_nil`, `refute_empty`.
 ```
 
 ## logbook_test.rb
@@ -165,8 +165,8 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-13 = "Runs even when the test fails."
-21 = "The block must raise this error."
+11 = "Runs even when the test fails."
+19 = "The block must raise this error."
 ```
 
 ## incident-average.log
@@ -184,7 +184,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 # Order and seed
 - Minitest shuffles the order of the tests on each run. The first line of the report, `Run options: --seed N`, keeps the shuffle.
 - `SEED=N ruby file_test.rb` repeats the same order, as long as the tests are the same.
-- What lives outside the test object, such as constants, global variables, `ENV` and files, survives from one test to the next.
+- What lives outside the test object, such as constants, global variables, files and `ENV` (`DATABASE_URL`, say), survives from one test to the next.
 - The fix is for each test to build what it uses and to undo what it changed outside.
 ```
 
@@ -226,7 +226,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-11 = "One radio for every test."
+9 = "One radio for every test."
 ```
 
 ## radio_again_test.rb
@@ -309,7 +309,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-12 = "Each test gets a new radio."
+10 = "Each test gets a new radio."
 ```
 
 ## trap_harbor_test.rb
@@ -377,7 +377,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 ```
 
 ```notes
-10 = "A plain object that answers `height`."
+9 = "A plain object that answers `height`."
 ```
 
 ## incident-rate.log
@@ -396,7 +396,7 @@ Finished in 0.000000s, 0.00 runs/s, 0.00 assertions/s.
 - Minitest also has a spec syntax: `describe`, `it`, `before` and `after`. Underneath, each `describe` becomes a class and each `it` a test method.
 - There, an assertion starts at `_(value)`: `must_equal`, `must_be_empty`, `must_include`, and the `wont_` forms.
 - `-n name` runs only the test with that name, and `-n /piece/` every one that matches the regular expression.
-- Use it to investigate a failure. CI runs the whole suite.
+- Use it to investigate a failure. In CI, run the whole suite.
 ```
 
 ## crane_test.rb

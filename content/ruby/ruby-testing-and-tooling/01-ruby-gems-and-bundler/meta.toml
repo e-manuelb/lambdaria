@@ -12,7 +12,7 @@ hat = "#c9a24b"
 
 [[chapters]]
 index = 1
-prerequisites = ["ruby-first-program"]
+prerequisites = ["ruby-first-program", "ruby-arrays-hashes-and-sets"]
 
 [[chapters.files]]
 name = "ideia.md"
