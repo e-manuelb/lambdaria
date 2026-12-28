@@ -13,22 +13,19 @@ body {
   /* No pull-to-refresh or scroll chaining while playing. */
   overscroll-behavior: none;
 }
-/* The new look's focus ring. `:where` weighs nothing, so any rule of a
-   screen wins over it. Not inside <main> yet, see below. */
-:where(:focus-visible:not(main *)) {
+/* The focus ring. `:where` weighs nothing, so any rule of a screen wins
+   over it. */
+:where(:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-/* The screens still in the old look (M4.6 Tasks 5 to 20) are dark in both
-   themes and take their text colour, font and native controls from here.
-   A screen that moves to the new look sets these properties and the focus
-   ring on its own root. This rule leaves with the last old screen
-   (Task 21). Only the page's own <main>: the legal pages have one inside. */
+/* The page's own <main> looks like the page; the legal pages have one
+   inside, which takes nothing from here. Each screen sets these on its own
+   root too (`the_old_look_of_main_stops_at_the_page` in src/ui/mod.rs). */
 body > main {
-  color: #fff3c4;
-  font-family: system-ui, sans-serif;
-  font-variant-ligatures: normal;
-  color-scheme: normal;
+  color: var(--text);
+  font-variant-ligatures: none;
+  color-scheme: var(--scheme);
 }
 /* The game canvas fills the window; src/scene.rs sizes its pixels
    to the device, so the art is drawn at 1:1. */

@@ -787,7 +787,7 @@ mod tests {
         let waiting = || StageState::WaitingForIsland { sha: sha() };
         assert_eq!(
             line(Lang::En, waiting()).as_deref(),
-            Some("Passed; beat the HTTP island to earn the insignia.")
+            Some("Passed; beat the HTTP island to earn the badge.")
         );
         assert_eq!(
             line(Lang::Pt, waiting()).as_deref(),
@@ -932,7 +932,7 @@ mod tests {
             let last = |lang| last_check_text(lang, &retry_at, offset);
             assert_eq!(
                 last(Lang::Pt),
-                Some(format!("Última verificação: hoje {pt}"))
+                Some(format!("Última conferência: hoje {pt}"))
             );
             assert_eq!(last(Lang::En), Some(format!("Last check: today {en}")));
             let too_soon = CheckRefused::TooSoon {
@@ -940,7 +940,7 @@ mod tests {
             };
             assert_eq!(
                 retry_text(Lang::Pt, &too_soon, offset),
-                format!("Você verificou há pouco. Tente de novo {pt}.")
+                format!("Você conferiu há pouco. Tente de novo {pt}.")
             );
             assert_eq!(
                 retry_text(Lang::En, &too_soon, offset),
@@ -960,7 +960,7 @@ mod tests {
         let retry_at = "2026-12-21T00:59:30Z".to_string();
         assert_eq!(
             retry_text(Lang::Pt, &CheckRefused::TooSoon { retry_at }, 0),
-            "Você verificou há pouco. Tente de novo à 01:00."
+            "Você conferiu há pouco. Tente de novo à 01:00."
         );
         assert_eq!(last_check_text(Lang::Pt, "soon", 0), None);
     }

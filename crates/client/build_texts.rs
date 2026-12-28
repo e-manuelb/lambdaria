@@ -62,7 +62,7 @@ pub fn only(source: &str, keys: &[&str]) -> Result<String, String> {
 
 /// The messages a text names. A text holds no brace of its own, so each `{`
 /// starts a name; the ones with a `$` are arguments.
-fn named(text: &str) -> impl Iterator<Item = &str> {
+pub fn named(text: &str) -> impl Iterator<Item = &str> {
     let braces = text.split('{').skip(1);
     braces
         .filter(|inside| !inside.starts_with('$'))

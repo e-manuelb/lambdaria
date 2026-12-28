@@ -1,10 +1,8 @@
 /* The shared parts of the interface (M4.6 Task 4), as in the approved
    reference: src/ui/parts.rs builds them, `?uiSheet` in a debug build shows
    them all. Colours and sizes come only from styles/tokens.css, and every
-   class starts with `ui-`, so no older screen is touched.
-
-   The parts also stand inside <main>, which still has the old look (see
-   base.css), so each one sets its own font, text colour and focus ring. */
+   class starts with `ui-`, so no rule of a screen meets them by chance.
+   Each part sets its own font, text colour and focus ring. */
 :where(.ui-panel, .ui-btn, .ui-tab, .ui-tabs, .ui-input, .ui-face, .ui-key, .ui-box, .ui-switch,
   .ui-row, .ui-state, .ui-chip, .ui-tip, .ui-progress) {
   box-sizing: border-box;

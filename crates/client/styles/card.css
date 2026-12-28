@@ -271,8 +271,8 @@
   font-size: var(--fs-small);
 }
 
-/* Shared with the older screens: the portrait's canvas, the veil behind a
-   dialog, a quiz's hint and a dialog's buttons. */
+/* Shared with other screens: the portrait's canvas, and the veil behind a
+   review and an exercise of the Bench. */
 .portrait {
   display: block;
   image-rendering: pixelated;
@@ -281,10 +281,5 @@
   position: fixed;
   inset: 0;
   z-index: 9;
-  background: rgba(10, 8, 16, 0.55);
-}
-.sub {
-  margin: 4px 0 0;
-  font: 13.5px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
+  background: var(--scrim);
 }

@@ -231,7 +231,7 @@ pub fn Review(
         })
     };
     view! {
-        <div class="scrim rv"></div>
+        <div class="scrim"></div>
         <div class=move || if ended() { "ide ide-les rvw ending" } else { "ide ide-les rvw" }
             role="dialog" aria-modal="true" aria-labelledby="ide-t"
             tabindex="-1" node_ref=window on:click=on_act

@@ -71,9 +71,6 @@
 }
 /* The review in the IDE frame: one column, no files. On a wide screen its
    questions have one size, so it does not jump between them. */
-.scrim.rv {
-  background: var(--scrim);
-}
 .ide.rvw:focus,
 .rv-end:focus {
   outline: none;
