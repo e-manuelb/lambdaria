@@ -6,6 +6,9 @@
 //! waits for the database or for a room (ADR 010), and it never waits for a
 //! member: whoever does not read in time is taken out of the circle, not out
 //! of the game.
+//!
+//! The lesson chat (M7 Task 6) goes through the same task: a line reaches it
+//! already checked and stored, and it only relays it.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -13,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::circle::{CIRCLE_CAP, StudyStep};
 use lambdaria_shared::protocol::{
-    CircleMember, CircleRefusal, Lang, Look, MasterId, PlayerId, ServerMsg,
+    CircleMember, CircleRefusal, Lang, Look, MasterId, MessageId, PlayerId, ServerMsg,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::Settings;
 use crate::limit::{RateLimit, Verdict};
@@ -27,6 +30,22 @@ const MEMBER_QUEUE: usize = 32;
 
 /// A circle is for one master's lesson in one language.
 type Key = (Lang, MasterId);
+
+/// One open circle: its lesson and its number. Chat lines are stored under
+/// its [`key`](CircleName::key), as a room's are under the room's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CircleName {
+    lang: Lang,
+    master: MasterId,
+    n: u32,
+}
+
+impl CircleName {
+    /// What `messages.room` holds: `lesson:<master>:<lang>:<n>`.
+    pub(crate) fn key(&self) -> String {
+        format!("lesson:{}:{}:{}", self.master, self.lang.tag(), self.n)
+    }
+}
 
 /// Every open circle. A master has more than one when the first is full.
 #[derive(Debug, Default)]
@@ -74,6 +93,20 @@ enum Command {
     },
     Done {
         id: PlayerId,
+    },
+    /// A stored chat line of `id`, for everyone who hears them.
+    Say {
+        id: PlayerId,
+        msg: MessageId,
+        text: String,
+        at: u64,
+    },
+    /// Who the member `id` is, for a mute, a block or a report.
+    // Book ch. 16 (channels): the question carries the channel its one
+    // answer comes back on.
+    Identify {
+        id: PlayerId,
+        reply: oneshot::Sender<Option<Who>>,
     },
 }
 
@@ -215,7 +248,22 @@ impl Circle {
             Command::Leave { id } => self.leave(id),
             Command::Ask { id, chapter, step } => self.ask(id, chapter, step),
             Command::Done { id } => self.end_help(id),
+            Command::Say { id, msg, text, at } => self.say(id, msg, text, at),
+            Command::Identify { id, reply } => {
+                let who = self.members.iter().find(|m| m.view.id == id).map(|m| m.who);
+                // Nobody waits any more: the connection ended.
+                let _ = reply.send(who);
+            }
         }
+    }
+
+    /// Relays a line of `id` to everyone who hears them, `id` included.
+    /// Nothing is kept: whoever joins later does not get it.
+    fn say(&mut self, id: PlayerId, msg: MessageId, text: String, at: u64) {
+        let Some(who) = self.members.iter().find(|m| m.view.id == id).map(|m| m.who) else {
+            return;
+        };
+        self.announce(who, ServerMsg::CircleSaid { id, msg, text, at });
     }
 
     /// Opens (or replaces) the request for help of `id`, on `step` of
@@ -584,6 +632,33 @@ impl CircleLink {
         if asked.is_some_and(|asked| now != Some(asked)) {
             self.end_help();
         }
+    }
+
+    /// The circle this connection is in.
+    pub(crate) fn name(&self) -> Option<CircleName> {
+        self.joined.as_ref().map(|joined| CircleName {
+            lang: joined.key.0,
+            master: joined.key.1.clone(),
+            n: joined.n,
+        })
+    }
+
+    /// Sends a stored chat line to the circle.
+    pub(crate) fn say(&self, msg: MessageId, text: String, at: u64) {
+        if let Some(joined) = &self.joined {
+            let id = joined.id;
+            let _ = joined.inbox.send(Command::Say { id, msg, text, at });
+        }
+    }
+
+    /// Who the member `id` of this connection's circle is; `None` outside a
+    /// circle or with no such member.
+    pub(crate) async fn identify(&self, id: PlayerId) -> Option<Who> {
+        let joined = self.joined.as_ref()?;
+        let (reply, answer) = oneshot::channel();
+        joined.inbox.send(Command::Identify { id, reply }).ok()?;
+        // `Err`: the circle's task ended; nobody to identify.
+        answer.await.ok().flatten()
     }
 
     pub(crate) fn set_hides(&self, hides: HashSet<Who>) {
