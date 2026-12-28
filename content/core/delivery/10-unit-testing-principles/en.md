@@ -484,6 +484,94 @@ v2 internals: FAIL: expected 2, got 0
 53 = "Version 2 never recalculates, and nobody outside could tell. The test could."
 ```
 
+```csharp name=FragileTests.cs
+#:package xunit.v3
+using Xunit;
+
+public class CartTests
+{
+    // observable: what the client of the cart sees
+    static void Behaves(ICart cart) =>
+        Assert.Equal(500, Filled(cart).Total);
+
+    // internal: how many times the code recalculated
+    static void Recalculates(ICart cart) =>
+        Assert.Equal(2, Filled(cart).Recalcs);
+
+    static ICart Filled(ICart cart)
+    {
+        cart.Add("tea", 300);
+        cart.Add("jam", 200);
+        return cart;
+    }
+
+    [Fact]
+    public void V1Behavior() => Behaves(new CartV1());
+
+    [Fact]
+    public void V1Internals() => Recalculates(new CartV1());
+
+    [Fact]
+    public void V2Behavior() => Behaves(new CartV2());
+
+    [Fact]
+    public void V2Internals() => Recalculates(new CartV2());
+}
+
+interface ICart
+{
+    void Add(string sku, int cents);
+    int Total { get; }
+    int Recalcs { get; }
+}
+
+// version 1: keeps the list, counts its own recalculations
+class CartV1 : ICart
+{
+    private readonly List<int> prices = [];
+    public int Recalcs { get; private set; }
+    public int Total => prices.Sum();
+
+    public void Add(string sku, int cents)
+    {
+        prices.Add(cents);
+        Recalcs++;
+    }
+}
+
+// version 2: refactored to a running sum; same behavior
+class CartV2 : ICart
+{
+    public int Total { get; private set; }
+    public int Recalcs => 0;
+    public void Add(string sku, int cents) =>
+        Total += cents;
+}
+```
+
+```output
+xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
+  Discovering: FragileTests
+  Discovered:  FragileTests
+  Starting:    FragileTests
+    CartTests.V2Internals [FAIL]
+      Assert.Equal() Failure: Values differ
+      Expected: 2
+      Actual:   0
+      Stack Trace:
+        FragileTests.cs(12,0): at CartTests.Recalculates(ICart cart)
+        FragileTests.cs(31,0): at CartTests.V2Internals()
+  Finished:    FragileTests (ID = 'id')
+=== TEST EXECUTION SUMMARY ===
+   FragileTests  Total: 4, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 0.000s
+```
+
+```notes
+1 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
+8 = "Both versions give 500: the client sees the same thing."
+59 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
 
 ## trap-internals.java
 
@@ -1015,6 +1103,109 @@ FAIL  asked the price table 2 times: expected 2, got 1
 49 = "A refactoring changed how often the table is asked, not what the client gets."
 ```
 
+```csharp name=BoundaryTests.cs
+#:package xunit.v3
+using Xunit;
+
+public abstract class CheckoutTests
+{
+    private readonly Store store = new();
+    private readonly SpyMailer mailer = new();
+    private readonly CountingPrices prices = new();
+
+    protected CheckoutTests(bool refactored)
+    {
+        Checkout checkout = refactored
+            ? new CheckoutV2(store, mailer, prices)
+            : new Checkout(store, mailer, prices);
+        checkout.Place("ana", "tea", 2);
+    }
+
+    [Fact]
+    public void StoresTheOrder() =>
+        Assert.Equal(["ana:600"], store.Orders);
+
+    [Fact]
+    public void OneEmailLeftTheSystem() =>
+        Assert.Equal([("ana", "total 600")], mailer.Sent);
+
+    [Fact]
+    public void AskedThePriceTableTwice() =>
+        Assert.Equal(2, prices.Calls);
+}
+
+public class BeforeTheRefactoring() : CheckoutTests(false);
+
+public class AfterTheRefactoring() : CheckoutTests(true);
+
+interface IMailer { void Send(string to, string body); }
+
+// the application's own database: managed, used only by us
+class Store { public List<string> Orders { get; } = []; }
+
+// the outside world sees these messages: unmanaged
+class SpyMailer : IMailer
+{
+    public List<(string, string)> Sent { get; } = [];
+    public void Send(string to, string body) =>
+        Sent.Add((to, body));
+}
+
+// a query: the test only feeds it, and must never count it
+class CountingPrices
+{
+    public int Calls { get; private set; }
+    public int Of(string sku) { Calls++; return 300; }
+}
+
+class Checkout(Store store, IMailer mailer,
+    CountingPrices prices)
+{
+    protected CountingPrices Prices => prices;
+
+    public virtual int Place(string who, string sku, int qty) =>
+        Close(who, Enumerable.Range(0, qty)
+            .Sum(_ => prices.Of(sku)));
+
+    protected int Close(string who, int total)
+    {
+        store.Orders.Add($"{who}:{total}");
+        mailer.Send(who, $"total {total}");
+        return total;
+    }
+}
+
+// refactored: asks the price once, however many units
+class CheckoutV2(Store store, IMailer mailer,
+    CountingPrices prices)
+    : Checkout(store, mailer, prices)
+{
+    public override int Place(string who, string sku, int qty) =>
+        Close(who, Prices.Of(sku) * qty);
+}
+```
+
+```output
+xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
+  Discovering: BoundaryTests
+  Discovered:  BoundaryTests
+  Starting:    BoundaryTests
+    AfterTheRefactoring.AskedThePriceTableTwice [FAIL]
+      Assert.Equal() Failure: Values differ
+      Expected: 2
+      Actual:   1
+      Stack Trace:
+        BoundaryTests.cs(28,0): at CheckoutTests.AskedThePriceTableTwice()
+  Finished:    BoundaryTests (ID = 'id')
+=== TEST EXECUTION SUMMARY ===
+   BoundaryTests  Total: 6, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 0.000s
+```
+
+```notes
+1 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
+28 = "The client gets the same as before."
+```
+
 
 ## trap-mock-store.java
 
@@ -1389,6 +1580,72 @@ ok    shell writes the new stock
 
 ```notes
 3 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
+```csharp name=ShellTests.cs
+#:package xunit.v3
+using Xunit;
+
+public class OrderTests
+{
+    // output-based: input in, value out, nothing to set up
+    [Theory]
+    [InlineData(5, 3, "ship")]
+    [InlineData(5, 6, "backorder")]
+    [InlineData(5, 5, "ship")]
+    [InlineData(50, 11, "reject: over the cap")]
+    public void Decides(int stock, int qty, string expected) =>
+        Assert.Equal(expected, Core.Decide(stock, qty, cap: 10));
+
+    // state-based: one test for the shell, on a real dictionary
+    [Fact]
+    public void ShellWritesTheNewStock()
+    {
+        var stock = new Dictionary<string, int> { ["tea"] = 5 };
+        OrderShell.Handle(stock, "tea", 3);
+        Assert.Equal(2, stock["tea"]);
+    }
+}
+
+// core: pure decision, no database, no clock, no doubles
+static class Core
+{
+    public static string Decide(int stock, int qty, int cap) =>
+        qty switch
+        {
+            _ when qty > cap => "reject: over the cap",
+            _ when qty > stock => "backorder",
+            _ => "ship",
+        };
+}
+
+// shell: reads, calls the core, writes. No rule lives here.
+static class OrderShell
+{
+    public static string Handle(
+        Dictionary<string, int> stock, string sku, int qty)
+    {
+        var have = stock.GetValueOrDefault(sku);
+        var decision = Core.Decide(have, qty, cap: 10);
+        if (decision == "ship") stock[sku] = have - qty;
+        return decision;
+    }
+}
+```
+
+```output
+xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
+  Discovering: ShellTests
+  Discovered:  ShellTests
+  Starting:    ShellTests
+  Finished:    ShellTests (ID = 'id')
+=== TEST EXECUTION SUMMARY ===
+   ShellTests  Total: 5, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.000s
+```
+
+```notes
+1 = "The game pins this version. On your machine, write `#:package xunit.v3@4.0.4`."
+31 = "The cap comes first: 11 go no further."
 ```
 
 
