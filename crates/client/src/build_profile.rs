@@ -502,7 +502,7 @@ mod tests {
         // The second came from a server older than the titles.
         assert_eq!(
             labels(Lang::En, &own),
-            ["Incident badge", "Incident badge: The slow list"]
+            ["Ticket insignia", "Ticket insignia: The slow list"]
         );
         // Another player's, as the server's profile brings it.
         let card = |titles: &str| -> BuildProfile {
@@ -517,9 +517,9 @@ mod tests {
                 Lang::Pt,
                 &card(r#","incident_titles":{"slow-query":"A lista lenta"}"#)
             ),
-            ["Insígnia de incidente: A lista lenta"]
+            ["Insígnia de chamado: A lista lenta"]
         );
-        assert_eq!(labels(Lang::Pt, &card("")), ["Insígnia de incidente"]);
+        assert_eq!(labels(Lang::Pt, &card("")), ["Insígnia de chamado"]);
     }
 
     #[test]

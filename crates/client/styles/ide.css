@@ -8,9 +8,9 @@
 
 /* M4.6 Task 13 gave the lesson the new look. Its colours, below, are only
    names of tokens (styles/tokens.css), so they follow Light and Night; the
-   rules that are the lesson's alone start with `.ide-les`. The screens after
-   them keep the old look until their own tasks, 16 to 18, and lose their
-   line of that list there. */
+   rules that are the lesson's alone start with `.ide-les`, which the review
+   and an exercise of the Bench have too. The battle keeps the old look, and
+   the colours of the list after them, until its own task. */
 .ide {
   --ide-bg: var(--bg);
   --ide-bar: var(--bg);
@@ -54,51 +54,6 @@
   --bad-e: var(--danger-edge);
   --good: var(--ok-bg);
   --good-g: var(--ok-bg);
-}
-.ide.ws {
-  --ide-bg: #1b1724;
-  --ide-bar: #241e30;
-  --ide-side: #1f1a29;
-  --ed-bg: #17131f;
-  --gut: #5e566e;
-  --pxl: #5a5168;
-  --pxd: #120f18;
-  --acc: #ffd75e;
-  --acc-t: #ffd75e;
-  --ink: #f4efe4;
-  --bold: #fff3c4;
-  --muted: #cfc8dc;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --txt: system-ui, sans-serif;
-  --ok: #7fe08a;
-  --err: #ff8a7a;
-  --code: #e9e3f2;
-  --sel: rgba(255, 215, 94, 0.1);
-  --sel-g: #2a2420;
-  --chip: #2a2335;
-  --k: #ff8f6b;
-  --ty: #f2c14a;
-  --s: #9ad67a;
-  --n: #c9a7ff;
-  --f: #8fd0ff;
-  --an: #ff8fc0;
-  --c: #8b8299;
-  --v: #8fd0ff;
-  --log-i: #7fd8c4;
-  --log-w: #ffc25e;
-  --log-e: #ff7a6a;
-  --log-t: #8b8299;
-  --pick: rgba(255, 255, 255, 0.05);
-  --pick-line: #221c2c;
-  --bad: rgba(217, 83, 79, 0.3);
-  --bad-g: #3a2024;
-  --bad-t: #ffb3a8;
-  --bad-e: #ff6a5a;
-  --good: rgba(127, 224, 138, 0.18);
-  --good-g: #1e3324;
-}
-.ide.ws {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .ide {
   position: fixed;
@@ -167,18 +122,6 @@
   font: 700 12px/1 var(--txt);
   color: var(--muted);
   white-space: nowrap;
-}
-.ide-h .btn.small {
-  width: auto;
-  min-height: 44px;
-  gap: 6px;
-  padding: 0 12px 0 8px;
-  font-size: 13px;
-  box-shadow: none;
-}
-.ide-h .btn.small svg {
-  width: 20px;
-  height: 20px;
 }
 .ide .sumbtn {
   display: none;
@@ -686,6 +629,13 @@
   padding: 3px 6px;
 }
 .ide .note.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100%;
+  text-align: center;
   box-shadow: none;
   color: var(--muted);
 }
@@ -886,52 +836,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font: 600 12.5px var(--mono);
-}
-.ide .pbtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  min-width: 44px;
-  margin: 2px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 0;
-  font: 800 14.5px/1.15 var(--txt);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.ide .pbtn svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-.ide .pbtn.go {
-  background: var(--acc);
-  color: #1d1a24;
-  box-shadow: 0 -2px 0 0 #b8962e, -2px 0 0 0 #b8962e, 2px 0 0 0 #8a6d1c, 0 2px 0 0 #8a6d1c,
-    inset 0 -3px 0 #d8a93a;
-}
-.ide .pbtn.go:hover {
-  background: #ffe07e;
-}
-.ide .pbtn.run {
-  background: #2a2335;
-  color: #fff3c4;
-  box-shadow: 0 -2px 0 0 #7a6e8e, -2px 0 0 0 #7a6e8e, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
-}
-.ide .pbtn.run svg {
-  color: var(--ok);
-}
-.ide .pbtn.locked {
-  background: #2e2838;
-  color: #9d95ad;
-  cursor: not-allowed;
-  box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
-}
-.ide .pbtn.ran {
-  opacity: 0.75;
 }
 .ide .tg {
   position: relative;
@@ -1167,17 +1071,11 @@
   }
   .ide-h .stp,
   .ide-h .lam,
-  .ide-h .btn.small .lbl,
   .ide-f,
   .ide .exp > .sec-h,
   .ide .notes-h,
   .ide .term .term-h {
     display: none;
-  }
-  .ide-h .btn.small {
-    width: 44px;
-    padding: 0;
-    border-color: transparent;
   }
   .ide .sumbtn {
     display: inline-flex;
@@ -1254,11 +1152,6 @@
     font: 800 14px/1 var(--txt);
     color: #fff3c4;
   }
-  .ide .drw-h .pbtn {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 13.5px;
-  }
   .ide .nnav button {
     width: 44px;
     min-height: 44px;
@@ -1281,15 +1174,6 @@
     background: var(--ide-bar);
     border-top: 2px solid var(--pxd);
     flex: none;
-  }
-  .ide-bar .pbtn {
-    flex: 1;
-    min-width: 0;
-    margin-left: 6px;
-    padding: 0 10px;
-    white-space: normal;
-    text-align: center;
-    font-size: 14px;
   }
   .ide .ed {
     padding-bottom: 64px;

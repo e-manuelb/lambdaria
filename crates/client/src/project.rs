@@ -186,7 +186,7 @@ impl Signals {
     /// One step back: out of an exercise or the download card, or else out
     /// of the panel.
     fn escape(self) {
-        if self.open.get_untracked() && !self.desk.get_untracked().ws.step_back() {
+        if self.open.get_untracked() && !self.desk.get_untracked().ws.go_back() {
             self.close();
         }
     }

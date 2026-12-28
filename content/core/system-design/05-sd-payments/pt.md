@@ -70,6 +70,20 @@ desc = "O endpoint verifica, grava o evento na inbox e responde 2xx na hora; wor
 6 = "É a lei de Little da Usina: chamadas em voo ÷ tempo de espera. Em Go, o `Transport.MaxConnsPerHost` pode limitar as conexões com o PSP."
 ```
 
+```ruby name=ideia.md
+# Pagamentos: o problema é correção
+- 10 milhões por dia dão ~116/s. No pico de 5x, ~580/s. O Postgres aguenta.
+- Pagamento em 3 s é aceitável. Cobrança duplicada ou registro perdido, não.
+- O teto vem de fora: a cota do **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento) é por conta.
+- O PSP guarda o cartão e te dá um token. Isso tira você da maior parte do **PCI DSS** (Payment Card Industry Data Security Standard, Padrão de Segurança de Dados da Indústria de Cartões).
+- A **API** (Application Programming Interface, Interface de Programação de Aplicações) satura antes: 200 threads do Puma ÷ 0,5 s = 400/s por instância.
+```
+
+```notes
+2 = "São 30 milhões de lançamentos por dia no ledger, guardados por anos por exigência fiscal."
+6 = "Lei de Little, da Usina: threads ÷ tempo de espera. No Puma, são processos × threads: esperando o PSP, a thread solta a GVL, mas continua ocupada."
+```
+
 ```panel
 kind = "table"
 title = "Precisa x pode ceder"
@@ -335,6 +349,54 @@ folga sobre o pico: sincrono 15%, com fila 57%
 ```notes
 27 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
 28 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
+```ruby name=capacidade_psp.rb
+# premissas da página (ilustrativas)
+THREADS = 200
+ESPERA = 0.5 # s no PSP
+COTA = 1_000 # req/s
+OUTRAS = 0.5 # por pag.
+PICO = 5
+
+def mostra(nome, taxa)
+  linha = "%<nome>-28s %<taxa>4.0f pag/s"
+  puts format(linha, nome:, taxa:)
+end
+
+media = 10_000_000 / 86_400.0
+pico = media * PICO
+mostra("media", media)
+mostra("pico", pico)
+# lei de Little: threads / espera
+mostra("API, por instancia", THREADS / ESPERA)
+# conta: cota / chamadas ao PSP
+# por pagamento no pico
+sincrono = COTA / (1 + OUTRAS)
+com_fila = COTA / (1 + (OUTRAS / PICO))
+mostra("teto PSP, tudo sincrono", sincrono)
+mostra("teto PSP, resto em fila", com_fila)
+# 8 escritas por pagamento, 10 mil/s
+mostra("banco", 10_000 / 8.0)
+folga = ->(teto) { (((teto / pico) - 1) * 100).round }
+puts "folga sobre o pico: " \
+     "sincrono #{folga.call(sincrono)}%, " \
+     "com fila #{folga.call(com_fila)}%"
+```
+
+```output
+media                         116 pag/s
+pico                          579 pag/s
+API, por instancia            400 pag/s
+teto PSP, tudo sincrono       667 pag/s
+teto PSP, resto em fila       909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: sincrono 15%, com fila 57%
+```
+
+```notes
+21 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+22 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
 ```
 
 ```panel
@@ -732,6 +794,72 @@ cobra
 56 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
 ```
 
+```ruby name=chave_no_psp.rb
+require "concurrent"
+
+# PSP que honra a chave: repetiu, devolve a cobranca
+class Psp
+  attr_reader :cobrancas
+
+  def initialize
+    @por_chave = Concurrent::Map.new
+    @cobrancas = 0
+  end
+
+  def cobrar(chave)
+    return nova_cobranca if chave.nil?
+
+    @por_chave.compute_if_absent(chave) { nova_cobranca }
+  end
+
+  private
+
+  def nova_cobranca = "ch_#{@cobrancas += 1}"
+end
+
+def cenario(nome, chave)
+  psp = Psp.new
+  psp.cobrar(chave) # timeout
+  repetida = psp.cobrar(chave) # o servico repete
+  puts "#{nome}: cobrancas #{psp.cobrancas}, " \
+       "retry #{repetida}"
+end
+
+Chave = Data.define(:corpo, :pronta)
+CHAVES = Concurrent::Map.new
+
+def receber(chave, corpo)
+  nova = Chave.new(corpo:, pronta: false)
+  antes = CHAVES.put_if_absent(chave, nova)
+  return "cobra" if antes.nil?
+  return "422" if antes.corpo != corpo
+
+  antes.pronta ? "201 guardado" : "409"
+end
+
+cenario("sem chave", nil)
+cenario("com payment_id", "pay_81")
+puts receber("k1", "100")
+puts receber("k1", "100")
+CHAVES["k1"] = Chave.new(corpo: "100", pronta: true)
+puts receber("k1", "100")
+puts receber("k1", "999")
+```
+
+```output
+sem chave: cobrancas 2, retry ch_2
+com payment_id: cobrancas 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+36 = "`put_if_absent` devolve nil para quem inseriu. No banco, é `INSERT ... ON CONFLICT DO NOTHING`: zero linhas significa que perdeu a corrida."
+38 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -997,6 +1125,40 @@ Desconhecido PENDING 202 IN_PROGRESS
 ```notes
 21 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
 23 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
+```ruby name=desfecho.rb
+Aprovado = Data.define
+Recusado = Data.define
+NaoEnviado = Data.define
+Desconhecido = Data.define
+
+# status do pagamento, HTTP, estado da chave
+def tratar(resultado)
+  case resultado
+  in Aprovado then "CAPTURED 201 COMPLETED"
+  in Recusado then "FAILED 402 COMPLETED"
+  in NaoEnviado then "CANCELED erro, chave apagada"
+  in Desconhecido then "PENDING 202 IN_PROGRESS"
+  end
+end
+
+tipos = [Aprovado, Recusado, NaoEnviado, Desconhecido]
+tipos.each do |tipo|
+  puts "#{tipo.name.ljust(12)} #{tratar(tipo.new)}"
+end
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+11 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+12 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
 ```
 
 ```panel
@@ -1279,6 +1441,44 @@ webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```notes
 36 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
 41 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```ruby name=recuperacao.rb
+require "concurrent"
+
+psp = Concurrent::Map.new
+cobrancas = 3 # ch_1 a ch_3 existem
+status = Concurrent::AtomicReference.new(:PENDING)
+
+cobrar = lambda do |chave|
+  psp.compute_if_absent(chave) { "ch_#{cobrancas += 1}" }
+end
+
+# UPDATE payments SET status = :novo
+#   WHERE id = :id AND status = :esperado
+transicao = lambda do |esperado, novo|
+  status.compare_and_set(esperado, novo) ? 1 : 0
+end
+
+psp["pay_3"] = "ch_3" # cobrou e caiu
+# job: mesma chamada, mesma chave
+id = cobrar.call("pay_3")
+transicao.call(:PENDING, :CAPTURED)
+puts "recuperado: pay_3 -> #{id} (sem cobranca nova)"
+# webhook atrasado: AUTHORIZED
+linhas = transicao.call(:PENDING, :AUTHORIZED)
+puts "webhook AUTHORIZED: #{linhas} linhas, " \
+     "status segue #{status.get}"
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobranca nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+19 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+23 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
 ```
 
 # O ledger não trava sozinho
