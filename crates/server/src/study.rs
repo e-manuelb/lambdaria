@@ -2490,4 +2490,75 @@ mod tests {
             Err(CircleRefusal::NoChapter)
         );
     }
+
+    #[tokio::test]
+    async fn another_trap_or_incident_ends_the_request_for_help() {
+        // A second trap in the chapter: both are `StudyStep::Trap`, so only
+        // the slot tells them apart.
+        let mut lesson = lesson();
+        lesson.chapters[0]
+            .files
+            .push(file(FileRoleView::Trap, Some("c1-trap-b")));
+        let mut assessment = assessment();
+        let mut second = assessment.traps[0].clone();
+        second.slot = "c1-trap-b".to_string();
+        assessment.traps.push(second);
+        for (from, to) in [("c1-trap", "c1-trap-b"), ("c1-trap", "c1-incident")] {
+            let mut session = start(
+                &outline(),
+                &lesson,
+                Some(&assessment),
+                Player::Account {
+                    progress: &Progress::default(),
+                    track: None,
+                },
+                Lang::En,
+                1,
+                Rng::new(1),
+            )
+            .expect("chapter 1 starts");
+            let circles = std::sync::Arc::new(crate::circle::Circles::default());
+            let settings = crate::Settings::default();
+            let mut link = crate::circle::CircleLink::new(circles, &settings);
+            let id = PlayerId(1);
+            let view = CircleMember {
+                id,
+                name: "sailor".to_string(),
+                look: Look {
+                    hair: 0,
+                    hair_color: 0,
+                    skin: 0,
+                    shirt: 0,
+                    cap: false,
+                    glasses: false,
+                    beard: false,
+                },
+                chapter: Some(1),
+                help: None,
+            };
+            link.join(
+                protocol::Lang::En,
+                m("rtt"),
+                view,
+                Who::Guest(id),
+                Default::default(),
+            );
+            session.open_slot(&slot(from)).unwrap();
+            link.ask_for_help(session.place(), settings.help_every)
+                .unwrap();
+            session.open_slot(&slot(to)).unwrap();
+            link.follow(session.place().as_ref());
+
+            // The snapshot, the request to itself, and its end.
+            let mut got = Vec::new();
+            for _ in 0..3 {
+                let next = tokio::time::timeout(std::time::Duration::from_secs(20), link.next());
+                got.push(next.await.expect("a message from the circle"));
+            }
+            assert!(
+                matches!(got[2], ServerMsg::CircleHelp { step: None, .. }),
+                "{from} to {to}: {got:?}"
+            );
+        }
+    }
 }

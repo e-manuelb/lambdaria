@@ -1,0 +1,107 @@
+id = "ruby-memory-and-gc"
+order = 2
+techniques = ["ruby-read-gc-stat-deltas", "ruby-bound-every-cache", "ruby-weak-keys-for-object-caches"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#e0ac85"
+hair = "#9a9a9a"
+shirt = "#3f7f86"
+pants = "#4a3428"
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-vm-and-jit"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vagas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "deltas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-worker.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vazamento.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "mapas_fracos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha-cotacoes.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-auditoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "buffers.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "partida.txt"
+role = "example"
+lang = "text"

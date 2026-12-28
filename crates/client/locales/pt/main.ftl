@@ -695,6 +695,29 @@ mod-child-emergency = Se alguém está em perigo agora, ligue para a emergência
 mod-note-player = Quem modera vê as últimas mensagens da sala.
 mod-report-needs-category = Escolha o problema para enviar.
 
+# The report of a question (Task 24): the button under its result, the dialog,
+# and what became of it. One text per `QuestionCategory` and per refusal.
+question-report = Avisar sobre esta pergunta
+question-report-title = O que há de errado?
+question-wrong-answer = A resposta certa está errada
+question-unclear = Não dá para entender
+question-typo = Erro de escrita
+question-other = Outra coisa
+question-details = Quer explicar? (opcional)
+question-send = Enviar aviso
+question-sent = Aviso enviado. Obrigado.
+question-offline = Sem conexão: o aviso não foi enviado. Tente de novo daqui a pouco.
+question-no-answer = O servidor não respondeu. O aviso pode não ter chegado. Tente de novo.
+question-guest = Só quem tem conta pode avisar sobre uma pergunta.
+question-too-long = O texto passou de { $count } caracteres. Encurte o texto.
+question-not-answered = O servidor não tem mais sua resposta a esta pergunta. Responda de novo para poder avisar.
+question-already-open = Você já avisou sobre esta pergunta. O aviso está esperando a revisão.
+question-slow-down = { $count ->
+    [one] Muitos avisos em pouco tempo. Tente de novo em 1 minuto.
+   *[other] Muitos avisos em pouco tempo. Tente de novo em { $count } minutos.
+}
+question-failed = O servidor falhou. O aviso pode não ter sido guardado. Tente de novo.
+
 # The panel's own texts are in `panel.ftl`. These are the ones the players'
 # screens show too: the entry of the account menu, and the places that have no
 # better name, also in "My reports".

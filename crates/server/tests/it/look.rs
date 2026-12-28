@@ -19,10 +19,12 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+use crate::circle::{ask, circle_msg, expect_joined, expect_left};
 use crate::support;
 use crate::support::chat::{
     CLIENT_ORIGIN, Player, account, join, next_msg, progress_and_hidden, send, settings,
 };
+use crate::support::study::{catalog, study_settings};
 use crate::support::world::{java_catalog, jvm, sail_from_dock, walk_to, world_settings};
 
 /// The study room's door on the plaza (as in `tests/it/ws.rs`).
@@ -606,5 +608,59 @@ async fn a_profile_without_a_look_gets_one(pool: PgPool) {
             StatusCode::OK
         );
         assert!(stored_look(&pool, id).await.unwrap().in_range());
+    }
+}
+
+/// The circle's snapshot, as `(id, look)` pairs.
+async fn circle_looks(player: &mut Player) -> Vec<(PlayerId, Look)> {
+    match circle_msg(player).await {
+        ServerMsg::Circle { members, .. } => members.iter().map(|m| (m.id, m.look)).collect(),
+        other => panic!("expected the circle, got {other:?}"),
+    }
+}
+
+#[sqlx::test]
+async fn a_new_look_shows_to_the_lesson_circle(pool: PgPool) {
+    const MASTER: &str = "round-trip-time";
+    // One player to a plaza, so only the circle can tell of the change.
+    let settings = Settings {
+        plaza_cap: 1,
+        ..study_settings()
+    };
+    let catalog = catalog(&pool, true).await;
+    let pool_for_server = support::server_pool(&pool);
+    let app = app_with_content(settings, Some(pool_for_server), Some(catalog));
+    let server = serve(app).await;
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let mut ana = join(server.addr, Some(&cookie), Lang::En).await;
+    let mut watcher = join(server.addr, None, Lang::En).await;
+    assert_ne!(ana.room, watcher.room);
+    ask(&mut watcher, MASTER, Some(1)).await;
+    circle_looks(&mut watcher).await;
+    ask(&mut ana, MASTER, Some(1)).await;
+    circle_looks(&mut ana).await;
+    expect_joined(&mut watcher, ana.id).await;
+
+    assert_eq!(change(&server.app, &cookie, &json!(LAST)).await, changed());
+    let told = loop {
+        if let ServerMsg::LookChanged { id, look } = next_msg(&mut watcher.client).await {
+            break (id, look);
+        }
+    };
+    assert_eq!(told, (ana.id, LAST));
+
+    // Whoever arrives later sees it too.
+    let mut late = join(server.addr, None, Lang::En).await;
+    ask(&mut late, MASTER, Some(1)).await;
+    assert!(circle_looks(&mut late).await.contains(&(ana.id, LAST)));
+    expect_joined(&mut watcher, late.id).await;
+
+    // And so does a circle joined again on the same connection.
+    send(&mut ana, ClientMsg::LeaveCircle).await;
+    expect_left(&mut watcher, ana.id).await;
+    ask(&mut ana, MASTER, Some(1)).await;
+    match circle_msg(&mut watcher).await {
+        ServerMsg::CircleJoined { member } => assert_eq!(member.look, LAST),
+        other => panic!("expected Ana back, got {other:?}"),
     }
 }
