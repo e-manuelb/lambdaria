@@ -331,6 +331,84 @@ FAIL
 50 = "A versão 2 nunca recalcula, e de fora ninguém perceberia. O teste percebeu."
 ```
 
+```typescript name=fragil.ts
+import assert, { AssertionError } from "node:assert/strict";
+
+type Carrinho = {
+  adicionar(sku: string, centavos: number): void;
+  total(): number;
+  recalculos(): number;
+};
+
+// versão 1: guarda a lista e conta os próprios recálculos
+function carrinhoLista(): Carrinho {
+  const precos: number[] = [];
+  let contagem = 0;
+  return {
+    adicionar(sku, centavos) {
+      precos.push(centavos);
+      contagem++;
+    },
+    total: () => precos.reduce((soma, preco) => soma + preco, 0),
+    recalculos: () => contagem,
+  };
+}
+
+// versão 2: refatorada para uma soma corrente; mesmo comportamento
+function carrinhoSoma(): Carrinho {
+  let corrente = 0;
+  return {
+    adicionar(sku, centavos) {
+      corrente += centavos;
+    },
+    total: () => corrente,
+    recalculos: () => 0,
+  };
+}
+
+function igual(esperado: number, obtido: number): void {
+  assert.ok(obtido === esperado,
+    `esperado ${esperado}, veio ${obtido}`);
+}
+
+function rodar(teste: () => void): string {
+  try {
+    teste();
+    return "ok";
+  } catch (erro) {
+    if (!(erro instanceof AssertionError)) throw erro;
+    return `FALHOU: ${erro.message}`;
+  }
+}
+
+function conferir(rotulo: string, carrinho: Carrinho): void {
+  carrinho.adicionar("chá", 300);
+  carrinho.adicionar("geleia", 200);
+  // observável: o que o cliente do carrinho enxerga
+  const comportamento = rodar(() => igual(500, carrinho.total()));
+  // interno: quantas vezes o código recalculou
+  const interno = rodar(() => igual(2, carrinho.recalculos()));
+  console.log(`${rotulo} comportamento: ${comportamento}`);
+  console.log(`${rotulo} interno: ${interno}`);
+}
+
+conferir("v1", carrinhoLista());
+conferir("v2", carrinhoSoma());
+```
+
+```output
+v1 comportamento: ok
+v1 interno: ok
+v2 comportamento: ok
+v2 interno: FALHOU: esperado 2, veio 0
+```
+
+```notes
+54 = "As duas versões dão 500: o cliente vê a mesma coisa."
+56 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
+```
+
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -658,6 +736,102 @@ FAIL
 65 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
 ```
 
+```typescript name=fronteira.ts
+import assert, { AssertionError } from "node:assert/strict";
+
+// o banco da própria aplicação: gerenciado, só nós o usamos
+type Banco = { pedidos: string[] };
+
+// o mundo de fora vê estas mensagens: não gerenciado
+function correioEspiao() {
+  const enviados: string[] = [];
+  return {
+    enviados,
+    enviar(para: string, corpo: string) {
+      enviados.push(`${para}|${corpo}`);
+    },
+  };
+}
+
+// uma consulta: o teste só a alimenta e nunca a conta
+function precosContados() {
+  const precos = {
+    chamadas: 0,
+    de(sku: string) {
+      precos.chamadas++;
+      return 300;
+    },
+  };
+  return precos;
+}
+
+type Loja = {
+  banco: Banco;
+  correio: ReturnType<typeof correioEspiao>;
+  precos: ReturnType<typeof precosContados>;
+};
+
+function registrar(loja: Loja, quem: string, total: number): void {
+  loja.banco.pedidos.push(`${quem}:${total}`);
+  loja.correio.enviar(quem, `total ${total}`);
+}
+
+function fechar(loja: Loja, quem: string, sku: string, qtd: number) {
+  let total = 0;
+  for (let i = 0; i < qtd; i++) total += loja.precos.de(sku);
+  registrar(loja, quem, total);
+}
+
+// refatorado: pergunta o preço uma vez, qualquer que seja a quantidade
+function fecharUmaVez(loja: Loja, quem: string, sku: string, qtd: number) {
+  registrar(loja, quem, loja.precos.de(sku) * qtd);
+}
+
+function testar(nome: string, conferir: () => void): void {
+  try {
+    conferir();
+    console.log(`ok      ${nome}`);
+  } catch (erro) {
+    if (!(erro instanceof AssertionError)) throw erro;
+    console.log(`FALHOU  ${nome}: ${erro.message}`);
+  }
+}
+
+function bateria(rotulo: string, pedido: typeof fechar): void {
+  const banco: Banco = { pedidos: [] };
+  const correio = correioEspiao();
+  const precos = precosContados();
+  pedido({ banco, correio, precos }, "ana", "chá", 2);
+  console.log(rotulo);
+  testar("grava o pedido", () =>
+    assert.deepEqual(banco.pedidos, ["ana:600"]));
+  testar("um e-mail saiu do sistema", () =>
+    assert.deepEqual(correio.enviados, ["ana|total 600"]));
+  testar("consultou a tabela 2 vezes", () =>
+    assert.ok(precos.chamadas === 2,
+      `esperado 2, veio ${precos.chamadas}`));
+}
+
+bateria("antes da refatoração", fechar);
+bateria("depois da refatoração", fecharUmaVez);
+```
+
+```output
+antes da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+ok      consultou a tabela 2 vezes
+depois da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
+```
+
+```notes
+71 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
+```
+
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -908,6 +1082,65 @@ ok  	command-line-arguments	0.088s
 ```notes
 8 = "O teto é conferido primeiro: com 50 no estoque, 11 unidades não passam."
 ```
+
+```typescript name=casca.ts
+import assert, { AssertionError } from "node:assert/strict";
+
+// núcleo: decisão pura, sem banco, sem relógio, sem dublês
+function decidir(estoque: number, qtd: number, teto: number): string {
+  if (qtd > teto) return "recusar: acima do teto";
+  if (qtd > estoque) return "encomendar";
+  return "enviar";
+}
+
+// casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+function atender(estoque: Map<string, number>,
+                 sku: string, qtd: number): string {
+  const tem = estoque.get(sku) ?? 0;
+  const decisao = decidir(tem, qtd, 10);
+  if (decisao === "enviar") estoque.set(sku, tem - qtd);
+  return decisao;
+}
+
+function testar(nome: string, conferir: () => void): void {
+  try {
+    conferir();
+    console.log(`ok      ${nome}`);
+  } catch (erro) {
+    if (!(erro instanceof AssertionError)) throw erro;
+    console.log(`FALHOU  ${nome}: ${erro.message}`);
+  }
+}
+
+// de saída: entra o valor, sai o valor, nada a montar
+testar("envia quando há estoque", () =>
+  assert.equal(decidir(5, 3, 10), "enviar"));
+testar("encomenda acima do estoque", () =>
+  assert.equal(decidir(5, 6, 10), "encomendar"));
+testar("o estoque exato é enviado", () =>
+  assert.equal(decidir(5, 5, 10), "enviar"));
+testar("o teto vence o estoque", () =>
+  assert.equal(decidir(50, 11, 10), "recusar: acima do teto"));
+// de estado: um teste para a casca, num Map de verdade
+testar("a casca grava o novo estoque", () => {
+  const estoque = new Map([["chá", 5]]);
+  atender(estoque, "chá", 3);
+  assert.equal(estoque.get("chá"), 2);
+});
+```
+
+```output
+ok      envia quando há estoque
+ok      encomenda acima do estoque
+ok      o estoque exato é enviado
+ok      o teto vence o estoque
+ok      a casca grava o novo estoque
+```
+
+```notes
+5 = "O teto é checado primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
 
 ## incident-mocks.log
 

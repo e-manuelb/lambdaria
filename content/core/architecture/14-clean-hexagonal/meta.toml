@@ -54,6 +54,11 @@ track = "js-ts"
 name = "trocar-adaptador.ts"
 command = "node trocar-adaptador.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "trocar_adaptador.kt"
+command = "kotlinc trocar_adaptador.kt -include-runtime -d trocar_adaptador.jar && java -jar trocar_adaptador.jar"
+
 [[chapters.files]]
 name = "incident-slow-tests.txt"
 role = "incident"
@@ -120,6 +125,11 @@ command = "python3 substituicao.py"
 track = "js-ts"
 name = "substituicao.ts"
 command = "node substituicao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "substituicao.kt"
+command = "kotlinc substituicao.kt -include-runtime -d substituicao.jar && java -jar substituicao.jar"
 
 [[chapters.files]]
 name = "armadilha-solid.java"

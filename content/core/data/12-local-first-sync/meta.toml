@@ -25,6 +25,11 @@ lang = "java"
 command = "java Outbox.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "caixa_de_saida.kt"
+command = "kotlinc caixa_de_saida.kt -include-runtime -d caixa_de_saida.jar && java -jar caixa_de_saida.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "outbox.go"
 command = "go run outbox.go"
@@ -61,6 +66,11 @@ lang = "java"
 command = "java Rebase.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "reaplicar.kt"
+command = "kotlinc reaplicar.kt -include-runtime -d reaplicar.jar && java -jar reaplicar.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "rebase.go"
 command = "go run rebase.go"
@@ -95,6 +105,11 @@ name = "Counter.java"
 role = "example"
 lang = "java"
 command = "java Counter.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "contador.kt"
+command = "kotlinc contador.kt -include-runtime -d contador.jar && java -jar contador.jar"
 
 [[chapters.files.variants]]
 track = "go"

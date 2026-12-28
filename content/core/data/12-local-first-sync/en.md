@@ -92,6 +92,35 @@ online:  screen=[milk, eggs] server=[milk, eggs]
 16 = "Forget a change only after the server has taken it."
 ```
 
+```kotlin name=outbox.kt
+fun main() {
+    val screen = mutableListOf<String>()
+    val pending = ArrayDeque<String>()
+    val server = mutableListOf<String>()
+    for (item in listOf("milk", "eggs")) {
+        screen.add(item)
+        pending.add(item)
+    }
+    println("offline: screen=$screen server=$server")
+    // the network is back
+    while (pending.isNotEmpty()) {
+        server.add(pending.first())
+        pending.removeFirst()
+    }
+    println("online:  screen=$screen server=$server")
+}
+```
+
+```output
+offline: screen=[milk, eggs] server=[]
+online:  screen=[milk, eggs] server=[milk, eggs]
+```
+
+```notes
+7 = "The change is visible at once and waits to be sent."
+13 = "Forget a change only after the server has taken it."
+```
+
 ```go name=outbox.go
 package main
 
@@ -247,6 +276,32 @@ after pull:  12
 ```notes
 7 = "The screen is the confirmed value plus what is still pending."
 18 = "Changes the server already holds leave the pending list."
+```
+
+```kotlin name=rebase.kt
+data class Add(val id: String, val amount: Int)
+
+fun screen(confirmed: Int, pending: List<Add>): Int =
+    confirmed + pending.sumOf { it.amount }
+
+fun main() {
+    val pending = mutableListOf(Add("p1", 2), Add("p2", 1))
+    println("before pull: ${screen(5, pending)}")
+    // pull: 5 + 4 from another device + p1, already applied
+    val acknowledged = setOf("p1")
+    pending.removeAll { it.id in acknowledged }
+    println("after pull:  ${screen(11, pending)}")
+}
+```
+
+```output
+before pull: 8
+after pull:  12
+```
+
+```notes
+4 = "The screen is the confirmed value plus what is still pending."
+11 = "Changes the server already holds leave the pending list."
 ```
 
 ```go name=rebase.go
@@ -422,6 +477,37 @@ true
 ```notes
 7 = "Each replica only raises its own number, so the highest one is the newest."
 20 = "Merging what was already merged changes nothing."
+```
+
+```kotlin name=counter.kt
+fun merge(a: Map<String, Int>, b: Map<String, Int>): Map<String, Int> {
+    val out = a.toSortedMap()
+    for ((replica, n) in b) out.merge(replica, n, ::maxOf)
+    return out
+}
+
+fun total(counter: Map<String, Int>) = counter.values.sum()
+
+fun main() {
+    val phone = mapOf("phone" to 3)
+    val laptop = mapOf("laptop" to 2)
+    val once = merge(phone, laptop)
+    println("$once = ${total(once)}")
+    val again = merge(once, phone)
+    println("$again = ${total(again)}")
+    println(merge(laptop, phone) == once)
+}
+```
+
+```output
+{laptop=2, phone=3} = 5
+{laptop=2, phone=3} = 5
+true
+```
+
+```notes
+3 = "Each replica only raises its own number, so the highest one is the newest."
+14 = "Merging what was already merged changes nothing."
 ```
 
 ```go name=counter.go
