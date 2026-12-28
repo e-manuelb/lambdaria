@@ -350,6 +350,54 @@ nome novo:     +   criar
 33 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```ruby name=plan.rb
+# atributos que não mudam no lugar (ForceNew)
+FORCE_NEW = %w[availability_zone bucket].freeze
+
+# compara o state (tem) com o código (quer)
+def acao(tem, quer)
+  return "+   criar" unless tem
+  return "-   destruir" unless quer
+
+  mudou = quer.keys.reject { |chave| quer[chave] == tem[chave] }
+  trava = mudou.find { |chave| FORCE_NEW.include?(chave) }
+  return "-/+ recriar (#{trava})" if trava
+  return "    nada a fazer" if mudou.empty?
+
+  "~   alterar #{mudou.last}"
+end
+
+def db(classe, zona)
+  { "availability_zone" => zona, "instance_class" => classe }
+end
+
+def caso(nome, tem, quer)
+  puts "#{nome.ljust(14)} #{acao(tem, quer)}"
+end
+
+st = db("db.t3.medium", "eu-west-1a")
+caso("igual:", st, db("db.t3.medium", "eu-west-1a"))
+caso("classe maior:", st, db("db.r6g.large", "eu-west-1a"))
+caso("outra zona:", st, db("db.t3.medium", "eu-west-1b"))
+# renomeado no código, sem bloco moved:
+caso("nome antigo:", st, nil)
+caso("nome novo:", nil, st)
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+2 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+27 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+30 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```csharp name=Plan.cs
 // atributos que não mudam no lugar (ForceNew)
 HashSet<string> forcaNovo = ["availability_zone", "bucket"];
@@ -816,6 +864,57 @@ com trava: [db, api, fila, bucket] órfãos: []
 37 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
 ```
 
+```ruby name=trava.rb
+Estado = Data.define(:versao, :itens)
+
+# apply: cria na nuvem e grava um state novo
+def apply(mundo, lido, novo)
+  mundo[:nuvem] << novo
+  mundo[:state] = Estado.new(lido.versao + 1, lido.itens + [novo])
+end
+
+def mostra(mundo, titulo)
+  itens = mundo[:state].itens
+  orfaos = mundo[:nuvem] - itens
+  puts "#{titulo}[#{itens.join(", ")}] órfãos: [#{orfaos.join(", ")}]"
+end
+
+def zerado
+  { state: Estado.new(1, %w[db api]), nuvem: %w[db api] }
+end
+
+mundo = zerado # sem trava: os dois leem a v1
+ana = mundo[:state]
+bruno = mundo[:state]
+apply(mundo, ana, "fila")
+apply(mundo, bruno, "bucket") # grava por cima
+mostra(mundo, "sem trava: ")
+
+mundo = zerado # com trava: Ana pega primeiro
+trava = Mutex.new
+trava.lock
+ana = mundo[:state]
+puts "Bruno: Error acquiring the state lock" unless trava.try_lock
+apply(mundo, ana, "fila")
+trava.unlock # Ana soltou
+trava.synchronize do
+  apply(mundo, mundo[:state], "bucket") # relê a v2
+end
+mostra(mundo, "com trava: ")
+```
+
+```output
+sem trava: [db, api, bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db, api, fila, bucket] órfãos: []
+```
+
+```notes
+11 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+23 = "A última escrita vence: lost update, como dois saves do Active Record sem `lock_version`."
+30 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
+```
+
 ```csharp name=Trava.cs
 Estado estado;
 List<string> nuvem;
@@ -909,6 +1008,20 @@ com trava: [db, api, fila, bucket] órfãos: []
 ```notes
 3 = "Terraform para cluster, rede, bancos e IAM. Os manifests dos serviços ficam com Helm e GitOps, fora do state."
 5 = "Workspaces dividem o mesmo código, com states separados: servem a ambientes quase iguais. Se prod difere muito, pastas com raízes próprias mostram a diferença no PR."
+```
+
+```ruby name=estrutura.md
+# Dez serviços, três ambientes
+- **Módulo**: pacote com variáveis e outputs, versionado como biblioteca. Ex.: serviço, fila, alarmes e role de **IAM** (Identity and Access Management, Gerenciamento de Identidade e Acesso).
+- Uma **raiz** por ambiente e por camada (rede, dados, cada serviço), cada uma com seu state. As diferenças vão em variáveis.
+- State pequeno: plan rápido e raio de impacto pequeno.
+- Pastas em vez de workspaces, quando os ambientes diferem muito.
+- **CDK** (Cloud Development Kit, Kit de Desenvolvimento de Nuvem) e Pulumi: infra em linguagem de programação, sem suporte oficial a Ruby. Um script pode gerar arquivos `.tf.json`: mais poder de abstração; mais fácil escrever algo difícil de revisar.
+```
+
+```notes
+3 = "Terraform para cluster, rede, bancos e IAM. Os manifests dos serviços ficam com Helm e GitOps, fora do state."
+5 = "Workspaces separam o mesmo código, com states separados: servem a ambientes quase idênticos. Se prod difere muito, pastas com raízes próprias deixam a diferença visível no PR."
 ```
 
 ```panel

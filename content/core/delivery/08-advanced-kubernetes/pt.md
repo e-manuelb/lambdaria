@@ -42,6 +42,20 @@ desc = "Um preStop sleep de alguns segundos deixa o pod sair dos endpoints antes
 5 = "O Spring Boot liga sozinho os grupos liveness e readiness quando detecta que roda no Kubernetes."
 ```
 
+```ruby name=ideia.md
+# Trocar sem derrubar
+- No **rolling update**, o Deployment sobe pods novos e tira os velhos dentro de dois números.
+- **maxSurge**: quantos pods a mais. Arredonda para cima.
+- **maxUnavailable**: quantos a menos. Arredonda para baixo.
+- "Pronto" é quem passou na **readiness**. Só pod pronto conta como disponível. Sem readiness probe, basta o contêiner iniciar.
+- A **liveness** reinicia o travado. A **startup** segura as duas enquanto o Rails sobe.
+```
+
+```notes
+2 = "O Kubernetes não volta sozinho para a versão anterior: o `kubectl rollout undo` é você ou o pipeline quem roda."
+5 = "O Rails traz a rota de saúde `/up`. Aponte cada probe para uma rota que responda à pergunta daquela probe."
+```
+
 ```panel
 kind = "table"
 title = "As três probes"
@@ -234,6 +248,36 @@ fun main() {
 19 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
 ```
 
+```ruby name=rollout.rb
+# maxSurge arredonda para cima;
+# maxUnavailable arredonda para baixo
+def limites(replicas, surge_pct, indisp_pct)
+  surge = (replicas * surge_pct).fdiv(100).ceil
+  indisp = (replicas * indisp_pct).fdiv(100).floor
+  printf("%2d réplicas (%d%%/%d%%): até %2d pods, " \
+         "no mínimo %2d prontos\n",
+         replicas, surge_pct, indisp_pct,
+         replicas + surge, replicas - indisp)
+end
+
+limites(4, 25, 25)  # o padrão
+limites(10, 25, 25) # 2,5 vira 3 e 2
+limites(3, 25, 25)  # 0,75 vira 1 e 0
+limites(4, 50, 0)   # nunca abaixo de 4
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+14 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
+15 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+```
+
 ```csharp name=Rollout.cs
 Limites(4, 25, 25);  // o padrão
 Limites(10, 25, 25); // 2,5 vira 3 e 2
@@ -288,6 +332,20 @@ static void Limites(int replicas, int pctExtra, int pctFora)
 
 ```notes
 2 = "O SIGTERM só chega à JVM se o ENTRYPOINT do contêiner estiver em forma exec. Veja Contêineres e 12 fatores."
+3 = "A ação nativa `sleep` é beta e ligada desde o Kubernetes 1.30, e estável no 1.34."
+```
+
+```ruby name=ideia.md
+# A ordem certa do desligamento
+- Ao sair, o pod deixa os **endpoints** do Service e recebe **SIGTERM** (Signal Terminate, Sinal de Término), ao mesmo tempo. Os proxies demoram a saber.
+- Um **preStop** com sleep de 5 s segura o SIGTERM nesse intervalo.
+- Depois, no SIGTERM, o **Puma** para de aceitar conexões e termina os pedidos em andamento. O `force_shutdown_after` limita essa espera.
+- Tudo cabe no **terminationGracePeriodSeconds** (30 s). O que sobrar leva **SIGKILL** (signal kill, sinal de matar).
+- As duas versões convivem no rollout: o schema do banco precisa ser compatível.
+```
+
+```notes
+2 = "O SIGTERM só chega ao Puma se o ENTRYPOINT do contêiner estiver em forma exec. Veja Contêineres e 12 fatores."
 3 = "A ação nativa `sleep` é beta e ligada desde o Kubernetes 1.30, e estável no 1.34."
 ```
 
@@ -365,6 +423,20 @@ process.once("SIGTERM", () => {
 10 = "app.close() para de aceitar conexões novas e espera as requisições em curso."
 ```
 
+```ruby name=puma.rb
+# pod: grace 30 s, preStop sleep 5 s
+port 8000
+workers 2
+threads 5, 5
+force_shutdown_after 20
+worker_shutdown_timeout 22
+```
+
+```notes
+5 = "No SIGTERM, o Puma para de aceitar e termina o que está em curso, por até 20 s."
+6 = "Os 5 s de preStop mais 22 s de desligamento dos workers cabem nos 30 s."
+```
+
 ```csharp name=Servidor.cs
 #:sdk Microsoft.NET.Sdk.Web
 // pod: grace 30 s, preStop sleep 5 s
@@ -402,6 +474,20 @@ app.Run("http://0.0.0.0:8000");
 ```notes
 2 = "QoS (Quality of Service, Qualidade de Serviço): requests iguais aos limits dão Guaranteed, o último a ser despejado."
 6 = "O heap sai do MaxRAMPercentage, com folga para o que fica fora dele. Veja Contêineres e 12 fatores."
+```
+
+```ruby name=ideia.md
+# Request reserva, limit corta
+- O scheduler escolhe o nó pelos **requests**. O **limit** só age quando o uso passa dele.
+- A **CPU** (Central Processing Unit, Unidade Central de Processamento) é compressível: o limit vira uma cota a cada 100 ms. Acabou, a thread espera. É o **throttling**.
+- A **memória** não é: passou do limit, o kernel mata o processo, o **OOMKilled** (OOM, Out Of Memory, Sem Memória), exit 137.
+- Em Ruby, as threads de um processo se revezam no **GVL** (Global VM Lock, Trava Global da VM). Os **workers** do Puma, um processo cada, gastam juntos a cota do pod.
+- Em Rails: memória com request igual ao limit; CPU com request realista e limit alto ou nenhum.
+```
+
+```notes
+2 = "QoS (Quality of Service, Qualidade de Serviço): requests iguais aos limits dão Guaranteed, o último a ser despejado."
+6 = "Desde o Rails 7.2, o YJIT vem ligado, e o código que ele compila também ocupa memória. Veja Contêineres e 12 fatores."
 ```
 
 ```panel
@@ -634,6 +720,46 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 ```notes
 14 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
 26 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+```
+
+```ruby name=cota_de_cpu.rb
+PERIODO = 100 # ms
+
+# relógio de um trabalho de cpu_ms em n processos
+def relogio(cpu_ms, processos, limit)
+  cota = limit * PERIODO
+  resta = cpu_ms.to_f
+  espera = 0.0
+  while resta > cota + 1e-9
+    resta -= cota
+    espera += PERIODO # cota acabou: espera
+  end
+  espera + (resta / processos)
+end
+
+def rodar(nome, cpu_ms, processos, limit)
+  puts format("%<nome>-18s %<livre>4.0f ms -> %<real>4.0f ms " \
+              "(limit %<limit>.1f)",
+              nome: nome, livre: cpu_ms.fdiv(processos),
+              real: relogio(cpu_ms, processos, limit), limit: limit)
+end
+
+rodar("requisição 120 ms", 120, 1, 0.5)
+rodar("200 ms, 4 workers", 200, 4, 1.0)
+rodar("boot 4 s, 1 thread", 4000, 1, 0.5)
+rodar("boot 4 s, 1 thread", 4000, 1, 1.0)
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+200 ms, 4 workers    50 ms ->  125 ms (limit 1.0)
+boot 4 s, 1 thread 4000 ms -> 7950 ms (limit 0.5)
+boot 4 s, 1 thread 4000 ms -> 4000 ms (limit 1.0)
+```
+
+```notes
+10 = "Cota acabou: o processo fica parado até o próximo período. É isso que é throttling."
+23 = "4 workers gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
 ```
 
 ```csharp name=CotaDeCpu.cs
@@ -937,6 +1063,42 @@ fun main() {
 16 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
 ```
 
+```ruby name=hpa_calculo.rb
+TOLERANCIA = 0.1
+ALVO = 70
+MAXIMO = 10
+
+# uso e request: milicores por pod
+def calcular(prontos, subindo, uso, request)
+  atuais = prontos + subindo
+  util = 100.0 * uso / request
+  razao = util / ALVO
+  razao = util * prontos / atuais / ALVO if razao > 1 && subindo.positive?
+  pedido = (razao - 1).abs <= TOLERANCIA ? atuais : (atuais * razao).ceil
+  puts format("%<prontos>d+%<subindo>d pods a %<util>3.0f%%: " \
+              "pede %<pedido>2d, fica %<fica>2d",
+              prontos: prontos, subindo: subindo, util: util,
+              pedido: pedido, fica: [pedido, MAXIMO].min)
+end
+
+calcular(3, 0, 700, 500)
+calcular(4, 0, 370, 250)
+calcular(3, 3, 700, 500)
+calcular(5, 0, 1500, 500)
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+10 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
+11 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
+```
+
 ```csharp name=HpaCalculo.cs
 const double Tolerancia = 0.1;
 
@@ -993,6 +1155,20 @@ static void Calcular(int prontos, int subindo,
 - **Volume montado**: atualiza depois de um tempo, menos com `subPath`.
 - O Spring Boot lê a pasta com `spring.config.import=configtree:/etc/config/`.
 - Arquivo novo não muda a JVM: o DataSource e o pool do Hikari nasceram com a senha antiga.
+- Rotação segura: duas credenciais válidas, rolling restart e só depois revogar a antiga.
+- Secret é só base64: cofre externo ou criptografia em repouso.
+```
+
+```notes
+6 = "Uma anotação com o checksum do Secret no pod muda o template, e o template mudado dispara o rollout."
+```
+
+```ruby name=config-viva.md
+# Configuração e segredo no pod
+- **Variável de ambiente**: lida uma vez, quando o contêiner inicia. Só reiniciando.
+- **Volume montado**: atualiza depois de um tempo, menos com `subPath`.
+- O Rails pode ler um arquivo montado no `config/database.yml`, com ERB, enquanto sobe.
+- Arquivo novo não muda a aplicação em execução: o pool do Active Record nasceu com a senha antiga.
 - Rotação segura: duas credenciais válidas, rolling restart e só depois revogar a antiga.
 - Secret é só base64: cofre externo ou criptografia em repouso.
 ```
