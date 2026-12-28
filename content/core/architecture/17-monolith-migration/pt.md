@@ -397,7 +397,7 @@ type RegistradorPedido interface {
 	Registrar(pedidoID string, centavos int) string
 }
 
-// o código do próprio monolito, intocado
+// o código do próprio monólito, intocado
 type RegistradorMonolito struct{}
 
 func (RegistradorMonolito) Registrar(pedidoID string, centavos int) string {
@@ -457,7 +457,7 @@ class RegistradorPedido(Protocol):
     def registrar(self, pedido_id: str, centavos: int) -> str: ...
 
 
-# o código do próprio monolito, intocado
+# o código do próprio monólito, intocado
 class RegistradorMonolito:
     def registrar(self, pedido_id: str, centavos: int) -> str:
         return f"registrado {pedido_id}"
@@ -509,7 +509,7 @@ fidelidade viu: ['A1:25']
 ```typescript name=gancho-fidelidade.ts
 type RegistradorPedido = (pedidoId: string, centavos: number) => string;
 
-// o código do próprio monolito, intocado
+// o código do próprio monólito, intocado
 const registrarNoMonolito: RegistradorPedido = (pedidoId) =>
   `registrado ${pedidoId}`;
 
