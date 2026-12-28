@@ -35,7 +35,7 @@ desc = "Each test builds the data it changes, so the result does not depend on w
 - `Assert.Equal(expected, actual)`: the expected value comes first, and the failure report labels both.
 - For two arrays or lists, `Assert.Equal` compares the items in order. `Assert.Same` asks if both are the very same object, and `Assert.NotEqual` asks for a difference.
 - The report ends with the totals. A failed test makes the command exit with an error, so CI stops.
-- See the xUnit docs, "Getting Started with xUnit.net v3" and the .NET docs, "Unit testing C# in .NET using dotnet test and xUnit".
+- See the xUnit docs, "Getting Started with xUnit.net v3" and the .NET docs, "Unit testing C# code in .NET using dotnet test and xUnit".
 - Compare: `crates/content/tests/`, where Rust marks a test with `#[test]` and checks with `assert_eq!`.
 ```
 

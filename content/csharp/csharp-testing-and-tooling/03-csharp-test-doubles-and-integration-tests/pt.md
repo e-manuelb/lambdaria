@@ -170,7 +170,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 - Confira o instante logo antes e o instante exato.
 - A espera é criada no mesmo relógio: `Task.Delay(tempo, relogio)`.
 - Uma suíte que dorme fica mais lenta a cada teste.
-- A retentativa com recuo espera mais a cada vez; um valor em cache vence pelo relógio.
+- A retentativa com recuo espera mais a cada vez; a multa de um aluguel cresce dia a dia.
 - Veja a documentação do .NET, "TimeProvider".
 - Compare: o relógio injetado em `crates/server/src/clock.rs`.
 ```
@@ -206,17 +206,17 @@ public class ConferenciaDoRelogio
     }
 
     [Fact]
-    public void CarregaDeNovoQuandoEnvelhece()
+    public void CobraAPartirDoQuartoDia()
     {
         var relogio = new FakeTimeProvider();
-        var cargas = 0;
-        var cache = new Cache(() => ++cargas, TimeSpan.FromMinutes(5), relogio);
+        var retiradoEm = relogio.GetTimestamp();
 
-        Assert.Equal(1, cache.Ler());
-        relogio.Advance(TimeSpan.FromMinutes(4));
-        Assert.Equal(1, cache.Ler());
-        relogio.Advance(TimeSpan.FromMinutes(1));
-        Assert.Equal(2, cache.Ler());
+        relogio.Advance(TimeSpan.FromDays(3));
+        Assert.Equal(0, Aluguel.Multa(retiradoEm, relogio));
+        relogio.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(2, Aluguel.Multa(retiradoEm, relogio));
+        relogio.Advance(TimeSpan.FromDays(6));
+        Assert.Equal(14, Aluguel.Multa(retiradoEm, relogio));
     }
 }
 
@@ -240,20 +240,13 @@ static class Tentativa
     }
 }
 
-class Cache(Func<int> carregar, TimeSpan validade, TimeProvider relogio)
+static class Aluguel
 {
-    private int? _valor;
-    private long _carregadoEm;
-
-    public int Ler()
+    // três dias são livres, depois 2 moedas por dia
+    public static int Multa(long retiradoEm, TimeProvider relogio)
     {
-        if (_valor is null || relogio.GetElapsedTime(_carregadoEm) >= validade)
-        {
-            _valor = carregar();
-            _carregadoEm = relogio.GetTimestamp();
-        }
-
-        return _valor.Value;
+        var dias = relogio.GetElapsedTime(retiradoEm).Days;
+        return Math.Max(0, dias - 3) * 2;
     }
 }
 ```
@@ -273,8 +266,8 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 2 = "O jogo já fixa a versão. No seu computador, escreva `#:package Microsoft.Extensions.TimeProvider.Testing@11.1.0`."
 15 = "Acabou a primeira pausa: nova tentativa."
 17 = "A segunda pausa dura o dobro."
-32 = "Ainda dentro dos cinco minutos."
-34 = "Exatamente cinco minutos de idade."
+31 = "Três dias inteiros: ainda de graça."
+33 = "O quarto dia é o primeiro cobrado."
 ```
 
 ## armadilha-entrada.cs

@@ -170,7 +170,7 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 - Check the moment just before and the moment itself.
 - The delay is created on the same clock: `Task.Delay(time, clock)`.
 - A suite that sleeps grows slower with each test.
-- A retry that backs off waits longer each time; a cached value expires by the clock.
+- A retry that backs off waits longer each time; a rental fee grows day by day.
 - See the .NET docs, "TimeProvider".
 - Compare: the injected clock in `crates/server/src/clock.rs`.
 ```
@@ -206,17 +206,17 @@ public class ClockChecks
     }
 
     [Fact]
-    public void LoadsAgainWhenTheEntryIsOld()
+    public void ChargesFromTheFourthDay()
     {
         var clock = new FakeTimeProvider();
-        var loads = 0;
-        var cache = new Cache(() => ++loads, TimeSpan.FromMinutes(5), clock);
+        var takenAt = clock.GetTimestamp();
 
-        Assert.Equal(1, cache.Get());
-        clock.Advance(TimeSpan.FromMinutes(4));
-        Assert.Equal(1, cache.Get());
-        clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.Equal(2, cache.Get());
+        clock.Advance(TimeSpan.FromDays(3));
+        Assert.Equal(0, RentalFee.For(takenAt, clock));
+        clock.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(2, RentalFee.For(takenAt, clock));
+        clock.Advance(TimeSpan.FromDays(6));
+        Assert.Equal(14, RentalFee.For(takenAt, clock));
     }
 }
 
@@ -240,20 +240,13 @@ static class Retry
     }
 }
 
-class Cache(Func<int> load, TimeSpan life, TimeProvider clock)
+static class RentalFee
 {
-    private int? _value;
-    private long _loadedAt;
-
-    public int Get()
+    // three days are free, then 2 coins a day
+    public static int For(long takenAt, TimeProvider clock)
     {
-        if (_value is null || clock.GetElapsedTime(_loadedAt) >= life)
-        {
-            _value = load();
-            _loadedAt = clock.GetTimestamp();
-        }
-
-        return _value.Value;
+        var days = clock.GetElapsedTime(takenAt).Days;
+        return Math.Max(0, days - 3) * 2;
     }
 }
 ```
@@ -273,8 +266,8 @@ xUnit.net v3 In-Process Runner v4.0.4 (64-bit .NET)
 2 = "The game pins this version. On your machine, write `#:package Microsoft.Extensions.TimeProvider.Testing@11.1.0`."
 15 = "The first pause is over: a second try."
 17 = "The second pause is twice as long."
-32 = "Still inside the five minutes."
-34 = "Exactly five minutes old."
+31 = "Three whole days: still free."
+33 = "The fourth day is the first one charged."
 ```
 
 ## trap-inbox.cs

@@ -35,7 +35,7 @@ desc = "Deixe a auditoria do NuGet ligada, olhe também os pacotes transitivos e
 ```md
 # O SDK e a sua versão
 - O SDK tem o compilador e os comandos `dotnet`. Um servidor que só executa um app publicado precisa do runtime, não do SDK.
-- Uma publicação dependente do framework (o padrão) usa o runtime instalado. Uma autocontida, `--self-contained` com um identificador como `-r linux-x64`, leva o runtime junto.
+- Uma publicação dependente do framework (o padrão) usa o runtime instalado. Uma autocontida (self-contained) leva o runtime junto.
 - O SDK `11.0.101` é a versão 11.0, faixa de recursos 1, correção 01. `11.0.205` é da faixa 2.
 - O `dotnet` procura o `global.json` na pasta atual e depois em cada pasta acima dela.
 - `rollForward` diz que outro SDK pode ser usado. `disable`: só aquele exato. `latestPatch`: a maior correção instalada da mesma faixa. `latestFeature`: a maior faixa e correção da mesma 11.0.
@@ -321,7 +321,7 @@ dotnet restore --force-evaluate
 - Algumas bibliotecas populares do .NET passaram a licenças comerciais numa nova versão principal. Cada lançamento traz os seus termos.
 - Os pacotes transitivos também contam: liste-os antes de entregar.
 - Leia os termos antes de adicionar um pacote e antes de uma atualização principal.
-- Veja a documentação do .NET, ".nuspec File Reference for NuGet".
+- Veja a documentação do NuGet, ".nuspec File Reference for NuGet".
 ```
 
 ```notes

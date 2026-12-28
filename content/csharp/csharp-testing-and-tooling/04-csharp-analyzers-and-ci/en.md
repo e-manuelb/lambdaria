@@ -41,7 +41,7 @@ desc = "`dotnet format --verify-no-changes` changes nothing and fails when somet
 - `.editorconfig` raises or lowers each rule.
 - `#pragma warning disable` silences a rule until `restore` or the file ends.
 - `CancellationToken.None` says a step must not be cancelled.
-- See the .NET docs, "Overview of .NET source code analysis", "Code analysis rule categories" and "Configuration files for code analysis rules".
+- See the .NET docs, "Code analysis in .NET", "Code analysis rule categories" and "Configuration files for code analysis rules".
 ```
 
 ```notes

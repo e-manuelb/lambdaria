@@ -35,7 +35,7 @@ desc = "Keep NuGet audit on, look at transitive packages too, and make serious f
 ```md
 # The SDK and its version
 - The SDK has the compiler and the `dotnet` commands. A server that only runs a published app needs the runtime, not the SDK.
-- A framework-dependent publish (the default) uses the installed runtime. A self-contained one, `--self-contained` with a runtime id such as `-r linux-x64`, carries the runtime with it.
+- A framework-dependent publish (the default) uses the installed runtime. A self-contained one carries the runtime with it.
 - SDK `11.0.101` is version 11.0, feature band 1, patch 01. `11.0.205` is in band 2.
 - `dotnet` looks for `global.json` in the current folder and then in each folder above it.
 - `rollForward` says which other SDK may be used. `disable`: only that exact one. `latestPatch`: the highest installed patch of the same band. `latestFeature`: the highest band and patch of the same 11.0.
@@ -321,7 +321,7 @@ dotnet restore --force-evaluate
 - Some popular .NET libraries moved to commercial licenses in a new major version. Each release carries its own terms.
 - Transitive packages count too: list them before you ship.
 - Read the terms before adding a package and before a major upgrade.
-- See the .NET docs, ".nuspec File Reference for NuGet".
+- See the NuGet docs, ".nuspec File Reference for NuGet".
 ```
 
 ```notes
