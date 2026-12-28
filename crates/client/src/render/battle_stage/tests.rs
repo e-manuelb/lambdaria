@@ -907,6 +907,32 @@ fn a_place_without_room_is_left_out() {
     assert!(balloon(1000.0).is_some_and(|b| b.w >= BALLOON_LEAST));
 }
 
+/// What has no place on the stage goes to the panel, which grows and leaves
+/// a lower stage. Were there room for it again there, it would come back, the
+/// panel would shrink, and the two would go on changing for ever.
+#[test]
+fn a_lower_stage_never_has_room_a_higher_one_lacks() {
+    for (id, look) in &bosses() {
+        let far = Far::Boss { id, look };
+        let body = Body::of(&far);
+        for dpr in [1.0, 1.25, 1.5, 2.0] {
+            for w in (320..=1120).step_by(20) {
+                let mut had = [false; 2];
+                for h in (200..=600).step_by(4) {
+                    let stage = view((f64::from(w), f64::from(h)), dpr);
+                    let p = layout(stage, &far, body, &near(1), 0).places;
+                    let has = [p.balloon.is_some(), p.tags[0].is_some()];
+                    // Book ch. 13 (iterators): `zip` pairs each piece with
+                    // itself on the stage before, a little lower.
+                    let kept = had.iter().zip(&has).all(|(had, has)| *has || !*had);
+                    assert!(kept, "{id:?}, {w} x {h} at {dpr}: {had:?}, then {has:?}");
+                    had = has;
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_room_is_not_kept_for_another_arrangement() {
     let key = |size| RoomKey::of(view(size, 1.0), false);

@@ -395,7 +395,7 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
             room.take(tag, LEAST_TAG)
         }
     };
-    let tags = tags(view, &near_figures, &far_figure)
+    let tags: Vec<Option<Area>> = tags(view, &near_figures, &far_figure)
         .into_iter()
         .map(|tag| room.take(tag, LEAST_TAG))
         .collect();
@@ -411,7 +411,11 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
         far_damage = room.take(left, 0.0);
     }
     let balloon = (!phone)
-        .then(|| balloon(view, &far_figure, far_tag, lost, count > 1))
+        .then(|| {
+            // Book ch. 13 (iterators): the lost health and the tags as one list.
+            let near = tags.iter().flatten().copied().chain([lost]);
+            balloon(view, &far_figure, far_tag, near, count > 1)
+        })
         .and_then(|area| room.take(area, BALLOON_LEAST));
     Layout {
         far: far_figure,
@@ -753,8 +757,15 @@ fn near_damage(view: View, near: &[Figure], plate: Area) -> Area {
     }
 }
 
-/// The far side's line, to its left. Computers only.
-fn balloon(view: View, far: &Figure, far_tag: Option<Area>, damage: Area, group: bool) -> Area {
+/// The far side's line, to its left, and to the right of all in `near` that
+/// is as high as it. Computers only.
+fn balloon(
+    view: View,
+    far: &Figure,
+    far_tag: Option<Area>,
+    near: impl Iterator<Item = Area>,
+    group: bool,
+) -> Area {
     const WIDEST: f64 = 280.0;
     // A name and two lines.
     const H: f64 = 80.0;
@@ -770,8 +781,10 @@ fn balloon(view: View, far: &Figure, far_tag: Option<Area>, damage: Area, group:
         (10.0, head.min(view.h - H - 200.0).max(108.0))
     };
     let mut x = (right - WIDEST).max(least_x);
-    if damage.y < y + H && y < damage.bottom() {
-        x = x.max(damage.right() + 8.0);
+    for thing in near {
+        if thing.y < y + H && y < thing.bottom() {
+            x = x.max(thing.right() + 8.0);
+        }
     }
     Area {
         x,
