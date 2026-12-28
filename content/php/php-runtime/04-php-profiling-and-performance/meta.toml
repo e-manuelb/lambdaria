@@ -1,0 +1,106 @@
+id = "php-profiling-and-performance"
+order = 4
+techniques = ["php-count-queries-per-request", "php-profile-before-optimizing", "php-optimize-the-autoloader"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#e3b08c"
+hair = "#c9c4bb"
+shirt = "#2f5d62"
+pants = "#3a2e2a"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-pdo-and-transactions", "php-engine-and-opcache"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "incidente-catalogo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perfil.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-notebook.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nomes.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "deploy.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-classe.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "etag.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "MaisVendidos.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "medicao.php"
+role = "example"
+lang = "php"
