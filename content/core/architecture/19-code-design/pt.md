@@ -105,6 +105,16 @@ rows = [
 - O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em Python, um `@dataclass(frozen=True)` que confere no `__post_init__`. A execução não confere os type hints: quem os confere é um checador, como o mypy.
 ```
 
+```typescript name=ideia.md
+# Inchaços
+- **Método longo**: ao escrever um comentário para abrir um bloco, extraia o bloco e use o comentário como nome.
+- **Classe grande** (*god class*): métodos que usam campos diferentes e mudam por pedidos diferentes são classes diferentes.
+- **Lista longa de parâmetros**: no quarto argumento, pergunte quais andam juntos.
+- **Grupo de dados** (*data clump*): os mesmos três campos em várias assinaturas pedem um tipo.
+- **Obsessão por primitivos**: e-mail e nome como `string`, preço e quantidade como `number`. Um passa pelo outro sem erro.
+- O conserto é um tipo pequeno que valida ao nascer, o **value object** do DDD. Em TypeScript, uma classe que confere no construtor e guarda o valor num campo `#`, para um objeto parecido não passar por ela.
+```
+
 ```panel
 kind = "table"
 title = "Sinal e saída"
@@ -242,6 +252,48 @@ email invalido: Lia Prado
 23 = "Com o tipo, o texto errado nem vira Email."
 ```
 
+```typescript name=convites.ts
+class Email {
+  readonly #valor: string;
+
+  constructor(valor: string) {
+    if (!valor.includes("@")) throw new Error(`email inválido: ${valor}`);
+    this.#valor = valor;
+  }
+
+  get valor(): string {
+    return this.#valor;
+  }
+}
+
+function convidar(nome: string, email: string): string {
+  return `convite para ${email} (${nome})`;
+}
+
+function convidarTipado(nome: string, email: Email): string {
+  return `convite para ${email.valor} (${nome})`;
+}
+
+console.log(convidar("lia@clube.org", "Lia Prado"));
+try {
+  console.log(convidarTipado("lia@clube.org", new Email("Lia Prado")));
+} catch (erro) {
+  if (!(erro instanceof Error)) throw erro;
+  console.log(erro.message);
+}
+```
+
+```output
+convite para Lia Prado (lia@clube.org)
+email inválido: Lia Prado
+```
+
+```notes
+5 = "A regra do formato mora no tipo."
+22 = "Duas strings trocadas: compila e sai errado."
+24 = "Com o tipo, o texto errado nem vira Email."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c2-incident-1}}
@@ -377,6 +429,46 @@ depois: 13500
 11 = "A conta usa os campos do próprio plano."
 17 = "Inveja: três leituras de outro objeto."
 23 = "Mesmo resultado, com um só dono."
+```
+
+```typescript name=mensalidade.ts
+class Plano {
+  readonly base: number;
+  readonly porAulaExtra: number;
+  readonly aulasInclusas: number;
+
+  constructor(base: number, porAulaExtra: number, aulasInclusas: number) {
+    this.base = base;
+    this.porAulaExtra = porAulaExtra;
+    this.aulasInclusas = aulasInclusas;
+  }
+
+  valorDoMes(aulas: number): number {
+    const extras = Math.max(0, aulas - this.aulasInclusas);
+    return this.base + extras * this.porAulaExtra;
+  }
+}
+
+// antes: a fatura abre o plano e faz a conta dele
+function valorNaFatura(plano: Plano, aulas: number): number {
+  const extras = Math.max(0, aulas - plano.aulasInclusas);
+  return plano.base + extras * plano.porAulaExtra;
+}
+
+const plano = new Plano(9000, 1500, 8);
+console.log("antes: ", valorNaFatura(plano, 11));
+console.log("depois:", plano.valorDoMes(11));
+```
+
+```output
+antes:  13500
+depois: 13500
+```
+
+```notes
+13 = "A conta usa os campos do próprio plano."
+20 = "Inveja: três leituras de outro objeto."
+26 = "Mesmo resultado, com um só dono."
 ```
 
 ## incidente-moeda.txt
@@ -578,6 +670,51 @@ palco 3h: 295 = 295
 12 = "Cada variante responde pelo próprio preço."
 21 = "O antigo fica até a comparação passar."
 28 = "Compara os dois antes de apagar o velho."
+```
+
+```typescript name=aluguel.ts
+interface Sala {
+  preco(horas: number): number;
+}
+
+class Ensaio implements Sala {
+  preco(horas: number): number {
+    return horas * 40;
+  }
+}
+
+class Palco implements Sala {
+  preco(horas: number): number {
+    return horas * 90 + 25;
+  }
+}
+
+function antigo(tipo: string, horas: number): number {
+  if (tipo === "ENSAIO") return horas * 40;
+  return horas * 90 + 25;
+}
+
+function comparar(nome: string, tipo: string, sala: Sala, horas: number): void {
+  console.log(`${nome} ${horas}h: ${antigo(tipo, horas)} = ${sala.preco(horas)}`);
+}
+
+for (const horas of [1, 3]) {
+  comparar("ensaio", "ENSAIO", new Ensaio(), horas);
+  comparar("palco", "PALCO", new Palco(), horas);
+}
+```
+
+```output
+ensaio 1h: 40 = 40
+palco 1h: 115 = 115
+ensaio 3h: 120 = 120
+palco 3h: 295 = 295
+```
+
+```notes
+5 = "Cada variante responde pelo próprio preço."
+17 = "O antigo fica até a comparação passar."
+23 = "Compara os dois antes de apagar o velho."
 ```
 
 ## Frete.java

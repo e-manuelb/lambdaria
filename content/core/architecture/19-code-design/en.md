@@ -105,6 +105,16 @@ rows = [
 - The fix is a small type that validates at birth, the **value object** from DDD. In Python, a `@dataclass(frozen=True)` that checks in `__post_init__`. Type hints are not enforced at run time: a checker such as mypy reads them.
 ```
 
+```typescript name=ideia.md
+# Bloaters
+- **Long method**: when you write a comment to open a block, extract the block and use the comment as its name.
+- **Large class** (*god class*): methods that use different fields and change for different requests are different classes.
+- **Long parameter list**: at the fourth argument, ask which ones travel together.
+- **Data clump**: the same three fields in several signatures ask for a type.
+- **Primitive obsession**: e-mail and name as `string`, price and quantity as `number`. One passes for the other without error.
+- The fix is a small type that validates when it is born, DDD's **value object**. In TypeScript, a class that checks in the constructor and keeps the value in a `#` field, so a look-alike object does not pass for it.
+```
+
 ```panel
 kind = "table"
 title = "Signal and way out"
@@ -242,6 +252,48 @@ invalid email: Lia Prado
 23 = "With the type, the wrong text never becomes an Email."
 ```
 
+```typescript name=invites.ts
+class Email {
+  readonly #value: string;
+
+  constructor(value: string) {
+    if (!value.includes("@")) throw new Error(`invalid email: ${value}`);
+    this.#value = value;
+  }
+
+  get value(): string {
+    return this.#value;
+  }
+}
+
+function invite(name: string, email: string): string {
+  return `invite for ${email} (${name})`;
+}
+
+function inviteTyped(name: string, email: Email): string {
+  return `invite for ${email.value} (${name})`;
+}
+
+console.log(invite("lia@club.org", "Lia Prado"));
+try {
+  console.log(inviteTyped("lia@club.org", new Email("Lia Prado")));
+} catch (error) {
+  if (!(error instanceof Error)) throw error;
+  console.log(error.message);
+}
+```
+
+```output
+invite for Lia Prado (lia@club.org)
+invalid email: Lia Prado
+```
+
+```notes
+5 = "The format rule lives in the type."
+22 = "Two swapped strings: it compiles and comes out wrong."
+24 = "With the type, the wrong text never becomes an Email."
+```
+
 ## incident-booking.log
 
 {{quiz:c2-incident-1}}
@@ -377,6 +429,46 @@ after:  13500
 11 = "The math uses the plan's own fields."
 17 = "Envy: three reads from another object."
 23 = "Same result, with a single owner."
+```
+
+```typescript name=membership.ts
+class Plan {
+  readonly base: number;
+  readonly perExtraClass: number;
+  readonly includedClasses: number;
+
+  constructor(base: number, perExtraClass: number, includedClasses: number) {
+    this.base = base;
+    this.perExtraClass = perExtraClass;
+    this.includedClasses = includedClasses;
+  }
+
+  monthlyPrice(classes: number): number {
+    const extra = Math.max(0, classes - this.includedClasses);
+    return this.base + extra * this.perExtraClass;
+  }
+}
+
+// before: the invoice opens the plan and does its math
+function priceInInvoice(plan: Plan, classes: number): number {
+  const extra = Math.max(0, classes - plan.includedClasses);
+  return plan.base + extra * plan.perExtraClass;
+}
+
+const plan = new Plan(9000, 1500, 8);
+console.log("before:", priceInInvoice(plan, 11));
+console.log("after: ", plan.monthlyPrice(11));
+```
+
+```output
+before: 13500
+after:  13500
+```
+
+```notes
+13 = "The math uses the plan's own fields."
+20 = "Envy: three reads from another object."
+26 = "Same result, with a single owner."
 ```
 
 ## incident-currency.txt
@@ -578,6 +670,51 @@ stage 3h: 295 = 295
 12 = "Each variant answers for its own price."
 21 = "The old one stays until the comparison passes."
 28 = "Compare the two before deleting the old one."
+```
+
+```typescript name=rental.ts
+interface Room {
+  price(hours: number): number;
+}
+
+class Rehearsal implements Room {
+  price(hours: number): number {
+    return hours * 40;
+  }
+}
+
+class Stage implements Room {
+  price(hours: number): number {
+    return hours * 90 + 25;
+  }
+}
+
+function legacy(kind: string, hours: number): number {
+  if (kind === "REHEARSAL") return hours * 40;
+  return hours * 90 + 25;
+}
+
+function compare(name: string, kind: string, room: Room, hours: number): void {
+  console.log(`${name} ${hours}h: ${legacy(kind, hours)} = ${room.price(hours)}`);
+}
+
+for (const hours of [1, 3]) {
+  compare("rehearsal", "REHEARSAL", new Rehearsal(), hours);
+  compare("stage", "STAGE", new Stage(), hours);
+}
+```
+
+```output
+rehearsal 1h: 40 = 40
+stage 1h: 115 = 115
+rehearsal 3h: 120 = 120
+stage 3h: 295 = 295
+```
+
+```notes
+5 = "Each variant answers for its own price."
+17 = "The old one stays until the comparison passes."
+23 = "Compare the two before deleting the old one."
 ```
 
 ## Shipping.java
