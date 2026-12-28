@@ -387,7 +387,7 @@ minute turn: fixed=20 bucket=10 of 20
 
 ```notes
 30 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
-31 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+29 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
 ```
 
 # One scoreboard for all instances

@@ -387,7 +387,7 @@ virada do minuto: fixa=20 balde=10 de 20
 
 ```notes
 30 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
-31 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+29 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
 ```
 
 # Um placar para todas as instâncias
