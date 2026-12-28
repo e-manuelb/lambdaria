@@ -145,6 +145,39 @@ n=5 aguenta 400 apos uma perda
 10 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
 ```
 
+```python name=cadeia.py
+LIMITE = 100  # req/s por instância
+
+
+def perder(n: int, pico: int) -> None:
+    parte = pico // (n - 1)
+    print(f"{n} instâncias, pico {pico}: {parte} cada")
+    print("  sobreviventes aguentam" if parte <= LIMITE
+          else "  sobreviventes caem: nenhuma sobra")
+
+
+perder(4, 280)
+perder(4, 340)
+for n in range(2, 6):
+    print(f"n={n} aguenta {(n - 1) * LIMITE} após uma perda")
+```
+
+```output
+4 instâncias, pico 280: 93 cada
+  sobreviventes aguentam
+4 instâncias, pico 340: 113 cada
+  sobreviventes caem: nenhuma sobra
+n=2 aguenta 100 após uma perda
+n=3 aguenta 200 após uma perda
+n=4 aguenta 300 após uma perda
+n=5 aguenta 400 após uma perda
+```
+
+```notes
+5 = "Com uma instância a menos, n - 1 dividem o pico."
+7 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
+```
+
 ## trap-sizing.java
 
 {{quiz:c2-trap-1}}
@@ -225,6 +258,46 @@ tabela 20.000: aberta 40.000 KB
   limitada 202 KB, mais=true
 tabela 5.000.000: aberta 10.000.000 KB
   limitada 202 KB, mais=true
+```
+
+```notes
+8 = "MAXIMO + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
+```
+
+```python name=pagina.py
+MAXIMO = 100
+LINHA = 2_000  # bytes, ilustrativo
+SEPARADOR = "."
+
+
+def buscadas(tabela: int, limitado: bool) -> int:
+    if limitado and tabela > MAXIMO:
+        return MAXIMO + 1
+    return tabela
+
+
+def kbs(linhas: int) -> int:
+    return linhas * LINHA // 1000
+
+
+def agrupado(valor: int) -> str:
+    return f"{valor:,}".replace(",", SEPARADOR)
+
+
+for t in (50, 20_000, 5_000_000):
+    aberta = agrupado(kbs(buscadas(t, False)))
+    print(f"tabela {agrupado(t)}: aberta {aberta} KB")
+    limitada = agrupado(kbs(buscadas(t, True)))
+    print(f"  limitada {limitada} KB, mais={t > MAXIMO}")
+```
+
+```output
+tabela 50: aberta 100 KB
+  limitada 100 KB, mais=False
+tabela 20.000: aberta 40.000 KB
+  limitada 202 KB, mais=True
+tabela 5.000.000: aberta 10.000.000 KB
+  limitada 202 KB, mais=True
 ```
 
 ```notes

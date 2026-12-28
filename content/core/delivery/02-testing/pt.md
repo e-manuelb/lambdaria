@@ -155,6 +155,86 @@ FALHA roteiro esquecido: esperado AUT-1, veio null
 39 = "O dublê devolveu null e o service repassou: o erro só aparece no assert. Com MockitoExtension (modo estrito), stub nunca usado reprova o teste: UnnecessaryStubbingException."
 ```
 
+```kotlin name=BancadaTest.kt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+fun interface Gateway {
+    fun autorizar(c: Long): String?
+}
+
+class Cobranca(private val g: Gateway) {
+    fun cobrar(c: Long): String? {
+        require(c > 0) { "valor <= 0" }
+        return g.autorizar(c)
+    }
+}
+
+// dublê: devolve o combinado; senão, null
+fun dubla(m: Map<Long, String>) = Gateway { c -> m[c] }
+
+class BancadaTest {
+    // arrange, act, assert; cenário próprio
+    @Test
+    fun `autoriza 1990`() {
+        val g = dubla(mapOf(1990L to "AUT-7"))
+        val s = Cobranca(g)
+        assertEquals("AUT-7", s.cobrar(1990))
+    }
+
+    @Test
+    fun `roteiro esquecido`() {
+        val s = Cobranca(dubla(emptyMap()))
+        assertEquals("AUT-1", s.cobrar(500))
+    }
+}
+```
+
+```output
+╷
+├─ JUnit Jupiter ✔
+│  └─ BancadaTest ✔
+│     ├─ autoriza 1990() ✔
+│     └─ roteiro esquecido() ✘ expected: <AUT-1> but was: <null>
+├─ JUnit Vintage ✔
+└─ JUnit Platform Suite ✔
+
+Failures (1):
+  JUnit Jupiter:BancadaTest:roteiro esquecido()
+    MethodSource [className = 'BancadaTest', methodName = 'roteiro esquecido', methodParameterTypes = '']
+    => org.opentest4j.AssertionFailedError: expected: <AUT-1> but was: <null>
+       org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+       org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+       org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+       org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:182)
+       org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:1156)
+       kotlin.test.junit5.JUnit5Asserter.assertEquals(JUnitSupport.kt:32)
+       kotlin.test.AssertionsKt__AssertionsKt.assertEquals(Assertions.kt:83)
+       kotlin.test.AssertionsKt.assertEquals(Unknown Source)
+       kotlin.test.AssertionsKt__AssertionsKt.assertEquals$default(Assertions.kt:82)
+       kotlin.test.AssertionsKt.assertEquals$default(Unknown Source)
+       [...]
+
+Test run finished after 0 ms
+[         4 containers found      ]
+[         0 containers skipped    ]
+[         4 containers started    ]
+[         0 containers aborted    ]
+[         4 containers successful ]
+[         0 containers failed     ]
+[         2 tests found           ]
+[         0 tests skipped         ]
+[         2 tests started         ]
+[         0 tests aborted         ]
+[         1 tests successful      ]
+[         1 tests failed          ]
+```
+
+```notes
+16 = "É o que o Mockito faz sem when(...): devolve null, 0, false ou coleção vazia."
+28 = "O dublê devolveu null e o service repassou: o erro só aparece no assert. Com MockitoExtension (modo estrito), stub nunca usado reprova o teste: UnnecessaryStubbingException."
+```
+
 ```python name=test_bancada.py
 from collections.abc import Callable
 
@@ -708,6 +788,115 @@ vermelho: duplicate key value violates unique constraint "chave_pix_valor_key"
 
 {{quiz:c3-incident-4}}
 
+# Integração: banco de verdade, transação de verdade {track=kotlin}
+
+- Fatia testa uma camada: `testApplication` (Ktor) prova rota e JSON; o teste de repositório, query e migration.
+- H2 não é PostgreSQL: ON CONFLICT, JSONB, lock e erro de constraint só se provam no banco de produção, com Testcontainers.
+- Escrita ainda presa na memória não está no banco; chamo flush antes do assert.
+- A `Query` do Exposed é preguiçosa: só vai ao banco quando percorrida, e percorrê-la exige uma transação aberta.
+
+## ideia.md
+
+```md
+# Ensaio geral no palco de verdade
+- `testApplication { }` (Ktor): a rota no mesmo processo, sem abrir porta.
+- Repositório: dentro de um `transaction { }`, com `rollback()` no fim.
+- **Testcontainers** sobe o mesmo PostgreSQL de produção; é a biblioteca Java, usada do Kotlin.
+- No **Exposed** (biblioteca SQL do Kotlin), o `insert` da **DSL** (linguagem de consulta escrita em Kotlin) vai ao banco na hora; um ORM (mapeador objeto-relacional) como o Hibernate segura escritas até o `flush()`.
+- `selectAll()` devolve uma `Query`: nada roda até percorrer (`map`, `toList`).
+H2 é ensaiar na sala.
+```
+
+```notes
+2 = "`testApplication` monta a aplicação só com os módulos que o teste instalar."
+```
+
+```panel
+kind = "table"
+title = "O que o H2 não prova"
+caption = "Testcontainers custa segundos por classe; suba um contêiner só e reaproveite."
+header = ["Recurso", "No H2", "No PostgreSQL"]
+rows = [
+  ["`ON CONFLICT (chave)`", "recusa a sintaxe mesmo em MODE=PostgreSQL", "exige o índice único da migration"],
+  ["JSONB e operadores", "não tem", "tem"],
+  ["Lock (`FOR UPDATE SKIP LOCKED`)", "outro comportamento", "o de produção"],
+  ["Mensagem e código do erro de constraint", "outros", "os que o código trata"],
+]
+```
+
+## escrita_atrasada.kt
+
+```kotlin
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+object ChavePix : Table("chave_pix") {
+    val valor = text("valor").uniqueIndex()
+}
+
+class UnidadeDeTrabalho {
+    private val pendentes = mutableListOf<String>()
+
+    fun incluir(valor: String) {
+        pendentes.add(valor) // só na memória
+    }
+
+    fun flush() {
+        for (novo in pendentes) {
+            ChavePix.insert { it[valor] = novo }
+        }
+        pendentes.clear()
+    }
+}
+
+fun incluirDuas(unidade: UnidadeDeTrabalho) {
+    unidade.incluir("ana@exemplo.com.br")
+    unidade.incluir("ana@exemplo.com.br")
+}
+
+fun main() {
+    Database.connect(System.getenv("JDBC_DATABASE_URL"))
+    transaction { SchemaUtils.create(ChavePix) }
+
+    transaction {
+        incluirDuas(UnidadeDeTrabalho())
+        rollback() // como acaba um teste com rollback
+    }
+    println("verde: passou (falso positivo)")
+
+    try {
+        transaction {
+            maxAttempts = 1
+            val unidade = UnidadeDeTrabalho()
+            incluirDuas(unidade)
+            unidade.flush()
+        }
+    } catch (e: ExposedSQLException) {
+        val motivo = e.cause?.message?.lineSequence()?.first()
+        println("vermelho: $motivo")
+    }
+}
+```
+
+```output
+verde: passou (falso positivo)
+vermelho: ERROR: duplicate key value violates unique constraint "chave_pix_valor_unique"
+```
+
+```notes
+16 = "Nada chega ao banco aqui: a escrita espera numa lista."
+38 = "Rollback com as escritas ainda na fila: a constraint nunca roda."
+47 = "O flush envia os dois `insert`; a constraint recusa o segundo."
+```
+
+## incidente-consulta.log
+
+{{quiz:c3-incident-5}}
+
 # Ponta a ponta sem teste instável
 
 - Ponta a ponta é @SpringBootTest com RANDOM_PORT e REST Assured: HTTP de verdade, um teste por fluxo crítico.
@@ -879,6 +1068,50 @@ steps = [
 
 {{quiz:c4-incident-4}}
 
+# Ponta a ponta sem teste instável {track=kotlin}
+
+- Ponta a ponta é o servidor Ktor numa porta de verdade, chamado por um cliente HTTP: um teste por fluxo crítico.
+- O `testApplication` chama a app no mesmo processo: não há servidor nem porta.
+- Para algo assíncrono, espero a condição com prazo, nunca um `Thread.sleep` fixo.
+- Teste instável é bug: quarentena, ticket com dono e caça às causas de sempre.
+
+## ideia.md
+
+```md
+# O cliente oculto
+- `embeddedServer(Netty, port = 0) { ... }.start()` sobe a app numa porta livre; `server.engine.resolvedConnectors()` diz qual.
+- Um cliente HTTP faz o pedido: confira status, o cabeçalho `Location` e o corpo.
+- `testApplication` não abre porta: o cliente dele entrega o pedido direto à app.
+- Poucos, só fluxos críticos. O primo é o smoke test, no ambiente real, depois do deploy.
+- Efeito assíncrono (fila, Kafka) não tem hora certa: tempo fixo às vezes falta, às vezes sobra. Espere a condição, com teto.
+- `runBlocking` roda uma corrotina no relógio real, e `withTimeout` põe um prazo nela.
+- O `runTest` (kotlinx-coroutines-test) usa tempo virtual: o `delay` ali não espera o relógio.
+- Teste instável é bug, não azar: rerun ensina o time a ignorar vermelho. Tire-o do pipeline que bloqueia (`@Disabled("ticket 42")`), dê um dono e ache a causa: estado compartilhado, relógio real, sleep.
+```
+
+```notes
+4 = "Num teste que só usa `testApplication`, um cliente HTTP comum em localhost:8080 não acha servidor: ninguém escuta."
+```
+
+```panel
+kind = "flow"
+title = "O fluxo do PedidosApiTest"
+steps = [
+  "POST /pedidos",
+  "201",
+  "GET /pedidos/{id}",
+  "200",
+]
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-5}}
+
+## incidente-lista.log
+
+{{quiz:c4-incident-5}}
+
 # O consumidor escreve o contrato
 
 - O teste do consumidor roda contra um substituto do provedor; o pedido esperado e a resposta que ele declara precisar vão para um arquivo: esse é o contrato.
@@ -947,6 +1180,45 @@ porTipo=true
 ```notes
 7 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
 12 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
+```
+
+```kotlin name=comparadores.kt
+fun quebrou(quer: Map<String, Any>,
+        veio: Map<String, Any>, porTipo: Boolean): List<String> =
+    quer.entries.filter { (campo, esperado) ->
+        val v = veio[campo]
+        val ok = if (porTipo)
+            v != null && v::class == esperado::class
+        else esperado == v
+        !ok
+    }.map { it.key }
+
+fun main() {
+    val quer = mapOf<String, Any>("preco" to 12.5, "dias" to 3)
+    val maisCaro = mapOf<String, Any>(
+        "preco" to 19.9, "dias" to 3, "transportadora" to "Sul")
+    val renomeado = mapOf<String, Any>(
+        "preco" to 12.5, "prazo" to 3)
+    for (porTipo in listOf(false, true)) {
+        println("porTipo=$porTipo")
+        println("  mais caro: ${quebrou(quer, maisCaro, porTipo)}")
+        println("  renomeado: ${quebrou(quer, renomeado, porTipo)}")
+    }
+}
+```
+
+```output
+porTipo=false
+  mais caro: [preco]
+  renomeado: [dias]
+porTipo=true
+  mais caro: []
+  renomeado: [dias]
+```
+
+```notes
+3 = "O filtro percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
+7 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
 ```
 
 ```python name=comparadores.py

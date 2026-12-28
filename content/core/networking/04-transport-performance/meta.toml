@@ -41,6 +41,11 @@ track = "js-ts"
 name = "inicio_lento.ts"
 command = "node inicio_lento.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "inicio_lento.kt"
+command = "kotlinc inicio_lento.kt -include-runtime -d inicio_lento.jar && java -jar inicio_lento.jar"
+
 [[chapters.files]]
 name = "incidente-relatorio.log"
 role = "incident"
@@ -76,6 +81,11 @@ command = "go run cabeca_de_fila.go"
 track = "js-ts"
 name = "cabeca_de_fila.ts"
 command = "node cabeca_de_fila.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cabeca_de_fila.kt"
+command = "kotlinc cabeca_de_fila.kt -include-runtime -d cabeca_de_fila.jar && java -jar cabeca_de_fila.jar"
 
 [[chapters.files]]
 name = "incidente-celular.log"
@@ -149,6 +159,11 @@ command = "go run janela.go"
 track = "js-ts"
 name = "janela.ts"
 command = "node janela.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "janela.kt"
+command = "kotlinc janela.kt -include-runtime -d janela.jar && java -jar janela.jar"
 
 [[chapters.files]]
 name = "incidente-replicacao.log"

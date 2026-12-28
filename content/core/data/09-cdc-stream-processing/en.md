@@ -180,6 +180,81 @@ compaction -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example'
 29 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
 ```
 
+```go name=compacted_log.go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Entry struct {
+	Offset     int
+	Key, Value string
+	Tombstone  bool // "this key is gone"
+}
+
+func replay(log []Entry) map[string]string {
+	state := map[string]string{}
+	for _, e := range log {
+		if e.Tombstone {
+			delete(state, e.Key)
+		} else {
+			state[e.Key] = e.Value
+		}
+	}
+	return state
+}
+
+func main() {
+	log := []Entry{
+		{0, "user-1", "ana@old.example", false},
+		{1, "user-2", "bia@example", false},
+		{2, "user-1", "ana@new.example", false},
+		{3, "user-3", "caio@example", false},
+		{4, "user-2", "", true},
+	}
+	fmt.Println("full log   ->", replay(log))
+
+	// retention: keep only the newest records
+	kept := log[3:]
+	fmt.Println("retention  ->", replay(kept))
+
+	// compaction: keep the last record of each key
+	last := map[string]Entry{}
+	for _, e := range log {
+		last[e.Key] = e
+	}
+	compacted := slices.SortedFunc(maps.Values(last), func(a, b Entry) int {
+		return cmp.Compare(a.Offset, b.Offset)
+	})
+	fmt.Println("compaction ->", replay(compacted))
+	for _, e := range compacted {
+		value := e.Value
+		if e.Tombstone {
+			value = "(tombstone)"
+		}
+		fmt.Println("  offset", e.Offset, e.Key, "=", value)
+	}
+}
+```
+
+```output
+full log   -> map[user-1:ana@new.example user-3:caio@example]
+retention  -> map[user-3:caio@example]
+compaction -> map[user-1:ana@new.example user-3:caio@example]
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = (tombstone)
+```
+
+```notes
+39 = "Retention: only the newest two records are left, so user-1 is lost."
+45 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -334,6 +409,87 @@ reading the log after position 2:
 40 = "The log keeps all three changes, with before and after, in commit order."
 ```
 
+```go name=poll_vs_log.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Row struct {
+	Plan      string
+	UpdatedAt int
+}
+
+type Change struct {
+	Pos           int
+	Op, ID        string
+	Before, After string
+}
+
+var (
+	table = map[string]Row{}
+	wal   []Change
+	clock int
+)
+
+func write(id, plan string) {
+	old, found := table[id]
+	clock++
+	table[id] = Row{plan, clock}
+	op, before := "c", "(none)"
+	if found {
+		op, before = "u", old.Plan
+	}
+	wal = append(wal, Change{len(wal) + 1, op, id, before, plan})
+}
+
+func remove(id string) {
+	old := table[id]
+	delete(table, id)
+	clock++
+	wal = append(wal, Change{len(wal) + 1, "d", id, old.Plan, "(none)"})
+}
+
+func main() {
+	write("acme", "free")
+	write("zeta", "free")
+	lastPoll, lastPos := clock, len(wal)
+
+	write("acme", "pro") // the same row changes twice
+	write("acme", "team")
+	remove("zeta") // and a row disappears
+
+	fmt.Println("polling updatedAt >", lastPoll)
+	for _, id := range slices.Sorted(maps.Keys(table)) {
+		if row := table[id]; row.UpdatedAt > lastPoll {
+			fmt.Println(" ", id, "->", row.Plan)
+		}
+	}
+
+	fmt.Println("reading the log after position", lastPos)
+	for _, c := range wal[lastPos:] {
+		fmt.Printf("  #%d %s %s %s -> %s\n", c.Pos, c.Op, c.ID, c.Before, c.After)
+	}
+}
+```
+
+```output
+polling updatedAt > 2
+  acme -> team
+reading the log after position 2
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> (none)
+```
+
+```notes
+55 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+61 = "The log keeps all three changes, with before and after, in commit order."
+```
+
 ## incident-warehouse.txt
 
 {{quiz:c2-incident-1}}
@@ -465,6 +621,76 @@ replay, table as it is now:
 27 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
 ```
 
+```go name=duality.go
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Change struct {
+	Time       int
+	Key, Value string
+	Deleted    bool
+}
+
+type Click struct {
+	Time int
+	User string
+}
+
+var changelog = []Change{
+	{1, "u1", "free", false}, {1, "u2", "free", false},
+	{5, "u1", "pro", false}, {7, "u2", "", true},
+}
+
+var clicks = []Click{{2, "u1"}, {6, "u1"}}
+
+// a table is the changelog folded: the last value of each key wins
+func table(upTo int) map[string]string {
+	state := map[string]string{}
+	for _, c := range changelog {
+		if c.Time > upTo {
+			break
+		}
+		if c.Deleted {
+			delete(state, c.Key)
+		} else {
+			state[c.Key] = c.Value
+		}
+	}
+	return state
+}
+
+func main() {
+	fmt.Println("table at the end:", table(math.MaxInt))
+	fmt.Println("live, table as of the click:")
+	for _, k := range clicks {
+		fmt.Println("  t =", k.Time, k.User, table(k.Time)[k.User])
+	}
+	fmt.Println("replay, table as it is now:")
+	for _, k := range clicks {
+		fmt.Println("  t =", k.Time, k.User, table(math.MaxInt)[k.User])
+	}
+}
+```
+
+```output
+table at the end: map[u1:pro]
+live, table as of the click:
+  t = 2 u1 free
+  t = 6 u1 pro
+replay, table as it is now:
+  t = 2 u1 pro
+  t = 6 u1 pro
+```
+
+```notes
+27 = "The table at any moment is the changelog folded up to that moment."
+50 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -589,6 +815,63 @@ still open: [20,30) count=2
 17 = "The watermark trails the newest event time by the allowed delay."
 ```
 
+```go name=windows.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+)
+
+const (
+	size  = 10
+	delay = 5
+)
+
+func main() {
+	arrivals := []int{3, 12, 8, 17, 21, 5, 26}
+	counts := map[int]int{}
+	closed := map[int]bool{}
+	maxTime := math.MinInt
+
+	for _, t := range arrivals {
+		start := t - t%size
+		if closed[start] {
+			fmt.Printf("t=%d is late, window [%d,%d) is closed: dropped\n", t, start, start+size)
+			continue
+		}
+		counts[start]++
+		maxTime = max(maxTime, t)
+		watermark := maxTime - delay
+		for _, s := range slices.Sorted(maps.Keys(counts)) {
+			if s+size <= watermark && !closed[s] {
+				closed[s] = true
+				fmt.Printf("watermark %d: emit [%d,%d) count=%d\n", watermark, s, s+size, counts[s])
+			}
+		}
+	}
+	for _, s := range slices.Sorted(maps.Keys(counts)) {
+		if !closed[s] {
+			fmt.Printf("still open: [%d,%d) count=%d\n", s, s+size, counts[s])
+		}
+	}
+}
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+24 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+29 = "The watermark trails the newest event time by the allowed delay."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -707,6 +990,57 @@ per-attempt key: 8 credits
 ```notes
 10 = "The key is built from the input position: the repeat lands on the same entry."
 11 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```go name=replay.go
+package main
+
+import "fmt"
+
+var (
+	committed     int // the saved input position
+	attempt       int // counts every effect made
+	appendSink    []string
+	upsertSink    = map[string]int{}
+	randomKeySink = map[string]int{}
+)
+
+func run(amounts []int, crashAfter int) {
+	for offset := committed; offset < len(amounts); offset++ {
+		appendSink = append(appendSink, fmt.Sprint("credit ", amounts[offset]))
+		upsertSink[fmt.Sprint("p0:", offset)] = amounts[offset]
+		attempt++
+		randomKeySink[fmt.Sprint("effect-", attempt)] = amounts[offset]
+		if offset == crashAfter {
+			return // dies before the next checkpoint
+		}
+		if (offset+1)%3 == 0 {
+			committed = offset + 1
+		}
+	}
+}
+
+func main() {
+	amounts := []int{10, 20, 30, 40, 50, 60}
+	run(amounts, 4) // crash after offset 4
+	fmt.Println("restart from position", committed)
+	run(amounts, -1)
+	fmt.Println("append sink    :", len(appendSink), "credits")
+	fmt.Println("offset key     :", len(upsertSink), "credits")
+	fmt.Println("per-attempt key:", len(randomKeySink), "credits")
+}
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+16 = "The key is built from the input position: the repeat lands on the same entry."
+18 = "A key from a counter changes on every attempt, so the repeat is a new effect."
 ```
 
 ## trap-effect-key.txt

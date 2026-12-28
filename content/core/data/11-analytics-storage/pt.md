@@ -89,6 +89,42 @@ ordenada:    3 sequências
 18 = "Valores iguais ficam lado a lado."
 ```
 
+```go name=sequencias.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func contarSequencias(coluna []string) int {
+	total := 0
+	for i, valor := range coluna {
+		if i == 0 || valor != coluna[i-1] {
+			total++
+		}
+	}
+	return total
+}
+
+func main() {
+	pais := []string{"BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"}
+	fmt.Printf("como chegou: %d sequências\n", contarSequencias(pais))
+	slices.Sort(pais)
+	fmt.Printf("ordenada:    %d sequências\n", contarSequencias(pais))
+}
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+11 = "Uma sequência nova só começa quando o valor muda."
+21 = "Valores iguais ficam lado a lado."
+```
+
 ```typescript name=sequencias.ts
 function contarSequencias(coluna: string[]): number {
   let total = 0;
@@ -169,6 +205,39 @@ misturados: abriu 3 de 3
 
 ```notes
 9 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```go name=grupos_de_linhas.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func buscar(rotulo string, grupos [][]int, dia int) {
+	abertos := 0
+	for _, grupo := range grupos {
+		if dia >= slices.Min(grupo) && dia <= slices.Max(grupo) {
+			abertos++
+		}
+	}
+	fmt.Printf("%s: abriu %d de %d\n", rotulo, abertos, len(grupos))
+}
+
+func main() {
+	buscar("por dia   ", [][]int{{1, 4, 6, 9}, {11, 14, 17, 19}, {21, 23, 26, 29}}, 17)
+	buscar("misturados", [][]int{{1, 14, 26, 9}, {11, 4, 17, 29}, {21, 23, 6, 19}}, 17)
+}
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+11 = "O intervalo só diz que o valor pode estar lá."
 ```
 
 ```typescript name=grupos-de-linhas.ts
@@ -259,6 +328,42 @@ pedidos: 3, total: 50
 11 = "Nada falha; a soma só fica menor."
 ```
 
+```go name=arquivos_crus.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	arquivos := []string{"pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"}
+	soma := 0
+	for _, linha := range arquivos {
+		for par := range strings.SplitSeq(linha, ";") {
+			if texto, ok := strings.CutPrefix(par, "total="); ok {
+				valor, err := strconv.Atoi(texto)
+				if err != nil {
+					panic(err)
+				}
+				soma += valor
+			}
+		}
+	}
+	fmt.Printf("pedidos: %d, total: %d\n", len(arquivos), soma)
+}
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+10 = "O terceiro arquivo foi gravado com o campo renomeado."
+14 = "Nada falha; a soma só fica menor."
+```
+
 ```typescript name=arquivos-crus.ts
 const arquivos = ["pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"];
 let soma = 0;
@@ -326,6 +431,33 @@ public class Reexecucao {
 ```output
 anexando:  [30, 20, 30, 20]
 trocando:  [30, 20]
+```
+
+```notes
+8 = "O mesmo dia é processado duas vezes."
+10 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```go name=reexecucao.go
+package main
+
+import "fmt"
+
+func main() {
+	registros := []int{30, 20}
+	var anexado, trocado []int
+	for vez := 1; vez <= 2; vez++ {
+		anexado = append(anexado, registros...)
+		trocado = append(trocado[:0], registros...)
+	}
+	fmt.Println("anexando: ", anexado)
+	fmt.Println("trocando: ", trocado)
+}
+```
+
+```output
+anexando:  [30 20 30 20]
+trocando:  [30 20]
 ```
 
 ```notes
