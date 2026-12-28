@@ -383,7 +383,7 @@ It added a sentence to the privacy policy. M7 stores nothing new, and since M9 T
 - **Before M5 is ready:** everything except 11 and 13. If M5 is late, Task 13 runs without the friends lines and they are checked with Task 11.
 - **Safe while the other Dev has `protocol.rs` or `ws.rs` open:** 1, 2 and 10.
 - **With M6 (duel) and M8 (group battle):** all three add a task with a bounded channel per member and one more branch in the connection's loop. Whoever comes later copies the shape already on `main`; nothing else is shared, and none waits for another.
-- **With M9 (moderation):** its chat mute and its list of places a report can come from must know the lesson chat. Whichever merges second adds the missing line.
+- **With M9 (moderation):** its chat mute and its list of places a report can come from must know the lesson chat, and a message hidden by moderation (M9 Task 26A) must also leave the circle's open chats. Whichever merges second adds the missing line.
 
 ## Choices made where the spec is silent
 
