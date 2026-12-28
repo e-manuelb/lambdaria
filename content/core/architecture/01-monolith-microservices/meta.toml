@@ -47,6 +47,11 @@ track = "go"
 name = "disponibilidade.go"
 command = "go run disponibilidade.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "disponibilidade.cs"
+command = "dotnet run disponibilidade.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -93,6 +98,11 @@ track = "go"
 name = "fronteiras.go"
 command = "go run fronteiras.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "fronteiras.cs"
+command = "dotnet run fronteiras.cs"
+
 [[chapters.files]]
 name = "incidente-ordem-de-deploy.log"
 role = "incident"
@@ -132,6 +142,11 @@ command = "node fachada.ts"
 track = "go"
 name = "fachada.go"
 command = "go run fachada.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "fachada.cs"
+command = "dotnet run fachada.cs"
 
 [[chapters.files]]
 name = "incidente-duas-verdades.log"
@@ -173,6 +188,11 @@ command = "node execucao-paralela.ts"
 track = "go"
 name = "execucao_paralela.go"
 command = "go run execucao_paralela.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "execucao_paralela.cs"
+command = "dotnet run execucao_paralela.cs"
 
 [[chapters.files]]
 name = "incidente-p99.log"

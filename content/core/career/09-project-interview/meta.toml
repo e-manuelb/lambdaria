@@ -28,6 +28,11 @@ lang = "java"
 command = "java OpenVsClosed.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "abertoVsFechado.kt"
+command = "kotlinc abertoVsFechado.kt -include-runtime -d abertoVsFechado.jar && java -jar abertoVsFechado.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "aberto_x_fechado.go"
 command = "go run aberto_x_fechado.go"
@@ -73,6 +78,11 @@ lang = "java"
 command = "java PoolMath.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "contaDoPool.kt"
+command = "kotlinc contaDoPool.kt -include-runtime -d contaDoPool.jar && java -jar contaDoPool.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "conta_do_pool.go"
 command = "go run conta_do_pool.go"
@@ -108,6 +118,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
 
@@ -125,6 +139,12 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" PspResilient.java"
 deps = ["io.github.resilience4j:resilience4j-core:2.4.0", "io.github.resilience4j:resilience4j-circuitbreaker:2.4.0", "io.github.resilience4j:resilience4j-retry:2.4.0", "org.slf4j:slf4j-api:2.0.17"]
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pspResiliente.kt"
+command = 'kotlinc -cp "libs/*" pspResiliente.kt -d out && java -cp "out:libs/*" PspResilienteKt'
+deps = ["coroutines"]
 
 [[chapters.files.variants]]
 track = "go"
@@ -148,6 +168,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "go"
@@ -174,6 +198,11 @@ lang = "java"
 command = "java InFlight.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "emVoo.kt"
+command = "kotlinc emVoo.kt -include-runtime -d emVoo.jar && java -jar emVoo.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "em_voo.go"
 command = "go run em_voo.go"
@@ -195,6 +224,10 @@ index = 5
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "go"

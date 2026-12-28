@@ -401,7 +401,7 @@ pub fn incident_html(out: &mut String, l: Lang, slot: &SlotPlay, can_pick: bool)
 }
 
 /// The chips beside the master who asks: "Spaced review" (in a review),
-/// "Question i of n" and, while a question missed once is answered, "Try
+/// "question i of n" and, while a question missed once is answered, "Try
 /// again".
 pub fn quiz_chips(l: Lang, quiz: &QuizPlay, review: bool) -> String {
     let mut out = String::new();
@@ -619,7 +619,7 @@ fn foot_html(out: &mut String, l: Lang, view: &QuestionView) {
 }
 
 /// Writes the question's text, if it has one. Returns the id of what names
-/// the question: that text, or "Question i of n".
+/// the question: that text, or "question i of n".
 fn question_text(out: &mut String, q: Option<&str>) -> &'static str {
     let Some(q) = q else {
         return "quiz-at";
@@ -913,7 +913,7 @@ mod tests {
     fn quiz_card_follows_the_server() {
         let mut play = asked(2, choice(&["one", "two"], None));
         let chips = |play: &ChapterPlay| quiz_chips(Lang::En, &play.quiz, false);
-        assert!(chips(&play).contains("id=\"quiz-at\">Question 2 of 3</span>"));
+        assert!(chips(&play).contains("id=\"quiz-at\">question 2 of 3</span>"));
         assert!(!chips(&play).contains("Try again"));
         let html = card(&play);
         assert_eq!(html.matches("type=\"radio\" name=\"quiz-opt\"").count(), 2);
@@ -1053,7 +1053,7 @@ mod tests {
         for (review, count) in [(true, 1), (false, 0)] {
             let chips = quiz_chips(Lang::En, &play.quiz, review);
             assert_eq!(chips.matches("Spaced review").count(), count);
-            assert!(chips.contains("Question 1 of 3"));
+            assert!(chips.contains("question 1 of 3"));
         }
     }
 

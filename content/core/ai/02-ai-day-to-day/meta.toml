@@ -75,6 +75,11 @@ track = "kotlin"
 name = "desconto.kt"
 command = "kotlinc desconto.kt -include-runtime -d desconto.jar && java -jar desconto.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Desconto.cs"
+command = "dotnet run Desconto.cs"
+
 [[chapters.files]]
 name = "incidente-dependencia.log"
 role = "incident"
@@ -119,6 +124,11 @@ command = "node caracterizacao.ts"
 track = "kotlin"
 name = "caracterizacao.kt"
 command = "kotlinc caracterizacao.kt -include-runtime -d caracterizacao.jar && java -jar caracterizacao.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Caracterizacao.cs"
+command = "dotnet run Caracterizacao.cs"
 
 [[chapters.files]]
 name = "incidente-pr.txt"

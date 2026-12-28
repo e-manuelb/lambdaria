@@ -96,6 +96,20 @@ Keys are per client and expire after about 24 h; a job deletes them.
 6 = "Two clients can generate the same key by chance. The expiry limits the table size."
 ```
 
+```kotlin name=ideia.md
+# One intent, one charge
+Like the reference number at a notary's office: same number, same receipt.
+The **API** (Application Programming Interface) client sends a **UUID** (Universally Unique Identifier) per user intent, in the `Idempotency-Key` header of the **HTTP** (Hypertext Transfer Protocol) request. It is an **IETF** (Internet Engineering Task Force) draft, not a standard yet.
+Next to the key I store the state, status and response, and the **SHA**-256 (Secure Hash Algorithm) of the body as **JSON** (JavaScript Object Notation) with sorted fields.
+Same key, four possible answers: see the table.
+Keys are per client and expire after about 24 h; a job deletes them.
+```
+
+```notes
+4 = "Fields in order and no spaces. Kotlin's `String.hashCode()` is 32-bit and collides."
+6 = "Two clients can generate the same key by chance. The expiry limits the table size."
+```
+
 ```panel
 kind = "table"
 title = "Same key, which answer?"
@@ -386,6 +400,67 @@ charges in DB: 1
 36 = "The `!` only silences the compiler: phase 1 created the key."
 ```
 
+```kotlin name=charges.kt
+import java.security.MessageDigest
+
+data class Key(val hash: String, val resp: String? = null)
+
+val keys = HashMap<String, Key>()
+var rows = 0
+
+// SHA-256 of the body with sorted fields
+fun bodyHash(body: Map<String, Any>): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    val canon = body.toSortedMap().toString()
+    return md.digest(canon.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
+
+// phase 1: short commit, key IN_PROGRESS
+fun phase1(body: Map<String, Any>): String {
+    val hash = bodyHash(body)
+    val old = keys.putIfAbsent("k1", Key(hash))
+        ?: return "owner"
+    if (old.hash != hash) return "422"
+    return old.resp?.let { "replay $it" } ?: "409"
+}
+
+// phase 2: charge + outbox + key DONE, one commit
+fun phase2(): String {
+    val resp = "201 id=${++rows}"
+    keys["k1"] = keys.getValue("k1").copy(resp = resp)
+    return resp
+}
+
+fun main() {
+    val body = mapOf("debtor" to "d-42", "cents" to 159)
+    val swapped = mapOf("cents" to 159, "debtor" to "d-42")
+    val other = mapOf("debtor" to "d-42", "cents" to 999)
+    println("first:  ${phase1(body)}")
+    println("click2: ${phase1(body)}")
+    println("commit: ${phase2()}")
+    println("retry:  ${phase1(swapped)}")
+    println("other:  ${phase1(other)}")
+    println("charges in DB: $rows")
+}
+```
+
+```output
+first:  owner
+click2: 409
+commit: 201 id=1
+retry:  replay 201 id=1
+other:  422
+charges in DB: 1
+```
+
+```notes
+19 = "Here the map plays the role of the database unique key. In chapter 2 this becomes INSERT ... ON CONFLICT."
+16 = "Why two phases is chapter 3."
+33 = "Integer cents: `Double` cannot hold 0.10 exactly."
+34 = "Same hash: replay."
+```
+
 # The database breaks the tie
 
 - Check-then-insert has a race window; the unique key and INSERT ... ON CONFLICT DO NOTHING close it.
@@ -454,6 +529,19 @@ A lock or map in the app protects one process; only the database sees every repl
 
 ```notes
 3 = "With `pg`, the affected rows come in `result.rowCount`: 1 or 0."
+```
+
+```kotlin name=ideia.md
+# The database breaks the tie
+Between the **SQL** (Structured Query Language) SELECT and the INSERT there is a window: two requests pass together. Sequential tests pass; a double click fails.
+The primary key is (client_id, key). `INSERT ... ON CONFLICT DO NOTHING` reports the affected rows.
+1 row: I own the key and process. 0 rows: I read the existing row and answer 409, 422 or replay.
+Saving the key only after processing duplicates too: both process, and the second only fails at the end.
+A lock or map in the app protects one process; only the database sees every replica.
+```
+
+```notes
+3 = "With JDBC, `executeUpdate()` returns the affected rows: 1 or 0."
 ```
 
 ```panel
@@ -787,6 +875,57 @@ charges: 2
 20 = "A failed call must not leave the key stuck."
 ```
 
+```kotlin name=two_phases.kt
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.*
+
+class Row(val done: Boolean)
+
+val keys = ConcurrentHashMap<String, Row>()
+var charges = 0
+
+suspend fun create(key: String, fail: Boolean): Int {
+    val mine = Row(done = false)
+    val old = keys.putIfAbsent(key, mine)
+    if (old != null) return if (old.done) 201 else 409
+    return try {
+        delay(50) // PSP call, no transaction
+        if (fail) throw IOException("PSP down")
+        charges++
+        keys[key] = Row(done = true)
+        201
+    } catch (e: IOException) {
+        503
+    } finally {
+        keys.remove(key, mine)
+    }
+}
+
+fun main() = runBlocking {
+    val codes = List(20) { async { create("k1", false) } }
+        .awaitAll()
+    println(codes.groupingBy { it }.eachCount().toSortedMap())
+    println("charges: $charges")
+    println("phase 2 fails: ${create("k2", true)}")
+    println("retry, same key: ${create("k2", false)}")
+    println("charges: $charges")
+}
+```
+
+```output
+{201=1, 409=19}
+charges: 1
+phase 2 fails: 503
+retry, same key: 201
+charges: 2
+```
+
+```notes
+12 = "Phase 1: already committed."
+23 = "Removes only my row."
+```
+
 # Prove it against real PostgreSQL
 
 - I test against PostgreSQL in Testcontainers because ON CONFLICT and locking are database behavior; H2 can pass while production fails.
@@ -863,6 +1002,20 @@ What broke, with the numbers, goes in docs/diario.md: that is the interview stor
 ```notes
 3 = "It comes from `@testcontainers/postgresql`; `getConnectionUri()` goes to `new pg.Pool`."
 5 = "Whoever arrives after the first finished gets a replay, not 409."
+```
+
+```kotlin name=ideia.md
+# Prove it against the real database
+I test with PostgreSQL in Testcontainers, not H2: ON CONFLICT, unique keys under concurrency and the migrations are PostgreSQL behavior.
+Exposed connects to the container's URL.
+The test: 20 concurrent threads, one key, released by a latch; then count the rows in the database.
+I assert the invariant (one row, one charge id), not how many 409s: that depends on timing.
+Then I make the test fail on the naive version. A test I never saw fail proves nothing.
+What broke, with the numbers, goes in docs/diario.md: that is the interview story.
+```
+
+```notes
+3 = "`PostgreSQLContainer` is Java, called from Kotlin."
 ```
 
 ```panel
@@ -1098,6 +1251,58 @@ atomic: rows=1
 13 = "No `await` until the write is done: one step, as far as other requests can tell."
 ```
 
+```kotlin name=see_it_fail.kt
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+fun race(op: (AtomicInteger) -> Unit): Int {
+    val rows = AtomicInteger()
+    val gate = CountDownLatch(1)
+    val all = List(20) {
+        thread {
+            gate.await() // all leave together
+            op(rows)
+        }
+    }
+    gate.countDown()
+    all.forEach { it.join() }
+    return rows.get()
+}
+
+fun main() {
+    val m1 = ConcurrentHashMap<String, Boolean>()
+    val n = race { rows ->
+        if (!m1.containsKey("k")) { // check...
+            Thread.sleep(20) // the race window
+            m1["k"] = true // ...then insert
+            rows.incrementAndGet()
+        }
+    }
+    println(
+        if (n > 1) "naive: duplicates found"
+        else "naive: no duplicate")
+
+    val m2 = ConcurrentHashMap<String, Boolean>()
+    val r = race { rows ->
+        if (m2.putIfAbsent("k", true) == null)
+            rows.incrementAndGet()
+    }
+    println("atomic: rows=$r")
+}
+```
+
+```output
+naive: duplicates found
+atomic: rows=1
+```
+
+```notes
+11 = "All leave together."
+23 = "Chapter 2's lookup, then insert."
+```
+
 ## incidente-ci.log
 
 {{quiz:c4-incident-1}}
@@ -1230,5 +1435,38 @@ rows = [
   ["the editor and `tsc`", "checks them"],
   ["Node running a .ts file", "erases them"],
   ["a JSON Schema on the route", "checks the data, at runtime"],
+]
+```
+
+# Deeper: swapping libraries and what the interviewer digs {track=kotlin}
+
+- A library swap is an upgrade too: the new one has its own defaults, so compare real bodies before and after.
+- Ktor runs no migrations for you: call Flyway yourself, before the server starts.
+- I answer what changed in an upgrade with the thing that bit me, not a list.
+
+## incidente-json.log
+
+{{quiz:c5-incident-5}}
+
+## ideia.md
+
+```md
+# What changed in a swap, with one story
+Moving from Jackson to kotlinx.serialization can keep the classes and still change the rules.
+What `Json` writes and what it accepts are settings, such as `encodeDefaults`, `ignoreUnknownKeys` and `explicitNulls`.
+Ktor's `json()` and a `Json { }` of your own do not start from the same settings.
+Exposed 1.0 moved its packages to `org.jetbrains.exposed.v1`.
+**Flyway** owns the schema, and Ktor's `embeddedServer` does not call it for you.
+In an interview, answer with the thing that bit you, not a list.
+```
+
+```panel
+kind = "table"
+title = "Check before and after a swap"
+header = ["What", "How"]
+rows = [
+  ["response bodies", "save real ones and diff them"],
+  ["requests of old clients", "replay them on the new code"],
+  ["the database schema", "migrate a copy first"],
 ]
 ```

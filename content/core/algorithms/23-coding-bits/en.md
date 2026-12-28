@@ -210,6 +210,46 @@ int64 1<<32 = 4294967296
 23 = "Unary `^` flips every bit, the `~` of the text above; `x &^ m` clears the bits of `m`. In Go, `x&1 == 0` is `(x&1) == 0`."
 ```
 
+```kotlin name=signbit.kt
+fun bin(x: Int): String =
+    Integer.toBinaryString(x).padStart(32, '0')
+
+fun main() {
+    val x = -8
+    println("${bin(x)} = $x")
+    println("${bin(x shr 1)} = ${x shr 1}")
+    println("${bin(x ushr 1)} = ${x ushr 1}")
+    println("1 shl 31 = ${1 shl 31}")
+    println("1 shl 32 = ${1 shl 32}")
+    println("1L shl 32 = ${1L shl 32}")
+    println("-MIN = ${-Int.MIN_VALUE}")
+    println("inv 5 = ${5.inv()}")
+    println("6 and 3 shl 2 = ${6 and 3 shl 2}")
+    println("1 shl 4 - 1 = ${1 shl 4 - 1}")
+}
+```
+
+```output
+11111111111111111111111111111000 = -8
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1 shl 31 = -2147483648
+1 shl 32 = 1
+1L shl 32 = 4294967296
+-MIN = -2147483648
+inv 5 = -6
+6 and 3 shl 2 = 8
+1 shl 4 - 1 = 8
+```
+
+```notes
+8 = "`shr` copies the sign; `ushr` fills with zeros and reads the `Int` as unsigned."
+10 = "As in Java, an `Int` uses only distance and 31; a `Long`, and 63."
+13 = "`inv()` is the `~` of the text."
+14 = "`shl`, `and`, `or` and `xor` are infix functions with the same precedence: left to right."
+15 = "Arithmetic comes before them: this is `1 shl (4 - 1)`. When mixing, write parentheses."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -407,6 +447,44 @@ ones: 3
 11 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
 17 = "`x > 0` rules out zero and every negative, including `math.MinInt`."
 27 = "`math/bits` replaces the Kernighan loop in production. It takes unsigned values."
+```
+
+```kotlin name=bits.kt
+fun single(vararg nums: Int): Int =
+    nums.fold(0) { r, x -> r xor x } // pairs vanish
+
+fun pot2(x: Int): Boolean = x > 0 && x and (x - 1) == 0
+
+fun bin(x: Int): String = Integer.toBinaryString(x)
+
+fun main() {
+    println("single(4,1,2,1,2) = ${single(4, 1, 2, 1, 2)}")
+    val x = 0b1011_0000 // 176
+    println("x         = ${bin(x)}")
+    println("x and x-1 = ${bin(x and (x - 1))}")
+    println("x and -x  = ${bin(x and -x)}")
+    println("pot2: 64=${pot2(64)} 96=${pot2(96)}" +
+        " MIN=${pot2(Int.MIN_VALUE)}")
+    println("ones: ${x.countOneBits()}")
+    println("trailing zeros: ${x.countTrailingZeroBits()}")
+}
+```
+
+```output
+single(4,1,2,1,2) = 4
+x         = 10110000
+x and x-1 = 10100000
+x and -x  = 10000
+pot2: 64=true 96=false MIN=false
+ones: 3
+trailing zeros: 4
+```
+
+```notes
+2 = "Order doesn't matter: a number's pair undoes what it did, even arriving later."
+4 = "`x > 0` removes zero and every negative, including `Int.MIN_VALUE`."
+16 = "`countOneBits` replaces Kernighan's loop."
+17 = "`countTrailingZeroBits` gives the position of the lowest set bit."
 ```
 
 ## armadilha.java
@@ -738,6 +816,87 @@ true false
 
 {{quiz:c3-incident-3}}
 
+# Bits at Kotlin's boundary {track=kotlin}
+
+- A Byte is signed: 0xF0 becomes -16. I read 0 to 255 with toInt() and 0xFF or toUByte().
+- Flags: int only at the boundary (database, token, protocol); in the domain, EnumSet.
+- % keeps the sign of h; h.mod(n), with positive n, is never negative.
+- The JVM HashMap capacity is a power of 2 so the bucket is h and (n - 1).
+
+## ideia.md
+
+```md
+# Bytes, flags and remainders
+- `Byte` goes from -128 to 127; `UByte`, from 0 to 255.
+- Turned into an `Int`, a negative `Byte` copies its sign into the top 24 bits.
+- `EnumSet` names each bit; the `Int` shows only at the boundary.
+- `%` follows the sign of the left side; `mod`, the divisor's.
+```
+
+## boundary.kt
+
+```kotlin
+import java.util.EnumSet
+
+enum class Permission { READ, WRITE, DELETE, ADMIN }
+
+fun main() {
+    val b = 0xF0.toByte()
+    println("${b.toInt()} and ${b.toInt() and 0xFF}")
+    println(b.toUByte())
+
+    val d = byteArrayOf(0xAB.toByte(), 0x0A)
+    println(d.toHexString())
+
+    val fromDb = 0b0011
+    val granted = EnumSet.noneOf(Permission::class.java)
+    for (p in Permission.entries) {
+        if (fromDb shr p.ordinal and 1 == 1) granted.add(p)
+    }
+    println(granted)
+    println(granted.fold(0) { m, p -> m or (1 shl p.ordinal) })
+
+    val h = -1873622913
+    println("${h % 100} ${h.mod(100)} ${h and 15}")
+}
+```
+
+```output
+-16 and 240
+240
+ab0a
+[READ, WRITE]
+3
+-13 87 15
+```
+
+```notes
+7 = "`Byte` is signed: 0xF0 becomes -16; `and 0xFF` clears the copied sign."
+8 = "`toUByte()` reads the same bits as 0 to 255."
+11 = "`toHexString` writes two digits per byte."
+16 = "`ordinal` is the bit position: never reorder the constants."
+22 = "`%` keeps the sign; `mod` with a positive divisor is never negative."
+```
+
+```panel
+kind = "table"
+title = "Instead of / Use"
+header = ["Instead of", "Use"]
+rows = [
+  ["Kernighan's loop", "`countOneBits`"],
+  ["loose Int constants", "`EnumSet` (Int only at the boundary)"],
+  ["formatting hex by hand", "`toHexString`"],
+]
+```
+
+## armadilha.kt
+
+{{quiz:c3-trap-5}}
+
+## incidente-permissoes.log
+
+{{quiz:c3-incident-5}}
+
 # Going deeper: what the interviewer digs into
 
 - Triples don't cancel in XOR: I count each bit position and take % 3.
@@ -932,6 +1091,45 @@ func main() {
 12 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
 15 = "`int` has `bits.UintSize` bits and the top one is the sign, so negatives come out right."
 26 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
+```
+
+```kotlin name=variations.kt
+fun singleAmongTriples(vararg nums: Int): Int {
+    var r = 0
+    for (i in 0 until Int.SIZE_BITS) {
+        val sum = nums.sumOf { it shr i and 1 }
+        if (sum % 3 == 1) r = r or (1 shl i)
+    }
+    return r
+}
+
+fun twoSingles(vararg nums: Int): Pair<Int, Int> {
+    val diff = nums.fold(0) { r, x -> r xor x }
+    val bit = diff and -diff
+    var a = 0
+    var b = 0
+    for (x in nums) {
+        if (x and bit == 0) a = a xor x else b = b xor x
+    }
+    return a to b
+}
+
+fun main() {
+    println(singleAmongTriples(2, 2, 3, 2))
+    println(singleAmongTriples(-4, -4, -4, 7))
+    println(twoSingles(1, 2, 1, 3, 2, 5))
+}
+```
+
+```output
+3
+7
+(5, 3)
+```
+
+```notes
+4 = "A value seen three times adds 0 or 3 to the column; the single one adds 0 or 1."
+12 = "The trick of ch. 2: one bit where x and y disagree. Equal pairs always fall in the same group."
 ```
 
 ## armadilha.java

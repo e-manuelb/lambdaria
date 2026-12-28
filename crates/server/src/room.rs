@@ -3,15 +3,15 @@
 //! sending [`Command`]s to its inbox; it answers through each member's own
 //! outbox.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Link, Map, spawn_of};
 use lambdaria_shared::path::{is_valid_step, steps_walked, tile_after, walk_ms};
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName,
-    STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
+    Gesture, GroupId, GroupSign, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind,
+    RoomName, STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
 };
 use lambdaria_shared::walk::walk_path;
 use lambdaria_shared::world::{Barred, Place, map_of};
@@ -139,6 +139,15 @@ pub enum Command {
     SetLook {
         id: PlayerId,
         look: Look,
+    },
+    /// A boss group in this arena opened or changed (ADR 062). The room
+    /// shows its sign to whoever may see it, and never waits for the group.
+    ShowSign {
+        sign: GroupSign,
+    },
+    /// The group ended, and its sign goes away.
+    HideSign {
+        group: GroupId,
     },
 }
 
@@ -269,6 +278,8 @@ struct Member {
     // Book ch. 8 (HashSet): "is the sender in here?" is one lookup, however
     // many players the member muted.
     hides: HashSet<Who>,
+    /// The group signs this member was last shown, in group order.
+    signs: Vec<GroupSign>,
 }
 
 impl Member {
@@ -386,6 +397,11 @@ pub struct Room {
     // Book ch. 8 (HashMap): members by id, so a command finds its member
     // without searching.
     members: HashMap<PlayerId, Member>,
+    /// The signs of the boss groups in this arena (ADR 062), as the groups
+    /// sent them. Empty in every other room.
+    // Book ch. 8 (collections): a `BTreeMap` keeps its keys sorted, so the
+    // signs always go out in the same order.
+    signs: BTreeMap<GroupId, GroupSign>,
 }
 
 impl Room {
@@ -394,6 +410,7 @@ impl Room {
             name,
             map,
             members: HashMap::new(),
+            signs: BTreeMap::new(),
         }
     }
 
@@ -480,6 +497,7 @@ impl Room {
                 if let Some(member) = self.members.get_mut(&id) {
                     member.hides = hides;
                     self.send_hidden(id);
+                    self.refresh_signs();
                 }
             }
             // Book ch. 6 (`if let` chains): a member who left, or who
@@ -491,6 +509,14 @@ impl Room {
                     member.view.look = look;
                     self.broadcast(ServerMsg::LookChanged { id, look });
                 }
+            }
+            Command::ShowSign { sign } => {
+                self.signs.insert(sign.group, sign);
+                self.refresh_signs();
+            }
+            Command::HideSign { group } => {
+                self.signs.remove(&group);
+                self.refresh_signs();
             }
         }
     }
@@ -515,6 +541,7 @@ impl Room {
             walk: None,
             who,
             hides,
+            signs: Vec::new(),
         };
         self.members.insert(id, member);
         self.welcome(id);
@@ -532,7 +559,7 @@ impl Room {
     }
 
     /// Sends the member `id` the room as it is now: `Welcome`, then who in
-    /// it they do not hear.
+    /// it they do not hear, then, in an arena, the signs of its groups.
     fn welcome(&mut self, id: PlayerId) {
         let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
         // `HashMap` has no fixed order; sorting makes the snapshot stable.
@@ -544,6 +571,76 @@ impl Room {
         };
         self.send_to(id, welcome);
         self.send_hidden(id);
+        if self.name.key == RoomKind::Arena {
+            self.send_signs(id);
+        }
+    }
+
+    /// Sends the member `id` every group sign they may see.
+    fn send_signs(&mut self, id: PlayerId) {
+        // `send_hidden` may just have dropped a member who is too slow.
+        let Some(member) = self.members.get(&id) else {
+            return;
+        };
+        let signs = self.signs_for(member);
+        if let Some(member) = self.members.get_mut(&id) {
+            member.signs = signs.clone();
+        }
+        self.send_to(id, ServerMsg::GroupSigns { signs });
+    }
+
+    /// The signs `member` may see: not one whose leader they do not hear,
+    /// nor one whose leader does not hear them (ADR 027). A leader who is
+    /// not in the room has no head to hang a sign over: the group is about
+    /// to say who leads now.
+    // Book ch. 13 (iterators): `filter` keeps the signs that pass, and
+    // `cloned` turns the borrowed ones into owned ones.
+    fn signs_for(&self, member: &Member) -> Vec<GroupSign> {
+        self.signs
+            .values()
+            .filter(|sign| {
+                self.members.get(&sign.leader).is_some_and(|leader| {
+                    !member.hides.contains(&leader.who) && !leader.hides.contains(&member.who)
+                })
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Tells each member what changed among the signs they may see, and
+    /// nothing to those for whom nothing did. A sign that somebody just hid
+    /// goes away exactly like one whose group ended.
+    fn refresh_signs(&mut self) {
+        // Book ch. 4 (borrowing): what each member may see is read first,
+        // while `self` is only borrowed; the changes come after.
+        let visible: Vec<(PlayerId, Vec<GroupSign>)> = self
+            .members
+            .iter()
+            .map(|(id, member)| (*id, self.signs_for(member)))
+            .collect();
+        let mut slow = Vec::new();
+        for (id, signs) in visible {
+            let Some(member) = self.members.get_mut(&id) else {
+                continue;
+            };
+            let gone = member
+                .signs
+                .iter()
+                .filter(|old| signs.iter().all(|new| new.group != old.group))
+                .map(|old| ServerMsg::GroupSignGone { group: old.group });
+            let changed = signs
+                .iter()
+                .filter(|new| !member.signs.contains(new))
+                .map(|new| ServerMsg::GroupSign { sign: new.clone() });
+            let news: Vec<ServerMsg> = gone.chain(changed).collect();
+            member.signs = signs;
+            // `any` stops at the first message that does not fit: that
+            // member is out anyway.
+            if news.into_iter().any(|msg| too_slow(member, msg)) {
+                slow.push(id);
+            }
+        }
+        self.drop_members(slow);
     }
 
     /// Sends `Hidden` to the member `id`: the players in this room whose
@@ -968,7 +1065,9 @@ mod tests {
     use std::sync::OnceLock;
 
     use lambdaria_shared::path::find_path;
-    use lambdaria_shared::protocol::{DIAGONAL_STEP_MS, RoomKind, STEP_CATCH_UP_MS, TILES_PER_SEC};
+    use lambdaria_shared::protocol::{
+        BossId, DIAGONAL_STEP_MS, RoomKind, STEP_CATCH_UP_MS, TILES_PER_SEC,
+    };
 
     use super::*;
 
@@ -2096,5 +2195,179 @@ mod tests {
             lang: lambdaria_shared::Lang::Pt,
             place: None,
         }
+    }
+
+    /// The room as an arena, whose members get the group signs.
+    fn arena() -> Room {
+        let name = RoomName {
+            key: RoomKind::Arena,
+            place: Some(jvm()),
+            ..plaza_name()
+        };
+        Room::new(name, m1_plaza())
+    }
+
+    /// Group `group`, led by `leader`, with `players` in it.
+    fn sign(group: u32, leader: u32, players: u8) -> GroupSign {
+        GroupSign {
+            group: GroupId(group),
+            leader: PlayerId(leader),
+            boss: BossId::new("jvm-golem").unwrap(),
+            players,
+            open: true,
+        }
+    }
+
+    fn hide(room: &mut Room, id: u32, hidden: &[u32]) {
+        room.handle(Command::SetHides {
+            id: PlayerId(id),
+            hides: hidden.iter().map(|&h| Who::Guest(PlayerId(h))).collect(),
+        });
+    }
+
+    /// Only the messages about signs, in order.
+    fn sign_news(rx: &mut mpsc::Receiver<ServerMsg>) -> Vec<ServerMsg> {
+        let mut news = drain(rx);
+        news.retain(|msg| {
+            matches!(
+                msg,
+                ServerMsg::GroupSigns { .. }
+                    | ServerMsg::GroupSign { .. }
+                    | ServerMsg::GroupSignGone { .. }
+            )
+        });
+        news
+    }
+
+    #[test]
+    fn whoever_arrives_in_an_arena_gets_its_signs_last() {
+        let mut room = arena();
+        let mut leader = join(&mut room, 1, 64);
+        assert_eq!(
+            sign_news(&mut leader),
+            [ServerMsg::GroupSigns { signs: vec![] }]
+        );
+        room.handle(Command::ShowSign {
+            sign: sign(5, 1, 1),
+        });
+        assert_eq!(
+            sign_news(&mut leader),
+            [ServerMsg::GroupSign {
+                sign: sign(5, 1, 1)
+            }]
+        );
+        let mut late = join(&mut room, 2, 64);
+        let got = drain(&mut late);
+        assert!(matches!(got[0], ServerMsg::Welcome { .. }));
+        assert!(matches!(got[1], ServerMsg::Hidden { .. }));
+        assert_eq!(
+            got[2],
+            ServerMsg::GroupSigns {
+                signs: vec![sign(5, 1, 1)]
+            }
+        );
+        // A resync tells the same again.
+        room.handle(Command::Resync { id: PlayerId(2) });
+        assert_eq!(
+            sign_news(&mut late),
+            [ServerMsg::GroupSigns {
+                signs: vec![sign(5, 1, 1)]
+            }]
+        );
+    }
+
+    #[test]
+    fn a_sign_changes_and_goes_and_is_told_once() {
+        let mut room = arena();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        for _ in 0..2 {
+            room.handle(Command::ShowSign {
+                sign: sign(5, 1, 2),
+            });
+        }
+        room.handle(Command::HideSign { group: GroupId(5) });
+        room.handle(Command::HideSign { group: GroupId(5) });
+        assert_eq!(
+            drain(&mut rx),
+            [
+                ServerMsg::GroupSign {
+                    sign: sign(5, 1, 2)
+                },
+                ServerMsg::GroupSignGone { group: GroupId(5) },
+            ]
+        );
+        assert!(room.signs.is_empty());
+    }
+
+    #[test]
+    fn a_plaza_sends_no_signs_on_arrival() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        assert!(sign_news(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn a_hide_in_either_direction_hides_the_sign() {
+        let mut room = arena();
+        let mut leader = join(&mut room, 1, 64);
+        let mut other = join(&mut room, 2, 64);
+        room.handle(Command::ShowSign {
+            sign: sign(5, 1, 1),
+        });
+        drain(&mut leader);
+        drain(&mut other);
+
+        // The other hides the leader, and stops: gone, then back.
+        hide(&mut room, 2, &[1]);
+        assert_eq!(
+            sign_news(&mut other),
+            [ServerMsg::GroupSignGone { group: GroupId(5) }]
+        );
+        hide(&mut room, 2, &[]);
+        assert_eq!(sign_news(&mut other).len(), 1);
+
+        // The leader hides the other: the same, and the leader keeps their
+        // own sign.
+        hide(&mut room, 1, &[2]);
+        assert_eq!(
+            sign_news(&mut other),
+            [ServerMsg::GroupSignGone { group: GroupId(5) }]
+        );
+        assert!(sign_news(&mut leader).is_empty());
+
+        // A change to a hidden sign is not told, and an arrival that the
+        // leader hides does not see it either.
+        room.handle(Command::ShowSign {
+            sign: sign(5, 1, 2),
+        });
+        assert!(sign_news(&mut other).is_empty());
+        room.handle(Command::Resync { id: PlayerId(2) });
+        assert_eq!(
+            sign_news(&mut other),
+            [ServerMsg::GroupSigns { signs: vec![] }]
+        );
+    }
+
+    #[test]
+    fn a_member_too_slow_for_a_sign_is_dropped_alone() {
+        let mut room = arena();
+        let mut quick = join(&mut room, 1, 64);
+        // Room for the three messages of an arrival, and no more.
+        let _slow = join(&mut room, 2, 3);
+        drain(&mut quick);
+        room.handle(Command::ShowSign {
+            sign: sign(5, 1, 1),
+        });
+        assert_eq!(
+            drain(&mut quick),
+            [
+                ServerMsg::GroupSign {
+                    sign: sign(5, 1, 1)
+                },
+                ServerMsg::Left { id: PlayerId(2) },
+            ]
+        );
+        assert_eq!(room.len(), 1);
     }
 }

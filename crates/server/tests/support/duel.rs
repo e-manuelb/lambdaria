@@ -46,7 +46,7 @@ fn write(path: &Path, text: &str) {
 
 /// Adds a core island with the [`MASTERS`], three questions each, to the
 /// content and quiz trees.
-fn write_island(content: &Path, quiz: &Path) {
+pub fn write_island(content: &Path, quiz: &Path) {
     let island = content.join("core/duel-drills");
     write(
         &island.join("island.toml"),

@@ -101,6 +101,69 @@ ProcessorCount=2  2 CPU 1024 MB -> Serial
 
 {{quiz:c1-incident-1}}
 
+# The Kotlin service inside the pod {track=kotlin}
+
+- Final image: only the JRE and the application jars, run as a numeric UID.
+- With no flags the JVM gives the heap 25% of the limit; MaxRAMPercentage=75 raises it.
+- Under 2 CPUs or 1,792 MB the JVM picks Serial: ask for G1.
+- Dispatchers.Default has as many threads as the CPUs the JVM sees, never fewer than 2.
+
+## ideia.md
+
+```md
+# The Kotlin service inside the pod
+Multi-stage build: the final image holds only the **JRE** (Java Runtime Environment) and the application jars.
+It runs with a numeric **UID** (User ID): `USER 10001`, not root.
+`JAVA_TOOL_OPTIONS` is an environment variable that the **JVM** (Java Virtual Machine) reads by itself.
+With no flags the heap gets 25% of the container limit: set `-XX:MaxRAMPercentage=75`, not a fixed `-Xmx`.
+Under 2 **CPUs** (Central Processing Units) or 1,792 MB the JVM picks the Serial collector: ask for `-XX:+UseG1GC`.
+`Dispatchers.Default` has one thread per CPU the JVM sees, at least 2.
+`Dispatchers.IO` is limited to 64 threads by default, more only on more than 64 CPUs.
+With no CPU limit the JVM sees the whole node: set `-XX:ActiveProcessorCount`.
+```
+
+```notes
+2 = "Moving house: the cement mixer stays behind. Gradle and the compiler stay in the build stage."
+3 = "`runAsNonRoot` only checks a numeric UID. With a name, Kubernetes cannot verify it."
+```
+
+## heapBudget.kt
+
+```kotlin
+data class Budget(val heapMb: Int, val restMb: Int)
+
+// rest: metaspace, thread stacks, direct buffers
+fun budget(limitMb: Int, percent: Int): Budget {
+    val heap = limitMb * percent / 100
+    return Budget(heap, limitMb - heap)
+}
+
+fun main() {
+    for (limit in listOf(768, 1536)) {
+        for (percent in listOf(25, 75)) {
+            val (heap, rest) = budget(limit, percent)
+            println("$limit MB at $percent%: heap $heap, rest $rest")
+        }
+    }
+}
+```
+
+```output
+768 MB at 25%: heap 192, rest 576
+768 MB at 75%: heap 576, rest 192
+1536 MB at 25%: heap 384, rest 1152
+1536 MB at 75%: heap 1152, rest 384
+```
+
+```notes
+5 = "The real JVM rounds a little: in 1 GB with no flags it reported 247 MB, not 256."
+12 = "A data class can be split into two values at once."
+```
+
+## incidente-heap.log
+
+{{quiz:c1-incident-5}}
+
 # Go inside the pod {track=go}
 
 - Final image: only the static binary, run as a numeric UID.
@@ -339,6 +402,18 @@ The database in readiness is a choice for an **ADR** (Architecture Decision Reco
 4 = "Plain `/actuator/health` aggregates every indicator, the database one included."
 ```
 
+```kotlin name=ideia.md
+# Three probes, three effects
+**Liveness** restarts the container. **Readiness** takes the pod out of the Service. **Startup** waits for the boot.
+Liveness only looks at internal state, never the database.
+In Ktor you write `/health/live` and `/health/ready` yourself: two routes over **HTTP** (Hypertext Transfer Protocol).
+The database in readiness is a choice for an **ADR** (Architecture Decision Record).
+```
+
+```notes
+3 = "Condo: the doorman (Service, readiness) stops visitors at a broken door; the caretaker (kubelet, liveness) fixes it."
+```
+
 ```go name=ideia.go
 // Three probes, three effects
 package main
@@ -465,6 +540,41 @@ out of Service 10 s to 40 s
 ```notes
 11 = "Period x threshold = 30 s until the restart."
 24 = "These 30 connections are what knocks down the freshly promoted primary."
+```
+
+```kotlin name=probes.kt
+enum class Effect { SERVES, NO_TRAFFIC, RESTART }
+
+data class State(val database: Boolean, val stuck: Boolean)
+
+fun effect(state: State): Effect {
+    val live = !state.stuck
+    val ready = live && state.database
+    return when {
+        !live -> Effect.RESTART
+        !ready -> Effect.NO_TRAFFIC
+        else -> Effect.SERVES
+    }
+}
+
+fun main() {
+    val cases = mapOf(
+        "all well" to State(database = true, stuck = false),
+        "database down" to State(database = false, stuck = false),
+        "threads stuck" to State(database = true, stuck = true),
+    )
+    for ((name, state) in cases) println("$name: ${effect(state)}")
+}
+```
+
+```output
+all well: SERVES
+database down: NO_TRAFFIC
+threads stuck: RESTART
+```
+
+```notes
+6 = "Liveness reads only the process itself."
 ```
 
 ```go name=probes.go
@@ -653,6 +763,22 @@ The grace period counts from the preStop start: 60 s in the manifest (default 30
 4 = "It is PER PHASE: add the worst cases of all phases."
 ```
 
+```kotlin name=ideia.md
+# Shutting down in order
+Rolling update with `maxUnavailable: 0`: capacity never drops.
+Leaving the endpoints is asynchronous: `preStop` sleeps 10 s so traffic stops first.
+Then **SIGTERM** (signal terminate): the JVM runs the shutdown hooks and exits when they return. Ktor's `embeddedServer` registers one.
+Tested with Ktor 3.6.2 on Netty: a request still running when the engine stops is cut, even with a longer `shutdownTimeout`.
+So count the requests in flight and wait for zero, with a deadline, on `ApplicationStopPreparing`.
+Then close the Kafka consumer and the relay.
+The grace period counts from the preStop start: 60 s in the manifest (default 30). Past it, **SIGKILL** (signal kill).
+`ENTRYPOINT ["java", ...]` in exec form makes java **PID** (Process ID) 1, so it receives the signal.
+```
+
+```notes
+6 = "`monitor.subscribe(ApplicationStopPreparing)` runs before the server closes its connections."
+```
+
 ```go name=ideia.go
 // Shutting down in order
 package main
@@ -772,6 +898,41 @@ req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
 ```notes
 5 = "The grace period counts from the start, preStop included."
 9 = "Illustrative value: in your cluster, measure it with k6."
+```
+
+```kotlin name=shutdown.kt
+data class Step(val name: String, val seconds: Int)
+
+fun report(grace: Int, steps: List<Step>) {
+    var clock = 0
+    for ((name, seconds) in steps) {
+        clock += seconds
+        val late = if (clock > grace) ", past SIGKILL" else ""
+        println("$name: ends at $clock s$late")
+    }
+}
+
+fun main() {
+    val steps = listOf(
+        Step("preStop", 10),
+        Step("requests", 20),
+        Step("consumer", 15),
+        Step("relay", 10),
+    )
+    report(grace = 45, steps)
+}
+```
+
+```output
+preStop: ends at 10 s
+requests: ends at 30 s
+consumer: ends at 45 s
+relay: ends at 55 s, past SIGKILL
+```
+
+```notes
+6 = "Worst cases add up: each step starts when the one before ends."
+19 = "Example values: in your cluster, measure them with k6."
 ```
 
 ```go name=shutdown.go
@@ -990,6 +1151,14 @@ rows = [
 # Memory outside the heap
 Compare the container working set (`container_memory_working_set_bytes`) with the heap.
 In Java, **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
+```
+
+```kotlin name=memoria-fora-do-heap.md
+# Memory outside the heap
+Compare the container working set (`container_memory_working_set_bytes`) with the heap.
+The JVM's **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
+The state of a suspended coroutine is on the heap; each thread has a stack outside it.
+Turn it on with `-XX:NativeMemoryTracking=summary` and read `jcmd 1 VM.native_memory summary` in a debug image: the JRE has no jcmd.
 ```
 
 ```go name=memoria-fora-do-heap.go

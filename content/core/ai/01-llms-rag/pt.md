@@ -293,6 +293,41 @@ T=2 confirmado 30.2%, banana 1.36%
 12 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
 ```
 
+```csharp name=Temperatura.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("pt-BR");
+// 0 confirmado ... 6 banana
+double[] notas = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3];
+
+foreach (var t in (int[])[0, 1, 2])
+{
+    var p = Probabilidades(t);
+    Console.WriteLine(string.Create(cultura,
+        $"T={t} confirmado {100 * p[0]:F1}%, " +
+        $"banana {100 * p[6]:F2}%"));
+}
+
+double[] Probabilidades(double t)
+{
+    if (t == 0) // T = 0: fica com a maior
+        return [.. notas.Select(n => n == notas.Max() ? 1.0 : 0)];
+    double[] pesos = [.. notas.Select(n => Math.Exp(n / t))];
+    var soma = pesos.Sum();
+    return [.. pesos.Select(peso => peso / soma)];
+}
+```
+
+```output
+T=0 confirmado 100,0%, banana 0,00%
+T=1 confirmado 44,0%, banana 0,09%
+T=2 confirmado 30,2%, banana 1,36%
+```
+
+```notes
+19 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probabilidade de cada token com T = 1"
@@ -712,6 +747,65 @@ pergunta: vendem geladeira?
 33 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
 ```
 
+```csharp name=Rag.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("pt-BR");
+// dimensões: [cartão, devolução, entrega]
+(string Id, double[] Vetor)[] trechos =
+[
+    ("ajuda-03", [2, 1, 0]),
+    ("ajuda-05", [0, 0, 3]),
+    ("ajuda-08", [0, 1, 0]),
+];
+
+Buscar("reembolso da fatura", [1, 1, 0]);
+Buscar("vendem geladeira?", [0, 0, 0]);
+
+void Buscar(string pergunta, double[] vetor)
+{
+    Console.WriteLine($"pergunta: {pergunta}");
+    var achados = 0;
+    foreach (var (id, outro) in trechos)
+    {
+        var nota = Cosseno(vetor, outro);
+        var entra = nota >= 0.3; // limite
+        if (entra) achados++;
+        var destino = entra ? "vai ao prompt" : "fica";
+        Console.WriteLine(string.Create(cultura,
+            $"  {id} {nota:F3} {destino}"));
+    }
+    if (achados == 0)
+        Console.WriteLine("  sem contexto: diga que não sabe");
+}
+
+static double Cosseno(double[] a, double[] b)
+{
+    var escalar = a.Zip(b, (x, y) => x * y).Sum();
+    var na = a.Sum(x => x * x);
+    var nb = b.Sum(x => x * x);
+    if (na == 0 || nb == 0) return 0;
+    return escalar / Math.Sqrt(na * nb);
+}
+```
+
+```output
+pergunta: reembolso da fatura
+  ajuda-03 0,949 vai ao prompt
+  ajuda-05 0,000 fica
+  ajuda-08 0,707 vai ao prompt
+pergunta: vendem geladeira?
+  ajuda-03 0,000 fica
+  ajuda-05 0,000 fica
+  ajuda-08 0,000 fica
+  sem contexto: diga que não sabe
+```
+
+```notes
+22 = "O 0,3 é do brinquedo: não existe limite universal. Ele se calibra por modelo, com perguntas de resposta conhecida."
+7 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -1051,6 +1145,55 @@ recall@3 = 0.80
 ```notes
 22 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
 31 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
+```
+
+```csharp name=RecallK.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("pt-BR");
+// pergunta, trecho certo, ranking da busca
+Caso[] casos =
+[
+    new("dinheiro de volta", "ajuda-03",
+        ["ajuda-04", "ajuda-03", "ajuda-08"]),
+    new("prazo do boleto", "ajuda-02",
+        ["ajuda-02", "ajuda-01", "ajuda-05"]),
+    new("trocar tamanho", "ajuda-08",
+        ["ajuda-08", "ajuda-06", "ajuda-03"]),
+    new("cancelar pedido", "ajuda-06",
+        ["ajuda-06", "ajuda-08", "ajuda-05"]),
+    new("erro E-1042 no boleto", "ajuda-09",
+        ["ajuda-02", "ajuda-01", "ajuda-05"]),
+];
+
+Medir(1);
+Medir(3);
+
+void Medir(int k)
+{
+    var falhas = casos
+        .Where(c => !c.Ranking.Take(k).Contains(c.Certo))
+        .ToList();
+    if (k == 3)
+        foreach (var caso in falhas)
+            Console.WriteLine($"falhou: {caso.Pergunta}");
+    var recall = 1 - (double)falhas.Count / casos.Length;
+    Console.WriteLine(string.Create(cultura,
+        $"recall@{k} = {recall:F2}"));
+}
+
+record Caso(string Pergunta, string Certo, string[] Ranking);
+```
+
+```output
+recall@1 = 0,60
+falhou: erro E-1042 no boleto
+recall@3 = 0,80
+```
+
+```notes
+15 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
+30 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
 ```
 
 ## incidente-embedding.log
@@ -1481,6 +1624,68 @@ Seu pedido: em trânsito
 Não achei esse pedido.
 ```
 
+```csharp name=LoopDeFerramentas.cs
+var pedidos = new Dictionary<string, Pedido>
+{
+    ["4512"] = new(77, "em trânsito"),
+    ["9001"] = new(12, "entregue"),
+};
+
+Atender("4512", logado: 77);
+Atender("9001", logado: 77);
+
+// modelo de mentira: pede a ferramenta, depois fala
+static Msg Modelo(List<Msg> conversa, string id) => conversa switch
+{
+    [] => new Pede(id),
+    [.., Volta("erro: não encontrado")] =>
+        new Fala("Não achei esse pedido."),
+    [.., Volta(var status)] => new Fala($"Seu pedido: {status}"),
+    _ => throw new InvalidOperationException(),
+};
+
+string Consultar(string id, long logado) =>
+    pedidos.TryGetValue(id, out var p) && p.Cliente == logado
+        ? p.Status
+        : "erro: não encontrado";
+
+void Atender(string id, long logado)
+{
+    List<Msg> conversa = [];
+    for (var volta = 1; volta <= 5; volta++)
+    {
+        var saida = Modelo(conversa, id);
+        conversa.Add(saida);
+        switch (saida)
+        {
+            case Fala(var texto):
+                Console.WriteLine(texto);
+                return;
+            case Pede(var pedido):
+                conversa.Add(new Volta(Consultar(pedido, logado)));
+                break;
+        }
+    }
+}
+
+record Pedido(long Cliente, string Status);
+record Pede(string Id);
+record Volta(string Json);
+record Fala(string Texto);
+union Msg(Pede, Volta, Fala);
+```
+
+```output
+Seu pedido: em trânsito
+Não achei esse pedido.
+```
+
+```notes
+14 = "Responde \"não encontrado\", e não \"proibido\": não vaza que o pedido existe."
+21 = "O `logado` vem da sessão autenticada. Do modelo só vem o id, e ele é entrada não confiável."
+28 = "Sem teto, um modelo que pede ferramenta sem parar vira um loop caro."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1729,6 +1934,59 @@ fun main() {
 convertido: Chamado(categoria=PAGAMENTO, urgencia=9, resumo=boleto pago e não baixou)
 recusado: fora de 1..5
 não convertido: MissingFieldException
+```
+
+```csharp name=Triagem.cs
+using System.Text.Json;
+using System.Text.Json.Schema;
+
+var opcoes = new JsonSerializerOptions(JsonSerializerOptions.Web)
+{
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true,
+};
+// para o provedor impor o schema, envie-o na chamada
+var schema = opcoes.GetJsonSchemaAsNode(typeof(Chamado));
+Console.WriteLine($"required: {schema["required"]?.ToJsonString()}");
+
+// o que o modelo devolveu: o formato é conferido aqui
+var chamado = Converter("""
+    {"categoria": "PAGAMENTO", "urgencia": 9,
+     "resumo": "boleto pago e não baixou"}
+    """);
+Console.WriteLine($"convertido: {chamado}");
+// JSON válido pode estar errado: valide
+if (chamado.Urgencia is < 1 or > 5)
+    Console.WriteLine("recusado: fora de 1..5");
+
+// uma resposta sem um campo nunca vira um Chamado
+try
+{
+    Converter("""{"categoria": "PAGAMENTO", "urgencia": 3}""");
+}
+catch (JsonException)
+{
+    Console.WriteLine("não convertido: falta um campo");
+}
+
+Chamado Converter(string resposta) =>
+    JsonSerializer.Deserialize<Chamado>(resposta, opcoes)
+    ?? throw new JsonException("resposta nula");
+
+// urgencia vai de 1 a 5, conferido à mão
+record Chamado(string Categoria, int Urgencia, string Resumo);
+```
+
+```output
+required: ["categoria","urgencia","resumo"]
+convertido: Chamado { Categoria = PAGAMENTO, Urgencia = 9, Resumo = boleto pago e não baixou }
+recusado: fora de 1..5
+não convertido: falta um campo
+```
+
+```notes
+10 = "Na sua máquina, adicione `#:property PublishAot=false`: o app de um arquivo assume AOT, e este JSON falha. O jogo já adiciona."
+20 = "JSON válido pode estar errado: urgencia 9 converteu sem erro. Quem barra é a sua validação."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -51,6 +51,11 @@ track = "kotlin"
 name = "troco.kt"
 command = "kotlinc troco.kt -include-runtime -d troco.jar && java -jar troco.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "troco.rb"
+command = "ruby troco.rb"
+
 [[chapters]]
 index = 2
 
@@ -95,6 +100,11 @@ command = "node agenda.ts"
 track = "kotlin"
 name = "agenda.kt"
 command = "kotlinc agenda.kt -include-runtime -d agenda.jar && java -jar agenda.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "agenda.rb"
+command = "ruby agenda.rb"
 
 [[chapters]]
 index = 3

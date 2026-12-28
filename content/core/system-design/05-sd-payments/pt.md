@@ -232,6 +232,56 @@ folga sobre o pico: síncrono 15%, com fila 57%
 22 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
 ```
 
+```kotlin name=capacidadePsp.kt
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// premissas da página (ilustrativas)
+const val THREADS = 200.0
+const val ESPERA = 0.5 // s no PSP
+const val COTA = 1_000.0 // req/s
+const val OUTRAS = 0.5 // por pag.
+const val PICO = 5
+
+fun linha(nome: String, v: Double) =
+    println("%-28s %4.0f pag/s".format(Locale.US, nome, v))
+
+fun main() {
+    val media = 10_000_000 / 86_400.0
+    val pico = media * PICO
+    linha("média", media)
+    linha("pico", pico)
+    // lei de Little: threads / espera
+    linha("API, por instância", THREADS / ESPERA)
+    // cota / chamadas ao PSP por pagamento no pico
+    val sinc = COTA / (1 + OUTRAS)
+    val fila = COTA / (1 + OUTRAS / PICO)
+    linha("teto pelo PSP, tudo síncrono", sinc)
+    linha("teto pelo PSP, resto na fila", fila)
+    // 8 escritas por pagamento, 10 mil/s
+    linha("banco", 10_000 / 8.0)
+    fun folga(teto: Double) =
+        ((teto / pico - 1) * 100).roundToInt()
+    println("folga sobre o pico: síncrono " +
+        "${folga(sinc)}%, com fila ${folga(fila)}%")
+}
+```
+
+```output
+média                         116 pag/s
+pico                          579 pag/s
+API, por instância            400 pag/s
+teto pelo PSP, tudo síncrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: síncrono 15%, com fila 57%
+```
+
+```notes
+22 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+23 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
 ```go name=capacidade_psp.go
 package main
 
@@ -534,6 +584,64 @@ cobra
 30 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
 ```
 
+```kotlin name=chaveNoPsp.kt
+val psp = mutableMapOf<String, String>()
+var cobrancas = 0
+
+fun novaCobranca() = "ch_${++cobrancas}"
+
+// PSP que honra a chave: repetiu, devolve a cobrança
+fun cobrar(chave: String?): String =
+    if (chave == null) novaCobranca()
+    else psp.getOrPut(chave) { novaCobranca() }
+
+fun cenario(nome: String, chave: String?) {
+    cobrancas = 0
+    psp.clear()
+    cobrar(chave) // timeout
+    val retry = cobrar(chave) // serviço repete
+    println("$nome: cobranças $cobrancas, retry $retry")
+}
+
+data class Chave(val corpo: String, val pronta: Boolean = false)
+
+val chaves = mutableMapOf<String, Chave>()
+
+fun receber(k: String, corpo: String): String {
+    val antes = chaves.putIfAbsent(k, Chave(corpo))
+        ?: return "cobra"
+    return when {
+        antes.corpo != corpo -> "422"
+        antes.pronta -> "201 guardado"
+        else -> "409"
+    }
+}
+
+fun main() {
+    cenario("sem chave", null)
+    cenario("com paymentId", "pay_81")
+    println(receber("k1", "100"))
+    println(receber("k1", "100"))
+    chaves["k1"] = Chave("100", pronta = true)
+    println(receber("k1", "100"))
+    println(receber("k1", "999"))
+}
+```
+
+```output
+sem chave: cobranças 2, retry ch_2
+com paymentId: cobranças 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+24 = "No banco, é `INSERT ... ON CONFLICT DO NOTHING`: zero linhas inseridas significa que perdeu a corrida."
+27 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
 ```go name=chave_no_psp.go
 package main
 
@@ -807,6 +915,41 @@ Desconhecido PENDING 202 IN_PROGRESS
 17 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
 ```
 
+```kotlin name=desfecho.kt
+sealed interface ResultadoPsp
+data object Aprovado : ResultadoPsp
+data object Recusado : ResultadoPsp
+data object NaoEnviado : ResultadoPsp
+data object Desconhecido : ResultadoPsp
+
+// status do pagamento, HTTP, estado da chave
+fun tratar(r: ResultadoPsp): String = when (r) {
+    Aprovado -> "CAPTURED 201 COMPLETED"
+    Recusado -> "FAILED 402 COMPLETED"
+    NaoEnviado -> "CANCELED erro, chave apagada"
+    Desconhecido -> "PENDING 202 IN_PROGRESS"
+}
+
+fun main() {
+    val todos = listOf(
+        Aprovado, Recusado, NaoEnviado, Desconhecido)
+    for (r in todos)
+        println("%-12s %s".format(r, tratar(r)))
+}
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+11 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+12 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
 ```go name=desfecho.go
 package main
 
@@ -1041,6 +1184,44 @@ webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```notes
 20 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
 24 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```kotlin name=recuperacao.kt
+import java.util.concurrent.atomic.AtomicReference
+
+val psp = mutableMapOf<String, String>()
+var cobrancas = 3 // ch_1 a ch_3 existem
+val status = AtomicReference("PENDING")
+
+fun cobrar(chave: String): String =
+    psp.getOrPut(chave) { "ch_${++cobrancas}" }
+
+// UPDATE payment SET status = :novo
+//   WHERE id = :id AND status = :esperado
+fun transicao(esperado: String, novo: String): Int =
+    if (status.compareAndSet(esperado, novo)) 1 else 0
+
+fun main() {
+    psp["pay_3"] = "ch_3" // cobrou e caiu
+    // job: mesma chamada, mesma chave
+    val ch = cobrar("pay_3")
+    transicao("PENDING", "CAPTURED")
+    println("recuperado: pay_3 -> $ch (sem cobrança nova)")
+    // webhook atrasado: AUTHORIZED
+    val linhas = transicao("PENDING", "AUTHORIZED")
+    println("webhook AUTHORIZED: $linhas linhas, " +
+        "status segue ${status.get()}")
+}
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobrança nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+18 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+22 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
 ```
 
 ```go name=recuperacao.go

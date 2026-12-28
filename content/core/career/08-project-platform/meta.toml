@@ -35,6 +35,26 @@ lang = "log"
 slot = "c1-incident-1"
 
 [[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "orcamentoHeap.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc orcamentoHeap.kt -include-runtime -d orcamentoHeap.jar && java -jar orcamentoHeap.jar"
+
+[[chapters.variants.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-5"
+
+[[chapters.variants]]
 track = "go"
 
 [[chapters.variants.files]]
@@ -103,6 +123,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
 
@@ -119,6 +143,11 @@ name = "Probes.java"
 role = "example"
 lang = "java"
 command = "java Probes.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "sondas.kt"
+command = "kotlinc sondas.kt -include-runtime -d sondas.jar && java -jar sondas.jar"
 
 [[chapters.files.variants]]
 track = "go"
@@ -150,6 +179,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "ideia.md"
+
+[[chapters.files.variants]]
 track = "go"
 name = "ideia.go"
 
@@ -166,6 +199,11 @@ name = "Desligamento.java"
 role = "example"
 lang = "java"
 command = "java Desligamento.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "desligamento.kt"
+command = "kotlinc desligamento.kt -include-runtime -d desligamento.jar && java -jar desligamento.jar"
 
 [[chapters.files.variants]]
 track = "go"
@@ -235,6 +273,10 @@ slot = "c5-incident-1"
 name = "memoria-fora-do-heap.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "memoria-fora-do-heap.md"
 
 [[chapters.files.variants]]
 track = "go"

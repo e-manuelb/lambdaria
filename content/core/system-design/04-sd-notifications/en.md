@@ -247,6 +247,35 @@ and the campaign goes on in its own topic
 2 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
+```ruby name=priority.rb
+Batch = Data.define(:kind, :count)
+SENDS_PER_SEC = 3_333
+
+# seconds until the worker reaches the OTP
+def otp_wait(queue)
+  before = queue.take_while { it.kind != :otp }
+  before.sum(&:count) / SENDS_PER_SEC
+end
+
+campaign = Batch.new(kind: :campaign, count: 8_000_000)
+otp = Batch.new(kind: :otp, count: 1)
+s = otp_wait([campaign, otp])
+puts "single topic: OTP waits #{s} s (#{s / 60} min)"
+
+puts "own topic: waits #{otp_wait([otp])} s"
+puts "and the campaign goes on in its own topic"
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+2 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
 ```panel
 kind = "bars"
 title = "OTP wait"
@@ -537,6 +566,56 @@ t=200 redelivery: ALREADY_SENT
 22 = "SENT only after the provider's 200."
 ```
 
+```ruby name=claim.rb
+class Delivery
+  def initialize
+    @status = :pending
+    @lease_until = nil
+  end
+
+  # UPDATE ... WHERE PENDING
+  #   OR (SENDING AND lease_until < now)
+  def claim(now)
+    return :ALREADY_SENT if @status == :sent
+    return :IN_FLIGHT if busy?(now)
+
+    @status = :sending
+    @lease_until = now + 120 # 2 minutes
+    :CLAIMED
+  end
+
+  def sent!
+    @status = :sent
+  end
+
+  private
+
+  def busy?(now)
+    @status == :sending && @lease_until >= now
+  end
+end
+
+delivery = Delivery.new
+show = ->(who, t) { puts "t=#{t} #{who}: #{delivery.claim(t)}" }
+show.call("worker A", 0) # A dies
+show.call("redelivery", 30)
+show.call("worker B", 121)
+delivery.sent! # SENT only after the 200
+show.call("redelivery", 200)
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+13 = "The conditional UPDATE is atomic in the database: only one worker wins."
+34 = "SENT only after the provider's 200."
+```
+
 ```panel
 kind = "text"
 title = "The claim UPDATE"
@@ -821,6 +900,56 @@ email-D exhausts: DLT at t=15
 
 ```notes
 7 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```ruby name=retry.rb
+Msg = Data.define(:id, :failures)
+Outcome = Data.define(:sent, :t)
+
+# up to 5 attempts; waits 1, 2, 4 and 8 s
+def attempt(msg, start)
+  t = start
+  5.times do |i|
+    return Outcome.new(sent: true, t:) if i >= msg.failures
+
+    t += 2**i if i < 4
+  end
+  Outcome.new(sent: false, t:)
+end
+
+queue = [["email-A", 3], ["otp-B", 0], ["otp-C", 0]]
+        .map { |id, failures| Msg.new(id:, failures:) }
+
+puts "-- retries on the partition"
+clock = 0
+queue.each do |msg|
+  clock = attempt(msg, clock).t # the partition waits
+  puts "#{msg.id} leaves at t=#{clock}"
+end
+puts "-- retry topics"
+queue.each do |msg|
+  t = attempt(msg, 0).t # each in its own
+  puts "#{msg.id} leaves at t=#{t}"
+end
+outcome = attempt(Msg.new(id: "email-D", failures: 9), 0)
+fate = outcome.sent ? "sent" : "DLT"
+puts "email-D exhausts: #{fate} at t=#{outcome.t}"
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+10 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
 ```panel
@@ -1148,6 +1277,63 @@ from zero: duplicates=65 received=100 skipped=0
 ```notes
 11 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
 23 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+```ruby name=campaign.rb
+TOTAL = 100
+PAGE = 10
+
+class Campaign
+  attr_reader :duplicates, :uniques
+
+  def initialize
+    @uniques = Set.new
+    @duplicates = 0
+  end
+
+  # unique key: campaign + user + channel
+  def publish(user)
+    return if uniques.add?("c7:#{user}:push")
+
+    @duplicates += 1 # becomes a no-op
+  end
+
+  # runs pages from start; crashes at user "crash"
+  def run(start, crash: nil)
+    checkpoint = start
+    start.step(TOTAL - 1, PAGE) do |page|
+      (page...(page + PAGE)).each do |user|
+        return checkpoint if user == crash
+
+        publish(user)
+      end
+      checkpoint = page + PAGE # after each page
+    end
+    checkpoint
+  end
+end
+
+def scenario(name, from_zero:)
+  campaign = Campaign.new
+  checkpoint = campaign.run(0, crash: 65)
+  campaign.run(from_zero ? 0 : checkpoint)
+  n = campaign.uniques.size
+  puts "#{name}: duplicates=#{campaign.duplicates} " \
+       "received=#{n} skipped=#{TOTAL - n}"
+end
+
+scenario("from checkpoint", from_zero: false)
+scenario("from zero", from_zero: true)
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+14 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+28 = "In the same transaction as the deliveries, or right after publishing."
 ```
 
 ## incidente-8h.log

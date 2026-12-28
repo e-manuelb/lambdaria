@@ -213,7 +213,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 **Files:** modify `crates/server/src/{chat,circle,safety,ws}.rs`, `tests/{circle,circle_logs}.rs`.
 
-- [ ] A line is checked and stored exactly like a room line, then the circle relays it. The `room` column holds `lesson:<master>:<lang>:<n>`; it is text, so there is no migration. The hourly purge and the export already cover it.
+- [ ] A line is checked and stored exactly like a room line, then the circle relays it. The `room` column holds `lesson:<master>:<lang>:<n>:<instance>` (`<instance>` is random per opening of the circle, so a reused number shares no lines); it is text, so there is no migration. The hourly purge and the export already cover it.
 - [ ] Chat lines can fill a member's channel: that member leaves the circle as in Task 4, and the client joins again by itself (note under Task 9).
 - [ ] Mute, block and report find the player in the circle when they are not in the room. A report of a circle line copies earlier lines of that circle only.
 - [ ] Tests: guest, new account, filter, the shared rate limit, a muted sender, a report across two plazas with the right 20 lines, a forged line id from another circle, the export and the deletion of an account.
@@ -383,7 +383,7 @@ It added a sentence to the privacy policy. M7 stores nothing new, and since M9 T
 - **Before M5 is ready:** everything except 11 and 13. If M5 is late, Task 13 runs without the friends lines and they are checked with Task 11.
 - **Safe while the other Dev has `protocol.rs` or `ws.rs` open:** 1, 2 and 10.
 - **With M6 (duel) and M8 (group battle):** all three add a task with a bounded channel per member and one more branch in the connection's loop. Whoever comes later copies the shape already on `main`; nothing else is shared, and none waits for another.
-- **With M9 (moderation):** its chat mute and its list of places a report can come from must know the lesson chat. Whichever merges second adds the missing line.
+- **With M9 (moderation):** its chat mute and its list of places a report can come from must know the lesson chat, and a message hidden by moderation (M9 Task 26A) must also leave the circle's open chats. Whichever merges second adds the missing line.
 
 ## Choices made where the spec is silent
 

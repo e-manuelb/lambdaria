@@ -11,9 +11,9 @@ use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::lang::Lang;
 use lambdaria_shared::map::{maps, plaza};
 use lambdaria_shared::protocol::{
-    BossId, BossPick, ClientMsg, DecodeError, ErrorCode, Facing, Gesture, GroupId, MAX_FRAME_BYTES,
-    MAX_PATH, PROTOCOL_VERSION, Pick, PlayerId, PlayerView, RoomKind, RoomName, Seat, ServerMsg,
-    TilePos, decode, encode,
+    BossId, BossPick, ClientMsg, DecodeError, ErrorCode, Facing, Gesture, GroupId, GroupRefusal,
+    MAX_FRAME_BYTES, MAX_PATH, PROTOCOL_VERSION, Pick, PlayerId, PlayerView, RoomKind, RoomName,
+    Seat, ServerMsg, TilePos, decode, encode,
 };
 use lambdaria_shared::walk::walk_path;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -235,40 +235,49 @@ async fn garbage_keeps_connection() {
     );
 }
 
-/// The group fight's messages are declared (M8 Task 4) before the server
-/// serves them (Task 6). Until then each is a bad message, as for a server
-/// that never heard of it, and the connection stays.
+/// Outside an arena and outside a group, each group message is refused with
+/// its reason (M8 Task 6), and the connection stays.
 #[tokio::test]
-async fn unserved_group_messages_keep_the_connection() {
+async fn group_messages_out_of_place_keep_the_connection() {
     let addr = spawn_server().await;
     let mut client = connect(addr).await;
     greeting(&mut client).await;
 
     let msgs = [
-        ClientMsg::OpenGroup {
-            boss: BossId::new("jvm-golem").unwrap(),
-        },
-        ClientMsg::JoinGroup { group: GroupId(1) },
-        ClientMsg::RemoveFromGroup {
-            player: PlayerId(1),
-        },
-        ClientMsg::StartGroup,
-        ClientMsg::GroupAnswer {
-            turn: 1,
-            pick: BossPick::Answer(Pick::Option(0)),
-        },
-        ClientMsg::GroupHelp { turn: 1 },
-        ClientMsg::GroupCoffee,
-        ClientMsg::GroupReady { turn: 1 },
-        ClientMsg::LeaveGroup,
+        (
+            ClientMsg::OpenGroup {
+                boss: BossId::new("jvm-golem").unwrap(),
+            },
+            GroupRefusal::NotInArena,
+        ),
+        (
+            ClientMsg::JoinGroup { group: GroupId(1) },
+            GroupRefusal::NotInArena,
+        ),
+        (
+            ClientMsg::RemoveFromGroup {
+                player: PlayerId(1),
+            },
+            GroupRefusal::NoGroup,
+        ),
+        (ClientMsg::StartGroup, GroupRefusal::NoGroup),
+        (
+            ClientMsg::GroupAnswer {
+                turn: 1,
+                pick: BossPick::Answer(Pick::Option(0)),
+            },
+            GroupRefusal::NoGroup,
+        ),
+        (ClientMsg::GroupHelp { turn: 1 }, GroupRefusal::NoGroup),
+        (ClientMsg::GroupCoffee, GroupRefusal::NoGroup),
+        (ClientMsg::GroupReady { turn: 1 }, GroupRefusal::NoGroup),
+        (ClientMsg::LeaveGroup, GroupRefusal::NoGroup),
     ];
-    for msg in msgs {
+    for (msg, reason) in msgs {
         send(&mut client, encode(&msg)).await;
         assert_eq!(
             next_server_msg(&mut client).await,
-            ServerMsg::Error {
-                code: ErrorCode::BadMessage
-            },
+            ServerMsg::GroupRefused { reason, line: None },
             "{msg:?}"
         );
     }

@@ -341,6 +341,64 @@ fun main() {
 12 = "O meio já foi olhado: corta com ±1."
 ```
 
+```cpp name=busca_binaria.cpp
+#include <cstddef>
+#include <numeric>
+#include <print>
+#include <span>
+#include <vector>
+
+int buscar(std::span<const int> lista, int alvo) {
+    int baixo = 0;
+    int alto = static_cast<int>(lista.size()) - 1;
+    int chutes = 0;
+    while (baixo <= alto) {
+        int meio = baixo + (alto - baixo) / 2;
+        ++chutes;
+        if (lista[meio] == alvo) {
+            std::println("{} chutes", chutes);
+            return meio;
+        }
+        if (lista[meio] > alvo) {
+            alto = meio - 1;
+        } else {
+            baixo = meio + 1;
+        }
+    }
+    return -1;
+}
+
+std::vector<int> de_1_ate(std::size_t n) {
+    std::vector<int> lista(n);
+    std::iota(lista.begin(), lista.end(), 1);
+    return lista;
+}
+
+int main() {
+    std::print("63 em 1..100: ");
+    buscar(de_1_ate(100), 63);
+
+    // pior caso: buscar o ultimo
+    for (int n : {100, 200, 1'000'000}) {
+        std::print("ultimo de {}: ", n);
+        buscar(de_1_ate(n), n);
+    }
+}
+```
+
+```output
+63 em 1..100: 6 chutes
+ultimo de 100: 7 chutes
+ultimo de 200: 8 chutes
+ultimo de 1000000: 20 chutes
+```
+
+```notes
+11 = "Enquanto ainda sobra item para olhar."
+12 = "Meio sem estouro: veja o capítulo 3."
+19 = "O meio já foi olhado: sai do intervalo."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -582,6 +640,45 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 9 = "k buscas lineares: k · n."
 11 = "Uma ordenação O(n log n), mais k buscas binárias de log n."
+```
+
+```cpp name=ordenar_compensa.cpp
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <print>
+#include <string>
+
+// separador de milhar com ponto, como no Brasil
+std::string com_pontos(std::int64_t n) {
+    std::string s = std::to_string(n);
+    for (std::size_t i = s.size(); i > 3; i -= 3) {
+        s.insert(i - 3, ".");
+    }
+    return s;
+}
+
+int main() {
+    std::int64_t n = 1'000'000;
+    double log = std::log2(static_cast<double>(n));
+    for (std::int64_t k : {1, 20, 1000}) {
+        std::int64_t linear = k * n;
+        std::int64_t ordenar = std::llround(n * log + k * log);
+        std::string ganha = linear < ordenar ? "linear" : "ordenar";
+        std::println("k={}: {} x {}, ganha {}", k, com_pontos(linear), com_pontos(ordenar), ganha);
+    }
+}
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, ganha linear
+k=20: 20.000.000 x 19.931.967, ganha ordenar
+k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
+```
+
+```notes
+20 = "k buscas lineares: k × n passos."
+21 = "Ordenar uma vez (n log n) e fazer k buscas binárias."
 ```
 
 ```panel
@@ -1192,6 +1289,127 @@ stdlib, 25: -5
 9 = "Achou: guarda e continua à esquerda."
 18 = "Com repetidos, a stdlib devolve uma ocorrência qualquer."
 20 = "-(4) - 1: o 25 entraria na posição 4."
+```
+
+# Escrever sem bug e ler o que a std devolve {track=c-cpp}
+
+- Cada linha sai do invariante: se o alvo existe, está em [baixo, alto]; laço com `<=` e cortes com ±1.
+- `(baixo + alto) / 2` pode estourar: com `int` é comportamento indefinido, sem sinal dá a volta calado. Uso `baixo + (alto - baixo) / 2` ou `std::midpoint`.
+- `std::binary_search` só diz sim ou não; `std::lower_bound` devolve um iterador para o primeiro item não menor que o alvo, ou `end()`.
+
+## ideia.md
+
+```md
+# O invariante escreve o código
+Invariante: **se o alvo existe, está em [baixo, alto]**.
+Comece com `baixo = 0` e `alto = size() - 1`: o vetor inteiro.
+`while (baixo <= alto)`: o intervalo ainda não está vazio.
+Cortes `meio + 1` e `meio - 1`: a[meio] já foi olhado, e o intervalo sempre encolhe.
+Meio: `baixo + (alto - baixo) / 2`. A soma `baixo + alto` pode passar do limite do tipo.
+`std::midpoint(baixo, alto)` faz essa conta sem estourar.
+```
+
+```notes
+4 = "Com `baixo == alto` ainda falta olhar um item."
+```
+
+## armadilha.cpp
+
+{{quiz:c3-trap-7}}
+
+## meio_sem_estouro.cpp
+
+```cpp
+#include <cstdint>
+#include <numeric>
+#include <print>
+
+// indices de 32 bits sem sinal
+std::uint32_t meio_ingenuo(std::uint32_t lo, std::uint32_t hi) { return (lo + hi) / 2; }
+
+std::uint32_t meio_seguro(std::uint32_t lo, std::uint32_t hi) { return lo + (hi - lo) / 2; }
+
+int main() {
+    std::uint32_t lo = 3'000'000'000;
+    std::uint32_t hi = 4'000'000'000;
+    std::println("soma em 64 bits: {}", std::uint64_t{lo} + hi);
+    std::println("(lo + hi) / 2: {}", meio_ingenuo(lo, hi));
+    std::println("lo + (hi - lo) / 2: {}", meio_seguro(lo, hi));
+    std::println("std::midpoint: {}", std::midpoint(lo, hi));
+}
+```
+
+```output
+soma em 64 bits: 7000000000
+(lo + hi) / 2: 1352516352
+lo + (hi - lo) / 2: 3500000000
+std::midpoint: 3500000000
+```
+
+```notes
+6 = "A soma passa de 2^32 e dá a volta."
+8 = "`hi - lo` cabe no tipo sempre que `lo <= hi`."
+```
+
+## primeira_ocorrencia.cpp
+
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <print>
+#include <span>
+#include <vector>
+
+int primeira(std::span<const int> a, int alvo) {
+    std::size_t lo = 0;
+    std::size_t hi = a.size(); // meio-aberto: [lo, hi)
+    while (lo < hi) {
+        std::size_t meio = lo + (hi - lo) / 2;
+        if (a[meio] < alvo) {
+            lo = meio + 1;
+        } else {
+            hi = meio;
+        }
+    }
+    bool achou = lo < a.size() && a[lo] == alvo;
+    return achou ? static_cast<int>(lo) : -1;
+}
+
+int main() {
+    std::vector<int> a{10, 20, 20, 20, 30};
+    std::println("binary_search, 20: {}", std::ranges::binary_search(a, 20));
+    std::println("primeira, 20: {}", primeira(a, 20));
+
+    auto it = std::ranges::lower_bound(a, 20);
+    std::println("lower_bound, 20: {}", it - a.begin());
+    auto vaga = std::ranges::lower_bound(a, 25);
+    std::println("lower_bound, 25: {}", vaga - a.begin());
+    std::println("*vaga: {}", *vaga);
+}
+```
+
+```output
+binary_search, 20: true
+primeira, 20: 1
+lower_bound, 20: 1
+lower_bound, 25: 4
+*vaga: 30
+```
+
+```notes
+9 = "Outro invariante, outro laço: `<` e `hi = mid`."
+28 = "Iterador menos `begin()` é a posição."
+31 = "O 25 não existe: o iterador para no 30."
+```
+
+```panel
+kind = "text"
+title = "O que a std devolve"
+lines = [
+  "`binary_search`: um `bool`.",
+  "`lower_bound`: um iterador; `end()` se todos são menores. Antes de usar `*it`, confira.",
+  "As duas exigem a sequência já ordenada.",
+]
 ```
 
 # Mais fundo: do índice do banco ao problema sem atalho

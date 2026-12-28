@@ -23,6 +23,7 @@ use sqlx::PgPool;
 use super::chat::{Player, next_msg, progress_and_hidden, send};
 use super::content::fixtures;
 use super::study::{copy_tree, m, shown_at, study_trees};
+use super::temp::TempSubdir;
 
 /// The fixture plaza's spawn and the front tile of its boat.
 pub const PLAZA_SPAWN: TilePos = TilePos { x: 5, y: 3 };
@@ -116,13 +117,58 @@ pub async fn three_track_catalog(pool: &PgPool) -> Arc<Catalog> {
     import_java(pool, false, &["go", "rust"]).await
 }
 
-async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
+/// The first master of the Go and Rust islands in [`lesson_catalog`].
+pub const GO_MASTER: &str = "go-channels";
+pub const RUST_MASTER: &str = "rust-ownership";
+
+/// [`three_track_catalog`] where the Go and Rust islands have a lesson
+/// each, so there are lessons of three tracks to study (M7 Task 6). They
+/// are copies of the synthetic Java one under ids of their own.
+pub async fn lesson_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
+    for (track, master) in [("go", GO_MASTER), ("rust", RUST_MASTER)] {
+        add_track(&content, track);
+        let trees: [&Path; 2] = [&content, &quiz];
+        for tree in trees {
+            let java = tree.join("java/jvm/01-java-code-to-jvm");
+            let copy = tree.join(format!("{track}/{track}-basics/01-{master}"));
+            copy_tree(&java, &copy);
+            for entry in std::fs::read_dir(&copy).unwrap() {
+                let file = entry.unwrap().path();
+                // Master and technique ids are unique in the whole tree.
+                let text = std::fs::read_to_string(&file)
+                    .unwrap()
+                    .replace(JVM_MASTER, master)
+                    .replace("warm-up-before-ready", &format!("{track}-warm-up"));
+                std::fs::write(&file, text).unwrap();
+            }
+        }
+    }
+    load(pool, &content, &quiz).await
+}
+
+/// [`java_catalog`] plus the island of the duel tests: two accounts that
+/// finished three of its [`MASTERS`](super::duel::MASTERS) can duel, and
+/// fight the JVM's bosses, on the same server (M8 Task 6).
+pub async fn java_and_duel_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
+    super::duel::write_island(&content, &quiz);
+    load(pool, &content, &quiz).await
+}
+
+/// The study fixtures with the boss and Java fixtures on top.
+fn java_trees() -> (TempSubdir, TempSubdir) {
     let (content, quiz) = study_trees();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     for extra in ["boss", "java"] {
         copy_tree(&fixtures.join(extra).join("content"), &content);
         copy_tree(&fixtures.join(extra).join("quiz"), &quiz);
     }
+    (content, quiz)
+}
+
+async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Catalog> {
+    let (content, quiz) = java_trees();
     if jvm_second {
         let java = content.join("java");
         std::fs::write(
@@ -137,20 +183,30 @@ async fn import_java(pool: &PgPool, jvm_second: bool, tracks: &[&str]) -> Arc<Ca
         .unwrap();
     }
     for track in tracks {
-        let name = format!("{track}-basics");
-        let island = content.join(track).join(&name);
-        std::fs::create_dir_all(&island).unwrap();
-        let text = "name = \"Made up\"\nintro = \"Synthetic, for the tests.\"\n";
-        for lang in ["en.toml", "pt.toml"] {
-            std::fs::write(content.join(track).join(lang), text).unwrap();
-            std::fs::write(island.join(lang), text).unwrap();
-        }
-        let id = format!("id = \"{track}\"\n");
-        std::fs::write(content.join(track).join("track.toml"), id).unwrap();
-        let toml = format!("id = \"{name}\"\norder = 1\nbosses = []\n");
-        std::fs::write(island.join("island.toml"), toml).unwrap();
+        add_track(&content, track);
     }
-    import::run(pool, &content, Some(&quiz), None)
+    load(pool, &content, &quiz).await
+}
+
+/// A made-up track with one island, `<track>/<track>-basics`.
+fn add_track(content: &Path, track: &str) {
+    let name = format!("{track}-basics");
+    let island = content.join(track).join(&name);
+    std::fs::create_dir_all(&island).unwrap();
+    let text = "name = \"Made up\"\nintro = \"Synthetic, for the tests.\"\n";
+    for lang in ["en.toml", "pt.toml"] {
+        std::fs::write(content.join(track).join(lang), text).unwrap();
+        std::fs::write(island.join(lang), text).unwrap();
+    }
+    let id = format!("id = \"{track}\"\n");
+    std::fs::write(content.join(track).join("track.toml"), id).unwrap();
+    let toml = format!("id = \"{name}\"\norder = 1\nbosses = []\n");
+    std::fs::write(island.join("island.toml"), toml).unwrap();
+}
+
+/// Imports the trees and loads the active catalog.
+async fn load(pool: &PgPool, content: &Path, quiz: &Path) -> Arc<Catalog> {
+    import::run(pool, content, Some(quiz), None)
         .await
         .expect("the Java fixtures import");
     ContentStore::load_active(pool)

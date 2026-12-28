@@ -427,7 +427,7 @@ ide-why = Why: { $text }
 answer-wrong = Not yet.
 answer-right = Right!
 incident-question = Incident question
-quiz-question-of = Question { $i } of { $n }
+quiz-question-of = question { $i } of { $n }
 quiz-pick-line = Tap the line with the problem.
 quiz-pick-option = Pick what completes the code.
 quiz-try-again = Try again
@@ -525,7 +525,6 @@ battle-phase = { $phase ->
     *[2] Phase 2 · Questions
   }
 battle-island-chip = Island { $n } · { $island }
-battle-boss-life = Boss life
 battle-life = { $left }/{ $total }
 battle-life-aria = Boss life: { $left } of { $total }
 battle-you = You
@@ -551,7 +550,6 @@ battle-come-back = This one will come back.
 battle-coffee-drunk = Coffee: +{ $heal } health.
 battle-coffee-kept-turn = Did not use the turn.
 battle-continue = Continue
-battle-answer-to-go-on = Answer to go on
 battle-start = Start
 battle-rules-title = How it works
 battle-rule-items = Phase 1: attacks; pick the technique that solves each one. Phase 2: questions. { $total ->
@@ -565,7 +563,6 @@ battle-phase2-intro = The attacks are over. Now { $count ->
     *[other] { $count } questions are coming
   }.
 battle-which-technique = Which technique solves it?
-battle-technique-aria = Technique { $n }: { $name }
 battle-pick-code = Pick the right snippet.
 battle-marked-right = Right answer
 battle-marked-wrong = Your pick
@@ -598,7 +595,6 @@ battle-locked-missing = { $count ->
   }
 battle-lost = The connection dropped and the fight stopped. Try again.
 battle-caused-by = Caused by:
-battle-key-enter = Enter
 
 # M4 Task 10: the dock in the plaza and its destination panel (approved
 # reference m4-world-islands, keys.md). Island and track names come from the
@@ -839,7 +835,7 @@ rename-later = Later
 # since the account accepted them. The summary says only what the terms cover.
 terms-changed-title = The terms changed
 terms-changed-lead = Read what changed to keep using your account. Nothing you did is lost.
-terms-summary-contact = How to reach the person who runs the game.
+terms-summary-name = An offensive name can be changed.
 terms-accept = I have read and accept
 terms-guest = Until then, you play as a guest.
 # A new privacy policy is told, not accepted.

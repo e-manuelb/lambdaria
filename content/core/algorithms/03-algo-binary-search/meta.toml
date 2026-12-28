@@ -53,6 +53,11 @@ track = "kotlin"
 name = "busca_binaria.kt"
 command = "kotlinc busca_binaria.kt -include-runtime -d busca_binaria.jar && java -jar busca_binaria.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "busca_binaria.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app busca_binaria.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -97,6 +102,11 @@ command = "node ordenar-compensa.ts"
 track = "kotlin"
 name = "ordenar_compensa.kt"
 command = "kotlinc ordenar_compensa.kt -include-runtime -d ordenar_compensa.jar && java -jar ordenar_compensa.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "ordenar_compensa.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app ordenar_compensa.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -254,6 +264,32 @@ name = "primeira_ocorrencia.kt"
 role = "example"
 lang = "kotlin"
 command = "kotlinc primeira_ocorrencia.kt -include-runtime -d primeira_ocorrencia.jar && java -jar primeira_ocorrencia.jar"
+
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-7"
+
+[[chapters.variants.files]]
+name = "meio_sem_estouro.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app meio_sem_estouro.cpp && ./app"
+
+[[chapters.variants.files]]
+name = "primeira_ocorrencia.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app primeira_ocorrencia.cpp && ./app"
 
 [[chapters]]
 index = 4

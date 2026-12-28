@@ -312,6 +312,55 @@ api-2: 1001 to 2000, no network
 17 = "In Postgres, a SEQUENCE with INCREMENT BY 1000 hands out one range per nextval. Gaps don't matter."
 ```
 
+```ruby name=base62.rb
+ALPHABET = [*"0".."9", *"a".."z", *"A".."Z"].join
+
+def encode(number)
+  digits = +""
+  loop do
+    number, rest = number.divmod(62)
+    digits << ALPHABET[rest]
+    break if number.zero?
+  end
+  digits.reverse
+end
+
+# SEQUENCE in the database
+class Sequence
+  def initialize = @following = 1
+
+  def reserve(size)
+    start = @following # 1 trip to the database
+    @following += size
+    start...@following
+  end
+end
+
+[61, 62, 1_000_000].each do |id|
+  puts "#{id} -> #{encode(id)}"
+end
+sequence = Sequence.new
+%w[api-1 api-2].each do |api|
+  range = sequence.reserve(1000)
+  puts "#{api}: #{range.min} to #{range.max}, no network"
+end
+puts "62^7 = #{62**7}"
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+6 = "The first remainder is the last digit: hence the reverse."
+19 = "In Postgres: a sequence with INCREMENT BY 1000. Gaps don't matter."
+```
+
 ```panel
 kind = "list"
 title = "Why a range and not one id per link"
@@ -391,6 +440,21 @@ items = [
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
 6 = "In KafkaJS, send() returns a promise that rejects if delivery fails: a rejection nobody handles takes Node down."
+```
+
+```ruby name=ideia.md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "In WaterDrop, Karafka's producer, produce_sync waits for the broker to confirm; produce_async returns a handle without waiting."
 ```
 
 ```panel
@@ -586,6 +650,36 @@ cache 95%, click queued:  6000
 ```notes
 7 = "Every read becomes a write."
 13 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+```ruby name=database_load.rb
+READS = 100_000
+CREATES = 1_000
+
+# database operations for READS redirects
+def database(hit_rate, sync:)
+  misses = (READS * (1 - hit_rate)).round
+  clicks = sync ? READS : 0
+  misses + clicks + CREATES
+end
+
+puts "no cache, sync click: " \
+     "#{database(0, sync: true)}"
+puts "cache 95%, sync click: " \
+     "#{database(0.95, sync: true)}"
+puts "cache 95%, click queued:  " \
+     "#{database(0.95, sync: false)}"
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+7 = "Every read becomes a write."
+16 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
 ## incidente-kafka.log
@@ -823,6 +917,39 @@ local cache 1 s, 50 pods:
 14 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
+```ruby name=hot_key.rb
+require "zlib"
+
+RPS = 200_000 # a viral link
+
+# the key lives on one node only: the others stay free
+def busiest_node(nodes)
+  load = Array.new(nodes, 0)
+  load[Zlib.crc32("aZ3k9Qx") % nodes] = RPS
+  load.max
+end
+
+# each instance fetches from Redis once per TTL
+def redis_sees(instances, ttl_sec) = instances / ttl_sec
+
+[3, 12].each do |nodes|
+  puts "#{nodes} nodes: busiest #{busiest_node(nodes)} req/s"
+end
+puts "local cache 1 s, 50 pods:"
+puts "  Redis sees #{redis_sees(50, 1)} req/s"
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+19 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -880,6 +1007,18 @@ local cache 1 s, 50 pods:
 ```
 
 ```typescript name=fundo.md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (a window with a grace period).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
+
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```ruby name=fundo.md
 # Going deeper
 - Two active regions and "last write wins": the alias goes to one of the two, silently.
 - Clicks count by event time, with tolerance for lateness (a window with a grace period).

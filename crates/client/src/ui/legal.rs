@@ -299,7 +299,7 @@ pub fn split_page(blocks: Vec<Block>) -> Page {
 
 /// The day the terms last changed, as (year, month, day). A new day here
 /// goes with a new `TERMS_VERSION` in `crates/shared` (ADR 049).
-pub const TERMS_UPDATED: (u16, u8, u8) = (2026, 12, 22);
+pub const TERMS_UPDATED: (u16, u8, u8) = (2026, 12, 28);
 
 /// The day the privacy policy last changed.
 pub const PRIVACY_UPDATED: (u16, u8, u8) = (2026, 12, 28);
@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn each_page_has_its_own_date() {
         assert_eq!(Doc::Privacy.updated(), (2026, 12, 28));
-        assert_eq!(Doc::Terms.updated(), (2026, 12, 22));
+        assert_eq!(Doc::Terms.updated(), (2026, 12, 28));
         assert_eq!(
             date_text(Lang::En, Doc::Privacy.updated()),
             "December 28, 2026"
@@ -550,15 +550,15 @@ mod tests {
     #[test]
     fn update_date_per_language() {
         let date = Doc::Terms.updated();
-        assert_eq!(date_text(Lang::Pt, date), "22 de dezembro de 2026");
-        assert_eq!(date_text(Lang::En, date), "December 22, 2026");
+        assert_eq!(date_text(Lang::Pt, date), "28 de dezembro de 2026");
+        assert_eq!(date_text(Lang::En, date), "December 28, 2026");
         assert_eq!(
             t_text(
                 Lang::Pt,
                 "legal-updated",
                 &[("date", &date_text(Lang::Pt, date))]
             ),
-            "Última atualização: 22 de dezembro de 2026"
+            "Última atualização: 28 de dezembro de 2026"
         );
         assert_eq!(t(Lang::Pt, "legal-back"), "Voltar ao jogo");
     }

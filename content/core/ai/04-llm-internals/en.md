@@ -399,6 +399,77 @@ xqzv: 4 tokens [x, q, z, v]
 42 = "An unseen word falls back to known pieces, and a random string to single characters."
 ```
 
+```csharp name=Tokens.cs
+// training text: word -> how often it appears
+(string Word, int Count)[] corpus =
+[
+    ("order", 5), ("orders", 4), ("ordered", 3),
+    ("reorder", 2), ("border", 1),
+];
+var words = corpus
+    .Select(entry => (Pieces: Chars(entry.Word), entry.Count))
+    .ToList();
+List<(string A, string B)> rules = [];
+
+for (var round = 1; round <= 6; round++)
+{
+    // count each adjacent pair, weighted by word frequency
+    var pairs = new SortedDictionary<string, int>(
+        StringComparer.Ordinal);
+    foreach (var (pieces, count) in words)
+        for (var i = 0; i + 1 < pieces.Count; i++)
+        {
+            var key = $"{pieces[i]} {pieces[i + 1]}";
+            pairs[key] = pairs.GetValueOrDefault(key) + count;
+        }
+    var best = pairs.MaxBy(pair => pair.Value);
+    var (a, b) = (best.Key.Split(' ')[0], best.Key.Split(' ')[1]);
+    rules.Add((a, b));
+    foreach (var word in words) Merge(word.Pieces, a, b);
+    Console.WriteLine(
+        $"rule {round}: {a} + {b} -> {a}{b} ({best.Value}x)");
+}
+
+// the same rules, in the same order, on new words
+foreach (var word in (string[])["ordering", "reordered", "xqzv"])
+{
+    var pieces = Chars(word);
+    foreach (var (a, b) in rules) Merge(pieces, a, b);
+    Console.WriteLine($"{word}: {pieces.Count} tokens "
+        + $"[{string.Join(", ", pieces)}]");
+}
+
+static List<string> Chars(string word) =>
+    [.. word.Select(c => c.ToString())];
+
+// glue every adjacent pair (a, b) into one piece
+static void Merge(List<string> pieces, string a, string b)
+{
+    for (var i = 0; i + 1 < pieces.Count; i++)
+        if (pieces[i] == a && pieces[i + 1] == b)
+        {
+            pieces[i] = a + b;
+            pieces.RemoveAt(i + 1);
+        }
+}
+```
+
+```output
+rule 1: d + e -> de (15x)
+rule 2: de + r -> der (15x)
+rule 3: o + r -> or (15x)
+rule 4: or + der -> order (15x)
+rule 5: order + s -> orders (4x)
+rule 6: e + d -> ed (3x)
+ordering: 4 tokens [order, i, n, g]
+reordered: 4 tokens [r, e, order, ed]
+xqzv: 4 tokens [x, q, z, v]
+```
+
+```notes
+35 = "An unseen word falls back to known pieces, and a random string to single characters."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -727,6 +798,60 @@ new vector: [0.47, 0.39]
 36 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
 ```
 
+```csharp name=Attention.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+string[] words = ["the", "refund", "failed"];
+// one key and one value per token (hand-picked, 2 numbers each)
+double[][] keys = [[0.1, 0.2], [1.0, 0.5], [0.9, 0.9]];
+double[][] values = [[0.0, 0.1], [1.0, 0.0], [0.2, 0.8]];
+// the query of the last token: what it is looking for
+double[] query = [1.0, 1.0];
+
+// score = query . key, divided by sqrt(width)
+var weights = Softmax(
+    [.. keys.Select(key => Dot(query, key) / Math.Sqrt(2))]);
+
+var mix = new double[2];
+foreach (var (word, weight, value) in words.Zip(weights, values))
+{
+    Console.WriteLine(string.Create(culture,
+        $"{word,-7} weight {weight:F2}"));
+    for (var d = 0; d < 2; d++) mix[d] += weight * value[d];
+}
+Console.WriteLine(string.Create(culture,
+    $"new vector: [{mix[0]:F2}, {mix[1]:F2}]"));
+
+// each token only looks back: n(n+1)/2 pairs per head
+foreach (var n in (int[])[1_000, 2_000, 4_000])
+    Console.WriteLine($"{n} tokens: {(long)n * (n + 1) / 2} pairs");
+
+static double Dot(double[] a, double[] b) =>
+    a.Zip(b, (x, y) => x * y).Sum();
+
+static double[] Softmax(double[] x)
+{
+    var sum = x.Sum(Math.Exp);
+    return [.. x.Select(v => Math.Exp(v) / sum)];
+}
+```
+
+```output
+the     weight 0.16
+refund  weight 0.38
+failed  weight 0.46
+new vector: [0.47, 0.39]
+1000 tokens: 500500 pairs
+2000 tokens: 2001000 pairs
+4000 tokens: 8002000 pairs
+```
+
+```notes
+13 = "Dividing by the square root of the width keeps the scores small, so softmax does not collapse onto one token."
+27 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -967,6 +1092,50 @@ unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
 6 = "The running sum is the cut: the set is the smallest one whose odds reach p."
 ```
 
+```csharp name=Sampler.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+// probabilities already sorted, high to low
+double[] sure = [0.90, 0.05, 0.02, 0.01, 0.01, 0.01];
+double[] unsure = [0.40, 0.25, 0.15, 0.10, 0.06, 0.04];
+Show("sure  ", sure, 0.85);
+Show("unsure", unsure, 0.85);
+Show("unsure", unsure, 0.5);
+
+// keep the likeliest tokens until their sum reaches p
+static int Nucleus(double[] sorted, double p)
+{
+    double sum = 0;
+    for (var i = 0; i < sorted.Length; i++)
+    {
+        sum += sorted[i];
+        if (sum >= p) return i + 1;
+    }
+    return sorted.Length;
+}
+
+void Show(string label, double[] sorted, double p)
+{
+    var kept = sorted[..Nucleus(sorted, p)];
+    var sum = kept.Sum();
+    var shares = kept.Select(v => (v / sum).ToString("F2", culture));
+    Console.WriteLine(string.Create(culture,
+        $"{label} p={p}: keeps {kept.Length} of {sorted.Length}, ")
+        + $"renormalized: {string.Join(" ", shares)}");
+}
+```
+
+```output
+sure   p=0.85: keeps 1 of 6, renormalized: 1.00
+unsure p=0.85: keeps 4 of 6, renormalized: 0.44 0.28 0.17 0.11
+unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
+```
+
+```notes
+18 = "The running sum is the cut: the set is the smallest one whose odds reach p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -1148,6 +1317,39 @@ per token: 128 KiB
 
 ```notes
 14 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
+```
+
+```csharp name=KvCache.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+// illustrative model, not a real product
+int layers = 32, kvHeads = 8, headSize = 128, bytes = 2;
+
+// one key and one value, per layer, per head, per token
+var perToken = 2L * layers * kvHeads * headSize * bytes;
+Console.WriteLine($"per token: {perToken / 1024} KiB");
+
+long freeGiB = 24; // memory left after the weights
+foreach (var tokens in (int[])[1_000, 8_000, 32_000])
+{
+    var chatGiB = perToken * tokens / 1024.0 / 1024 / 1024;
+    var chats = (long)(freeGiB / chatGiB);
+    Console.WriteLine(string.Create(culture,
+        $"{tokens} tokens: {chatGiB:F2} GiB per chat, "
+        + $"{chats} chats fit"));
+}
+```
+
+```output
+per token: 128 KiB
+1000 tokens: 0.12 GiB per chat, 196 chats fit
+8000 tokens: 0.98 GiB per chat, 24 chats fit
+32000 tokens: 3.91 GiB per chat, 6 chats fit
+```
+
+```notes
+11 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
 ```
 
 ## incident-oom.log
@@ -1417,6 +1619,54 @@ cache:    0.0031
 ```notes
 8 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
 26 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
+```
+
+```csharp name=Serving.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+// illustrative: one decode step reads the weights once
+double stepBase = 20.0, stepPerChat = 0.5; // ms
+foreach (var batch in (int[])[1, 8, 32, 64])
+{
+    var step = stepBase + stepPerChat * batch;
+    Console.WriteLine(string.Create(culture,
+        $"batch {batch,2}: {1000 / step:F0} tokens/s per chat, "
+        + $"{batch * 1000 / step:F0} in total"));
+}
+
+// weights of an 8-billion-parameter model
+foreach (var bits in (int[])[16, 8, 4])
+{
+    var gigabytes = 8_000_000_000L * bits / 8 / 1_000_000_000;
+    Console.WriteLine($"{bits} bit: {gigabytes} GB");
+}
+
+// illustrative price per million tokens
+double input = 1.00, cachedInput = 0.10, output = 4.00;
+int prefix = 5_000, fresh = 1_000, answer = 400;
+var plain = (prefix + fresh) * input / 1e6 + answer * output / 1e6;
+var cached = prefix * cachedInput / 1e6 + fresh * input / 1e6
+    + answer * output / 1e6;
+Console.WriteLine(string.Create(culture, $"no cache: {plain:F4}"));
+Console.WriteLine(string.Create(culture, $"cache:    {cached:F4}"));
+```
+
+```output
+batch  1: 49 tokens/s per chat, 49 in total
+batch  8: 42 tokens/s per chat, 333 in total
+batch 32: 28 tokens/s per chat, 889 in total
+batch 64: 19 tokens/s per chat, 1231 in total
+16 bit: 16 GB
+8 bit: 8 GB
+4 bit: 4 GB
+no cache: 0.0076
+cache:    0.0031
+```
+
+```notes
+8 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
+25 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
 ```
 
 ## trap-prompt.java
