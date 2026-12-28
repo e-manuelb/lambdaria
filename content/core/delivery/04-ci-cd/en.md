@@ -116,6 +116,54 @@ public class Pipeline {
 28 = "Staging and production get the SAME digest: what was tested is what goes live."
 ```
 
+```kotlin name=pipeline.kt
+import java.security.MessageDigest
+
+fun digest(s: String): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    val h = md.digest(s.toByteArray())
+    return "sha256:" + h.toHexString(0, 6)
+}
+
+fun run(commit: String, failing: Set<String>) {
+    println("== commit $commit")
+    // build once: the image is born only once
+    val img = "orders@" + digest(commit)
+    for (stage in listOf("build", "tests", "image",
+            "staging", "smoke", "production")) {
+        if (stage in failing) {
+            println("  X $stage: pipeline stops here")
+            return
+        }
+        val deploy = stage == "staging" || stage == "production"
+        println("  ok $stage" + if (deploy) " <- $img" else "")
+    }
+}
+
+fun main() {
+    run("a1b2c3d", emptySet())
+    run("e4f5a6b", setOf("tests"))
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok tests
+  ok image
+  ok staging <- orders@sha256:c660617cef9b
+  ok smoke
+  ok production <- orders@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X tests: pipeline stops here
+```
+
+```notes
+12 = "The image is born once, before any environment. The digest comes from the commit."
+20 = "Staging and production get the SAME digest: what was tested is what goes live."
+```
+
 ```python name=pipeline.py
 from hashlib import sha256
 
@@ -374,6 +422,71 @@ PROMOTED
 17 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
 34 = "The stable never went offline. Rollback is just routing."
 45 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
+```
+
+```kotlin name=canary_analysis.kt
+import java.util.Locale
+
+data class Window(val weight: Int, val reqS: Long, val errS: Long,
+    val reqC: Long, val errC: Long)
+
+const val MIN_SAMPLE = 500L
+const val MARGIN = 0.01
+const val TOLERATED_FAILURES = 1
+
+fun evaluate(w: Window): String {
+    if (w.reqC < MIN_SAMPLE) return "INCONCLUSIVE"
+    val stable = w.errS.toDouble() / w.reqS
+    val canary = w.errC.toDouble() / w.reqC
+    return if (canary <= stable + MARGIN) "PASSED" else "FAILED"
+}
+
+fun execute(name: String, ws: List<Window>) {
+    println("== $name")
+    var failures = 0
+    for (w in ws) {
+        val v = evaluate(w)
+        println("weight %2d%% | stable %.2f%% | canary %.2f%% (%d req) -> %s"
+            .format(Locale.ROOT, w.weight, 100.0 * w.errS / w.reqS,
+                100.0 * w.errC / w.reqC, w.reqC, v))
+        if (v == "FAILED" && ++failures > TOLERATED_FAILURES) {
+            println("ROLLBACK: weight 0%")
+            return
+        }
+        if (v == "PASSED") failures = 0
+    }
+    println("PROMOTED")
+}
+
+fun main() {
+    execute("bug that only shows up under load", listOf(
+        Window(5, 19_000, 95, 1_000, 7),
+        Window(25, 15_000, 75, 5_000, 160),
+        Window(25, 15_000, 78, 5_000, 410),
+        Window(50, 10_000, 50, 10_000, 1_200)))
+    execute("night with little traffic", listOf(
+        Window(5, 2_280, 11, 120, 3),
+        Window(5, 11_400, 57, 600, 3)))
+}
+```
+
+```output
+== bug that only shows up under load
+weight  5% | stable 0.50% | canary 0.70% (1000 req) -> PASSED
+weight 25% | stable 0.50% | canary 3.20% (5000 req) -> FAILED
+weight 25% | stable 0.52% | canary 8.20% (5000 req) -> FAILED
+ROLLBACK: weight 0%
+== night with little traffic
+weight  5% | stable 0.48% | canary 2.50% (120 req) -> INCONCLUSIVE
+weight  5% | stable 0.50% | canary 0.50% (600 req) -> PASSED
+PROMOTED
+```
+
+```notes
+6 = "With 120 requests, 1 error is almost 1 point. A small sample misleads."
+14 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
+26 = "The stable never went offline. Rollback is just routing."
+37 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
 ```
 
 ```python name=canary_analysis.py
@@ -720,6 +833,56 @@ expand/contract
 42 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
 ```
 
+```kotlin name=expand_contract.kt
+val uses = mapOf(
+    "v1" to setOf("cpf"),
+    "v2" to setOf("cpf", "document"),
+    "v3" to setOf("document"))
+
+data class Step(val name: String, val schema: Set<String>,
+    val running: List<String>, val rollbackTo: String)
+
+fun serves(p: Step, v: String) =
+    p.schema.containsAll(uses.getValue(v))
+
+fun run(name: String, ps: List<Step>) {
+    println(name)
+    for (p in ps) {
+        val breaking = p.running.filterNot { serves(p, it) }
+        println("  ${p.name}: breaks $breaking | back to ${p.rollbackTo}: " +
+            if (serves(p, p.rollbackTo)) "ok" else "BREAKS")
+    }
+}
+
+fun main() {
+    val cd = setOf("cpf", "document")
+    val d = setOf("document")
+    run("all at once", listOf(
+        Step("RENAME cpf to document", d,
+            listOf("v1", "v3"), "v1")))
+    run("expand/contract", listOf(
+        Step("ADD document", cd, listOf("v1"), "v1"),
+        Step("deploy v2", cd, listOf("v1", "v2"), "v1"),
+        Step("deploy v3", cd, listOf("v2", "v3"), "v2"),
+        Step("DROP cpf", d, listOf("v3"), "v2")))
+}
+```
+
+```output
+all at once
+  RENAME cpf to document: breaks [v1] | back to v1: BREAKS
+expand/contract
+  ADD document: breaks [] | back to v1: ok
+  deploy v2: breaks [] | back to v1: ok
+  deploy v3: breaks [] | back to v2: ok
+  DROP cpf: breaks [] | back to v2: BREAKS
+```
+
+```notes
+10 = "The schema serves the version if it has all the columns that version uses."
+31 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
+```
+
 ```python name=expand_contract.py
 from typing import NamedTuple
 
@@ -1015,6 +1178,56 @@ flag that doesn't exist: false
 47 = "No build, no deploy: just zero the percentage."
 ```
 
+```kotlin name=feature_flags.kt
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.CRC32
+
+// flag -> % released (comes from a flag service)
+val pct = ConcurrentHashMap<String, Int>()
+
+// bucket 0 to 99: depends on the flag and the customer
+fun bucket(flag: String, cust: String): Int {
+    val crc = CRC32()
+    crc.update("$flag:$cust".toByteArray())
+    return (crc.value % 100).toInt()
+}
+
+fun enabled(flag: String, cust: String) =
+    bucket(flag, cust) < pct.getOrDefault(flag, 0)
+
+fun enabledCount(flag: String) =
+    (1..10_000).count { enabled(flag, "customer-$it") }
+
+fun main() {
+    val f = "pix-installments" // Pix: Brazil's instant payment system
+    pct[f] = 10
+    println("10%: ${enabledCount(f)} of 10000")
+    val before = (1..10_000).filter { enabled(f, "customer-$it") }
+    pct[f] = 50
+    val lost = before.count { !enabled(f, "customer-$it") }
+    println("50%: ${enabledCount(f)} of 10000, lost: $lost")
+    val c = "customer-42"
+    println("$c in bucket ${bucket(f, c)}: ${enabled(f, c)}")
+    pct[f] = 0
+    println("kill switch: ${enabledCount(f)}")
+    println("flag that doesn't exist: ${enabled("forgotten-flag", c)}")
+}
+```
+
+```output
+10%: 1009 of 10000
+50%: 5009 of 10000, lost: 0
+customer-42 in bucket 49: true
+kill switch: 0
+flag that doesn't exist: false
+```
+
+```notes
+10 = "The flag name spreads the risk across customers. Without it, the same 10% get every novelty first."
+15 = "An unknown flag is off: a safe default."
+30 = "No build, no deploy: just zero the percentage."
+```
+
 ```python name=feature_flags.py
 from zlib import crc32
 
@@ -1264,6 +1477,40 @@ mismatches: 1
 
 ```notes
 17 = "The new result is computed and never returned."
+```
+
+```kotlin name=dark_launch.kt
+fun oldFee(grams: Int) =
+    if (grams <= 1000) 1500 else 2500
+
+fun newFee(grams: Int) =
+    if (grams < 1000) 1500 else 2500
+
+fun main() {
+    var mismatches = 0
+    val shown = mutableListOf<Int>()
+    for (grams in listOf(300, 1000, 1800)) {
+        val fee = oldFee(grams)
+        val dark = newFee(grams) // never shown
+        if (dark != fee) {
+            mismatches++
+            println("differs at $grams g: old $fee, new $dark")
+        }
+        shown.add(fee)
+    }
+    println("customer saw: $shown")
+    println("mismatches: $mismatches")
+}
+```
+
+```output
+differs at 1000 g: old 1500, new 2500
+customer saw: [1500, 1500, 2500]
+mismatches: 1
+```
+
+```notes
+12 = "The new result is computed and never returned."
 ```
 
 ```python name=dark_launch.py

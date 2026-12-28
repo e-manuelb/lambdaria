@@ -116,6 +116,62 @@ encolhido: 2 em 4 = [1, 1, 1, -1]
 31 = "Tenta entradas menores e fica com a primeira que ainda falha."
 ```
 
+```kotlin name=propriedade.kt
+import java.util.Random
+import kotlin.math.roundToLong
+
+// com bug: arredonda e joga a sobra na última
+fun dividir(total: Long, n: Int): LongArray {
+    val parte = (total.toDouble() / n).roundToLong()
+    val p = LongArray(n) { parte }
+    p[n - 1] = total - parte * (n - 1)
+    return p
+}
+
+// vale para QUALQUER entrada válida
+fun vale(total: Long, n: Int): Boolean {
+    val p = dividir(total, n)
+    return p.sum() == total && p.min() >= 0
+        && p.max() - p.min() <= 1
+}
+
+fun main() {
+    println("exemplo 1000 em 4: " +
+        dividir(1000, 4).contentToString())
+    val rnd = Random(7)
+    for (i in 1..1000) {
+        var t = rnd.nextLong(1_000_000)
+        var n = 1 + rnd.nextInt(12)
+        if (vale(t, n)) continue
+        println("tentativa $i: falhou com $t em $n")
+        // encolher enquanto o menor ainda falha
+        do {
+            var mudou = false
+            val menor = (0 until t).firstOrNull { !vale(it, n) }
+            if (menor != null) { t = menor; mudou = true }
+            if (n > 1 && !vale(t, n - 1)) { n--; mudou = true }
+        } while (mudou)
+        println("encolhido: $t em $n = " +
+            dividir(t, n).contentToString())
+        return
+    }
+    println("1000 entradas, tudo vale")
+}
+```
+
+```output
+exemplo 1000 em 4: [250, 250, 250, 250]
+tentativa 7: falhou com 114151 em 11
+encolhido: 2 em 4 = [1, 1, 1, -1]
+```
+
+```notes
+6 = "Arredonda cada parte e joga a sobra na última. Com 2 em 4, a parte é 1 e a última fica 2 − 3 = −1."
+15 = "Três propriedades, nenhum valor esperado fixo: soma igual ao total, nenhuma negativa, diferença de no máximo 1."
+22 = "Semente fixa: a mesma falha se repete. O jqwik imprime a semente pelo mesmo motivo."
+31 = "Tenta entradas menores e fica com a primeira que ainda falha."
+```
+
 ```python name=propriedade.py
 import random
 
@@ -494,6 +550,76 @@ suíte forte
 ```notes
 13 = "Mutante de fronteira: `v < 0` deixa o zero passar. Só um teste com o zero exato o mata."
 30 = "Pré-condição do PIT: todos os testes passam no código original. Se algum falhar, não há o que comparar."
+```
+
+```kotlin name=mutacao.kt
+typealias Tarifa = (Long) -> Long
+
+class Teste(val nome: String, val ok: (Tarifa) -> Boolean)
+
+val mutantes = listOf("v < 0", "v < 10_000",
+    "v * 3", "sem minOf")
+
+// k = 0 é o original; 1 a 4 mudam um ponto só
+fun tarifa(k: Int): Tarifa = { v ->
+    require(!(if (k == 1) v < 0 else v <= 0))
+    if (if (k == 2) v < 10_000 else v <= 10_000) 0L
+    else {
+        val x = v * (if (k == 3) 3 else 2) / 100
+        if (k == 4) x else minOf(500, x)
+    }
+}
+
+fun lanca(t: Tarifa): Boolean =
+    try { t(0).let { false } }
+    catch (e: IllegalArgumentException) { true }
+
+fun rodar(nome: String, ts: List<Teste>) {
+    for (t in ts) check(t.ok(tarifa(0))) { t.nome }
+    var mortos = 0
+    println(nome)
+    for (k in 1..4) {
+        val m = tarifa(k)
+        val matou = ts.firstOrNull { !it.ok(m) }
+        if (matou != null) mortos++
+        println("  ${mutantes[k - 1]}: " +
+            (matou?.let { "MORTO por ${it.nome}" }
+                ?: "SOBREVIVEU"))
+    }
+    println("  mortos: $mortos/4")
+}
+
+fun main() {
+    val fraca = listOf(
+        Teste("R$ 50") { it(5_000) == 0L },
+        Teste("R$ 200") { it(20_000) == 400L })
+    val forte = fraca + listOf(
+        Teste("R$ 100,00") { it(10_000) == 0L },
+        Teste("teto") { it(100_000) == 500L },
+        Teste("zero", ::lanca))
+    rodar("suíte fraca", fraca)
+    rodar("suíte forte", forte)
+}
+```
+
+```output
+suíte fraca
+  v < 0: SOBREVIVEU
+  v < 10_000: SOBREVIVEU
+  v * 3: MORTO por R$ 200
+  sem minOf: SOBREVIVEU
+  mortos: 1/4
+suíte forte
+  v < 0: MORTO por zero
+  v < 10_000: MORTO por R$ 100,00
+  v * 3: MORTO por R$ 200
+  sem minOf: MORTO por teto
+  mortos: 4/4
+```
+
+```notes
+10 = "Mutante de fronteira: `v < 0` deixa o zero passar. Só um teste com o zero exato o mata."
+23 = "Pré-condição do PIT: todos os testes passam no código original. Se algum falhar, não há o que comparar."
 ```
 
 ```python name=mutacao.py
@@ -897,6 +1023,73 @@ encolhida: [A1, E1]
 ```notes
 18 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
 27 = "Tenta tirar cada comando, ou cortar o valor ao meio, e fica com o que ainda falha."
+```
+
+```kotlin name=sequencias.kt
+import java.util.Random
+
+data class Cmd(val op: Char, val v: Int) {
+    override fun toString() = "$op$v"
+}
+
+fun falha(seq: List<Cmd>): Boolean {
+    var aut = 0
+    var cap = 0
+    var est = 0
+    for ((op, v) in seq) {
+        when (op) {
+            'A' -> aut += v
+            'C' -> if (cap + v <= aut) cap += v
+            // bug: devia comparar com cap
+            else -> if (est + v <= aut) est += v
+        }
+        if (est > cap) return true // invariante
+    }
+    return false
+}
+
+fun encolher(inicial: List<Cmd>): List<Cmd> {
+    var s = inicial
+    var mudou = true
+    while (mudou) {
+        mudou = false
+        var i = 0
+        while (i < s.size && !mudou) {
+            val t = s.toMutableList()
+            val c = t.removeAt(i)
+            if (falha(t)) { s = t; mudou = true }
+            else if (c.v > 1) {
+                t.add(i, c.copy(v = c.v / 2))
+                if (falha(t)) { s = t; mudou = true }
+            }
+            i++
+        }
+    }
+    return s
+}
+
+fun main() {
+    val r = Random(11)
+    for (n in 1..1000) {
+        val s = List(2 + r.nextInt(7)) {
+            Cmd("ACE"[r.nextInt(3)], 1 + r.nextInt(200))
+        }
+        if (!falha(s)) continue
+        println("falhou na $n: $s")
+        println("encolhida: ${encolher(s)}")
+        return
+    }
+}
+```
+
+```output
+falhou na 2: [A108, E95, A10, C119, E92]
+encolhida: [A1, E1]
+```
+
+```notes
+15 = "O bug: o estorno confere contra o autorizado, não contra o capturado. Estornar sem capturar passa."
+31 = "Tenta tirar cada comando, ou cortar o valor ao meio, e fica com o que ainda falha."
 ```
 
 ```python name=sequencias.py

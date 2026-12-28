@@ -165,6 +165,88 @@ v2 internals: FAIL: expected 2, got 0
 53 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
 ```
 
+```python name=fragil.py
+from collections.abc import Callable
+from typing import Protocol
+
+
+class Carrinho(Protocol):
+    def adicionar(self, sku: str, centavos: int) -> None: ...
+    def total(self) -> int: ...
+    def recalculos(self) -> int: ...
+
+
+# versão 1: guarda a lista e conta os próprios recálculos
+class CarrinhoV1:
+    def __init__(self) -> None:
+        self.precos: list[int] = []
+        self.contagem = 0
+
+    def adicionar(self, sku: str, centavos: int) -> None:
+        self.precos.append(centavos)
+        self.contagem += 1
+
+    def total(self) -> int:
+        return sum(self.precos)
+
+    def recalculos(self) -> int:
+        return self.contagem
+
+
+# versão 2: refatorada para uma soma corrente; mesmo comportamento
+class CarrinhoV2:
+    def __init__(self) -> None:
+        self.corrente = 0
+
+    def adicionar(self, sku: str, centavos: int) -> None:
+        self.corrente += centavos
+
+    def total(self) -> int:
+        return self.corrente
+
+    def recalculos(self) -> int:
+        return 0
+
+
+def igual(esperado: object, obtido: object) -> None:
+    assert obtido == esperado, f"esperado {esperado}, veio {obtido}"
+
+
+def rodar(teste: Callable[[], None]) -> str:
+    try:
+        teste()
+        return "ok"
+    except AssertionError as erro:
+        return f"FALHOU: {erro}"
+
+
+def conferir(rotulo: str, carrinho: Carrinho) -> None:
+    carrinho.adicionar("chá", 300)
+    carrinho.adicionar("geleia", 200)
+    # observável: o que o cliente do carrinho enxerga
+    comportamento = rodar(lambda: igual(500, carrinho.total()))
+    # interno: quantas vezes o código recalculou
+    interno = rodar(lambda: igual(2, carrinho.recalculos()))
+    print(f"{rotulo} comportamento: {comportamento}")
+    print(f"{rotulo} interno: {interno}")
+
+
+conferir("v1", CarrinhoV1())
+conferir("v2", CarrinhoV2())
+```
+
+```output
+v1 comportamento: ok
+v1 interno: ok
+v2 comportamento: ok
+v2 interno: FALHOU: esperado 2, veio 0
+```
+
+```notes
+59 = "As duas versões dão 500: o cliente vê a mesma coisa."
+61 = "A versão 2 nunca recalcula, e ninguém de fora notaria. O teste notou."
+```
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -296,6 +378,100 @@ FAIL  asked the price table 2 times: expected 2, got 1
 77 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
 ```
 
+```python name=fronteira.py
+from collections.abc import Callable
+
+
+# o banco da própria aplicação: gerenciado, só nós o usamos
+class Deposito:
+    def __init__(self) -> None:
+        self.pedidos: list[str] = []
+
+
+# o mundo de fora vê estas mensagens: não gerenciado
+class CarteiroEspiao:
+    def __init__(self) -> None:
+        self.enviados: list[tuple[str, str]] = []
+
+    def enviar(self, para: str, corpo: str) -> None:
+        self.enviados.append((para, corpo))
+
+
+# uma consulta: o teste só a alimenta e nunca a conta
+class PrecosContados:
+    def __init__(self) -> None:
+        self.chamadas = 0
+
+    def de(self, sku: str) -> int:
+        self.chamadas += 1
+        return 300
+
+
+class FecharPedido:
+    def __init__(self, deposito: Deposito, carteiro: CarteiroEspiao,
+                 precos: PrecosContados) -> None:
+        self.deposito, self.carteiro, self.precos = deposito, carteiro, precos
+
+    def fazer(self, quem: str, sku: str, qtd: int) -> int:
+        total = 0
+        for _ in range(qtd):
+            total += self.precos.de(sku)
+        return self.fechar(quem, total)
+
+    def fechar(self, quem: str, total: int) -> int:
+        self.deposito.pedidos.append(f"{quem}:{total}")
+        self.carteiro.enviar(quem, f"total {total}")
+        return total
+
+
+# refatorado: pergunta o preço uma vez, qualquer que seja a quantidade
+class FecharPedidoV2(FecharPedido):
+    def fazer(self, quem: str, sku: str, qtd: int) -> int:
+        return self.fechar(quem, self.precos.de(sku) * qtd)
+
+
+def igual(esperado: object, obtido: object) -> None:
+    assert obtido == esperado, f"esperado {esperado}, veio {obtido}"
+
+
+def testar(nome: str, conferir: Callable[[], None]) -> None:
+    try:
+        conferir()
+        print(f"ok      {nome}")
+    except AssertionError as erro:
+        print(f"FALHOU  {nome}: {erro}")
+
+
+def bateria(rotulo: str, tipo: type[FecharPedido]) -> None:
+    deposito, carteiro, precos = Deposito(), CarteiroEspiao(), PrecosContados()
+    tipo(deposito, carteiro, precos).fazer("ana", "chá", 2)
+    print(rotulo)
+    testar("grava o pedido", lambda: igual(["ana:600"], deposito.pedidos))
+    testar("um e-mail saiu do sistema",
+         lambda: igual([("ana", "total 600")], carteiro.enviados))
+    testar("consultou a tabela 2 vezes",
+         lambda: igual(2, precos.chamadas))
+
+
+bateria("antes da refatoração", FecharPedido)
+bateria("depois da refatoração", FecharPedidoV2)
+```
+
+```output
+antes da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+ok      consultou a tabela 2 vezes
+depois da refatoração
+ok      grava o pedido
+ok      um e-mail saiu do sistema
+FALHOU  consultou a tabela 2 vezes: esperado 2, veio 1
+```
+
+```notes
+71 = "A refatoração mudou quantas vezes a tabela é consultada, não o que o cliente recebe."
+```
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -398,6 +574,71 @@ ok    backorder past the stock
 ok    exactly the stock ships
 ok    the cap wins over the stock
 ok    shell writes the new stock
+```
+
+```notes
+6 = "O teto é checado primeiro: com 50 em estoque, 11 unidades ainda não passam."
+```
+
+```python name=casca.py
+from collections.abc import Callable
+
+
+# núcleo: decisão pura, sem banco, sem relógio, sem dublês
+def decidir(estoque: int, qtd: int, teto: int) -> str:
+    if qtd > teto:
+        return "recusar: acima do teto"
+    if qtd > estoque:
+        return "encomendar"
+    return "enviar"
+
+
+# casca: lê, chama o núcleo, grava. Nenhuma regra mora aqui.
+def atender(estoque: dict[str, int], sku: str, qtd: int) -> str:
+    tem = estoque.get(sku, 0)
+    decisao = decidir(tem, qtd, teto=10)
+    if decisao == "enviar":
+        estoque[sku] = tem - qtd
+    return decisao
+
+
+def igual(esperado: object, obtido: object) -> None:
+    assert obtido == esperado, f"esperado {esperado}, veio {obtido}"
+
+
+def testar(nome: str, conferir: Callable[[], None]) -> None:
+    try:
+        conferir()
+        print(f"ok      {nome}")
+    except AssertionError as erro:
+        print(f"FALHOU  {nome}: {erro}")
+
+
+def casca_grava() -> None:
+    estoque = {"chá": 5}
+    atender(estoque, "chá", 3)
+    igual(2, estoque["chá"])
+
+
+# de saída: entra o valor, sai o valor, nada a montar
+testar("envia quando há estoque",
+     lambda: igual("enviar", decidir(5, 3, 10)))
+testar("encomenda acima do estoque",
+     lambda: igual("encomendar", decidir(5, 6, 10)))
+testar("o estoque exato é enviado",
+     lambda: igual("enviar", decidir(5, 5, 10)))
+testar("o teto vence o estoque",
+     lambda: igual("recusar: acima do teto", decidir(50, 11, 10)))
+# de estado: um teste para a casca, num dict de verdade
+testar("a casca grava o novo estoque", casca_grava)
+```
+
+```output
+ok      envia quando há estoque
+ok      encomenda acima do estoque
+ok      o estoque exato é enviado
+ok      o teto vence o estoque
+ok      a casca grava o novo estoque
 ```
 
 ```notes

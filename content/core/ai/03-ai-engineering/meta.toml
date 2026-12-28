@@ -62,6 +62,11 @@ track = "js-ts"
 name = "conjunto_avaliacao.ts"
 command = "node conjunto_avaliacao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "conjunto_avaliacao.kt"
+command = "kotlinc conjunto_avaliacao.kt -include-runtime -d conjunto_avaliacao.jar && java -jar conjunto_avaliacao.jar"
+
 [[chapters.files]]
 name = "incidente-vazamento.log"
 role = "incident"
@@ -96,6 +101,11 @@ command = "go run juiz_par.go"
 track = "js-ts"
 name = "juiz_par.ts"
 command = "node juiz_par.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "juiz_par.kt"
+command = "kotlinc juiz_par.kt -include-runtime -d juiz_par.jar && java -jar juiz_par.jar"
 
 [[chapters.files]]
 name = "incidente-juiz.log"
@@ -139,6 +149,11 @@ track = "js-ts"
 name = "cerca.ts"
 command = "node cerca.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cerca.kt"
+command = "kotlinc cerca.kt -include-runtime -d cerca.jar && java -jar cerca.jar"
+
 [[chapters.files]]
 name = "incidente-documento.log"
 role = "incident"
@@ -175,6 +190,11 @@ command = "go run custo_prefixo.go"
 track = "js-ts"
 name = "custo_prefixo.ts"
 command = "node custo_prefixo.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "custo_prefixo.kt"
+command = "kotlinc custo_prefixo.kt -include-runtime -d custo_prefixo.jar && java -jar custo_prefixo.jar"
 
 [[chapters.files]]
 name = "incidente-latencia.log"

@@ -165,6 +165,88 @@ v2 internals: FAIL: expected 2, got 0
 53 = "Version 2 never recalculates, and nobody outside could tell. The test could."
 ```
 
+```python name=fragile.py
+from collections.abc import Callable
+from typing import Protocol
+
+
+class Cart(Protocol):
+    def add(self, sku: str, cents: int) -> None: ...
+    def total(self) -> int: ...
+    def recalcs(self) -> int: ...
+
+
+# version 1: keeps the list and counts its own recalculations
+class CartV1:
+    def __init__(self) -> None:
+        self.prices: list[int] = []
+        self.count = 0
+
+    def add(self, sku: str, cents: int) -> None:
+        self.prices.append(cents)
+        self.count += 1
+
+    def total(self) -> int:
+        return sum(self.prices)
+
+    def recalcs(self) -> int:
+        return self.count
+
+
+# version 2: refactored to a running sum; same behavior
+class CartV2:
+    def __init__(self) -> None:
+        self.running = 0
+
+    def add(self, sku: str, cents: int) -> None:
+        self.running += cents
+
+    def total(self) -> int:
+        return self.running
+
+    def recalcs(self) -> int:
+        return 0
+
+
+def same(expected: object, actual: object) -> None:
+    assert actual == expected, f"expected {expected}, got {actual}"
+
+
+def run(test: Callable[[], None]) -> str:
+    try:
+        test()
+        return "ok"
+    except AssertionError as error:
+        return f"FAIL: {error}"
+
+
+def check(label: str, cart: Cart) -> None:
+    cart.add("tea", 300)
+    cart.add("jam", 200)
+    # observable: what the client of the cart sees
+    behavior = run(lambda: same(500, cart.total()))
+    # internal: how many times the code recalculated
+    internals = run(lambda: same(2, cart.recalcs()))
+    print(f"{label} behavior: {behavior}")
+    print(f"{label} internals: {internals}")
+
+
+check("v1", CartV1())
+check("v2", CartV2())
+```
+
+```output
+v1 behavior: ok
+v1 internals: ok
+v2 behavior: ok
+v2 internals: FAIL: expected 2, got 0
+```
+
+```notes
+59 = "Both versions give 500: the client sees the same thing."
+61 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
 ## trap-internals.java
 
 {{quiz:c2-trap-1}}
@@ -296,6 +378,100 @@ FAIL  asked the price table 2 times: expected 2, got 1
 77 = "A refactoring changed how often the table is asked, not what the client gets."
 ```
 
+```python name=boundary.py
+from collections.abc import Callable
+
+
+# the application's own database: managed, used only by us
+class Store:
+    def __init__(self) -> None:
+        self.orders: list[str] = []
+
+
+# the outside world sees these messages: unmanaged
+class SpyMailer:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send(self, to: str, body: str) -> None:
+        self.sent.append((to, body))
+
+
+# a query: the test only feeds it, and must never count it
+class CountingPrices:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def of(self, sku: str) -> int:
+        self.calls += 1
+        return 300
+
+
+class Checkout:
+    def __init__(self, store: Store, mailer: SpyMailer,
+                 prices: CountingPrices) -> None:
+        self.store, self.mailer, self.prices = store, mailer, prices
+
+    def place(self, who: str, sku: str, qty: int) -> int:
+        total = 0
+        for _ in range(qty):
+            total += self.prices.of(sku)
+        return self.close(who, total)
+
+    def close(self, who: str, total: int) -> int:
+        self.store.orders.append(f"{who}:{total}")
+        self.mailer.send(who, f"total {total}")
+        return total
+
+
+# refactored: asks the price once, however many units
+class CheckoutV2(Checkout):
+    def place(self, who: str, sku: str, qty: int) -> int:
+        return self.close(who, self.prices.of(sku) * qty)
+
+
+def same(expected: object, actual: object) -> None:
+    assert actual == expected, f"expected {expected}, got {actual}"
+
+
+def test(name: str, check: Callable[[], None]) -> None:
+    try:
+        check()
+        print(f"ok    {name}")
+    except AssertionError as error:
+        print(f"FAIL  {name}: {error}")
+
+
+def suite(label: str, kind: type[Checkout]) -> None:
+    store, mail, prices = Store(), SpyMailer(), CountingPrices()
+    kind(store, mail, prices).place("ana", "tea", 2)
+    print(label)
+    test("stores the order", lambda: same(["ana:600"], store.orders))
+    test("one e-mail left the system",
+         lambda: same([("ana", "total 600")], mail.sent))
+    test("asked the price table 2 times",
+         lambda: same(2, prices.calls))
+
+
+suite("before the refactoring", Checkout)
+suite("after the refactoring", CheckoutV2)
+```
+
+```output
+before the refactoring
+ok    stores the order
+ok    one e-mail left the system
+ok    asked the price table 2 times
+after the refactoring
+ok    stores the order
+ok    one e-mail left the system
+FAIL  asked the price table 2 times: expected 2, got 1
+```
+
+```notes
+71 = "A refactoring changed how often the table is asked, not what the client gets."
+```
+
 ## trap-mock-store.java
 
 {{quiz:c3-trap-1}}
@@ -390,6 +566,71 @@ public class Shell {
         });
     }
 }
+```
+
+```output
+ok    ships when there is stock
+ok    backorder past the stock
+ok    exactly the stock ships
+ok    the cap wins over the stock
+ok    shell writes the new stock
+```
+
+```notes
+6 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
+```python name=shell.py
+from collections.abc import Callable
+
+
+# core: pure decision, no database, no clock, no doubles
+def decide(stock: int, qty: int, cap: int) -> str:
+    if qty > cap:
+        return "reject: over the cap"
+    if qty > stock:
+        return "backorder"
+    return "ship"
+
+
+# shell: reads, calls the core, writes. No rule lives here.
+def handle(stock: dict[str, int], sku: str, qty: int) -> str:
+    have = stock.get(sku, 0)
+    decision = decide(have, qty, cap=10)
+    if decision == "ship":
+        stock[sku] = have - qty
+    return decision
+
+
+def same(expected: object, actual: object) -> None:
+    assert actual == expected, f"expected {expected}, got {actual}"
+
+
+def test(name: str, check: Callable[[], None]) -> None:
+    try:
+        check()
+        print(f"ok    {name}")
+    except AssertionError as error:
+        print(f"FAIL  {name}: {error}")
+
+
+def shell_writes() -> None:
+    stock = {"tea": 5}
+    handle(stock, "tea", 3)
+    same(2, stock["tea"])
+
+
+# output-based: input in, value out, nothing to set up
+test("ships when there is stock",
+     lambda: same("ship", decide(5, 3, 10)))
+test("backorder past the stock",
+     lambda: same("backorder", decide(5, 6, 10)))
+test("exactly the stock ships",
+     lambda: same("ship", decide(5, 5, 10)))
+test("the cap wins over the stock",
+     lambda: same("reject: over the cap", decide(50, 11, 10)))
+# state-based: one test for the shell, on a real dict
+test("shell writes the new stock", shell_writes)
 ```
 
 ```output

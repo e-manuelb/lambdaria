@@ -39,6 +39,11 @@ track = "js-ts"
 name = "orcamento_rodada.ts"
 command = "node orcamento_rodada.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "orcamento_rodada.kt"
+command = "kotlinc orcamento_rodada.kt -include-runtime -d orcamento_rodada.jar && java -jar orcamento_rodada.jar"
+
 [[chapters.files]]
 name = "incidente-passos.log"
 role = "incident"
@@ -74,6 +79,11 @@ command = "go run memoria.go"
 track = "js-ts"
 name = "memoria.ts"
 command = "node memoria.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "memoria.kt"
+command = "kotlinc memoria.kt -include-runtime -d memoria.jar && java -jar memoria.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -117,6 +127,11 @@ track = "js-ts"
 name = "fusao.ts"
 command = "node fusao.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fusao.kt"
+command = "kotlinc fusao.kt -include-runtime -d fusao.jar && java -jar fusao.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -152,6 +167,11 @@ command = "go run cache_semantico.go"
 track = "js-ts"
 name = "cache_semantico.ts"
 command = "node cache_semantico.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cache_semantico.kt"
+command = "kotlinc cache_semantico.kt -include-runtime -d cache_semantico.jar && java -jar cache_semantico.jar"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -194,6 +214,11 @@ command = "go run casos_de_feedback.go"
 track = "js-ts"
 name = "casos_de_feedback.ts"
 command = "node casos_de_feedback.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "casos_de_feedback.kt"
+command = "kotlinc casos_de_feedback.kt -include-runtime -d casos_de_feedback.jar && java -jar casos_de_feedback.jar"
 
 [[chapters.files]]
 name = "incidente-painel.log"
