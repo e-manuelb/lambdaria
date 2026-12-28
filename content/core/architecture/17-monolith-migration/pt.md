@@ -112,7 +112,7 @@ public class TrocaImposto {
         System.out.println("chave ligada:    " + nome + " -> " + totalDaNota(4000));
         usarNova = false;
         nome = atual().getClass().getSimpleName();
-        System.out.println("volta atras:     " + nome + " -> " + totalDaNota(4000));
+        System.out.println("volta atrás:     " + nome + " -> " + totalDaNota(4000));
     }
 }
 ```
@@ -120,7 +120,7 @@ public class TrocaImposto {
 ```output
 chave desligada: ImpostoAntigo -> 4800
 chave ligada:    ImpostoPorTabela -> 4800
-volta atras:     ImpostoAntigo -> 4800
+volta atrás:     ImpostoAntigo -> 4800
 ```
 
 ```notes
@@ -282,6 +282,54 @@ volta atrás:     impostoAntigo -> 4800
 1 = "Um tipo de função: some na execução, e qualquer função com essa assinatura serve."
 16 = "A chave é o único lugar que conhece as duas implementações."
 20 = "Quem chama passa pelo tipo da função e nunca cita uma implementação."
+```
+
+```kotlin name=troca_imposto.kt
+interface CalculoImposto {
+    fun impostoEmCentavos(liquido: Int): Int
+}
+
+// o código antigo, ainda o padrão
+class ImpostoAntigo : CalculoImposto {
+    override fun impostoEmCentavos(liquido: Int) = liquido * 20 / 100
+}
+
+// a substituta, feita atrás da mesma interface
+class ImpostoPorTabela : CalculoImposto {
+    private val aliquotas = mapOf("padrao" to 20)
+
+    override fun impostoEmCentavos(liquido: Int) =
+        liquido * aliquotas.getValue("padrao") / 100
+}
+
+var usarNova = false
+
+// quem chama só conhece a interface; uma chave escolhe o código
+fun atual(): CalculoImposto = if (usarNova) ImpostoPorTabela() else ImpostoAntigo()
+
+fun totalDaNota(liquido: Int) = liquido + atual().impostoEmCentavos(liquido)
+
+fun main() {
+    var nome = atual()::class.simpleName
+    println("chave desligada: $nome -> ${totalDaNota(4000)}")
+    usarNova = true
+    nome = atual()::class.simpleName
+    println("chave ligada:    $nome -> ${totalDaNota(4000)}")
+    usarNova = false
+    nome = atual()::class.simpleName
+    println("volta atrás:     $nome -> ${totalDaNota(4000)}")
+}
+```
+
+```output
+chave desligada: ImpostoAntigo -> 4800
+chave ligada:    ImpostoPorTabela -> 4800
+volta atrás:     ImpostoAntigo -> 4800
+```
+
+```notes
+21 = "A chave é o único lugar que conhece as duas implementações."
+23 = "Quem chama passa pela interface e nunca nomeia uma classe."
 ```
 
 ## armadilha-ramo.txt
@@ -554,6 +602,64 @@ fidelidade viu: ["A1:25"]
 23 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
 ```
 
+```kotlin name=gancho_fidelidade.kt
+interface RegistradorPedido {
+    fun registrar(pedidoId: String, centavos: Int): String
+    fun cancelar(pedidoId: String): String
+}
+
+// o código do próprio monólito, intocado
+class RegistradorMonolito : RegistradorPedido {
+    override fun registrar(pedidoId: String, centavos: Int) = "registrado $pedidoId"
+    override fun cancelar(pedidoId: String) = "cancelado $pedidoId"
+}
+
+var fidelidadeNoAr = true
+val logFidelidade = mutableListOf<String>()
+
+fun servicoFidelidade(pedidoId: String, centavos: Int) {
+    check(fidelidadeNoAr) { "fidelidade fora do ar" }
+    logFidelidade.add("$pedidoId:${centavos / 100}")
+}
+
+// `by interno` repassa todo membro que o decorador não sobrescreve
+class DecoradorFidelidade(private val interno: RegistradorPedido) : RegistradorPedido by interno {
+    // registrar repassa primeiro, depois avisa o serviço novo
+    override fun registrar(pedidoId: String, centavos: Int): String {
+        val resultado = interno.registrar(pedidoId, centavos)
+        try {
+            servicoFidelidade(pedidoId, centavos)
+        } catch (e: RuntimeException) {
+            println("  pulou $pedidoId: ${e.message}")
+        }
+        return resultado
+    }
+}
+
+fun main() {
+    val registrador = DecoradorFidelidade(RegistradorMonolito())
+    println(registrador.registrar("A1", 2500))
+    fidelidadeNoAr = false
+    println(registrador.registrar("A2", 1800))
+    println(registrador.cancelar("A1"))
+    println("fidelidade viu: $logFidelidade")
+}
+```
+
+```output
+registrado A1
+  pulou A2: fidelidade fora do ar
+registrado A2
+cancelado A1
+fidelidade viu: [A1:25]
+```
+
+```notes
+21 = "A delegação faz o repasse: `cancelar` chega ao monólito sozinho."
+24 = "O original roda primeiro e o resultado dele é guardado."
+27 = "A falha no serviço novo é registrada e engolida: o pedido sai mesmo assim."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -626,7 +732,7 @@ public class ComparaSombra {
         int total = 0;
         for (int gramas : entradas) total += atender(gramas).taxaCentavos();
         System.out.println("total entregue: " + total);
-        System.out.println("diferencas: " + diferencas + " de " + entradas.length);
+        System.out.println("diferenças: " + diferencas + " de " + entradas.length);
     }
 }
 ```
@@ -635,7 +741,7 @@ public class ComparaSombra {
 DIFF gramas=250 antiga=8 nova=7
 DIFF gramas=333 antiga=10 nova=9
 total entregue: 76
-diferencas: 2 de 5
+diferenças: 2 de 5
 ```
 
 ```notes
@@ -810,6 +916,52 @@ diferenças: 2 de 5
 18 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
 25 = "Uma falha no código novo é registrada e nunca chega a quem chama."
 27 = "O que quem chama recebe sempre vem do código antigo."
+```
+
+```kotlin name=compara_sombra.kt
+data class Cotacao(val taxaCentavos: Int, val calculadaEmMs: Long)
+
+fun cotacaoAntiga(gramas: Int) = Cotacao((gramas * 3 + 50) / 100, 1000L)
+
+fun cotacaoNova(gramas: Int) = Cotacao(gramas * 3 / 100, 1007L)
+
+var diferencas = 0
+
+// quem chama sempre recebe a resposta antiga; a nova só é comparada
+fun atender(gramas: Int): Cotacao {
+    val entregue = cotacaoAntiga(gramas)
+    try {
+        val sombra = cotacaoNova(gramas)
+        if (entregue.taxaCentavos != sombra.taxaCentavos) {
+            diferencas++
+            println("DIFF gramas=$gramas antiga=${entregue.taxaCentavos} nova=${sombra.taxaCentavos}")
+        }
+    } catch (e: RuntimeException) {
+        println("sombra falhou: ${e.message}")
+    }
+    return entregue
+}
+
+fun main() {
+    val entradas = intArrayOf(100, 250, 1000, 333, 840)
+    var total = 0
+    for (gramas in entradas) total += atender(gramas).taxaCentavos
+    println("total entregue: $total")
+    println("diferenças: $diferencas de ${entradas.size}")
+}
+```
+
+```output
+DIFF gramas=250 antiga=8 nova=7
+DIFF gramas=333 antiga=10 nova=9
+total entregue: 76
+diferenças: 2 de 5
+```
+
+```notes
+14 = "Só a taxa é comparada. O tempo de cálculo muda a cada pedido e fica de fora."
+18 = "Um erro no código novo vai para o log e nunca chega a quem chama."
+21 = "O que quem chama recebe vem sempre do código antigo."
 ```
 
 ## armadilha-sombra.txt

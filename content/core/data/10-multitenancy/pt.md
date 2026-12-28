@@ -84,6 +84,32 @@ V8 falhou em cobalt
 11 = "Uma falha no meio deixa duas versões no ar."
 ```
 
+```kotlin name=atualizacao.kt
+fun main() {
+    val esquemas = linkedMapOf<String, Int>()
+    for (tenant in listOf("acme", "birch", "cobalt", "dune"))
+        esquemas[tenant] = 7
+    for (tenant in esquemas.keys) {
+        if (tenant == "cobalt") {
+            println("V8 falhou em $tenant")
+            break
+        }
+        esquemas[tenant] = 8
+    }
+    println(esquemas)
+}
+```
+
+```output
+V8 falhou em cobalt
+{acme=8, birch=8, cobalt=7, dune=7}
+```
+
+```notes
+4 = "Um schema por tenant, todos na versão 7."
+8 = "Uma falha no meio deixa duas versões no ar."
+```
+
 ```python name=atualizacao.py
 esquemas: dict[str, int] = {}
 for tenant in ["acme", "birch", "cobalt", "dune"]:
@@ -215,6 +241,32 @@ birch, pelo tenant: fatura 1 de birch
 ```notes
 11 = "Todo tenant tem uma fatura número 1."
 12 = "O tenant faz parte da chave."
+```
+
+```kotlin name=cache_de_faturas.kt
+data class Chave(val tenant: String, val numero: Int)
+
+fun main() {
+    val porNumero = hashMapOf<Int, String>()
+    val porTenant = hashMapOf<Chave, String>()
+    for (tenant in listOf("acme", "birch")) {
+        val fatura = "fatura 1 de $tenant"
+        porNumero.putIfAbsent(1, fatura)
+        porTenant.putIfAbsent(Chave(tenant, 1), fatura)
+    }
+    println("birch, pelo número: ${porNumero[1]}")
+    println("birch, pelo tenant: ${porTenant[Chave("birch", 1)]}")
+}
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+8 = "Todo tenant tem uma fatura número 1."
+9 = "O tenant faz parte da chave."
 ```
 
 ```python name=cache_de_faturas.py
@@ -381,6 +433,32 @@ em rodízio: birch é o trabalho 2
 14 = "Um trabalho de cada tenant, na sua vez."
 ```
 
+```kotlin name=rodizio.kt
+fun main() {
+    val chegada = MutableList(100) { "acme" }
+    chegada.add("birch")
+    val filas = linkedMapOf<String, ArrayDeque<String>>()
+    for (tenant in chegada)
+        filas.getOrPut(tenant) { ArrayDeque() }.add(tenant)
+    val atendidos = mutableListOf<String>()
+    while (atendidos.size < chegada.size)
+        for (fila in filas.values)
+            fila.removeFirstOrNull()?.let { atendidos.add(it) }
+    println("fila única: birch é o trabalho ${chegada.indexOf("birch") + 1}")
+    println("em rodízio: birch é o trabalho ${atendidos.indexOf("birch") + 1}")
+}
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+3 = "Um trabalho da birch chega atrás de 100 da acme."
+10 = "Um trabalho de cada tenant, na sua vez."
+```
+
 ```python name=rodizio.py
 from collections import deque
 
@@ -530,6 +608,33 @@ requisições/s por shard: {1=900, 2=100}
 
 ```notes
 18 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```kotlin name=alocacao.kt
+val trafego = mapOf("baleia" to 900, "acme" to 40, "birch" to 30, "cobalt" to 30)
+
+fun mostrar(diretorio: Map<String, Int>) {
+    val shards = sortedMapOf<Int, Int>()
+    for ((tenant, rps) in trafego)
+        shards.merge(diretorio.getValue(tenant), rps, Int::plus)
+    println("requisições/s por shard: $shards")
+}
+
+fun main() {
+    val diretorio = mutableMapOf("baleia" to 1, "acme" to 1, "birch" to 2, "cobalt" to 2)
+    mostrar(diretorio)
+    diretorio["acme"] = 2
+    mostrar(diretorio)
+}
+```
+
+```output
+requisições/s por shard: {1=940, 2=60}
+requisições/s por shard: {1=900, 2=100}
+```
+
+```notes
+13 = "Os dados são copiados antes; esta linha só muda o endereço."
 ```
 
 ```python name=alocacao.py

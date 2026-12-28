@@ -130,6 +130,56 @@ compaction -> {user-1=ana@new.example, user-3=caio@example}
 33 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
 ```
 
+```kotlin name=compacted_log.kt
+data class Entry(val offset: Int, val key: String, val value: String?)
+
+fun replay(log: List<Entry>): Map<String, String> {
+    val state = sortedMapOf<String, String>()
+    for (e in log) {
+        if (e.value == null) state.remove(e.key)
+        else state[e.key] = e.value
+    }
+    return state
+}
+
+fun main() {
+    val writes = listOf(
+        "user-1" to "ana@old.example",
+        "user-2" to "bia@example",
+        "user-1" to "ana@new.example",
+        "user-3" to "caio@example",
+        "user-2" to null,
+    )
+    val log = writes.mapIndexed { i, (k, v) -> Entry(i, k, v) }
+    println("full log   -> ${replay(log)}")
+
+    // retention: keep only the newest records
+    val kept = log.drop(3)
+    println("retention  -> ${replay(kept)}")
+
+    // compaction: keep the last record of each key
+    val last = log.associateBy { it.key }.values
+    val compacted = last.sortedBy { it.offset }
+    println("compaction -> ${replay(compacted)}")
+    for (e in compacted)
+        println("  offset ${e.offset} ${e.key} = ${e.value}")
+}
+```
+
+```output
+full log   -> {user-1=ana@new.example, user-3=caio@example}
+retention  -> {user-3=caio@example}
+compaction -> {user-1=ana@new.example, user-3=caio@example}
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+24 = "Retention: only the newest two records are left, so user-1 is lost."
+28 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
 ```python name=compacted_log.py
 from typing import NamedTuple
 
@@ -405,6 +455,66 @@ reading the log after position 2:
 ```notes
 35 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
 40 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+```kotlin name=poll_vs_log.kt
+data class Row(val name: String, val plan: String, val updatedAt: Long)
+
+data class Change(
+    val pos: Int, val op: String, val id: String,
+    val before: String?, val after: String?,
+)
+
+val table = sortedMapOf<String, Row>()
+val wal = mutableListOf<Change>()
+var clock = 0L
+
+fun write(id: String, plan: String) {
+    val old = table[id]
+    table[id] = Row(id, plan, ++clock)
+    val op = if (old == null) "c" else "u"
+    wal += Change(wal.size + 1, op, id, old?.plan, plan)
+}
+
+fun delete(id: String) {
+    val old = table.remove(id)!!
+    clock++
+    wal += Change(wal.size + 1, "d", id, old.plan, null)
+}
+
+fun main() {
+    write("acme", "free")
+    write("zeta", "free")
+    val lastPoll = clock
+    val lastPos = wal.size
+
+    write("acme", "pro")        // the same row changes twice
+    write("acme", "team")
+    delete("zeta")              // and a row disappears
+
+    println("polling updatedAt > $lastPoll:")
+    for (r in table.values)
+        if (r.updatedAt > lastPoll)
+            println("  ${r.name} -> ${r.plan}")
+
+    println("reading the log after position $lastPos:")
+    for (c in wal.drop(lastPos))
+        println("  #${c.pos} ${c.op} ${c.id} ${c.before} -> ${c.after}")
+}
+```
+
+```output
+polling updatedAt > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+36 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+41 = "The log keeps all three changes, with before and after, in commit order."
 ```
 
 ```python name=poll_vs_log.py
@@ -705,6 +815,53 @@ replay, table as it is now:
 30 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
 ```
 
+```kotlin name=duality.kt
+data class Change(val time: Long, val key: String, val value: String?)
+data class Click(val time: Long, val user: String)
+
+val changelog = listOf(
+    Change(1, "u1", "free"), Change(1, "u2", "free"),
+    Change(5, "u1", "pro"), Change(7, "u2", null),
+)
+val clicks = listOf(Click(2, "u1"), Click(6, "u1"))
+
+// a table is the changelog folded: the last value of each key wins
+fun table(upTo: Long): Map<String, String> {
+    val state = sortedMapOf<String, String>()
+    for (c in changelog) {
+        if (c.time > upTo) break
+        if (c.value == null) state.remove(c.key)
+        else state[c.key] = c.value
+    }
+    return state
+}
+
+fun main() {
+    println("table at the end: ${table(Long.MAX_VALUE)}")
+    println("live, table as of the click:")
+    for (k in clicks)
+        println("  t=${k.time} ${k.user} ${table(k.time)[k.user]}")
+    println("replay, table as it is now:")
+    for (k in clicks)
+        println("  t=${k.time} ${k.user} ${table(Long.MAX_VALUE)[k.user]}")
+}
+```
+
+```output
+table at the end: {u1=pro}
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+11 = "The table at any moment is the changelog folded up to that moment."
+28 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
 ```python name=duality.py
 import math
 from typing import NamedTuple
@@ -962,6 +1119,48 @@ still open: [20,30) count=2
 21 = "The watermark trails the newest event time by the allowed delay."
 ```
 
+```kotlin name=windows.kt
+const val SIZE = 10L
+const val DELAY = 5L
+
+fun main() {
+    val arrivals = longArrayOf(3, 12, 8, 17, 21, 5, 26)
+    val counts = sortedMapOf<Long, Int>()
+    val closed = mutableSetOf<Long>()
+    var maxTime = Long.MIN_VALUE
+
+    for (t in arrivals) {
+        val start = t - t % SIZE
+        if (start in closed) {
+            println("t=$t is late, window [$start,${start + SIZE}) is closed: dropped")
+            continue
+        }
+        counts.merge(start, 1, Int::plus)
+        maxTime = maxOf(maxTime, t)
+        val watermark = maxTime - DELAY
+        for ((s, n) in counts) {
+            if (s + SIZE <= watermark && closed.add(s))
+                println("watermark $watermark: emit [$s,${s + SIZE}) count=$n")
+        }
+    }
+    for ((s, n) in counts)
+        if (s !in closed)
+            println("still open: [$s,${s + SIZE}) count=$n")
+}
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+12 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+18 = "The watermark trails the newest event time by the allowed delay."
+```
+
 ```python name=windows.py
 SIZE = 10
 DELAY = 5
@@ -1181,6 +1380,46 @@ per-attempt key: 8 credits
 ```notes
 13 = "The key is built from the input position: the repeat lands on the same entry."
 14 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```kotlin name=replay.kt
+var committed = 0                           // the saved input position
+var attempt = 0                             // counts every effect made
+val appendSink = mutableListOf<String>()
+val upsertSink = sortedMapOf<String, Int>()
+val randomKeySink = sortedMapOf<String, Int>()
+
+fun run(amounts: IntArray, crashAfter: Int) {
+    for (offset in committed until amounts.size) {
+        appendSink += "credit ${amounts[offset]}"
+        upsertSink["p0:$offset"] = amounts[offset]
+        randomKeySink["effect-${++attempt}"] = amounts[offset]
+        if (offset == crashAfter) return    // dies before the next checkpoint
+        if ((offset + 1) % 3 == 0) committed = offset + 1
+    }
+}
+
+fun main() {
+    val amounts = intArrayOf(10, 20, 30, 40, 50, 60)
+    run(amounts, 4)                         // crash after offset 4
+    println("restart from position $committed")
+    run(amounts, -1)
+    println("append sink    : ${appendSink.size} credits")
+    println("offset key     : ${upsertSink.size} credits")
+    println("per-attempt key: ${randomKeySink.size} credits")
+}
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+10 = "The key is built from the input position: the repeat lands on the same entry."
+11 = "A key from a counter changes on every attempt, so the repeat is a new effect."
 ```
 
 ```python name=replay.py

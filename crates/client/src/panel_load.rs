@@ -1,6 +1,6 @@
-//! Downloads the moderation panel's program, starts it and passes messages to
-//! it: the only file that touches the program itself. When to do that is
-//! decided in `panel_door.rs`.
+//! Downloads the programs that are not in the game's file, starts them and
+//! passes messages to them: the only file that touches such a program. When to
+//! do that is decided in `file_door.rs`.
 
 use std::cell::RefCell;
 
@@ -9,13 +9,36 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Object, Promise, Reflect};
 
-use crate::panel::PLACE_ID;
-use crate::panel_link::{ToPanel, write};
+use crate::{panel, project};
 
-/// Where Trunk puts the program (`index.html`): the JavaScript that starts it
-/// and its WebAssembly.
-const SCRIPT: &str = "/moderation/moderation.js";
-const PROGRAM: &str = "/moderation/moderation_bg.wasm";
+/// A program that the page downloads only when a player opens it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Program {
+    Moderation,
+    Project,
+}
+
+impl Program {
+    /// Where Trunk puts it (`index.html`): the JavaScript that starts it and
+    /// its WebAssembly.
+    fn files(self) -> (&'static str, &'static str) {
+        match self {
+            Program::Moderation => (
+                "/moderation/moderation.js",
+                "/moderation/moderation_bg.wasm",
+            ),
+            Program::Project => ("/project/project.js", "/project/project_bg.wasm"),
+        }
+    }
+
+    /// The id of the element it draws itself in.
+    fn place_id(self) -> &'static str {
+        match self {
+            Program::Moderation => panel::PLACE_ID,
+            Program::Project => project::PLACE_ID,
+        }
+    }
+}
 
 // `import(...)` is part of the JavaScript language, not a function that Rust
 // could name, so one line of JavaScript wraps it.
@@ -26,8 +49,8 @@ extern "C" {
 }
 
 // What the loaded file exports: `default` starts the WebAssembly, and `start`
-// and `hear` are the functions of `bin/moderation.rs`. `catch` turns a
-// JavaScript exception into an `Err`.
+// and `hear` are the functions of `bin/moderation.rs` and `bin/project.rs`.
+// `catch` turns a JavaScript exception into an `Err`.
 #[wasm_bindgen]
 extern "C" {
     #[derive(Clone)]
@@ -46,41 +69,44 @@ extern "C" {
 /// A program that runs, and the number of the try that brought it.
 #[derive(Clone)]
 struct Running {
+    program: Program,
     load: u32,
     module: PanelModule,
 }
 
-// Book ch. 15 (interior mutability): there is one panel, and only this file
-// sees it. A signal could not hold it, as a JavaScript value stays on the
-// thread that made it.
+// Book ch. 15 (interior mutability): each program runs once at most, and only
+// this file sees them. A signal could not hold one, as a JavaScript value
+// stays on the thread that made it.
 thread_local! {
-    static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
+    static RUNNING: RefCell<Vec<Running>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The addresses of try number `load`. A browser may remember that an
 /// `import` failed and never ask for the same address again, so every try
 /// after the first has its own. The WebAssembly gets the same ending: the two
 /// files must be of one build.
-fn addresses(load: u32) -> (String, String) {
+fn addresses(program: Program, load: u32) -> (String, String) {
+    let (script, wasm) = program.files();
     let ending = if load > 1 {
         format!("?again={load}")
     } else {
         String::new()
     };
-    (format!("{SCRIPT}{ending}"), format!("{PROGRAM}{ending}"))
+    (format!("{script}{ending}"), format!("{wasm}{ending}"))
 }
 
-/// Try number `load`: downloads the panel and starts it. `said` gets what the
-/// panel says, from then on. When `wanted` says that another try took its
-/// place, this one stops, so two panels never run.
+/// Try number `load`: downloads `program` and starts it. `said` gets what it
+/// says, from then on. When `wanted` says that another try took its place,
+/// this one stops, so no program ever runs twice.
 // Book ch. 17 (async): each `await` leaves the page free while the browser
 // downloads, and much may have changed when it goes on.
 pub async fn download(
+    program: Program,
     load: u32,
     wanted: impl Fn() -> bool,
     said: impl Fn(String) + 'static,
 ) -> Result<(), JsValue> {
-    let (script, program) = addresses(load);
+    let (script, wasm) = addresses(program, load);
     let module = JsFuture::from(self::load(&script)?).await?;
     if !wanted() {
         return Ok(());
@@ -90,46 +116,48 @@ pub async fn download(
     Reflect::set(
         &options,
         &JsValue::from_str("module_or_path"),
-        &JsValue::from_str(&program),
+        &JsValue::from_str(&wasm),
     )?;
     JsFuture::from(module.init(&options)?).await?;
     if !wanted() {
         return Ok(());
     }
 
-    // Nothing of an earlier panel stays under the new one.
-    clear_place();
-    // In its place before it starts: the panel speaks while it starts, and
-    // the page answers at once.
-    RUNNING.set(Some(Running {
+    // Nothing of an earlier one stays under the new one.
+    forget(program);
+    // In its place before it starts: it speaks while it starts, and the page
+    // answers at once.
+    let running = Running {
+        program,
         load,
         module: module.clone(),
-    }));
+    };
+    RUNNING.with_borrow_mut(|all| all.push(running));
     // Book ch. 13 (closures): `into_js_value` hands the closure to
-    // JavaScript, which keeps it for as long as the panel does.
+    // JavaScript, which keeps it for as long as the program does.
     let said = Closure::<dyn Fn(String)>::new(said).into_js_value();
     module.start(said.unchecked_ref::<Function>())
 }
 
-/// Tells the panel something, if it runs. The error is the number of the try
-/// whose program stopped working.
-pub fn tell(message: &ToPanel) -> Result<(), u32> {
-    // A copy of the handle, so nothing is borrowed while the panel runs: what
-    // it says back may bring another message here.
-    let Some(Running { load, module }) = RUNNING.with_borrow(Clone::clone) else {
+/// Tells `program` something (JSON text), if it runs. The error is the number
+/// of the try whose program stopped working.
+pub fn tell(program: Program, text: &str) -> Result<(), u32> {
+    // A copy of the handle, so nothing is borrowed while the program runs:
+    // what it says back may bring another message here.
+    let running = RUNNING.with_borrow(|all| {
+        let mut all = all.iter();
+        all.find(|running| running.program == program).cloned()
+    });
+    let Some(Running { load, module, .. }) = running else {
         return Ok(());
     };
-    module.hear(&write(message)).map_err(|_| load)
+    module.hear(text).map_err(|_| load)
 }
 
-/// Lets go of the panel's program and clears what it drew.
-pub fn forget() {
-    RUNNING.set(None);
-    clear_place();
-}
-
-fn clear_place() {
-    if let Some(place) = document().get_element_by_id(PLACE_ID) {
+/// Lets go of `program` and clears what it drew.
+pub fn forget(program: Program) {
+    RUNNING.with_borrow_mut(|all| all.retain(|running| running.program != program));
+    if let Some(place) = document().get_element_by_id(program.place_id()) {
         place.set_inner_html("");
     }
 }
@@ -138,35 +166,56 @@ fn clear_place() {
 mod tests {
     use super::*;
 
+    const PROGRAMS: [(Program, &str); 2] = [
+        (Program::Moderation, "moderation"),
+        (Program::Project, "project"),
+    ];
+
     #[test]
     fn each_try_has_its_own_address() {
-        let (script, program) = addresses(1);
-        assert_eq!((script.as_str(), program.as_str()), (SCRIPT, PROGRAM));
         let mut seen = Vec::new();
-        for load in 1..5 {
-            let (script, program) = addresses(load);
-            // The same ending, or the two could be of different builds.
-            assert_eq!(
-                script.strip_prefix(SCRIPT),
-                program.strip_prefix(PROGRAM),
-                "{load}"
-            );
-            assert!(!seen.contains(&script), "{script}");
-            seen.push(script);
+        for (program, _) in PROGRAMS {
+            let files = program.files();
+            let first = addresses(program, 1);
+            assert_eq!((first.0.as_str(), first.1.as_str()), files);
+            for load in 1..5 {
+                let (script, wasm) = addresses(program, load);
+                // The same ending, or the two could be of different builds.
+                let endings = (script.strip_prefix(files.0), wasm.strip_prefix(files.1));
+                assert!(endings.0.is_some(), "{script}");
+                assert_eq!(endings.0, endings.1, "{load}");
+                assert!(!seen.contains(&script), "{script}");
+                seen.push(script);
+            }
         }
     }
 
     /// The addresses are the ones `index.html` asks Trunk for.
     #[test]
-    fn the_page_file_puts_the_panel_there() {
+    fn the_page_file_puts_the_programs_there() {
         let page = crate::css::read("index.html");
-        let link = page
-            .split("<link ")
-            .find(|link| link.contains(r#"data-bin="moderation""#))
-            .expect("a link for the panel");
-        assert!(link.contains(r#"data-target-path="moderation""#), "{link}");
-        assert!(link.contains(r#"data-type="worker""#), "{link}");
-        // Without it the file has no exports, and `import` finds no `default`.
-        assert!(link.contains(r#"data-bindgen-target="web""#), "{link}");
+        for (program, name) in PROGRAMS {
+            let files = (
+                format!("/{name}/{name}.js"),
+                format!("/{name}/{name}_bg.wasm"),
+            );
+            assert_eq!(program.files(), (files.0.as_str(), files.1.as_str()));
+            let link = page
+                .split("<link ")
+                .find(|link| link.contains(&format!(r#"data-bin="{name}""#)))
+                .expect("a link for each program");
+            let folder = format!(r#"data-target-path="{name}""#);
+            assert!(link.contains(&folder), "{link}");
+            assert!(link.contains(r#"data-type="worker""#), "{link}");
+            // Without it the file has no exports, and `import` finds no
+            // `default`.
+            assert!(link.contains(r#"data-bindgen-target="web""#), "{link}");
+        }
+    }
+
+    /// Two programs on one page never draw in the same place.
+    #[test]
+    fn each_program_has_its_own_place() {
+        assert_ne!(Program::Moderation.place_id(), Program::Project.place_id());
     }
 }
