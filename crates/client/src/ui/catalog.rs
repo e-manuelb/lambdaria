@@ -24,6 +24,7 @@ use web_sys::{ScrollIntoViewOptions, ScrollLogicalPosition};
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
+use crate::sorting::sorted;
 use crate::study::Study;
 use crate::ui::focus::{keep_focus, window_keys};
 use crate::ui::icon::{Glyph, Icon};
@@ -51,10 +52,15 @@ pub fn tabs(outline: &Outline, mine: Option<Track>) -> Vec<&TrackOutline> {
         t if Some(t) == mine => 1,
         _ => 2,
     };
-    let mut tracks: Vec<&TrackOutline> = shown().collect();
-    // A stable sort keeps the outline's order inside each rank.
-    tracks.sort_by_key(|t| rank(t.track));
-    tracks
+    let tracks: Vec<&TrackOutline> = shown().collect();
+    // `sorted` is stable: it keeps the outline's order inside each rank.
+    sorted(tracks, |t| [rank(t.track), 0, 0, 0])
+}
+
+/// The islands of `track` in the order they are played.
+pub fn islands_in_order(track: &TrackOutline) -> Vec<&IslandOutline> {
+    let islands: Vec<&IslandOutline> = track.islands.iter().collect();
+    sorted(islands, |island| [i64::from(island.order), 0, 0, 0])
 }
 
 /// What opens a locked island: the boss, or the bosses, of the island
@@ -94,8 +100,7 @@ pub fn island_states<'a>(
     guest: bool,
 ) -> Vec<(&'a IslandOutline, IslandState)> {
     let open = progress::open_islands(outline, progress);
-    let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
-    islands.sort_by_key(|island| island.order);
+    let islands = islands_in_order(track);
     let mut states = Vec::with_capacity(islands.len());
     // Book ch. 13 (iterators): `enumerate` gives each island's position,
     // so the one before it can be looked up for the lock reason.
@@ -771,9 +776,7 @@ fn trail_view(
     let names = Memo::new(move |_| {
         track.get().map_or_else(Vec::new, |track| {
             in_track(outline, track, |_, track| {
-                let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
-                islands.sort_by_key(|island| island.order);
-                islands
+                islands_in_order(track)
                     .into_iter()
                     .map(|island| (island.island.clone(), island.name.clone()))
                     .collect()
