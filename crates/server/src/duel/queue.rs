@@ -157,11 +157,10 @@ struct Offer {
     duel: DuelId,
     players: [Waiter; 2],
     accepted: [bool; 2],
-    /// Players who lost their place while the duel was being started.
-    gone: [bool; 2],
     until: Instant,
     rematch: Duration,
     /// Both accepted: the duel is being started, and no clock ends this.
+    /// A player who leaves or declines still does.
     starting: bool,
 }
 
@@ -191,10 +190,7 @@ impl State {
     /// others go back to the front.
     fn fail(&mut self, offer: Offer, leaves: [bool; 2]) {
         let Offer {
-            players,
-            gone,
-            rematch,
-            ..
+            players, rematch, ..
         } = offer;
         self.apart.push(Apart {
             accounts: [players[0].candidate.account, players[1].candidate.account],
@@ -202,7 +198,7 @@ impl State {
         });
         let [a, b] = players;
         // The second first, so that the first ends up in front of it.
-        for (player, out) in [(b, leaves[1] || gone[1]), (a, leaves[0] || gone[0])] {
+        for (player, out) in [(b, leaves[1]), (a, leaves[0])] {
             player.tell(ServerMsg::DuelQueue { waiting: !out });
             if !out {
                 self.waiting.insert(0, player);
@@ -210,7 +206,8 @@ impl State {
         }
     }
 
-    /// Takes the player of `ticket` out, wherever it is.
+    /// Takes the player of `ticket` out, wherever it is. An offer it is in
+    /// is over, even one whose duel is being started.
     fn remove(&mut self, ticket: u64) {
         self.waiting.retain(|waiter| waiter.ticket != ticket);
         let found = self
@@ -218,15 +215,12 @@ impl State {
             .iter()
             .enumerate()
             .find_map(|(at, offer)| Some((at, offer.side_of(ticket)?)));
+        // Book ch. 6 (`let ... else`): no offer, nothing more to do.
         let Some((at, side)) = found else {
             return;
         };
-        if self.offers[at].starting {
-            self.offers[at].gone[side] = true;
-        } else {
-            let offer = self.offers.remove(at);
-            self.fail(offer, [side == 0, side == 1]);
-        }
+        let offer = self.offers.remove(at);
+        self.fail(offer, [side == 0, side == 1]);
     }
 
     /// The ticket of the account's place, if it has one.
@@ -307,7 +301,6 @@ impl State {
                 duel,
                 players: [a, b],
                 accepted: [false; 2],
-                gone: [false; 2],
                 until: now + settings.duel_accept,
                 rematch: settings.duel_rematch,
                 starting: false,
@@ -347,12 +340,6 @@ impl Queue {
         let mut state = self.lock();
         state.last_ticket += 1;
         let ticket = state.last_ticket;
-        // A player who left while the duel was being started is back.
-        for offer in &mut state.offers {
-            for (gone, player) in offer.gone.iter_mut().zip(&offer.players) {
-                *gone &= player.candidate.account != account;
-            }
-        }
         let old = state.ticket_of(account);
         let existing = match old {
             Some(old) => state.waiter_mut(old),
@@ -393,12 +380,13 @@ impl Queue {
         let playing = |waiter: &Waiter| accounts.contains(&waiter.candidate.account);
         let mut state = self.lock();
         state.waiting.retain(|waiter| !playing(waiter));
-        // An offer nobody is starting ends here, and a third player in it
-        // waits again.
+        // Their offers end here, one being started too, and a third player
+        // in one waits again. The offer of this very duel is gone already:
+        // [`Starting::claim`] took it.
         while let Some(at) = state
             .offers
             .iter()
-            .position(|offer| !offer.starting && offer.players.iter().any(playing))
+            .position(|offer| offer.players.iter().any(playing))
         {
             for player in state.offers.remove(at).players {
                 if !playing(&player) {
@@ -407,23 +395,12 @@ impl Queue {
                 }
             }
         }
-        // What is left with them is being started: `settle` closes it.
-        for offer in &mut state.offers {
-            for (gone, player) in offer.gone.iter_mut().zip(&offer.players) {
-                *gone |= playing(player);
-            }
-        }
     }
 
     /// How many accounts have a place, offered ones included.
     pub(crate) fn len(&self) -> usize {
         let state = self.lock();
-        let offered: usize = state
-            .offers
-            .iter()
-            .map(|offer| offer.gone.iter().filter(|gone| !**gone).count())
-            .sum();
-        state.waiting.len() + offered
+        state.waiting.len() + 2 * state.offers.len()
     }
 }
 
@@ -469,7 +446,9 @@ pub(crate) enum Accept {
     /// The other has not answered yet.
     Waiting,
     /// Both accepted: start the duel.
-    Ready(Starting),
+    // Book ch. 15 (`Box<T>`): the big value lives on the heap, so the other
+    // variants do not pay for its size.
+    Ready(Box<Starting>),
 }
 
 impl Place {
@@ -491,21 +470,23 @@ impl Place {
             return Accept::Waiting;
         }
         offer.starting = true;
-        Accept::Ready(Starting {
+        Accept::Ready(Box::new(Starting {
             queue: self.queue.clone(),
             duel,
             accounts: [0, 1].map(|i| offer.players[i].candidate.account),
-            settled: false,
-        })
+            claimed: None,
+        }))
     }
 
-    /// Turns the offer down and leaves the queue. `false` if there is no
-    /// such offer for this player.
+    /// Turns the offer down and leaves the queue, which cancels a duel
+    /// still being started. `false` if there is no such offer for this
+    /// player.
     pub(crate) fn decline(&self, duel: DuelId) -> bool {
         let mut state = self.queue.lock();
-        let offered = state.offers.iter().any(|offer| {
-            offer.duel == duel && !offer.starting && offer.side_of(self.ticket).is_some()
-        });
+        let offered = state
+            .offers
+            .iter()
+            .any(|offer| offer.duel == duel && offer.side_of(self.ticket).is_some());
         if offered {
             state.remove(self.ticket);
         }
@@ -524,6 +505,9 @@ impl Place {
 // lost network), the place goes with it.
 impl Drop for Place {
     fn drop(&mut self) {
+        // Closed before the lock is taken: [`Starting::settle`] then sees a
+        // player who is leaving an offer it has claimed.
+        self.inbox.close();
         self.queue.lock().remove(self.ticket);
     }
 }
@@ -537,27 +521,31 @@ pub(crate) async fn next(place: &mut Option<Place>) -> Option<ServerMsg> {
     }
 }
 
-/// An offer both accepted. Dropping it unsettled puts the players back.
+/// An offer both accepted. It stays in the queue while the duel is read from
+/// the database, so a player can still leave it; [`Starting::claim`] is the
+/// point of no return. Dropping it unsettled puts the players back.
 pub(crate) struct Starting {
     queue: Queue,
     duel: DuelId,
     accounts: [i64; 2],
-    settled: bool,
+    /// The offer, once [`Starting::claim`] took it out of the queue.
+    claimed: Option<Offer>,
 }
 
 impl Starting {
     /// Starts the rated duel. A mute or block given since the offer stops
     /// it, and the players only read that they are waiting again (ADR 027).
-    pub(crate) async fn run(mut self, rooms: &Arc<Rooms>, pool: &PgPool, catalog: &Catalog) {
-        let started = match hidden_between(pool, self.accounts).await {
+    /// It owns what it uses, to run as a task of its own.
+    pub(crate) async fn run(mut self, rooms: Arc<Rooms>, pool: PgPool, catalog: Arc<Catalog>) {
+        let started = match hidden_between(&pool, self.accounts).await {
             Ok(false) => duel::start_as(
-                rooms,
-                pool,
-                catalog,
+                &rooms,
+                &pool,
+                &catalog,
                 self.accounts,
                 true,
                 Some(self.duel),
-                || true,
+                || self.claim(),
             )
             .await
             .is_ok(),
@@ -568,19 +556,40 @@ impl Starting {
             }
         };
         self.settle(started);
+        if !started {
+            // The players who are back need the clock, which may have
+            // stopped if the queue was empty without them.
+            advance(&rooms, &catalog);
+        }
+    }
+
+    /// Takes the offer out of the queue, right before its duel is
+    /// registered. `false` if somebody left while it was being read.
+    // Book ch. 16 (`Mutex<T>`): looking and taking happen under one lock, so
+    // a player leaves either before this, and there is no duel, or after it.
+    fn claim(&mut self) -> bool {
+        let mut state = self.queue.lock();
+        let at = state.offers.iter().position(|o| o.duel == self.duel);
+        // Book ch. 6 (`Option::map`): taken only if it is still there.
+        self.claimed = at.map(|at| state.offers.remove(at));
+        self.claimed.is_some()
     }
 
     fn settle(&mut self, started: bool) {
-        if std::mem::replace(&mut self.settled, true) {
-            return;
-        }
         let mut state = self.queue.lock();
-        let Some(at) = state.offers.iter().position(|o| o.duel == self.duel) else {
+        let duel = self.duel;
+        let offer = self.claimed.take().or_else(|| {
+            let at = state.offers.iter().position(|o| o.duel == duel)?;
+            Some(state.offers.remove(at))
+        });
+        // None left: settled before, or somebody left while it was starting.
+        let Some(offer) = offer else {
             return;
         };
-        let offer = state.offers.remove(at);
         if !started {
-            state.fail(offer, [false; 2]);
+            // Nobody to put back for a player who left after the claim.
+            let gone = [0, 1].map(|i| offer.players[i].outbox.is_closed());
+            state.fail(offer, gone);
             return;
         }
         state.matched += 1;
@@ -639,6 +648,94 @@ mod tests {
     ) -> Vec<[usize; 2]> {
         let players: Vec<&Candidate> = players.iter().collect();
         pairs(&players, apart, now, WIDEN, topics)
+    }
+
+    /// Accounts 1 and 2 in one offer that both accepted.
+    fn starting() -> (Queue, [Place; 2], Starting) {
+        let queue = Queue::default();
+        let places = [1, 2].map(|account| {
+            queue.join(Joiner {
+                account,
+                rating: 1_200,
+                progress: Progress::default(),
+                track: None,
+                hidden: HashSet::new(),
+            })
+        });
+        let duel = DuelId(1);
+        {
+            let mut state = queue.lock();
+            let mut waiting = state.waiting.drain(..);
+            let (Some(a), Some(b)) = (waiting.next(), waiting.next()) else {
+                panic!("two players wait");
+            };
+            drop(waiting);
+            state.offers.push(Offer {
+                duel,
+                players: [a, b],
+                accepted: [false; 2],
+                until: Instant::now() + ACCEPT,
+                rematch: REMATCH,
+                starting: false,
+            });
+        }
+        assert!(matches!(places[0].accept(duel), Accept::Waiting));
+        let Accept::Ready(starting) = places[1].accept(duel) else {
+            panic!("both accepted");
+        };
+        (queue, places, *starting)
+    }
+
+    const BACK: ServerMsg = ServerMsg::DuelQueue { waiting: true };
+
+    #[test]
+    fn a_player_who_leaves_or_declines_cancels_a_duel_being_started() {
+        for decline in [false, true] {
+            for leaver in [0, 1] {
+                let (queue, places, mut starting) = starting();
+                let [a, b] = places;
+                let (leaving, mut staying) = if leaver == 0 { (a, b) } else { (b, a) };
+                if decline {
+                    assert!(leaving.decline(starting.duel));
+                }
+                drop(leaving);
+                assert!(!starting.claim(), "no duel after that");
+                assert_eq!(staying.inbox.try_recv(), Ok(BACK));
+                assert_eq!(queue.len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_duel_that_starts_another_way_cancels_the_one_being_started() {
+        let (queue, [_a, mut b], mut starting) = starting();
+        queue.remove_accounts([1, 3]);
+        assert!(!starting.claim());
+        assert_eq!(b.inbox.try_recv(), Ok(BACK));
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn a_claimed_offer_cannot_be_left_and_comes_back_if_no_duel_follows() {
+        let (queue, [mut a, mut b], mut starting) = starting();
+        assert!(starting.claim());
+        assert!(!a.decline(starting.duel), "too late");
+        assert!(b.inbox.try_recv().is_err());
+        // Nothing registered the duel: both wait again.
+        drop(starting);
+        assert_eq!(a.inbox.try_recv(), Ok(BACK));
+        assert_eq!(b.inbox.try_recv(), Ok(BACK));
+        assert_eq!(queue.len(), 2);
+    }
+
+    #[test]
+    fn a_player_gone_after_the_claim_does_not_come_back() {
+        let (queue, [a, mut b], mut starting) = starting();
+        assert!(starting.claim());
+        drop(a);
+        drop(starting);
+        assert_eq!(b.inbox.try_recv(), Ok(BACK));
+        assert_eq!(queue.len(), 1);
     }
 
     #[test]
