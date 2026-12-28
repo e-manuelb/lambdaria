@@ -47,6 +47,11 @@ track = "kotlin"
 name = "join_na_mao.kt"
 command = "kotlinc join_na_mao.kt -include-runtime -d join_na_mao.jar && java -jar join_na_mao.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "join_na_mao.php"
+command = "php join_na_mao.php"
+
 [[chapters]]
 index = 2
 
@@ -80,6 +85,11 @@ command = "node join-fichas.ts"
 track = "kotlin"
 name = "join_fichas.kt"
 command = "kotlinc join_fichas.kt -include-runtime -d join_fichas.jar && java -jar join_fichas.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "join_fichas.php"
+command = "php join_fichas.php"
 
 [[chapters.files]]
 name = "armadilha.sql"
@@ -141,6 +151,11 @@ track = "kotlin"
 name = "custo_do_join.kt"
 command = "kotlinc custo_do_join.kt -include-runtime -d custo_do_join.jar && java -jar custo_do_join.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "custo_do_join.php"
+command = "php custo_do_join.php"
+
 [[chapters.files]]
 name = "incidente-fk.log"
 role = "incident"
@@ -176,6 +191,11 @@ command = "node top-n.ts"
 track = "kotlin"
 name = "top_n.kt"
 command = "kotlinc top_n.kt -include-runtime -d top_n.jar && java -jar top_n.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "top_n.php"
+command = "php top_n.php"
 
 [[chapters.files]]
 name = "armadilha.sql"
