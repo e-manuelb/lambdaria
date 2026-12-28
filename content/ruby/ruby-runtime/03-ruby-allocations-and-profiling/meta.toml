@@ -64,6 +64,11 @@ role = "example"
 lang = "ruby"
 
 [[chapters.files]]
+name = "chaves_congeladas.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
 name = "armadilha_nomes.rb"
 role = "trap"
 lang = "ruby"

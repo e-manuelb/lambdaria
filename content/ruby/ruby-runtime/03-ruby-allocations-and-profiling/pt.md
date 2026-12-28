@@ -84,6 +84,7 @@ puts(por_chamada { barco.upcase.reverse })
 - `report.pretty_print` imprime tudo. É longo, então escolha as linhas de que precisa.
 - O rastreamento deixa o programa bem mais lento: use numa amostra do trabalho, não no tráfego real.
 - Compare: o alocador que conta, em `rust-profiling-and-benchmarks`.
+- Veja a documentação do `memory_profiler`, README.
 ```
 
 ## relatorio.rb
@@ -216,6 +217,33 @@ puts(por_chamada { por_nome.fetch(:kg) })
 
 ```notes
 13 = "Sem o comentário mágico: uma String nova como chave."
+```
+
+## chaves_congeladas.rb
+
+```ruby
+# frozen_string_literal: true
+
+def alocacoes
+  antes = GC.stat(:total_allocated_objects)
+  yield
+  GC.stat(:total_allocated_objects) - antes
+end
+
+def por_chamada(&)
+  alocacoes { 1_000.times(&) } / 1_000
+end
+
+por_texto = { "kg" => 3 }
+puts(por_chamada { por_texto.fetch("kg") })
+```
+
+```output
+0
+```
+
+```notes
+14 = "Em chaves.rb, sem o comentário, deu 1."
 ```
 
 ## armadilha_nomes.rb

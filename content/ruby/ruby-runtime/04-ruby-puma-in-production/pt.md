@@ -240,7 +240,8 @@ pool de 2: 2
 # Reinícios sem perder requisições
 - Ao receber `SIGTERM`, o Puma para de aceitar trabalho, deixa os workers terminarem as requisições e sai. `worker_shutdown_timeout` (30 s por padrão) limita a espera.
 - `SIGKILL` não pode ser capturado: a requisição em andamento se perde. As plataformas têm um tempo limite de parada próprio e o enviam quando a sua parada ainda não acabou no fim dele.
-- Um worker cuja memória só cresce pode ser trocado: dê um limite (do contêiner ou do gerenciador de serviços, ou uma gem que mata workers) e o mestre sobe outro.
+- Um worker cuja memória só cresce pode ser trocado sozinho: uma checagem lê a memória daquele worker e, passado um limite, envia `SIGTERM` a ele; o mestre sobe outro.
+- O limite de memória do contêiner ou do serviço soma o mestre e os workers e mata com `SIGKILL`, sem drenar: deixe-o como última barreira.
 - Reiniciar esconde o vazamento; não o conserta.
 - `worker_timeout` troca um worker que para de dar sinal.
 - Compare: o servidor do Lambdaria é um processo com tasks do Tokio; `shutdown_signal` em `crates/server/src/main.rs` espera Ctrl-C ou SIGTERM, e `with_graceful_shutdown` drena.

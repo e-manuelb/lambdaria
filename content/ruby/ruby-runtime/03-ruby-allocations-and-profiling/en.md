@@ -84,6 +84,7 @@ puts(per_call { boat.upcase.reverse })
 - `report.pretty_print` prints it all. It is long, so pick the rows you need.
 - Tracing slows the program a lot: use it on a sample of the work, not on live traffic.
 - Compare: the counting allocator in `rust-profiling-and-benchmarks`.
+- See the `memory_profiler` docs, README.
 ```
 
 ## report.rb
@@ -216,6 +217,33 @@ puts(per_call { by_name.fetch(:kg) })
 
 ```notes
 13 = "No magic comment here: a new key String."
+```
+
+## keys_frozen.rb
+
+```ruby
+# frozen_string_literal: true
+
+def allocations
+  before = GC.stat(:total_allocated_objects)
+  yield
+  GC.stat(:total_allocated_objects) - before
+end
+
+def per_call(&)
+  allocations { 1_000.times(&) } / 1_000
+end
+
+by_text = { "kg" => 3 }
+puts(per_call { by_text.fetch("kg") })
+```
+
+```output
+0
+```
+
+```notes
+14 = "Printed 1 in keys.rb, without the comment."
 ```
 
 ## trap_names.rb

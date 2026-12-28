@@ -240,7 +240,8 @@ pool of 2: 2
 # Restarts without dropped requests
 - On `SIGTERM`, Puma stops accepting work, lets the workers finish their requests and exits. `worker_shutdown_timeout` (30 s by default) bounds the wait.
 - `SIGKILL` cannot be caught: the request in progress is lost. Platforms have a stop timeout of their own, and send it when your shutdown is still running at the end of it.
-- A worker whose memory keeps growing can be replaced: give it a limit (a container or service manager limit, or a worker-killer gem) and let the master start a new one.
+- A worker whose memory keeps growing can be replaced alone: a check reads that worker's memory and, past a limit, sends it `SIGTERM`; the master starts a new one.
+- A container or service memory limit counts master and workers together and kills with `SIGKILL`, with no drain: keep it as the last barrier.
 - A restart hides a leak; it does not fix it.
 - `worker_timeout` replaces a worker that stops checking in.
 - Compare: Lambdaria's server is one process running Tokio tasks; `shutdown_signal` in `crates/server/src/main.rs` waits for Ctrl-C or SIGTERM, and `with_graceful_shutdown` drains.
