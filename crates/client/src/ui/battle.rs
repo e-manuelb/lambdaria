@@ -1688,7 +1688,8 @@ fn code_boxes(root: &HtmlElement) -> Vec<HtmlElement> {
 }
 
 /// Writes the parts of the screen whose HTML changed, keeping the focus and,
-/// within a turn, how far the panel and its code are scrolled.
+/// within a turn, how far its code is scrolled. The panel goes back to the
+/// top when something new is there to read.
 fn write_parts(
     root: &HtmlElement,
     c: &Ctx,
@@ -1728,7 +1729,10 @@ fn write_parts(
     give_focus_back(root, held);
     let fresh = starts_over(new_top, new_moment, play);
     if let Some(mid) = mid {
-        mid.set_scroll_top(if fresh { 0 } else { top });
+        // The result's box is at the top: a player who had scrolled down to
+        // the options must see it.
+        let to_top = new_top || new_moment;
+        mid.set_scroll_top(if to_top { 0 } else { top });
     }
     if !fresh {
         // The same boxes, written again: `zip` pairs each with its place.
@@ -2341,7 +2345,7 @@ mod tests {
     }
 
     #[test]
-    fn a_result_and_a_refusal_keep_the_scroll() {
+    fn a_result_and_a_refusal_keep_the_code_in_place() {
         let mut play = attacked(AttackFormat::Stack);
         assert!(starts_over(true, true, &play), "a new screen");
         assert!(starts_over(false, true, &play), "a new attack");
