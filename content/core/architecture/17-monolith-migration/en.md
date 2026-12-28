@@ -366,7 +366,7 @@ class TableTax : ITaxCalculator
 // callers only know the interface; one flag picks the code
 static class Billing
 {
-    public static bool UseNew;
+    public static bool UseNew { get; set; }
 
     public static ITaxCalculator Current() =>
         UseNew ? new TableTax() : new OldTax();
@@ -739,7 +739,7 @@ class MonolithRecorder : IOrderRecorder
 
 class LoyaltyService
 {
-    public bool Up = true;
+    public bool Up { get; set; } = true;
     public List<string> Log { get; } = [];
 
     public void Notify(string orderId, int cents)

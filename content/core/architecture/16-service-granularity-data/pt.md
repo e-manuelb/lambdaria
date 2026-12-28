@@ -966,7 +966,7 @@ static class Leitores
     public static Mensagem Estrito(string texto)
     {
         var c = Campos(texto);
-        foreach (var chave in c.Keys)
+        foreach (var chave in c.Keys.Order(StringComparer.Ordinal))
         {
             if (chave is not ("id" or "centavos"))
                 throw new FormatException($"campo desconhecido {chave}");

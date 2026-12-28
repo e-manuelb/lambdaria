@@ -966,7 +966,7 @@ static class Readers
     public static Message Strict(string wire)
     {
         var f = Fields(wire);
-        foreach (var key in f.Keys)
+        foreach (var key in f.Keys.Order(StringComparer.Ordinal))
         {
             if (key is not ("id" or "cents"))
                 throw new FormatException($"unknown field {key}");

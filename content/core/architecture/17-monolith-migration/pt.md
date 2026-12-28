@@ -366,7 +366,7 @@ class ImpostoPorTabela : ICalculoImposto
 // quem chama só conhece a interface; uma chave escolhe o código
 static class Faturamento
 {
-    public static bool UsarNova;
+    public static bool UsarNova { get; set; }
 
     public static ICalculoImposto Atual() =>
         UsarNova ? new ImpostoPorTabela() : new ImpostoAntigo();
@@ -739,7 +739,7 @@ class RegistradorMonolito : IRegistradorPedido
 
 class ServicoFidelidade
 {
-    public bool NoAr = true;
+    public bool NoAr { get; set; } = true;
     public List<string> Log { get; } = [];
 
     public void Avisar(string pedidoId, int centavos)
