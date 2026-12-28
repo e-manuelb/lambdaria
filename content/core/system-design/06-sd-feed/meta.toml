@@ -46,6 +46,11 @@ track = "go"
 name = "custo_do_feed.go"
 command = "go run custo_do_feed.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "custo_do_feed.rb"
+command = "ruby custo_do_feed.rb"
+
 [[chapters]]
 index = 2
 
@@ -79,6 +84,11 @@ command = "kotlinc feedHibrido.kt -include-runtime -d feedHibrido.jar && java -j
 track = "go"
 name = "feed_hibrido.go"
 command = "go run feed_hibrido.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "feed_hibrido.rb"
+command = "ruby feed_hibrido.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -119,6 +129,11 @@ command = "kotlinc juntarFeed.kt -include-runtime -d juntarFeed.jar && java -jar
 track = "go"
 name = "juntar_feed.go"
 command = "go run juntar_feed.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "juntar_feed.rb"
+command = "ruby juntar_feed.rb"
 
 [[chapters.files]]
 name = "incidente-timeline.log"
@@ -165,6 +180,11 @@ command = "kotlinc paginaOffset.kt -include-runtime -d paginaOffset.jar && java 
 track = "go"
 name = "pagina_offset.go"
 command = "go run pagina_offset.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "pagina_offset.rb"
+command = "ruby pagina_offset.rb"
 
 [[chapters]]
 index = 5
