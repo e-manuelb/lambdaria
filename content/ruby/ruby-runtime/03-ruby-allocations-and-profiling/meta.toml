@@ -1,0 +1,119 @@
+id = "ruby-allocations-and-profiling"
+order = 3
+techniques = ["ruby-count-allocations-first", "ruby-freeze-literals-in-hot-code", "ruby-profile-before-optimizing"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#c68e6a"
+hair = "#1f1a17"
+shirt = "#7b2d26"
+pants = "#2d3142"
+hat = "#d9a441"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-memory-and-gc"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relatorio.rb"
+role = "example"
+lang = "ruby"
+deps = ["memory-profiler"]
+
+[[chapters.files]]
+name = "incidente-endpoint.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["ruby-arrays-hashes-and-sets", "ruby-enumerable"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "montar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "chaves.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "armadilha_nomes.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "medir.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "saida.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-capacidade.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "amostrar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "perfil.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

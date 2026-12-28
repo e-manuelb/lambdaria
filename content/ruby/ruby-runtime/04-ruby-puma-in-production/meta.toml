@@ -1,0 +1,124 @@
+id = "ruby-puma-in-production"
+order = 4
+techniques = ["ruby-pool-matches-threads", "ruby-preload-for-copy-on-write", "ruby-drain-on-sigterm", "ruby-restart-bloated-workers"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#f1c9a5"
+hair = "#8a8a8a"
+shirt = "#1d4e89"
+pants = "#3b2f2f"
+hat = "#c0392b"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-threads-and-the-gvl", "ruby-active-record"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "puma.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "processos.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "puma_preload.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "heranca.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-tarifas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pool.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "armadilha_pool.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-espera.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "drenar.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "puma_restart.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "producao.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
