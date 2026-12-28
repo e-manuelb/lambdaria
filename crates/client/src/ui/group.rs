@@ -5,7 +5,7 @@
 //! messages change; here is the drawing and what each button asks for.
 //!
 //! The signs over the leaders are drawn on the canvas
-//! (`render/signs.rs`), with the texts of [`sign_text`].
+//! (`render/group_signs.rs`), with the texts of [`sign_text`].
 
 use std::rc::Rc;
 

@@ -167,7 +167,7 @@ fn head_box(t: &NameTag<'_>, (w, h): (i32, i32)) -> Rect {
 /// it when `merged > 0`. Names merged into another pill get none.
 // Book ch. 13 (closures): `text_w` is any closure the caller likes; the
 // game measures with the canvas, the tests count characters.
-// The game calls `layout_with`; the tests keep this short form.
+// The game calls `layout_around`; the tests keep these short forms.
 #[cfg(test)]
 pub fn layout(
     tags: &[NameTag<'_>],
@@ -179,13 +179,31 @@ pub fn layout(
 
 /// `layout` with heads of `head` = (width, height) screen pixels: the
 /// top-down characters' heads grow with the zoom.
+#[cfg(test)]
 pub fn layout_with(
     tags: &[NameTag<'_>],
     view_w: i32,
     head: (i32, i32),
+    text_w: impl FnMut(usize, usize) -> i32,
+) -> Vec<Pill> {
+    layout_around(tags, view_w, head, &[], text_w)
+}
+
+/// `layout_with`, off the rectangles of `taken` too: the signs of the groups
+/// in the arena and the heads under them, which have no pill.
+pub fn layout_around(
+    tags: &[NameTag<'_>],
+    view_w: i32,
+    head: (i32, i32),
+    taken: &[Rect],
     mut text_w: impl FnMut(usize, usize) -> i32,
 ) -> Vec<Pill> {
-    let heads: Vec<Rect> = tags.iter().map(|t| head_box(t, head)).collect();
+    // Every tag's head, at the tag's own index, then what else is in the way.
+    let heads: Vec<Rect> = tags
+        .iter()
+        .map(|t| head_box(t, head))
+        .chain(taken.iter().copied())
+        .collect();
     // Front first: the lowest ground point on screen, then left to right.
     let mut order: Vec<usize> = (0..tags.len()).collect();
     order.sort_by(|&a, &b| {
@@ -553,6 +571,8 @@ fn place(
         let hits = heads
             .iter()
             .enumerate()
+            // What has no name (`layout_around`) is no neighbour.
+            .take(tags.len())
             .filter(|&(j, h)| j != i && h.intersects(&natural))
             .map(|(j, _)| j)
             .chain(
