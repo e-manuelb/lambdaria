@@ -320,6 +320,48 @@ O(log n) gains just +1 step.
 9 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
 ```
 
+```cpp name=count_steps.cpp
+#include <print>
+
+// look one by one: up to n steps
+int one_by_one(int n) { return n; }
+
+// cut in half until 1 card is left
+int in_half(int n) {
+    int steps = 1;
+    while (n > 1) {
+        n /= 2;
+        steps++;
+    }
+    return steps;
+}
+
+int main() {
+    std::println("     n | one by one | in half");
+    for (int n = 16; n <= 256; n *= 2) {
+        std::println("{:6} | {:10} | {:7}", n, one_by_one(n), in_half(n));
+    }
+    std::println("n doubled: O(n) doubles too.");
+    std::println("O(log n) gains just +1 step.");
+}
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+8 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+10 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
+```
+
 # What Big O keeps and what it drops
 
 - Big O is the growth shape of time or memory, usually the worst case.
@@ -585,6 +627,38 @@ O(n²):      10,000 s
 ```notes
 14 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
 15 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+```cpp name=estimate.cpp
+#include <cmath>
+#include <print>
+
+int main() {
+    double base = 1.0;   // s, measured with n0
+    double n0 = 1'000;   // in the test
+    double n1 = 100'000; // in production
+    double r = n1 / n0;  // n grew 100x
+
+    double quad = base * r * r;
+    std::println("{:<11} {:6.0f} s", "O(n):", base * r);
+    std::println("{:<11} {:6.0f} s", "O(n log n):", base * r * std::log(n1) / std::log(n0));
+    std::println("{:<11} {:6.0f} s", "O(n²):", quad);
+
+    long long tenths = std::llround(quad / 360);
+    std::println("~{}.{} h at O(n²)", tenths / 10, tenths % 10);
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):       10000 s
+~2.8 h at O(n²)
+```
+
+```notes
+12 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+13 = "The code didn't change; n did. It's the page's \"works on my machine\"."
 ```
 
 ## incidente-relatorio.log
@@ -869,6 +943,55 @@ HashSet: 20000 steps, 3333 common
 ```notes
 15 = "One pass: O(n). This is where you pay the memory."
 20 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+```cpp name=intersection.cpp
+#include <print>
+#include <unordered_set>
+#include <vector>
+
+int main() {
+    std::vector<int> a;
+    std::vector<int> b;
+    for (int i = 1; i <= 10'000; i++) {
+        a.push_back(i * 2); // even numbers
+        b.push_back(i * 3); // multiples of 3
+    }
+
+    long long steps = 0;
+    int common = 0;
+    for (int x : a) {
+        for (int y : b) {
+            steps++;
+            if (x == y) {
+                common++;
+            }
+        }
+    }
+    std::println("two loops: {} steps, {} common", steps, common);
+
+    steps = 0;
+    common = 0;
+    std::unordered_set<int> seen(a.begin(), a.end());
+    steps += std::ssize(a);
+    for (int y : b) {
+        steps++;
+        if (seen.contains(y)) {
+            common++;
+        }
+    }
+    std::println("unordered_set: {} steps, {} common", steps, common);
+}
+```
+
+```output
+two loops: 100000000 steps, 3333 common
+unordered_set: 20000 steps, 3333 common
+```
+
+```notes
+27 = "One pass: O(n). This is where you pay the memory."
+31 = "Each lookup goes straight to the slot: O(1) on average."
 ```
 
 # Going deeper: what the interviewer digs into
