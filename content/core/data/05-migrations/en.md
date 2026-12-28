@@ -1204,7 +1204,8 @@ kind = "text"
 track = "ruby"
 title = "Rails"
 lines = [
-  "`remove_column` with the type can be rolled back, but the column comes back empty.",
+  "A process reads a model's columns once and keeps them.",
+  "With `self.ignored_columns`, a model stops seeing a column.",
 ]
 ```
 
@@ -1681,7 +1682,6 @@ V23 contract    v4 ok
 ```
 
 ```notes
-10 = "A NOT NULL the version does not write breaks INSERT."
 17 = "v1: old pods and rollback target."
 19 = "v3 still writes amount."
 ```

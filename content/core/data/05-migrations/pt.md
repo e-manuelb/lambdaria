@@ -1204,7 +1204,8 @@ kind = "text"
 track = "ruby"
 title = "Rails"
 lines = [
-  "`remove_column` com o tipo tem rollback, mas a coluna volta vazia.",
+  "Um processo lê as colunas do modelo uma vez e as guarda.",
+  "Com `self.ignored_columns`, o modelo não enxerga a coluna.",
 ]
 ```
 
@@ -1681,7 +1682,6 @@ V23 contract    v4 ok
 ```
 
 ```notes
-10 = "NOT NULL que a versão não grava quebra o INSERT."
 17 = "v1: pods antigos e alvo do rollback."
 19 = "v3 ainda grava valor."
 ```
