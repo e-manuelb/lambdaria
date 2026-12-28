@@ -50,6 +50,11 @@ pub struct Page {
     pub tell: Callback<Notice>,
 }
 
+/// A change of the door, which gives what to do next.
+// Book ch. 20 (type aliases): a short name for a long type. `'a` is how long
+// the change may borrow what it uses.
+type Change<'a> = Box<dyn FnOnce(&mut GroupDoor) -> Vec<Act> + 'a>;
+
 /// The way into the windows of a group, for `app.rs`.
 #[derive(Clone, Copy)]
 pub struct GroupPanel {
@@ -116,7 +121,7 @@ impl GroupPanel {
     // Book ch. 18 (trait objects): `dyn` makes this one function for every
     // change. With `impl` the compiler writes a copy for each closure, and the
     // page is a file that every player downloads.
-    fn carry_out(self, change: Box<dyn FnOnce(&mut GroupDoor) -> Vec<Act> + '_>) {
+    fn carry_out(self, change: Change<'_>) {
         // Only when the door is free again: the program may answer a message
         // before it returns, and that comes back here.
         for act in self.door.try_update(change).unwrap_or_default() {
