@@ -433,6 +433,77 @@ código repetido: PIX
 37 = "Escrever num map com chave repetida sobrescreve calado; sem esta checagem, o erro não aparece na subida."
 ```
 
+```csharp name=estrategia.cs
+using System.Globalization;
+
+// no ASP.NET Core: um registro por classe, e o
+// construtor recebe um IEnumerable com todos
+var p = new Pagamentos([new Pix(), new Boleto(),
+    new Cartao(), new PixParcelado(3)]);
+var cultura = CultureInfo.GetCultureInfo("pt-BR");
+long pedido = 25_000;   // R$ 250,00
+foreach (var m in p.PorCodigo.Values)
+{
+    var t = m.Taxa(pedido) / 100m;
+    Console.WriteLine(string.Create(cultura, $"{m.Codigo,-7} taxa R$ {t:F2}"));
+}
+try
+{
+    _ = new Pagamentos([new Pix(), new Pix()]);
+}
+catch (ArgumentException)
+{
+    Console.WriteLine("código repetido: PIX");
+}
+
+interface IMeio
+{
+    string Codigo { get; }
+    long Taxa(long centavos);
+}
+sealed class Pix : IMeio
+{
+    public string Codigo => "PIX";
+    public long Taxa(long v) => 0;
+}
+sealed class Boleto : IMeio
+{
+    public string Codigo => "BOLETO";
+    public long Taxa(long v) => 350;
+}
+sealed class Cartao : IMeio
+{
+    public string Codigo => "CARTAO";
+    public long Taxa(long v) => v * 299 / 10_000;   // 2,99%
+}
+// meio novo: uma classe nova, nada mais muda
+sealed class PixParcelado(int n) : IMeio
+{
+    public string Codigo => "PIX_3X";
+    public long Taxa(long v) => v * 149 / 10_000 * n;   // 1,49%
+}
+
+// escolhe o meio pelo código
+sealed class Pagamentos(IEnumerable<IMeio> meios)
+{
+    public Dictionary<string, IMeio> PorCodigo { get; } =
+        meios.ToDictionary(m => m.Codigo);
+}
+```
+
+```output
+PIX     taxa R$ 0,00
+BOLETO  taxa R$ 3,50
+CARTAO  taxa R$ 7,47
+PIX_3X  taxa R$ 11,16
+código repetido: PIX
+```
+
+```notes
+5 = "No app, `services.AddSingleton<IMeio, Pix>()` e os outros substituem essa lista; o construtor continua igual."
+54 = "`ToDictionary` lança `ArgumentException` em chave repetida: a falha aparece na subida, não às 3 h."
+```
+
 # Escolher pelo eixo que muda
 
 - Strategy facilita acrescentar tipos; switch sobre tipos selados facilita acrescentar operações.
@@ -721,6 +792,53 @@ main.Cartao imposto 500 dias 30
 30 = "Com Strategy, esta operação seria um método novo na interface e em cada um dos tipos."
 ```
 
+```csharp name=impostos.cs
+Pagamento[] ps = [new Pix(10_000), new Boleto(10_000), new Cartao(10_000)];
+foreach (var p in ps)
+{
+    Console.WriteLine($"{Nome(p),-6} imposto {Imposto(p),3} dias {DiasParaCompensar(p)}");
+}
+
+// alíquotas ilustrativas, em centavos
+static long Imposto(Pagamento p) => p switch
+{
+    Pix => 0,
+    Boleto b => b.V * 2 / 100,
+    Cartao c => c.V * 5 / 100,
+};
+
+// operação nova: um método, nenhum record muda
+static int DiasParaCompensar(Pagamento p) => p switch
+{
+    Pix => 0,
+    Boleto => 2,
+    Cartao => 30,
+};
+
+static string Nome(Pagamento p) => p switch
+{
+    Pix => "Pix",
+    Boleto => "Boleto",
+    Cartao => "Cartao",
+};
+
+record Pix(long V);
+record Boleto(long V);
+record Cartao(long V);
+union Pagamento(Pix, Boleto, Cartao);
+```
+
+```output
+Pix    imposto   0 dias 0
+Boleto imposto 200 dias 2
+Cartao imposto 500 dias 30
+```
+
+```notes
+12 = "Sem braço `_`. Ponha `Debito` na union e o compilador avisa com CS8509 nesse switch."
+16 = "Com Strategy, essa operação seria um membro novo na interface e em cada uma das classes."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -1003,6 +1121,46 @@ NovaCobranca recusou: valor deve ser positivo
 ```notes
 25 = "Padrão definido antes das opções: só muda quem precisa. Essas funções de opção fazem o papel do builder."
 32 = "Roda depois das opções: NovaCobranca nunca devolve uma cobrança inválida. Um literal Cobranca{} passa por fora."
+```
+
+```csharp name=cobranca.cs
+Console.WriteLine(new Cobranca { Pedido = "P-1", Valor = 1990 });
+try
+{
+    Console.WriteLine(new Cobranca { Pedido = "P-2", Valor = 0 });
+}
+catch (ArgumentOutOfRangeException)
+{
+    Console.WriteLine("objeto recusado: o valor deve ser positivo");
+}
+
+record Cobranca
+{
+    public required string Pedido { get; init; }
+
+    public required long Valor
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    }
+
+    public string Meio { get; init; } = "PIX";
+    public DateOnly? Vencimento { get; init; }
+}
+```
+
+```output
+Cobranca { Pedido = P-1, Valor = 1990, Meio = PIX, Vencimento =  }
+objeto recusado: o valor deve ser positivo
+```
+
+```notes
+20 = "A checagem fica na propriedade: valor ruim não entra, seja quem for que escreva o inicializador."
+25 = "Padrão na propriedade: só quem precisa muda. Com `required`, os membros nomeados fazem o papel do builder."
 ```
 
 ## incidente-builder.log
@@ -1495,6 +1653,97 @@ cobranças efetivas: [CB-1 (P-8)]
 34 = "Cada camada satisfaz a mesma interface: dá para empilhar em qualquer ordem, e a ordem muda o que cada uma vê."
 ```
 
+```csharp name=embrulho.cs
+Console.WriteLine("== sem chave");
+Rodar("P-7", false);
+Console.WriteLine("== com chave");
+Rodar("P-8", true);
+
+static void Rodar(string pedido, bool chave)
+{
+    var gw = new GatewayInstavel(chave);
+    IGateway g = new ComLog(new ComRetry(gw, 3));
+    g.Cobrar(pedido, 19_990);
+    Console.WriteLine($"cobranças efetivas: [{string.Join(", ", gw.Efetivas)}]");
+}
+
+interface IGateway
+{
+    string Cobrar(string pedido, long centavos);
+}
+
+// cobra e perde a 1ª resposta no caminho
+sealed class GatewayInstavel(bool respeitaChave) : IGateway
+{
+    readonly Dictionary<string, string> porChave = [];
+    public List<string> Efetivas { get; } = [];
+    int chamadas;
+
+    public string Cobrar(string pedido, long c)
+    {
+        chamadas++;
+        if (respeitaChave && porChave.TryGetValue(pedido, out var antigo))
+        {
+            return antigo;
+        }
+        var id = $"CB-{Efetivas.Count + 1}";
+        Efetivas.Add($"{id} ({pedido})");
+        porChave[pedido] = id;
+        return chamadas == 1
+            ? throw new TimeoutException("timeout lendo a resposta")
+            : id;
+    }
+}
+
+sealed class ComLog(IGateway alvo) : IGateway
+{
+    public string Cobrar(string pedido, long c)
+    {
+        Console.WriteLine($"  log: {pedido}");
+        var r = alvo.Cobrar(pedido, c);
+        Console.WriteLine($"  log: ok {r}");
+        return r;
+    }
+}
+
+sealed class ComRetry(IGateway alvo, int tentativas) : IGateway
+{
+    public string Cobrar(string pedido, long c)
+    {
+        for (var i = 1; ; i++)
+        {
+            try
+            {
+                return alvo.Cobrar(pedido, c);
+            }
+            catch (TimeoutException)
+            {
+                Console.WriteLine($"  retry: {i} falhou");
+                if (i == tentativas) throw;
+            }
+        }
+    }
+}
+```
+
+```output
+== sem chave
+  log: P-7
+  retry: 1 falhou
+  log: ok CB-2
+cobranças efetivas: [CB-1 (P-7), CB-2 (P-7)]
+== com chave
+  log: P-8
+  retry: 1 falhou
+  log: ok CB-1
+cobranças efetivas: [CB-1 (P-8)]
+```
+
+```notes
+9 = "Toda camada tem a mesma interface: empilhe em qualquer ordem; a ordem muda o que cada uma enxerga."
+34 = "O gateway cobrou; quem chamou não sabe. Repetir cobra de novo."
+```
+
 ```panel
 kind = "text"
 title = "Retry só em operação idempotente"
@@ -1760,6 +2009,35 @@ rasa:  [custo]
 
 ```notes
 16 = "Os dois slices apontam para o mesmo array: trocar um elemento aparece na base. É a armadilha do protótipo."
+```
+
+```csharp name=criacao.cs
+Console.WriteLine(Dinheiro.DeReais(3));
+var base_ = new Relatorio(["data"]);
+var segura = base_ with { Colunas = [.. base_.Colunas] };
+segura.Colunas.Add("taxa");
+Console.WriteLine($"funda: [{string.Join(", ", base_.Colunas)}]");
+var arriscada = base_ with { }; // protótipo
+arriscada.Colunas.Add("custo");
+Console.WriteLine($"rasa:  [{string.Join(", ", base_.Colunas)}]");
+
+record Dinheiro(long Centavos)
+{
+    // fábrica estática: nome e unidade
+    public static Dinheiro DeReais(long reais) => new(reais * 100);
+}
+
+record Relatorio(List<string> Colunas);
+```
+
+```output
+Dinheiro { Centavos = 300 }
+funda: [data]
+rasa:  [data, custo]
+```
+
+```notes
+6 = "`with` copia o record, não o que ele aponta: os dois relatórios guardam a mesma lista."
 ```
 
 ## armadilha-familia.java
@@ -2098,6 +2376,53 @@ log depois da autenticação
 47 = "Sem autenticação antes, o log vê até o anônimo; depois dela, o 401 nem chega ao log."
 ```
 
+```csharp name=cadeia.cs
+Link autenticacao = (r, next) => r.Usuario is null ? "401" : next(r);
+Link limite = (r, next) => r.Chamadas > 100 ? "429" : next(r);
+Link log = (r, next) =>
+{
+    var status = next(r);
+    Console.WriteLine($"  log {r.Rota} {status}");
+    return status;
+};
+
+var anonimo = new Requisicao(null, "/saldo", 1);
+var guloso = new Requisicao("bia", "/saldo", 101);
+Console.WriteLine("log na frente");
+Link[] a = [log, autenticacao, limite];
+Console.WriteLine(Rodar(a, 0, anonimo));
+Console.WriteLine(Rodar(a, 0, guloso));
+Console.WriteLine("log depois da autenticação");
+Link[] b = [autenticacao, log, limite];
+Console.WriteLine(Rodar(b, 0, anonimo));
+Console.WriteLine(Rodar(b, 0, guloso));
+
+static string Rodar(Link[] elos, int i, Requisicao r) =>
+    i == elos.Length
+        ? "200"
+        : elos[i](r, seguinte => Rodar(elos, i + 1, seguinte));
+
+record Requisicao(string? Usuario, string Rota, int Chamadas);
+
+delegate string Link(Requisicao r, Func<Requisicao, string> next);
+```
+
+```output
+log na frente
+  log /saldo 401
+401
+  log /saldo 429
+429
+log depois da autenticação
+401
+  log /saldo 429
+429
+```
+
+```notes
+17 = "Sem autenticação antes, o log vê até a chamada anônima; depois dela, o 401 nem chega ao log."
+```
+
 ## FluxoPedido.java
 
 ```java
@@ -2396,6 +2721,55 @@ recusado: ENVIADO -> CANCELADO
 ```notes
 23 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
 32 = "Entrega repetida: já está no alvo, então não há nada a fazer."
+```
+
+```csharp name=fluxo_pedido.cs
+var pedidos = new Dictionary<string, Estado> { ["P1"] = Estado.Criado };
+var fila = new Queue<Comando>([
+    new("P1", Estado.Enviado),
+    new("P1", Estado.Pago),
+    new("P1", Estado.Pago),
+    new("P1", Estado.Enviado),
+    new("P1", Estado.Cancelado)]);
+while (fila.TryDequeue(out var c))
+{
+    Console.WriteLine(Executar(c));
+}
+
+string Executar(Comando c)
+{
+    var atual = pedidos[c.Pedido];
+    if (atual == c.Alvo) return "repetido, ignorado";
+    if (!Seguintes(atual).Contains(c.Alvo))
+        return $"recusado: {atual} -> {c.Alvo}";
+    pedidos[c.Pedido] = c.Alvo;
+    return $"ok: {atual} -> {c.Alvo}";
+}
+
+static Estado[] Seguintes(Estado s) => s switch
+{
+    Estado.Criado => [Estado.Pago, Estado.Cancelado],
+    Estado.Pago => [Estado.Enviado, Estado.Cancelado],
+    _ => [],
+};
+
+// o comando é só dado: cabe numa fila
+record Comando(string Pedido, Estado Alvo);
+
+enum Estado { Criado, Pago, Enviado, Cancelado }
+```
+
+```output
+recusado: Criado -> Enviado
+ok: Criado -> Pago
+repetido, ignorado
+ok: Pago -> Enviado
+recusado: Enviado -> Cancelado
+```
+
+```notes
+15 = "O comando leva o id e o alvo, nunca o objeto vivo: o handler lê o estado atual."
+16 = "Reentrega: já está no alvo, então não há nada a fazer."
 ```
 
 ## incidente-cota.log
@@ -2713,6 +3087,47 @@ todas() vazia: true
 59 = "Verdade vazia: sem regra nenhuma, o carrinho ganha frete grátis."
 ```
 
+```csharp name=regras.cs
+Rule novato = c => c.PrimeiraCompra;
+
+Rule freteGratis = Alguma(
+    Minimo(20_000),
+    Todas(novato, NaUf("SP")));
+Carrinho[] carrinhos = [
+    new(25_000, false, "BA"),
+    new(5_000, true, "SP"),
+    new(5_000, true, "BA")];
+foreach (var c in carrinhos)
+{
+    Console.WriteLine($"{c.Uf} {c.Centavos} {freteGratis(c)}");
+}
+Console.WriteLine($"Todas() vazia: {Todas()(carrinhos[2])}");
+
+// folhas
+static Rule Minimo(int v) => c => c.Centavos >= v;
+static Rule NaUf(string uf) => c => c.Uf == uf;
+
+// compostos: também são Rule
+static Rule Todas(params Rule[] partes) => c => partes.All(r => r(c));
+static Rule Alguma(params Rule[] partes) => c => partes.Any(r => r(c));
+
+record Carrinho(int Centavos, bool PrimeiraCompra, string Uf);
+
+delegate bool Rule(Carrinho c);
+```
+
+```output
+BA 25000 True
+SP 5000 True
+BA 5000 False
+Todas() vazia: True
+```
+
+```notes
+14 = "Verdade vazia: sem nenhuma regra, o carrinho ganha frete grátis."
+22 = "Um grupo devolve o mesmo tipo de uma folha: dá para pôr grupo dentro de grupo."
+```
+
 ## TelaInicial.java
 
 ```java
@@ -2953,6 +3368,45 @@ func main() {
 
 ```notes
 23 = "Só a vitrine é opcional; o erro do perfil e o dos pedidos continuam subindo."
+```
+
+```csharp name=tela_inicial.cs
+var fachada = new Fachada(
+    () => Task.FromResult("Lia"),
+    () => Task.FromResult<string[]>(["P7", "P9"]),
+    () => Task.FromException<string[]>(new InvalidOperationException("fora")));
+Console.WriteLine(await fachada.InicialAsync());
+
+sealed class Fachada(
+    Func<Task<string>> perfil,
+    Func<Task<string[]>> pedidos,
+    Func<Task<string[]>> vitrine)
+{
+    public async Task<Resposta> InicialAsync()
+    {
+        string[] sugestoes;
+        try
+        {
+            sugestoes = await vitrine();
+        }
+        catch (InvalidOperationException)
+        {
+            sugestoes = []; // opcional
+        }
+        var open = await pedidos();
+        return new($"Oi, {await perfil()}", open.Length, sugestoes.Length);
+    }
+}
+
+record Resposta(string Saudacao, int Abertos, int Sugestoes);
+```
+
+```output
+Resposta { Saudacao = Oi, Lia, Abertos = 2, Sugestoes = 0 }
+```
+
+```notes
+21 = "Só a vitrine é opcional; perfil e pedidos continuam propagando a falha."
 ```
 
 ```panel
