@@ -147,6 +147,30 @@ pub struct Groups {
 }
 
 impl Groups {
+    /// Whether `msg` can change something here. The room sends many others,
+    /// and those wake nobody.
+    pub fn hears(msg: &ServerMsg) -> bool {
+        matches!(
+            msg,
+            ServerMsg::Welcome { .. }
+                | ServerMsg::Joined { .. }
+                | ServerMsg::Left { .. }
+                | ServerMsg::LookChanged { .. }
+                | ServerMsg::GroupSigns { .. }
+                | ServerMsg::GroupSign { .. }
+                | ServerMsg::GroupSignGone { .. }
+                | ServerMsg::GroupState { .. }
+                | ServerMsg::GroupTurn { .. }
+                | ServerMsg::GroupHelped { .. }
+                | ServerMsg::GroupResult { .. }
+                | ServerMsg::GroupPassed { .. }
+                | ServerMsg::GroupCoffeeDrunk { .. }
+                | ServerMsg::GroupWaiting { .. }
+                | ServerMsg::GroupOver { .. }
+                | ServerMsg::GroupRefused { .. }
+        )
+    }
+
     /// Takes a message of the server. Those about something else change
     /// nothing.
     pub fn on_server(&mut self, msg: &ServerMsg) -> Option<Notice> {

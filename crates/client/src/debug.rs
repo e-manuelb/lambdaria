@@ -196,6 +196,17 @@
 //!   the progress says. With `?map=island_jvm` the island's masters stand
 //!   on it (the outline comes from the server's content API), and
 //!   `&talk=<k>` opens master k's dialogue once it is loaded.
+//! - `?map=arena_jvm&group=<state>` (M8 Task 8, `debug/group.rs`): forming a
+//!   group, with made-up players and no server. The rules of the boss with
+//!   "Fight with others": `rules`. The signs: `arena-open`, `arena-own`,
+//!   `arena-full`, `arena-fighting`, `arena-several` and `arena-eight`. The
+//!   card of one: `sign-open`, `sign-full` and `sign-fighting`; the list:
+//!   `sign-list`. The group: `lobby-alone`, `lobby-leader`, `lobby-full`,
+//!   `lobby-member`, `lobby-remove` (the question), `lobby-new-leader` (you
+//!   lead now), `lobby-other-leader` and `lobby-lost` (no connection). The
+//!   notices, for a minute: `refusal-toast` and `refusal-removed`; every
+//!   refusal's text on one page: `refusals`. What is pressed goes nowhere:
+//!   a request waits for no answer, and only leaving closes the group.
 //! - `?artSheet` (M4 Task 9): instead of the game, the island and arena
 //!   art (`draw_art_sheet`): every new object kind alone, the boat's,
 //!   braziers' and roaster smoke's frames, the four drying floors and the
@@ -239,6 +250,7 @@
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
 
+pub mod group;
 pub mod ui_sheet;
 
 use lambdaria_shared::account::NameError;
@@ -1706,6 +1718,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
         studying: None,
     }];
     players.extend(others);
+    players.extend(group::people(map, query));
     ServerMsg::Welcome {
         you,
         room: forced_room(query),

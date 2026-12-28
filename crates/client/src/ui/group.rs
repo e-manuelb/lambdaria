@@ -21,12 +21,13 @@ use web_sys::HtmlElement;
 
 use crate::arena::refused_text;
 use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
-use crate::study::group::{Groups, Led, Lobby, Screen, Sign, SignState};
+use crate::study::group::{Groups, Led, Lobby, Notice, Screen, Sign, SignState};
 use crate::ui::battle::BattleInfo;
 use crate::ui::catalog::{Drawer, Load, Portrait, find_master};
 use crate::ui::focus::{focus_is_lost, hold_focus, keep_focus, window_keys};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Chip, Panel, TipSide, TitleBar, Tone};
+use crate::ui::toast::Toast;
 
 /// Whether the boss's rules offer "Fight with others". The release build
 /// has no fight for a group to go to yet, so nobody can open one there: the
@@ -104,6 +105,19 @@ pub fn refusal_text(
         GroupRefusal::Away => "group-out-for-missed-turns",
     };
     t(l, key)
+}
+
+/// The notice over the game for what no window says. Written in both
+/// languages at once: the page's may change while it shows.
+pub fn notice_toast(notice: &Notice, outline: Option<&Outline>, mine: Option<Track>) -> Toast {
+    let said = |l: Lang| match notice {
+        Notice::Refused(reason) => refusal_text(l, reason, outline, mine),
+        Notice::Lost => t(l, "group-lost-lobby"),
+    };
+    Toast::Group {
+        pt: said(Lang::Pt),
+        en: said(Lang::En),
+    }
 }
 
 /// A locked boss: how many masters are left, and which.

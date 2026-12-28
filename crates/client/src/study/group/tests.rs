@@ -553,6 +553,7 @@ fn the_messages_of_a_fight_only_say_that_it_goes_on() {
         },
     ];
     for msg in fight {
+        assert!(Groups::hears(&msg), "{msg:?}");
         let mut groups = arena();
         assert_eq!(groups.on_server(&msg), None);
         assert_eq!(groups.lobby(), None, "a fight of a group left");
@@ -573,6 +574,44 @@ fn the_messages_of_a_fight_only_say_that_it_goes_on() {
         });
         assert!(groups.start().is_some());
     }
+}
+
+/// The app hands over only what `hears` lets through: a message missing
+/// from it would never arrive.
+#[test]
+fn what_makes_or_changes_a_group_is_heard_and_a_walk_is_not() {
+    let heard = [
+        welcome(RoomKind::Arena),
+        ServerMsg::Joined {
+            player: player(RAFA),
+            quiet: false,
+        },
+        ServerMsg::Left { id: RAFA },
+        ServerMsg::LookChanged {
+            id: RAFA,
+            look: look(),
+        },
+        ServerMsg::GroupSigns { signs: Vec::new() },
+        ServerMsg::GroupSign {
+            sign: sign(OURS, RAFA, 1, true),
+        },
+        ServerMsg::GroupSignGone { group: OURS },
+        state(OURS, &[LIA]),
+        ServerMsg::GroupOver {
+            won: true,
+            counted: true,
+            state: health(),
+            receipt: None,
+        },
+        refused(GroupRefusal::NeedTwo),
+    ];
+    for msg in heard {
+        assert!(Groups::hears(&msg), "{msg:?}");
+    }
+    assert!(!Groups::hears(&ServerMsg::Walk {
+        id: RAFA,
+        path: Vec::new(),
+    }));
 }
 
 #[test]

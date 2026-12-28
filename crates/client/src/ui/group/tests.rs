@@ -451,3 +451,17 @@ fn the_button_of_the_list_counts_the_signs() {
         assert_eq!(buttons(&html(arena(&[]))), 0, "no sign, no button");
     });
 }
+
+#[test]
+fn a_notice_is_written_in_both_languages() {
+    let pt_en = |notice: Notice| match notice_toast(&notice, Some(&outline()), None) {
+        Toast::Group { pt, en } => (pt, en),
+        other => panic!("{other:?}"),
+    };
+    let (pt, en) = pt_en(Notice::Lost);
+    assert_eq!(pt, "A conexão caiu e você saiu do grupo.");
+    assert_eq!(en, "The connection dropped and you left the group.");
+    let (pt, en) = pt_en(Notice::Refused(GroupRefusal::NeedTwo));
+    assert_eq!(pt, "Falta pelo menos mais uma pessoa para começar.");
+    assert_eq!(en, "At least one more person is needed to start.");
+}
