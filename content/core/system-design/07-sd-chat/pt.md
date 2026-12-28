@@ -262,6 +262,43 @@ lease por gateway: 3 escritas/s
 14 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
 ```
 
+```csharp name=capacidade.cs
+const long Ativos = 50_000_000;
+const long PorUsuario = 40; // mensagens por dia
+
+var media = Ativos * PorUsuario / 86_400;
+var pico = media * 2;
+var online = Ativos / 5; // 20% online
+var gateways = online / 100_000;
+Console.WriteLine($"msgs/s: média {media}, pico {pico}");
+Console.WriteLine(
+    $"{online} conexões, {gateways} gateways");
+
+// heartbeat por usuário: online / intervalo
+foreach (var segundos in (int[])[30, 5])
+{
+    Console.WriteLine(
+        $"heartbeat {segundos} s: {online / segundos} escritas/s");
+}
+
+// lease: uma escrita por gateway e intervalo
+Console.WriteLine(
+    $"lease por gateway: {gateways / 30} escritas/s");
+```
+
+```output
+msgs/s: média 23148, pico 46296
+10000000 conexões, 100 gateways
+heartbeat 30 s: 333333 escritas/s
+heartbeat 5 s: 2000000 escritas/s
+lease por gateway: 3 escritas/s
+```
+
+```notes
+13 = "O gateway já sabe que a conexão vive pelo ping/pong do WebSocket: não precisa de escrita por usuário."
+21 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas de presença por segundo"
@@ -793,6 +830,93 @@ sync: ["1:oi", "2:tudo bem?", "3:almoço?", "4:12h30"]
 33 = "Mostra só o que fecha o buraco; o resto fica esperando."
 ```
 
+```csharp name=ordem_mensagens.cs
+var conversa = new Conversa();
+var tela = new Tela();
+var m1 = conversa.Receber("a-1", "oi");
+var repetida = conversa.Receber("a-1", "oi"); // reenvio
+Console.WriteLine(
+    $"reenvio: seq {repetida.Seq}, log {conversa.Total}");
+
+tela.Chegou(m1);
+var m2 = conversa.Receber("a-2", "tudo bem?");
+var m3 = conversa.Receber("a-3", "almoço?");
+tela.Chegou(m3); // adiantada
+Console.WriteLine($"buraco: {tela} espera " +
+    $"[{string.Join(", ", tela.Espera.Keys)}]");
+tela.Chegou(m2);
+tela.Chegou(m3); // duplicada
+Console.WriteLine(tela);
+
+conversa.Receber("a-4", "12h30"); // B estava offline
+foreach (var m in conversa.Desde(tela.Ultima))
+{
+    tela.Chegou(m);
+}
+Console.WriteLine($"sync: {tela}");
+
+record Msg(long Seq, string Id, string Texto);
+
+class Conversa
+{
+    private readonly List<Msg> _log = [];
+    private readonly Dictionary<string, Msg> _porId = [];
+
+    public int Total => _log.Count;
+
+    public Msg Receber(string id, string texto)
+    {
+        if (!_porId.TryGetValue(id, out var msg))
+        {
+            msg = new Msg(_log.Count + 1, id, texto);
+            _porId.Add(id, msg);
+            _log.Add(msg);
+        }
+        return msg;
+    }
+
+    public IEnumerable<Msg> Desde(long seq) =>
+        _log.Where(m => m.Seq > seq);
+}
+
+class Tela
+{
+    private readonly List<string> _mostra = [];
+    public SortedDictionary<long, Msg> Espera { get; } = [];
+    public long Ultima { get; private set; }
+
+    public void Chegou(Msg msg)
+    {
+        if (msg.Seq <= Ultima)
+        {
+            return;
+        }
+        Espera[msg.Seq] = msg;
+        while (Espera.Remove(Ultima + 1, out var proxima))
+        {
+            _mostra.Add($"{proxima.Seq}:{proxima.Texto}");
+            Ultima = proxima.Seq;
+        }
+    }
+
+    public override string ToString() =>
+        $"[{string.Join(", ", _mostra)}]";
+}
+```
+
+```output
+reenvio: seq 1, log 1
+buraco: [1:oi] espera [3]
+[1:oi, 2:tudo bem?, 3:almoço?]
+sync: [1:oi, 2:tudo bem?, 3:almoço?, 4:12h30]
+```
+
+```notes
+4 = "Mesmo id de cliente, mesma seq: o reenvio não cria mensagem."
+19 = "É o mesmo pedido de quem volta do túnel: tudo depois da última seq vista."
+62 = "Mostra só o que fecha o buraco; o resto fica esperando."
+```
+
 # Histórico e vistos por aparelho
 
 - O histórico é wide-column: partição por conversa e bucket de tempo, ordenado pela seq. "Depois da seq X" vira leitura de faixa numa partição só.
@@ -981,6 +1105,40 @@ lido: {"celular" => 2, "notebook" => 2}
 ```notes
 4 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
 7 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
+```
+
+```csharp name=cursores.cs
+// cursores de B, por aparelho
+var entregue = new SortedDictionary<string, long>
+{
+    ["celular"] = 2,
+    ["notebook"] = 0,
+};
+Console.WriteLine($"entregue: {Formatar(entregue)}");
+Console.WriteLine(
+    $"A vê ✓✓ até a seq {entregue.Values.Max()}");
+
+var lido = new SortedDictionary<string, long>(entregue);
+// celular leu: o cursor vai ao notebook
+lido["notebook"] = lido["celular"];
+Console.WriteLine($"lido: {Formatar(lido)}");
+
+static string Formatar(SortedDictionary<string, long> cursores)
+{
+    var pares = cursores.Select(c => $"{c.Key}={c.Value}");
+    return $"{{{string.Join(", ", pares)}}}";
+}
+```
+
+```output
+entregue: {celular=2, notebook=0}
+A vê ✓✓ até a seq 2
+lido: {celular=2, notebook=2}
+```
+
+```notes
+9 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
+13 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
 ```
 
 # Mais fundo: o que o entrevistador cava
