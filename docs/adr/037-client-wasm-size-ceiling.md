@@ -65,6 +65,10 @@ chose one fixed limit instead.
   Bench and On call), in `/project/`, with the same limit of 307,200 B. The
   game's file went from 1,039,626 B to 980,310 B, and the project panel's is
   268,065 B.
+- **2026-12-28: the third file on demand** is the windows of a group (M8), in
+  `/group/`, with the same limit of 307,200 B. With them inside, the game's
+  file was 1,051,662 B, over the ceiling. It is now ___ B, and the windows'
+  is ___ B.
 
 ## Links
 

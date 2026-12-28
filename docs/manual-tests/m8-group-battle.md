@@ -84,6 +84,41 @@ door.
   character does not walk meanwhile, and each change of the group is read out
   once.
 
+### The windows' own file
+
+The windows are a program of their own, downloaded when the first of them opens.
+Keep the network tab open, filtered by `/group/`. To block the file, use
+"Block request URL" with `*/group/*`. Reload with the cache off before each
+item.
+
+- [ ] **F1 Who downloads it.** Enter the plaza, sail, and stand in an arena with
+  a sign in it. **Expected:** no request. Press the sign: `group.js` and
+  `group_bg.wasm` are asked for once. Close the card, open the list and join:
+  neither is asked for again.
+- [ ] **F2 On its way.** With the network throttled, alice opens a group.
+  **Expected:** a window titled "Groups in this arena" is there at once with
+  "Loading…", bob sees her sign, and the keys do not move her. The lobby then
+  takes its place and has the focus. Do it again and press Esc before it comes:
+  the window closes, nothing opens later, and she is still in the group. Her
+  sign, "Groups here" and the mark each open the lobby.
+- [ ] **F3 Blocked, then a retry.** Block the file and have alice open a group.
+  **Expected:** the window says that it could not load, with "Try again", and
+  bob still sees her sign and can join. Allow the file and press "Try again":
+  both files are asked for again, and the lobby opens with bob in it. "Leave the
+  group" works: her lobby closes, and bob leads.
+- [ ] **F4 Too slow.** Hold the file back for 30 seconds. **Expected:** the same
+  window with "Try again", which works as in F3.
+- [ ] **F5 Another version.** In `crates/client/src/group_link.rs`, raise
+  `VERSION` by one and build again, with alice's page still open from the build
+  before (`trunk serve --no-autoreload`). She opens a group. **Expected:** the
+  window says that the game was updated and offers a reload, and no "Try again".
+  After the reload the windows open. Put `VERSION` back.
+- [ ] **F6 It ends meanwhile.** Block the file again. With alice's window
+  waiting, stop the server: closing the window shows the notice "The connection
+  dropped and you left the group.", once. With bob's window waiting, alice
+  removes him: his window closes and the notice says that the leader removed
+  him. Neither is stuck behind a window.
+
 ### The pictures, with no server
 
 `http://127.0.0.1:8081/?map=arena_jvm&group=<state>`, with `&hour=22` for the
@@ -95,6 +130,9 @@ night and `&lang=en` for English. The states are listed at the top of
   no place on the picture.
 - [ ] **A11** `lobby-full`, `lobby-remove` and `sign-list` at 360 wide, by day
   and by night. **Expected:** every button can be reached, nothing is cut.
+- [ ] **A12** `load-wait`, `load-fail`, `load-stale` and `load-stale-draft`, at
+  1000 and 360 wide. **Expected:** the page's own window, with no request for
+  `/group/`.
 
 ## B. Staging
 

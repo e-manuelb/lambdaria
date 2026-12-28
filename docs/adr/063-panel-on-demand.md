@@ -69,6 +69,29 @@ The project panel (Project, Bench and On call) is a third program,
 - Both sides of the project panel may bring a newer project screen. Each tells
   the other, and neither answers with what it was just told.
 
+## Note (2026-12-28): the windows of a group are the third
+
+The card of a sign, the list, the lobby and its question (M8 Task 8) are a
+fourth program, `src/bin/group.rs`, in `/group/`. The rules above hold, and it
+uses the same shared pieces.
+
+- **Who owns what:** the page owns all of the state: the connection, the groups
+  (`study/group.rs`) and which window is open. The panel gets a whole view with
+  each change and draws it, and says which button was pressed. So a file that is
+  late, blocked or broken loses nothing: the player is still in the group, and
+  the next try gets the same view.
+- **The page keeps** the signs over the leaders, the "Groups" button, the entry
+  in the boss's rules and the notices, all of which show with no window open.
+- **No button opens it:** the server lets a player in, and then the window
+  opens. The door (`group_door.rs`) follows the groups instead of a press.
+- **Closing the loading window does not leave the group.** The sign, the button
+  and the mark open it again.
+- **Faces:** the panel makes the canvas and the page draws in it, as the page
+  has the code of the sprites already.
+- **The fight** (Task 9) is one more field of the view and more presses, with a
+  higher `VERSION` in `group_link.rs`.
+- The game's file went from 1,051,662 B to ___ B, and the windows' is ___ B.
+
 ## Links
 
 - [ADR 037](037-client-wasm-size-ceiling.md), the ceiling and its note about files
