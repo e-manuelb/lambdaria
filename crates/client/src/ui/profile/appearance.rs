@@ -86,16 +86,36 @@ fn save_look(state: ProfileState, on_leave: Callback<Notice>) {
     };
     spawn_local(async move {
         let answer = api::save_look(&api_base(SERVER_URL), &api::look_body(look)).await;
-        if answer == Err(LookRefusal::SignedOut) {
-            on_leave.run(Notice::Expired);
-        }
-        state.look.update(|edit| edit.answered(answer));
+        save_answered(state.look, on_leave, answer);
     });
 }
 
-/// Under the tab: how the save went, and the two buttons. With choices not
-/// saved the first one takes them back; without any it closes the window.
-/// `focus` puts the focus on the window: the pressed button goes off or
+/// The server's answer to "Save look". A session that ended leaves the game
+/// for the entry screen, which says so.
+fn save_answered(
+    look: RwSignal<LookEdit>,
+    on_leave: Callback<Notice>,
+    answer: Result<(), LookRefusal>,
+) {
+    if answer == Err(LookRefusal::SignedOut) {
+        on_leave.run(Notice::Expired);
+    }
+    look.update(|edit| edit.answered(answer));
+}
+
+/// The first button of the foot. With choices not saved it takes them back
+/// and stays; without any it closes the window.
+fn go_back(look: RwSignal<LookEdit>, on_close: Callback<()>, focus: Callback<()>) {
+    if look.with_untracked(LookEdit::dirty) {
+        look.update(LookEdit::cancel);
+        focus.run(());
+    } else {
+        on_close.run(());
+    }
+}
+
+/// Under the tab: how the save went, and the two buttons, "Cancel" or "Close"
+/// (`go_back`) and "Save look". `focus` puts the focus on the window: the pressed button goes off or
 /// becomes the other one.
 #[component]
 pub fn LookFoot(
@@ -112,14 +132,7 @@ pub fn LookFoot(
     let text = move |yes: Memo<bool>, a: &'static str, b: &'static str| {
         Signal::derive(move || t(lang.get(), if yes.get() { a } else { b }))
     };
-    let back = Callback::new(move |()| {
-        if dirty.get_untracked() {
-            look.update(LookEdit::cancel);
-            focus.run(());
-        } else {
-            on_close.run(());
-        }
-    });
+    let back = Callback::new(move |()| go_back(look, on_close, focus));
     let save = Callback::new(move |()| {
         save_look(state, on_leave);
         focus.run(());
@@ -145,5 +158,88 @@ pub fn LookFoot(
             <Button label=text(sending, "look-saving", "look-save") kind=ButtonKind::Main
                 disabled=Signal::derive(move || sending.get() || !dirty.get()) on_press=save />
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::protocol::Look;
+
+    use super::*;
+    use crate::css;
+
+    const SAVED: Look = Look {
+        hair: 0,
+        hair_color: 2,
+        skin: 2,
+        shirt: 1,
+        cap: false,
+        glasses: false,
+        beard: false,
+    };
+
+    /// The editor of a player whose look is [`SAVED`], with a new shirt.
+    fn changed() -> RwSignal<LookEdit> {
+        let mut edit = LookEdit::new(SAVED, false);
+        edit.follow(SAVED);
+        edit.choose(|look| look.shirt = 4);
+        RwSignal::new(edit)
+    }
+
+    /// A callback, and what it was called with last.
+    fn heard<T: Clone + Send + Sync + 'static>() -> (Callback<T>, StoredValue<Option<T>>) {
+        let last = StoredValue::new(None);
+        (Callback::new(move |said| last.set_value(Some(said))), last)
+    }
+
+    #[test]
+    fn only_a_session_that_ended_leaves_for_the_entry_screen() {
+        let owner = Owner::new();
+        owner.set();
+        for (answer, left) in [
+            (Ok(()), None),
+            (Err(LookRefusal::Wait), None),
+            (Err(LookRefusal::Network), None),
+            (Err(LookRefusal::Other), None),
+            (Err(LookRefusal::SignedOut), Some(Notice::Expired)),
+        ] {
+            let look = changed();
+            let sent = look.try_update(LookEdit::start_save).flatten();
+            let (on_leave, notice) = heard();
+            save_answered(look, on_leave, answer);
+            assert_eq!(notice.get_value(), left, "{answer:?}");
+            // Over in every case, with the choice still on the screen.
+            assert!(!look.with_untracked(LookEdit::is_sending));
+            assert_eq!(Some(look.with_untracked(LookEdit::draft)), sent);
+        }
+    }
+
+    #[test]
+    fn cancel_takes_the_choices_back_and_close_closes() {
+        let owner = Owner::new();
+        owner.set();
+        let look = changed();
+        let (on_close, closed) = heard();
+        let (focus, focused) = heard();
+        go_back(look, on_close, focus);
+        assert_eq!(look.with_untracked(LookEdit::draft), SAVED);
+        assert_eq!((closed.get_value(), focused.get_value()), (None, Some(())));
+        // Nothing left to take back: the same button is "Close" now.
+        go_back(look, on_close, focus);
+        assert_eq!(closed.get_value(), Some(()));
+    }
+
+    /// A press and an answer only happen in a browser; the lines that hand
+    /// them to the two rules can be read.
+    #[test]
+    fn the_foot_uses_both_rules() {
+        let code = css::code("src/ui/profile/appearance.rs");
+        for line in [
+            "Callback::new(move |()| go_back(look, on_close, focus));",
+            "on_press=back />",
+            "save_answered(state.look, on_leave, answer);",
+        ] {
+            assert!(code.contains(line), "{line}");
+        }
     }
 }

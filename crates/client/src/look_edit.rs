@@ -172,6 +172,8 @@ struct Sending {
     /// The editor started over meanwhile: the answer is about choices that
     /// are no longer on the screen.
     stale: bool,
+    /// The player chose again meanwhile, maybe back to the saved look.
+    later: bool,
 }
 
 /// The editor's state.
@@ -187,21 +189,22 @@ pub struct LookEdit {
     /// Standing or walking, once the player picked one.
     walking: Option<bool>,
     /// The system asks for less motion: the preview starts standing.
-    pub calm: bool,
+    calm: bool,
     sending: Option<Sending>,
     /// How the last save went, until the next choice.
     outcome: Option<Result<(), LookRefusal>>,
 }
 
 impl LookEdit {
-    /// An editor that starts at `draft`.
-    pub fn new(draft: Look) -> LookEdit {
+    /// An editor that starts at `draft`. `calm`: the system asks for less
+    /// motion.
+    pub fn new(draft: Look, calm: bool) -> LookEdit {
         LookEdit {
             draft,
             saved: None,
             facing: 0,
             walking: None,
-            calm: false,
+            calm,
             sending: None,
             outcome: None,
         }
@@ -215,6 +218,9 @@ impl LookEdit {
     pub fn choose(&mut self, change: impl FnOnce(&mut Look)) {
         change(&mut self.draft);
         self.outcome = None;
+        if let Some(sending) = &mut self.sending {
+            sending.later = true;
+        }
     }
 
     pub fn facing(&self) -> usize {
@@ -251,9 +257,12 @@ impl LookEdit {
     }
 
     /// The server said how the player looks now (`Welcome`, `LookChanged`).
-    /// Choices in progress stay; without any, the draft follows.
+    /// Choices in progress stay; without any, the draft follows. The room may
+    /// hear of a save before its answer comes, so what was chosen since then
+    /// stays too, even if it is the look saved until now.
     pub fn follow(&mut self, look: Look) {
-        if !self.dirty() {
+        let later = self.sending.is_some_and(|sending| sending.later);
+        if !self.dirty() && !later {
             self.draft = look;
         }
         if self.saved != Some(look) {
@@ -272,13 +281,16 @@ impl LookEdit {
 
     /// As the window opens: the saved look, from the front. A save may still
     /// be on its way from before the window closed. Only its answer ends it,
-    /// so a second one cannot start, but it has nothing to say here.
-    pub fn start_over(&mut self) {
+    /// so a second one cannot start, but it has nothing to say here. `calm`
+    /// is asked again: the system's choice may have changed.
+    pub fn start_over(&mut self, calm: bool) {
         self.cancel();
         self.facing = 0;
         self.walking = None;
+        self.calm = calm;
         if let Some(sending) = &mut self.sending {
             sending.stale = true;
+            sending.later = false;
         }
     }
 
@@ -291,6 +303,7 @@ impl LookEdit {
         self.sending = Some(Sending {
             look: self.draft,
             stale: false,
+            later: false,
         });
         self.outcome = None;
         Some(self.draft)
@@ -340,7 +353,7 @@ mod tests {
 
     /// An editor of a player whose look is [`START`].
     fn editor() -> LookEdit {
-        let mut edit = LookEdit::new(START);
+        let mut edit = LookEdit::new(START, false);
         edit.follow(START);
         edit
     }
@@ -411,14 +424,26 @@ mod tests {
 
     #[test]
     fn less_motion_starts_standing_until_the_player_asks() {
-        let mut edit = editor();
-        assert!(edit.walking());
-        edit.calm = true;
+        assert!(LookEdit::new(START, false).walking());
+        let mut edit = LookEdit::new(START, true);
         assert!(!edit.walking());
         edit.walk(true);
         assert!(edit.walking());
-        edit.start_over();
+        edit.start_over(true);
         assert!(!edit.walking());
+        // The system's choice changed since the last opening.
+        edit.start_over(false);
+        assert!(edit.walking());
+        edit.start_over(true);
+        assert!(!edit.walking());
+    }
+
+    #[test]
+    fn opening_again_faces_the_front() {
+        let mut edit = editor();
+        edit.face(3);
+        edit.start_over(false);
+        assert_eq!(FACINGS[edit.facing()], "look-facing-front");
     }
 
     #[test]
@@ -523,13 +548,42 @@ mod tests {
         assert_eq!(edit.note(), Some(Note::Unsaved));
     }
 
+    /// The shirt is on its way and the player takes the old one again. The
+    /// room's word and the answer come in either order.
+    #[test]
+    fn going_back_while_saving_is_a_choice_that_stays() {
+        for room_first in [true, false] {
+            let mut edit = changed();
+            let sent = edit.start_save().expect("choices to save");
+            edit.choose(|look| look.shirt = START.shirt);
+            if room_first {
+                edit.follow(sent);
+                assert_eq!(edit.draft(), START);
+                edit.answered(Ok(()));
+            } else {
+                edit.answered(Ok(()));
+                edit.follow(sent);
+            }
+            assert_eq!(edit.draft(), START, "room first: {room_first}");
+            assert_eq!(edit.note(), Some(Note::Unsaved), "{room_first}");
+            assert_eq!(edit.start_save(), Some(START), "{room_first}");
+        }
+        // The window opened again: what was chosen in the last one is gone.
+        let mut edit = changed();
+        let sent = edit.start_save().expect("choices to save");
+        edit.choose(|look| look.shirt = START.shirt);
+        edit.start_over(false);
+        edit.follow(sent);
+        assert_eq!((edit.draft(), edit.dirty()), (sent, false));
+    }
+
     /// The window closed and opened again before the answer.
     #[test]
     fn an_answer_to_the_last_window_says_nothing_in_this_one() {
         for answer in [Ok(()), Err(LookRefusal::Network)] {
             let mut edit = changed();
             edit.start_save();
-            edit.start_over();
+            edit.start_over(false);
             assert!(edit.is_sending(), "a second save cannot start");
             edit.answered(answer);
             assert!(!edit.is_sending());
@@ -544,7 +598,7 @@ mod tests {
     /// A first look has no saved one to go back to.
     #[test]
     fn a_first_look_is_never_unsaved() {
-        let mut edit = LookEdit::new(START);
+        let mut edit = LookEdit::new(START, false);
         edit.choose(|look| look.hair = 3);
         assert!(!edit.dirty());
         assert_eq!((edit.note(), edit.start_save()), (None, None));

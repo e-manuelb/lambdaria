@@ -486,7 +486,8 @@ pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
 pub type FirstLook = (Box<Me>, bool);
 
 /// The editor of `?look=`, taken to the state asked for as in the game.
-pub fn look_demo(query: &str) -> Option<(Option<FirstLook>, LookEdit)> {
+/// `calm`: the system asks for less motion.
+pub fn look_demo(query: &str, calm: bool) -> Option<(Option<FirstLook>, LookEdit)> {
     let word = param(query, "look")?;
     let start = look(0, 2, 2, 1, NONE);
     let shirt = |shirt| Look { shirt, ..start };
@@ -501,7 +502,7 @@ pub fn look_demo(query: &str) -> Option<(Option<FirstLook>, LookEdit)> {
         "saved" => (shirt(2), Some(Ok(()))),
         _ => return None,
     };
-    let mut edit = LookEdit::new(start);
+    let mut edit = LookEdit::new(start, calm);
     let first = word.starts_with("first");
     if !first {
         edit.follow(start);
@@ -3999,7 +4000,7 @@ mod tests {
     fn look_demos_show_their_state() {
         use crate::look_edit::Note;
 
-        let demo = |word: &str| look_demo(&format!("?look={word}"));
+        let demo = |word: &str| look_demo(&format!("?look={word}"), false);
         for (word, opened) in [
             ("first", false),
             ("first-editor", true),
@@ -4026,6 +4027,17 @@ mod tests {
             assert!(edit.draft().in_range(), "{word}");
         }
         assert!(demo("other").is_none());
+        // Less motion counts here as in the game.
+        for word in ["first-editor", "look", "changed"] {
+            for calm in [false, true] {
+                let (_, edit) = look_demo(&format!("?look={word}"), calm).unwrap();
+                assert_eq!(edit.walking(), !calm, "{word}");
+            }
+        }
+        let app = crate::css::code("src/app.rs");
+        let (_, call) = app.split_once("crate::debug::look_demo(").unwrap();
+        let (args, _) = call.split_once("{\n").unwrap();
+        assert!(args.contains("scene::reduced_motion(),"), "{args}");
     }
 
     /// Each word of `?terms=` shows its state.

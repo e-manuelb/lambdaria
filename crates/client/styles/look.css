@@ -183,7 +183,8 @@ canvas.look-body {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.look-card > span:first-child {
+/* The mark of a chosen option: a box around the glyph, which has none. */
+.look-mark {
   flex: none;
 }
 .look-card svg {
@@ -199,14 +200,14 @@ canvas.look-body {
   flex-direction: column;
   justify-content: flex-end;
   gap: 3px;
-  padding: 4px 2px;
+  padding: 8px 2px 4px;
   font: 400 12px / 1.2 var(--font-text);
   text-align: center;
 }
 .look-pick input:checked + .look-card {
-  padding: 2px 0;
+  padding: 6px 0 2px;
 }
-.look-pick .look-card > span:first-child {
+.look-pick .look-mark {
   position: absolute;
   top: 1px;
   right: 1px;
@@ -218,13 +219,19 @@ canvas.look-body {
   height: 22px;
   border: 2px solid var(--ico-line);
 }
-.look-check .look-card > span:first-child {
+.look-check .look-mark {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
   border: 2px solid var(--field-edge);
   background: var(--bg-code);
 }
-.look-pace .look-card > span:first-child {
-  width: 8px;
-  height: 8px;
+.look-pace .look-mark {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
   margin: 0 2px;
   border: 2px solid var(--field-edge);
   transform: rotate(45deg);
@@ -232,7 +239,7 @@ canvas.look-body {
 .look-pace svg {
   display: none;
 }
-.look-pace input:checked + .look-card > span:first-child {
+.look-pace input:checked + .look-card .look-mark {
   border-color: var(--title);
   background: var(--title);
 }

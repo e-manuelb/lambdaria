@@ -167,15 +167,19 @@ impl ProfileState {
             lost: RwSignal::new(None),
             download: RwSignal::new(Download::default()),
             // Until the server says how the player looks (`Welcome`).
-            look: RwSignal::new(LookEdit::new(Look {
-                hair: 0,
-                hair_color: 0,
-                skin: 0,
-                shirt: 0,
-                cap: false,
-                glasses: false,
-                beard: false,
-            })),
+            look: RwSignal::new(LookEdit::new(
+                Look {
+                    hair: 0,
+                    hair_color: 0,
+                    skin: 0,
+                    shirt: 0,
+                    cap: false,
+                    glasses: false,
+                    beard: false,
+                },
+                // `reset` is told, before the window opens.
+                false,
+            )),
             asked: StoredValue::new(0),
         }
     }
@@ -191,12 +195,13 @@ impl ProfileState {
     /// Only its answer ends it, so `busy` and `Deleting` stay and a second
     /// one cannot start. `lost` stays too: the choice is still not saved. And
     /// `download`: its file may have come, or failed, with the window closed.
-    /// The editor starts from the saved look.
-    pub fn reset(self) {
+    /// The editor starts from the saved look, and standing if the system asks
+    /// for less motion (`calm`).
+    pub fn reset(self, calm: bool) {
         self.tab.set(ProfileTab::default());
         self.rows.set(Rows::Loading);
         self.error.set(None);
-        self.look.update(LookEdit::start_over);
+        self.look.update(|edit| edit.start_over(calm));
         if self.step.get_untracked() != DeleteStep::Deleting {
             self.step.set(DeleteStep::Idle);
         }
@@ -538,6 +543,7 @@ pub fn Profile(
 mod tests {
     use super::*;
     use crate::api::{LookRefusal, blocks_answer};
+    use crate::css;
     use crate::ui::look_editor::no_drawing;
 
     /// Two muted players, one of them with no name yet, and one blocked.
@@ -646,7 +652,7 @@ mod tests {
         state.rows.set(Rows::Failed);
         state.step.set(DeleteStep::Confirming { understood: true });
         state.error.set(Some("account-error-unmute"));
-        state.reset();
+        state.reset(false);
         assert_eq!(state.tab.get_untracked(), ProfileTab::You);
         assert_eq!(state.rows.get_untracked(), Rows::Loading);
         assert_eq!(state.step.get_untracked(), DeleteStep::Idle);
@@ -663,7 +669,7 @@ mod tests {
         let undo = Some(Busy::Undo("0a1b".to_string()));
         state.busy.set(undo.clone());
         state.step.set(DeleteStep::Deleting);
-        state.reset();
+        state.reset(false);
         assert_eq!(state.busy.get_untracked(), undo);
         assert_eq!(state.step.get_untracked(), DeleteStep::Deleting);
     }
@@ -682,7 +688,7 @@ mod tests {
         let asked = state.download.try_update(Download::press).flatten();
         assert!(asked.is_some());
         assert!(page().contains("aria-busy"), "{}", page());
-        state.reset();
+        state.reset(false);
         assert!(page().contains("aria-busy"), "{}", page());
     }
 
@@ -731,7 +737,7 @@ mod tests {
         assert!(!look().contains("role=\"alert\""));
         state.choice_saved(false);
         assert!(look().contains("role=\"alert\""));
-        state.reset();
+        state.reset(false);
         assert!(look().contains("role=\"alert\""));
     }
 
@@ -754,9 +760,28 @@ mod tests {
         state.tab.set(ProfileTab::Data);
         state.tab.set(ProfileTab::Look);
         assert_eq!(state.look.get_untracked().draft().shirt, 3);
-        state.reset();
+        state.reset(false);
         assert_eq!(state.look.get_untracked().draft(), saved);
         assert!(!state.look.get_untracked().dirty());
+    }
+
+    /// The preview starts standing for who asked the system for less motion,
+    /// here and on the first sign-in.
+    #[test]
+    fn opening_asks_the_system_about_motion() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        for calm in [true, false] {
+            state.reset(calm);
+            assert_eq!(state.look.get_untracked().walking(), !calm);
+        }
+        let app = css::code("src/app.rs");
+        let openings = app.matches("profile_state.reset(").count();
+        let asked = "profile_state.reset(scene::reduced_motion());";
+        assert!(openings > 0);
+        assert_eq!(app.matches(asked).count(), openings);
+        assert!(app.contains("LookEdit::new(roll_look(), scene::reduced_motion())"));
     }
 
     /// The line and the buttons under the editor, in each of its states.

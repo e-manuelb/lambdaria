@@ -22,9 +22,7 @@ use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTra
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::progress::{self as rules, Progress};
-use lambdaria_shared::protocol::{
-    ClientMsg, Gesture, Look, PlayerId, RoomKind, SailRefusal, ServerMsg,
-};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, PlayerId, RoomKind, SailRefusal, ServerMsg};
 use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, ApiError, Me, MeAnswer};
@@ -41,6 +39,7 @@ use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::look_edit::LookEdit;
+use crate::look_watch::LookWatch;
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
@@ -59,7 +58,7 @@ use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::theme::{self, theme_for};
-use crate::ui::account_menu::{Account, AccountButton, button_owner};
+use crate::ui::account_menu::{Account, AccountButton, AccountMenu};
 use crate::ui::appeal::AppealState;
 use crate::ui::backpack::{Backpack, BackpackActions, Tab, island_of};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo};
@@ -591,9 +590,7 @@ pub fn App() -> impl IntoView {
     let profile_open = profile_state.open;
     // The look a new player is putting together, and whether the card shows
     // the editor. Here, so the scene can draw it and the debug view fill it.
-    let mut drawn_by_lot = LookEdit::new(roll_look());
-    drawn_by_lot.calm = scene::reduced_motion();
-    let first_look = RwSignal::new(drawn_by_lot);
+    let first_look = RwSignal::new(LookEdit::new(roll_look(), scene::reduced_motion()));
     let first_editing = RwSignal::new(false);
     // Book ch. 15 (`Rc<T>`): every picture of the editors shares it.
     let draw_shot: ShotPen = Rc::new(move |canvas, shot| {
@@ -604,9 +601,8 @@ pub fn App() -> impl IntoView {
         });
     });
     let draw_shot: DrawShot = StoredValue::new_local(draw_shot);
-    // Who the server says this player is, and the look on the open card.
-    let my_id = StoredValue::new(None::<PlayerId>);
-    let card_look = StoredValue::new(None::<(PlayerId, RwSignal<Look>)>);
+    // The editor and the open card follow what the room says of a look.
+    let looks = LookWatch::new(profile_state.look);
     let account_button = NodeRef::<leptos::html::Button>::new();
     // The theme on the page. The world map paints its names with it.
     let look = Memo::new(move |_| {
@@ -1242,17 +1238,13 @@ pub fn App() -> impl IntoView {
     // stored values), so the closure is `Copy` too and can be handed to
     // the connection and, in debug builds, to the `?social` view.
     let on_room = move |msg: ServerMsg| {
+        looks.on_room(&msg);
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
             ServerMsg::Welcome {
                 you, room, players, ..
             } => {
-                // The look the server has is where the editor starts.
-                my_id.set_value(Some(*you));
-                if let Some(me) = players.iter().find(|player| player.id == *you) {
-                    profile_state.look.update(|edit| edit.follow(me.look));
-                }
                 // The name was reset while playing: the menu follows.
                 let renamed = account.with_untracked(|account| {
                     account.as_ref().and_then(|a| a.new_name(*you, players))
@@ -1327,16 +1319,6 @@ pub fn App() -> impl IntoView {
                             tell_learned(n, id, account);
                         }
                     });
-                }
-            }
-            // The scene draws the new look; the card and the editor follow.
-            ServerMsg::LookChanged { id, look } => {
-                if my_id.get_value() == Some(*id) {
-                    profile_state.look.update(|edit| edit.follow(*look));
-                }
-                if let Some((_, shown)) = card_look.get_value().filter(|(who, _)| who == id) {
-                    // `try_`: the card may be closed, and its signal gone.
-                    shown.try_set(*look);
                 }
             }
             // The card of a player who left closes.
@@ -1707,7 +1689,7 @@ pub fn App() -> impl IntoView {
                             login: crate::debug::ACCOUNT_LOGIN.to_string(),
                         }));
                     }
-                    profile_state.reset();
+                    profile_state.reset(scene::reduced_motion());
                     profile_state
                         .rows
                         .set(crate::ui::profile::Rows::Loaded(social.hidden_rows()));
@@ -1761,7 +1743,7 @@ pub fn App() -> impl IntoView {
                     mod_panel.show(window);
                 }
                 ModerationShown::Menu => {
-                    profile_state.reset();
+                    profile_state.reset(scene::reduced_motion());
                     profile_state
                         .rows
                         .set(crate::ui::profile::Rows::Loaded(Vec::new()));
@@ -2336,9 +2318,10 @@ pub fn App() -> impl IntoView {
             }
             // `?look=first`: the appearance editor, no server.
             #[cfg(debug_assertions)]
-            if let Some((first, edit)) =
-                crate::debug::look_demo(&window().location().search().unwrap_or_default())
-            {
+            if let Some((first, edit)) = crate::debug::look_demo(
+                &window().location().search().unwrap_or_default(),
+                scene::reduced_motion(),
+            ) {
                 if let Some((me, editing)) = first {
                     first_look.set(edit);
                     first_editing.set(editing);
@@ -2704,10 +2687,7 @@ pub fn App() -> impl IntoView {
     });
     let open_profile = Callback::new(move |()| {
         pop.set(None);
-        profile_state.reset();
-        profile_state
-            .look
-            .update(|edit| edit.calm = scene::reduced_motion());
+        profile_state.reset(scene::reduced_motion());
         profile_open.set(true);
         load_rows(profile_state, on_leave);
         // Whether a report was answered since the page opened.
@@ -3065,6 +3045,7 @@ pub fn App() -> impl IntoView {
         legal: legal.with(Option::is_some),
         sanction: sanction_window.with(Option::is_some),
         moderation: moderating.get(),
+        first_look: first_editing.get(),
     });
     // A window over the dock closed: the focus goes on in the dock, once
     // that window has left the page.
@@ -3075,9 +3056,9 @@ pub fn App() -> impl IntoView {
         }
     });
     // Esc closes the legal page first, then a sanction's window, then the
-    // whole map, then the dock; otherwise the moderation panel (one step of
-    // it), the card, the menu, the dialog and the profile (or its delete
-    // question).
+    // editor of the first sign-in, then the whole map, then the dock;
+    // otherwise the moderation panel (one step of it), the card, the menu, the
+    // dialog and the profile (or its delete question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
             // L opens the catalog while playing with nothing else open.
@@ -3108,6 +3089,8 @@ pub fn App() -> impl IntoView {
                 }
                 return;
             }
+            // The card gives the focus back to "Customize".
+            Esc::FirstLook => return first_editing.set(false),
             Esc::Map => return close_map.run(()),
             Esc::Dock => {
                 if !dock_state.step_back() {
@@ -3224,8 +3207,7 @@ pub fn App() -> impl IntoView {
         let view = match open {
             Pop::Card(picked) => {
                 let id = picked.id;
-                let look = RwSignal::new(picked.look);
-                card_look.set_value(Some((id, look)));
+                let look = looks.open_card(id, picked.look);
                 // The scene draws the portrait: it holds the characters.
                 let portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
                     scene_slot.with_value(|scene| {
@@ -3302,17 +3284,18 @@ pub fn App() -> impl IntoView {
                 Signal::derive(move || sanction_window.get() == Some(SanctionWindow::Account));
             let on_open =
                 Callback::new(move |()| sanction_window.set(Some(SanctionWindow::Account)));
-            return Some(view! {
+            return view! {
                 <AccountButton lang=lang name=String::new() open=open on_open=on_open
                     button=account_button />
-            });
+            }
+            .into_any();
         }
-        let name = account.with(|a| button_owner(a.as_ref()))?;
         let open = Signal::derive(move || profile_open.get());
-        Some(view! {
-            <AccountButton lang=lang name=name open=open on_open=open_profile
+        view! {
+            <AccountMenu lang=lang account=account open=open on_open=open_profile
                 button=account_button news=Signal::derive(move || my_reports.news()) />
-        })
+        }
+        .into_any()
     };
     // How far the account's track is, once both the outline and the
     // progress are here.

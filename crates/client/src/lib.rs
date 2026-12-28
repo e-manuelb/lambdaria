@@ -34,6 +34,7 @@ mod i18n;
 mod incidents;
 mod input;
 mod look_edit;
+mod look_watch;
 mod masters;
 mod mod_common;
 mod moderation;

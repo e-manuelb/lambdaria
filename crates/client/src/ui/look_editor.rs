@@ -55,9 +55,29 @@ pub type DrawShot = StoredValue<ShotPen, LocalStorage>;
 
 /// An effect of the page. The host tests build the views with no page and
 /// nothing that could run an effect, so there it does not start.
-fn on_page(run: impl Fn() + 'static) {
+pub(crate) fn on_page(run: impl Fn() + 'static) {
     if !cfg!(test) {
         Effect::new(move |_| run());
+    }
+}
+
+/// `shot`, told on only when it is another one: a picture is drawn again for
+/// its own part of the look, and not for each choice.
+fn new_shots(shot: Signal<Shot>) -> Memo<Shot> {
+    Memo::new(move |_| shot.get())
+}
+
+/// The timer of the walk, for an effect that runs again when `walking`
+/// changes. `start` sets it going and returns what stops it.
+// Book ch. 13 (closures): only a browser has the timer, so it comes in as a
+// closure, and a test passes its own.
+fn walk_timer<S>(walking: bool, start: impl FnOnce() -> Option<S>)
+where
+    S: FnOnce() + Send + Sync + 'static,
+{
+    if walking && let Some(stop) = start() {
+        // Runs before the effect does again, and when the editor goes.
+        on_cleanup(stop);
     }
 }
 
@@ -70,7 +90,7 @@ pub fn Picture(
     #[prop(into)] shot: Signal<Shot>,
 ) -> impl IntoView {
     let canvas = NodeRef::<html::Canvas>::new();
-    let shot = Memo::new(move |_| shot.get());
+    let shot = new_shots(shot);
     on_page(move || {
         if let Some(canvas) = canvas.get() {
             draw.with_value(|draw| draw(&canvas, &shot.get()));
@@ -86,9 +106,14 @@ pub fn roll_look() -> Look {
 
 /// "Randomize", here and on the first sign-in.
 #[component]
-pub fn RandomButton(lang: RwSignal<Lang>, edit: RwSignal<LookEdit>) -> impl IntoView {
+pub fn RandomButton(
+    lang: RwSignal<Lang>,
+    edit: RwSignal<LookEdit>,
+    #[prop(optional, into)] disabled: Signal<bool>,
+) -> impl IntoView {
     view! {
         <Button label=Signal::derive(move || t(lang.get(), "look-random")) icon=Icon::Dice
+            disabled=disabled
             on_press=Callback::new(move |()| edit.update(|e| e.choose(|look| *look = roll_look()))) />
     }
 }
@@ -109,7 +134,9 @@ fn option(
         <label class=class>
             <input type=kind name=name prop:checked=on on:change=move |_| pick() />
             <span class="look-card">
-                <Glyph icon=Icon::Check />
+                // The glyph has no box of its own (`.ui-glyph`), so the mark
+                // is drawn on this one.
+                <span class="look-mark"><Glyph icon=Icon::Check /></span>
                 {picture}
                 <span>{label}</span>
             </span>
@@ -138,16 +165,14 @@ pub fn LookEditor(
     // preview walks: standing or closing the editor stops it.
     let frame = RwSignal::new(0_u8);
     on_page(move || {
-        if !walking.get() {
-            return;
-        }
-        let tick = move || {
-            let _ = frame.try_update(|frame| *frame = (*frame + 1) % 4);
-        };
-        if let Ok(timer) = set_interval_with_handle(tick, Duration::from_millis(FRAME_MS as u64)) {
-            // Runs before the effect does again, and when the editor goes.
-            on_cleanup(move || timer.clear());
-        }
+        walk_timer(walking.get(), || {
+            let tick = move || {
+                let _ = frame.try_update(|frame| *frame = (*frame + 1) % 4);
+            };
+            let pace = Duration::from_millis(FRAME_MS as u64);
+            let timer = set_interval_with_handle(tick, pace).ok()?;
+            Some(move || timer.clear())
+        });
     });
     let step = Signal::derive(move || walking.get().then(|| frame.get()));
 
@@ -327,7 +352,11 @@ pub fn no_drawing() -> DrawShot {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use super::*;
+    use crate::css;
 
     const LOOK: Look = Look {
         hair: 0,
@@ -343,7 +372,7 @@ mod tests {
         let owner = Owner::new();
         owner.set();
         let lang = RwSignal::new(lang);
-        let edit = RwSignal::new(LookEdit::new(look));
+        let edit = RwSignal::new(LookEdit::new(look, false));
         view! { <LookEditor lang=lang edit=edit draw=no_drawing() /> }.to_html()
     }
 
@@ -394,5 +423,109 @@ mod tests {
             ..long
         };
         assert!(!html(Lang::En, beard).contains(&hint));
+    }
+
+    #[test]
+    fn the_walk_has_a_timer_only_while_it_walks() {
+        let root = Owner::new();
+        root.set();
+        // Book ch. 16 (`Arc` and atomics): what is cleaned up may be sent to
+        // another thread, so the counts are of the kind that can.
+        let (started, stopped) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let counts = || {
+            (
+                started.load(Ordering::Relaxed),
+                stopped.load(Ordering::Relaxed),
+            )
+        };
+        let editor = Owner::new();
+        let run = |walking| {
+            editor.with(|| {
+                walk_timer(walking, || {
+                    started.fetch_add(1, Ordering::Relaxed);
+                    let stopped = Arc::clone(&stopped);
+                    Some(move || {
+                        stopped.fetch_add(1, Ordering::Relaxed);
+                    })
+                });
+            });
+        };
+        run(false);
+        assert_eq!(counts(), (0, 0));
+        run(true);
+        assert_eq!(counts(), (1, 0));
+        // The effect runs again, or the editor closes.
+        editor.cleanup();
+        assert_eq!(counts(), (1, 1));
+        let code = css::code("src/ui/look_editor.rs");
+        for line in [
+            "walk_timer(walking.get(), ||",
+            "Some(move || timer.clear())",
+        ] {
+            assert!(code.contains(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_picture_is_drawn_again_only_for_another_one() {
+        let owner = Owner::new();
+        owner.set();
+        let source = RwSignal::new(Shot::front(LOOK));
+        let shot = new_shots(source.into());
+        // It stands for the drawing: an effect does not run here, and a memo
+        // reads the shot and runs again by the same rule.
+        let draws = Arc::new(AtomicU32::new(0));
+        let drawing = {
+            let draws = Arc::clone(&draws);
+            Memo::new(move |_| {
+                shot.track();
+                draws.fetch_add(1, Ordering::Relaxed)
+            })
+        };
+        let drawn = || {
+            let _ = drawing.get_untracked();
+            draws.load(Ordering::Relaxed)
+        };
+        assert_eq!(drawn(), 1);
+        source.set(Shot::front(LOOK));
+        assert_eq!(drawn(), 1, "the same picture");
+        source.set(Shot::front(Look { shirt: 5, ..LOOK }));
+        assert_eq!(drawn(), 2);
+        let code = css::code("src/ui/look_editor.rs");
+        let (_, picture) = code.split_once("pub fn Picture(").expect("the picture");
+        let (picture, _) = picture.split_once("\n}\n").expect("its end");
+        assert!(picture.contains("let shot = new_shots(shot);"), "{picture}");
+    }
+
+    /// The marks tell the chosen option without its colour: a diamond, a box
+    /// or a tick in the corner. The box is there also when it is empty.
+    #[test]
+    fn each_option_has_its_mark() {
+        let page = html(Lang::En, LOOK);
+        let options = page.matches("look-opt").count();
+        let mark = r#"<span class="look-mark"><span class="ui-glyph""#;
+        assert_eq!(page.matches(mark).count(), options, "{page}");
+
+        let rules = css::rules(&css::read("styles/look.css"));
+        let value = |selector, property| css::value(&rules, "", selector, property);
+        let edge = Some("2px solid var(--field-edge)");
+        for kind in [".look-check .look-mark", ".look-pace .look-mark"] {
+            assert_eq!(value(kind, "border"), edge, "{kind}");
+            assert_eq!(value(kind, "box-sizing"), Some("border-box"), "{kind}");
+        }
+        assert_eq!(value(".look-check .look-mark", "width"), Some("20px"));
+        assert_eq!(value(".look-pace .look-mark", "width"), Some("12px"));
+        assert_eq!(
+            value(".look-pace .look-mark", "transform"),
+            Some("rotate(45deg)")
+        );
+        let chosen = ".look-pace input:checked + .look-card .look-mark";
+        assert_eq!(value(chosen, "background"), Some("var(--title)"));
+        let corner = ".look-pick .look-mark";
+        assert_eq!(value(corner, "position"), Some("absolute"));
+        assert_eq!(value(corner, "top"), Some("1px"));
+        assert_eq!(value(corner, "right"), Some("1px"));
+        let off = ".look-opt input:not(:checked) + .look-card svg";
+        assert_eq!(value(off, "visibility"), Some("hidden"));
     }
 }
