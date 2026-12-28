@@ -383,6 +383,61 @@ stack (DFS): thom
 24 = "Front: BFS. End: DFS."
 ```
 
+```cpp name=seller.cpp
+#include <deque>
+#include <map>
+#include <print>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+const std::map<std::string, std::vector<std::string>> graph = {
+    {"you", {"alice", "bob", "claire"}},
+    {"alice", {"peggy"}},
+    {"bob", {"anuj", "peggy"}},
+    {"claire", {"thom", "jonny"}},
+    {"anuj", {}},
+    {"peggy", {}},
+    {"thom", {}},
+    {"jonny", {}},
+};
+// alice is a direct friend; thom, 2nd degree
+const std::unordered_set<std::string> sells = {"alice", "thom"};
+
+std::string search(bool queue) {
+    const auto& start = graph.at("you");
+    std::deque<std::string> waiting(start.begin(), start.end());
+    std::unordered_set<std::string> seen;
+    while (!waiting.empty()) {
+        std::string p = queue ? waiting.front() : waiting.back();
+        queue ? waiting.pop_front() : waiting.pop_back();
+        if (!seen.insert(p).second) {
+            continue; // already seen
+        }
+        if (sells.contains(p)) {
+            return p;
+        }
+        waiting.append_range(graph.at(p));
+    }
+    return "nobody";
+}
+
+int main() {
+    std::println("queue (BFS): {}", search(true));
+    std::println("stack (DFS): {}", search(false));
+}
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+26 = "The only difference between BFS and DFS: front or back of `waiting`."
+28 = "Marks only on removal: `peggy`, listed by two people, can be queued twice."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -829,6 +884,70 @@ piano: 35 via book → lp → drums → piano
 ```notes
 18 = "Arrays compare item by item: the cost goes first. SplPriorityQueue takes a priority instead."
 25 = "The node only closes here."
+```
+
+```cpp name=dijkstra.cpp
+#include <map>
+#include <print>
+#include <queue>
+#include <set>
+#include <string>
+#include <vector>
+
+struct Node {
+    std::string id;
+    int cost;
+};
+
+struct Costlier {
+    bool operator()(const Node& a, const Node& b) const { return a.cost > b.cost; }
+};
+
+const std::map<std::string, std::map<std::string, int>> g = {
+    {"book", {{"poster", 0}, {"lp", 5}}},
+    {"poster", {{"bass", 30}, {"drums", 35}}},
+    {"lp", {{"bass", 15}, {"drums", 20}}},
+    {"bass", {{"piano", 20}}},
+    {"drums", {{"piano", 10}}},
+    {"piano", {}},
+};
+
+int main() {
+    std::map<std::string, int> costs{{"book", 0}};
+    std::map<std::string, std::string> parents;
+    std::set<std::string> closed;
+    std::priority_queue<Node, std::vector<Node>, Costlier> queue;
+    queue.push({"book", 0});
+    while (!queue.empty()) {
+        Node u = queue.top();
+        queue.pop();
+        if (!closed.insert(u.id).second) {
+            continue;
+        }
+        for (const auto& [v, weight] : g.at(u.id)) {
+            int new_cost = u.cost + weight;
+            if (!costs.contains(v) || new_cost < costs.at(v)) {
+                costs[v] = new_cost;
+                parents[v] = u.id;
+                queue.push({v, new_cost});
+            }
+        }
+    }
+    std::string route = "piano";
+    for (std::string n = "piano"; parents.contains(n); n = parents.at(n)) {
+        route = parents.at(n) + " -> " + route;
+    }
+    std::println("piano: {} via {}", costs.at("piano"), route);
+}
+```
+
+```output
+piano: 35 via book -> lp -> drums -> piano
+```
+
+```notes
+35 = "Only here does the node close; a repeated entry is skipped."
+43 = "The queue doesn't update costs: a cheaper one goes in as a new entry."
 ```
 
 ## armadilha.java
@@ -1314,6 +1433,94 @@ cycle: left over [app, api, infra, domain]
 58 = "This arrow closes a loop."
 ```
 
+```cpp name=kahn.cpp
+#include <algorithm>
+#include <deque>
+#include <map>
+#include <print>
+#include <string>
+#include <utility>
+#include <vector>
+
+using Deps = std::vector<std::pair<std::string, std::vector<std::string>>>;
+
+std::vector<std::string> topo_order(const Deps& deps) {
+    std::map<std::string, std::size_t> pending;
+    std::map<std::string, std::vector<std::string>> unlocks;
+    for (const auto& [m, ds] : deps) {
+        pending[m] = ds.size();
+        for (const auto& d : ds) {
+            unlocks[d].push_back(m);
+        }
+    }
+    std::deque<std::string> ready;
+    for (const auto& [m, ds] : deps) {
+        if (pending[m] == 0) {
+            ready.push_back(m);
+        }
+    }
+    std::vector<std::string> done;
+    while (!ready.empty()) {
+        std::string m = ready.front();
+        ready.pop_front();
+        done.push_back(m);
+        for (const auto& x : unlocks[m]) {
+            if (--pending[x] == 0) {
+                ready.push_back(x);
+            }
+        }
+    }
+    return done;
+}
+
+std::string join(const std::vector<std::string>& names) {
+    std::string s;
+    for (const auto& n : names) {
+        s += s.empty() ? n : ", " + n;
+    }
+    return s;
+}
+
+void build(const Deps& deps) {
+    auto o = topo_order(deps);
+    if (o.size() == deps.size()) {
+        std::println("build: {}", join(o));
+        return;
+    }
+    std::vector<std::string> left_over;
+    for (const auto& [m, ds] : deps) {
+        if (!std::ranges::contains(o, m)) {
+            left_over.push_back(m);
+        }
+    }
+    std::println("cycle: left over {}", join(left_over));
+}
+
+int main() {
+    // module -> what it depends on
+    Deps deps = {
+        {"app", {"api", "infra"}},
+        {"api", {"domain"}},
+        {"infra", {"domain"}},
+        {"domain", {}},
+    };
+    build(deps);
+    deps.back().second = {"app"};
+    build(deps);
+}
+```
+
+```output
+build: domain, api, infra, app
+cycle: left over app, api, infra, domain
+```
+
+```notes
+15 = "`pending` counts incoming arrows: modules that must come first."
+50 = "Comparing the two sizes detects the cycle for free."
+72 = "One more arrow closes the loop: no module is left with zero."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1757,6 +1964,77 @@ order → payment → order
 ```notes
 20 = "Gray = on the current path: a cycle."
 30 = "Black = done."
+```
+
+```cpp name=cycle.cpp
+#include <print>
+#include <string>
+#include <utility>
+#include <vector>
+
+std::vector<std::vector<int>> g;
+std::vector<int> color; // 0 white, 1 gray, 2 black
+std::vector<int> trail;
+
+bool has_cycle(int u) {
+    color[u] = 1;
+    trail.push_back(u);
+    for (int v : g[u]) {
+        if (color[v] == 1) {
+            trail.push_back(v);
+            return true;
+        }
+        if (color[v] == 0 && has_cycle(v)) {
+            return true;
+        }
+    }
+    trail.pop_back();
+    color[u] = 2;
+    return false;
+}
+
+using Arrows = std::vector<std::pair<int, int>>;
+
+void test(const std::vector<std::string>& names, const Arrows& arrows) {
+    g.assign(names.size(), {});
+    for (auto [from, to] : arrows) {
+        g[from].push_back(to);
+    }
+    color.assign(names.size(), 0);
+    trail.clear();
+    for (int u = 0; u < std::ssize(names); ++u) {
+        if (color[u] == 0 && has_cycle(u)) {
+            int end = trail.back();
+            std::string path;
+            for (int x : trail) {
+                if (x == end || !path.empty()) {
+                    path += (path.empty() ? "" : " -> ") + names[x];
+                }
+            }
+            std::println("{}", path);
+            return;
+        }
+    }
+    std::println("no cycle");
+}
+
+int main() {
+    std::vector<std::string> beans = {"controller", "order", "payment"};
+    // controller uses both; order uses payment
+    test(beans, {{0, 1}, {0, 2}, {1, 2}});
+    // and now payment uses order back
+    test(beans, {{0, 1}, {1, 2}, {2, 1}});
+}
+```
+
+```output
+no cycle
+order -> payment -> order
+```
+
+```notes
+14 = "Gray is still on the current path: an arrow back to it is a cycle."
+18 = "Black is finished: reaching it from another branch isn't a loop."
 ```
 
 ```panel

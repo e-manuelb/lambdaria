@@ -26,7 +26,7 @@ use lambdaria_shared::direct::DirectRefusal;
 use lambdaria_shared::duel::rating;
 use lambdaria_shared::friends::{FriendRefusal, InviteId, InviteKind, InviteRefusal};
 use lambdaria_shared::moderation::{QuestionCategory, QuestionPlace, ReportCategory};
-use lambdaria_shared::progress::{Missing, Progress, newly_opened};
+use lambdaria_shared::progress::{Missing, Progress, master_done, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_BANNED, CLOSE_REASON_REPLACED,
     ChatAccess, ChatRefusal, CircleMember, CircleRefusal, ClientMsg, DecodeError, DuelId,
@@ -54,6 +54,7 @@ use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
 use crate::group::fight::{Act, FightOver, FightSetup};
 use crate::group::{self, GroupLink, Newcomer};
+use crate::help::HelpLines;
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
@@ -627,6 +628,8 @@ struct Session {
     study: Study,
     /// The lesson circle this connection is in (M7).
     circle: CircleLink,
+    /// The requests for help this player was shown (M7).
+    help: HelpLines,
     /// The lesson mark the room was last told about (M7).
     marked: Option<MasterId>,
     island_counts: IslandCounts,
@@ -1531,6 +1534,7 @@ async fn handle(
         socket,
         member,
         circle,
+        help: HelpLines::default(),
         marked: None,
         island_counts: IslandCounts::default(),
         group,
@@ -1615,6 +1619,8 @@ async fn handle(
             // The database answered about the message being stored.
             answer = session.lines.next() => session.on_stored(answer).await,
             msg = session.circle.next() => session.send(&msg).await,
+            // A request for help shown here is over.
+            msg = session.help.next() => session.send(&msg).await,
             // Who studies what on this island, when it is time to look.
             () = next_count(session.island_counts.due) => session.tell_counts().await,
             // Friendships: a refusal, a list that was read, or the room to
@@ -3039,7 +3045,7 @@ impl Session {
     }
 
     /// Gives the room this connection's list; it answers with `Hidden`.
-    fn send_hides(&self) {
+    fn send_hides(&mut self) {
         self.member.send(Command::SetHides {
             id: self.member.id,
             hides: self.hides.all(),
@@ -3047,6 +3053,8 @@ impl Session {
         // The lesson circle and the boss group filter by the same list.
         self.circle.set_hides(self.hides.all());
         self.group.set_hides(self.hides.all());
+        // A line already shown goes too.
+        self.help.hide(&self.hides.all());
     }
 
     /// Handles one chat message (ADR 025): checks it and puts it in the row of
@@ -3390,9 +3398,65 @@ impl Session {
         let place = self.study.current.as_ref().and_then(study::Session::place);
         let every = self.rooms.settings().help_every;
         match self.circle.ask_for_help(place, every) {
-            Ok(()) => Next::Continue,
+            Ok((master, chapter)) => {
+                self.member.send(Command::HelpWanted {
+                    id: self.member.id,
+                    master,
+                    chapter,
+                });
+                Next::Continue
+            }
             Err(reason) => self.refuse_circle(reason).await,
         }
+    }
+
+    /// The room passed on the request for help of `asker`: shows its line if
+    /// this player is one to read it.
+    async fn on_help_wanted(&mut self, asker: PlayerId) -> Next {
+        let circles = self.rooms.circles();
+        // Gone already: the request ended before this connection read of it.
+        let Some(call) = circles.board().find(asker) else {
+            return Next::Continue;
+        };
+        // The end of an older line goes first.
+        for msg in self.help.ended() {
+            if let Next::Close = self.send(&msg).await {
+                return Next::Close;
+            }
+        }
+        if !self.reads_help(call.master()) {
+            return Next::Continue;
+        }
+        let who = self.member.who;
+        let every = self.rooms.settings().help_line_every;
+        // The wait is counted last, so only a line really shown uses it.
+        let admit = || circles.board().may_line(who, every, Instant::now());
+        // The room filtered by these already; a mute may have come since.
+        match self.help.show(call, &self.hides.all(), admit) {
+            Some(line) => self.send(&line).await,
+            None => Next::Continue,
+        }
+    }
+
+    /// Whether this player can help with `master` now: an account that
+    /// finished it, neither studying nor fighting. All of it is the
+    /// server's own data.
+    fn reads_help(&self, master: &MasterId) -> bool {
+        // A guest has no stored progress.
+        let Some(view) = &self.progress else {
+            return false;
+        };
+        let catalog = self.study.catalog.as_ref();
+        let Some(outline) = catalog.and_then(|catalog| catalog.rules_outline()) else {
+            return false;
+        };
+        master_done(outline, &view.progress, master)
+            // A lesson, a review or a solo boss fight.
+            && !self.studying()
+            // A circle, also one joined only to help.
+            && self.circle.master().is_none()
+            && !self.group.in_group()
+            && !self.in_duel()
     }
 
     async fn on_help_done(&mut self) -> Next {
@@ -4463,6 +4527,15 @@ impl Session {
     /// going through a door) the chat access follows it, then an
     /// account's progress.
     async fn forward(&mut self, msg: &ServerMsg) -> Next {
+        // Not passed on as it is: it is this connection's to decide.
+        if let ServerMsg::HelpWanted {
+            id,
+            chapter: Some(_),
+            ..
+        } = msg
+        {
+            return self.on_help_wanted(*id).await;
+        }
         if let Some(friends) = &mut self.friends {
             friends.saw(msg);
         }
@@ -4709,6 +4782,7 @@ mod tests {
             duel: None,
             queue: None,
             circle: CircleLink::new(rooms.circles(), &settings),
+            help: HelpLines::default(),
             marked: None,
             island_counts: IslandCounts::default(),
             group: GroupLink::new(rooms.groups()),

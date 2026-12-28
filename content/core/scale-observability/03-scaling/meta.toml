@@ -47,6 +47,11 @@ track = "kotlin"
 name = "little.kt"
 command = "kotlinc little.kt -include-runtime -d little.jar && java -jar little.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "little.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app little.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-black-friday.log"
 role = "incident"
@@ -86,6 +91,11 @@ command = "node pods-no-banco.ts"
 track = "kotlin"
 name = "podsNoBanco.kt"
 command = "kotlinc podsNoBanco.kt -include-runtime -d podsNoBanco.jar && java -jar podsNoBanco.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "pods_no_banco.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app pods_no_banco.cpp && ./app"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -133,6 +143,11 @@ track = "kotlin"
 name = "carrinho.kt"
 command = "kotlinc carrinho.kt -include-runtime -d carrinho.jar && java -jar carrinho.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "carrinho.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app carrinho.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -178,6 +193,11 @@ command = "node amdahl.ts"
 track = "kotlin"
 name = "amdahl.kt"
 command = "kotlinc amdahl.kt -include-runtime -d amdahl.jar && java -jar amdahl.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "amdahl.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app amdahl.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-linha-quente.log"

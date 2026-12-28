@@ -52,6 +52,11 @@ track = "csharp"
 name = "adrs.cs"
 command = "dotnet run adrs.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "adrs.rb"
+command = "ruby adrs.rb"
+
 [[chapters.files]]
 name = "incidente-pr.txt"
 role = "incident"
@@ -123,6 +128,11 @@ track = "csharp"
 name = "estimativa.cs"
 command = "dotnet run estimativa.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "estimativa.rb"
+command = "ruby estimativa.rb"
+
 [[chapters.files]]
 name = "incidente-data.txt"
 role = "incident"
@@ -167,6 +177,11 @@ command = "go run riscos.go"
 track = "csharp"
 name = "riscos.cs"
 command = "dotnet run riscos.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "riscos.rb"
+command = "ruby riscos.rb"
 
 [[chapters.files]]
 name = "incidente-sessao-risco.log"

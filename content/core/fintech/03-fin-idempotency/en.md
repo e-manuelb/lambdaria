@@ -322,6 +322,59 @@ charges: 1
 18 = "With no `await` between `get` and `set`, no other request gets in. That holds for one process only."
 ```
 
+```csharp name=Idempotency.cs
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+
+var keys = new ConcurrentDictionary<string, Rec>();
+var charges = 0;
+
+// the key is born once, before the 1st attempt
+var k = "k-123";
+Console.WriteLine(Pay(k, "amount=4990"));
+Console.WriteLine(Pay(k, "amount=4990"));
+Console.WriteLine(Pay(k, "amount=9990"));
+Console.WriteLine($"charges: {charges}");
+
+string Pay(string key, string body)
+{
+    var hash = Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(body)));
+    // store the key BEFORE the effect, atomically
+    var mine = new Rec(hash, null);
+    if (!keys.TryAdd(key, mine))
+    {
+        var r = keys[key];
+        if (r.BodyHash != hash)
+            return "422 different body";
+        if (r.Response is null)
+            return "409 in progress";
+        return $"200 {r.Response} (replay)";
+    }
+    // effect: charge
+    var response = $"ch_{Interlocked.Increment(ref charges)}";
+    keys[key] = mine with { Response = response };
+    return $"201 {response}";
+}
+
+// null response = still in progress
+record Rec(string BodyHash, string? Response);
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 different body
+charges: 1
+```
+
+```notes
+18 = "In real life, the hash is a SHA-256 (Secure Hash Algorithm) of the canonical body."
+21 = "TryAdd is atomic: only one caller stores. The others read the record that already exists."
+26 = "Null response: another copy is still processing. The client waits and repeats with the same key."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -613,6 +666,56 @@ charges at the acquirer: 1
 20 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
 ```
 
+```csharp name=CrashMidway.cs
+using System.Collections.Concurrent;
+
+var acquirer = new Dictionary<string, string>();
+var responses = new ConcurrentDictionary<string, string>();
+
+try
+{
+    Pay("k-1", crash: true);
+}
+catch (InvalidOperationException)
+{
+    Console.WriteLine("1st attempt: crashed after charging");
+}
+Console.WriteLine($"retry: {Pay("k-1", crash: false)}");
+Console.WriteLine($"charges at the acquirer: {acquirer.Count}");
+
+// the acquirer dedupes by the key
+string Charge(string key)
+{
+    if (!acquirer.TryGetValue(key, out var id))
+        acquirer[key] = id = $"ch_{acquirer.Count + 1}";
+    return id;
+}
+
+string Pay(string key, bool crash)
+{
+    var before = responses.GetOrAdd(key, "");
+    if (before != "")
+        return $"200 {before} (replay)";
+    // new, or in progress from a copy that crashed
+    var charge = Charge(key);
+    if (crash)
+        throw new InvalidOperationException();
+    responses[key] = charge;
+    return $"201 {charge}";
+}
+```
+
+```output
+1st attempt: crashed after charging
+retry: 201 ch_1
+charges at the acquirer: 1
+```
+
+```notes
+31 = "Without passing the key, the acquirer charges again and the total is 2."
+27 = "The key stayed \"in progress\" because the copy crashed. Here the lock's deadline has passed; before it, 409."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -632,6 +735,17 @@ items = [
   "`Header(default=None)` reads the key. A POST without it: 400.",
   "Store it uniquely, with the entry.",
   "A `dict` with `threading.Lock` covers one process only.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "In ASP.NET Core"
+items = [
+  "An endpoint filter (`IEndpointFilter`) or middleware reads the header. No key on a POST: 400.",
+  "The key goes into a table with a unique index, in the same transaction as the internal entry.",
+  "A `ConcurrentDictionary` covers one process only.",
 ]
 ```
 
@@ -959,6 +1073,67 @@ AUTHORIZED → REVERSED illegal
 4 = "`Record<Status, ...>`: a state without a row won't compile."
 16 = "In production, a conditional UPDATE guarantees this."
 17 = "This is what makes a duplicated webhook harmless."
+```
+
+```csharp name=Payment.cs
+using System.Diagnostics;
+
+var p = new Payment();
+var a = Status.Authorized;
+Console.WriteLine($"Created -> Authorized: {p.MoveTo(a)}");
+Console.WriteLine($"again: {p.MoveTo(a)}, version {p.Version}");
+try
+{
+    p.MoveTo(Status.Reversed);
+}
+catch (InvalidOperationException e)
+{
+    Console.WriteLine(e.Message);
+}
+
+enum Status { Created, Authorized, Captured, Failed, Reversed }
+
+class Payment
+{
+    private readonly Lock _gate = new();
+    public Status Status { get; private set; } = Status.Created;
+    public int Version { get; private set; }
+
+    static Status[] Next(Status from) => from switch
+    {
+        Status.Created => [Status.Authorized, Status.Failed],
+        Status.Authorized => [Status.Captured, Status.Failed],
+        Status.Captured => [Status.Reversed],
+        Status.Failed or Status.Reversed => [],
+        _ => throw new UnreachableException(),
+    };
+
+    public bool MoveTo(Status target)
+    {
+        lock (_gate)
+        {
+            if (Status == target)
+                return false;
+            if (!Next(Status).Contains(target))
+                throw new InvalidOperationException(
+                    $"{Status} -> {target} illegal");
+            Status = target;
+            Version++;
+            return true;
+        }
+    }
+}
+```
+
+```output
+Created -> Authorized: True
+again: False, version 1
+Authorized -> Reversed illegal
+```
+
+```notes
+30 = "An enum accepts any int, hence the `_` arm."
+37 = "This is what makes a duplicated webhook harmless."
 ```
 
 ## incidente-webhook.log

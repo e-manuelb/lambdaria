@@ -21,6 +21,7 @@ mod friend_link;
 pub mod friends;
 mod group;
 mod guest;
+mod help;
 mod http_client;
 mod invites;
 mod limit;
@@ -59,7 +60,7 @@ use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
 use crate::config::{Allowlist, HoldKeys, Owners};
-use lambdaria_shared::circle::HELP_EVERY_SECS;
+use lambdaria_shared::circle::{HELP_EVERY_SECS, HELP_LINE_EVERY_SECS};
 
 use crate::content::ContentState;
 use crate::content::store::Catalog;
@@ -100,6 +101,9 @@ pub struct Settings {
     /// The shortest time between two requests for help of one person in a
     /// lesson circle. Kept in memory; only the tests change it.
     pub help_every: Duration,
+    /// The shortest time between two requests for help shown to one person
+    /// (M7). Kept in memory; only the tests change it.
+    pub help_line_every: Duration,
     /// The shortest time between two `StudyCounts` to one connection on the
     /// same island (M7). Only the tests change it.
     pub study_counts_every: Duration,
@@ -202,6 +206,7 @@ impl Default for Settings {
             study_per_second: 5,
             study_burst: 10,
             help_every: Duration::from_secs(HELP_EVERY_SECS),
+            help_line_every: Duration::from_secs(HELP_LINE_EVERY_SECS),
             study_counts_every: Duration::from_secs(10),
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),

@@ -51,6 +51,11 @@ track = "js-ts"
 name = "cobranca.ts"
 command = "node cobranca.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Cobranca.cs"
+command = "dotnet run Cobranca.cs"
+
 [[chapters]]
 index = 2
 
@@ -84,6 +89,11 @@ command = "go run checkout.go"
 track = "js-ts"
 name = "checkout.ts"
 command = "node checkout.ts"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Checkout.cs"
+command = "dotnet run Checkout.cs"
 
 [[chapters.files]]
 name = "incidente-conversao.log"
@@ -126,6 +136,11 @@ track = "js-ts"
 name = "vop.ts"
 command = "node vop.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Vop.cs"
+command = "dotnet run Vop.cs"
+
 [[chapters.files]]
 name = "incidente-madrugada.log"
 role = "incident"
@@ -165,6 +180,11 @@ command = "go run regulacao.go"
 track = "js-ts"
 name = "regulacao.ts"
 command = "node regulacao.ts"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Regulacao.cs"
+command = "dotnet run Regulacao.cs"
 
 [[chapters.files]]
 name = "incidente-nuvem.log"
@@ -207,6 +227,11 @@ command = "go run iso20022.go"
 track = "js-ts"
 name = "iso20022.ts"
 command = "node iso20022.ts"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Iso20022.cs"
+command = "dotnet run Iso20022.cs"
 
 [[chapters.files]]
 name = "pci-v4.md"
