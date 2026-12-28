@@ -18,6 +18,7 @@
 mod appeals;
 mod decide;
 mod held;
+mod hide;
 mod history;
 mod list;
 mod questions;
@@ -51,6 +52,7 @@ use crate::ui::sanction::keep_keys;
 use appeals::{AppealSure, AppealsView};
 use decide::{Confirm, Decide};
 use held::{HeldView, Hold, Release};
+use hide::Hide;
 use history::{HistoryView, Lift};
 use questions::QuestionsView;
 use queue::QueueView;
@@ -275,6 +277,18 @@ impl ModState {
         });
     }
 
+    /// Hides the message of the report on the screen, unless that is already on
+    /// its way.
+    fn hide(self) {
+        let Some(send) = self.change(Desk::hide).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = requests::hide_message(&api_base(SERVER_URL), send.id).await;
+            self.ask(|desk| desk.message_hidden(send.n, answer));
+        });
+    }
+
     /// Lifts the sanction on the screen, unless that is already on its way.
     fn lift(self) {
         let Some(send) = self.change(Desk::lift).flatten() else {
@@ -424,6 +438,12 @@ pub fn Moderation(
             </Window>
         }
         .into_any(),
+        Step::Hide => view! {
+            <Window state=state class="report-box mod-small" labelled=TITLE_ID>
+                <Hide lang=lang state=state on_close=dismiss />
+            </Window>
+        }
+        .into_any(),
         Step::Lift => view! {
             <Window state=state class="report-box mod-small" labelled=TITLE_ID>
                 <Lift lang=lang state=state on_close=dismiss />
@@ -526,12 +546,13 @@ fn Lists(
 }
 
 /// What takes the focus as the window of `desk` opens, to go on from where
-/// the player was: the row or the list that was opened, or the login that was
-/// refused. A selector, or `None` for the window itself.
+/// the player was: the row or the list that was opened, the reported message,
+/// or the login that was refused. A selector, or `None` for the window itself.
 fn focus_at(desk: &Desk) -> Option<String> {
     match desk.step() {
         Step::Queue if desk.left_held() => Some(format!("#{}", queue::HELD_ID)),
         Step::Queue | Step::Held => desk.at().map(|id| format!("#{}", queue::open_id(id))),
+        Step::Report if desk.left_hide() => Some(format!("#{}", hide::HIDE_ID)),
         Step::History => desk
             .lifting()
             .map(|entry| format!("#{}", history::lift_id(entry.id))),
@@ -681,8 +702,8 @@ fn Ended(
 mod tests {
     use lambdaria_shared::moderation::{
         AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry,
-        ModAction, ModeratorView, QuestionReports, ReportCategory, ReportDetail, ReportStatus,
-        SanctionKind, SanctionLength, SanctionView,
+        MessageState, ModAction, ModeratorView, QuestionReports, ReportCategory, ReportDetail,
+        ReportStatus, SanctionKind, SanctionLength, SanctionView,
     };
 
     use super::*;
@@ -719,7 +740,121 @@ mod tests {
 
     fn report_html(lang: Lang, detail: &ReportDetail) -> String {
         let content_name = Callback::new(|_: Named| None);
-        report::facts(lang, detail, content_name, 0, clock_from((2026, 12, 20))).to_html()
+        let clock = clock_from((2026, 12, 20));
+        report::facts(lang, detail, None, content_name, 0, clock).to_html()
+    }
+
+    /// Report 7, about a line of Bo's that stands as `message` says.
+    fn about(message: Option<MessageState>) -> ReportDetail {
+        let line = |sender: &str, reported| ContextLineView {
+            sender: sender.to_string(),
+            text: "oi".to_string(),
+            at: 0,
+            reported,
+        };
+        ReportDetail {
+            message,
+            context: vec![line("Ana", false), line("Bo", true)],
+            ..report(7)
+        }
+    }
+
+    /// The report on the screen, with what stands beside the reported line.
+    fn message_html(lang: Lang, state: ModState, detail: &ReportDetail) -> String {
+        let content_name = Callback::new(|_: Named| None);
+        let clock = clock_from((2026, 12, 20));
+        let action = hide::action(lang, state, detail);
+        report::facts(lang, detail, action, content_name, 0, clock).to_html()
+    }
+
+    /// The button is there while the players see the message, and then the
+    /// line that says what became of it.
+    #[test]
+    fn the_reported_line_has_the_button_or_the_state() {
+        let owner = Owner::new();
+        owner.set();
+        for (lang, hide, hidden, gone) in [
+            (
+                Lang::Pt,
+                "Ocultar mensagem",
+                "Oculta para os outros jogadores",
+                "Esta mensagem não existe mais.",
+            ),
+            (
+                Lang::En,
+                "Hide message",
+                "Hidden from other players",
+                "This message no longer exists.",
+            ),
+        ] {
+            for (message, shown) in [
+                (None, None),
+                (Some(MessageState::Shown), Some(hide)),
+                (Some(MessageState::Hidden), Some(hidden)),
+                (Some(MessageState::Gone), Some(gone)),
+            ] {
+                let detail = about(message);
+                let html = message_html(lang, opened(detail.clone()), &detail);
+                for text in [hide, hidden, gone] {
+                    assert_eq!(html.contains(text), shown == Some(text), "{text}: {html}");
+                }
+                let count = html.matches("id=\"mod-hide\"").count();
+                assert_eq!(count, usize::from(shown.is_some()), "{html}");
+                let button = message == Some(MessageState::Shown);
+                assert_eq!(html.contains("<button"), button, "{html}");
+            }
+        }
+    }
+
+    /// A decided report has the button too, and a held one only an owner's.
+    #[test]
+    fn a_held_report_has_the_button_only_for_an_owner() {
+        let owner = Owner::new();
+        owner.set();
+        let mut detail = about(Some(MessageState::Shown));
+        detail.status = ReportStatus::Dismissed;
+        let state = opened(detail.clone());
+        assert!(message_html(Lang::En, state, &detail).contains("Hide message"));
+        detail.held = true;
+        assert!(!message_html(Lang::En, state, &detail).contains("Hide message"));
+        let state = on_held_report(detail.clone());
+        assert!(message_html(Lang::En, state, &detail).contains("Hide message"));
+    }
+
+    /// The window says who still sees the message, keeps the reason of a
+    /// refusal, and gives the focus back to what stands beside the line.
+    #[test]
+    fn the_window_about_a_message_asks_and_goes_back() {
+        let owner = Owner::new();
+        owner.set();
+        let state = opened(about(Some(MessageState::Shown)));
+        let at = |state: ModState| state.desk.with_untracked(focus_at);
+        let html = |lang: Lang| {
+            let lang = RwSignal::new(lang);
+            view! { <Hide lang=lang state=state on_close=close() /> }.to_html()
+        };
+        assert_eq!(at(state), None);
+        state.change(|desk| desk.ask_hide(Some(Role::Moderator)));
+        for lang in [Lang::Pt, Lang::En] {
+            let html = html(lang);
+            for key in [
+                "mod-hide-title",
+                "mod-hide-lead",
+                "mod-hide-author",
+                "mod-hide-report",
+                "mod-hide-final",
+                "mod-hide-confirm",
+            ] {
+                assert!(html.contains(&t(lang, key)), "{key}: {html}");
+            }
+            assert!(!html.contains(&t(lang, "mod-hide-sending")), "{html}");
+        }
+        let sent = state.change(Desk::hide).flatten().expect("it goes out");
+        assert!(html(Lang::En).contains(&t(Lang::En, "mod-hide-sending")));
+        state.change(|desk| desk.message_hidden(sent.n, Err(ModError::NoHoldKey)));
+        assert!(html(Lang::En).contains(&t(Lang::En, "mod-hide-no-key")));
+        state.back();
+        assert_eq!(at(state).as_deref(), Some("#mod-hide"));
     }
 
     /// What players wrote is text: no tag and no link of theirs works.

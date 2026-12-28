@@ -108,6 +108,12 @@
 //!   `hold-already`. A release: `release`, `release-gone`, `release-deletes`,
 //!   `release-deletes-decided`, `release-done`, `release-no-key`,
 //!   `release-cannot-open`, `release-offline` and `release-already`.
+//!   Hiding the reported message (M9 Task 26B), for both roles. The report:
+//!   `hide-report` (with the button), `hide-hidden`, `hide-gone` (the message
+//!   no longer exists) and `hide-player-report` (about no message); and
+//!   `hide-held`, a held one, only as an owner. The window: `hide-confirm`,
+//!   `hide-sending` (for good), `hide-offline`, `hide-refused-moderator`,
+//!   `hide-refused-owner`, `hide-refused-own` and `hide-no-key`.
 //!   The appeals (M9 Task 14), also only as an owner. The list: `appeals`,
 //!   `appeals-loading`, `appeals-empty`, `appeals-failed`, `appeals-stale`,
 //!   `appeals-more` (a full page), `appeals-more-loading` and
@@ -253,10 +259,10 @@ use lambdaria_shared::lesson::{LessonView, Outline};
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::moderation::{
     AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry,
-    MAX_MOD_MESSAGE_CHARS, ModAction, ModeratorView, OwnAppeal, OwnReport, OwnSanction,
-    QuestionCategory, QuestionGroup, QuestionPlace, QuestionReportView, QuestionReports,
-    ReportDetail, ReportOutcome, ReportPlace, ReportStatus, ReportSummary, ReportedPlayer, Role,
-    SanctionKind, SanctionLength, SanctionView,
+    MAX_MOD_MESSAGE_CHARS, MessageState, ModAction, ModeratorView, OwnAppeal, OwnReport,
+    OwnSanction, QuestionCategory, QuestionGroup, QuestionPlace, QuestionReportView,
+    QuestionReports, ReportDetail, ReportOutcome, ReportPlace, ReportStatus, ReportSummary,
+    ReportedPlayer, Role, SanctionKind, SanctionLength, SanctionView,
 };
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
@@ -807,6 +813,10 @@ pub fn moderation_demo(query: &str, now: u64) -> Option<ModerationDemo> {
     }
     if word.starts_with("held") || word.starts_with("release") {
         held_demo(&mut desk, word, role, now)?;
+        return done(desk);
+    }
+    if word.starts_with("hide") {
+        hide_demo(&mut desk, word, role, now)?;
         return done(desk);
     }
 
@@ -1364,6 +1374,58 @@ fn hold_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
             desk.page_came(page.n, Ok(rows));
         }
         _ => return None,
+    }
+    Some(())
+}
+
+/// A report about a message, and what becomes of hiding it.
+fn hide_demo(desk: &mut Desk, word: &str, role: Role, now: u64) -> Option<()> {
+    let about_message = |report: ReportDetail| ReportDetail {
+        message: Some(MessageState::Shown),
+        ..report
+    };
+    if word == "hide-held" {
+        let page = desk.open_held(Some(role))?;
+        desk.held_came(page.n, Ok(made_up_held(now)));
+        let ask = desk.open_held_report(DEMO_REPORT);
+        desk.report_came(ask.n, Ok(about_message(made_up_held_report(now))));
+        return Some(());
+    }
+
+    let mut report = about_message(made_up_report(now));
+    if word == "hide-player-report" {
+        // From a player's card: about no message, so no line is marked.
+        report.message = None;
+        report.context.retain(|line| !line.reported);
+    }
+    let ask = desk.open_report(DEMO_REPORT);
+    desk.report_came(ask.n, Ok(report.clone()));
+    if matches!(word, "hide-report" | "hide-player-report") {
+        return Some(());
+    }
+
+    let answer = match word {
+        "hide-confirm" | "hide-sending" => None,
+        "hide-hidden" => Some(Ok(MessageState::Hidden)),
+        "hide-gone" => Some(Ok(MessageState::Gone)),
+        "hide-offline" => Some(Err(ModError::Offline)),
+        "hide-refused-moderator" => Some(Err(ModError::TargetIsModerator)),
+        "hide-refused-owner" => Some(Err(ModError::TargetIsOwner)),
+        "hide-refused-own" => Some(Err(ModError::OwnAccount)),
+        "hide-no-key" => Some(Err(ModError::NoHoldKey)),
+        _ => return None,
+    };
+    desk.ask_hide(Some(role));
+    if word == "hide-confirm" {
+        return Some(());
+    }
+    let sent = desk.hide()?;
+    let Some(answer) = answer else {
+        return Some(());
+    };
+    // Without an answer the panel asks for the report again.
+    if let Some(Ask::Report(ask)) = desk.message_hidden(sent.n, answer) {
+        desk.report_came(ask.n, Ok(report));
     }
     Some(())
 }
@@ -4145,6 +4207,18 @@ mod tests {
             ("release-cannot-open", Step::Report),
             ("release-offline", Step::Report),
             ("release-already", Step::Held),
+            ("hide-report", Step::Report),
+            ("hide-confirm", Step::Hide),
+            ("hide-sending", Step::Hide),
+            ("hide-offline", Step::Hide),
+            ("hide-refused-moderator", Step::Hide),
+            ("hide-refused-owner", Step::Hide),
+            ("hide-refused-own", Step::Hide),
+            ("hide-no-key", Step::Hide),
+            ("hide-hidden", Step::Report),
+            ("hide-gone", Step::Report),
+            ("hide-player-report", Step::Report),
+            ("hide-held", Step::Report),
             ("appeals", Step::Appeals),
             ("appeals-loading", Step::Appeals),
             ("appeals-empty", Step::Appeals),
@@ -4186,6 +4260,7 @@ mod tests {
             "held-other",
             "hold-other",
             "release-other",
+            "hide-other",
             "appeal-other",
             "question-other",
             "load-other",
@@ -4211,7 +4286,15 @@ mod tests {
             };
             assert_eq!((window, unsent), shown, "{word}");
         }
-        for word in ["team", "held", "held-report", "hold", "release", "appeals"] {
+        for word in [
+            "team",
+            "held",
+            "held-report",
+            "hold",
+            "release",
+            "hide-held",
+            "appeals",
+        ] {
             let query = format!("?moderation={word}&role=moderator");
             assert!(
                 moderation_demo(&query, now).is_none(),

@@ -92,8 +92,8 @@ pub enum ModError {
 
 /// The body of a refusal the server explains.
 #[derive(Deserialize)]
-struct RefusalBody {
-    reason: String,
+pub struct RefusalBody {
+    pub reason: String,
 }
 
 impl ModError {
