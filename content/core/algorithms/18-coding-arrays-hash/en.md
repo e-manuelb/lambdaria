@@ -262,6 +262,31 @@ null
 12 = "An array as key fails: IntArray compares identity."
 ```
 
+```ruby name=anagrams.rb
+def group(words)
+  words.group_by do |word|
+    counts = Array.new(26, 0)
+    word.each_char { counts[it.ord - "a".ord] += 1 }
+    counts
+  end.values
+end
+
+p group(%w[eat tea tan ate nat bat])
+
+index = { [1, 0] => "a" }
+p index[[1, 0]]
+```
+
+```output
+[["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]
+"a"
+```
+
+```notes
+4 = "The index is the letter's position in the alphabet."
+12 = "Arrays hash by content: another [1, 0] matches."
+```
+
 ```panel
 kind = "table"
 title = "Counting letters"
@@ -590,6 +615,49 @@ window:       2 subarrays
 19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
+```ruby name=subarray_sum.rb
+def prefix(nums, target)
+  seen = Hash.new(0)
+  seen[0] = 1 # empty prefix
+  sum = total = 0
+  nums.each do |x|
+    sum += x
+    total += seen[sum - target]
+    seen[sum] += 1
+  end
+  total
+end
+
+def window(nums, target)
+  start = sum = total = 0
+  nums.each_with_index do |x, last|
+    sum += x
+    while sum > target && start <= last
+      sum -= nums[start]
+      start += 1
+    end
+    total += 1 if sum == target && start <= last
+  end
+  total
+end
+
+hits = [3, 4, -7, 1, 3, 3, 1, -4]
+puts "prefix + hash: #{prefix(hits, 7)} subarrays"
+puts "window:         #{window(hits, 7)} subarrays"
+```
+
+```output
+prefix + hash: 4 subarrays
+window:         2 subarrays
+```
+
+```notes
+3 = "The empty prefix."
+6 = "Integer has no fixed size: the sum does not wrap around."
+7 = "Look up BEFORE recording."
+17 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -866,6 +934,37 @@ fun main() {
 ```notes
 10 = "The trap's fix: a repeat outside the window does not move the start."
 15 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```ruby name=no_repeats.rb
+def longest(text)
+  last_seen = {}
+  start = best = moved = 0
+  text.each_char.with_index do |char, last|
+    jump = [last_seen.fetch(char, -1) + 1, start].max
+    moved += jump - start
+    start = jump
+    last_seen[char] = last
+    best = [best, last - start + 1].max
+  end
+  [best, moved]
+end
+
+["abcabcbb", "abba", ""].each do |s|
+  r, moved = longest(s)
+  puts "\"#{s}\" -> #{r} (n=#{s.size}, start moved #{moved})"
+end
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+5 = "The trap's fix: with max, a repeat outside the window does not move the start."
+9 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
 ```panel
@@ -1291,6 +1390,64 @@ fun main() {
 26 = "After a hit, the two whiles skip over the repeats."
 ```
 
+```ruby name=three_sum.rb
+def two_sorted(nums, target)
+  left = 0
+  right = nums.size - 1
+  while left < right
+    sum = nums[left] + nums[right]
+    return [left + 1, right + 1] if sum == target
+
+    sum < target ? left += 1 : right -= 1
+  end
+  []
+end
+
+def three_sum(nums)
+  sorted = nums.sort
+  (0..(sorted.size - 3)).each_with_object([]) do |i, out|
+    next if i.positive? && sorted[i] == sorted[i - 1]
+
+    pairs_for(sorted, i, out)
+  end
+end
+
+def pairs_for(sorted, first, out)
+  left = first + 1
+  right = sorted.size - 1
+  while left < right
+    triple = sorted.values_at(first, left, right)
+    sum = triple.sum
+    out << triple if sum.zero?
+    left = jump(sorted, left, 1) if sum <= 0
+    right = jump(sorted, right, -1) if sum >= 0
+  end
+end
+
+def jump(sorted, pos, step)
+  value = sorted[pos]
+  pos += step while pos.between?(0, sorted.size - 1) && sorted[pos] == value
+  pos
+end
+
+p two_sorted([2, 7, 11, 15], 9)
+p three_sum([-1, 0, 1, 2, -1, -4])
+p three_sum([0, 0, 0, 0])
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+8 = "Each step discards an index for good."
+14 = "sort returns a new array: the caller's array stays as it was."
+16 = "Same first number, same triples."
+29 = "jump skips the equal values: after a hit, no triple repeats."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Longest subarray with sum k: the map keeps the first position (in Java, putIfAbsent) and starts at {0: -1}.
@@ -1616,4 +1773,47 @@ mod: 7
 ```notes
 2 = "The empty prefix sits \"before\" index 0."
 18 = "% follows the sign of the dividend: -3 % 5 gives -3; mod() gives 2. With %, the negative remainder becomes another key: 4 instead of 7."
+```
+
+```ruby name=variations.rb
+def longest_run(nums, target)
+  first = { 0 => -1 }
+  sum = best = 0
+  nums.each_with_index do |x, i|
+    sum += x
+    start = first[sum - target]
+    best = [best, i - start].max if start
+    first[sum] ||= i
+  end
+  best
+end
+
+def divisible(nums, divisor)
+  rests = Hash.new(0)
+  rests[0] = 1
+  rest = total = 0
+  nums.each do |x|
+    rest = yield(rest + x, divisor)
+    total += rests[rest]
+    rests[rest] += 1
+  end
+  total
+end
+
+puts "longest: #{longest_run([1, -1, 5, -2, 3], 3)}"
+a = [4, 5, 0, -2, -3, 1]
+puts "%:         #{divisible(a, 5) { |x, k| x % k }}"
+puts "remainder: #{divisible(a, 5) { |x, k| x.remainder(k) }}"
+```
+
+```output
+longest: 4
+%:         7
+remainder: 4
+```
+
+```notes
+2 = "The empty prefix sits \"before\" index 0."
+8 = "The same prefix further on would give a shorter subarray."
+18 = "In Ruby, % follows the sign of the divisor: -3 % 5 gives 2. remainder follows the dividend: -3, another key, so the count drops from 7 to 4."
 ```

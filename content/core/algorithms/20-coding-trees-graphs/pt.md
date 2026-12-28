@@ -457,6 +457,63 @@ BST válida: false
 27 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor que ele."
 ```
 
+```ruby name=arvore.rb
+No = Data.define(:val, :left, :right) do
+  def initialize(val:, left: nil, right: nil) = super
+end
+
+def folha(val) = No.new(val)
+
+def altura(node)
+  return 0 unless node
+
+  1 + [altura(node.left), altura(node.right)].max
+end
+
+def por_nivel(raiz)
+  saida = []
+  fila = [raiz].compact
+  until fila.empty?
+    saida << Array.new(fila.size) do
+      x = fila.shift
+      fila.push(*[x.left, x.right].compact)
+      x.val
+    end
+  end
+  saida
+end
+
+def valida?(node, min = -Float::INFINITY, max = Float::INFINITY)
+  return true unless node
+  return false unless node.val > min && node.val < max
+
+  valida?(node.left, min, node.val) &&
+    valida?(node.right, node.val, max)
+end
+
+t = No.new(
+  3,
+  No.new(5, folha(6), No.new(2, folha(7), folha(4))),
+  No.new(1, folha(0), folha(8))
+)
+p por_nivel(t)
+puts "altura: #{altura(t)}"
+bst = No.new(5, No.new(3, nil, folha(6)), nil)
+puts "BST válida: #{valida?(bst)}"
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+altura: 4
+BST válida: false
+```
+
+```notes
+8 = "Cada chamada usa um quadro de pilha: uma árvore em corrente pode estourar (SystemStackError). Uma pilha num Array evita isso."
+17 = "Lido uma vez só: esse número é o tamanho do nível. Dentro do bloco a fila muda."
+30 = "À esquerda, o nó vira teto: abaixo, tudo é menor."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -888,6 +945,57 @@ ao desenfileirar: dist 58, add 1741
 26 = "Marca aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase metade."
 ```
 
+```ruby name=grade.rb
+DIRECOES = [[1, 0], [-1, 0], [0, 1], [0, -1]].freeze
+
+def vizinhos(grid, row, col)
+  casas = DIRECOES.map { |down, right| [row + down, col + right] }
+  casas.select do |y, x|
+    y.between?(0, grid.size - 1) && x.between?(0, grid[0].size - 1) && grid[y][x] != "#"
+  end
+end
+
+def entram(casas, vistos, cedo)
+  return casas.select { vistos.add?(it) } if cedo
+
+  casas.reject { vistos.include?(it) }
+end
+
+def meta(grid) = [grid.size - 1, grid[0].size - 1]
+
+def passos(grid, cedo)
+  vistos = Set.new(cedo ? [[0, 0]] : [])
+  fila = [[0, 0, 0]] # sem shift: o each visita o que entra depois
+  fila.each do |row, col, dist|
+    next unless cedo || vistos.add?([row, col])
+    return [dist, fila.size] if [row, col] == meta(grid)
+
+    novas = entram(vizinhos(grid, row, col), vistos, cedo)
+    fila.concat(novas.map { [*it, dist + 1] })
+  end
+  [-1, fila.size]
+end
+
+pequena = ["..#.", ".##.", "....", "#.#."]
+puts "4x4: #{passos(pequena, true).first}"
+[true, false].each do |cedo|
+  d, adds = passos(Array.new(30, "." * 30), cedo)
+  nome = cedo ? "ao enfileirar" : "ao desenfileirar"
+  puts "#{nome}: dist #{d}, add #{adds}"
+end
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao desenfileirar: dist 58, add 1741
+```
+
+```notes
+11 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase com metade do tamanho."
+20 = "A fila só cresce: o each visita também o que o concat acrescenta. No fim, o tamanho é o número de entradas."
+```
+
 ## Rede.java
 
 ```java
@@ -1229,6 +1337,112 @@ tempo para chegar a todos: 3
 14 = "Tirar a velha da fila com remove(elemento) é O(n): não use. Pular é O(1)."
 ```
 
+```ruby name=rede.rb
+class HeapMinimo
+  def initialize(&criterio)
+    @criterio = criterio
+    @items = []
+  end
+
+  def size = @items.size
+  def peek = @items.first
+
+  def push(item)
+    @items << item
+    rise(size - 1)
+    self
+  end
+
+  def pop
+    return if @items.empty?
+
+    swap(0, size - 1)
+    top = @items.pop
+    sink(0)
+    top
+  end
+
+  private
+
+  def rise(pos)
+    parent = (pos - 1) / 2
+    return unless pos.positive? && less?(pos, parent)
+
+    swap(pos, parent)
+    rise(parent)
+  end
+
+  def sink(pos)
+    child = [(2 * pos) + 1, (2 * pos) + 2].select { it < size }
+                                          .min_by { @criterio.call(@items[it]) }
+    return unless child && less?(child, pos)
+
+    swap(pos, child)
+    sink(child)
+  end
+
+  def less?(one, other)
+    @criterio.call(@items[one]) < @criterio.call(@items[other])
+  end
+
+  def swap(one, other)
+    @items[one], @items[other] = @items[other], @items[one]
+  end
+end
+
+# arestas: [origem, destino, peso]
+def vizinhanca(arestas)
+  adj = Hash.new { |hash, key| hash[key] = [] }
+  arestas.each { |de, para, weight| adj[de] << [para, weight] }
+  adj
+end
+
+def relaxar(saidas, atual, dist, heap)
+  saidas.each do |para, weight|
+    melhor = dist[atual] + weight
+    next unless melhor < dist[para]
+
+    dist[para] = melhor
+    heap.push([para, melhor])
+  end
+end
+
+def ignorar(atual, custo, conhecido)
+  puts "ignorado (#{atual}, #{custo}): dist[#{atual}] já é #{conhecido}"
+end
+
+def mais_longe(dist)
+  max = dist.drop(1).max
+  max.infinite? ? -1 : max
+end
+
+def tempo(arestas, nos, origem)
+  adj = vizinhanca(arestas)
+  dist = Array.new(nos + 1, Float::INFINITY)
+  dist[origem] = 0
+  heap = HeapMinimo.new(&:last).push([origem, 0]) # [nó, distância]
+  while (atual, custo = heap.pop)
+    next ignorar(atual, custo, dist[atual]) if custo > dist[atual]
+
+    relaxar(adj[atual], atual, dist, heap)
+  end
+  mais_longe(dist)
+end
+
+rede = [[1, 2, 7], [1, 3, 2], [3, 2, 1]]
+puts "tempo para chegar a todos: #{tempo(rede, 3, 1)}"
+```
+
+```output
+ignorado (2, 7): dist[2] já é 3
+tempo para chegar a todos: 3
+```
+
+```notes
+66 = "Uma distância melhor entra como entrada nova. Ruby não traz um heap pronto, por isso a classe acima é nossa."
+85 = "A entrada vencida fica na fila: pular na saída custa uma comparação."
+```
+
 # Dependências: grau zero e ciclo
 
 - Kahn põe na fila quem tem grau de entrada 0; cada saída baixa o grau dos vizinhos, e quem chega a 0 entra. O(V + E).
@@ -1508,6 +1722,46 @@ com ciclo: [0, 3], 2 de 4
 
 ```notes
 6 = "Aresta b → a: b vem antes."
+```
+
+```ruby name=katas.rb
+# pre: [kata, antes] quer dizer que, para treinar kata, precisa de antes
+def grafo(total, pre)
+  adj = Array.new(total) { [] }
+  grau = Array.new(total, 0)
+  pre.each do |kata, antes|
+    adj[antes] << kata
+    grau[kata] += 1
+  end
+  [adj, grau]
+end
+
+def ordem(total, pre)
+  adj, grau = grafo(total, pre)
+  fila = (0...total).select { grau[it].zero? }
+  fila.each do |feito|
+    adj[feito].each do |solto|
+      grau[solto] -= 1
+      fila << solto if grau[solto].zero?
+    end
+  end
+  fila # menos que total: há um ciclo
+end
+
+katas = [[1, 0], [2, 0], [3, 1], [3, 2]]
+puts "ordem: #{ordem(4, katas)}"
+o = ordem(4, [[1, 0], [2, 1], [1, 2], [3, 0]])
+puts "com ciclo: #{o}, #{o.size} de 4"
+```
+
+```output
+ordem: [0, 1, 2, 3]
+com ciclo: [0, 3], 2 de 4
+```
+
+```notes
+6 = "Aresta antes → kata: o que é preciso vem primeiro. Trocar os dois inverte a ordem toda."
+21 = "Menos que n elementos: sobrou um ciclo."
 ```
 
 ## incidente-ciclo.log
@@ -1966,6 +2220,66 @@ par (5, 3): já era o mesmo
 20 = "A menor pendura na maior: a árvore cresce devagar e o find segue curto. also troca as duas sem variável temporária."
 ```
 
+```ruby name=cadastros.rb
+class UnionFind
+  attr_reader :grupos
+
+  def initialize(total)
+    @parent = Array.new(total) { it }
+    @size = Array.new(total, 1)
+    @grupos = total
+  end
+
+  def find(item)
+    while @parent[item] != item
+      @parent[item] = @parent[@parent[item]]
+      item = @parent[item]
+    end
+    item
+  end
+
+  # nil quando já estavam juntos
+  def union(one, other)
+    ra = find(one)
+    rb = find(other)
+    return if ra == rb
+
+    ra, rb = rb, ra if @size[ra] < @size[rb]
+    @parent[rb] = ra
+    @size[ra] += @size[rb]
+    @grupos -= 1
+  end
+end
+
+uf = UnionFind.new(6)
+pares = [
+  [0, 1, "CPF"], [1, 2, "e-mail"], [3, 4, "telefone"],
+  [4, 5, "CPF"], [5, 3, "e-mail"]
+]
+pares.each do |a, b, por|
+  if uf.union(a, b)
+    puts "#{a} e #{b} (#{por}): #{uf.grupos} grupos"
+  else
+    puts "par (#{a}, #{b}): já era o mesmo"
+  end
+end
+p (0...6).group_by { uf.find(it) }.values
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (e-mail): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): já era o mesmo
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+12 = "Compressão: cada passo pula um nível, e o caminho fica mais curto na próxima vez."
+25 = "O menor é pendurado no maior: a árvore cresce devagar e o find fica curto."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -2203,6 +2517,39 @@ sem limite (Dijkstra): 3
 
 ```notes
 10 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho com 3 voos."
+```
+
+```ruby name=voos.rb
+Voo = Data.define(:from, :to, :cost)
+
+def relaxar(voos, dist, copiar)
+  ant = copiar ? dist.dup : dist
+  voos.each do |f|
+    dist[f.to] = [dist[f.to], ant[f.from] + f.cost].min
+  end
+end
+
+def preco(voos, src, dst, paradas, copiar:)
+  dist = Hash.new(Float::INFINITY)
+  dist[src] = 0
+  (paradas + 1).times { relaxar(voos, dist, copiar) }
+  dist[dst].infinite? ? -1 : dist[dst]
+end
+
+v = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]].map { Voo.new(*it) }
+puts "com cópia, 1 parada: #{preco(v, 0, 3, 1, copiar: true)}"
+puts "sem cópia, 1 parada: #{preco(v, 0, 3, 1, copiar: false)}"
+puts "sem limite (Dijkstra): #{preco(v, 0, 3, 4, copiar: true)}"
+```
+
+```output
+com cópia, 1 parada: 10
+sem cópia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+4 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho de 3 voos."
 ```
 
 ```panel

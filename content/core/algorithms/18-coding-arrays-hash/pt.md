@@ -262,6 +262,31 @@ null
 12 = "Array como chave falha: IntArray compara identidade."
 ```
 
+```ruby name=anagramas.rb
+def agrupar(palavras)
+  palavras.group_by do |palavra|
+    cont = Array.new(26, 0)
+    palavra.each_char { cont[it.ord - "a".ord] += 1 }
+    cont
+  end.values
+end
+
+p agrupar(%w[eat tea tan ate nat bat])
+
+index = { [1, 0] => "a" }
+p index[[1, 0]]
+```
+
+```output
+[["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]
+"a"
+```
+
+```notes
+4 = "O índice é a posição da letra no alfabeto."
+12 = "O hash vem do conteúdo: [1, 0] acha."
+```
+
 ```panel
 kind = "table"
 title = "Contar letras"
@@ -590,6 +615,49 @@ janela:         2 trechos
 19 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
 ```
 
+```ruby name=soma_k.rb
+def prefixo(nums, alvo)
+  vistos = Hash.new(0)
+  vistos[0] = 1 # prefixo vazio
+  soma = total = 0
+  nums.each do |x|
+    soma += x
+    total += vistos[soma - alvo]
+    vistos[soma] += 1
+  end
+  total
+end
+
+def janela(nums, alvo)
+  ini = soma = total = 0
+  nums.each_with_index do |x, fim|
+    soma += x
+    while soma > alvo && ini <= fim
+      soma -= nums[ini]
+      ini += 1
+    end
+    total += 1 if soma == alvo && ini <= fim
+  end
+  total
+end
+
+golpes = [3, 4, -7, 1, 3, 3, 1, -4]
+puts "prefixo + hash: #{prefixo(golpes, 7)} trechos"
+puts "janela:         #{janela(golpes, 7)} trechos"
+```
+
+```output
+prefixo + hash: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+3 = "O prefixo vazio."
+6 = "Integer não tem tamanho fixo: a soma não dá a volta."
+7 = "Consultar ANTES de registrar."
+17 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -866,6 +934,37 @@ fun main() {
 ```notes
 10 = "A correção da armadilha: repetição fora da janela não move o início."
 15 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
+```
+
+```ruby name=sem_repetir.rb
+def maior(texto)
+  ultima = {}
+  ini = melhor = andou = 0
+  texto.each_char.with_index do |letra, fim|
+    salto = [ultima.fetch(letra, -1) + 1, ini].max
+    andou += salto - ini
+    ini = salto
+    ultima[letra] = fim
+    melhor = [melhor, fim - ini + 1].max
+  end
+  [melhor, andou]
+end
+
+["abcabcbb", "abba", ""].each do |s|
+  r, andou = maior(s)
+  puts "\"#{s}\" -> #{r} (n=#{s.size}, início andou #{andou})"
+end
+```
+
+```output
+"abcabcbb" -> 3 (n=8, início andou 7)
+"abba" -> 2 (n=4, início andou 2)
+"" -> 0 (n=0, início andou 0)
+```
+
+```notes
+5 = "O conserto da armadilha: com max, repetida fora da janela não move o início."
+9 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que faz o laço ser O(n)."
 ```
 
 ```panel
@@ -1291,6 +1390,64 @@ fun main() {
 26 = "Depois do acerto, os dois while passam por cima dos repetidos."
 ```
 
+```ruby name=tres_soma.rb
+def dois_ordenado(nums, alvo)
+  esq = 0
+  dir = nums.size - 1
+  while esq < dir
+    soma = nums[esq] + nums[dir]
+    return [esq + 1, dir + 1] if soma == alvo
+
+    soma < alvo ? esq += 1 : dir -= 1
+  end
+  []
+end
+
+def tres_soma(nums)
+  ordem = nums.sort
+  (0..(ordem.size - 3)).each_with_object([]) do |i, saida|
+    next if i.positive? && ordem[i] == ordem[i - 1]
+
+    pares_de(ordem, i, saida)
+  end
+end
+
+def pares_de(ordem, first, saida)
+  esq = first + 1
+  dir = ordem.size - 1
+  while esq < dir
+    trinca = ordem.values_at(first, esq, dir)
+    soma = trinca.sum
+    saida << trinca if soma.zero?
+    esq = pular(ordem, esq, 1) if soma <= 0
+    dir = pular(ordem, dir, -1) if soma >= 0
+  end
+end
+
+def pular(ordem, pos, step)
+  valor = ordem[pos]
+  pos += step while pos.between?(0, ordem.size - 1) && ordem[pos] == valor
+  pos
+end
+
+p dois_ordenado([2, 7, 11, 15], 9)
+p tres_soma([-1, 0, 1, 2, -1, -4])
+p tres_soma([0, 0, 0, 0])
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+8 = "Cada passo descarta um índice de vez."
+14 = "sort devolve um array novo: o array de quem chamou fica como estava."
+16 = "Mesmo primeiro número, mesmas trincas."
+29 = "pular salta os valores iguais: depois de um acerto, nenhuma trinca se repete."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Maior trecho com soma k: o mapa guarda a primeira posição (no Java, putIfAbsent) e começa em {0: -1}.
@@ -1616,4 +1773,47 @@ mod: 7
 ```notes
 2 = "O prefixo vazio fica \"antes\" do índice 0."
 18 = "% segue o sinal do dividendo: -3 % 5 dá -3; mod() dá 2. Com %, o resto negativo vira outra chave: 4 em vez de 7."
+```
+
+```ruby name=variacoes.rb
+def maior_trecho(nums, alvo)
+  first = { 0 => -1 }
+  soma = melhor = 0
+  nums.each_with_index do |x, i|
+    soma += x
+    ini = first[soma - alvo]
+    melhor = [melhor, i - ini].max if ini
+    first[soma] ||= i
+  end
+  melhor
+end
+
+def divisiveis(nums, divisor)
+  restos = Hash.new(0)
+  restos[0] = 1
+  resto = total = 0
+  nums.each do |x|
+    resto = yield(resto + x, divisor)
+    total += restos[resto]
+    restos[resto] += 1
+  end
+  total
+end
+
+puts "maior trecho: #{maior_trecho([1, -1, 5, -2, 3], 3)}"
+a = [4, 5, 0, -2, -3, 1]
+puts "%:         #{divisiveis(a, 5) { |x, k| x % k }}"
+puts "remainder: #{divisiveis(a, 5) { |x, k| x.remainder(k) }}"
+```
+
+```output
+maior trecho: 4
+%:         7
+remainder: 4
+```
+
+```notes
+2 = "O prefixo vazio fica \"antes\" do índice 0."
+8 = "O mesmo prefixo mais adiante daria um trecho menor."
+18 = "Em Ruby, % segue o sinal do divisor: -3 % 5 dá 2. remainder segue o dividendo: dá -3, outra chave, e a contagem cai de 7 para 4."
 ```
