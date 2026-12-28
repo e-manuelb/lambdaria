@@ -793,10 +793,24 @@ pub fn judge(
     }
 }
 
+/// Removes a folder when dropped.
+// Book ch. 15 (`Drop`): this is RAII. The value's scope owns the folder, so
+// it is removed on every way out, an early `?` return or a panic included.
+struct RemoveOnDrop<'a>(&'a Path);
+
+impl Drop for RemoveOnDrop<'_> {
+    fn drop(&mut self) {
+        // `drop` cannot return an error; the success path of `run` removes
+        // the folder itself first and reports a failure there.
+        let _ = fs::remove_dir_all(self.0);
+    }
+}
+
 /// Runs every example with the runner of its track, each in a folder of its
 /// own under `work`, and calls `on_result` after each one. Before the first
 /// example, each runner that has examples checks its toolchain and gets
-/// ready once. `work` is removed at the end.
+/// ready once. `work` is removed at the end, also when the run stops with an
+/// error.
 // Book ch. 13 (closures): `on_result` is any closure the caller passes, so
 // the command line can print progress while the run goes on and a test can
 // just collect the verdicts.
@@ -810,6 +824,7 @@ pub fn run(
         fs::remove_dir_all(work).map_err(|err| RunError::io(work, &err))?;
     }
     fs::create_dir_all(work).map_err(|err| RunError::io(work, &err))?;
+    let _cleanup = RemoveOnDrop(work);
     if let Some(example) = examples
         .iter()
         .find(|example| !runners.iter().any(|runner| runner.kind() == example.kind))
@@ -971,6 +986,7 @@ mod tests {
                 message: "not installed".to_string()
             })
         );
+        assert!(!work.exists(), "a run that stops removes its folder");
         // No Rust example: the missing toolchain does not matter.
         let mut verdicts = 0;
         run(&mut runners, &examples[..1], &work, |_, _| verdicts += 1).unwrap();
