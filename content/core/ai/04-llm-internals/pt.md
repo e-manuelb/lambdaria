@@ -400,6 +400,77 @@ xqzv: 4 tokens [x, q, z, v]
 42 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
 ```
 
+```csharp name=Tokens.cs
+// texto de treino: palavra -> quantas vezes aparece
+(string Palavra, int Vezes)[] corpus =
+[
+    ("order", 5), ("orders", 4), ("ordered", 3),
+    ("reorder", 2), ("border", 1),
+];
+var palavras = corpus
+    .Select(entrada => (Pedacos: Letras(entrada.Palavra), entrada.Vezes))
+    .ToList();
+List<(string A, string B)> regras = [];
+
+for (var rodada = 1; rodada <= 6; rodada++)
+{
+    // conta cada par vizinho, pesado pela frequência da palavra
+    var pares = new SortedDictionary<string, int>(
+        StringComparer.Ordinal);
+    foreach (var (pedacos, vezes) in palavras)
+        for (var i = 0; i + 1 < pedacos.Count; i++)
+        {
+            var chave = $"{pedacos[i]} {pedacos[i + 1]}";
+            pares[chave] = pares.GetValueOrDefault(chave) + vezes;
+        }
+    var melhor = pares.MaxBy(par => par.Value);
+    var (a, b) = (melhor.Key.Split(' ')[0], melhor.Key.Split(' ')[1]);
+    regras.Add((a, b));
+    foreach (var palavra in palavras) Colar(palavra.Pedacos, a, b);
+    Console.WriteLine(
+        $"regra {rodada}: {a} + {b} -> {a}{b} ({melhor.Value}x)");
+}
+
+// as mesmas regras, na mesma ordem, em palavras novas
+foreach (var nova in (string[])["ordering", "reordered", "xqzv"])
+{
+    var pedacos = Letras(nova);
+    foreach (var (a, b) in regras) Colar(pedacos, a, b);
+    Console.WriteLine($"{nova}: {pedacos.Count} tokens "
+        + $"[{string.Join(", ", pedacos)}]");
+}
+
+static List<string> Letras(string palavra) =>
+    [.. palavra.Select(c => c.ToString())];
+
+// cola todo par vizinho (a, b) em um pedaço só
+static void Colar(List<string> pedacos, string a, string b)
+{
+    for (var i = 0; i + 1 < pedacos.Count; i++)
+        if (pedacos[i] == a && pedacos[i + 1] == b)
+        {
+            pedacos[i] = a + b;
+            pedacos.RemoveAt(i + 1);
+        }
+}
+```
+
+```output
+regra 1: d + e -> de (15x)
+regra 2: de + r -> der (15x)
+regra 3: o + r -> or (15x)
+regra 4: or + der -> order (15x)
+regra 5: order + s -> orders (4x)
+regra 6: e + d -> ed (3x)
+ordering: 4 tokens [order, i, n, g]
+reordered: 4 tokens [r, e, order, ed]
+xqzv: 4 tokens [x, q, z, v]
+```
+
+```notes
+35 = "Uma palavra nunca vista cai em pedaços conhecidos, e um texto aleatório em letras soltas."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -729,6 +800,60 @@ vetor novo: [0.47, 0.39]
 36 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
 ```
 
+```csharp name=Atencao.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+string[] palavras = ["o", "reembolso", "falhou"];
+// uma chave e um valor por token (escolhidos à mão, 2 números)
+double[][] chaves = [[0.1, 0.2], [1.0, 0.5], [0.9, 0.9]];
+double[][] valores = [[0.0, 0.1], [1.0, 0.0], [0.2, 0.8]];
+// a consulta do último token: o que ele procura
+double[] consulta = [1.0, 1.0];
+
+// nota = consulta . chave, dividida por raiz(largura)
+var pesos = Softmax(
+    [.. chaves.Select(chave => Escalar(consulta, chave) / Math.Sqrt(2))]);
+
+var mistura = new double[2];
+foreach (var (palavra, peso, valor) in palavras.Zip(pesos, valores))
+{
+    Console.WriteLine(string.Create(cultura,
+        $"{palavra,-9} peso {peso:F2}"));
+    for (var d = 0; d < 2; d++) mistura[d] += peso * valor[d];
+}
+Console.WriteLine(string.Create(cultura,
+    $"vetor novo: [{mistura[0]:F2}, {mistura[1]:F2}]"));
+
+// cada token só olha para trás: n(n+1)/2 pares por cabeça
+foreach (var n in (int[])[1_000, 2_000, 4_000])
+    Console.WriteLine($"{n} tokens: {(long)n * (n + 1) / 2} pares");
+
+static double Escalar(double[] a, double[] b) =>
+    a.Zip(b, (x, y) => x * y).Sum();
+
+static double[] Softmax(double[] x)
+{
+    var soma = x.Sum(Math.Exp);
+    return [.. x.Select(v => Math.Exp(v) / soma)];
+}
+```
+
+```output
+o         peso 0.16
+reembolso peso 0.38
+falhou    peso 0.46
+vetor novo: [0.47, 0.39]
+1000 tokens: 500500 pares
+2000 tokens: 2001000 pares
+4000 tokens: 8002000 pares
+```
+
+```notes
+13 = "Dividir pela raiz da largura mantém as notas pequenas, e o softmax não se fecha em um token só."
+27 = "A máscara causal faz só os tokens anteriores contarem: são n(n+1)/2 pares, não n vezes n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -970,6 +1095,50 @@ incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
 6 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
 ```
 
+```csharp name=Amostrador.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+// probabilidades já ordenadas, da maior para a menor
+double[] certo = [0.90, 0.05, 0.02, 0.01, 0.01, 0.01];
+double[] incerto = [0.40, 0.25, 0.15, 0.10, 0.06, 0.04];
+Mostrar("certo   ", certo, 0.85);
+Mostrar("incerto ", incerto, 0.85);
+Mostrar("incerto ", incerto, 0.5);
+
+// guarda os tokens mais prováveis até a soma chegar em p
+static int Nucleo(double[] ordenadas, double p)
+{
+    double soma = 0;
+    for (var i = 0; i < ordenadas.Length; i++)
+    {
+        soma += ordenadas[i];
+        if (soma >= p) return i + 1;
+    }
+    return ordenadas.Length;
+}
+
+void Mostrar(string rotulo, double[] ordenadas, double p)
+{
+    var ficam = ordenadas[..Nucleo(ordenadas, p)];
+    var soma = ficam.Sum();
+    var partes = ficam.Select(v => (v / soma).ToString("F2", cultura));
+    Console.WriteLine(string.Create(cultura,
+        $"{rotulo} p={p}: guarda {ficam.Length} de {ordenadas.Length}, ")
+        + $"renormalizado: {string.Join(" ", partes)}");
+}
+```
+
+```output
+certo    p=0.85: guarda 1 de 6, renormalizado: 1.00
+incerto  p=0.85: guarda 4 de 6, renormalizado: 0.44 0.28 0.17 0.11
+incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
+```
+
+```notes
+18 = "A soma acumulada é o corte: fica o menor grupo cuja probabilidade chega a p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -1152,6 +1321,39 @@ por token: 128 KiB
 
 ```notes
 14 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
+```
+
+```csharp name=CacheKv.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+// modelo ilustrativo, não é um produto real
+int camadas = 32, cabecasKv = 8, largura = 128, bytes = 2;
+
+// uma chave e um valor, por camada, por cabeça, por token
+var porToken = 2L * camadas * cabecasKv * largura * bytes;
+Console.WriteLine($"por token: {porToken / 1024} KiB");
+
+long livreGiB = 24; // memória que sobra depois dos pesos
+foreach (var tokens in (int[])[1_000, 8_000, 32_000])
+{
+    var conversaGiB = porToken * tokens / 1024.0 / 1024 / 1024;
+    var conversas = (long)(livreGiB / conversaGiB);
+    Console.WriteLine(string.Create(cultura,
+        $"{tokens} tokens: {conversaGiB:F2} GiB por chat, "
+        + $"cabem {conversas} chats"));
+}
+```
+
+```output
+por token: 128 KiB
+1000 tokens: 0.12 GiB por chat, cabem 196 chats
+8000 tokens: 0.98 GiB por chat, cabem 24 chats
+32000 tokens: 3.91 GiB por chat, cabem 6 chats
+```
+
+```notes
+11 = "Os pesos ocupam a parte deles da memória da GPU. O cache precisa caber no que sobra."
 ```
 
 ## incident-oom.log
@@ -1421,6 +1623,54 @@ com cache: 0.0031
 ```notes
 8 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
 26 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
+```
+
+```csharp name=Servindo.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+// ilustrativo: um passo de decode lê os pesos uma vez
+double passoBase = 20.0, passoPorChat = 0.5; // ms
+foreach (var lote in (int[])[1, 8, 32, 64])
+{
+    var passo = passoBase + passoPorChat * lote;
+    Console.WriteLine(string.Create(cultura,
+        $"lote {lote,2}: {1000 / passo:F0} tokens/s por chat, "
+        + $"{lote * 1000 / passo:F0} no total"));
+}
+
+// pesos de um modelo de 8 bilhões de parâmetros
+foreach (var bits in (int[])[16, 8, 4])
+{
+    var gigabytes = 8_000_000_000L * bits / 8 / 1_000_000_000;
+    Console.WriteLine($"{bits} bits: {gigabytes} GB");
+}
+
+// preço ilustrativo por milhão de tokens
+double entrada = 1.00, entradaEmCache = 0.10, saida = 4.00;
+int prefixo = 5_000, novos = 1_000, resposta = 400;
+var cheio = (prefixo + novos) * entrada / 1e6 + resposta * saida / 1e6;
+var comCache = prefixo * entradaEmCache / 1e6 + novos * entrada / 1e6
+    + resposta * saida / 1e6;
+Console.WriteLine(string.Create(cultura, $"sem cache: {cheio:F4}"));
+Console.WriteLine(string.Create(cultura, $"com cache: {comCache:F4}"));
+```
+
+```output
+lote  1: 49 tokens/s por chat, 49 no total
+lote  8: 42 tokens/s por chat, 333 no total
+lote 32: 28 tokens/s por chat, 889 no total
+lote 64: 19 tokens/s por chat, 1231 no total
+16 bits: 16 GB
+8 bits: 8 GB
+4 bits: 4 GB
+sem cache: 0.0076
+com cache: 0.0031
+```
+
+```notes
+8 = "Ler os pesos é a parte fixa de cada passo. Cada chat a mais acrescenta pouco."
+25 = "O cache de prefixo cobra o começo repetido por um preço menor. A economia só existe se o começo for idêntico."
 ```
 
 ## trap-prompt.java
