@@ -82,6 +82,11 @@ track = "js-ts"
 name = "cache-de-preco.ts"
 command = "node cache-de-preco.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cache_de_precos.kt"
+command = "kotlinc cache_de_precos.kt -include-runtime -d cache_de_precos.jar && java -jar cache_de_precos.jar"
+
 [[chapters.files]]
 name = "incident-stale.txt"
 role = "incident"
@@ -117,6 +122,11 @@ command = "python3 leitor_tolerante.py"
 track = "js-ts"
 name = "leitor-tolerante.ts"
 command = "node leitor-tolerante.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "leitor_tolerante.kt"
+command = "kotlinc leitor_tolerante.kt -include-runtime -d leitor_tolerante.jar && java -jar leitor_tolerante.jar"
 
 [[chapters.files]]
 name = "incident-unit.txt"

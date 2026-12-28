@@ -435,6 +435,82 @@ placed C3
 42 = "Only this line creates both adapters. Swapping one for the other changes this line, nothing else."
 ```
 
+```kotlin name=swap_adapter.kt
+data class Order(val id: String, val cents: Int)
+
+// port: owned by the use case, no technology in it
+interface OrderStore {
+    fun save(order: Order)
+    fun all(): List<Order>
+}
+
+// use case: knows the port, never the adapter
+class PlaceOrder(private val store: OrderStore) {
+    fun run(id: String, cents: Int): String {
+        if (cents <= 0) return "rejected $id"
+        store.save(Order(id, cents))
+        return "placed $id"
+    }
+}
+
+// adapter 1: a list in memory
+class MemoryStore : OrderStore {
+    private val rows = mutableListOf<Order>()
+
+    override fun save(order: Order) {
+        rows.add(order)
+    }
+
+    override fun all(): List<Order> = rows
+}
+
+// adapter 2: text lines, as a file would hold them
+class CsvStore : OrderStore {
+    private val file = StringBuilder()
+
+    override fun save(order: Order) {
+        file.append(order.id).append(',')
+            .append(order.cents).append('\n')
+    }
+
+    override fun all(): List<Order> =
+        file.lines().filter { it.isNotEmpty() }.map { line ->
+            val (id, cents) = line.split(",")
+            Order(id, cents.toInt())
+        }
+}
+
+fun main() {
+    for (store in listOf(MemoryStore(), CsvStore())) {
+        val useCase = PlaceOrder(store)
+        println(store::class.simpleName)
+        println(useCase.run("A1", 1250))
+        println(useCase.run("B2", 0))
+        println(useCase.run("C3", 480))
+        println(store.all())
+    }
+}
+```
+
+```output
+MemoryStore
+placed A1
+rejected B2
+placed C3
+[Order(id=A1, cents=1250), Order(id=C3, cents=480)]
+CsvStore
+placed A1
+rejected B2
+placed C3
+[Order(id=A1, cents=1250), Order(id=C3, cents=480)]
+```
+
+```notes
+4 = "The port speaks the use case's language: save and list orders, nothing about files or SQL."
+10 = "The constructor takes the port's type. No adapter name appears inside the use case."
+46 = "Only the entry point names both adapters. Swapping one for the other changes this line, nothing else."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -730,6 +806,51 @@ batch stopped: locked period
 ```notes
 12 = "The signature is the same, so a type checker accepts it, and the subtype answers with an exception."
 24 = "The third account is never charged: the loop dies on the second."
+```
+
+```kotlin name=substitution.kt
+// open: without it, Kotlin refuses to let anyone inherit or override
+open class Account {
+    var balance = 100
+        protected set
+
+    open fun withdraw(v: Int) {
+        balance -= v
+    }
+}
+
+// inherits the type, breaks the promise
+class SavingsAccount : Account() {
+    override fun withdraw(v: Int) {
+        throw UnsupportedOperationException("locked period")
+    }
+}
+
+fun chargeFee(accounts: List<Account>) {
+    for (c in accounts) {
+        c.withdraw(10)
+        println("fee ok, balance ${c.balance}")
+    }
+}
+
+fun main() {
+    try {
+        chargeFee(listOf(Account(), SavingsAccount(), Account()))
+    } catch (e: UnsupportedOperationException) {
+        println("batch stopped: ${e.message}")
+    }
+}
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+2 = "Kotlin classes and functions are final unless marked `open`. Opening them allows the subclass, but the compiler still cannot check that it keeps the promise."
+14 = "It compiles: the type says withdraw exists, and the subtype answers with an exception."
+20 = "The third account is never charged: the loop dies on the second."
 ```
 
 ## armadilha-solid.java

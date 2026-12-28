@@ -435,6 +435,82 @@ registrado C3
 42 = "Só esta linha cria os dois adaptadores. Trocar um pelo outro muda esta linha, mais nada."
 ```
 
+```kotlin name=trocar_adaptador.kt
+data class Order(val id: String, val cents: Int)
+
+// porta: do caso de uso, sem tecnologia nenhuma
+interface OrderStore {
+    fun save(order: Order)
+    fun all(): List<Order>
+}
+
+// caso de uso: conhece a porta, nunca o adaptador
+class PlaceOrder(private val store: OrderStore) {
+    fun run(id: String, cents: Int): String {
+        if (cents <= 0) return "rejected $id"
+        store.save(Order(id, cents))
+        return "placed $id"
+    }
+}
+
+// adaptador 1: uma lista em memória
+class MemoryStore : OrderStore {
+    private val rows = mutableListOf<Order>()
+
+    override fun save(order: Order) {
+        rows.add(order)
+    }
+
+    override fun all(): List<Order> = rows
+}
+
+// adaptador 2: linhas de texto, como um arquivo guardaria
+class CsvStore : OrderStore {
+    private val file = StringBuilder()
+
+    override fun save(order: Order) {
+        file.append(order.id).append(',')
+            .append(order.cents).append('\n')
+    }
+
+    override fun all(): List<Order> =
+        file.lines().filter { it.isNotEmpty() }.map { line ->
+            val (id, cents) = line.split(",")
+            Order(id, cents.toInt())
+        }
+}
+
+fun main() {
+    for (store in listOf(MemoryStore(), CsvStore())) {
+        val useCase = PlaceOrder(store)
+        println(store::class.simpleName)
+        println(useCase.run("A1", 1250))
+        println(useCase.run("B2", 0))
+        println(useCase.run("C3", 480))
+        println(store.all())
+    }
+}
+```
+
+```output
+MemoryStore
+placed A1
+rejected B2
+placed C3
+[Order(id=A1, cents=1250), Order(id=C3, cents=480)]
+CsvStore
+placed A1
+rejected B2
+placed C3
+[Order(id=A1, cents=1250), Order(id=C3, cents=480)]
+```
+
+```notes
+4 = "A porta fala a língua do caso de uso: salvar e listar pedidos, nada de arquivo ou SQL."
+10 = "O construtor recebe o tipo da porta. Nenhum nome de adaptador aparece dentro do caso de uso."
+46 = "Só o ponto de entrada nomeia os dois adaptadores. Trocar um pelo outro muda esta linha e mais nada."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -730,6 +806,51 @@ lote parou: carência
 ```notes
 12 = "A assinatura é a mesma, então o verificador de tipos aceita, e o subtipo responde com exceção."
 24 = "A terceira conta nunca é cobrada: o laço morre na segunda."
+```
+
+```kotlin name=substituicao.kt
+// open: sem isso, o Kotlin não deixa herdar nem sobrescrever
+open class Conta {
+    var saldo = 100
+        protected set
+
+    open fun sacar(v: Int) {
+        saldo -= v
+    }
+}
+
+// herda o tipo, quebra a promessa
+class Poupanca : Conta() {
+    override fun sacar(v: Int) {
+        throw UnsupportedOperationException("carência")
+    }
+}
+
+fun cobrarTarifa(contas: List<Conta>) {
+    for (c in contas) {
+        c.sacar(10)
+        println("tarifa ok, saldo ${c.saldo}")
+    }
+}
+
+fun main() {
+    try {
+        cobrarTarifa(listOf(Conta(), Poupanca(), Conta()))
+    } catch (e: UnsupportedOperationException) {
+        println("lote parou: ${e.message}")
+    }
+}
+```
+
+```output
+tarifa ok, saldo 90
+lote parou: carência
+```
+
+```notes
+2 = "No Kotlin, classes e funções são finais se não tiverem `open`. Abri-las permite a subclasse, mas o compilador continua sem conferir se ela cumpre a promessa."
+14 = "Compila: o tipo diz que sacar existe, e o subtipo responde com uma exceção."
+20 = "A terceira conta nunca é cobrada: o laço morre na segunda."
 ```
 
 ## armadilha-solid.java

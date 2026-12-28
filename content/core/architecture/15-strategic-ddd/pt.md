@@ -327,6 +327,55 @@ login                  genérico -> comprar ou adotar
 17 = "Só área central chega aqui, e então pesa o histórico."
 ```
 
+```kotlin name=escolher_padrao.kt
+enum class Kind { CORE, SUPPORTING, GENERIC }
+
+data class Area(
+    val name: String,
+    val kind: Kind,
+    val richRules: Boolean,
+    val needsHistory: Boolean,
+)
+
+// a árvore de decisão: o tipo do subdomínio vem primeiro
+fun pick(area: Area): String {
+    if (area.kind == Kind.GENERIC) {
+        return "buy or adopt"
+    }
+    if (area.kind == Kind.SUPPORTING) {
+        return if (area.richRules) "active record" else "transaction script"
+    }
+    // central: o histórico completo decide entre os dois últimos
+    return if (area.needsHistory) "event-sourced model" else "domain model"
+}
+
+fun main() {
+    val areas = listOf(
+        Area("route planning", Kind.CORE, true, false),
+        Area("parcel custody", Kind.CORE, true, true),
+        Area("courier onboarding", Kind.SUPPORTING, false, false),
+        Area("delivery notices", Kind.SUPPORTING, true, false),
+        Area("login", Kind.GENERIC, true, false),
+    )
+    for (area in areas) {
+        println("%-20s %-10s -> %s".format(area.name, area.kind, pick(area)))
+    }
+}
+```
+
+```output
+route planning       CORE       -> domain model
+parcel custody       CORE       -> event-sourced model
+courier onboarding   SUPPORTING -> transaction script
+delivery notices     SUPPORTING -> active record
+login                GENERIC    -> buy or adopt
+```
+
+```notes
+12 = "A primeira pergunta é o tipo. O tamanho das regras vem depois."
+19 = "Só uma área central chega a esta linha. O histórico é a segunda pergunta, não a primeira."
+```
+
 ## incident-pricing.txt
 
 {{quiz:c2-incident-1}}
@@ -650,6 +699,60 @@ ENTREGUE 2.3 kg
 9 = "Só esta tabela e `traduzir` conhecem os códigos de fora."
 19 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
 21 = "As unidades mudam aqui também: gramas entram, quilos saem."
+```
+
+```kotlin name=anticorrupcao.kt
+// modelo do upstream: o feed de uma transportadora antiga, como chega
+data class CarrierRow(val code: String, val grams: String)
+
+// o nosso modelo, com as nossas palavras
+enum class Stage { PICKED_UP, IN_TRANSIT, DELIVERED }
+
+data class Parcel(val stage: Stage, val kilos: Double)
+
+// a camada anticorrupção: a única classe que conhece o feed
+class CarrierTranslator {
+    fun translate(row: CarrierRow): Parcel {
+        val stage = when (row.code) {
+            "07" -> Stage.PICKED_UP
+            "12", "13" -> Stage.IN_TRANSIT
+            "40" -> Stage.DELIVERED
+            else -> throw IllegalArgumentException(
+                "unknown carrier code ${row.code}")
+        }
+        return Parcel(stage, row.grams.toInt() / 1000.0)
+    }
+}
+
+fun main() {
+    val layer = CarrierTranslator()
+    val feed = listOf(
+        CarrierRow("07", "2300"),
+        CarrierRow("13", "850"),
+        CarrierRow("99", "400"),
+        CarrierRow("40", "2300"),
+    )
+    for (row in feed) {
+        try {
+            println(layer.translate(row))
+        } catch (e: IllegalArgumentException) {
+            println("rejected at the border: ${e.message}")
+        }
+    }
+}
+```
+
+```output
+Parcel(stage=PICKED_UP, kilos=2.3)
+Parcel(stage=IN_TRANSIT, kilos=0.85)
+rejected at the border: unknown carrier code 99
+Parcel(stage=DELIVERED, kilos=2.3)
+```
+
+```notes
+10 = "Esta é a única classe que conhece os códigos de fora."
+16 = "Um código desconhecido para na fronteira, em vez de virar um status errado lá dentro."
+19 = "As unidades também mudam aqui: entram gramas, saem quilos."
 ```
 
 ## incident-vendor.txt

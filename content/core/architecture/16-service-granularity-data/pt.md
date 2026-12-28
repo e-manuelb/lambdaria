@@ -476,6 +476,71 @@ geleia: desconhecido
 47 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
 ```
 
+```kotlin name=cache_de_precos.kt
+data class Event(val sku: String, val cents: Int, val version: Int)
+
+// dono: o único que escreve preços
+class Catalog {
+    private val prices = mutableMapOf<String, Int>()
+    private val outbox = mutableListOf<Event>()
+    private var version = 0
+
+    fun setPrice(sku: String, cents: Int) {
+        prices[sku] = cents
+        outbox.add(Event(sku, cents, ++version))
+    }
+
+    fun drain(): List<Event> {
+        val out = outbox.toList()
+        outbox.clear()
+        return out
+    }
+}
+
+// leitor: cópia local, mudada só por eventos
+class CartCache {
+    private val copy = mutableMapOf<String, Int>()
+    private val seen = mutableMapOf<String, Int>()
+
+    fun apply(e: Event) {
+        if (e.version <= (seen[e.sku] ?: 0)) return
+        seen[e.sku] = e.version
+        copy[e.sku] = e.cents
+    }
+
+    fun price(sku: String): String =
+        copy[sku]?.let { "$it cents" } ?: "unknown"
+}
+
+fun main() {
+    val catalog = Catalog()
+    val cache = CartCache()
+    catalog.setPrice("tea", 400)
+    for (e in catalog.drain()) cache.apply(e)
+    println("after sync: ${cache.price("tea")}")
+    catalog.setPrice("tea", 450)
+    println("event not delivered: ${cache.price("tea")}")
+    catalog.setPrice("tea", 500)
+    val late = catalog.drain().reversed()
+    for (e in late) cache.apply(e)
+    println("reversed delivery: ${cache.price("tea")}")
+    println("jam: ${cache.price("jam")}")
+}
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+27 = "A cópia ignora todo evento que não seja mais novo que a versão que ela já tem."
+43 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e é o orçamento em ação."
+45 = "Eventos entregues em ordem inversa ainda terminam no preço mais novo."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -746,6 +811,57 @@ tolerante: { codigo: 'B2', centavos: 480 }
 ```notes
 12 = "O leitor estrito falha com qualquer campo desconhecido."
 22 = "O leitor tolerante nunca olha para as chaves de que não precisa."
+```
+
+```kotlin name=leitor_tolerante.kt
+data class Message(val id: String, val cents: Int)
+
+// formato: pares chave=valor separados por ponto e vírgula
+fun fields(wire: String): Map<String, String> =
+    wire.split(";").associate { pair ->
+        val (key, value) = pair.split("=", limit = 2)
+        key to value
+    }
+
+// estrito: campo que não conhece é erro
+fun strict(wire: String): Message {
+    val f = fields(wire)
+    for (key in f.keys) {
+        if (key != "id" && key != "cents")
+            throw IllegalArgumentException("unknown field $key")
+    }
+    return Message(f.getValue("id"), f.getValue("cents").toInt())
+}
+
+// tolerante: pega os campos de que precisa e ignora o resto
+fun tolerant(wire: String): Message {
+    val f = fields(wire)
+    return Message(f.getValue("id"), f.getValue("cents").toInt())
+}
+
+fun main() {
+    val wires = listOf("id=A1;cents=1250", "id=B2;cents=480;currency=EUR")
+    for (wire in wires) {
+        try {
+            println("strict:   ${strict(wire)}")
+        } catch (e: IllegalArgumentException) {
+            println("strict:   failed, ${e.message}")
+        }
+        println("tolerant: ${tolerant(wire)}")
+    }
+}
+```
+
+```output
+strict:   Message(id=A1, cents=1250)
+tolerant: Message(id=A1, cents=1250)
+strict:   failed, unknown field currency
+tolerant: Message(id=B2, cents=480)
+```
+
+```notes
+14 = "O leitor estrito falha em qualquer campo desconhecido."
+21 = "O leitor tolerante nem olha as chaves de que não precisa."
 ```
 
 ## incident-unit.txt

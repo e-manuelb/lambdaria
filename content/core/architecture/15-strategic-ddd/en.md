@@ -327,6 +327,55 @@ login                  generic    -> buy or adopt
 17 = "Only a core area gets here, and then history counts."
 ```
 
+```kotlin name=pick_pattern.kt
+enum class Kind { CORE, SUPPORTING, GENERIC }
+
+data class Area(
+    val name: String,
+    val kind: Kind,
+    val richRules: Boolean,
+    val needsHistory: Boolean,
+)
+
+// the decision tree: the subdomain type is asked first
+fun pick(area: Area): String {
+    if (area.kind == Kind.GENERIC) {
+        return "buy or adopt"
+    }
+    if (area.kind == Kind.SUPPORTING) {
+        return if (area.richRules) "active record" else "transaction script"
+    }
+    // core: the full history decides between the last two
+    return if (area.needsHistory) "event-sourced model" else "domain model"
+}
+
+fun main() {
+    val areas = listOf(
+        Area("route planning", Kind.CORE, true, false),
+        Area("parcel custody", Kind.CORE, true, true),
+        Area("courier onboarding", Kind.SUPPORTING, false, false),
+        Area("delivery notices", Kind.SUPPORTING, true, false),
+        Area("login", Kind.GENERIC, true, false),
+    )
+    for (area in areas) {
+        println("%-20s %-10s -> %s".format(area.name, area.kind, pick(area)))
+    }
+}
+```
+
+```output
+route planning       CORE       -> domain model
+parcel custody       CORE       -> event-sourced model
+courier onboarding   SUPPORTING -> transaction script
+delivery notices     SUPPORTING -> active record
+login                GENERIC    -> buy or adopt
+```
+
+```notes
+12 = "The first question is the type. The size of the rules comes after it."
+19 = "Only a core area reaches this line. History is the second question, not the first."
+```
+
 ## incident-pricing.txt
 
 {{quiz:c2-incident-1}}
@@ -650,6 +699,60 @@ DELIVERED 2.3 kg
 9 = "Only this table and `translate` know the foreign codes."
 19 = "An unknown code stops at the border instead of becoming a wrong status inside."
 21 = "Units change here too: grams in, kilos out."
+```
+
+```kotlin name=anti_corruption.kt
+// upstream model: a legacy carrier feed, exactly as it arrives
+data class CarrierRow(val code: String, val grams: String)
+
+// our own model, in our own words
+enum class Stage { PICKED_UP, IN_TRANSIT, DELIVERED }
+
+data class Parcel(val stage: Stage, val kilos: Double)
+
+// the anti-corruption layer: the only class that knows the feed
+class CarrierTranslator {
+    fun translate(row: CarrierRow): Parcel {
+        val stage = when (row.code) {
+            "07" -> Stage.PICKED_UP
+            "12", "13" -> Stage.IN_TRANSIT
+            "40" -> Stage.DELIVERED
+            else -> throw IllegalArgumentException(
+                "unknown carrier code ${row.code}")
+        }
+        return Parcel(stage, row.grams.toInt() / 1000.0)
+    }
+}
+
+fun main() {
+    val layer = CarrierTranslator()
+    val feed = listOf(
+        CarrierRow("07", "2300"),
+        CarrierRow("13", "850"),
+        CarrierRow("99", "400"),
+        CarrierRow("40", "2300"),
+    )
+    for (row in feed) {
+        try {
+            println(layer.translate(row))
+        } catch (e: IllegalArgumentException) {
+            println("rejected at the border: ${e.message}")
+        }
+    }
+}
+```
+
+```output
+Parcel(stage=PICKED_UP, kilos=2.3)
+Parcel(stage=IN_TRANSIT, kilos=0.85)
+rejected at the border: unknown carrier code 99
+Parcel(stage=DELIVERED, kilos=2.3)
+```
+
+```notes
+10 = "This is the only class that knows the foreign codes."
+16 = "An unknown code stops at the border instead of becoming a wrong status inside."
+19 = "Units change here too: grams in, kilos out."
 ```
 
 ## incident-vendor.txt
