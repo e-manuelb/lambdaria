@@ -217,7 +217,6 @@ items = [
 ```
 
 ```notes
-2 = "To remove rows, EF Core has `ExecuteDeleteAsync`: one `DELETE` in the database, loading nothing."
 3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
 ```
 
@@ -1282,7 +1281,7 @@ cleanup by DROP: +0
 
 ```notes
 3 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
-6 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+6 = "A mass DELETE still adds one more dead version per job. DROP generates none. In EF Core, `ExecuteDeleteAsync` is that `DELETE`: it runs in the database, loading nothing."
 ```
 
 # Going deeper: what the interviewer digs into

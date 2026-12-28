@@ -217,7 +217,6 @@ items = [
 ```
 
 ```notes
-2 = "Para apagar linhas, o EF Core tem `ExecuteDeleteAsync`: um `DELETE` no banco, sem carregar nada."
 3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
 ```
 
@@ -1282,7 +1281,7 @@ limpeza por DROP: +0
 
 ```notes
 3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
-6 = "O DELETE em massa soma mais uma versão morta por job. O DROP não gera nenhuma."
+6 = "O DELETE em massa soma mais uma versão morta por job. O DROP não gera nenhuma. No EF Core, `ExecuteDeleteAsync` é esse `DELETE`: roda no banco, sem carregar nada."
 ```
 
 # Mais fundo: o que o entrevistador cava
