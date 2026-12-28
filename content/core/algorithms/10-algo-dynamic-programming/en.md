@@ -368,6 +368,51 @@ total: R$ 3500
 27 = "Changed from the one above? Then the item went in: subtract the weight and climb."
 ```
 
+```ruby name=knapsack.rb
+names = %w[Guitar Radio Laptop]
+weights = [1, 4, 3]
+values = [1500, 3000, 2000]
+capacity = 4
+
+# row 0 and column 0 stay zero
+table = [Array.new(capacity + 1, 0)]
+names.zip(weights, values) do |name, weight, value|
+  above = table.last
+  row = above.dup # (A) without the item
+  (weight..capacity).each do |w|
+    # (B) item + best of the leftover
+    row[w] = [above[w], value + above[w - weight]].max
+  end
+  table << row
+  puts format("%-9s", name) + row.drop(1).map { format("%6d", it) }.join
+end
+
+# way back: changed? the item went in
+w = capacity
+names.size.downto(1) do |i|
+  next if table[i][w] == table[i - 1][w]
+
+  puts "take #{names[i - 1]}"
+  w -= weights[i - 1]
+end
+puts "total: R$ #{table.last[capacity]}"
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+10 = "Without this item: the new row starts as a copy of the one above, the best found so far for each space."
+13 = "The leftover is read from `above`: the row above has not used this item yet."
+22 = "Different from the row above? Then the item went in: subtract its weight and move up."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -738,6 +783,70 @@ hish × fish  subseq=3 substring=3 edit=1
 23 = "Edit: pays 1, keeps the cheapest operation."
 ```
 
+```ruby name=words.rb
+# prefix table with the edges already filled
+def edges(rows, columns, cost)
+  Array.new(rows + 1) do |i|
+    Array.new(columns + 1) { |j| i.zero? || j.zero? ? (i + j) * cost : 0 }
+  end
+end
+
+# the diagonal and, apart, the cells above and to the left
+def around(table, row, col)
+  [table[row - 1][col - 1], [table[row - 1][col], table[row][col - 1]]]
+end
+
+# walks the prefix pairs; the block gives the cell rule
+def fill(first, second, cost)
+  table = edges(first.size, second.size, cost)
+  first.each_char.with_index(1) do |x, i|
+    second.each_char.with_index(1) do |y, j|
+      table[i][j] = yield(x == y, *around(table, i, j))
+    end
+  end
+  table
+end
+
+def subsequence(first, second)
+  table = fill(first, second, 0) do |same, diag, nearby|
+    same ? diag + 1 : nearby.max
+  end
+  table.last.last
+end
+
+def substring(first, second)
+  table = fill(first, second, 0) do |same, diag, _|
+    same ? diag + 1 : 0
+  end
+  table.map(&:max).max
+end
+
+def edit_distance(first, second)
+  table = fill(first, second, 1) do |same, diag, nearby|
+    same ? diag : 1 + [diag, *nearby].min
+  end
+  table.last.last
+end
+
+[%w[fosh fish], %w[fosh fort], %w[hish fish]].each do |one, other|
+  puts "#{one} x #{other}  subseq=#{subsequence(one, other)} " \
+       "substring=#{substring(one, other)} edit=#{edit_distance(one, other)}"
+end
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edit=1
+fosh x fort  subseq=2 substring=2 edit=2
+hish x fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+4 = "Turning \"fos\" into the empty word costs 3 deletions."
+26 = "Subsequence: keeps what it had."
+33 = "Substring: the contiguous piece was broken."
+40 = "Edit: pay 1 and keep the cheapest operation."
+```
+
 ```panel
 kind = "list"
 title = "In the backend"
@@ -1056,6 +1165,44 @@ table cells: 16,004
 12 = "Each item is one stack level: with tens of thousands of items, StackOverflowError."
 ```
 
+```ruby name=knapsack_memo.rb
+WEIGHTS = [1000, 4000, 3000].freeze # g
+VALUES = [1500, 3000, 2000].freeze
+
+# best value with the first i items in w;
+# the block only runs when the key is not there yet
+best = Hash.new do |memo, (i, w)|
+  next memo[[i, w]] = 0 if i.zero? || w.zero? # edge
+
+  weight = WEIGHTS[i - 1]
+  result = memo[[i - 1, w]] # (A)
+  if weight <= w
+    with_item = VALUES[i - 1] + memo[[i - 1, w - weight]]
+    result = [result, with_item].max
+  end
+  memo[[i, w]] = result
+end
+
+capacity = 4000
+puts "best: R$ #{best[[WEIGHTS.size, capacity]]}"
+# keys in the memo, edges included (i == 0 or w == 0)
+puts "keys in the memo: #{best.size}"
+cells = (WEIGHTS.size + 1) * (capacity + 1)
+puts "table cells: #{cells.to_s.reverse.scan(/\d{1,3}/).join(",").reverse}"
+```
+
+```output
+best: R$ 3500
+keys in the memo: 10
+table cells: 16,004
+```
+
+```notes
+1 = "The same knapsack, in grams: the table would have 4,001 columns per row."
+6 = "The `Hash.new` block only runs when the key is missing. The key `[i, w]` is an array, compared by content."
+10 = "Each item is one stack level: with tens of thousands of items, SystemStackError."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -1338,6 +1485,38 @@ best: R$ 3500
 11 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
 13 = "Back to front, like the single row of ch. 3: each item goes in once."
 18 = "The answer: the largest v with minWeight[v] <= cap."
+```
+
+```ruby name=knapsack_by_value.rb
+# weights in mg, values in hundreds of R$
+weights = [1_000_000, 4_000_000, 3_000_000]
+values = [15, 30, 20]
+capacity = 4_000_000
+sum = values.sum
+
+# min_weight[v]: smallest weight that adds up to value v
+min_weight = [0] + Array.new(sum, Float::INFINITY)
+weights.zip(values) do |weight, value|
+  sum.downto(value) do |v|
+    min_weight[v] = [min_weight[v], min_weight[v - value] + weight].min
+  end
+end
+
+best = min_weight.rindex { it <= capacity }
+columns = (capacity + 1).to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+puts "columns: #{sum + 1} instead of #{columns}"
+puts "best: R$ #{best * 100}"
+```
+
+```output
+columns: 66 instead of 4,000,001
+best: R$ 3500
+```
+
+```notes
+8 = "The minimum weight to reach value 0 is 0; the rest starts unreachable."
+10 = "Backwards, like the single row of ch. 3: each item goes in once."
+15 = "The answer: the largest v with `min_weight[v]` <= capacity."
 ```
 
 ## ideia.md

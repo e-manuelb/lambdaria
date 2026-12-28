@@ -39,8 +39,8 @@ content/
 └── LICENSE
 ```
 
-No totals are written here, so that pull requests adding content do not
-conflict with each other. To count tracks, islands, masters, chapters,
+Totals are written here only for closed tracks (see below), so that pull
+requests adding content do not conflict with each other. To count tracks, islands, masters, chapters,
 techniques and example files, run this from the repository root (add `--json`
 for JSON):
 
@@ -51,6 +51,21 @@ cargo run -p lambdaria-content -- stats content
 The questions, traps, incidents and bosses of the assessment are not stored
 here; `stats --content content --quiz <dir>` counts them too when you have
 the private repository.
+
+## Closed tracks
+
+A closed track has complete content. Its staging check is listed in its manual
+test.
+
+| Track | Islands | Masters | Chapters (of them extra) | Techniques | Bosses | Manual test |
+|---|---|---|---|---|---|---|
+| Python (`python/`) | 8 | 31 | 155 (31) | 108 | 8 | [C3](../docs/manual-tests/c3-python-track.md), staging check pending |
+
+Islands, masters, chapters and techniques are counted from the `island.toml`
+and `meta.toml` files under `content/python/` (the `workshop/` exercises are
+not an island). Bosses are the ids listed in the `bosses` field of those
+`island.toml` files. Every core master with Java code also has its Python
+variant.
 
 ## Play a change locally
 

@@ -52,6 +52,11 @@ track = "kotlin"
 name = "selecao.kt"
 command = "kotlinc selecao.kt -include-runtime -d selecao.jar && java -jar selecao.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "selecao.php"
+command = "php selecao.php"
+
 [[chapters]]
 index = 2
 
@@ -97,6 +102,11 @@ track = "kotlin"
 name = "pivo_sorteado.kt"
 command = "kotlinc pivo_sorteado.kt -include-runtime -d pivo_sorteado.jar && java -jar pivo_sorteado.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "pivo_sorteado.php"
+command = "php pivo_sorteado.php"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -141,6 +151,11 @@ command = "node merge-sort.ts"
 track = "kotlin"
 name = "merge_sort.kt"
 command = "kotlinc merge_sort.kt -include-runtime -d merge_sort.jar && java -jar merge_sort.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "merge_sort.php"
+command = "php merge_sort.php"
 
 [[chapters]]
 index = 4
@@ -263,6 +278,26 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-6"
 
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.php"
+role = "example"
+lang = "php"
+command = "php pedidos.php"
+
+[[chapters.variants.files]]
+name = "incidente-versao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-7"
+
 [[chapters]]
 index = 5
 extra = true
@@ -302,3 +337,8 @@ command = "node merge-k.ts"
 track = "kotlin"
 name = "merge_k.kt"
 command = "kotlinc merge_k.kt -include-runtime -d merge_k.jar && java -jar merge_k.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "merge_k.php"
+command = "php merge_k.php"

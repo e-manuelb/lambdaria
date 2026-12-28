@@ -46,7 +46,7 @@ fn write(path: &Path, text: &str) {
 
 /// Adds a core island with the [`MASTERS`], three questions each, to the
 /// content and quiz trees.
-fn write_island(content: &Path, quiz: &Path) {
+pub fn write_island(content: &Path, quiz: &Path) {
     let island = content.join("core/duel-drills");
     write(
         &island.join("island.toml"),
@@ -137,10 +137,19 @@ pub async fn duel_server(
     pool: &PgPool,
     catalog: Arc<Catalog>,
 ) -> (SocketAddr, DuelHandle) {
+    // Book ch. 13: see tests/support/mod.rs for why the pool is built before spawn.
+    duel_server_on(settings, super::server_pool(pool), catalog).await
+}
+
+/// [`duel_server`] with the server's own pool, for a test that holds its
+/// connections.
+pub async fn duel_server_on(
+    settings: Settings,
+    pool: PgPool,
+    catalog: Arc<Catalog>,
+) -> (SocketAddr, DuelHandle) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    // Book ch. 13: see tests/support/mod.rs for why the pool is built before spawn.
-    let pool = super::server_pool(pool);
     let (app, duels) = app_and_duels(settings, Some(pool), Some(catalog));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (addr, duels)
