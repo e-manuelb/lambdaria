@@ -51,7 +51,8 @@ use crate::duel::queue::{self, Accept, Joiner};
 use crate::duel::{self, Play, StartError};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
-use crate::group::{GroupLink, Newcomer};
+use crate::group::fight::{Act, FightOver, FightSetup};
+use crate::group::{self, GroupLink, Newcomer};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::moderation::questions::{self, Judged, JudgedQuestion, QuestionReportError};
 use crate::moderation::sanctions::{self, ChatHold, Standing};
@@ -721,14 +722,22 @@ enum BossRequest {
     Leave,
 }
 
+/// A victory that was just recorded.
+struct Victory {
+    /// The player's progress before it, to tell which islands it opened.
+    before: Progress,
+    /// A guest's signed proof of it.
+    receipt: Option<Receipt>,
+}
+
 /// A group message, once decoded (ADR 062).
 enum GroupRequest {
     Open(BossId),
     Join(GroupId),
     Remove(PlayerId),
     Start,
-    /// An answer, a help, a coffee or a "continue".
-    Fight,
+    /// What a member does in the fight.
+    Act(Act),
     Leave,
 }
 
@@ -1550,7 +1559,7 @@ async fn handle(
                 }
             },
             // The boss group, while there is one.
-            msg = session.group.next() => session.send(&msg).await,
+            event = session.group.next() => session.on_group_event(event).await,
         };
         // Whatever the turn did (a frame, a duel that started), a request
         // for help ends if its player moved on.
@@ -1849,12 +1858,19 @@ impl Session {
                 return self.on_group(GroupRequest::Remove(player)).await;
             }
             Ok(ClientMsg::StartGroup) => return self.on_group(GroupRequest::Start).await,
-            Ok(
-                ClientMsg::GroupAnswer { .. }
-                | ClientMsg::GroupHelp { .. }
-                | ClientMsg::GroupCoffee
-                | ClientMsg::GroupReady { .. },
-            ) => return self.on_group(GroupRequest::Fight).await,
+            Ok(ClientMsg::GroupAnswer { turn, pick }) => {
+                let act = Act::Answer { turn, pick };
+                return self.on_group(GroupRequest::Act(act)).await;
+            }
+            Ok(ClientMsg::GroupHelp { turn }) => {
+                return self.on_group(GroupRequest::Act(Act::Help { turn })).await;
+            }
+            Ok(ClientMsg::GroupCoffee) => {
+                return self.on_group(GroupRequest::Act(Act::Coffee)).await;
+            }
+            Ok(ClientMsg::GroupReady { turn }) => {
+                return self.on_group(GroupRequest::Act(Act::Ready { turn })).await;
+            }
             Ok(ClientMsg::LeaveGroup) => return self.on_group(GroupRequest::Leave).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
@@ -3821,15 +3837,30 @@ impl Session {
         }
     }
 
-    /// Records a victory and sends `BossOver`: an account's is stored in
-    /// `boss_victories` (once: a boss beaten again changes nothing) and
-    /// its new progress follows; a guest's is kept on this connection and
-    /// in a signed receipt (ADR 031). Beating an island's last boss opens
-    /// the next island (Task 9's rule), which the new progress shows, and
-    /// one `IslandOpened` per island opened follows (M4): after the
-    /// `Progress` for an account, after the `BossOver` for a guest.
+    /// Records a victory in a solo fight and sends `BossOver`, then what
+    /// the victory changed.
     async fn boss_won(&mut self, fight: &boss::Fight) -> Next {
+        let victory = match self.record_victory(fight.boss()).await {
+            Ok(victory) => victory,
+            Err(reason) => return self.refuse_boss(reason).await,
+        };
+        self.study.counts.bosses_won += 1;
         let mut over = fight.over(true);
+        if let ServerMsg::BossOver { receipt, .. } = &mut over {
+            *receipt = victory.receipt;
+        }
+        if let Next::Close = self.send(&over).await {
+            return Next::Close;
+        }
+        self.tell_victory(&victory.before).await
+    }
+
+    /// Records a victory over `boss`, alone or in a group: an account's is
+    /// stored in `boss_victories` (once: a boss beaten again changes
+    /// nothing); a guest's is kept on this connection and in a signed
+    /// receipt (ADR 031). [`Session::tell_victory`] says what it changed.
+    async fn record_victory(&mut self, boss: &BossId) -> Result<Victory, BossRefusal> {
+        let mut receipt = None;
         // The progress before the victory, to tell which islands it opened.
         let before = match &self.progress {
             Some(view) => view.progress.clone(),
@@ -3837,35 +3868,30 @@ impl Session {
         };
         match &self.chat.writer {
             Some(writer) => {
-                let saved =
-                    progress::save_victory(&writer.pool, writer.account, fight.boss()).await;
+                let saved = progress::save_victory(&writer.pool, writer.account, boss).await;
                 if let Err(error) = saved {
                     // The error names the failure only.
                     tracing::error!("saving a boss victory failed: {error}");
-                    return self.refuse_boss(BossRefusal::ServerError).await;
+                    return Err(BossRefusal::ServerError);
                 }
                 self.reload_progress().await;
             }
             None => {
-                self.study
-                    .guest_progress
-                    .bosses
-                    .insert(fight.boss().clone());
+                self.study.guest_progress.bosses.insert(boss.clone());
                 if let Some(key) = self.study.keys.get().await {
-                    let kind = ReceiptKind::Boss {
-                        boss: fight.boss().clone(),
-                    };
-                    if let ServerMsg::BossOver { receipt, .. } = &mut over {
-                        *receipt = Some(receipt::issue(key, kind, receipt::now_secs()));
-                        self.study.counts.receipts_issued += 1;
-                    }
+                    let kind = ReceiptKind::Boss { boss: boss.clone() };
+                    receipt = Some(receipt::issue(key, kind, receipt::now_secs()));
+                    self.study.counts.receipts_issued += 1;
                 }
             }
         }
-        self.study.counts.bosses_won += 1;
-        if let Next::Close = self.send(&over).await {
-            return Next::Close;
-        }
+        Ok(Victory { before, receipt })
+    }
+
+    /// Sends what a victory changed since the progress `before` it: an
+    /// account's new progress, then one `IslandOpened` per island opened
+    /// (M4). Beating an island's last boss opens the next island.
+    async fn tell_victory(&mut self, before: &Progress) -> Next {
         if let Next::Close = self.send_progress().await {
             return Next::Close;
         }
@@ -3880,7 +3906,7 @@ impl Session {
             .as_ref()
             .and_then(|catalog| catalog.rules_outline())
         {
-            Some(outline) => newly_opened(outline, &before, after),
+            Some(outline) => newly_opened(outline, before, after),
             None => BTreeSet::new(),
         };
         self.send_opened(opened).await
@@ -4025,13 +4051,12 @@ impl Session {
             GroupRequest::Join(group) => self.join_group(group).await,
             GroupRequest::Remove(player) => self.group.remove(player).map_err(no_line),
             GroupRequest::Start => self.group.start().map_err(no_line),
-            // No group fights before M8 Task 7.
-            GroupRequest::Fight if in_group => Err(no_line(GroupRefusal::NotAvailable)),
+            GroupRequest::Act(act) => self.group.act(act).map_err(no_line),
             GroupRequest::Leave if in_group => {
                 self.group.leave();
                 Ok(())
             }
-            GroupRequest::Fight | GroupRequest::Leave => Err(no_line(GroupRefusal::NoGroup)),
+            GroupRequest::Leave => Err(no_line(GroupRefusal::NoGroup)),
         };
         match done {
             // A group takes the place in the duel queue; a refusal does not.
@@ -4047,8 +4072,15 @@ impl Session {
     async fn open_group(&mut self, boss: BossId) -> Result<(), GroupNo> {
         self.may_fight_here(&boss).await?;
         let player = self.newcomer();
+        let settings = self.rooms.settings();
+        let setup = FightSetup {
+            catalog: self.study.catalog.clone(),
+            lang: lang_of(self.member.room().lang.tag()).unwrap_or(ContentLang::Pt),
+            turn: settings.group_turn,
+            result: settings.group_result,
+        };
         self.group
-            .open(boss, self.member.inbox(), player)
+            .open(boss, self.member.inbox(), player, setup)
             .map_err(no_line)?;
         self.end_study_for_group();
         Ok(())
@@ -4122,12 +4154,65 @@ impl Session {
 
     /// This player, as a group knows its members.
     fn newcomer(&self) -> Newcomer {
+        let (progress, track) = match self.player() {
+            study::Player::Account { progress, track } => (progress.clone(), track),
+            study::Player::Guest(progress) => (progress.clone(), None),
+        };
         Newcomer {
             id: self.member.id,
             name: self.member.name.clone(),
             look: self.member.look,
             who: self.member.who,
             hides: self.hides.all(),
+            progress,
+            track,
+        }
+    }
+
+    /// Passes on what the boss group tells this player. The questions they
+    /// answered are remembered, for a report about one.
+    async fn on_group_event(&mut self, event: group::Event) -> Next {
+        match event {
+            group::Event::Say(msg) => self.send(&msg).await,
+            group::Event::Judged { result, question } => {
+                self.study.remember(Some(question));
+                self.send(&result).await
+            }
+            group::Event::Over(over) => self.group_over(over).await,
+        }
+    }
+
+    /// The end of a group's fight. A victory that counts for this player is
+    /// saved first, as a solo one is, by their own connection: neither the
+    /// group nor the other players wait for it. A connection that closes, or
+    /// leaves the group, before it gets here saves nothing.
+    async fn group_over(&mut self, over: FightOver) -> Next {
+        let victory = if over.won && over.counted {
+            match self.record_victory(&over.boss).await {
+                Ok(victory) => Some(victory),
+                Err(reason) => return self.refuse_group(group_refusal(reason), None).await,
+            }
+        } else {
+            None
+        };
+        // Book ch. 6 (Option): without a victory there is neither a receipt
+        // nor progress to tell.
+        let (receipt, before) = match victory {
+            Some(Victory { receipt, before }) => (receipt, Some(before)),
+            None => (None, None),
+        };
+        let told = ServerMsg::GroupOver {
+            won: over.won,
+            counted: over.counted,
+            state: over.state,
+            receipt,
+        };
+        if let Next::Close = self.send(&told).await {
+            return Next::Close;
+        }
+        match before {
+            Some(before) => self.tell_victory(&before).await,
+            None => Next::Continue,
         }
     }
 
