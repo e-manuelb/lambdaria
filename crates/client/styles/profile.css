@@ -233,9 +233,6 @@
 }
 
 /* "Look": radio buttons, unseen, each under its drawn button. */
-.prof-half {
-  width: calc((100% - var(--s5)) / 2);
-}
 .prof-choices {
   display: grid;
   gap: var(--s2);
@@ -367,7 +364,6 @@
     grid-template-columns: 1fr;
     gap: var(--s4);
   }
-  .prof-half,
   .prof-wide {
     width: 100%;
   }
