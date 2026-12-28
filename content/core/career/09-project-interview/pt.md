@@ -204,6 +204,35 @@ sistema mais lento, menos carga: o teste fechado parece bom
 7 = "O ciclo é latência + pausa: o VU só começa a próxima requisição depois das duas."
 ```
 
+```csharp name=AbertoVsFechado.cs
+using System.Globalization;
+
+var vus = 100;       // fechado: VUs fixos
+var pausa = 1.0;     // segundos entre requisições
+var chegada = 100;   // aberto: chegadas por segundo
+
+foreach (var latencia in new[] { 0.005, 0.5, 2.0 })
+{
+    // o VU espera a resposta e depois pausa
+    var fechado = vus / (latencia + pausa);
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"latencia {latencia * 1000,4:F0} ms: fechado {fechado,5:F1}/s, aberto {chegada}/s"));
+}
+
+Console.WriteLine("sistema mais lento, menos carga: o teste fechado parece bom");
+```
+
+```output
+latencia    5 ms: fechado  99.5/s, aberto 100/s
+latencia  500 ms: fechado  66.7/s, aberto 100/s
+latencia 2000 ms: fechado  33.3/s, aberto 100/s
+sistema mais lento, menos carga: o teste fechado parece bom
+```
+
+```notes
+10 = "O ciclo é latência + pausa: o VU só envia de novo depois da resposta e da pausa."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -246,6 +275,19 @@ Tempo longo com a conexão esgota o pool: conserte por aí primeiro.
 2 = "Little dá a média; picos curtos pedem folga, por isso alertar acima de ~50% de uso do pool."
 ```
 
+```csharp name=ideia.md
+# Little para o pool, soma entre pods
+**Little**: conexões ocupadas = taxa × tempo com a conexão.
+Cada pod abre o próprio pool: o banco vê **pool × pods**, até o máximo do **HPA** (Horizontal Pod Autoscaler, Escalonador Horizontal de Pods).
+Sem conexão livre, o Npgsql faz o chamador esperar e depois lança uma exceção.
+Mais pods dividem a carga: nada de pool maior por pod.
+Tempo longo com a conexão esgota o pool: conserte por aí primeiro.
+```
+
+```notes
+2 = "Little dá a média; picos curtos pedem folga, por isso alertar acima de ~50% de uso do pool."
+```
+
 ```panel
 kind = "table"
 title = "Padrões que você herda"
@@ -265,6 +307,17 @@ header = ["Peça", "Padrão"]
 rows = [
   ["pgxpool", "`MaxConns` é o maior entre 4 e NumCPU; o `Acquire` espera até o context acabar"],
   ["database/sql", "sem limite de conexões abertas até `SetMaxOpenConns`"],
+]
+```
+
+```panel
+kind = "table"
+track = "csharp"
+title = "Padrões de pool em .NET"
+header = ["Peça", "Padrão"]
+rows = [
+  ["Npgsql, por `NpgsqlDataSource`", "`Maximum Pool Size` 100"],
+  ["Espera por uma conexão livre", "`Timeout` 15 s"],
 ]
 ```
 
@@ -448,6 +501,37 @@ C 150 ms, HPA 4:  ocupa 30 de 20 (150%), pico  55/100 OK
 21 = "Com 150 ms segurando a conexão são 30 ocupadas para 20 no pool, e as queries fazem fila no `pg.Pool`. Chamada HTTP dentro da transação faz isso (cap. 3)."
 ```
 
+```csharp name=ContaDoPool.cs
+const int Outros = 15;
+const int MaxConexoes = 100;
+
+Rodar("A  20 ms, HPA 4: ", ms: 20, hpaMax: 4);
+Rodar("B  20 ms, HPA 12:", ms: 20, hpaMax: 12);
+Rodar("C 150 ms, HPA 4: ", ms: 150, hpaMax: 4);
+
+static void Rodar(string nome, int ms, int hpaMax)
+{
+    const int Rps = 200, Pool = 10, Pods = 2;
+    var ocupadas = Rps * ms / 1000;        // Little
+    var pico = hpaMax * Pool + Outros;     // soma
+    var uso = 100 * ocupadas / (Pods * Pool);
+    var estado = pico <= MaxConexoes ? "OK" : "ESTOURA";
+    Console.WriteLine($"{nome} ocupa {ocupadas,2} de {Pods * Pool} " +
+        $"({uso,3}%), pico {pico,3}/{MaxConexoes} {estado}");
+}
+```
+
+```output
+A  20 ms, HPA 4:  ocupa  4 de 20 ( 20%), pico  55/100 OK
+B  20 ms, HPA 12: ocupa  4 de 20 ( 20%), pico 135/100 ESTOURA
+C 150 ms, HPA 4:  ocupa 30 de 20 (150%), pico  55/100 OK
+```
+
+```notes
+12 = "Cada pod pode abrir o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
+6 = "Com 150 ms segurando a conexão: 30 ocupadas contra 20 do pool, e as requisições esperam uma livre. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c2-incident-1}}
@@ -536,6 +620,19 @@ Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, b
 ```notes
 4 = "Com `fetch`, ponha o prazo com `AbortSignal.timeout(ms)`. Um 4xx ou 5xx não rejeita a promise: confira `res.status`."
 5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
+```
+
+```csharp name=ideia.md
+# Um PSP lento, passo a passo
+**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
+Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
+Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
+**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+```
+
+```notes
+2 = "O `HttpClient` não lança em 4xx ou 5xx: olhe o `StatusCode`. Passado o `HttpClient.Timeout`, 100 s por padrão, a chamada lança `TaskCanceledException`."
+3 = "Síncrono, se preciso: uma tentativa curta, quase sem retry. O standard resilience handler repete até POST: sem chave, desligue."
 ```
 
 ```panel
@@ -977,6 +1074,72 @@ retry + circuito: PSP levou 10 chamadas, 17 pedidos recusados na hora, OPEN
 58 = "Retry por fora: cada tentativa conta na janela do circuito."
 ```
 
+```csharp name=PspResiliente.cs
+#:package Microsoft.Extensions.Http.Resilience
+using Polly;
+using Polly.CircuitBreaker;
+using Polly.Retry;
+
+var chamadas = 0;
+
+ValueTask Psp(CancellationToken token)
+{
+    chamadas++;                  // sempre estoura o tempo
+    throw new TimeoutException("PSP timeout");
+}
+
+// 3 tentativas, só para o transitório
+var retry = new RetryStrategyOptions
+{
+    MaxRetryAttempts = 2,
+    Delay = TimeSpan.FromMilliseconds(10),
+    ShouldHandle = new PredicateBuilder().Handle<TimeoutException>(),
+};
+
+var sozinho = new ResiliencePipelineBuilder().AddRetry(retry).Build();
+for (var i = 0; i < 20; i++)
+{
+    try { await sozinho.ExecuteAsync(Psp); }
+    catch (TimeoutException) { }
+}
+Console.WriteLine($"so retry: PSP levou {chamadas} chamadas em 20 pedidos");
+
+chamadas = 0;
+var recusados = 0;
+var estado = new CircuitBreakerStateProvider();
+// retry por fora: cada tentativa passa pelo circuito
+var ambos = new ResiliencePipelineBuilder()
+    .AddRetry(retry)
+    .AddCircuitBreaker(new CircuitBreakerStrategyOptions
+    {
+        FailureRatio = 0.5,
+        MinimumThroughput = 10,
+        SamplingDuration = TimeSpan.FromMinutes(5),
+        BreakDuration = TimeSpan.FromSeconds(30),
+        ShouldHandle = new PredicateBuilder().Handle<TimeoutException>(),
+        StateProvider = estado,
+    })
+    .Build();
+for (var i = 0; i < 20; i++)
+{
+    try { await ambos.ExecuteAsync(Psp); }
+    catch (BrokenCircuitException) { recusados++; }
+    catch (TimeoutException) { }
+}
+Console.WriteLine($"retry + circuito: PSP levou {chamadas} chamadas, " +
+    $"{recusados} pedidos recusados na hora, {estado.CircuitState.ToString().ToUpperInvariant()}");
+```
+
+```output
+so retry: PSP levou 60 chamadas em 20 pedidos
+retry + circuito: PSP levou 10 chamadas, 17 pedidos recusados na hora, OPEN
+```
+
+```notes
+19 = "Circuito aberto (`BrokenCircuitException`) não é repetido. Em produção, ligue o `UseJitter`."
+35 = "Retry primeiro, ou seja, por fora: cada tentativa passa pelo circuito."
+```
+
 # Um pod morre sob carga
 
 - No delete, o SIGTERM e a saída dos endpoints do Service começam juntos: app que fecha na hora leva connection refused.
@@ -1067,6 +1230,19 @@ Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repeti
 3 = "Imagem distroless não tem o binário `sleep`. O Kubernetes 1.30+ tem `lifecycle.preStop.sleep` nativo; confira a sua versão."
 ```
 
+```csharp name=ideia.md
+# A corrida do desligamento
+No delete, **SIGTERM** (Signal Terminate, Sinal de Término) e a atualização dos endpoints começam juntos: o pod pode fechar antes de o tráfego parar.
+`preStop` com um `sleep` de alguns segundos: o pod segue atendendo enquanto sai dos endpoints.
+No SIGTERM, o Kestrel para de aceitar conexões e espera as requisições em voo, até o `HostOptions.ShutdownTimeout`, 30 s por padrão.
+`terminationGracePeriodSeconds` tem que cobrir o sleep mais esse desligamento, senão o **SIGKILL** (Signal Kill, Sinal de Encerramento) corta.
+Primeiro a evidência (tipo de erro, tempo, log), depois uma mudança, repetida.
+```
+
+```notes
+3 = "Imagens distroless não têm o binário `sleep`. O Kubernetes 1.30+ tem o `lifecycle.preStop.sleep` nativo; confira a sua versão."
+```
+
 ```panel
 kind = "flow"
 track = "java"
@@ -1078,6 +1254,20 @@ steps = [
   ["endpoints atualizados", "o kube-proxy para de mandar"],
   ["SIGTERM", "o Spring termina o que está em andamento"],
   ["SIGKILL", "só se passar do grace period"],
+]
+```
+
+```panel
+kind = "flow"
+track = "csharp"
+title = "delete pod"
+caption = "Fechar a loja: tire a placa, espere quem está na porta e só então tranque."
+steps = [
+  "delete pod",
+  ["preStop: sleep 5 s", "segue atendendo"],
+  ["endpoints atualizados", "o kube-proxy para de mandar"],
+  ["SIGTERM", "o Kestrel termina o que está em voo"],
+  ["SIGKILL", "só depois do prazo"],
 ]
 ```
 
@@ -1243,6 +1433,37 @@ preStop 10 + dreno 30 vs graça 30: SIGKILL no meio
 14 = "Antes de corrigir, explique o número que o k6 contou."
 ```
 
+```csharp name=EmVoo.cs
+using System.Globalization;
+
+var rps = 100.0;
+var latencia = 0.05;
+var pods = 2;
+// Little de novo: requisições em voo num pod
+var emVoo = rps * latencia / pods;
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+    $"em voo no pod morto: {emVoo} -> ~2 a 3 erros"));
+
+Prazo(preStop: 5, drenagem: 20, carencia: 30);
+Prazo(preStop: 10, drenagem: 30, carencia: 30);
+
+static void Prazo(int preStop, int drenagem, int carencia)
+{
+    var estado = preStop + drenagem <= carencia ? "OK" : "SIGKILL no meio";
+    Console.WriteLine($"preStop {preStop} + drenagem {drenagem} vs prazo {carencia}: {estado}");
+}
+```
+
+```output
+em voo no pod morto: 2.5 -> ~2 a 3 erros
+preStop 5 + drenagem 20 vs prazo 30: OK
+preStop 10 + drenagem 30 vs prazo 30: SIGKILL no meio
+```
+
+```notes
+7 = "Antes de consertar, explique o número que o k6 contou."
+```
+
 # A história de dois minutos
 
 - Diga que é projeto pessoal ("I built this to close a gap"), nunca produção.
@@ -1321,6 +1542,18 @@ pod gave [Y] errors of [Z]; after [change],
 5 = "Colchetes: do seu docs/diario.md, não daqui."
 ```
 
+```csharp name=ideia.md
+# O esqueleto STAR do projeto
+**S**: um sistema pequeno de cobranças, feito para fechar lacunas. **STAR** (Situation, Task, Action, Result).
+**T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem derrubar pedidos.
+**A**: uma frase de arquitetura: dois serviços ASP.NET Core, Kafka com outbox e inbox, Kubernetes local.
+**R**: "[N] req/s, p99 [X] ms com dois pods; matar um pod deu [Y] erros de [Z]; depois de [mudança], [número novo]."
+```
+
+```notes
+5 = "Os colchetes vêm do docs/diario.md."
+```
+
 ```panel
 kind = "table"
 title = "O que cada letra carrega"
@@ -1376,6 +1609,19 @@ rows = [
 A ordem dos decoradores decide o que o circuito conta: com Retry por fora, cada tentativa conta na janela.
 Circuito aberto, duas respostas para o POST (tabela).
 O k6 tem timeout padrão de 60 s e divide a máquina com o cluster: pode distorcer o resultado.
+```
+
+```csharp name=ideia.md
+# O que o aprofundamento acrescenta
+**Retry budget**: retries limitados a uma fração das chamadas.
+A ordem das estratégias decide o que o circuito conta: num pipeline do Polly, a primeira adicionada é a de fora, então, com o retry adicionado primeiro, cada tentativa conta na janela.
+`MaxRetryAttempts` conta só as repetições: 2 quer dizer 3 tentativas.
+Circuito aberto, duas respostas para o POST (tabela).
+O k6 tem timeout de 60 s por padrão e divide a máquina com o cluster: pode distorcer o resultado.
+```
+
+```notes
+3 = "O `AddStandardResilienceHandler` já põe o retry dele por fora do circuit breaker."
 ```
 
 ```panel

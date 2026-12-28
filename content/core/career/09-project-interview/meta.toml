@@ -47,6 +47,11 @@ track = "js-ts"
 name = "aberto-fechado.ts"
 command = "node aberto-fechado.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "AbertoVsFechado.cs"
+command = "dotnet run AbertoVsFechado.cs"
+
 [[chapters.files]]
 name = "incidente-k6.log"
 role = "incident"
@@ -69,6 +74,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -96,6 +105,11 @@ command = "python3 conta_do_pool.py"
 track = "js-ts"
 name = "conta-pool.ts"
 command = "node conta-pool.ts"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "ContaDoPool.cs"
+command = "dotnet run ContaDoPool.cs"
 
 [[chapters.files]]
 name = "incidente-campanha.log"
@@ -133,6 +147,10 @@ name = "ideia.md"
 track = "js-ts"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "PspResilient.java"
 role = "example"
@@ -161,6 +179,12 @@ track = "js-ts"
 name = "psp-resiliente.ts"
 command = "node psp-resiliente.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "PspResiliente.cs"
+command = "dotnet run PspResiliente.cs"
+deps = ["resilience"]
+
 [[chapters]]
 index = 4
 
@@ -183,6 +207,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -217,6 +245,11 @@ track = "js-ts"
 name = "em-voo.ts"
 command = "node em-voo.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "EmVoo.cs"
+command = "dotnet run EmVoo.cs"
+
 [[chapters]]
 index = 5
 
@@ -239,6 +272,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -266,3 +303,8 @@ slot = "c6-incident-1"
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "ideia.md"
+

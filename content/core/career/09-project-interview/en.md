@@ -204,6 +204,35 @@ slower system, less load: the closed test looks fine
 7 = "The cycle is latency + pause: a VU starts its next request only after both."
 ```
 
+```csharp name=OpenVsClosed.cs
+using System.Globalization;
+
+var vus = 100;       // closed: fixed VUs
+var pause = 1.0;     // seconds between requests
+var rate = 100;      // open: arrivals per second
+
+foreach (var latency in new[] { 0.005, 0.5, 2.0 })
+{
+    // a VU waits for its answer, then pauses
+    var closed = vus / (latency + pause);
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"latency {latency * 1000,4:F0} ms: closed {closed,5:F1}/s, open {rate}/s"));
+}
+
+Console.WriteLine("slower system, less load: the closed test looks fine");
+```
+
+```output
+latency    5 ms: closed  99.5/s, open 100/s
+latency  500 ms: closed  66.7/s, open 100/s
+latency 2000 ms: closed  33.3/s, open 100/s
+slower system, less load: the closed test looks fine
+```
+
+```notes
+10 = "The cycle is latency + pause: a VU sends again only after its answer and the pause."
+```
+
 ## incidente-k6.log
 
 {{quiz:c1-incident-1}}
@@ -246,6 +275,19 @@ A long time holding the connection drains the pool: fix it there first.
 2 = "Little gives the average; short peaks need slack, so alert above ~50% pool use."
 ```
 
+```csharp name=ideia.md
+# Little for the pool, a sum across pods
+**Little**: busy connections = rate × time holding one.
+Each pod opens its own pool: the database sees **pool × pods**, up to the **HPA** (Horizontal Pod Autoscaler) maximum.
+When no connection is free, Npgsql makes the caller wait, then throws.
+More pods split the load: no bigger pool per pod.
+A long time holding the connection drains the pool: fix it there first.
+```
+
+```notes
+2 = "Little gives the average; short peaks need slack, so alert above ~50% pool use."
+```
+
 ```panel
 kind = "table"
 title = "Defaults you inherit"
@@ -265,6 +307,17 @@ header = ["Piece", "Default"]
 rows = [
   ["pgxpool", "`MaxConns` is the larger of 4 and NumCPU; `Acquire` waits until its context ends"],
   ["database/sql", "no limit on open connections until `SetMaxOpenConns`"],
+]
+```
+
+```panel
+kind = "table"
+track = "csharp"
+title = "Pool defaults in .NET"
+header = ["Piece", "Default"]
+rows = [
+  ["Npgsql, per `NpgsqlDataSource`", "`Maximum Pool Size` 100"],
+  ["Wait for a free connection", "`Timeout` 15 s"],
 ]
 ```
 
@@ -448,6 +501,37 @@ C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
 21 = "150 ms holding the connection: 30 busy against 20 in the pool, so queries queue in `pg.Pool`. An HTTP call inside a transaction does this (ch. 3)."
 ```
 
+```csharp name=PoolMath.cs
+const int Others = 15;
+const int MaxConnections = 100;
+
+Run("A  20 ms, HPA 4: ", ms: 20, hpaMax: 4);
+Run("B  20 ms, HPA 12:", ms: 20, hpaMax: 12);
+Run("C 150 ms, HPA 4: ", ms: 150, hpaMax: 4);
+
+static void Run(string name, int ms, int hpaMax)
+{
+    const int Rps = 200, Pool = 10, Pods = 2;
+    var busy = Rps * ms / 1000;            // Little
+    var peak = hpaMax * Pool + Others;     // sum
+    var usage = 100 * busy / (Pods * Pool);
+    var state = peak <= MaxConnections ? "OK" : "OVER";
+    Console.WriteLine($"{name} busy {busy,2} of {Pods * Pool} " +
+        $"({usage,3}%), peak {peak,3}/{MaxConnections} {state}");
+}
+```
+
+```output
+A  20 ms, HPA 4:  busy  4 of 20 ( 20%), peak  55/100 OK
+B  20 ms, HPA 12: busy  4 of 20 ( 20%), peak 135/100 OVER
+C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
+```
+
+```notes
+12 = "Each pod may open the whole pool: 12 pods × 10 + 15 others = 135 > 100."
+6 = "150 ms holding the connection: 30 busy against 20 in the pool, so requests wait for a free one. An HTTP call inside a transaction does this (ch. 3)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c2-incident-1}}
@@ -536,6 +620,19 @@ Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, 
 ```notes
 4 = "With `fetch`, set the deadline with `AbortSignal.timeout(ms)`. A 4xx or 5xx does not reject the promise: check `res.status`."
 5 = "If it must be synchronous: one short attempt and almost no retry."
+```
+
+```csharp name=ideia.md
+# A slow PSP, step by step
+**PSP** (Payment Service Provider): the budget math comes first. Retries on the sync path blow the p99.
+Take it off the sync path: outbox plus consumer, and alert on consumer lag.
+Retry only the transient (timeout, 5xx), with the PSP idempotency key, backoff, jitter. Timeouts: see the port's chapter.
+**Circuit breaker**: opens on failures and on slow calls, without counting 4xx.
+```
+
+```notes
+2 = "`HttpClient` does not throw on 4xx or 5xx: check `StatusCode`. Past `HttpClient.Timeout`, 100 s by default, the call throws `TaskCanceledException`."
+3 = "If it must be synchronous: one short attempt and almost no retry. The standard resilience handler also retries POST: turn that off without a key."
 ```
 
 ```panel
@@ -977,6 +1074,72 @@ retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
 58 = "Retry outside: each attempt counts in the circuit's window."
 ```
 
+```csharp name=PspResilient.cs
+#:package Microsoft.Extensions.Http.Resilience
+using Polly;
+using Polly.CircuitBreaker;
+using Polly.Retry;
+
+var calls = 0;
+
+ValueTask Psp(CancellationToken token)
+{
+    calls++;                  // always times out
+    throw new TimeoutException("PSP timeout");
+}
+
+// 3 attempts, only for the transient
+var retry = new RetryStrategyOptions
+{
+    MaxRetryAttempts = 2,
+    Delay = TimeSpan.FromMilliseconds(10),
+    ShouldHandle = new PredicateBuilder().Handle<TimeoutException>(),
+};
+
+var alone = new ResiliencePipelineBuilder().AddRetry(retry).Build();
+for (var i = 0; i < 20; i++)
+{
+    try { await alone.ExecuteAsync(Psp); }
+    catch (TimeoutException) { }
+}
+Console.WriteLine($"retry only: PSP got {calls} calls for 20 orders");
+
+calls = 0;
+var refused = 0;
+var state = new CircuitBreakerStateProvider();
+// retry outside: each attempt hits the circuit
+var both = new ResiliencePipelineBuilder()
+    .AddRetry(retry)
+    .AddCircuitBreaker(new CircuitBreakerStrategyOptions
+    {
+        FailureRatio = 0.5,
+        MinimumThroughput = 10,
+        SamplingDuration = TimeSpan.FromMinutes(5),
+        BreakDuration = TimeSpan.FromSeconds(30),
+        ShouldHandle = new PredicateBuilder().Handle<TimeoutException>(),
+        StateProvider = state,
+    })
+    .Build();
+for (var i = 0; i < 20; i++)
+{
+    try { await both.ExecuteAsync(Psp); }
+    catch (BrokenCircuitException) { refused++; }
+    catch (TimeoutException) { }
+}
+Console.WriteLine($"retry + circuit: PSP got {calls} calls, " +
+    $"{refused} orders refused instantly, {state.CircuitState.ToString().ToUpperInvariant()}");
+```
+
+```output
+retry only: PSP got 60 calls for 20 orders
+retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
+```
+
+```notes
+19 = "Only the transient. An open circuit (`BrokenCircuitException`) is not retried. In production, set `UseJitter`."
+35 = "Retry added first, so it is outside: each attempt goes through the circuit."
+```
+
 # A pod dies under load
 
 - On delete, SIGTERM and removal from the Service endpoints start together: an app that closes at once gets connection refused.
@@ -1067,6 +1230,19 @@ Evidence first (error type, timing, log), then one change, repeated.
 3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
 ```
 
+```csharp name=ideia.md
+# The shutdown race
+On delete, **SIGTERM** (Signal Terminate) and the endpoints update start together: the pod can close before the traffic stops.
+`preStop` with a `sleep` of a few seconds: the pod keeps serving while it leaves the endpoints.
+On SIGTERM, Kestrel stops accepting connections and waits for requests in flight, up to `HostOptions.ShutdownTimeout`, 30 s by default.
+`terminationGracePeriodSeconds` must cover the sleep plus that shutdown, or **SIGKILL** (Signal Kill) cuts it.
+Evidence first (error type, timing, log), then one change, repeated.
+```
+
+```notes
+3 = "Distroless images lack a `sleep` binary. Kubernetes 1.30+ has native `lifecycle.preStop.sleep`; check your version."
+```
+
 ```panel
 kind = "flow"
 track = "java"
@@ -1077,6 +1253,20 @@ steps = [
   ["preStop: sleep 5 s", "keeps serving"],
   ["endpoints updated", "kube-proxy stops sending"],
   ["SIGTERM", "Spring finishes what is in flight"],
+  ["SIGKILL", "only past the grace period"],
+]
+```
+
+```panel
+kind = "flow"
+track = "csharp"
+title = "delete pod"
+caption = "Closing the shop: take the sign down, wait for who is at the door, then lock."
+steps = [
+  "delete pod",
+  ["preStop: sleep 5 s", "keeps serving"],
+  ["endpoints updated", "kube-proxy stops sending"],
+  ["SIGTERM", "Kestrel finishes what is in flight"],
   ["SIGKILL", "only past the grace period"],
 ]
 ```
@@ -1243,6 +1433,37 @@ preStop 10 + drain 30 vs grace 30: SIGKILL midway
 14 = "Before fixing, explain the number k6 counted."
 ```
 
+```csharp name=InFlight.cs
+using System.Globalization;
+
+var rps = 100.0;
+var latency = 0.05;
+var pods = 2;
+// Little again: requests in flight on one pod
+var inFlight = rps * latency / pods;
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+    $"in flight on the dead pod: {inFlight} -> ~2 to 3 errors"));
+
+Deadline(preStop: 5, drain: 20, grace: 30);
+Deadline(preStop: 10, drain: 30, grace: 30);
+
+static void Deadline(int preStop, int drain, int grace)
+{
+    var state = preStop + drain <= grace ? "OK" : "SIGKILL mid-flight";
+    Console.WriteLine($"preStop {preStop} + drain {drain} vs grace {grace}: {state}");
+}
+```
+
+```output
+in flight on the dead pod: 2.5 -> ~2 to 3 errors
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
+```
+
+```notes
+7 = "Before fixing, explain the number k6 counted."
+```
+
 # The two-minute story
 
 - Call it a personal project ("I built this to close a gap"), never production.
@@ -1321,6 +1542,18 @@ package main
 5 = "The brackets come from your docs/diario.md, not from this example."
 ```
 
+```csharp name=ideia.md
+# The STAR skeleton of the project
+**S**: a small collections system, built to close gaps in what I knew. **STAR** (Situation, Task, Action, Result).
+**T**: three properties: no double charge, no lost notification, deploys that do not drop requests.
+**A**: one sentence of architecture: two ASP.NET Core services, Kafka with an outbox and an inbox, on a local Kubernetes.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "The brackets come from your docs/diario.md, not from this example."
+```
+
 ```panel
 kind = "table"
 title = "What each letter carries"
@@ -1376,6 +1609,19 @@ rows = [
 Decorator order decides what the circuit counts: with Retry outside, every attempt counts in the window.
 Open circuit, two answers for the POST (table).
 k6 defaults to a 60 s timeout, and shares the machine with the cluster: it can distort the result.
+```
+
+```csharp name=ideia.md
+# What the deep dive adds
+**Retry budget**: retries capped as a fraction of calls.
+The order of the strategies decides what the circuit counts: in a Polly pipeline, the first one added is the outermost, so with retry added first, every attempt counts in the window.
+`MaxRetryAttempts` counts retries only: 2 means 3 attempts.
+Open circuit, two answers for the POST (table).
+k6 defaults to a 60 s timeout, and shares the machine with the cluster: it can distort the result.
+```
+
+```notes
+3 = "`AddStandardResilienceHandler` already puts its retry outside its circuit breaker."
 ```
 
 ```panel
