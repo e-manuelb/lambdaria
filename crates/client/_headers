@@ -29,6 +29,11 @@
 /moderation/*
   Cache-Control: no-cache
 
+# The project panel, a third program that a player downloads when they open
+# it: the same names with no hash, so the same rule.
+/project/*
+  Cache-Control: no-cache
+
 # The page names the current hashed files, so it must always be checked.
 /
   Cache-Control: no-cache

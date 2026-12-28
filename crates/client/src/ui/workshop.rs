@@ -16,7 +16,8 @@ use leptos::task::spawn_local;
 
 use crate::api;
 use crate::content::{ContentError, fetch_workshop};
-use crate::i18n::{Arg, Lang, t, t_args};
+use crate::i18n::project::{t, t_args};
+use crate::i18n::{Arg, Lang};
 use crate::net::SERVER_URL;
 use crate::storage::{self, Browser};
 use crate::ui::build::{FAILED_ICON, PASSED_ICON, WARN_ICON};
@@ -94,7 +95,7 @@ impl Workshop {
     }
 
     /// The workshop with these marks, and nothing fetched or typed yet.
-    pub(super) fn with(kept: Kept) -> Workshop {
+    pub(crate) fn with(kept: Kept) -> Workshop {
         Workshop {
             shelves: RwSignal::default(),
             card: RwSignal::new(None),
@@ -108,14 +109,26 @@ impl Workshop {
         }
     }
 
+    /// The workshop of another account in this browser: only the marks, which
+    /// are the browser's, go on.
+    pub fn for_another(self) -> Workshop {
+        Workshop::with(self.kept.get_untracked())
+    }
+
     /// The tracks with exercises (in any language: every exercise is
-    /// written in both), or whose list failed to load.
-    pub fn tracks(self) -> Vec<Track> {
+    /// written in both), or whose list failed to load. `told` are the ones
+    /// the page knows of: each counts until its own list is here.
+    pub fn tracks_beside(self, told: &[Track]) -> Vec<Track> {
         let mut tracks: Vec<Track> = self.shelves.with(|shelves| {
-            shelves
-                .iter()
-                .filter(|(_, _, shelf)| shelf.has_place())
-                .map(|(track, ..)| *track)
+            let arrived = |track: Track| {
+                let mut lists = shelves.iter().filter(|list| list.0 == track);
+                lists.any(|list| matches!(list.2, Shelf::Ready(_)))
+            };
+            let ours = shelves.iter().filter(|list| list.2.has_place());
+            // Book ch. 13 (iterators): `chain` goes through one, then the
+            // other.
+            ours.map(|list| list.0)
+                .chain(told.iter().copied().filter(|track| !arrived(*track)))
                 .collect()
         });
         // A list may be here in both languages.
@@ -306,7 +319,13 @@ impl Workshop {
         })
     }
 
-    pub(super) fn keep_draft(self, id: &str, code: String) {
+    #[cfg(test)]
+    pub(crate) fn has_draft(self, id: &str) -> bool {
+        self.drafts
+            .with_value(|drafts| drafts.iter().any(|(other, _)| other == id))
+    }
+
+    pub(crate) fn keep_draft(self, id: &str, code: String) {
         self.drafts.update_value(|drafts| {
             drafts.retain(|(other, _)| other != id);
             drafts.push((id.to_string(), code));
@@ -550,5 +569,67 @@ pub(super) fn card_view(ws: Workshop, lang: Lang, card: Card) -> impl IntoView {
                 {go}
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::content::IslandRef;
+    use lambdaria_shared::workshop::{ExerciseView, Runtime};
+
+    use super::*;
+
+    fn exercise() -> ExerciseView {
+        ExerciseView {
+            id: "ticket-total".to_string(),
+            island: IslandRef::new(Track::Python, "python-basics").unwrap(),
+            runtime: Runtime::Python,
+            statement: "# Ticket total\n\nAdd the prices.\n".to_string(),
+            start: "def total(prices):\n    raise NotImplementedError\n".to_string(),
+            tests: "def test_total():\n    assert total([1, 2]) == 3\n".to_string(),
+        }
+    }
+
+    /// Python is the only track with exercises today. A player of another one
+    /// finds a tab that says so, and never the exercises of Python.
+    #[test]
+    fn the_bench_of_each_track() {
+        Owner::new().with(|| {
+            let ws = Workshop::with(Kept::default());
+            ws.set_shelf(Track::Python, Lang::En, Shelf::Ready(vec![exercise()]));
+            for track in [Track::Java, Track::Rust, Track::Go] {
+                ws.set_shelf(track, Lang::En, Shelf::Ready(Vec::new()));
+            }
+            let html = |track| workshop_view(ws, Lang::En, track).to_html();
+
+            let python = html(Track::Python);
+            for text in ["Ticket total", "0 of 1 done"] {
+                assert!(python.contains(text), "{text}: {python}");
+            }
+            for track in [Track::Java, Track::Rust, Track::Go] {
+                let html = html(track);
+                let said = "This track has no exercises at the Bench yet.";
+                assert!(html.contains(said), "{track:?}: {html}");
+                assert!(!html.contains("Ticket total"), "{track:?}: {html}");
+            }
+            assert_eq!(ws.tracks_beside(&[Track::Java]), [Track::Python]);
+        });
+    }
+
+    /// The page asks for the lists too, and may know of a track first.
+    #[test]
+    fn a_track_the_page_knows_counts_until_its_list_is_here() {
+        Owner::new().with(|| {
+            let ws = Workshop::with(Kept::default());
+            let told = [Track::Python];
+            assert_eq!(ws.tracks_beside(&told), told);
+            ws.set_shelf(Track::Python, Lang::En, Shelf::Loading);
+            assert_eq!(ws.tracks_beside(&told), told);
+            ws.set_shelf(Track::Python, Lang::En, Shelf::Ready(vec![exercise()]));
+            ws.set_shelf(Track::Python, Lang::Pt, Shelf::Ready(vec![exercise()]));
+            assert_eq!(ws.tracks_beside(&told), told);
+            ws.set_shelf(Track::Java, Lang::En, Shelf::Retrying);
+            assert_eq!(ws.tracks_beside(&told), [Track::Java, Track::Python]);
+        });
     }
 }

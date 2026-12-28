@@ -16,6 +16,8 @@ use lambdaria_shared::moderation::Role;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::envelope::{self, Unread};
+
 /// How something went in the panel, for a notice of the page: the finished
 /// text, as the page does not have the panel's texts. It comes in both
 /// languages, because the player may change theirs while it is on screen.
@@ -104,54 +106,15 @@ pub enum ToPage {
     Broken,
 }
 
-/// Why a message could not be read. Whoever gets one ignores the message or
-/// offers to load the page again; nothing stops.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unread {
-    /// Not JSON, or without a version.
-    Broken,
-    /// Written by another version.
-    OtherVersion(u32),
-    /// This version, but no message this side knows.
-    Unknown,
-}
-
-/// A message as it travels: `{"v":1,"message":{"kind":"escape"}}`.
-// Book ch. 10 (generics): the same wrapping for both directions.
-#[derive(Serialize, Deserialize)]
-struct Envelope<T> {
-    v: u32,
-    message: T,
-}
-
-/// Only the version of a message. JSON fields a type does not name are
-/// skipped, so this reads any version's.
-#[derive(Deserialize)]
-struct Version {
-    v: u32,
-}
-
 /// Writes a message for the other side.
 pub fn write<T: Serialize>(message: &T) -> String {
-    let envelope = Envelope {
-        v: VERSION,
-        message,
-    };
-    serde_json::to_string(&envelope).expect("plain data always turns into JSON")
+    envelope::write(VERSION, message)
 }
 
 /// Reads a message of the other side: `read::<ToPanel>` in the panel and
 /// `read::<ToPage>` in the page.
-// Book ch. 9 (recoverable errors): the other side may be of another build, so
-// what it says is checked, and a surprise is a value to deal with.
 pub fn read<T: DeserializeOwned>(text: &str) -> Result<T, Unread> {
-    // The version first: another one may have written the rest differently.
-    let version: Version = serde_json::from_str(text).map_err(|_| Unread::Broken)?;
-    if version.v != VERSION {
-        return Err(Unread::OtherVersion(version.v));
-    }
-    let envelope: Envelope<T> = serde_json::from_str(text).map_err(|_| Unread::Unknown)?;
-    Ok(envelope.message)
+    envelope::read(VERSION, text)
 }
 
 #[cfg(test)]

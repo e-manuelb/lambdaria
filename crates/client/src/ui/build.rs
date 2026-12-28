@@ -26,7 +26,8 @@ use crate::build::{
     project_tab, project_xp, repo_url, retry_text, stage_line, stages_done, template, tracks,
     unix_seconds, with_checked, with_linked, with_shown, with_unlinked,
 };
-use crate::i18n::{Arg, Lang, t, t_args};
+use crate::i18n::project::{t, t_args};
+use crate::i18n::{Arg, Lang};
 use crate::net::SERVER_URL;
 use crate::render::insignia;
 use crate::ui::focus::{hold_focus, wrap_focus};
@@ -279,7 +280,7 @@ fn window_view(
         }
     });
     let on_key = move |e: KeyboardEvent| {
-        // The app closes the window with Esc; the game gets no other key.
+        // The page passes Esc on (`project.rs`); the game gets no other key.
         if e.key() == "Escape" {
             return;
         }

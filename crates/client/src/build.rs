@@ -15,7 +15,9 @@ use lambdaria_shared::build::{
 use lambdaria_shared::content::Track;
 
 use crate::api::ApiError;
-use crate::i18n::{Arg, Lang, t_args};
+use crate::content::ContentError;
+use crate::i18n::project::t_args;
+use crate::i18n::{Arg, Lang};
 
 /// Whether the HUD shows the Project button: never for a guest; for an
 /// account, when some track has a project (linked or to link) or workshop
@@ -29,6 +31,21 @@ pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Trac
     };
     let has_project = !screen.projects.is_empty() || !screen.available_tracks.is_empty();
     !guest && (has_project || !workshop.is_empty())
+}
+
+/// Whether a track counts as one with exercises, after the page asked. A
+/// failure counts too: the player finds the "try again" in the panel. An
+/// empty list (Rust has no exercises, for one) does not.
+pub fn has_bench(answer: Result<bool, ContentError>) -> bool {
+    // Book ch. 9 (Result): the value inside, or this one after an error.
+    answer.unwrap_or(true)
+}
+
+/// Adds `track` to the tracks with exercises, once and in order.
+pub fn add_bench(benches: &mut Vec<Track>, track: Track) {
+    benches.push(track);
+    benches.sort();
+    benches.dedup();
 }
 
 /// How long a `GET /me/build` may take, in seconds: the server gives up on a
@@ -591,6 +608,26 @@ mod tests {
             Some(&BuildScreen::default()),
             &[Track::Python]
         ));
+    }
+
+    /// What the page learns of each track's exercises: Python has some, Java
+    /// and Rust none, and the answer about Go did not come.
+    #[test]
+    fn the_page_counts_the_tracks_with_exercises() {
+        let mut benches = Vec::new();
+        for (track, answer) in [
+            (Track::Python, Ok(true)),
+            (Track::Java, Ok(false)),
+            (Track::Rust, Ok(false)),
+            (Track::Go, Err(ContentError::Network)),
+            // The same list in the other language.
+            (Track::Python, Ok(true)),
+        ] {
+            if has_bench(answer) {
+                add_bench(&mut benches, track);
+            }
+        }
+        assert_eq!(benches, [Track::Python, Track::Go]);
     }
 
     #[test]
