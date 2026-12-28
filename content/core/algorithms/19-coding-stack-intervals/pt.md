@@ -1386,12 +1386,12 @@ class HeapMinimo
     descer(filho)
   end
 
-  def menor?(um, outro)
-    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
   end
 
-  def trocar(um, outro)
-    @itens[um], @itens[outro] = @itens[outro], @itens[um]
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
   end
 end
 
@@ -2082,12 +2082,12 @@ reservou 11-12
 
 ```ruby name=agenda.rb
 # uma sala: pares [início, fim] em ordem de início, em minutos
-def reservar?(sala, de, ate)
-  i = sala.bsearch_index { |ini, _| ini >= de } || sala.size
-  return false if i.positive? && sala[i - 1][1] > de
-  return false if i < sala.size && sala[i][0] < ate
+def reservar?(sala, inicio, fim)
+  i = sala.bsearch_index { |ini, _| ini >= inicio } || sala.size
+  return false if i.positive? && sala[i - 1][1] > inicio
+  return false if i < sala.size && sala[i][0] < fim
 
-  sala.insert(i, [de, ate])
+  sala.insert(i, [inicio, fim])
   true
 end
 

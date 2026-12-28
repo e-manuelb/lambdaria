@@ -464,10 +464,10 @@ end
 
 def folha(val) = No.new(val)
 
-def altura(no)
-  return 0 unless no
+def altura(nodo)
+  return 0 unless nodo
 
-  1 + [altura(no.left), altura(no.right)].max
+  1 + [altura(nodo.left), altura(nodo.right)].max
 end
 
 def por_nivel(raiz)
@@ -483,12 +483,12 @@ def por_nivel(raiz)
   saida
 end
 
-def valida?(no, min = -Float::INFINITY, max = Float::INFINITY)
-  return true unless no
-  return false unless no.val > min && no.val < max
+def valida?(nodo, min = -Float::INFINITY, max = Float::INFINITY)
+  return true unless nodo
+  return false unless nodo.val > min && nodo.val < max
 
-  valida?(no.left, min, no.val) &&
-    valida?(no.right, no.val, max)
+  valida?(nodo.left, min, nodo.val) &&
+    valida?(nodo.right, nodo.val, max)
 end
 
 t = No.new(
@@ -1381,12 +1381,12 @@ class HeapMinimo
     descer(filho)
   end
 
-  def menor?(um, outro)
-    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
   end
 
-  def trocar(um, outro)
-    @itens[um], @itens[outro] = @itens[outro], @itens[um]
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
   end
 end
 
@@ -2239,8 +2239,8 @@ class UnionFind
   end
 
   # nil quando já estavam juntos
-  def unir(um, outro)
-    ra = find(um)
+  def unir(este, outro)
+    ra = find(este)
     rb = find(outro)
     return if ra == rb
 

@@ -402,12 +402,12 @@ class HeapMinimo
     descer(filho)
   end
 
-  def menor?(um, outro)
-    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
   end
 
-  def trocar(um, outro)
-    @itens[um], @itens[outro] = @itens[outro], @itens[um]
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
   end
 end
 
@@ -821,12 +821,12 @@ class HeapMinimo
     descer(filho)
   end
 
-  def menor?(um, outro)
-    @criterio.call(@itens[um]) < @criterio.call(@itens[outro])
+  def menor?(este, outro)
+    @criterio.call(@itens[este]) < @criterio.call(@itens[outro])
   end
 
-  def trocar(um, outro)
-    @itens[um], @itens[outro] = @itens[outro], @itens[um]
+  def trocar(este, outro)
+    @itens[este], @itens[outro] = @itens[outro], @itens[este]
   end
 end
 
