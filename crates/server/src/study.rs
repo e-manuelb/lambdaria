@@ -1078,11 +1078,13 @@ pub fn record(outline: &Outline, before: &Progress, finished: &Finished) -> Reco
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::safety::Who;
     use lambdaria_content::bundle::{
         IncidentItem, IncidentVariantItem, QuestionVariantItem, TrapItem, TrapVariantItem,
     };
     use lambdaria_shared::content::TechniqueId;
     use lambdaria_shared::lesson::{ChapterView, FileView, IslandOutline, TrackOutline};
+    use lambdaria_shared::protocol::{self, CircleMember, CircleRefusal, Look, PlayerId};
 
     fn m(id: &str) -> MasterId {
         MasterId::new(id).unwrap()
@@ -2415,5 +2417,77 @@ mod tests {
         assert_eq!(filled_line(Some("a\nb"), "x"), "x");
         assert_eq!(filled_line(None, "x"), "x");
         assert_eq!(filled_line(Some("x = ____;"), "1"), "x = 1;");
+    }
+
+    fn step(session: &Session) -> Option<StudyStep> {
+        session.place().map(|place| place.step)
+    }
+
+    #[test]
+    fn a_wrong_answer_or_a_look_back_is_the_same_place() {
+        let mut session = session(1);
+        assert_eq!(step(&session), Some(StudyStep::Reading));
+        session.open_slot(&slot("c1-trap")).unwrap();
+        let trap = session.place();
+        session
+            .answer_slot(&slot("c1-trap"), Pick::Line(1))
+            .unwrap();
+        assert_eq!(session.place(), trap);
+        session
+            .answer_slot(&slot("c1-trap"), Pick::Line(3))
+            .unwrap();
+        assert_eq!(step(&session), Some(StudyStep::Reading));
+        // Opening a solved slot again is looking back, not moving on.
+        session.open_slot(&slot("c1-trap")).unwrap();
+        assert_eq!(step(&session), Some(StudyStep::Reading));
+
+        let asked = session.next_question().unwrap();
+        let question = session.place();
+        assert_eq!(step(&session), Some(StudyStep::Question { n: 1 }));
+        let wrong = Pick::Option(index_of(&shown(&asked), "zero"));
+        session.answer_question(&qid("c1-q1"), wrong).unwrap();
+        assert_eq!(session.place(), question);
+    }
+
+    #[test]
+    fn a_review_has_no_place_to_ask_from() {
+        let (lesson, assessment) = review_master(&[1, 1, 1]);
+        let session =
+            start_review(&lesson, Some(&assessment), Lang::En, None, 0, Rng::new(3)).unwrap();
+        assert_eq!(session.place(), None);
+    }
+
+    #[tokio::test]
+    async fn a_chapter_of_another_master_cannot_ask_this_circle() {
+        let circles = std::sync::Arc::new(crate::circle::Circles::default());
+        let settings = crate::Settings::default();
+        let mut link = crate::circle::CircleLink::new(circles, &settings);
+        let id = PlayerId(1);
+        let view = CircleMember {
+            id,
+            name: "sailor".to_string(),
+            look: Look {
+                hair: 0,
+                hair_color: 0,
+                skin: 0,
+                shirt: 0,
+                cap: false,
+                glasses: false,
+                beard: false,
+            },
+            chapter: Some(1),
+            help: None,
+        };
+        link.join(
+            protocol::Lang::En,
+            m("sorting"),
+            view,
+            Who::Guest(id),
+            Default::default(),
+        );
+        assert_eq!(
+            link.ask_for_help(session(1).place(), settings.help_every),
+            Err(CircleRefusal::NoChapter)
+        );
     }
 }

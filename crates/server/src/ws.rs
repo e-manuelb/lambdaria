@@ -1418,9 +1418,7 @@ async fn handle(
                 Some(Ok(frame)) => {
                     idle.as_mut()
                         .reset(tokio::time::Instant::now() + settings.idle_timeout);
-                    let next = session.on_client_frame(frame).await;
-                    session.follow_help();
-                    next
+                    session.on_client_frame(frame).await
                 }
                 // `recv` ends (`None`) when the stream closes, and fails on a
                 // broken connection or a frame over the size limit.
@@ -1466,6 +1464,9 @@ async fn handle(
                 }
             },
         };
+        // Whatever the turn did (a frame, a duel that started), a request
+        // for help ends if its player moved on.
+        session.follow_help();
         if let Next::Close = next {
             break;
         }
@@ -2908,7 +2909,7 @@ impl Session {
     }
 
     /// A request for help ends when its player moves on: called after each
-    /// frame of the client, whatever it changed in the lessons.
+    /// turn of the connection's loop, whatever it changed in the lessons.
     fn follow_help(&mut self) {
         let now = self.study.current.as_ref().and_then(study::Session::place);
         self.circle.follow(now.as_ref());
