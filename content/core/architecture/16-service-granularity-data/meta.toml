@@ -77,6 +77,11 @@ track = "python"
 name = "cache_de_preco.py"
 command = "python3 cache_de_preco.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cache-de-preco.ts"
+command = "node cache-de-preco.ts"
+
 [[chapters.files]]
 name = "incident-stale.txt"
 role = "incident"
@@ -107,6 +112,11 @@ command = "go run leitor_tolerante.go"
 track = "python"
 name = "leitor_tolerante.py"
 command = "python3 leitor_tolerante.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "leitor-tolerante.ts"
+command = "node leitor-tolerante.ts"
 
 [[chapters.files]]
 name = "incident-unit.txt"
