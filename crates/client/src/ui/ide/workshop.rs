@@ -67,26 +67,24 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
     let on_tests = RwSignal::new(false);
     // A phone opens on the statement; a wide screen shows all at once.
     let drawer = RwSignal::new(Some(Drawer::Notes));
-    let running = move || ws.run.with(|run| *run == RunState::Running);
+    let running = Memo::new(move |_| ws.run.with(|run| *run == RunState::Running));
     let done = Memo::new(move |_| ws.kept.with(|kept| id.with_value(|id| kept.is_done(id))));
     let can_mark = Memo::new(move |_| ws.run.with(|run| code.with(|code| run.passed(code))));
     let close = move |_| {
         ws.go_back();
     };
     let shut = move |_| drawer.set(None);
-    let run = move |_| {
+    let run = Callback::new(move |()| {
         drawer.set(Some(Drawer::Terminal));
         ws.run(code.get_untracked());
-    };
+    });
+    let mark = Callback::new(move |()| code.with_untracked(|code| ws.mark_done(code)));
 
     // The dialog takes the focus when it opens, so the keyboard and the
     // screen reader start inside it, and again when the button that had it
     // goes away: "Mark as done" once pressed, or a drawer's "Close".
     let dialog = NodeRef::<leptos::html::Div>::new();
-    keep_focus(dialog, move || {
-        done.track();
-        drawer.track();
-    });
+    keep_focus(dialog, move || takes_a_button_away(done, drawer));
     hold_focus(dialog);
     let on_tab = move |ev: KeyboardEvent| {
         // The code field keeps its own Tab, which indents.
@@ -99,37 +97,6 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
         }
     };
 
-    // Neither button is ever `disabled`: that would take the focus from
-    // under the player. `run` and `mark_done` drop a press that comes too
-    // soon by themselves.
-    let run_button = move || {
-        // Only one main button at a time: after a pass it is the other.
-        let main = move || !can_mark.get() || done.get();
-        view! {
-            <button type="button" on:click=run
-                class=move || if main() { "ui-btn ui-main" } else { "ui-btn" }
-                aria-busy=move || running().then_some("true")
-                aria-disabled=move || running().then_some("true")>
-                <Glyph icon=Icon::Play />
-                <span>{t(l, "ide-run")}</span>
-                {move || running().then(|| view! { <Loading /> })}
-            </button>
-        }
-    };
-    let mark_button = move || {
-        let locked = move || !can_mark.get();
-        let hint = move || locked().then(|| t(l, "workshop-mark-hint"));
-        view! {
-            <button type="button" aria-disabled=move || locked().then_some("true")
-                class=move || if locked() { "ui-btn" } else { "ui-btn ui-main" }
-                title=hint
-                aria-label=move || hint().map(|hint| format!("{} · {hint}", t(l, "workshop-mark-done")))
-                on:click=move |_| code.with_untracked(|code| ws.mark_done(code))>
-                <Glyph icon=Icon::Check />
-                <span>{t(l, "workshop-mark-done")}</span>
-            </button>
-        }
-    };
     let done_chip = move || {
         view! {
             <Chip tone=Tone::Good><Glyph icon=Icon::Check />{t(l, "workshop-done")}</Chip>
@@ -322,7 +289,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                     <section class="term" aria-label=t(l, "ide-terminal")>
                         <div class="drw-h">
                             <h3>{t(l, "ide-terminal")}</h3>
-                            {move || (can_mark.get() && !done.get()).then(mark_button)}
+                            {move || (can_mark.get() && !done.get()).then(|| mark_button(l, can_mark, mark))}
                             {drawer_close()}
                         </div>
                         <div class="term-h">
@@ -353,22 +320,71 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                     {track_mark(l, track)}
                     <span>{t(l, "workshop-local-note")}</span>
                 </span>
-                {run_button()}
+                {run_button(l, running, can_mark, done, run)}
                 {move || if done.get() {
                     done_chip().into_any()
                 } else {
-                    mark_button().into_any()
+                    mark_button(l, can_mark, mark).into_any()
                 }}
             </div>
             <div class="ide-bar">
                 {toggle(Drawer::Files, Icon::Files, "ide-files")}
                 {toggle(Drawer::Notes, Icon::Doc, "workshop-statement")}
                 {toggle(Drawer::Terminal, Icon::Terminal, "ide-terminal")}
-                {run_button()}
+                {run_button(l, running, can_mark, done, run)}
             </div>
         </div>
     }
     .into_any()
+}
+
+/// Reads the two changes that can take away the button with the focus, so what
+/// calls this runs again after each: the mark, and the open drawer.
+fn takes_a_button_away(done: Memo<bool>, drawer: RwSignal<Option<Drawer>>) {
+    done.track();
+    drawer.track();
+}
+
+// Neither button below is ever `disabled`: that would take the focus from
+// under the player. `run` and `mark_done` drop a press that comes too soon by
+// themselves.
+
+/// "Run", the main button until the code passes, and again once the exercise
+/// is done: after a pass the main one is "Mark as done", and never both.
+fn run_button(
+    l: Lang,
+    running: Memo<bool>,
+    can_mark: Memo<bool>,
+    done: Memo<bool>,
+    run: Callback<()>,
+) -> impl IntoView {
+    let main = move || !can_mark.get() || done.get();
+    view! {
+        <button type="button" on:click=move |_| run.run(())
+            class=move || if main() { "ui-btn ui-main" } else { "ui-btn" }
+            aria-busy=move || running.get().then_some("true")
+            aria-disabled=move || running.get().then_some("true")>
+            <Glyph icon=Icon::Play />
+            <span>{t(l, "ide-run")}</span>
+            {move || running.get().then(|| view! { <Loading /> })}
+        </button>
+    }
+}
+
+/// "Mark as done", the main button once the code has passed.
+fn mark_button(l: Lang, can_mark: Memo<bool>, mark: Callback<()>) -> impl IntoView {
+    let locked = move || !can_mark.get();
+    let hint = move || locked().then(|| t(l, "workshop-mark-hint"));
+    view! {
+        <button type="button" aria-disabled=move || locked().then_some("true")
+            class=move || if locked() { "ui-btn" } else { "ui-btn ui-main" }
+            title=hint
+            aria-label=move || hint().map(|hint| format!("{} · {hint}", t(l, "workshop-mark-done")))
+            on:click=move |_| mark.run(())>
+            <Glyph icon=Icon::Check />
+            <span>{t(l, "workshop-mark-done")}</span>
+        </button>
+    }
 }
 
 /// Whether the main pointer is a finger, so typing is on a screen keyboard.
@@ -637,6 +653,52 @@ fn count_passed(l: Lang, passed: u32, total: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css;
+
+    /// "Run" and "Mark as done" take turns as the main button.
+    #[test]
+    fn the_exercise_has_one_main_button() {
+        Owner::new().with(|| {
+            for (can_mark, done, run_is_main, mark_is_main) in [
+                // Not run yet, or it did not pass.
+                (false, false, true, false),
+                (true, false, false, true),
+                // Once marked, "Mark as done" leaves and "Run" is all there is.
+                (true, true, true, true),
+                (false, true, true, false),
+            ] {
+                let [passed, marked, running] =
+                    [can_mark, done, false].map(|on| Memo::new(move |_| on));
+                let press = Callback::new(|()| {});
+                let run = run_button(Lang::En, running, passed, marked, press).to_html();
+                assert_eq!(run.contains("ui-main"), run_is_main, "{run}");
+                let mark = mark_button(Lang::En, passed, press).to_html();
+                assert_eq!(mark.contains("ui-main"), mark_is_main, "{mark}");
+            }
+        });
+    }
+
+    #[test]
+    fn the_mark_and_the_drawer_move_the_focus() {
+        Owner::new().with(|| {
+            let (marked, drawer) = (RwSignal::new(false), RwSignal::new(None));
+            let done = Memo::new(move |_| marked.get());
+            // It runs again after what it reads changes, as the effect of
+            // `keep_focus` does, and counts its runs.
+            let runs = Memo::new(move |last: Option<&u32>| {
+                takes_a_button_away(done, drawer);
+                last.map_or(1, |last| last + 1)
+            });
+            assert_eq!(runs.get_untracked(), 1);
+            drawer.set(Some(Drawer::Terminal));
+            assert_eq!(runs.get_untracked(), 2, "the drawer");
+            marked.set(true);
+            assert_eq!(runs.get_untracked(), 3, "the mark");
+        });
+        let code = css::code("src/ui/ide/workshop.rs");
+        let watched = "keep_focus(dialog, move || takes_a_button_away(done, drawer))";
+        assert!(code.contains(watched));
+    }
 
     fn ended(outcome: RunOutcome) -> RunState {
         RunState::Ended {

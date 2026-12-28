@@ -10,6 +10,15 @@ pub fn read(path: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+/// The code of a source file, without its tests. It is for the one line where
+/// a view hands a browser's event or frame to a rule tested elsewhere: that
+/// line cannot run here, but it can be read.
+pub fn code(path: &str) -> String {
+    let source = read(path);
+    let (code, _) = source.split_once("mod tests {").expect("its tests");
+    code.to_string()
+}
+
 pub fn without_comments(css: &str) -> String {
     css.split("/*")
         .enumerate()
