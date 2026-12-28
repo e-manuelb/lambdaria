@@ -1993,8 +1993,7 @@ impl Session {
         }
         // Whoever waits for a boss fight with others is as busy as in one, so
         // nobody is offered a duel while they count in a group.
-        let fighting = self.study.fight.is_some() || self.group.in_group();
-        if self.study.current.is_some() || fighting {
+        if self.busy_for_duel() {
             return self.refuse_duel(DuelRefusal::Busy).await;
         }
         match request {
@@ -2506,7 +2505,7 @@ impl Session {
         match request {
             InviteRequest::Send { handle, kind } => {
                 // Whoever sends a duel invite must be free to start the duel.
-                if kind == InviteKind::Duel && self.studying() {
+                if kind == InviteKind::Duel && self.busy_for_duel() {
                     return self.refuse_invite(None, InviteRefusal::Busy).await;
                 }
                 let catalog = self.study.catalog.clone();
@@ -2517,7 +2516,7 @@ impl Session {
                 }
             }
             InviteRequest::Challenge(id) => {
-                if self.studying() {
+                if self.busy_for_duel() {
                     return self.refuse_invite(None, InviteRefusal::Busy).await;
                 }
                 // Only a player of this room is found.
@@ -2558,8 +2557,13 @@ impl Session {
             .find(id, me, tokio::time::Instant::now())
             .ok_or(InviteRefusal::Expired)?;
         // Moving would not end these and a duel would drop them: the player
-        // is busy with them. The sender is told nothing.
-        if self.studying() {
+        // is busy with them. The sender is told nothing. A boss group only
+        // stands in the way of a duel: moving leaves it, as a door does.
+        let busy = match invite.kind {
+            InviteKind::Come => self.studying(),
+            InviteKind::Duel => self.busy_for_duel(),
+        };
+        if busy {
             return Err(InviteRefusal::Busy);
         }
         // Book ch. 6 (match): a new kind of invite will not compile until it
@@ -2573,6 +2577,12 @@ impl Session {
     /// Whether a lesson, a review or a boss fight is going on.
     fn studying(&self) -> bool {
         self.study.current.is_some() || self.study.fight.is_some()
+    }
+
+    /// Whether something here keeps this player from a duel: what they study,
+    /// or their boss group (ADR 062).
+    fn busy_for_duel(&self) -> bool {
+        self.studying() || self.group.in_group()
     }
 
     /// Starts the duel `invite` asked for. Everything is judged again at this
@@ -2601,10 +2611,16 @@ impl Session {
             });
         }
         let invites = self.rooms.invites();
-        let claim = || invites.claim(id, me, tokio::time::Instant::now());
+        let groups = self.rooms.groups();
+        // The sender may be entering a boss group at this very moment. Their
+        // account counts in it before their invites are withdrawn, so this
+        // last look closes the gap between the two.
+        let claim =
+            || !groups.has_account(from) && invites.claim(id, me, tokio::time::Instant::now());
         match duel::start_invited(&self.rooms, pool, &catalog, [from, me], claim).await {
             Ok(_) => Ok(()),
-            // Run out, withdrawn, or taken by another accept.
+            // Run out, withdrawn, taken by another accept, or its sender is
+            // entering a boss group.
             Err(StartError::Withdrawn) => Err(InviteRefusal::Expired),
             Err(StartError::TooFewTopics) => Err(InviteRefusal::TooFewTopics),
             Err(_) => Err(InviteRefusal::NotAvailable),

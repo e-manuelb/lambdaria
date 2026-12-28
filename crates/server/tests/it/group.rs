@@ -13,6 +13,7 @@ use axum::Router;
 use futures_util::StreamExt;
 use lambdaria_server::content::store::Catalog;
 use lambdaria_server::{DuelHandle, GroupsHandle, Settings, app_and_groups, progress};
+use lambdaria_shared::friends::{InviteId, InviteKind, InviteRefusal};
 use lambdaria_shared::progress::{ChapterProgress, Missing};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, ClientMsg, DuelRefusal, GroupId, GroupRefusal, GroupSign, Lang,
@@ -830,6 +831,179 @@ async fn a_group_and_the_duel_queue_exclude_each_other(pool: PgPool) {
     let found = duel_news(&mut ana).await;
     assert!(matches!(found, ServerMsg::DuelFound { .. }), "{found:?}");
     assert_eq!(duel_news(&mut caio).await, found);
+
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// The next message about a duel invite, or the start of a duel, skipping
+/// everything else.
+async fn invite_news(player: &mut Player) -> ServerMsg {
+    loop {
+        let msg = next_msg(&mut player.client).await;
+        if matches!(
+            msg,
+            ServerMsg::Challenged { .. }
+                | ServerMsg::ChallengeSent { .. }
+                | ServerMsg::InviteSent { .. }
+                | ServerMsg::InviteRefused { .. }
+                | ServerMsg::DuelStarted { .. }
+        ) {
+            return msg;
+        }
+    }
+}
+
+/// `from` invites `to`, of the same arena, to a duel; returns the id `to` got.
+async fn challenge(from: &mut Player, to: &mut Player) -> InviteId {
+    send(from, ClientMsg::InvitePlayer { id: to.id }).await;
+    assert_eq!(
+        invite_news(from).await,
+        ServerMsg::ChallengeSent { id: to.id }
+    );
+    match invite_news(to).await {
+        ServerMsg::Challenged { invite, .. } => invite,
+        other => panic!("expected Challenged, got {other:?}"),
+    }
+}
+
+/// Sends `msg`, which must be refused; `invite` is the one it accepts.
+async fn invite_refused(
+    player: &mut Player,
+    msg: ClientMsg,
+    invite: Option<InviteId>,
+) -> InviteRefusal {
+    send(player, msg).await;
+    match invite_news(player).await {
+        ServerMsg::InviteRefused {
+            invite: about,
+            reason,
+        } => {
+            assert_eq!(about, invite);
+            reason
+        }
+        other => panic!("expected InviteRefused, got {other:?}"),
+    }
+}
+
+/// A member is as busy as in a duel: they send no duel invite, to a friend or
+/// to a player of the arena, and nobody can send them one.
+#[sqlx::test]
+async fn a_member_neither_sends_nor_gets_a_duel_invite(pool: PgPool) {
+    let catalog = java_and_duel_catalog(&pool).await;
+    let world = World::start_with(&pool, catalog).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    for id in [bia.id, caio.id] {
+        world.learn_to_duel(id).await;
+    }
+    let handle = befriend(&pool, bia.id, caio.id).await;
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+
+    let to_friend = ClientMsg::InviteFriend {
+        handle,
+        kind: InviteKind::Duel,
+    };
+    for msg in [ClientMsg::InvitePlayer { id: caio.id }, to_friend] {
+        let reason = invite_refused(&mut bia, msg, None).await;
+        assert_eq!(reason, InviteRefusal::Busy);
+        still_a_member(&mut bia).await;
+    }
+    // What a player in a duel gives as well: Caio is not told which.
+    let to_bia = ClientMsg::InvitePlayer { id: bia.id };
+    let reason = invite_refused(&mut caio, to_bia, None).await;
+    assert_eq!(reason, InviteRefusal::NotAvailable);
+
+    // Out of the group, both ways work again.
+    send(&mut bia, ClientMsg::LeaveGroup).await;
+    challenge(&mut bia, &mut caio).await;
+    challenge(&mut caio, &mut bia).await;
+
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// Accepting a duel invite from inside a group starts nothing, and the invite
+/// waits for the member to leave.
+#[sqlx::test]
+async fn a_member_who_accepts_a_duel_invite_stays_in_the_group(pool: PgPool) {
+    let catalog = java_and_duel_catalog(&pool).await;
+    let world = World::start_with(&pool, catalog).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    for id in [bia.id, caio.id] {
+        world.learn_to_duel(id).await;
+    }
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let invite = challenge(&mut caio, &mut bia).await;
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+
+    let accepts = ClientMsg::AcceptInvite { invite };
+    let reason = invite_refused(&mut bia, accepts.clone(), Some(invite)).await;
+    assert_eq!(reason, InviteRefusal::Busy);
+    still_a_member(&mut bia).await;
+    assert_eq!(world.duels.players(), 0);
+
+    send(&mut bia, ClientMsg::LeaveGroup).await;
+    send(&mut bia, accepts).await;
+    let started = invite_news(&mut bia).await;
+    assert!(
+        matches!(started, ServerMsg::DuelStarted { .. }),
+        "{started:?}"
+    );
+
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// Whoever opens or joins a group takes back the duel invites they had sent,
+/// for good: an accept that comes later starts nothing.
+#[sqlx::test]
+async fn a_group_takes_back_the_duel_invites_sent_before(pool: PgPool) {
+    let catalog = java_and_duel_catalog(&pool).await;
+    let world = World::start_with(&pool, catalog).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    for id in [ana.id, bia.id, caio.id] {
+        world.learn_to_duel(id).await;
+    }
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let from_ana = challenge(&mut ana, &mut caio).await;
+    let from_bia = challenge(&mut bia, &mut caio).await;
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+
+    for invite in [from_ana, from_bia] {
+        let accepts = ClientMsg::AcceptInvite { invite };
+        let reason = invite_refused(&mut caio, accepts, Some(invite)).await;
+        assert_eq!(reason, InviteRefusal::Expired);
+    }
+    assert_eq!(world.duels.players(), 0);
+    // Ana still leads, and Bia is still with her.
+    still_a_member(&mut bia).await;
+
+    // Leaving does not bring an invite back. The second leave is answered,
+    // so the first one was done.
+    send(&mut bia, ClientMsg::LeaveGroup).await;
+    assert_eq!(
+        refused(&mut bia, ClientMsg::LeaveGroup).await,
+        no(GroupRefusal::NoGroup)
+    );
+    let accepts = ClientMsg::AcceptInvite { invite: from_bia };
+    let reason = invite_refused(&mut caio, accepts, Some(from_bia)).await;
+    assert_eq!(reason, InviteRefusal::Expired);
 
     drop((ana, bia));
     world.nothing_left().await;

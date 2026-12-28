@@ -189,7 +189,7 @@ impl Invites {
     }
 
     /// The duel invites these accounts sent can no longer be accepted: they
-    /// are in a duel, or busy with a lesson or a boss fight.
+    /// are in a duel, or busy with a lesson, a boss fight or a boss group.
     pub(crate) fn withdraw_duels(&self, accounts: &[i64]) {
         withdraw(&mut self.lock(), accounts);
     }
@@ -238,7 +238,8 @@ fn count(invites: &Invites, me: i64) -> Result<(), InviteRefusal> {
 
 /// What a duel invite from `from` to `to` is checked for, when it is sent and
 /// again when it is accepted: two accounts, neither hiding the other, neither
-/// in a duel, and topics enough in common. Returns how `from` looks to `to`.
+/// in a duel or in a boss group (ADR 062), and topics enough in common.
+/// Returns how `from` looks to `to`.
 pub(crate) async fn judge(
     rooms: &Rooms,
     pool: &PgPool,
@@ -265,8 +266,9 @@ pub(crate) async fn judge(
     // Looked at after the reads, so a duel that began meanwhile counts. These
     // come before the topics: "too few topics" must not tell that there is no
     // mute or block (ADR 027).
-    let duels = rooms.duels();
-    if hidden || duels.contains(from) || duels.contains(to) {
+    let (duels, groups) = (rooms.duels(), rooms.groups());
+    let taken = |account| duels.contains(account) || groups.has_account(account);
+    if hidden || taken(from) || taken(to) {
         return Err(InviteRefusal::NotAvailable);
     }
     // Book ch. 6 (`match`): one error keeps its own text, the rest are one.

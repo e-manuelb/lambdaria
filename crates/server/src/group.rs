@@ -41,6 +41,9 @@ pub(crate) struct Groups {
     // Book ch. 16 (Mutex): a plain `std` mutex, as nothing awaits while
     // holding it, and no other lock is taken inside it.
     open: Mutex<HashMap<GroupId, Entry>>,
+    /// How many places each account has: more than one only for the moment
+    /// it changes groups or connections. Kept by [`Joined`].
+    accounts: Mutex<HashMap<i64, usize>>,
 }
 
 /// What the registry knows of one group.
@@ -104,6 +107,15 @@ impl Groups {
         self.open.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn lock_accounts(&self) -> MutexGuard<'_, HashMap<i64, usize>> {
+        self.accounts.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the account is in a group, or is being let into one.
+    pub(crate) fn has_account(&self, account: i64) -> bool {
+        self.lock_accounts().contains_key(&account)
+    }
+
     /// Opens a group against `boss` in `arena`, led by `player`, and starts
     /// its task. A group that `player` is about to leave for this one still
     /// counts to the limit, even if they are alone in it.
@@ -147,7 +159,7 @@ impl Groups {
         drop(open);
         tracing::info!(groups, "opened a boss group");
 
-        let (joined, events) = Joined::new(id, player.id, inbox);
+        let (joined, events) = Joined::new(self, id, &player, inbox);
         let lobby = Lobby {
             listing,
             boss,
@@ -451,23 +463,35 @@ pub(crate) struct GroupLink {
 /// A place in a group. Dropping it leaves.
 #[derive(Debug)]
 struct Joined {
+    groups: Arc<Groups>,
     group: GroupId,
     id: PlayerId,
+    /// `None` for a guest.
+    account: Option<i64>,
     inbox: mpsc::UnboundedSender<Command>,
     events: mpsc::Receiver<ServerMsg>,
 }
 
 impl Joined {
-    /// The place of `id` in `group`, and the sender its member answers with.
+    /// The place of `player` in `group`, and the sender its member answers
+    /// with. From here on, the account counts as in a group.
     fn new(
+        groups: &Arc<Groups>,
         group: GroupId,
-        id: PlayerId,
+        player: &Newcomer,
         inbox: mpsc::UnboundedSender<Command>,
     ) -> (Joined, mpsc::Sender<ServerMsg>) {
         let (sender, events) = mpsc::channel(MEMBER_QUEUE);
+        let account = player.who.account();
+        if let Some(account) = account {
+            // Book ch. 8 (maps): `entry` finds the count or starts it at 0.
+            *groups.lock_accounts().entry(account).or_default() += 1;
+        }
         let joined = Joined {
+            groups: Arc::clone(groups),
             group,
-            id,
+            id: player.id,
+            account,
             inbox,
             events,
         };
@@ -487,6 +511,16 @@ impl Joined {
 impl Drop for Joined {
     fn drop(&mut self) {
         self.tell(Command::Leave { id: self.id });
+        let Some(account) = self.account else {
+            return;
+        };
+        let mut accounts = self.groups.lock_accounts();
+        if let Some(places) = accounts.get_mut(&account) {
+            *places -= 1;
+            if *places == 0 {
+                accounts.remove(&account);
+            }
+        }
     }
 }
 
@@ -535,7 +569,7 @@ impl GroupLink {
             .ok_or(GroupRefusal::NotAvailable)?;
         // The place is made before asking. If this connection ends while it
         // waits for the answer, dropping the place leaves the group.
-        let (joined, events) = Joined::new(id, player.id, inbox);
+        let (joined, events) = Joined::new(&self.groups, id, &player, inbox);
         let (reply, answer) = oneshot::channel();
         joined.tell(Command::Join {
             member: Member { player, events },
@@ -730,6 +764,36 @@ mod tests {
             }
         }
         signs
+    }
+
+    /// The duel invites ask this: an account counts from the moment it asks
+    /// for a place until it gives the last one up.
+    #[tokio::test]
+    async fn an_account_counts_while_it_has_a_place() {
+        const ANA: i64 = 7;
+        let groups = Arc::new(Groups::default());
+        let (arena, _room) = arena();
+        let (_leader, group) = opened(&groups, &arena).await;
+        let ana = || Newcomer {
+            who: Who::Account(ANA),
+            ..player(2)
+        };
+        let mut link = GroupLink::new(Arc::clone(&groups));
+
+        // A refused one leaves no trace.
+        let (elsewhere, _other_room) = mpsc::unbounded_channel();
+        let refusal = link.join(group, &elsewhere, ana()).await;
+        assert_eq!(refusal, Err(GroupRefusal::NotAvailable));
+        assert!(!groups.has_account(ANA));
+
+        link.join(group, &arena, ana()).await.unwrap();
+        assert!(groups.has_account(ANA));
+        // From one group to another, she is never out.
+        link.open(golem(), &arena, ana()).unwrap();
+        assert!(groups.has_account(ANA));
+        link.leave();
+        assert!(!groups.has_account(ANA));
+        assert!(groups.lock_accounts().is_empty());
     }
 
     #[tokio::test]
