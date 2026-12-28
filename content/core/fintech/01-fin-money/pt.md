@@ -421,6 +421,92 @@ console.log(new Set(iguais).size);
 
 {{quiz:c1-incident-5}}
 
+# Dinheiro não é double {track=csharp}
+
+- Um double guarda frações em base 2: 0,1 não tem forma exata e 0.1 + 0.2 dá 0.30000000000000004.
+- Guarde saldo em long de centavos, e faça taxa e conta intermediária em decimal, que trabalha em base 10.
+- Comparar dois decimais olha o valor, então 2.0m é igual a 2.00m, mas o texto guarda as casas.
+
+## ideia.md
+
+```md
+# Dinheiro não é double
+- Um **double** guarda frações em base 2: 0,1 vira dízima, como 1/3 em decimal.
+- Saldo e lançamento: centavos em um **long**. É exato e cabe num BIGINT.
+- Taxa e conta intermediária: **decimal**, escrito com `m`, como em `0.1m`. Guarda de 28 a 29 dígitos significativos.
+- `decimal` e `double` não se misturam: `total * 1.1` não compila.
+- Um `decimal` é imutável: `decimal.Add(total, x)` devolve um valor novo.
+```
+
+```notes
+2 = "A régua do double marca potências de 2. Um décimo não cai em marca nenhuma."
+3 = "Um `long` de centavos tem um teto muito acima de qualquer saldo, e tem o mesmo tamanho de uma coluna BIGINT."
+```
+
+```panel
+kind = "table"
+title = "Que tipo, para quê"
+header = ["Tipo", "Use para"]
+rows = [
+  ["`long` de centavos", "saldo, lançamento, valor de pagamento"],
+  ["`decimal`", "taxa, juros, câmbio, conta intermediária"],
+  ["`double`", "nunca para valores; serve para métricas"],
+]
+```
+
+## Dinheiro.cs
+
+```csharp
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+Console.WriteLine(0.1 + 0.2);
+Console.WriteLine(0.1m + 0.2m);
+Console.WriteLine(new decimal(0.1));
+Console.WriteLine((decimal)(0.1 + 0.2));
+Console.WriteLine(0.1 + 0.2 == 0.3);
+
+var a = 2.0m;
+var b = 2.00m;
+Console.WriteLine(a == b);
+Console.WriteLine(new HashSet<decimal> { a, b }.Count);
+Console.WriteLine($"{a} {b}");
+
+var total = a;
+decimal.Add(total, b);
+Console.WriteLine(total);
+total += b;
+Console.WriteLine(total);
+```
+
+```output
+0.30000000000000004
+0.3
+0.1000000000000000055511151231
+0.3000000000000000444089209850
+False
+True
+1
+2.0 2.00
+2.0
+4.00
+```
+
+```notes
+7 = "Criado a partir de um double, o decimal copia o erro do double. No .NET 11 isso vale para `new decimal` e para a conversão; antes, arredondava para 15 dígitos."
+14 = "2.0m e 2.00m são iguais e têm o mesmo código hash: um elemento só no conjunto."
+18 = "O resultado é jogado fora, e `total` continua 2.0."
+```
+
+## armadilha.cs
+
+{{quiz:c1-trap-6}}
+
+## incidente-pedido.log
+
+{{quiz:c1-incident-6}}
+
 # Arredondar uma vez, com a regra do contrato
 
 - Toda conta que cria casas pede escala e modo explícitos: divide sem escala numa dízima lança ArithmeticException.
@@ -830,6 +916,80 @@ console.log((1.005).toFixed(2));
 
 {{quiz:c2-incident-5}}
 
+# Arredondar uma vez, com a regra do contrato {track=csharp}
+
+- 10m / 3 não lança nada: o resultado é cortado em 28 a 29 dígitos, e o centavo sai do Math.Round com o modo declarado.
+- Math.Round sem modo leva o empate ao dígito par; AwayFromZero é meio para cima e acumula um viés.
+- Tire o modo do contrato, e arredonde uma única vez, no fim.
+
+## ideia.md
+
+```md
+# Uma casa nova pede escala e modo
+- Diga os dois: quantas casas, e qual modo de **MidpointRounding**.
+- **AwayFromZero** leva o empate para cima em valores positivos. **ToEven** leva ao dígito par: 2,345 vira 2,34 e 2,355 vira 2,36.
+- `Math.Round(x, 2)` sem modo é **ToEven**. O modo é o terceiro argumento.
+- A regra vem do **contrato**, não do gosto do engenheiro.
+- Arredonde **uma vez**, no fim. A conta intermediária guarda todos os dígitos.
+- Para chegar a um inteiro, a conversão `(long)` descarta a fração, e `Convert.ToInt64` arredonda.
+```
+
+```notes
+3 = "Em muitos empates, subir sempre soma um centavo atrás do outro. Indo ao par, as subidas e descidas se cancelam."
+4 = "`ToZero` só corta. `ToNegativeInfinity` e `ToPositiveInfinity` não esperam um empate: cada um vai para o seu lado."
+```
+
+```panel
+kind = "bars"
+title = "Somando 10.000 valores com meio centavo"
+caption = "Soma exata: 500.000,00. Subir todo meio centavo acrescenta 50,00 inteiros a ela."
+unit = "R$"
+items = [
+  { label = "AwayFromZero", value = 50.0, color = "erro", text = "+50,00" },
+  { label = "ToEven", value = 0.0, color = "ok", text = "+0,00" },
+]
+```
+
+## Arredondar.cs
+
+```csharp
+using System.Globalization;
+using static System.MidpointRounding;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+foreach (var v in new[] { 2.345m, 2.355m, -2.345m })
+{
+    Console.WriteLine($"{v} UP={Math.Round(v, 2, AwayFromZero)}"
+        + $" EVEN={Math.Round(v, 2, ToEven)}"
+        + $" DOWN={Math.Round(v, 2, ToZero)}"
+        + $" FLOOR={Math.Round(v, 2, ToNegativeInfinity)}");
+}
+
+var terco = 10m / 3;
+Console.WriteLine(terco);
+Console.WriteLine(Math.Round(terco, 2, ToEven));
+Console.WriteLine(Math.Round(2.665m, 2));
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+3.3333333333333333333333333333
+3.33
+2.66
+```
+
+```notes
+10 = "`ToZero` trunca em direção a zero, nos dois sinais."
+17 = "Sem modo informado: o empate em 2,665 vai para o dígito par, 6."
+```
+
+## incidente-recibo.log
+
+{{quiz:c2-incident-6}}
+
 # O centavo que sobra
 
 - Arredondar cada parte quase nunca fecha a soma: 100,00 em 3 dá 99,99.
@@ -1216,6 +1376,65 @@ console.log("100 mil rateios: " + (ok ? "ok" : "FALHOU"));
 ```notes
 6 = "`sort` é estável: no empate de resto, ganha o menor índice. É o desempate fixo."
 35 = "Teste de propriedade: sorteia 100 mil casos, com semente fixa, e confere o invariante."
+```
+
+```csharp name=Rateio.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("en-US");
+
+Console.WriteLine(Mostrar(Ratear(10_000, [1, 1, 1])));
+Console.WriteLine(Mostrar(Ratear(10_000, [50, 30, 20])));
+Console.WriteLine(Mostrar(Ratear(1_999, [85, 10, 5])));
+
+var sorteio = new Random(3);
+var ok = true;
+for (var t = 0; t < 100_000; t++)
+{
+    long total = sorteio.Next(10_000_000);
+    var pesos = new long[sorteio.Next(1, 13)];
+    for (var i = 0; i < pesos.Length; i++)
+        pesos[i] = sorteio.Next(1, 1000);
+    ok &= Fecha(total, pesos);
+}
+Console.WriteLine("100k rateios: " + (ok ? "ok" : "FALHOU"));
+
+static long[] Ratear(long total, long[] pesos)
+{
+    var soma = pesos.Sum();
+    var exato = pesos.Select(w => checked(total * w)).ToArray();
+    var parte = exato.Select(e => e / soma).ToArray();
+    var ordem = Enumerable.Range(0, pesos.Length)
+        .OrderByDescending(i => exato[i] % soma);
+    foreach (var i in ordem.Take((int)(total - parte.Sum())))
+        parte[i]++;
+    return parte;
+}
+
+string Mostrar(long[] partes) =>
+    "[" + string.Join(", ",
+        partes.Select(c => (c / 100m).ToString("F2", cultura))) + "]";
+
+static bool Fecha(long total, long[] pesos)
+{
+    var parte = Ratear(total, pesos);
+    var soma = pesos.Sum();
+    var perto = parte.Zip(pesos,
+        (s, w) => Math.Abs(s * soma - total * w) < soma);
+    return perto.All(x => x) && parte.Sum() == total;
+}
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100k rateios: ok
+```
+
+```notes
+17 = "Teste de propriedade: sorteia 100 mil casos, com semente fixa, e confere a invariante."
+27 = "`OrderByDescending` é estável: no empate de resto, ganha o menor índice. É o desempate fixo."
 ```
 
 # Valor tem moeda, e a borda devolve o double
@@ -1801,6 +2020,133 @@ rows = [
 ]
 ```
 
+# Valor tem moeda, e a borda devolve o double {track=csharp}
+
+- Valor sem moeda é número solto: a soma recusa moedas diferentes.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): uso uma tabela por código ISO 4217, nunca × 100 fixo.
+- Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca uma coluna de ponto flutuante.
+
+## ideia.md
+
+```md
+# Valor tem moeda
+- Valor e **moeda** andam juntos num tipo só, como `record Dinheiro`.
+- Somar euro com real é um erro, não uma conversão.
+- O .NET não tem um tipo de moeda com as casas dela: mantenha uma tabela por código **ISO 4217**.
+- Recuse entrada com mais casas do que a moeda tem: arredondar calado esconde um bug de quem enviou.
+```
+
+```notes
+2 = "Um record compara por valor: dois valores só são iguais se o número e a moeda forem os mesmos."
+```
+
+```panel
+kind = "table"
+title = "Casas decimais por moeda"
+header = ["Moeda", "Casas", "1 unidade na unidade menor"]
+rows = [
+  ["EUR", "2", "100"],
+  ["BRL", "2", "100"],
+  ["JPY", "0", "1"],
+  ["KWD", "3", "1000"],
+]
+```
+
+## Moeda.cs
+
+```csharp
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+Console.WriteLine($"{Dinheiro.De("1500", "JPY")} · {Dinheiro.De("12.345", "KWD")}");
+Tentar("10.005 EUR", () => Dinheiro.De("10.005", "EUR"));
+Tentar("EUR + BRL", () => Dinheiro.De("10", "EUR") + Dinheiro.De("10", "BRL"));
+
+static void Tentar(string rotulo, Func<Dinheiro> criar)
+{
+    try
+    {
+        criar();
+    }
+    catch (ArgumentException e)
+    {
+        Console.WriteLine($"{rotulo}: {e.Message}");
+    }
+}
+
+record Dinheiro(long Centavos, string Moeda)
+{
+    static readonly Dictionary<string, int> Casas =
+        new() { ["EUR"] = 2, ["BRL"] = 2, ["JPY"] = 0, ["KWD"] = 3 };
+
+    static decimal Unidade(string codigo)
+    {
+        var unidade = 1m;
+        for (var i = 0; i < Casas[codigo]; i++) unidade *= 10;
+        return unidade;
+    }
+
+    public static Dinheiro De(string valor, string codigo)
+    {
+        var menor = decimal.Parse(valor, CultureInfo.InvariantCulture)
+            * Unidade(codigo);
+        if (menor != decimal.Truncate(menor))
+            throw new ArgumentException("casas decimais demais");
+        return new Dinheiro((long)menor, codigo);
+    }
+
+    public static Dinheiro operator +(Dinheiro a, Dinheiro b)
+    {
+        if (a.Moeda != b.Moeda)
+            throw new ArgumentException("moedas diferentes");
+        return new Dinheiro(checked(a.Centavos + b.Centavos), a.Moeda);
+    }
+
+    public override string ToString() =>
+        (Centavos / Unidade(Moeda)).ToString($"F{Casas[Moeda]}",
+            CultureInfo.InvariantCulture) + " " + Moeda;
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: casas decimais demais
+EUR + BRL: moedas diferentes
+```
+
+```notes
+24 = "A tabela é a fonte das casas. Um código que não está nela lança erro, em vez de supor 2."
+37 = "Uma terceira casa em EUR é recusada, não arredondada."
+```
+
+## incidente-dinar.log
+
+{{quiz:c4-incident-6}}
+
+## bordas.md
+
+```md
+# Na borda, o double volta
+- Na **API** (Application Programming Interface), o valor vai como inteiro na unidade menor mais a moeda: `{"amount": 1999, "currency": "BRL"}`.
+- Um número **JSON** (JavaScript Object Notation) vira `double` num cliente JavaScript: `19.99` chega em binário.
+- Com o **System.Text.Json**, declare a propriedade como `decimal`, que é lida do texto do número. Nunca `double`.
+- No banco, `NUMERIC(19,4)` ou um `BIGINT` de centavos, com a moeda numa coluna ao lado.
+- No **EF Core** (Entity Framework Core), declare o tamanho da coluna: `HasPrecision(19, 4)`.
+```
+
+```panel
+kind = "table"
+title = "Na borda"
+header = ["Camada", "Faça", "Nunca"]
+rows = [
+  ["JSON", "`amount` inteiro + `currency`", "o número 19.99"],
+  ["DTO", "`long` de centavos, ou `decimal`", "uma propriedade `double`"],
+  ["Banco", "`NUMERIC(19,4)` ou `BIGINT` + moeda", "`double precision` ou `real`"],
+]
+```
+
+
 # Mais fundo: juros, planilha e câmbio
 
 - Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
@@ -2134,3 +2480,65 @@ dígitos do divisor: 236
 ## incidente-projecao.log
 
 {{quiz:c5-incident-5}}
+
+# Mais fundo: juros, planilha e câmbio {track=csharp}
+
+- Juros simples são uma conta e um Math.Round. Nos compostos, multiplique em decimal, um dia de cada vez.
+- Diferença contra a planilha: compare a regra antes do código e uma amostra antes do total.
+- Câmbio é fato histórico: guardo taxa, fonte e momento, e nunca recalculo com a taxa de hoje.
+
+## juros.md
+
+```md
+# Juros: uma conta, um arredondamento
+- **Simples**: principal × taxa diária × dias, e um `Math.Round` no fim.
+- **Compostos**: principal × (1 + taxa)^n. Arredondar a cada dia faz o erro render.
+- `Math.Pow` recebe e devolve `double`: para dinheiro, multiplique o `decimal` num laço.
+- Um `decimal` guarda de 28 a 29 dígitos significativos; casas além disso são arredondadas em silêncio.
+- **Precisão** é o total de dígitos. **Escala** são as casas depois da vírgula.
+- **Câmbio** é fato histórico: guarde origem, destino, taxa, fonte e hora.
+```
+
+```notes
+2 = "A taxa entra como texto ou vem do banco como NUMERIC, nunca por `double`."
+7 = "O ledger lança as duas pernas, e a diferença vai para uma conta de ganho ou perda cambial."
+```
+
+## Juros.cs
+
+```csharp
+using System.Globalization;
+
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+var principal = 1234.56m;
+var taxa = 0.00033m; // por dia
+var dias = 47;
+
+var simples = Math.Round(principal * taxa * dias, 2,
+    MidpointRounding.ToEven);
+
+var fator = 1m;
+for (var dia = 0; dia < dias; dia++)
+    fator *= 1 + taxa;
+var composto = Math.Round(principal * fator - principal, 2,
+    MidpointRounding.ToEven);
+
+Console.WriteLine($"simples:  {simples}");
+Console.WriteLine($"composto: {composto}");
+Console.WriteLine($"escala do fator: {fator.Scale}");
+```
+
+```output
+simples:  19.15
+composto: 19.29
+escala do fator: 28
+```
+
+```notes
+14 = "Cada multiplicação soma casas até o tipo encher, e daí em diante ele arredonda."
+```
+
+## incidente-prazo.log
+
+{{quiz:c5-incident-6}}
