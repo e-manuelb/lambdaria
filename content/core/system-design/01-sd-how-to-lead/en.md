@@ -311,6 +311,47 @@ end
 2 = "Downtime comes from the unavailable fraction, 1 - slo."
 ```
 
+```csharp name=nines.cs
+using System.Globalization;
+
+var invariant = CultureInfo.InvariantCulture;
+
+// minutes of downtime for an SLO target
+double Downtime(double slo, int minutes) => minutes * (1 - slo);
+
+string Readable(double min) => min switch
+{
+    >= 60 => string.Create(invariant, $"{min / 60:F1} h"),
+    >= 1 => string.Create(invariant, $"{min:F1} min"),
+    _ => string.Create(invariant, $"{Math.Round(min * 60):F0} s"),
+};
+
+(string Name, double Slo, string Requires)[] targets =
+[
+    ("99%", 0.99, "automatic restart"),
+    ("99.9%", 0.999, "redundancy"),
+    ("99.99%", 0.9999, "multiple zones"),
+    ("99.999%", 0.99999, "multiple regions"),
+];
+foreach (var (name, slo, requires) in targets)
+{
+    var month = Readable(Downtime(slo, 43_200));
+    var year = Readable(Downtime(slo, 525_600));
+    Console.WriteLine($"{name}: {month}/month, {year}/year, {requires}");
+}
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+6 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -582,6 +623,47 @@ conclusion: reads rule; cache in front
 ```notes
 11 = "Size for this number."
 17 = "Only writes accumulate; reads take no disk."
+```
+
+```csharp name=estimate.cs
+using System.Globalization;
+
+const double Day = 86_400; // seconds
+
+long PerSec(double perDay, int peakFactor = 1) =>
+    (long)Math.Round(perDay / Day * peakFactor);
+
+double dau = 10_000_000;
+var reads = dau * 10;   // per day
+var writes = dau * 0.1; // per day
+var peak = 3;
+
+Console.WriteLine(
+    $"reads/s: {PerSec(reads)} average, {PerSec(reads, peak)} peak");
+Console.WriteLine(
+    $"writes/s: {PerSec(writes)} average, {PerSec(writes, peak)} peak");
+var culture = CultureInfo.InvariantCulture;
+Console.WriteLine(string.Create(culture,
+    $"read:write = {reads / writes:F0}:1"));
+
+// 500 bytes, 5 years, 3 replicas
+var bytes = writes * 500 * 365 * 5;
+Console.WriteLine(string.Create(culture,
+    $"disk: {bytes * 3 / 1e12:F1} TB"));
+Console.WriteLine("conclusion: reads rule; cache in front");
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+14 = "Size for this number."
+22 = "Only writes accumulate; reads take no disk."
 ```
 
 ```panel
@@ -959,6 +1041,51 @@ peak 10x: 34720
 7 = "The database only sees the misses."
 ```
 
+```csharp name=bottleneck.cs
+Stage Smallest(int api, double hit) => new Stage[]
+{
+    new("API", api * 2_000.0),
+    new("redis", hit > 0 ? 100_000 : 1e9),
+    new("database", 10_000 / (1 - hit)),
+}.MinBy(s => s.Cap)!;
+
+void Show(string cfg, int api, double hit)
+{
+    var m = Smallest(api, hit);
+    Console.WriteLine($"{cfg}: {(long)m.Cap} req/s, limited by {m.Name}");
+}
+
+Show("no cache, 10 API", 10, 0);
+Show("cache 90%, 10 API", 10, 0.9);
+Show("cache 90%, 40 API", 40, 0.9);
+Show("cache 80%, 40 API", 40, 0.8);
+var peak = 3_472 * 10;
+Console.WriteLine($"peak 10x: {peak}");
+foreach (var n in new[] { 10, 20 })
+{
+    var m = Smallest(n, 0.9);
+    var verdict = m.Cap >= peak ? "holds" : "breaks";
+    Console.WriteLine($"{n} API: {verdict} ({(long)m.Cap})");
+}
+
+record Stage(string Name, double Cap);
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+3 = "It comes from load testing or from Little's law (Plant): 200 requests at once ÷ 0.1 s."
+5 = "The database only sees the misses."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -1256,6 +1383,39 @@ R=1 W=3: R+W>N true, crosses true
 ```notes
 13 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 15 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```csharp name=quorum.cs
+using System.Numerics;
+
+const int N = 3;
+
+// does every read cross every write?
+bool Crosses(int r, int w)
+{
+    var sets = Enumerable.Range(0, 1 << N);
+    return sets.Where(ws => BitOperations.PopCount((uint)ws) == w)
+        .All(ws => sets
+            .Where(rs => BitOperations.PopCount((uint)rs) == r)
+            .All(rs => (ws & rs) != 0));
+}
+
+foreach (var (r, w) in new[] { (2, 2), (1, 1), (1, 3) })
+{
+    Console.WriteLine(
+        $"R={r} W={w}: R+W>N {r + w > N}, crosses {Crosses(r, w)}");
+}
+```
+
+```output
+R=2 W=2: R+W>N True, crosses True
+R=1 W=1: R+W>N False, crosses False
+R=1 W=3: R+W>N True, crosses True
+```
+
+```notes
+12 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+15 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
 ```
 
 ```panel
