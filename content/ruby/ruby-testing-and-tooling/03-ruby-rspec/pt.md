@@ -2,7 +2,7 @@
 title = "Specs com RSpec"
 npc = "Mestra Dália Roteiro"
 hello = [
-  "Uma boa spec se lê como as ordens de bordo.",
+  "Um bom spec se lê como as ordens de bordo.",
   "Diga o que descreve, em qual caso, e o que espera.",
 ]
 after = "Agora seus dublês só respondem ao que a tripulação de verdade sabe fazer."
@@ -13,7 +13,7 @@ desc = "O `instance_double` de uma classe carregada recusa simular um método qu
 
 [techniques.ruby-injected-clock]
 name = "Relógio injetado"
-desc = "O código pergunta a hora a um relógio que recebeu, e a spec move esse relógio."
+desc = "O código pergunta a hora a um relógio que recebeu, e o spec move esse relógio."
 
 [techniques.ruby-let-over-instance-variables]
 name = "let no lugar de variáveis de instância"
@@ -304,8 +304,8 @@ rspec ./buzina_conferida_spec.rb:12 # Partida toca a buzina duas vezes
 
 ```md
 # Tempo e specs instáveis
-- Uma spec instável passa e falha com o mesmo código. Tempo real e estado que sobra são causas comuns.
-- `sleep` e `Time.now` amarram o resultado à carga da máquina. Receba o relógio de fora e entregue à spec um falso.
+- Um spec instável passa e falha com o mesmo código. Tempo real e estado que sobra são causas comuns.
+- `sleep` e `Time.now` amarram o resultado à carga da máquina. Receba o relógio de fora e entregue ao spec um falso.
 - `aggregate_failures { ... }` segue depois de uma verificação que falhou e relata cada uma delas.
 - Sem configuração que diga outra coisa, o RSpec roda os exemplos na ordem escrita. `--order random` embaralha e imprime uma seed, e `--seed N` a repete.
 ```
@@ -345,7 +345,7 @@ Finished in 0 seconds (files took 0 seconds to load)
 
 ```notes
 2 = "A produção usa `Time`."
-16 = "Sem esperar: a spec marca a hora."
+16 = "Sem esperar: o spec marca a hora."
 19 = "`be_apagado` chama `apagado?`."
 ```
 

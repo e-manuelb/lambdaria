@@ -34,7 +34,7 @@ desc = "Um `.rubocop.yml` no repositório decide o estilo uma vez, para todas as
 - Uma linha do relatório traz arquivo, linha, coluna, uma letra de gravidade (`C` convenção, `W` aviso, `E` erro), o cop e a mensagem.
 - Uma infração de `Style` é uma preferência combinada pela equipe. Uma de `Lint` pede olhar o que o código faz.
 - `--only` limita a execução aos departamentos ou cops que você nomear, e `--except` os deixa de fora.
-- Veja a documentação do RuboCop, "Basic usage". Para comparar: `cargo clippy --all-targets -- -D warnings` em `.github/workflows/ci.yml`.
+- Veja a documentação do RuboCop, "Basic usage" e o departamento `Lint`. Para comparar: `cargo clippy --all-targets -- -D warnings` em `.github/workflows/ci.yml`.
 ```
 
 ## porto.rb
@@ -85,6 +85,7 @@ porto.rb:4:21: C: [Correctable] Layout/SpaceAroundOperators: Surrounding space m
 - Um comentário `# rubocop:disable Departamento/Cop` no fim de uma linha o cala naquela linha. Nomeie um cop só e dê o motivo depois de `--`. Numa linha só dele, o comentário vale para o que vem depois, até `# rubocop:enable`.
 - Cada desligamento na linha esconde aquele cop de vez naquele código, então prefira consertar o código.
 - `rubocop -a` aplica as correções marcadas como seguras, e `-A` também as inseguras. Leia o diff nos dois casos.
+- Veja a documentação do RuboCop, "Configuration".
 ```
 
 ## .rubocop.yml
@@ -96,6 +97,8 @@ AllCops:
 
 # Um arquivo por script: o comentário de classe só repetiria o nome.
 Style/Documentation:
+  Enabled: false
+Style/FrozenStringLiteralComment:
   Enabled: false
 ```
 
@@ -170,6 +173,7 @@ end
 - O aviso vai para a saída de erro e não muda o status de saída. Para barrar um job de CI, o próprio job precisa procurá-lo.
 - O Ruby lê o código com o analisador Prism. `Prism.parse(texto)` devolve a árvore sintática, com os erros e avisos.
 - Nem toda suspeita tem aviso: um parâmetro de bloco que esconde uma local de fora passa no `ruby -w`. O RuboCop tem o `Lint/ShadowingOuterLocalVariable` para isso, um cop que vem desligado.
+- Veja a documentação do Ruby, "Prism".
 ```
 
 ## avisos.rb
@@ -283,7 +287,7 @@ p caixas_para(120.0)
 # Extra: o pipeline
 - Um job de CI repete as mesmas verificações a cada mudança: lint, testes e uma auditoria das gems.
 - O `ruby/setup-ruby` lê o `.ruby-version`, e `bundler-cache: true` instala a partir do lockfile.
-- Cada passo roda um comando. Um comando que sai com status diferente de zero reprova o job.
+- No shell padrão do GitHub, um passo `run` para no primeiro comando que falha, e isso reprova o job.
 - `needs` lista os jobs que precisam passar antes de um job começar.
 - O `bundler-audit` compara o lockfile com os avisos de segurança publicados. Acrescente-o ao `Gemfile` antes.
 ```

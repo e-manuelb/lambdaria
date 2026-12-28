@@ -34,7 +34,7 @@ desc = "A committed `.rubocop.yml` settles the style once, for every machine."
 - A report line reads file, line, column, a severity letter (`C` convention, `W` warning, `E` error), the cop and the message.
 - A `Style` offense is a preference the team agreed on. A `Lint` offense deserves a look at what the code does.
 - `--only` limits a run to the departments or cops you name, and `--except` leaves them out.
-- See the RuboCop docs, "Basic usage". Compare: `cargo clippy --all-targets -- -D warnings` in `.github/workflows/ci.yml`.
+- See the RuboCop docs, "Basic usage" and the `Lint` department. Compare: `cargo clippy --all-targets -- -D warnings` in `.github/workflows/ci.yml`.
 ```
 
 ## harbor.rb
@@ -85,6 +85,7 @@ harbor.rb:4:16: C: [Correctable] Layout/SpaceAroundOperators: Surrounding space 
 - A comment `# rubocop:disable Department/Cop` at the end of a line silences it for that line. Name one cop, and give the reason after `--`. On a line of its own, the comment covers what follows, up to `# rubocop:enable`.
 - Each inline disable hides that cop for good on that code, so prefer fixing the code.
 - `rubocop -a` applies the corrections marked safe, and `-A` also the unsafe ones. Read the diff either way.
+- See the RuboCop docs, "Configuration".
 ```
 
 ## .rubocop.yml
@@ -96,6 +97,8 @@ AllCops:
 
 # One file per script: the class comment would only repeat the name.
 Style/Documentation:
+  Enabled: false
+Style/FrozenStringLiteralComment:
   Enabled: false
 ```
 
@@ -170,6 +173,7 @@ end
 - A warning goes to the error output and does not change the exit status. To stop a CI job, the job itself must look for it.
 - Ruby reads code with the Prism parser. `Prism.parse(text)` returns the syntax tree, with its errors and warnings.
 - Not every suspicion has a warning: a block parameter that hides an outer local passes `ruby -w`. RuboCop has `Lint/ShadowingOuterLocalVariable` for it, a cop that comes disabled.
+- See the Ruby docs, "Prism".
 ```
 
 ## warnings.rb
@@ -283,7 +287,7 @@ p crates_for(120.0)
 # Extra: the pipeline
 - A CI job repeats the same checks on every change: lint, tests, and an audit of the gems.
 - `ruby/setup-ruby` reads `.ruby-version`, and `bundler-cache: true` installs from the lockfile.
-- Each step runs one command. A command that exits with a status other than zero fails the job.
+- In GitHub's default shell, a `run` step stops at its first failing command, and that fails the job.
 - `needs` lists the jobs that must succeed before a job starts.
 - `bundler-audit` compares the lockfile with published advisories. Add it to the `Gemfile` first.
 ```
