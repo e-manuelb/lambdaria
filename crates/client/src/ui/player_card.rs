@@ -375,6 +375,8 @@ pub fn PlayerCard(
     model: Signal<CardModel>,
     wide: bool,
     portrait: DrawPortrait,
+    /// The player's look, which may change while the card is open.
+    look: RwSignal<Look>,
     /// The window's size: another one places the card again.
     #[prop(into)]
     size: Signal<(f64, f64)>,
@@ -394,10 +396,14 @@ pub fn PlayerCard(
 ) -> impl IntoView {
     let node = NodeRef::<Div>::new();
     let canvas = NodeRef::<Canvas>::new();
-    let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
-            portrait(&canvas, &look, (PORTRAIT_W, PORTRAIT_H), PORTRAIT_ZOOM);
+            portrait(
+                &canvas,
+                &look.get(),
+                (PORTRAIT_W, PORTRAIT_H),
+                PORTRAIT_ZOOM,
+            );
         }
     });
     // Whoever else is muted or blocked while the card is open does not

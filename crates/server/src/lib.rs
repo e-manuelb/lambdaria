@@ -49,6 +49,7 @@ use axum::routing::get;
 use axum::{Json, response::IntoResponse};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::duel::{PAUSE_SECS, ROUND_SECS, STEP_SECS};
+use lambdaria_shared::group::{RESULT_SECS, TURN_SECS};
 use lambdaria_shared::map::MapSet;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
@@ -172,6 +173,10 @@ pub struct Settings {
     pub duel_rematch: Duration,
     /// How often the queue looks at its clocks.
     pub duel_queue_tick: Duration,
+    /// How long a turn of a group fight stays open. Only the tests change it.
+    pub group_turn: Duration,
+    /// How long a group reads a result, at most. Only the tests change it.
+    pub group_result: Duration,
     /// Where reviews read the time of day: the system clock, or a manual
     /// one in tests.
     pub clock: Clock,
@@ -226,6 +231,8 @@ impl Default for Settings {
             duel_widen: duel::queue::WIDEN,
             duel_rematch: duel::queue::REMATCH,
             duel_queue_tick: duel::queue::TICK,
+            group_turn: Duration::from_secs(TURN_SECS.into()),
+            group_result: Duration::from_secs(RESULT_SECS.into()),
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
             github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),

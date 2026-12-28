@@ -105,6 +105,15 @@ rows = [
 - `cpf string` in 40 functions: validated here, forgotten there. The **CPF** becomes a `Cpf` type, and the compiler refuses a **ZIP code** in its place.
 ```
 
+```php name=ideia.md
+# Value without identity
+- An **entity** has an identity: order 4512 is still itself when it changes address.
+- A **value object** is just its values: `Money`, `Email`. Immutable; two equal ones are interchangeable.
+- A R$ 20 bill is worth any other. Your cart is yours, even if you swap half the purchases.
+- In PHP: **`final readonly class` that validates in the constructor**. It validates at birth, and `==` compares the properties.
+- `string $cpf` in 40 methods: validated here, forgotten there. The **CPF** becomes `class Cpf`, and PHP throws a `TypeError` if a **ZIP code** shows up in its place.
+```
+
 ```panel
 kind = "table"
 title = "The two blocks"
@@ -509,6 +518,97 @@ rejected: invalid email: bia@shop
 40 = "With two plain strings, the swap would compile and the bug would go to production."
 ```
 
+```php name=values.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Email
+{
+    public string $value;
+
+    public function __construct(string $value)
+    {
+        if (preg_match('/^[^@]+@[^@]+\..+$/', $value) !== 1) {
+            throw new InvalidArgumentException(
+                "invalid email: $value",
+            );
+        }
+        $this->value = strtolower($value);
+    }
+}
+
+final readonly class Money
+{
+    private function __construct(public int $cents)
+    {
+        if ($cents < 0) {
+            throw new InvalidArgumentException('negative value');
+        }
+    }
+
+    /** @param numeric-string $text */
+    public static function brl(string $text): self
+    {
+        return new self((int) bcmul($text, '100'));
+    }
+
+    public function format(): string
+    {
+        return 'Money(' . bcdiv((string) $this->cents, '100', 2) . ')';
+    }
+}
+
+final readonly class Cpf
+{
+    public string $value;
+
+    public function __construct(string $value)
+    {
+        $digits = (string) preg_replace('/\D/', '', $value);
+        if (strlen($digits) !== 11) {
+            throw new InvalidArgumentException(
+                "invalid CPF: $digits",
+            );
+        }
+        $this->value = $digits;
+    }
+}
+
+final readonly class ZipCode
+{
+    public function __construct(public string $value) {}
+}
+
+function register(Cpf $cpf, ZipCode $zip): void {}
+// register($zip, $cpf); -> TypeError; PHPStan flags it too
+
+// == on two objects compares their properties
+var_dump(new Email('Ana@Shop.com') == new Email('ana@shop.com'));
+var_dump(Money::brl('19.9') == Money::brl('19.90'));
+echo Money::brl('19.9')->format(), PHP_EOL;
+echo 'Cpf(', new Cpf('123.456.789-09')->value, ')', PHP_EOL;
+try {
+    new Email('bia@shop');
+} catch (InvalidArgumentException $e) {
+    echo 'rejected: ', $e->getMessage(), PHP_EOL;
+}
+```
+
+```output
+bool(true)
+bool(true)
+Money(19.90)
+Cpf(12345678909)
+rejected: invalid email: bia@shop
+```
+
+```notes
+16 = "The constructor validates before assigning the property, so it can rewrite the value first."
+32 = "Text 19.9 and 19.90 become the same cents, so `==` sees one value."
+63 = "With two plain strings, the swap would run and the bug would go to production."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -547,6 +647,15 @@ rejected: invalid email: bia@shop
 - The **root** is the only door. Nobody outside holds a subscription's user or saves it directly.
 - **One repository per root**, not per table: it loads and saves the whole aggregate.
 - An aggregate is not a struct that mirrors a table row. A generic repository lets you save any table; DDD asks for limits.
+```
+
+```php name=ideia.md
+# The aggregate guards the rule
+- **Aggregate**: the group that changes together to protect an **invariant**. The subscription and its users: at most N.
+- At the express checkout, "up to 10 items" is checked by looking at the whole cart, not each product.
+- The **root** is the only door. Nobody outside holds a subscription's user or saves it directly.
+- **One repository per root**, not per table: it loads and saves the whole aggregate.
+- An aggregate is not an **ORM** (Object-Relational Mapping) class. Doctrine lets you navigate and save anything; DDD asks for limits.
 ```
 
 ```panel
@@ -1039,6 +1148,115 @@ req2 reloads (version 2) → limit of 4 users reached
 37 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
 ```
 
+```php name=subscription_aggregate.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Email // the one from ch. 2
+{
+    public function __construct(public string $value) {}
+}
+
+final class User // entity
+{
+    public function __construct(
+        public readonly Email $email,
+        public string $name, // changes and stays the same
+    ) {}
+}
+
+final class Subscription // the root
+{
+    /** @var list<User> */
+    private array $users = [];
+    public int $version = 0; // the repository controls it
+
+    public function __construct(
+        public readonly string $id,
+        public readonly int $limit,
+    ) {}
+
+    public function addUser(Email $email, string $name): void
+    {
+        if (count($this->users) >= $this->limit) {
+            throw new DomainException(
+                "limit of {$this->limit} users reached",
+            );
+        }
+        $this->users[] = new User($email, $name);
+    }
+}
+
+final class Repository
+{
+    /** @var array<string, Subscription> */
+    private array $database = [];
+
+    public function find(string $id): Subscription
+    {
+        return clone $this->database[$id]; // "read from the database"
+    }
+
+    public function save(Subscription $s): void
+    {
+        $current = $this->database[$s->id] ?? null;
+        if ($current !== null && $current->version !== $s->version) {
+            throw new RuntimeException(
+                "conflict: read at version {$s->version},"
+                . " database is at {$current->version}",
+            );
+        }
+        $s->version++;
+        $this->database[$s->id] = clone $s;
+    }
+}
+
+function email(string $name): Email
+{
+    return new Email("$name@shop.com");
+}
+
+$repo = new Repository();
+$fresh = new Subscription('sub-1', 4);
+foreach (['ana', 'bia', 'caio'] as $name) {
+    $fresh->addUser(email($name), $name);
+}
+$repo->save($fresh);
+echo "3 users, version {$fresh->version}", PHP_EOL;
+
+$req1 = $repo->find('sub-1');
+$req2 = $repo->find('sub-1');
+$req1->addUser(email('davi'), 'Davi');
+$req2->addUser(email('eva'), 'Eva');
+$repo->save($req1);
+echo "req1 saved → version {$req1->version}", PHP_EOL;
+try {
+    $repo->save($req2);
+} catch (RuntimeException $e) {
+    echo 'req2 rejected → ', $e->getMessage(), PHP_EOL;
+}
+$retry = $repo->find('sub-1');
+try {
+    $retry->addUser(email('eva'), 'Eva');
+} catch (DomainException $e) {
+    echo "req2 reloads (version {$retry->version}) → ",
+        $e->getMessage(), PHP_EOL;
+}
+```
+
+```output
+3 users, version 1
+req1 saved → version 2
+req2 rejected → conflict: read at version 1, database is at 2
+req2 reloads (version 2) → limit of 4 users reached
+```
+
+```notes
+31 = "The rule can only live here: only the root sees all the users."
+53 = "It is the `UPDATE ... WHERE id = ? AND version = ?`: 0 rows updated = conflict."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -1140,6 +1358,20 @@ items = [
 
 ```notes
 4 = "In Go no framework publishes it for you: the root collects its events in a slice, and the application service writes them to an outbox, in the same transaction."
+```
+
+```php name=ideia.md
+# Boundaries: id, event and translator
+- Another aggregate, **by id only**: `int $customerId`, not a `#[ORM\ManyToOne]` to `Customer`.
+- **One transaction changes one aggregate.** The rest changes later, each in its own.
+- What announces it is the **domain event**, in the past tense: `InvoiceClosed`.
+- The delay between the two is **eventual consistency**, agreed with the business.
+- **Conformist**: I adopt the outside model as it comes.
+- **Anti-corruption layer**: a translator at the boundary puts the outside model in my language, in one place.
+```
+
+```notes
+4 = "Doctrine lifecycle events are persistence hooks, not domain events. One option: the root keeps a list and the application service publishes after the commit."
 ```
 
 ```panel
@@ -1525,6 +1757,86 @@ blocked: unknown status: chargeback_opened
 29 = "The gateway's name stops here: `amount_cents` does not cross the boundary."
 ```
 
+```php name=anti_corruption_layer.php
+<?php
+
+declare(strict_types=1);
+
+// gateway model: we don't control it
+final readonly class GatewayCharge
+{
+    public function __construct(
+        public string $charge_id,
+        public int $amount_cents,
+        public string $status,
+        public ?string $decline_code = null,
+    ) {}
+}
+
+// our language, in the Payments context
+enum Status
+{
+    case APPROVED;
+    case DECLINED_NO_FUNDS;
+    case DECLINED_OTHER;
+}
+
+final readonly class Payment
+{
+    public function __construct(
+        public string $externalId,
+        public string $amount,
+        public Status $status,
+    ) {}
+}
+
+// the only place that knows the gateway
+function translate(GatewayCharge $c): Payment
+{
+    $status = match ($c->status) {
+        'succeeded', 'captured' => Status::APPROVED,
+        'declined' => $c->decline_code === 'insufficient_funds'
+            ? Status::DECLINED_NO_FUNDS
+            : Status::DECLINED_OTHER,
+        default => throw new UnexpectedValueException(
+            "unknown status: {$c->status}",
+        ),
+    };
+    $amount = bcdiv((string) $c->amount_cents, '100', 2);
+    return new Payment($c->charge_id, $amount, $status);
+}
+
+$responses = [
+    new GatewayCharge('ch_1', 18000, 'succeeded'),
+    new GatewayCharge('ch_2', 18000, 'captured'),
+    new GatewayCharge(
+        'ch_3', 4990, 'declined', 'insufficient_funds'),
+    new GatewayCharge('ch_4', 100, 'chargeback_opened'),
+];
+foreach ($responses as $c) {
+    try {
+        $p = translate($c);
+        echo "{$c->status} → {$p->status->name}",
+            ' R$ ', $p->amount, PHP_EOL;
+    } catch (UnexpectedValueException $e) {
+        echo 'blocked: ', $e->getMessage(), PHP_EOL;
+    }
+}
+```
+
+```output
+succeeded → APPROVED R$ 180.00
+captured → APPROVED R$ 180.00
+declined → DECLINED_NO_FUNDS R$ 49.90
+blocked: unknown status: chargeback_opened
+```
+
+```notes
+37 = "Two versions of the gateway API, one concept of ours."
+41 = "Anything new from outside is stopped here, it does not leak into the domain."
+45 = "Cents become a decimal string with 2 places: `amount_cents` does not cross the boundary."
+```
+
 # The rule that belongs to nobody: domain service
 
 - A domain service holds a business rule that needs several objects and fits in no single aggregate root; it has no state.
@@ -1556,6 +1868,15 @@ The rule "who may transfer to whom" belongs to neither wallet, so a referee hold
 The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
 - **Domain service**: stateless, named in the business language (`TransferPolicy`).
 - **Application service**: `db.BeginTx`, repositories, events. No business `if`.
+- Credit limit across accounts: the service receives the totals and **decides**; a `CreditLine` aggregate still guards simultaneous spends.
+- First try the root or a value object: a service for everything leaves entities empty.
+```
+
+```php name=idea.md
+# A referee for two teams
+The rule "who may transfer to whom" belongs to neither wallet, so a referee holds it.
+- **Domain service**: stateless, named in the business language (`TransferPolicy`).
+- **Application service**: `$em->wrapInTransaction()`, repositories, events. No business `if`.
 - Credit limit across accounts: the service receives the totals and **decides**; a `CreditLine` aggregate still guards simultaneous spends.
 - First try the root or a value object: a service for everything leaves entities empty.
 ```
@@ -1747,6 +2068,50 @@ not enough balance
 6 = "No state: a plain function, the same one serves every request."
 ```
 
+```php name=transfer_rule.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Wallet
+{
+    public function __construct(
+        public string $owner,
+        public int $balance,
+    ) {}
+}
+
+// domain service: a business rule, no state
+final class TransferPolicy
+{
+    public function check(Wallet $from, Wallet $to, int $cents): string
+    {
+        if ($from->owner === $to->owner) {
+            return 'same owner';
+        }
+        if ($from->balance < $cents) {
+            return 'not enough balance';
+        }
+        return 'allowed';
+    }
+}
+
+$policy = new TransferPolicy();
+$ana = new Wallet('ana', 5000);
+$bia = new Wallet('bia', 100);
+echo $policy->check($ana, $bia, 3000), PHP_EOL;
+echo $policy->check($bia, $ana, 3000), PHP_EOL;
+```
+
+```output
+allowed
+not enough balance
+```
+
+```notes
+14 = "No property: the same instance can serve every request."
+```
+
 ## trap-service.java
 
 {{quiz:c5-trap-1}}
@@ -1786,6 +2151,16 @@ The archive hands you the complete folder and takes it back complete.
 - Inside: `Save` writes the root and its children in one transaction, and deletes the rows of the children that left the slice.
 - Across: the repository of one root never deletes another root; that would take someone else's data.
 - Nothing loads lazily by itself: the root's repository fetches what it needs, with a `JOIN` or one more query.
+- Reports need no repository per table: query a read model.
+```
+
+```php name=idea.md
+# The whole folder, not loose sheets
+The archive hands you the complete folder and takes it back complete.
+- `OrderRepository` yes; `OrderItemRepository` no: an item saved alone skips the root's rules.
+- Inside: `cascade: ['persist', 'remove']` and `orphanRemoval: true`, so removing from the list deletes the row.
+- Across: never cascade to another root; deleting it would take someone else's data.
+- A lazy collection queries on first access: in a list of roots, that is N+1. Use a fetch join.
 - Reports need no repository per table: query a read model.
 ```
 
@@ -2021,6 +2396,63 @@ after save:  [intro, outro]
 15 = "The repository speaks in lists, never in single tracks."
 ```
 
+```php name=whole_aggregate.php
+<?php
+
+declare(strict_types=1);
+
+final class Playlist
+{
+    /** @param list<string> $tracks */
+    public function __construct(
+        public readonly string $id,
+        public array $tracks,
+    ) {}
+}
+
+// one repository for the root; none for tracks
+final class Playlists
+{
+    /** @var array<string, list<string>> */
+    private array $rows = [];
+
+    public function save(Playlist $p): void
+    {
+        $this->rows[$p->id] = $p->tracks;
+    }
+
+    public function byId(string $id): Playlist
+    {
+        return new Playlist($id, $this->rows[$id]);
+    }
+}
+
+/** @param list<string> $tracks */
+function show(array $tracks): string
+{
+    return '[' . implode(', ', $tracks) . ']';
+}
+
+$repo = new Playlists();
+$repo->save(new Playlist('p1', ['intro', 'solo', 'outro']));
+$loaded = $repo->byId('p1');
+$loaded->tracks = array_values(
+    array_diff($loaded->tracks, ['solo']),
+);
+echo 'before save: ', show($repo->byId('p1')->tracks), PHP_EOL;
+$repo->save($loaded);
+echo 'after save:  ', show($repo->byId('p1')->tracks), PHP_EOL;
+```
+
+```output
+before save: [intro, solo, outro]
+after save:  [intro, outro]
+```
+
+```notes
+15 = "The repository speaks in lists, never in single tracks."
+```
+
 ## incident-cascade.log
 
 {{quiz:c6-incident-1}}
@@ -2056,6 +2488,15 @@ Showing the certificate again later is not a new birth.
 Showing the certificate again later is not a new birth.
 - `Order()` plus five assignments leaves a half-built order anyone can save.
 - **Factory method on the root**: `auction.place_bid(...)` creates a bid with the auction's rules.
+- **Separate factory**: many collaborators, or several kinds to choose.
+- **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
+```
+
+```php name=idea.md
+# A birth certificate is issued once
+Showing the certificate again later is not a new birth.
+- `new Order()` plus five setters leaves a half-built order anyone can save.
+- **Factory method on the root**: `$auction->placeBid(...)` creates a bid with the auction's rules.
 - **Separate factory**: many collaborators, or several kinds to choose.
 - **Reconstitution** (from the database) must not fire "created" events or apply today's limits to old records.
 ```
@@ -2316,6 +2757,64 @@ refused: at most 14 days
 20 = "No check, no event: the loan already exists."
 ```
 
+```php name=birth_and_load.php
+<?php
+
+declare(strict_types=1);
+
+final class Loan
+{
+    /** @var list<string> */
+    public array $events = [];
+
+    private function __construct(
+        public readonly string $book,
+        public readonly int $days,
+    ) {}
+
+    // creation: checks the rules of today
+    public static function open(string $book, int $days): self
+    {
+        if ($days > 14) {
+            throw new InvalidArgumentException('at most 14 days');
+        }
+        $loan = new self($book, $days);
+        $loan->events[] = 'LoanOpened';
+        return $loan;
+    }
+
+    // reconstitution: it already happened
+    public static function restore(string $book, int $days): self
+    {
+        return new self($book, $days);
+    }
+}
+
+function show(Loan $loan): string
+{
+    return '[' . implode(', ', $loan->events) . ']';
+}
+
+echo 'new: ', show(Loan::open('Dune', 7)), PHP_EOL;
+echo 'loaded: ', show(Loan::restore('Dune', 30)), PHP_EOL;
+try {
+    Loan::open('Dune', 30);
+} catch (InvalidArgumentException $e) {
+    echo 'refused: ', $e->getMessage(), PHP_EOL;
+}
+```
+
+```output
+new: [LoanOpened]
+loaded: []
+refused: at most 14 days
+```
+
+```notes
+16 = "The only way to make a new loan: it checks and records the event."
+27 = "No check, no event: the loan already exists."
+```
+
 ## trap-factory.java
 
 {{quiz:c7-trap-1}}
@@ -2556,6 +3055,70 @@ req B → already registered by req A
 18 = "With no await between get and set, no other request slips in: it stands for UNIQUE, which rejects at write time."
 ```
 
+```php name=email_reservation.php
+<?php
+
+declare(strict_types=1);
+
+final class UsersTable // no UNIQUE
+{
+    /** @var list<string> */
+    public array $emails = [];
+
+    public function has(string $email): bool
+    {
+        return in_array($email, $this->emails, true);
+    }
+}
+
+final class Reservations // unique key: the email
+{
+    /** @var array<string, string> */
+    private array $owners = [];
+
+    /** returns who already had the key, or null */
+    public function putIfAbsent(string $email, string $owner): ?string
+    {
+        $current = $this->owners[$email] ?? null;
+        $this->owners[$email] = $current ?? $owner;
+        return $current;
+    }
+}
+
+$email = 'ana@shop.com';
+
+// query first: table without UNIQUE
+$users = new UsersTable();
+$freeA = !$users->has($email);
+$freeB = !$users->has($email);
+if ($freeA) {
+    $users->emails[] = $email; // req A
+}
+if ($freeB) {
+    $users->emails[] = $email; // req B
+}
+echo 'query first: [', implode(', ', $users->emails), ']', PHP_EOL;
+
+// unique key: the email is the identity
+$reservations = new Reservations();
+foreach (['req A', 'req B'] as $req) {
+    $owner = $reservations->putIfAbsent($email, $req);
+    echo "$req → ", $owner === null
+        ? 'reserved'
+        : "already registered by $owner", PHP_EOL;
+}
+```
+
+```output
+query first: [ana@shop.com, ana@shop.com]
+req A → reserved
+req B → already registered by req A
+```
+
+```notes
+47 = "That is the job of UNIQUE: the collision happens at write time, not at query time."
+```
+
 ## evento-para-fora.md
 
 ```md
@@ -2578,6 +3141,14 @@ req B → already registered by req A
 # From the domain event to the other service
 - A **domain event** uses the internal model and changes with it. An **integration event** is a contract: schema, version, consumers I don't control.
 - A handler called in memory, in the same process: before the commit, a rolled-back event can go out; after it, a crash loses the event.
+- Way out: an outbox in the same transaction. Details in Guaranteed delivery.
+- "Can we read your tables?" No: **an open service with a published language**, an API or events with a documented schema.
+```
+
+```php name=evento-para-fora.md
+# From the domain event to the other service
+- A **domain event** uses the internal model and changes with it. An **integration event** is a contract: schema, version, consumers I don't control.
+- Events the root collects in an array live in memory. Published before the commit, a rolled-back event can go out; after it, a crash loses the event.
 - Way out: an outbox in the same transaction. Details in Guaranteed delivery.
 - "Can we read your tables?" No: **an open service with a published language**, an API or events with a documented schema.
 ```

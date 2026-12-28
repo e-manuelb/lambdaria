@@ -323,6 +323,64 @@ saída 2026-03-02, início 2026-06-02
 24 = "Meses de calendário, não 90 dias."
 ```
 
+```cpp name=sobreposicao.cpp
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <print>
+
+using std::chrono::year_month_day;
+
+constexpr const char* SP = "America/Sao_Paulo";
+constexpr const char* BERLIN = "Europe/Berlin";
+
+// a hora local de `zona` às `hora`:00 do dia d, como um instante
+std::time_t instante(const char* zona, year_month_day d, int hora) {
+    setenv("TZ", zona, 1);
+    tzset();
+    std::tm t{};
+    t.tm_year = static_cast<int>(d.year()) - 1900;
+    t.tm_mon = static_cast<int>(static_cast<unsigned>(d.month())) - 1;
+    t.tm_mday = static_cast<int>(static_cast<unsigned>(d.day()));
+    t.tm_hour = hora;
+    t.tm_isdst = -1;
+    return std::mktime(&t);
+}
+
+// o time de Berlim trabalha das 09:00 às 17:00 locais
+void dia(year_month_day d) {
+    const std::time_t comeco = instante(BERLIN, d, 9);
+    setenv("TZ", SP, 1);
+    tzset();
+    std::tm sp{};
+    localtime_r(&comeco, &sp);
+    const int s = sp.tm_hour;
+    const int e = s + 8;
+    // você trabalha das 09:00 às 18:00 em São Paulo
+    std::println("{}: o dia deles é {:02}:00-{:02}:00 em SP, sobreposição {} h", d, s, e, e - 9);
+}
+
+int main() {
+    dia(std::chrono::year{2026} / 1 / 15); // inverno
+    dia(std::chrono::year{2026} / 7 / 15); // verão
+    // o contrato pede 3 meses de aviso
+    const year_month_day saida = std::chrono::year{2026} / 3 / 2;
+    std::println("aviso {}, primeiro dia possível {}", saida, saida + std::chrono::months{3});
+}
+```
+
+```output
+2026-01-15: o dia deles é 05:00-13:00 em SP, sobreposição 4 h
+2026-07-15: o dia deles é 04:00-12:00 em SP, sobreposição 3 h
+aviso 2026-03-02, primeiro dia possível 2026-06-02
+```
+
+```notes
+9 = "Nome do fuso, não offset fixo."
+13 = "`zoned_time` é experimental aqui."
+42 = "30/11 + 3 meses não existe: cheque `ok()`."
+```
+
 ```panel
 kind = "table"
 title = "O relógio deles contra São Paulo"
@@ -558,6 +616,47 @@ B: 240000 220000 220000 220000 160000
 ```notes
 5 = "Paga uma vez; às vezes você devolve se sair antes de 1 ano."
 6 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
+```
+
+```cpp name=anos.cpp
+#include <print>
+#include <string>
+#include <vector>
+
+struct Proposta {
+    std::string nome;
+    int base;
+    int bonus_entrada;
+    int acoes;
+};
+
+// vesting de 4 anos, bônus de entrada só no ano 1
+constexpr int no_ano(const Proposta& o, int ano) {
+    return o.base                             // todo ano
+           + (ano == 1 ? o.bonus_entrada : 0) // uma vez
+           + (ano <= 4 ? o.acoes / 4 : 0);    // até o 4º ano
+}
+
+int main() {
+    const std::vector<Proposta> propostas{{"A", 180'000, 0, 0}, {"B", 160'000, 20'000, 240'000}};
+    for (const auto& o : propostas) {
+        std::print("{}:", o.nome);
+        for (int ano = 1; ano <= 5; ++ano) {
+            std::print(" {}", no_ano(o, ano));
+        }
+        std::println();
+    }
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+15 = "Paga uma vez; às vezes devolve se sair antes de 1 ano."
+16 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
 ```
 
 ```panel

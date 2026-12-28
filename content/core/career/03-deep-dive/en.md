@@ -295,6 +295,43 @@ in flight at p99: 69.4
 15 = "The peak factor comes from the dashboard, not from a guess."
 ```
 
+```cpp name=sanity_check.cpp
+#include <print>
+
+constexpr int DAY = 86'400; // seconds
+
+int main() {
+    // "it handled 10k requests per second"
+    constexpr long long customers = 2'000'000;
+    constexpr long long per_day = 10'000LL * DAY;
+    std::println("calls/day: {}", per_day);
+    std::println("per customer/day: {}", per_day / customers);
+
+    // numbers you can defend: from the dashboard
+    constexpr long long events_per_day = 3'000'000;
+    const double avg = static_cast<double>(events_per_day) / DAY;
+    const double peak = avg * 5; // peak factor
+    // Little: in flight = rate x time (80 ms)
+    const double in_flight = peak * 0.080;
+    std::println("avg {:.1f} rps, peak {:.1f}, in flight {:.1f}", avg, peak, in_flight);
+    const double at_p99 = peak * 0.400; // p99: 400 ms
+    std::println("in flight at p99: {:.1f}", at_p99);
+}
+```
+
+```output
+calls/day: 864000000
+per customer/day: 432
+avg 34.7 rps, peak 173.6, in flight 13.9
+in flight at p99: 69.4
+```
+
+```notes
+8 = "`LL` makes the math `long long`: do not rely on the result fitting in `int`."
+10 = "It is the sum the interviewer does in his head while you talk."
+15 = "The peak factor comes from the dashboard, not from a guess."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -401,6 +438,22 @@ package main
 ```notes
 6 = "In Exposed, make no HTTP call inside a `transaction { }` block."
 7 = "A `Semaphore` is a simple bulkhead: it caps how many calls are waiting on the partner at once."
+```
+
+```cpp name=connections.cpp
+// Little says how many. Next: holding what?
+
+// A request that holds a connection during an external
+// HTTP call sizes the pool by the partner latency.
+// At 10x, in flight x10. Read replicas do not help.
+// Fix 1: take the connection only around database work.
+// Fix 2: timeout and bulkhead on the partner call.
+// Fix 3, only then: a pooler or replicas.
+```
+
+```notes
+6 = "With RAII the guard returns the connection at scope end: close the scope before the HTTP call."
+7 = "`std::counting_semaphore` is a simple bulkhead: it caps how many calls wait on the partner."
 ```
 
 ```panel
@@ -602,6 +655,43 @@ pool total: 30
 
 ```notes
 8 = "W is how long the resource stays held, not how long the request takes. `Dispatchers.IO` is where blocking calls like JDBC run."
+```
+
+```cpp name=held_pool.cpp
+#include <print>
+#include <string_view>
+
+constexpr double DB = 0.008;      // s of query
+constexpr double PARTNER = 0.072; // s waiting
+constexpr int POOL = 30;
+
+// Little: in use = rate x time HELD
+constexpr double in_use(double rps, double w) { return rps * w; }
+
+void report(int x, std::string_view what, double value) {
+    std::println("{}x, {}: ~{:.1f}", x, what, value);
+}
+
+int main() {
+    for (int x : {1, 10}) {
+        const double rps = 170.0 * x;
+        report(x, "partner", in_use(rps, DB + PARTNER));
+        report(x, "DB only", in_use(rps, DB));
+    }
+    std::println("pool total: {}", POOL);
+}
+```
+
+```output
+1x, partner: ~13.6
+1x, DB only: ~1.4
+10x, partner: ~136.0
+10x, DB only: ~13.6
+pool total: 30
+```
+
+```notes
+9 = "W is how long the resource stays held, not how long the request takes."
 ```
 
 # Deeper: live data and proving it was you

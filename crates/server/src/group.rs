@@ -5,7 +5,8 @@
 //! player leaving. Connections talk to it through a [`GroupLink`], and it
 //! answers through each member's own queue. It never waits for the database,
 //! for the room or for a member: whoever does not read in time is taken out
-//! of the group, not out of the game. The fight itself is M8 Task 7.
+//! of the group, not out of the game. The fight is in [`fight`]; after it,
+//! the same task is a lobby again.
 //!
 //! Two values own what a group leaves behind, so it goes away by any path:
 //!
@@ -15,16 +16,24 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use lambdaria_shared::group::{HELPS, MAX_PLAYERS, MIN_PLAYERS};
+use lambdaria_shared::content::Track;
+use lambdaria_shared::group::{HELPS, MAX_PLAYERS};
+use lambdaria_shared::progress::Progress;
 use lambdaria_shared::protocol::{
     BossId, GroupId, GroupMember, GroupRefusal, GroupSign, Look, PlayerId, ServerMsg,
 };
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
 
 use crate::rooms::Rooms;
 use crate::safety::Who;
+use crate::study::Served;
 use crate::{room, ws};
+
+pub(crate) mod fight;
+
+use fight::{Act, FightOver, FightSetup, Fighting};
 
 /// Messages a group holds for one member; one more and the member is out.
 const MEMBER_QUEUE: usize = 32;
@@ -77,6 +86,10 @@ enum Command {
     Start {
         by: PlayerId,
     },
+    Act {
+        by: PlayerId,
+        act: Act,
+    },
     Leave {
         id: PlayerId,
     },
@@ -91,6 +104,22 @@ pub(crate) struct Newcomer {
     pub(crate) who: Who,
     /// Who they do not hear: muted, and blocked either way.
     pub(crate) hides: HashSet<Who>,
+    /// What they finished when they came in, for the fight.
+    pub(crate) progress: Progress,
+    /// The track whose questions they are asked; `None` for the original.
+    pub(crate) track: Option<Track>,
+}
+
+/// What a group tells one member's connection.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Event {
+    /// To pass on as it is.
+    Say(ServerMsg),
+    /// The result of this player's own answer, and which question it was.
+    /// The question's details stay in the server (ADR 050).
+    Judged { result: ServerMsg, question: Served },
+    /// The fight ended.
+    Over(FightOver),
 }
 
 /// One member, as the group's task holds them. Dropping it drops the sender,
@@ -98,7 +127,7 @@ pub(crate) struct Newcomer {
 #[derive(Debug)]
 struct Member {
     player: Newcomer,
-    events: mpsc::Sender<ServerMsg>,
+    events: mpsc::Sender<Event>,
 }
 
 impl Groups {
@@ -124,6 +153,7 @@ impl Groups {
         boss: BossId,
         arena: &Arena,
         player: Newcomer,
+        setup: FightSetup,
     ) -> Result<Joined, GroupRefusal> {
         let (inbox, commands) = mpsc::unbounded_channel();
         // Counting and adding under one lock: two players who open the last
@@ -166,6 +196,9 @@ impl Groups {
             members: vec![Member { player, events }],
             removed: HashSet::new(),
             shown: None,
+            setup,
+            fighting: None,
+            stale: false,
         };
         // Book ch. 17 (tasks): the task owns the lobby. When it ends, also by
         // a panic or because the server stops, the lobby is dropped with it.
@@ -224,7 +257,7 @@ impl Drop for Listing {
     }
 }
 
-/// One group's state before the fight.
+/// One group's state, in the lobby and in a fight.
 #[derive(Debug)]
 struct Lobby {
     listing: Listing,
@@ -236,21 +269,30 @@ struct Lobby {
     removed: HashSet<Who>,
     /// The sign the room was last told.
     shown: Option<GroupSign>,
+    setup: FightSetup,
+    /// `None` in the lobby.
+    fighting: Option<Fighting>,
+    /// Whether something in `GroupState` changed since it was last told.
+    stale: bool,
 }
 
 /// The group's task: it ends when the last member leaves.
-// Book ch. 17 (async): like a room, it waits only for its inbox. A join that
-// comes after its end is refused: the inbox is closed and emptied, which drops
-// the join's `reply`.
+// Book ch. 17 (async): it waits for its inbox and, in a fight, for the
+// clock. A join that comes after its end is refused: the inbox is closed and
+// emptied, which drops the join's `reply`.
 async fn run(mut lobby: Lobby, mut commands: mpsc::UnboundedReceiver<Command>) {
-    lobby.tell();
+    lobby.stale = true;
+    lobby.settle();
     while !lobby.members.is_empty() {
-        // `None` never comes: the registry holds a sender as long as the
-        // lobby lives.
-        let Some(command) = commands.recv().await else {
-            break;
-        };
-        lobby.handle(command);
+        let deadline = lobby.fighting.as_ref().and_then(Fighting::deadline);
+        match next_command(&mut commands, deadline).await {
+            Ok(Some(command)) => lobby.handle(command),
+            // Never comes: the registry holds a sender as long as the lobby
+            // lives.
+            Ok(None) => break,
+            Err(TimeUp) => lobby.time_up(),
+        }
+        lobby.settle();
     }
     // Book ch. 17 (channels): a send running while the receiver is dropped can
     // leave its message in the channel, which lives as long as any sender. A
@@ -261,18 +303,42 @@ async fn run(mut lobby: Lobby, mut commands: mpsc::UnboundedReceiver<Command>) {
     while commands.recv().await.is_some() {}
 }
 
+/// The deadline came before a command did.
+#[derive(Debug)]
+struct TimeUp;
+
+/// The next command, or `None` once every sender is gone; [`TimeUp`] if
+/// `deadline` comes first.
+async fn next_command(
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    deadline: Option<Instant>,
+) -> Result<Option<Command>, TimeUp> {
+    // Book ch. 17 (racing futures): the first branch that is ready runs, and
+    // the other is dropped. Both can be: an answer waiting as the time ends.
+    // `biased` tries them in order, so the answer counts.
+    tokio::select! {
+        biased;
+        command = commands.recv() => Ok(command),
+        () = until(deadline) => Err(TimeUp),
+    }
+}
+
+/// Waits until `deadline`; forever if there is none.
+async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
 impl Lobby {
     fn handle(&mut self, command: Command) {
         match command {
             Command::Join { member, reply } => {
                 let answer = self.join(member);
-                let joined = answer.is_ok();
                 // Fails only if the connection is gone. Its `Joined` is gone
                 // too, so its `Leave` follows.
                 let _ = reply.send(answer);
-                if joined {
-                    self.tell();
-                }
             }
             // It counts for whoever joins later, and the room for the signs.
             // Two members already together stay so: either may leave.
@@ -284,7 +350,7 @@ impl Lobby {
             Command::Look { id, look } => {
                 if let Some(member) = self.members.iter_mut().find(|m| m.player.id == id) {
                     member.player.look = look;
-                    self.tell();
+                    self.stale = true;
                 }
             }
             Command::Remove { by, player } => {
@@ -293,13 +359,19 @@ impl Lobby {
                 }
             }
             Command::Start { by } => {
-                let reason = self.start_refused(by);
-                self.refuse(by, reason);
+                if let Err(reason) = self.start(by) {
+                    self.refuse(by, reason);
+                }
+            }
+            Command::Act { by, act } => {
+                if let Err(reason) = self.act(by, act) {
+                    self.refuse(by, reason);
+                }
             }
             Command::Leave { id } => {
                 // Whoever was removed or was too slow is gone already.
                 if self.take(id).is_some() {
-                    self.tell();
+                    self.stale = true;
                 }
             }
         }
@@ -316,43 +388,33 @@ impl Lobby {
             .members
             .iter()
             .any(|m| m.player.hides.contains(&new.who) || new.hides.contains(&m.player.who));
-        if apart || self.members.len() >= MAX_PLAYERS {
+        if apart || self.fighting.is_some() || self.members.len() >= MAX_PLAYERS {
             return Err(GroupRefusal::NotAvailable);
         }
         self.members.push(member);
+        self.stale = true;
         Ok(())
     }
 
-    /// The leader `by` takes `player` out. Not themselves: that is leaving.
+    /// The leader `by` takes `player` out, in the lobby only. Not
+    /// themselves: that is leaving.
     fn remove(&mut self, by: PlayerId, player: PlayerId) -> Result<(), GroupRefusal> {
         if self.leader() != Some(by) {
             return Err(GroupRefusal::NotLeader);
         }
-        if player == by {
+        if player == by || self.fighting.is_some() {
             return Err(GroupRefusal::NotAvailable);
         }
         let gone = self.take(player).ok_or(GroupRefusal::NotAvailable)?;
         self.removed.insert(gone.player.who);
         // The last message of their queue. If it does not fit, the queue
         // still ends, which their connection tells them.
-        let _ = gone.events.try_send(ServerMsg::GroupRefused {
+        let _ = gone.events.try_send(Event::Say(ServerMsg::GroupRefused {
             reason: GroupRefusal::Removed,
             line: None,
-        });
-        self.tell();
+        }));
+        self.stale = true;
         Ok(())
-    }
-
-    /// Why the fight does not start now.
-    fn start_refused(&self, by: PlayerId) -> GroupRefusal {
-        if self.leader() != Some(by) {
-            GroupRefusal::NotLeader
-        } else if self.members.len() < MIN_PLAYERS {
-            GroupRefusal::NeedTwo
-        } else {
-            // The fight itself comes in M8 Task 7.
-            GroupRefusal::NotAvailable
-        }
     }
 
     fn leader(&self) -> Option<PlayerId> {
@@ -371,64 +433,100 @@ impl Lobby {
         let Some(member) = self.members.iter().find(|m| m.player.id == id) else {
             return;
         };
-        let refused = ServerMsg::GroupRefused { reason, line: None };
+        let refused = Event::Say(ServerMsg::GroupRefused { reason, line: None });
         if let Err(lost) = member.events.try_send(refused) {
             self.take(id);
             log_slow(usize::from(is_slow(&lost)));
-            self.tell();
+            self.stale = true;
         }
     }
 
-    /// Tells every member who is in the group now, and the room if its sign
-    /// changed.
-    fn tell(&mut self) {
+    /// Brings the group up to date after a command or the clock: the seats
+    /// of who left, the news, and the fight's next step. It ends when there
+    /// is nothing to do but wait.
+    fn settle(&mut self) {
         loop {
-            let Some(leader) = self.leader() else {
-                // Empty: the task ends, and the listing hides the sign.
-                return;
-            };
-            let members: Vec<GroupMember> = self
-                .members
-                .iter()
-                .map(|m| GroupMember {
-                    id: m.player.id,
-                    name: m.player.name.clone(),
-                    look: m.player.look,
-                    helps: HELPS,
-                    coffee: true,
-                    counted: false,
-                })
-                .collect();
-            let before = self.members.len();
-            let mut slow = 0;
-            // Book ch. 8 (vectors): `retain` keeps the members the message
-            // reached. `try_send` never waits, so a slow one holds up nobody.
-            self.members.retain(|m| {
-                let state = ServerMsg::GroupState {
-                    group: self.listing.id,
-                    boss: self.boss.clone(),
-                    leader,
-                    you: m.player.id,
-                    members: members.clone(),
-                    state: None,
-                };
-                match m.events.try_send(state) {
-                    Ok(()) => true,
-                    Err(lost) => {
-                        slow += usize::from(is_slow(&lost));
-                        false
-                    }
+            self.empty_seats();
+            if self.members.is_empty() {
+                // The task ends, and the listing hides the sign.
+                if let Some(fighting) = self.fighting.take() {
+                    fighting.log();
                 }
-            });
-            log_slow(slow);
-            // Those who stay must hear that somebody went.
-            if self.members.len() == before {
+                return;
+            }
+            // Book ch. 6 (`mem::take`): reads the flag and leaves `false`.
+            // Telling the news can lose a slow member, which is news again.
+            if std::mem::take(&mut self.stale) {
+                self.tell();
+            } else if !self.move_on() {
                 break;
             }
         }
         self.show_sign();
     }
 
+    /// Sends each member the event `event` makes for them. Those it does not
+    /// reach are out of the group.
+    // Book ch. 13 (closures): the caller gives a function instead of one
+    // event, as some messages are not the same for everyone.
+    fn say(&mut self, event: impl Fn(&Member) -> Event) {
+        let mut slow = 0;
+        let before = self.members.len();
+        // Book ch. 8 (vectors): `retain` keeps the members the message
+        // reached. `try_send` never waits, so a slow one holds up nobody.
+        self.members.retain(|m| match m.events.try_send(event(m)) {
+            Ok(()) => true,
+            Err(lost) => {
+                slow += usize::from(is_slow(&lost));
+                false
+            }
+        });
+        log_slow(slow);
+        if self.members.len() < before {
+            // Those who stay must hear that somebody went.
+            self.stale = true;
+        }
+    }
+
+    /// Tells every member who is in the group now, and what they have left.
+    fn tell(&mut self) {
+        let Some(leader) = self.leader() else {
+            return;
+        };
+        let state = self.fighting.as_ref().map(Fighting::state);
+        let members: Vec<GroupMember> = self
+            .members
+            .iter()
+            .map(|m| {
+                let fighting = self.fighting.as_ref();
+                let left = fighting.and_then(|fighting| fighting.left_of(m.player.id));
+                // In the lobby everyone has all of it, for the next fight.
+                let (helps, coffee, counted) = left.unwrap_or((HELPS, true, false));
+                GroupMember {
+                    id: m.player.id,
+                    name: m.player.name.clone(),
+                    look: m.player.look,
+                    helps,
+                    coffee,
+                    counted,
+                }
+            })
+            .collect();
+        let (group, boss) = (self.listing.id, self.boss.clone());
+        self.say(|m| {
+            Event::Say(ServerMsg::GroupState {
+                group,
+                boss: boss.clone(),
+                leader,
+                you: m.player.id,
+                members: members.clone(),
+                state,
+            })
+        });
+    }
+
+    /// Tells the room if the group's sign changed. It is closed during a
+    /// fight, and open again after it.
     fn show_sign(&mut self) {
         let Some(leader) = self.leader() else {
             return;
@@ -438,7 +536,7 @@ impl Lobby {
             leader,
             boss: self.boss.clone(),
             players: u8::try_from(self.members.len()).unwrap_or(u8::MAX),
-            open: true,
+            open: self.fighting.is_none(),
         };
         if self.shown.as_ref() != Some(&sign) {
             self.shown = Some(sign.clone());
@@ -450,7 +548,7 @@ impl Lobby {
 
 /// Whether the member did not read in time. Otherwise their connection had
 /// ended, or left, and its `Leave` is on the way.
-fn is_slow(lost: &TrySendError<ServerMsg>) -> bool {
+fn is_slow(lost: &TrySendError<Event>) -> bool {
     matches!(lost, TrySendError::Full(_))
 }
 
@@ -476,7 +574,7 @@ struct Joined {
     /// `None` for a guest.
     account: Option<i64>,
     inbox: mpsc::UnboundedSender<Command>,
-    events: mpsc::Receiver<ServerMsg>,
+    events: mpsc::Receiver<Event>,
 }
 
 impl Joined {
@@ -487,7 +585,7 @@ impl Joined {
         group: GroupId,
         player: &Newcomer,
         inbox: mpsc::UnboundedSender<Command>,
-    ) -> (Joined, mpsc::Sender<ServerMsg>) {
+    ) -> (Joined, mpsc::Sender<Event>) {
         let (sender, events) = mpsc::channel(MEMBER_QUEUE);
         let account = player.who.account();
         if let Some(account) = account {
@@ -541,15 +639,16 @@ impl GroupLink {
 
     /// Opens a group against `boss` in `arena` and leaves any other. The
     /// group answers with `GroupState` through [`GroupLink::next`]. A refusal
-    /// changes nothing.
+    /// changes nothing. `setup` is for the group's fights.
     pub(crate) fn open(
         &mut self,
         boss: BossId,
         arena: &Arena,
         player: Newcomer,
+        setup: FightSetup,
     ) -> Result<(), GroupRefusal> {
         // Assigning drops the place this connection had, which leaves it.
-        self.joined = Some(self.groups.open(boss, arena, player)?);
+        self.joined = Some(self.groups.open(boss, arena, player, setup)?);
         Ok(())
     }
 
@@ -607,6 +706,13 @@ impl GroupLink {
         Ok(())
     }
 
+    /// Plays: the group's task judges it and answers.
+    pub(crate) fn act(&self, act: Act) -> Result<(), GroupRefusal> {
+        let joined = self.joined()?;
+        joined.tell(Command::Act { by: joined.id, act });
+        Ok(())
+    }
+
     fn joined(&self) -> Result<&Joined, GroupRefusal> {
         self.joined.as_ref().ok_or(GroupRefusal::NoGroup)
     }
@@ -641,33 +747,30 @@ impl GroupLink {
         }
     }
 
-    /// The next message for this player; never, outside a group. When the
-    /// group let them go, that is the last message and they are out.
+    /// The next event for this player; never, outside a group. When the
+    /// group let them go, that is the last one and they are out.
     // Book ch. 17 (async): `recv` loses nothing when `select!` drops this
     // future because another branch was ready first.
-    pub(crate) async fn next(&mut self) -> ServerMsg {
+    pub(crate) async fn next(&mut self) -> Event {
         let Some(joined) = &mut self.joined else {
             return std::future::pending().await;
         };
         // `None`: this player was too slow, or the group's task failed.
-        let msg = joined
-            .events
-            .recv()
-            .await
-            .unwrap_or(ServerMsg::GroupRefused {
-                reason: GroupRefusal::NoGroup,
-                line: None,
-            });
+        let gone = Event::Say(ServerMsg::GroupRefused {
+            reason: GroupRefusal::NoGroup,
+            line: None,
+        });
+        let event = joined.events.recv().await.unwrap_or(gone);
         if matches!(
-            msg,
-            ServerMsg::GroupRefused {
-                reason: GroupRefusal::Removed | GroupRefusal::NoGroup,
+            event,
+            Event::Say(ServerMsg::GroupRefused {
+                reason: GroupRefusal::Removed | GroupRefusal::NoGroup | GroupRefusal::Away,
                 ..
-            }
+            })
         ) {
             self.joined = None;
         }
-        msg
+        event
     }
 }
 
@@ -675,29 +778,43 @@ impl GroupLink {
 mod tests {
     use std::time::Duration;
 
+    use futures_util::FutureExt;
+    use lambdaria_shared::content::Lang;
     use tokio::time::timeout;
 
     use super::*;
 
     /// Far longer than any message takes: only a missing one waits so long.
-    const LIMIT: Duration = Duration::from_secs(20);
+    pub(super) const LIMIT: Duration = Duration::from_secs(20);
 
     /// A room's inbox, whose commands the test reads itself.
-    fn arena() -> (Arena, mpsc::UnboundedReceiver<room::Command>) {
+    pub(super) fn arena() -> (Arena, mpsc::UnboundedReceiver<room::Command>) {
         mpsc::unbounded_channel()
     }
 
-    fn golem() -> BossId {
+    pub(super) fn golem() -> BossId {
         BossId::new("jvm-golem").unwrap()
     }
 
-    fn player(id: u32) -> Newcomer {
+    pub(super) fn player(id: u32) -> Newcomer {
         Newcomer {
             id: PlayerId(id),
             name: crate::guest::name(),
             look: crate::guest::look(),
             who: Who::Guest(PlayerId(id)),
             hides: HashSet::new(),
+            progress: Progress::default(),
+            track: None,
+        }
+    }
+
+    /// No content: for a group that never fights.
+    fn setup() -> FightSetup {
+        FightSetup {
+            catalog: None,
+            lang: Lang::Pt,
+            turn: LIMIT,
+            result: LIMIT,
         }
     }
 
@@ -708,13 +825,16 @@ mod tests {
         }
     }
 
-    async fn next(link: &mut GroupLink) -> ServerMsg {
-        timeout(LIMIT, link.next()).await.expect("a message")
+    pub(super) async fn next(link: &mut GroupLink) -> ServerMsg {
+        match timeout(LIMIT, link.next()).await.expect("a message") {
+            Event::Say(msg) => msg,
+            other => panic!("expected a message, got {other:?}"),
+        }
     }
 
     /// The next message, which must be a `GroupState`: the group and its
     /// members, in order.
-    async fn state(link: &mut GroupLink) -> (GroupId, Vec<u32>) {
+    pub(super) async fn state(link: &mut GroupLink) -> (GroupId, Vec<u32>) {
         match next(link).await {
             ServerMsg::GroupState {
                 group,
@@ -730,7 +850,7 @@ mod tests {
         }
     }
 
-    fn refused(reason: GroupRefusal) -> ServerMsg {
+    pub(super) fn refused(reason: GroupRefusal) -> ServerMsg {
         ServerMsg::GroupRefused { reason, line: None }
     }
 
@@ -750,9 +870,9 @@ mod tests {
     }
 
     /// A group led by player 1, whose first state was read.
-    async fn opened(groups: &Arc<Groups>, arena: &Arena) -> (GroupLink, GroupId) {
+    pub(super) async fn opened(groups: &Arc<Groups>, arena: &Arena) -> (GroupLink, GroupId) {
         let mut link = GroupLink::new(Arc::clone(groups));
-        link.open(golem(), arena, player(1)).unwrap();
+        link.open(golem(), arena, player(1), setup()).unwrap();
         let (group, ids) = state(&mut link).await;
         assert_eq!(ids, [1]);
         (link, group)
@@ -760,7 +880,10 @@ mod tests {
 
     /// Waits until no group is left. The room's commands end with the sign
     /// hidden, for each group that ever showed one.
-    async fn nothing_left(groups: &Groups, room: &mut mpsc::UnboundedReceiver<room::Command>) {
+    pub(super) async fn nothing_left(
+        groups: &Groups,
+        room: &mut mpsc::UnboundedReceiver<room::Command>,
+    ) {
         timeout(LIMIT, async {
             while !groups.lock().is_empty() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -772,7 +895,30 @@ mod tests {
         assert!(signs_left(room).is_empty());
     }
 
-    fn signs_left(room: &mut mpsc::UnboundedReceiver<room::Command>) -> HashSet<GroupId> {
+    /// With a command waiting and the time over, the command comes first.
+    #[tokio::test(start_paused = true)]
+    async fn a_command_that_waits_goes_before_the_clock() {
+        let (inbox, mut commands) = mpsc::unbounded_channel();
+        let past = Instant::now();
+        // Tokio's timer goes past that moment too, not only the clock: a new
+        // `sleep_until(past)` is then ready the first time it is polled.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        // `now_or_never` polls once. So the clock's branch is ready at once,
+        // and below both are.
+        let empty = next_command(&mut commands, Some(past)).now_or_never();
+        assert!(matches!(empty, Some(Err(TimeUp))), "{empty:?}");
+        // A `select!` that is not `biased` picks the inbox first by chance,
+        // half of the times. Forty times in a row it practically cannot.
+        for _ in 0..40 {
+            inbox.send(Command::Leave { id: PlayerId(1) }).unwrap();
+            let next = next_command(&mut commands, Some(past)).await;
+            assert!(matches!(next, Ok(Some(Command::Leave { .. }))), "{next:?}");
+        }
+    }
+
+    pub(super) fn signs_left(
+        room: &mut mpsc::UnboundedReceiver<room::Command>,
+    ) -> HashSet<GroupId> {
         let mut signs = HashSet::new();
         while let Ok(command) = room.try_recv() {
             match command {
@@ -811,7 +957,7 @@ mod tests {
         join(&mut link, group, &arena, ana()).await.unwrap();
         assert!(groups.has_account(ANA));
         // From one group to another, she is never out.
-        link.open(golem(), &arena, ana()).unwrap();
+        link.open(golem(), &arena, ana(), setup()).unwrap();
         assert!(groups.has_account(ANA));
         link.leave();
         assert!(!groups.has_account(ANA));
@@ -894,16 +1040,16 @@ mod tests {
         let mut links = Vec::new();
         for id in 0..8 {
             let mut link = GroupLink::new(Arc::clone(&groups));
-            link.open(golem(), &arena, player(id)).unwrap();
+            link.open(golem(), &arena, player(id), setup()).unwrap();
             links.push(link);
         }
         let mut ninth = GroupLink::new(Arc::clone(&groups));
         assert_eq!(
-            ninth.open(golem(), &arena, player(9)),
+            ninth.open(golem(), &arena, player(9), setup()),
             Err(GroupRefusal::TooManyGroups)
         );
         let (other, mut other_room) = mpsc::unbounded_channel();
-        ninth.open(golem(), &other, player(9)).unwrap();
+        ninth.open(golem(), &other, player(9), setup()).unwrap();
         drop((links, ninth));
         nothing_left(&groups, &mut room).await;
         assert!(signs_left(&mut other_room).is_empty());
@@ -922,7 +1068,7 @@ mod tests {
             );
         }
         assert!(one.in_group());
-        one.open(golem(), &arena, player(1)).unwrap();
+        one.open(golem(), &arena, player(1), setup()).unwrap();
         let (second, ids) = state(&mut one).await;
         assert_ne!(first, second);
         assert_eq!(ids, [1]);
