@@ -1097,8 +1097,8 @@ func main() {
 fun singleAmongTriples(vararg nums: Int): Int {
     var r = 0
     for (i in 0 until Int.SIZE_BITS) {
-        val soma = nums.sumOf { it shr i and 1 }
-        if (soma % 3 == 1) r = r or (1 shl i)
+        val sum = nums.sumOf { it shr i and 1 }
+        if (sum % 3 == 1) r = r or (1 shl i)
     }
     return r
 }

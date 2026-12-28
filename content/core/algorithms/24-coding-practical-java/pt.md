@@ -23,6 +23,7 @@ desc = "Prazo no resultado de uma thread não para o trabalho: dê timeout à pr
 python = "Coding prático em Python"
 go = "Coding prático em Go"
 js-ts = "Coding prático em JavaScript/TypeScript"
+kotlin = "Coding prático em Kotlin"
 +++
 
 # LRU: o índice e a ordem de uso
