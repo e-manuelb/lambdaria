@@ -361,6 +361,59 @@ troco 6: guloso 4+1+1, mínimo 2
 18 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```cpp name=troco.cpp
+#include <algorithm>
+#include <limits>
+#include <print>
+#include <vector>
+
+std::vector<int> guloso(int v, const std::vector<int>& moedas) {
+    std::vector<int> dadas;
+    for (int m : moedas) { // da maior p/ a menor
+        while (m <= v) {
+            dadas.push_back(m);
+            v -= m;
+        }
+    }
+    return dadas;
+}
+
+// gabarito: menor[v] = menos moedas para v
+int minimo(int valor, const std::vector<int>& moedas) {
+    std::vector<int> menor(valor + 1, 0);
+    for (int v = 1; v <= valor; ++v) {
+        menor[v] = std::numeric_limits<int>::max();
+        for (int m : moedas) {
+            if (m <= v) {
+                menor[v] = std::min(menor[v], 1 + menor[v - m]);
+            }
+        }
+    }
+    return menor[valor];
+}
+
+void testar(int valor, const std::vector<int>& moedas) {
+    std::println("troco {}: guloso {}, minimo {}", valor, guloso(valor, moedas),
+                 minimo(valor, moedas));
+}
+
+int main() {
+    testar(90, {100, 50, 25, 10, 5, 1});
+    testar(6, {4, 3, 1});
+}
+```
+
+```output
+troco 90: guloso [50, 25, 10, 5], minimo 4
+troco 6: guloso [4, 1, 1], minimo 2
+```
+
+```notes
+8 = "As moedas precisam vir da maior para a menor."
+24 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+38 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -766,6 +819,61 @@ Armadilha 2: fim 3, início 3, curta 2
 ```notes
 4 = "A ordenação domina: O(n log n). O laço depois é O(n). O índice `i` mantém os empates na ordem da lista."
 7 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+```
+
+```cpp name=agenda.cpp
+#include <algorithm>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Aula {
+    std::string nome;
+    int inicio;
+    int fim;
+};
+
+int agenda(std::vector<Aula> aulas, auto regra) {
+    std::ranges::stable_sort(aulas, {}, regra); // ordena a copia
+    int livre_desde = 0, n = 0;
+    for (const Aula& a : aulas) {
+        if (a.inicio >= livre_desde) {
+            ++n;
+            livre_desde = a.fim;
+        }
+    }
+    return n;
+}
+
+void testar(const std::string& nome, const std::vector<Aula>& aulas) {
+    int pelo_fim = agenda(aulas, &Aula::fim);
+    int pelo_inicio = agenda(aulas, &Aula::inicio);
+    int curta = agenda(aulas, [](const Aula& a) { return a.fim - a.inicio; });
+    std::println("{}: fim {}, inicio {}, curta {}", nome, pelo_fim, pelo_inicio, curta);
+}
+
+// minutos desde a meia-noite: 8:00 = 480, 8:30 = 510
+int main() {
+    testar("Armadilha 1", {{"Palestra", 480, 780},
+                           {"Quimica", 510, 570},
+                           {"Fisica", 570, 630},
+                           {"Historia", 630, 690},
+                           {"Geografia", 690, 750}});
+    testar("Armadilha 2", {{"Biologia", 480, 660},
+                           {"Reuniao", 630, 690},
+                           {"Filosofia", 660, 840},
+                           {"Redacao", 840, 900}});
+}
+```
+
+```output
+Armadilha 1: fim 4, inicio 1, curta 4
+Armadilha 2: fim 3, inicio 3, curta 2
+```
+
+```notes
+13 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+16 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
 ```panel

@@ -413,6 +413,64 @@ total: R$ 3500
 22 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
 ```
 
+```cpp name=mochila.cpp
+#include <algorithm>
+#include <print>
+#include <string>
+#include <vector>
+
+int main() {
+    const std::vector<std::string> nome = {"Violao", "Radio", "Notebook"};
+    const std::vector<int> peso = {1, 4, 3};
+    const std::vector<int> valor = {1500, 3000, 2000};
+    const int W = 4, n = static_cast<int>(nome.size());
+    // linha 0 e coluna 0 ficam zero
+    std::vector<std::vector<int>> t(n + 1, std::vector<int>(W + 1, 0));
+    for (int i = 1; i <= n; ++i) {
+        const int p = peso[i - 1];
+        for (int w = 1; w <= W; ++w) {
+            int a = t[i - 1][w]; // (A) sem o item
+            if (p > w) {
+                t[i][w] = a;
+                continue;
+            }
+            // (B) item + melhor do que sobra
+            int b = valor[i - 1] + t[i - 1][w - p];
+            t[i][w] = std::max(a, b);
+        }
+        std::print("{:<9}", nome[i - 1]);
+        for (int w = 1; w <= W; ++w) {
+            std::print("{:6}", t[i][w]);
+        }
+        std::println("");
+    }
+    // volta: mudou? o item entrou
+    int w = W;
+    for (int i = n; i >= 1; --i) {
+        if (t[i][w] != t[i - 1][w]) {
+            std::println("leva {}", nome[i - 1]);
+            w -= peso[i - 1];
+        }
+    }
+    std::println("total: R$ {}", t[n][W]);
+}
+```
+
+```output
+Violao     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violao
+total: R$ 3500
+```
+
+```notes
+16 = "Sem este item: o melhor que as linhas de cima já acharam neste espaço."
+22 = "A sobra é lida em i - 1: a linha de cima ainda não usou este item."
+34 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -847,6 +905,63 @@ hish x fish  subseq=3 substring=3 edição=1
 40 = "Edição: paga 1 e fica com a operação mais barata."
 ```
 
+```cpp name=palavras.cpp
+#include <algorithm>
+#include <cstddef>
+#include <print>
+#include <string>
+#include <vector>
+
+void comparar(const std::string& a, const std::string& b) {
+    const std::size_t m = a.size(), n = b.size();
+    std::vector<std::vector<int>> seq(m + 1, std::vector<int>(n + 1, 0));
+    auto sub = seq;
+    auto ed = seq;
+    for (std::size_t i = 0; i <= m; ++i)
+        ed[i][0] = static_cast<int>(i);
+    for (std::size_t j = 0; j <= n; ++j)
+        ed[0][j] = static_cast<int>(j);
+    int maior = 0;
+    for (std::size_t i = 1; i <= m; ++i) {
+        for (std::size_t j = 1; j <= n; ++j) {
+            const int diag = ed[i - 1][j - 1];
+            const int cima = ed[i - 1][j];
+            const int esq = ed[i][j - 1];
+            if (a[i - 1] == b[j - 1]) {
+                seq[i][j] = seq[i - 1][j - 1] + 1;
+                sub[i][j] = sub[i - 1][j - 1] + 1;
+                ed[i][j] = diag;
+            } else {
+                seq[i][j] = std::max(seq[i - 1][j], seq[i][j - 1]);
+                sub[i][j] = 0;
+                ed[i][j] = 1 + std::min({diag, cima, esq});
+            }
+            maior = std::max(maior, sub[i][j]);
+        }
+    }
+    std::println("{} x {}  subseq={} substring={} edicao={}", a, b, seq[m][n], maior, ed[m][n]);
+}
+
+int main() {
+    comparar("fosh", "fish");
+    comparar("fosh", "fort");
+    comparar("hish", "fish");
+}
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edicao=1
+fosh x fort  subseq=2 substring=2 edicao=2
+hish x fish  subseq=3 substring=3 edicao=1
+```
+
+```notes
+13 = "Transformar \"fos\", o começo de fosh, na palavra vazia custa 3 remoções."
+27 = "Subsequência: não ganha letra, mas não perde o que já tinha."
+28 = "Substring: o pedaço colado foi interrompido."
+29 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
 ```panel
 kind = "list"
 title = "No backend"
@@ -1203,6 +1318,63 @@ células da tabela: 16.004
 10 = "Cada item é um nível de pilha: com dezenas de milhares de itens, SystemStackError."
 ```
 
+```cpp name=mochila_memo.cpp
+#include <algorithm>
+#include <map>
+#include <print>
+#include <string>
+#include <utility>
+#include <vector>
+
+const std::vector<int> peso = {1000, 4000, 3000}; // g
+const std::vector<int> valor = {1500, 3000, 2000};
+std::map<std::pair<int, int>, int> memo;
+
+// melhor valor com os i primeiros itens em w
+int melhor(int i, int w) {
+    if (i == 0 || w == 0)
+        return 0; // borda
+    const std::pair chave{i, w};
+    if (auto salvo = memo.find(chave); salvo != memo.end()) {
+        return salvo->second;
+    }
+    const int p = peso[i - 1];
+    int r = melhor(i - 1, w); // (A)
+    if (p <= w)
+        r = std::max(r, valor[i - 1] + melhor(i - 1, w - p));
+    memo[chave] = r;
+    return r;
+}
+
+// separador de milhar, posto na mao
+std::string agrupado(long long v) {
+    std::string s = std::to_string(v);
+    for (int pos = static_cast<int>(s.size()) - 3; pos > 0; pos -= 3) {
+        s.insert(pos, 1, '.');
+    }
+    return s;
+}
+
+int main() {
+    const int W = 4000, n = static_cast<int>(peso.size());
+    std::println("melhor: R$ {}", melhor(n, W));
+    std::println("estados calculados: {}", memo.size());
+    std::println("celulas da tabela: {}", agrupado((n + 1) * (W + 1)));
+}
+```
+
+```output
+melhor: R$ 3500
+estados calculados: 5
+celulas da tabela: 16.004
+```
+
+```notes
+8 = "A mesma mochila, em gramas: a tabela teria 4.001 colunas por linha."
+17 = "Anotado? Devolve sem recalcular."
+21 = "Cada item é um nível de recursão: com itens demais, a pilha estoura."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -1517,6 +1689,62 @@ melhor: R$ 3500
 8 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 10 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 15 = "A resposta: o maior v com `min_peso[v]` <= capacidade."
+```
+
+```cpp name=mochila_por_valor.cpp
+#include <algorithm>
+#include <limits>
+#include <numeric>
+#include <print>
+#include <string>
+#include <vector>
+
+// separador de milhar, posto na mao
+std::string agrupado(long long v) {
+    std::string s = std::to_string(v);
+    for (int pos = static_cast<int>(s.size()) - 3; pos > 0; pos -= 3) {
+        s.insert(pos, 1, '.');
+    }
+    return s;
+}
+
+int main() {
+    // pesos em mg, valores em centenas de R$
+    const std::vector<int> peso = {1'000'000, 4'000'000, 3'000'000};
+    const std::vector<int> valor = {15, 30, 20};
+    const long long W = 4'000'000;
+    const int soma = std::accumulate(valor.begin(), valor.end(), 0);
+    // peso_min[v]: menor peso que soma o valor v
+    constexpr long long nenhum = std::numeric_limits<long long>::max();
+    std::vector<long long> peso_min(soma + 1, nenhum);
+    peso_min[0] = 0;
+    for (std::size_t i = 0; i < peso.size(); ++i) {
+        for (int v = soma; v >= valor[i]; --v) {
+            const long long s = peso_min[v - valor[i]];
+            if (s == nenhum)
+                continue;
+            peso_min[v] = std::min(peso_min[v], s + peso[i]);
+        }
+    }
+    int melhor = 0;
+    for (int v = 0; v <= soma; ++v) {
+        if (peso_min[v] <= W)
+            melhor = v;
+    }
+    std::println("colunas: {} em vez de {}", agrupado(soma + 1), agrupado(W + 1));
+    std::println("melhor: R$ {}", melhor * 100);
+}
+```
+
+```output
+colunas: 66 em vez de 4.000.001
+melhor: R$ 3500
+```
+
+```notes
+26 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+28 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+37 = "A resposta: o maior v com peso_min[v] <= W."
 ```
 
 ## ideia.md

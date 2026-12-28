@@ -439,6 +439,65 @@ K=15: toranja (3x12)
 23 = "K=1 copiou a laranja perdida: overfitting. Com K=15, metade das frutas vota, até as distantes."
 ```
 
+```cpp name=vizinhos.cpp
+#include <algorithm>
+#include <cmath>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Fruta {
+    double cm;
+    double cor;
+    std::string tipo;
+};
+
+Fruta l(double c, double r) { return {c, r, "laranja"}; }
+Fruta t(double c, double r) { return {c, r, "toranja"}; }
+
+const std::vector<Fruta> frutas = {
+    l(9.7, 4.9),  l(9.8, 5.4),  l(10.8, 3.5), l(6.6, 4.0),  l(7.3, 4.7),  l(6.3, 3.8),
+    l(7.5, 6.0),  l(5.6, 5.0),  l(6.2, 4.5),  l(9.1, 2.2),  l(7.3, 3.5),  l(9.0, 3.4),
+    l(9.7, 4.4),  l(9.7, 2.6),  t(10.2, 8.9), t(12.7, 4.8), t(13.4, 5.6), t(13.2, 5.6),
+    t(13.5, 8.1), t(12.2, 6.8), t(14.9, 7.7), t(12.9, 7.0), t(11.7, 7.3), t(12.8, 6.6),
+    t(12.4, 6.3), t(10.3, 6.9), t(12.7, 6.2), t(13.9, 7.3), l(12.2, 6.4), t(8.6, 4.6)};
+
+double dist(const Fruta& a, const Fruta& b) { return std::hypot(a.cm - b.cm, a.cor - b.cor); }
+
+std::string knn(const Fruta& q, int k) {
+    auto ordem = frutas;
+    std::ranges::stable_sort(ordem, {}, [&](const Fruta& f) { return dist(f, q); });
+    int lar = 0;
+    for (int i = 0; i < k; ++i) {
+        if (ordem[i].tipo == "laranja")
+            ++lar;
+    }
+    const int tor = k - lar;
+    const std::string vence = lar > tor ? "laranja" : "toranja";
+    return vence + " (" + std::to_string(lar) + "x" + std::to_string(tor) + ")";
+}
+
+int main() {
+    const Fruta nova{12.0, 6.2, "?"};
+    for (int k : {1, 3, 5, 15}) {
+        std::println("K={}: {}", k, knn(nova, k));
+    }
+}
+```
+
+```output
+K=1: laranja (1x0)
+K=3: toranja (1x2)
+K=5: toranja (1x4)
+K=15: toranja (3x12)
+```
+
+```notes
+21 = "A laranja perdida (12,2; 6,4), no meio das toranjas. A fruta nova cai colada nela."
+27 = "Ordenar tudo é O(n log n). O cap. 3 faz melhor."
+40 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
+```
+
 # A régua decide quem é vizinho
 
 - A distância soma as diferenças, então a característica de faixa maior manda: trocar cm por mm muda o vizinho, se eu não normalizar.
@@ -899,6 +958,69 @@ norm: toranja (1x4)
 ```notes
 32 = "Mínimo e máximo saem do histórico."
 40 = "Só a unidade mudou."
+```
+
+```cpp name=escala.cpp
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <print>
+#include <string>
+#include <vector>
+
+// {tamanho cm, vermelho 0-10, 1 = laranja}
+struct Linha {
+    double x, y;
+    int laranja;
+};
+
+const std::vector<Linha> dados = {
+    {9.7, 4.9, 1},  {9.8, 5.4, 1},  {10.8, 3.5, 1}, {6.6, 4.0, 1},  {7.3, 4.7, 1},  {6.3, 3.8, 1},
+    {7.5, 6.0, 1},  {5.6, 5.0, 1},  {6.2, 4.5, 1},  {9.1, 2.2, 1},  {7.3, 3.5, 1},  {9.0, 3.4, 1},
+    {9.7, 4.4, 1},  {9.7, 2.6, 1},  {10.2, 8.9, 0}, {12.7, 4.8, 0}, {13.4, 5.6, 0}, {13.2, 5.6, 0},
+    {13.5, 8.1, 0}, {12.2, 6.8, 0}, {14.9, 7.7, 0}, {12.9, 7.0, 0}, {11.7, 7.3, 0}, {12.8, 6.6, 0},
+    {12.4, 6.3, 0}, {10.3, 6.9, 0}, {12.7, 6.2, 0}, {13.9, 7.3, 0}, {12.2, 6.4, 1}, {8.6, 4.6, 0}};
+
+using Transforma = std::function<double(double)>;
+
+// fx, fy: transforma cada caracteristica
+std::string knn(double x, double y, int k, const Transforma& fx, const Transforma& fy) {
+    const double qx = fx(x);
+    const double qy = fy(y);
+    auto ordem = dados;
+    auto distancia = [&](const Linha& f) { return std::hypot(fx(f.x) - qx, fy(f.y) - qy); };
+    std::ranges::stable_sort(ordem, {}, distancia);
+    int lar = 0;
+    for (int i = 0; i < k; ++i)
+        lar += ordem[i].laranja;
+    const std::string vence = lar > k - lar ? "laranja" : "toranja";
+    return vence + " (" + std::to_string(lar) + "x" + std::to_string(k - lar) + ")";
+}
+
+Transforma minimo_maximo(double Linha::* campo) {
+    const auto [lo, hi] = std::ranges::minmax(dados, {}, campo);
+    const double min = lo.*campo;
+    const double faixa = hi.*campo - min;
+    return [=](double v) { return (v - min) / faixa; };
+}
+
+int main() {
+    const Transforma igual = [](double v) { return v; };
+    std::println("cm:   {}", knn(9.0, 8.0, 5, igual, igual));
+    std::println("mm:   {}", knn(9.0, 8.0, 5, [](double v) { return v * 10; }, igual));
+    std::println("norm: {}", knn(9.0, 8.0, 5, minimo_maximo(&Linha::x), minimo_maximo(&Linha::y)));
+}
+```
+
+```output
+cm:   toranja (2x3)
+mm:   laranja (4x1)
+norm: toranja (1x4)
+```
+
+```notes
+38 = "Min e max vêm das frutas conhecidas, o histórico. A fruta da consulta passa pela mesma régua."
+47 = "Nada mudou na fruta, só a unidade, e a resposta virou."
 ```
 
 ## incidente-similares.log
@@ -1448,6 +1570,80 @@ votos: 4 laranja x 1 toranja
 51 = "A saída segue a ordem do array do heap, não a das distâncias; só o primeiro é garantidamente o mais longe."
 ```
 
+```cpp name=vizinhos_heap.cpp
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <print>
+#include <queue>
+#include <string>
+#include <vector>
+
+struct Fruta {
+    double cm;
+    double cor;
+    std::string tipo;
+};
+
+// a fruta misteriosa: 10,4 cm, vermelho 5,4
+constexpr double X = 10.4, Y = 5.4;
+constexpr char marca = ','; // marca decimal
+
+// distancia ao quadrado: sem raiz, mesma ordem
+double d2(const Fruta& f) {
+    const double dx = f.cm - X, dy = f.cor - Y;
+    return dx * dx + dy * dy;
+}
+
+std::string com_marca(double v) {
+    std::string s = std::format("{:.2f}", v);
+    std::ranges::replace(s, '.', marca);
+    return s;
+}
+
+int main() {
+    const std::vector<Fruta> conhecidas = {
+        {9.8, 5.4, "laranja"}, {12.7, 6.2, "toranja"}, {9.7, 4.9, "laranja"},
+        {9.7, 4.4, "laranja"}, {10.3, 6.9, "toranja"}, {10.8, 3.5, "laranja"},
+    };
+    const int k = 5;
+    // heap de MAXIMO: o mais longe fica no topo
+    auto mais_perto = [](const Fruta& a, const Fruta& b) { return d2(a) < d2(b); };
+    std::priority_queue<Fruta, std::vector<Fruta>, decltype(mais_perto)> heap(mais_perto);
+    for (const Fruta& f : conhecidas) {
+        heap.push(f);
+        // passou de k? o pior (o topo) sai
+        if (heap.size() > k)
+            heap.pop();
+    }
+    int laranjas = 0;
+    // sai do mais longe para o mais perto
+    while (!heap.empty()) {
+        const Fruta f = heap.top();
+        heap.pop();
+        if (f.tipo == "laranja")
+            ++laranjas;
+        std::println("{} a {}", f.tipo, com_marca(std::sqrt(d2(f))));
+    }
+    std::println("votos: {} laranja x {} toranja", laranjas, k - laranjas);
+}
+```
+
+```output
+laranja a 1,94
+toranja a 1,50
+laranja a 1,22
+laranja a 0,86
+laranja a 0,60
+votos: 4 laranja x 1 toranja
+```
+
+```notes
+20 = "Sem std::sqrt: se a < b, √a < √b. A raiz só entra para imprimir."
+39 = "std::priority_queue deixa o maior no topo: comparando pela distância, é o mais longe."
+48 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1779,6 +1975,68 @@ d=1000 longe/perto = 1,11
 10 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
 ```
 
+```cpp name=dimensoes.cpp
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <limits>
+#include <print>
+#include <random>
+#include <string>
+#include <vector>
+
+constexpr char marca = ','; // marca decimal
+
+std::vector<double> ponto(std::mt19937& rnd, int d) {
+    std::uniform_real_distribution<double> sorteio(0.0, 1.0);
+    std::vector<double> p(d);
+    for (double& v : p)
+        v = sorteio(rnd);
+    return p;
+}
+
+double dist(const std::vector<double>& a, const std::vector<double>& b) {
+    double s = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        s += (a[i] - b[i]) * (a[i] - b[i]);
+    return std::sqrt(s);
+}
+
+// 1.000 pontos ao acaso e uma consulta
+double razao(int d) {
+    std::mt19937 rnd(42); // semente fixa
+    const auto q = ponto(rnd, d);
+    double perto = std::numeric_limits<double>::max();
+    double longe = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const double x = dist(q, ponto(rnd, d));
+        perto = std::min(perto, x);
+        longe = std::max(longe, x);
+    }
+    return longe / perto;
+}
+
+int main() {
+    for (int d : {2, 10, 100, 1000}) {
+        std::string texto = std::format("{:.2f}", razao(d));
+        std::ranges::replace(texto, '.', marca);
+        std::println("d={:<4} longe/perto = {}", d, texto);
+    }
+}
+```
+
+```output
+d=2    longe/perto = 327,80
+d=10   longe/perto = 4,30
+d=100  longe/perto = 1,42
+d=1000 longe/perto = 1,15
+```
+
+```notes
+39 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
+```
+
 # Mais fundo: milhões de vetores
 
 - Com dezenas de milhões de vetores, a força bruta O(n·d) estoura a latência; um índice ANN olha só uma fração e troca um pouco de recall por velocidade.
@@ -2086,6 +2344,69 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 9 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```cpp name=unitarios.cpp
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <print>
+#include <string>
+
+using Vetor = std::array<double, 3>;
+
+constexpr char marca = ','; // marca decimal
+
+double escalar(const Vetor& a, const Vetor& b) {
+    double s = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        s += a[i] * b[i];
+    return s;
+}
+
+// vetor dividido pelo proprio tamanho: |v| = 1
+Vetor unitario(Vetor v) {
+    const double n = std::sqrt(escalar(v, v));
+    for (double& x : v)
+        x /= n;
+    return v;
+}
+
+std::string com_marca(double v) {
+    std::string s = std::format("{:.4f}", v);
+    std::ranges::replace(s, '.', marca);
+    return s;
+}
+
+int main() {
+    const Vetor q = unitario({3, 4, 0});
+    const std::array<Vetor, 3> docs = {
+        unitario({4, 3, 0}),
+        unitario({0, 1, 1}),
+        unitario({1, 1, 1}),
+    };
+    for (std::size_t i = 0; i < docs.size(); ++i) {
+        double d2 = 0;
+        for (std::size_t j = 0; j < q.size(); ++j) {
+            const double x = q[j] - docs[i][j];
+            d2 += x * x;
+        }
+        const double cos = escalar(q, docs[i]);
+        std::println("doc{}: |q-d|²={}  2-2cos={}", i, com_marca(d2), com_marca(2 - 2 * cos));
+    }
+}
+```
+
+```output
+doc0: |q-d|²=0,0800  2-2cos=0,0800
+doc1: |q-d|²=0,8686  2-2cos=0,8686
+doc2: |q-d|²=0,3834  2-2cos=0,3834
+```
+
+```notes
+48 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

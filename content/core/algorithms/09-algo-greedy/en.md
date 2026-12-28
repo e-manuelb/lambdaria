@@ -361,6 +361,59 @@ change 6: greedy 4+1+1, minimum 2
 18 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
 ```
 
+```cpp name=change.cpp
+#include <algorithm>
+#include <limits>
+#include <print>
+#include <vector>
+
+std::vector<int> greedy(int v, const std::vector<int>& coins) {
+    std::vector<int> given;
+    for (int c : coins) { // largest to smallest
+        while (c <= v) {
+            given.push_back(c);
+            v -= c;
+        }
+    }
+    return given;
+}
+
+// answer key: fewest[v] = fewest coins for v
+int minimum(int amount, const std::vector<int>& coins) {
+    std::vector<int> fewest(amount + 1, 0);
+    for (int v = 1; v <= amount; ++v) {
+        fewest[v] = std::numeric_limits<int>::max();
+        for (int c : coins) {
+            if (c <= v) {
+                fewest[v] = std::min(fewest[v], 1 + fewest[v - c]);
+            }
+        }
+    }
+    return fewest[amount];
+}
+
+void test(int amount, const std::vector<int>& coins) {
+    std::println("change {}: greedy {}, minimum {}", amount, greedy(amount, coins),
+                 minimum(amount, coins));
+}
+
+int main() {
+    test(90, {100, 50, 25, 10, 5, 1});
+    test(6, {4, 3, 1});
+}
+```
+
+```output
+change 90: greedy [50, 25, 10, 5], minimum 4
+change 6: greedy [4, 1, 1], minimum 2
+```
+
+```notes
+8 = "The coins must come from largest to smallest."
+24 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+38 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
 # The right rule and the proof
 
 - To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
@@ -766,6 +819,61 @@ Trap 2: end 3, start 3, shortest 2
 ```notes
 4 = "The sort dominates: O(n log n). The loop after it is O(n). The index `i` keeps ties in list order."
 7 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
+```
+
+```cpp name=schedule.cpp
+#include <algorithm>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Lesson {
+    std::string name;
+    int start;
+    int end;
+};
+
+int schedule(std::vector<Lesson> lessons, auto key) {
+    std::ranges::stable_sort(lessons, {}, key); // sorts the copy
+    int free_from = 0, n = 0;
+    for (const Lesson& a : lessons) {
+        if (a.start >= free_from) {
+            ++n;
+            free_from = a.end;
+        }
+    }
+    return n;
+}
+
+void test(const std::string& name, const std::vector<Lesson>& lessons) {
+    int by_end = schedule(lessons, &Lesson::end);
+    int by_start = schedule(lessons, &Lesson::start);
+    int shortest = schedule(lessons, [](const Lesson& a) { return a.end - a.start; });
+    std::println("{}: end {}, start {}, shortest {}", name, by_end, by_start, shortest);
+}
+
+// minutes since midnight: 8:00 = 480, 8:30 = 510
+int main() {
+    test("Trap 1", {{"Talk", 480, 780},
+                    {"Chemistry", 510, 570},
+                    {"Physics", 570, 630},
+                    {"History", 630, 690},
+                    {"Geography", 690, 750}});
+    test("Trap 2", {{"Biology", 480, 660},
+                    {"Meeting", 630, 690},
+                    {"Philosophy", 660, 840},
+                    {"Writing", 840, 900}});
+}
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+13 = "The sort dominates: O(n log n). The loop after it is O(n)."
+16 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 
 ```panel

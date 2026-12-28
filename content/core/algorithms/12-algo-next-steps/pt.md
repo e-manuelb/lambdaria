@@ -425,6 +425,64 @@ primeiro maior que 5: 6
 22 = "Os mesmos 7 números, só muda a ordem."
 ```
 
+```cpp name=arvore.cpp
+#include <algorithm>
+#include <memory>
+#include <print>
+#include <set>
+#include <vector>
+
+struct No {
+    int chave;
+    std::unique_ptr<No> esq, dir; // menor, maior
+};
+
+// "maior ou menor?" ate achar um galho vazio
+void inserir(std::unique_ptr<No>& no, int c) {
+    if (!no) {
+        no = std::make_unique<No>(c);
+    } else if (c < no->chave) {
+        inserir(no->esq, c);
+    } else if (c > no->chave) {
+        inserir(no->dir, c);
+    }
+}
+
+// altura = o maximo de perguntas numa busca
+int altura(const No* no) {
+    if (!no)
+        return 0;
+    return 1 + std::max(altura(no->esq.get()), altura(no->dir.get()));
+}
+
+int main() {
+    const std::vector<std::vector<int>> ordens = {
+        {1, 2, 3, 4, 5, 6, 7},
+        {4, 2, 6, 1, 3, 5, 7},
+    };
+    for (const auto& ordem : ordens) {
+        std::unique_ptr<No> raiz;
+        for (int c : ordem)
+            inserir(raiz, c);
+        std::println("{} -> altura {}", ordem, altura(raiz.get()));
+    }
+    // std::set: arvore balanceada, pronta para usar
+    const std::set<int> conjunto(ordens[0].begin(), ordens[0].end());
+    std::println("std::set, primeiro > 5: {}", *conjunto.upper_bound(5));
+}
+```
+
+```output
+[1, 2, 3, 4, 5, 6, 7] -> altura 7
+[4, 2, 6, 1, 3, 5, 7] -> altura 3
+std::set, primeiro > 5: 6
+```
+
+```notes
+33 = "Mesmos 7 números, só muda a ordem."
+42 = "A libc++ faz o std::set com árvore rubro-negra: recebeu 1..7 em ordem e continua rasa."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -798,6 +856,75 @@ oi lá vamos: nenhuma
 ```notes
 3 = "Cada palavra é achada por hash. O bloco cria um `Set` novo para cada palavra inédita."
 12 = "Fica só o que está nos dois conjuntos: é o E da busca."
+```
+
+```cpp name=indice.cpp
+#include <algorithm>
+#include <iterator>
+#include <print>
+#include <ranges>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+using Paginas = std::set<std::string>;
+
+// palavra -> paginas em que aparece
+std::unordered_map<std::string, Paginas> indice;
+
+auto palavras(const std::string& txt) {
+    return txt | std::views::split(' ') | std::ranges::to<std::vector<std::string>>();
+}
+
+void indexar(const std::string& pag, const std::string& txt) {
+    for (const std::string& w : palavras(txt))
+        indice[w].insert(pag);
+}
+
+// busca AND: so paginas com todas as palavras
+Paginas buscar(const std::string& consulta) {
+    Paginas achadas;
+    bool primeira = true;
+    for (const std::string& w : palavras(consulta)) {
+        const auto it = indice.find(w);
+        const Paginas paginas = it == indice.end() ? Paginas{} : it->second;
+        if (primeira) {
+            achadas = paginas;
+        } else {
+            Paginas juntas;
+            std::ranges::set_intersection(achadas, paginas, std::inserter(juntas, juntas.end()));
+            achadas = juntas;
+        }
+        primeira = false;
+    }
+    return achadas;
+}
+
+int main() {
+    indexar("A", "oi tudo bem por la");
+    indexar("B", "oi aqui e o adit");
+    indexar("C", "la vamos nos");
+    for (const std::string q : {"oi", "oi adit", "oi nos"}) {
+        const Paginas r = buscar(q);
+        if (r.empty()) {
+            std::println("{}: nenhuma", q);
+        } else {
+            std::println("{}: {::s}", q, r);
+        }
+    }
+}
+```
+
+```output
+oi: {A, B}
+oi adit: {B}
+oi nos: nenhuma
+```
+
+```notes
+10 = "O std::set mantém as páginas ordenadas, o que o set_intersection exige."
+35 = "Fica só com o que está nos dois conjuntos: é o E da busca."
 ```
 
 # Certeza ou memória: filtro de Bloom
@@ -1324,6 +1451,96 @@ memória do filtro: 16 bytes
 12 = "Dois hashes geram os k: a + i·b."
 18 = "Basta uma apagada para ter certeza."
 28 = "Com 50 itens, boa parte das 128 lâmpadas já está acesa: as k de um item novo podem ter sido acesas por outros. É o alarme falso."
+```
+
+```cpp name=bloom.cpp
+#include <array>
+#include <bitset>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <print>
+#include <string>
+#include <string_view>
+
+constexpr char marca = ',';      // marca decimal
+constexpr std::uint32_t M = 128; // lampadas (bits)
+constexpr std::uint32_t K = 3;   // funcoes hash
+std::bitset<M> lampadas;
+
+std::uint32_t hash(std::string_view s, std::uint32_t h) { // FNV-1a
+    for (unsigned char c : s) {
+        h ^= c;
+        h *= 0x01000193u; // sem sinal: da a volta
+    }
+    h ^= h >> 16;
+    h *= 0x85ebca6bu; // mistura
+    h ^= h >> 13;
+    h *= 0xc2b2ae35u;
+    return h ^ (h >> 16);
+}
+
+std::array<std::size_t, K> posicoes(std::string_view s) {
+    const std::uint32_t h1 = hash(s, 0x811c9dc5u);
+    const std::uint32_t h2 = hash(s, 0x9747b28cu) | 1u;
+    std::array<std::size_t, K> p{};
+    for (std::uint32_t i = 0; i < K; ++i)
+        p[i] = (h1 + i * h2) % M;
+    return p;
+}
+
+void guardar(std::string_view s) {
+    for (std::size_t p : posicoes(s))
+        lampadas.set(p);
+}
+
+bool talvez_contenha(std::string_view s) {
+    for (std::size_t p : posicoes(s)) {
+        if (!lampadas.test(p))
+            return false;
+    }
+    return true; // provavelmente sim
+}
+
+std::string com_virgula(double x) {
+    std::string s = std::format("{:.1f}", x);
+    s[s.find('.')] = marca;
+    return s;
+}
+
+int main() {
+    const std::string w = "wikipedia.org";
+    std::println("lampadas {}", posicoes(w));
+    guardar(w);
+    const bool n = talvez_contenha("netflix.com");
+    std::println("netflix.com: {}", n ? "provavelmente sim" : "com certeza nao");
+    for (int i = 1; i <= 49; ++i)
+        guardar("site" + std::to_string(i) + ".com.br");
+    int falsos = 0;
+    for (int i = 0; i < 1000; ++i) {
+        if (talvez_contenha("teste" + std::to_string(i) + ".org"))
+            ++falsos;
+    }
+    const double conta = std::pow(1 - std::exp(-static_cast<double>(K) * 50.0 / M), K);
+    std::println("alarme falso medido: {}%", com_virgula(falsos / 10.0));
+    std::println("alarme falso pela conta: {}%", com_virgula(conta * 100));
+    std::println("memoria: {} bytes, para 1 ou 1 milhao", M / 8);
+}
+```
+
+```output
+lampadas [78, 51, 24]
+netflix.com: com certeza nao
+alarme falso medido: 31,1%
+alarme falso pela conta: 32,9%
+memoria: 16 bytes, para 1 ou 1 milhao
+```
+
+```notes
+33 = "Dois hashes geram os k: h1 + i·h2."
+44 = "Basta uma apagada para ter certeza."
+69 = "Com 50 itens, 86 das 128 lâmpadas estão acesas: as k de um item novo já foram acesas por outros. É o alarme falso."
 ```
 
 ## armadilha.java
@@ -2096,6 +2313,53 @@ com o triplo dos itens: 44%
 ```notes
 3 = "Os bits por item dependem só da taxa de erro. O k ideal é ~0,7 × bits por item."
 19 = "A fórmula da página: (1 − e^(−k·n/m))^k, com o filtro calculado para n, recebendo 3n."
+```
+
+```cpp name=dimensionar.cpp
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <numbers>
+#include <print>
+#include <string>
+
+constexpr char marca = ','; // marca decimal
+constexpr double LN2 = std::numbers::ln2;
+
+double bits(double n, double erro) { return -n * std::log(erro) / (LN2 * LN2); }
+
+void linha_da_tabela(double porcento, double por_item, long k, double mb) {
+    std::string linha = std::format("{:4.1f}%: {:4.1f} bits/item, ", porcento, por_item);
+    std::ranges::replace(linha, '.', marca);
+    std::println("{}k={:2}, {:3.0f} MB", linha, k, mb);
+}
+
+int main() {
+    const double n = 100'000'000; // itens esperados
+    for (double p : {0.1, 0.01, 0.001}) {
+        const double m = bits(n, p);
+        const long k = std::lround(m / n * LN2);
+        linha_da_tabela(p * 100, m / n, k, m / 8 / 1e6);
+    }
+    // planejado para 1%, mas chegou o triplo
+    const double m = bits(n, 0.01);
+    const int k = 7;
+    const double erro = std::pow(1 - std::exp(-k * 3 * n / m), k);
+    std::println("com o triplo de itens: {:.0f}%", erro * 100);
+}
+```
+
+```output
+10,0%:  4,8 bits/item, k= 3,  60 MB
+ 1,0%:  9,6 bits/item, k= 7, 120 MB
+ 0,1%: 14,4 bits/item, k=10, 180 MB
+com o triplo de itens: 44%
+```
+
+```notes
+11 = "Na prática, uma biblioteca pronta de Bloom filter faz essa conta."
+23 = "O k ideal é ~0,7 × bits por item."
+29 = "A conta da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
 ```
 
 ## incidente-bloom.log
