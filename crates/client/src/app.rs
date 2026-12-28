@@ -1765,7 +1765,7 @@ pub fn App() -> impl IntoView {
                         tracks: Vec::new(),
                     })));
                     battle_play.set(Some(*play));
-                    lessons.set(Some(Lessons::Battle(info, false)));
+                    lessons.set(Some(Lessons::Battle(info)));
                 }
             }
         };
