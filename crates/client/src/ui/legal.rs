@@ -558,7 +558,7 @@ mod tests {
                 "legal-updated",
                 &[("date", &date_text(Lang::Pt, date))]
             ),
-            "Última atualização: 22 de dezembro de 2026"
+            "Última atualização: 28 de dezembro de 2026"
         );
         assert_eq!(t(Lang::Pt, "legal-back"), "Voltar ao jogo");
     }
