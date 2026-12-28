@@ -45,6 +45,11 @@ track = "go"
 name = "ler_o_que_escreveu.go"
 command = "go run ler_o_que_escreveu.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "ler_o_que_escreveu.rb"
+command = "ruby ler_o_que_escreveu.rb"
+
 [[chapters.files]]
 name = "incidente-pedido-404.log"
 role = "incident"
@@ -182,6 +187,33 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-5"
 
+[[chapters.variants]]
+track = "ruby"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "roteamento.rb"
+role = "example"
+lang = "ruby"
+command = "ruby roteamento.rb"
+deps = ["rails", "pg"]
+
+[[chapters.variants.files]]
+name = "armadilha.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-6"
+
+[[chapters.variants.files]]
+name = "incidente-recibo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-6"
+
 [[chapters]]
 index = 3
 
@@ -235,6 +267,11 @@ track = "go"
 name = "rede_partida.go"
 command = "go run rede_partida.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "rede_partida.rb"
+command = "ruby rede_partida.rb"
+
 [[chapters.files]]
 name = "incidente-estoque.log"
 role = "incident"
@@ -280,6 +317,11 @@ command = "node hash-ring.ts"
 track = "go"
 name = "anel_hash.go"
 command = "go run anel_hash.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "anel_hash.rb"
+command = "ruby anel_hash.rb"
 
 [[chapters]]
 index = 6

@@ -415,6 +415,62 @@ coado: LIKE reads 7 docs; the index, 2 postings
 44 = "Whoever is behind advances: each list is read once, O(n + m)."
 ```
 
+```ruby name=inverted_index.rb
+STOP = Set["de", "da", "do", "e", "em", "para", "com", "o", "a"]
+
+# minimal analyzer: lowercase only (ch. 2)
+def analyze(text)
+  words = text.downcase.split(/[^\p{L}\p{N}]+/)
+  words.reject { it.empty? || STOP.include?(it) }
+end
+
+def intersect(left, right)
+  out = []
+  j = 0
+  left.each do |id|
+    j += 1 while j < right.size && right[j] < id
+    out << id if right[j] == id
+  end
+  out
+end
+
+docs = [
+  "Café torrado em grãos 1kg",
+  "Cafeteira elétrica para café coado",
+  "Café solúvel tradicional",
+  "Filtro de papel para café coado",
+  "Chá verde orgânico",
+  "Caneca térmica para café e chá",
+  "Café café café: kit degustação com três cafés especiais"
+]
+
+# term -> document ids
+index = Hash.new { |hash, term| hash[term] = [] }
+docs.each.with_index(1) do |text, id|
+  analyze(text).uniq.each { index[it] << id }
+end
+
+coffee = index["café"]
+filtered = index["coado"]
+puts "café → #{coffee}"
+puts "coado → #{filtered}"
+puts "café AND coado → #{intersect(coffee, filtered)}"
+puts "coado: LIKE reads #{docs.size} docs; " \
+     "the index, #{filtered.size} postings"
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE reads 7 docs; the index, 2 postings
+```
+
+```notes
+32 = "Ids arrive in ascending order: appending at the end keeps the list sorted."
+13 = "Whoever is behind advances: each list is read once, O(n + m)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c1-incident-1}}
@@ -685,6 +741,36 @@ cafeteira → [cafeteira] no match
 14 = "Each pair swaps a precomposed accented letter for the plain one."
 23 = "Mn is the category of loose marks, like the accent in text in NFD (Normalization Form Decomposed)."
 45 = "\"cafe\" doesn't match a piece of a word, unlike LIKE. For plurals, stemming."
+```
+
+```ruby name=analyzer.rb
+STOP = Set["de", "para"]
+
+def analyze(text)
+  folded = text.unicode_normalize(:nfd).gsub(/\p{M}/, "")
+  words = folded.downcase.split(/[^\p{L}\p{N}]+/)
+  words.reject { it.empty? || STOP.include?(it) }
+end
+
+q = analyze("Café").first
+puts "Café → #{q}"
+["Filtro de Papel para CAFÉ", "cafés", "cafeteira"].each do |text|
+  terms = analyze(text)
+  verdict = terms.include?(q) ? "match" : "no match"
+  puts "#{text} → [#{terms.join(", ")}] #{verdict}"
+end
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro, papel, cafe] match
+cafés → [cafes] no match
+cafeteira → [cafeteira] no match
+```
+
+```notes
+4 = "NFD (Normalization Form Decomposed) splits \"é\" into \"e\" + accent; `gsub` removes only the loose mark."
+13 = "\"cafe\" doesn't match a piece of a word, unlike LIKE. For plurals, stemming."
 ```
 
 ## armadilha.java
@@ -1011,6 +1097,50 @@ doc 3 tf=3 dl=6 bm25=0.287
 67 = "A document larger than the average increases the denominator: each occurrence counts less."
 ```
 
+```ruby name=search.rb
+STOP = Set["de", "com"]
+
+# the SAME analyzer indexes and queries
+def analyze(text)
+  folded = text.unicode_normalize(:nfd).gsub(/\p{M}/, "")
+  words = folded.downcase.split(/[^\p{L}\p{N}]+/)
+  words.reject { it.empty? || STOP.include?(it) }
+end
+
+docs = ["Café coado", "Chá verde",
+        "Café café café: kit com três cafés"]
+q = analyze("CAFÉ").first
+puts "\"CAFÉ\" becomes #{q}"
+
+tokens = docs.map { analyze(it) }
+total = docs.size
+with_term = tokens.count { it.include?(q) }
+average = tokens.sum(&:size).fdiv(total)
+k1 = 1.2
+b = 0.75
+idf = Math.log(1 + ((total - with_term + 0.5) / (with_term + 0.5)))
+
+tokens.each.with_index(1) do |terms, id|
+  tf = terms.count(q)
+  norm = 1 - b + (b * terms.size / average)
+  score = idf * tf / (tf + (k1 * norm))
+  bm25 = format("%.3f", score)
+  puts "doc #{id} tf=#{tf} dl=#{terms.size} bm25=#{bm25}"
+end
+```
+
+```output
+"CAFÉ" becomes cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+21 = "A term in almost every document has an idf near zero: it separates no one."
+25 = "A document larger than the average increases the denominator: each occurrence counts less."
+```
+
 ## incidente-ranking.txt
 
 {{quiz:c3-incident-1}}
@@ -1239,6 +1369,36 @@ replicas: not part of the math
 ```notes
 10 = "Elasticsearch uses murmur3 over the _routing (by default, the _id); crc32 just stands in here."
 23 = "With multiples, the document stays or moves to a child shard: _split requires it."
+```
+
+```ruby name=routing.rb
+require "zlib"
+
+# shard = hash(_id) % primaries
+def shard(id, primaries) = Zlib.crc32(id) % primaries
+
+n = 1_000
+ids = (1..n).map { "order-#{it}" }
+to5 = ids.count { shard(it, 5) != shard(it, 3) }
+outside6 = ids.count do |id|
+  s3 = shard(id, 3)
+  ![s3, s3 + 3].include?(shard(id, 6))
+end
+
+puts "3 → 5 primaries: #{to5} of #{n} change shard"
+puts "3 → 6 primaries: #{outside6} outside s or s + 3"
+puts "replicas: not part of the math"
+```
+
+```output
+3 → 5 primaries: 797 of 1000 change shard
+3 → 6 primaries: 0 outside s or s + 3
+replicas: not part of the math
+```
+
+```notes
+4 = "CRC32 because `String#hash` changes on every run. Elasticsearch uses murmur3 over the _routing (by default, the _id)."
+11 = "With multiples, the document stays or moves to a child shard: _split requires it."
 ```
 
 ## incidente-teste.log
