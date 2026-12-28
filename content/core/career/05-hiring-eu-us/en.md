@@ -319,7 +319,8 @@ resign 2026-03-02, earliest start 2026-06-02
 ```
 
 ```notes
-7 = "`ZoneId` follows daylight saving, a fixed offset does not. `plusWeeks` adds weeks."
+7 = "`ZoneId` follows daylight saving."
+24 = "Calendar months, not 90 days."
 ```
 
 ```panel
