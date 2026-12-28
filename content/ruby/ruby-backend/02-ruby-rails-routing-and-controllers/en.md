@@ -91,6 +91,7 @@ puts session.last_response.body
 - A `resources` inside another nests the path: a cargo belongs to a boat.
 - Routes are tried from top to bottom, and the first that matches answers.
 - `bin/rails routes` lists them all; here a program prints the same essentials. See the Rails Guides, "Rails Routing from the Outside In".
+- Compare: Lambdaria's server declares its routes with Axum's `Router`, in `crates/server/src/lib.rs`.
 ```
 
 ## routes.rb

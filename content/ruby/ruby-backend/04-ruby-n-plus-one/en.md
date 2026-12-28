@@ -252,7 +252,7 @@ blocked
 ```md
 # Only what you need
 - `pluck(:name)` returns only the values; `select` picks columns but still builds objects; `exists?` asks without loading.
-- `count` always asks the database. `size` and `length` use what is already loaded.
+- `count` without a block asks the database, even for a loaded association. `size` and `length` use what is already loaded.
 - `find_each` reads in batches, in primary key order (a thousand per batch, change it with `batch_size`).
 - A counter column (`counter_cache: true` on the `belongs_to`) avoids counting every time.
 - See the Rails Guides, "Active Record Associations".

@@ -252,7 +252,7 @@ bloqueado
 ```md
 # Só o necessário
 - `pluck(:nome)` devolve só os valores; `select` escolhe colunas mas ainda monta objetos; `exists?` pergunta sem carregar.
-- `count` sempre consulta o banco. `size` e `length` usam o que já está carregado.
+- `count` sem bloco consulta o banco, mesmo numa associação carregada. `size` e `length` usam o que já está carregado.
 - `find_each` lê em lotes, na ordem da chave primária (mil por lote, ajustável com `batch_size`).
 - Um contador em coluna (`counter_cache: true` no `belongs_to`) evita contar a cada vez.
 - Veja os Rails Guides, "Active Record Associations".

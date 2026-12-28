@@ -91,6 +91,7 @@ puts sessao.last_response.body
 - Um `resources` dentro de outro aninha o caminho: a carga pertence a um barco.
 - As rotas são testadas de cima para baixo, e a primeira que casa atende.
 - `bin/rails routes` lista tudo; aqui um programa imprime o mesmo essencial. Veja os Rails Guides, "Rails Routing from the Outside In".
+- Compare: o servidor do Lambdaria declara suas rotas com o `Router` do Axum, em `crates/server/src/lib.rs`.
 ```
 
 ## rotas.rb

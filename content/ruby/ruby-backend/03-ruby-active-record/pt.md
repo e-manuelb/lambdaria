@@ -30,9 +30,10 @@ desc = "Junte as escritas numa `transaction` e use os métodos com `!`, que leva
 ```md
 # Uma classe para uma tabela
 - O Active Record liga uma tabela a uma classe e uma linha a um objeto: `Hospede` lê a tabela `hospedes`, e cada coluna vira um método.
-- Fora do Rails, `ActiveRecord::Base.establish_connection` abre o banco; um app Rails lê isso de `config/database.yml`.
+- Fora do Rails, `ActiveRecord::Base.establish_connection` abre o banco; uma app Rails lê isso de `config/database.yml`.
 - `ActiveRecord::Schema.define` cria tabelas em Ruby. Cada tabela ganha um `id` numérico.
 - `create` insere uma linha e devolve o objeto; `find(id)` lê de volta; `update` grava mudanças.
+- Veja os Rails Guides, "Active Record Basics", e a documentação da gem `pg`.
 ```
 
 ## pousada.rb
@@ -86,6 +87,7 @@ Ana: 3
 - A brecha vale para qualquer regra assim, como a de um `quarto` reservado duas vezes.
 - Um índice único também pode cobrir várias colunas, e então recusa só a repetição do conjunto.
 - Use os dois: a validação para uma mensagem gentil, a restrição para a verdade.
+- Veja os Rails Guides, "Active Record Validations".
 ```
 
 ## cadastro.rb
@@ -151,6 +153,7 @@ Email has already been taken
 - Texto interpolado na string SQL vira parte do comando: uma aspa nele fecha a string e acrescenta condições (injeção de SQL).
 - `scope` dá nome a uma consulta da classe, para encadear.
 - Compare: no Rust do Lambdaria, o sqlx também manda os valores à parte, com `bind`, como em `crates/server/src/friends.rs`.
+- Veja os Rails Guides, "Active Record Query Interface".
 ```
 
 ## busca.rb
@@ -212,7 +215,7 @@ SELECT "hospedes".* FROM "hospedes" WHERE "hospedes"."nome" = 'x'' OR ''1''=''1'
 
 ```md
 # Tudo ou nada
-- `Carteira.transaction do ... end` confirma se o bloco termina; se uma exceção sai dele, desfaz tudo e a levanta de novo.
+- `Carteira.transaction do ... end` confirma se o bloco termina; se uma exceção sai dele, desfaz tudo e a levanta de novo, menos `ActiveRecord::Rollback`, que o bloco engole.
 - Um método que só devolve `false`, como `update`, não desfaz nada.
 - `Carteira.lock` roda `SELECT ... FOR UPDATE` e segura as linhas lidas até o fim da transação.
 - `find` levanta `ActiveRecord::RecordNotFound` quando não acha; `find_by` devolve `nil`.
@@ -280,7 +283,7 @@ não achei
 
 ```md
 # Mais fundo: mudar o esquema
-- Num app Rails, cada mudança de esquema é uma migração em `db/migrate/`; `bin/rails db:migrate` roda as que faltam e `bin/rails db:rollback` desfaz a última.
+- Numa app Rails, cada mudança de esquema é uma migração em `db/migrate/`; `bin/rails db:migrate` roda as que faltam e `bin/rails db:rollback` desfaz a última.
 - Com `change`, o Active Record sabe desfazer `create_table`, `add_column` e `add_index`. Para SQL cru, escreva `up` e `down`.
 - `change_column` troca o tipo de uma coluna. Quando o Rails não sabe voltar, o rollback levanta `ActiveRecord::IrreversibleMigration`.
 - Uma migração aplicada é história: corrija com uma nova, sem editar a antiga. Veja os Rails Guides, "Active Record Migrations".

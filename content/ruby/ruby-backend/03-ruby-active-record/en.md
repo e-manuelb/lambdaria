@@ -33,6 +33,7 @@ desc = "Put related writes in one `transaction` and use the `!` methods, which r
 - Outside Rails, `ActiveRecord::Base.establish_connection` opens the database; a Rails app reads this from `config/database.yml`.
 - `ActiveRecord::Schema.define` creates tables in Ruby. Every table gets a numeric `id`.
 - `create` inserts a row and returns the object; `find(id)` reads it back; `update` saves changes.
+- See the Rails Guides, "Active Record Basics", and the `pg` gem docs.
 ```
 
 ## lodge.rb
@@ -86,6 +87,7 @@ Ana: 3
 - The gap applies to any rule like that, such as a `room` booked twice.
 - A unique index may also cover several columns, and then refuses only a repeat of the whole set.
 - Use both: the validation for a kind message, the constraint for the truth.
+- See the Rails Guides, "Active Record Validations".
 ```
 
 ## signup.rb
@@ -151,6 +153,7 @@ Email has already been taken
 - Text interpolated into the SQL string becomes part of the command: a quote in it closes the string and adds conditions (SQL injection).
 - `scope` names a query on the class, so it can be chained.
 - Compare: in Lambdaria's Rust, sqlx also sends values apart, with `bind`, as in `crates/server/src/friends.rs`.
+- See the Rails Guides, "Active Record Query Interface".
 ```
 
 ## search.rb
@@ -212,7 +215,7 @@ SELECT "guests".* FROM "guests" WHERE "guests"."name" = 'x'' OR ''1''=''1'
 
 ```md
 # All or nothing
-- `Account.transaction do ... end` commits if the block ends; if an exception leaves it, everything is rolled back and the exception goes on.
+- `Account.transaction do ... end` commits if the block ends; if an exception leaves it, everything is rolled back and the exception goes on, except `ActiveRecord::Rollback`, which the block swallows.
 - A method that only returns `false`, such as `update`, rolls nothing back.
 - `Account.lock` runs `SELECT ... FOR UPDATE` and holds the rows it reads until the transaction ends.
 - `find` raises `ActiveRecord::RecordNotFound` when nothing is there; `find_by` returns `nil`.
