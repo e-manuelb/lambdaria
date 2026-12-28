@@ -393,7 +393,7 @@ mixed : opened 3 of 3
 ```ruby name=row_groups.rb
 def find(label, groups, day)
   opened = groups.count do |group|
-    day.between?(*group.minmax)
+    Range.new(*group.minmax).cover?(day)
   end
   puts "#{label}: opened #{opened} of #{groups.size}"
 end

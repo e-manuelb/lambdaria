@@ -393,7 +393,7 @@ misturados: abriu 3 de 3
 ```ruby name=grupos_de_linhas.rb
 def buscar(rotulo, grupos, dia)
   abertos = grupos.count do |grupo|
-    dia.between?(*grupo.minmax)
+    Range.new(*grupo.minmax).cover?(dia)
   end
   puts "#{rotulo}: abriu #{abertos} de #{grupos.size}"
 end
