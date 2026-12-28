@@ -160,7 +160,10 @@ fn link_id(incident: &str) -> String {
 /// One ticket: its insignia (in colour once fixed), title, state, summary,
 /// stage and its link on GitHub, when it has one.
 fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> AnyView {
-    let n = || Arg::Num(i64::from(row.needs_stage));
+    // Book ch. 13 (closures): `move` copies the number in. The chip below is
+    // drawn later and may not borrow `row`, which is only lent to us.
+    let stage = i64::from(row.needs_stage);
+    let n = move || Arg::Num(stage);
     let see = |issue: u32| t_args(l, "oncall-view-issue", &[("n", Arg::Num(i64::from(issue)))]);
     // The chip's colour and icon, and the link.
     let (chip, link) = match &row.state {

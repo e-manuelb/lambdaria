@@ -458,7 +458,8 @@ pub(super) fn exercise_number(lang: Lang, index: usize) -> String {
 /// which is the main button of the `next` one to do.
 fn exercise_row(ws: Workshop, lang: Lang, opened: Opened, next: bool) -> impl IntoView {
     let title = statement(&opened.exercise.statement).0.to_string();
-    let number = exercise_number(lang, opened.index);
+    let index = opened.index;
+    let number = exercise_number(lang, index);
     let done = ws.kept.with(|kept| kept.is_done(&opened.exercise.id));
     let open = t(lang, "workshop-open");
     let name = format!("{open}: {title}");
@@ -468,7 +469,7 @@ fn exercise_row(ws: Workshop, lang: Lang, opened: Opened, next: bool) -> impl In
         ButtonKind::Secondary
     };
     view! {
-        <li data-n=opened.index.to_string()>
+        <li data-n=index.to_string()>
             <Glyph icon=Icon::Doc />
             <div class="bm-stage">
                 <span class="bm-small">{number}</span>
