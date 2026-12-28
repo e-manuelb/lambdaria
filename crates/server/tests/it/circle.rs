@@ -328,7 +328,7 @@ fn no_wait() -> Settings {
 }
 
 /// As [`circle_msg`], for a connection that keeps its frames.
-async fn heard(rec: &mut Recorder) -> ServerMsg {
+pub(crate) async fn heard(rec: &mut Recorder) -> ServerMsg {
     loop {
         let frame = tokio::time::timeout(FRAME_WAIT, rec.client.next())
             .await
@@ -346,7 +346,7 @@ async fn heard(rec: &mut Recorder) -> ServerMsg {
 }
 
 /// Joins the circle and returns its members.
-async fn sit(rec: &mut Recorder, chapter: Option<u8>) -> Vec<CircleMember> {
+pub(crate) async fn sit(rec: &mut Recorder, chapter: Option<u8>) -> Vec<CircleMember> {
     let master = m(OPEN);
     rec.send(ClientMsg::JoinCircle { master, chapter }).await;
     match heard(rec).await {
@@ -719,6 +719,50 @@ async fn a_door_and_a_boat_keep_the_circle(pool: PgPool) {
     welcomed(&mut a).await;
     ask(&mut a, OPEN, Some(1)).await;
     expect_moved(&mut watcher, id, 1).await;
+}
+
+#[sqlx::test]
+async fn a_guest_does_not_reset_the_wait_by_connecting_again(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut a, id, _) = studier(addr, None).await;
+    a.ask(start(OPEN, 1)).await;
+    sit(&mut a, Some(1)).await;
+    a.send(ClientMsg::AskForHelp).await;
+    assert_eq!(heard(&mut a).await, help(id, StudyStep::Reading, Some(0)));
+    drop(a);
+
+    // Another guest, as far as the server can tell.
+    let (mut again, ..) = studier(addr, None).await;
+    again.ask(start(OPEN, 1)).await;
+    sit(&mut again, Some(1)).await;
+    again.send(ClientMsg::AskForHelp).await;
+    loop {
+        match heard(&mut again).await {
+            ServerMsg::CircleRefused {
+                reason: CircleRefusal::TooSoon { .. },
+            } => break,
+            // The first guest may still be on the way out of the circle.
+            ServerMsg::CircleLeft { .. } => {}
+            other => panic!("expected too soon, got {other:?}"),
+        }
+    }
+
+    // The wait is the lesson's: another one is not held up.
+    let (mut other, other_id, _) = studier(addr, None).await;
+    other.ask(start(JVM_MASTER, 1)).await;
+    other
+        .send(ClientMsg::JoinCircle {
+            master: m(JVM_MASTER),
+            chapter: Some(1),
+        })
+        .await;
+    assert!(matches!(heard(&mut other).await, ServerMsg::Circle { .. }));
+    other.send(ClientMsg::AskForHelp).await;
+    assert_eq!(
+        heard(&mut other).await,
+        help(other_id, StudyStep::Reading, Some(0))
+    );
 }
 
 #[sqlx::test]

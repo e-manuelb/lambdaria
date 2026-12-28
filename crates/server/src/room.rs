@@ -119,6 +119,13 @@ pub enum Command {
     Typing {
         id: PlayerId,
     },
+    /// `id` asked for help in the lesson of `master` (M7). Each connection
+    /// that gets it decides whether its player reads it.
+    HelpWanted {
+        id: PlayerId,
+        master: MasterId,
+        chapter: u8,
+    },
     /// Who the member `id` is, for a mute or a block the connection is
     /// about to apply (ADR 027). `None` for an id not in this room.
     Identify {
@@ -487,6 +494,20 @@ impl Room {
             // The same filter as `Said`; the typist knows they type.
             Command::Typing { id } => {
                 self.relay_from(id, ServerMsg::Typing { player: id }, false);
+            }
+            // The same filter again; the asker has their circle's news.
+            Command::HelpWanted {
+                id,
+                master,
+                chapter,
+            } => {
+                let chapter = Some(chapter);
+                let msg = ServerMsg::HelpWanted {
+                    id,
+                    master,
+                    chapter,
+                };
+                self.relay_from(id, msg, false);
             }
             Command::Identify { id, reply } => {
                 // Dropped answer: the connection is gone, nothing to do.
@@ -1911,6 +1932,37 @@ mod tests {
         assert!(answer.try_recv().is_err(), "no exit for a ghost");
         room.handle(Command::Leave { id: ghost });
         assert!(drain(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn a_request_for_help_goes_to_the_others_who_hear_the_asker() {
+        let mut room = room();
+        let mut asker = join(&mut room, 1, 64);
+        let mut muter = join(&mut room, 2, 64);
+        let mut other = join(&mut room, 3, 64);
+        room.handle(Command::SetHides {
+            id: PlayerId(2),
+            hides: HashSet::from([Who::Guest(PlayerId(1))]),
+        });
+        for rx in [&mut asker, &mut muter, &mut other] {
+            drain(rx);
+        }
+        let master = MasterId::new("paper-boats").unwrap();
+        room.handle(Command::HelpWanted {
+            id: PlayerId(1),
+            master: master.clone(),
+            chapter: 2,
+        });
+        assert_eq!(drain(&mut asker), []);
+        assert_eq!(drain(&mut muter), []);
+        assert_eq!(
+            drain(&mut other),
+            [ServerMsg::HelpWanted {
+                id: PlayerId(1),
+                master,
+                chapter: Some(2),
+            }]
+        );
     }
 
     #[test]

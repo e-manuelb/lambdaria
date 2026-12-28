@@ -21,6 +21,7 @@ use lambdaria_shared::protocol::{
 use tokio::sync::{mpsc, oneshot};
 
 use crate::Settings;
+use crate::help::{HelpBoard, OpenCall};
 use crate::limit::{RateLimit, Verdict};
 use crate::safety::Who;
 use crate::study::Place;
@@ -61,10 +62,20 @@ pub(crate) struct Circles {
     // holding it. The inner map is ordered, so the lowest number with room
     // is found first.
     open: Mutex<HashMap<Key, BTreeMap<u32, Group>>>,
-    /// When each person last asked for help. Kept here, not in the
-    /// connection, so that leaving, or connecting again, does not reset
-    /// the wait of an account.
-    asked: Mutex<HashMap<Who, Instant>>,
+    /// When help was last asked for. Kept here, not in the connection, so
+    /// that leaving, or connecting again, does not reset the wait.
+    asked: Mutex<HashMap<Asker, Instant>>,
+    /// The same requests as the rooms hear of them.
+    board: HelpBoard,
+}
+
+/// Whose wait a request for help counts against.
+// Book ch. 6 (enums): a guest has nothing that lasts past its connection, so
+// all the guests of one lesson share a wait; an account has its own.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Asker {
+    Account(i64),
+    Guests(Key),
 }
 
 /// What the registry knows of one circle.
@@ -101,6 +112,8 @@ enum Command {
         id: PlayerId,
         chapter: u8,
         step: StudyStep,
+        /// Dropped, and so ended, if the circle does not keep it.
+        call: OpenCall,
     },
     Done {
         id: PlayerId,
@@ -129,9 +142,15 @@ struct Member {
     /// Who this member does not hear: muted, and blocked either way.
     hides: HashSet<Who>,
     events: mpsc::Sender<ServerMsg>,
+    /// The open request for help, as the rooms hear of it.
+    call: Option<OpenCall>,
 }
 
 impl Circles {
+    pub(crate) fn board(&self) -> &HelpBoard {
+        &self.board
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<Key, BTreeMap<u32, Group>>> {
         // Book ch. 9 (errors): a poisoned lock still holds a usable list.
         self.open.lock().unwrap_or_else(|e| e.into_inner())
@@ -223,7 +242,7 @@ impl Circles {
     /// was less than `every` ago: then `Err` has the seconds left.
     // Book ch. 17 (time): an `Instant` only goes forward, so the wait does
     // not change if someone sets the computer's clock.
-    fn may_ask(&self, who: Who, every: Duration, now: Instant) -> Result<(), u32> {
+    fn may_ask(&self, who: Asker, every: Duration, now: Instant) -> Result<(), u32> {
         let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
         // Waits that are over are forgotten, so the map stays small.
         asked.retain(|_, at| now.saturating_duration_since(*at) < every);
@@ -291,7 +310,12 @@ impl Circle {
             Command::Hides { id, hides } => self.set_hides(id, hides),
             Command::Look { id, look } => self.set_look(id, look),
             Command::Leave { id } => self.leave(id),
-            Command::Ask { id, chapter, step } => self.ask(id, chapter, step),
+            Command::Ask {
+                id,
+                chapter,
+                step,
+                call,
+            } => self.ask(id, chapter, step, call),
             Command::Done { id } => self.end_help(id),
             Command::Say { id, msg, text, at } => self.say(id, msg, text, at),
             Command::Identify { id, reply } => {
@@ -313,7 +337,7 @@ impl Circle {
 
     /// Opens (or replaces) the request for help of `id`, on `step` of
     /// `chapter`, and tells the asker how many people were told.
-    fn ask(&mut self, id: PlayerId, chapter: u8, step: StudyStep) {
+    fn ask(&mut self, id: PlayerId, chapter: u8, step: StudyStep, call: OpenCall) {
         // The session says which chapter it is, whatever `JoinCircle` said.
         self.set_chapter(id, Some(chapter));
         let Some(asker) = self.members.iter_mut().find(|m| m.view.id == id) else {
@@ -321,6 +345,7 @@ impl Circle {
         };
         // Kept on the member, so whoever joins later sees it.
         asker.view.help = Some(step);
+        asker.call = Some(call);
         let who = asker.who;
         let Some(asker) = self.members.iter().find(|m| m.view.id == id) else {
             return;
@@ -359,6 +384,8 @@ impl Circle {
         if member.view.help.take().is_none() {
             return;
         }
+        // Dropping the call is what tells the readers in the rooms.
+        drop(member.call.take());
         let who = member.who;
         self.announce(
             who,
@@ -584,6 +611,7 @@ impl CircleLink {
             who,
             hides,
             events: sender,
+            call: None,
         };
         self.joined = Some(self.circles.join(key, member, events));
     }
@@ -638,12 +666,13 @@ impl CircleLink {
     }
 
     /// Asks the circle for help. `place` is where this connection's own
-    /// study session is; the client says nothing about it.
+    /// study session is; the client says nothing about it. Returns the
+    /// lesson and chapter asked about, for the room to hear.
     pub(crate) fn ask_for_help(
         &mut self,
         place: Option<Place>,
         every: Duration,
-    ) -> Result<(), CircleRefusal> {
+    ) -> Result<(MasterId, u8), CircleRefusal> {
         // Not in a circle: there is nobody to ask.
         let joined = self.joined.as_mut().ok_or(CircleRefusal::NotAllowed)?;
         // Book ch. 6 (Option): no chapter open, or one of another master
@@ -651,17 +680,29 @@ impl CircleLink {
         let place = place
             .filter(|place| place.master == joined.key.1)
             .ok_or(CircleRefusal::NoChapter)?;
+        let asker = match joined.who {
+            Who::Account(account) => Asker::Account(account),
+            Who::Guest(_) => Asker::Guests(joined.key.clone()),
+        };
         joined
             .circles
-            .may_ask(joined.who, every, Instant::now())
+            .may_ask(asker, every, Instant::now())
             .map_err(|retry_after_secs| CircleRefusal::TooSoon { retry_after_secs })?;
+        let (master, chapter) = (place.master.clone(), place.chapter);
+        // Raised here, before the room hears of it, so a connection there
+        // always finds it.
+        let call = joined
+            .circles
+            .board
+            .raise(joined.id, joined.who, master.clone(), chapter);
         let _ = joined.inbox.send(Command::Ask {
             id: joined.id,
-            chapter: place.chapter,
+            chapter,
             step: place.step,
+            call,
         });
         joined.asked = Some(place);
-        Ok(())
+        Ok((master, chapter))
     }
 
     /// "Got it": ends the request for help, if one is open.
@@ -803,11 +844,11 @@ mod tests {
     #[test]
     fn the_next_request_waits_its_time() {
         let circles = Circles::default();
-        let (who, other) = (Who::Account(1), Who::Account(2));
+        let (who, other) = (Asker::Account(1), Asker::Account(2));
         let (every, start) = (Duration::from_secs(120), Instant::now());
-        assert_eq!(circles.may_ask(who, every, start), Ok(()));
+        assert_eq!(circles.may_ask(who.clone(), every, start), Ok(()));
         let later = start + Duration::from_millis(500);
-        assert_eq!(circles.may_ask(who, every, later), Err(120));
+        assert_eq!(circles.may_ask(who.clone(), every, later), Err(120));
         assert_eq!(circles.may_ask(other, every, later), Ok(()));
         assert_eq!(circles.may_ask(who, every, start + every), Ok(()));
     }
