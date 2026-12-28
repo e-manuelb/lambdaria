@@ -200,7 +200,7 @@ porto: saida
 - `Rack::Test::Session` faz `get`, `post` e outros no mesmo processo; `last_response` guarda o que voltou.
 - O corpo do pedido vem em `env["rack.input"]`, que pode faltar e não precisa voltar ao começo.
 - Um `read` sem argumento traz tudo para a memória, do tamanho que o cliente quiser.
-- `CONTENT_LENGTH` pode não vir: limite também a leitura, um byte além do máximo.
+- `CONTENT_LENGTH` pode não vir, e `to_i` transforma isso em 0: limite também a leitura, um byte além do máximo.
 - Passou do limite, responda 413.
 - A sessão também tem `basic_authorize`, que envia usuário e senha no cabeçalho `Authorization`. Veja a documentação do `rack-test`.
 ```

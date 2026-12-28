@@ -174,7 +174,7 @@ with includes: 2
 # Three ways to load
 - `preload` uses one query per table; `eager_load` uses a `LEFT OUTER JOIN` and brings it all in one.
 - `includes` acts like `preload`, but switches to the `JOIN` when a hash condition names the joined table. With a string condition, say `references(:bookings)`.
-- `joins` only does the `JOIN`, to filter or sort, without loading the association.
+- `joins` and `left_joins` only do the `JOIN`, to filter or sort, without loading the association.
 - `strict_loading` makes a lazy read of an association raise, so N+1 shows up in development.
 - See the Rails Guides, "Active Record Query Interface".
 ```

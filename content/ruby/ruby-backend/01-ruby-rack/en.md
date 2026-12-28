@@ -200,7 +200,7 @@ harbor: out
 - `Rack::Test::Session` does `get`, `post` and more in the same process; `last_response` keeps what came back.
 - The request body arrives in `env["rack.input"]`, which may be absent and need not rewind.
 - A `read` with no argument pulls everything into memory, as big as the client likes.
-- `CONTENT_LENGTH` may be missing: bound the read too, one byte past the maximum.
+- `CONTENT_LENGTH` may be missing, and `to_i` turns that into 0: bound the read too, one byte past the maximum.
 - Over the limit, answer 413.
 - The session also has `basic_authorize`, which sends a user and password in the `Authorization` header. See the `rack-test` docs.
 ```

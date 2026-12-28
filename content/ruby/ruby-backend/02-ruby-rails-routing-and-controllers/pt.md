@@ -158,7 +158,7 @@ DELETE /docas/:id docas#destroy
 # Parâmetros e respostas
 - `params` mistura caminho, query e corpo: tudo vem do cliente.
 - `params.expect(pedido: %i[item quantidade])` exige a chave `pedido` e deixa passar só essas. Se a forma estiver errada, o Rails levanta `ActionController::ParameterMissing` e a resposta é 400.
-- O Active Record recusa `params` sem filtro. `permit!` e `JSON.parse` do corpo cru pulam a proteção.
+- O Active Record recusa `params` sem filtro: só entram as chaves que você permitir.
 - `render json:` leva `status:` (`:created` é 201); `head :no_content` responde 204 sem corpo.
 ```
 

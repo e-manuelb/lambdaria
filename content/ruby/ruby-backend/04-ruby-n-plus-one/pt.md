@@ -86,7 +86,7 @@ find duas vezes: 2
 ```
 
 ```notes
-5 = "Três tabelas pequenas, criadas em Ruby."
+5 = "Tabelas pequenas, criadas em Ruby."
 23 = "As consultas de esquema não contam."
 ```
 
@@ -174,7 +174,7 @@ com includes: 2
 # Três jeitos de carregar
 - `preload` usa uma consulta por tabela; `eager_load` usa um `LEFT OUTER JOIN` e traz tudo numa só.
 - `includes` age como `preload`, mas muda para o `JOIN` quando uma condição em hash cita a tabela unida. Com condição em string, diga `references(:reservas)`.
-- `joins` só faz o `JOIN`, para filtrar ou ordenar, sem carregar a associação.
+- `joins` e `left_joins` só fazem o `JOIN`, para filtrar ou ordenar, sem carregar a associação.
 - `strict_loading` faz a leitura preguiçosa de uma associação levantar erro, para o N+1 aparecer em desenvolvimento.
 - Veja os Rails Guides, "Active Record Query Interface".
 ```

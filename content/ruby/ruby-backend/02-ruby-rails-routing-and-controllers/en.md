@@ -158,7 +158,7 @@ DELETE /piers/:id piers#destroy
 # Parameters and responses
 - `params` mixes path, query and body: all of it comes from the client.
 - `params.expect(order: %i[item quantity])` requires the `order` key and lets only those through. If the shape is wrong, Rails raises `ActionController::ParameterMissing` and the answer is 400.
-- Active Record refuses unfiltered `params`. `permit!` and `JSON.parse` of the raw body skip the protection.
+- Active Record refuses unfiltered `params`: only the keys you permit get in.
 - `render json:` takes `status:` (`:created` is 201); `head :no_content` answers 204 with no body.
 ```
 
