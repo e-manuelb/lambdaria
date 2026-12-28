@@ -241,15 +241,15 @@ Technical choices settled here, so no task has to reopen them:
 
 **Not visual:** QA only. Starts after Task 6. **Conflict risk:** `ws.rs`.
 
-**Files:** modify `crates/server/src/{group,ws}.rs`, `tests/it/group.rs`; create `tests/logs/group_logs.rs`.
+**Files:** modify `crates/server/src/{group,ws}.rs`, `tests/it/group.rs`; create `src/group/fight.rs`, `tests/it/group_fight.rs`, `tests/support/group.rs`, `tests/logs/group_logs.rs`.
 
-- [ ] `StartGroup` by the leader with 2 or more: close the sign, send `BossStarted` and the first turn.
-- [ ] Turn clock and result wait with Tokio's timer in the group task; durations in `Settings`, so tests shorten them. No clock with one player left.
-- [ ] Answers, helps, coffees and "Continue" by turn number; anything late or out of place is refused and changes nothing.
-- [ ] The end: each member still there gets `counted`. A connection whose victory counts runs the code the solo victory uses today (save, `Progress`, `IslandOpened`, or the guest's receipt). A failed save is `ServerError` for that player only.
-- [ ] After the end the members stay in the lobby, so the leader can start again. The sign opens again too, if there is room.
-- [ ] Counts of the constraints section, with a log test like the existing `*_logs.rs`.
-- [ ] Tests with 2, 3 and 4 sockets: a full win, a full defeat, a pass, two passes (the player who is out gets `Away`, and no other member does), a late answer, two helps at the same moment, a slow member taken out while the others go on, one player left, a member with no right answer (`counted: false`, nothing stored), a second win that changes nothing, and a scan of every frame before each result for the right answer marked in any way.
+- [x] `StartGroup` by the leader with 2 or more: close the sign, send `BossStarted` and the first turn.
+- [x] Turn clock and result wait with Tokio's timer in the group task; durations in `Settings`, so tests shorten them. No clock with one player left.
+- [x] Answers, helps, coffees and "Continue" by turn number; anything late or out of place is refused and changes nothing.
+- [x] The end: each member still there gets `counted`. A connection whose victory counts runs the code the solo victory uses today (save, `Progress`, `IslandOpened`, or the guest's receipt). A failed save is `ServerError` for that player only.
+- [x] After the end the members stay in the lobby, so the leader can start again. The sign opens again too, if there is room.
+- [x] Counts of the constraints section, with a log test like the existing `*_logs.rs`.
+- [x] Tests with 2, 3 and 4 sockets: a full win, a full defeat, a pass, two passes (the player who is out gets `Away`, and no other member does), a late answer, two helps at the same moment, a slow member taken out while the others go on, one player left, a member with no right answer (`counted: false`, nothing stored), a second win that changes nothing, and a scan of every frame before each result for the right answer marked in any way. (The slow member is a test of the group's task, in `src/group/fight/tests.rs`: over a socket the system's buffers read for them.)
 
 **Rust Book:** ch. 17 (timers, `select!`), ch. 9 (errors), ch. 11 (integration tests).
 
