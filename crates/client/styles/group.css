@@ -99,6 +99,12 @@
 .grp-line {
   margin: var(--s2) 0;
 }
+/* In the card of a sign, the state stands right after the leader's name. A
+   long name keeps beside the picture, and the state goes below. */
+.grp-line > .grp-leads {
+  max-width: calc(100% - 32px - var(--s2));
+  overflow-wrap: anywhere;
+}
 .grp-grow {
   flex: 1;
   min-width: 0;

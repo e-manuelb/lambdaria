@@ -420,7 +420,7 @@ fn CardPanel(
                 <p class="grp-muted">{against}</p>
                 <div class="grp-line">
                     {move || look.get().map(|look| face(look, actions.draw))}
-                    <span class="grp-grow">{leads}</span>
+                    <span class="grp-leads">{leads}</span>
                     <Chip>{move || of_sign(state_text)}</Chip>
                 </div>
                 <div role="status">
@@ -752,15 +752,15 @@ fn LostPanel(
     actions: GroupActions,
     boss: BossId,
 ) -> impl IntoView {
-    let title = Signal::derive(move || with_outline(outline, |o| boss_name(o, &boss)));
+    let title = Signal::derive(move || {
+        let name = with_outline(outline, |o| boss_name(o, &boss));
+        t_text(lang.get(), "catalog-boss", &[("name", &name)])
+    });
     view! {
         <Panel>
-            <TitleBar title=title id=TITLE_ID
+            <TitleBar title=title icon=Icon::Offline id=TITLE_ID
                 close_label=text(lang, "dialog-close") on_close=actions.close />
-            <div class="ui-state" role="status">
-                <Glyph icon=Icon::Offline />
-                <p class="grp-text">{text(lang, "group-lost-lobby")}</p>
-            </div>
+            <p class="grp-text" role="status">{text(lang, "group-lost-lobby")}</p>
             <div class="grp-foot grp-end">
                 <Button label=text(lang, "battle-back") icon=Icon::Back kind=ButtonKind::Main
                     on_press=actions.close />
