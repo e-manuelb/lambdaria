@@ -324,6 +324,54 @@ list: 1 arrow, 2 hops to bread
 18 = "The new node points to the old first one: nobody moves."
 ```
 
+```cpp name=slots.cpp
+#include <array>
+#include <print>
+#include <string>
+
+struct Node {
+    std::string item;
+    Node* next;
+};
+
+int main() {
+    // array: inserting at the start shifts everyone
+    std::array<std::string, 4> arr{"coffee", "bread", "eggs", ""};
+    int shifts = 0;
+    for (int i = 2; i >= 0; --i) {
+        arr[i + 1] = arr[i];
+        ++shifts;
+    }
+    arr[0] = "milk";
+    std::println("array: {} shifts, arr[2] = {}", shifts, arr[2]);
+
+    // list: inserting at the start changes 1 arrow
+    Node n_eggs{"eggs", nullptr};
+    Node n_bread{"bread", &n_eggs};
+    Node n_coffee{"coffee", &n_bread};
+    Node head{"milk", &n_coffee};
+
+    // read position 2: follow the arrows
+    const Node* current = &head;
+    int hops = 0;
+    for (int i = 0; i < 2; ++i) {
+        current = current->next;
+        ++hops;
+    }
+    std::println("list: 1 arrow, {} hops to {}", hops, current->item);
+}
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+14 = "Back to front, or an item overwrites its neighbor."
+25 = "The new node points to the old first one: nobody moves."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -867,6 +915,96 @@ pre-sized: 0 copies
 
 {{quiz:c2-incident-6}}
 
+# Inside the vector {track=c-cpp}
+
+- A `vector` is one contiguous block with a size and a capacity; full, it switches blocks, and `push_back` is amortized O(1).
+- Growing by a fixed number of slots would make each `push_back` O(n); if you know the size, `reserve(n)`.
+- `erase(begin())` shifts everyone: a queue on a `vector` becomes O(n²). For a queue, `std::deque`.
+- Day to day, `vector` or `deque`: with Big O tied, the contiguous block wins on the cache.
+
+## ideia.md
+
+```md
+# Inside the vector
+- A contiguous block and two numbers: `size()` (items) and `capacity()` (slots).
+- Full? A bigger block, and the items move there: O(n), rarer each time.
+- Spread over the `push_back` calls: **amortized O(1)**.
+- The growth factor belongs to the library: libc++ doubles.
+- Know how many items are coming? `reserve(n)` and no block switch until then.
+- `insert` and `erase` at the start shift everyone.
+- `std::deque`: several blocks and an index of them; both ends in and out in O(1).
+```
+
+```panel
+kind = "table"
+title = "Where each operation costs"
+header = ["Operation", "`vector`", "`deque`"]
+rows = [
+  ["at the end", "amortized O(1)", "O(1)"],
+  ["at the start", "O(n)", "O(1)"],
+  ["read item i", "O(1)", "O(1)"],
+]
+```
+
+## growth.cpp
+
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <print>
+#include <vector>
+
+constexpr int N = 1'000'000;
+
+// items carried from block to block until the vector holds N
+void count_swaps(std::vector<int> v, const char* name) {
+    int swaps = 0;
+    std::size_t copies = 0;
+    for (int i = 0; i < N; ++i) {
+        if (v.size() == v.capacity()) {
+            ++swaps;
+            copies += v.size();
+        }
+        v.push_back(i);
+    }
+    std::println("{}: {} swaps, {} copies", name, swaps, copies);
+}
+
+// the same growth, but 10 slots at a time
+std::uint64_t copies_by_10() {
+    std::uint64_t cap = 10;
+    std::uint64_t copies = 0;
+    while (cap < N) {
+        copies += cap;
+        cap += 10;
+    }
+    return copies;
+}
+
+int main() {
+    count_swaps({}, "empty vector");
+    std::println("10 at a time: {} copies", copies_by_10());
+    std::vector<int> reserved;
+    reserved.reserve(N);
+    count_swaps(std::move(reserved), "reserve");
+}
+```
+
+```output
+empty vector: 21 swaps, 1048575 copies
+10 at a time: 49999500000 copies
+reserve: 0 swaps, 0 copies
+```
+
+```notes
+15 = "Full: every item goes to the new block."
+28 = "Fixed step: the switches never get rarer."
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-7}}
+
 # Moving the arrows
 
 - Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
@@ -1350,6 +1488,92 @@ cycle? true
 28 = "Without a cycle, the fast one finds null first."
 ```
 
+```cpp name=arrows.cpp
+#include <cstddef>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Node {
+    std::string item;
+    Node* next = nullptr;
+};
+
+Node* reverse(Node* head) {
+    Node* prev = nullptr;
+    Node* current = head;
+    while (current != nullptr) {
+        Node* next = current->next;
+        current->next = prev;
+        prev = current;
+        current = next;
+    }
+    return prev;
+}
+
+Node* middle(Node* head) {
+    Node* slow = head;
+    Node* fast = head;
+    while (fast != nullptr && fast->next != nullptr) {
+        slow = slow->next;
+        fast = fast->next->next;
+    }
+    return slow;
+}
+
+bool has_cycle(Node* head) {
+    Node* slow = head;
+    Node* fast = head;
+    while (fast != nullptr && fast->next != nullptr) {
+        slow = slow->next;
+        fast = fast->next->next;
+        if (slow == fast) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void show(const Node* n) {
+    for (; n != nullptr; n = n->next) {
+        std::print("{} -> ", n->item);
+    }
+    std::println("nullptr");
+}
+
+int main() {
+    // the vector owns the nodes; the arrows are pointers
+    std::vector<Node> nodes{{"coffee"}, {"bread"}, {"eggs"}, {"milk"}, {"juice"}};
+    for (std::size_t i = 0; i + 1 < nodes.size(); ++i) {
+        nodes[i].next = &nodes[i + 1];
+    }
+    Node* head = reverse(&nodes[0]);
+    show(head);
+    std::println("middle: {}", middle(head)->item);
+    std::println("cycle? {}", has_cycle(head));
+
+    Node* last = head;
+    while (last->next != nullptr) {
+        last = last->next;
+    }
+    last->next = head->next; // coffee -> milk
+    std::println("cycle? {}", has_cycle(head));
+}
+```
+
+```output
+juice -> milk -> eggs -> bread -> coffee -> nullptr
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+20 = "The old last node is the new head."
+39 = "The pointers meet: there is a cycle."
+68 = "The last one now points to the second node: a cycle."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1707,6 +1931,64 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-6}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=c-cpp}
+
+- Inserting in the middle is O(n) in both: `vector` moves the items in bulk; `std::list` walks node by node, with a cache miss per hop.
+- Per item, `vector` stores only the value; `std::list`, a node with the value and two pointers, allocated on its own.
+- After Floyd's meeting point, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each one.
+- Inserting in the middle is O(n) in both: `vector` shifts, `list` has to walk there.
+- Simple items (integers, flat structs) `vector` moves with `memmove`: a bulk copy.
+- `std::list` walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- Each `push_back` into a `list` is an allocation; into a `vector`, almost never.
+```
+
+```panel
+kind = "table"
+title = "Per stored item"
+caption = "The value itself costs the same in both."
+header = ["", "`std::vector`", "`std::list`"]
+rows = [
+  ["memory", "the value", "value + 2 pointers"],
+  ["extra", "spare capacity", "1 allocation per item"],
+  ["insert in the middle", "O(n), bulk copy", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-7}}
 
 ## ciclo.md
 

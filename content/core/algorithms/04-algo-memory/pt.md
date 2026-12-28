@@ -324,6 +324,54 @@ lista: 1 seta, 2 saltos até pão
 18 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
 ```
 
+```cpp name=gavetas.cpp
+#include <array>
+#include <print>
+#include <string>
+
+struct Node {
+    std::string item;
+    Node* next;
+};
+
+int main() {
+    // array: inserir no inicio empurra todos
+    std::array<std::string, 4> arr{"cafe", "pao", "ovos", ""};
+    int empurroes = 0;
+    for (int i = 2; i >= 0; --i) {
+        arr[i + 1] = arr[i];
+        ++empurroes;
+    }
+    arr[0] = "leite";
+    std::println("array: {} empurroes, arr[2] = {}", empurroes, arr[2]);
+
+    // lista: inserir no inicio muda 1 seta
+    Node n_ovos{"ovos", nullptr};
+    Node n_pao{"pao", &n_ovos};
+    Node n_cafe{"cafe", &n_pao};
+    Node cabeca{"leite", &n_cafe};
+
+    // ler a posicao 2: seguir as setas
+    const Node* atual = &cabeca;
+    int saltos = 0;
+    for (int i = 0; i < 2; ++i) {
+        atual = atual->next;
+        ++saltos;
+    }
+    std::println("lista: 1 seta, {} saltos ate {}", saltos, atual->item);
+}
+```
+
+```output
+array: 3 empurroes, arr[2] = pao
+lista: 1 seta, 2 saltos ate pao
+```
+
+```notes
+14 = "De trás para frente, ou um item apaga o vizinho."
+25 = "O nó novo aponta para o antigo primeiro: ninguém se move."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -867,6 +915,96 @@ pré-dimensionado: 0 cópias
 
 {{quiz:c2-incident-6}}
 
+# Por dentro do vector {track=c-cpp}
+
+- O `vector` é um bloco contíguo com tamanho e capacidade; cheio, troca de bloco, e o `push_back` é O(1) amortizado.
+- Crescer um número fixo de vagas daria O(n) por `push_back`; sabendo o tamanho, `reserve(n)`.
+- `erase(begin())` empurra todos: fila em cima de `vector` vira O(n²). Para fila, `std::deque`.
+- No dia a dia, `vector` ou `deque`: com Big O empatado, o bloco contíguo ganha no cache.
+
+## ideia.md
+
+```md
+# Por dentro do vector
+- Um bloco contíguo e dois números: `size()` (itens) e `capacity()` (vagas).
+- Cheio? Bloco maior, e os itens se mudam para lá: O(n), cada vez mais raro.
+- Diluído entre os `push_back`: **O(1) amortizado**.
+- O fator de crescimento é da biblioteca: a libc++ dobra.
+- Sabe quantos itens vêm? `reserve(n)` e nenhuma troca de bloco até lá.
+- `insert` e `erase` no começo empurram todos.
+- `std::deque`: vários blocos e um índice deles; entra e sai nas duas pontas em O(1).
+```
+
+```panel
+kind = "table"
+title = "Onde cada operação custa"
+header = ["Operação", "`vector`", "`deque`"]
+rows = [
+  ["no fim", "O(1) amortizado", "O(1)"],
+  ["no começo", "O(n)", "O(1)"],
+  ["ler o item i", "O(1)", "O(1)"],
+]
+```
+
+## crescimento.cpp
+
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <print>
+#include <vector>
+
+constexpr int N = 1'000'000;
+
+// itens levados de bloco em bloco ate o vector chegar a N
+void contar_trocas(std::vector<int> v, const char* nome) {
+    int trocas = 0;
+    std::size_t copias = 0;
+    for (int i = 0; i < N; ++i) {
+        if (v.size() == v.capacity()) {
+            ++trocas;
+            copias += v.size();
+        }
+        v.push_back(i);
+    }
+    std::println("{}: {} trocas, {} copias", nome, trocas, copias);
+}
+
+// o mesmo crescimento, mas de 10 em 10 vagas
+std::uint64_t copias_de_10_em_10() {
+    std::uint64_t cap = 10;
+    std::uint64_t copias = 0;
+    while (cap < N) {
+        copias += cap;
+        cap += 10;
+    }
+    return copias;
+}
+
+int main() {
+    contar_trocas({}, "vector vazio");
+    std::println("de 10 em 10: {} copias", copias_de_10_em_10());
+    std::vector<int> reservado;
+    reservado.reserve(N);
+    contar_trocas(std::move(reservado), "reserve");
+}
+```
+
+```output
+vector vazio: 21 trocas, 1048575 copias
+de 10 em 10: 49999500000 copias
+reserve: 0 trocas, 0 copias
+```
+
+```notes
+15 = "Cheio: todos os itens vão para o bloco novo."
+28 = "Passo fixo: as trocas não ficam mais raras."
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-7}}
+
 # Mexer nas setas
 
 - Inverter uma lista é uma passada com três referências: guardo o seguinte, viro a seta para o anterior e avanço os dois. O(n) de tempo, O(1) de memória.
@@ -1350,6 +1488,92 @@ ciclo? true
 28 = "Sem ciclo, o rápido acha null primeiro."
 ```
 
+```cpp name=setas.cpp
+#include <cstddef>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Node {
+    std::string item;
+    Node* next = nullptr;
+};
+
+Node* inverter(Node* head) {
+    Node* prev = nullptr;
+    Node* current = head;
+    while (current != nullptr) {
+        Node* next = current->next;
+        current->next = prev;
+        prev = current;
+        current = next;
+    }
+    return prev;
+}
+
+Node* meio(Node* head) {
+    Node* slow = head;
+    Node* fast = head;
+    while (fast != nullptr && fast->next != nullptr) {
+        slow = slow->next;
+        fast = fast->next->next;
+    }
+    return slow;
+}
+
+bool tem_ciclo(Node* head) {
+    Node* slow = head;
+    Node* fast = head;
+    while (fast != nullptr && fast->next != nullptr) {
+        slow = slow->next;
+        fast = fast->next->next;
+        if (slow == fast) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void mostrar(const Node* n) {
+    for (; n != nullptr; n = n->next) {
+        std::print("{} -> ", n->item);
+    }
+    std::println("nullptr");
+}
+
+int main() {
+    // o vector e dono dos nos; as setas sao ponteiros
+    std::vector<Node> nodes{{"cafe"}, {"pao"}, {"ovos"}, {"leite"}, {"suco"}};
+    for (std::size_t i = 0; i + 1 < nodes.size(); ++i) {
+        nodes[i].next = &nodes[i + 1];
+    }
+    Node* head = inverter(&nodes[0]);
+    mostrar(head);
+    std::println("meio: {}", meio(head)->item);
+    std::println("ciclo? {}", tem_ciclo(head));
+
+    Node* last = head;
+    while (last->next != nullptr) {
+        last = last->next;
+    }
+    last->next = head->next; // cafe -> leite
+    std::println("ciclo? {}", tem_ciclo(head));
+}
+```
+
+```output
+suco -> leite -> ovos -> pao -> cafe -> nullptr
+meio: ovos
+ciclo? false
+ciclo? true
+```
+
+```notes
+20 = "O antigo último nó é o novo começo."
+39 = "Os ponteiros se encontram: há um ciclo."
+68 = "O último passa a apontar para o segundo nó: ciclo."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1727,6 +1951,64 @@ kind = "flow"
 title = "Os três trechos"
 steps = [
   "início",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=c-cpp}
+
+- Inserir no meio é O(n) nas duas: o `vector` move os itens em bloco; a `std::list` anda nó a nó, com falta de cache a cada salto.
+- Por item, o `vector` guarda só o valor; a `std::list`, um nó com o valor e dois ponteiros, alocado à parte.
+- Depois do encontro de Floyd, levo um ponteiro de volta à cabeça e ando os dois de 1 em 1: eles se encontram no início do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- O Big O conta passos, não o preço de cada um.
+- Inserir no meio é O(n) nas duas: o `vector` empurra, a `list` precisa chegar lá.
+- Itens simples (inteiros, structs planas) o `vector` move com `memmove`: uma cópia em bloco.
+- A `std::list` anda nó a nó, e cada salto pode ser um **cache miss**: uma ida à memória principal.
+- Cada `push_back` numa `list` é uma alocação; no `vector`, quase nunca.
+```
+
+```panel
+kind = "table"
+title = "Por item guardado"
+caption = "O próprio valor custa o mesmo nas duas."
+header = ["", "`std::vector`", "`std::list`"]
+rows = [
+  ["memória", "o valor", "valor + 2 ponteiros"],
+  ["extra", "capacidade sobrando", "1 alocação por item"],
+  ["inserir no meio", "O(n), cópia em bloco", "O(n), um salto por nó"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-7}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: da cabeça ao início do ciclo. `b`: do início ao ponto de encontro. `c`: do encontro de volta ao início.
+- No encontro, o lento andou `a + b`; o rápido, o dobro: `2(a + b)`.
+- A diferença, `a + b`, são voltas inteiras: `a + b = k(b + c)`, então `a = c + (k − 1)` voltas.
+- Levo um ponteiro de volta à cabeça e ando os dois de 1 em 1: depois de `a` passos, os dois estão no início do ciclo.
+```
+
+```notes
+5 = "O que ficou no encontro anda c mais voltas inteiras: chega ao mesmo nó que o que saiu da cabeça."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "cabeça",
   "a passos",
   "b passos",
   "c passos",

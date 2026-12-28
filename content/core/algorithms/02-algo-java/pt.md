@@ -25,6 +25,7 @@ python = "Python para algoritmos"
 go = "Go para algoritmos"
 js-ts = "JavaScript/TypeScript para algoritmos"
 kotlin = "Kotlin para algoritmos"
+c-cpp = "C++ para algoritmos"
 +++
 
 # Cada ideia tem uma classe
@@ -594,6 +595,107 @@ nota: 42
 
 {{quiz:c1-trap-6}}
 
+# Cada ideia tem um tipo {track=c-cpp}
+
+- O algoritmo dá a ideia e a std já tem o tipo: `std::unordered_map`, `std::unordered_set`, `std::vector`, `std::deque` e `std::priority_queue`.
+- Na dúvida: `vector` para sequência, `unordered_map` para busca por chave, `deque` para fila.
+- O container guarda valores: `push_back` copia (ou move) o objeto para dentro.
+- `std::span<const int>` recebe vector ou array sem copiar os itens.
+- `pop` e `pop_front` não devolvem nada: leio `top()` ou `front()` antes de tirar.
+- A `priority_queue` entrega o maior primeiro; com `std::greater<>`, o menor.
+
+## ideia.md
+
+```md
+# Da ideia ao tipo
+- Busca por chave: `std::unordered_map`.
+- "Já vi isso?": `std::unordered_set`.
+- Sequência que cresce: `std::vector`.
+- Fila: `std::deque`. O `std::queue` embrulha um deque e só mostra entrada e saída.
+- Pilha: um `std::vector` com `push_back` e `pop_back`.
+- "Sempre o próximo mais urgente": `std::priority_queue`.
+- Para só ler uma lista, o parâmetro é `std::span<const int>`.
+```
+
+```panel
+kind = "table"
+title = "Ideia → C++"
+header = ["Ideia", "Tipo"]
+rows = [
+  ["array", "`std::array<int, 3>`"],
+  ["array que cresce", "`std::vector`"],
+  ["tabela hash", "`std::unordered_map`"],
+  ["conjunto", "`std::unordered_set`"],
+  ["fila", "`std::deque`: `push_back` / `pop_front`"],
+  ["pilha", "`std::vector`: `push_back` / `pop_back`"],
+  ["fila de prioridade", "`std::priority_queue` + `std::greater<>`: sai o menor"],
+  ["grafo", "`unordered_map<string, vector<string>>`"],
+]
+```
+
+## tipos.cpp
+
+```cpp
+#include <deque>
+#include <functional>
+#include <print>
+#include <queue>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+int main() {
+    // fila: entra no fim, sai da frente
+    std::deque<std::string> fila;
+    fila.push_back("Alice");
+    fila.push_back("Bob");
+    std::println("fila sai: {}", fila.front());
+    fila.pop_front();
+
+    // pilha: entra e sai no fim de um vector
+    std::vector<std::string> pilha;
+    pilha.push_back("prato 1");
+    pilha.push_back("prato 2");
+    std::println("pilha sai: {}", pilha.back());
+    pilha.pop_back();
+
+    // menor primeiro: greater<> inverte a priority_queue
+    std::priority_queue<int, std::vector<int>, std::greater<>> heap;
+    for (int n : {5, 1, 3}) {
+        heap.push(n);
+    }
+    std::println("menor: {}", heap.top());
+
+    // tabela hash: nome -> preco
+    std::unordered_map<std::string, double> precos;
+    precos["maca"] = 0.67;
+    std::println("tem ovo: {}", precos.contains("ovo"));
+
+    // o vector guarda uma copia do valor
+    std::string nome = "Ana";
+    std::vector<std::string> nomes{nome};
+    nome = "Bia";
+    std::println("no vector: {}", nomes[0]);
+}
+```
+
+```output
+fila sai: Alice
+pilha sai: prato 2
+menor: 1
+tem ovo: false
+no vector: Ana
+```
+
+```notes
+25 = "Sem o `greater<>`, o topo seria o maior."
+38 = "O vector copia o texto: mudar `nome` depois não muda o item."
+```
+
+## armadilha.cpp
+
+{{quiz:c1-trap-7}}
+
 # Mesmo objeto ou mesmo valor
 
 - Num objeto, == pergunta "é o mesmo objeto?" e equals pergunta "tem o mesmo valor?". Só num primitivo o == compara valor.
@@ -1157,6 +1259,98 @@ listas ==: true
 
 {{quiz:c2-incident-6}}
 
+# Mesmo valor ou mesmo objeto {track=c-cpp}
+
+- `==` compara o valor quando o tipo define isso: em `std::string`, compara os caracteres.
+- Em ponteiros, crus ou `shared_ptr`, `==` pergunta "é o mesmo endereço?"; o valor é `*a == *b`.
+- Struct minha não ganha `==` sozinha: eu escrevo ou peço com `= default`.
+- `std::set` compara com `<`; `std::unordered_set` pede `==` e uma especialização de `std::hash`.
+
+## ideia.md
+
+```md
+# Valor ou endereço
+- `a == b` chama o operador do tipo.
+- `&a == &b` pergunta se são o mesmo objeto.
+- Um ponteiro guarda um endereço: `p == q` compara endereços; `*p == *q`, os valores.
+- Copiar um `std::shared_ptr` não copia o objeto: os dois apontam para ele.
+- `auto operator<=>(const Item&) const = default;` gera a ordem e também o `==`.
+- `NaN` não é igual a nada, nem a ele mesmo; `0.0` e `-0.0` são iguais.
+```
+
+```panel
+kind = "table"
+title = "Três perguntas"
+header = ["Pergunta", "Como"]
+rows = [
+  ["mesmo valor?", "`a == b`"],
+  ["mesmo objeto?", "`&a == &b`"],
+  ["mesmo valor apontado?", "`*p == *q`"],
+]
+```
+
+## igualdade.cpp
+
+```cpp
+#include <limits>
+#include <memory>
+#include <print>
+#include <set>
+#include <string>
+
+struct Item {
+    std::string sku;
+    auto operator<=>(const Item&) const = default;
+};
+
+int main() {
+    std::string a = "Maggie";
+    std::string b = "Maggie";
+    std::println("string == string: {}", a == b);
+    std::println("mesmo endereco: {}", &a == &b);
+
+    auto x = std::make_shared<Item>("A1");
+    auto y = x;
+    auto z = std::make_shared<Item>("A1");
+    std::println("x == y: {}", x == y);
+    std::println("x == z: {}", x == z);
+    std::println("*x == *z: {}", *x == *z);
+
+    std::set<Item> itens;
+    itens.insert({"A1"});
+    itens.insert({"A1"});
+    std::println("conjunto: {}", itens.size());
+
+    double nan = std::numeric_limits<double>::quiet_NaN();
+    std::println("NaN == NaN: {}", nan == nan);
+    std::println("0.0 == -0.0: {}", 0.0 == -0.0);
+}
+```
+
+```output
+string == string: true
+mesmo endereco: false
+x == y: true
+x == z: false
+*x == *z: true
+conjunto: 1
+NaN == NaN: false
+0.0 == -0.0: true
+```
+
+```notes
+19 = "`y` é outro ponteiro para o mesmo `Item`."
+23 = "Com `*`, compara os dois `Item`, pelo `==` gerado."
+```
+
+## armadilha.cpp
+
+{{quiz:c2-trap-7}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-7}}
+
 # O que o compilador deixa passar
 
 - map.get de uma chave ausente devolve null, e desembrulhar null num int dá NullPointerException. Uso getOrDefault.
@@ -1674,6 +1868,99 @@ addExact: ArithmeticException: integer overflow
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-6}}
+
+# O que o compilador deixa passar {track=c-cpp}
+
+- Estourar um `int` com sinal é comportamento indefinido: somo em `std::int64_t`, convertendo antes da soma.
+- Sem sinal, a conta dá a volta por definição: `0 - 1` vira um número enorme.
+- `map[chave]` cria a chave com zero se ela faltar; `contains` e `find` só consultam.
+- `v[i]` não confere o índice; `v.at(i)` lança `std::out_of_range`.
+- `7 / 2` entre `int` dá 3, e `double` tem erro em `0.1 + 0.2`: dinheiro vai em centavos inteiros.
+- Mudar o tamanho de um `vector` pode invalidar referências e iteradores; para apagar por condição, `std::erase_if`.
+
+## ideia.md
+
+```md
+# Antes de confiar no número
+- `int` tem 32 bits nas plataformas comuns: passou de 2.147.483.647, o comportamento é indefinido. Não conte com a volta.
+- `std::numeric_limits<int>::max()` diz o teto: dá para conferir antes de somar.
+- Em `std::size_t` e `unsigned`, a conta é módulo 2^N: não há erro, há um número errado.
+- `-fsanitize=address,undefined` reporta vários desses erros enquanto os testes rodam.
+```
+
+```panel
+kind = "table"
+title = "Sintoma e conserto"
+header = ["Sintoma", "Causa", "Conserto"]
+rows = [
+  ["total absurdo", "`int` estourou", "`std::int64_t` antes de somar"],
+  ["número gigante", "sem sinal abaixo de zero", "conferir antes de subtrair"],
+  ["chave que aparece sozinha", "`map[key]`", "`contains` / `find`"],
+  ["leitura fora do vector", "`v[i]` não confere", "`at(i)` ou conferir o índice"],
+]
+```
+
+## estouro.cpp
+
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <print>
+#include <string>
+#include <vector>
+
+int main() {
+    int venda = 1'100'000'000; // centavos
+    std::int64_t certo = std::int64_t{venda} + venda;
+    std::println("int64: {}", certo);
+    int folga = std::numeric_limits<int>::max() - venda;
+    std::println("soma cabe em int: {}", venda <= folga);
+
+    std::size_t vazio = 0;
+    std::println("0 - 1 em size_t: {}", vazio - 1);
+
+    std::map<std::string, int> estoque{{"A1", 5}};
+    std::println("tem Z9: {}", estoque.contains("Z9"));
+    std::println("[] Z9: {}", estoque["Z9"]);
+    std::println("chaves agora: {}", estoque.size());
+
+    std::println("7 / 2   = {}", 7 / 2);
+    std::println("7 / 2.0 = {}", 7 / 2.0);
+    std::println("0.1 + 0.2 = {}", 0.1 + 0.2);
+
+    std::vector<int> pedidos{1, 2, 3, 4};
+    std::erase_if(pedidos, [](int id) { return id % 2 == 0; });
+    std::println("ficaram: {} {}", pedidos.size(), pedidos.back());
+}
+```
+
+```output
+int64: 2200000000
+soma cabe em int: false
+0 - 1 em size_t: 18446744073709551615
+tem Z9: false
+[] Z9: 0
+chaves agora: 2
+7 / 2   = 3
+7 / 2.0 = 3.5
+0.1 + 0.2 = 0.30000000000000004
+ficaram: 2 3
+```
+
+```notes
+11 = "Converte um lado antes: a soma já é feita em 64 bits."
+21 = "O `[]` acabou de criar a chave `Z9`."
+```
+
+## armadilha.cpp
+
+{{quiz:c3-trap-7}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-7}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -2213,5 +2500,95 @@ rows = [
   ["`ceilingKey(x)`", "a menor chave ≥ x"],
   ["`headMap(x)`", "tudo antes de x"],
   ["`subMap(a, b)`", "de a (inclusive) até b (exclusive)"],
+]
+```
+
+# Onde a tabela de Big O mente {track=c-cpp}
+
+- `std::list` insere em O(1) só com o iterador já no lugar; chegar à posição i custa O(n), e não existe `operator[]`.
+- Mesmo assim ela costuma perder: cada nó é uma alocação separada, e o cache sofre.
+- `vector::push_back` é O(1) amortizado: a capacidade cresce em proporção.
+- Inserir na frente de um `vector` empurra todos; para fila, `std::deque`.
+- `std::map` é uma árvore balanceada e ordenada: `lower_bound` e `upper_bound` respondem faixas em O(log n); `unordered_map` só acha a chave exata.
+
+## ideia.md
+
+```md
+# O que a tabela não diz
+- O(1) "para inserir na lista" não conta o caminho até o lugar.
+- Um `vector` é um bloco só; uma `std::list`, nós espalhados.
+- `std::deque` guarda os itens em vários blocos e um índice deles.
+- Faixa ("qual o preço para 7 kg?") pede uma estrutura ordenada: `std::map`.
+- Se `upper_bound` devolver `begin()`, não há chave menor ou igual: confira antes de voltar um passo.
+```
+
+```panel
+kind = "table"
+title = "Três sequências"
+header = ["", "`vector`", "`deque`", "`list`"]
+rows = [
+  ["memória", "contígua", "blocos", "nós soltos"],
+  ["item i", "O(1)", "O(1)", "O(n), andando"],
+  ["inserir na frente", "O(n)", "O(1)", "O(1)"],
+]
+```
+
+## armadilha.cpp
+
+{{quiz:c4-trap-7}}
+
+## faixas.cpp
+
+```cpp
+#include <iterator>
+#include <map>
+#include <print>
+#include <vector>
+
+int main() {
+    // peso minimo (kg) -> preco do frete
+    std::map<int, int> frete{{0, 10}, {5, 18}, {10, 25}};
+
+    auto it = std::prev(frete.upper_bound(7));
+    std::println("7 kg: faixa {}, R$ {}", it->first, it->second);
+    std::println("proxima: {}", frete.lower_bound(7)->first);
+    for (auto i = frete.begin(); i != frete.lower_bound(10); ++i) {
+        std::println("antes de 10: {} -> {}", i->first, i->second);
+    }
+
+    // push_back e O(1) amortizado: a capacidade anda aos saltos
+    std::vector<int> v;
+    std::vector<std::size_t> saltos;
+    for (int i = 0; i < 40; ++i) {
+        v.push_back(i);
+        if (saltos.empty() || saltos.back() != v.capacity()) {
+            saltos.push_back(v.capacity());
+        }
+    }
+    std::println("capacidades: {}", saltos);
+}
+```
+
+```output
+7 kg: faixa 5, R$ 18
+proxima: 10
+antes de 10: 0 -> 10
+antes de 10: 5 -> 18
+capacidades: [1, 2, 4, 8, 16, 32, 64]
+```
+
+```notes
+10 = "Primeira chave maior que 7; um passo atrás é a faixa dela."
+21 = "A capacidade só muda em alguns desses 40."
+```
+
+```panel
+kind = "table"
+title = "Perguntas de faixa no map"
+header = ["Quero", "Como"]
+rows = [
+  ["maior chave ≤ x", "`upper_bound(x)` e um passo atrás"],
+  ["menor chave ≥ x", "`lower_bound(x)`"],
+  ["menor chave > x", "`upper_bound(x)`"],
 ]
 ```
