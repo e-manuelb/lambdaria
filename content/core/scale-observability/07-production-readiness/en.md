@@ -178,6 +178,48 @@ n=5 carries 400 after one loss
 7 = "Above the capacity, the survivors fall together, not one by one."
 ```
 
+```go name=chain.go
+package main
+
+import "fmt"
+
+const capacity = 100 // req/s per instance
+
+func lose(n, peak int) {
+	share := peak / (n - 1)
+	fmt.Printf("%d instances, peak %d: %d each\n", n, peak, share)
+	if share <= capacity {
+		fmt.Println("  survivors hold")
+	} else {
+		fmt.Println("  survivors fall: none left")
+	}
+}
+
+func main() {
+	lose(4, 280)
+	lose(4, 340)
+	for n := 2; n <= 5; n++ {
+		fmt.Printf("n=%d carries %d after one loss\n", n, (n-1)*capacity)
+	}
+}
+```
+
+```output
+4 instances, peak 280: 93 each
+  survivors hold
+4 instances, peak 340: 113 each
+  survivors fall: none left
+n=2 carries 100 after one loss
+n=3 carries 200 after one loss
+n=4 carries 300 after one loss
+n=5 carries 400 after one loss
+```
+
+```notes
+8 = "With one instance gone, n - 1 share the peak."
+10 = "Above the capacity, the survivors fall together, not one by one."
+```
+
 ## trap-sizing.java
 
 {{quiz:c2-trap-1}}
@@ -302,6 +344,61 @@ table 5,000,000: open 10,000,000 KB
 
 ```notes
 8 = "MAX + 1: the extra row only proves there is more. It is not shown to the caller."
+```
+
+```go name=page.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+const (
+	maxRows   = 100
+	rowSize   = 2_000 // bytes, illustrative
+	separator = ","
+)
+
+func fetched(table int, capped bool) int {
+	if capped && table > maxRows {
+		return maxRows + 1
+	}
+	return table
+}
+
+func kb(rows int) int { return rows * rowSize / 1000 }
+
+// fmt has no thousands separator
+func grouped(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + separator + s[i:]
+	}
+	return s
+}
+
+func main() {
+	for _, t := range []int{50, 20_000, 5_000_000} {
+		everything := grouped(kb(fetched(t, false)))
+		fmt.Printf("table %s: open %s KB\n", grouped(t), everything)
+		limited := grouped(kb(fetched(t, true)))
+		fmt.Printf("  capped %s KB, more=%t\n", limited, t > maxRows)
+	}
+}
+```
+
+```output
+table 50: open 100 KB
+  capped 100 KB, more=false
+table 20,000: open 40,000 KB
+  capped 202 KB, more=true
+table 5,000,000: open 10,000,000 KB
+  capped 202 KB, more=true
+```
+
+```notes
+16 = "maxRows + 1: the extra row only proves there is more. It is not shown to the caller."
 ```
 
 ## trap-all-rows.java

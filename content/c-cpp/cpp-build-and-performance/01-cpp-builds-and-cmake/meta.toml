@@ -1,0 +1,137 @@
+id = "cpp-builds-and-cmake"
+order = 1
+techniques = ["cpp-one-definition-per-symbol", "cpp-targets-not-global-flags", "cpp-pin-dependency-versions", "cpp-harden-release-builds"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#b07a52"
+hair = "#3a2a1c"
+shirt = "#8a4b32"
+pants = "#2f3440"
+hat = "#c9a227"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-templates-and-concepts"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sobrecargas.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "metodo_sem_corpo.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app metodo_sem_corpo.cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-templates-and-concepts"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bibliotecas.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "definicao_dupla.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app definicao_dupla.cpp"
+
+[[chapters.files]]
+name = "armadilha_cabecalho.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_totais.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-templates-and-concepts"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CMakeLists.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "cabecalho_ausente.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app cabecalho_ausente.cpp"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-templates-and-concepts"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dependencias.cmake"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "guarda_de_versao.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -o app guarda_de_versao.cpp"
+
+[[chapters.files]]
+name = "incidente_build.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["cpp-templates-and-concepts"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cracha.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "cracha_release.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -O2 -D_FORTIFY_SOURCE=3 -o app cracha_release.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_release.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

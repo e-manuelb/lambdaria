@@ -28,7 +28,7 @@ use lambdaria_shared::world::{Place, Visitor};
 use crate::api::{self, ApiError, Me, MeAnswer};
 use crate::appeal::{Appeals, Ended};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
-use crate::build::{REFRESH_LIMIT, Refresh, entry_visible};
+use crate::build::{REFRESH_LIMIT, Refresh, add_bench, entry_visible, has_bench};
 use crate::build_profile::{CARD_ANSWER_MS, CardProfiles, own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Field, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
@@ -42,6 +42,7 @@ use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
 use crate::policy;
+use crate::project;
 use crate::receipts::{self, Claimed};
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
@@ -58,7 +59,6 @@ use crate::ui::account_menu::{Account, AccountButton};
 use crate::ui::appeal::AppealState;
 use crate::ui::backpack::{Backpack, BackpackActions, Tab, island_of};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
-use crate::ui::build::{Build, Start as BuildStart};
 use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
@@ -75,11 +75,12 @@ use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::minimap::{Minimap, focus_expand};
 use crate::ui::notices::{Notice as Progressed, NoticeAction, NoticeStack, Notices};
 use crate::ui::npc::portrait_look;
-use crate::ui::panel_window::{ModPanel, Page, PanelWindow};
+use crate::ui::panel_window::{ModPanel, Page as ModPage, PanelWindow};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
 use crate::ui::profile::{DeleteStep, Profile, ProfileState, ReportsState, load_rows, path_state};
+use crate::ui::project_window::{Page as ProjectPage, ProjectPanel, ProjectWindow};
 use crate::ui::rename::{Rename, RenameForm};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
@@ -89,7 +90,6 @@ use crate::ui::sanction::{
 };
 use crate::ui::terms::{Terms, TermsForm};
 use crate::ui::toast::{TOAST_MS, Toast, ToastLine, Toasts};
-use crate::ui::workshop::Workshop;
 use crate::ui::{
     Anchor, Insets, NoticeRoom, Pop, Screen, card_alone, notice_plan, px_length, query_param,
     query_without,
@@ -363,8 +363,9 @@ enum Lessons {
     Review(Box<MasterOutline>),
     /// A boss battle (M3 Task 19), and whether its stage is at night.
     Battle(Box<BattleInfo>, bool),
-    /// Build mode's panel (M4.5 Task 10), opening as `BuildStart` says.
-    Build(Box<BuildStart>),
+    /// Build mode's panel (M4.5 Task 10), a program of its own: the page has
+    /// only the window that waits for it (`ui/project_window.rs`).
+    Build,
 }
 
 /// Whether the keys belong to a window over the game and never to the world
@@ -609,9 +610,8 @@ pub fn App() -> impl IntoView {
     let track = RwSignal::new(None::<ContentTrack>);
     // Build mode (M4.5 Task 10): the answer of `GET /me/build` for an
     // account (`None` before it, for a guest, or when it failed), and the
-    // workshop's state with the tracks that have exercises (Task 17). The
-    // HUD shows the Project button only when one of them has something to
-    // show.
+    // tracks that have exercises (Task 17). The HUD shows the Project button
+    // only when one of them has something to show.
     let build = RwSignal::new(None::<BuildScreen>);
     // A number that changes when `build` was written since the last read,
     // by the panel too. A memo runs when it is read, so several writes
@@ -677,8 +677,22 @@ pub fn App() -> impl IntoView {
             }
         });
     });
-    let ws = Workshop::new();
-    let workshop = Memo::new(move |_| ws.tracks());
+    let benches = RwSignal::new(Vec::<ContentTrack>::new());
+    let asked_benches = StoredValue::new(Vec::<(ContentTrack, Lang)>::new());
+    // Asks once whether `track` has exercises. The panel reads the exercises
+    // themselves.
+    let ask_bench = move |track: ContentTrack, lang: Lang| {
+        if asked_benches.with_value(|asked| asked.contains(&(track, lang))) {
+            return;
+        }
+        asked_benches.update_value(|asked| asked.push((track, lang)));
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            if has_bench(content::has_exercises(&base, track, lang).await) {
+                benches.update(|benches| add_bench(benches, track));
+            }
+        });
+    };
     // Build mode on the profile (M4.5 Task 11): the account's own, read
     // from its project screen, and the open card's, from
     // `GET /build/profile/{handle}`.
@@ -737,7 +751,8 @@ pub fn App() -> impl IntoView {
     });
     let build_entry = Memo::new(move |_| {
         let guest = account.with(Option::is_none);
-        build.with(|b| workshop.with(|w| entry_visible(guest, b.as_ref(), w)))
+        let banned = ban.with(Ban::is_banned);
+        !banned && build.with(|b| benches.with(|w| entry_visible(guest, b.as_ref(), w)))
     });
     let lessons = RwSignal::new(None::<Lessons>);
     let cache: StoredValue<ContentCache, LocalStorage> =
@@ -745,7 +760,7 @@ pub fn App() -> impl IntoView {
     let outline = RwSignal::new_local(Load::<Rc<Outline>>::Loading);
     // The moderation panel (M9 Task 11), a program of its own that is
     // downloaded when it is first opened, and who may open it.
-    let mod_panel = ModPanel::new(Page {
+    let mod_panel = ModPanel::new(ModPage {
         lang,
         account,
         ban,
@@ -754,6 +769,32 @@ pub fn App() -> impl IntoView {
         account_button,
     });
     let moderates = Memo::new(move |_| mod_panel.may_open());
+    // The project panel, the same way. `Lessons::Build` stands for it among
+    // the windows over the game, so one closes the other: whatever takes its
+    // place there shuts the panel, and a panel that closed leaves the place.
+    let project_panel = ProjectPanel::new(ProjectPage {
+        lang,
+        account,
+        track,
+        outline,
+        build,
+        benches,
+        entry: build_entry,
+    });
+    Effect::new(move |_| {
+        let listed = lessons.with(|open| matches!(open, Some(Lessons::Build)));
+        match (listed, project_panel.is_open()) {
+            (true, false) => lessons.set(None),
+            (false, true) => project_panel.leave(),
+            _ => {}
+        }
+    });
+    // A ban has a screen of its own.
+    Effect::new(move |_| {
+        if ban.with(Ban::is_banned) {
+            project_panel.leave();
+        }
+    });
     // Whether a text waits in the chat's field (`ui/chat.rs`).
     let unsent = RwSignal::new(false);
     let lesson = RwSignal::new_local(Load::<Rc<LessonView>>::Loading);
@@ -1745,13 +1786,20 @@ pub fn App() -> impl IntoView {
                     track.set(Some(ContentTrack::Rust));
                 }
                 build.set(Some(screen));
-                if let Some(shop) = shop {
-                    ws.demo(shop);
+                if let Some(shop) = shop.filter(|shop| shop.shelf.has_place()) {
+                    benches.update(|benches| add_bench(benches, shop.track));
                 }
-                if let Some(start) = start {
-                    // The names of the islands, as `open_build` does.
+                // The names of the islands, as `open_build` does. The panel
+                // makes up the rest of its state (`project.rs`).
+                if let Some((window, waits)) = crate::debug::project_loading(&query) {
                     load_outline();
-                    lessons.set(Some(Lessons::Build(Box::new(start))));
+                    lessons.set(Some(Lessons::Build));
+                    unsent.set(waits);
+                    project_panel.show(window);
+                } else if start.is_some() {
+                    load_outline();
+                    lessons.set(Some(Lessons::Build));
+                    project_panel.open_demo();
                 }
             }
             if let Some(done) = crate::debug::chapter_done(&query) {
@@ -1820,6 +1868,7 @@ pub fn App() -> impl IntoView {
         ban.set(Ban::None);
         mute.set(me.mute.clone());
         mod_panel.signed_in(me);
+        project_panel.signed_in(&me.login);
         // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
         // GitHub login if the profile somehow has none.
         account.set(Some(Account {
@@ -1844,9 +1893,9 @@ pub fn App() -> impl IntoView {
         }
         // The tracks that may have exercises, for the same button: the ones
         // a browser can run (only Python today) and the account's own.
-        ws.fetch(ContentTrack::Python, chosen);
+        ask_bench(ContentTrack::Python, chosen);
         if let Some(mine) = track.get_untracked() {
-            ws.fetch(mine, chosen);
+            ask_bench(mine, chosen);
         }
         load_build();
     };
@@ -2612,10 +2661,11 @@ pub fn App() -> impl IntoView {
         load_techniques();
     };
     // Build mode's panel (M4.5 Task 10), on the Project tab.
-    let open_build = move |start: BuildStart| {
+    let open_build = move || {
         pop.set(None);
         profile_open.set(false);
-        lessons.set(Some(Lessons::Build(Box::new(start))));
+        lessons.set(Some(Lessons::Build));
+        project_panel.press();
         load_build();
         // The names of the islands the stages go with.
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
@@ -2916,9 +2966,7 @@ pub fn App() -> impl IntoView {
                 match window_key(&e) {
                     KeyIntent::OpenLessons => open_catalog(),
                     KeyIntent::OpenBackpack => open_backpack(Tab::Techniques),
-                    KeyIntent::OpenProject if build_entry.get_untracked() => {
-                        open_build(BuildStart::default())
-                    }
+                    KeyIntent::OpenProject if build_entry.get_untracked() => open_build(),
                     _ => {}
                 }
             }
@@ -2955,7 +3003,8 @@ pub fn App() -> impl IntoView {
             return;
         }
         // An open exercise or download card closes before its panel.
-        if ws.step_back() {
+        if project_panel.is_open_now() {
+            project_panel.escape();
             return;
         }
         if lessons.with_untracked(Option::is_some) {
@@ -3189,7 +3238,7 @@ pub fn App() -> impl IntoView {
     });
     let backpack_open =
         Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Backpack(_)))));
-    let build_open = Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Build(_)))));
+    let build_open = Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Build))));
     // Any other window is part of the lessons.
     let lessons_open = Signal::derive(move || {
         let other = backpack_open.get() == Some(true) || build_open.get() == Some(true);
@@ -3211,7 +3260,7 @@ pub fn App() -> impl IntoView {
                     {move || build_entry.get().then(|| view! {
                         <Button label=hud_label("hud-build") icon=Icon::Hammer shortcut="P"
                             tip=TipSide::Below stacked=true popup=build_open
-                            on_press=Callback::new(move |()| open_build(BuildStart::default())) />
+                            on_press=Callback::new(move |()| open_build()) />
                     })}
                 </div>
             }
@@ -3267,17 +3316,8 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any()
             }
-            Lessons::Build(start) => {
-                let login = account
-                    .with_untracked(|a| a.as_ref().map(|a| a.login.clone()).unwrap_or_default());
-                view! {
-                    <Build lang=lang.get_untracked() screen=build
-                        workshop=workshop ws=ws mine=mine login=login
-                        island_name=island_name start=*start
-                        on_close=close_lessons />
-                }
-                .into_any()
-            }
+            // It draws itself in its own place (`<ProjectWindow>`).
+            Lessons::Build => return None,
             Lessons::Battle(info, night) => {
                 let Load::Ready(outline) = outline.get_untracked() else {
                     return None;
@@ -3483,6 +3523,7 @@ pub fn App() -> impl IntoView {
             lessons.set(None);
             sanction_window.set(None);
             mod_panel.taken_over();
+            project_panel.leave();
             // The dock keeps Tab inside its window: left open, it would hold
             // the focus away from the notice's button.
             dock_open.set(false);
@@ -3681,6 +3722,10 @@ pub fn App() -> impl IntoView {
             <Plate at=sign_at half=SIGN_HALF_W below=true>{sign_text}</Plate>
             {front}
             {lessons_view}
+            <ProjectWindow lang=lang panel=project_panel unsent=unsent />
+            // The project panel draws itself in here, like the moderation
+            // panel below.
+            <div id=project::PLACE_ID></div>
             {dock_view}
             {crossing_view}
             {arrival_view}

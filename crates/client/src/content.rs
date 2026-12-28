@@ -71,6 +71,13 @@ pub fn read_answer<T: serde::de::DeserializeOwned>(
     }
 }
 
+/// Whether an answer is a list with something in it.
+fn any_item(status: u16, body: &str) -> Result<bool, ContentError> {
+    // Checked as JSON, and nothing of the items is kept.
+    let items: Vec<serde::de::IgnoredAny> = read_answer(status, body)?;
+    Ok(!items.is_empty())
+}
+
 /// The key of one cached lesson: a lesson belongs to one language and one
 /// content version.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -189,7 +196,7 @@ pub fn pick_chapter(chapter: &ChapterView, track: Option<Track>) -> &ChapterView
     chapter.for_track(track)
 }
 
-pub use browser::{fetch_lesson, fetch_outline, fetch_techniques, fetch_workshop};
+pub use browser::{fetch_lesson, fetch_outline, fetch_techniques, fetch_workshop, has_exercises};
 
 /// The `fetch` calls. Not unit-tested: they only move bytes between the
 /// browser and the functions above.
@@ -199,7 +206,8 @@ mod browser {
     use lambdaria_shared::workshop::ExerciseView;
 
     use super::{
-        ContentError, Lang, lesson_url, outline_url, read_answer, techniques_url, workshop_url,
+        ContentError, Lang, any_item, lesson_url, outline_url, read_answer, techniques_url,
+        workshop_url,
     };
     use crate::api::{ApiError, get_public};
 
@@ -247,6 +255,16 @@ mod browser {
             .await
             .map_err(network)?;
         read_answer(status, &body)
+    }
+
+    /// Whether `track` has workshop exercises. The game only shows a button
+    /// for them, so it counts the answer and leaves reading it to the project
+    /// panel (`project.rs`).
+    pub async fn has_exercises(base: &str, track: Track, lang: Lang) -> Result<bool, ContentError> {
+        let (status, body) = get_public(&workshop_url(base, track, lang))
+            .await
+            .map_err(network)?;
+        any_item(status, &body)
     }
 
     fn network(_: ApiError) -> ContentError {
@@ -309,6 +327,18 @@ mod tests {
         cache.put_outline(Lang::Pt, outline(8));
         assert!(cache.lesson(Lang::Pt, &rtt).is_none());
         assert!(cache.lesson(Lang::En, &rtt).is_some());
+    }
+
+    /// Only whether the list has something: the project panel reads what.
+    #[test]
+    fn a_list_of_exercises_is_only_counted() {
+        assert_eq!(any_item(200, "[]"), Ok(false));
+        let list = r#"[{"id":"a","statement":"\"]"},{"new":[1,{}]}]"#;
+        assert_eq!(any_item(200, list), Ok(true));
+        // Half of an answer, a page in place of it, and a failure.
+        assert_eq!(any_item(200, r#"[{"id":"#), Err(ContentError::BadBody));
+        assert_eq!(any_item(200, "<html>"), Err(ContentError::BadBody));
+        assert_eq!(any_item(503, "[]"), Err(ContentError::Unavailable));
     }
 
     #[test]

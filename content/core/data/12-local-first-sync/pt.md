@@ -92,6 +92,35 @@ online:  tela=[leite, ovos] servidor=[leite, ovos]
 16 = "Esqueça a mudança só depois que o servidor a recebeu."
 ```
 
+```kotlin name=caixa_de_saida.kt
+fun main() {
+    val tela = mutableListOf<String>()
+    val pendentes = ArrayDeque<String>()
+    val servidor = mutableListOf<String>()
+    for (item in listOf("leite", "ovos")) {
+        tela.add(item)
+        pendentes.add(item)
+    }
+    println("offline: tela=$tela servidor=$servidor")
+    // a rede voltou
+    while (pendentes.isNotEmpty()) {
+        servidor.add(pendentes.first())
+        pendentes.removeFirst()
+    }
+    println("online:  tela=$tela servidor=$servidor")
+}
+```
+
+```output
+offline: tela=[leite, ovos] servidor=[]
+online:  tela=[leite, ovos] servidor=[leite, ovos]
+```
+
+```notes
+7 = "A mudança aparece na hora e espera o envio."
+13 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
 ```go name=caixa_de_saida.go
 package main
 
@@ -247,6 +276,32 @@ depois do pull: 12
 ```notes
 7 = "A tela é o valor confirmado mais o que ainda está pendente."
 18 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```kotlin name=reaplicar.kt
+data class Soma(val id: String, val valor: Int)
+
+fun tela(confirmado: Int, pendentes: List<Soma>): Int =
+    confirmado + pendentes.sumOf { it.valor }
+
+fun main() {
+    val pendentes = mutableListOf(Soma("p1", 2), Soma("p2", 1))
+    println("antes do pull:  ${tela(5, pendentes)}")
+    // pull: 5 + 4 de outro aparelho + p1, já aplicada
+    val confirmadas = setOf("p1")
+    pendentes.removeAll { it.id in confirmadas }
+    println("depois do pull: ${tela(11, pendentes)}")
+}
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+4 = "A tela é o valor confirmado mais o que ainda está pendente."
+11 = "O que o servidor já tem sai da lista de pendentes."
 ```
 
 ```go name=reaplicar.go
@@ -422,6 +477,37 @@ true
 ```notes
 7 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
 20 = "Juntar o que já foi juntado não muda nada."
+```
+
+```kotlin name=contador.kt
+fun juntar(a: Map<String, Int>, b: Map<String, Int>): Map<String, Int> {
+    val saida = a.toSortedMap()
+    for ((replica, n) in b) saida.merge(replica, n, ::maxOf)
+    return saida
+}
+
+fun total(contador: Map<String, Int>) = contador.values.sum()
+
+fun main() {
+    val celular = mapOf("celular" to 3)
+    val notebook = mapOf("notebook" to 2)
+    val uma = juntar(celular, notebook)
+    println("$uma = ${total(uma)}")
+    val outra = juntar(uma, celular)
+    println("$outra = ${total(outra)}")
+    println(juntar(notebook, celular) == uma)
+}
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+true
+```
+
+```notes
+3 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+14 = "Juntar o que já foi juntado não muda nada."
 ```
 
 ```go name=contador.go

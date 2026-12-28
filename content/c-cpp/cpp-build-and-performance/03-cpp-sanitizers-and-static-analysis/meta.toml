@@ -1,0 +1,131 @@
+id = "cpp-sanitizers-and-static-analysis"
+order = 3
+techniques = ["cpp-sanitizer-builds-in-ci", "cpp-valgrind-when-sanitizers-cannot-run", "cpp-curated-clang-tidy-checks"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#d9d4cc"
+shirt = "#2f5d50"
+pants = "#3b3a44"
+hat = "#6b4a2b"
+glasses = true
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-unit-tests-with-doctest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recado_vencido.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "sinal_invalido.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-unit-tests-with-doctest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "novo_assento.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -O0 -o app novo_assento.cpp && valgrind --leak-check=full --error-exitcode=1 ./app"
+
+[[chapters.files]]
+name = "incidente_codec.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-unit-tests-with-doctest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "media.cpp"
+role = "example"
+lang = "cpp"
+command = "clang-tidy --checks=-*,bugprone-integer-division media.cpp -- clang++ -std=c++23 -stdlib=libc++"
+
+[[chapters.files]]
+name = "atribuicao_no_if.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -Werror -o app atribuicao_no_if.cpp"
+
+[[chapters.files]]
+name = "incidente_ignorado.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-unit-tests-with-doctest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fuzz_iniciais.cpp"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "iniciais.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_fuzz.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["cpp-unit-tests-with-doctest"]
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ci.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "qual_build.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "esteira.sh"
+role = "trap"
+lang = "bash"
+slot = "c1-trap-1"

@@ -1,0 +1,147 @@
+id = "ruby-rspec"
+order = 3
+techniques = ["ruby-verifying-double", "ruby-injected-clock", "ruby-let-over-instance-variables", "ruby-aggregate-failures"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1c1c1c"
+shirt = "#a33b3b"
+pants = "#2f3b4c"
+hat = "#d9d2c0"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-minitest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "balsa_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec --format documentation balsa_spec.rb"
+
+[[chapters.files]]
+name = "amarra_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec amarra_spec.rb"
+
+[[chapters.files]]
+name = "incidente-suite.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preguica_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec preguica_spec.rb"
+
+[[chapters.files]]
+name = "porao_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec --format documentation porao_spec.rb"
+
+[[chapters.files]]
+name = "incidente-carrinho.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "buzina_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec buzina_spec.rb"
+
+[[chapters.files]]
+name = "buzina_conferida_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec buzina_conferida_spec.rb"
+
+[[chapters.files]]
+name = "armadilha_correio_spec.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["ruby-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "farol_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec farol_spec.rb"
+
+[[chapters.files]]
+name = "ficha_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec"]
+command = "rspec ficha_spec.rb"
+
+[[chapters.files]]
+name = "incidente-validade.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "portao_spec.rb"
+role = "example"
+lang = "ruby"
+deps = ["rspec", "rack"]
+command = "rspec --format documentation portao_spec.rb"
+
+[[chapters.files]]
+name = "incidente-portaria.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

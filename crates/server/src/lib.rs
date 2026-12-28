@@ -58,6 +58,8 @@ use crate::build::BuildGitHub;
 use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
 use crate::config::{Allowlist, HoldKeys, Owners};
+use lambdaria_shared::circle::HELP_EVERY_SECS;
+
 use crate::content::ContentState;
 use crate::content::store::Catalog;
 pub use crate::duel::{DuelHandle, StartError};
@@ -94,6 +96,9 @@ pub struct Settings {
     /// How many study messages a connection may send at once, above that
     /// average.
     pub study_burst: u32,
+    /// The shortest time between two requests for help of one person in a
+    /// lesson circle. Kept in memory; only the tests change it.
+    pub help_every: Duration,
     /// How long a connection may keep going over any of these limits
     /// before the server closes it.
     pub over_limit_close_after: Duration,
@@ -188,6 +193,7 @@ impl Default for Settings {
             gestures_per_second: 2,
             study_per_second: 5,
             study_burst: 10,
+            help_every: Duration::from_secs(HELP_EVERY_SECS),
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),

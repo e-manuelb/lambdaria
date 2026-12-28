@@ -1,0 +1,142 @@
+id = "ruby-minitest"
+order = 2
+techniques = ["ruby-random-test-order", "ruby-rerun-with-seed", "ruby-plain-object-fake"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#8c8c8c"
+shirt = "#2f5d62"
+pants = "#3b3029"
+hat = "#1f2a44"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-gems-and-bundler"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedagio_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+
+[[chapters.files]]
+name = "desconto_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+
+[[chapters]]
+index = 2
+prerequisites = ["ruby-exceptions", "ruby-custom-errors-and-retries"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "diario_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+
+[[chapters.files]]
+name = "incidente-media.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["ruby-ensure-and-resources"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "radio_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+command = "SEED=1 ruby radio_test.rb"
+
+[[chapters.files]]
+name = "radio_de_novo_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+command = "SEED=2 ruby radio_de_novo_test.rb"
+
+[[chapters.files]]
+name = "radio_novo_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+command = "SEED=2 ruby radio_novo_test.rb"
+
+[[chapters.files]]
+name = "armadilha_porto_test.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-sexta.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["ruby-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "berco_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+
+[[chapters.files]]
+name = "incidente-cambio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "guindaste_test.rb"
+role = "example"
+lang = "ruby"
+deps = ["minitest"]
+
+[[chapters.files]]
+name = "um_teste.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-contagem.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

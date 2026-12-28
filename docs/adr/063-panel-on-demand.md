@@ -53,6 +53,22 @@ Alternatives that lost:
 - The game's file went from 1,045,390 B to 964,780 B, and the panel's is
   254,804 B.
 
+## Note (2026-12-28): the pattern serves two panels
+
+The project panel (Project, Bench and On call) is a third program,
+`src/bin/project.rs`, in `/project/`. The rules above hold for it as they are.
+
+- **Shared:** when to load, wait, fail and give the focus back
+  (`file_door.rs`), the envelope with the version (`envelope.rs`), the download
+  (`panel_load.rs`), the panel's way to talk to the page (`page_talk.rs`) and
+  the loading window (`ui/load_window.rs`).
+- **Apart:** the messages, each with its own `VERSION` (`panel_link.rs`,
+  `project_link.rs`), and what only one of them has: roles, a waiting draft and
+  old terms (`panel_door.rs`), or a project screen that the HUD and the profile
+  show too (`project_door.rs`).
+- Both sides of the project panel may bring a newer project screen. Each tells
+  the other, and neither answers with what it was just told.
+
 ## Links
 
 - [ADR 037](037-client-wasm-size-ceiling.md), the ceiling and its note about files

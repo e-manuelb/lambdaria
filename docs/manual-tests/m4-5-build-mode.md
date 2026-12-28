@@ -43,7 +43,8 @@ file exists. B: slice (b), the workshop (Task 17): the Python exercises
 on staging, on a computer and on a real phone.
 C: slice (c), on call, local, with the simulated GitHub of the tests and the
 debug screens. D: slices (a) and (c) live on staging, with the published
-Rust template and a real public test repository (Task 23).
+Rust template and a real public test repository (Task 23). E: the panel as a
+file of its own, downloaded when it is opened.
 
 The build routes (`crates/server/src/build/routes.rs`), all behind a
 session: `GET /me/build` (the project screen), `POST /me/build/link`,
@@ -765,6 +766,36 @@ Client `https://staging.lambdaria.dev`, server
     página." instead. The build screen is not asked for again, so it shows
     what it had. Record what happens to the open panel and to the check.
   - Note: NOT RUN: no deploy was watched with the panel open.
+
+---
+
+## E. The panel's own file
+
+The panel (Project, Bench and On call) is downloaded the first time a player
+opens it. Keep the network tab open, filtered by `/project/`.
+
+- [ ] **E1 Who downloads it.** A guest enters and opens every menu: no request.
+  An account that has the Project button does the same without pressing it: no
+  request. The button, or P, then asks for `project.js` and `project_bg.wasm`,
+  once; closed and opened again, it asks for neither.
+- [ ] **E2 On its way.** With the network throttled, press "Project": the window
+  is there at once with "Loading…", and the keys do not move the player. When
+  the panel comes it takes its place and has the focus. Closed before that (the
+  close button, Escape, a tap outside), nothing opens later, and the focus is on
+  the Project button.
+- [ ] **E3 It did not come.** Block `/project/*` and press it: the window says it
+  could not load, with "Try again". Allow it again and press the button: both
+  files are asked for again, and the panel opens. When nothing comes for 30
+  seconds, the same text shows.
+- [ ] **E4 One step at a time.** In an exercise, or with the download card open,
+  Escape goes back to the list; the next one closes the panel, with the focus on
+  the Project button. L and B open their windows, and the panel is gone.
+- [ ] **E5 It remembers.** Type in an exercise, close the panel and open it
+  again: the code is there. Close it during a run: the run stops. Sign out and
+  enter with another account: nothing of the first one shows.
+- [ ] **E6 The two agree.** Link a project in the panel, or check it: the profile
+  and the player card show the new state without a reload. Enter again in the
+  other language: the panel's texts follow.
 
 ---
 
