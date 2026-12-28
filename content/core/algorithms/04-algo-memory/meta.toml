@@ -56,6 +56,11 @@ track = "c-cpp"
 name = "gavetas.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app gavetas.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "php"
+name = "gavetas.php"
+command = "php gavetas.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -203,6 +208,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-7"
 
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.php"
+role = "example"
+lang = "php"
+command = "php crescimento.php"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-8"
+
 [[chapters]]
 index = 3
 
@@ -246,6 +271,11 @@ command = "kotlinc setas.kt -include-runtime -d setas.jar && java -jar setas.jar
 track = "c-cpp"
 name = "setas.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app setas.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "php"
+name = "setas.php"
+command = "php setas.php"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -382,6 +412,25 @@ name = "incidente-heap.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-7"
+
+[[chapters.variants.files]]
+name = "ciclo.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-8"
 
 [[chapters.variants.files]]
 name = "ciclo.md"
