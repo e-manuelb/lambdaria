@@ -15,15 +15,18 @@ use lambdaria_shared::protocol::{
     encode,
 };
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::support::chat::{
-    FRAME_WAIT, account, hold_the_clock, join, next_msg, pause_clock, send, settings,
+    FRAME_WAIT, account, hold_the_clock, join, next_hidden, next_msg, pause_clock, send, settings,
+    stored,
 };
 use crate::support::duel::{
-    Dueler, Entrant, answer, assert_no_leak, duel_catalog, duel_server, duel_settings, entrant,
-    free_topic, play_draft, play_round,
+    Dueler, Entrant, answer, assert_no_leak, duel_catalog, duel_server, duel_server_on,
+    duel_settings, entrant, free_topic, play_draft, play_round,
 };
+use crate::support::locks::{lock_table, until_blocked};
 use crate::support::study::m;
 use crate::support::world::{walk_to, welcomed};
 
@@ -571,6 +574,27 @@ async fn queued(duels: &DuelHandle, expected: usize) {
     .expect("the queue reaches the expected size");
 }
 
+/// The account finished the master a boss asks for, and its review is due.
+async fn finished_with_a_review_due(pool: &PgPool, account: i64) {
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    let master = m("round-trip-time");
+    progress::save_chapters(pool, account, &master, done, None)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO reviews (account_id, master_id, step, due_at)
+         VALUES ($1, $2, 0, now() - interval '1 day')",
+    )
+    .bind(account)
+    .bind(master.as_str())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn hide(pool: &PgPool, sql: &'static str, by: i64, of: i64) {
     sqlx::query(sql)
         .bind(by)
@@ -805,6 +829,230 @@ async fn a_guest_cannot_join_the_queue(pool: PgPool) {
     };
     assert_eq!(guest.next().await, refused);
     assert_eq!(duels.queued(), 0);
+}
+
+/// What a player does while the duel both accepted is still being read.
+enum Quit {
+    Leave,
+    Decline,
+    Drop,
+}
+
+/// The player at `quitter` quits while the start waits for a locked table.
+/// Either one may: the start does not hold up the connection that caused it.
+async fn quitting_while_the_duel_starts(pool: PgPool, quitter: usize, quit: Quit) {
+    let who = [("Ana", 3), ("Bruno", 3)];
+    let (_addr, duels, _, mut players) = lobby(&pool, duel_settings(), who).await;
+    for player in &mut players {
+        player.queue().await;
+    }
+    let duel = players[0].found().await;
+    players[1].found().await;
+    // The start reads the mutes first, so it waits here.
+    let held = lock_table(&pool, "mutes").await;
+    for player in &mut players {
+        player.send(ClientMsg::AcceptDuel { duel }).await;
+    }
+    until_blocked(&pool, "SELECT muted_id FROM mutes").await;
+
+    let [a, b] = players;
+    let (mut leaving, mut staying) = if quitter == 0 { (a, b) } else { (b, a) };
+    match quit {
+        Quit::Leave => {
+            leaving.send(ClientMsg::LeaveDuelQueue).await;
+            assert_eq!(leaving.next().await, OUT);
+            // Coming back does not revive the duel.
+            leaving.queue().await;
+            queued(&duels, 2).await;
+        }
+        Quit::Decline => {
+            leaving.send(ClientMsg::DeclineDuel { duel }).await;
+            assert_eq!(leaving.next().await, OUT);
+            queued(&duels, 1).await;
+        }
+        Quit::Drop => {
+            drop(leaving);
+            queued(&duels, 1).await;
+        }
+    }
+    // Before the lock goes: the other one is told at once.
+    assert_eq!(staying.next().await, WAITING);
+    held.rollback().await.unwrap();
+    // A second join is answered after whatever the start had to say.
+    staying.queue().await;
+    assert_eq!(duels.players(), 0);
+}
+
+#[sqlx::test]
+async fn leaving_while_the_duel_starts_cancels_it(pool: PgPool) {
+    quitting_while_the_duel_starts(pool, 0, Quit::Leave).await;
+}
+
+#[sqlx::test]
+async fn the_last_to_accept_may_still_decline(pool: PgPool) {
+    quitting_while_the_duel_starts(pool, 1, Quit::Decline).await;
+}
+
+#[sqlx::test]
+async fn a_lost_connection_while_the_duel_starts_cancels_it(pool: PgPool) {
+    quitting_while_the_duel_starts(pool, 0, Quit::Drop).await;
+}
+
+/// The place goes with the connection, not after the last messages of the
+/// player who left were stored.
+#[sqlx::test]
+async fn a_lost_connection_with_a_line_on_its_way_leaves_at_once(pool: PgPool) {
+    let catalog = duel_catalog(&pool).await;
+    let ana = entrant(&pool, "Ana", Lang::En, 3).await;
+    // One connection, and a wait for it longer than the test: unlike a lock,
+    // which PostgreSQL ends after 2 seconds, holding it stalls the line.
+    let small = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(FRAME_WAIT * 6)
+        .connect_lazy_with(pool.connect_options().as_ref().clone());
+    let settings = Settings {
+        last_lines: FRAME_WAIT * 4,
+        ..duel_settings()
+    };
+    let (addr, duels) = duel_server_on(settings, small.clone(), catalog).await;
+    let mut a = Dueler::join(addr, &ana).await;
+    a.queue().await;
+
+    let held = small.acquire().await.unwrap();
+    let text = "see you".to_string();
+    a.send(ClientMsg::Say { text }).await;
+    // Answered without the database: the line was read before this.
+    a.send(ClientMsg::AcceptDuel { duel: DuelId(1) }).await;
+    let refused = ServerMsg::DuelRefused {
+        reason: DuelRefusal::NotAvailable,
+    };
+    assert_eq!(a.next().await, refused);
+    drop(a);
+    queued(&duels, 0).await;
+    assert_eq!(stored(&pool).await, 0, "the line is still on its way");
+
+    drop(held);
+    let heard = async {
+        while stored(&pool).await == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(FRAME_WAIT, heard)
+        .await
+        .expect("the line was waiting, and is stored");
+    small.close().await;
+}
+
+/// A review and a boss fight give up the place, like a lesson.
+#[sqlx::test]
+async fn a_review_and_a_boss_fight_give_up_the_place(pool: PgPool) {
+    let who = [("Ana", 2)];
+    let (_addr, duels, entrants, [mut a]) = lobby(&pool, duel_settings(), who).await;
+    let master = m("round-trip-time");
+    finished_with_a_review_due(&pool, entrants[0].id).await;
+
+    let review = ClientMsg::StartReview { master };
+    let boss = ClientMsg::StartBoss {
+        boss: BossId::new("lag-wraith").unwrap(),
+    };
+    for (start, stop) in [
+        (review, ClientMsg::LeaveStudy),
+        (boss, ClientMsg::LeaveBoss),
+    ] {
+        a.queue().await;
+        a.send(start).await;
+        assert_eq!(a.next().await, OUT);
+        assert_eq!(duels.queued(), 0);
+        a.send(stop).await;
+    }
+}
+
+/// ADR 027: a mute given while waiting counts for the next pairing.
+#[sqlx::test]
+async fn a_mute_given_while_waiting_keeps_the_two_apart(pool: PgPool) {
+    let catalog = duel_catalog(&pool).await;
+    let mut entrants = Vec::new();
+    for name in ["Ana", "Bruno", "Carla"] {
+        entrants.push(entrant(&pool, name, Lang::En, 3).await);
+    }
+    let (addr, duels) = duel_server(duel_settings(), &pool, catalog).await;
+    let (_, _, mut a) = seat(addr, &entrants[0]).await;
+    let (b_id, _, mut b) = seat(addr, &entrants[1]).await;
+    let (_, _, mut c) = seat(addr, &entrants[2]).await;
+
+    a.queue().await;
+    a.send(ClientMsg::Mute { id: b_id }).await;
+    // The new list reaches the place in the same turn that sends it here.
+    while next_hidden(&mut a.client).await != vec![b_id] {}
+    // Bruno's own list says nothing of Ana: a mute goes one way.
+    b.queue().await;
+    c.queue().await;
+    let duel = c.found().await;
+    assert_eq!(a.found().await, duel);
+    // Nothing was offered to Bruno before this answer.
+    b.send(ClientMsg::LeaveDuelQueue).await;
+    assert_eq!(b.next().await, OUT);
+    assert_eq!(duels.queued(), 2);
+}
+
+/// A duel started some other way takes the places at once, before any
+/// connection or clock has had a turn.
+#[sqlx::test]
+async fn a_duel_that_starts_takes_the_waiting_place_at_once(pool: PgPool) {
+    let who = [("Ana", 3), ("Bruno", 3)];
+    let (_addr, duels, entrants, [mut a, _b]) = lobby(&pool, duel_settings(), who).await;
+    a.queue().await;
+    duels
+        .start([entrants[0].id, entrants[1].id], false)
+        .await
+        .expect("a duel");
+    // The test's runtime has one thread: nothing else ran since.
+    assert_eq!(duels.queued(), 0);
+    a.started().await;
+}
+
+/// M6 plan: each plays in their own language, the account's, wherever their
+/// character stands.
+#[sqlx::test]
+async fn a_visitor_of_another_plaza_duels_in_their_own_language(pool: PgPool) {
+    let catalog = duel_catalog(&pool).await;
+    let ana = entrant(&pool, "Ana", Lang::Pt, 3).await;
+    let bruno = entrant(&pool, "Bruno", Lang::En, 3).await;
+    let handle = befriend(&pool, ana.id, bruno.id).await;
+    let (addr, _duels) = duel_server(duel_settings(), &pool, catalog).await;
+    let (_, a_room, mut a) = seat(addr, &ana).await;
+    let mut b = join(addr, Some(&bruno.cookie), Lang::En).await;
+    assert_ne!(a_room, b.room);
+
+    a.send(ClientMsg::InviteFriend {
+        handle,
+        kind: InviteKind::Come,
+    })
+    .await;
+    let invite = loop {
+        if let ServerMsg::Invited { invite, .. } = next_msg(&mut b.client).await {
+            break invite;
+        }
+    };
+    send(&mut b, ClientMsg::AcceptInvite { invite }).await;
+    assert_eq!(welcomed(&mut b).await, a_room);
+    let mut b = Dueler {
+        client: b.client,
+        frames: Vec::new(),
+    };
+
+    a.queue().await;
+    b.queue().await;
+    let duel = a.found().await;
+    b.found().await;
+    a.send(ClientMsg::AcceptDuel { duel }).await;
+    b.send(ClientMsg::AcceptDuel { duel }).await;
+    for (player, words) in [(&mut a, "Pergunta QMARKER"), (&mut b, "Question QMARKER")] {
+        player.started().await;
+        player.question().await;
+        let frame = player.frames.last().unwrap();
+        assert!(frame.contains(words), "{frame}");
+    }
 }
 
 // The duel invite (M6 Task 8).
@@ -1170,23 +1418,8 @@ async fn an_invitee_who_is_studying_keeps_the_invite(pool: PgPool) {
     let (addr, duels) = invite_server(&pool).await;
     let (entrants, ids, [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
     // Bruno finished a master with a boss, and its review is due.
-    let done = ChapterProgress {
-        required_done: 1,
-        extra_done: false,
-    };
+    finished_with_a_review_due(&pool, entrants[1].id).await;
     let master = m("round-trip-time");
-    progress::save_chapters(&pool, entrants[1].id, &master, done, None)
-        .await
-        .unwrap();
-    sqlx::query(
-        "INSERT INTO reviews (account_id, master_id, step, due_at)
-         VALUES ($1, $2, 0, now() - interval '1 day')",
-    )
-    .bind(entrants[1].id)
-    .bind(master.as_str())
-    .execute(&pool)
-    .await
-    .unwrap();
     let invite = challenge(&mut a, ids[1], &mut b).await;
 
     let lesson = ClientMsg::StartChapter {
