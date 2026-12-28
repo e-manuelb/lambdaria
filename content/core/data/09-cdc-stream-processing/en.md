@@ -130,6 +130,56 @@ compaction -> {user-1=ana@new.example, user-3=caio@example}
 33 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
 ```
 
+```typescript name=compacted-log.ts
+type Entry = { offset: number; key: string; value: string | null };
+
+function replay(log: Entry[]): Map<string, string> {
+  const state = new Map<string, string>();
+  for (const e of log) {
+    if (e.value === null) state.delete(e.key);
+    else state.set(e.key, e.value);
+  }
+  return state;
+}
+
+const writes: [string, string | null][] = [
+  ["user-1", "ana@old.example"],
+  ["user-2", "bia@example"],
+  ["user-1", "ana@new.example"],
+  ["user-3", "caio@example"],
+  ["user-2", null],
+];
+const log: Entry[] = [];
+for (const [key, value] of writes) log.push({ offset: log.length, key, value });
+console.log("full log   ->", replay(log));
+
+// retention: keep only the newest records
+const kept = log.slice(3);
+console.log("retention  ->", replay(kept));
+
+// compaction: keep the last record of each key
+const last = new Map<string, Entry>();
+for (const e of log) last.set(e.key, e);
+const compacted = [...last.values()].sort((a, b) => a.offset - b.offset);
+console.log("compaction ->", replay(compacted));
+for (const e of compacted)
+  console.log(`  offset ${e.offset} ${e.key} = ${e.value}`);
+```
+
+```output
+full log   -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+retention  -> Map(1) { 'user-3' => 'caio@example' }
+compaction -> Map(2) { 'user-1' => 'ana@new.example', 'user-3' => 'caio@example' }
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+24 = "Retention: only the newest two records are left, so user-1 is lost."
+29 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -214,6 +264,64 @@ public class PollVsLog {
 
 ```output
 polling updated_at > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+35 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+40 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+```typescript name=poll-vs-log.ts
+type Row = { name: string; plan: string; updatedAt: number };
+type Change = {
+  pos: number; op: string; id: string;
+  before: string | null; after: string | null;
+};
+
+const table = new Map<string, Row>();
+const wal: Change[] = [];
+let clock = 0;
+
+function write(id: string, plan: string) {
+  const old = table.get(id);
+  table.set(id, { name: id, plan, updatedAt: ++clock });
+  wal.push({ pos: wal.length + 1, op: old ? "u" : "c", id,
+    before: old?.plan ?? null, after: plan });
+}
+
+function remove(id: string) {
+  const old = table.get(id)!;
+  table.delete(id);
+  clock++;
+  wal.push({ pos: wal.length + 1, op: "d", id, before: old.plan, after: null });
+}
+
+write("acme", "free");
+write("zeta", "free");
+const lastPoll = clock;
+const lastPos = wal.length;
+
+write("acme", "pro");       // the same row changes twice
+write("acme", "team");
+remove("zeta");             // and a row disappears
+
+console.log(`polling updatedAt > ${lastPoll}:`);
+for (const r of table.values())
+  if (r.updatedAt > lastPoll)
+    console.log(`  ${r.name} -> ${r.plan}`);
+
+console.log(`reading the log after position ${lastPos}:`);
+for (const c of wal.slice(lastPos))
+  console.log(`  #${c.pos} ${c.op} ${c.id} ${c.before} -> ${c.after}`);
+```
+
+```output
+polling updatedAt > 2:
   acme -> team
 reading the log after position 2:
   #3 u acme free -> pro
@@ -312,6 +420,51 @@ replay, table as it is now:
 30 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
 ```
 
+```typescript name=duality.ts
+type Change = { time: number; key: string; value: string | null };
+type Click = { time: number; user: string };
+
+const changelog: Change[] = [
+  { time: 1, key: "u1", value: "free" }, { time: 1, key: "u2", value: "free" },
+  { time: 5, key: "u1", value: "pro" }, { time: 7, key: "u2", value: null },
+];
+const clicks: Click[] = [{ time: 2, user: "u1" }, { time: 6, user: "u1" }];
+
+// a table is the changelog folded: the last value of each key wins
+function table(upTo: number): Map<string, string> {
+  const state = new Map<string, string>();
+  for (const c of changelog) {
+    if (c.time > upTo) break;
+    if (c.value === null) state.delete(c.key);
+    else state.set(c.key, c.value);
+  }
+  return state;
+}
+
+console.log("table at the end:", table(Infinity));
+console.log("live, table as of the click:");
+for (const k of clicks)
+  console.log(`  t=${k.time} ${k.user} ${table(k.time).get(k.user)}`);
+console.log("replay, table as it is now:");
+for (const k of clicks)
+  console.log(`  t=${k.time} ${k.user} ${table(Infinity).get(k.user)}`);
+```
+
+```output
+table at the end: Map(1) { 'u1' => 'pro' }
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+11 = "The table at any moment is the changelog folded up to that moment."
+27 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -394,6 +547,48 @@ still open: [20,30) count=2
 21 = "The watermark trails the newest event time by the allowed delay."
 ```
 
+```typescript name=windows.ts
+const SIZE = 10;
+const DELAY = 5;
+
+const arrivals = [3, 12, 8, 17, 21, 5, 26];
+const counts = new Map<number, number>();
+const closed = new Set<number>();
+let maxTime = -Infinity;
+
+for (const t of arrivals) {
+  const start = t - (t % SIZE);
+  if (closed.has(start)) {
+    console.log(`t=${t} is late, window [${start},${start + SIZE}) is closed: dropped`);
+    continue;
+  }
+  counts.set(start, (counts.get(start) ?? 0) + 1);
+  maxTime = Math.max(maxTime, t);
+  const watermark = maxTime - DELAY;
+  for (const [s, count] of counts) {
+    if (s + SIZE <= watermark && !closed.has(s)) {
+      closed.add(s);
+      console.log(`watermark ${watermark}: emit [${s},${s + SIZE}) count=${count}`);
+    }
+  }
+}
+for (const [s, count] of counts)
+  if (!closed.has(s))
+    console.log(`still open: [${s},${s + SIZE}) count=${count}`);
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+12 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+17 = "The watermark trails the newest event time by the allowed delay."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -474,6 +669,44 @@ per-attempt key: 8 credits
 ```notes
 13 = "The key is built from the input position: the repeat lands on the same entry."
 14 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+```typescript name=replay.ts
+let committed = 0;                       // the saved input position
+let attempt = 0;                         // counts every effect made
+const appendSink: string[] = [];
+const upsertSink = new Map<string, number>();
+const randomKeySink = new Map<string, number>();
+
+function run(amounts: number[], crashAfter: number) {
+  for (let offset = committed; offset < amounts.length; offset++) {
+    appendSink.push(`credit ${amounts[offset]}`);
+    upsertSink.set(`p0:${offset}`, amounts[offset]);
+    randomKeySink.set(`effect-${++attempt}`, amounts[offset]);
+    if (offset === crashAfter) return;       // dies before the next checkpoint
+    if ((offset + 1) % 3 === 0) committed = offset + 1;
+  }
+}
+
+const amounts = [10, 20, 30, 40, 50, 60];
+run(amounts, 4);                             // crash after offset 4
+console.log(`restart from position ${committed}`);
+run(amounts, -1);
+console.log(`append sink    : ${appendSink.length} credits`);
+console.log(`offset key     : ${upsertSink.size} credits`);
+console.log(`per-attempt key: ${randomKeySink.size} credits`);
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+10 = "The key is built from the input position: the repeat lands on the same entry."
+11 = "A key from a counter changes on every attempt, so the repeat is a new effect."
 ```
 
 ## trap-effect-key.txt

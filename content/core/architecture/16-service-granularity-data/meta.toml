@@ -68,6 +68,11 @@ lang = "java"
 command = "java PriceCache.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "cache_de_preco.go"
+command = "go run cache_de_preco.go"
+
+[[chapters.files.variants]]
 track = "python"
 name = "cache_de_preco.py"
 command = "python3 cache_de_preco.py"
@@ -92,6 +97,11 @@ name = "TolerantReader.java"
 role = "example"
 lang = "java"
 command = "java TolerantReader.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "leitor_tolerante.go"
+command = "go run leitor_tolerante.go"
 
 [[chapters.files.variants]]
 track = "python"
