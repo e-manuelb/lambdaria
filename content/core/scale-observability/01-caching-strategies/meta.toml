@@ -45,6 +45,11 @@ track = "kotlin"
 name = "cacheAoLado.kt"
 command = "kotlinc cacheAoLado.kt -include-runtime -d cacheAoLado.jar && java -jar cacheAoLado.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "cache_ao_lado.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app cache_ao_lado.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-promocao.log"
 role = "incident"
@@ -86,6 +91,11 @@ track = "kotlin"
 name = "estampida.kt"
 command = 'kotlinc -cp "libs/*" estampida.kt -d out && java -cp "out:libs/*" EstampidaKt'
 deps = ["coroutines"]
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "estampida.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app estampida.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-jitter.log"
@@ -189,6 +199,21 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-5"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "cache_decorado.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app cache_decorado.cpp && ./app"
+
+[[chapters.variants.files]]
+name = "incidente-frete.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-6"
+
 [[chapters]]
 index = 5
 
@@ -217,6 +242,11 @@ command = "node remocao-lru-lfu.ts"
 track = "kotlin"
 name = "remocaoLruLfu.kt"
 command = "kotlinc remocaoLruLfu.kt -include-runtime -d remocaoLruLfu.jar && java -jar remocaoLruLfu.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "remocao_lru_lfu.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app remocao_lru_lfu.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-oom.log"

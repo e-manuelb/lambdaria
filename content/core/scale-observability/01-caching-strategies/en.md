@@ -312,6 +312,58 @@ t=70s  18.90 (database)  <- invalidated
 26 = "Invalidation: the next reader misses and fetches the new value."
 ```
 
+```cpp name=cache_aside.cpp
+#include <print>
+#include <string>
+#include <unordered_map>
+
+struct Entry {
+    std::string value;
+    int expires_at;
+};
+
+std::unordered_map<std::string, Entry> cache;
+std::string database = "19.90";
+int now = 0; // "pretend" seconds
+
+std::string read(const std::string& id, int ttl) {
+    if (auto e = cache.find(id); e != cache.end() && now < e->second.expires_at) {
+        return e->second.value + " (cache)";
+    }
+    cache[id] = {database, now + ttl};
+    return database + " (database)";
+}
+
+void step(int t, const std::string& note = "") {
+    now = t;
+    std::println("t={}s  {}{}", t, read("42", 60), note);
+}
+
+int main() {
+    step(0);
+    step(10);
+    database = "21.90"; // nobody deleted the key
+    step(30, "  <- stale data");
+    step(61);
+    database = "18.90";
+    cache.erase("42"); // the write deletes the key
+    step(70, "  <- invalidated");
+}
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+15 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+34 = "Invalidation: the next reader misses and fetches the new value."
+```
+
 ```panel
 kind = "table"
 title = "Where the cache lives"
@@ -613,6 +665,65 @@ single-flight: database trips = 1
 ```notes
 17 = "One thread here (runBlocking). With several, this map is not enough."
 28 = "1,000 req/s × 100 ms = 100 trips with no protection."
+```
+
+```cpp name=stampede.cpp
+#include <atomic>
+#include <future>
+#include <mutex>
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+std::atomic<int> queries = 0;
+std::mutex guard;
+std::unordered_map<std::string, std::shared_future<std::string>> in_flight;
+
+// the database answers only when release is ready
+std::string query(std::shared_future<void> release) {
+    ++queries;
+    release.wait();
+    return "9.90";
+}
+
+std::shared_future<std::string> read(const std::string& key, std::shared_future<void> release) {
+    std::lock_guard lock(guard);
+    auto& flight = in_flight[key];
+    if (!flight.valid()) { // first to arrive: starts the reload
+        flight = std::async(std::launch::async, query, release).share();
+    }
+    return flight;
+}
+
+int main() {
+    for (bool single_flight : {false, true}) {
+        queries = 0;
+        std::promise<void> release;
+        auto ready = release.get_future().share();
+        std::vector<std::shared_future<std::string>> replies;
+        for (int i = 0; i < 100; ++i) { // the hot key expired: 100 requests
+            replies.push_back(single_flight ? read("storefront", ready)
+                                            : std::async(std::launch::async, query, ready).share());
+        }
+        release.set_value(); // the database answers
+        for (auto& reply : replies) {
+            reply.wait();
+        }
+        const auto mode = single_flight ? "single-flight" : "no protection";
+        std::println("{}: database trips = {}", mode, queries.load());
+    }
+}
+```
+
+```output
+no protection: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+22 = "operator[] leaves an empty future for a new key; the mutex makes checking and starting one step."
+39 = "All 100 requests arrive before the database answers."
 ```
 
 ## incidente-jitter.log
@@ -1011,6 +1122,88 @@ items = [
 
 {{quiz:c4-incident-5}}
 
+# A hand-written cache decorator {track=c-cpp}
+
+- Here the cache is a type derived from the catalog: its price() checks a map before asking the base.
+- A non-virtual function is chosen by the static type: code inside the base runs the base version, even on a derived object.
+- A map hashes and compares keys as the key type it declares says, not as you read them in a log.
+- std::unordered_map never expires or evicts on its own. A test that counts database trips shows what the cache really saves.
+
+## cache_decorator.cpp
+
+```cpp
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct Catalog {
+    int trips = 0;
+
+    std::string price(int id) {
+        ++trips; // the expensive part: SELECT on the database
+        return "R$ " + std::to_string(10 + id) + ".90";
+    }
+
+    std::vector<std::string> cart(const std::vector<int>& ids) {
+        std::vector<std::string> lines;
+        for (int id : ids) {
+            lines.push_back(price(id));
+        }
+        return lines;
+    }
+};
+
+// same name, but Catalog::price is not virtual
+struct Cached : Catalog {
+    std::unordered_map<int, std::string> prices;
+
+    std::string price(int id) {
+        auto [entry, is_new] = prices.try_emplace(id);
+        if (is_new) {
+            entry->second = Catalog::price(id);
+        }
+        return entry->second;
+    }
+};
+
+int main() {
+    Cached cached;
+    cached.price(1);
+    cached.price(1);
+    cached.price(1);
+    std::println("3 outside calls: trips = {}", cached.trips);
+    cached.trips = 0;
+    cached.cart({1, 1, 1});
+    std::println("cart(1, 1, 1): trips = {}  <- Catalog::price", cached.trips);
+}
+```
+
+```output
+3 outside calls: trips = 1
+cart(1, 1, 1): trips = 3  <- Catalog::price
+```
+
+```notes
+17 = "Here price is Catalog::price: the base knows nothing about the derived one."
+28 = "try_emplace inserts only for a new key and says whether it did."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: what to check"
+items = [
+  "Who calls: from outside, through the cached type, or from inside the base.",
+  "Whether the called member is `virtual` and the derived one says `override`.",
+  "The key type: what the map compares.",
+  "Expiry and eviction: `std::unordered_map` does neither.",
+]
+```
+
+## incident-shipping.log
+
+{{quiz:c4-incident-6}}
+
 # Full memory and the single thread
 
 - Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
@@ -1355,6 +1548,88 @@ LFU: 6 hits; evicted [C, D]
 ```notes
 3 = "true = access order: get moves the key to the end."
 14 = "LRU in a few lines: a common question in a coding interview."
+```
+
+```cpp name=lru_lfu_eviction.cpp
+#include <algorithm>
+#include <cstddef>
+#include <list>
+#include <print>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+struct Lru { // the front of the list is the key just used
+    std::size_t capacity;
+    std::list<char> order{};
+    std::unordered_map<char, std::list<char>::iterator> where{};
+    std::vector<char> evicted{};
+
+    bool access(char key) {
+        if (auto it = where.find(key); it != where.end()) {
+            order.splice(order.begin(), order, it->second);
+            return true;
+        }
+        order.push_front(key);
+        where[key] = order.begin();
+        if (order.size() > capacity) {
+            evicted.push_back(order.back());
+            where.erase(order.back());
+            order.pop_back();
+        }
+        return false;
+    }
+};
+
+struct Use {
+    char key;
+    int count;
+};
+
+struct Lfu { // naive: removes the least used
+    std::size_t capacity;
+    std::vector<Use> uses{}; // arrival order, for ties
+    std::vector<char> evicted{};
+
+    bool access(char key) {
+        if (auto it = std::ranges::find(uses, key, &Use::key); it != uses.end()) {
+            ++it->count;
+            return true;
+        }
+        if (uses.size() == capacity) {
+            auto victim = std::ranges::min_element(uses, {}, &Use::count);
+            evicted.push_back(victim->key);
+            uses.erase(victim);
+        }
+        uses.push_back({key, 1});
+        return false;
+    }
+};
+
+int main() {
+    // A and B sell the most; a report reads C, D, E, F
+    constexpr std::string_view sequence = "ABABABCDEFAB";
+    Lru lru{.capacity = 4};
+    Lfu lfu{.capacity = 4};
+    int lru_hits = 0;
+    int lfu_hits = 0;
+    for (char key : sequence) {
+        lru_hits += lru.access(key);
+        lfu_hits += lfu.access(key);
+    }
+    std::println("LRU: {} hits; evicted {}", lru_hits, lru.evicted);
+    std::println("LFU: {} hits; evicted {}", lfu_hits, lfu.evicted);
+}
+```
+
+```output
+LRU: 4 hits; evicted ['A', 'B', 'C', 'D']
+LFU: 6 hits; evicted ['C', 'D']
+```
+
+```notes
+17 = "splice moves the node to the front without copying, and the stored iterator stays valid."
+47 = "min_element returns the first smallest: among equal counts, the oldest arrival leaves."
 ```
 
 ```panel

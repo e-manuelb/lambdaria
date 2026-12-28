@@ -304,6 +304,59 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 26 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
 ```
 
+```cpp name=revalidate.cpp
+#include <print>
+#include <string>
+#include <utility>
+
+int version = 7;         // the row's version column
+std::string stored_etag; // in the browser
+int fresh_until = -1;    // max-age=60
+
+std::pair<int, std::string> origin(const std::string& if_none_match) {
+    std::string etag = "\"42-v" + std::to_string(version) + "\"";
+    if (etag == if_none_match) {
+        return {304, etag}; // no body
+    }
+    return {200, etag}; // whole body
+}
+
+void get(int t) {
+    std::print("t={:3}s  ", t);
+    if (t < fresh_until) {
+        std::println("fresh, uses {}", stored_etag);
+        return;
+    }
+    std::string request = stored_etag.empty() ? "GET" : "If-None-Match: " + stored_etag;
+    auto [status, etag] = origin(stored_etag);
+    stored_etag = etag;
+    fresh_until = t + 60; // 200 and 304 renew
+    std::println("{} -> {} {}", request, status, etag);
+}
+
+int main() {
+    get(0);
+    get(30);
+    get(90);
+    version = 8; // price changes at the origin
+    get(120);    // still fresh: old price
+    get(160);
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+26 = "A 304 also renews the deadline: the copy gets 60 more s with nothing downloaded."
+34 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -572,6 +625,52 @@ app.js     public, max-age=31536000, immutable
 ```notes
 25 = "stale-while-revalidate: may serve the stale copy for 30 more s while revalidating in the background (RFC 5861)."
 30 = "Only with a hash in the file name: the browser doesn't even revalidate."
+```
+
+```cpp name=policies.cpp
+#include "httplib.h"
+#include <print>
+#include <string>
+#include <thread>
+
+// each route declares its own policy
+httplib::Server::Handler cached(const std::string& policy) {
+    return [policy](const httplib::Request&, httplib::Response& response) {
+        response.set_header("Cache-Control", policy);
+        response.set_content("ok", "text/plain");
+    };
+}
+
+int main() {
+    httplib::Server server;
+    server.Get("/catalog", cached("public, max-age=60, s-maxage=300, stale-while-revalidate=30"));
+    server.Get("/orders", cached("private, no-cache"));
+    server.Get("/statement", cached("no-store"));
+    server.Get("/app.3f9a1c.js", cached("public, max-age=31536000, immutable"));
+    const int port = server.bind_to_any_port("127.0.0.1");
+    std::jthread serving([&server] { server.listen_after_bind(); });
+    server.wait_until_ready();
+
+    httplib::Client client("127.0.0.1", port);
+    for (const std::string path : {"/catalog", "/orders", "/statement", "/app.3f9a1c.js"}) {
+        if (auto response = client.Get(path)) {
+            std::println("{:16}{}", path, response->get_header_value("Cache-Control"));
+        }
+    }
+    server.stop();
+}
+```
+
+```output
+/catalog        public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/orders         private, no-cache
+/statement      no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+17 = "no-cache stores the copy but asks before using it; no-store does not keep it at all."
+19 = "The hash in the file name changes on every deploy, so this URL can stay for a year."
 ```
 
 ## incidente-cdn.log
@@ -959,6 +1058,91 @@ fun main() = testApplication {
 ## incident-format.log
 
 {{quiz:c3-incident-5}}
+
+# ETag with httplib without fooling anyone {track=c-cpp}
+
+- The cheap ETag comes from the row's version column: compare If-None-Match before the expensive load and answer 304.
+- The ETag has to change whenever the response changes, and come out the same in every process. std::hash only promises that within one run.
+- httplib adds no ETag or Cache-Control to what a handler writes: the handler sets both.
+- The 304 carries the route's ETag and Cache-Control, with no body.
+
+## idea.md
+
+```md
+# Where the ETag comes from
+- **Version column**: read only the version, compare with If-None-Match and answer **304**.
+- **Body hash**: the whole response is built before deciding. Saves bandwidth only.
+- The ETag goes in quotes, and the client returns it exactly as received.
+```
+
+```notes
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5)."
+```
+
+## etag_route.cpp
+
+```cpp
+#include "httplib.h"
+#include <atomic>
+#include <print>
+#include <string>
+#include <thread>
+
+struct Product {
+    int version;
+    std::string name;
+};
+
+int main() {
+    const Product product{7, "Coffee maker"};
+    std::atomic<int> loads = 0;
+    httplib::Server server;
+    server.Get("/catalog/42", [&](const httplib::Request& request, httplib::Response& response) {
+        const std::string etag = "\"42-v" + std::to_string(product.version) + "\"";
+        response.set_header("ETag", etag);
+        response.set_header("Cache-Control", "public, max-age=60");
+        if (request.get_header_value("If-None-Match") == etag) {
+            response.status = 304;
+            return;
+        }
+        ++loads; // the expensive load
+        response.set_content(product.name, "text/plain");
+    });
+    const int port = server.bind_to_any_port("127.0.0.1");
+    std::jthread serving([&server] { server.listen_after_bind(); });
+    server.wait_until_ready();
+
+    httplib::Client client("127.0.0.1", port);
+    auto first = client.Get("/catalog/42");
+    if (!first) {
+        return 1;
+    }
+    const std::string etag = first->get_header_value("ETag");
+    std::println("{} {} loads={}", first->status, etag, loads.load());
+    if (auto again = client.Get("/catalog/42", httplib::Headers{{"If-None-Match", etag}})) {
+        std::println("{} body={} loads={}", again->status, again->body.size(), loads.load());
+    }
+    server.stop();
+}
+```
+
+```output
+200 "42-v7" loads=1
+304 body=0 loads=1
+```
+
+```notes
+20 = "The comparison comes before the expensive load: that is where work is saved."
+27 = "A free local port; the server runs on another thread and the client calls it."
+```
+
+## trap.cpp
+
+{{quiz:c3-trap-6}}
+
+## incident-app.log
+
+{{quiz:c3-incident-6}}
 
 # Going deeper: what the interviewer digs into
 

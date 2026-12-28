@@ -312,6 +312,58 @@ t=70s  18.90 (banco)  <- invalidado
 26 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
 ```
 
+```cpp name=cache_ao_lado.cpp
+#include <print>
+#include <string>
+#include <unordered_map>
+
+struct Entrada {
+    std::string valor;
+    int expira_em;
+};
+
+std::unordered_map<std::string, Entrada> cache;
+std::string banco = "19.90";
+int agora = 0; // segundos "de mentira"
+
+std::string ler(const std::string& id, int ttl) {
+    if (auto e = cache.find(id); e != cache.end() && agora < e->second.expira_em) {
+        return e->second.valor + " (cache)";
+    }
+    cache[id] = {banco, agora + ttl};
+    return banco + " (banco)";
+}
+
+void passo(int t, const std::string& nota = "") {
+    agora = t;
+    std::println("t={}s  {}{}", t, ler("42", 60), nota);
+}
+
+int main() {
+    passo(0);
+    passo(10);
+    banco = "21.90"; // ninguem apagou a chave
+    passo(30, "  <- dado velho");
+    passo(61);
+    banco = "18.90";
+    cache.erase("42"); // a escrita apaga a chave
+    passo(70, "  <- invalidado");
+}
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+15 = "O banco mudou e ninguém apagou a chave: o TTL é o único limite do dado velho."
+34 = "Invalidação: o próximo leitor erra o cache e busca o valor novo."
+```
+
 ```panel
 kind = "table"
 title = "Onde mora o cache"
@@ -613,6 +665,65 @@ single-flight: idas ao banco = 1
 ```notes
 17 = "Aqui há uma thread só (runBlocking). Com várias, este mapa não basta."
 28 = "1.000 req/s × 100 ms = 100 idas sem proteção."
+```
+
+```cpp name=estampida.cpp
+#include <atomic>
+#include <future>
+#include <mutex>
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+std::atomic<int> consultas = 0;
+std::mutex trava;
+std::unordered_map<std::string, std::shared_future<std::string>> em_voo;
+
+// o banco so responde quando liberar ficar pronto
+std::string buscar(std::shared_future<void> liberar) {
+    ++consultas;
+    liberar.wait();
+    return "9.90";
+}
+
+std::shared_future<std::string> ler(const std::string& chave, std::shared_future<void> liberar) {
+    std::lock_guard tranca(trava);
+    auto& voo = em_voo[chave];
+    if (!voo.valid()) { // o primeiro a chegar: dispara a recarga
+        voo = std::async(std::launch::async, buscar, liberar).share();
+    }
+    return voo;
+}
+
+int main() {
+    for (bool single_flight : {false, true}) {
+        consultas = 0;
+        std::promise<void> liberar;
+        auto pronto = liberar.get_future().share();
+        std::vector<std::shared_future<std::string>> lista;
+        for (int i = 0; i < 100; ++i) { // a chave quente expirou: 100 pedidos
+            lista.push_back(single_flight ? ler("vitrine", pronto)
+                                          : std::async(std::launch::async, buscar, pronto).share());
+        }
+        liberar.set_value(); // o banco responde
+        for (auto& resposta : lista) {
+            resposta.wait();
+        }
+        const auto modo = single_flight ? "single-flight" : "sem protecao";
+        std::println("{}: idas ao banco = {}", modo, consultas.load());
+    }
+}
+```
+
+```output
+sem protecao: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+22 = "O operator[] deixa um future vazio para chave nova; o mutex faz conferir e disparar virarem um passo só."
+39 = "Os 100 pedidos chegam antes de o banco responder."
 ```
 
 ## incidente-jitter.log
@@ -1011,6 +1122,88 @@ items = [
 
 {{quiz:c4-incident-5}}
 
+# Um decorator de cache escrito à mão {track=c-cpp}
+
+- Aqui o cache é um tipo derivado do catálogo: o preco() dele consulta um mapa antes de pedir à base.
+- Uma função não virtual é escolhida pelo tipo estático: o código dentro da base roda a versão da base, mesmo num objeto derivado.
+- Um mapa calcula o hash e compara as chaves como o tipo declarado manda, não como você as lê num log.
+- O std::unordered_map não expira nem remove nada sozinho. Um teste que conta idas ao banco mostra o que o cache poupa de verdade.
+
+## cache_decorado.cpp
+
+```cpp
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct Catalogo {
+    int idas = 0;
+
+    std::string preco(int id) {
+        ++idas; // a parte cara: SELECT no banco
+        return "R$ " + std::to_string(10 + id) + ",90";
+    }
+
+    std::vector<std::string> carrinho(const std::vector<int>& ids) {
+        std::vector<std::string> linhas;
+        for (int id : ids) {
+            linhas.push_back(preco(id));
+        }
+        return linhas;
+    }
+};
+
+// mesmo nome, mas Catalogo::preco nao e virtual
+struct ComCache : Catalogo {
+    std::unordered_map<int, std::string> precos;
+
+    std::string preco(int id) {
+        auto [entrada, nova] = precos.try_emplace(id);
+        if (nova) {
+            entrada->second = Catalogo::preco(id);
+        }
+        return entrada->second;
+    }
+};
+
+int main() {
+    ComCache com_cache;
+    com_cache.preco(1);
+    com_cache.preco(1);
+    com_cache.preco(1);
+    std::println("3 chamadas de fora: idas = {}", com_cache.idas);
+    com_cache.idas = 0;
+    com_cache.carrinho({1, 1, 1});
+    std::println("carrinho(1, 1, 1): idas = {}  <- Catalogo::preco", com_cache.idas);
+}
+```
+
+```output
+3 chamadas de fora: idas = 1
+carrinho(1, 1, 1): idas = 3  <- Catalogo::preco
+```
+
+```notes
+17 = "Aqui preco é Catalogo::preco: a base não sabe nada da derivada."
+28 = "O try_emplace só insere em chave nova e avisa se inseriu."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: o que conferir"
+items = [
+  "Quem chama: de fora, pelo tipo com cache, ou de dentro da base.",
+  "Se o membro chamado é `virtual` e o derivado diz `override`.",
+  "O tipo da chave: o que o mapa compara.",
+  "Expiração e remoção: o `std::unordered_map` não faz nenhuma.",
+]
+```
+
+## incidente-frete.log
+
+{{quiz:c4-incident-6}}
+
 # Memória cheia e a thread única
 
 - O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
@@ -1355,6 +1548,88 @@ LFU: 6 acertos; saíram [C, D]
 ```notes
 3 = "true = ordem de acesso: get move a chave para o fim."
 14 = "LRU em poucas linhas: pergunta comum em entrevista de código."
+```
+
+```cpp name=remocao_lru_lfu.cpp
+#include <algorithm>
+#include <cstddef>
+#include <list>
+#include <print>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+struct Lru { // a frente da lista tem a chave recem-usada
+    std::size_t capacidade;
+    std::list<char> ordem{};
+    std::unordered_map<char, std::list<char>::iterator> onde{};
+    std::vector<char> removidos{};
+
+    bool acessar(char chave) {
+        if (auto it = onde.find(chave); it != onde.end()) {
+            ordem.splice(ordem.begin(), ordem, it->second);
+            return true;
+        }
+        ordem.push_front(chave);
+        onde[chave] = ordem.begin();
+        if (ordem.size() > capacidade) {
+            removidos.push_back(ordem.back());
+            onde.erase(ordem.back());
+            ordem.pop_back();
+        }
+        return false;
+    }
+};
+
+struct Uso {
+    char chave;
+    int vezes;
+};
+
+struct Lfu { // ingenuo: remove o menos usado
+    std::size_t capacidade;
+    std::vector<Uso> usos{}; // ordem de chegada, para empates
+    std::vector<char> removidos{};
+
+    bool acessar(char chave) {
+        if (auto it = std::ranges::find(usos, chave, &Uso::chave); it != usos.end()) {
+            ++it->vezes;
+            return true;
+        }
+        if (usos.size() == capacidade) {
+            auto vitima = std::ranges::min_element(usos, {}, &Uso::vezes);
+            removidos.push_back(vitima->chave);
+            usos.erase(vitima);
+        }
+        usos.push_back({chave, 1});
+        return false;
+    }
+};
+
+int main() {
+    // A e B vendem mais; um relatorio le C, D, E, F
+    constexpr std::string_view sequencia = "ABABABCDEFAB";
+    Lru lru{.capacidade = 4};
+    Lfu lfu{.capacidade = 4};
+    int acertos_lru = 0;
+    int acertos_lfu = 0;
+    for (char chave : sequencia) {
+        acertos_lru += lru.acessar(chave);
+        acertos_lfu += lfu.acessar(chave);
+    }
+    std::println("LRU: {} acertos; removidos {}", acertos_lru, lru.removidos);
+    std::println("LFU: {} acertos; removidos {}", acertos_lfu, lfu.removidos);
+}
+```
+
+```output
+LRU: 4 acertos; removidos ['A', 'B', 'C', 'D']
+LFU: 6 acertos; removidos ['C', 'D']
+```
+
+```notes
+17 = "O splice leva o nó para a frente sem copiar, e o iterator guardado continua válido."
+47 = "O min_element devolve o primeiro menor: entre contagens iguais, sai a chegada mais antiga."
 ```
 
 ```panel
