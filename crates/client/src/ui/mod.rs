@@ -23,6 +23,7 @@ pub mod entry;
 pub mod export;
 pub mod first_login;
 pub mod focus;
+pub mod group;
 pub mod hud;
 pub mod icon;
 pub mod ide;

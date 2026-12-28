@@ -497,6 +497,11 @@ impl Groups {
             self.screen = Some(Screen::Lobby);
             return;
         }
+        self.hide();
+    }
+
+    /// No window: the player closed it, or another one took its place.
+    pub fn hide(&mut self) {
         if self.shows_lobby()
             && let Some(lobby) = &mut self.lobby
         {
@@ -516,6 +521,11 @@ impl Groups {
     /// Whether a request waits for its answer.
     pub fn busy(&self) -> bool {
         self.asked.is_some()
+    }
+
+    /// Whether the place asked for in `group` waits for its answer.
+    pub fn joining(&self, group: GroupId) -> bool {
+        self.asked == Some(Ask::Join(group))
     }
 
     /// Whether the group being opened waits for its answer.

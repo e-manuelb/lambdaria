@@ -424,6 +424,9 @@ pub struct Ctx<'a> {
     pub opened: Option<&'a str>,
     /// What stands under a question's result (M9 Task 24).
     pub report: Spot,
+    /// Whether the rules offer a fight in a group (M8 Task 8), and then
+    /// whether one is being opened now.
+    pub group: Option<bool>,
 }
 
 /// One part of the screen: the element it fills, and who writes it.
@@ -987,6 +990,14 @@ fn rules_html(out: &mut String, l: Lang, play: &BattlePlay) {
     out.push_str("</ul>");
 }
 
+/// Under the rules of a fight alone: how one in a group goes.
+fn group_hint_html(out: &mut String, l: Lang) {
+    out.push_str("<p class=\"bt-group\">");
+    out.push_str(&icon::svg(Icon::Person));
+    html::span(out, "", &t(l, "group-open-hint"));
+    out.push_str("</p>");
+}
+
 /// What the victory card says about the island the win opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IslandLine<'a> {
@@ -1124,7 +1135,12 @@ fn body_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     let l = c.l;
     match play.screen() {
         Screen::Waiting => classed(out, "p", "", &t(l, "lessons-loading")),
-        Screen::Rules => rules_html(out, l, play),
+        Screen::Rules => {
+            rules_html(out, l, play);
+            if c.group.is_some() {
+                group_hint_html(out, l);
+            }
+        }
         Screen::Phase2Intro => {
             let count = Arg::Num(play.question_of().map_or(0, |(_, n)| n).into());
             let text = t_args(l, "battle-phase2-intro", &[("count", count)]);
@@ -1207,6 +1223,39 @@ fn coffee_button(out: &mut String, l: Lang, play: &BattlePlay) {
     out.push_str("C</span></span>");
 }
 
+/// The buttons of the rules in an arena: a group, or alone. While the server
+/// opens the group both wait, for its answer decides which fight it is.
+fn group_foot_html(out: &mut String, l: Lang, opening: bool) {
+    const BUSY: &str = " aria-busy=\"true\"";
+    let (busy, off) = if opening {
+        (BUSY, " aria-disabled=\"true\"")
+    } else {
+        ("", " aria-keyshortcuts=\"Enter\"")
+    };
+    for (class, act, state, lead, key) in [
+        ("ui-btn", "group", busy, Icon::Person, "group-open"),
+        ("ui-btn ui-main", "start", off, Icon::Sword, "battle-start"),
+    ] {
+        for piece in [
+            "<button class=\"",
+            class,
+            "\" type=\"button\" data-act=\"",
+            act,
+            "\"",
+            state,
+            ">",
+        ] {
+            out.push_str(piece);
+        }
+        out.push_str(&icon::svg(lead));
+        html::span(out, "", &t(l, key));
+        if state == BUSY {
+            out.push_str("<span class=\"ui-load\" aria-hidden=\"true\"><i></i><i></i><i></i></span>");
+        }
+        out.push_str("</button>");
+    }
+}
+
 /// The panel's footer, always in sight: the coffee and "Continue", or the
 /// screen's own buttons.
 fn foot_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
@@ -1216,7 +1265,10 @@ fn foot_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     };
     match play.screen() {
         Screen::Waiting => {}
-        Screen::Rules => put("start", Icon::Sword, "battle-start", true),
+        Screen::Rules => match c.group {
+            None => put("start", Icon::Sword, "battle-start", true),
+            Some(opening) => group_foot_html(out, l, opening),
+        },
         Screen::Phase2Intro => put("next", Icon::Next, "battle-continue", true),
         Screen::Ended { .. } => {
             put("again", Icon::Again, "battle-fight-again", false);
@@ -1271,6 +1323,16 @@ pub struct BattleActions {
     pub lessons: Callback<()>,
     /// A guest's "Sign in" on the victory card.
     pub sign_in: Callback<()>,
+    /// "Fight with others" under the rules, where it is offered.
+    pub group: Option<GroupEntry>,
+}
+
+/// The way from the rules of a boss to a group against it (M8 Task 8).
+#[derive(Clone, Copy)]
+pub struct GroupEntry {
+    pub open: Callback<()>,
+    /// Whether the server has still to answer it.
+    pub opening: Signal<bool>,
 }
 
 /// Whether figures should stand still: `prefers-reduced-motion`, or
@@ -1457,6 +1519,7 @@ pub fn Battle(
     // names do, and gives the stage its moment.
     Effect::new(move |_| {
         let names = techniques.get();
+        let group = actions.group.map(|entry| entry.opening.get());
         let Some(el) = root.get() else {
             return;
         };
@@ -1492,6 +1555,7 @@ pub fn Battle(
                             .collect(),
                         opened: p.opened(),
                         report: questions.spot(Seen::Fight(p)),
+                        group,
                     };
                     written.update_value(|written| {
                         write_parts(&el, &c, p, written, new_moment);
@@ -1502,6 +1566,11 @@ pub fn Battle(
         stage.ask();
     });
 
+    // While a group is being opened, the fight alone does not begin.
+    let opening = move || {
+        let entry = actions.group;
+        entry.is_some_and(|entry| entry.opening.get_untracked())
+    };
     // Runs one change on the fight and sends what it returns.
     let act = move |change: &dyn Fn(&mut BattlePlay) -> Option<ClientMsg>| {
         let mut out = None;
@@ -1561,10 +1630,16 @@ pub fn Battle(
             Some("back") => actions.back.run(()),
             Some("lessons") => actions.lessons.run(()),
             Some("sign-in") => actions.sign_in.run(()),
+            Some("start") if opening() => {}
             Some("start") => act(&|p| {
                 p.begin();
                 None
             }),
+            Some("group") => {
+                if let Some(entry) = actions.group.filter(|_| !opening()) {
+                    entry.open.run(());
+                }
+            }
             Some("next") => act(&|p| {
                 p.go_on();
                 None
@@ -1646,6 +1721,9 @@ pub fn Battle(
                 }
                 act(&|p| {
                     if *p.screen() == Screen::Rules {
+                        if opening() {
+                            return None;
+                        }
                         p.begin();
                     } else {
                         p.go_on();
@@ -2068,6 +2146,7 @@ mod tests {
             missing: Vec::new(),
             opened: None,
             report: Spot::Nothing,
+            group: None,
         }
     }
 
@@ -2795,6 +2874,30 @@ mod tests {
         foot_html(&mut foot, &ctx(&info), &play);
         assert!(foot.contains("data-act=\"start\""));
         assert!(!foot.contains("coffee"), "none before the fight");
+
+        // From the arena's mark: a group too, with what it is.
+        let offered = |group: Option<bool>| {
+            let c = Ctx {
+                group,
+                ..ctx(&info)
+            };
+            let (mut body, mut foot) = (String::new(), String::new());
+            body_html(&mut body, &c, &play);
+            foot_html(&mut foot, &c, &play);
+            (body, foot)
+        };
+        let (body, foot) = offered(None);
+        assert!(!body.contains("bt-group") && !foot.contains("data-act=\"group\""));
+        let (body, foot) = offered(Some(false));
+        assert!(body.contains("one shared health"), "{body}");
+        let (group, start) = (foot.find("data-act=\"group\""), foot.find("data-act=\"start\""));
+        assert!(group.is_some() && group < start, "{foot}");
+        assert!(foot.contains("Fight with others"), "{foot}");
+        assert!(foot.contains("aria-keyshortcuts=\"Enter\"") && !foot.contains("aria-busy"));
+        // Asked for: both wait for the answer.
+        let (_, foot) = offered(Some(true));
+        assert!(foot.contains("data-act=\"group\" aria-busy=\"true\""), "{foot}");
+        assert!(foot.contains("data-act=\"start\" aria-disabled=\"true\""), "{foot}");
 
         // At full health it is off, and says why; hurt, it is on.
         let view = QuestionView::Choice {

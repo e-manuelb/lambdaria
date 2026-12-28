@@ -1,0 +1,249 @@
+/* The windows of a group (src/ui/group.rs, M8 Task 8), as in the approved
+   reference m8-group-battle. The panel, the buttons and the chips are the
+   shared parts (styles/parts.css); here is where they stand and what no
+   part draws. The signs in the arena are on the canvas
+   (src/render/signs.rs). */
+.grp-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
+}
+/* A tap beside the window goes through to the veil. */
+.grp-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  overflow: auto;
+  padding: max(6px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px))
+    max(6px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+/* The question over the lobby: its own veil covers the lobby too. */
+.grp-over {
+  position: relative;
+  z-index: 11;
+}
+/* With hardly any height left the window keeps 320px and the whole of it
+   scrolls. */
+.grp {
+  display: flex;
+  width: 480px;
+  max-width: 100%;
+  max-height: max(100%, 320px);
+  margin: auto;
+  pointer-events: auto;
+}
+.grp-wide {
+  width: 820px;
+}
+.grp-list {
+  width: 520px;
+}
+.grp-card {
+  width: 440px;
+}
+.grp-ask {
+  width: 420px;
+}
+.grp:focus {
+  outline: none;
+}
+.grp > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.grp p,
+.grp ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grp-body {
+  min-height: 0;
+  margin-top: var(--s2);
+  overscroll-behavior: contain;
+}
+.grp .grp-text {
+  margin-top: var(--s2);
+  overflow-wrap: anywhere;
+}
+.grp-muted {
+  color: var(--muted);
+}
+.grp-small {
+  font-size: var(--fs-small);
+}
+.grp-chips,
+.grp-tags,
+.grp-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+}
+.grp-chips {
+  margin-top: var(--s1);
+}
+/* A long island name breaks inside its chip. */
+.grp-chips > span {
+  white-space: normal;
+}
+.grp-tags {
+  gap: var(--s1);
+}
+.grp-line {
+  margin: var(--s2) 0;
+}
+.grp-grow {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.grp-grow > .grp-muted {
+  display: block;
+}
+
+/* ---- The members, and the rows of the list ---- */
+.grp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.grp-body > .grp-small + .grp-stack {
+  margin-top: var(--s2);
+}
+.grp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 6px var(--s2);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.grp-free {
+  justify-content: center;
+  border: 2px dashed var(--line);
+  background: none;
+  color: var(--muted);
+}
+/* The head and the shoulders of the character. */
+.grp-face {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--bg-code);
+}
+.grp-face > canvas {
+  margin-top: -3px;
+}
+.grp .grp-waits {
+  margin-top: var(--s2);
+}
+
+/* ---- The rules ---- */
+.grp-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+}
+.grp-cols > div {
+  min-width: 0;
+}
+.grp-h3 {
+  margin: 0;
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.2 var(--font-title);
+}
+.grp-rules > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.grp-rules > li svg,
+.grp-note svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.grp .grp-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  padding: 6px 10px;
+  border-left: 3px solid var(--teal);
+  background: var(--teal-bg);
+  font-size: 14px;
+}
+
+/* ---- The buttons ---- */
+.grp-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.grp-end {
+  justify-content: flex-end;
+}
+.grp-start {
+  display: flex;
+  margin-left: auto;
+}
+.grp-sheet {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+@media (max-width: 699px) {
+  .grp-layer {
+    padding: max(4px, env(safe-area-inset-top, 0px)) max(4px, env(safe-area-inset-right, 0px))
+      max(4px, env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+  }
+  /* The short ones stand at the bottom, by the thumb; the lobby takes the
+     whole phone. */
+  .grp {
+    width: 100%;
+    margin: auto 0 0;
+  }
+  .grp-wide {
+    height: max(100%, 320px);
+  }
+  .grp > div {
+    padding: var(--s2) 10px;
+  }
+  .grp-wide .grp-body {
+    flex: 1;
+  }
+  .grp-cols,
+  .grp-sheet {
+    grid-template-columns: 1fr;
+  }
+  .grp-lobby-foot > button {
+    flex: 1;
+  }
+  .grp-start {
+    flex: 1 1 100%;
+  }
+  .grp-start > button {
+    flex: 1;
+  }
+}
