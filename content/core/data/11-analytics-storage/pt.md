@@ -152,6 +152,29 @@ ordenada:    3 sequências
 13 = "Valores iguais ficam lado a lado."
 ```
 
+```python name=sequencias.py
+from itertools import groupby
+
+def contar_sequencias(coluna):
+    # groupby junta apenas vizinhos iguais
+    return sum(1 for _ in groupby(coluna))
+
+pais = ["BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"]
+print(f"como chegou: {contar_sequencias(pais)} sequências")
+pais.sort()
+print(f"ordenada:    {contar_sequencias(pais)} sequências")
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+5 = "Uma sequência nova só começa quando o valor muda."
+9 = "Valores iguais ficam lado a lado."
+```
+
 ## incidente-edicoes.log
 
 {{quiz:c1-incident-1}}
@@ -262,6 +285,27 @@ misturados: abriu 3 de 3
 
 ```notes
 6 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```python name=grupos_de_linhas.py
+def buscar(rotulo, grupos, dia):
+    abertos = 0
+    for grupo in grupos:
+        if min(grupo) <= dia <= max(grupo):
+            abertos += 1
+    print(f"{rotulo}: abriu {abertos} de {len(grupos)}")
+
+buscar("por dia   ", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17)
+buscar("misturados", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17)
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+4 = "O intervalo só diz que o valor pode estar lá."
 ```
 
 ## armadilha.java
@@ -386,6 +430,24 @@ pedidos: 3, total: 50
 6 = "Nada falha; a soma só fica menor."
 ```
 
+```python name=arquivos_crus.py
+arquivos = ["pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"]
+soma = 0
+for linha in arquivos:
+    registro = dict(par.split("=") for par in linha.split(";"))
+    soma += int(registro.get("total", 0))
+print(f"pedidos: {len(arquivos)}, total: {soma}")
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+1 = "O terceiro arquivo foi gravado com o campo renomeado."
+5 = "Nada falha; a soma só fica menor."
+```
+
 ## incidente-pastas.log
 
 {{quiz:c3-incident-1}}
@@ -476,6 +538,28 @@ for (let vez = 1; vez <= 2; vez++) {
 }
 console.log(`anexando:  [${anexado.join(", ")}]`);
 console.log(`trocando:  [${trocado.join(", ")}]`);
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+4 = "O mesmo dia é processado duas vezes."
+6 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```python name=reexecucao.py
+registros = [30, 20]
+anexado = []
+trocado = []
+for vez in range(2):
+    anexado.extend(registros)
+    trocado.clear()
+    trocado.extend(registros)
+print(f"anexando:  {anexado}")
+print(f"trocando:  {trocado}")
 ```
 
 ```output

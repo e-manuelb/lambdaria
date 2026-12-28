@@ -1,0 +1,125 @@
+id = "csharp-analyzers-and-ci"
+order = 4
+techniques = ["csharp-fix-the-warning-instead-of-hiding-it", "csharp-set-rule-severity-in-editorconfig", "csharp-fail-ci-on-new-warnings", "csharp-verify-format-in-ci"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#e8b48a"
+hair = "#c9c2b4"
+shirt = "#3f4a7a"
+pants = "#33291f"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-nullable-reference-types", "csharp-xunit-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Reenvio.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Reenvio.cs"
+
+[[chapters.files]]
+name = ".editorconfig"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Visitante.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Visitante.cs"
+
+[[chapters.files]]
+name = "Directory.Build.props"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "armadilha-relatorio.cs"
+role = "trap"
+lang = "csharp"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-pendencias.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = ".editorconfig"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "formatar.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-revisao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ci.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "incidente-entrega.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Serializador.cs"
+role = "example"
+lang = "csharp"

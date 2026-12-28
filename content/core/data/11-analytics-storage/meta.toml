@@ -34,6 +34,11 @@ track = "js-ts"
 name = "runs.ts"
 command = "node runs.ts"
 
+[[chapters.files.variants]]
+track = "python"
+name = "runs.py"
+command = "python3 runs.py"
+
 [[chapters.files]]
 name = "incidente-edicoes.log"
 role = "incident"
@@ -64,6 +69,11 @@ command = "go run row_groups.go"
 track = "js-ts"
 name = "row-groups.ts"
 command = "node row-groups.ts"
+
+[[chapters.files.variants]]
+track = "python"
+name = "row_groups.py"
+command = "python3 row_groups.py"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -102,6 +112,11 @@ track = "js-ts"
 name = "raw-files.ts"
 command = "node raw-files.ts"
 
+[[chapters.files.variants]]
+track = "python"
+name = "raw_files.py"
+command = "python3 raw_files.py"
+
 [[chapters.files]]
 name = "incidente-pastas.log"
 role = "incident"
@@ -132,6 +147,11 @@ command = "go run rerun.go"
 track = "js-ts"
 name = "rerun.ts"
 command = "node rerun.ts"
+
+[[chapters.files.variants]]
+track = "python"
+name = "rerun.py"
+command = "python3 rerun.py"
 
 [[chapters.files]]
 name = "incidente-correcao.log"

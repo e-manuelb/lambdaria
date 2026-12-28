@@ -152,6 +152,32 @@ online:  screen=[milk, eggs] server=[milk, eggs]
 14 = "Forget a change only after the server has taken it."
 ```
 
+```python name=outbox.py
+from collections import deque
+
+screen, server = [], []
+pending = deque()
+for item in ["milk", "eggs"]:
+    screen.append(item)
+    pending.append(item)
+print(f"offline: screen={screen} server={server}")
+# the network is back
+while pending:
+    server.append(pending[0])
+    pending.popleft()
+print(f"online:  screen={screen} server={server}")
+```
+
+```output
+offline: screen=['milk', 'eggs'] server=[]
+online:  screen=['milk', 'eggs'] server=['milk', 'eggs']
+```
+
+```notes
+6 = "The change is visible at once and waits to be sent."
+12 = "Forget a change only after the server has taken it."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -291,6 +317,35 @@ after pull:  12
 ```notes
 4 = "The screen is the confirmed value plus what is still pending."
 14 = "Changes the server already holds leave the pending list."
+```
+
+```python name=rebase.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Add:
+    id: str
+    amount: int
+
+def screen(confirmed, pending):
+    return confirmed + sum(op.amount for op in pending)
+
+pending = [Add("p1", 2), Add("p2", 1)]
+print(f"before pull: {screen(5, pending)}")
+# pull: 5 + 4 from another device + p1, already applied
+acknowledged = {"p1"}
+pending = [op for op in pending if op.id not in acknowledged]
+print(f"after pull:  {screen(11, pending)}")
+```
+
+```output
+before pull: 8
+after pull:  12
+```
+
+```notes
+9 = "The screen is the confirmed value plus what is still pending."
+15 = "Changes the server already holds leave the pending list."
 ```
 
 ## incidente-buraco.log
@@ -453,6 +508,36 @@ true
 ```notes
 6 = "Each replica only raises its own number, so the highest one is the newest."
 24 = "Merging what was already merged changes nothing."
+```
+
+```python name=counter.py
+def merge(a, b):
+    out = dict(a)
+    for replica, n in b.items():
+        out[replica] = max(out.get(replica, 0), n)
+    return out
+
+def show(counter):
+    parts = ", ".join(f"{r}={n}" for r, n in sorted(counter.items()))
+    return f"{{{parts}}} = {sum(counter.values())}"
+
+phone = {"phone": 3}
+laptop = {"laptop": 2}
+once = merge(phone, laptop)
+print(show(once))
+print(show(merge(once, phone)))
+print(merge(laptop, phone) == once)
+```
+
+```output
+{laptop=2, phone=3} = 5
+{laptop=2, phone=3} = 5
+True
+```
+
+```notes
+4 = "Each replica only raises its own number, so the highest one is the newest."
+15 = "Merging what was already merged changes nothing."
 ```
 
 ## armadilha.java
