@@ -45,6 +45,11 @@ track = "go"
 name = "separar.go"
 command = "go run separar.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "separar.cs"
+command = "dotnet run separar.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +89,11 @@ command = "node agregador.ts"
 track = "go"
 name = "agregador.go"
 command = "go run agregador.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "agregador.cs"
+command = "dotnet run agregador.cs"
 
 [[chapters.files]]
 name = "incidente-replicas.log"
@@ -125,6 +135,11 @@ track = "go"
 name = "fronteira.go"
 command = "go run fronteira.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "fronteira.cs"
+command = "dotnet run fronteira.cs"
+
 [[chapters]]
 index = 4
 extra = true
@@ -159,6 +174,11 @@ command = "node pedido-resposta.ts"
 track = "go"
 name = "pedido_resposta.go"
 command = "go run pedido_resposta.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "pedido_resposta.cs"
+command = "dotnet run pedido_resposta.cs"
 
 [[chapters.files]]
 name = "incidente-reply.log"
