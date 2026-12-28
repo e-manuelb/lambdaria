@@ -840,7 +840,7 @@ lendo o log depois da posição 2:
 
 ```notes
 43 = "O polling lê a tabela como ela está agora: uma linha, a última versão, e nenhum sinal do delete."
-47 = "O log guarda as três mudanças, com before e after, na ordem do commit."
+47 = "O log guarda as três mudanças, com antes e depois, na ordem do commit."
 ```
 
 ## incident-warehouse.txt
