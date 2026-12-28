@@ -353,6 +353,107 @@ C equals C'? false
 29 = "Same tree, same message, different parents: different commits. This is what rebase does."
 ```
 
+```cpp name=git_objects.cpp
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <format>
+#include <print>
+#include <string>
+
+using Hash = std::array<std::uint8_t, 20>;
+
+// SHA-1 by hand: std has none
+Hash sha1(std::string m) {
+    std::array<std::uint32_t, 5> h{0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+    std::uint64_t bits = m.size() * 8;
+    m += '\x80';
+    while (m.size() % 64 != 56)
+        m += '\0';
+    for (int s = 56; s >= 0; s -= 8)
+        m += static_cast<char>(bits >> s);
+    for (std::size_t p = 0; p < m.size(); p += 64) {
+        std::uint32_t w[80]{};
+        for (int i = 0; i < 64; i++)
+            w[i / 4] = w[i / 4] << 8 | static_cast<std::uint8_t>(m[p + i]);
+        for (int i = 16; i < 80; i++)
+            w[i] = std::rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        auto [a, b, c, d, e] = h;
+        for (int i = 0; i < 80; i++) {
+            std::uint32_t f = i < 20   ? ((b & c) | (~b & d)) + 0x5A827999
+                              : i < 40 ? (b ^ c ^ d) + 0x6ED9EBA1
+                              : i < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8F1BBCDC
+                                       : (b ^ c ^ d) + 0xCA62C1D6;
+            std::uint32_t t = std::rotl(a, 5) + f + e + w[i];
+            e = d, d = c, c = std::rotl(b, 30), b = a, a = t;
+        }
+        h = {h[0] + a, h[1] + b, h[2] + c, h[3] + d, h[4] + e};
+    }
+    Hash out{};
+    for (int i = 0; i < 20; i++)
+        out[i] = static_cast<std::uint8_t>(h[i / 4] >> (24 - 8 * (i % 4)));
+    return out;
+}
+
+// name = SHA-1 de "type size\0content"
+Hash object(const std::string& type, const std::string& c) {
+    return sha1(std::format("{} {}", type, c.size()) + '\0' + c);
+}
+
+std::string hex(const Hash& h) {
+    std::string s;
+    for (int b : h)
+        s += std::format("{:02x}", b);
+    return s;
+}
+
+std::string commit(const std::string& tree, const std::string& parent, const std::string& msg) {
+    std::string who = "Ana Souza <ana@example.com> 1700000000 -0300";
+    std::string t = "tree " + tree + "\n";
+    if (!parent.empty())
+        t += "parent " + parent + "\n";
+    t += "author " + who + "\n";
+    t += "committer " + who + "\n";
+    t += "\n" + msg + "\n";
+    return hex(object("commit", t));
+}
+
+int main() {
+    Hash blob = object("blob", "Charge via Pix\n");
+    std::string t = "100644 README.md";
+    t += '\0';
+    t.append(blob.begin(), blob.end()); // binary hash, not hex
+    std::string tree = hex(object("tree", t));
+    std::string root = commit(tree, "", "First commit");
+    std::println("blob   {}", hex(blob));
+    std::println("tree   {}", tree);
+    std::println("commit {}", root);
+
+    std::string other = commit(tree, "", "First!");
+    std::string c = commit(tree, root, "C");
+    std::string c2 = commit(tree, other, "C");
+    std::println("C  {}", c);
+    std::println("C' {}", c2);
+    std::println("C equals C'? {}", c == c2);
+}
+```
+
+```output
+blob   a107215fcda4d3a4bd693f365a1f0c661db1a0da
+tree   476eeeb2bf1020953c053110c94b57634cd19d2d
+commit 365395d6ba84a24e0208a13287954c7f4661533a
+C  a56abad63236e7a97acc95ebcab4a27d7652493a
+C' 7a624c3866b2770e764a91e4a37c7c2f8341ef18
+C equals C'? false
+```
+
+```notes
+44 = "This is what `git hash-object` computes: the type, the size, a zero byte and the content."
+58 = "Here the cascade is born: the parent's hash is text inside the commit. New parent, new hash."
+69 = "In the tree the hash goes in as binary, 20 bytes, not hexadecimal."
+78 = "Same tree, same message, different parents: different commits. This is what rebase does."
+```
+
 ```panel
 kind = "list"
 title = "Check in the terminal"
@@ -722,6 +823,43 @@ function merge(old: string, mine: string, other: string): string {
 
 for (const [key, old] of Object.entries(base)) {
   console.log(`${key}=${merge(old, ours[key]!, theirs[key]!)}`);
+}
+```
+
+```output
+port=8080 (nobody touched it)
+pool=20 (only us)
+log=DEBUG (only them)
+retry=5 (both, same)
+timeout=CONFLICT
+```
+
+```notes
+14 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
+```
+
+```cpp name=three_way.cpp
+#include <print>
+#include <string>
+
+const std::string key[] = {"port", "pool", "log", "retry", "timeout"};
+const std::string base[] = {"8080", "10", "INFO", "3", "3s"};
+const std::string ours[] = {"8080", "20", "INFO", "5", "5s"};
+const std::string theirs[] = {"8080", "10", "DEBUG", "5", "8s"};
+
+std::string merge(const std::string& b, const std::string& o, const std::string& t) {
+    if (o == t)
+        return o + (o == b ? " (nobody touched it)" : " (both, same)");
+    if (o == b)
+        return t + " (only them)";
+    if (t == b)
+        return o + " (only us)";
+    return "CONFLICT";
+}
+
+int main() {
+    for (int i = 0; i < 5; i++)
+        std::println("{}={}", key[i], merge(base[i], ours[i], theirs[i]));
 }
 ```
 
