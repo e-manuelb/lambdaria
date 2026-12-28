@@ -291,15 +291,20 @@ fn take_report(
     msgs
 }
 
-/// The title of the lesson of `master`, for "My reports".
-fn lesson_title(outline: &Outline, master: &MasterId) -> Option<String> {
+/// The title of the lesson of `master`, for "My reports", as a player on
+/// `track` sees it.
+fn lesson_title(
+    outline: &Outline,
+    master: &MasterId,
+    track: Option<ContentTrack>,
+) -> Option<String> {
     outline
         .tracks
         .iter()
         .flat_map(|track| &track.islands)
         .flat_map(|island| &island.masters)
         .find(|found| found.id == *master)
-        .map(|found| found.title.clone())
+        .map(|found| found.title_for(track).to_string())
 }
 
 /// The window's width and height in CSS pixels right now.
@@ -3278,7 +3283,9 @@ pub fn App() -> impl IntoView {
             (Load::Ready(outline), Named::Island(island)) => {
                 island_of(outline, &island).map(|(i, _)| i.name.clone())
             }
-            (Load::Ready(outline), Named::Lesson(master)) => lesson_title(outline, &master),
+            (Load::Ready(outline), Named::Lesson(master)) => {
+                lesson_title(outline, &master, track.get())
+            }
             _ => None,
         })
     });
@@ -3890,7 +3897,7 @@ mod tests {
                     masters: vec![MasterOutline {
                         id: master("paper-boats"),
                         title: "Paper boats".to_string(),
-                        track_titles: Default::default(),
+                        track_titles: [(ContentTrack::Python, "Folded boats".to_string())].into(),
                         npc: String::new(),
                         npc_look: None,
                         required_chapters: 1,
@@ -3901,9 +3908,12 @@ mod tests {
                 }],
             }],
         };
-        let title = lesson_title(&outline, &master("paper-boats"));
-        assert_eq!(title.as_deref(), Some("Paper boats"));
-        assert_eq!(lesson_title(&outline, &master("tin-kites")), None);
+        let title = |name, track| lesson_title(&outline, &master(name), track);
+        let python = title("paper-boats", Some(ContentTrack::Python));
+        assert_eq!(python.as_deref(), Some("Folded boats"));
+        let guest = title("paper-boats", None);
+        assert_eq!(guest.as_deref(), Some("Paper boats"));
+        assert_eq!(title("tin-kites", None), None);
     }
 
     #[test]
