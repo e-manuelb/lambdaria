@@ -9,7 +9,7 @@
 /* M4.6 Task 13 gave the lesson the new look. Its colours, below, are only
    names of tokens (styles/tokens.css), so they follow Light and Night; the
    rules that are the lesson's alone start with `.ide-les`. The screens after
-   them keep the old look until their own tasks, 14 to 18, and lose their
+   them keep the old look until their own tasks, 16 to 18, and lose their
    line of that list there. */
 .ide {
   --ide-bg: var(--bg);
@@ -56,7 +56,6 @@
   --good-g: var(--ok-bg);
 }
 .ide.ws,
-.ide .qz.end,
 .battle {
   --ide-bg: #1b1724;
   --ide-bar: #241e30;
@@ -970,8 +969,8 @@
    lessons.html: trap, incident and quiz.sh). The strip that says
    what to find, lines to pick (red when wrong, green when right),
    the question cards with their options, and the results. The rules for
-   `.qz.end` and `.battle` are the old look, which the ending of a review and
-   the battle still have; the lesson's own are in the M4.6 part below. ===== */
+   `.battle` are the old look, which the battle still has; the lesson's own
+   are in the M4.6 part below. ===== */
 /* The strip has a place of its own above the box that scrolls, so it covers
    no line, whatever the length of a hint. A very long one scrolls. */
 .ide .ed-ask {
@@ -1061,7 +1060,6 @@
     animation: none;
   }
 }
-.ide .qz.end,
 .battle .qz {
   margin: 12px 16px 8px;
   padding: 14px 14px 16px;
@@ -1098,7 +1096,6 @@
 .battle .pips i.c {
   background: var(--acc);
 }
-.ide .qz.end h4,
 .battle .qz h4 {
   margin: 0 0 12px;
   font: 700 16px/1.45 system-ui, sans-serif;
@@ -1460,7 +1457,6 @@
   .ide .ask {
     padding: 10px 12px;
   }
-  .ide .qz.end,
   .battle .qz {
     margin: 10px 10px 8px;
     padding: 12px 12px 14px;
@@ -1499,12 +1495,6 @@
   inset: 0;
   background: var(--bg);
 }
-/* The ending of a review keeps the old look (Task 15). */
-.ide-les .qz.end {
-  color: var(--ink);
-  color-scheme: normal;
-  font-variant-ligatures: normal;
-}
 .ide-les ::selection {
   background: var(--pri);
   color: var(--on-pri);
@@ -1515,9 +1505,6 @@
 }
 .ide-les button:focus-visible {
   outline: 2px solid var(--focus);
-}
-.ide-les .qz.end button:focus-visible {
-  outline: 3px solid var(--acc);
 }
 /* Code and output: a box with a field's edge. The ring goes inside, as the
    boxes around these cut what leaves them. The code's is drawn over it by
@@ -1801,7 +1788,7 @@
 .ide-les .qz .chips {
   margin: 0;
 }
-.ide-les .qz:not(.end) h4 {
+.ide-les .qz h4 {
   margin: var(--s3) 0;
   color: var(--ink);
   font: 400 16px / 1.45 var(--txt);

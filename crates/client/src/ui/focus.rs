@@ -13,6 +13,47 @@ pub fn shows_focus(el: &Element) -> bool {
     el.matches(":focus-visible").unwrap_or(false)
 }
 
+/// Whether nothing on the page has the focus. The browser gives it to the
+/// body when the focused button is hidden or goes away.
+pub fn focus_is_lost() -> bool {
+    document()
+        .active_element()
+        .is_none_or(|focused| focused.tag_name() == "BODY")
+}
+
+/// Puts the focus in `window` as it opens, and again when the button that had
+/// it goes away after a change of what `watch` reads (new progress, an answer
+/// of the server).
+pub(super) fn keep_focus(window: NodeRef<Div>, watch: impl Fn() + 'static) {
+    // Book ch. 13 (closures): the effect gets what its last run returned,
+    // `None` the first time.
+    Effect::new(move |opened: Option<bool>| {
+        watch();
+        let Some(window) = window.get() else {
+            return false;
+        };
+        if opened != Some(true) || focus_is_lost() {
+            let _ = window.focus();
+        }
+        true
+    });
+}
+
+/// A key pressed in the open `window`. The game listens to the keys on the
+/// page, and the character must not walk behind a window, so they stop here.
+/// Esc goes on: the app closes the window with it. Tab goes round inside.
+pub(super) fn window_keys(window: NodeRef<Div>, e: &ev::KeyboardEvent) {
+    if e.key() != "Escape" {
+        e.stop_propagation();
+    }
+    if e.key() == "Tab"
+        && let Some(window) = window.get_untracked()
+        && wrap_focus(&window, e.shift_key())
+    {
+        e.prevent_default();
+    }
+}
+
 /// While `dialog` is on the page, brings the keyboard back into it. The focus
 /// can leave an open window, with a click on a notice above its veil or when
 /// the focused button goes away. Then the next Tab returns to a stop of the

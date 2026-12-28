@@ -1,8 +1,8 @@
-//! The backpack (M3 Task 18), as the approved reference
-//! `m3-backpack-review` draws it (`backpack.html?screen=backpack`): the
-//! techniques of every master the player finished, grouped by island in
-//! the content's order, and the "Reviews" tab with the masters whose
-//! spaced review is due.
+//! The backpack (M3 Task 18), in the look of the approved interface (M4.6
+//! Task 15): the techniques of every master the player finished, grouped by
+//! island in the content's order, and the "Reviews" tab with the masters
+//! whose spaced review is due. The window is the catalog's (`.les` in
+//! styles/lessons.css), built from the parts of `ui/parts.rs`.
 //!
 //! Which masters are done and which reviews are due come from the server's
 //! `Progress` frame (the server is the judge); technique names and
@@ -17,25 +17,20 @@ use lambdaria_shared::lesson::{
     IslandOutline, MasterOutline, Outline, TechniqueView, TrackOutline,
 };
 use lambdaria_shared::progress::{self, Progress};
+use leptos::html::Div;
 use leptos::prelude::*;
+// `Track` above is a language's track; this is the trait with that name,
+// for `.track()` on a signal.
+use leptos::prelude::Track as _;
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::Study;
-use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, Portrait, load_message, tabs};
-use crate::ui::icon::{self, Glyph};
-use crate::ui::npc::portrait_look;
+use crate::ui::catalog::{Load, find_master, tabs};
+use crate::ui::focus::{hold_focus, keep_focus, window_keys};
+use crate::ui::icon::{Glyph, Icon};
+use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Panel, Tabs, TitleBar, Tone};
 use crate::ui::pixel;
-use crate::ui::player_card::{CLOSE_ICON, Icon};
 use crate::ui::sanction::{guest_text, is_banned_guest};
-
-/// An "i" in a circle: the guest note.
-const INFO_ICON: &str = concat!(
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
-    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
-);
-/// An arrow into a door: sign in.
-const ENTER_ICON: &str =
-    r#"<path d="M10 4h8.5v16H10"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/>"#;
 
 /// A technique in the backpack, with the master who taught it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -107,22 +102,6 @@ pub fn count(groups: &[Group<'_>]) -> usize {
     groups.iter().map(|g| g.items.len()).sum()
 }
 
-/// The island, its number in its track and the master `id`, for a row
-/// of the reviews tab.
-pub fn find_master<'a>(
-    outline: &'a Outline,
-    id: &MasterId,
-) -> Option<(&'a IslandOutline, usize, &'a MasterOutline)> {
-    tabs(outline, None).into_iter().find_map(|track| {
-        let mut islands: Vec<&IslandOutline> = track.islands.iter().collect();
-        islands.sort_by_key(|island| island.order);
-        islands.into_iter().enumerate().find_map(|(i, island)| {
-            let master = island.masters.iter().find(|m| &m.id == id)?;
-            Some((island, i + 1, master))
-        })
-    })
-}
-
 /// Island `island` of the outline and its number in its track.
 pub fn island_of<'a>(
     outline: &'a Outline,
@@ -155,7 +134,6 @@ pub struct BackpackActions {
     /// Starts the spaced review of a master (accounts only).
     pub review: Callback<MasterId>,
     pub retry: Callback<()>,
-    pub draw: Drawer,
 }
 
 /// The backpack panel, on `tab`.
@@ -178,13 +156,14 @@ pub fn Backpack(
     let l = lang.get_untracked();
     let tab = RwSignal::new(tab);
     let close = actions.close;
-    // How many techniques: the header's count, once both lists are here.
-    let owned = move || match (outline.get(), techniques.get()) {
-        (Load::Ready(o), Load::Ready(list)) => {
-            Some(study.with(|s| count(&groups(&o, s.progress(), &list))))
-        }
-        _ => None,
-    };
+    let window = NodeRef::<Div>::new();
+    hold_focus(window);
+    // "Try again" goes away with the error, a "Review" with new progress.
+    keep_focus(window, move || {
+        outline.track();
+        techniques.track();
+        study.track();
+    });
     let due = move || {
         if guest {
             0
@@ -192,51 +171,64 @@ pub fn Backpack(
             study.with(|s| s.reviews_due().len())
         }
     };
-    let tab_button = move |which: Tab| {
-        let label = move || match which {
-            Tab::Techniques => t(l, "backpack-tab-techniques"),
-            Tab::Reviews => t_args(
-                l,
-                "backpack-tab-reviews",
-                &[("count", Arg::Num(due() as i64))],
-            ),
-        };
-        let lock = (guest && which == Tab::Reviews)
-            .then(|| view! { <span class="tl"><Icon paths=LOCK_ICON /></span> });
-        view! {
-            <button class="tab" role="tab" type="button"
-                aria-selected=move || (tab.get() == which).to_string()
-                on:click=move |_| tab.set(which)>
-                {lock}{label}
-            </button>
-        }
-    };
+    let names: Vec<(Tab, Signal<String>)> = vec![
+        (Tab::Techniques, t(l, "backpack-tab-techniques").into()),
+        (
+            Tab::Reviews,
+            Signal::derive(move || {
+                let due = Arg::Num(due() as i64);
+                t_args(l, "backpack-tab-reviews", &[("count", due)])
+            }),
+        ),
+    ];
     let body = move || match tab.get() {
         Tab::Techniques => techniques_view(l, outline, techniques, study, guest, mine, actions),
         Tab::Reviews => reviews_view(l, outline, study, guest, mine, actions),
     };
     view! {
-        <div class="scrim" on:click=move |_| close.run(())></div>
-        <div class="cat bp" role="dialog" aria-modal="true" aria-labelledby="bp-t">
-            <div class="cat-h">
-                <span class="bk" inner_html=pixel::bag(2)></span>
-                <h2 id="bp-t">{t(l, "backpack-title")}</h2>
-                <span class="cnt" hidden=move || owned().is_none()>
-                    {move || {
-                        t_args(l, "backpack-count", &[("count", Arg::Num(owned().unwrap_or(0) as i64))])
-                    }}
-                </span>
-                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
-                    on:click=move |_| close.run(())>
-                    <Icon paths=CLOSE_ICON />
-                </button>
-            </div>
-            <div class="tabs" role="tablist" aria-label=t(l, "backpack-title")>
-                {tab_button(Tab::Techniques)}{tab_button(Tab::Reviews)}
-            </div>
-            <div class="cat-b" role="tabpanel">{body}</div>
+        <div class="les-veil" on:click=move |_| close.run(())></div>
+        <div class="les bp" role="dialog" aria-modal="true" aria-labelledby="bp-t"
+            tabindex="-1" node_ref=window
+            on:keydown=move |e| window_keys(window, &e)>
+            <Panel>
+                <TitleBar title=t(l, "backpack-title") icon=Icon::Pack id="bp-t"
+                    close_label=t(l, "dialog-close") on_close=close />
+                <Tabs label=t(l, "backpack-title") tabs=names open=tab
+                    on_open=Callback::new(move |to| tab.set(to))>
+                    {body}
+                </Tabs>
+            </Panel>
         </div>
     }
+}
+
+/// A tab with only a message in the middle: loading, an error, or nothing to
+/// show, with the way out when there is one.
+fn message(mark: Mark, role: &'static str, text: String, way_out: Option<AnyView>) -> AnyView {
+    view! {
+        <div class="les-msg">
+            <EmptyState mark=mark><div role=role>{text}</div>{way_out}</EmptyState>
+        </div>
+    }
+    .into_any()
+}
+
+/// What the tab says while the content is on its way (`failed` is false), or
+/// when it did not come.
+fn not_here(l: Lang, failed: bool, retry: Callback<()>) -> AnyView {
+    if !failed {
+        return message(Mark::Loading, "status", t(l, "lessons-loading"), None);
+    }
+    let again = view! {
+        <Button label=t(l, "lessons-retry") icon=Icon::Again kind=ButtonKind::Main
+            on_press=retry />
+    };
+    message(
+        Mark::Icon(Icon::Warn),
+        "alert",
+        t(l, "lessons-error"),
+        Some(again.into_any()),
+    )
 }
 
 /// The techniques tab: the guest note, then each island's techniques, or
@@ -252,71 +244,65 @@ fn techniques_view(
 ) -> AnyView {
     let (outline, list) = match (outline.get(), techniques.get()) {
         (Load::Ready(o), Load::Ready(list)) => (o, list),
-        (Load::Failed, _) | (_, Load::Failed) => return load_message(l, true, actions.retry),
-        _ => return load_message(l, false, actions.retry),
+        (Load::Failed, _) | (_, Load::Failed) => return not_here(l, true, actions.retry),
+        _ => return not_here(l, false, actions.retry),
     };
-    let sign_in = actions.sign_in;
     let note = guest.then(|| {
         view! {
-            <div class="banner info">
-                <Icon paths=INFO_ICON /><span>{guest_text(l, "backpack-guest-note")}</span>
-                <button class="btn primary small" type="button" on:click=move |_| sign_in.run(())>
-                    {guest_text(l, "chat-guest-sign-in")}
-                </button>
+            <div class="les-card les-guest">
+                <Glyph icon=Icon::Info />
+                <p>{guest_text(l, "backpack-guest-note")}</p>
+                {sign_in_button(l, actions.sign_in)}
             </div>
         }
     });
     let sections = study.with(|s| {
         let groups = groups(&outline, s.progress(), &list);
         if groups.is_empty() {
-            let open = actions.open_lessons;
-            return view! {
-                <div class="empty">
-                    <span inner_html=pixel::empty_bag()></span>
-                    <p>{t(l, "backpack-empty")}</p>
-                    <button class="btn primary" type="button" on:click=move |_| open.run(())>
-                        <Icon paths=BOOK_ICON />{t(l, "backpack-open-lessons")}
-                    </button>
-                </div>
-            }
-            .into_any();
+            let open = view! {
+                <Button label=t(l, "backpack-open-lessons") icon=Icon::Book
+                    kind=ButtonKind::Main on_press=actions.open_lessons />
+            };
+            return message(
+                Mark::Icon(Icon::Pack),
+                "status",
+                t(l, "backpack-empty"),
+                Some(open.into_any()),
+            );
         }
-        groups
+        let islands = groups
             .iter()
             .map(|group| group_view(l, group, mine))
-            .collect_view()
-            .into_any()
+            .collect_view();
+        view! { <p class="les-small">{how_many(l, count(&groups))}</p>{islands} }.into_any()
     });
     view! { {note}{sections} }.into_any()
 }
 
+/// "3 techniques".
+fn how_many(l: Lang, count: usize) -> String {
+    t_args(l, "backpack-count", &[("count", Arg::Num(count as i64))])
+}
+
 /// One island's techniques, each a card with its token, name, description
 /// and master.
-fn group_view(l: Lang, group: &Group<'_>, mine: Option<Track>) -> impl IntoView + use<> {
+fn group_view(l: Lang, group: &Group<'_>, mine: Option<Track>) -> AnyView {
     let colours = pixel::island_palette(group.island.island.id());
     let id = format!("bi-{}-{}", group.track.track.id(), group.island.island.id());
-    let square = format!(
-        "background:{};box-shadow:inset 2px 2px 0 {},inset -2px -2px 0 {}",
-        colours.base, colours.light, colours.dark
-    );
     let cards = group
         .items
         .iter()
         .map(|owned| {
-            let master = t_args(
-                l,
-                "backpack-master",
-                &[("master", Arg::Text(owned.master.title_for(mine)))],
-            );
+            let master = Arg::Text(owned.master.title_for(mine));
             view! {
-                <article class="tk">
+                <li class="les-card bp-tech">
                     <span inner_html=pixel::technique(owned.technique.id.as_str(), colours)></span>
-                    <div class="tkt">
-                        <b>{owned.technique.name.clone()}</b>
+                    <div>
+                        <h4>{owned.technique.name.clone()}</h4>
                         <p>{owned.technique.desc.clone()}</p>
-                        <span class="tkm"><Icon paths=BOOK_ICON />{master}</span>
+                        <p class="les-small">{t_args(l, "backpack-master", &[("master", master)])}</p>
                     </div>
-                </article>
+                </li>
             }
         })
         .collect_view();
@@ -328,40 +314,33 @@ fn group_view(l: Lang, group: &Group<'_>, mine: Option<Track>) -> impl IntoView 
             ("track", Arg::Text(&group.track.name)),
         ],
     );
-    let count = t_args(
-        l,
-        "backpack-count",
-        &[("count", Arg::Num(group.items.len() as i64))],
-    );
-    let label = id.clone();
     view! {
-        <section class="isl bpi" aria-labelledby=label>
-            <div class="isl-top">
-                <div class="isl-n" aria-hidden="true" style=square>{group.n}</div>
-                <div class="isl-t">
-                    <p class="ey">{eyebrow}</p>
-                    <h3 id=id>{group.island.name.clone()}</h3>
-                </div>
-                <span class="icnt">{count}</span>
+        <section class="bp-isl" aria-labelledby=id.clone()>
+            <p class="les-small">{eyebrow}</p>
+            <div class="les-top">
+                <h3 id=id>{group.island.name.clone()}</h3>
+                <span class="les-small">{how_many(l, group.items.len())}</span>
             </div>
-            <div class="tks">{cards}</div>
+            <ul>{cards}</ul>
         </section>
+    }
+    .into_any()
+}
+
+/// The guest's way to an account: "Sign in", or "See my ban" with the mark of
+/// the ban's own window for a banned account.
+fn sign_in_button(l: Lang, sign_in: Callback<()>) -> AnyView {
+    let label = guest_text(l, "chat-guest-sign-in");
+    if is_banned_guest() {
+        view! { <Button label=label icon=Icon::Block kind=ButtonKind::Main on_press=sign_in /> }
+            .into_any()
+    } else {
+        view! { <Button label=label kind=ButtonKind::Main on_press=sign_in /> }.into_any()
     }
 }
 
-/// What the guest's button says: "Sign in" with the door, or "See my ban"
-/// with the mark of the ban's own window for a banned account.
-fn sign_in_label(l: Lang) -> impl IntoView {
-    let mark = if is_banned_guest() {
-        view! { <Glyph icon=icon::Icon::Block /> }.into_any()
-    } else {
-        view! { <Icon paths=ENTER_ICON /> }.into_any()
-    };
-    view! { {mark}{guest_text(l, "chat-guest-sign-in")} }
-}
-
-/// The reviews tab: the masters whose review is due, a row each with
-/// "Review"; the calendar when none is; the lock for a guest.
+/// The reviews tab: a card with "Review" for each master whose review is
+/// due; a message when none is, or for a guest.
 fn reviews_view(
     l: Lang,
     outline: RwSignal<Load<Rc<Outline>>, LocalStorage>,
@@ -371,109 +350,89 @@ fn reviews_view(
     actions: BackpackActions,
 ) -> AnyView {
     if guest {
-        let sign_in = actions.sign_in;
-        return view! {
-            <div class="empty">
-                <span class="lk"><Icon paths=LOCK_ICON /></span>
-                <p>{guest_text(l, "reviews-guest")}</p>
-                <button class="btn primary" type="button" on:click=move |_| sign_in.run(())>
-                    {sign_in_label(l)}
-                </button>
-            </div>
-        }
-        .into_any();
+        return message(
+            Mark::Icon(Icon::Lock),
+            "status",
+            guest_text(l, "reviews-guest"),
+            Some(sign_in_button(l, actions.sign_in)),
+        );
     }
     let outline = match outline.get() {
         Load::Ready(o) => o,
-        Load::Failed => return load_message(l, true, actions.retry),
-        Load::Loading => return load_message(l, false, actions.retry),
+        Load::Failed => return not_here(l, true, actions.retry),
+        Load::Loading => return not_here(l, false, actions.retry),
     };
-    let due: Vec<(MasterId, Option<u16>)> = study.with(|s| {
+    // Book ch. 13 (iterators): `filter_map` leaves out a due master the
+    // outline no longer has, and `enumerate` after it counts only the rest.
+    let rows: Vec<AnyView> = study.with(|s| {
         s.reviews_due()
             .iter()
-            .map(|id| (id.clone(), s.days_late(id)))
+            .filter_map(|id| Some((find_master(&outline, id)?, s.days_late(id))))
+            .enumerate()
+            .map(|(n, (master, late))| review_row(l, master, late, mine, n == 0, actions.review))
             .collect()
     });
-    // Book ch. 13 (iterators): a due master the outline no longer has is
-    // left out.
-    let rows: Vec<_> = due
-        .iter()
-        .filter_map(|(id, late)| Some((find_master(&outline, id)?, *late)))
-        .map(|((island, _, master), late)| review_row(l, island, master, late, mine, actions))
-        .collect();
     if rows.is_empty() {
-        return view! {
-            <div class="empty">
-                <span inner_html=pixel::calendar()></span>
-                <p>{t(l, "reviews-empty-now")}</p>
-            </div>
-        }
-        .into_any();
+        return message(
+            Mark::Icon(Icon::Check),
+            "status",
+            t(l, "reviews-empty-now"),
+            None,
+        );
     }
     view! {
-        <p class="rv-intro">
-            <span class="rev" aria-hidden="true">"?"</span><span>{t(l, "reviews-intro")}</span>
-        </p>
-        <ul class="rvl">{rows}</ul>
+        <p class="les-small">{t(l, "reviews-intro")}</p>
+        <ul class="les-stack">{rows}</ul>
     }
     .into_any()
 }
 
-/// The chip saying how late a due review is: its class and text, "Due
-/// today" for 0 and "N days late" after that. `None` (an older server did
-/// not say) gives no chip.
-pub fn late_chip(l: Lang, days: Option<u16>) -> Option<(&'static str, String)> {
+/// The chip saying how late a due review is: its tone and text, "Due today"
+/// for 0 and "N days late" after that. `None` (an older server did not say)
+/// gives no chip.
+pub fn late_chip(l: Lang, days: Option<u16>) -> Option<(Tone, String)> {
     // Book ch. 6 (Option and match): no number, no chip; 0 and the rest
     // are two different texts.
     match days? {
-        0 => Some(("chip today", t(l, "review-due-today"))),
+        0 => Some((Tone::Plain, t(l, "review-due-today"))),
         days => Some((
-            "chip late",
+            Tone::Bad,
             t_args(l, "review-late", &[("days", Arg::Num(i64::from(days)))]),
         )),
     }
 }
 
-/// A due master: portrait with the review "?", title, "with <NPC>", the
-/// island chip, how late it is, and "Review".
+/// A due master: title, "with <NPC>", how late it is, and "Review". `next`
+/// is the first one, whose button is the main one of the tab.
 fn review_row(
     l: Lang,
-    island: &IslandOutline,
     master: &MasterOutline,
     days_late: Option<u16>,
     mine: Option<Track>,
-    actions: BackpackActions,
-) -> impl IntoView + use<> {
-    let late =
-        late_chip(l, days_late).map(|(class, text)| view! { <span class=class>{text}</span> });
-    let colours = pixel::island_palette(island.island.id());
+    next: bool,
+    review: Callback<MasterId>,
+) -> AnyView {
+    let late = late_chip(l, days_late).map(|(tone, text)| view! { <Chip tone=tone>{text}</Chip> });
     let id = master.id.clone();
-    let review = actions.review;
-    let look = portrait_look(master.npc_look.as_ref());
     let title = master.title_for(mine).to_string();
+    let name = t_args(l, "review-start-label", &[("master", Arg::Text(&title))]);
+    let kind = if next {
+        ButtonKind::Main
+    } else {
+        ButtonKind::Secondary
+    };
     view! {
-        <li class="rvr">
-            <span class="pfw">
-                <span class="pf1"><Portrait look=look zoom=1 draw=actions.draw /></span>
-                <span class="rev" aria-hidden="true">"?"</span>
-            </span>
-            <div class="rvt">
-                <b>{title.clone()}</b>
-                <i>{t_args(l, "master-with", &[("npc", Arg::Text(&master.npc))])}</i>
-                <span class="rvc">
-                    <span class="ichip">
-                        <i style=format!("background:{}", colours.base)></i>{island.name.clone()}
-                    </span>
-                    {late}
-                </span>
+        <li class="les-card bp-due">
+            <div>
+                <h4>{title}</h4>
+                <p class="les-small">{t_args(l, "master-with", &[("npc", Arg::Text(&master.npc))])}</p>
             </div>
-            <button class="btn primary small" type="button"
-                aria-label=t_args(l, "review-start-label", &[("master", Arg::Text(&title))])
-                on:click=move |_| review.run(id.clone())>
-                {t(l, "review-start")}
-            </button>
+            {late}
+            <Button label=t(l, "review-start") name=name kind=kind
+                on_press=Callback::new(move |()| review.run(id.clone())) />
         </li>
     }
+    .into_any()
 }
 
 #[cfg(test)]
@@ -486,18 +445,17 @@ mod tests {
 
     #[test]
     fn see_my_ban_has_the_mark_of_the_ban() {
-        let label = |banned: bool| {
+        let button = |banned: bool| {
             Owner::new().with(|| {
                 provide_context(BannedGuest(Signal::derive(move || banned)));
-                sign_in_label(Lang::En).to_html()
+                sign_in_button(Lang::En, Callback::new(|()| ())).to_html()
             })
         };
-        let door = "M10 4h8.5v16H10";
-        assert!(label(false).contains(door));
-        let banned = label(true);
-        assert!(!banned.contains(door), "{banned}");
         // Drawn as in the account window.
-        let mark = Owner::new().with(|| view! { <Glyph icon=icon::Icon::Block /> }.to_html());
+        let mark = Owner::new().with(|| view! { <Glyph icon=Icon::Block /> }.to_html());
+        let guest = button(false);
+        assert!(!guest.contains(&mark), "{guest}");
+        let banned = button(true);
         assert!(banned.contains(&mark), "{banned}");
         assert!(banned.contains("See my ban"), "{banned}");
     }
@@ -646,22 +604,41 @@ mod tests {
     #[test]
     fn reviews_tab_late_text() {
         let cases = [
-            (Lang::En, 0, "chip today", "Due today"),
-            (Lang::En, 1, "chip late", "1 day late"),
-            (Lang::En, 5, "chip late", "5 days late"),
-            (Lang::Pt, 0, "chip today", "Para hoje"),
-            (Lang::Pt, 1, "chip late", "1 dia de atraso"),
-            (Lang::Pt, 5, "chip late", "5 dias de atraso"),
+            (Lang::En, 0, Tone::Plain, "Due today"),
+            (Lang::En, 1, Tone::Bad, "1 day late"),
+            (Lang::En, 5, Tone::Bad, "5 days late"),
+            (Lang::Pt, 0, Tone::Plain, "Para hoje"),
+            (Lang::Pt, 1, Tone::Bad, "1 dia de atraso"),
+            (Lang::Pt, 5, Tone::Bad, "5 dias de atraso"),
         ];
-        for (l, days, class, text) in cases {
+        for (l, days, tone, text) in cases {
             assert_eq!(
                 late_chip(l, Some(days)),
-                Some((class, text.to_string())),
+                Some((tone, text.to_string())),
                 "{l:?} {days}"
             );
         }
         // An older server sends no days late: no chip.
         assert_eq!(late_chip(Lang::En, None), None);
+    }
+
+    /// One "Review" stands out, and each says whose review it starts.
+    #[test]
+    fn only_the_next_review_has_the_main_button() {
+        let master = master("rtt", 1, &[]);
+        let row = |next: bool| {
+            Owner::new().with(|| {
+                let review = Callback::new(|_: MasterId| ());
+                review_row(Lang::En, &master, Some(2), None, next, review).to_html()
+            })
+        };
+        let (first, other) = (row(true), row(false));
+        assert!(first.contains("ui-main"), "{first}");
+        assert!(!other.contains("ui-main"), "{other}");
+        for html in [first, other] {
+            assert!(html.contains("Review Title rtt"), "{html}");
+            assert!(html.contains("2 days late"), "{html}");
+        }
     }
 
     #[test]

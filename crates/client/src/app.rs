@@ -2762,7 +2762,6 @@ pub fn App() -> impl IntoView {
             techniques.set(Load::Loading);
             load_techniques();
         }),
-        draw: drawer,
     };
     // A notice's button.
     let on_notice = Callback::new(move |action: NoticeAction| match action {

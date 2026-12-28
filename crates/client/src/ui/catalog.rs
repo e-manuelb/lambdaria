@@ -25,7 +25,7 @@ use web_sys::{ScrollIntoViewOptions, ScrollLogicalPosition};
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
 use crate::study::Study;
-use crate::ui::focus::wrap_focus;
+use crate::ui::focus::{keep_focus, window_keys};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Panel, Tabs, TitleBar, Tone};
 use crate::ui::player_card::DrawPortrait;
@@ -400,24 +400,6 @@ pub struct CatalogActions {
 // plaza's), and plain text keeps the `.wasm` much smaller than one
 // reactive closure per label.
 
-/// The loading line, or the error with "Try again", for the screens still in
-/// the old look (the battle, the backpack, the workshop).
-pub fn load_message(lang: Lang, failed: bool, retry: Callback<()>) -> AnyView {
-    if failed {
-        view! {
-            <div class="cat-msg">
-                <p role="alert">{t(lang, "lessons-error")}</p>
-                <button class="btn ghost small" type="button" on:click=move |_| retry.run(())>
-                    {t(lang, "lessons-retry")}
-                </button>
-            </div>
-        }
-        .into_any()
-    } else {
-        view! { <p class="cat-msg" role="status">{t(lang, "lessons-loading")}</p> }.into_any()
-    }
-}
-
 /// The catalog's window; it opens on the core's tab.
 #[component]
 pub fn Catalog(
@@ -432,22 +414,11 @@ pub fn Catalog(
     let l = lang.get_untracked();
     let close = actions.close;
     let window = NodeRef::<Div>::new();
-    // As it opens, and when the button that had the focus goes away ("Try
-    // again" with the error, a master's with new progress): the focus stays
-    // in the window. A lost focus lands on the page's body.
-    Effect::new(move |opened: Option<bool>| {
+    // "Try again" goes away with the error, a master's button with new
+    // progress.
+    keep_focus(window, move || {
         outline.track();
         study.track();
-        let Some(window) = window.get() else {
-            return false;
-        };
-        let lost = document()
-            .active_element()
-            .is_none_or(|focused| focused.tag_name() == "BODY");
-        if lost || opened != Some(true) {
-            let _ = window.focus();
-        }
-        true
     });
     let body = move || match outline.get() {
         Load::Loading => message(l, close, Mark::Loading, "status", "lessons-loading", None),
@@ -476,20 +447,7 @@ pub fn Catalog(
         <div class="les-veil" on:click=move |_| close.run(())></div>
         <div class="les" role="dialog" aria-modal="true" aria-labelledby="les-title"
             tabindex="-1" node_ref=window
-            on:keydown=move |e| {
-                // The game listens to the keys on the window, and the
-                // character must not walk behind the catalog. Esc goes on:
-                // the app closes with it.
-                if e.key() != "Escape" {
-                    e.stop_propagation();
-                }
-                if e.key() == "Tab"
-                    && let Some(window) = window.get_untracked()
-                    && wrap_focus(&window, e.shift_key())
-                {
-                    e.prevent_default();
-                }
-            }>
+            on:keydown=move |e| window_keys(window, &e)>
             <Panel>{body}</Panel>
         </div>
     }

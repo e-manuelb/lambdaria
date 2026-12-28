@@ -1,10 +1,10 @@
-//! A spaced review inside the IDE frame (M3 Task 18), as the approved
-//! reference `m3-backpack-review` draws it (`backpack.html?screen=review`):
-//! no explorer, tabs, terminal or notes; the IDE's question card where the
-//! editor goes (the master who asks, "Spaced review" and "Question i of
-//! 3"); the main button at the bottom. Then one of its two endings:
-//! passed, with the next review and the 3 · 7 · 30 · 90 ladder, or not,
-//! with the master's chapters to pick from and "due again tomorrow".
+//! A spaced review inside the IDE frame (M3 Task 18), in the look of the
+//! approved interface (M4.6 Task 15): no explorer, tabs, terminal or notes;
+//! the question card where the editor goes (the master who asks, "Spaced
+//! review" and "Question i of 3"); the main button at the bottom. Then one
+//! of its two endings: passed, with the next review and the 3 · 7 · 30 · 90
+//! ladder, or not, with the master's chapters to pick from and "due again
+//! tomorrow".
 //!
 //! The server is the judge: the questions, every result and the ending
 //! come from its frames, through the same `ChapterPlay` the chapters use.
@@ -16,19 +16,25 @@ use lambdaria_shared::lesson::LessonView;
 use lambdaria_shared::protocol::{ClientMsg, Look};
 use lambdaria_shared::review::LADDER_DAYS;
 use lambdaria_shared::study::{Pick, QuestionView, StudyRefusal};
+use leptos::html::Div;
 use leptos::prelude::*;
+// `Track` above is a language's track; this is the trait with that name,
+// for `.track()` on a signal.
+use leptos::prelude::Track as _;
+use wasm_bindgen::JsCast;
+use web_sys::HtmlElement;
 
 use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::chapter::{ChapterPlay, Ended};
 use crate::ui::catalog::{Drawer, Load};
+use crate::ui::focus::{focus_is_lost, hold_focus, keep_focus, window_keys};
 use crate::ui::icon::{Icon, svg};
 use crate::ui::ide::question::{self, QuizHead};
-use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, judge, keep_snippet};
-use crate::ui::pixel;
+use crate::ui::ide::{clicked, clicked_n, html, judge, keep_snippet};
 
-/// A calendar: "due again tomorrow".
-const CAL_ICON: &str = r#"<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="M12 13.5v3h2.5"/>"#;
+/// The id of the ending card, which takes the focus.
+const END_ID: &str = "review-end";
 
 /// Runs one change on the review and sends the message it returns.
 fn act(
@@ -70,9 +76,26 @@ pub fn Review(
     // The first question, now or once the server started the review.
     act(play, send, ChapterPlay::enter_quiz);
     let ending = Memo::new(move |_| play.with(|p| p.as_ref().and_then(ChapterPlay::ending)));
+    let window = NodeRef::<Div>::new();
+    hold_focus(window);
+    keep_focus(window, || ());
+    // The footer goes away with the last question, and with it the button
+    // that had the focus. The card takes it, so a screen reader says the
+    // result. The chapters may come later and write the card again: then only
+    // a focus that was lost comes back.
+    Effect::new(move |shown: Option<bool>| {
+        lesson.track();
+        let ended = ending.with(Option::is_some);
+        if ended {
+            let first = shown != Some(true);
+            // On the next frame, when the card is on the page.
+            request_animation_frame(move || focus_ending(first));
+        }
+        ended
+    });
 
     let header = {
-        let mut out = svg(Icon::Book);
+        let mut out = svg(Icon::Pack);
         out.push_str("<h2 id=\"ide-t\">");
         html::text(
             &mut out,
@@ -200,11 +223,13 @@ pub fn Review(
     view! {
         <div class="scrim rv"></div>
         <div class=move || if ended() { "ide ide-les rvw ending" } else { "ide ide-les rvw" }
-            role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
+            role="dialog" aria-modal="true" aria-labelledby="ide-t"
+            tabindex="-1" node_ref=window on:click=on_act
             on:keydown=move |ev| {
                 if question::quiz_key(&ev) {
                     answer();
                 }
+                window_keys(window, &ev);
             }>
             <div class="ide-h" inner_html=header></div>
             <div class="ide-body">
@@ -224,39 +249,42 @@ pub fn Review(
     }
 }
 
-/// The 3 · 7 · 30 · 90 ladder, with the step of `days` as the current one
-/// and the ones below it as passed.
-fn ladder_html(out: &mut String, l: Lang, days: u32) {
-    let current = LADDER_DAYS.iter().position(|d| *d == days);
-    out.push_str("<div class=\"ladder\"><h5>");
-    html::text(out, &t(l, "review-ladder"));
-    out.push_str("</h5><div class=\"lsteps\">");
-    let arrow = pixel::here_arrow().replacen("class=\"pxi\"", "class=\"pxi here\"", 1);
-    for (k, step) in LADDER_DAYS.iter().enumerate() {
-        // Book ch. 6 (match on a tuple): where step `k` stands against the
-        // current one.
-        let class = match current.map(|c| k.cmp(&c)) {
-            Some(std::cmp::Ordering::Less) => "lstep past",
-            Some(std::cmp::Ordering::Equal) => "lstep cur\" aria-current=\"step",
-            _ => "lstep",
-        };
-        out.push_str("<div class=\"");
-        out.push_str(class);
-        out.push_str("\">");
-        out.push_str(&arrow);
-        out.push_str("<i aria-hidden=\"true\"></i>");
-        html::span(
-            out,
-            "",
-            &t_args(
-                l,
-                "review-ladder-step",
-                &[("days", Arg::Num(i64::from(*step)))],
-            ),
-        );
-        out.push_str("</div>");
+/// Gives the focus to the ending card, from its top: always as the review
+/// ends (`first`), later only if nothing has it.
+fn focus_ending(first: bool) {
+    // The review may be closed by now: then there is no card.
+    let Some(card) = document().get_element_by_id(END_ID) else {
+        return;
+    };
+    if !first && !focus_is_lost() {
+        return;
     }
-    out.push_str("</div></div>");
+    if let Ok(Some(editor)) = card.closest(".ed") {
+        editor.set_scroll_top(0);
+    }
+    if let Some(card) = card.dyn_ref::<HtmlElement>() {
+        let _ = card.focus();
+    }
+}
+
+/// The 3 · 7 · 30 · 90 ladder: a chip for each step, with a tick on the one
+/// the player is on now, `days` from the next review.
+fn ladder_html(out: &mut String, l: Lang, days: u32) {
+    out.push_str("<h3>");
+    html::text(out, &t(l, "review-ladder"));
+    out.push_str("</h3><ul class=\"rv-steps\">");
+    for step in LADDER_DAYS {
+        if step == days {
+            out.push_str("<li class=\"ui-chip ui-good\" aria-current=\"step\">");
+            out.push_str(&svg(Icon::Check));
+        } else {
+            out.push_str("<li class=\"ui-chip ui-off\">");
+        }
+        let step = Arg::Num(i64::from(step));
+        html::text(out, &t_args(l, "review-ladder-step", &[("days", step)]));
+        out.push_str("</li>");
+    }
+    out.push_str("</ul>");
 }
 
 /// A chapter button of the failed ending.
@@ -264,8 +292,8 @@ fn ladder_html(out: &mut String, l: Lang, days: u32) {
 pub struct ChapterButton {
     /// The chapter's index, which the button opens.
     pub index: u8,
-    /// "<n>. <title>", the title in the player's track.
-    pub label: String,
+    /// The title in the player's track.
+    pub title: String,
     /// A question of this chapter was answered wrong ("Slipped here").
     pub slipped: bool,
 }
@@ -274,7 +302,6 @@ pub struct ChapterButton {
 /// master's required chapters in order, each marked when the review's
 /// `missed` chapters (from `ReviewDone`) include it.
 pub fn failed_chapters(
-    l: Lang,
     lesson: &LessonView,
     missed: &[u8],
     mine: Option<Track>,
@@ -285,78 +312,78 @@ pub fn failed_chapters(
         .chapters
         .iter()
         .filter(|c| !c.extra)
-        .map(|chapter| {
-            let shown = pick_chapter(chapter, mine);
-            ChapterButton {
-                index: chapter.index,
-                label: t_args(
-                    l,
-                    "dialogue-chapter-item",
-                    &[
-                        ("n", Arg::Num(i64::from(chapter.index))),
-                        ("title", Arg::Text(&shown.title)),
-                    ],
-                ),
-                slipped: missed.contains(&chapter.index),
-            }
+        .map(|chapter| ChapterButton {
+            index: chapter.index,
+            title: pick_chapter(chapter, mine).title.clone(),
+            slipped: missed.contains(&chapter.index),
         })
         .collect()
 }
 
-/// The ending card: passed (the next review and the ladder) or not (the
-/// master's chapters, "Slipped here" on those with a wrong answer, and
-/// "due again tomorrow").
+/// The ending card: passed (the next review and the ladder) or not ("due
+/// again tomorrow" and the master's chapters, "Slipped here" on those with a
+/// wrong answer). Its name is the result, so a screen reader says it when the
+/// card takes the focus.
 fn ending_html(l: Lang, ended: Ended, lesson: Option<&LessonView>, mine: Option<Track>) -> String {
-    let mut out = String::from("<div class=\"qz end\" role=\"status\"><div class=\"end-top\">");
-    out.push_str(&pixel::ending(ended.passed));
-    out.push_str("<h4>");
+    let mut out = String::from("<div class=\"rv-end\" id=\"");
+    out.push_str(END_ID);
+    out.push_str("\" role=\"group\" tabindex=\"-1\" aria-labelledby=\"rv-said\"");
+    if !ended.passed {
+        out.push_str(" aria-describedby=\"rv-when\"");
+    }
+    out.push_str("><div class=\"ui-state\"><span class=\"ui-glyph\">");
+    let (mark, button) = if ended.passed {
+        (Icon::Check, "ui-btn ui-main")
+    } else {
+        (Icon::Again, "ui-btn")
+    };
+    out.push_str(&svg(mark));
+    out.push_str("</span><p id=\"rv-said\">");
     if ended.passed {
-        let days = i64::from(ended.next_due_in_days);
-        html::text(
-            &mut out,
-            &t_args(l, "review-passed", &[("days", Arg::Num(days))]),
-        );
-        out.push_str("</h4></div>");
+        let days = Arg::Num(i64::from(ended.next_due_in_days));
+        html::text(&mut out, &t_args(l, "review-passed", &[("days", days)]));
+        out.push_str("</p></div>");
         ladder_html(&mut out, l, ended.next_due_in_days);
-        out.push_str("<div class=\"end-acts\"><button class=\"btn primary\" type=\"button\" data-act=\"close\">");
-        html::text(&mut out, &t(l, "dialog-close"));
-        out.push_str("</button></div></div>");
-        return out;
-    }
-    html::text(&mut out, &t(l, "review-failed"));
-    out.push_str("</h4></div>");
-    if let Some(lesson) = lesson {
-        out.push_str("<ul class=\"chl\">");
-        let slipped = t(l, "review-slipped");
-        for button in failed_chapters(l, lesson, &ended.missed, mine) {
-            out.push_str("<li><button type=\"button\"");
-            if button.slipped {
-                out.push_str(" class=\"slipped\"");
-            }
-            out.push_str(" data-ch=\"");
-            out.push_str(&button.index.to_string());
-            out.push_str("\"><span class=\"ct\">");
-            html::text(&mut out, &button.label);
-            out.push_str("</span>");
-            if button.slipped {
-                out.push_str("<span class=\"slip\">");
-                icon(&mut out, judge::WARN_ICON);
-                html::text(&mut out, &slipped);
-                out.push_str("</span>");
-            }
-            out.push_str("<span class=\"st\">");
-            icon(&mut out, NEXT_ICON);
-            out.push_str("</span></button></li>");
+    } else {
+        html::text(&mut out, &t(l, "review-failed"));
+        out.push_str("</p><p class=\"les-small\" id=\"rv-when\">");
+        html::text(&mut out, &t(l, "review-due-tomorrow"));
+        out.push_str("</p></div>");
+        if let Some(lesson) = lesson {
+            chapters_html(&mut out, l, &failed_chapters(lesson, &ended.missed, mine));
         }
-        out.push_str("</ul>");
     }
-    out.push_str("<p class=\"tomorrow\">");
-    icon(&mut out, CAL_ICON);
-    html::text(&mut out, &t(l, "review-due-tomorrow"));
-    out.push_str("</p><div class=\"end-acts\"><button class=\"btn ghost\" type=\"button\" data-act=\"close\">");
-    html::text(&mut out, &t(l, "dialogue-later"));
+    out.push_str("<div class=\"rv-acts\">");
+    html::open(
+        &mut out,
+        "button type=\"button\" data-act=\"close\"",
+        button,
+    );
+    html::text(&mut out, &t(l, "review-finish"));
     out.push_str("</button></div></div>");
     out
+}
+
+/// The chapters to pick from, drawn as the rows of the lessons' window.
+fn chapters_html(out: &mut String, l: Lang, chapters: &[ChapterButton]) {
+    let slipped = t(l, "review-slipped");
+    out.push_str("<ul class=\"rv-chl\">");
+    for chapter in chapters {
+        let n = chapter.index.to_string();
+        out.push_str("<li><button type=\"button\" class=\"les-isl\" data-ch=\"");
+        out.push_str(&n);
+        out.push_str("\">");
+        html::span(out, "les-n", &n);
+        html::span(out, "les-name", &chapter.title);
+        if chapter.slipped {
+            out.push_str("<span class=\"ui-chip ui-bad\">");
+            out.push_str(&svg(Icon::X));
+            html::text(out, &slipped);
+            out.push_str("</span>");
+        }
+        out.push_str("</button></li>");
+    }
+    out.push_str("</ul>");
 }
 
 #[cfg(test)]
@@ -376,10 +403,17 @@ mod tests {
             None,
         );
         assert!(passed.contains("You remembered everything; next review in 7 days."));
-        // 3 days is behind, 7 is the current step, 30 and 90 ahead.
-        assert!(passed.contains("lstep past"));
-        assert_eq!(passed.matches("aria-current=\"step\"").count(), 1);
-        assert!(passed.contains("Review ladder"));
+        // The four steps, and the tick on 7 days alone: the colour is not
+        // the only sign.
+        let (_, ladder) = passed.split_once("Review ladder").unwrap();
+        let steps: Vec<&str> = ladder.split("<li ").skip(1).collect();
+        assert_eq!(steps.len(), 4, "{ladder}");
+        for (step, days) in steps.iter().zip(["3 days", "7 days", "30 days", "90 days"]) {
+            assert!(step.contains(&format!("{days}</li>")), "{step}");
+            let current = days == "7 days";
+            assert_eq!(step.contains("aria-current=\"step\""), current, "{step}");
+            assert_eq!(step.contains("<svg"), current, "{step}");
+        }
 
         let failed = ending_html(
             Lang::Pt,
@@ -393,7 +427,35 @@ mod tests {
         );
         assert!(failed.contains("Algumas coisas escaparam"));
         assert!(failed.contains("A revisão volta amanhã."));
-        assert!(!failed.contains("ladder"));
+        // The server does not say which step a failed review went down to.
+        assert!(!failed.contains("Escada"));
+    }
+
+    /// The card takes the focus, and its name and description are what a
+    /// screen reader says then: each id must be there, on the right text.
+    #[test]
+    fn a_focused_ending_says_the_result() {
+        let html = |passed: bool| {
+            let ended = Ended {
+                passed,
+                next_due_in_days: 7,
+                missed: Vec::new(),
+            };
+            ending_html(Lang::En, ended, None, None)
+        };
+        for (html, result) in [
+            (html(true), "You remembered everything"),
+            (html(false), "Some things slipped"),
+        ] {
+            let (card, _) = html.split_once('>').unwrap();
+            assert!(card.contains(END_ID), "{card}");
+            assert!(card.contains("tabindex=\"-1\""), "{card}");
+            assert!(card.contains("aria-labelledby=\"rv-said\""), "{card}");
+            assert!(html.contains(&format!("id=\"rv-said\">{result}")), "{html}");
+        }
+        let when = "id=\"rv-when\">Due again tomorrow.";
+        assert!(html(false).contains(when));
+        assert!(!html(true).contains("rv-when"));
     }
 
     fn lesson() -> LessonView {
@@ -431,18 +493,18 @@ mod tests {
         let lesson = lesson();
         let button = |index: u8, slipped: bool| ChapterButton {
             index,
-            label: format!("{index}. Chapter {index}"),
+            title: format!("Chapter {index}"),
             slipped,
         };
         // The required chapters in order (never the extra one), the
         // missed ones marked.
         assert_eq!(
-            failed_chapters(Lang::En, &lesson, &[1, 3], None),
+            failed_chapters(&lesson, &[1, 3], None),
             [button(1, true), button(2, false), button(3, true)]
         );
         // An older server says nothing missed: no marks.
         assert_eq!(
-            failed_chapters(Lang::Pt, &lesson, &[], None),
+            failed_chapters(&lesson, &[], None),
             [button(1, false), button(2, false), button(3, false)]
         );
 
@@ -454,7 +516,9 @@ mod tests {
         let html = ending_html(Lang::En, ended(vec![2]), Some(&lesson), None);
         assert_eq!(html.matches("data-ch=").count(), 3);
         assert_eq!(html.matches("Slipped here").count(), 1);
-        assert!(html.contains("class=\"slipped\" data-ch=\"2\""));
+        let (_, second) = html.split_once("data-ch=\"2\"").unwrap();
+        let (second, _) = second.split_once("</button>").unwrap();
+        assert!(second.contains("Slipped here"), "{second}");
         let html = ending_html(Lang::Pt, ended(vec![1, 3]), Some(&lesson), None);
         assert_eq!(html.matches("Errou aqui").count(), 2);
         // The passed ending has no chapters.
