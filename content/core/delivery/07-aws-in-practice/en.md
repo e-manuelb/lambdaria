@@ -356,7 +356,7 @@ publisher sent 6 messages, not 18
 # Who signs, who receives
 - **S3** (Simple Storage Service) stores the file. The **API** (Application Programming Interface) only signs a presigned **URL** (Uniform Resource Locator).
 - The URL is a short permission: it lasts a few minutes.
-- A big file goes **multipart**: parts in parallel and resume after failure. The **SDK** (Software Development Kit) does that for you.
+- A big file goes **multipart**: parts in parallel and resume after failure. Some **SDKs** (Software Development Kit) ship a transfer manager; without one, you send the parts yourself.
 - **Block Public Access** on, always: a bucket made public by mistake is the classic leak.
 - A **lifecycle** rule deletes incomplete multipart uploads, which bill silently.
 - A created object becomes an event in a queue, and a worker processes it.

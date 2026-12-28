@@ -356,7 +356,7 @@ publicador enviou 6 mensagens, não 18
 # Quem assina, quem recebe
 - O **S3** (Simple Storage Service, Serviço de Armazenamento Simples) guarda o arquivo. A **API** (Application Programming Interface, Interface de Programação de Aplicações) só assina uma **URL** (Uniform Resource Locator, Localizador Uniforme de Recursos) pré-assinada.
 - A URL é uma permissão curta: vale poucos minutos.
-- Arquivo grande vai em **multipart**: partes em paralelo e retomada de falha. O **SDK** (Software Development Kit, Kit de Desenvolvimento de Software) faz isso por você.
+- Arquivo grande vai em **multipart**: partes em paralelo e retomada de falha. Alguns **SDKs** (Software Development Kit, Kit de Desenvolvimento de Software) têm gerenciador de transferências; sem ele, você envia as partes.
 - **Block Public Access** ligado, sempre: bucket público por engano é vazamento clássico.
 - Uma regra de **ciclo de vida** apaga multipart incompleto, que cobra calado.
 - Objeto criado vira evento numa fila, e um worker processa.
