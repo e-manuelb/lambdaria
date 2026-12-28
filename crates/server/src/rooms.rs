@@ -491,6 +491,7 @@ impl Rooms {
             who,
             hides,
             announce,
+            studying: None,
         });
         tracing::info!(
             lang = lang.tag(),
@@ -719,6 +720,7 @@ impl Rooms {
             outbox,
             who,
             hides,
+            studying,
             to,
         } = exit;
         // Which map the room is on: the study room's, or the place's.
@@ -805,6 +807,9 @@ impl Rooms {
             // Through a door or off a boat, the room announces the
             // arrival, as before.
             announce: true,
+            // A circle is for one language (ADR 064): a mark does not
+            // cross into a plaza of the other one.
+            studying: studying.filter(|_| member.room.lang == lang),
         });
         if let Some(seat) = &member.seat {
             self.presence
@@ -1330,6 +1335,7 @@ mod tests {
             outbox,
             who: second.who,
             hides: HashSet::new(),
+            studying: None,
             to: room::Destination::by_boat(&jvm).unwrap(),
         };
         Arc::clone(&rooms).go_through(&mut second, exit);
@@ -1368,6 +1374,7 @@ mod tests {
             outbox,
             who: member.who,
             hides: HashSet::new(),
+            studying: None,
             to: room::Destination {
                 kind,
                 island,
@@ -1543,5 +1550,43 @@ mod tests {
             moves.try_recv(),
             Err(mpsc::error::TryRecvError::Disconnected)
         );
+    }
+
+    /// The player's own mark in the `Welcome` after `go`, which moves them
+    /// while a lesson is open.
+    async fn own_mark(
+        go: impl FnOnce(&mut Membership, room::Exit),
+        member: &mut Membership,
+    ) -> Option<lambdaria_shared::protocol::MasterId> {
+        let (outbox, mut rx) = mpsc::channel(8);
+        let exit = Exit {
+            name: "x".into(),
+            look: guest::look(),
+            outbox,
+            who: member.who,
+            hides: HashSet::new(),
+            studying: lambdaria_shared::protocol::MasterId::new("paper-boats").ok(),
+            to: room::Destination::by_boat(&Place::Plaza).unwrap(),
+        };
+        go(member, exit);
+        match rx.recv().await {
+            Some(ServerMsg::Welcome { you, players, .. }) => {
+                players.into_iter().find(|p| p.id == you)?.studying
+            }
+            other => panic!("expected a Welcome, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mark_does_not_cross_into_the_other_language() {
+        let rooms = rooms(10, 60_000);
+        let mut pt = rooms.join(Lang::Pt);
+        let en = rooms.join(Lang::En);
+        let same = |member: &mut Membership, exit| rooms.go_through(member, exit);
+        assert!(own_mark(same, &mut pt).await.is_some());
+        let other = |member: &mut Membership, exit| {
+            assert!(rooms.enter(member, &en.inbox, exit));
+        };
+        assert_eq!(own_mark(other, &mut pt).await, None);
     }
 }
