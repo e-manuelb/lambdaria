@@ -12,12 +12,13 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lambdaria_shared::moderation::ReportCategory;
+use lambdaria_shared::moderation::{ReportCategory, ReportPlace};
 use lambdaria_shared::protocol::{MessageId, PlayerId};
 use lambdaria_shared::report::ReportDetails;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgExecutor, PgPool, PgTransaction};
 use tokio::sync::{Semaphore, mpsc};
 
+use crate::retention::DIRECT_MESSAGE;
 use crate::{db, friends};
 
 /// Who a room member is, for muting and blocking: an account, the same on
@@ -494,22 +495,7 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
             .bind(new.reporter)
             .execute(&mut **tx)
             .await?;
-        let (count, oldest_leaves_in): (i64, Option<f64>) = sqlx::query_as(
-            "SELECT count(*),
-                    extract(epoch FROM min(created_at) + interval '1 hour' - now())::float8
-             FROM reports
-             WHERE reporter_id = $1 AND created_at > now() - interval '1 hour'",
-        )
-        .bind(new.reporter)
-        .fetch_one(&mut **tx)
-        .await?;
-        if count >= REPORTS_PER_HOUR {
-            // Rounded up, so a retry at that time goes through.
-            let secs = oldest_leaves_in.unwrap_or(0.0).max(0.0).ceil();
-            return Err(ReportError::OverLimit {
-                retry_after_secs: secs as u32,
-            });
-        }
+        within_the_hourly_limit(tx, new.reporter).await?;
         if let Some(msg) = new.msg {
             let found: Option<(i64,)> = sqlx::query_as(
                 "SELECT id FROM messages WHERE id = $1 AND account_id = $2 AND room = $3",
@@ -574,6 +560,122 @@ pub(crate) async fn report(pool: &PgPool, new: &NewReport<'_>) -> Result<(), Rep
     .await
 }
 
+/// A report of a direct message a friend sent the reporter (ADR 059).
+pub(crate) struct NewDirectReport<'a> {
+    pub(crate) reporter: i64,
+    /// The friend, by the handle of the friendship.
+    pub(crate) handle: &'a str,
+    pub(crate) msg: MessageId,
+    pub(crate) category: Option<ReportCategory>,
+    pub(crate) details: Option<&'a ReportDetails>,
+}
+
+/// Stores a report of a direct message with its line and up to 20 earlier
+/// ones of the same conversation, in one transaction, under the same hourly
+/// limit as [`report`]. Gives back who was reported.
+/// [`ReportError::ForeignMessage`] covers every way of pointing at something
+/// that is not a friend's message to the reporter, so none of them answers
+/// differently.
+pub(crate) async fn report_direct(
+    pool: &PgPool,
+    new: &NewDirectReport<'_>,
+) -> Result<i64, ReportError> {
+    let Some(handle) = Handle::parse(new.handle) else {
+        return Err(ReportError::ForeignMessage);
+    };
+    db::limited(pool, async |tx| {
+        let Some(other) = friends::friend_in(tx, new.reporter, &handle).await? else {
+            return Err(ReportError::ForeignMessage);
+        };
+        // Locks both accounts in id order, the reporter's among them, so the
+        // count below holds and the friendship cannot end meanwhile.
+        if !friends::lock_pair(tx, new.reporter, other).await?
+            || friends::friend_in(tx, new.reporter, &handle).await? != Some(other)
+        {
+            return Err(ReportError::ForeignMessage);
+        }
+        within_the_hourly_limit(tx, new.reporter).await?;
+        let found: Option<(i64,)> = sqlx::query_as(
+            "SELECT d.id FROM direct_messages d
+             JOIN friendships f ON f.low_id = LEAST($2, $3) AND f.high_id = GREATEST($2, $3)
+             WHERE d.id = $1 AND d.sender_id = $2 AND d.recipient_id = $3
+               AND d.created_at >= f.since
+               AND d.created_at > now() - make_interval(secs => $4)",
+        )
+        .bind(new.msg.0)
+        .bind(other)
+        .bind(new.reporter)
+        .bind(DIRECT_MESSAGE.as_secs_f64())
+        .fetch_optional(&mut **tx)
+        .await?;
+        if found.is_none() {
+            return Err(ReportError::ForeignMessage);
+        }
+        let (id,): (i64,) = sqlx::query_as(
+            "INSERT INTO reports (reporter_id, reported_id, room, message_id, category, details)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id",
+        )
+        .bind(new.reporter)
+        .bind(other)
+        .bind(ReportPlace::DIRECT_KEY)
+        .bind(new.msg.0)
+        .bind(new.category.map(ReportCategory::id))
+        .bind(new.details.map(ReportDetails::as_str))
+        .fetch_one(&mut **tx)
+        .await?;
+        // Copied by the database, as for a room: no text passes through.
+        sqlx::query(
+            "INSERT INTO report_messages (report_id, message_id, account_id, text, sent_at)
+             SELECT $1, d.id, d.sender_id, d.text, d.created_at FROM direct_messages d
+             JOIN friendships f ON f.low_id = LEAST($2, $3) AND f.high_id = GREATEST($2, $3)
+             WHERE LEAST(d.sender_id, d.recipient_id) = f.low_id
+               AND GREATEST(d.sender_id, d.recipient_id) = f.high_id
+               AND d.created_at >= f.since
+               AND d.created_at > now() - make_interval(secs => $5)
+               AND d.id <= $4
+             ORDER BY d.id DESC
+             LIMIT $6",
+        )
+        .bind(id)
+        .bind(new.reporter)
+        .bind(other)
+        .bind(new.msg.0)
+        .bind(DIRECT_MESSAGE.as_secs_f64())
+        // The reported message and the ones before it.
+        .bind(CONTEXT_BEFORE + 1)
+        .execute(&mut **tx)
+        .await?;
+        Ok(other)
+    })
+    .await
+}
+
+/// [`ReportError::OverLimit`] when `reporter` has no report left this hour.
+/// The caller holds the lock of the reporter's account row.
+async fn within_the_hourly_limit(
+    tx: &mut PgTransaction<'_>,
+    reporter: i64,
+) -> Result<(), ReportError> {
+    let (count, oldest_leaves_in): (i64, Option<f64>) = sqlx::query_as(
+        "SELECT count(*),
+                extract(epoch FROM min(created_at) + interval '1 hour' - now())::float8
+         FROM reports
+         WHERE reporter_id = $1 AND created_at > now() - interval '1 hour'",
+    )
+    .bind(reporter)
+    .fetch_one(&mut **tx)
+    .await?;
+    if count >= REPORTS_PER_HOUR {
+        // Rounded up, so a retry at that time goes through.
+        let secs = oldest_leaves_in.unwrap_or(0.0).max(0.0).ceil();
+        return Err(ReportError::OverLimit {
+            retry_after_secs: secs as u32,
+        });
+    }
+    Ok(())
+}
+
 /// The live connections of each account, so a change made on one device
 /// (or a block by someone else) reaches every tab of the accounts
 /// involved.
@@ -583,6 +685,9 @@ pub(crate) struct Watchers {
     hides: Registry,
     /// Told when the account's friends or requests may have changed (ADR 055).
     friends: Registry,
+    /// Told when the account's unread direct messages may have changed
+    /// (ADR 059).
+    direct: Registry,
     /// The turns of [`look_later`], one permit each.
     looking: Arc<Semaphore>,
 }
@@ -592,6 +697,7 @@ impl Default for Watchers {
         Watchers {
             hides: Registry::default(),
             friends: Registry::default(),
+            direct: Registry::default(),
             looking: Arc::new(Semaphore::new(MOST_LOOKING)),
         }
     }
@@ -619,6 +725,16 @@ impl Watchers {
     /// lists did not change is harmless: the connection sends nothing then.
     pub(crate) fn friends_changed(&self, account: i64) {
         self.friends.changed(account);
+    }
+
+    /// [`Self::watch`], for direct messages.
+    pub(crate) fn watch_direct(&self, account: i64) -> mpsc::Receiver<()> {
+        self.direct.watch(account)
+    }
+
+    /// [`Self::changed`], for direct messages.
+    pub(crate) fn direct_changed(&self, account: i64) {
+        self.direct.changed(account);
     }
 
     /// `change` holds now: tells the connections of `by`, and those of `of`
