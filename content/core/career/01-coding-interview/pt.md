@@ -364,7 +364,7 @@ n=100000 hash map: 100000 consultas
 
 ```notes
 7 = "Diga este número em voz alta: é a sua base de comparação."
-14 = "`find` devolve um iterador; `vistos[x]` inseriria um 0 e o índice 0 pareceria já visto."
+14 = "`find` devolve um iterador; `vistos[x]` insere a chave ausente com 0, o mesmo valor de um achado real no índice 0."
 18 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
 ```
 

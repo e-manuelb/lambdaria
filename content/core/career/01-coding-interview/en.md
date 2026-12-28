@@ -364,7 +364,7 @@ n=100000 hash map: 100000 lookups
 
 ```notes
 7 = "Say this number out loud: it is your baseline."
-14 = "`find` returns an iterator; `seen[x]` would insert a 0 and index 0 would look already seen."
+14 = "`find` returns an iterator; `seen[x]` inserts a missing key with 0, the same value as a real hit at index 0."
 18 = "Look up before storing, or 5 pairs with itself."
 ```
 

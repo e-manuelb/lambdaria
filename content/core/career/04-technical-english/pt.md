@@ -309,9 +309,9 @@ int main() { std::println("{}", dois_somam({2, 7, 11, 15}, 9)); }
 ```
 
 ```notes
-7 = "Leia: \"for i from zero to nums dot size\"."
-8 = "Leia: \"if map dot contains, open paren, target minus nums of i, close paren\"."
-11 = "Leia: \"otherwise, map of nums of i equals i\"."
+7 = "Leia: \"for i from zero to the size of nums\"."
+8 = "Leia: \"if mapa dot contains, open paren, alvo minus nums of i, close paren\"."
+11 = "Leia: \"otherwise, mapa of nums of i equals i\"."
 ```
 
 ```panel

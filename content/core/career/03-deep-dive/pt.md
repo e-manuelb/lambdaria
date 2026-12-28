@@ -328,6 +328,7 @@ em andamento no p99: 69.4
 
 ```notes
 8 = "O `LL` faz a conta em `long long`: não dependa de o resultado caber em `int`."
+10 = "É a conta que o entrevistador faz de cabeça enquanto você fala."
 15 = "O fator de pico vem do dashboard, não de um chute."
 ```
 

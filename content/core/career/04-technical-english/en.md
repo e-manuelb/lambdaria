@@ -309,7 +309,7 @@ int main() { std::println("{}", two_sum({2, 7, 11, 15}, 9)); }
 ```
 
 ```notes
-7 = "Say: \"for i from zero to nums dot size\"."
+7 = "Say: \"for i from zero to the size of nums\"."
 8 = "Say: \"if map dot contains, open paren, target minus nums of i, close paren\"."
 11 = "Say: \"otherwise, map of nums of i equals i\"."
 ```

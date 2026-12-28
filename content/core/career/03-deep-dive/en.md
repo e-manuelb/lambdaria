@@ -328,6 +328,7 @@ in flight at p99: 69.4
 
 ```notes
 8 = "`LL` makes the math `long long`: do not rely on the result fitting in `int`."
+10 = "It is the sum the interviewer does in his head while you talk."
 15 = "The peak factor comes from the dashboard, not from a guess."
 ```
 
