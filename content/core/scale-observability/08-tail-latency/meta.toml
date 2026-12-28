@@ -29,6 +29,11 @@ track = "python"
 name = "fan_out.py"
 command = "python3 fan_out.py"
 
+[[chapters.files.variants]]
+track = "go"
+name = "fan_out.go"
+command = "go run fan_out.go"
+
 [[chapters.files]]
 name = "incidente-vitrine.log"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java Omission.java"
 track = "python"
 name = "omission.py"
 command = "python3 omission.py"
+
+[[chapters.files.variants]]
+track = "go"
+name = "omission.go"
+command = "go run omission.go"
 
 [[chapters.files]]
 name = "incidente-pausa.log"

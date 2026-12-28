@@ -287,6 +287,59 @@ publisher sent 6 messages, not 18
 28 = "Pending messages stay in the queue. After N failed attempts they move to the DLQ."
 ```
 
+```kotlin name=fanout.kt
+val services = listOf("antifraud", "email", "accounting")
+
+fun show(title: String, n: IntArray) {
+    println(title)
+    services.forEachIndexed { i, s -> println("  $s: ${n[i]}") }
+}
+
+fun main() {
+    // one queue: each message goes to only one
+    val queue = IntArray(3)
+    repeat(6) { queue[it % 3]++ }
+    show("one queue (of 6):", queue)
+
+    // topic + one queue per service
+    val queues = IntArray(3)
+    var sent = 0
+    repeat(6) {
+        for (i in queues.indices) queues[i]++
+        sent++
+    }
+    // the publisher sent each message once
+    show("topic + queues (of 6):", queues)
+
+    // email goes down; the others consume everything
+    queues[0] = 0
+    queues[2] = 0
+    show("email is down (pending):", queues)
+    println("publisher sent $sent messages, not 18")
+}
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+18 = "Publishes once; SNS copies it to each subscribing queue."
+27 = "The message waits in the queue. After N failures, it goes to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -303,7 +356,7 @@ publisher sent 6 messages, not 18
 # Who signs, who receives
 - **S3** (Simple Storage Service) stores the file. The **API** (Application Programming Interface) only signs a presigned **URL** (Uniform Resource Locator).
 - The URL is a short permission: it lasts a few minutes.
-- A big file goes **multipart**: parts in parallel and resume after failure. The **SDK** (Software Development Kit) does that for you.
+- A big file goes **multipart**: parts in parallel and resume after failure. Some **SDKs** (Software Development Kit) ship a transfer manager; without one, you send the parts yourself.
 - **Block Public Access** on, always: a bucket made public by mistake is the classic leak.
 - A **lifecycle** rule deletes incomplete multipart uploads, which bill silently.
 - A created object becomes an event in a queue, and a worker processes it.
@@ -607,6 +660,81 @@ file bytes through the API: 0
 41 = "SDK v3: getSignedUrl takes an S3Client and signs locally."
 ```
 
+```kotlin name=presign.kt
+import java.net.URI
+import java.net.URLEncoder
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// fake keys, just to run offline
+const val KEY = "AKIAFAKE"
+const val SECRET = "fake-secret"
+const val REGION = "eu-west-1"
+
+fun mac(k: ByteArray, text: String): ByteArray =
+    Mac.getInstance("HmacSHA256").run {
+        init(SecretKeySpec(k, algorithm))
+        doFinal(text.toByteArray())
+    }
+
+fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+fun presignPut(bucket: String, key: String,
+               expires: Int, now: String): String {
+    val host = "$bucket.s3.$REGION.amazonaws.com"
+    val day = now.take(8)
+    val scope = "$day/$REGION/s3/aws4_request"
+    val query = listOf(
+        "X-Amz-Algorithm" to "AWS4-HMAC-SHA256",
+        "X-Amz-Credential" to "$KEY/$scope",
+        "X-Amz-Date" to now,
+        "X-Amz-Expires" to "$expires",
+        "X-Amz-SignedHeaders" to "host",
+    ).joinToString("&") { (k, v) -> "$k=${enc(v)}" }
+    val request = listOf("PUT", "/$key", query,
+        "host:$host", "", "host", "UNSIGNED-PAYLOAD")
+        .joinToString("\n")
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(request.toByteArray()).toHexString()
+    val toSign = "AWS4-HMAC-SHA256\n$now\n$scope\n$digest"
+    val signingKey = listOf(day, REGION, "s3", "aws4_request")
+        .fold("AWS4$SECRET".toByteArray(), ::mac)
+    val signature = mac(signingKey, toSign).toHexString()
+    return "https://$host/$key?$query" +
+        "&X-Amz-Signature=$signature"
+}
+
+fun main() {
+    // fixed date, so the output repeats
+    val url = URI(presignPut("acme-receipts",
+        "payments/p233.pdf", 600, "20261001T120000Z"))
+    val params = url.query.split("&").associate {
+        it.substringBefore("=") to it.substringAfter("=")
+    }
+    println("method: PUT")
+    println("host: ${url.host}")
+    println("path: ${url.path}")
+    println("expires (s): ${params["X-Amz-Expires"]}")
+    println("signed: ${params["X-Amz-SignedHeaders"]}")
+    println("file bytes through the API: 0")
+}
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+8 = "In production, no keys here: without a `credentialsProvider`, the SDK finds the ECS (Elastic Container Service) task role."
+41 = "Signature V4 by hand with the JDK, to see inside; in a service, use `presignPutObject` from the AWS SDK for Kotlin on your one `S3Client`. Local math: no network."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -873,6 +1001,50 @@ Scan would read: 2005
 ```notes
 30 = "This is the Query: one PK and an SK range. It reads only what it returns."
 35 = "A Scan filters after reading: all 2,005 items are on your bill."
+```
+
+```kotlin name=table.kt
+import java.util.TreeMap
+
+// PK -> (SK in order -> value)
+val table = HashMap<String, TreeMap<String, String>>()
+
+fun put(pk: String, sk: String, v: String) {
+    table.getOrPut(pk) { TreeMap() }[sk] = v
+}
+
+fun main() {
+    val pk = "CUSTOMER#42"
+    put(pk, "PROFILE", "Ana")
+    put(pk, "ORDER#2026-09-12", "39.90")
+    put(pk, "ORDER#2026-10-01", "120.00")
+    put(pk, "ORDER#2026-10-15", "15.50")
+    put(pk, "ORDER#2026-11-02", "42.00")
+    for (c in 1..2000)
+        put("CUSTOMER#${1000 + c}",
+            "ORDER#2026-10-05", "10.00")
+
+    // Query: one PK and an SK range
+    val october = table.getValue(pk)
+        .subMap("ORDER#2026-10", "ORDER#2026-11")
+    println("Query: $october")
+    println("items read: ${october.size}")
+
+    // Scan: reads the whole table and filters later
+    val read = table.values.sumOf { it.size }
+    println("Scan would read: $read")
+}
+```
+
+```output
+Query: {ORDER#2026-10-01=120.00, ORDER#2026-10-15=15.50}
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+22 = "This is the Query: one PK and an SK range. It reads only what it returns."
+28 = "The Scan's filter comes after the read: you pay for all 2,005 items."
 ```
 
 ## armadilha.java
@@ -1161,6 +1333,63 @@ PK = orderId (random)      ▆▆▂▆▆▂▂▂▂▆  rejected    0
 45 = "Every write of the day lands on one key: 80% rejected."
 48 = "The suffix is random here. Derive it from a field of the item, such as the order id, to know where each one went."
 49 = "Spreads well, but the only question it answers is \"order X\"."
+```
+
+```kotlin name=partitions.kt
+import java.util.Random
+import java.util.UUID
+
+const val N = 10
+const val LIMIT = 1000
+
+fun partition(pk: String) =
+    (pk.hashCode() * 0x9E3779B1.toInt()).mod(N)
+
+fun bar(x: Int) = when {
+    x > LIMIT -> "█"
+    x > LIMIT / 2 -> "▆"
+    x > 0 -> "▂"
+    else -> "·"
+}
+
+// 5,000 writes/s; each key lands on a partition
+fun load(name: String, key: () -> String) {
+    val p = IntArray(N)
+    repeat(5000) { p[partition(key())]++ }
+    val rej = p.sumOf { maxOf(0, it - LIMIT) }
+    val bars = p.joinToString("") { bar(it) }
+    println("%-26s %s  rejected %4d".format(name, bars, rej))
+}
+
+fun main() {
+    val r = Random(1)
+    // 200 stores; store-1 has 40% of the traffic
+    val store = {
+        if (r.nextDouble() < 0.4) "store-1"
+        else "store-${2 + r.nextInt(199)}"
+    }
+    load("PK = date") { "2026-10-29" }
+    load("PK = storeId", store)
+    load("PK = storeId + suffix 0..9") {
+        "${store()}#${r.nextInt(10)}"
+    }
+    load("PK = orderId (UUID)") {
+        UUID(r.nextLong(), r.nextLong()).toString()
+    }
+}
+```
+
+```output
+PK = date                  ····█·····  rejected 4000
+PK = storeId               ▂▂▂▂▂▂▂▂▂█  rejected 1211
+PK = storeId + suffix 0..9 ▂▆▂▆▂▂▆▂▆▆  rejected    0
+PK = orderId (UUID)        ▂▂▆▆▂▆▂▂▆▂  rejected    0
+```
+
+```notes
+33 = "All the day's writes on the same key: 80% rejected."
+36 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
+38 = "It spreads well, but only answers \"order X\"."
 ```
 
 ```panel

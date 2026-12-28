@@ -324,6 +324,63 @@ build parou: sem rotulo em app -> api
 29 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
 ```
 
+```typescript name=diagrama-como-codigo.ts
+type Caixa = { id: string; nome: string; tipo: string };
+type Ligacao = { de: string; para: string; rotulo: string };
+
+// um modelo, desenhado como texto Mermaid; uma ligação ruim para o build
+function desenhar(caixas: Caixa[], ligacoes: Ligacao[]): string {
+  const ids = new Set(caixas.map((caixa) => caixa.id));
+  const linhas = ["flowchart LR"];
+  for (const caixa of caixas) {
+    linhas.push(`  ${caixa.id}["${caixa.nome} (${caixa.tipo})"]`);
+  }
+  for (const { de, para, rotulo } of ligacoes) {
+    if (!ids.has(de) || !ids.has(para)) {
+      throw new Error(`elemento desconhecido em ${de} -> ${para}`);
+    }
+    if (rotulo.trim() === "") {
+      throw new Error(`sem rótulo em ${de} -> ${para}`);
+    }
+    linhas.push(`  ${de} -->|${rotulo}| ${para}`);
+  }
+  return linhas.join("\n");
+}
+
+const caixas: Caixa[] = [
+  { id: "app", nome: "App do leitor", tipo: "app web" },
+  { id: "api", nome: "API de empréstimos", tipo: "serviço" },
+  { id: "bd", nome: "Banco de empréstimos", tipo: "banco de dados" },
+];
+const boas: Ligacao[] = [
+  { de: "app", para: "api", rotulo: "pede empréstimos, HTTPS" },
+  { de: "api", para: "bd", rotulo: "lê e grava empréstimos, SQL" },
+];
+console.log(desenhar(caixas, boas));
+try {
+  desenhar(caixas, [{ de: "app", para: "api", rotulo: " " }]);
+} catch (erro) {
+  if (!(erro instanceof Error)) throw erro;
+  console.log(`build parou: ${erro.message}`);
+}
+```
+
+```output
+flowchart LR
+  app["App do leitor (app web)"]
+  api["API de empréstimos (serviço)"]
+  bd["Banco de empréstimos (banco de dados)"]
+  app -->|pede empréstimos, HTTPS| api
+  api -->|lê e grava empréstimos, SQL| bd
+build parou: sem rótulo em app -> api
+```
+
+```notes
+12 = "Uma ligação para um elemento que não está no modelo para o build."
+15 = "Uma ligação sem rótulo também."
+18 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

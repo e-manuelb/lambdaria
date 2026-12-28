@@ -1,4 +1,4 @@
-//! The quiz duel on the server (M6 Tasks 5 and 6, ADR 056 and 057).
+//! The quiz duel on the server (M6 Tasks 5 to 7, ADR 056 and 057).
 //!
 //! Each duel is a Tokio task ([`task`]) that owns the rules' state and its
 //! clock. This module is the way to it: a registry that finds a duel by
@@ -6,6 +6,7 @@
 //! touches a duel's state, it only sends the task messages.
 
 pub(crate) mod questions;
+pub(crate) mod queue;
 mod task;
 
 use std::collections::HashMap;
@@ -27,6 +28,7 @@ use crate::study::Rng;
 use crate::{db, progress, ws};
 
 use self::questions::{Duelist, Topic, draw, topics};
+use self::queue::Queue;
 use self::task::{Player, Setup, Task, Times};
 
 /// Messages waiting for one player. A full queue counts as a lost
@@ -115,6 +117,8 @@ pub(crate) struct Duels {
     // share the map. It is a plain `std` mutex: nothing awaits while it is
     // locked.
     registry: Arc<Mutex<Registry>>,
+    /// Who waits for an opponent.
+    queue: Queue,
 }
 
 #[derive(Debug, Default)]
@@ -193,7 +197,29 @@ impl Drop for Entry {
 impl Duels {
     /// Registers a new duel of the two accounts, unless one is in a duel.
     /// Both are checked and inserted under one lock.
+    #[cfg(test)]
     fn open(&self, accounts: [i64; 2]) -> Result<(Entry, mpsc::Receiver<Command>), StartError> {
+        self.open_as(None, accounts)
+    }
+
+    /// An id for a duel that may start: the queue names it in `DuelFound`.
+    pub(crate) fn reserve(&self) -> DuelId {
+        let mut registry = lock(&self.registry);
+        registry.last_id = registry.last_id.wrapping_add(1);
+        DuelId(registry.last_id)
+    }
+
+    pub(crate) fn queue(&self) -> &Queue {
+        &self.queue
+    }
+
+    /// Registers the duel under the id already [`reserve`](Duels::reserve)d,
+    /// if there is one.
+    fn open_as(
+        &self,
+        reserved: Option<DuelId>,
+        accounts: [i64; 2],
+    ) -> Result<(Entry, mpsc::Receiver<Command>), StartError> {
         let (inbox, receiver) = mpsc::channel(TASK_QUEUE);
         let mut registry = lock(&self.registry);
         if registry.closing {
@@ -205,8 +231,10 @@ impl Duels {
         {
             return Err(StartError::InDuel);
         }
-        registry.last_id = registry.last_id.wrapping_add(1);
-        let duel = DuelId(registry.last_id);
+        let duel = reserved.unwrap_or_else(|| {
+            registry.last_id = registry.last_id.wrapping_add(1);
+            DuelId(registry.last_id)
+        });
         for account in accounts {
             let inbox = inbox.clone();
             registry.by_account.insert(account, Running { duel, inbox });
@@ -397,6 +425,18 @@ pub(crate) async fn start(
     accounts: [i64; 2],
     rated: bool,
 ) -> Result<DuelId, StartError> {
+    start_as(rooms, pool, catalog, accounts, rated, None).await
+}
+
+/// [`start`], under the id the queue offered it with.
+async fn start_as(
+    rooms: &Rooms,
+    pool: &PgPool,
+    catalog: &Catalog,
+    accounts: [i64; 2],
+    rated: bool,
+    reserved: Option<DuelId>,
+) -> Result<DuelId, StartError> {
     let [first, second] = accounts;
     if first == second {
         return Err(StartError::NotAvailable);
@@ -432,8 +472,10 @@ pub(crate) async fn start(
         }
     };
 
-    let (entry, inbox) = rooms.duels().open(accounts)?;
+    let (entry, inbox) = rooms.duels().open_as(reserved, accounts)?;
     let duel = entry.duel;
+    // Nobody waits for an opponent while in a duel.
+    rooms.duels().queue().remove_accounts(accounts);
     // Told after registering: a connection that joins from here on finds the
     // duel by itself, and an earlier one has its notice.
     let [here_a, here_b] = accounts.map(|account| rooms.notify(account, Notice::Duel));
@@ -452,8 +494,8 @@ pub(crate) async fn start(
     Ok(duel)
 }
 
-/// Starts duels and looks at them from outside a connection. Until the queue
-/// and the invite (M6 Tasks 7 and 8), only the tests start one.
+/// Starts duels and looks at them from outside a connection. Besides the
+/// queue, only the tests start one until the invite (M6 Task 8).
 #[derive(Debug, Clone)]
 pub struct DuelHandle {
     pub(crate) rooms: Arc<Rooms>,
@@ -478,6 +520,11 @@ impl DuelHandle {
     /// How many accounts are in a duel.
     pub fn players(&self) -> usize {
         self.rooms.duels().players()
+    }
+
+    /// How many accounts have a place in the queue.
+    pub fn queued(&self) -> usize {
+        self.rooms.duels().queue().len()
     }
 
     /// Ends every duel before the server stops (ADR 057).

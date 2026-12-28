@@ -9,15 +9,18 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use lambdaria_shared::circle::CIRCLE_CAP;
-use lambdaria_shared::protocol::{CircleMember, Lang, MasterId, PlayerId, ServerMsg};
+use lambdaria_shared::circle::{CIRCLE_CAP, StudyStep};
+use lambdaria_shared::protocol::{
+    CircleMember, CircleRefusal, Lang, MasterId, PlayerId, ServerMsg,
+};
 use tokio::sync::mpsc;
 
 use crate::Settings;
 use crate::limit::{RateLimit, Verdict};
 use crate::safety::Who;
+use crate::study::Place;
 
 /// Messages a circle holds for one member; one more and the member is out.
 const MEMBER_QUEUE: usize = 32;
@@ -32,6 +35,10 @@ pub(crate) struct Circles {
     // holding it. The inner map is ordered, so the lowest number with room
     // is found first.
     open: Mutex<HashMap<Key, BTreeMap<u32, Group>>>,
+    /// When each person last asked for help. Kept here, not in the
+    /// connection, so that leaving, or connecting again, does not reset
+    /// the wait of an account.
+    asked: Mutex<HashMap<Who, Instant>>,
 }
 
 /// What the registry knows of one circle.
@@ -45,9 +52,25 @@ struct Group {
 #[derive(Debug)]
 enum Command {
     Join(Member),
-    Chapter { id: PlayerId, chapter: Option<u8> },
-    Hides { id: PlayerId, hides: HashSet<Who> },
-    Leave { id: PlayerId },
+    Chapter {
+        id: PlayerId,
+        chapter: Option<u8>,
+    },
+    Hides {
+        id: PlayerId,
+        hides: HashSet<Who>,
+    },
+    Leave {
+        id: PlayerId,
+    },
+    Ask {
+        id: PlayerId,
+        chapter: u8,
+        step: StudyStep,
+    },
+    Done {
+        id: PlayerId,
+    },
 }
 
 /// One member, as the circle's task holds it.
@@ -75,6 +98,7 @@ impl Circles {
         events: mpsc::Receiver<ServerMsg>,
     ) -> Joined {
         let id = member.view.id;
+        let who = member.who;
         let mut open = self.lock();
         let circles_before: usize = open.values().map(BTreeMap::len).sum();
         let groups = open.entry(key.clone()).or_default();
@@ -105,10 +129,29 @@ impl Circles {
             key,
             n,
             id,
+            who,
+            asked: None,
             inbox,
             events,
             circles: Arc::clone(self),
         }
+    }
+
+    /// Counts a request for help by `who` at `now`, unless the last one
+    /// was less than `every` ago: then `Err` has the seconds left.
+    // Book ch. 17 (time): an `Instant` only goes forward, so the wait does
+    // not change if someone sets the computer's clock.
+    fn may_ask(&self, who: Who, every: Duration, now: Instant) -> Result<(), u32> {
+        let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
+        // Waits that are over are forgotten, so the map stays small.
+        asked.retain(|_, at| now.saturating_duration_since(*at) < every);
+        if let Some(at) = asked.get(&who) {
+            let left = every.saturating_sub(now.saturating_duration_since(*at));
+            // Rounded up, so it never says "0 seconds".
+            return Err(u32::try_from(left.as_millis().div_ceil(1000)).unwrap_or(u32::MAX));
+        }
+        asked.insert(who, now);
+        Ok(())
     }
 
     /// One member less in circle `n` of `key`; the last one forgets it.
@@ -163,7 +206,68 @@ impl Circle {
             Command::Chapter { id, chapter } => self.set_chapter(id, chapter),
             Command::Hides { id, hides } => self.set_hides(id, hides),
             Command::Leave { id } => self.leave(id),
+            Command::Ask { id, chapter, step } => self.ask(id, chapter, step),
+            Command::Done { id } => self.end_help(id),
         }
+    }
+
+    /// Opens (or replaces) the request for help of `id`, on `step` of
+    /// `chapter`, and tells the asker how many people were told.
+    fn ask(&mut self, id: PlayerId, chapter: u8, step: StudyStep) {
+        // The session says which chapter it is, whatever `JoinCircle` said.
+        self.set_chapter(id, Some(chapter));
+        let Some(asker) = self.members.iter_mut().find(|m| m.view.id == id) else {
+            return;
+        };
+        // Kept on the member, so whoever joins later sees it.
+        asker.view.help = Some(step);
+        let who = asker.who;
+        let Some(asker) = self.members.iter().find(|m| m.view.id == id) else {
+            return;
+        };
+        // Who gets it and is heard by the asker. Only this task sends on
+        // these channels, so one with room takes the message below.
+        let told = self
+            .members
+            .iter()
+            .filter(|other| other.view.id != id)
+            .filter(|other| !other.hides.contains(&who) && !asker.hides.contains(&other.who))
+            .filter(|other| !other.events.is_closed() && other.events.capacity() > 0)
+            .count();
+        let help = |told| ServerMsg::CircleHelp {
+            id,
+            step: Some(step),
+            told,
+        };
+        self.announce_except(who, Some(id), help(None));
+        let asker = self.members.iter().find(|m| m.view.id == id);
+        let told = u8::try_from(told).unwrap_or(u8::MAX);
+        if asker.is_some_and(|m| m.events.try_send(help(Some(told))).is_err()) {
+            tracing::info!("dropped a slow member from a circle");
+            self.leave(id);
+        }
+        tracing::info!(told, "asked for help in a circle");
+    }
+
+    /// Ends the request for help of `id`, if one is open.
+    fn end_help(&mut self, id: PlayerId) {
+        let Some(member) = self.members.iter_mut().find(|m| m.view.id == id) else {
+            return;
+        };
+        // Book ch. 6 (Option): `take` leaves `None` behind and says whether
+        // there was something to end.
+        if member.view.help.take().is_none() {
+            return;
+        }
+        let who = member.who;
+        self.announce(
+            who,
+            ServerMsg::CircleHelp {
+                id,
+                step: None,
+                told: None,
+            },
+        );
     }
 
     fn join(&mut self, member: Member) {
@@ -198,6 +302,11 @@ impl Circle {
         if member.view.chapter == chapter {
             return;
         }
+        // Another chapter is another step: the request is over.
+        self.end_help(id);
+        let Some(member) = self.members.iter_mut().find(|m| m.view.id == id) else {
+            return;
+        };
         member.view.chapter = chapter;
         let who = member.who;
         self.announce(who, ServerMsg::CircleMoved { id, chapter });
@@ -250,14 +359,20 @@ impl Circle {
     /// Sends `msg`, which is about `about`, to everyone who hears them. A
     /// member whose queue is full is removed, and that is news too.
     fn announce(&mut self, about: Who, msg: ServerMsg) {
+        self.announce_except(about, None, msg);
+    }
+
+    /// As [`Circle::announce`], leaving `except` out of `msg` (but not of
+    /// the news of a removal that follows from it).
+    fn announce_except(&mut self, about: Who, except: Option<PlayerId>, msg: ServerMsg) {
         // Book ch. 8 (collections): a queue of news instead of recursion, as
         // telling of one removal may remove another member.
-        let mut news = VecDeque::from([(about, msg)]);
-        while let Some((about, msg)) = news.pop_front() {
+        let mut news = VecDeque::from([(about, except, msg)]);
+        while let Some((about, except, msg)) = news.pop_front() {
             let slow: Vec<PlayerId> = self
                 .members
                 .iter()
-                .filter(|m| !m.hides.contains(&about))
+                .filter(|m| !m.hides.contains(&about) && Some(m.view.id) != except)
                 .filter(|m| m.events.try_send(msg.clone()).is_err())
                 .map(|m| m.view.id)
                 .collect();
@@ -267,7 +382,7 @@ impl Circle {
                         members = self.members.len(),
                         "dropped a slow member from a circle"
                     );
-                    news.push_back((gone.who, ServerMsg::CircleLeft { id }));
+                    news.push_back((gone.who, None, ServerMsg::CircleLeft { id }));
                 }
             }
         }
@@ -288,6 +403,10 @@ struct Joined {
     key: Key,
     n: u32,
     id: PlayerId,
+    who: Who,
+    /// Where the player was when they asked for help; `None` with no
+    /// request. The circle may have ended it already (another chapter).
+    asked: Option<Place>,
     inbox: mpsc::UnboundedSender<Command>,
     events: mpsc::Receiver<ServerMsg>,
     circles: Arc<Circles>,
@@ -384,6 +503,54 @@ impl CircleLink {
         }
     }
 
+    /// Asks the circle for help. `place` is where this connection's own
+    /// study session is; the client says nothing about it.
+    pub(crate) fn ask_for_help(
+        &mut self,
+        place: Option<Place>,
+        every: Duration,
+    ) -> Result<(), CircleRefusal> {
+        // Not in a circle: there is nobody to ask.
+        let joined = self.joined.as_mut().ok_or(CircleRefusal::NotAllowed)?;
+        // Book ch. 6 (Option): no chapter open, or one of another master
+        // than this circle's, is no place to ask from.
+        let place = place
+            .filter(|place| place.master == joined.key.1)
+            .ok_or(CircleRefusal::NoChapter)?;
+        joined
+            .circles
+            .may_ask(joined.who, every, Instant::now())
+            .map_err(|retry_after_secs| CircleRefusal::TooSoon { retry_after_secs })?;
+        let _ = joined.inbox.send(Command::Ask {
+            id: joined.id,
+            chapter: place.chapter,
+            step: place.step,
+        });
+        joined.asked = Some(place);
+        Ok(())
+    }
+
+    /// "Got it": ends the request for help, if one is open.
+    pub(crate) fn end_help(&mut self) {
+        if let Some(joined) = &mut self.joined
+            && joined.asked.take().is_some()
+        {
+            let _ = joined.inbox.send(Command::Done { id: joined.id });
+        }
+    }
+
+    /// Ends the request for help if the player moved on from where they
+    /// asked: `now` is where their study session is.
+    pub(crate) fn follow(&mut self, now: Option<&Place>) {
+        let asked = self
+            .joined
+            .as_ref()
+            .and_then(|joined| joined.asked.as_ref());
+        if asked.is_some_and(|asked| now != Some(asked)) {
+            self.end_help();
+        }
+    }
+
     pub(crate) fn set_hides(&self, hides: HashSet<Who>) {
         if let Some(joined) = &self.joined {
             let _ = joined.inbox.send(Command::Hides {
@@ -467,6 +634,18 @@ mod tests {
             ServerMsg::Circle { n, members, .. } => (n, members.len()),
             other => panic!("expected the circle, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_next_request_waits_its_time() {
+        let circles = Circles::default();
+        let (who, other) = (Who::Account(1), Who::Account(2));
+        let (every, start) = (Duration::from_secs(120), Instant::now());
+        assert_eq!(circles.may_ask(who, every, start), Ok(()));
+        let later = start + Duration::from_millis(500);
+        assert_eq!(circles.may_ask(who, every, later), Err(120));
+        assert_eq!(circles.may_ask(other, every, later), Ok(()));
+        assert_eq!(circles.may_ask(who, every, start + every), Ok(()));
     }
 
     #[tokio::test]
