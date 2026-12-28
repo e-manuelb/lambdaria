@@ -219,6 +219,35 @@ reaproveitada: 34 ms
 10 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
 ```
 
+```php name=primeiro_byte.php
+<?php
+
+declare(strict_types=1);
+
+const RTT = 34; // ms, ida e volta
+
+// ttfb = TTFB, Time To First Byte
+// (tempo até o 1º byte) = RTT x esperas
+function ttfb(int $tcp, int $tls, int $http): int
+{
+    return RTT * ($tcp + $tls + $http);
+}
+
+echo "nova, TLS 1.3: ", ttfb(tcp: 1, tls: 1, http: 1), " ms\n";
+echo "nova, TLS 1.2: ", ttfb(tcp: 1, tls: 2, http: 1), " ms\n";
+echo "reaproveitada: ", ttfb(tcp: 0, tls: 0, http: 1), " ms\n";
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+11 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -463,6 +492,37 @@ fora do ar: ConnectException
 
 ```notes
 14 = "Chegou na hora, sem esperar os 2 s: o destino respondeu com um RST (reset, reiniciar) do TCP. Ninguém escuta na porta."
+```
+
+```php name=recusa.php
+<?php
+
+declare(strict_types=1);
+
+$servidor = stream_socket_server("tcp://127.0.0.1:0")
+    ?: throw new RuntimeException("sem servidor");
+$alvo = "tcp://" . stream_socket_get_name($servidor, false);
+
+if (stream_socket_client($alvo, timeout: 2) !== false) {
+    echo "no ar: conectou\n";
+}
+fclose($servidor); // servidor fechado: ninguém mais escuta
+
+$cliente = @stream_socket_client($alvo, $codigo, $mensagem, 2); // tempo limite de conexão
+if ($cliente === false) {
+    echo "caiu: $mensagem\n";
+    echo "código: $codigo\n";
+}
+```
+
+```output
+no ar: conectou
+caiu: Connection refused
+código: 111
+```
+
+```notes
+14 = "Na hora, sem esperar os 2 s: voltou um TCP RST (reset). Volta `false`, sem exceção; o `@` esconde o aviso. 111 é `ECONNREFUSED` no Linux."
 ```
 
 ```panel
@@ -848,6 +908,74 @@ um cliente compartilhado: 1 conexão
 ```notes
 10 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
 19 = "A armadilha na prática: 8 clientes, 8 pools vazios, 8 conexões."
+```
+
+```php name=conexoes.php
+<?php
+
+declare(strict_types=1);
+
+/** @param resource $servidor */
+function atender($servidor): void
+{
+    // uma conexão por vez, até o cliente fechar
+    while ($conexao = stream_socket_accept($servidor)) {
+        while (($linha = fgets($conexao)) !== false) {
+            if ($linha === "\r\n") { // linha em branco: fim do pedido
+                fwrite($conexao, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            }
+        }
+    }
+}
+
+function cliente(string $url): CurlHandle
+{
+    $http = curl_init($url) ?: throw new RuntimeException("sem curl");
+    curl_setopt($http, CURLOPT_RETURNTRANSFER, true);
+    return $http;
+}
+
+function get(CurlHandle $http): int
+{
+    curl_exec($http);
+    return curl_getinfo($http, CURLINFO_NUM_CONNECTS);
+}
+
+$servidor = stream_socket_server("tcp://127.0.0.1:0")
+    ?: throw new RuntimeException("sem servidor");
+$url = "http://" . stream_socket_get_name($servidor, false) . "/";
+$pid = pcntl_fork();
+if ($pid === 0) {
+    atender($servidor);
+    exit(0);
+}
+
+$abertas = 0;
+for ($i = 0; $i < 8; $i++) {
+    $abertas += get(cliente($url));
+}
+echo "cliente novo por chamada: $abertas conexões\n";
+
+$abertas = 0;
+$compartilhado = cliente($url);
+for ($i = 0; $i < 8; $i++) {
+    $abertas += get($compartilhado);
+}
+echo "um cliente compartilhado: $abertas conexão\n";
+
+posix_kill($pid, SIGKILL);
+pcntl_waitpid($pid, $status);
+```
+
+```output
+cliente novo por chamada: 8 conexões
+um cliente compartilhado: 1 conexão
+```
+
+```notes
+20 = "Um `CurlHandle` novo começa com o próprio cache de conexões vazio: 8 handles, 8 conexões."
+28 = "Quantas conexões novas esta transferência precisou abrir. 0 quer dizer que reaproveitou uma."
+47 = "No PHP-FPM o handle morre junto com a requisição. O PHP 8.5 traz `curl_share_init_persistent` para manter conexões entre requisições."
 ```
 
 # Prazos e incidentes
@@ -1257,6 +1385,77 @@ corpo lento: R$ 19.90 depois de 2 s
 9 = "**Connect timeout**: limita abrir uma conexão nova, o TCP e, em HTTPS, o TLS. Uma conexão reaproveitada não passa por ele."
 14 = "**Prazo da resposta**: conta até chegarem status e cabeçalhos, não o corpo. No JDK 25, travar depois não gera erro."
 43 = "Um 4xx ou 5xx não lança: confira `statusCode()`."
+```
+
+```php name=cliente_http.php
+<?php
+
+declare(strict_types=1);
+
+// num worker de longa duração: criado uma vez e reusado
+function clienteFrete(): CurlHandle
+{
+    $http = curl_init() ?: throw new RuntimeException("sem curl");
+    curl_setopt_array($http, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT_MS => 500,
+        CURLOPT_TIMEOUT => 1,
+    ]);
+    return $http;
+}
+
+/** @param resource $servidor */
+function atender($servidor): void
+{
+    while ($conexao = stream_socket_accept($servidor)) {
+        $inicio = (string) fgets($conexao);
+        while (!in_array(fgets($conexao), ["\r\n", false], true)) {
+            // pula os cabeçalhos
+        }
+        if (str_contains($inicio, "/lento")) {
+            sleep(3);
+        }
+        $corpo = 'R$ 19,90';
+        fwrite($conexao, "HTTP/1.1 200 OK\r\nConnection: close\r\n"
+            . "Content-Length: " . strlen($corpo) . "\r\n\r\n$corpo");
+        fclose($conexao);
+    }
+}
+
+$servidor = stream_socket_server("tcp://127.0.0.1:0")
+    ?: throw new RuntimeException("sem servidor");
+$base = "http://" . stream_socket_get_name($servidor, false);
+$pid = pcntl_fork();
+if ($pid === 0) {
+    atender($servidor);
+    exit(0);
+}
+
+$frete = clienteFrete();
+curl_setopt($frete, CURLOPT_URL, "$base/rapido");
+echo "rápido: ", curl_exec($frete), "\n";
+
+curl_setopt($frete, CURLOPT_URL, "$base/lento");
+$t0 = hrtime(true);
+if (curl_exec($frete) === false) {
+    echo "lento: desistiu depois de ", round((hrtime(true) - $t0) / 1e9), " s\n";
+    echo "erro: ", curl_strerror(curl_errno($frete)), "\n";
+}
+
+posix_kill($pid, SIGKILL);
+pcntl_waitpid($pid, $status);
+```
+
+```output
+rápido: R$ 19,90
+lento: desistiu depois de 1 s
+erro: Timeout was reached
+```
+
+```notes
+11 = "**Connect timeout**: limita a abertura da conexão: resolução do nome, TCP e, em HTTPS, TLS."
+12 = "**Prazo total**: conta conectar, enviar e ler a resposta inteira."
+50 = "Uma falha de rede devolve `false`, e o `curl_errno` diz qual. Um 4xx ou 5xx não é falha: confira `CURLINFO_RESPONSE_CODE`."
 ```
 
 ```panel
