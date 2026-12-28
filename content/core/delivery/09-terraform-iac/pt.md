@@ -350,6 +350,60 @@ nome novo:     +   criar
 33 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```csharp name=Plan.cs
+// atributos que não mudam no lugar (ForceNew)
+HashSet<string> forcaNovo = ["availability_zone", "bucket"];
+
+var atual = Banco("db.t3.medium", "eu-west-1a");
+Cenario("igual:", atual, Banco("db.t3.medium", "eu-west-1a"));
+Cenario("classe maior:", atual,
+    Banco("db.r6g.large", "eu-west-1a"));
+Cenario("outra zona:", atual,
+    Banco("db.t3.medium", "eu-west-1b"));
+// renomeado no código, sem bloco moved:
+Cenario("nome antigo:", atual, null);
+Cenario("nome novo:", null, atual);
+
+// compara o state (tem) com o código (quer)
+string Acao(IDictionary<string, string>? tem,
+            IDictionary<string, string>? quer)
+{
+    if (tem is null) return "+   criar";
+    if (quer is null) return "-   destruir";
+    var mudados = quer.Keys
+        .Where(chave => quer[chave] != tem[chave]).ToList();
+    if (mudados.Find(forcaNovo.Contains) is { } culpado)
+        return $"-/+ recriar ({culpado})";
+    return mudados is [var primeiro, ..]
+        ? $"~   alterar {primeiro}" : "    nada a fazer";
+}
+
+static SortedDictionary<string, string> Banco(
+    string classe, string zona) => new()
+    {
+        ["instance_class"] = classe,
+        ["availability_zone"] = zona,
+    };
+
+void Cenario(string nome, IDictionary<string, string>? tem,
+             IDictionary<string, string>? quer) =>
+    Console.WriteLine($"{nome,-14} {Acao(tem, quer)}");
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+2 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+8 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+11 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -760,6 +814,71 @@ com trava: [db, api, fila, bucket] órfãos: []
 22 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 31 = "A última escrita vence: lost update, como duas transações sem @Version no JPA (Java Persistence API, API de Persistência Java)."
 37 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
+```
+
+```csharp name=Trava.cs
+Estado estado;
+List<string> nuvem;
+var dono = 0; // 0: a trava está livre
+
+Zerar(); // sem trava: os dois leem a v1
+var ana = estado;
+var bruno = estado;
+Aplicar(ana, "fila");
+Aplicar(bruno, "bucket"); // sobrescreve
+Mostrar("sem trava: ");
+
+Zerar(); // com trava: a Ana pega primeiro
+TentarTravar();
+ana = estado;
+if (!TentarTravar())
+    Console.WriteLine("Bruno: Error acquiring the state lock");
+Aplicar(ana, "fila");
+Destravar(); // a Ana soltou
+TentarTravar();
+Aplicar(estado, "bucket"); // relê a v2
+Mostrar("com trava: ");
+
+void Zerar()
+{
+    estado = new(1, ["db", "api"]);
+    nuvem = [.. estado.Itens];
+    Destravar();
+}
+
+bool TentarTravar() =>
+    Interlocked.CompareExchange(ref dono, 1, 0) == 0;
+
+void Destravar() => Volatile.Write(ref dono, 0);
+
+// apply: cria na nuvem e grava um state novo
+void Aplicar(Estado lido, string novo)
+{
+    nuvem.Add(novo);
+    estado = new(lido.Versao + 1, [.. lido.Itens, novo]);
+}
+
+void Mostrar(string titulo)
+{
+    var orfaos = nuvem.Except(estado.Itens);
+    Console.WriteLine(
+        $"{titulo}[{string.Join(", ", estado.Itens)}] "
+        + $"órfãos: [{string.Join(", ", orfaos)}]");
+}
+
+record Estado(int Versao, string[] Itens);
+```
+
+```output
+sem trava: [db, api, bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db, api, fila, bucket] órfãos: []
+```
+
+```notes
+9 = "A última escrita vence: lost update, como dois saves do EF Core sem token de concorrência."
+16 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
+44 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
 ```
 
 ## incidente-orfao.log

@@ -7,6 +7,7 @@
 
 pub(crate) mod questions;
 pub(crate) mod queue;
+pub(crate) mod record;
 mod task;
 
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ use crate::{db, progress, ws};
 
 use self::questions::{Duelist, Topic, draw, topics};
 use self::queue::Queue;
+use self::record::Records;
 use self::task::{Player, Setup, Task, Times};
 
 /// Messages waiting for one player. A full queue counts as a lost
@@ -123,6 +125,8 @@ pub(crate) struct Duels {
     registry: Arc<Mutex<Registry>>,
     /// Who waits for an opponent.
     queue: Queue,
+    /// Saves the ratings of the queue duels that end.
+    records: Records,
 }
 
 #[derive(Debug, Default)]
@@ -322,9 +326,14 @@ impl Duels {
                 .map(|running| running.inbox.clone())
                 .collect()
         };
-        if inboxes.is_empty() {
-            return;
+        if !inboxes.is_empty() {
+            self.cancel(inboxes).await;
         }
+        // A duel that finished just before has its result still on its way.
+        self.records.flush().await;
+    }
+
+    async fn cancel(&self, inboxes: Vec<mpsc::Sender<Command>>) {
         let ended = async {
             // Each duel is here twice; a second `Cancel` is never read.
             for inbox in &inboxes {
@@ -538,7 +547,9 @@ async fn start_as(
         pause: settings.duel_pause,
         step: settings.duel_step,
     };
-    let task = Task::new(entry, inbox, players, rated, times, setup, rng);
+    // Only a rated duel gets the way to the writer.
+    let results = rated.then(|| rooms.duels().records.results(pool));
+    let task = Task::new(entry, inbox, players, results, times, setup, rng);
     tokio::spawn(task.run());
     Ok(duel)
 }

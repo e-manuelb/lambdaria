@@ -389,6 +389,56 @@ processing takes 45 s, visibility 90 s:
 24 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
+```csharp name=MessageQueue.cs
+Scenario(12, 30);
+Scenario(45, 30); // went past the timeout
+Scenario(45, 90); // timeout > worst case
+
+static void Scenario(int duration, int vis)
+{
+    Console.WriteLine(
+        $"processing takes {duration} s, visibility {vis} s:");
+    var n = Deliveries(duration, vis);
+    Console.WriteLine($"  invoices issued: {n}");
+}
+
+// SQS: whoever receives leaves the message invisible
+// for "vis" seconds; if it isn't deleted, it comes back.
+static int Deliveries(int duration, int vis)
+{
+    int n = 0, visibleAt = 0, deleteAt = int.MaxValue;
+    // t == deleteAt means the consumer deleted it
+    for (var t = 0; t <= 120 && t != deleteAt; t++)
+    {
+        if (t < visibleAt) continue;
+        n++; // a consumer receives
+        visibleAt = t + vis;
+        deleteAt = Math.Min(deleteAt, t + duration);
+        Console.WriteLine($"  t={t}s delivery {n}");
+    }
+    return n;
+}
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+2 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
+23 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+24 = "In .NET, your code deletes it: `DeleteMessageAsync`."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

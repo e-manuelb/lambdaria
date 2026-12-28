@@ -70,7 +70,9 @@ pub(crate) struct Circles {
 /// What the registry knows of one circle.
 #[derive(Debug)]
 struct Group {
-    members: usize,
+    /// Who is in it, for the counts of an island.
+    // Book ch. 8 (maps): by id, so one member leaves in one lookup.
+    members: HashMap<PlayerId, Who>,
     /// Drawn when the circle opens; see [`CircleName::key`].
     instance: u64,
     inbox: mpsc::UnboundedSender<Command>,
@@ -152,7 +154,7 @@ impl Circles {
         groups.retain(|_, group| !group.inbox.is_closed());
         let n = groups
             .iter()
-            .find(|(_, group)| group.members < CIRCLE_CAP)
+            .find(|(_, group)| group.members.len() < CIRCLE_CAP)
             .map(|(&n, _)| n)
             .unwrap_or_else(|| (1..).find(|n| !groups.contains_key(n)).unwrap());
         // Book ch. 8 (entry API): the task is only started if the circle is
@@ -164,15 +166,15 @@ impl Circles {
             tokio::spawn(run(key.1.clone(), n, commands));
             tracing::info!(circles = circles_before + 1, "opened a circle");
             Group {
-                members: 0,
+                members: HashMap::new(),
                 instance: crate::ws::shuffle_seed(),
                 inbox,
             }
         });
-        group.members += 1;
+        group.members.insert(id, who);
         // The registry holds a sender, so the task is there to receive.
         let _ = group.inbox.send(Command::Join(member));
-        tracing::info!(members = group.members, "joined a circle");
+        tracing::info!(members = group.members.len(), "joined a circle");
         let (instance, inbox) = (group.instance, group.inbox.clone());
         drop(open);
         Joined {
@@ -186,6 +188,35 @@ impl Circles {
             events,
             circles: Arc::clone(self),
         }
+    }
+
+    /// How many people study each of `masters` in `lang`, in all their
+    /// circles together, leaving out those in `hides`. A master with
+    /// nobody is not listed.
+    pub(crate) fn count(
+        &self,
+        lang: Lang,
+        masters: impl IntoIterator<Item = MasterId>,
+        hides: &HashSet<Who>,
+    ) -> BTreeMap<MasterId, u32> {
+        let open = self.lock();
+        // Book ch. 13 (iterators and closures): `filter_map` drops the
+        // masters the closure answers `None` for; `flat_map` walks the
+        // members of every group as one list.
+        masters
+            .into_iter()
+            .filter_map(|master| {
+                let key = (lang, master);
+                let seen = open
+                    .get(&key)?
+                    .values()
+                    .flat_map(|group| group.members.values())
+                    .filter(|&who| !hides.contains(who))
+                    .count();
+                let seen = u32::try_from(seen).unwrap_or(u32::MAX);
+                (seen > 0).then_some((key.1, seen))
+            })
+            .collect()
     }
 
     /// Counts a request for help by `who` at `now`, unless the last one
@@ -206,7 +237,7 @@ impl Circles {
     }
 
     /// One member less in circle `n` of `key`; the last one forgets it.
-    fn leave(&self, key: &Key, n: u32, inbox: &mpsc::UnboundedSender<Command>) {
+    fn leave(&self, key: &Key, n: u32, inbox: &mpsc::UnboundedSender<Command>, id: PlayerId) {
         let mut open = self.lock();
         let Some(groups) = open.get_mut(key) else {
             return;
@@ -218,8 +249,8 @@ impl Circles {
         else {
             return;
         };
-        group.members -= 1;
-        if group.members == 0 {
+        group.members.remove(&id);
+        if group.members.is_empty() {
             groups.remove(&n);
             if groups.is_empty() {
                 open.remove(key);
@@ -499,7 +530,7 @@ struct Joined {
 impl Drop for Joined {
     fn drop(&mut self) {
         let _ = self.inbox.send(Command::Leave { id: self.id });
-        self.circles.leave(&self.key, self.n, &self.inbox);
+        self.circles.leave(&self.key, self.n, &self.inbox, self.id);
     }
 }
 
@@ -560,6 +591,11 @@ impl CircleLink {
     pub(crate) fn leave(&mut self) {
         // Dropping the `Joined` is what leaves.
         self.joined = None;
+    }
+
+    /// The master whose circle this connection is in, if any.
+    pub(crate) fn master(&self) -> Option<&MasterId> {
+        self.joined.as_ref().map(|joined| &joined.key.1)
     }
 
     /// Leaves if the circle is not in `lang`, the language of the plaza the
@@ -915,5 +951,31 @@ mod tests {
             task.await.unwrap();
         }
         assert!(circles.lock().is_empty());
+    }
+
+    // Book ch. 17 (tasks): `join` starts the circle's task, so this needs
+    // a runtime even though the count reads only the registry.
+    #[tokio::test]
+    async fn the_counts_add_up_the_groups_and_leave_out_the_hidden() {
+        let circles = Arc::new(Circles::default());
+        let count = |lang, hidden: &[u32]| {
+            let hides = hidden.iter().map(|&id| Who::Guest(PlayerId(id))).collect();
+            let other = MasterId::new("tin-cans").unwrap();
+            circles.count(lang, [master(), other], &hides)
+        };
+        // One more than a circle holds, so there are two groups.
+        let full = u32::try_from(CIRCLE_CAP).unwrap();
+        let mut links: Vec<CircleLink> = (0..=full).map(|_| link(&circles)).collect();
+        for (link, id) in links.iter_mut().zip(1..) {
+            join(link, id, None);
+        }
+        assert_eq!(count(Lang::En, &[]), BTreeMap::from([(master(), full + 1)]));
+        assert_eq!(
+            count(Lang::En, &[1, 2]),
+            BTreeMap::from([(master(), full - 1)])
+        );
+        assert_eq!(count(Lang::Pt, &[]), BTreeMap::new());
+        links.clear();
+        assert_eq!(count(Lang::En, &[]), BTreeMap::new());
     }
 }
