@@ -84,6 +84,28 @@ V8 failed on cobalt
 11 = "A failure midway leaves two versions running."
 ```
 
+```python name=upgrade.py
+schemas: dict[str, int] = {}
+for tenant in ["acme", "birch", "cobalt", "dune"]:
+    schemas[tenant] = 7
+for tenant in schemas:
+    if tenant == "cobalt":
+        print(f"V8 failed on {tenant}")
+        break
+    schemas[tenant] = 8
+print(schemas)
+```
+
+```output
+V8 failed on cobalt
+{'acme': 8, 'birch': 8, 'cobalt': 7, 'dune': 7}
+```
+
+```notes
+3 = "One schema per tenant, all at version 7."
+7 = "A failure midway leaves two versions running."
+```
+
 ```typescript name=upgrade.ts
 const schemas = new Map<string, number>();
 for (const tenant of ["acme", "birch", "cobalt", "dune"])
@@ -193,6 +215,27 @@ birch, by tenant: invoice 1 of birch
 ```notes
 11 = "Every tenant has an invoice number 1."
 12 = "The tenant is part of the key."
+```
+
+```python name=invoice_cache.py
+by_number: dict[int, str] = {}
+by_tenant: dict[tuple[str, int], str] = {}
+for tenant in ["acme", "birch"]:
+    invoice = f"invoice 1 of {tenant}"
+    by_number.setdefault(1, invoice)
+    by_tenant.setdefault((tenant, 1), invoice)
+print("birch, by number:", by_number[1])
+print("birch, by tenant:", by_tenant["birch", 1])
+```
+
+```output
+birch, by number: invoice 1 of acme
+birch, by tenant: invoice 1 of birch
+```
+
+```notes
+5 = "Every tenant has an invoice number 1."
+6 = "The tenant is part of the key."
 ```
 
 ```typescript name=invoice-cache.ts
@@ -338,6 +381,32 @@ take turns: birch is job 2
 14 = "One job from each tenant, in turn."
 ```
 
+```python name=turns.py
+from collections import deque
+
+arrival = ["acme"] * 100 + ["birch"]
+queues: dict[str, deque[str]] = {}
+for tenant in arrival:
+    queues.setdefault(tenant, deque()).append(tenant)
+served: list[str] = []
+while len(served) < len(arrival):
+    for queue in queues.values():
+        if queue:
+            served.append(queue.popleft())
+print("one queue:  birch is job", arrival.index("birch") + 1)
+print("take turns: birch is job", served.index("birch") + 1)
+```
+
+```output
+one queue:  birch is job 101
+take turns: birch is job 2
+```
+
+```notes
+3 = "One job of birch arrives behind 100 of acme."
+9 = "One job from each tenant, in turn."
+```
+
 ```typescript name=turns.ts
 const arrival: string[] = new Array(100).fill("acme");
 arrival.push("birch");
@@ -461,6 +530,33 @@ requests/s per shard: {1=900, 2=100}
 
 ```notes
 18 = "The data is copied first; this line only changes the address."
+```
+
+```python name=placement.py
+traffic = {"whale": 900, "acme": 40, "birch": 30, "cobalt": 30}
+
+
+def show(directory: dict[str, int]) -> None:
+    shards: dict[int, int] = {}
+    for tenant, rps in traffic.items():
+        shard = directory[tenant]
+        shards[shard] = shards.get(shard, 0) + rps
+    print("requests/s per shard:", dict(sorted(shards.items())))
+
+
+directory = {"whale": 1, "acme": 1, "birch": 2, "cobalt": 2}
+show(directory)
+directory["acme"] = 2
+show(directory)
+```
+
+```output
+requests/s per shard: {1: 940, 2: 60}
+requests/s per shard: {1: 900, 2: 100}
+```
+
+```notes
+14 = "The data is copied first; this line only changes the address."
 ```
 
 ```typescript name=placement.ts
