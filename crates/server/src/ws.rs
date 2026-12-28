@@ -1479,6 +1479,9 @@ async fn handle(
                 }
             },
         };
+        // Whatever the turn did (a frame, a duel that started), a request
+        // for help ends if its player moved on.
+        session.follow_help();
         if let Next::Close = next {
             break;
         }
@@ -1752,8 +1755,10 @@ impl Session {
                 return self.on_join_circle(master, chapter).await;
             }
             Ok(ClientMsg::LeaveCircle) => return self.on_leave_circle().await,
-            // Chat and help in a circle are not served yet (M7 Tasks 6, 7).
-            Ok(ClientMsg::SayInCircle { .. } | ClientMsg::AskForHelp | ClientMsg::HelpDone) => {
+            Ok(ClientMsg::AskForHelp) => return self.on_ask_for_help().await,
+            Ok(ClientMsg::HelpDone) => return self.on_help_done().await,
+            // Chat in a circle is not served yet (M7 Task 6).
+            Ok(ClientMsg::SayInCircle { .. }) => {
                 return self.reply_error(ErrorCode::BadMessage).await;
             }
             // The group fight is not served yet (M8 Task 6 serves it).
@@ -2998,6 +3003,38 @@ impl Session {
             Verdict::Allow | Verdict::Drop => Next::Continue,
             Verdict::Close => self.close_over_circle_limit().await,
         }
+    }
+
+    /// `AskForHelp` carries nothing: the step comes from the chapter going
+    /// on in this connection (M7).
+    async fn on_ask_for_help(&mut self) -> Next {
+        match self.circle.check_limit() {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_circle(CircleRefusal::SlowDown).await,
+            Verdict::Close => return self.close_over_circle_limit().await,
+        }
+        let place = self.study.current.as_ref().and_then(study::Session::place);
+        let every = self.rooms.settings().help_every;
+        match self.circle.ask_for_help(place, every) {
+            Ok(()) => Next::Continue,
+            Err(reason) => self.refuse_circle(reason).await,
+        }
+    }
+
+    async fn on_help_done(&mut self) -> Next {
+        // Like leaving, never refused; the limit only stops a flood.
+        self.circle.end_help();
+        match self.circle.check_limit() {
+            Verdict::Allow | Verdict::Drop => Next::Continue,
+            Verdict::Close => self.close_over_circle_limit().await,
+        }
+    }
+
+    /// A request for help ends when its player moves on: called after each
+    /// turn of the connection's loop, whatever it changed in the lessons.
+    fn follow_help(&mut self) {
+        let now = self.study.current.as_ref().and_then(study::Session::place);
+        self.circle.follow(now.as_ref());
     }
 
     async fn refuse_circle(&mut self, reason: CircleRefusal) -> Next {
