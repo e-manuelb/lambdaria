@@ -327,6 +327,48 @@ paralelo: 37 ms
 21 = "Supõe falhas independentes entre réplicas."
 ```
 
+```ruby name=disponibilidade.rb
+MINUTOS_MES = 30 * 24 * 60
+
+# em série: só funciona se TODAS funcionarem
+def serie(*partes) = partes.reduce(1.0, :*)
+
+def mostrar(nome, no_ar)
+  fora = (1 - no_ar) * MINUTOS_MES
+  puts format("%<nome>-13s %<pct>8.4f%% %<fora>6.1f min/mês fora",
+              nome:, pct: no_ar * 100, fora:)
+end
+
+sozinho = 0.999
+mostrar("monólito", sozinho)
+mostrar("3 em série", serie(*[sozinho] * 3))
+mostrar("6 em série", serie(*[sozinho] * 6))
+replica = 1 - ((1 - sozinho)**2)
+mostrar("3 c/ réplica", serie(*[replica] * 3))
+
+# latência: série soma, paralelo vale a pior
+pedidos = 12
+estoque = 18
+pagamento = 25
+total = [pedidos, estoque, pagamento].sum
+mais_lento = pedidos + [estoque, pagamento].max
+puts "série:    #{total} ms"
+puts "paralelo: #{mais_lento} ms"
+```
+
+```output
+monólito       99.9000%   43.2 min/mês fora
+3 em série     99.7003%  129.5 min/mês fora
+6 em série     99.4015%  258.6 min/mês fora
+3 c/ réplica   99.9997%    0.1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+16 = "Só cai se as duas réplicas caírem, supondo falhas independentes."
+```
+
 ```panel
 kind = "bars"
 title = "Minutos fora do ar por mês"
@@ -794,6 +836,70 @@ errado         6      3       3
 38 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
 ```
 
+```ruby name=fronteiras.rb
+MODULOS = %w[
+  pedidos pagamento estoque frete
+  catalogo clientes nota
+].freeze
+TIMES = %w[
+  Checkout Checkout Logistica Logistica
+  Catalogo Cadastro Cadastro
+].freeze
+# chamadas síncronas do checkout
+CHECKOUT = [
+  %w[pedidos clientes], %w[pedidos catalogo],
+  %w[pedidos estoque], %w[pedidos frete],
+  %w[pedidos pagamento], %w[frete estoque],
+  %w[pagamento clientes]
+].freeze
+# módulos que cada funcionalidade muda
+FUNCIONALIDADES = [
+  %w[pedidos pagamento catalogo], # cupom
+  %w[frete], # nova transportadora
+  %w[pagamento], # Pix parcelado
+  %w[estoque pedidos], # reserva por 15 min
+  %w[nota clientes], # nota fiscal nova
+  %w[frete pedidos] # frete grátis
+].freeze
+
+# em quantos serviços caem esses módulos
+def servicos(mapa, modulos)
+  modulos.map { mapa[MODULOS.index(it)] }.uniq.size
+end
+
+def cortar(nome, mapa)
+  rede = CHECKOUT.count { servicos(mapa, it) > 1 }
+  coordenados = FUNCIONALIDADES.count { servicos(mapa, it) > 1 }
+  donos = mapa.chars.zip(TIMES).group_by(&:first)
+  dois_times = donos.values.count do |pares|
+    pares.map(&:last).uniq.size > 1
+  end
+  puts format("%<nome>-11s %<em_rede>4d %<em_coord>6d %<com_dois>7d",
+              nome:, em_rede: rede, em_coord: coordenados, com_dois: dois_times)
+end
+
+puts "corte       rede  coord  2 times"
+# dígito i = serviço do módulo i
+cortar("monólito", "1111111")
+cortar("entidade", "1234567")
+cortar("capacidade", "1122344")
+cortar("errado", "1221334")
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+32 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
+35 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
+45 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
 ## incidente-ordem-de-deploy.log
 
 {{quiz:c2-incident-1}}
@@ -1091,6 +1197,51 @@ Rotear("/api/pagamentos/42");
 ```notes
 12 = "Vence o prefixo mais longo: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e ganha o mais específico."
 25 = "Voltar atrás é configuração, não deploy: a flag devolve os pagamentos ao monólito."
+```
+
+```ruby name=fachada.rb
+ROTAS = {
+  "/" => "monolito",
+  "/api/pagamentos/" => "pagamentos"
+}.freeze
+
+class Fachada
+  attr_writer :pagamentos_no_novo
+
+  def initialize = @pagamentos_no_novo = true
+
+  def destino(caminho)
+    prefixos = ROTAS.keys.select { caminho.start_with?(it) }
+    alvo = ROTAS.fetch(prefixos.max_by(&:length))
+    return "monolito" if alvo == "pagamentos" && !@pagamentos_no_novo
+
+    alvo
+  end
+
+  def rotear(caminho)
+    puts format("%<caminho>-20s -> %<alvo>s",
+                caminho:, alvo: destino(caminho))
+  end
+end
+
+fachada = Fachada.new
+fachada.rotear("/api/pagamentos/42")
+fachada.rotear("/api/pedidos/7")
+fachada.rotear("/home")
+fachada.pagamentos_no_novo = false # deu ruim
+fachada.rotear("/api/pagamentos/42")
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+13 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
+29 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
 ```
 
 ## incidente-duas-verdades.log
@@ -1396,6 +1547,50 @@ divergências: 1 de 5
 1 = "O GitHub publicou esse padrão como a biblioteca Scientist."
 22 = "Numa fachada real, a comparação roda em segundo plano."
 28 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
+```ruby name=execucao_paralela.rb
+# 1ª parcela em centavos: o resto vai nela
+def monolito(total, parcelas) = (total / parcelas) + (total % parcelas)
+
+# serviço novo: o resto ficou na última
+def novo(total, parcelas) = total / parcelas
+
+class ExecucaoParalela
+  attr_reader :divergencias
+
+  def initialize = @divergencias = []
+
+  def fachada(total, parcelas)
+    resposta = monolito(total, parcelas)
+    sombra = novo(total, parcelas)
+    if resposta != sombra
+      diferenca = "monólito #{resposta}, novo #{sombra}"
+      @divergencias << "#{total} em #{parcelas}x: #{diferenca}"
+    end
+    resposta
+  end
+end
+
+pedidos = [
+  [9000, 3], [12_000, 4], [10_000, 3], [5990, 1], [25_000, 5]
+]
+execucao = ExecucaoParalela.new
+pedidos.each { |total, parcelas| execucao.fachada(total, parcelas) }
+total = execucao.divergencias.size
+puts "divergências: #{total} de #{pedidos.size}"
+puts execucao.divergencias
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+10 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+14 = "Na fachada real, a comparação roda em segundo plano."
+19 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
 ```
 
 ```panel

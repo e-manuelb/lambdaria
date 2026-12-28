@@ -19,6 +19,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -56,6 +60,11 @@ track = "csharp"
 name = "estrategia.cs"
 command = "dotnet run estrategia.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "estrategia.rb"
+command = "ruby estrategia.rb"
+
 [[chapters]]
 index = 2
 
@@ -63,6 +72,10 @@ index = 2
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Impostos.java"
@@ -95,6 +108,11 @@ track = "csharp"
 name = "impostos.cs"
 command = "dotnet run impostos.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "impostos.rb"
+command = "ruby impostos.rb"
+
 [[chapters]]
 index = 3
 
@@ -102,6 +120,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Cobranca.java"
@@ -134,6 +156,11 @@ track = "csharp"
 name = "cobranca.cs"
 command = "dotnet run cobranca.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "cobranca.rb"
+command = "ruby cobranca.rb"
+
 [[chapters.files]]
 name = "incidente-builder.log"
 role = "incident"
@@ -147,6 +174,10 @@ index = 4
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Embrulho.java"
@@ -179,6 +210,11 @@ track = "csharp"
 name = "embrulho.cs"
 command = "dotnet run embrulho.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "embrulho.rb"
+command = "ruby embrulho.rb"
+
 [[chapters.files]]
 name = "incidente-email.log"
 role = "incident"
@@ -192,6 +228,10 @@ index = 5
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Criacao.java"
@@ -224,6 +264,11 @@ track = "csharp"
 name = "criacao.cs"
 command = "dotnet run criacao.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "criacao.rb"
+command = "ruby criacao.rb"
+
 [[chapters.files]]
 name = "armadilha-familia.java"
 role = "trap"
@@ -237,6 +282,10 @@ index = 6
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "Cadeia.java"
@@ -269,6 +318,11 @@ track = "csharp"
 name = "cadeia.cs"
 command = "dotnet run cadeia.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "cadeia.rb"
+command = "ruby cadeia.rb"
+
 [[chapters.files]]
 name = "FluxoPedido.java"
 role = "example"
@@ -299,6 +353,11 @@ command = "go run fluxo_pedido.go"
 track = "csharp"
 name = "fluxo_pedido.cs"
 command = "dotnet run fluxo_pedido.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "fluxo_pedido.rb"
+command = "ruby fluxo_pedido.rb"
 
 [[chapters.files]]
 name = "incidente-cota.log"
@@ -345,6 +404,11 @@ track = "csharp"
 name = "regras.cs"
 command = "dotnet run regras.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "regras.rb"
+command = "ruby regras.rb"
+
 [[chapters.files]]
 name = "TelaInicial.java"
 role = "example"
@@ -376,6 +440,11 @@ track = "csharp"
 name = "tela_inicial.cs"
 command = "dotnet run tela_inicial.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "tela_inicial.rb"
+command = "ruby tela_inicial.rb"
+
 [[chapters.files]]
 name = "armadilha-fachada.java"
 role = "trap"
@@ -396,3 +465,7 @@ slot = "c5-incident-1"
 name = "limites.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "limites.md"
