@@ -748,7 +748,7 @@ conclusion: reads rule; cache in front
 ```
 
 ```notes
-15 = "Size for this number."
+18 = "Size for this number."
 24 = "Only writes accumulate; reads take no disk."
 ```
 

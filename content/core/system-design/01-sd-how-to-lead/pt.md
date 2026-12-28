@@ -748,7 +748,7 @@ conclusão: leitura manda; cache na frente
 ```
 
 ```notes
-15 = "Dimensione por este número."
+18 = "Dimensione por este número."
 24 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
