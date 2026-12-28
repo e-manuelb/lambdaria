@@ -1,12 +1,12 @@
 # M9 · Moderation and Privacy Implementation Plan
 
-> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The owner closed questions 1 and 9 on 2026-12-22. Question 8 is still open. Written on 2026-12-22 against `main` at b2e2fc2.
+> **Status:** Approved: decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review. The owner closed questions 1 and 9 on 2026-12-22. Question 8 is still open. Tasks 26A and 26B were added on 2026-12-28 at the Tech Lead's request, and questions 11 and 12 with them; the owner answers both. Written on 2026-12-22 against `main` at b2e2fc2.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev 2 and Designer bots; the QA bot validates code, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
 ## Questions for the owner
 
-The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, except questions 1 and 9, which the owner closed. Question 8 is still open: only the owner answers it.
+The spec leaves these open. Each has a recommendation, and the tasks below are written for it. The answers are in the table below, decided by the Tech Lead under the owner's delegation of 2026-12-22, open to the owner's review, except questions 1 and 9, which the owner closed. Questions 8, 11 and 12 are still open: only the owner answers them.
 
 ### Answers (2026-12-22)
 
@@ -22,6 +22,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 | 8. Players aged 16 and 17 | None yet. Recommendation: minimum age 18 at launch. Staging stays 16+, where only invited people sign in | Open; the owner decides before M10 |
 | 9. Paying a lawyer | No lawyer and no spending on legal review; short, generic texts | Decided by the owner on 2026-12-22 |
 | 10. "Report this question" | The recommendation | Decided |
+| 11. Telling the author of a hidden message (2026-12-28) | None yet. Recommendation: not in Task 26 | Open; blocks no task |
+| 12. Policy and terms, for hidden messages (2026-12-28) | None yet. Recommendation: the policy with Task 26A, the terms later | Open; Task 26A merges with the owner's ok |
 
 ### The questions
 
@@ -44,6 +46,8 @@ The spec leaves these open. Each has a recommendation, and the tasks below are w
 8. **Players aged 16 and 17.** Brazil's ECA Digital (Lei 15.211/2025, in force since March 2026) may cover the game, because teenagers can use it and it has a chat. Read plainly, Art. 21 asks for parental consent over chat by default, and Art. 24 asks for accounts of teenagers "de até 16 anos" to be linked to a guardian's. **Still open; you decide before the public launch (M10), without a lawyer. Recommendation:** a minimum age of 18 at launch, which avoids both points instead of building guardian accounts. Staging stays 16+, where only invited people sign in. Nothing in M9 changes the age rule in the code.
 9. **Do we pay a lawyer to review the policy, the terms and question 8?** **Decided by the owner on 2026-12-22: no lawyer, no spending on legal review.** The game is open source and non-profit. The policy and the terms become short and generic, in plain words, with no notice about review, no law articles and no promise of compliance. They never say the opposite of what the game does (Tasks 21A and 21B). The owner merges them.
 10. **A "report this question" button in lessons?** M3 left it for M9. **Recommendation:** yes, as the last and smallest slice (Tasks 22 to 24). It can be cut without touching the rest.
+11. **Do we tell the author that moderation hid their message?** Task 26A does not: the author still sees it. In a direct message only the friend can report, so telling the author names the reporter, who may be a child. Against it: Lei 15.211/2025, Art. 30 asks for a notice, the reason and a way to appeal when content is taken away under its Art. 29. Whether that covers the game, and this case, is **to confirm**. **Recommendation:** leave it out for now. When the author has to hear something, the moderator gives a pause or a ban, which has a message and an appeal. If you want the notice, it is a new task on top of 26A and undoes nothing.
+12. **What the policy and the terms say about hidden messages.** The list, without the final words, is in "Legal texts: what changes", after Task 26B. **Recommendation:** correct the policy in Task 26A's PR, which you merge, and leave the terms for their next change, because each one makes everybody accept again.
 
 ---
 
@@ -92,12 +96,13 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 | 048 · Moderation evidence and retention | The table of question 6; the ban mark of question 5; what the export shows and hides; child safety reports can be held for the authorities. Amends ADRs 027 and 028. |
 | 049 · Accepting new terms | An account whose `terms_version` is not the current one plays as a guest until it accepts, the same path as an unfinished profile. The privacy policy is announced, not accepted. |
 | 050 · Question reports | A report about a question is sent over the WebSocket, only for a question the connection judged. It stores ids, variant, language, quiz digest, time, category and text, never an answer. The panel shows no question text, because the assessment is private (ADR 004). |
+| 066 · Hiding a message (Task 26A writes it) | A moderator or the owner hides the message a report names. It is a mark, not a deletion. Everyone but the author stops seeing it, and the export says nothing about it, so the reporter is not given away. |
 | 054 · Held reports | A held report's content is encrypted in a table of its own, with a key from the server's settings, and stays until the owner releases it, whoever deletes their account. |
 
 ## Global Constraints
 
 - **The plan is approved** (see Status). The server line needs only M2 (done); the visual tasks also wait for the Task 2 reference. It runs in parallel with M5, on Dev 2. The final staging check runs on whatever of M5 is on `main` by then.
-- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A, 21B and 23) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code. One exception: Task 13 stores the appeal (text, dates and outcome) and when a report was decided and seen, but its policy line ships in Task 7B's PR, in PT and EN, so the owner approves both at once. The line says what we keep, that deleting the account erases the text, and that the dates and the outcome stay with the sanction (ADR 048). No appeal screen (Task 14) enters `main` before that line.
+- **Legal texts wait for the owner:** a PR that touches `docs/legal/` (Tasks 7B, 18, 21A, 21B, 23 and 26A) is made ready and approved by QA, but its merge waits for the owner. After Task 21A, a task that changes what we keep adds or corrects one line, in PT and EN, in the same PR as the code. One exception: Task 13 stores the appeal (text, dates and outcome) and when a report was decided and seen, but its policy line ships in Task 7B's PR, in PT and EN, so the owner approves both at once. The line says what we keep, that deleting the account erases the text, and that the dates and the outcome stay with the sanction (ADR 048). No appeal screen (Task 14) enters `main` before that line.
 - **Carried over from M0–M4.5:**
   - the `shared` purity rule (no `tokio`, `sqlx`, `axum`, `web-sys`, `js-sys`, `leptos`);
   - English in the repository; PT text only in `pt` Fluent files and `docs/legal/*.pt.md`;
@@ -119,20 +124,21 @@ Numbers are the next free ones today; whoever merges second renumbers. Task 1 wr
 
   | File | M9 tasks |
   |---|---|
-  | `crates/shared/src/protocol.rs` | 9, 23 |
+  | `crates/shared/src/protocol.rs` | 9, 23, 26A |
   | `crates/shared/src/chat.rs` | 5 |
-  | `crates/server/migrations/` | 4, 9, 13, 15, 17, 18, 23 |
+  | `crates/server/migrations/` | 4, 9, 13, 15, 17, 18, 23, 26A |
   | `crates/server/src/{main,config,lib}.rs` | 4, 7, 18 |
   | `crates/server/src/chat.rs` | 5, 7, 18 |
   | `crates/server/src/safety.rs` | 9 |
-  | `crates/server/src/ws.rs` | 5, 6, 9, 19, 23 |
-  | `crates/server/src/rooms.rs` | 5, 6, 15 |
-  | `docs/legal/` | 7B, 18, 21A, 21B, 23 |
+  | `crates/server/src/ws.rs` | 5, 6, 9, 19, 23, 26A |
+  | `crates/server/src/rooms.rs` | 5, 6, 15, 26A |
+  | `crates/server/src/{room,direct}.rs` | 26A |
+  | `docs/legal/` | 7B, 18, 21A, 21B, 23, 26A |
   | `crates/server/src/auth/{mod,routes,profile}.rs` | 6, 11, 13, 15, 17, 19 |
-  | `crates/server/src/privacy.rs` and `tests/it/privacy.rs` | 4, 9, 13, 15, 17, 18, 23 |
+  | `crates/server/src/privacy.rs` and `tests/it/privacy.rs` | 4, 9, 13, 15, 17, 18, 23, 26A (the tests only) |
   | `crates/client/src/ui/account_menu.rs` and `locales/*/main.ftl` | 9 to 15, 19, 24 |
 
-  Tasks 1 to 3, 8, 10 to 12, 14, 16, 20, 21A, 21B, 22 and 24 touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
+  Tasks 1 to 3, 8, 10 to 12, 14, 16, 20, 21A, 21B, 22, 24 and 26B touch none of `protocol.rs`, `ws.rs`, `safety.rs`, `privacy.rs` and the migrations, so they are the safe ones while the other Dev has those files open.
 
   Rules: small PRs, rebased on the day they merge; new enum variants and routes go at the end of their list; Fluent keys go in their own `# Moderation` section; the second PR to merge renumbers its migration **before** the merge, never after. When both Devs need `protocol.rs` or a migration in the same week, the Tech Lead decides who goes first.
 - **Done means all of these pass:**
@@ -720,6 +726,126 @@ It names no button of the build mode, so the interface can rename them.
 
 ---
 
+## Slice (e): Taking a message out of sight
+
+Added on 2026-12-28. The panel can pause a chat, ban and reset a name, but no button takes a message away (`docs/moderation.md`). The sources read for the handbook ask for that, with the evidence kept (Lei 15.211/2025, Art. 27; Portaria MJSP 1.312/2026, Art. 23). Whether they cover the game is still **to confirm**; the game needs the button either way.
+
+**What "hidden" means:** a mark on the stored message. Nothing is deleted before its period, and nobody is shown a gap or a notice. From a report, a moderator or an owner hides **the marked message and no other**. It is apart from the decision: it can come before it, and it leaves the report open, so a child-safety report can have its message hidden at once and still wait for the owner.
+
+**Who stops seeing it:** every player but its author. In a direct message only the friend can report, so a line that vanished in front of the author would name the reporter (Review Focus 3). In the room it would at least say that somebody reported. The author is told nothing by this task; question 11 asks the owner about that.
+
+| Where a message shows up | What hiding does |
+|---|---|
+| Room chat, for who is there now | The line and its speech bubble go at once, for players and guests, but not for the author |
+| Room chat, for who arrives later | Nothing to do: there is no backlog (ADR 025), and a `Welcome` empties the list |
+| Direct messages: the open conversation, its history and the unread count | Gone for the friend, at once and in every later page. The author still reads it |
+| The copy inside a report, and any later report | Unchanged: it is the evidence. The panel says that the message is hidden |
+| A held report | Unchanged and still sealed. An owner can hide its message too |
+| "Download my data" | The author's file still has the message, as today, with no mark: a mark would give the reporter away. The friend's file never had it |
+| Lesson chat (M7 Task 6, not on `main`) | Its lines go in the same `messages` table, so the mark and the report work as they are. Only the live notice to the circle is missing; whoever merges second adds it |
+| Duels and group battles | Nothing: no player writes free text there |
+| Purge, account deletion and backups | Unchanged: 30 days, or the deletion if sooner; a backup keeps what it had |
+| Logs | One fixed text, with no id and no message |
+
+**Out of scope:** an automatic filter, hiding many messages at once, hiding the other lines of the saved conversation, undoing it, editing a message, and a delete button for players. A mistake is not undone in the panel: that is why it asks once more.
+
+### Task 26A: Hide a reported message (server)
+
+**Not visual:** QA only. Everything it needs is on `main`. **Conflict risk:** migration, `protocol.rs`, `room.rs`, `rooms.rs`, `ws.rs` and `docs/legal/`: M8 Task 6 has `room.rs`, `rooms.rs` and `ws.rs` open, and M7 Task 5 comes next in them. The code can start now; it merges after Task 21B, which changes the same policy.
+
+**Merge:** the history keeps a new kind of entry, and the policy lists what the history keeps. So its PR corrects that line, and its merge waits for the owner (see "Legal texts: what changes" below).
+
+**Files:**
+- Create migration `NNNN_hidden_messages.sql` (0026 is free today), `docs/adr/066-hiding-a-message.md` (the next free number today) and its line in `docs/adr/README.md`, `crates/server/tests/it/moderation/hiding.rs`.
+- Modify `crates/shared/src/{moderation,protocol}.rs`; `crates/server/src/moderation/{reports,holding,routes}.rs`; `crates/server/src/{direct,room,rooms,ws}.rs`; `crates/server/tests/it/{moderation,direct,privacy}.rs`, `crates/server/tests/logs/moderation_logs.rs`.
+- Modify the client only as far as it must compile: the arm that ignores the new message in `crates/client/src/world.rs`, and the name of the action in `crates/client/src/moderation/history.rs` and `locales/{en,pt}/panel.ftl`.
+- Modify `docs/privacy/records.md` (`messages`, `direct_messages`, `mod_actions`), `docs/deploy.md` (Rollback, and what a restore brings back), `docs/legal/privacy.{en,pt}.md` and the policy's date in `crates/client/src/ui/legal.rs`.
+
+**Migration, expand-only:** a nullable `hidden_at TIMESTAMPTZ` in `messages` and in `direct_messages`; and `mod_actions.kind`, whose `CHECK` (0017) lists the kinds, accepts `message_hidden` too: the old constraint is dropped and the wider one added in one `ALTER TABLE`. Who hid it is in the history only.
+
+**Behavior:**
+- `POST /mod/reports/{id}/hide-message`, with no body, for whoever may see the report. It has the refusals of `/decide` about people: a report the actor may not see is 404, and nobody hides their own message, an owner's, or, as a moderator, another moderator's. It does not ask for the report to be open.
+- **Which message** comes from the report, never from the request: `reports.message_id`, with `reports.room` saying which table (`direct` or a room). The two tables count their ids apart, so the id alone could hide someone else's message. The update also checks that the message is from the reported account.
+- **A held report:** only an owner, and it needs the key. The place and the marked line are inside the sealed content (`holding.rs`), also when its row in `reports` is gone. Without the key the answer is `no_hold_key`, and nothing changes.
+- **Answers:** 204 when it is hidden. A second request is also 204: it changes no date, adds no history entry, and sends the live notice again. `no_message` (409) for a report made from a player's card. `message_gone` (409) when the message was already erased by its period. A deleted account is refused as in `/decide`, since its messages went with it.
+- **One transaction,** in the panel's lock order: accounts, report, the message, the history. The entry is `ModAction::MessageHidden` (`message_hidden`), with the actor, the target and the report. If the entry fails, nothing is hidden.
+- **The live notice,** after the commit: `ServerMsg::MessageHidden { place, msg }`, at the end of the enum, where `place` is `chat` or `direct`. An older client skips it (ADR 020) and shows the line until it reloads.
+  - *Room chat:* the directory sends a new `room::Command` to every open room, as `identify_anywhere` reaches them, and each room passes it to every member but the author. No room touches the database (ADR 010), and a room where nobody has the line loses nothing.
+  - *Direct message:* a new `Notice` to the friend's connection, and `Watchers::direct_changed` so that the unread count is read again. The author gets nothing.
+- **Direct messages read from the table** leave out a hidden message for the recipient, in `direct::page`, `unread` and `mark_read`. The page skips it in the SQL, so it is never one short and `more` stays right.
+- A page being read at that very moment may still bring the line once. The next one does not.
+- `ReportDetail` gains an optional `message`: `shown`, `hidden` or `gone`; missing for a report without one. A held report has it too.
+- `retention.rs`, `privacy.rs`, the word filter's count and the copy a new report makes do not change.
+- **Rollback:** an older image ignores the mark, so a hidden direct message shows again to the friend until the way back. Its history leaves out the kind it does not know. A restored backup may be from before the mark: the message is then visible again and is hidden from its report. `docs/deploy.md` says both.
+
+- [ ] **Step 1: Failing tests.**
+  - Room: `everyone_but_the_author_loses_the_line` (two players and a guest), `a_player_who_changed_rooms_is_not_disturbed`.
+  - Direct: `the_friend_no_longer_reads_it`, `the_author_still_reads_it_and_gets_no_notice`, `a_hidden_message_is_not_unread`, `a_page_is_full_without_it`, `the_same_id_in_the_other_table_is_untouched`.
+  - Who: `a_moderator_and_an_owner_may_hide`, `a_player_may_not`, `nobody_hides_their_own`, `a_moderator_does_not_hide_a_moderators`, `an_owners_message_is_refused`.
+  - Report: `it_stays_open_and_keeps_its_copy`, `hiding_twice_is_one_entry`, `a_report_from_the_card_has_no_message`, `an_erased_message_is_gone`, `a_failed_entry_hides_nothing`.
+  - Held: `an_owner_hides_from_a_held_report`, also with the reporter deleted; `without_the_key_nothing_changes`; `a_moderator_does_not_find_it`.
+  - Around it: `a_hidden_message_goes_after_30_days`, `the_export_has_the_text_and_no_mark`, `hiding_leaves_nothing_in_the_logs`, `each_kind_of_action_is_accepted_by_the_table`.
+- [ ] **Step 2: Implement.** ADR 066 records the mark instead of a deletion, why the author is left out, the same rule for the export, and that it amends ADR 048 (a new kind in the history) and ADR 059 (its rule for every query that shows messages gains this condition).
+- [ ] **Step 3: Commit.** `feat(server): hide a reported message`
+
+**Done when:** the tests pass; QA hid, with `curl` and a moderator's cookie on a local server, one room message in front of a second player and one direct message (`direct::page` through a test client), and saw in `psql` that both rows and the copy in the report are still there; and the owner merged.
+
+**Rust Book:** ch. 6 (an enum for the place), ch. 16 (one message to many rooms), ch. 9.
+
+### Task 26B: "Hide message" in the panel, and the line that goes (client)
+
+**Visual:** QA and Designer. Starts after Task 26A, and after a small reference by the Designer, in the style of `docs/superpowers/specs/assets/m9-moderation/` (`mod.html`): the button beside the marked line, the question, and the two states after. **Conflict risk:** `net.rs`, `world.rs`, `panel.ftl`; not `protocol.rs`.
+
+**Files:** modify `crates/client/src/{net,chat_log,world,moderation,debug}.rs`, `crates/client/src/ui/moderation/{mod,report,sure}.rs`, `crates/client/src/ui/message_menu.rs`, `crates/client/locales/{en,pt}/panel.ftl`, `docs/moderation.md`, `docs/manual-tests/m9-moderation-privacy.md`; if the screen of M5 Task 11 is on `main`, `ui/direct.rs` too.
+
+**Behavior:**
+- **In the panel:** the marked line of the "Saved conversation" has "Hide message" while the message is `shown`. It opens the small window that asks once more (`sure.rs`), which says that players stop seeing it, that the report keeps its copy, that the author is not told and that it cannot be undone. After it, the line says "Hidden from players"; if the message was erased, "This message no longer exists". A report from a player's card has none of the three. The panel does not know the author's role, so a refusal because of who they are shows in the window, with the texts "Decide" has for it.
+- The button does not decide the report: "Decide" stays as it was. The words are proposals; the Designer sets the final ones in English and Portuguese.
+- An error keeps the window open with its text, and pressing again is safe. After an unknown answer, the report is loaded again.
+- **For the players:** on `MessageHidden`, the chat list drops the line and its speech bubble goes; the counter of unread lines no longer counts it. An open message menu about that line closes; a report being written about it stays, and can be sent. No text takes the line's place.
+- **Direct messages:** the client screen (M5 Task 11) is not on `main` today. Whichever of the two merges second drops the line from the open conversation too.
+- Task 26A adds the action's name to "History"; this task only checks it on the screen.
+
+**`docs/moderation.md`, in the same PR, because it quotes buttons:**
+- [ ] A row "Hide a reported message" in "Who can do what": ✓ for both, with the limit on moderators' and owners' messages.
+- [ ] "A report, step by step": when to hide (personal data, a threat, sexual content, anything about a child), and that it does not replace the decision.
+- [ ] "What you should know before you confirm": in place of "No button takes a message away", what the button does and does not do: the author still sees it, somebody may have a copy, and it cannot be undone.
+- [ ] "Child safety": the moderator may hide the message, still tells the owner at once and still decides nothing. The owner holds the report first, then hides the message, then stops the contact.
+- [ ] "To confirm, by the owner": the item about the missing button goes; one about telling the author stays until question 11 is answered.
+- [ ] "How long things are kept": a hidden message has the same 30 days.
+
+**New items of `docs/manual-tests/m9-moderation-privacy.md`** (P84 is the next free number today; the opening line, "P1 to P83", changes too):
+- [ ] **P84 Hide it.** Bob writes in the plaza; dora and a guest are there. As carla, open dora's report of the line, press "Hide message" and confirm: with no reload, the line and the bubble go for dora and the guest, and stay for bob, who reads no notice. The report is still open, with its copy and "Hidden from players".
+- [ ] **P85 Who may not.** A report from a player's card has no button. With bob as a moderator too, carla is refused in the window and alice is not. For a line of alice's, alice is refused. A refusal leaves the line on every screen.
+- [ ] **P86 A direct message.** Dora reports one from bob, and carla hides it. Dora's open conversation loses it, a reload does not bring it back and it is not counted as unread; bob still reads it. If the screen of M5 Task 11 is not there yet, this item waits for it and Task 26A's tests stand in.
+- [ ] **P87 A held report.** As alice, hold a report and hide its message from "Held reports": it works, and the content is the same. Without `LAMBDARIA_HOLD_KEYS`, the panel says why it could not.
+- [ ] **P88 Nothing was deleted.** In `psql`, the message still has its text, with `hidden_at` filled. Bob's "Download my data" has the text and nothing about hiding. "History" has one line, also after two people hid the same message.
+- [ ] **P89 Already gone, and no connection.** Delete the message in `psql` and open the report: "This message no longer exists". With the server stopped, confirming shows the error and keeps the window.
+- [ ] **P90 Small screens and the keyboard.** P84 at 390x844, 360x800 and 320 wide, in PT and EN, in Light and Night. Tab reaches the button; the window gives the focus back.
+- [ ] **S16, on staging.** The moderator reports a line of the player and hides it: a guest in the room no longer sees it, and the player still does.
+
+- [ ] **Step 1: Failing tests:** `a_hidden_line_leaves_the_list_and_the_bubble`, `it_is_not_counted_as_unread`, `an_unknown_line_changes_nothing`, `the_button_follows_the_state_of_the_message`, `it_asks_once_more`, `hiding_keeps_the_report_open`.
+- [ ] **Step 2: Implement,** with the debug pages for the reference's states.
+- [ ] **Step 3: Commit.** `feat(client): hide a message from the panel`
+
+**Done when:** the tests pass, QA ran P84 to P90, and QA and the Designer approved the same head. S16 is part of Task 25.
+
+**Rust Book:** ch. 6 (`match` on the state of the message), ch. 8 (removing from a collection).
+
+### Legal texts: what changes
+
+A list for the owner, with no final text. The owner approves the words and merges.
+
+| Text, in PT and EN | What it would have to say | With |
+|---|---|---|
+| Policy, "Moderation history" | Hiding a message is one of the actions recorded | Task 26A, required |
+| Policy, "Chat messages" and "Direct messages" | Moderation can hide a reported message from the other players, and it is kept until the same date | Task 26A, recommended |
+| Terms, "Breaking the rules" | A message can be hidden | The next change of the terms that has its own reason. It raises `TERMS_VERSION`, and everybody has to accept again, so it is not worth a round alone |
+
+No task waits for the line of the terms.
+
+---
+
 ## Last: staging
 
 ### Task 25: M9 on staging and the full checklist (docs)
@@ -742,10 +868,11 @@ It names no button of the build mode, so the interface can rename them.
 - [ ] The export of the sanctioned player has the sanction, no moderator and no reporter. After a deletion, `rows_naming` finds nothing.
 - [ ] New terms are asked once, and accepting returns the account.
 - [ ] A question report reaches the panel, with no answer in any response.
+- [ ] A message hidden from its report goes from a second player's and a guest's open chat, stays for its author, and stays in the report (S16).
 - [ ] The policy and the terms open at 360 px, in both languages, with no blank to fill.
 - [ ] Server logs of the session: no name, id, login or text.
 - [ ] The M2 checklist still passes.
-- [ ] **Rollback rehearsal, local:** the image from before M9 starts on the new schema and plays. While it runs, mutes and bans are **not** enforced, and the runbook says so.
+- [ ] **Rollback rehearsal, local:** the image from before M9 starts on the new schema and plays. While it runs, mutes and bans are **not** enforced and hidden direct messages show again, and the runbook says so.
 
 - [ ] **Commit.** `docs: M9 staging check`
 
@@ -760,7 +887,8 @@ It names no button of the build mode, so the interface can rename them.
 - **Client line:** 9 (after 2 and 4) and 10 (after 2 and 6) → 11 (after 7A and 9) → 12 → 14 → 15 → 16.
 - **Privacy line:** 17 → 18 → 20; 19 after 10; 21A right after 8 and before 7B; 14 merges after 7B, which brings the appeals line; 21B at the end, after 20. The owner merges 7B, 18, 21A and 21B.
 - **Can be cut:** 22 → 23 → 24. Task 22 may start as soon as 7A is merged; Task 23 also needs 18 (the retention job).
-- **Last:** 25.
+- **Hiding a message:** 26A (merges after 21B) → 26B. Neither can be cut. The owner merges 26A.
+- **Last:** 25, after 26B in spite of its number.
 - With one Dev, the order is the numbers, except that 17 moves up while a visual PR waits for its review. If the Task 2 reference is late, the server line fills the time up to Task 8, then 13, 17 and 18.
 - **With M5:** nothing in M9 needs M5. Both change the profile, the account menu and `protocol.rs`; see the table in Global Constraints. For M5's direct messages, see "Room for direct messages": whichever merges second adds the missing line.
 
@@ -789,6 +917,7 @@ Notes for whoever plans question 8 and M10. They are not part of the policy or t
 | Parental consent for chat, and guardian-linked accounts "de até 16 anos" | Same, Arts. 21 and 24 | Not built; question 8, still open |
 | Is a declared age enough? Art. 9 bans it for content unfit for minors, which we do not have | Same, Art. 9 | Keeps the 16+ declaration |
 | Reporting apparent child abuse to the authorities: channel, form and what to keep | Same, Arts. 27 and 28; Decreto 12.880/2026, Arts. 36, 37 and 39; Portaria MJSP 1.312/2026 (read 2026-12-28) | Hold button and handbook, which lists what the owner has to confirm |
+| Taking content away from players and keeping the evidence; telling its author, with an appeal | Lei 15.211/2025, Arts. 27, 29 and 30; Portaria MJSP 1.312/2026, Art. 23 (read 2026-12-28) | Task 26 hides the message and deletes nothing early; the author is not told (question 11) |
 | Complaint channel, answer to the reporter, review of penalties, transparency numbers | Lei 14.852/2024, Art. 16, through ECA Digital Art. 21 | First three built; numbers not published |
 | Does the EU's DSA reach a free hobby game, and does the small-enterprise exemption help? It covers Art. 20, not Arts. 11 to 18 | Regulation (EU) 2022/2065, Arts. 11–19 | Follows the idea of Art. 16 (notices) and Art. 17 (reasons given to the player) |
 | Representatives in the EU and in Brazil | GDPR Art. 27; DSA Art. 13; ECA Digital Art. 40 | None named |
@@ -810,4 +939,5 @@ Each is the simplest and easiest to undo; the owner may change any.
 6. **The panel polls once a minute** while open. No push and no e-mail: the owner looks at the queue. If reports pile up unseen, an alert is a later task.
 7. **The word filter stays as it is.** Longer lists are ordinary PRs; masking links or phone numbers would need its own decision.
 8. **No public transparency report** in version 1; the history allows one later.
-9. **A rollback to a pre-M9 image does not enforce sanctions.** Ops rolls forward when one is active.
+9. **A hidden message leaves no gap or notice** for the players who lose it (Task 26).
+10. **A rollback to a pre-M9 image does not enforce sanctions.** Ops rolls forward when one is active.
