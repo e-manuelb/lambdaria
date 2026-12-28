@@ -37,6 +37,7 @@ use crate::support::moderation::{
 };
 
 mod deadlines;
+mod hiding;
 mod holding;
 mod moderators;
 mod name_reset;
@@ -321,6 +322,12 @@ async fn player_and_guest_get_403_and_401(pool: PgPool) {
         ),
         (
             "POST",
+            "/mod/reports/999/hide-message",
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "POST",
             "/mod/sanctions/999/lift",
             StatusCode::FORBIDDEN,
             StatusCode::NOT_FOUND,
@@ -449,6 +456,7 @@ async fn other_origin_refused(pool: PgPool) {
         format!("/mod/reports/{id}/decide"),
         format!("/mod/reports/{id}/hold"),
         format!("/mod/reports/{id}/release"),
+        format!("/mod/reports/{id}/hide-message"),
         "/mod/sanctions/1/lift".to_string(),
         "/mod/appeals/1/decide".to_string(),
         "/mod/moderators".to_string(),
