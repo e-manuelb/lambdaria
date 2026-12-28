@@ -91,7 +91,8 @@ pub enum StartError {
     Database,
     /// The server is shutting down.
     ShuttingDown,
-    /// The invite being accepted stopped being open.
+    /// The invite being accepted, or the queue's offer being started,
+    /// stopped being open.
     Withdrawn,
 }
 
@@ -105,7 +106,7 @@ impl fmt::Display for StartError {
             StartError::NoQuestions => "the questions could not be dealt",
             StartError::Database => "the players could not be read",
             StartError::ShuttingDown => "the server is shutting down",
-            StartError::Withdrawn => "the invite is no longer open",
+            StartError::Withdrawn => "the invite or offer is no longer open",
         })
     }
 }
@@ -201,7 +202,10 @@ impl Duels {
     /// Registers a new duel of the two accounts, unless one is in a duel.
     /// Both are checked and inserted under one lock.
     #[cfg(test)]
-    fn open(&self, accounts: [i64; 2]) -> Result<(Entry, mpsc::Receiver<Command>), StartError> {
+    pub(crate) fn open(
+        &self,
+        accounts: [i64; 2],
+    ) -> Result<(Entry, mpsc::Receiver<Command>), StartError> {
         self.open_as(None, accounts)
     }
 

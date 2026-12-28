@@ -52,6 +52,11 @@ track = "kotlin"
 name = "primeiro_byte.kt"
 command = "kotlinc primeiro_byte.kt -include-runtime -d primeiro_byte.jar && java -jar primeiro_byte.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "primeiro_byte.php"
+command = "php primeiro_byte.php"
+
 [[chapters.files]]
 name = "incidente-regiao.log"
 role = "incident"
@@ -96,6 +101,11 @@ command = "node recusa.ts"
 track = "kotlin"
 name = "recusa.kt"
 command = "kotlinc recusa.kt -include-runtime -d recusa.jar && java -jar recusa.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "recusa.php"
+command = "php recusa.php"
 
 [[chapters.files]]
 name = "incidente-deploy.log"
@@ -148,6 +158,11 @@ track = "kotlin"
 name = "conexoes.kt"
 command = "kotlinc conexoes.kt -include-runtime -d conexoes.jar && java -jar conexoes.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "conexoes.php"
+command = "php conexoes.php"
+
 [[chapters]]
 index = 4
 
@@ -188,6 +203,11 @@ command = "node cliente_http.ts"
 track = "kotlin"
 name = "cliente_http.kt"
 command = "kotlinc cliente_http.kt -include-runtime -d cliente_http.jar && java -jar cliente_http.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "cliente_http.php"
+command = "php cliente_http.php"
 
 [[chapters.files]]
 name = "incidente-2.log"

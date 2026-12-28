@@ -59,8 +59,6 @@ use panels::panel_html;
 use question::QuizHead;
 use terminal::{RUN_TICK_MS, Run, term_html};
 
-/// An arrow: what comes next (the battle's buttons).
-pub(crate) const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
 /// One IDE file, ready to show: its lines laid out once, when the chapter
 /// opens.
 #[derive(Debug, Clone, PartialEq)]

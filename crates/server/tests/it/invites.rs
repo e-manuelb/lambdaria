@@ -44,7 +44,7 @@ fn roomy(base: Settings) -> Settings {
 }
 
 /// Makes `a` and `b` friends, and returns the friendship's handle.
-async fn befriend(pool: &PgPool, a: i64, b: i64) -> String {
+pub(crate) async fn befriend(pool: &PgPool, a: i64, b: i64) -> String {
     sqlx::query_scalar(
         "INSERT INTO friendships (low_id, high_id) VALUES (LEAST($1, $2), GREATEST($1, $2))
          RETURNING handle::text",
@@ -83,7 +83,7 @@ async fn invite(from: &mut Player, handle: &str) -> ServerMsg {
 }
 
 /// `from` invites the friend `to`, under `handle`; returns the id `to` got.
-async fn call(from: &mut Player, to: &mut Player, handle: &str) -> InviteId {
+pub(crate) async fn call(from: &mut Player, to: &mut Player, handle: &str) -> InviteId {
     let sent = invite(from, handle).await;
     assert!(matches!(sent, ServerMsg::InviteSent { .. }), "{sent:?}");
     loop {
@@ -100,7 +100,7 @@ async fn call(from: &mut Player, to: &mut Player, handle: &str) -> InviteId {
     }
 }
 
-async fn accept(player: &mut Player, invite: InviteId) -> RoomName {
+pub(crate) async fn accept(player: &mut Player, invite: InviteId) -> RoomName {
     send(player, ClientMsg::AcceptInvite { invite }).await;
     welcomed(player).await
 }

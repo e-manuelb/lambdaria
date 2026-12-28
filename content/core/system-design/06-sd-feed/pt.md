@@ -151,6 +151,38 @@ leitura por escrita: 20x
 9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
 ```
 
+```kotlin name=custoDoFeed.kt
+fun main() {
+    val posts = 2_300L // posts por segundo
+    val aberturas = 46_000L // aberturas do feed/s
+    val seguidores = 200L // em média
+    val razao = aberturas / posts
+
+    // push: o id vai para cada timeline
+    val pushEscritas = posts * seguidores
+    // pull: cada abertura busca cada seguido
+    val pullLeituras = aberturas * seguidores
+
+    println("push: $pushEscritas escritas/s, " +
+        "$aberturas leituras/s")
+    println("pull: $posts escritas/s, " +
+        "$pullLeituras leituras/s")
+    println("leitura por escrita: ${razao}x")
+}
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+5 = "Abrir o feed é 20x mais frequente que postar."
+8 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+10 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
 ```go name=custo_do_feed.go
 package main
 
@@ -354,6 +386,49 @@ híbrido: 550
 3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
 24 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
 25 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
+```kotlin name=feedHibrido.kt
+const val LIMITE = 1_000_000L
+const val VOLTA = 800_000L
+const val RITMO = 100_000L // ins./s
+
+fun main() {
+    val autores = mapOf(
+        "ana" to 200L, "bia" to 350L,
+        "cantora" to 50_000_000L)
+    val push = autores.values.sum()
+    val hibrido = autores.values.filter { it < LIMITE }.sum()
+    println("só push: $push")
+    println("híbrido: $hibrido")
+    println("último fã, só push: " +
+        "${autores.getValue("cantora") / RITMO} s")
+    // histerese: dois limites, sem pisca-pisca
+    var pull = false
+    val medidas = longArrayOf(990_000, 1_010_000,
+        950_000, 1_001_000, 790_000)
+    for (s in medidas) {
+        pull = if (pull) s >= VOLTA else s > LIMITE
+        println("$s -> ${if (pull) "pull" else "push"}")
+    }
+}
+```
+
+```output
+só push: 50000550
+híbrido: 550
+último fã, só push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+16 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+20 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
 ```
 
 ```go name=feed_hibrido.go
@@ -582,6 +657,46 @@ feed: 95, 90, 80, 70, 60
 26 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o Set descarta o repetido."
 ```
 
+```kotlin name=juntarFeed.kt
+import java.util.PriorityQueue
+
+class Fonte(val atual: Int, val resto: Iterator<Int>)
+
+fun main() {
+    val listas = listOf(
+        listOf(90, 70, 50, 30), // timeline pronta
+        listOf(95, 60), // celebridade A
+        listOf(80, 70)) // celebridade B
+    // heap: o id maior (mais novo) sai primeiro
+    val heap = PriorityQueue<Fonte>(
+        compareByDescending { it.atual })
+    for (lista in listas) {
+        val it = lista.iterator()
+        heap += Fonte(it.next(), it)
+    }
+    val vistos = mutableSetOf<Int>()
+    val feed = mutableListOf<Int>()
+    while (feed.size < 5 && heap.isNotEmpty()) {
+        val f = heap.remove()
+        if (vistos.add(f.atual)) feed += f.atual
+        else println("repetido descartado: ${f.atual}")
+        if (f.resto.hasNext())
+            heap += Fonte(f.resto.next(), f.resto)
+    }
+    println("feed: $feed")
+}
+```
+
+```output
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+12 = "Juntar k listas ordenadas com um heap custa O(n log k), sem reordenar tudo."
+21 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o Set descarta o repetido."
+```
+
 ```go name=juntar_feed.go
 package main
 
@@ -801,6 +916,37 @@ cursor: repetidos []
 ```notes
 17 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o offset 20 começa três posições antes."
 18 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < $1 ORDER BY id DESC LIMIT 20`, sem COUNT."
+```
+
+```kotlin name=paginaOffset.kt
+// ids crescem com o tempo; o mais novo vem primeiro
+val feed = (100 downTo 61).toMutableList()
+
+fun offset(inicio: Int): List<Int> =
+    feed.subList(inicio, inicio + 20).toList()
+
+fun cursor(ultimo: Int): List<Int> =
+    feed.filter { it < ultimo }.take(20)
+
+fun main() {
+    val p1 = offset(0)
+    for (id in 101..103)
+        feed.add(0, id) // chegam 3 posts novos
+    val p2 = offset(20)
+    val c2 = cursor(p1.last())
+    println("offset: repetidos ${p2.filter { it in p1 }}")
+    println("cursor: repetidos ${c2.filter { it in p1 }}")
+}
+```
+
+```output
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
+```
+
+```notes
+7 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimoVisto`. No Spring Data, `Slice<Post> findByIdLessThanOrderByIdDesc`, sem o COUNT que o Page faz."
+14 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
 ```
 
 ```go name=pagina_offset.go

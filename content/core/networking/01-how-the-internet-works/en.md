@@ -219,6 +219,35 @@ reused: 34 ms
 10 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
 ```
 
+```php name=first_byte.php
+<?php
+
+declare(strict_types=1);
+
+const RTT = 34; // ms, round trip
+
+// ttfb = TTFB, Time To First Byte
+// (time until the 1st byte) = RTT x waits
+function ttfb(int $tcp, int $tls, int $http): int
+{
+    return RTT * ($tcp + $tls + $http);
+}
+
+echo "new, TLS 1.3: ", ttfb(tcp: 1, tls: 1, http: 1), " ms\n";
+echo "new, TLS 1.2: ", ttfb(tcp: 1, tls: 2, http: 1), " ms\n";
+echo "reused: ", ttfb(tcp: 0, tls: 0, http: 1), " ms\n";
+```
+
+```output
+new, TLS 1.3: 102 ms
+new, TLS 1.2: 136 ms
+reused: 34 ms
+```
+
+```notes
+11 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -463,6 +492,37 @@ down: ConnectException
 
 ```notes
 14 = "Instant, without waiting 2 s: the destination answered with a TCP RST (reset). Nobody listens on the port."
+```
+
+```php name=refused.php
+<?php
+
+declare(strict_types=1);
+
+$server = stream_socket_server("tcp://127.0.0.1:0")
+    ?: throw new RuntimeException("no server");
+$target = "tcp://" . stream_socket_get_name($server, false);
+
+if (stream_socket_client($target, timeout: 2) !== false) {
+    echo "up: connected\n";
+}
+fclose($server); // server closed: nobody listens anymore
+
+$client = @stream_socket_client($target, $code, $message, 2); // connect timeout
+if ($client === false) {
+    echo "down: $message\n";
+    echo "code: $code\n";
+}
+```
+
+```output
+up: connected
+down: Connection refused
+code: 111
+```
+
+```notes
+14 = "At once, not after 2 s: a TCP RST (reset) came back. Returns `false`, no exception; `@` hides the warning. 111 is `ECONNREFUSED` on Linux."
 ```
 
 ```panel
@@ -848,6 +908,74 @@ one shared client: 1 connection
 ```notes
 10 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
 19 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
+```
+
+```php name=connections.php
+<?php
+
+declare(strict_types=1);
+
+/** @param resource $server */
+function serve($server): void
+{
+    // one connection at a time, until the client closes it
+    while ($connection = stream_socket_accept($server)) {
+        while (($line = fgets($connection)) !== false) {
+            if ($line === "\r\n") { // blank line: the request ended
+                fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            }
+        }
+    }
+}
+
+function client(string $url): CurlHandle
+{
+    $http = curl_init($url) ?: throw new RuntimeException("no curl");
+    curl_setopt($http, CURLOPT_RETURNTRANSFER, true);
+    return $http;
+}
+
+function get(CurlHandle $http): int
+{
+    curl_exec($http);
+    return curl_getinfo($http, CURLINFO_NUM_CONNECTS);
+}
+
+$server = stream_socket_server("tcp://127.0.0.1:0")
+    ?: throw new RuntimeException("no server");
+$url = "http://" . stream_socket_get_name($server, false) . "/";
+$pid = pcntl_fork();
+if ($pid === 0) {
+    serve($server);
+    exit(0);
+}
+
+$opened = 0;
+for ($i = 0; $i < 8; $i++) {
+    $opened += get(client($url));
+}
+echo "new client per call: $opened connections\n";
+
+$opened = 0;
+$shared = client($url);
+for ($i = 0; $i < 8; $i++) {
+    $opened += get($shared);
+}
+echo "one shared client: $opened connection\n";
+
+posix_kill($pid, SIGKILL);
+pcntl_waitpid($pid, $status);
+```
+
+```output
+new client per call: 8 connections
+one shared client: 1 connection
+```
+
+```notes
+20 = "A new `CurlHandle` starts with its own empty connection cache: 8 handles, 8 connections."
+28 = "How many new connections this transfer had to open. 0 means it reused one."
+47 = "Under PHP-FPM a handle dies with the request. PHP 8.5 adds `curl_share_init_persistent` to keep connections across requests."
 ```
 
 # Deadlines and incidents
@@ -1257,6 +1385,77 @@ slow body: R$ 19.90 after 2 s
 9 = "**Connect timeout**: bounds opening a new connection, TCP and, over HTTPS, TLS. A reused connection skips it."
 14 = "**Response deadline**: counts until status and headers arrive, not the body. In JDK 25, a later stall raises nothing."
 43 = "A 4xx or 5xx does not throw: check `statusCode()`."
+```
+
+```php name=http_client.php
+<?php
+
+declare(strict_types=1);
+
+// in a long-running worker: created once and reused
+function shippingClient(): CurlHandle
+{
+    $http = curl_init() ?: throw new RuntimeException("no curl");
+    curl_setopt_array($http, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT_MS => 500,
+        CURLOPT_TIMEOUT => 1,
+    ]);
+    return $http;
+}
+
+/** @param resource $server */
+function serve($server): void
+{
+    while ($connection = stream_socket_accept($server)) {
+        $start = (string) fgets($connection);
+        while (!in_array(fgets($connection), ["\r\n", false], true)) {
+            // skip the headers
+        }
+        if (str_contains($start, "/slow")) {
+            sleep(3);
+        }
+        $body = 'R$ 19.90';
+        fwrite($connection, "HTTP/1.1 200 OK\r\nConnection: close\r\n"
+            . "Content-Length: " . strlen($body) . "\r\n\r\n$body");
+        fclose($connection);
+    }
+}
+
+$server = stream_socket_server("tcp://127.0.0.1:0")
+    ?: throw new RuntimeException("no server");
+$base = "http://" . stream_socket_get_name($server, false);
+$pid = pcntl_fork();
+if ($pid === 0) {
+    serve($server);
+    exit(0);
+}
+
+$shipping = shippingClient();
+curl_setopt($shipping, CURLOPT_URL, "$base/fast");
+echo "fast: ", curl_exec($shipping), "\n";
+
+curl_setopt($shipping, CURLOPT_URL, "$base/slow");
+$t0 = hrtime(true);
+if (curl_exec($shipping) === false) {
+    echo "slow: gave up after ", round((hrtime(true) - $t0) / 1e9), " s\n";
+    echo "error: ", curl_strerror(curl_errno($shipping)), "\n";
+}
+
+posix_kill($pid, SIGKILL);
+pcntl_waitpid($pid, $status);
+```
+
+```output
+fast: R$ 19.90
+slow: gave up after 1 s
+error: Timeout was reached
+```
+
+```notes
+11 = "**Connect timeout**: bounds opening the connection: name lookup, TCP and, over HTTPS, TLS."
+12 = "**Total deadline**: counts connecting, sending and reading the whole response."
+50 = "A network failure returns `false`, and `curl_errno` says which. A 4xx or 5xx is not a failure: check `CURLINFO_RESPONSE_CODE`."
 ```
 
 ```panel

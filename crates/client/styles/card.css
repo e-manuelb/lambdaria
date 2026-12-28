@@ -100,7 +100,7 @@
   scroll-padding-bottom: 28px;
 }
 /* Its last line fades while there is more to scroll. The fade follows the
-   scroll position, as in a code answer (styles/battle.css): when everything
+   scroll position: when everything
    fits, the timeline is inactive and nothing fades. A mask takes no clicks and
    needs no colour of the theme. */
 @property --cfade {

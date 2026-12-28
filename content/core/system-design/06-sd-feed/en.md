@@ -151,6 +151,38 @@ reads per write: 20x
 9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
 ```
 
+```kotlin name=feedCost.kt
+fun main() {
+    val posts = 2_300L // posts per second
+    val opens = 46_000L // feed opens/s
+    val followers = 200L // on average
+    val ratio = opens / posts
+
+    // push: the id goes to each timeline
+    val pushWrites = posts * followers
+    // pull: each open fetches each followed account
+    val pullReads = opens * followers
+
+    println("push: $pushWrites writes/s, " +
+        "$opens reads/s")
+    println("pull: $posts writes/s, " +
+        "$pullReads reads/s")
+    println("reads per write: ${ratio}x")
+}
+```
+
+```output
+push: 460000 writes/s, 46000 reads/s
+pull: 2300 writes/s, 9200000 reads/s
+reads per write: 20x
+```
+
+```notes
+5 = "Opening the feed is 20x more frequent than posting."
+8 = "Push: 2,300 × 200 = 460 thousand inserts/s, on the rare side."
+10 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
+```
+
 ```go name=feed_cost.go
 package main
 
@@ -354,6 +386,49 @@ last fan, push only: 500 s
 3 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
 24 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
 25 = "It goes back to push only below 800 thousand, not 1 million."
+```
+
+```kotlin name=hybridFeed.kt
+const val LIMIT = 1_000_000L
+const val BACK = 800_000L
+const val RATE = 100_000L // ins./s
+
+fun main() {
+    val authors = mapOf(
+        "ana" to 200L, "bia" to 350L,
+        "singer" to 50_000_000L)
+    val push = authors.values.sum()
+    val hybrid = authors.values.filter { it < LIMIT }.sum()
+    println("push only: $push")
+    println("hybrid: $hybrid")
+    println("last fan, push only: " +
+        "${authors.getValue("singer") / RATE} s")
+    // hysteresis: two limits, no flicker
+    var pull = false
+    val samples = longArrayOf(990_000, 1_010_000,
+        950_000, 1_001_000, 790_000)
+    for (s in samples) {
+        pull = if (pull) s >= BACK else s > LIMIT
+        println("$s -> ${if (pull) "pull" else "push"}")
+    }
+}
+```
+
+```output
+push only: 50000550
+hybrid: 550
+last fan, push only: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
+16 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
+20 = "It goes back to push only below 800 thousand, not 1 million."
 ```
 
 ```go name=hybrid_feed.go
@@ -582,6 +657,46 @@ feed: 95, 90, 80, 70, 60
 26 = "The post pushed before the mode switch can also arrive through the celebrity: the Set drops the duplicate."
 ```
 
+```kotlin name=mergeFeed.kt
+import java.util.PriorityQueue
+
+class Source(val current: Int, val rest: Iterator<Int>)
+
+fun main() {
+    val lists = listOf(
+        listOf(90, 70, 50, 30), // ready timeline
+        listOf(95, 60), // celebrity A
+        listOf(80, 70)) // celebrity B
+    // heap: the larger id (newer) comes out first
+    val heap = PriorityQueue<Source>(
+        compareByDescending { it.current })
+    for (list in lists) {
+        val it = list.iterator()
+        heap += Source(it.next(), it)
+    }
+    val seen = mutableSetOf<Int>()
+    val feed = mutableListOf<Int>()
+    while (feed.size < 5 && heap.isNotEmpty()) {
+        val f = heap.remove()
+        if (seen.add(f.current)) feed += f.current
+        else println("duplicate dropped: ${f.current}")
+        if (f.rest.hasNext())
+            heap += Source(f.rest.next(), f.rest)
+    }
+    println("feed: $feed")
+}
+```
+
+```output
+duplicate dropped: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+12 = "Merging k sorted lists with a heap costs O(n log k), with no full re-sort."
+21 = "The post pushed before the mode switch can also arrive through the celebrity: the Set drops the duplicate."
+```
+
 ```go name=merge_feed.go
 package main
 
@@ -801,6 +916,37 @@ cursor: repeated []
 ```notes
 17 = "Page 1 has the ids 100 to 81. With 3 new posts on top, offset 20 starts three positions earlier."
 18 = "In **SQL** (Structured Query Language): `WHERE id < $1 ORDER BY id DESC LIMIT 20`, with no COUNT."
+```
+
+```kotlin name=offsetPage.kt
+// ids grow over time; the newest comes first
+val feed = (100 downTo 61).toMutableList()
+
+fun offset(start: Int): List<Int> =
+    feed.subList(start, start + 20).toList()
+
+fun cursor(last: Int): List<Int> =
+    feed.filter { it < last }.take(20)
+
+fun main() {
+    val p1 = offset(0)
+    for (id in 101..103)
+        feed.add(0, id) // 3 new posts arrive
+    val p2 = offset(20)
+    val c2 = cursor(p1.last())
+    println("offset: repeated ${p2.filter { it in p1 }}")
+    println("cursor: repeated ${c2.filter { it in p1 }}")
+}
+```
+
+```output
+offset: repeated [83, 82, 81]
+cursor: repeated []
+```
+
+```notes
+7 = "In **SQL** (Structured Query Language): `WHERE id < :lastSeen`. In Spring Data, `Slice<Post> findByIdLessThanOrderByIdDesc`, without the COUNT that Page does."
+14 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
 ```
 
 ```go name=offset_page.go

@@ -149,7 +149,7 @@ impl Invites {
 
     /// Removes the invite `id` sent to `to` if it can still be accepted, and
     /// says whether it did. Of two that try, one succeeds.
-    pub(crate) fn claim(&self, id: InviteId, to: i64, now: Instant) -> bool {
+    fn claim(&self, id: InviteId, to: i64, now: Instant) -> bool {
         let mut open = self.lock();
         let before = open.by_pair.len();
         open.by_pair
@@ -189,7 +189,7 @@ impl Invites {
     }
 
     /// The duel invites these accounts sent can no longer be accepted: they
-    /// are in a duel, or busy with a lesson or a boss fight.
+    /// are in a duel, or busy with a lesson, a boss fight or a boss group.
     pub(crate) fn withdraw_duels(&self, accounts: &[i64]) {
         withdraw(&mut self.lock(), accounts);
     }
@@ -238,7 +238,8 @@ fn count(invites: &Invites, me: i64) -> Result<(), InviteRefusal> {
 
 /// What a duel invite from `from` to `to` is checked for, when it is sent and
 /// again when it is accepted: two accounts, neither hiding the other, neither
-/// in a duel, and topics enough in common. Returns how `from` looks to `to`.
+/// in a duel, `to` not in a boss group (ADR 062), and topics enough in common.
+/// Returns how `from` looks to `to`.
 pub(crate) async fn judge(
     rooms: &Rooms,
     pool: &PgPool,
@@ -264,9 +265,11 @@ pub(crate) async fn judge(
     });
     // Looked at after the reads, so a duel that began meanwhile counts. These
     // come before the topics: "too few topics" must not tell that there is no
-    // mute or block (ADR 027).
+    // mute or block (ADR 027). A sender in a boss group is stopped elsewhere:
+    // their connection sends no invite then, and [`claim_duel`] takes none.
     let duels = rooms.duels();
-    if hidden || duels.contains(from) || duels.contains(to) {
+    let taken = duels.contains(from) || duels.contains(to) || rooms.groups().has_account(to);
+    if hidden || taken {
         return Err(InviteRefusal::NotAvailable);
     }
     // Book ch. 6 (`match`): one error keeps its own text, the rest are one.
@@ -274,6 +277,13 @@ pub(crate) async fn judge(
         StartError::TooFewTopics => InviteRefusal::TooFewTopics,
         _ => InviteRefusal::NotAvailable,
     })
+}
+
+/// Claims the duel invite `id` that `from` sent to `to`, unless `from` is in a
+/// boss group or entering one. Their account counts in the group before their
+/// invites are withdrawn, so this last look closes the gap between the two.
+pub(crate) fn claim_duel(rooms: &Rooms, id: InviteId, [from, to]: [i64; 2], now: Instant) -> bool {
+    !rooms.groups().has_account(from) && rooms.invites().claim(id, to, now)
 }
 
 /// [`judge`] for an invite about to be sent, with the wait after a dismissal.
@@ -379,7 +389,15 @@ pub(crate) async fn challenge(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
+    use lambdaria_shared::protocol::{BossId, PlayerId};
+    use tokio::sync::mpsc;
+
     use super::*;
+    use crate::Settings;
+    use crate::group::{GroupLink, Newcomer};
+    use crate::safety::Who;
 
     const ANA: i64 = 1;
     const BIA: i64 = 2;
@@ -511,5 +529,28 @@ mod tests {
         invites.withdraw_duels(&[ANA]);
         assert!(!invites.claim(again, BIA, now));
         assert!(invites.find(come, CAIO, now).is_some());
+    }
+
+    /// The sender enters a boss group, and their invites are not withdrawn
+    /// yet: the invite is not taken, and it is not used up either.
+    #[tokio::test]
+    async fn a_duel_invite_is_not_claimed_while_its_sender_is_in_a_group() {
+        let rooms = Rooms::new(Settings::default());
+        let now = Instant::now();
+        let id = rooms.invites().open(ANA, BIA, InviteKind::Duel, true, now);
+        let (arena, _room) = mpsc::unbounded_channel();
+        let ana = Newcomer {
+            id: PlayerId(1),
+            name: crate::guest::name(),
+            look: crate::guest::look(),
+            who: Who::Account(ANA),
+            hides: HashSet::new(),
+        };
+        let mut link = GroupLink::new(rooms.groups());
+        link.open(BossId::new("jvm-golem").unwrap(), &arena, ana)
+            .unwrap();
+        assert!(!claim_duel(&rooms, id, [ANA, BIA], now));
+        link.leave();
+        assert!(claim_duel(&rooms, id, [ANA, BIA], now));
     }
 }

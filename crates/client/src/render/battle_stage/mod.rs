@@ -32,7 +32,14 @@ use moments::Moment;
 // `match` below must handle the two.
 #[derive(Debug, Clone, Copy)]
 pub enum Far<'a> {
-    Boss { id: &'a BossId, look: &'a BossLook },
+    Boss {
+        id: &'a BossId,
+        look: &'a BossLook,
+    },
+    /// The code review duel's rival. Only the tests and the debug sheet
+    /// make one until that screen moves here; `expect` complains then, and
+    /// this line leaves.
+    #[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
     Player(Look),
 }
 
@@ -52,6 +59,11 @@ impl Near {
         (1..=Near::MOST)
             .contains(&looks.len())
             .then(|| Near(looks.to_vec()))
+    }
+
+    /// One player alone, which is always a right number of them.
+    pub fn one(look: Look) -> Near {
+        Near(vec![look])
     }
 
     pub fn looks(&self) -> &[Look] {

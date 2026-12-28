@@ -52,6 +52,11 @@ track = "kotlin"
 name = "arvore.kt"
 command = "kotlinc arvore.kt -include-runtime -d arvore.jar && java -jar arvore.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "arvore.rb"
+command = "ruby arvore.rb"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -103,6 +108,11 @@ track = "kotlin"
 name = "indice.kt"
 command = "kotlinc indice.kt -include-runtime -d indice.jar && java -jar indice.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "indice.rb"
+command = "ruby indice.rb"
+
 [[chapters]]
 index = 3
 
@@ -141,6 +151,11 @@ command = "node bloom.ts"
 track = "kotlin"
 name = "bloom.kt"
 command = "kotlinc bloom.kt -include-runtime -d bloom.jar && java -jar bloom.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "bloom.rb"
+command = "ruby bloom.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -194,6 +209,11 @@ track = "kotlin"
 name = "senhas.kt"
 command = "kotlinc senhas.kt -include-runtime -d senhas.jar && java -jar senhas.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "senhas.rb"
+command = "ruby senhas.rb"
+
 [[chapters]]
 index = 5
 extra = true
@@ -233,6 +253,11 @@ command = "node dimensionar.ts"
 track = "kotlin"
 name = "dimensionar.kt"
 command = "kotlinc dimensionar.kt -include-runtime -d dimensionar.jar && java -jar dimensionar.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "dimensionar.rb"
+command = "ruby dimensionar.rb"
 
 [[chapters.files]]
 name = "incidente-bloom.log"

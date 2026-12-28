@@ -298,35 +298,6 @@
   }
 }
 
-/* ===== M3 Task 15, in the look of that time: what the
-   battle still uses. ===== */
-.battle {
-  position: fixed;
-  z-index: 10;
-  box-sizing: border-box;
-  background: rgba(24, 20, 33, 0.97);
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  color: #f4efe4;
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-.battle * {
-  box-sizing: border-box;
-}
-/* `:where` keeps this reset weaker than any class below. */
-:where(.battle) button {
-  font: inherit;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-.battle button:focus {
-  outline: none;
-}
-.battle button:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
 .sec-h {
   display: flex;
   align-items: center;
