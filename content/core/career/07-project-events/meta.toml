@@ -70,6 +70,11 @@ track = "js-ts"
 name = "outbox.ts"
 command = "node outbox.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "outbox.kt"
+command = "kotlinc outbox.kt -include-runtime -d outbox.jar && java -jar outbox.jar"
+
 [[chapters]]
 index = 3
 
@@ -142,6 +147,12 @@ command = "python3 traceparent.py"
 track = "js-ts"
 name = "traceparent.ts"
 command = "node traceparent.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "traceparent.kt"
+command = 'kotlinc -cp "libs/*" traceparent.kt -d out && java -cp "out:libs/*" TraceparentKt'
+deps = ["coroutines"]
 
 [[chapters.files]]
 name = "incidente-lento.log"
