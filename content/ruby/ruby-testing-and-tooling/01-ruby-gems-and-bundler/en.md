@@ -123,6 +123,8 @@ GEM
 DEPENDENCIES
   pg (~> 1.7)
   rack (~> 3.2)
+
+# excerpt: rspec and the gems it depends on are left out
 ```
 
 ## constraint.rb

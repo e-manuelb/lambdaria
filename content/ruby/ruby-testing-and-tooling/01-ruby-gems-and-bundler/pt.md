@@ -123,6 +123,8 @@ GEM
 DEPENDENCIES
   pg (~> 1.7)
   rack (~> 3.2)
+
+# recorte: o rspec e as gems de que ele depende ficaram de fora
 ```
 
 ## restricao.rb
