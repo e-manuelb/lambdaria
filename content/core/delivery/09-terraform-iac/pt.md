@@ -452,6 +452,75 @@ nome novo:     +   criar
 11 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```cpp name=plan.cpp
+#include <map>
+#include <optional>
+#include <print>
+#include <set>
+#include <string>
+#include <string_view>
+
+using Resource = std::map<std::string, std::string>;
+
+// atributos que não mudam no lugar (ForceNew)
+const std::set<std::string> force_new{"availability_zone", "bucket"};
+
+// compara o state (tem) com o código (quer)
+std::string action(const std::optional<Resource>& have, const std::optional<Resource>& want) {
+    if (!have) {
+        return "+   criar";
+    }
+    if (!want) {
+        return "-   destruir";
+    }
+    std::string result = "    nada a fazer";
+    for (const auto& [key, value] : *want) {
+        if (have->contains(key) && have->at(key) == value) {
+            continue;
+        }
+        if (force_new.contains(key)) {
+            return "-/+ recriar (" + key + ")";
+        }
+        result = "~   alterar " + key;
+    }
+    return result;
+}
+
+Resource db(const std::string& size, const std::string& zone) {
+    return {{"instance_class", size}, {"availability_zone", zone}};
+}
+
+void scenario(std::string_view name, const std::optional<Resource>& have,
+              const std::optional<Resource>& want) {
+    std::println("{:<14} {}", name, action(have, want));
+}
+
+int main() {
+    auto state = db("db.t3.medium", "eu-west-1a");
+    scenario("igual:", state, db("db.t3.medium", "eu-west-1a"));
+    scenario("classe maior:", state, db("db.r6g.large", "eu-west-1a"));
+    scenario("outra zona:", state, db("db.t3.medium", "eu-west-1b"));
+    // renomeado no código, sem bloco moved:
+    scenario("nome antigo:", state, std::nullopt);
+    scenario("nome novo:", std::nullopt, state);
+}
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+11 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+14 = "`std::optional` diz que o recurso pode não existir: um lado vazio significa criar ou destruir."
+47 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+49 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -978,6 +1047,87 @@ com trava: [db, api, fila, bucket] órfãos: []
 9 = "A última escrita vence: lost update, como dois saves do EF Core sem token de concorrência."
 16 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
 44 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+```
+
+```cpp name=trava.cpp
+#include <algorithm>
+#include <atomic>
+#include <print>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct State {
+    int version;
+    std::vector<std::string> items;
+};
+
+State state;
+std::vector<std::string> cloud;
+std::atomic<bool> locked;
+
+void reset() {
+    state = {1, {"db", "api"}};
+    cloud = state.items;
+    locked = false;
+}
+
+bool try_lock() {
+    bool expected = false;
+    return locked.compare_exchange_strong(expected, true);
+}
+
+// apply: cria na nuvem e grava um state novo
+void apply(const State& seen, const std::string& added) {
+    cloud.push_back(added);
+    State next{seen.version + 1, seen.items};
+    next.items.push_back(added);
+    state = next;
+}
+
+void show(std::string_view title) {
+    std::vector<std::string> orphans;
+    for (const auto& item : cloud) {
+        if (!std::ranges::contains(state.items, item)) {
+            orphans.push_back(item);
+        }
+    }
+    std::println("{}[{:n:}] órfãos: [{:n:}]", title, state.items, orphans);
+}
+
+int main() {
+    reset(); // sem trava: os dois leem a v1
+    State ana = state;
+    State bruno = state;
+    apply(ana, "fila");
+    apply(bruno, "bucket"); // grava por cima
+    show("sem trava: ");
+
+    reset(); // com trava: Ana pega primeiro
+    try_lock();
+    ana = state;
+    if (!try_lock()) {
+        std::println("Bruno: Error acquiring the state lock");
+    }
+    apply(ana, "fila");
+    locked = false; // Ana soltou
+    try_lock();
+    apply(state, "bucket"); // relê a v2
+    show("com trava: ");
+}
+```
+
+```output
+sem trava: [db, api, bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db, api, fila, bucket] órfãos: []
+```
+
+```notes
+25 = "`compare_exchange_strong` pega a trava só se estiver livre, num passo atômico. Não espera: devolve false."
+30 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+51 = "A última escrita vence: lost update, como duas transações sem coluna de versão."
+57 = "Por padrão o Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
 ```
 
 ## incidente-orfao.log

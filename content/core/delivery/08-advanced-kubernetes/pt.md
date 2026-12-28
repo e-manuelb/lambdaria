@@ -309,6 +309,39 @@ static void Limites(int replicas, int pctExtra, int pctFora)
 4 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
 ```
 
+```cpp name=rollout.cpp
+#include <cmath>
+#include <print>
+
+// maxSurge arredonda para cima;
+// maxUnavailable arredonda para baixo
+void limits(int replicas, int surge_pct, int unavailable_pct) {
+    int surge = static_cast<int>(std::ceil(replicas * surge_pct / 100.0));
+    int unavailable = static_cast<int>(std::floor(replicas * unavailable_pct / 100.0));
+    std::print("{:2} réplicas ({}%/{}%): ", replicas, surge_pct, unavailable_pct);
+    std::println("até {:2} pods, no mínimo {:2} prontos", replicas + surge, replicas - unavailable);
+}
+
+int main() {
+    limits(4, 25, 25);  // o padrão
+    limits(10, 25, 25); // 2,5 vira 3 e 2
+    limits(3, 25, 25);  // 0,75 vira 1 e 0
+    limits(4, 50, 0);   // nunca abaixo de 4
+}
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+16 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
+17 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+```
+
 ## incidente-liveness.log
 
 {{quiz:c1-incident-1}}
@@ -807,6 +840,53 @@ subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
 20 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
 ```
 
+```cpp name=cota_de_cpu.cpp
+#include <algorithm>
+#include <print>
+#include <string_view>
+
+constexpr double period = 100; // ms
+
+// relógio de um trabalho de cpu_ms em n threads
+double wall_time(double cpu_ms, int n, double limit) {
+    double quota = limit * period;
+    double left = cpu_ms;
+    double t = 0;
+    while (true) {
+        double used = std::min(quota, left);
+        left -= used;
+        if (left <= 1e-9) {
+            return t + used / n;
+        }
+        t += period; // cota acabou: espera
+    }
+}
+
+void scenario(std::string_view name, double cpu_ms, int n, double limit) {
+    std::println("{:<18} {:4.0f} ms -> {:4.0f} ms (limit {:.1f})", name, cpu_ms / n,
+                 wall_time(cpu_ms, n, limit), limit);
+}
+
+int main() {
+    scenario("requisição 120 ms", 120, 1, 0.5);
+    scenario("GC 200 ms, 4 thr.", 200, 4, 1.0);
+    scenario("subida 8 s, 1 CPU", 8000, 4, 1.0);
+    scenario("subida 8 s, 4 CPU", 8000, 4, 4.0);
+}
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+GC 200 ms, 4 thr.    50 ms ->  125 ms (limit 1.0)
+subida 8 s, 1 CPU  2000 ms -> 7925 ms (limit 1.0)
+subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
+```
+
+```notes
+18 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
+29 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+```
+
 ## incidente-crashloop.log
 
 {{quiz:c3-incident-1}}
@@ -1134,6 +1214,51 @@ static void Calcular(int prontos, int subindo,
 
 ```notes
 17 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
+18 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
+```
+
+```cpp name=hpa_calculo.cpp
+#include <algorithm>
+#include <cmath>
+#include <print>
+
+constexpr double tolerance = 0.1;
+
+// uso e request: milicores por pod
+void calculate(int ready, int starting, int usage, int request) {
+    int target = 70;
+    int max_pods = 10;
+    int current = ready + starting;
+    double utilization = 100.0 * usage / request;
+    double ratio = utilization / target;
+    if (ratio > 1 && starting > 0) {
+        ratio = utilization * ready / current / target;
+    }
+    int wanted = current;
+    if (std::abs(ratio - 1) > tolerance) {
+        wanted = static_cast<int>(std::ceil(current * ratio));
+    }
+    std::print("{}+{} pods a {:3.0f}%: ", ready, starting, utilization);
+    std::println("pede {:2}, fica {:2}", wanted, std::min(wanted, max_pods));
+}
+
+int main() {
+    calculate(3, 0, 700, 500);
+    calculate(4, 0, 370, 250);
+    calculate(3, 3, 700, 500);
+    calculate(5, 0, 1500, 500);
+}
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+15 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
 18 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
 ```
 

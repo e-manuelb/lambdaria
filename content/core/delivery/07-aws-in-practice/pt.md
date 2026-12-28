@@ -438,6 +438,69 @@ publicador enviou 6 mensagens, não 18
 21 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
+```cpp name=fan_out.cpp
+#include <array>
+#include <cstddef>
+#include <print>
+#include <string_view>
+
+constexpr std::array<std::string_view, 3> services{"antifraude", "e-mail", "contabilidade"};
+
+void show(std::string_view title, const std::array<int, 3>& count) {
+    std::println("{}", title);
+    for (std::size_t i = 0; i < services.size(); i++) {
+        std::println("  {}: {}", services[i], count[i]);
+    }
+}
+
+int main() {
+    // uma fila: cada mensagem vai para um só
+    std::array<int, 3> queue{};
+    for (int order = 0; order < 6; order++) {
+        queue[order % 3]++;
+    }
+    show("uma fila (de 6):", queue);
+
+    // tópico + uma fila por serviço
+    std::array<int, 3> queues{};
+    int sent = 0;
+    for (int order = 0; order < 6; order++, sent++) {
+        for (int& waiting : queues) {
+            waiting++;
+        }
+    }
+    // o publicador enviou cada mensagem uma vez
+    show("tópico + filas (de 6):", queues);
+
+    // o e-mail cai; os outros consomem tudo
+    queues[0] = 0;
+    queues[2] = 0;
+    show("e-mail caiu (pendentes):", queues);
+    std::println("publicador enviou {} mensagens, não 18", sent);
+}
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+27 = "Publica uma vez; o SNS copia para cada fila assinante. `int&` muda o próprio array; sem o `&`, mudaria uma cópia."
+35 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -1377,6 +1440,63 @@ Scan leria: 2005
 34 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
+```cpp name=tabela.cpp
+#include <cstddef>
+#include <map>
+#include <print>
+#include <string>
+
+// PK -> (SK em ordem -> valor)
+std::map<std::string, std::map<std::string, std::string>> table;
+
+void put(const std::string& pk, const std::string& sk, const std::string& value) {
+    table[pk][sk] = value;
+}
+
+int main() {
+    const std::string pk = "CLIENTE#42";
+    put(pk, "PERFIL", "Ana");
+    put(pk, "PEDIDO#2026-09-12", "39,90");
+    put(pk, "PEDIDO#2026-10-01", "120,00");
+    put(pk, "PEDIDO#2026-10-15", "15,50");
+    put(pk, "PEDIDO#2026-11-02", "42,00");
+    for (int c = 1; c <= 2000; c++) {
+        auto other = "CLIENTE#" + std::to_string(1000 + c);
+        put(other, "PEDIDO#2026-10-05", "10,00");
+    }
+
+    // Query: uma PK e uma faixa de SK
+    const auto& orders = table.at(pk);
+    auto last = orders.lower_bound("PEDIDO#2026-11");
+    int read = 0;
+    for (auto it = orders.lower_bound("PEDIDO#2026-10"); it != last; ++it) {
+        std::println("Query: {} = {}", it->first, it->second);
+        read++;
+    }
+    std::println("itens lidos: {}", read);
+
+    // Scan: lê a tabela toda e filtra depois
+    std::size_t scanned = 0;
+    for (const auto& [key, items] : table) {
+        scanned += items.size();
+    }
+    std::println("Scan leria: {}", scanned);
+}
+```
+
+```output
+Query: PEDIDO#2026-10-01 = 120,00
+Query: PEDIDO#2026-10-15 = 15,50
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+10 = "`std::map` mantém as chaves em ordem, como a sort key dentro de uma partição. `[]` cria a entrada que falta."
+29 = "Isto é a Query: uma PK e uma faixa de SK. `lower_bound` pula direto para o começo da faixa."
+38 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1833,6 +1953,84 @@ PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▆▆▂  rejeitadas    0
 33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
 35 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 36 = "Espalha bem, mas só responde \"o pedido X\"."
+```
+
+```cpp name=particoes.cpp
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <print>
+#include <random>
+#include <string>
+#include <string_view>
+
+constexpr int partitions = 10;
+constexpr int limit = 1000;
+
+// FNV-1a: um hash fixo, igual em toda execução
+int partition_of(std::string_view key) {
+    std::uint32_t hash = 2166136261u;
+    for (unsigned char byte : key) {
+        hash = (hash ^ byte) * 16777619u;
+    }
+    return static_cast<int>(hash % partitions);
+}
+
+std::string_view bar(int writes) {
+    if (writes > limit) {
+        return "█";
+    }
+    if (writes > limit / 2) {
+        return "▆";
+    }
+    return writes > 0 ? "▂" : "·";
+}
+
+// 5.000 escritas/s; cada chave cai numa partição
+void load(std::string_view name, const std::function<std::string()>& key) {
+    std::array<int, partitions> writes{};
+    for (int i = 0; i < 5000; i++) {
+        writes[partition_of(key())]++;
+    }
+    std::string bars;
+    int rejected = 0;
+    for (int w : writes) {
+        rejected += std::max(0, w - limit);
+        bars += bar(w);
+    }
+    std::println("{:<26} {}  rejeitadas {:4}", name, bars, rejected);
+}
+
+int main() {
+    std::mt19937 random(1);
+    // 200 lojas; a loja-1 tem 40% do tráfego
+    auto shop = [&random]() -> std::string {
+        if (random() % 10 < 4) {
+            return "loja-1";
+        }
+        return "loja-" + std::to_string(2 + random() % 199);
+    };
+    load("PK = data", [] { return std::string("2026-10-29"); });
+    load("PK = lojaId", shop);
+    load("PK = lojaId + sufixo 0..9", [&] { return shop() + "#" + std::to_string(random() % 10); });
+    load("PK = pedidoId", [&random] { return std::to_string(random()); });
+}
+```
+
+```output
+PK = data                  ·······█··  rejeitadas 4000
+PK = lojaId                ▂▂▂▂▂▂▂▂▂█  rejeitadas 1338
+PK = lojaId + sufixo 0..9  ▂▆▆▂▂▆▆▂▂▂  rejeitadas    0
+PK = pedidoId              ▂▆▆▆▆▂▂▂▂▆  rejeitadas    0
+```
+
+```notes
+19 = "O DynamoDB faz o hash da PK para escolher a partição. O FNV-1a aqui faz o papel desse hash interno."
+48 = "Com a semente fixa, o `std::mt19937` dá a mesma sequência em toda execução."
+56 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+58 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+59 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
 ```panel

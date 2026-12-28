@@ -438,6 +438,69 @@ publisher sent 6 messages, not 18
 21 = "The message waits in the queue. After N failures, it goes to the DLQ."
 ```
 
+```cpp name=fan_out.cpp
+#include <array>
+#include <cstddef>
+#include <print>
+#include <string_view>
+
+constexpr std::array<std::string_view, 3> services{"anti-fraud", "email", "accounting"};
+
+void show(std::string_view title, const std::array<int, 3>& count) {
+    std::println("{}", title);
+    for (std::size_t i = 0; i < services.size(); i++) {
+        std::println("  {}: {}", services[i], count[i]);
+    }
+}
+
+int main() {
+    // one queue: each message goes to only one
+    std::array<int, 3> queue{};
+    for (int order = 0; order < 6; order++) {
+        queue[order % 3]++;
+    }
+    show("one queue (of 6):", queue);
+
+    // topic + one queue per service
+    std::array<int, 3> queues{};
+    int sent = 0;
+    for (int order = 0; order < 6; order++, sent++) {
+        for (int& waiting : queues) {
+            waiting++;
+        }
+    }
+    // the publisher sent each message once
+    show("topic + queues (of 6):", queues);
+
+    // email goes down; the others consume everything
+    queues[0] = 0;
+    queues[2] = 0;
+    show("email went down (pending):", queues);
+    std::println("publisher sent {} messages, not 18", sent);
+}
+```
+
+```output
+one queue (of 6):
+  anti-fraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  anti-fraud: 6
+  email: 6
+  accounting: 6
+email went down (pending):
+  anti-fraud: 0
+  email: 6
+  accounting: 0
+publisher sent 6 messages, not 18
+```
+
+```notes
+27 = "Publish once; SNS copies to every subscribed queue. `int&` changes the array itself; without `&`, it would change a copy."
+35 = "The message waits in its queue. After N failures, it goes to the DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -1377,6 +1440,63 @@ Scan would read: 2005
 34 = "The Scan's filter comes after the read: you pay for all 2,005 items."
 ```
 
+```cpp name=table.cpp
+#include <cstddef>
+#include <map>
+#include <print>
+#include <string>
+
+// PK -> (SK in order -> value)
+std::map<std::string, std::map<std::string, std::string>> table;
+
+void put(const std::string& pk, const std::string& sk, const std::string& value) {
+    table[pk][sk] = value;
+}
+
+int main() {
+    const std::string pk = "CUSTOMER#42";
+    put(pk, "PROFILE", "Ana");
+    put(pk, "ORDER#2026-09-12", "39.90");
+    put(pk, "ORDER#2026-10-01", "120.00");
+    put(pk, "ORDER#2026-10-15", "15.50");
+    put(pk, "ORDER#2026-11-02", "42.00");
+    for (int c = 1; c <= 2000; c++) {
+        auto other = "CUSTOMER#" + std::to_string(1000 + c);
+        put(other, "ORDER#2026-10-05", "10.00");
+    }
+
+    // Query: one PK and an SK range
+    const auto& orders = table.at(pk);
+    auto last = orders.lower_bound("ORDER#2026-11");
+    int read = 0;
+    for (auto it = orders.lower_bound("ORDER#2026-10"); it != last; ++it) {
+        std::println("Query: {} = {}", it->first, it->second);
+        read++;
+    }
+    std::println("items read: {}", read);
+
+    // Scan: reads the whole table and filters later
+    std::size_t scanned = 0;
+    for (const auto& [key, items] : table) {
+        scanned += items.size();
+    }
+    std::println("Scan would read: {}", scanned);
+}
+```
+
+```output
+Query: ORDER#2026-10-01 = 120.00
+Query: ORDER#2026-10-15 = 15.50
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+10 = "`std::map` keeps its keys in order, like the sort key inside a partition. `[]` creates the entry that is missing."
+29 = "This is the Query: one PK and an SK range. `lower_bound` jumps to the start of the range."
+38 = "A Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1833,6 +1953,84 @@ PK = orderId (UUID)        ▂▂▆▆▂▆▂▆▆▂  rejected    0
 33 = "All the day's writes on the same key: 80% rejected."
 35 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
 36 = "It spreads well, but only answers \"order X\"."
+```
+
+```cpp name=partitions.cpp
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <print>
+#include <random>
+#include <string>
+#include <string_view>
+
+constexpr int partitions = 10;
+constexpr int limit = 1000;
+
+// FNV-1a: a fixed hash, the same on every run
+int partition_of(std::string_view key) {
+    std::uint32_t hash = 2166136261u;
+    for (unsigned char byte : key) {
+        hash = (hash ^ byte) * 16777619u;
+    }
+    return static_cast<int>(hash % partitions);
+}
+
+std::string_view bar(int writes) {
+    if (writes > limit) {
+        return "█";
+    }
+    if (writes > limit / 2) {
+        return "▆";
+    }
+    return writes > 0 ? "▂" : "·";
+}
+
+// 5,000 writes/s; each key lands on one partition
+void load(std::string_view name, const std::function<std::string()>& key) {
+    std::array<int, partitions> writes{};
+    for (int i = 0; i < 5000; i++) {
+        writes[partition_of(key())]++;
+    }
+    std::string bars;
+    int rejected = 0;
+    for (int w : writes) {
+        rejected += std::max(0, w - limit);
+        bars += bar(w);
+    }
+    std::println("{:<26} {}  rejected {:4}", name, bars, rejected);
+}
+
+int main() {
+    std::mt19937 random(1);
+    // 200 shops; shop-1 has 40% of the traffic
+    auto shop = [&random]() -> std::string {
+        if (random() % 10 < 4) {
+            return "shop-1";
+        }
+        return "shop-" + std::to_string(2 + random() % 199);
+    };
+    load("PK = date", [] { return std::string("2026-10-29"); });
+    load("PK = shopId", shop);
+    load("PK = shopId + suffix 0..9", [&] { return shop() + "#" + std::to_string(random() % 10); });
+    load("PK = orderId", [&random] { return std::to_string(random()); });
+}
+```
+
+```output
+PK = date                  ·······█··  rejected 4000
+PK = shopId                ▂▂▂▂▂▂▂▂▂█  rejected 1338
+PK = shopId + suffix 0..9  ▂▆▆▆▂▂▆▆▆▂  rejected    0
+PK = orderId               ▂▆▆▆▆▂▂▂▂▆  rejected    0
+```
+
+```notes
+19 = "DynamoDB hashes the PK to pick the partition. FNV-1a here stands in for that internal hash."
+48 = "With a fixed seed, `std::mt19937` gives the same sequence on every run."
+56 = "Every write of the day on the same key: 80% rejected."
+58 = "Here the suffix is random. Derive it from something in the item, such as the order id, to know where each one is."
+59 = "It spreads well, but only answers \"order X\"."
 ```
 
 ```panel

@@ -480,6 +480,61 @@ processa em 45 s, visibilidade 90 s:
 7 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
+```cpp name=fila.cpp
+#include <algorithm>
+#include <climits>
+#include <print>
+
+// SQS: quem recebe deixa a mensagem invisível
+// por "vis" segundos; se não apagar, ela volta.
+int deliveries(int duration, int vis) {
+    int count = 0;
+    int visible_at = 0;
+    int delete_at = INT_MAX;
+    for (int t = 0; t <= 120 && t != delete_at; t++) {
+        if (t < visible_at) {
+            continue;
+        }
+        count++; // um consumidor recebe
+        visible_at = t + vis;
+        delete_at = std::min(delete_at, t + duration);
+        std::println("  t={}s entrega {}", t, count);
+    }
+    return count;
+}
+
+void scenario(int duration, int vis) {
+    std::println("processa em {} s, visibilidade {} s:", duration, vis);
+    int count = deliveries(duration, vis);
+    std::println("  notas emitidas: {}", count);
+}
+
+int main() {
+    scenario(12, 30);
+    scenario(45, 30); // passou do timeout
+    scenario(45, 90); // timeout > pior caso
+}
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+16 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+17 = "Num consumidor real, o seu código chama `DeleteMessage` só depois que o trabalho dá certo."
+18 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento ou com falha."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}
