@@ -165,9 +165,9 @@ mod tests {
     fn the_app_and_the_card_use_it() {
         let app = css::code("src/app.rs");
         for line in [
-            "let looks = LookWatch::new(profile_state.look);",
-            "let on_room = move |msg: ServerMsg| {\n        looks.on_room(&msg);\n",
-            "let look = looks.open_card(id, picked.look);",
+            "let look_watch = LookWatch::new(profile_state.look);",
+            "let on_room = move |msg: ServerMsg| {\n        look_watch.on_room(&msg);\n",
+            "let look = look_watch.open_card(id, picked.look);",
             "portrait=portrait look=look ",
         ] {
             assert!(app.contains(line), "{line}");

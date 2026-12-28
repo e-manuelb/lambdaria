@@ -602,7 +602,7 @@ pub fn App() -> impl IntoView {
     });
     let draw_shot: DrawShot = StoredValue::new_local(draw_shot);
     // The editor and the open card follow what the room says of a look.
-    let looks = LookWatch::new(profile_state.look);
+    let look_watch = LookWatch::new(profile_state.look);
     let account_button = NodeRef::<leptos::html::Button>::new();
     // The theme on the page. The world map paints its names with it.
     let look = Memo::new(move |_| {
@@ -1238,7 +1238,7 @@ pub fn App() -> impl IntoView {
     // stored values), so the closure is `Copy` too and can be handed to
     // the connection and, in debug builds, to the `?social` view.
     let on_room = move |msg: ServerMsg| {
-        looks.on_room(&msg);
+        look_watch.on_room(&msg);
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
@@ -3207,7 +3207,7 @@ pub fn App() -> impl IntoView {
         let view = match open {
             Pop::Card(picked) => {
                 let id = picked.id;
-                let look = looks.open_card(id, picked.look);
+                let look = look_watch.open_card(id, picked.look);
                 // The scene draws the portrait: it holds the characters.
                 let portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
                     scene_slot.with_value(|scene| {
