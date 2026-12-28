@@ -1,0 +1,126 @@
+id = "ruby-rubocop-and-types"
+order = 4
+techniques = ["ruby-lint-cops-in-ci", "ruby-warnings-in-ci", "ruby-shared-rubocop-config"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#f1c9a5"
+hair = "#a0522d"
+shirt = "#35634a"
+pants = "#2b2b2b"
+hat = "#7a3b2e"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-gems-and-bundler"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "porto.rb"
+role = "example"
+lang = "ruby"
+command = "rubocop porto.rb"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = ".rubocop.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "tarifa.rb"
+role = "example"
+lang = "ruby"
+command = "rubocop tarifa.rb"
+
+[[chapters.files]]
+name = "autocorrigir.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "armadilha_taxas.rb"
+role = "trap"
+lang = "ruby"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "avisos.rb"
+role = "example"
+lang = "ruby"
+command = "ruby -w avisos.rb"
+
+[[chapters.files]]
+name = "conferir.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-desconto.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mare.rbs"
+role = "example"
+lang = "rbs"
+
+[[chapters.files]]
+name = "em_execucao.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-capitao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ci.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "incidente-aspas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
