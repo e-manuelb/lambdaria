@@ -30,6 +30,11 @@ track = "js-ts"
 name = "log-compactado.ts"
 command = "node log-compactado.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "compacted_log.go"
+command = "go run compacted_log.go"
+
 [[chapters.files]]
 name = "trap-tombstone.txt"
 role = "trap"
@@ -56,6 +61,11 @@ track = "js-ts"
 name = "consulta-vs-log.ts"
 command = "node consulta-vs-log.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "poll_vs_log.go"
+command = "go run poll_vs_log.go"
+
 [[chapters.files]]
 name = "incident-warehouse.txt"
 role = "incident"
@@ -80,6 +90,11 @@ command = "java Duality.java"
 track = "js-ts"
 name = "dualidade.ts"
 command = "node dualidade.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "duality.go"
+command = "go run duality.go"
 
 [[chapters.files]]
 name = "trap-join.txt"
@@ -106,6 +121,11 @@ track = "js-ts"
 name = "janelas.ts"
 command = "node janelas.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "windows.go"
+command = "go run windows.go"
+
 [[chapters.files]]
 name = "incident-late.txt"
 role = "incident"
@@ -131,6 +151,11 @@ command = "java Replay.java"
 track = "js-ts"
 name = "releitura.ts"
 command = "node releitura.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "replay.go"
+command = "go run replay.go"
 
 [[chapters.files]]
 name = "trap-effect-key.txt"

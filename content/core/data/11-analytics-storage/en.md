@@ -89,6 +89,42 @@ sorted:        3 runs
 18 = "Equal values end up side by side."
 ```
 
+```go name=runs.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func countRuns(column []string) int {
+	runs := 0
+	for i, value := range column {
+		if i == 0 || value != column[i-1] {
+			runs++
+		}
+	}
+	return runs
+}
+
+func main() {
+	country := []string{"BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"}
+	fmt.Printf("as it arrived: %d runs\n", countRuns(country))
+	slices.Sort(country)
+	fmt.Printf("sorted:        %d runs\n", countRuns(country))
+}
+```
+
+```output
+as it arrived: 8 runs
+sorted:        3 runs
+```
+
+```notes
+11 = "A new run starts only when the value changes."
+21 = "Equal values end up side by side."
+```
+
 ```typescript name=runs.ts
 function countRuns(column: string[]): number {
   let runs = 0;
@@ -169,6 +205,39 @@ mixed : opened 3 of 3
 
 ```notes
 9 = "The range only says the value may be inside."
+```
+
+```go name=row_groups.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func find(label string, groups [][]int, day int) {
+	opened := 0
+	for _, group := range groups {
+		if day >= slices.Min(group) && day <= slices.Max(group) {
+			opened++
+		}
+	}
+	fmt.Printf("%s: opened %d of %d\n", label, opened, len(groups))
+}
+
+func main() {
+	find("by day", [][]int{{1, 4, 6, 9}, {11, 14, 17, 19}, {21, 23, 26, 29}}, 17)
+	find("mixed ", [][]int{{1, 14, 26, 9}, {11, 4, 17, 29}, {21, 23, 6, 19}}, 17)
+}
+```
+
+```output
+by day: opened 1 of 3
+mixed : opened 3 of 3
+```
+
+```notes
+11 = "The range only says the value may be inside."
 ```
 
 ```typescript name=row-groups.ts
@@ -259,6 +328,42 @@ orders: 3, total: 50
 11 = "Nothing fails; the sum is just smaller."
 ```
 
+```go name=raw_files.go
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	files := []string{"order=1;total=30", "order=2;total=20", "order=3;amount=50"}
+	sum := 0
+	for _, line := range files {
+		for pair := range strings.SplitSeq(line, ";") {
+			if text, ok := strings.CutPrefix(pair, "total="); ok {
+				value, err := strconv.Atoi(text)
+				if err != nil {
+					panic(err)
+				}
+				sum += value
+			}
+		}
+	}
+	fmt.Printf("orders: %d, total: %d\n", len(files), sum)
+}
+```
+
+```output
+orders: 3, total: 50
+```
+
+```notes
+10 = "The third file was written with a renamed field."
+14 = "Nothing fails; the sum is just smaller."
+```
+
 ```typescript name=raw-files.ts
 const files = ["order=1;total=30", "order=2;total=20", "order=3;amount=50"];
 let sum = 0;
@@ -326,6 +431,33 @@ public class Rerun {
 ```output
 append:  [30, 20, 30, 20]
 replace: [30, 20]
+```
+
+```notes
+8 = "The same day is processed twice."
+10 = "Replacing means removing the slice and writing it again."
+```
+
+```go name=rerun.go
+package main
+
+import "fmt"
+
+func main() {
+	records := []int{30, 20}
+	var appended, replaced []int
+	for run := 1; run <= 2; run++ {
+		appended = append(appended, records...)
+		replaced = append(replaced[:0], records...)
+	}
+	fmt.Println("append: ", appended)
+	fmt.Println("replace:", replaced)
+}
+```
+
+```output
+append:  [30 20 30 20]
+replace: [30 20]
 ```
 
 ```notes

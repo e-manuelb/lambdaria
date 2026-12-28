@@ -29,6 +29,11 @@ track = "js-ts"
 name = "atualizacao.ts"
 command = "node atualizacao.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "upgrade.go"
+command = "go run upgrade.go"
+
 [[chapters.files]]
 name = "incidente-cupom.log"
 role = "incident"
@@ -54,6 +59,11 @@ command = "java InvoiceCache.java"
 track = "js-ts"
 name = "cache-de-faturas.ts"
 command = "node cache-de-faturas.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "invoice_cache.go"
+command = "go run invoice_cache.go"
 
 [[chapters.files]]
 name = "policy.sql"
@@ -92,6 +102,11 @@ track = "js-ts"
 name = "rodizio.ts"
 command = "node rodizio.ts"
 
+[[chapters.files.variants]]
+track = "go"
+name = "turns.go"
+command = "go run turns.go"
+
 [[chapters.files]]
 name = "incidente-fila.log"
 role = "incident"
@@ -117,6 +132,11 @@ command = "java Placement.java"
 track = "js-ts"
 name = "alocacao.ts"
 command = "node alocacao.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "placement.go"
+command = "go run placement.go"
 
 [[chapters.files]]
 name = "incidente-fatura.log"

@@ -25,6 +25,11 @@ lang = "java"
 command = "java Outbox.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "outbox.go"
+command = "go run outbox.go"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "outbox.ts"
 command = "node outbox.ts"
@@ -51,6 +56,11 @@ lang = "java"
 command = "java Rebase.java"
 
 [[chapters.files.variants]]
+track = "go"
+name = "rebase.go"
+command = "go run rebase.go"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "rebase.ts"
 command = "node rebase.ts"
@@ -75,6 +85,11 @@ name = "Counter.java"
 role = "example"
 lang = "java"
 command = "java Counter.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "counter.go"
+command = "go run counter.go"
 
 [[chapters.files.variants]]
 track = "js-ts"
