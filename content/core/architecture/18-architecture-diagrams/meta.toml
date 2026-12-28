@@ -64,6 +64,11 @@ track = "go"
 name = "diagrama_como_codigo.go"
 command = "go run diagrama_como_codigo.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "diagram-as-code.ts"
+command = "node diagram-as-code.ts"
+
 [[chapters.files]]
 name = "incident-drift.txt"
 role = "incident"
