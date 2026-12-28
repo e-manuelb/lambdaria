@@ -263,6 +263,34 @@ pop  fat(3) = 6
 9 = "fat(3) pausa aqui: o `$x *` só roda quando fat(2) voltar."
 ```
 
+```cpp name=pilha.cpp
+#include <print>
+#include <string>
+
+int fat(int x, const std::string& recuo) {
+    std::println("{}push fat({})", recuo, x);
+    int r = (x == 1) ? 1 : x * fat(x - 1, recuo + "  ");
+    std::println("{}pop  fat({}) = {}", recuo, x, r);
+    return r;
+}
+
+int main() { fat(3, ""); }
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+5 = "Imprime na entrada e na saída de cada chamada."
+6 = "`x == 1` é o caso-base: a única chamada que não chama de novo."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -874,6 +902,116 @@ json_encode: Maximum stack depth exceeded
 39 = "O `json_encode` para em 512 níveis por padrão."
 ```
 
+# Uma pilha sem erro para capturar {track=c-cpp}
+
+- A pilha de cada thread tem tamanho fixo: no Linux, a thread principal costuma ter 8 MiB (`ulimit -s`). Passou disso, na prática o processo morre com segmentation fault: não é uma exceção, e o `catch (...)` nunca vê.
+- C++ não promete eliminar chamada de cauda: um build otimizado pode fazer, um build de debug mantém os frames. Recursão só com profundidade pequena e limitada; senão, um loop.
+- Com um `std::vector`, eu mesmo cuido da pilha, no heap, muito maior. Destruir uma estrutura aninhada também é recursivo.
+
+## ideia.md
+
+```md
+# A pilha tem fundo
+- Cada thread tem a sua pilha, de tamanho fixo: em geral 8 MiB na thread principal do Linux.
+- Encheu: **segmentation fault**. Não há exceção para capturar.
+- C++ não promete eliminar chamada de cauda: cada nível pode ser um frame.
+- No `gdb`, o `bt` imprime a pilha, com o topo primeiro.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com `std::vector`"],
+  ["dados aninhados de terceiros", "sem limite", "loop"],
+]
+```
+
+## incidente-parser.log
+
+{{quiz:c2-incident-8}}
+
+## soma_aninhada.cpp
+
+```cpp
+#include <optional>
+#include <print>
+#include <utility>
+#include <vector>
+
+struct Aninhado {
+    bool eh_lista = false;
+    long long numero = 0;
+    std::vector<Aninhado> itens{};
+};
+
+std::optional<long long> recursiva(const Aninhado& e, int nivel) {
+    if (nivel > 1'000) {
+        return std::nullopt;
+    }
+    if (!e.eh_lista) {
+        return e.numero;
+    }
+    long long total = 0;
+    for (const Aninhado& item : e.itens) {
+        auto total_item = recursiva(item, nivel + 1);
+        if (!total_item) {
+            return std::nullopt;
+        }
+        total += *total_item;
+    }
+    return total;
+}
+
+long long pilha_explicita(Aninhado raiz) {
+    std::vector<Aninhado> pendentes;
+    pendentes.push_back(std::move(raiz));
+    long long total = 0;
+    while (!pendentes.empty()) {
+        Aninhado e = std::move(pendentes.back());
+        pendentes.pop_back();
+        if (!e.eh_lista) {
+            total += e.numero;
+        }
+        for (Aninhado& item : e.itens) {
+            pendentes.push_back(std::move(item));
+        }
+    }
+    return total;
+}
+
+int main() {
+    // [1, [1, [1, ...]]] com 100.000 niveis
+    Aninhado raiz{.eh_lista = true};
+    raiz.itens.push_back({.numero = 1});
+    for (int i = 1; i < 100'000; ++i) {
+        Aninhado nivel{.eh_lista = true};
+        nivel.itens.push_back({.numero = 1});
+        nivel.itens.push_back(std::move(raiz));
+        raiz = std::move(nivel);
+    }
+    if (auto total = recursiva(raiz, 0)) {
+        std::println("recursiva: {}", *total);
+    } else {
+        std::println("recursiva: fundo demais");
+    }
+    std::println("pilha explicita: {}", pilha_explicita(std::move(raiz)));
+}
+```
+
+```output
+recursiva: fundo demais
+pilha explicita: 100000
+```
+
+```notes
+13 = "Um limite de profundidade responde \"fundo demais\" antes de a pilha acabar."
+35 = "O mesmo papel do pop da pilha de chamadas, só que no heap."
+41 = "Os itens saem movidos: não sobra nada fundo para destruir."
+```
+
 # Fibonacci: o custo é tempo, não pilha
 
 - fib(n) = fib(n-1) + fib(n-2) chama duas vezes por chamada e refaz as mesmas contas: tempo exponencial, perto de O(2ⁿ).
@@ -1334,6 +1472,75 @@ fibComLoop(90) = 2880067194370816120
 11 = "Duas chamadas: a árvore dobra a cada nível."
 18 = "O `int` tem 64 bits num PHP de 64 bits: depois de fib(92) a soma vira `float`."
 30 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
+```
+
+```cpp name=fibonacci.cpp
+#include <print>
+#include <unordered_map>
+
+long long chamadas = 0;
+
+long long fib(int n) {
+    ++chamadas;
+    if (n < 2) {
+        return n; // caso-base
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+long long fib_com_loop(int n) {
+    long long a = 0;
+    long long b = 1;
+    for (int volta = 0; volta < n; ++volta) {
+        long long proximo = a + b;
+        a = b;
+        b = proximo;
+    }
+    return a;
+}
+
+std::unordered_map<int, long long> caderno;
+
+long long fib_memo(int n) {
+    ++chamadas;
+    if (n < 2) {
+        return n;
+    }
+    if (auto it = caderno.find(n); it != caderno.end()) {
+        return it->second;
+    }
+    long long resposta = fib_memo(n - 1) + fib_memo(n - 2);
+    caderno[n] = resposta;
+    return resposta;
+}
+
+int main() {
+    std::println(" n | resposta | simples | memo | loop");
+    for (int n : {10, 20, 30}) {
+        chamadas = 0;
+        long long resultado = fib(n);
+        long long simples = chamadas;
+        chamadas = 0;
+        caderno.clear();
+        fib_memo(n);
+        std::println("{:2} | {:8} | {:7} | {:4} | {}", n, resultado, simples, chamadas, n);
+    }
+    std::println("fib_com_loop(90) = {}", fib_com_loop(90));
+}
+```
+
+```output
+ n | resposta | simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fib_com_loop(90) = 2880067194370816120
+```
+
+```notes
+4 = "`calls` conta quantas vezes se entra numa função."
+6 = "`long long`: o fib(47) já não cabe em 32 bits."
+32 = "Já calculado? O `find` pega no `notebook` e devolve."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -350,6 +350,55 @@ n doubled, work x4
 11 = "Runs in full even if the list is already in order: selection doesn't notice."
 ```
 
+```cpp name=selection.cpp
+#include <cmath>
+#include <numeric>
+#include <print>
+#include <utility>
+#include <vector>
+
+long long comparisons = 0;
+
+void selection(std::vector<int>& a) {
+    for (std::size_t i = 0; i + 1 < a.size(); ++i) {
+        std::size_t smallest = i;
+        for (std::size_t j = i + 1; j < a.size(); ++j) {
+            ++comparisons;
+            if (a[j] < a[smallest]) {
+                smallest = j;
+            }
+        }
+        std::swap(a[i], a[smallest]);
+    }
+}
+
+long long count(int n) {
+    std::vector<int> a(n);
+    std::iota(a.begin(), a.end(), 0);
+    comparisons = 0;
+    selection(a); // list ALREADY in order
+    return comparisons;
+}
+
+int main() {
+    long long thousand = count(1000);
+    long long two_k = count(2000);
+    std::println("n = 1000: {}", thousand);
+    std::println("n = 2000: {}", two_k);
+    std::println("n doubled, work x{}", std::llround(static_cast<double>(two_k) / thousand));
+}
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n doubled, work x4
+```
+
+```notes
+13 = "Every pair is compared, even on a list already in order."
+```
+
 # The pivot decides
 
 - Quicksort: I pick a pivot, split the smaller from the bigger and repeat on each side until a group of 0 or 1 item is left.
@@ -875,6 +924,70 @@ random pivot:  659 comparisons, stack 13
 15 = "Each call inside another adds a level. With the bad pivot, 100 calls are waiting at the same time."
 21 = "Moves the drawn one to the start; the rest of the code doesn't change."
 47 = "A fixed seed makes the draw repeat on every run."
+```
+
+```cpp name=random_pivot.cpp
+#include <algorithm>
+#include <format>
+#include <numeric>
+#include <print>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+long long comparisons = 0;
+int max_stack = 0;
+std::mt19937 random_engine{328};
+
+void quick(std::vector<int>& a, int lo, int hi, bool randomize, int level) {
+    max_stack = std::max(max_stack, level);
+    if (lo >= hi) {
+        return;
+    }
+    if (randomize) {
+        std::uniform_int_distribution<int> any(lo, hi);
+        std::swap(a[lo], a[any(random_engine)]);
+    }
+    int pivot = a[lo];
+    int i = lo;
+    for (int j = lo + 1; j <= hi; ++j) {
+        ++comparisons;
+        if (a[j] < pivot) {
+            std::swap(a[++i], a[j]);
+        }
+    }
+    std::swap(a[lo], a[i]);
+    quick(a, lo, i - 1, randomize, level + 1);
+    quick(a, i + 1, hi, randomize, level + 1);
+}
+
+std::string run(bool randomize) {
+    std::vector<int> a(100);
+    std::iota(a.begin(), a.end(), 0);
+    comparisons = 0;
+    max_stack = 0;
+    quick(a, 0, 99, randomize, 1); // ALREADY sorted
+    return std::format("{} comparisons, stack {}", comparisons, max_stack);
+}
+
+int main() {
+    std::println("100 items already in order");
+    std::println("pivot = first: {}", run(false));
+    std::println("random pivot:  {}", run(true));
+}
+```
+
+```output
+100 items already in order
+pivot = first: 4950 comparisons, stack 100
+random pivot:  659 comparisons, stack 13
+```
+
+```notes
+12 = "A fixed seed: every run draws the same pivots."
+15 = "`level` records how many calls were waiting at the same time."
+21 = "Swaps the drawn item to the start; the rest of the code stays."
 ```
 
 ## incidente-pilha.log
@@ -1641,6 +1754,106 @@ quicksort:  28672 writes
 46 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
 ```
 
+```cpp name=merge_sort.cpp
+#include <algorithm>
+#include <numeric>
+#include <print>
+#include <random>
+#include <utility>
+#include <vector>
+
+long long writes = 0;
+
+void merge(std::vector<int>& a, std::vector<int>& desk, int lo, int mid, int hi) {
+    for (int k = lo; k <= hi; ++k) {
+        desk[k] = a[k]; // copy to the desk
+        ++writes;
+    }
+    int i = lo;
+    int j = mid + 1;
+    for (int k = lo; k <= hi; ++k) {
+        ++writes;
+        if (i > mid) {
+            a[k] = desk[j++];
+        } else if (j > hi) {
+            a[k] = desk[i++];
+        } else if (desk[j] < desk[i]) {
+            a[k] = desk[j++];
+        } else {
+            a[k] = desk[i++]; // tie: left
+        }
+    }
+}
+
+void merge_sort(std::vector<int>& a, std::vector<int>& desk, int lo, int hi) {
+    if (hi <= lo) {
+        return; // 1 item
+    }
+    int mid = (lo + hi) / 2;
+    merge_sort(a, desk, lo, mid);
+    merge_sort(a, desk, mid + 1, hi);
+    merge(a, desk, lo, mid, hi);
+}
+
+std::mt19937 random_engine{42};
+
+void exchange(std::vector<int>& a, int x, int y) {
+    std::swap(a[x], a[y]);
+    writes += 2;
+}
+
+void quick(std::vector<int>& a, int lo, int hi) {
+    if (lo >= hi) {
+        return;
+    }
+    std::uniform_int_distribution<int> any(lo, hi);
+    exchange(a, lo, any(random_engine));
+    int pivot = a[lo];
+    int i = lo;
+    for (int j = lo + 1; j <= hi; ++j) {
+        if (a[j] < pivot) {
+            exchange(a, ++i, j);
+        }
+    }
+    exchange(a, lo, i);
+    quick(a, lo, i - 1);
+    quick(a, i + 1, hi);
+}
+
+int main() {
+    std::vector<int> eight{38, 27, 43, 3, 9, 82, 10, 3};
+    std::vector<int> desk(8);
+    merge_sort(eight, desk, 0, 7);
+    std::println("{}", eight);
+
+    std::vector<int> m(2000);
+    std::iota(m.begin(), m.end(), 0);
+    std::mt19937 r{7};
+    std::ranges::shuffle(m, r);
+    std::vector<int> q = m;
+
+    desk.resize(m.size());
+    writes = 0;
+    merge_sort(m, desk, 0, 1999);
+    std::println("merge sort: {} writes", writes);
+    writes = 0;
+    quick(q, 0, 1999);
+    std::println("quicksort:  {} writes", writes);
+}
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 writes
+quicksort:  29436 writes
+```
+
+```notes
+12 = "Each level copies its slice to `desk` and back."
+26 = "On a tie the left item goes first: merge sort stays stable."
+45 = "`exchange` counts two writes per swap."
+```
+
 ```panel
 kind = "bars"
 title = "Writes on the same shuffled list of 2,000"
@@ -2196,6 +2409,77 @@ Caio day 1
 
 {{quiz:c4-incident-7}}
 
+# Sorting in the C++ backend {track=c-cpp}
+
+- `std::sort` and `std::ranges::sort` are unstable; `std::stable_sort` and `std::ranges::stable_sort` keep ties in their order, using extra memory when there is some.
+- The comparator must be a strict weak ordering; breaking that is undefined behavior.
+- Two keys: `std::tie` in one comparator. Or two passes: secondary key first, then a stable sort by the primary.
+- ORDER BY without a unique tiebreaker: pagination repeats or skips items. I put the id last.
+- A sort bigger than work_mem goes to disk; with LIMIT, PostgreSQL uses a top-N heapsort.
+
+## ideia.md
+
+```md
+# Two sorts on the same vector
+- **`std::sort`**: introsort (quicksort that falls back to heapsort), O(n log n), **unstable**.
+- **`std::stable_sort`**: **stable**, with an extra buffer.
+- **Stable**: emails by sender, then by date. On the same day, still by sender.
+- Two passes: **secondary** key first, **primary** after.
+- The comparator answers "does a come before b?".
+```
+
+```panel
+kind = "table"
+title = "Which sort runs"
+header = ["Call", "Extra memory", "Stable?"]
+rows = [
+  ["`std::sort`, `std::ranges::sort`", "no buffer", "no"],
+  ["`std::stable_sort`, `std::ranges::stable_sort`", "a buffer", "yes"],
+]
+```
+
+## orders.cpp
+
+```cpp
+#include <algorithm>
+#include <print>
+#include <string>
+#include <tuple>
+#include <vector>
+
+struct Order {
+    std::string customer;
+    int day;
+};
+
+int main() {
+    std::vector<Order> orders{
+        {"Bia", 12}, {"Ana", 9}, {"Bia", 3}, {"Ana", 15}, {"Caio", 1},
+    };
+
+    std::ranges::sort(orders, [](const Order& a, const Order& b) {
+        return std::tie(a.customer, a.day) < std::tie(b.customer, b.day);
+    });
+
+    for (const Order& o : orders) {
+        std::println("{} day {}", o.customer, o.day);
+    }
+}
+```
+
+```output
+Ana day 9
+Ana day 15
+Bia day 3
+Bia day 12
+Caio day 1
+```
+
+```notes
+17 = "`std::ranges::sort` takes the whole vector and a comparator."
+18 = "`std::tie` compares `customer` first, then `day`."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Real sorts pick the pivot from a sample, like the median of three; introsort switches to heapsort when the stack goes past a limit proportional to log n.
@@ -2534,6 +2818,60 @@ echo count($out), " items went through a heap of ", count($runs), "\n";
 ```notes
 10 = "The heap holds only k items: each pass costs log k, not log N. Arrays compare element by element, so the value decides."
 17 = "Takes the smallest; below, puts back the next one from the same run."
+```
+
+```cpp name=merge_k.cpp
+#include <cstddef>
+#include <print>
+#include <queue>
+#include <vector>
+
+struct Head {
+    int value;
+    std::size_t run;
+};
+
+struct Larger {
+    bool operator()(const Head& a, const Head& b) const { return a.value > b.value; }
+};
+
+int main() {
+    std::vector<std::vector<int>> runs = {
+        // already on disk
+        {3, 17, 40},
+        {1, 8, 22, 50},
+        {5, 9},
+        {2, 30, 31},
+    };
+    std::vector<std::size_t> next(runs.size(), 1);
+    std::priority_queue<Head, std::vector<Head>, Larger> heap;
+    for (std::size_t c = 0; c < runs.size(); ++c) {
+        heap.push({runs[c][0], c});
+    }
+
+    std::vector<int> out;
+    while (!heap.empty()) {
+        Head h = heap.top();
+        heap.pop();
+        out.push_back(h.value);
+        std::size_t c = h.run;
+        if (next[c] < runs[c].size()) {
+            heap.push({runs[c][next[c]++], c});
+        }
+    }
+    std::println("{}", out);
+    std::println("{} items went through a heap of {}", out.size(), runs.size());
+}
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 items went through a heap of 4
+```
+
+```notes
+12 = "`priority_queue` keeps the largest on top; `Larger` flips it to the smallest."
+26 = "One item per run: the heap never holds more than k."
 ```
 
 ```panel

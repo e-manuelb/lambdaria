@@ -352,6 +352,56 @@ djb2      : maior lista = 1
 14 = "Corta em 32 bits, sempre do mesmo jeito. O array do PHP faz essa conta por dentro e guarda a ordem de inserção, não a das chaves."
 ```
 
+```cpp name=tabela_hash.cpp
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <print>
+#include <string_view>
+
+std::size_t primeira_letra(std::string_view s, std::size_t n) {
+    return static_cast<unsigned char>(s[0]) % n;
+}
+
+std::size_t djb2(std::string_view s, std::size_t n) {
+    std::uint32_t h = 5381;
+    for (unsigned char c : s) {
+        h = h * 33 + c;
+    }
+    return h % n;
+}
+
+void encher(std::string_view nome, bool bom) {
+    constexpr std::array<std::string_view, 8> itens = {
+        "abacate", "abacaxi", "alface", "alho", "amora", "arroz", "azeite", "aveia",
+    };
+    std::array<int, 16> gavetas{};
+    for (std::string_view s : itens) {
+        ++gavetas[bom ? djb2(s, 16) : primeira_letra(s, 16)];
+    }
+    int maior = std::ranges::max(gavetas);
+    std::println("{}: maior listinha = {}", nome, maior);
+}
+
+int main() {
+    std::println("8 itens em 16 gavetas: fator {}", 8 / 16.0);
+    encher("1a letra", false);
+    encher("djb2    ", true);
+}
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1a letra: maior listinha = 8
+djb2    : maior listinha = 1
+```
+
+```notes
+9 = "Todos começam com 'a' (97): tudo cai na gaveta 1."
+17 = "`% n` transforma o número de 32 bits numa gaveta."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -806,6 +856,74 @@ item 33: a tabela dobrou
 ## armadilha.php
 
 {{quiz:c2-trap-7}}
+
+# Cheia demais: mais gavetas, lugares novos {track=c-cpp}
+
+- `std::unordered_map` encadeia os itens em gavetas. Passou de `max_load_factor()` itens por gaveta (1.0 por padrão), faz rehash: mais gavetas, todos os itens redistribuídos.
+- Um rehash invalida iteradores, mas referências e ponteiros para os elementos continuam válidos.
+- É O(n), mas raro: cada inserção é O(1) amortizado. `reserve(n)` prepara lugar para n itens.
+- O(1) é o caso médio: chaves que colidem levam a O(n).
+
+## ideia.md
+
+```md
+# Cheia demais: mais gavetas
+- **Fator de carga**: itens / gavetas; o `load_factor()` responde.
+- Passou de **`max_load_factor()`**, a tabela faz **rehash**: todo item ganha a gaveta de novo.
+- Um rehash invalida **iteradores**; referências continuam válidas: cada item mora no seu nó.
+- O(n), mas raro: cada inserção é **O(1) amortizado**.
+- `reserve(n)` conta **itens**; `rehash(n)` conta **gavetas**.
+- O(1) é o **caso médio**: tudo numa gaveta só é **O(n)**.
+```
+
+## capacidade.cpp
+
+```cpp
+#include <cstddef>
+#include <print>
+#include <string>
+#include <unordered_map>
+
+int main() {
+    std::unordered_map<std::string, int> estoque;
+    std::println("fator maximo: {}", estoque.max_load_factor());
+
+    std::size_t gavetas = estoque.bucket_count();
+    for (int i = 1; i <= 30; ++i) {
+        estoque.emplace("item-" + std::to_string(i), i);
+        if (estoque.bucket_count() != gavetas) {
+            gavetas = estoque.bucket_count();
+            std::println("{:2} itens -> {:2} gavetas", estoque.size(), gavetas);
+        }
+    }
+
+    const int& primeiro = estoque.at("item-1");
+    estoque.reserve(100);
+    std::println("depois de reserve(100): {} gavetas", estoque.bucket_count());
+    std::println("continua no lugar: {}", &primeiro == &estoque.at("item-1"));
+}
+```
+
+```output
+fator maximo: 1
+ 1 itens ->  2 gavetas
+ 3 itens ->  5 gavetas
+ 6 itens -> 11 gavetas
+12 itens -> 23 gavetas
+24 itens -> 47 gavetas
+depois de reserve(100): 101 gavetas
+continua no lugar: true
+```
+
+```notes
+8 = "A libc++ começa com um item por gaveta, em média."
+13 = "Imprime só quando o `bucket_count()` muda."
+20 = "O `reserve` pede lugar para 100 itens."
+```
+
+## armadilha.cpp
+
+{{quiz:c2-trap-8}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -1379,6 +1497,105 @@ Cannot access offset of type Cpf on array
 
 {{quiz:c3-incident-7}}
 
+# std::hash escolhe a gaveta, == decide {track=c-cpp}
+
+- `std::hash` escolhe a gaveta; `==` decide qual item dela é o certo.
+- Chaves iguais por `==` precisam ter o mesmo hash. O contrário não vale: hash igual é só colisão.
+- Um tipo seu precisa de `==` e de uma especialização de `std::hash`; sem elas o mapa não compila.
+- Dentro do mapa a chave é `const`, mas o que um ponteiro nela aponta não é.
+
+## ideia.md
+
+```md
+# Duas peças: hash e ==
+- `std::hash<T>` escolhe a gaveta. `==` decide qual item dela é o certo.
+- **Contrato**: chaves iguais têm o mesmo hash. O contrário não vale.
+- Sem `std::hash` para o seu tipo: o mapa **não compila**. O `operator==` pode ser `= default`.
+- Uma chave ponteiro é comparada e tem o hash pelo **endereço**.
+- Mudar o que o hash lê depois da inserção deixa o item na gaveta antiga.
+```
+
+```panel
+kind = "flow"
+title = "O que o find faz"
+steps = [
+  "`find(key)`",
+  "`std::hash`",
+  "`==`",
+  "item ou `end()`",
+]
+```
+
+## contrato.cpp
+
+```cpp
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+struct Cpf {
+    std::string n;
+    bool operator==(const Cpf&) const = default;
+};
+
+template <> struct std::hash<Cpf> {
+    std::size_t operator()(const Cpf& c) const { return std::hash<std::string>{}(c.n); }
+};
+
+using Marcas = std::shared_ptr<std::vector<std::string>>;
+
+struct HashPeloConteudo {
+    std::size_t operator()(const Marcas& t) const {
+        std::size_t h = 0;
+        for (const std::string& s : *t) {
+            h = h * 31 + std::hash<std::string>{}(s);
+        }
+        return h;
+    }
+};
+
+struct IgualPeloConteudo {
+    bool operator()(const Marcas& a, const Marcas& b) const { return *a == *b; }
+};
+
+int main() {
+    std::unordered_set<std::shared_ptr<Cpf>> por_endereco;
+    por_endereco.insert(std::make_shared<Cpf>("123"));
+    std::println("chave ponteiro: {}", por_endereco.contains(std::make_shared<Cpf>("123")));
+
+    std::unordered_set<Cpf> por_valor;
+    por_valor.insert(Cpf{"123"});
+    std::println("chave valor: {}", por_valor.contains(Cpf{"123"}));
+
+    Marcas chave = std::make_shared<std::vector<std::string>>(1, "a");
+    std::unordered_map<Marcas, int, HashPeloConteudo, IgualPeloConteudo> marcas;
+    marcas.emplace(chave, 1);
+    chave->push_back("b");
+    std::println("chave mudou: {} (size {})", marcas.contains(chave), marcas.size());
+}
+```
+
+```output
+chave ponteiro: false
+chave valor: true
+chave mudou: false (size 1)
+```
+
+```notes
+16 = "`std::hash<Cpf>` reaproveita o hash da string: mesmo `n`, mesma gaveta."
+38 = "Dois `make_shared` dão dois endereços, qualquer que seja o `n`."
+47 = "O hash do conteúdo mudou, mas o item ficou onde o hash antigo o pôs."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-8}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -1665,6 +1882,52 @@ repetida: m2
 ```notes
 9 = "Soma 1 na gaveta da chave, ou cria com 1."
 21 = "isset vai pelo hash: uma consulta, não importa quantos ids há."
+```
+
+```cpp name=usos.cpp
+#include <cstddef>
+#include <print>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+std::size_t primeiro_unico(const std::string& s) {
+    std::unordered_map<char, int> conta;
+    for (char c : s) {
+        ++conta[c];
+    }
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (conta[s[i]] == 1) {
+            return i;
+        }
+    }
+    return std::string::npos;
+}
+
+int main() {
+    std::unordered_set<std::string> vistos;
+    std::vector<std::string> ids = {"m1", "m2", "m3", "m2"};
+    for (const std::string& id : ids) {
+        if (!vistos.insert(id).second) {
+            std::println("duplicada: {}", id);
+        }
+    }
+
+    std::string s = "aabbcdc";
+    std::size_t i = primeiro_unico(s);
+    std::println("1o unico: '{}' no indice {}", s[i], i);
+}
+```
+
+```output
+duplicada: m2
+1o unico: 'd' no indice 5
+```
+
+```notes
+13 = "Uma segunda volta, na ordem da string, acha o primeiro com contagem 1."
+25 = "`insert(...).second` é false quando o id já estava no conjunto."
 ```
 
 ## armadilha.java
@@ -2144,6 +2407,80 @@ anel: 2164 mudam de nó
 ```notes
 6 = "O int do PHP tem 64 bits e vira float além do limite: multiplique em duas metades."
 53 = "O primeiro ponto igual ou depois da chave é o \"próximo no sentido horário\". No fim, volta ao começo."
+```
+
+```cpp name=mod_vs_anel.cpp
+#include <cstdint>
+#include <map>
+#include <print>
+#include <string>
+
+// o String.hashCode do Java, para as mesmas chaves
+std::uint32_t java_hash(const std::string& s) {
+    std::uint32_t h = 0;
+    for (unsigned char c : s) {
+        h = 31 * h + c;
+    }
+    return h;
+}
+
+// espalha os bits (MurmurHash3)
+std::int32_t mix(const std::string& s) {
+    std::uint32_t h = java_hash(s);
+    h ^= h >> 16;
+    h *= 0x85ebca6b;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35;
+    return static_cast<std::int32_t>(h ^ (h >> 16));
+}
+
+int mod(const std::string& k, int n) { return ((mix(k) % n) + n) % n; }
+
+// 100 pontos por servidor no anel
+std::map<std::int32_t, int> anel(int n) {
+    std::map<std::int32_t, int> a;
+    for (int no = 0; no < n; ++no) {
+        for (int v = 0; v < 100; ++v) {
+            a[mix(std::to_string(no) + "#" + std::to_string(v))] = no;
+        }
+    }
+    return a;
+}
+
+int no_anel(const std::map<std::int32_t, int>& a, const std::string& k) {
+    auto e = a.lower_bound(mix(k));
+    if (e == a.end()) {
+        e = a.begin();
+    }
+    return e->second;
+}
+
+int main() {
+    auto a4 = anel(4);
+    auto a5 = anel(5);
+    int n = 10'000;
+    int por_mod = 0;
+    int por_anel = 0;
+    for (int i = 0; i < n; ++i) {
+        std::string k = "pedido:" + std::to_string(i);
+        por_mod += mod(k, 4) != mod(k, 5);
+        por_anel += no_anel(a4, k) != no_anel(a5, k);
+    }
+    std::println("4 -> 5 nos, {} chaves", n);
+    std::println("% n : {} mudam de no", por_mod);
+    std::println("anel: {} mudam de no", por_anel);
+}
+```
+
+```output
+4 -> 5 nos, 10000 chaves
+% n : 8006 mudam de no
+anel: 2164 mudam de no
+```
+
+```notes
+10 = "A mesma conta de 32 bits do `String.hashCode` do Java."
+39 = "`lower_bound` é o próximo ponto no sentido horário; no fim, dá a volta."
 ```
 
 ```panel

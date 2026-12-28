@@ -55,6 +55,11 @@ track = "php"
 name = "pilha.php"
 command = "php pilha.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "pilha.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app pilha.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -202,6 +207,26 @@ role = "example"
 lang = "php"
 command = "php soma_aninhada.php"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-parser.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-8"
+
+[[chapters.variants.files]]
+name = "soma_aninhada.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app soma_aninhada.cpp && ./app"
+
 [[chapters]]
 index = 3
 
@@ -245,6 +270,11 @@ command = "kotlinc fibonacci.kt -include-runtime -d fibonacci.jar && java -jar f
 track = "php"
 name = "fibonacci.php"
 command = "php fibonacci.php"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "fibonacci.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app fibonacci.cpp && ./app"
 
 [[chapters]]
 index = 4

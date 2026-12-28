@@ -383,6 +383,61 @@ pilha (DFS): thom
 24 = "Frente: BFS. Fim: DFS."
 ```
 
+```cpp name=vendedor.cpp
+#include <deque>
+#include <map>
+#include <print>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+const std::map<std::string, std::vector<std::string>> grafo = {
+    {"voce", {"alice", "bob", "claire"}},
+    {"alice", {"peggy"}},
+    {"bob", {"anuj", "peggy"}},
+    {"claire", {"thom", "jonny"}},
+    {"anuj", {}},
+    {"peggy", {}},
+    {"thom", {}},
+    {"jonny", {}},
+};
+// alice e amiga direta; thom, de 2o grau
+const std::unordered_set<std::string> vende = {"alice", "thom"};
+
+std::string procura(bool fila) {
+    const auto& start = grafo.at("voce");
+    std::deque<std::string> espera(start.begin(), start.end());
+    std::unordered_set<std::string> vistos;
+    while (!espera.empty()) {
+        std::string p = fila ? espera.front() : espera.back();
+        fila ? espera.pop_front() : espera.pop_back();
+        if (!vistos.insert(p).second) {
+            continue; // ja vi
+        }
+        if (vende.contains(p)) {
+            return p;
+        }
+        espera.append_range(grafo.at(p));
+    }
+    return "ninguem";
+}
+
+int main() {
+    std::println("fila (BFS):  {}", procura(true));
+    std::println("pilha (DFS): {}", procura(false));
+}
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+26 = "A única diferença entre BFS e DFS: começo ou fim de `waiting`."
+28 = "Marca ao tirar: `peggy` entra duas vezes na fila."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -829,6 +884,70 @@ piano: 35 via livro → lp → bateria → piano
 ```notes
 18 = "Arrays são comparados item a item: o custo vai primeiro. A SplPriorityQueue recebe uma prioridade."
 25 = "O nó só fecha aqui."
+```
+
+```cpp name=dijkstra.cpp
+#include <map>
+#include <print>
+#include <queue>
+#include <set>
+#include <string>
+#include <vector>
+
+struct No {
+    std::string id;
+    int custo;
+};
+
+struct MaisCaro {
+    bool operator()(const No& a, const No& b) const { return a.custo > b.custo; }
+};
+
+const std::map<std::string, std::map<std::string, int>> g = {
+    {"livro", {{"poster", 0}, {"lp", 5}}},
+    {"poster", {{"baixo", 30}, {"bateria", 35}}},
+    {"lp", {{"baixo", 15}, {"bateria", 20}}},
+    {"baixo", {{"piano", 20}}},
+    {"bateria", {{"piano", 10}}},
+    {"piano", {}},
+};
+
+int main() {
+    std::map<std::string, int> custos{{"livro", 0}};
+    std::map<std::string, std::string> pais;
+    std::set<std::string> fechados;
+    std::priority_queue<No, std::vector<No>, MaisCaro> fila;
+    fila.push({"livro", 0});
+    while (!fila.empty()) {
+        No u = fila.top();
+        fila.pop();
+        if (!fechados.insert(u.id).second) {
+            continue;
+        }
+        for (const auto& [v, weight] : g.at(u.id)) {
+            int novo = u.custo + weight;
+            if (!custos.contains(v) || novo < custos.at(v)) {
+                custos[v] = novo;
+                pais[v] = u.id;
+                fila.push({v, novo});
+            }
+        }
+    }
+    std::string rota = "piano";
+    for (std::string n = "piano"; pais.contains(n); n = pais.at(n)) {
+        rota = pais.at(n) + " -> " + rota;
+    }
+    std::println("piano: {} via {}", custos.at("piano"), rota);
+}
+```
+
+```output
+piano: 35 via livro -> lp -> bateria -> piano
+```
+
+```notes
+35 = "Só aqui o nó fecha; uma entrada repetida é pulada."
+43 = "A fila não atualiza custo: o mais barato entra como item novo."
 ```
 
 ## armadilha.java
@@ -1314,6 +1433,94 @@ ciclo: sobraram [app, api, infra, dominio]
 58 = "Esta seta fecha um laço."
 ```
 
+```cpp name=kahn.cpp
+#include <algorithm>
+#include <deque>
+#include <map>
+#include <print>
+#include <string>
+#include <utility>
+#include <vector>
+
+using Dependencias = std::vector<std::pair<std::string, std::vector<std::string>>>;
+
+std::vector<std::string> ordem(const Dependencias& dep) {
+    std::map<std::string, std::size_t> pend;
+    std::map<std::string, std::vector<std::string>> libera;
+    for (const auto& [m, ds] : dep) {
+        pend[m] = ds.size();
+        for (const auto& d : ds) {
+            libera[d].push_back(m);
+        }
+    }
+    std::deque<std::string> prontos;
+    for (const auto& [m, ds] : dep) {
+        if (pend[m] == 0) {
+            prontos.push_back(m);
+        }
+    }
+    std::vector<std::string> feitos;
+    while (!prontos.empty()) {
+        std::string m = prontos.front();
+        prontos.pop_front();
+        feitos.push_back(m);
+        for (const auto& x : libera[m]) {
+            if (--pend[x] == 0) {
+                prontos.push_back(x);
+            }
+        }
+    }
+    return feitos;
+}
+
+std::string juntar(const std::vector<std::string>& nomes) {
+    std::string s;
+    for (const auto& n : nomes) {
+        s += s.empty() ? n : ", " + n;
+    }
+    return s;
+}
+
+void build(const Dependencias& dep) {
+    auto o = ordem(dep);
+    if (o.size() == dep.size()) {
+        std::println("build: {}", juntar(o));
+        return;
+    }
+    std::vector<std::string> sobra;
+    for (const auto& [m, ds] : dep) {
+        if (!std::ranges::contains(o, m)) {
+            sobra.push_back(m);
+        }
+    }
+    std::println("ciclo: sobraram {}", juntar(sobra));
+}
+
+int main() {
+    // modulo -> de quem ele depende
+    Dependencias dep = {
+        {"app", {"api", "infra"}},
+        {"api", {"dominio"}},
+        {"infra", {"dominio"}},
+        {"dominio", {}},
+    };
+    build(dep);
+    dep.back().second = {"app"};
+    build(dep);
+}
+```
+
+```output
+build: dominio, api, infra, app
+ciclo: sobraram app, api, infra, dominio
+```
+
+```notes
+15 = "`pending` conta as setas que chegam: módulos que vêm antes."
+50 = "Comparar os dois tamanhos acusa o ciclo de graça."
+72 = "Mais uma seta fecha o ciclo: nenhum módulo fica com zero."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1757,6 +1964,77 @@ pedido → pagamento → pedido
 ```notes
 20 = "Cinza = no caminho atual: ciclo."
 30 = "Preto = terminado."
+```
+
+```cpp name=ciclo.cpp
+#include <print>
+#include <string>
+#include <utility>
+#include <vector>
+
+std::vector<std::vector<int>> g;
+std::vector<int> cor; // 0 branco, 1 cinza, 2 preto
+std::vector<int> trilha;
+
+bool tem_ciclo(int u) {
+    cor[u] = 1;
+    trilha.push_back(u);
+    for (int v : g[u]) {
+        if (cor[v] == 1) {
+            trilha.push_back(v);
+            return true;
+        }
+        if (cor[v] == 0 && tem_ciclo(v)) {
+            return true;
+        }
+    }
+    trilha.pop_back();
+    cor[u] = 2;
+    return false;
+}
+
+using Setas = std::vector<std::pair<int, int>>;
+
+void testar(const std::vector<std::string>& nomes, const Setas& setas) {
+    g.assign(nomes.size(), {});
+    for (auto [from, to] : setas) {
+        g[from].push_back(to);
+    }
+    cor.assign(nomes.size(), 0);
+    trilha.clear();
+    for (int u = 0; u < std::ssize(nomes); ++u) {
+        if (cor[u] == 0 && tem_ciclo(u)) {
+            int fim = trilha.back();
+            std::string caminho;
+            for (int x : trilha) {
+                if (x == fim || !caminho.empty()) {
+                    caminho += (caminho.empty() ? "" : " -> ") + nomes[x];
+                }
+            }
+            std::println("{}", caminho);
+            return;
+        }
+    }
+    std::println("sem ciclo");
+}
+
+int main() {
+    std::vector<std::string> beans = {"controller", "pedido", "pagamento"};
+    // controller usa os dois; pedido usa pagamento
+    testar(beans, {{0, 1}, {0, 2}, {1, 2}});
+    // e agora pagamento usa pedido de volta
+    testar(beans, {{0, 1}, {1, 2}, {2, 1}});
+}
+```
+
+```output
+sem ciclo
+pedido -> pagamento -> pedido
+```
+
+```notes
+14 = "Cinza ainda está no caminho atual: uma seta de volta é ciclo."
+18 = "Preto já terminou: chegar nele por outro ramo não é ciclo."
 ```
 
 ```panel
