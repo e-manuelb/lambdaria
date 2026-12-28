@@ -177,6 +177,9 @@ pub(crate) struct Export {
     pub boss_victories: Vec<BossVictoryRow>,
     /// The spaced review of each finished master (ADR 031).
     pub reviews: Vec<ReviewRow>,
+    /// Its duel rating (migration 0026); `None` before its first queue duel
+    /// ends. No duel and no opponent is stored.
+    pub duel_rating: Option<DuelRatingRow>,
     /// The repositories it linked in build mode (migration 0016).
     pub build_projects: Vec<BuildProjectRow>,
     /// The last CI result of each stage and incident of those projects.
@@ -439,6 +442,16 @@ where
         .await
 }
 
+/// The stored rating and the count of queue duels by how they ended
+/// (ADR 058).
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct DuelRatingRow {
+    rating: i32,
+    won: i32,
+    drawn: i32,
+    lost: i32,
+}
+
 /// The limits of the export and of the deletion. The first reads some 19
 /// tables and all the messages of an account, and the second removes them in
 /// one statement, so on a big account they may honestly need longer than the
@@ -690,6 +703,12 @@ async fn read_export(
         .bind(account)
         .fetch_one(&mut **tx)
         .await?,
+        duel_rating: sqlx::query_as(
+            "SELECT rating, won, drawn, lost FROM duel_ratings WHERE account_id = $1",
+        )
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await?,
         moderation_actions: rows(
             tx,
             "SELECT kind, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
@@ -713,6 +732,7 @@ async fn read_export(
 ///   context copies, its progress and boss victories (migration 0011),
 ///   its reviews (migration 0013), its build projects, whose results
 ///   cascade in turn (migration 0016), its moderator role (migration 0017),
+///   its duel rating (migration 0026),
 ///   its friendships and friend requests, both ways (migration 0022), and
 ///   its question reports, open or closed (migration 0023);
 /// - the sealed copy of a held report has no link to the report's row, so it

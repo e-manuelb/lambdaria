@@ -191,6 +191,7 @@ fn other_stored_ids_are_stable() {
             "appeal_decided",
             "held",
             "released",
+            "message_hidden",
         ]
     );
     for action in ModAction::ALL {
@@ -243,6 +244,7 @@ fn every_variant_is_in_its_all() {
             ModAction::AppealDecided => ModAction::ALL[7],
             ModAction::Held => ModAction::ALL[8],
             ModAction::Released => ModAction::ALL[9],
+            ModAction::MessageHidden => ModAction::ALL[10],
         }
     }
     assert_eq!(ReportCategory::ALL.map(category_slot), ReportCategory::ALL);
@@ -333,6 +335,45 @@ fn unknown_place_reads_as_other() {
         serde_json::from_value::<ReportPlace>(later).unwrap(),
         ReportPlace::Other
     );
+}
+
+#[test]
+fn a_lesson_chat_has_a_place_of_its_own() {
+    let lesson = |lang| ReportPlace::Lesson {
+        master: MasterId::new("paper-boats").unwrap(),
+        lang,
+    };
+    for (key, lang) in [
+        ("lesson:paper-boats:pt:1:0123456789abcdef", Lang::Pt),
+        ("lesson:paper-boats:en:12:0000000000000000", Lang::En),
+    ] {
+        assert_eq!(ReportPlace::from_key(key), lesson(lang), "{key:?}");
+    }
+
+    for key in [
+        "lesson",
+        "lesson:paper-boats:en:1",
+        "lesson:paper-boats:en:1:0123456789abcdef:2",
+        "Lesson:paper-boats:en:1:0123456789abcdef",
+        "lesson::en:1:0123456789abcdef",
+        "lesson:Paper Boats:en:1:0123456789abcdef",
+        "lesson:paper-boats:es:1:0123456789abcdef",
+        "lesson:paper-boats:en:0:0123456789abcdef",
+        "lesson:paper-boats:en:01:0123456789abcdef",
+        "lesson:paper-boats:en:1:",
+        "lesson:paper-boats:en:1:0123456789abcde",
+        "lesson:paper-boats:en:1:0123456789abcdef0",
+        "lesson:paper-boats:en:1:0123456789ABCDEF",
+        "lesson:paper-boats:en:1:0123456789abcdeg",
+        "lesson:paper-boats:en:1:+123456789abcdef",
+    ] {
+        assert_eq!(ReportPlace::from_key(key), ReportPlace::Other, "{key:?}");
+    }
+
+    let place = lesson(Lang::En);
+    let json = json!({"type": "lesson", "master": "paper-boats", "lang": "en"});
+    assert_eq!(serde_json::to_value(&place).unwrap(), json);
+    assert_eq!(serde_json::from_value::<ReportPlace>(json).unwrap(), place);
 }
 
 fn ban_view() -> SanctionView {
@@ -467,6 +508,7 @@ fn shapes_round_trip_json() {
         details: Some("again".to_string()),
         status: ReportStatus::Open,
         held: true,
+        message: Some(MessageState::Hidden),
         context: vec![ContextLineView {
             sender: "Bia".to_string(),
             text: "go away".to_string(),
@@ -492,6 +534,7 @@ fn shapes_round_trip_json() {
             "details": "again",
             "status": "open",
             "held": true,
+            "message": "hidden",
             "context": [{
                 "sender": "Bia",
                 "text": "go away",
@@ -506,6 +549,7 @@ fn shapes_round_trip_json() {
     assert_json(
         ReportDetail {
             reported: None,
+            message: None,
             held_name: Some("Bia".into()),
             context: Vec::new(),
             ..detail.clone()
@@ -546,6 +590,7 @@ fn shapes_round_trip_json() {
             details: None,
             status: ReportStatus::Dismissed,
             held: false,
+            message: Some(MessageState::Gone),
             context: Vec::new(),
             reported: None,
             reporter_dismissed: 0,
@@ -557,11 +602,14 @@ fn shapes_round_trip_json() {
             "place": {"type": "other"},
             "status": "dismissed",
             "held": false,
+            "message": "gone",
             "context": [],
             "reporter_name": "Ana",
             "reporter_dismissed": 0,
         }),
     );
+
+    assert_json(MessageState::Shown, json!("shown"));
 
     // The history, full and with every optional part missing.
     let entry = HistoryEntry {

@@ -13,7 +13,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::IslandRef;
+use crate::content::{IslandRef, MasterId};
 use crate::lang::Lang;
 use crate::protocol::{RoomKind, RoomName};
 use crate::text::clean_line;
@@ -379,6 +379,10 @@ pub enum ReportPlace {
     Room { name: RoomName },
     /// A direct conversation between two friends (M5, ADR 059).
     Direct,
+    /// The chat of a master's lesson in one language (M7, "lesson circle").
+    // A new variant goes after the older ones. `Other` still has to be the
+    // last one: serde demands it of the variant marked `other`.
+    Lesson { master: MasterId, lang: Lang },
     /// A place this version does not know.
     // `serde(other)`: an unknown `"type"` reads as this variant, so an old
     // tab can still show a report made in a place added later. This covers
@@ -393,18 +397,42 @@ impl ReportPlace {
     pub const DIRECT_KEY: &'static str = "direct";
 
     /// The place a stored room key names, such as `plaza:pt:1`,
-    /// `study:en:2` or `island:java/jvm:pt:1`. Any other text is
+    /// `study:en:2` or `island:java/jvm:pt:1`, or a lesson's chat, such as
+    /// `lesson:paper-boats:en:1:00ff00ff00ff00ff`. Any other text is
     /// [`ReportPlace::Other`], never an error: a report must stay readable
     /// even when its place is not.
     pub fn from_key(key: &str) -> ReportPlace {
         if key == ReportPlace::DIRECT_KEY {
             return ReportPlace::Direct;
         }
-        match room_from_key(key) {
-            Some(name) => ReportPlace::Room { name },
-            None => ReportPlace::Other,
-        }
+        // Book ch. 6 (`Option`): `or_else` tries the second reading only if
+        // the first one found nothing.
+        room_from_key(key)
+            .map(|name| ReportPlace::Room { name })
+            .or_else(|| lesson_from_key(key))
+            .unwrap_or(ReportPlace::Other)
     }
+}
+
+/// The lesson chat a stored key names, or `None` if it is not exactly one:
+/// `lesson:<master>:<lang>:<n>:<16 hex digits>`, as the server writes it.
+/// The number and the last part tell one circle from another, and the panel
+/// shows neither.
+fn lesson_from_key(key: &str) -> Option<ReportPlace> {
+    let parts: Vec<&str> = key.split(':').collect();
+    // Book ch. 6 (`let...else`): leaves early unless the pattern matches.
+    let ["lesson", master, lang, n, instance] = parts.as_slice() else {
+        return None;
+    };
+    room_number(n)?;
+    let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    if instance.len() != 16 || !instance.bytes().all(hex) {
+        return None;
+    }
+    Some(ReportPlace::Lesson {
+        master: MasterId::new(*master).ok()?,
+        lang: Lang::from_tag(lang)?,
+    })
 }
 
 /// The room a stored key names, or `None` if it is not exactly a room's key.
@@ -523,6 +551,10 @@ pub struct ReportDetail {
     pub status: ReportStatus,
     /// Whether the report is kept past its usual deletion.
     pub held: bool,
+    /// What became of the reported message, in the chat. `None` for a report
+    /// made from the player's card, and from a server older than ADR 066.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<MessageState>,
     /// The copied chat messages, oldest first.
     pub context: Vec<ContextLineView>,
     /// The reported player, or `None` when the account is gone.
@@ -536,6 +568,19 @@ pub struct ReportDetail {
     /// How many of the reporter's reports were dismissed in the last
     /// [`DISMISSED_REPORT_DAYS`], so abuse of reporting is visible.
     pub reporter_dismissed: u32,
+}
+
+/// What became of a reported message. The copy in the report is there in every
+/// case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageState {
+    /// It is where it was sent.
+    Shown,
+    /// A moderator hid it: only its author still reads it.
+    Hidden,
+    /// It was erased, by its period or with its author's account.
+    Gone,
 }
 
 /// One chat message in a report's context.
@@ -609,11 +654,13 @@ pub enum ModAction {
     Held,
     /// Ended a hold.
     Released,
+    /// Hid a reported message.
+    MessageHidden,
 }
 
 impl ModAction {
     /// Every action.
-    pub const ALL: [ModAction; 10] = [
+    pub const ALL: [ModAction; 11] = [
         ModAction::Viewed,
         ModAction::Dismissed,
         ModAction::NameReset,
@@ -624,6 +671,7 @@ impl ModAction {
         ModAction::AppealDecided,
         ModAction::Held,
         ModAction::Released,
+        ModAction::MessageHidden,
     ];
 
     /// The stable id, as on the wire and in the database.
@@ -639,6 +687,7 @@ impl ModAction {
             ModAction::AppealDecided => "appeal_decided",
             ModAction::Held => "held",
             ModAction::Released => "released",
+            ModAction::MessageHidden => "message_hidden",
         }
     }
 

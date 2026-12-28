@@ -29,7 +29,7 @@ recipient changes this file in the same PR.
 | Representative (GDPR Art. 27), data protection officer (LGPD Art. 41) | None named. Whether one is needed: to confirm |
 | Purposes | Run the game and its accounts; save progress; room chat; friends and direct messages; safety and moderation; security; backups; answer requests |
 | Categories of people | Players with an account; guests; moderators and owners; people who write to the contact address |
-| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; linked GitHub project; chat, direct messages and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
+| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; duel rating; linked GitHub project; chat, direct messages and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
 | Recipients | See [Who else gets data](#who-else-gets-data) |
 | Transfers to other countries | The providers below work outside the player's country. The regions used and the safeguards (GDPR Arts. 44 to 49, LGPD Arts. 33 to 36): to confirm |
 | Erasure time limits | In each entry below |
@@ -108,14 +108,14 @@ Where a table has an account column, each of its rows is personal data.
 
 ### `messages`
 
-- Personal: `id`, `account_id`, `text`, `room`, `created_at`
+- Personal: `id`, `account_id`, `text`, `room`, `created_at`, `hidden_at`
 - Other: none
 - Why: room chat
 - Basis: contract
 - Kept: 30 days (the job)
-- Who: players in the room, with the sender's name
+- Who: players in the room, with the sender's name. Once a moderator hides it (`hidden_at`, ADR 066), only its author, on the screen where it already was
 - On deletion: cascade
-- Export: the player's own messages
+- Export: the player's own messages, hidden ones too. Not `hidden_at`: it would say that somebody reported the message
 
 ### `mutes`
 
@@ -163,14 +163,14 @@ Where a table has an account column, each of its rows is personal data.
 
 ### `direct_messages`
 
-- Personal: `id`, `sender_id`, `recipient_id`, `text`, `created_at`, `read_at`
+- Personal: `id`, `sender_id`, `recipient_id`, `text`, `created_at`, `read_at`, `hidden_at`
 - Other: none
 - Why: friends write to each other (ADR 059). `read_at` is when the recipient read it, for the count of unread messages
 - Basis: contract
 - Kept: 30 days (the job). Ending the friendship or a block hides them from both, but does not delete them
-- Who: the two friends. Moderators only through a report, which copies the reported message and the ones just before it. The owner of the database
+- Who: the two friends; once a moderator hides it (`hidden_at`, ADR 066), only its sender. Moderators only through a report, which copies the reported message and the ones just before it. The owner of the database
 - On deletion: cascade, from either account
-- Export: of messages sent, the recipient's display name, `text` and `created_at`. Those received are not included
+- Export: of messages sent, the recipient's display name, `text` and `created_at`, hidden ones too. Not `hidden_at`: only the friend can have reported it, so it would say who did. Those received are not included
 
 ### `reports`
 
@@ -231,7 +231,7 @@ Where a table has an account column, each of its rows is personal data.
 
 - Personal: `id`, `actor_id`, `target_id`, `report_id`, `sanction_id`, `kind`, `created_at`
 - Other: none
-- Why: accountability of moderation
+- Why: accountability of moderation. An entry of the kind `message_hidden` (ADR 066) says whose message was hidden and from which report, not what it said
 - Basis: legitimate interest
 - Kept: 365 days after the entry; an entry about a sanction also until 365 days after that sanction ended
 - Who: moderators see entries with the names of who did it and about whom
@@ -287,6 +287,17 @@ Where a table has an account column, each of its rows is personal data.
 - Personal: `account_id`, `master_id`, `step`, `due_at`, `needs_review`, `last_at`
 - Other: none
 - Why: the spaced review schedule (ADR 031)
+- Basis: contract
+- Kept: as the account
+- Who: the server
+- On deletion: cascade
+- Export: all but `account_id`
+
+### `duel_ratings`
+
+- Personal: `account_id`, `rating`, `won`, `drawn`, `lost`
+- Other: none
+- Why: pairing in the duel queue, and the player's own record (ADR 058)
 - Basis: contract
 - Kept: as the account
 - Who: the server

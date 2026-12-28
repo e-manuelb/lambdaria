@@ -12,6 +12,7 @@ python = "ORM, SQLAlchemy and the N+1 problem"
 go = "N+1 with plain queries"
 js-ts = "N+1 with node-postgres"
 kotlin = "N+1 with the Exposed DSL"
+php = "ORM, Eloquent and the N+1 problem"
 
 [techniques.join-fetch]
 name = "Fetch together in the use case"
@@ -599,6 +600,146 @@ Query: 0 when built, 2 after 2 loops
 
 {{quiz:c1-trap-5}}
 
+# Every touch of a relation can be a trip {track=php}
+
+- An Eloquent relation is lazy by default: the first read of it runs a query.
+- Reading it inside a loop makes 1 + N queries, even for a many-to-one.
+- `with()` reads a relation for the whole list with one more query.
+- Eloquent doesn't share models by id: two orders of one customer read the customer twice.
+
+## ideia.md
+
+```md
+# Every touch of a relation can be a trip
+**Eloquent** is Laravel's **ORM** (Object-Relational Mapping): a model is one row, and the **SQL** (Structured Query Language) goes out through **PDO** (PHP Data Objects).
+`$order->items` runs its query on the first read and keeps the result in that object.
+In a loop: 1 query for the list + **N**, one per order.
+`with('items')` asks for all the items at once; `load()` fills a relation of models already in hand.
+`withCount('items')` adds a total per order to the list.
+Each query costs an **RTT** (Round-Trip Time): `enableQueryLog()` lets me count them.
+```
+
+```notes
+3 = "A second read of the relation on the same object sends nothing."
+```
+
+## query_count.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** @property-read string $name */
+final class Customer extends Model
+{
+    public $timestamps = false;
+}
+
+final class Item extends Model
+{
+    public $timestamps = false;
+}
+
+/**
+ * @property-read Customer $customer
+ * @property-read Collection<int, Item> $items
+ */
+final class Order extends Model
+{
+    public $timestamps = false;
+
+    /** @return BelongsTo<Customer, $this> */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    /** @return HasMany<Item, $this> */
+    public function items(): HasMany
+    {
+        return $this->hasMany(Item::class);
+    }
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$db = $capsule->getConnection();
+$db->unprepared('
+    create table customers (id integer primary key, name text);
+    create table orders (id integer primary key, customer_id int);
+    create table items (id integer primary key, order_id int)');
+for ($c = 1; $c <= 5; $c++) {
+    $db->table('customers')->insert(['id' => $c, 'name' => "C$c"]);
+}
+for ($o = 1; $o <= 50; $o++) {
+    $db->table('orders')->insert(
+        ['id' => $o, 'customer_id' => $o % 5 + 1]);
+    $db->table('items')->insert([['order_id' => $o],
+        ['order_id' => $o], ['order_id' => $o]]);
+}
+
+function queries(Closure $work): int
+{
+    $db = Manager::connection();
+    $db->flushQueryLog();
+    $db->enableQueryLog();
+    $work();
+    return count($db->getQueryLog());
+}
+
+echo "lazy items, 50 orders: ", queries(function (): void {
+    foreach (Order::all() as $order) {
+        $order->items->count();
+    }
+}), " queries\n";
+
+echo "lazy customer, 5 customers: ", queries(function (): void {
+    $names = [];
+    foreach (Order::all() as $order) {
+        $names[] = $order->customer->name;
+    }
+}), " queries\n";
+
+echo "with('items'): ", queries(function (): void {
+    foreach (Order::query()->with('items')->get() as $order) {
+        $order->items->count();
+    }
+}), " queries\n";
+
+$a = Order::query()->findOrFail(1)->customer;
+$b = Order::query()->findOrFail(6)->customer;
+echo "orders 1 and 6, one customer object: ",
+    var_export($a === $b, true), "\n";
+```
+
+```output
+lazy items, 50 orders: 51 queries
+lazy customer, 5 customers: 51 queries
+with('items'): 2 queries
+orders 1 and 6, one customer object: false
+```
+
+```notes
+88 = "The list's items come in one query, before the loop."
+96 = "Two separate reads: two objects for the same customer row."
+```
+
+## armadilha.php
+
+{{quiz:c1-trap-6}}
+
 # Fetch together, without paying another bill
 
 - Everything LAZY in the mapping, and each use case says what to fetch: EAGER can't be turned off per query.
@@ -1082,6 +1223,111 @@ join with limit(10): 4 orders
 ## incidente-pagina.log
 
 {{quiz:c2-incident-5}}
+
+# Eager loading with Eloquent {track=php}
+
+- `with()` runs one query per relation, with `IN` on the ids of the list.
+- A dot goes deeper: `with('comments.author')`.
+- A join repeats the parent once per child, so `limit()` counts rows.
+- To paginate, I page the parents and load the children of that page with `with()`.
+
+## ideia.md
+
+```md
+# Eager loading with Eloquent
+**with()**: the list's query, then `select * from items where items.order_id in (...)`.
+**join**: one query, one row per child; the parent columns repeat.
+`whereHas()` asks the database about a relation.
+A report that needs plain rows can skip the models with `toBase()`.
+```
+
+```panel
+kind = "table"
+title = "1000 orders, 3 items each"
+header = ["Strategy", "Queries", "Rows", "When to use"]
+rows = [
+  ["query in a loop", "1001", "4000", "never for a list"],
+  ["join", "1", "3000", "one list, no pagination"],
+  ["`with()`", "2", "4000", "pagination, several lists"],
+]
+```
+
+## two_queries.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+final class Item extends Model
+{
+    public $timestamps = false;
+}
+
+/** @property-read Collection<int, Item> $items */
+final class Order extends Model
+{
+    public $timestamps = false;
+
+    /** @return HasMany<Item, $this> */
+    public function items(): HasMany
+    {
+        return $this->hasMany(Item::class);
+    }
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$db = $capsule->getConnection();
+$db->unprepared('
+    create table orders (id integer primary key);
+    create table items (id integer primary key, order_id int,
+        name text);
+    insert into orders (id) values (1), (2), (3);
+    insert into items (order_id, name) values
+        (1, "pen"), (1, "ink"), (1, "pad"), (2, "map")');
+
+$db->enableQueryLog();
+$orders = Order::query()->with('items')
+    ->orderBy('id')->limit(2)->get();
+foreach ($db->getQueryLog() as ['query' => $sql]) {
+    echo str_replace('"', '', $sql), "\n";
+}
+echo "with: ", $orders->count(), " orders, ",
+    $orders->pluck('items')->flatten()->count(), " items\n";
+
+$rows = Order::query()
+    ->join('items', 'items.order_id', '=', 'orders.id')
+    ->orderBy('orders.id')->limit(2)->get();
+echo "join: ", $rows->count(), " rows, ",
+    $rows->unique('order_id')->count(), " order\n";
+```
+
+```output
+select * from orders order by id asc limit 2
+select * from items where items.order_id in (1, 2)
+with: 2 orders, 4 items
+join: 2 rows, 1 order
+```
+
+```notes
+44 = "Two statements: the orders, then their items with `IN`."
+53 = "Here `limit(2)` counts joined rows, not orders."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-6}}
 
 # The context remembers everything
 
@@ -1618,6 +1864,92 @@ the object from the start: 10
 
 {{quiz:c3-trap-5}}
 
+# Each read builds new models {track=php}
+
+- Eloquent has no persistence context: every read builds a new model.
+- A change lives in my object until `save()`.
+- `increment()` and `decrement()` change a numeric column by an amount.
+
+## ideia.md
+
+```md
+# Each read builds new models
+A model is a copy of one row, taken at the moment of the query.
+Each column becomes a property of it, such as `$p->price`.
+Nothing watches it: with no `save()`, nothing is written.
+`refresh()` reads the row again into this same object.
+`update()` on a model fills the attributes and saves.
+```
+
+## copies.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * @property string $status
+ * @property string $note
+ */
+final class Order extends Model
+{
+    public $timestamps = false;
+    protected $guarded = [];
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$db = $capsule->getConnection();
+$db->unprepared('
+    create table orders (id integer primary key,
+        status text, note text)');
+Order::query()->create(['status' => 'new', 'note' => '-']);
+
+$first = Order::query()->findOrFail(1);
+$second = Order::query()->findOrFail(1);
+echo "same object: ",
+    var_export($first === $second, true), "\n";
+
+$first->status = 'paid';
+$first->save();
+echo "second still says: ", $second->status, "\n";
+
+$second->note = 'gift';
+$db->enableQueryLog();
+$second->save();
+foreach ($db->getQueryLog() as ['query' => $sql]) {
+    echo str_replace('"', '', $sql), "\n";
+}
+$second->refresh();
+echo "after refresh: ", $second->status, ", ",
+    $second->note, "\n";
+```
+
+```output
+same object: false
+second still says: new
+update orders set note = ? where id = ?
+after refresh: paid, gift
+```
+
+```notes
+34 = "Same id, two reads, two objects."
+46 = "`refresh()` also brings the first object's change."
+```
+
+## armadilha.php
+
+{{quiz:c3-trap-6}}
+
 # When the context closes
 
 - LazyInitializationException: a lazy association touched with the context closed, usually in the controller or JSON.
@@ -1806,6 +2138,36 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-10}}
+
+# The connection and the late query {track=php}
+
+- Laravel connects at the first query, and PHP-FPM drops the connection when the request ends.
+- Each busy FPM worker holds its own connection.
+- `toArray()` turns a model into a plain array.
+- `Model::preventLazyLoading()` outside production turns a lazy read on a model from a list into an exception.
+
+## ideia.md
+
+```md
+# The connection and the late query
+**FPM** (FastCGI Process Manager) runs one request at a time in each worker.
+So the connections in use reach `pm.max_children` times the number of machines.
+**PostgreSQL** refuses new ones past `max_connections`.
+`DB::disconnect()` hands a connection back early.
+A pooler in front of PostgreSQL shares few server connections among many clients.
+```
+
+```notes
+3 = "With `PDO::ATTR_PERSISTENT`, the connection stays with the worker between requests."
+```
+
+## incidente-lazy.log
+
+{{quiz:c4-incident-11}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-12}}
 
 # Going deeper: the context is a cache
 
@@ -2184,3 +2546,80 @@ hash of the class: contains = true
 ## incidente-bulk.log
 
 {{quiz:c5-incident-5}}
+
+# Going deeper: writing and reading in bulk {track=php}
+
+- A mass `update()` on a query goes straight to the table, without building models.
+- `chunk()` and `chunkById()` both hand the rows over in batches.
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-6}}
+
+## ideia.md
+
+```md
+# Models in bulk
+`Product::query()->where(...)->update([...])` is one `UPDATE`: no model is read for it.
+`lazyById()` and `chunkById()` ask for the next batch after the last id seen.
+`cursor()` sends a single query and builds one model at a time.
+A model is an object: a new read of the same row gives another one.
+As a key of `SplObjectStorage`, what counts is the object, not the row.
+```
+
+## model_identity.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Model;
+
+/** @property int $id */
+final class Tag extends Model
+{
+    public $timestamps = false;
+    protected $guarded = [];
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$capsule->getConnection()->unprepared(
+    'create table tags (id integer primary key, name text)');
+
+$php = new Tag(['name' => 'php']);
+$sql = new Tag(['name' => 'sql']);
+echo "unsaved, is(): ", var_export($php->is($sql), true), "\n";
+
+/** @var SplObjectStorage<Tag, string> $seen */
+$seen = new SplObjectStorage();
+$seen[$php] = 'first';
+$php->save();
+$sql->save();
+
+echo "after save, same object found: ",
+    var_export(isset($seen[$php]), true), "\n";
+$loaded = Tag::query()->findOrFail($php->id);
+echo "reloaded, same object found: ",
+    var_export(isset($seen[$loaded]), true), "\n";
+echo "reloaded, is(): ", var_export($loaded->is($php), true), "\n";
+```
+
+```output
+unsaved, is(): true
+after save, same object found: true
+reloaded, same object found: false
+reloaded, is(): true
+```
+
+```notes
+27 = "Neither has an id yet, so `is()` says they are the same."
+37 = "A new object for the same row: the storage does not know it."
+```

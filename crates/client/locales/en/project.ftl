@@ -90,23 +90,24 @@ workshop-run-error = The code stopped with an error:
 workshop-run-timeout = Stopped after { $s } s: the code took too long (endless loop?)
 workshop-marked-toast = Exercise marked as done in this browser.
 workshop-mark-not-kept = This browser did not let us keep the mark: it goes away on reload.
-oncall-intro = Practice incidents in your own project. Each one becomes an issue in your repository; you fix it and close it with a commit.
-oncall-no-project = Link your project in the Project tab to get incidents.
+oncall-intro = Practice tickets on your own project. Each one opens an issue in your repository: you fix it and close it with a commit.
+oncall-no-project = Link your project in the Project tab to get tickets.
 oncall-go-project = Open the Project tab
-# The incident list (M4.5 Task 20).
-oncall-give-me = Give me an incident
+# The list of tickets (M4.5 Task 20). A ticket still open says only that it
+# waits for the player: the game does not know why its tests are not green.
+oncall-give-me = Give me a ticket
 oncall-how-title = How it works
 oncall-how-1 = Lambdaria opens GitHub with the issue filled in and the { $label } label.
 oncall-how-2 = You review it and create the issue with your own click.
-oncall-how-3 = Fix it and close it with a commit that says “Fixes #n”. With CI green, the incident closes.
+oncall-how-3 = Fix it and close it with a commit saying “Fixes #n”. With green tests, the ticket is solved.
 oncall-needs = Needs stage { $n }
-oncall-state-closed = Resolved
-oncall-state-open = Waiting for you · CI red
-oncall-state-offered = Offered
+oncall-state-closed = solved
+oncall-state-open = waiting for you
+oncall-state-offered = new
 oncall-state-locked = Locked until stage { $n }
 oncall-open-issue = Open the issue on GitHub
-oncall-view-issue = View issue #{ $n }
-oncall-empty = Pass stage { $n } to get incidents.
-oncall-none-left = No new incident right now. Pass the next stage to unlock more.
-oncall-no-catalog = Incidents for this track are still being prepared.
+oncall-view-issue = See issue #{ $n }
+oncall-empty = Pass stage { $n } to get tickets.
+oncall-none-left = No new tickets now. Pass the next stage to unlock more.
+oncall-no-catalog = Tickets for this track are still being prepared.
 oncall-stale = This list was out of date. Try again.

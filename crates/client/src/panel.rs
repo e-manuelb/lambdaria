@@ -8,13 +8,14 @@
 
 use std::cell::Cell;
 
-use lambdaria_shared::content::IslandRef;
+use lambdaria_shared::moderation::Role;
 use leptos::mount::mount_to;
 use leptos::prelude::*;
 use web_sys::js_sys::Function;
 
 use crate::i18n::{self, Lang};
-use crate::panel_link::{IslandName, ToPage, ToPanel, read, write};
+use crate::mod_common::Named;
+use crate::panel_link::{IslandName, LessonName, ToPage, ToPanel, read, write};
 use crate::ui::moderation::{ModState, Moderation};
 use crate::{page_talk, ui};
 
@@ -31,6 +32,7 @@ const PART_IDS: &str = "mod-ui";
 struct Signals {
     lang: RwSignal<Lang>,
     islands: RwSignal<Vec<IslandName>>,
+    lessons: RwSignal<Vec<LessonName>>,
     state: ModState,
 }
 
@@ -78,6 +80,7 @@ impl Signals {
         Signals {
             lang: RwSignal::new(Lang::Pt),
             islands: RwSignal::new(Vec::new()),
+            lessons: RwSignal::new(Vec::new()),
             state: ModState::new(say),
         }
     }
@@ -92,19 +95,37 @@ impl Signals {
                 login,
                 role,
                 islands,
+                lessons,
             } => {
-                self.lang.set(lang);
-                self.islands.set(islands);
-                state.account(&login, Some(role));
+                self.fill(lang, &login, role, islands, lessons);
                 self.open();
             }
             ToPanel::Account { login, role } => state.account(&login, role),
-            ToPanel::Islands { islands } => self.islands.set(islands),
+            ToPanel::Islands { islands, lessons } => {
+                self.islands.set(islands);
+                self.lessons.set(lessons);
+            }
             ToPanel::Lang { lang } => self.lang.set(lang),
             ToPanel::Escape => state.escape(),
             ToPanel::TakenOver => state.taken_over(),
             ToPanel::Close => state.close(),
         }
+    }
+
+    /// Takes in what `Open` carries. Apart from [`Signals::open`], which
+    /// needs a browser, so this part is tested on the host.
+    fn fill(
+        self,
+        lang: Lang,
+        login: &str,
+        role: Role,
+        islands: Vec<IslandName>,
+        lessons: Vec<LessonName>,
+    ) {
+        self.lang.set(lang);
+        self.islands.set(islands);
+        self.lessons.set(lessons);
+        self.state.account(login, Some(role));
     }
 
     /// Opens on the queue, or on what `?moderation=` asks for (debug.rs).
@@ -122,21 +143,27 @@ impl Signals {
         self.state.open();
     }
 
-    fn island_name(self, island: &IslandRef) -> Option<String> {
-        self.islands.with(|islands| {
-            let named = islands.iter().find(|named| named.island == *island);
-            named.map(|named| named.name.clone())
-        })
+    fn content_name(self, named: &Named) -> Option<String> {
+        match named {
+            Named::Island(island) => self.islands.with(|islands| {
+                let found = islands.iter().find(|named| named.island == *island);
+                found.map(|named| named.name.clone())
+            }),
+            Named::Lesson(master) => self.lessons.with(|lessons| {
+                let found = lessons.iter().find(|named| named.master == *master);
+                found.map(|named| named.title.clone())
+            }),
+        }
     }
 
     fn view(self) -> impl IntoView {
         let Signals { lang, state, .. } = self;
         // Rebuilt only when the panel opens or closes.
         let open = Memo::new(move |_| state.is_open());
-        let island_name = Callback::new(move |island: IslandRef| self.island_name(&island));
+        let content_name = Callback::new(move |named: Named| self.content_name(&named));
         move || {
             open.get().then(|| {
-                view! { <Moderation lang=lang state=state island_name=island_name /> }
+                view! { <Moderation lang=lang state=state content_name=content_name /> }
             })
         }
     }
@@ -144,8 +171,7 @@ impl Signals {
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::content::Track;
-    use lambdaria_shared::moderation::Role;
+    use lambdaria_shared::content::{IslandRef, MasterId, Track};
 
     use super::*;
 
@@ -155,20 +181,30 @@ mod tests {
         owner.set();
         let signals = Signals::new(Callback::new(|_: ToPage| ()));
         let island = |id| IslandRef::new(Track::Python, id).unwrap();
+        let named = |id| Named::Island(island(id));
+        let master = MasterId::new("paper-boats").unwrap();
+        let lesson = Named::Lesson(master.clone());
 
         signals.hear(ToPanel::Lang { lang: Lang::En });
         assert_eq!(signals.lang.get_untracked(), Lang::En);
 
-        assert_eq!(signals.island_name(&island("python-basics")), None);
+        assert_eq!(signals.content_name(&named("python-basics")), None);
+        assert_eq!(signals.content_name(&lesson), None);
         signals.hear(ToPanel::Islands {
             islands: vec![IslandName {
                 island: island("python-basics"),
                 name: "First steps".to_string(),
             }],
+            lessons: vec![LessonName {
+                master,
+                title: "Paper boats".to_string(),
+            }],
         });
-        let name = signals.island_name(&island("python-basics"));
+        let name = signals.content_name(&lesson);
+        assert_eq!(name.as_deref(), Some("Paper boats"));
+        let name = signals.content_name(&named("python-basics"));
         assert_eq!(name.as_deref(), Some("First steps"));
-        assert_eq!(signals.island_name(&island("python-other")), None);
+        assert_eq!(signals.content_name(&named("python-other")), None);
 
         for role in [Some(Role::Moderator), None] {
             let login = "ana".to_string();
@@ -185,5 +221,24 @@ mod tests {
             signals.hear(close);
             assert!(!signals.state.is_open());
         }
+    }
+
+    #[test]
+    fn the_panel_keeps_what_it_is_opened_with() {
+        let owner = Owner::new();
+        owner.set();
+        let signals = Signals::new(Callback::new(|_: ToPage| ()));
+        let master = MasterId::new("paper-boats").unwrap();
+        let lessons = vec![LessonName {
+            master: master.clone(),
+            title: "Paper boats".to_string(),
+        }];
+
+        signals.fill(Lang::En, "ana", Role::Moderator, Vec::new(), lessons);
+
+        let name = signals.content_name(&Named::Lesson(master));
+        assert_eq!(name.as_deref(), Some("Paper boats"));
+        assert_eq!(signals.lang.get_untracked(), Lang::En);
+        assert_eq!(signals.state.role.get_untracked(), Some(Role::Moderator));
     }
 }

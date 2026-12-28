@@ -75,6 +75,7 @@ pub use crate::world::{Barred, Place};
 /// M8 adds the group fight in the same way: [`ClientMsg::OpenGroup`],
 /// [`ServerMsg::GroupSigns`] and the rest, each with `group` in its type
 /// (ADR 061 and 062).
+/// M9 also adds [`ServerMsg::MessageHidden`] (ADR 066).
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The close code after which a client must not reconnect by itself.
@@ -1095,6 +1096,23 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<String>,
     },
+    /// A moderator hid message `msg` of `place` (M9, ADR 066): take its line
+    /// away, if it is on the screen. Its author never gets this, and keeps the
+    /// line. It may come more than once, and for a line the receiver never
+    /// had. A [`ServerMsg::DirectPage`] being read at that very moment may
+    /// still bring the line once; the next one does not.
+    MessageHidden { place: MessagePlace, msg: MessageId },
+}
+
+/// Where a chat message was sent. The two count their messages apart, so a
+/// [`MessageId`] alone may name one of each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessagePlace {
+    /// The chat of a room or of a lesson, which count their messages together.
+    Chat,
+    /// A conversation between friends.
+    Direct,
 }
 
 /// Why a [`ClientMsg::ReportQuestion`] was refused. Written as `"guest"`,
@@ -3814,11 +3832,29 @@ mod tests {
             r#"{"type":"direct_sent"}"#,
             r#"{"type":"direct_page"}"#,
             r#"{"type":"direct_refused"}"#,
+            // M9 Task 26A: an older client keeps the line until it reloads.
+            r#"{"type":"message_hidden","place":"direct","msg":9}"#,
         ] {
             assert!(serde_json::from_str::<OldServerMsg>(new).is_err(), "{new}");
         }
         let pong = serde_json::to_string(&ServerMsg::Pong { nonce: 1 }).unwrap();
         assert!(serde_json::from_str::<OldServerMsg>(&pong).is_ok());
+    }
+
+    #[test]
+    fn message_hidden_wire_format() {
+        let hidden = |place| ServerMsg::MessageHidden {
+            place,
+            msg: MessageId(9),
+        };
+        pinned(
+            hidden(MessagePlace::Chat),
+            r#"{"v":2,"msg":{"type":"message_hidden","place":"chat","msg":9}}"#,
+        );
+        pinned(
+            hidden(MessagePlace::Direct),
+            r#"{"v":2,"msg":{"type":"message_hidden","place":"direct","msg":9}}"#,
+        );
     }
 
     #[test]

@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::friends::{InviteId, InviteKind};
 use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
-use lambdaria_shared::protocol::{DuelPlayer, Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
+use lambdaria_shared::protocol::{
+    DuelPlayer, Lang, Look, MessageId, PlayerId, RoomKind, RoomName, ServerMsg,
+};
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
@@ -148,6 +150,9 @@ pub enum Notice {
     /// and shows it to its room. No look travels in the notice, for the same
     /// reason as above.
     Look,
+    /// A moderator hid this direct message, which a friend sent to the account
+    /// (ADR 066): the client takes the line away.
+    DirectHidden(MessageId),
 }
 
 /// Every account's seat: who plays it now, and the accounts deleted.
@@ -491,6 +496,7 @@ impl Rooms {
             who,
             hides,
             announce,
+            studying: None,
         });
         tracing::info!(
             lang = lang.tag(),
@@ -651,23 +657,7 @@ impl Rooms {
     /// one room knows `id`. Each room is asked in turn; a room answers at
     /// once, since it never waits on anyone.
     pub(crate) async fn identify_anywhere(&self, id: PlayerId) -> Option<Who> {
-        // The inboxes are copied out first, so the lock is released before
-        // the first `.await` below.
-        let inboxes: Vec<mpsc::UnboundedSender<Command>> = {
-            let plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
-            // Book ch. 13 (iterators): every plaza, then its interiors and
-            // its islands and arenas, flattened into one list.
-            plazas
-                .values()
-                .flat_map(|plaza| {
-                    std::iter::once(&plaza.inbox)
-                        .chain(plaza.interiors.iter().map(|room| &room.inbox))
-                        .chain(plaza.places.values().map(|room| &room.inbox))
-                })
-                .cloned()
-                .collect()
-        };
-        for inbox in inboxes {
+        for inbox in self.inboxes() {
             let (reply, answer) = oneshot::channel();
             // A room whose task ended cannot know anyone.
             if inbox.send(Command::Identify { id, reply }).is_err() {
@@ -678,6 +668,37 @@ impl Rooms {
             }
         }
         None
+    }
+
+    /// Tells every open room that a moderator hid the chat message `msg`
+    /// (ADR 066). Not only the room it was said in: a lesson's chat crosses
+    /// plazas, and everyone in its circle is also in a room. A room where
+    /// nobody has the line loses nothing. Whoever is between two rooms at
+    /// that moment misses it; a second request tells them.
+    pub(crate) fn hide_message(&self, msg: MessageId, author: Who) {
+        // Book ch. 16 (message passing): one message for each room, and each
+        // room tells its own members. Nothing here waits for them.
+        for inbox in self.inboxes() {
+            // Fails only for a room whose task ended: nobody is in it.
+            let _ = inbox.send(Command::HideMessage { msg, author });
+        }
+    }
+
+    /// The inbox of every open room. They are copied out, so the lock is
+    /// released before the caller sends or awaits anything.
+    fn inboxes(&self) -> Vec<mpsc::UnboundedSender<Command>> {
+        let plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        // Book ch. 13 (iterators): every plaza, then its interiors and its
+        // islands and arenas, flattened into one list.
+        plazas
+            .values()
+            .flat_map(|plaza| {
+                std::iter::once(&plaza.inbox)
+                    .chain(plaza.interiors.iter().map(|room| &room.inbox))
+                    .chain(plaza.places.values().map(|room| &room.inbox))
+            })
+            .cloned()
+            .collect()
     }
 
     /// The map `id` of the set the rooms are built on
@@ -719,6 +740,7 @@ impl Rooms {
             outbox,
             who,
             hides,
+            studying,
             to,
         } = exit;
         // Which map the room is on: the study room's, or the place's.
@@ -805,6 +827,9 @@ impl Rooms {
             // Through a door or off a boat, the room announces the
             // arrival, as before.
             announce: true,
+            // A circle is for one language (ADR 064): a mark does not
+            // cross into a plaza of the other one.
+            studying: studying.filter(|_| member.room.lang == lang),
         });
         if let Some(seat) = &member.seat {
             self.presence
@@ -1330,6 +1355,7 @@ mod tests {
             outbox,
             who: second.who,
             hides: HashSet::new(),
+            studying: None,
             to: room::Destination::by_boat(&jvm).unwrap(),
         };
         Arc::clone(&rooms).go_through(&mut second, exit);
@@ -1368,6 +1394,7 @@ mod tests {
             outbox,
             who: member.who,
             hides: HashSet::new(),
+            studying: None,
             to: room::Destination {
                 kind,
                 island,
@@ -1543,5 +1570,43 @@ mod tests {
             moves.try_recv(),
             Err(mpsc::error::TryRecvError::Disconnected)
         );
+    }
+
+    /// The player's own mark in the `Welcome` after `go`, which moves them
+    /// while a lesson is open.
+    async fn own_mark(
+        go: impl FnOnce(&mut Membership, room::Exit),
+        member: &mut Membership,
+    ) -> Option<lambdaria_shared::protocol::MasterId> {
+        let (outbox, mut rx) = mpsc::channel(8);
+        let exit = Exit {
+            name: "x".into(),
+            look: guest::look(),
+            outbox,
+            who: member.who,
+            hides: HashSet::new(),
+            studying: lambdaria_shared::protocol::MasterId::new("paper-boats").ok(),
+            to: room::Destination::by_boat(&Place::Plaza).unwrap(),
+        };
+        go(member, exit);
+        match rx.recv().await {
+            Some(ServerMsg::Welcome { you, players, .. }) => {
+                players.into_iter().find(|p| p.id == you)?.studying
+            }
+            other => panic!("expected a Welcome, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mark_does_not_cross_into_the_other_language() {
+        let rooms = rooms(10, 60_000);
+        let mut pt = rooms.join(Lang::Pt);
+        let en = rooms.join(Lang::En);
+        let same = |member: &mut Membership, exit| rooms.go_through(member, exit);
+        assert!(own_mark(same, &mut pt).await.is_some());
+        let other = |member: &mut Membership, exit| {
+            assert!(rooms.enter(member, &en.inbox, exit));
+        };
+        assert_eq!(own_mark(other, &mut pt).await, None);
     }
 }

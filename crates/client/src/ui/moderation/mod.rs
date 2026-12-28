@@ -29,7 +29,6 @@ mod team;
 
 use std::time::Duration;
 
-use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::Role;
 use leptos::html;
 use leptos::prelude::*;
@@ -40,7 +39,7 @@ use web_sys::HtmlElement;
 use crate::api::api_base;
 use crate::i18n::Lang;
 use crate::i18n::panel::{t, t_with};
-use crate::mod_common::ModError;
+use crate::mod_common::{ModError, Named};
 use crate::moderation::{Ask, Desk, Form, POLL_MS, SendAppoint, Step, Tab, tabs};
 use crate::net::SERVER_URL;
 use crate::panel_link::ToPage;
@@ -368,8 +367,8 @@ impl ModState {
 pub fn Moderation(
     lang: RwSignal<Lang>,
     state: ModState,
-    /// An island's name, once the outline is here.
-    island_name: Callback<IslandRef, Option<String>>,
+    /// The content's names, once the outline is here.
+    content_name: Callback<Named, Option<String>>,
 ) -> impl IntoView {
     let desk = state.desk;
     // The page is told when that closes the panel, and takes the focus back.
@@ -408,7 +407,7 @@ pub fn Moderation(
         Step::Queue | Step::Held | Step::History | Step::Team | Step::Appeals | Step::Questions => {
             view! {
                 <Window state=state class="report-box mod-wide" labelled=TITLE_ID>
-                    <Lists lang=lang state=state island_name=island_name on_close=dismiss />
+                    <Lists lang=lang state=state content_name=content_name on_close=dismiss />
                 </Window>
             }
             .into_any()
@@ -451,7 +450,7 @@ pub fn Moderation(
         .into_any(),
         Step::Report => view! {
             <Window state=state class="report-box mod-wide" labelled=report::LABELLED>
-                <ReportView lang=lang state=state island_name=island_name on_close=dismiss />
+                <ReportView lang=lang state=state content_name=content_name on_close=dismiss />
             </Window>
         }
         .into_any(),
@@ -488,7 +487,7 @@ pub fn Moderation(
 fn Lists(
     lang: RwSignal<Lang>,
     state: ModState,
-    island_name: Callback<IslandRef, Option<String>>,
+    content_name: Callback<Named, Option<String>>,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let desk = state.desk;
@@ -514,7 +513,7 @@ fn Lists(
         Step::Team => view! { <TeamView lang=lang state=state /> }.into_any(),
         Step::Appeals => view! { <AppealsView lang=lang state=state /> }.into_any(),
         Step::Questions => view! { <QuestionsView lang=lang state=state /> }.into_any(),
-        _ => view! { <QueueView lang=lang state=state island_name=island_name /> }.into_any(),
+        _ => view! { <QueueView lang=lang state=state content_name=content_name /> }.into_any(),
     };
     view! {
         <TitleBar title=label("mod-title") icon=Icon::Shield id=TITLE_ID
@@ -719,8 +718,8 @@ mod tests {
     }
 
     fn report_html(lang: Lang, detail: &ReportDetail) -> String {
-        let island_name = Callback::new(|_: IslandRef| None);
-        report::facts(lang, detail, island_name, 0, clock_from((2026, 12, 20))).to_html()
+        let content_name = Callback::new(|_: Named| None);
+        report::facts(lang, detail, content_name, 0, clock_from((2026, 12, 20))).to_html()
     }
 
     /// What players wrote is text: no tag and no link of theirs works.
@@ -883,8 +882,9 @@ mod tests {
     }
 
     fn lists_html(lang: Lang, state: ModState) -> String {
-        let (lang, island_name) = (RwSignal::new(lang), Callback::new(|_: IslandRef| None));
-        view! { <Lists lang=lang state=state island_name=island_name on_close=close() /> }.to_html()
+        let (lang, content_name) = (RwSignal::new(lang), Callback::new(|_: Named| None));
+        view! { <Lists lang=lang state=state content_name=content_name on_close=close() /> }
+            .to_html()
     }
 
     /// The owner has two tabs more, and a list that is not here yet does not

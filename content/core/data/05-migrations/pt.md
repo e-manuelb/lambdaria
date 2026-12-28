@@ -306,6 +306,51 @@ correção: um V11 novo
 31 = "goose e golang-migrate não guardam checksum: a edição passa."
 ```
 
+```php name=migracoes.php
+<?php
+
+declare(strict_types=1);
+
+// pasta: versão => SQL
+$pasta = [
+    10 => "create index ix on t(c);",
+    9 => "alter table t add c int;",
+    1 => "create table t(id int);",
+];
+ksort($pasta); // ordem numérica das versões
+
+// histórico no banco: versão => checksum
+$historico = [];
+foreach ($pasta as $versao => $sql) {
+    $historico[$versao] = crc32($sql);
+    echo "aplicou V", $versao, "\n";
+}
+
+// alguém "corrige" a V1, que já rodou
+$pasta[1] = "create table t(id bigint);";
+foreach ($pasta as $versao => $sql) {
+    if ($historico[$versao] !== crc32($sql)) {
+        echo "RECUSADO: V", $versao,
+            " mudou depois de aplicada\n";
+    }
+}
+echo "correção: uma V11 nova\n";
+```
+
+```output
+aplicou V1
+aplicou V9
+aplicou V10
+RECUSADO: V1 mudou depois de aplicada
+correção: uma V11 nova
+```
+
+```notes
+11 = "Chaves inteiras ordenam como números: 9 vem antes de 10. Como texto, \"V10\" viria antes de \"V9\"."
+16 = "`crc32()` dá um checksum de 32 bits: mudar um único byte do arquivo muda o valor."
+20 = "O Laravel não guarda checksum da migration: a edição passa despercebida."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -800,6 +845,118 @@ esperando: 0 de 5
 84 = "A migration falhou, a API não."
 ```
 
+```php name=fila_de_locks.php
+<?php
+
+declare(strict_types=1);
+
+enum Modo
+{
+    case ACCESS_SHARE;
+    case ROW_EXCLUSIVE;
+    case SHARE_UPDATE_EXCLUSIVE;
+    case SHARE;
+    case ACCESS_EXCLUSIVE;
+
+    // com quem cada modo conflita (doc. do Postgres)
+    /** @return list<Modo> */
+    public function conflitos(): array
+    {
+        return match ($this) {
+            self::ACCESS_SHARE => [self::ACCESS_EXCLUSIVE],
+            self::ROW_EXCLUSIVE => [
+                self::SHARE, self::ACCESS_EXCLUSIVE],
+            self::SHARE_UPDATE_EXCLUSIVE => [
+                self::SHARE_UPDATE_EXCLUSIVE,
+                self::SHARE, self::ACCESS_EXCLUSIVE],
+            self::SHARE => [self::ROW_EXCLUSIVE,
+                self::SHARE_UPDATE_EXCLUSIVE,
+                self::ACCESS_EXCLUSIVE],
+            self::ACCESS_EXCLUSIVE => self::cases(),
+        };
+    }
+}
+
+final class Tabela
+{
+    /** @var array<string, Modo> */
+    private array $ativos = [];
+    /** @var array<string, Modo> */
+    public array $fila = [];
+
+    // quem bloqueia este modo, ou null se roda
+    private function bloqueio(Modo $modo): ?string
+    {
+        $conflitos = $modo->conflitos();
+        foreach ($this->ativos as $quem => $ativo) {
+            if (in_array($ativo, $conflitos, true)) {
+                return $quem;
+            }
+        }
+        foreach ($this->fila as $quem => $naFila) {
+            if (in_array($naFila, $conflitos, true)) {
+                return "$quem, na fila";
+            }
+        }
+        return null;
+    }
+
+    /** @param array<string, Modo> $pedidos */
+    public function chegar(array $pedidos): void
+    {
+        foreach ($pedidos as $quem => $modo) {
+            $bloqueio = $this->bloqueio($modo);
+            if ($bloqueio === null) {
+                $this->ativos[$quem] = $modo;
+            } else {
+                $this->fila[$quem] = $modo;
+            }
+            printf("%-9s %-16s %s\n", $quem, $modo->name,
+                $bloqueio ? "espera $bloqueio" : "roda");
+        }
+        echo "esperando: ", count($this->fila), " de 5\n";
+    }
+}
+
+$tabela = new Tabela();
+echo "== ADD COLUMN\n";
+$tabela->chegar([
+    "relatório" => Modo::ACCESS_SHARE,
+    "flyway" => Modo::ACCESS_EXCLUSIVE,
+    "api-1" => Modo::ACCESS_SHARE,
+    "api-2" => Modo::ROW_EXCLUSIVE,
+    "api-3" => Modo::ACCESS_SHARE,
+]);
+
+echo "== 3 s depois: lock_timeout\n";
+unset($tabela->fila["flyway"]);
+echo "flyway    canceling statement due to lock timeout\n";
+$resto = $tabela->fila;
+$tabela->fila = [];
+$tabela->chegar($resto);
+```
+
+```output
+== ADD COLUMN
+relatório ACCESS_SHARE     roda
+flyway    ACCESS_EXCLUSIVE espera relatório
+api-1     ACCESS_SHARE     espera flyway, na fila
+api-2     ROW_EXCLUSIVE    espera flyway, na fila
+api-3     ACCESS_SHARE     espera flyway, na fila
+esperando: 4 de 5
+== 3 s depois: lock_timeout
+flyway    canceling statement due to lock timeout
+api-1     ACCESS_SHARE     roda
+api-2     ROW_EXCLUSIVE    roda
+api-3     ACCESS_SHARE     roda
+esperando: 0 de 5
+```
+
+```notes
+48 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE pedido antes dele."
+84 = "A migration falhou, a API não."
+```
+
 ## incidente-pg-locks.log
 
 {{quiz:c2-incident-1}}
@@ -1234,6 +1391,87 @@ V23 contract    v4 ok
 30 = "NOT NULL que a versão não grava quebra o INSERT: por isso o V22 vem antes da v4."
 17 = "A v1 roda nos pods antigos: alvo do rollback."
 19 = "A v3 ainda grava valor: o contract espera."
+```
+
+```php name=expandir_contrair.php
+<?php
+
+declare(strict_types=1);
+
+const ANTIGA = "valor";
+const COLUNA_NOVA = "valor_centavos";
+
+final readonly class Versao
+{
+    /**
+     * @param list<string> $usa
+     * @param list<string> $grava
+     */
+    public function __construct(public string $nome,
+        public array $usa, public array $grava) {}
+
+    // null se a versão funciona com o esquema
+    /**
+     * @param list<string> $colunas
+     * @param list<string> $notNull
+     */
+    public function erro(array $colunas, array $notNull): ?string
+    {
+        $faltando = array_diff($this->usa, $colunas);
+        if ($faltando !== []) {
+            return "falta " . array_first($faltando);
+        }
+        $semValor = array_diff($notNull, $this->grava);
+        return $semValor !== []
+            ? "INSERT sem " . array_first($semValor) : null;
+    }
+}
+
+/**
+ * @param list<string> $colunas
+ * @param list<string> $notNull
+ */
+function passo(string $nome, array $colunas, array $notNull,
+    Versao ...$vivas): void
+{
+    $linha = str_pad($nome, 15);
+    foreach ($vivas as $versao) {
+        $erro = $versao->erro($colunas, $notNull);
+        $linha .= " {$versao->nome} "
+            . ($erro === null ? "ok" : "QUEBRA: $erro");
+    }
+    echo $linha, "\n";
+}
+
+// v2 lê valor, v3 lê valor_centavos
+$v1 = new Versao("v1", [ANTIGA], [ANTIGA]);
+$v2 = new Versao("v2", [ANTIGA, COLUNA_NOVA], [ANTIGA, COLUNA_NOVA]);
+$v3 = new Versao("v3", [ANTIGA, COLUNA_NOVA], [ANTIGA, COLUNA_NOVA]);
+$v4 = new Versao("v4", [COLUNA_NOVA], [COLUNA_NOVA]);
+
+$ambas = [ANTIGA, COLUNA_NOVA];
+echo "== uma migration só\n";
+passo("V20 converte", [COLUNA_NOVA], [COLUNA_NOVA], $v1, $v4);
+echo "== expand/contract\n";
+passo("V20 expand", $ambas, [ANTIGA], $v1, $v2);
+passo("V21 not null", $ambas, $ambas, $v2, $v3);
+passo("V22 valor nulo", $ambas, [COLUNA_NOVA], $v3, $v4);
+passo("V23 contract", [COLUNA_NOVA], [COLUNA_NOVA], $v4);
+```
+
+```output
+== uma migration só
+V20 converte    v1 QUEBRA: falta valor v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 valor nulo  v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+26 = "`array_first()` (PHP 8.5) devolve o primeiro valor."
+28 = "Coluna NOT NULL que a versão não grava quebra o INSERT: V22 vem antes da v4."
 ```
 
 # Mais fundo: o que o entrevistador cava

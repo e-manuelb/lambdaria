@@ -100,6 +100,9 @@ pub struct Settings {
     /// The shortest time between two requests for help of one person in a
     /// lesson circle. Kept in memory; only the tests change it.
     pub help_every: Duration,
+    /// The shortest time between two `StudyCounts` to one connection on the
+    /// same island (M7). Only the tests change it.
+    pub study_counts_every: Duration,
     /// How long a connection may keep going over any of these limits
     /// before the server closes it.
     pub over_limit_close_after: Duration,
@@ -199,6 +202,7 @@ impl Default for Settings {
             study_per_second: 5,
             study_burst: 10,
             help_every: Duration::from_secs(HELP_EVERY_SECS),
+            study_counts_every: Duration::from_secs(10),
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),

@@ -361,6 +361,54 @@ api-2: 1001 to 2000, no network
 19 = "In Postgres: a sequence with INCREMENT BY 1000. Gaps don't matter."
 ```
 
+```csharp name=base62.cs
+const string Alphabet = "0123456789"
+    + "abcdefghijklmnopqrstuvwxyz"
+    + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+string Encode(long n)
+{
+    var digits = new Stack<char>();
+    do
+    {
+        digits.Push(Alphabet[(int)(n % 62)]);
+        n /= 62;
+    } while (n > 0);
+    return new string([.. digits]);
+}
+
+long sequence = 1; // SEQUENCE in the database
+long Reserve(int size)
+{
+    var start = sequence; // 1 trip to the database
+    sequence += size;
+    return start;
+}
+
+foreach (var id in new long[] { 61, 62, 1_000_000 })
+    Console.WriteLine($"{id} -> {Encode(id)}");
+var a = Reserve(1000);
+var b = Reserve(1000);
+Console.WriteLine($"api-1: {a} to {a + 999}, no network");
+Console.WriteLine($"api-2: {b} to {b + 999}, no network");
+var total = Enumerable.Repeat(62L, 7).Aggregate((p, x) => p * x);
+Console.WriteLine($"62^7 = {total}");
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+10 = "The first remainder is the last digit: the stack hands them back in reverse order."
+16 = "In Postgres: a sequence with INCREMENT BY 1000. Gaps don't matter."
+```
+
 ```panel
 kind = "list"
 title = "Why a range and not one id per link"
@@ -455,6 +503,21 @@ items = [
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
 6 = "In WaterDrop, Karafka's producer, produce_sync waits for the broker to confirm; produce_async returns a handle without waiting."
+```
+
+```csharp name=ideia.md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "In Confluent.Kafka, ProduceAsync returns a Task that completes when the broker answers; Produce only queues and returns."
 ```
 
 ```panel
@@ -680,6 +743,33 @@ cache 95%, click queued:  6000
 ```notes
 7 = "Every read becomes a write."
 16 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+```csharp name=database_load.cs
+const int Reads = 100_000, Creates = 1_000;
+
+// database operations for Reads redirects
+long Database(double hitRate, bool sync)
+{
+    var misses = (long)Math.Round(Reads * (1 - hitRate));
+    long clicks = sync ? Reads : 0;
+    return misses + clicks + Creates;
+}
+
+Console.WriteLine($"no cache, sync click: {Database(0, sync: true)}");
+Console.WriteLine($"cache 95%, sync click: {Database(0.95, sync: true)}");
+Console.WriteLine($"cache 95%, click queued:  {Database(0.95, sync: false)}");
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+7 = "Every read becomes a write."
+13 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
 ## incidente-kafka.log
@@ -950,6 +1040,43 @@ local cache 1 s, 50 pods:
 19 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
+```csharp name=hot_key.cs
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+
+const long Rps = 200_000; // a viral link
+
+// the key lives on one node only: the others stay free
+long BusiestNode(int nodes)
+{
+    var hash = SHA256.HashData(Encoding.UTF8.GetBytes("aZ3k9Qx"));
+    var owner = BinaryPrimitives.ReadUInt32BigEndian(hash) % nodes;
+    var load = new long[nodes];
+    load[owner] = Rps;
+    return load.Max();
+}
+
+// each instance fetches from Redis once per TTL
+long RedisSees(int instances, int ttlSec) => instances / ttlSec;
+
+foreach (var nodes in new[] { 3, 12 })
+    Console.WriteLine($"{nodes} nodes: busiest {BusiestNode(nodes)} req/s");
+Console.WriteLine("local cache 1 s, 50 pods:");
+Console.WriteLine($"  Redis sees {RedisSees(50, 1)} req/s");
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+18 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1019,6 +1146,18 @@ local cache 1 s, 50 pods:
 ```
 
 ```ruby name=fundo.md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (a window with a grace period).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
+
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```csharp name=fundo.md
 # Going deeper
 - Two active regions and "last write wins": the alias goes to one of the two, silently.
 - Clicks count by event time, with tolerance for lateness (a window with a grace period).

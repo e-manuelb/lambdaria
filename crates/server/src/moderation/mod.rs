@@ -3,7 +3,8 @@
 //! moderators (`moderators`) and the appeals (`appeals`) they read and
 //! change. `appeals` also has what a player reads about their own reports,
 //! `ban_mark` keeps a ban when its account is deleted, and `holding` keeps a
-//! serious report, encrypted (`seal`), until the owner releases it.
+//! serious report, encrypted (`seal`), until the owner releases it. `hiding`
+//! takes a reported message out of the chat.
 //! `questions` is about reports of the content, not of players.
 //!
 //! The panel gives and lifts sanctions; the rest of the server enforces
@@ -17,6 +18,7 @@
 
 pub(crate) mod appeals;
 pub(crate) mod ban_mark;
+mod hiding;
 mod history;
 mod holding;
 mod moderators;

@@ -51,6 +51,11 @@ track = "ruby"
 name = "limitadores.rb"
 command = "ruby limitadores.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "limitadores.cs"
+command = "dotnet run limitadores.cs"
+
 [[chapters]]
 index = 2
 
@@ -93,6 +98,11 @@ track = "ruby"
 name = "pods_contando.rb"
 command = "ruby pods_contando.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "pods_contando.cs"
+command = "dotnet run pods_contando.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -127,6 +137,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "ruby"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "ideia.md"
 
 [[chapters]]

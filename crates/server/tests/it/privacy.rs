@@ -246,6 +246,18 @@ async fn world(pool: &PgPool) -> World {
         .await
         .unwrap();
     }
+    // The duel ratings of Ana and Bia (migration 0026).
+    for (account, rating) in [(ana, 1216), (bia, 1184)] {
+        sqlx::query(
+            "INSERT INTO duel_ratings (account_id, rating, won, drawn, lost)
+             VALUES ($1, $2, 3, 2, 1)",
+        )
+        .bind(account)
+        .bind(rating)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     // Ana's build project (migration 0016).
     build_rows(pool, ana).await;
     // Moderation (migration 0017): Ana is a moderator, was once muted by
@@ -392,6 +404,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
             "direct_messages",
             "SELECT count(*) FROM direct_messages WHERE sender_id = $1 OR recipient_id = $1",
         ),
+        (
+            "duel_ratings",
+            "SELECT count(*) FROM duel_ratings WHERE account_id = $1",
+        ),
     ] {
         found.push((table, count(pool, sql, id).await));
     }
@@ -483,6 +499,13 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(export["boss_victories"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"][0]["master_id"], "dns");
+
+    // Its own duel rating, with the counts and nothing else (ADR 058).
+    let duel = &export["duel_rating"];
+    assert_eq!(
+        *duel,
+        serde_json::json!({"rating": 1216, "won": 3, "drawn": 2, "lost": 1})
+    );
 
     // The direct messages it sent, never those it received (ADR 059).
     let sent = export["direct_messages_sent"].as_array().unwrap();
@@ -576,6 +599,48 @@ async fn export_of(app: &Router, cookie: &str) -> (String, serde_json::Value) {
     let text = body_text(response).await;
     let json = serde_json::from_str(&text).unwrap();
     (text, json)
+}
+
+/// A moderator hid two of Ana's messages (ADR 066). She still gets them, and
+/// nothing that says so: she would know that somebody reported her, and in a
+/// conversation of two also who.
+#[sqlx::test]
+async fn the_export_has_the_text_and_no_mark(pool: PgPool) {
+    let w = world(&pool).await;
+    let in_room = message(&pool, w.ana, "hidden-walrus-1").await;
+    let direct: i64 = sqlx::query_scalar(
+        "INSERT INTO direct_messages (sender_id, recipient_id, text)
+         VALUES ($1, $2, 'hidden-walrus-2') RETURNING id",
+    )
+    .bind(w.ana)
+    .bind(w.bia)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, before) = export_of(&app, &w.ana_cookie).await;
+    for (sql, id) in [
+        (
+            "UPDATE messages SET hidden_at = now() WHERE id = $1",
+            in_room,
+        ),
+        (
+            "UPDATE direct_messages SET hidden_at = now() WHERE id = $1",
+            direct,
+        ),
+    ] {
+        let done = sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1);
+    }
+    let (text, after) = export_of(&app, &w.ana_cookie).await;
+    for (list, line) in [
+        ("messages", "hidden-walrus-1"),
+        ("direct_messages_sent", "hidden-walrus-2"),
+    ] {
+        assert_eq!(after[list], before[list]);
+        assert!(after[list].to_string().contains(line), "{list}");
+    }
+    assert!(!text.contains("hidden_at"));
 }
 
 /// A locked table fails the export instead of holding it, and its connection,

@@ -18,7 +18,7 @@ use crate::file_door::{LIMIT_MS, Window};
 use crate::i18n::Lang;
 use crate::net::SERVER_URL;
 use crate::panel_door::{Act, PanelDoor, Player};
-use crate::panel_link::{self, IslandName, ToPanel};
+use crate::panel_link::{self, IslandName, LessonName, ToPanel};
 use crate::panel_load::{self, Program};
 use crate::sanction::Ban;
 use crate::ui::account_menu::Account;
@@ -82,8 +82,8 @@ impl ModPanel {
         });
         Effect::new(move |_| {
             page.outline.track();
-            let islands = panel.islands();
-            panel.tell(ToPanel::Islands { islands });
+            let (islands, lessons) = (panel.islands(), panel.lessons());
+            panel.tell(ToPanel::Islands { islands, lessons });
         });
         // Only when it ends: the value before is what the last run returned.
         Effect::new(move |before: Option<bool>| {
@@ -204,6 +204,7 @@ impl ModPanel {
                         login,
                         role,
                         islands: self.islands(),
+                        lessons: self.lessons(),
                     });
                 }
             }
@@ -253,6 +254,28 @@ impl ModPanel {
             _ => Vec::new(),
         })
     }
+
+    /// The titles of the lessons, once the outline is here.
+    fn lessons(self) -> Vec<LessonName> {
+        self.page.outline.with_untracked(|outline| match outline {
+            Load::Ready(outline) => lesson_names(outline),
+            _ => Vec::new(),
+        })
+    }
+}
+
+/// The title of every master's lesson, for the moderation panel.
+fn lesson_names(outline: &Outline) -> Vec<LessonName> {
+    outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| &island.masters)
+        .map(|master| LessonName {
+            master: master.id.clone(),
+            title: master.title.clone(),
+        })
+        .collect()
 }
 
 /// The names the two panels show for the islands.
@@ -286,8 +309,8 @@ pub fn PanelWindow(
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::content::{IslandRef, Track};
-    use lambdaria_shared::lesson::{IslandOutline, TrackOutline};
+    use lambdaria_shared::content::{IslandRef, MasterId, Track};
+    use lambdaria_shared::lesson::{IslandOutline, MasterOutline, TrackOutline};
 
     use super::*;
 
@@ -332,6 +355,58 @@ mod tests {
         assert_eq!(
             names,
             expected.map(|(id, name)| (id.to_string(), name.to_string()))
+        );
+    }
+
+    #[test]
+    fn the_panel_gets_the_title_of_every_lesson() {
+        let master = |id: &str, title: &str| MasterOutline {
+            id: MasterId::new(id).unwrap(),
+            title: title.to_string(),
+            track_titles: Default::default(),
+            npc: String::new(),
+            npc_look: None,
+            required_chapters: 1,
+            has_extra: false,
+            techniques: Vec::new(),
+        };
+        let track = |track, masters| TrackOutline {
+            track,
+            name: String::new(),
+            islands: vec![IslandOutline {
+                island: IslandRef::new(track, "one").unwrap(),
+                order: 1,
+                name: String::new(),
+                intro: String::new(),
+                masters,
+                bosses: Vec::new(),
+            }],
+        };
+        let outline = Outline {
+            version: 1,
+            tracks: vec![
+                track(Track::Python, vec![master("paper-boats", "Paper boats")]),
+                track(
+                    Track::Java,
+                    vec![
+                        master("tin-kites", "Tin kites"),
+                        master("glass-drums", "Glass drums"),
+                    ],
+                ),
+            ],
+        };
+        let titles: Vec<_> = lesson_names(&outline)
+            .into_iter()
+            .map(|named| (named.master, named.title))
+            .collect();
+        let expected = [
+            ("paper-boats", "Paper boats"),
+            ("tin-kites", "Tin kites"),
+            ("glass-drums", "Glass drums"),
+        ];
+        assert_eq!(
+            titles,
+            expected.map(|(id, title)| (MasterId::new(id).unwrap(), title.to_string()))
         );
     }
 }

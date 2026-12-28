@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use lambdaria_server::{DuelHandle, Settings, StartError, app_and_duels, progress};
 use lambdaria_shared::content::BossId;
+use lambdaria_shared::duel::rating::{self, Outcome};
 use lambdaria_shared::friends::{InviteId, InviteKind, InviteRefusal};
 use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
@@ -649,8 +650,7 @@ async fn the_queue_names_nobody_until_the_duel_starts(pool: PgPool) {
 
 #[sqlx::test]
 async fn six_accounts_are_paired_by_topics_mutes_and_blocks(pool: PgPool) {
-    // Ratings are all the first one until Task 13; the queue's unit tests
-    // cover the differences.
+    // Nobody has finished a duel, so every rating is the first one.
     let who = [
         ("Ana", 6),
         ("Bruno", 6),
@@ -1764,4 +1764,212 @@ async fn ten_duel_invites_a_minute(pool: PgPool) {
         },
     );
     assert_eq!(news(&mut a).await, slow_down);
+}
+
+// The stored rating (M6 Task 13).
+
+/// `(rating, won, drawn, lost)` of the account, if it has a row.
+async fn rating_row(pool: &PgPool, account: i64) -> Option<(i32, i32, i32, i32)> {
+    sqlx::query_as("SELECT rating, won, drawn, lost FROM duel_ratings WHERE account_id = $1")
+        .bind(account)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+async fn rating_rows(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM duel_ratings")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn rate(pool: &PgPool, account: i64, rating: i32) {
+    sqlx::query("INSERT INTO duel_ratings (account_id, rating) VALUES ($1, $2)")
+        .bind(account)
+        .bind(rating)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Plays all seven rounds of a duel with no draft, each player always right
+/// or always wrong.
+async fn play_out(players: &mut [Dueler; 2], right: [bool; 2]) {
+    let [a, b] = &mut *players;
+    let mut questions = [a.question().await, b.question().await];
+    for round in 0..7 {
+        play_round(players, &questions, right).await;
+        if round < 6 {
+            let [a, b] = &mut *players;
+            questions = [a.question().await, b.question().await];
+        }
+    }
+}
+
+/// The second player leaves at the first round: the first one wins.
+async fn second_forfeits(players: &mut [Dueler; 2]) {
+    let [a, b] = players;
+    a.question().await;
+    b.question().await;
+    b.send(ClientMsg::LeaveDuel).await;
+    assert_eq!(over(a).await.0, DuelEnding::WonByForfeit);
+    assert_eq!(over(b).await.0, DuelEnding::LostByForfeit);
+}
+
+#[sqlx::test]
+async fn a_queue_duel_that_is_won_moves_both_ratings(pool: PgPool) {
+    let mut table = table(&pool, duel_settings(), 3).await;
+    play_out(&mut table.players, [true, false]).await;
+    let [a, b] = &mut table.players;
+    assert_eq!(over(a).await.0, DuelEnding::Won);
+    assert_eq!(over(b).await.0, DuelEnding::Lost);
+    // With no duel going on, this only waits for the results to be saved.
+    table.duels.shut_down().await;
+
+    let [ana, bruno] = table.entrants.each_ref().map(|entrant| entrant.id);
+    assert_eq!(rating_row(&pool, ana).await, Some((1216, 1, 0, 0)));
+    assert_eq!(rating_row(&pool, bruno).await, Some((1184, 0, 0, 1)));
+}
+
+#[sqlx::test]
+async fn a_draw_moves_unequal_ratings_and_counts_for_both(pool: PgPool) {
+    let mut table = table(&pool, duel_settings(), 3).await;
+    let [ana, bruno] = table.entrants.each_ref().map(|entrant| entrant.id);
+    rate(&pool, ana, 1400).await;
+    rate(&pool, bruno, 1000).await;
+    play_out(&mut table.players, [false, false]).await;
+    let [a, b] = &mut table.players;
+    assert_eq!(over(a).await.0, DuelEnding::Draw);
+    assert_eq!(over(b).await.0, DuelEnding::Draw);
+    table.duels.shut_down().await;
+
+    let (higher, lower) = rating::after(1400, 1000, Outcome::Draw);
+    assert!(higher < 1400 && lower > 1000);
+    let higher = i32::try_from(higher).unwrap();
+    let lower = i32::try_from(lower).unwrap();
+    assert_eq!(rating_row(&pool, ana).await, Some((higher, 0, 1, 0)));
+    assert_eq!(rating_row(&pool, bruno).await, Some((lower, 0, 1, 0)));
+}
+
+#[sqlx::test]
+async fn a_forfeit_counts_as_a_win(pool: PgPool) {
+    let mut table = table(&pool, duel_settings(), 3).await;
+    second_forfeits(&mut table.players).await;
+    table.duels.shut_down().await;
+
+    let [ana, bruno] = table.entrants.each_ref().map(|entrant| entrant.id);
+    assert_eq!(rating_row(&pool, ana).await, Some((1216, 1, 0, 0)));
+    assert_eq!(rating_row(&pool, bruno).await, Some((1184, 0, 0, 1)));
+}
+
+#[sqlx::test]
+async fn a_cancelled_duel_stores_nothing(pool: PgPool) {
+    let mut table = table(&pool, duel_settings(), 3).await;
+    let [a, b] = &mut table.players;
+    a.question().await;
+    b.question().await;
+    table.duels.shut_down().await;
+    let [a, b] = &mut table.players;
+    assert_eq!(over(a).await.0, DuelEnding::Cancelled);
+    assert_eq!(over(b).await.0, DuelEnding::Cancelled);
+    assert_eq!(rating_rows(&pool).await, 0);
+}
+
+#[sqlx::test]
+async fn an_invited_duel_stores_nothing(pool: PgPool) {
+    let (addr, duels) = invite_server(&pool).await;
+    let (_, [_, bruno], [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
+    let invite = challenge(&mut a, bruno, &mut b).await;
+    b.send(ClientMsg::AcceptInvite { invite }).await;
+    a.started().await;
+    b.started().await;
+    second_forfeits(&mut [a, b]).await;
+    duels.shut_down().await;
+    assert_eq!(rating_rows(&pool).await, 0);
+}
+
+#[sqlx::test]
+async fn an_account_deleted_during_a_duel_leaves_both_unrated(pool: PgPool) {
+    let mut table = table(&pool, duel_settings(), 3).await;
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(table.entrants[1].id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    second_forfeits(&mut table.players).await;
+    table.duels.shut_down().await;
+    assert_eq!(rating_rows(&pool).await, 0);
+}
+
+#[sqlx::test]
+async fn a_failed_save_changes_neither_row(pool: PgPool) {
+    let mut table = table(&pool, duel_settings(), 3).await;
+    let [ana, bruno] = table.entrants.each_ref().map(|entrant| entrant.id);
+    // The rows are changed in the order of the ids, so the other account's
+    // change is already made when this one is refused.
+    let refused = ana.max(bruno);
+    let sql = format!(
+        "ALTER TABLE duel_ratings ADD CONSTRAINT refused
+         CHECK (account_id <> {refused} OR won + drawn + lost = 0)"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Both players still read their result.
+    second_forfeits(&mut table.players).await;
+    table.duels.shut_down().await;
+    assert_eq!(rating_rows(&pool).await, 0);
+}
+
+#[sqlx::test]
+async fn two_duels_that_end_at_the_same_moment_are_both_stored(pool: PgPool) {
+    let who = [("Ana", 3), ("Bruno", 3), ("Carla", 3), ("Daniela", 3)];
+    let (_addr, duels, entrants, [mut a, mut b, mut c, mut d]) =
+        lobby(&pool, duel_settings(), who).await;
+    let ids = entrants.each_ref().map(|entrant| entrant.id);
+    duels.start([ids[0], ids[1]], true).await.unwrap();
+    duels.start([ids[2], ids[3]], true).await.unwrap();
+    for player in [&mut a, &mut b, &mut c, &mut d] {
+        player.started().await;
+        player.question().await;
+    }
+    b.send(ClientMsg::LeaveDuel).await;
+    d.send(ClientMsg::LeaveDuel).await;
+    for player in [&mut a, &mut b, &mut c, &mut d] {
+        over(player).await;
+    }
+    duels.shut_down().await;
+
+    for (winner, loser) in [(ids[0], ids[1]), (ids[2], ids[3])] {
+        assert_eq!(rating_row(&pool, winner).await, Some((1216, 1, 0, 0)));
+        assert_eq!(rating_row(&pool, loser).await, Some((1184, 0, 0, 1)));
+    }
+}
+
+#[sqlx::test]
+async fn the_queue_pairs_by_the_stored_rating(pool: PgPool) {
+    let catalog = duel_catalog(&pool).await;
+    let ana = entrant(&pool, "Ana", Lang::En, 3).await;
+    let bruno = entrant(&pool, "Bruno", Lang::En, 3).await;
+    let carla = entrant(&pool, "Carla", Lang::En, 3).await;
+    rate(&pool, ana.id, 2000).await;
+    rate(&pool, carla.id, 2000).await;
+    let settings = Settings {
+        // The window does not grow while the test runs.
+        duel_widen: Duration::from_secs(3_600),
+        ..duel_settings()
+    };
+    let (addr, duels) = duel_server(settings, &pool, catalog).await;
+    let mut a = Dueler::join(addr, &ana).await;
+    let mut b = Dueler::join(addr, &bruno).await;
+    let mut c = Dueler::join(addr, &carla).await;
+
+    // Bruno has no row, so the first rating: too far from Ana's.
+    a.queue().await;
+    b.queue().await;
+    c.queue().await;
+    assert_eq!(a.found().await, c.found().await);
+    assert_eq!(duels.queued(), 3);
 }

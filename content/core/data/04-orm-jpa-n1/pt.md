@@ -12,6 +12,7 @@ python = "ORM, SQLAlchemy e o problema N+1"
 go = "N+1 com consultas diretas"
 js-ts = "N+1 com node-postgres"
 kotlin = "N+1 com a DSL do Exposed"
+php = "ORM, Eloquent e o problema N+1"
 
 [techniques.join-fetch]
 name = "Buscar junto no caso de uso"
@@ -599,6 +600,146 @@ Query: 0 ao montar, 2 após 2 laços
 
 {{quiz:c1-trap-5}}
 
+# Cada toque numa relação pode ser uma viagem {track=php}
+
+- Uma relação do Eloquent é lazy por padrão: a primeira leitura dela roda uma consulta.
+- Ler a relação dentro de um laço faz 1 + N consultas, mesmo num muitos-para-um.
+- `with()` lê uma relação da lista inteira com uma consulta a mais.
+- O Eloquent não compartilha modelos por id: dois pedidos do mesmo cliente leem o cliente duas vezes.
+
+## ideia.md
+
+```md
+# Cada toque numa relação pode ser uma viagem
+O **Eloquent** é o **ORM** (Object-Relational Mapping) do Laravel: um modelo é uma linha, e o **SQL** (Structured Query Language) sai pelo **PDO** (PHP Data Objects).
+`$pedido->artigos` roda a consulta na primeira leitura e guarda o resultado naquele objeto.
+Num laço: 1 consulta para a lista + **N**, uma por pedido.
+`with('artigos')` pede todos os artigos de uma vez; `load()` preenche uma relação de modelos que já tenho.
+`withCount('artigos')` soma à lista um total por pedido.
+Cada consulta custa um **RTT** (Round-Trip Time): com `enableQueryLog()` eu as conto.
+```
+
+```notes
+3 = "Uma segunda leitura da relação no mesmo objeto não envia nada."
+```
+
+## contar_consultas.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** @property-read string $nome */
+final class Cliente extends Model
+{
+    public $timestamps = false;
+}
+
+final class Artigo extends Model
+{
+    public $timestamps = false;
+}
+
+/**
+ * @property-read Cliente $cliente
+ * @property-read Collection<int, Artigo> $artigos
+ */
+final class Pedido extends Model
+{
+    public $timestamps = false;
+
+    /** @return BelongsTo<Cliente, $this> */
+    public function cliente(): BelongsTo
+    {
+        return $this->belongsTo(Cliente::class);
+    }
+
+    /** @return HasMany<Artigo, $this> */
+    public function artigos(): HasMany
+    {
+        return $this->hasMany(Artigo::class);
+    }
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$db = $capsule->getConnection();
+$db->unprepared('
+    create table clientes (id integer primary key, nome text);
+    create table pedidos (id integer primary key, cliente_id int);
+    create table artigos (id integer primary key, pedido_id int)');
+for ($c = 1; $c <= 5; $c++) {
+    $db->table('clientes')->insert(['id' => $c, 'nome' => "C$c"]);
+}
+for ($o = 1; $o <= 50; $o++) {
+    $db->table('pedidos')->insert(
+        ['id' => $o, 'cliente_id' => $o % 5 + 1]);
+    $db->table('artigos')->insert([['pedido_id' => $o],
+        ['pedido_id' => $o], ['pedido_id' => $o]]);
+}
+
+function consultas(Closure $trabalho): int
+{
+    $db = Manager::connection();
+    $db->flushQueryLog();
+    $db->enableQueryLog();
+    $trabalho();
+    return count($db->getQueryLog());
+}
+
+echo "artigos lazy, 50 pedidos: ", consultas(function (): void {
+    foreach (Pedido::all() as $pedido) {
+        $pedido->artigos->count();
+    }
+}), " consultas\n";
+
+echo "cliente lazy, 5 clientes: ", consultas(function (): void {
+    $nomes = [];
+    foreach (Pedido::all() as $pedido) {
+        $nomes[] = $pedido->cliente->nome;
+    }
+}), " consultas\n";
+
+echo "with('artigos'): ", consultas(function (): void {
+    foreach (Pedido::query()->with('artigos')->get() as $pedido) {
+        $pedido->artigos->count();
+    }
+}), " consultas\n";
+
+$a = Pedido::query()->findOrFail(1)->cliente;
+$b = Pedido::query()->findOrFail(6)->cliente;
+echo "pedidos 1 e 6, o mesmo objeto cliente: ",
+    var_export($a === $b, true), "\n";
+```
+
+```output
+artigos lazy, 50 pedidos: 51 consultas
+cliente lazy, 5 clientes: 51 consultas
+with('artigos'): 2 consultas
+pedidos 1 e 6, o mesmo objeto cliente: false
+```
+
+```notes
+88 = "Os artigos da lista vêm numa consulta, antes do laço."
+96 = "Duas leituras separadas: dois objetos para a mesma linha de cliente."
+```
+
+## armadilha.php
+
+{{quiz:c1-trap-6}}
+
 # Buscar junto, sem pagar outra conta
 
 - Tudo LAZY no mapeamento, e cada caso de uso diz o que buscar: EAGER não se desliga por consulta.
@@ -1082,6 +1223,111 @@ join com limit(10): 4 pedidos
 ## incidente-pagina.log
 
 {{quiz:c2-incident-5}}
+
+# Carregar junto com o Eloquent {track=php}
+
+- `with()` roda uma consulta por relação, com `IN` sobre os ids da lista.
+- O ponto vai mais fundo: `with('comentarios.autor')`.
+- Um join repete o pai uma vez por filho, então `limit()` conta linhas.
+- Para paginar, pagino os pais e carrego os filhos daquela página com `with()`.
+
+## ideia.md
+
+```md
+# Carregar junto com o Eloquent
+**with()**: a consulta da lista, depois `select * from artigos where artigos.pedido_id in (...)`.
+**join**: uma consulta, uma linha por filho; as colunas do pai se repetem.
+`whereHas()` pergunta ao banco sobre uma relação.
+Um relatório que só quer linhas pode pular os modelos com `toBase()`.
+```
+
+```panel
+kind = "table"
+title = "1000 pedidos, 3 artigos cada"
+header = ["Estratégia", "Consultas", "Linhas", "Quando usar"]
+rows = [
+  ["consulta no laço", "1001", "4000", "nunca numa lista"],
+  ["join", "1", "3000", "uma lista, sem paginar"],
+  ["`with()`", "2", "4000", "paginação, várias listas"],
+]
+```
+
+## duas_consultas.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+final class Artigo extends Model
+{
+    public $timestamps = false;
+}
+
+/** @property-read Collection<int, Artigo> $artigos */
+final class Pedido extends Model
+{
+    public $timestamps = false;
+
+    /** @return HasMany<Artigo, $this> */
+    public function artigos(): HasMany
+    {
+        return $this->hasMany(Artigo::class);
+    }
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$db = $capsule->getConnection();
+$db->unprepared('
+    create table pedidos (id integer primary key);
+    create table artigos (id integer primary key, pedido_id int,
+        nome text);
+    insert into pedidos (id) values (1), (2), (3);
+    insert into artigos (pedido_id, nome) values
+        (1, "giz"), (1, "cola"), (1, "bloco"), (2, "mapa")');
+
+$db->enableQueryLog();
+$pedidos = Pedido::query()->with('artigos')
+    ->orderBy('id')->limit(2)->get();
+foreach ($db->getQueryLog() as ['query' => $sql]) {
+    echo str_replace('"', '', $sql), "\n";
+}
+echo "with: ", $pedidos->count(), " pedidos, ",
+    $pedidos->pluck('artigos')->flatten()->count(), " artigos\n";
+
+$linhas = Pedido::query()
+    ->join('artigos', 'artigos.pedido_id', '=', 'pedidos.id')
+    ->orderBy('pedidos.id')->limit(2)->get();
+echo "join: ", $linhas->count(), " linhas, ",
+    $linhas->unique('pedido_id')->count(), " pedido\n";
+```
+
+```output
+select * from pedidos order by id asc limit 2
+select * from artigos where artigos.pedido_id in (1, 2)
+with: 2 pedidos, 4 artigos
+join: 2 linhas, 1 pedido
+```
+
+```notes
+44 = "Dois comandos: os pedidos, depois os artigos deles com `IN`."
+53 = "Aqui o `limit(2)` conta linhas do join, não pedidos."
+```
+
+## incidente-pagina.log
+
+{{quiz:c2-incident-6}}
 
 # O contexto lembra de tudo
 
@@ -1618,6 +1864,92 @@ o objeto do começo: 10
 
 {{quiz:c3-trap-5}}
 
+# Cada leitura monta modelos novos {track=php}
+
+- O Eloquent não tem contexto de persistência: toda leitura monta um modelo novo.
+- Uma mudança vive no meu objeto até o `save()`.
+- `increment()` e `decrement()` mudam uma coluna numérica por uma quantia.
+
+## ideia.md
+
+```md
+# Cada leitura monta modelos novos
+Um modelo é a cópia de uma linha, tirada no momento da consulta.
+Cada coluna vira uma propriedade dele, como `$p->preco`.
+Nada o observa: sem `save()`, nada é gravado.
+`refresh()` lê a linha de novo para este mesmo objeto.
+`update()` num modelo preenche os atributos e salva.
+```
+
+## copias.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * @property string $situacao
+ * @property string $nota
+ */
+final class Pedido extends Model
+{
+    public $timestamps = false;
+    protected $guarded = [];
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$db = $capsule->getConnection();
+$db->unprepared('
+    create table pedidos (id integer primary key,
+        situacao text, nota text)');
+Pedido::query()->create(['situacao' => 'novo', 'nota' => '-']);
+
+$primeiro = Pedido::query()->findOrFail(1);
+$segundo = Pedido::query()->findOrFail(1);
+echo "mesmo objeto: ",
+    var_export($primeiro === $segundo, true), "\n";
+
+$primeiro->situacao = 'pago';
+$primeiro->save();
+echo "o segundo ainda diz: ", $segundo->situacao, "\n";
+
+$segundo->nota = 'presente';
+$db->enableQueryLog();
+$segundo->save();
+foreach ($db->getQueryLog() as ['query' => $sql]) {
+    echo str_replace('"', '', $sql), "\n";
+}
+$segundo->refresh();
+echo "depois do refresh: ", $segundo->situacao, ", ",
+    $segundo->nota, "\n";
+```
+
+```output
+mesmo objeto: false
+o segundo ainda diz: novo
+update pedidos set nota = ? where id = ?
+depois do refresh: pago, presente
+```
+
+```notes
+34 = "Mesmo id, duas leituras, dois objetos."
+46 = "O `refresh()` traz também a mudança do primeiro objeto."
+```
+
+## armadilha.php
+
+{{quiz:c3-trap-6}}
+
 # Quando o contexto fecha
 
 - LazyInitializationException é lazy tocado com o contexto fechado, em geral no controller ou no JSON.
@@ -1806,6 +2138,36 @@ rows = [
 ## incidente-pool.log
 
 {{quiz:c4-incident-10}}
+
+# A conexão e a consulta tardia {track=php}
+
+- O Laravel conecta na primeira consulta, e o PHP-FPM larga a conexão quando a requisição acaba.
+- Cada worker ocupado do FPM segura a própria conexão.
+- `toArray()` transforma um modelo num array simples.
+- `Model::preventLazyLoading()` fora de produção transforma em exceção a leitura preguiçosa num modelo vindo de uma lista.
+
+## ideia.md
+
+```md
+# A conexão e a consulta tardia
+O **FPM** (FastCGI Process Manager) roda uma requisição por vez em cada worker.
+Então as conexões em uso chegam a `pm.max_children` vezes o número de máquinas.
+O **PostgreSQL** recusa conexões novas além de `max_connections`.
+`DB::disconnect()` devolve a conexão antes da hora.
+Um pooler na frente do PostgreSQL divide poucas conexões do servidor entre muitos clientes.
+```
+
+```notes
+3 = "Com `PDO::ATTR_PERSISTENT`, a conexão fica no worker entre as requisições."
+```
+
+## incidente-lazy.log
+
+{{quiz:c4-incident-11}}
+
+## incidente-pool.log
+
+{{quiz:c4-incident-12}}
 
 # Mais fundo: o contexto é um cache
 
@@ -2184,3 +2546,80 @@ hash da classe: contém = true
 ## incidente-bulk.log
 
 {{quiz:c5-incident-5}}
+
+# Mais fundo: escrever e ler em massa {track=php}
+
+- Um `update()` em massa numa consulta vai direto à tabela, sem montar modelos.
+- `chunk()` e `chunkById()` entregam as linhas em lotes.
+
+## incidente-bulk.log
+
+{{quiz:c5-incident-6}}
+
+## ideia.md
+
+```md
+# Modelos em massa
+`Produto::query()->where(...)->update([...])` é um `UPDATE` só: nenhum modelo é lido para isso.
+`lazyById()` e `chunkById()` pedem o próximo lote depois do último id visto.
+`cursor()` envia uma consulta só e monta um modelo por vez.
+Um modelo é um objeto: uma nova leitura da mesma linha dá outro.
+Como chave de um `SplObjectStorage`, o que vale é o objeto, não a linha.
+```
+
+## identidade.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Model;
+
+/** @property int $id */
+final class Etiqueta extends Model
+{
+    public $timestamps = false;
+    protected $guarded = [];
+}
+
+$capsule = new Manager();
+$capsule->addConnection(
+    ['driver' => 'sqlite', 'database' => ':memory:']);
+$capsule->setAsGlobal();
+$capsule->bootEloquent();
+$capsule->getConnection()->unprepared(
+    'create table etiquetas (id integer primary key, nome text)');
+
+$php = new Etiqueta(['nome' => 'php']);
+$sql = new Etiqueta(['nome' => 'sql']);
+echo "sem salvar, is(): ", var_export($php->is($sql), true), "\n";
+
+/** @var SplObjectStorage<Etiqueta, string> $vistos */
+$vistos = new SplObjectStorage();
+$vistos[$php] = 'primeira';
+$php->save();
+$sql->save();
+
+echo "depois de salvar, o mesmo objeto é achado: ",
+    var_export(isset($vistos[$php]), true), "\n";
+$lida = Etiqueta::query()->findOrFail($php->id);
+echo "relido, o mesmo objeto é achado: ",
+    var_export(isset($vistos[$lida]), true), "\n";
+echo "relido, is(): ", var_export($lida->is($php), true), "\n";
+```
+
+```output
+sem salvar, is(): true
+depois de salvar, o mesmo objeto é achado: true
+relido, o mesmo objeto é achado: false
+relido, is(): true
+```
+
+```notes
+27 = "Nenhum tem id ainda, então o `is()` diz que são o mesmo."
+37 = "Objeto novo para a mesma linha: o storage não o conhece."
+```
