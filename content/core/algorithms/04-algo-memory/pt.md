@@ -403,10 +403,10 @@ $inicio = new No('leite', $inicio);
 $atual = $inicio;
 $saltos = 0;
 for ($i = 0; $i < 2; $i++) {
-    $atual = $atual->proximo;
+    $atual = $atual?->proximo;
     $saltos++;
 }
-echo "lista: 1 seta, $saltos saltos até $atual->item\n";
+echo "lista: 1 seta, $saltos saltos até {$atual?->item}\n";
 ```
 
 ```output
@@ -1756,7 +1756,7 @@ function meio(No $inicio): No
 {
     $lenta = $rapida = $inicio;
     while ($rapida !== null && $rapida->proximo !== null) {
-        $lenta = $lenta->proximo;
+        $lenta = $lenta->proximo ?? $lenta;
         $rapida = $rapida->proximo->proximo;
     }
     return $lenta;
@@ -1766,7 +1766,7 @@ function temCiclo(No $inicio): bool
 {
     $lenta = $rapida = $inicio;
     while ($rapida !== null && $rapida->proximo !== null) {
-        $lenta = $lenta->proximo;
+        $lenta = $lenta->proximo ?? $lenta;
         $rapida = $rapida->proximo->proximo;
         if ($lenta === $rapida) {
             return true;
@@ -1789,6 +1789,7 @@ $ini = new No('café', new No('pão',
     new No('ovos', new No('leite',
         new No('suco')))));
 $ini = inverter($ini);
+assert($ini !== null);
 echo mostrar($ini), "\n";
 echo "meio: ", meio($ini)->item, "\n";
 echo "ciclo? ", var_export(temCiclo($ini), true), "\n";

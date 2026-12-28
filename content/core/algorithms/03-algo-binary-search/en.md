@@ -403,6 +403,7 @@ last of 1000000: 20 guesses
 <?php
 declare(strict_types=1);
 
+/** @param list<int> $list */
 function search(array $list, int $target): int
 {
     $low = 0;
@@ -442,9 +443,9 @@ last of 1000000: 20 guesses
 ```
 
 ```notes
-9 = "As long as someone is left to look at."
-10 = "Why not (low + high) / 2? Ch. 3. `intdiv` keeps the middle an int."
-17 = "The middle was already checked: cut with ±1."
+10 = "As long as someone is left to look at."
+11 = "Why not (low + high) / 2? Ch. 3. `intdiv` keeps the middle an int."
+18 = "The middle was already checked: cut with ±1."
 ```
 
 ## incidente-busca-cliente.log
@@ -1535,13 +1536,18 @@ steps = [
 <?php
 declare(strict_types=1);
 
+function half(mixed $sum): int
+{
+    return intdiv($sum, 2);
+}
+
 // two indexes near the largest int
 $low = PHP_INT_MAX - 10;
 $high = PHP_INT_MAX - 2;
 
 echo "low + high: ", gettype($low + $high), "\n";
 try {
-    $mid = intdiv($low + $high, 2);
+    $mid = half($low + $high);
 } catch (TypeError $e) {
     echo "intdiv refuses a float\n";
 }
@@ -1558,8 +1564,8 @@ safe midpoint: integer, right
 ```
 
 ```notes
-8 = "Past `PHP_INT_MAX` the sum turns into a float, and a float cannot hold every int."
-15 = "The difference between the ends is small, so this sum never leaves the range."
+13 = "Past `PHP_INT_MAX` the sum turns into a float, and a float cannot hold every int."
+20 = "The difference between the ends is small, so this sum never leaves the range."
 ```
 
 ## first_occurrence.php
@@ -1568,6 +1574,7 @@ safe midpoint: integer, right
 <?php
 declare(strict_types=1);
 
+/** @param list<int> $a */
 function first(array $a, int $target): int
 {
     $lo = 0;
@@ -1607,9 +1614,9 @@ keys: 0 1 2 3
 ```
 
 ```notes
-12 = "Found it: save it and keep going left."
-24 = "`array_search` looks one by one, so it does not need a sorted list."
-28 = "`unset` keeps the other keys: position 0 is now missing."
+13 = "Found it: save it and keep going left."
+25 = "`array_search` looks one by one, so it does not need a sorted list."
+29 = "`unset` keeps the other keys: position 0 is now missing."
 ```
 
 ```panel

@@ -1491,18 +1491,26 @@ class Dinheiro
     public function __construct(public int $centavos) {}
 }
 
+// vindo de um form ou arquivo, o PHP só sabe o tipo
+function recebido(string $texto): string
+{
+    return $texto;
+}
+
 $a = new Dinheiro(500);
 $b = new Dinheiro(500);
-$c = $a;
+$c = [$a][0];
 echo "a == b: ", var_export($a == $b, true), "\n";
 echo "a === b: ", var_export($a === $b, true), "\n";
 echo "a === c: ", var_export($a === $c, true), "\n";
 
 // duas strings numéricas viram números no ==
-echo "'007' == '7': ", var_export('007' == '7', true), "\n";
-echo "'007' === '7': ", var_export('007' === '7', true), "\n";
+$longo = recebido('007');
+$curto = recebido('7');
+echo "'007' == '7': ", var_export($longo == $curto, true), "\n";
+echo "'007' === '7': ", var_export($longo === $curto, true), "\n";
 
-$codigos = ['007', '010'];
+$codigos = [$longo, recebido('010')];
 echo "solto: ",
     var_export(in_array('10', $codigos), true), "\n";
 echo "estrito: ",
@@ -1520,9 +1528,9 @@ estrito: false
 ```
 
 ```notes
-11 = "`$c` e `$a` são o mesmo objeto: atribuir não o copia."
-17 = "Os dois lados parecem números: 7 e 7."
-24 = "Estrito: mesmo tipo e mesmo texto, então '10' não é '010'."
+17 = "`$c` e `$a` são o mesmo objeto: guardar num array não o copia."
+23 = "Os dois lados parecem números: 7 e 7."
+32 = "Estrito: mesmo tipo e mesmo texto, então '10' não é '010'."
 ```
 
 ## armadilha.php
@@ -2910,6 +2918,7 @@ rows = [
 declare(strict_types=1);
 
 // a maior chave <= x, com busca binária nas chaves ordenadas
+/** @param list<int> $chaves */
 function chaveAbaixo(array $chaves, int $x): ?int
 {
     $lo = 0;
@@ -2928,11 +2937,12 @@ function chaveAbaixo(array $chaves, int $x): ?int
 }
 
 // peso mínimo (kg) -> preço do frete
+/** @var array<int, int> $frete */
 $frete = [10 => 25, 0 => 10, 5 => 18];
 ksort($frete); // ordena pela chave
 $minimos = array_keys($frete);
 
-$faixa = chaveAbaixo($minimos, 7);
+$faixa = chaveAbaixo($minimos, 7) ?? 0;
 echo "7 kg: faixa $faixa, preço $frete[$faixa]\n";
 
 $abaixo = array_filter($minimos, fn($kg) => $kg < 10);
@@ -2947,9 +2957,9 @@ abaixo de 10: 0 5
 ```
 
 ```notes
-9 = "Guarda o melhor candidato até agora."
-24 = "Ordena pela chave; `sort` jogaria as chaves fora."
-30 = "`array_filter` olha todos os itens, O(n); a busca acima é O(log n). `end` devolve o último valor."
+10 = "Guarda o melhor candidato até agora."
+26 = "Ordena pela chave; `sort` jogaria as chaves fora."
+32 = "`array_filter` olha todos os itens, O(n); a busca acima é O(log n). `end` devolve o último valor."
 ```
 
 ```panel

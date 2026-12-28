@@ -403,10 +403,10 @@ $head = new Node('milk', $head);
 $current = $head;
 $hops = 0;
 for ($i = 0; $i < 2; $i++) {
-    $current = $current->next;
+    $current = $current?->next;
     $hops++;
 }
-echo "list: 1 arrow, $hops hops to $current->item\n";
+echo "list: 1 arrow, $hops hops to {$current?->item}\n";
 ```
 
 ```output
@@ -1756,7 +1756,7 @@ function middle(Node $head): Node
 {
     $slow = $fast = $head;
     while ($fast !== null && $fast->next !== null) {
-        $slow = $slow->next;
+        $slow = $slow->next ?? $slow;
         $fast = $fast->next->next;
     }
     return $slow;
@@ -1766,7 +1766,7 @@ function hasCycle(Node $head): bool
 {
     $slow = $fast = $head;
     while ($fast !== null && $fast->next !== null) {
-        $slow = $slow->next;
+        $slow = $slow->next ?? $slow;
         $fast = $fast->next->next;
         if ($slow === $fast) {
             return true;
@@ -1789,6 +1789,7 @@ $head = new Node('coffee', new Node('bread',
     new Node('eggs', new Node('milk',
         new Node('juice')))));
 $head = reverse($head);
+assert($head !== null);
 echo show($head), "\n";
 echo "middle: ", middle($head)->item, "\n";
 echo "cycle? ", var_export(hasCycle($head), true), "\n";

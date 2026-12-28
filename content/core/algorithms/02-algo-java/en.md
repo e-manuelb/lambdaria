@@ -1491,18 +1491,26 @@ class Money
     public function __construct(public int $cents) {}
 }
 
+// from a form or a file, PHP only knows the type
+function received(string $text): string
+{
+    return $text;
+}
+
 $a = new Money(500);
 $b = new Money(500);
-$c = $a;
+$c = [$a][0];
 echo "a == b: ", var_export($a == $b, true), "\n";
 echo "a === b: ", var_export($a === $b, true), "\n";
 echo "a === c: ", var_export($a === $c, true), "\n";
 
 // two numeric strings are compared as numbers by ==
-echo "'007' == '7': ", var_export('007' == '7', true), "\n";
-echo "'007' === '7': ", var_export('007' === '7', true), "\n";
+$long = received('007');
+$short = received('7');
+echo "'007' == '7': ", var_export($long == $short, true), "\n";
+echo "'007' === '7': ", var_export($long === $short, true), "\n";
 
-$codes = ['007', '010'];
+$codes = [$long, received('010')];
 echo "loose: ",
     var_export(in_array('10', $codes), true), "\n";
 echo "strict: ",
@@ -1520,9 +1528,9 @@ strict: false
 ```
 
 ```notes
-11 = "`$c` and `$a` are the same object: assigning does not copy it."
-17 = "Both sides look like numbers: 7 and 7."
-24 = "Strict: same type and same text, so '10' is not '010'."
+17 = "`$c` and `$a` are the same object: keeping it in an array does not copy it."
+23 = "Both sides look like numbers: 7 and 7."
+32 = "Strict: same type and same text, so '10' is not '010'."
 ```
 
 ## armadilha.php
@@ -2910,6 +2918,7 @@ rows = [
 declare(strict_types=1);
 
 // the largest key <= x, by binary search on the sorted keys
+/** @param list<int> $keys */
 function floorKey(array $keys, int $x): ?int
 {
     $lo = 0;
@@ -2928,11 +2937,12 @@ function floorKey(array $keys, int $x): ?int
 }
 
 // minimum weight (kg) -> shipping price
+/** @var array<int, int> $shipping */
 $shipping = [10 => 25, 0 => 10, 5 => 18];
 ksort($shipping); // order by key
 $mins = array_keys($shipping);
 
-$bracket = floorKey($mins, 7);
+$bracket = floorKey($mins, 7) ?? 0;
 echo "7 kg: bracket $bracket, price $shipping[$bracket]\n";
 
 $below = array_filter($mins, fn($kg) => $kg < 10);
@@ -2947,9 +2957,9 @@ last below 10: 5
 ```
 
 ```notes
-9 = "Remembers the best candidate so far."
-24 = "Sorts by key; `sort` would throw the keys away."
-30 = "`array_filter` looks at every item, O(n); the search above is O(log n). `end` returns the last value."
+10 = "Remembers the best candidate so far."
+26 = "Sorts by key; `sort` would throw the keys away."
+32 = "`array_filter` looks at every item, O(n); the search above is O(log n). `end` returns the last value."
 ```
 
 ```panel

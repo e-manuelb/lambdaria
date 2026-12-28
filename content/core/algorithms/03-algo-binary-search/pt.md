@@ -403,6 +403,7 @@ ultimo de 1000000: 20 chutes
 <?php
 declare(strict_types=1);
 
+/** @param list<int> $lista */
 function buscar(array $lista, int $alvo): int
 {
     $baixo = 0;
@@ -442,9 +443,9 @@ foreach ([100, 200, 1_000_000] as $n) {
 ```
 
 ```notes
-9 = "Enquanto sobrar alguém para olhar."
-10 = "Por que não (baixo + alto) / 2? Cap. 3. `intdiv` mantém o meio um int."
-17 = "O meio já foi conferido: corta com ±1."
+10 = "Enquanto sobrar alguém para olhar."
+11 = "Por que não (baixo + alto) / 2? Cap. 3. `intdiv` mantém o meio um int."
+18 = "O meio já foi conferido: corta com ±1."
 ```
 
 ## incidente-busca-cliente.log
@@ -1535,13 +1536,18 @@ steps = [
 <?php
 declare(strict_types=1);
 
+function metade(mixed $soma): int
+{
+    return intdiv($soma, 2);
+}
+
 // dois índices perto do maior int
 $baixo = PHP_INT_MAX - 10;
 $alto = PHP_INT_MAX - 2;
 
 echo "baixo + alto: ", gettype($baixo + $alto), "\n";
 try {
-    $meio = intdiv($baixo + $alto, 2);
+    $meio = metade($baixo + $alto);
 } catch (TypeError $e) {
     echo "intdiv recusa um float\n";
 }
@@ -1558,8 +1564,8 @@ meio seguro: integer, certo
 ```
 
 ```notes
-8 = "Passando de `PHP_INT_MAX` a soma vira float, e um float não guarda todo int."
-15 = "A diferença entre as pontas é pequena, então essa soma nunca sai do limite."
+13 = "Passando de `PHP_INT_MAX` a soma vira float, e um float não guarda todo int."
+20 = "A diferença entre as pontas é pequena, então essa soma nunca sai do limite."
 ```
 
 ## primeira_ocorrencia.php
@@ -1568,6 +1574,7 @@ meio seguro: integer, certo
 <?php
 declare(strict_types=1);
 
+/** @param list<int> $a */
 function primeira(array $a, int $alvo): int
 {
     $lo = 0;
@@ -1607,9 +1614,9 @@ chaves: 0 1 2 3
 ```
 
 ```notes
-12 = "Achou: guarda e continua à esquerda."
-24 = "`array_search` olha um por um, então não precisa de lista ordenada."
-28 = "`unset` mantém as outras chaves: a posição 0 passa a faltar."
+13 = "Achou: guarda e continua à esquerda."
+25 = "`array_search` olha um por um, então não precisa de lista ordenada."
+29 = "`unset` mantém as outras chaves: a posição 0 passa a faltar."
 ```
 
 ```panel
