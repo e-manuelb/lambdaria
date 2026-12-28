@@ -544,6 +544,24 @@
     font-size: 13px;
   }
 }
+/* A phone on its side: the terminal goes without its title, so the code
+   keeps a few lines of its own. */
+@media (min-width: 700px) and (max-height: 479px) {
+  .ide.ws .term {
+    flex: 0 1 45%;
+    height: auto;
+    min-height: 0;
+  }
+  .ide.ws .term-h {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .ide.ws .fr,
+  .ide.ws .ft {
+    min-height: var(--touch);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .ide.ws .ldots i {
     animation: none;
