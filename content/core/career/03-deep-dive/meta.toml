@@ -62,6 +62,11 @@ track = "js-ts"
 name = "conferir-numeros.ts"
 command = "node conferir-numeros.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "conta_sanidade.kt"
+command = "kotlinc conta_sanidade.kt -include-runtime -d conta_sanidade.jar && java -jar conta_sanidade.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -98,6 +103,10 @@ name = "conexoes.go"
 track = "js-ts"
 name = "conexoes.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "conexoes.kt"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -124,6 +133,11 @@ command = "go run pool_preso.go"
 track = "js-ts"
 name = "pool-preso.ts"
 command = "node pool-preso.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "pool_preso.kt"
+command = "kotlinc pool_preso.kt -include-runtime -d pool_preso.jar && java -jar pool_preso.jar"
 
 [[chapters]]
 index = 5

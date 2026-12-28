@@ -68,6 +68,15 @@ package main
 5 = "O guia oficial da Meta (2022) fala em dois problemas em 35 minutos de código: cerca de metade do tempo para cada."
 ```
 
+```kotlin name=ideia.md
+# Pergunte antes de receitar
+Um bom médico pergunta antes.
+Esclarecer, exemplo pequeno, força bruta com Big-O, padrão, "Can I go ahead and code this?", codar em voz alta, rodar à mão, tempo e espaço.
+Não ordenado pede HashMap (mutableMapOf), O(n) de tempo e espaço; ordenado pede dois ponteiros, O(1) de espaço.
+Travou aos 12 minutos? Faça bem a força bruta e diga onde otimizar.
+Silêncio não deixa nada para anotar.
+```
+
 ```panel
 kind = "table"
 title = "Para onde vão os minutos"
@@ -260,6 +269,47 @@ n = 100000 mapa: 100000 buscas
 ```notes
 7 = "Diga este número em voz alta: é a sua base de comparação."
 15 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
+```
+
+```kotlin name=soma_dois.kt
+// força bruta: todos os pares, O(n^2)
+fun pares(n: Long) = n * (n - 1) / 2
+
+// uma passada, O(n): procure o complemento
+// ANTES de guardar o valor atual
+fun somaDois(nums: IntArray, alvo: Int): IntArray {
+    val vistos = mutableMapOf<Int, Int>()
+    for ((i, x) in nums.withIndex()) {
+        val j = vistos[alvo - x]
+        if (j != null) return intArrayOf(j, i)
+        vistos[x] = i
+    }
+    return intArrayOf() // sem par
+}
+
+fun main() {
+    val nums = intArrayOf(5, 9, 3, 7)
+    println("exemplo: " + somaDois(nums, 10).contentToString())
+    // borda: o 5 não pode formar par com ele mesmo
+    println("borda: "
+        + somaDois(intArrayOf(5, 1), 10).contentToString())
+    val n = 100_000
+    println("n=$n força bruta: ${pares(n.toLong())} pares")
+    println("n=$n hash map: $n buscas")
+}
+```
+
+```output
+exemplo: [2, 3]
+borda: []
+n=100000 força bruta: 4999950000 pares
+n=100000 hash map: 100000 buscas
+```
+
+```notes
+2 = "Diga este número em voz alta: é a sua base de comparação."
+9 = "A consulta ao map dá `Int?`: só `null` quer dizer não visto, então o índice 0 é uma resposta válida."
+11 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
 ```
 
 ```panel
@@ -500,6 +550,42 @@ func main() {
 40 = "O heap nunca passa de k: O(m log k)."
 ```
 
+```kotlin name=mais_vendidos.kt
+import java.util.PriorityQueue
+
+fun maisVendidos(vendas: List<String>, k: Int): List<String> {
+    val contagem = vendas.groupingBy { it }.eachCount()
+    // heap de mínimo: empate pelo nome, saída estável
+    val pior = compareBy<Map.Entry<String, Int>> { it.value }
+        .thenByDescending { it.key }
+    val heap = PriorityQueue(pior)
+    for (entrada in contagem.entries) {
+        heap.add(entrada)
+        if (heap.size > k) heap.poll()
+    }
+    val topo = ArrayDeque<String>()
+    while (heap.isNotEmpty()) topo.addFirst(heap.poll().key)
+    return topo
+}
+
+fun main() {
+    val vendas = listOf("pao", "cafe", "pao", "leite",
+        "cafe", "pao", "cafe", "suco")
+    println(maisVendidos(vendas, 2))
+}
+```
+
+```output
+[cafe, pao]
+```
+
+```notes
+4 = "Conta em uma linha, sem testar se a chave existe."
+6 = "Comparador pronto, não a - b: a subtração estoura perto dos limites do Int e inverte a ordem."
+8 = "`java.util.PriorityQueue` é um heap de mínimo por padrão; o empate é resolvido pelo nome, para a saída ser estável."
+11 = "O heap nunca passa de k: O(m log k)."
+```
+
 ```panel
 kind = "table"
 title = "Sinal no enunciado, padrão"
@@ -666,6 +752,39 @@ inicio avançou 2 posições no total (<= n = 7)
 15 = "O invariante: [inicio, fim] nunca tem repetição."
 ```
 
+```kotlin name=janela.kt
+fun main() {
+    val ids = intArrayOf(7, 3, 7, 2, 5, 3, 8)
+    val ultimo = mutableMapOf<Int, Int>()
+    var inicio = 0
+    var melhor = 0
+    var andou = 0
+    for ((fim, id) in ids.withIndex()) {
+        val visto = ultimo[id]
+        if (visto != null && visto >= inicio) {
+            andou += visto + 1 - inicio
+            inicio = visto + 1
+        }
+        ultimo[id] = fim
+        melhor = maxOf(melhor, fim - inicio + 1)
+    }
+    println("mais longa: $melhor")
+    println("inicio avançou $andou posições no total"
+        + " (<= n = ${ids.size})")
+}
+```
+
+```output
+mais longa: 5
+inicio avançou 2 posições no total (<= n = 7)
+```
+
+```notes
+8 = "`ultimo[id]` é `null` para um id novo; depois do teste `!= null`, o Kotlin faz smart cast de `visto` para `Int`."
+9 = "O invariante: a janela [inicio, fim] (start, end) nunca tem repetição. A segunda checagem impede o inicio de voltar."
+11 = "O inicio só avança: no máximo n na execução inteira, por isso O(n), não O(n²)."
+```
+
 ```panel
 kind = "list"
 title = "Diga em voz alta"
@@ -785,6 +904,25 @@ var pilha []int
 // assistente de IA (relatos não oficiais da Meta):
 // leia o código pelos testes, decomponha antes de pedir,
 // revise em voz alta o que a IA gera, prove com teste.
+```
+
+```kotlin name=detalhes_kotlin.kt
+// Detalhes de Kotlin que eles notam
+
+// mutableMapOf() é um LinkedHashMap na JVM: O(1)
+// esperado, não no pior caso, e itera na ordem em que
+// as chaves foram inseridas.
+val vistos = mutableMapOf<Int, Int>()
+
+// ArrayDeque (kotlin.collections) no lugar de
+// java.util.Stack (legado, sincronizado) e LinkedList
+// (um nó por item): array circular com boa localidade.
+val fila = ArrayDeque<Int>()
+
+// Formatos mudam: pergunte ao recrutador. Em rodadas com
+// IA (relatos não oficiais da Meta):
+// leia o código pelos testes, decomponha antes do prompt,
+// revise em voz alta o que a IA escreve, prove com um teste.
 ```
 
 ```panel

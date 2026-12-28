@@ -284,6 +284,44 @@ resign 2026-03-02, earliest start 2026-06-02
 36 = "Meses de calendário, não 90 dias."
 ```
 
+```kotlin name=sobreposicao.kt
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+val SP: ZoneId = ZoneId.of("America/Sao_Paulo")
+val BERLIM: ZoneId = ZoneId.of("Europe/Berlin")
+
+// dia deles: 09:00-17:00
+fun dia(d: LocalDate) {
+    val inicio = ZonedDateTime.of(d, LocalTime.of(9, 0), BERLIM)
+    val s = inicio.withZoneSameInstant(SP).toLocalTime()
+    val e = s.plusHours(8)
+    // o seu: 09:00-18:00
+    val comum = e.hour - 9
+    println("$d: o dia deles é $s-$e em SP, sobreposição $comum h")
+}
+
+fun main() {
+    dia(LocalDate.of(2026, 1, 15)) // inverno de lá
+    dia(LocalDate.of(2026, 7, 15)) // verão de lá
+    // 3 meses de aviso
+    val aviso = LocalDate.of(2026, 3, 2)
+    println("saída $aviso, início ${aviso.plusMonths(3)}")
+}
+```
+
+```output
+2026-01-15: o dia deles é 05:00-13:00 em SP, sobreposição 4 h
+2026-07-15: o dia deles é 04:00-12:00 em SP, sobreposição 3 h
+saída 2026-03-02, início 2026-06-02
+```
+
+```notes
+7 = "`ZoneId` segue o horário de verão, offset fixo não. `plusWeeks` ou `Duration`? Confira."
+```
+
 ```panel
 kind = "table"
 title = "O relógio deles contra São Paulo"
@@ -490,6 +528,35 @@ B: 240000 220000 220000 220000 160000
 ```notes
 15 = "Paga uma vez; às vezes devolve se sair antes de 1 ano."
 18 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
+```
+
+```kotlin name=anos.kt
+data class Oferta(val nome: String, val base: Int,
+                  val bonusEntrada: Int = 0, val acoes: Int = 0) {
+    // vesting de 4 anos, bônus de entrada só no ano 1
+    fun ano(y: Int) = base +
+        (if (y == 1) bonusEntrada else 0) +
+        (if (y <= 4) acoes / 4 else 0)
+}
+
+fun main() {
+    val ofertas = listOf(Oferta("A", 180_000),
+        Oferta("B", 160_000, 20_000, 240_000))
+    for (oferta in ofertas) {
+        val anos = (1..5).joinToString(" ") { oferta.ano(it).toString() }
+        println("${oferta.nome}: $anos")
+    }
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+5 = "Paga uma vez; às vezes você devolve se sair antes de 1 ano."
+6 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
 ```
 
 ```panel

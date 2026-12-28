@@ -258,6 +258,33 @@ func main() {
 11 = "Leia: \"otherwise, m at nums at i equals i\"."
 ```
 
+```kotlin name=soma_dois_falada.kt
+fun somaDois(nums: IntArray, alvo: Int): IntArray {
+    val mapa = mutableMapOf<Int, Int>()
+    for (i in nums.indices) {
+        if (alvo - nums[i] in mapa)
+            return intArrayOf(
+                mapa.getValue(alvo - nums[i]), i)
+        mapa[nums[i]] = i
+    }
+    return intArrayOf()
+}
+
+fun main() {
+    println(somaDois(intArrayOf(2, 7, 11, 15), 9).contentToString())
+}
+```
+
+```output
+[0, 1]
+```
+
+```notes
+3 = "Diga: \"for i in nums dot indices\"."
+4 = "Diga: \"if alvo minus nums of i is in mapa\"."
+7 = "Diga: \"otherwise, mapa at nums of i equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Símbolo → leitura"

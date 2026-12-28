@@ -265,6 +265,49 @@ number in Result: true
 43 = "A number, or a fact someone can check."
 ```
 
+```kotlin name=star_check.kt
+fun words(s: String) =
+    s.lowercase().split(Regex("\\W+")).filter { it.isNotEmpty() }
+
+fun main() {
+    val star = listOf(
+        "S" to "Our nightly billing job took 6 hours.",
+        "T" to "I owned the job and had to fix it.",
+        "A" to "I profiled it and found one query per" +
+            " row. I rewrote the hot path with batch" +
+            " reads and paired with a junior on the" +
+            " tests.",
+        "R" to "The run dropped from 6 hours to 40" +
+            " minutes.",
+    )
+    val total = star.sumOf { (_, text) -> words(text).size }
+    for ((step, text) in star) {
+        val w = words(text).size
+        println("%s %2d words %3d%%".format(step, w, 100 * w / total))
+    }
+    println("~${total * 60 / 140} s at 140 words/min")
+    val (_, action) = star[2]
+    println("'we' in Action: " + words(action).count { it == "we" })
+    val (_, result) = star[3]
+    println("number in Result: " + result.any { it.isDigit() })
+}
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+20 = "Speaking in a second language is slower: record yourself and measure your own pace."
+24 = "A number, or a fact someone can check."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -560,6 +603,55 @@ beyond the team: 2
 11 = "A senior needs at least one story with another team or the whole company."
 ```
 
+```kotlin name=story_bank.kt
+data class Story(val id: String, val year: Int,
+                 val reach: String, val answers: Set<String>)
+
+fun main() {
+    val bank = listOf(
+        Story("kafka-vs-polling", 2025, "team",
+            setOf("conflict", "disagreement")),
+        Story("boleto-deploy", 2024, "team",
+            setOf("failure", "deadline")),
+        Story("db-proxy-limit", 2025, "company",
+            setOf("influence", "conflict")),
+        Story("partner-503", 2025, "company",
+            setOf("ambiguity", "failure")),
+        Story("pr-reviews", 2021, "team",
+            setOf("conflict", "disagreement")),
+        Story("pix-launch", 2024, "team",
+            setOf("ambiguity", "deadline")),
+    )
+    val themes = listOf("conflict", "failure", "influence",
+        "ambiguity", "mentoring", "deadline", "disagreement")
+    for (theme in themes) {
+        val n = bank.count { theme in it.answers }
+        println("$theme: $n" + if (n < 2) "  <- need 2" else "")
+    }
+    val old = bank.filter { it.year < 2023 }.map { it.id }
+    println("older than 3 years: $old")
+    val wide = bank.count { it.reach != "team" }
+    println("beyond the team: $wide")
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [pr-reviews]
+beyond the team: 2
+```
+
+```notes
+1 = "\"Do you have a more recent example?\" is a common probe."
+2 = "A senior needs at least one story with another team or the whole company."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -719,6 +811,35 @@ after-hours: 5 -> 1
 ```notes
 12 = "Ties the drop to its cause."
 14 = "Equivalent period: not seasonality."
+```
+
+```kotlin name=measure.kt
+fun main() {
+    val before = 11   // pages per week
+    val after = 4
+    val fixed = 7     // noisy alerts fixed
+    val lastYear = 10 // same weeks, last year
+    val drop = before - after
+    println("drop: $drop pages/week")
+    println("explained by fixed sources: " +
+        "${minOf(fixed, drop)} of $drop")
+    val season =
+        if (lastYear >= before - 2) " -> not a quiet season" else ""
+    println("same weeks last year: $lastYear$season")
+    println("after-hours: 5 -> 1")
+}
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+8 = "Ties the drop to its cause."
+11 = "Compare with an equivalent period: it rules out seasonality."
 ```
 
 ```panel
