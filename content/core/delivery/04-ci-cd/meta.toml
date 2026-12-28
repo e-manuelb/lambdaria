@@ -26,6 +26,11 @@ lang = "java"
 command = "java Esteira.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "esteira.kt"
+command = "kotlinc esteira.kt -include-runtime -d esteira.jar && java -jar esteira.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "esteira.py"
 command = "python3 esteira.py"
@@ -59,6 +64,11 @@ name = "AnaliseCanary.java"
 role = "example"
 lang = "java"
 command = "java AnaliseCanary.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "analise_canary.kt"
+command = "kotlinc analise_canary.kt -include-runtime -d analise_canary.jar && java -jar analise_canary.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -102,6 +112,11 @@ lang = "java"
 command = "java ExpandContract.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "expand_contract.kt"
+command = "kotlinc expand_contract.kt -include-runtime -d expand_contract.jar && java -jar expand_contract.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "expand_contract.py"
 command = "python3 expand_contract.py"
@@ -129,6 +144,11 @@ name = "FeatureFlags.java"
 role = "example"
 lang = "java"
 command = "java FeatureFlags.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "feature_flags.kt"
+command = "kotlinc feature_flags.kt -include-runtime -d feature_flags.jar && java -jar feature_flags.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -164,6 +184,11 @@ name = "LancamentoEscuro.java"
 role = "example"
 lang = "java"
 command = "java LancamentoEscuro.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "lancamento_escuro.kt"
+command = "kotlinc lancamento_escuro.kt -include-runtime -d lancamento_escuro.jar && java -jar lancamento_escuro.jar"
 
 [[chapters.files.variants]]
 track = "python"

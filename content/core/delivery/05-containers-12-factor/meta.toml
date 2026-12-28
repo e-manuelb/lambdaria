@@ -43,6 +43,11 @@ lang = "java"
 command = "java Camadas.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "camadas.kt"
+command = "kotlinc camadas.kt -include-runtime -d camadas.jar && java -jar camadas.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "camadas.py"
 command = "python3 camadas.py"
@@ -143,6 +148,26 @@ name = "incidente-oom.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-4"
+
+[[chapters.variants]]
+track = "kotlin"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cabe.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc cabe.kt -include-runtime -d cabe.jar && java -jar cabe.jar"
+
+[[chapters.variants.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-5"
 
 [[chapters]]
 index = 4

@@ -184,6 +184,67 @@ camadas do Boot, mudou pom: 4 de 5
 28 = "RUN não olha arquivos: só o texto do comando e a camada de baixo."
 ```
 
+```kotlin name=camadas.kt
+// instrução do Dockerfile e o que ela lê
+data class Passo(val texto: String, val le: String)
+
+fun build(nome: String, df: List<Passo>, mudou: String) {
+    var refeitas = 0
+    var cache = true
+    val saida = buildString {
+        for (p in df) {
+            // perdeu o cache: as de cima refazem
+            cache = cache && mudou !in p.le
+            if (!cache) refeitas++
+            append(if (cache) "  CACHE " else "  REFAZ ")
+            appendLine(p.texto)
+        }
+    }
+    println("$nome, mudou $mudou: $refeitas de ${df.size}")
+    print(saida)
+}
+
+fun main() {
+    val tudoJunto = listOf(
+        Passo("FROM maven:3.9", "base"),
+        Passo("COPY . .", "pom src"),
+        Passo("RUN mvn package", ""))
+    val camadas = listOf(
+        Passo("FROM temurin:21-jre", "base"),
+        Passo("COPY dependencies/", "pom"),
+        Passo("COPY spring-boot-loader/", ""),
+        Passo("COPY snapshot-deps/", ""),
+        Passo("COPY application/", "src"))
+    build("COPY . . primeiro", tudoJunto, "src")
+    build("camadas do Boot", camadas, "src")
+    build("camadas do Boot", camadas, "pom")
+}
+```
+
+```output
+COPY . . primeiro, mudou src: 2 de 3
+  CACHE FROM maven:3.9
+  REFAZ COPY . .
+  REFAZ RUN mvn package
+camadas do Boot, mudou src: 1 de 5
+  CACHE FROM temurin:21-jre
+  CACHE COPY dependencies/
+  CACHE COPY spring-boot-loader/
+  CACHE COPY snapshot-deps/
+  REFAZ COPY application/
+camadas do Boot, mudou pom: 4 de 5
+  CACHE FROM temurin:21-jre
+  REFAZ COPY dependencies/
+  REFAZ COPY spring-boot-loader/
+  REFAZ COPY snapshot-deps/
+  REFAZ COPY application/
+```
+
+```notes
+10 = "Perdeu o cache uma vez, perdeu para todas as de cima, mesmo as de conteúdo igual."
+24 = "RUN não olha arquivos: só o texto do comando e a camada de baixo."
+```
+
 ```python name=camadas.py
 # cada passo: instrução do Dockerfile e o que ela lê
 def build(nome: str, dockerfile: list, mudou: str) -> None:
@@ -709,6 +770,88 @@ for (const [processos, heap] of planos) {
 ## incidente-oom.log
 
 {{quiz:c3-incident-4}}
+
+# A JVM dentro do limite {track=kotlin}
+
+- Desde o JDK 10 a JVM lê o limite do cgroup, e o heap máximo padrão é 25% dele.
+- Metaspace, pilhas, code cache e buffers diretos ficam fora do heap e contam no mesmo limite: começo com 50 a 75% e deixo folga.
+- OutOfMemoryError é a JVM desistindo; OOMKilled, exit 137, é o kernel com SIGKILL, sem linha no log.
+- Abaixo de ~1,8 GB ou de 2 CPUs a JVM escolhe o Serial GC (até o JDK 26): confiro com -Xlog:gc.
+- `Dispatchers.Default`, das corrotinas, tem tantas threads quantas CPUs a JVM vê, no mínimo 2.
+
+## ideia.md
+
+```md
+# Pergunte quanto cabe no quarto
+Kotlin no backend roda na **JVM** (Java Virtual Machine, Máquina Virtual Java), que escolhe heap e threads de **GC** (Garbage Collector, Coletor de Lixo) pelo que vê.
+Antes do JDK 10 ela via o host: 1 GiB de contêiner num host de 64 GiB ganhava 16 GiB de heap.
+Hoje o padrão é **25% do limite** (`MaxRAMPercentage`).
+O que fica **fora do heap** também conta no limite.
+`Runtime.getRuntime()` mostra o que a JVM vê: `availableProcessors()`, `maxMemory()`, `totalMemory()` e `freeMemory()`.
+O padrão desperdiça; 90% estoura no pico.
+```
+
+```notes
+2 = "Abaixo de 2 CPUs ou ~1,8 GB ela usa o Serial GC: uma thread, tudo parado. O G1 se pede com -XX:+UseG1GC."
+4 = "Em contêiner bem pequeno vale o MinRAMPercentage, 50%: 256 MiB dão 126 MiB de heap."
+5 = "Meça com -XX:NativeMemoryTracking=summary e jcmd <pid> VM.native_memory."
+```
+
+```panel
+kind = "table"
+title = "Medido no Temurin 21, docker run -m 1g --cpus=2"
+caption = "Passe a opção sem mexer no ENTRYPOINT: env JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 no Deployment."
+header = ["O que", "Resultado"]
+rows = [
+  ["CPUs vistas", "2"],
+  ["Memória vista", "1024 MiB"],
+  ["Heap máximo, padrão", "247 MiB (25% → 256 MiB)"],
+  ["Com MaxRAMPercentage=75", "768 MiB"],
+]
+```
+
+## cabe.kt
+
+```kotlin
+const val LIMITE = 1024 // MiB
+const val FORA = 200 // fora do heap
+
+fun veredito(soma: Int): String {
+    val dif = LIMITE - soma
+    return when {
+        dif < 0 -> "passa do limite: OOMKilled"
+        dif > 256 -> "cabe, mas $dif MiB pagos sem uso"
+        else -> "cabe, sobram $dif MiB"
+    }
+}
+
+fun main() {
+    for (pct in listOf(25, 75, 90)) {
+        val heap = LIMITE * pct / 100
+        val soma = heap + FORA
+        println("$pct%: heap $heap + fora $FORA = $soma")
+        println("    ${veredito(soma)}")
+    }
+}
+```
+
+```output
+25%: heap 256 + fora 200 = 456
+    cabe, mas 568 MiB pagos sem uso
+75%: heap 768 + fora 200 = 968
+    cabe, sobram 56 MiB
+90%: heap 921 + fora 200 = 1121
+    passa do limite: OOMKilled
+```
+
+```notes
+7 = "Só aparece no pico, quando o heap cresce até o máximo."
+15 = "O GC só limpa o heap; ele não sabe que o resto conta para o mesmo limite."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-5}}
 
 # Descartável e sem estado
 
