@@ -1,9 +1,15 @@
-# M9 moderation: manual test script
+# M9 moderation and privacy: manual test script
 
-The moderation panel (M9 Tasks 11 and 12): the queue of reports, one report and
-the decision, the history, the moderators and the held reports; then the
-appeals, of the player and of the owner, and "My reports" (Task 14); and the
-reset of a name (Task 15). Run it on this machine with three dev users, and a fourth, `dora`, for P40.
+The moderation half: the panel (M9 Tasks 11 and 12), with the queue of reports,
+one report and the decision, the history, the moderators and the held reports;
+then the appeals, of the player and of the owner, and "My reports" (Task 14);
+the reset of a name (Task 15); and the reports of questions (Task 24). How to
+decide a case is in the [moderation handbook](../moderation.md). The privacy
+half comes with Task 25.
+
+There are two runs. **On this machine**, P1 to P83, with three dev users, and a
+fourth, `dora`, for P40: that is everything from "Set up" on. **On staging**,
+S1 to S15, with real sign-ins and no access to the database: the last section.
 
 ## Set up
 
@@ -451,3 +457,86 @@ A debug build shows each state without a server at
 `&note=<state>` for the dialog, and the tab at
 `http://127.0.0.1:8081/?map=plaza&moderation=questions&role=moderator`; the
 states are listed at the top of `crates/client/src/debug.rs`.
+
+## On staging
+
+The moderation half on `https://staging.lambdaria.dev` (Task 16, Step 2). Each
+line names the checks above that have the details, and is only what a real
+sign-in, two networks or a deploy can add. Stopping the server, `psql`, a missing key and
+the debug pages stay on the local run.
+
+**Before:** three test accounts whose GitHub ids are in
+`STAGING_LOGIN_ALLOWLIST`: the **owner**, also in `STAGING_OWNERS`
+([deploy.md](../deploy.md)), the **moderator** and the **player**, each in its
+own browser profile. The player and the moderator have a finished profile and
+may write in the chat. Write down the SHA under test, and no name, GitHub id or e-mail
+of an account. Every text sent is invented. Run it once in English and repeat S4, S6
+and S9 in Portuguese and on a phone.
+
+- [ ] **S1 Nobody else gets in.** The player and a guest see no "Moderation". In
+  each of the two browsers, open `https://api-staging.lambdaria.dev/mod/reports`:
+  403 for the player and 401 for the guest, with no report in the answer.
+- [ ] **S2 A new moderator** (P12, P17). The owner finds the moderator by
+  "GitHub username" and adds them. After a reload the moderator has "Queue",
+  "History" and "Questions", and no other tab.
+- [ ] **S3 Two reports.** The player writes two lines in the plaza. The moderator
+  reports the second as "Spam or advertising", and then the player from their
+  card as "Safety of a child or teenager". The dialog of the second shows the
+  line about the emergency number.
+- [ ] **S4 The queue and a report** (P2, P5). For the owner, the child-safety one is
+  first and "urgent". The other has both lines, with the second marked.
+- [ ] **S5 Two people, one report** (P9). The owner and the moderator open the spam
+  report and both get to "Confirm decision". The moderator confirms "Pause chat"
+  for 1 hour; the owner, after, reads that it was already decided.
+- [ ] **S6 The pause arrives** (P7). In the player's open chat the field gives way
+  to "Your chat is paused until" and the time, with no reload. The same after a
+  reload, and in a second tab, where the first one says that it was disconnected. "See why" has the rule, the message and the end.
+- [ ] **S7 The pause ends by itself.** At the time shown the chat opens, with no reload.
+- [ ] **S8 A restart keeps it.** The moderator reports the player again and pauses their
+  chat for 24 hours. Wait for the next deploy of `main`, which restarts the server:
+  the pause is still there, with the same end. Do not start a deploy for this. Then
+  the moderator lifts it in "History", and the chat opens.
+- [ ] **S9 A ban and its appeal** (P33, P37, P38). Note the player's level and XP. The
+  moderator reports the player again and bans them for 1 day: the open game gives way to the ban
+  screen, with the reason and the end. "Play as a guest" works and has no chat.
+  The player appeals, once. The owner reads it and chooses "Lift sanction":
+  the player is back, with the same level and XP.
+- [ ] **S10 A name** (P50, P51). The moderator reports the player again, and the owner resets the name. The
+  moderator, in the same room, sees the neutral name with no reload. The player
+  reloads the page, reads the message and chooses another.
+- [ ] **S11 The one who reported** (P40). The moderator's "My reports" says "we took
+  action", with no sanction and no name of who decided.
+- [ ] **S12 Nobody is given away.** In the player's network tab, no answer of the server
+  about the pause, the ban, the reset or the appeal names the reporter or who
+  decided.
+- [ ] **S13 Hold and release** (P25, P26, P28). Only the owner's report has "Keep for
+  authorities". They hold the child-safety report: it leaves the moderator's queue, and
+  opens in "Held reports" with the same content. Release it, and dismiss it. If the
+  panel says that the server has no key, `STAGING_HOLD_KEYS` is not set: this step
+  did not pass.
+- [ ] **S14 A question** (P72, P79, P80). The player reports a question; the moderator
+  sees the note in "Questions", with no sender, no question text and no answer,
+  and closes it.
+- [ ] **S15 The access ends** (P19). The owner removes the moderator, who is refused on
+  the next click.
+
+**After:** no sanction is active and no report is open or held. The history keeps
+the test for at least 1 year, and the reports stay 30 or 90 days, as any other.
+
+| Step | Result | SHA | Note |
+|---|---|---|---|
+| S1 | not run | | |
+| S2 | not run | | |
+| S3 | not run | | |
+| S4 | not run | | |
+| S5 | not run | | |
+| S6 | not run | | |
+| S7 | not run | | |
+| S8 | not run | | |
+| S9 | not run | | |
+| S10 | not run | | |
+| S11 | not run | | |
+| S12 | not run | | |
+| S13 | not run | | |
+| S14 | not run | | |
+| S15 | not run | | |
