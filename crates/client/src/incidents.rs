@@ -1,6 +1,6 @@
-//! The on-call incidents (M4.5 Task 20), as plain data: where each one
-//! stands on the player's list, which one "Give me an incident" asks for,
-//! and the Fluent key of each state and refusal.
+//! The on-call incidents, which the screen calls "tickets" (M4.5 Task 20),
+//! as plain data: where each one stands on the player's list, which one
+//! "Give me a ticket" asks for, and the Fluent key of each state and refusal.
 //!
 //! Nothing here touches the browser, so every rule is tested on the host;
 //! `ui/incidents.rs` draws what these functions decide. Whether an offer
@@ -113,7 +113,7 @@ pub fn rows(project: &ProjectView) -> Vec<Row> {
     rows
 }
 
-/// The incident "Give me an incident" asks for: the first available one.
+/// The incident "Give me a ticket" asks for: the first available one.
 /// `None` when everything left is locked or nothing is left.
 pub fn first_available(rows: &[Row]) -> Option<&Row> {
     // Book ch. 13 (iterators): `find` stops at the first item the closure

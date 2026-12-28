@@ -670,8 +670,8 @@ build-unlink = Unlink
 # XP on the own profile and on a player card.
 insignia-stage = Stage { $n } badge: { $title }
 insignia-portfolio = { $track } portfolio badge
-insignia-incident = Incident badge: { $title }
-insignia-incident-untitled = Incident badge
+insignia-incident = Ticket insignia: { $title }
+insignia-incident-untitled = Ticket insignia
 insignia-unearned = { $name } (not earned yet)
 profile-build-xp-short = Project XP: { $xp }
 profile-build-repo-hidden = The repository link is hidden.
