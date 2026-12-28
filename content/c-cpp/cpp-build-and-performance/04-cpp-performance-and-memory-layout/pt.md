@@ -253,6 +253,23 @@ int main() {
 20 = "O mesmo código, compilado com `-O2`."
 ```
 
+## rpass.log
+
+```text
+$ cat taxa.cpp
+static int preco_com_taxa(int centavos) { return centavos + 50; }
+
+int main() { return preco_com_taxa(100) == 150 ? 0 : 1; }
+$ clang++ -std=c++23 -O2 -Rpass=inline -c taxa.cpp
+taxa.cpp:3:21: remark: '_ZL14preco_com_taxai' inlined into 'main' with (cost=-15035, threshold=337) at callsite main:0:21; [-Rpass=inline]
+    3 | int main() { return preco_com_taxa(100) == 150 ? 0 : 1; }
+      |                     ^
+```
+
+```notes
+5 = "O Clang informa que a chamada a `preco_com_taxa` da linha 3 virou inline dentro de `main`."
+```
+
 ## incidente_medida.log
 
 {{quiz:c3-incident-1}}
@@ -322,7 +339,7 @@ int main() {
 - O mesmo programa leva tempos diferentes em máquinas diferentes e até em duas execuções: as lições nunca imprimem tempos.
 - A contagem de chamadas ou de comparações é a mesma em toda execução.
 - `perf record` amostra qual função está rodando; `perf report` mostra onde as amostras caíram.
-- Compile com `-g` para o relatório poder mostrar os nomes.
+- Compile com `-g` para o `perf` ligar as amostras às linhas do código.
 - Mude uma coisa e meça de novo.
 - Veja o wiki do perf, "Linux kernel profiling with `perf`".
 ```
@@ -330,12 +347,13 @@ int main() {
 ## perf.sh
 
 ```bash
-clang++ -std=c++23 -stdlib=libc++ -O2 -g -o app app.cpp
+clang++ -std=c++23 -stdlib=libc++ -O2 -g -fno-omit-frame-pointer -o app app.cpp
 perf record -g ./app
 perf report
 ```
 
 ```notes
+1 = "Mantém os ponteiros de quadro que o `perf` segue para achar quem chamou."
 2 = "Amostra o programa enquanto roda; `-g` guarda quem chamou quem."
 ```
 
@@ -356,20 +374,20 @@ int main() {
     const std::string_view palavra = "broas";
     for (std::size_t i = 0; i < tamanho_de(palavra); ++i) {
     }
-    std::println("na condicao: {}", chamadas);
+    std::println("na condição: {}", chamadas);
 
     chamadas = 0;
     const std::size_t tamanho = tamanho_de(palavra);
     for (std::size_t i = 0; i < tamanho; ++i) {
     }
-    std::println("antes do laco: {}", chamadas);
+    std::println("antes do laço: {}", chamadas);
     return 0;
 }
 ```
 
 ```output
-na condicao: 6
-antes do laco: 1
+na condição: 6
+antes do laço: 1
 ```
 
 ```notes

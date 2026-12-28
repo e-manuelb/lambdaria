@@ -253,6 +253,23 @@ int main() {
 20 = "The same code, built with `-O2`."
 ```
 
+## rpass.log
+
+```text
+$ cat fee.cpp
+static int price_with_fee(int cents) { return cents + 50; }
+
+int main() { return price_with_fee(100) == 150 ? 0 : 1; }
+$ clang++ -std=c++23 -O2 -Rpass=inline -c fee.cpp
+fee.cpp:3:21: remark: '_ZL14price_with_feei' inlined into 'main' with (cost=-15035, threshold=337) at callsite main:0:21; [-Rpass=inline]
+    3 | int main() { return price_with_fee(100) == 150 ? 0 : 1; }
+      |                     ^
+```
+
+```notes
+5 = "Clang reports the call to `price_with_fee` on line 3 as inlined into `main`."
+```
+
 ## incident_bench.log
 
 {{quiz:c3-incident-1}}
@@ -322,7 +339,7 @@ int main() {
 - The same program takes different times on different machines and even on two runs: the lessons never print times.
 - A count of calls or comparisons is the same on every run.
 - `perf record` samples which function is running; `perf report` shows where the samples fell.
-- Compile with `-g` so the report can show names.
+- Compile with `-g` so `perf` can tie samples to source lines.
 - Change one thing, then measure again.
 - See the perf wiki, "Linux kernel profiling with `perf`".
 ```
@@ -330,12 +347,13 @@ int main() {
 ## perf.sh
 
 ```bash
-clang++ -std=c++23 -stdlib=libc++ -O2 -g -o app app.cpp
+clang++ -std=c++23 -stdlib=libc++ -O2 -g -fno-omit-frame-pointer -o app app.cpp
 perf record -g ./app
 perf report
 ```
 
 ```notes
+1 = "Keeps the frame pointers that `perf` follows to find the callers."
 2 = "Samples the program while it runs; `-g` records who called whom."
 ```
 

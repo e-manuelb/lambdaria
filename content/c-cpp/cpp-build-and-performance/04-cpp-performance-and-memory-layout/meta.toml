@@ -72,6 +72,11 @@ lang = "cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -O2 -o app elisao_release.cpp && ./app"
 
 [[chapters.files]]
+name = "rpass.log"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
 name = "incidente_medida.log"
 role = "incident"
 lang = "log"

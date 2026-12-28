@@ -273,19 +273,20 @@ assign_in_if.cpp:3:16: note: use '==' to turn this assignment into an equality c
 ```text
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 // From the program under test.
-void initials_of(const std::uint8_t* data, std::size_t size);
+std::string initials(std::string_view name);
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
-                                      std::size_t size) {
-    initials_of(data, size);
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+    initials({reinterpret_cast<const char*>(data), size});
     return 0;
 }
 ```
 
 ```notes
-7 = "The entry point the fuzzer calls, once per input."
+9 = "The fuzzer calls this once per input. It links against `initials` from `initials.cpp`, built without that `main`."
 ```
 
 ## initials.cpp
@@ -295,8 +296,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
 #include <string>
 #include <string_view>
 
-static std::string initials(std::string_view name) {
-    std::string result{name.at(0)};
+std::string initials(std::string_view name) {
+    std::string result{name.substr(0, 1)};
     for (std::size_t i = 0; i < name.size(); ++i) {
         if (name[i] == ' ') {
             result += name[i + 1];
@@ -366,8 +367,8 @@ jobs:
     strategy:
       matrix:
         flags:
-          - "-g -fsanitize=address,undefined"
-          - "-O2 -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"
+          - "-g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          - "-O2 -D_GLIBCXX_ASSERTIONS"
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
@@ -377,7 +378,7 @@ jobs:
 
 ```notes
 7 = "The first job looks for bad memory use."
-8 = "The second builds what ships."
+8 = "The second is optimized, with the library assertions on."
 ```
 
 ## which_build.cpp

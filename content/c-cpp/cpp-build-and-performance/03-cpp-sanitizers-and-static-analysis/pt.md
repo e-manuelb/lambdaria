@@ -273,19 +273,20 @@ atribuicao_no_if.cpp:3:18: note: use '==' to turn this assignment into an equali
 ```text
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 // Do programa que está sendo testado.
-void iniciais_de(const std::uint8_t* dados, std::size_t tamanho);
+std::string iniciais(std::string_view nome);
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* dados,
-                                      std::size_t tamanho) {
-    iniciais_de(dados, tamanho);
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* dados, std::size_t tamanho) {
+    iniciais({reinterpret_cast<const char*>(dados), tamanho});
     return 0;
 }
 ```
 
 ```notes
-7 = "A porta de entrada que o fuzzer chama, uma vez por entrada."
+9 = "O fuzzer chama isto uma vez por entrada. A ligação usa `iniciais`, de `iniciais.cpp`, compilado sem aquele `main`."
 ```
 
 ## iniciais.cpp
@@ -295,8 +296,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* dados,
 #include <string>
 #include <string_view>
 
-static std::string iniciais(std::string_view nome) {
-    std::string resultado{nome.at(0)};
+std::string iniciais(std::string_view nome) {
+    std::string resultado{nome.substr(0, 1)};
     for (std::size_t i = 0; i < nome.size(); ++i) {
         if (nome[i] == ' ') {
             resultado += nome[i + 1];
@@ -366,8 +367,8 @@ jobs:
     strategy:
       matrix:
         flags:
-          - "-g -fsanitize=address,undefined"
-          - "-O2 -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"
+          - "-g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          - "-O2 -D_GLIBCXX_ASSERTIONS"
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
@@ -377,7 +378,7 @@ jobs:
 
 ```notes
 7 = "O primeiro job procura uso ruim de memória."
-8 = "O segundo compila o que vai para produção."
+8 = "O segundo compila otimizado, com as asserções da biblioteca ligadas."
 ```
 
 ## qual_build.cpp
@@ -389,12 +390,12 @@ int main() {
 #if __has_feature(address_sanitizer)
     std::println("ASAN: sim");
 #else
-    std::println("ASAN: nao");
+    std::println("ASAN: não");
 #endif
 #ifdef __OPTIMIZE__
     std::println("OTIMIZADO: sim");
 #else
-    std::println("OTIMIZADO: nao");
+    std::println("OTIMIZADO: não");
 #endif
     return 0;
 }
@@ -402,7 +403,7 @@ int main() {
 
 ```output
 ASAN: sim
-OTIMIZADO: nao
+OTIMIZADO: não
 ```
 
 ```notes
