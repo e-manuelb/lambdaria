@@ -158,7 +158,7 @@ Table names used below: `accounts`, `auth_identities`, `sessions`,
    character.
    `select display_name, lang, track, age_confirmed_at, terms_version,
    terms_accepted_at, profile_done_at from accounts;` shows the row with all
-   columns filled and `terms_version` `2026-12-22`.
+   columns filled and `terms_version` `2026-12-28`.
 4. Repeat for Bob (`bob`, name `Bob`, PT).
    - [ ] A2.1 - A2.4 (one box for the four steps)
 

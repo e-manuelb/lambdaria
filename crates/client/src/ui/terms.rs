@@ -25,7 +25,7 @@ use crate::ui::sanction::keep_keys;
 
 /// What changed, in short: the Fluent key of each line. A line may only say
 /// what `docs/legal/terms.*.md` has, so it changes with them.
-const SUMMARY: [&str; 1] = ["terms-summary-contact"];
+const SUMMARY: [&str; 1] = ["terms-summary-name"];
 
 /// How the acceptance goes. The page keeps it, not the view, so a screen that
 /// is built again still says why the last one failed.
@@ -320,7 +320,7 @@ mod tests {
                 Lang::Pt,
                 [
                     "Os termos mudaram",
-                    "Como falar com o responsável pelo jogo.",
+                    "Um nome ofensivo pode ser trocado.",
                     "Enquanto isso, você joga como convidado.",
                     "Li e aceito",
                     "Jogar como convidado",
@@ -331,7 +331,7 @@ mod tests {
                 Lang::En,
                 [
                     "The terms changed",
-                    "How to reach the person who runs the game.",
+                    "An offensive name can be changed.",
                     "Until then, you play as a guest.",
                     "I have read and accept",
                     "Play as a guest",
@@ -355,7 +355,10 @@ mod tests {
     #[test]
     fn the_summary_says_what_the_terms_cover() {
         let covered = |key: &str| match key {
-            "terms-summary-contact" => ["**Contato:**", "**Contact:**"],
+            "terms-summary-name" => [
+                "nome ofensivo pode ser trocado",
+                "offensive name can be changed",
+            ],
             other => panic!("{other}: say where the terms have it"),
         };
         let pt = include_str!("../../../../docs/legal/terms.pt.md");

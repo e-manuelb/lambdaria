@@ -839,7 +839,7 @@ rename-later = Later
 # since the account accepted them. The summary says only what the terms cover.
 terms-changed-title = The terms changed
 terms-changed-lead = Read what changed to keep using your account. Nothing you did is lost.
-terms-summary-contact = How to reach the person who runs the game.
+terms-summary-name = An offensive name can be changed.
 terms-accept = I have read and accept
 terms-guest = Until then, you play as a guest.
 # A new privacy policy is told, not accepted.

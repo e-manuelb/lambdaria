@@ -573,7 +573,7 @@ const KEYS: &[&str] = &[
     // New terms, and a new privacy policy (M9 Task 19).
     "terms-changed-title",
     "terms-changed-lead",
-    "terms-summary-contact",
+    "terms-summary-name",
     "terms-accept",
     "terms-guest",
     "policy-changed-notice",
