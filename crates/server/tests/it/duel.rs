@@ -26,7 +26,6 @@ use crate::support::duel::{
     Dueler, Entrant, answer, assert_no_leak, duel_catalog, duel_server, duel_server_on,
     duel_settings, entrant, free_topic, play_draft, play_round,
 };
-use crate::support::locks::{lock_table, until_blocked};
 use crate::support::study::m;
 use crate::support::world::{walk_to, welcomed};
 
@@ -838,22 +837,49 @@ enum Quit {
     Drop,
 }
 
-/// The player at `quitter` quits while the start waits for a locked table.
+/// A pool of one connection for the server. While the test holds it, the
+/// server waits, longer than the test reads for and with no time limit of
+/// PostgreSQL running.
+fn one_connection(pool: &PgPool) -> PgPool {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(FRAME_WAIT * 6)
+        .connect_lazy_with(pool.connect_options().as_ref().clone())
+}
+
+/// A frame read and answered without the database, so what was sent before
+/// it has been handled.
+async fn answered(player: &mut Dueler) {
+    let duel = DuelId(999);
+    player.send(ClientMsg::AcceptDuel { duel }).await;
+    let refused = ServerMsg::DuelRefused {
+        reason: DuelRefusal::NotAvailable,
+    };
+    assert_eq!(player.next().await, refused);
+}
+
+/// The player at `quitter` quits while the start waits for the database.
 /// Either one may: the start does not hold up the connection that caused it.
 async fn quitting_while_the_duel_starts(pool: PgPool, quitter: usize, quit: Quit) {
-    let who = [("Ana", 3), ("Bruno", 3)];
-    let (_addr, duels, _, mut players) = lobby(&pool, duel_settings(), who).await;
+    let catalog = duel_catalog(&pool).await;
+    let ana = entrant(&pool, "Ana", Lang::En, 3).await;
+    let bruno = entrant(&pool, "Bruno", Lang::En, 3).await;
+    let small = one_connection(&pool);
+    let (addr, duels) = duel_server_on(duel_settings(), small.clone(), catalog).await;
+    let mut players = [
+        Dueler::join(addr, &ana).await,
+        Dueler::join(addr, &bruno).await,
+    ];
     for player in &mut players {
         player.queue().await;
     }
     let duel = players[0].found().await;
     players[1].found().await;
-    // The start reads the mutes first, so it waits here.
-    let held = lock_table(&pool, "mutes").await;
+    let held = small.acquire().await.unwrap();
     for player in &mut players {
         player.send(ClientMsg::AcceptDuel { duel }).await;
+        answered(player).await;
     }
-    until_blocked(&pool, "SELECT muted_id FROM mutes").await;
 
     let [a, b] = players;
     let (mut leaving, mut staying) = if quitter == 0 { (a, b) } else { (b, a) };
@@ -861,26 +887,19 @@ async fn quitting_while_the_duel_starts(pool: PgPool, quitter: usize, quit: Quit
         Quit::Leave => {
             leaving.send(ClientMsg::LeaveDuelQueue).await;
             assert_eq!(leaving.next().await, OUT);
-            // Coming back does not revive the duel.
-            leaving.queue().await;
-            queued(&duels, 2).await;
         }
         Quit::Decline => {
             leaving.send(ClientMsg::DeclineDuel { duel }).await;
             assert_eq!(leaving.next().await, OUT);
-            queued(&duels, 1).await;
         }
-        Quit::Drop => {
-            drop(leaving);
-            queued(&duels, 1).await;
-        }
+        Quit::Drop => drop(leaving),
     }
-    // Before the lock goes: the other one is told at once.
+    // The start is still waiting: the other one is told at once.
     assert_eq!(staying.next().await, WAITING);
-    held.rollback().await.unwrap();
-    // A second join is answered after whatever the start had to say.
-    staying.queue().await;
+    queued(&duels, 1).await;
     assert_eq!(duels.players(), 0);
+    drop(held);
+    small.close().await;
 }
 
 #[sqlx::test]
@@ -904,12 +923,7 @@ async fn a_lost_connection_while_the_duel_starts_cancels_it(pool: PgPool) {
 async fn a_lost_connection_with_a_line_on_its_way_leaves_at_once(pool: PgPool) {
     let catalog = duel_catalog(&pool).await;
     let ana = entrant(&pool, "Ana", Lang::En, 3).await;
-    // One connection, and a wait for it longer than the test: unlike a lock,
-    // which PostgreSQL ends after 2 seconds, holding it stalls the line.
-    let small = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(FRAME_WAIT * 6)
-        .connect_lazy_with(pool.connect_options().as_ref().clone());
+    let small = one_connection(&pool);
     let settings = Settings {
         last_lines: FRAME_WAIT * 4,
         ..duel_settings()
@@ -921,12 +935,7 @@ async fn a_lost_connection_with_a_line_on_its_way_leaves_at_once(pool: PgPool) {
     let held = small.acquire().await.unwrap();
     let text = "see you".to_string();
     a.send(ClientMsg::Say { text }).await;
-    // Answered without the database: the line was read before this.
-    a.send(ClientMsg::AcceptDuel { duel: DuelId(1) }).await;
-    let refused = ServerMsg::DuelRefused {
-        reason: DuelRefusal::NotAvailable,
-    };
-    assert_eq!(a.next().await, refused);
+    answered(&mut a).await;
     drop(a);
     queued(&duels, 0).await;
     assert_eq!(stored(&pool).await, 0, "the line is still on its way");

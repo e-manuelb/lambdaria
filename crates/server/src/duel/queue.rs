@@ -503,6 +503,9 @@ impl Place {
 // lost network), the place goes with it.
 impl Drop for Place {
     fn drop(&mut self) {
+        // Closed before the lock is taken: [`Starting::settle`] then sees a
+        // player who is leaving an offer it has claimed.
+        self.inbox.close();
         self.queue.lock().remove(self.ticket);
     }
 }
@@ -582,7 +585,9 @@ impl Starting {
             return;
         };
         if !started {
-            state.fail(offer, [false; 2]);
+            // Nobody to put back for a player who left after the claim.
+            let gone = [0, 1].map(|i| offer.players[i].outbox.is_closed());
+            state.fail(offer, gone);
             return;
         }
         state.matched += 1;
@@ -719,6 +724,16 @@ mod tests {
         assert_eq!(a.inbox.try_recv(), Ok(BACK));
         assert_eq!(b.inbox.try_recv(), Ok(BACK));
         assert_eq!(queue.len(), 2);
+    }
+
+    #[test]
+    fn a_player_gone_after_the_claim_does_not_come_back() {
+        let (queue, [a, mut b], mut starting) = starting();
+        assert!(starting.claim());
+        drop(a);
+        drop(starting);
+        assert_eq!(b.inbox.try_recv(), Ok(BACK));
+        assert_eq!(queue.len(), 1);
     }
 
     #[test]
