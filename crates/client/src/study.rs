@@ -4,12 +4,14 @@
 //! decides a lock or a result (the server is the judge).
 //!
 //! The chapter going on in the IDE, judged by the server, is in
-//! [`chapter`] (M3 Task 17); the boss fight in [`battle`] (M3 Task 19).
+//! [`chapter`] (M3 Task 17); the boss fight in [`battle`] (M3 Task 19); the
+//! groups of an arena in [`group`] (M8 Task 8).
 //!
 //! Plain Rust, tested on the host.
 
 pub mod battle;
 pub mod chapter;
+pub mod group;
 
 use lambdaria_shared::content::{BossId, MasterId, TechniqueId};
 use lambdaria_shared::progress::{ChapterProgress, Progress, ProgressView};
