@@ -61,6 +61,12 @@ track = "js-ts"
 name = "bancada.test.ts"
 command = "node --test --test-reporter=spec bancada.test.ts"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "teste_bancada.cpp"
+deps = ["doctest"]
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o tests teste_bancada.cpp && ./tests"
+
 [[chapters.files]]
 name = "incidente-refatoracao.log"
 role = "incident"
@@ -171,6 +177,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-5"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "escrita_atrasada.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app escrita_atrasada.cpp && ./app"
+
+[[chapters.variants.files]]
+name = "incidente-migracao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-6"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -272,6 +298,26 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-5"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c4-trap-6"
+
+[[chapters.variants.files]]
+name = "incidente-servidor.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-6"
+
 [[chapters]]
 index = 5
 
@@ -305,6 +351,11 @@ command = "go run comparadores.go"
 track = "js-ts"
 name = "comparadores.ts"
 command = "node comparadores.ts"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "comparadores.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app comparadores.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-contrato.log"

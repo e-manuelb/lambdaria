@@ -40,6 +40,11 @@ track = "go"
 name = "subconjuntos.go"
 command = "go run subconjuntos.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "subconjuntos.kt"
+command = "kotlinc subconjuntos.kt -include-runtime -d subconjuntos.jar && java -jar subconjuntos.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -75,6 +80,11 @@ track = "go"
 name = "combinacoes.go"
 command = "go run combinacoes.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "combinacoes.kt"
+command = "kotlinc combinacoes.kt -include-runtime -d combinacoes.jar && java -jar combinacoes.jar"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -104,6 +114,11 @@ command = "node rainhas.ts"
 track = "go"
 name = "rainhas.go"
 command = "go run rainhas.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "rainhas.kt"
+command = "kotlinc rainhas.kt -include-runtime -d rainhas.jar && java -jar rainhas.jar"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -141,6 +156,11 @@ track = "go"
 name = "palavra_na_grade.go"
 command = "go run palavra_na_grade.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "palavranagrade.kt"
+command = "kotlinc palavranagrade.kt -include-runtime -d palavranagrade.jar && java -jar palavranagrade.jar"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -166,3 +186,8 @@ command = "node contar.ts"
 track = "go"
 name = "contar.go"
 command = "go run contar.go"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "contar.kt"
+command = "kotlinc contar.kt -include-runtime -d contar.jar && java -jar contar.jar"

@@ -52,6 +52,11 @@ track = "kotlin"
 name = "contar_passos.kt"
 command = "kotlinc contar_passos.kt -include-runtime -d contar_passos.jar && java -jar contar_passos.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "contar_passos.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app contar_passos.cpp && ./app"
+
 [[chapters]]
 index = 2
 
@@ -90,6 +95,11 @@ command = "node estimar.ts"
 track = "kotlin"
 name = "estimar.kt"
 command = "kotlinc estimar.kt -include-runtime -d estimar.jar && java -jar estimar.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "estimar.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app estimar.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -141,6 +151,11 @@ command = "node interseccao.ts"
 track = "kotlin"
 name = "interseccao.kt"
 command = "kotlinc interseccao.kt -include-runtime -d interseccao.jar && java -jar interseccao.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "interseccao.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app interseccao.cpp && ./app"
 
 [[chapters]]
 index = 4
