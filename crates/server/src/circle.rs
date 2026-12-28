@@ -63,19 +63,11 @@ pub(crate) struct Circles {
     // is found first.
     open: Mutex<HashMap<Key, BTreeMap<u32, Group>>>,
     /// When help was last asked for. Kept here, not in the connection, so
-    /// that leaving, or connecting again, does not reset the wait.
-    asked: Mutex<HashMap<Asker, Instant>>,
+    /// that leaving does not reset the wait, nor, for an account, does
+    /// connecting again. A guest is known by its connection only.
+    asked: Mutex<HashMap<Who, Instant>>,
     /// The same requests as the rooms hear of them.
     board: HelpBoard,
-}
-
-/// Whose wait a request for help counts against.
-// Book ch. 6 (enums): a guest has nothing that lasts past its connection, so
-// all the guests of one lesson share a wait; an account has its own.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Asker {
-    Account(i64),
-    Guests(Key),
 }
 
 /// What the registry knows of one circle.
@@ -242,7 +234,7 @@ impl Circles {
     /// was less than `every` ago: then `Err` has the seconds left.
     // Book ch. 17 (time): an `Instant` only goes forward, so the wait does
     // not change if someone sets the computer's clock.
-    fn may_ask(&self, who: Asker, every: Duration, now: Instant) -> Result<(), u32> {
+    fn may_ask(&self, who: Who, every: Duration, now: Instant) -> Result<(), u32> {
         let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
         // Waits that are over are forgotten, so the map stays small.
         asked.retain(|_, at| now.saturating_duration_since(*at) < every);
@@ -680,13 +672,9 @@ impl CircleLink {
         let place = place
             .filter(|place| place.master == joined.key.1)
             .ok_or(CircleRefusal::NoChapter)?;
-        let asker = match joined.who {
-            Who::Account(account) => Asker::Account(account),
-            Who::Guest(_) => Asker::Guests(joined.key.clone()),
-        };
         joined
             .circles
-            .may_ask(asker, every, Instant::now())
+            .may_ask(joined.who, every, Instant::now())
             .map_err(|retry_after_secs| CircleRefusal::TooSoon { retry_after_secs })?;
         let (master, chapter) = (place.master.clone(), place.chapter);
         // Raised here, before the room hears of it, so a connection there
@@ -844,11 +832,11 @@ mod tests {
     #[test]
     fn the_next_request_waits_its_time() {
         let circles = Circles::default();
-        let (who, other) = (Asker::Account(1), Asker::Account(2));
+        let (who, other) = (Who::Account(1), Who::Account(2));
         let (every, start) = (Duration::from_secs(120), Instant::now());
-        assert_eq!(circles.may_ask(who.clone(), every, start), Ok(()));
+        assert_eq!(circles.may_ask(who, every, start), Ok(()));
         let later = start + Duration::from_millis(500);
-        assert_eq!(circles.may_ask(who.clone(), every, later), Err(120));
+        assert_eq!(circles.may_ask(who, every, later), Err(120));
         assert_eq!(circles.may_ask(other, every, later), Ok(()));
         assert_eq!(circles.may_ask(who, every, start + every), Ok(()));
     }

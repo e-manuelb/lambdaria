@@ -722,47 +722,32 @@ async fn a_door_and_a_boat_keep_the_circle(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_guest_does_not_reset_the_wait_by_connecting_again(pool: PgPool) {
-    let catalog = java_catalog(&pool).await;
-    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+async fn each_guest_has_a_wait_of_its_own(pool: PgPool) {
+    let addr = server(&pool, study_settings()).await;
     let (mut a, id, _) = studier(addr, None).await;
     a.ask(start(OPEN, 1)).await;
     sit(&mut a, Some(1)).await;
     a.send(ClientMsg::AskForHelp).await;
     assert_eq!(heard(&mut a).await, help(id, StudyStep::Reading, Some(0)));
-    drop(a);
 
-    // Another guest, as far as the server can tell.
-    let (mut again, ..) = studier(addr, None).await;
-    again.ask(start(OPEN, 1)).await;
-    sit(&mut again, Some(1)).await;
-    again.send(ClientMsg::AskForHelp).await;
-    loop {
-        match heard(&mut again).await {
-            ServerMsg::CircleRefused {
-                reason: CircleRefusal::TooSoon { .. },
-            } => break,
-            // The first guest may still be on the way out of the circle.
-            ServerMsg::CircleLeft { .. } => {}
-            other => panic!("expected too soon, got {other:?}"),
-        }
+    // Another guest has not asked yet, so it does not wait.
+    let (mut b, b_id, _) = studier(addr, None).await;
+    b.ask(start(OPEN, 1)).await;
+    sit(&mut b, Some(1)).await;
+    assert!(matches!(
+        heard(&mut a).await,
+        ServerMsg::CircleJoined { member } if member.id == b_id
+    ));
+    asks(&mut b, &mut a, b_id, StudyStep::Reading).await;
+
+    // The first one, on the same connection, still does.
+    a.send(ClientMsg::AskForHelp).await;
+    match heard(&mut a).await {
+        ServerMsg::CircleRefused {
+            reason: CircleRefusal::TooSoon { retry_after_secs },
+        } => assert!((1..=120).contains(&retry_after_secs)),
+        other => panic!("expected too soon, got {other:?}"),
     }
-
-    // The wait is the lesson's: another one is not held up.
-    let (mut other, other_id, _) = studier(addr, None).await;
-    other.ask(start(JVM_MASTER, 1)).await;
-    other
-        .send(ClientMsg::JoinCircle {
-            master: m(JVM_MASTER),
-            chapter: Some(1),
-        })
-        .await;
-    assert!(matches!(heard(&mut other).await, ServerMsg::Circle { .. }));
-    other.send(ClientMsg::AskForHelp).await;
-    assert_eq!(
-        heard(&mut other).await,
-        help(other_id, StudyStep::Reading, Some(0))
-    );
 }
 
 #[sqlx::test]
