@@ -1265,10 +1265,10 @@ preStop 10 + dreno 30 vs graça 30: SIGKILL no meio
 ```
 
 ```kotlin name=ideia.md
-# O esqueleto STAR do projeto
-**S**: um pequeno sistema de cobranças, feito para fechar lacunas no que eu sabia. **STAR** (Situation, Task, Action, Result).
+# Esqueleto STAR do projeto
+**S**: um pequeno sistema de cobranças para fechar minhas lacunas. **STAR** (Situation, Task, Action, Result).
 **T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem derrubar pedidos.
-**A**: uma frase de arquitetura: dois serviços Ktor em Kotlin, Kafka com outbox e inbox, num Kubernetes local.
+**A**: uma frase de arquitetura: dois serviços Ktor em Kotlin, Kafka, outbox, inbox, Kubernetes local.
 **R**: "[N] req/s, p99 [X] ms com dois pods; matar um pod dava [Y] erros de [Z]; depois de [mudança], [novo número]."
 ```
 
