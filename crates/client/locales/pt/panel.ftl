@@ -134,6 +134,7 @@ mod-kind-appeal-lifted = retirou a punição no recurso de { $name }
 mod-kind-appeal = decidiu o recurso de { $name }
 mod-kind-held = guardou para as autoridades uma denúncia sobre { $name }
 mod-kind-released = liberou a denúncia guardada sobre { $name }
+mod-kind-message-hidden = escondeu uma mensagem de { $name }
 mod-until = até { $end }
 # Lifting a sanction.
 mod-lift = Retirar

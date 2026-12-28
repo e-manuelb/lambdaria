@@ -29,6 +29,14 @@ name = "ideia.md"
 track = "go"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "CapacidadePsp.java"
 role = "example"
@@ -54,6 +62,16 @@ command = "kotlinc capacidadePsp.kt -include-runtime -d capacidadePsp.jar && jav
 track = "go"
 name = "capacidade_psp.go"
 command = "go run capacidade_psp.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "capacidade_psp.rb"
+command = "ruby capacidade_psp.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "capacidade_psp.cs"
+command = "dotnet run capacidade_psp.cs"
 
 [[chapters.files]]
 name = "incidente-blackfriday.log"
@@ -101,6 +119,17 @@ track = "go"
 name = "chave_no_psp.go"
 command = "go run chave_no_psp.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "chave_no_psp.rb"
+command = "ruby chave_no_psp.rb"
+deps = ["concurrent"]
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "chave_no_psp.cs"
+command = "dotnet run chave_no_psp.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -117,6 +146,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "go"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "csharp"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -150,6 +183,16 @@ command = "kotlinc desfecho.kt -include-runtime -d desfecho.jar && java -jar des
 track = "go"
 name = "desfecho.go"
 command = "go run desfecho.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "desfecho.rb"
+command = "ruby desfecho.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "desfecho.cs"
+command = "dotnet run desfecho.cs"
 
 [[chapters.files]]
 name = "incidente-pool.log"
@@ -196,6 +239,17 @@ command = "kotlinc recuperacao.kt -include-runtime -d recuperacao.jar && java -j
 track = "go"
 name = "recuperacao.go"
 command = "go run recuperacao.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "recuperacao.rb"
+command = "ruby recuperacao.rb"
+deps = ["concurrent"]
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "recuperacao.cs"
+command = "dotnet run recuperacao.cs"
 
 [[chapters]]
 index = 5

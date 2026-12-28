@@ -265,6 +265,49 @@ number in Result: true
 43 = "Um número, ou um fato que alguém pode conferir."
 ```
 
+```kotlin name=checa_star.kt
+fun palavras(s: String) =
+    s.lowercase().split(Regex("\\W+")).filter { it.isNotEmpty() }
+
+fun main() {
+    val historia = listOf(
+        "S" to "Our nightly billing job took 6 hours.",
+        "T" to "I owned the job and had to fix it.",
+        "A" to "I profiled it and found one query per" +
+            " row. I rewrote the hot path with batch" +
+            " reads and paired with a junior on the" +
+            " tests.",
+        "R" to "The run dropped from 6 hours to 40" +
+            " minutes.",
+    )
+    val total = historia.sumOf { (_, texto) -> palavras(texto).size }
+    for ((passo, texto) in historia) {
+        val n = palavras(texto).size
+        println("%s %2d palavras %3d%%".format(passo, n, 100 * n / total))
+    }
+    println("~${total * 60 / 140} s a 140 palavras/min")
+    val (_, acao) = historia[2]
+    println("'we' na Ação: " + palavras(acao).count { it == "we" })
+    val (_, resultado) = historia[3]
+    println("número no Resultado: " + resultado.any { it.isDigit() })
+}
+```
+
+```output
+S  7 palavras  14%
+T  9 palavras  18%
+A 25 palavras  50%
+R  9 palavras  18%
+~21 s a 140 palavras/min
+'we' na Ação: 0
+número no Resultado: true
+```
+
+```notes
+20 = "Falar em segunda língua é mais lento: grave-se e meça o seu próprio ritmo."
+24 = "Um número, ou um fato que alguém possa verificar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -560,6 +603,55 @@ beyond the team: 2
 11 = "Sênior precisa de pelo menos uma história com outro time ou a empresa."
 ```
 
+```kotlin name=banco_historias.kt
+data class Historia(val id: String, val ano: Int,
+                    val alcance: String, val responde: Set<String>)
+
+fun main() {
+    val banco = listOf(
+        Historia("kafka-vs-polling", 2025, "time",
+            setOf("conflict", "disagreement")),
+        Historia("boleto-deploy", 2024, "time",
+            setOf("failure", "deadline")),
+        Historia("db-proxy-limit", 2025, "empresa",
+            setOf("influence", "conflict")),
+        Historia("partner-503", 2025, "empresa",
+            setOf("ambiguity", "failure")),
+        Historia("pr-reviews", 2021, "time",
+            setOf("conflict", "disagreement")),
+        Historia("pix-launch", 2024, "time",
+            setOf("ambiguity", "deadline")),
+    )
+    val temas = listOf("conflict", "failure", "influence",
+        "ambiguity", "mentoring", "deadline", "disagreement")
+    for (tema in temas) {
+        val n = banco.count { tema in it.responde }
+        println("$tema: $n" + if (n < 2) "  <- precisa de 2" else "")
+    }
+    val antigas = banco.filter { it.ano < 2023 }.map { it.id }
+    println("mais de 3 anos: $antigas")
+    val amplas = banco.count { it.alcance != "time" }
+    println("além do time: $amplas")
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- precisa de 2
+ambiguity: 2
+mentoring: 0  <- precisa de 2
+deadline: 2
+disagreement: 2
+mais de 3 anos: [pr-reviews]
+além do time: 2
+```
+
+```notes
+25 = "\"Você tem um exemplo mais recente?\" é uma sondagem comum."
+27 = "Um sênior precisa de ao menos uma história com outro time ou com a empresa toda."
+```
+
 ## incidente-debrief.log
 
 {{quiz:c2-incident-1}}
@@ -719,6 +811,35 @@ after-hours: 5 -> 1
 ```notes
 12 = "Liga a queda à causa."
 14 = "Período equivalente: não é sazonal."
+```
+
+```kotlin name=medida.kt
+fun main() {
+    val antes = 11      // alertas por semana
+    val depois = 4
+    val corrigidos = 7  // alertas ruidosos corrigidos
+    val anoPassado = 10 // mesmas semanas, ano passado
+    val queda = antes - depois
+    println("queda: $queda alertas/semana")
+    println("explicada pelas fontes corrigidas: " +
+        "${minOf(corrigidos, queda)} de $queda")
+    val epoca =
+        if (anoPassado >= antes - 2) " -> não era época calma" else ""
+    println("mesmas semanas no ano passado: $anoPassado$epoca")
+    println("fora do horário: 5 -> 1")
+}
+```
+
+```output
+queda: 7 alertas/semana
+explicada pelas fontes corrigidas: 7 de 7
+mesmas semanas no ano passado: 10 -> não era época calma
+fora do horário: 5 -> 1
+```
+
+```notes
+8 = "Liga a queda à sua causa."
+11 = "Compare com um período equivalente: isso descarta sazonalidade."
 ```
 
 ```panel

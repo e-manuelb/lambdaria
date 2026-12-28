@@ -45,6 +45,11 @@ track = "js-ts"
 name = "idempotencia.ts"
 command = "node idempotencia.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Idempotencia.cs"
+command = "dotnet run Idempotencia.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -91,6 +96,11 @@ track = "js-ts"
 name = "queda_no_meio.ts"
 command = "node queda_no_meio.ts"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "QuedaNoMeio.cs"
+command = "dotnet run QuedaNoMeio.cs"
+
 [[chapters]]
 index = 3
 
@@ -124,6 +134,11 @@ command = "go run pagamento.go"
 track = "js-ts"
 name = "pagamento.ts"
 command = "node pagamento.ts"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Pagamento.cs"
+command = "dotnet run Pagamento.cs"
 
 [[chapters.files]]
 name = "incidente-webhook.log"

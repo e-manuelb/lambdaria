@@ -263,6 +263,34 @@ pop  fact(3) = 6
 9 = "fact(3) pauses here: the `$x *` only runs when fact(2) returns."
 ```
 
+```cpp name=call_stack.cpp
+#include <print>
+#include <string>
+
+int fact(int x, const std::string& indent) {
+    std::println("{}push fact({})", indent, x);
+    int r = (x == 1) ? 1 : x * fact(x - 1, indent + "  ");
+    std::println("{}pop  fact({}) = {}", indent, x, r);
+    return r;
+}
+
+int main() { fact(3, ""); }
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+5 = "Printed on the way in and on the way out of each call."
+6 = "`x == 1` is the base case: the one call that doesn't call again."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -874,6 +902,116 @@ json_encode: Maximum stack depth exceeded
 39 = "`json_encode` stops at 512 levels by default."
 ```
 
+# A stack with no error to catch {track=c-cpp}
+
+- Each thread's stack has a fixed size: on Linux the main thread usually gets 8 MiB (`ulimit -s`). Past it, in practice the process dies with a segmentation fault: it isn't an exception, and `catch (...)` never sees it.
+- C++ doesn't promise tail-call elimination: an optimized build may do it, a debug build keeps the frames. Use recursion only with small, bounded depth; otherwise, a loop.
+- With a `std::vector`, I look after the stack myself, on the heap, which is much bigger. Destroying a nested structure is recursive too.
+
+## ideia.md
+
+```md
+# The stack has a bottom
+- Each thread has its own stack, of fixed size: usually 8 MiB on the Linux main thread.
+- Filled up: **segmentation fault**. There is no exception to catch.
+- C++ doesn't promise to eliminate tail calls: each level can be a frame.
+- In `gdb`, `bt` prints the stack, top first.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with `std::vector`"],
+  ["nested third-party data", "unbounded", "loop"],
+]
+```
+
+## incidente-indexacao.log
+
+{{quiz:c2-incident-8}}
+
+## nested_sum.cpp
+
+```cpp
+#include <optional>
+#include <print>
+#include <utility>
+#include <vector>
+
+struct Nested {
+    bool is_list = false;
+    long long number = 0;
+    std::vector<Nested> items{};
+};
+
+std::optional<long long> recursive(const Nested& e, int depth) {
+    if (depth > 1'000) {
+        return std::nullopt;
+    }
+    if (!e.is_list) {
+        return e.number;
+    }
+    long long total = 0;
+    for (const Nested& item : e.items) {
+        auto total_item = recursive(item, depth + 1);
+        if (!total_item) {
+            return std::nullopt;
+        }
+        total += *total_item;
+    }
+    return total;
+}
+
+long long explicit_stack(Nested root) {
+    std::vector<Nested> pending;
+    pending.push_back(std::move(root));
+    long long total = 0;
+    while (!pending.empty()) {
+        Nested e = std::move(pending.back());
+        pending.pop_back();
+        if (!e.is_list) {
+            total += e.number;
+        }
+        for (Nested& item : e.items) {
+            pending.push_back(std::move(item));
+        }
+    }
+    return total;
+}
+
+int main() {
+    // [1, [1, [1, ...]]] with 100,000 levels
+    Nested root{.is_list = true};
+    root.items.push_back({.number = 1});
+    for (int i = 1; i < 100'000; ++i) {
+        Nested level{.is_list = true};
+        level.items.push_back({.number = 1});
+        level.items.push_back(std::move(root));
+        root = std::move(level);
+    }
+    if (auto total = recursive(root, 0)) {
+        std::println("recursive: {}", *total);
+    } else {
+        std::println("recursive: too deep");
+    }
+    std::println("explicit stack: {}", explicit_stack(std::move(root)));
+}
+```
+
+```output
+recursive: too deep
+explicit stack: 100000
+```
+
+```notes
+13 = "A depth limit answers \"too deep\" before the stack runs out."
+35 = "The same role as the call stack's pop, only on the heap."
+41 = "The items move out: nothing deep is left to destroy."
+```
+
 # Fibonacci: the cost is time, not stack
 
 - fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
@@ -1334,6 +1472,75 @@ fibWithLoop(90) = 2880067194370816120
 11 = "Two calls: the tree doubles at each level."
 18 = "`int` has 64 bits on a 64-bit PHP: past fib(92) the sum turns into a `float`."
 30 = "Already computed? Just read it: each fib(k) is computed once."
+```
+
+```cpp name=fibonacci.cpp
+#include <print>
+#include <unordered_map>
+
+long long calls = 0;
+
+long long fib(int n) {
+    ++calls;
+    if (n < 2) {
+        return n; // base case
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+long long fib_with_loop(int n) {
+    long long a = 0;
+    long long b = 1;
+    for (int round = 0; round < n; ++round) {
+        long long next = a + b;
+        a = b;
+        b = next;
+    }
+    return a;
+}
+
+std::unordered_map<int, long long> notebook;
+
+long long fib_memo(int n) {
+    ++calls;
+    if (n < 2) {
+        return n;
+    }
+    if (auto it = notebook.find(n); it != notebook.end()) {
+        return it->second;
+    }
+    long long answer = fib_memo(n - 1) + fib_memo(n - 2);
+    notebook[n] = answer;
+    return answer;
+}
+
+int main() {
+    std::println(" n |   answer |   plain | memo | loop");
+    for (int n : {10, 20, 30}) {
+        calls = 0;
+        long long result = fib(n);
+        long long plain = calls;
+        calls = 0;
+        notebook.clear();
+        fib_memo(n);
+        std::println("{:2} | {:8} | {:7} | {:4} | {}", n, result, plain, calls, n);
+    }
+    std::println("fib_with_loop(90) = {}", fib_with_loop(90));
+}
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fib_with_loop(90) = 2880067194370816120
+```
+
+```notes
+4 = "`calls` counts how many times a function is entered."
+6 = "`long long`: fib(47) no longer fits in 32 bits."
+32 = "Already computed? `find` gets it from `notebook` and returns."
 ```
 
 # Deeper: what the interviewer digs into

@@ -777,6 +777,8 @@ impl CircleLink {
 mod tests {
     use std::time::Duration;
 
+    use lambdaria_shared::moderation::ReportPlace;
+
     use super::*;
 
     fn master() -> MasterId {
@@ -785,6 +787,28 @@ mod tests {
 
     fn link(circles: &Arc<Circles>) -> CircleLink {
         CircleLink::new(Arc::clone(circles), &Settings::default())
+    }
+
+    /// A report of a lesson chat stores this key, and the panel reads it
+    /// back with `ReportPlace::from_key`, in another crate: the two must
+    /// agree.
+    #[test]
+    fn report_place_reads_a_lesson_key() {
+        for lang in [Lang::Pt, Lang::En] {
+            for instance in [0, 0xab, u64::MAX] {
+                let name = CircleName {
+                    lang,
+                    master: master(),
+                    n: 12,
+                    instance,
+                };
+                let place = ReportPlace::Lesson {
+                    master: master(),
+                    lang,
+                };
+                assert_eq!(ReportPlace::from_key(&name.key()), place);
+            }
+        }
     }
 
     fn join(link: &mut CircleLink, id: u32, chapter: Option<u8>) {

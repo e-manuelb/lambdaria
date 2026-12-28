@@ -2,7 +2,6 @@
 //! reported and what came of it. It never says which sanction somebody got
 //! nor who decided. The rules are in `my_reports.rs`.
 
-use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{DISMISSED_REPORT_DAYS, OwnReport, ReportOutcome};
 use leptos::html;
 use leptos::prelude::*;
@@ -11,7 +10,7 @@ use leptos::task::spawn_local;
 use crate::api::{self, api_base};
 use crate::chat_wait::LocalTime;
 use crate::i18n::{Lang, t, t_text, t_with};
-use crate::mod_common::{ModError, day_text, place_text};
+use crate::mod_common::{ModError, Named, day_text, place_text};
 use crate::my_reports::{MyReports, Rows};
 use crate::net::SERVER_URL;
 use crate::ui::chat::{local_time, unix_now};
@@ -102,8 +101,8 @@ pub fn reports_entry(
 pub fn Reports(
     lang: RwSignal<Lang>,
     state: ReportsState,
-    /// An island's name, once the outline is here.
-    island_name: Callback<IslandRef, Option<String>>,
+    /// The content's names, once the outline is here.
+    content_name: Callback<Named, Option<String>>,
     on_leave: Callback<Notice>,
     on_news: Callback<()>,
     on_close: Callback<()>,
@@ -132,7 +131,7 @@ pub fn Reports(
         let cards: Vec<_> = rows
             .into_iter()
             .map(|row| {
-                let name = |island: &IslandRef| island_name.run(island.clone());
+                let name = |named| content_name.run(named);
                 report_card(lang.get(), row, unix_now(), local_time, name)
             })
             .collect();
@@ -213,12 +212,12 @@ fn report_card(
     report: OwnReport,
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
-    island_name: impl Fn(&IslandRef) -> Option<String>,
+    content_name: impl Fn(Named) -> Option<String>,
 ) -> AnyView {
     // Without a category, where it was made tells one report from another.
     let what = match report.category {
         Some(category) => t(lang, category_key(category)),
-        None => place_text(lang, &report.place, island_name),
+        None => place_text(lang, &report.place, content_name),
     };
     let day = day_text(lang, report.reported_at, now, clock);
     let (tone, icon, key) = outcome_look(report.outcome);

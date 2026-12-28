@@ -35,6 +35,15 @@ The project has no releases yet; entries are grouped by delivery (see the
   code. The staging check is pending
   ([manual test](docs/manual-tests/c3-python-track.md)).
 
+### C2 · Kotlin track
+
+#### Added
+
+- The content of the Kotlin track in PT and EN: 8 islands, 31 masters, 155
+  chapters and 8 bosses, and the Kotlin variants of the core masters with Java
+  code. The staging check is pending
+  ([manual test](docs/manual-tests/c2-kotlin-track.md)).
+
 ### M4.6 · Interface refresh
 
 #### Added

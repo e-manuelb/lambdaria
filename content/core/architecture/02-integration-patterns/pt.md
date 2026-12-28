@@ -458,6 +458,80 @@ P3 2/2 Cartão R$ 50 -> invalidas
 32 = "Tipo que ninguém previu cai em invalidas, com alerta. O vale-presente não some nem trava o resto do pedido."
 ```
 
+```ruby name=separar.rb
+Item = Data.define(:tipo, :nome)
+Mensagem = Data.define(:cabecalhos, :corpo)
+
+# splitter: uma mensagem por item
+def splitter(id, itens)
+  itens.map.with_index(1) do |corpo, numero|
+    cabecalhos = {
+      correlation_id: id,
+      sequence_number: numero,
+      sequence_size: itens.size
+    }
+    Mensagem.new(cabecalhos:, corpo:)
+  end
+end
+
+class Roteador
+  def initialize
+    @invalidas = []
+    @rotas = {
+      "fisico" => canal("cd"),
+      "digital" => canal("licencas"),
+      "servico" => canal("agenda")
+    }
+  end
+
+  # roteador por conteúdo: lê o tipo do item
+  def rotear(mensagem)
+    padrao = @invalidas.method(:push)
+    @rotas.fetch(mensagem.corpo.tipo, padrao).call(mensagem)
+  end
+
+  def mostrar_invalidas = @invalidas.each { mostrar(it, "invalidas") }
+
+  private
+
+  def canal(nome) = ->(mensagem) { mostrar(mensagem, nome) }
+
+  def mostrar(mensagem, destino)
+    h = mensagem.cabecalhos
+    puts "#{h[:correlation_id]} #{h[:sequence_number]}" \
+         "/#{h[:sequence_size]} " \
+         "#{mensagem.corpo.nome} -> #{destino}"
+  end
+end
+
+roteador = Roteador.new
+p1 = [
+  Item.new("fisico", "Notebook"),
+  Item.new("digital", "Antivírus"),
+  Item.new("servico", "Instalação")
+]
+p3 = [
+  Item.new("digital", "E-book"),
+  Item.new("vale-presente", "Cartão R$ 50")
+]
+splitter("P1", p1).each { roteador.rotear(it) }
+splitter("P3", p3).each { roteador.rotear(it) }
+roteador.mostrar_invalidas
+```
+
+```output
+P1 1/3 Notebook -> cd
+P1 2/3 Antivírus -> licencas
+P1 3/3 Instalação -> agenda
+P3 1/2 E-book -> licencas
+P3 2/2 Cartão R$ 50 -> invalidas
+```
+
+```notes
+10 = "O agregador só consegue juntar porque o splitter disse de onde veio e quantas partes esperar."
+29 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -940,6 +1014,78 @@ conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
 36 = "Aqui o prazo é chamado à mão; num serviço real, um temporizador o chama."
 ```
 
+```ruby name=agregador.rb
+Resposta = Data.define(:pedido, :id_item, :total, :corpo)
+Grupo = Data.define(:total, :itens, :corpos)
+
+class Agregador
+  def initialize(por_conjunto:)
+    @por_conjunto = por_conjunto
+    @grupos = {}
+  end
+
+  def receber(resposta)
+    grupo = grupo_de(resposta)
+    novo = grupo.itens.add?(resposta.id_item)
+    repetida = @por_conjunto && !novo
+    return log("duplicada #{resposta.id_item} ignorada") if repetida
+
+    grupo.corpos << resposta.corpo
+    fechar(resposta.pedido, grupo)
+  end
+
+  # venceu o timeout do grupo: solta o parcial
+  def expirar_grupos
+    @grupos.each do |pedido, grupo|
+      log "#{pedido} PARCIAL por timeout (#{grupo.corpos.size} " \
+          "de #{grupo.total}) -> [#{grupo.corpos.join(", ")}]"
+    end
+    @grupos.clear
+  end
+
+  private
+
+  def grupo_de(resposta)
+    @grupos[resposta.pedido] ||=
+      Grupo.new(total: resposta.total, itens: Set[], corpos: [])
+  end
+
+  def fechar(pedido, grupo)
+    n = @por_conjunto ? grupo.itens.size : grupo.corpos.size
+    return unless n == grupo.total
+
+    log "#{pedido} COMPLETO -> [#{grupo.corpos.join(", ")}]"
+    @grupos.delete(pedido)
+  end
+
+  def log(texto)
+    puts "#{@por_conjunto ? "conjunto" : "contador"}: #{texto}"
+  end
+end
+
+# P2 = Cadeira + Mesa. A Mesa segue no cd;
+# o broker entrega a Cadeira duas vezes.
+cadeira = Resposta.new("P2", "P2-1", 2, "cd:Cadeira")
+[false, true].each do |modo|
+  agregador = Agregador.new(por_conjunto: modo)
+  agregador.receber(cadeira)
+  agregador.receber(cadeira)
+  agregador.expirar_grupos
+end
+```
+
+```output
+contador: P2 COMPLETO -> [cd:Cadeira, cd:Cadeira]
+conjunto: duplicada P2-1 ignorada
+conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
+```
+
+```notes
+12 = "`add?` devolve `nil` para um id repetido."
+37 = "Contar não vê repetição: duas cadeiras, nenhuma mesa."
+21 = "Aqui é à mão: vencido o prazo, solta o parcial."
+```
+
 ## incidente-replicas.log
 
 {{quiz:c2-incident-1}}
@@ -1338,6 +1484,63 @@ auditoria: 3 mensagens
 20 = "Uma cópia de cada mensagem para auditoria: o fluxo principal não muda."
 33 = "Dinheiro nunca em double: `decimal` guarda 89,90 exato."
 38 = "A linha do ERP só traz o id do cliente; o enriquecedor busca a cidade no cadastro."
+```
+
+```ruby name=fronteira.rb
+require "bigdecimal"
+
+# o evento canônico, que os serviços conhecem
+NotaFiscalEmitida = Data.define(:numero, :cliente_id, :valor, :cidade)
+
+class Fronteira
+  CADASTRO = { "C-42" => "Recife", "C-7" => "Natal" }.freeze
+
+  # tradutor: formato do ERP -> canônico
+  def traduzir(linha)
+    numero, cliente_id, texto = linha.split(";")
+    valor = BigDecimal(texto.tr(",", "."))
+    NotaFiscalEmitida.new(numero:, cliente_id:, valor:, cidade: nil)
+  end
+
+  # enriquecedor: completa com outra fonte
+  def enriquecer(nota)
+    cidade = CADASTRO[nota.cliente_id]
+    cidade && nota.with(cidade:)
+  end
+end
+
+# adaptador: o arquivo que o ERP deixou
+arquivo = <<~CSV
+  NF-881;C-42;150,00
+  NF-882;C-7;89,90
+  NF-883;C-99;42,00
+CSV
+fronteira = Fronteira.new
+auditoria = []
+# splitter: uma mensagem por linha
+arquivo.each_line(chomp: true) do |linha|
+  auditoria << linha # wire tap
+  n = fronteira.enriquecer(fronteira.traduzir(linha))
+  puts(if n
+         "#{n.numero} #{format("%.2f", n.valor)} #{n.cidade}"
+       else
+         "inválida: #{linha}"
+       end)
+end
+puts "auditoria: #{auditoria.size} mensagens"
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+inválida: NF-883;C-99;42,00
+auditoria: 3 mensagens
+```
+
+```notes
+12 = "Dinheiro nunca em Float: `BigDecimal` guarda 89,90 exato."
+18 = "O ERP só manda o id; a cidade vem do cadastro."
+33 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
 ```
 
 ```panel
@@ -1773,6 +1976,65 @@ void Log(string s) => Console.WriteLine($"[{agora} s] {s}");
 31 = "`TryRemove` false = ninguém mais espera essa correlação."
 37 = "A resposta tardia ainda vale: grave no estado do pedido. Com chave de idempotência, quem tentar de novo recebe a decisão já tomada."
 45 = "O erro para o cliente não cancela nada no sistema de crédito."
+```
+
+```ruby name=pedido_resposta.rb
+class RequestReply
+  attr_writer :agora
+
+  def initialize
+    @pendentes = {}
+    @agora = 0 # relógio lógico, em s
+  end
+
+  # o pedido sai com replyTo e correlationId
+  def pedir(corr)
+    respostas = @pendentes[corr] = Thread::Queue.new
+    Thread.new do
+      resultado = respostas.pop
+      texto = resultado ? " #{resultado}: cliente ok" : ": cliente recebe erro"
+      log("#{corr}#{texto}")
+    end
+  end
+
+  # chega na fila de resposta, com a correlação
+  def responder(corr, resultado)
+    respostas = @pendentes.delete(corr)
+    return respostas << resultado if respostas
+
+    log "#{corr} #{resultado} chegou tarde: descartada"
+  end
+
+  def expirar(corr) = @pendentes.delete(corr)&.close
+
+  def log(texto) = puts("[#{@agora} s] #{texto}")
+end
+
+canal = RequestReply.new
+c1 = canal.pedir("C-1")
+c2 = canal.pedir("C-2")
+canal.agora = 2
+canal.responder("C-1", "APROVADO")
+c1.join
+canal.agora = 5 # prazo de 5 s
+canal.expirar("C-2")
+c2.join
+canal.agora = 7
+canal.responder("C-2", "APROVADO")
+canal.log("mas o crédito de C-2 foi aprovado")
+```
+
+```output
+[2 s] C-1 APROVADO: cliente ok
+[5 s] C-2: cliente recebe erro
+[7 s] C-2 APROVADO chegou tarde: descartada
+[7 s] mas o crédito de C-2 foi aprovado
+```
+
+```notes
+21 = "`nil` = ninguém mais espera esta correlação."
+24 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
+27 = "O erro para o cliente não cancela nada no crédito."
 ```
 
 ```panel

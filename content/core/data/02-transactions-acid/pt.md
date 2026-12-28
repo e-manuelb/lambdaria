@@ -460,6 +460,94 @@ autocommit: {ana=70, bia=100} total 170
 22 = "O `COMMIT` só volta depois que o log está no disco; a página de dados pode esperar."
 ```
 
+```php name=atomicidade_wal.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Registro
+{
+    public function __construct(public int $tx,
+        public string $tipo, public string $conta = "",
+        public int $valor = 0) {}
+}
+
+final class Banco
+{
+    /** @var array<string, int> */
+    public array $disco = ["ana" => 100, "bia" => 100];
+    /** @var array<string, int> */
+    public array $memoria = ["ana" => 100, "bia" => 100];
+    /** @var list<Registro> */
+    private array $logNaMemoria = [];
+    /** @var list<Registro> */
+    private array $logNoDisco = [];
+
+    public function atualizar(int $tx, string $conta, int $v): void
+    {
+        $this->logNaMemoria[] =
+            new Registro($tx, "UPDATE", $conta, $v);
+        $this->memoria[$conta] = $v; // a página vem depois
+    }
+
+    public function commit(int $tx): void
+    {
+        $this->logNaMemoria[] = new Registro($tx, "COMMIT");
+        array_push($this->logNoDisco, ...$this->logNaMemoria);
+        $this->logNaMemoria = []; // fsync do log feito
+    }
+
+    public function cairERecuperar(): void
+    {
+        $this->logNaMemoria = [];
+        $this->memoria = $this->disco; // o array é copiado
+        $confirmadas = [];
+        foreach ($this->logNoDisco as $r) {
+            if ($r->tipo === "COMMIT") {
+                $confirmadas[$r->tx] = true;
+            }
+        }
+        foreach ($this->logNoDisco as $r) {
+            if ($r->tipo === "UPDATE" && isset($confirmadas[$r->tx])) {
+                $this->memoria[$r->conta] = $r->valor;
+            }
+        }
+    }
+}
+
+$primeiro = new Banco();
+$primeiro->atualizar(1, "ana", 70);
+$primeiro->cairERecuperar();
+echo "antes do COMMIT: ", json_encode($primeiro->memoria), "\n";
+
+$segundo = new Banco();
+$segundo->atualizar(2, "ana", 70);
+$segundo->atualizar(2, "bia", 130);
+$segundo->commit(2);
+echo "disco na queda: ", json_encode($segundo->disco), "\n";
+$segundo->cairERecuperar();
+echo "depois do COMMIT: ", json_encode($segundo->memoria), "\n";
+
+$terceiro = new Banco(); // autocommit
+$terceiro->atualizar(3, "ana", 70);
+$terceiro->commit(3);
+$terceiro->cairERecuperar(); // bia nunca rodou
+echo "autocommit: ", json_encode($terceiro->memoria),
+    " soma ", array_sum($terceiro->memoria), "\n";
+```
+
+```output
+antes do COMMIT: {"ana":100,"bia":100}
+disco na queda: {"ana":100,"bia":100}
+depois do COMMIT: {"ana":70,"bia":130}
+autocommit: {"ana":70,"bia":100} soma 170
+```
+
+```notes
+33 = "Durabilidade: o OK do COMMIT só sai depois disso."
+40 = "Array em PHP é um valor: aqui nasce uma cópia do disco, e escrever na memória não mexe no disco."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -767,6 +855,65 @@ RR saldo: 130 (B repete a transação inteira)
 ```notes
 9 = "REPEATABLE READ se recusa a gravar por cima de uma mudança que a foto não viu."
 21 = "B grava um valor calculado de uma leitura velha: o depósito de A some."
+```
+
+```php name=dois_depositos.php
+<?php
+
+declare(strict_types=1);
+
+final class Conta
+{
+    public int $saldo = 100;
+    public int $versao = 1;
+
+    // REPEATABLE READ: a linha mudou depois
+    // da minha foto? O banco aborta com 40001.
+    public function gravarRR(int $foto, int $valor): string
+    {
+        if ($this->versao !== $foto) {
+            return "ERROR 40001";
+        }
+        $this->saldo = $valor;
+        $this->versao++;
+        return "UPDATE 1";
+    }
+}
+
+$conta = new Conta(); // READ COMMITTED, ler e gravar
+$a = $conta->saldo;
+$b = $conta->saldo; // os dois leem 100
+$conta->saldo = $a + 30; // depósito de A
+$conta->saldo = $b + 50; // B grava por cima
+echo "RC ler e gravar:   ", $conta->saldo, "\n";
+
+$conta = new Conta(); // SET saldo = saldo + x
+$conta->saldo += 30;
+$conta->saldo += 50; // reavalia a versão nova
+echo "RC saldo + x:      ", $conta->saldo, "\n";
+
+$conta = new Conta(); // REPEATABLE READ
+$fotoA = $conta->versao;
+$fotoB = $conta->versao;
+$a = $conta->saldo;
+$b = $conta->saldo;
+$resultadoA = $conta->gravarRR($fotoA, $a + 30);
+$resultadoB = $conta->gravarRR($fotoB, $b + 50);
+echo "RR A: ", $resultadoA, ", B: ", $resultadoB, "\n";
+echo "RR saldo: ", $conta->saldo,
+    " (B repete a transação inteira)\n";
+```
+
+```output
+RC ler e gravar:   150
+RC saldo + x:      180
+RR A: UPDATE 1, B: ERROR 40001
+RR saldo: 130 (B repete a transação inteira)
+```
+
+```notes
+27 = "B calculou sobre o 100 velho: o lock da linha só fez B esperar. O depósito de 30 de A some sem erro."
+32 = "Em READ COMMITTED o banco reavalia na versão nova. Em REPEATABLE READ, essa mesma linha também daria 40001."
 ```
 
 ## armadilha.sql
@@ -1268,6 +1415,113 @@ otimista: B relê 0, saque negado
 30 = "Mesmo saldo antigo: a primeira gravação se perde."
 ```
 
+```php name=saques.php
+<?php
+
+declare(strict_types=1);
+
+final class Conta
+{
+    public int $saldo = 100;
+    public int $versao = 1;
+    private bool $travada = false;
+    /** @var list<Fiber<mixed, mixed, mixed, mixed>> */
+    private array $fila = [];
+
+    // o lock da linha, que o FOR UPDATE pega
+    public function travar(): void
+    {
+        if ($this->travada) {
+            $this->fila[] = Fiber::getCurrent()
+                ?? throw new LogicException("sem fiber");
+            Fiber::suspend();
+        }
+        $this->travada = true;
+    }
+
+    public function commit(): void
+    {
+        $this->travada = false;
+        array_shift($this->fila)?->resume();
+    }
+
+    // UPDATE conta SET saldo = ?, versao = versao + 1
+    //  WHERE id = 1 AND versao = ?
+    public function gravar(int $valor, int $lida): int
+    {
+        if ($this->versao !== $lida) {
+            return 0;
+        }
+        $this->saldo = $valor;
+        $this->versao++;
+        return 1;
+    }
+}
+
+// 1) sem proteção: os dois leem, depois gravam
+$c = new Conta();
+$leuA = $c->saldo;
+$leuB = $c->saldo;
+if ($leuA >= 100) {
+    $c->saldo = $leuA - 100;
+}
+if ($leuB >= 100) {
+    $c->saldo = $leuB - 100;
+}
+echo "sem proteção: saldo ", $c->saldo, ", saíram R$ 200\n";
+
+// 2) pessimista: SELECT ... FOR UPDATE
+$p = new Conta();
+$a = new Fiber(function () use ($p): void {
+    $p->travar();
+    Fiber::suspend(); // B chega agora
+    if ($p->saldo >= 100) {
+        $p->saldo -= 100;
+    }
+    echo "pessimista: A sacou, COMMIT solta o lock\n";
+    $p->commit();
+});
+$b = new Fiber(function () use ($p): void {
+    echo "pessimista: B espera\n";
+    $p->travar();
+    echo "pessimista: B lê ", $p->saldo, ", saque ",
+        $p->saldo >= 100 ? "ok" : "negado", "\n";
+    $p->commit();
+});
+$a->start();
+$b->start();
+$a->resume();
+
+// 3) otimista: os dois leem versao 1
+$o = new Conta();
+[$saldoA, $versaoA] = [$o->saldo, $o->versao];
+[$saldoB, $versaoB] = [$o->saldo, $o->versao];
+echo "otimista: A grava versao=", $versaoA, " → ",
+    $o->gravar($saldoA - 100, $versaoA), " linha\n";
+$linhas = $o->gravar($saldoB - 100, $versaoB);
+echo "otimista: B grava versao=", $versaoB, " → ",
+    $linhas, " linhas\n";
+if ($linhas === 0) {
+    echo "otimista: B relê ", $o->saldo, ", saque ",
+        $o->saldo >= 100 ? "ok" : "negado", "\n";
+}
+```
+
+```output
+sem proteção: saldo 0, saíram R$ 200
+pessimista: B espera
+pessimista: A sacou, COMMIT solta o lock
+pessimista: B lê 0, saque negado
+otimista: A grava versao=1 → 1 linha
+otimista: B grava versao=1 → 0 linhas
+otimista: B relê 0, saque negado
+```
+
+```notes
+59 = "Uma Fiber só pausa onde o código manda: mesma intercalação sempre."
+83 = "0 linhas: a aplicação relê e decide. Ninguém ficou esperando."
+```
+
 # @Transactional sem surpresas
 
 - @Transactional é um proxy: pega conexão, desliga o autocommit, chama o método e faz COMMIT ou ROLLBACK.
@@ -1473,6 +1727,51 @@ rows = [
 ## armadilha.kt
 
 {{quiz:c4-trap-5}}
+
+# Transações com PDO sem surpresa {track=php}
+
+- Depois de `beginTransaction()`, a transação é do objeto PDO, não do código que a abriu: só `commit()` ou `rollBack()` a encerra.
+- O PDO não tem transação aninhada: um segundo `beginTransaction()` lança erro. No Laravel, um `DB::transaction` dentro de outro vira um savepoint.
+- `DB::transaction` faz commit quando a closure retorna e rollback quando ela lança; `attempts` a roda de novo depois de um deadlock.
+- Transação curta: nada de HTTP, e-mail ou fila dentro.
+
+## ideia.md
+
+```md
+# Transações com PDO sem surpresa
+No PDO, encerrar a transação é com você: não há anotação nem proxy.
+`beginTransaction()` desliga o autocommit; `commit()` guarda o que foi escrito e `rollBack()` joga fora.
+Até um dos dois rodar, todo comando enviado por esse objeto faz parte da mesma transação.
+Um segundo `beginTransaction()` no mesmo objeto lança uma PDOException.
+`DB::transaction`, no Laravel, faz commit quando a closure retorna e rollback quando ela lança.
+Aninhado, por `DB::transaction` ou `beginTransaction()`, o Laravel cria um **SAVEPOINT**.
+O segundo argumento, `attempts`, roda a closure de novo após um deadlock ou uma falha de serialização.
+A transação segura a conexão e os locks de linha até acabar: mantenha-a curta.
+```
+
+```notes
+3 = "Com o autocommit ligado, que é o padrão, cada comando faz commit sozinho."
+8 = "O padrão é 1: sem repetição. A closure pode rodar mais de uma vez, então não deve mandar e-mail."
+```
+
+```panel
+kind = "table"
+title = "Duas transações seguidas"
+header = ["Chamada", "O que acontece"]
+rows = [
+  ["`beginTransaction()` duas vezes num PDO", "PDOException"],
+  ["`DB::transaction` dentro de outro", "um savepoint dentro dele"],
+  ["`DB::transaction($trabalho, attempts: 3)`", "roda de novo após um deadlock"],
+]
+```
+
+## incidente-cobranca.log
+
+{{quiz:c4-incident-6}}
+
+## armadilha.php
+
+{{quiz:c4-trap-6}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -1818,6 +2117,85 @@ e-mail depois do commit:
 ```notes
 14 = "O rollback não traz o e-mail de volta."
 24 = "O que roda de novo é a transação inteira, nunca só o `COMMIT`."
+```
+
+```php name=retentativa.php
+<?php
+
+declare(strict_types=1);
+
+// SQLSTATE 40001: a transação tem de rodar de novo
+final class FalhaDeSerializacao extends RuntimeException {}
+
+final class BancoDeDados
+{
+    public int $commits = 0;
+    public int $emails = 0;
+
+    // os 2 primeiros COMMITs dão 40001
+    public function commit(): void
+    {
+        if (++$this->commits <= 2) {
+            throw new FalhaDeSerializacao();
+        }
+    }
+}
+
+// a transação inteira: grava, avisa, confirma
+function reservar(BancoDeDados $db, bool $depoisDoCommit): string
+{
+    // ... insert into reserva ...
+    if (!$depoisDoCommit) {
+        $db->emails++; // já saiu
+    }
+    $db->commit();
+    if ($depoisDoCommit) {
+        $db->emails++; // só se confirmou
+    }
+    return "  tentativa {$db->commits}: COMMIT";
+}
+
+/** @param Closure(): string $transacao */
+function repetirSeFalhar(Closure $transacao): string
+{
+    for ($i = 1; ; $i++) {
+        try {
+            return $transacao();
+        } catch (FalhaDeSerializacao $e) {
+            echo "  tentativa $i: 40001, ROLLBACK\n";
+            if ($i === 3) {
+                throw $e;
+            }
+        }
+    }
+}
+
+foreach ([false, true] as $depoisDoCommit) {
+    $db = new BancoDeDados();
+    echo $depoisDoCommit
+        ? "e-mail depois do commit:\n"
+        : "e-mail dentro da transação:\n";
+    echo repetirSeFalhar(fn () => reservar($db, $depoisDoCommit)), "\n";
+    echo "  e-mails: {$db->emails}\n";
+}
+```
+
+```output
+e-mail dentro da transação:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 3
+e-mail depois do commit:
+  tentativa 1: 40001, ROLLBACK
+  tentativa 2: 40001, ROLLBACK
+  tentativa 3: COMMIT
+  e-mails: 1
+```
+
+```notes
+5 = "Com PDO, o SQLSTATE chega em `$e->errorInfo[0]` da `PDOException`; o MySQL InnoDB também manda `40001` em deadlock."
+27 = "E-mail não tem ROLLBACK: este sai em toda tentativa."
 ```
 
 ```panel

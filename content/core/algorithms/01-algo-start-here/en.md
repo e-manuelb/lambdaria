@@ -362,6 +362,52 @@ O(log n) gains just +1 step.
 10 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
 ```
 
+```php name=count_steps.php
+<?php
+declare(strict_types=1);
+
+// look one by one: up to n steps
+function oneByOne(int $n): int
+{
+    return $n;
+}
+
+// cut in half until 1 card is left
+function inHalf(int $n): int
+{
+    $steps = 1;
+    while ($n > 1) {
+        $n = intdiv($n, 2);
+        $steps++;
+    }
+    return $steps;
+}
+
+echo "     n | one by one | in half\n";
+for ($n = 16; $n <= 256; $n *= 2) {
+    printf("%6d | %10d | %7d\n",
+        $n, oneByOne($n), inHalf($n));
+}
+echo "n doubled: O(n) doubles too.\n";
+echo "O(log n) gains just +1 step.\n";
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+13 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+15 = "`intdiv` divides and drops the remainder. Each round discards half, so doubling n costs just +1 round."
+```
+
 # What Big O keeps and what it drops
 
 - Big O is the growth shape of time or memory, usually the worst case.
@@ -659,6 +705,42 @@ O(n²):       10000 s
 ```notes
 12 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
 13 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+```php name=estimate.php
+<?php
+declare(strict_types=1);
+
+$base = 1.0;    // s, measured with n0
+$n0 = 1_000;    // in the test
+$n1 = 100_000;  // in production
+$r = $n1 / $n0; // n grew 100x
+
+$lin = round($base * $r);
+$nlog = round($base * $r * log($n1) / log($n0));
+$quad = round($base * $r * $r);
+
+$rows = ["O(n):" => $lin, "O(n log n):" => $nlog,
+    "O(n²):" => $quad];
+foreach ($rows as $name => $s) {
+    // mb_str_pad counts characters: ² takes two bytes
+    printf("%s %6s s\n", mb_str_pad($name, 11),
+        number_format($s));
+}
+printf("~%s h at O(n²)\n",
+    number_format($quad / 3600, 1));
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10,000 s
+~2.8 h at O(n²)
+```
+
+```notes
+10 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+20 = "The code didn't change; n did. It's the page's \"works on my machine\"."
 ```
 
 ## incidente-relatorio.log
@@ -992,6 +1074,51 @@ unordered_set: 20000 steps, 3333 common
 ```notes
 27 = "One pass: O(n). This is where you pay the memory."
 31 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+```php name=intersection.php
+<?php
+declare(strict_types=1);
+
+$a = [];
+$b = [];
+for ($i = 1; $i <= 3_000; $i++) {
+    $a[] = $i * 2; // even numbers
+    $b[] = $i * 3; // multiples of 3
+}
+
+$steps = 0;
+$common = 0;
+foreach ($a as $x) {
+    foreach ($b as $y) {
+        $steps++;
+        if ($x === $y) {
+            $common++;
+        }
+    }
+}
+echo "two loops: $steps steps, $common common\n";
+
+$common = 0;
+$seen = array_flip($a); // values become keys
+$steps = count($a);
+foreach ($b as $y) {
+    $steps++;
+    if (isset($seen[$y])) {
+        $common++;
+    }
+}
+echo "keys: $steps steps, $common common\n";
+```
+
+```output
+two loops: 9000000 steps, 1000 common
+keys: 6000 steps, 1000 common
+```
+
+```notes
+24 = "One pass: O(n). This is where you pay the memory. PHP has no set type built into the language: the values become keys of an array."
+28 = "`isset` asks for one key and goes straight to it: O(1) on average. `in_array` would look one by one, O(n)."
 ```
 
 # Going deeper: what the interviewer digs into

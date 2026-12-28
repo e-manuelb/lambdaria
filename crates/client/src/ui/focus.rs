@@ -32,11 +32,41 @@ pub(super) fn keep_focus(window: NodeRef<Div>, watch: impl Fn() + 'static) {
         let Some(window) = window.get() else {
             return false;
         };
-        if opened != Some(true) || focus_is_lost() {
+        let focus = move || {
             let _ = window.focus();
-        }
+        };
+        take_focus(
+            opened != Some(true),
+            focus_is_lost,
+            focus,
+            request_animation_frame,
+        );
         true
     });
+}
+
+/// The rule of `keep_focus`: `focus` runs as the window opens (`opening`), and
+/// when the focus `is_lost`, now or once the page has been drawn.
+// Book ch. 13 (closures): what only a browser can do comes in as closures, so
+// a test can pass its own.
+fn take_focus(
+    opening: bool,
+    is_lost: impl Fn() -> bool + 'static,
+    focus: impl Fn() + 'static,
+    next_frame: impl FnOnce(Box<dyn FnOnce()>),
+) {
+    if opening || is_lost() {
+        focus();
+        return;
+    }
+    // The same change may take the button away only after this, so look again
+    // on the next frame.
+    // Book ch. 13 (`move`): the closure runs later, so it owns what it uses.
+    next_frame(Box::new(move || {
+        if is_lost() {
+            focus();
+        }
+    }));
 }
 
 /// A key pressed in the open `window`. The game listens to the keys on the
@@ -188,7 +218,61 @@ fn wrap_tab(at: Place, count: usize, back: bool) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
+    use crate::css;
+
+    /// How many times the window took the focus: at once, and after the next
+    /// frame. `lost_now` and `lost_later` say whether nothing had it then.
+    fn taken(opening: bool, lost_now: bool, lost_later: bool) -> (u32, u32) {
+        // Book ch. 15 (`Rc` and interior mutability): the closures and the
+        // test share both values.
+        let (lost, times) = (Rc::new(Cell::new(lost_now)), Rc::new(Cell::new(0)));
+        let frame = Rc::new(Cell::new(None));
+        take_focus(
+            opening,
+            {
+                let lost = lost.clone();
+                move || lost.get()
+            },
+            {
+                let times = times.clone();
+                move || times.set(times.get() + 1)
+            },
+            {
+                let frame = frame.clone();
+                move |look| frame.set(Some(look))
+            },
+        );
+        let at_once = times.get();
+        lost.set(lost_later);
+        if let Some(look) = frame.take() {
+            look();
+        }
+        (at_once, times.get())
+    }
+
+    #[test]
+    fn a_window_takes_the_focus_as_it_opens_and_when_it_is_lost() {
+        assert_eq!(taken(true, false, false), (1, 1));
+        assert_eq!(taken(false, true, false), (1, 1));
+        // The button goes away only after the change that took it.
+        assert_eq!(taken(false, false, true), (0, 1));
+        // The player is on something: it stays there.
+        assert_eq!(taken(false, false, false), (0, 0));
+    }
+
+    #[test]
+    fn the_second_look_is_on_the_next_frame() {
+        let code = css::code("src/ui/focus.rs");
+        let (_, effect) = code.split_once("fn keep_focus(").expect("keep_focus");
+        let (effect, _) = effect.split_once("\n}\n").expect("its end");
+        for part in ["take_focus(", "focus_is_lost,", "request_animation_frame,"] {
+            assert!(effect.contains(part), "{part}: {effect}");
+        }
+    }
 
     #[test]
     fn tab_goes_round_inside_the_window() {

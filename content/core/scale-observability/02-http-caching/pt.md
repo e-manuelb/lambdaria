@@ -304,6 +304,59 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 26 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
 ```
 
+```cpp name=revalida.cpp
+#include <print>
+#include <string>
+#include <utility>
+
+int versao = 7;         // coluna de versao da linha
+std::string etag_salva; // no navegador
+int fresca_ate = -1;    // max-age=60
+
+std::pair<int, std::string> origem(const std::string& if_none_match) {
+    std::string etag = "\"42-v" + std::to_string(versao) + "\"";
+    if (etag == if_none_match) {
+        return {304, etag}; // sem corpo
+    }
+    return {200, etag}; // corpo inteiro
+}
+
+void buscar(int t) {
+    std::print("t={:3}s  ", t);
+    if (t < fresca_ate) {
+        std::println("fresca, usa {}", etag_salva);
+        return;
+    }
+    std::string pedido = etag_salva.empty() ? "GET" : "If-None-Match: " + etag_salva;
+    auto [status, etag] = origem(etag_salva);
+    etag_salva = etag;
+    fresca_ate = t + 60; // 200 e 304 renovam
+    std::println("{} -> {} {}", pedido, status, etag);
+}
+
+int main() {
+    buscar(0);
+    buscar(30);
+    buscar(90);
+    versao = 8;  // o preco muda na origem
+    buscar(120); // ainda fresca: preco antigo
+    buscar(160);
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresca, usa "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresca, usa "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+26 = "O 304 também renova o prazo: a cópia ganha mais 60 s sem baixar nada."
+34 = "O preço mudou em 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -572,6 +625,52 @@ app.js     public, max-age=31536000, immutable
 ```notes
 25 = "stale-while-revalidate: pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
 30 = "Só com hash no nome do arquivo: o navegador nem revalida."
+```
+
+```cpp name=politicas.cpp
+#include "httplib.h"
+#include <print>
+#include <string>
+#include <thread>
+
+// cada rota declara a sua politica
+httplib::Server::Handler guarda(const std::string& politica) {
+    return [politica](const httplib::Request&, httplib::Response& resposta) {
+        resposta.set_header("Cache-Control", politica);
+        resposta.set_content("ok", "text/plain");
+    };
+}
+
+int main() {
+    httplib::Server servidor;
+    servidor.Get("/catalog", guarda("public, max-age=60, s-maxage=300, stale-while-revalidate=30"));
+    servidor.Get("/orders", guarda("private, no-cache"));
+    servidor.Get("/statement", guarda("no-store"));
+    servidor.Get("/app.3f9a1c.js", guarda("public, max-age=31536000, immutable"));
+    const int porta = servidor.bind_to_any_port("127.0.0.1");
+    std::jthread servindo([&servidor] { servidor.listen_after_bind(); });
+    servidor.wait_until_ready();
+
+    httplib::Client cliente("127.0.0.1", porta);
+    for (const std::string rota : {"/catalog", "/orders", "/statement", "/app.3f9a1c.js"}) {
+        if (auto resposta = cliente.Get(rota)) {
+            std::println("{:16}{}", rota, resposta->get_header_value("Cache-Control"));
+        }
+    }
+    servidor.stop();
+}
+```
+
+```output
+/catalog        public, max-age=60, s-maxage=300, stale-while-revalidate=30
+/orders         private, no-cache
+/statement      no-store
+/app.3f9a1c.js  public, max-age=31536000, immutable
+```
+
+```notes
+17 = "no-cache guarda a cópia, mas pergunta antes de usar; no-store não guarda nada."
+19 = "O hash no nome do arquivo muda quando o conteúdo muda, então esta URL pode ficar um ano."
 ```
 
 ## incidente-cdn.log
@@ -959,6 +1058,91 @@ fun main() = testApplication {
 ## incidente-formato.log
 
 {{quiz:c3-incident-5}}
+
+# ETag com httplib sem enganar ninguém {track=c-cpp}
+
+- O ETag barato vem da coluna de versão da linha: compare o If-None-Match antes da carga cara e responda 304.
+- O ETag tem de mudar sempre que a resposta mudar e sair igual em todo processo. O std::hash só promete isso dentro de uma execução.
+- O httplib não põe ETag nem Cache-Control no que o handler escreve: o handler define os dois.
+- O 304 leva o ETag e o Cache-Control da rota, sem corpo.
+
+## ideia.md
+
+```md
+# De onde vem o ETag
+- **Coluna de versão**: leia só a versão, compare com o If-None-Match e responda **304**.
+- **Hash do corpo**: a resposta inteira é montada antes de decidir. Poupa só banda.
+- O ETag vai entre aspas, e o cliente o devolve exatamente como recebeu.
+```
+
+```notes
+2 = "O 304 tem de repetir o Cache-Control do 200 (RFC 9110, 15.4.5)."
+```
+
+## rota_etag.cpp
+
+```cpp
+#include "httplib.h"
+#include <atomic>
+#include <print>
+#include <string>
+#include <thread>
+
+struct Produto {
+    int versao;
+    std::string nome;
+};
+
+int main() {
+    const Produto produto{7, "Cafeteira"};
+    std::atomic<int> cargas = 0;
+    httplib::Server servidor;
+    servidor.Get("/catalog/42", [&](const httplib::Request& pedido, httplib::Response& resposta) {
+        const std::string etag = "\"42-v" + std::to_string(produto.versao) + "\"";
+        resposta.set_header("ETag", etag);
+        resposta.set_header("Cache-Control", "public, max-age=60");
+        if (pedido.get_header_value("If-None-Match") == etag) {
+            resposta.status = 304;
+            return;
+        }
+        ++cargas; // a carga cara
+        resposta.set_content(produto.nome, "text/plain");
+    });
+    const int porta = servidor.bind_to_any_port("127.0.0.1");
+    std::jthread servindo([&servidor] { servidor.listen_after_bind(); });
+    servidor.wait_until_ready();
+
+    httplib::Client cliente("127.0.0.1", porta);
+    auto primeira = cliente.Get("/catalog/42");
+    if (!primeira) {
+        return 1;
+    }
+    const std::string etag = primeira->get_header_value("ETag");
+    std::println("{} {} cargas={}", primeira->status, etag, cargas.load());
+    if (auto outra = cliente.Get("/catalog/42", httplib::Headers{{"If-None-Match", etag}})) {
+        std::println("{} corpo={} cargas={}", outra->status, outra->body.size(), cargas.load());
+    }
+    servidor.stop();
+}
+```
+
+```output
+200 "42-v7" cargas=1
+304 corpo=0 cargas=1
+```
+
+```notes
+20 = "A comparação vem antes da carga cara: é aí que se poupa trabalho."
+27 = "Uma porta local livre; o servidor roda em outra thread e o cliente o chama."
+```
+
+## armadilha.cpp
+
+{{quiz:c3-trap-6}}
+
+## incidente-app.log
+
+{{quiz:c3-incident-6}}
 
 # Mais fundo: o que o entrevistador cava
 

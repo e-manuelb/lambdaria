@@ -232,6 +232,73 @@ lease per gateway: 3 writes/s
 22 = "If the gateway dies, the lease expires and all its users go offline at once."
 ```
 
+```ruby name=capacity.rb
+active = 50_000_000
+per_user = 40 # messages per day
+avg = active * per_user / 86_400
+peak = avg * 2
+online = active / 5 # 20% online
+gateways = online / 100_000
+puts "msgs/s: avg #{avg}, peak #{peak}"
+puts "#{online} connections, #{gateways} gateways"
+# heartbeat per user: online / interval
+[30, 5].each do |seconds|
+  puts "heartbeat #{seconds} s: #{online / seconds} writes/s"
+end
+# lease: one write per gateway and interval
+puts "lease per gateway: #{gateways / 30} writes/s"
+```
+
+```output
+msgs/s: avg 23148, peak 46296
+10000000 connections, 100 gateways
+heartbeat 30 s: 333333 writes/s
+heartbeat 5 s: 2000000 writes/s
+lease per gateway: 3 writes/s
+```
+
+```notes
+10 = "The gateway already knows the connection is alive from the WebSocket ping/pong: it needs no write per user."
+14 = "If the gateway dies, the lease expires and all its users go offline at once."
+```
+
+```csharp name=capacity.cs
+const long Active = 50_000_000;
+const long PerUser = 40; // messages per day
+
+var avg = Active * PerUser / 86_400;
+var peak = avg * 2;
+var online = Active / 5; // 20% online
+var gateways = online / 100_000;
+Console.WriteLine($"msgs/s: avg {avg}, peak {peak}");
+Console.WriteLine(
+    $"{online} connections, {gateways} gateways");
+
+// heartbeat per user: online / interval
+foreach (var seconds in (int[])[30, 5])
+{
+    Console.WriteLine(
+        $"heartbeat {seconds} s: {online / seconds} writes/s");
+}
+
+// lease: one write per gateway and interval
+Console.WriteLine(
+    $"lease per gateway: {gateways / 30} writes/s");
+```
+
+```output
+msgs/s: avg 23148, peak 46296
+10000000 connections, 100 gateways
+heartbeat 30 s: 333333 writes/s
+heartbeat 5 s: 2000000 writes/s
+lease per gateway: 3 writes/s
+```
+
+```notes
+13 = "The gateway already knows the connection is alive from the WebSocket ping/pong: it needs no write per user."
+21 = "If the gateway dies, the lease expires and all its users go offline at once."
+```
+
 ```panel
 kind = "bars"
 title = "Presence writes per second"
@@ -692,6 +759,164 @@ sync: [1:hi, 2:how are you?, 3:lunch?, 4:12:30]
 45 = "It shows only what closes the gap; the rest keeps waiting."
 ```
 
+```ruby name=message_order.rb
+Msg = Data.define(:seq, :id, :text)
+
+class Conversation
+  attr_reader :log
+
+  def initialize
+    @log = []
+    @by_id = {}
+  end
+
+  def receive(id, text)
+    @by_id[id] ||=
+      (@log << Msg.new(@log.size + 1, id, text)).last
+  end
+
+  # seq n is at index n - 1
+  def since(seq) = @log.drop(seq)
+end
+
+class Screen
+  attr_reader :shown, :waiting, :last
+
+  def initialize
+    @shown = []
+    @waiting = {}
+    @last = 0
+  end
+
+  def arrived(msg)
+    return if msg.seq <= @last
+
+    @waiting[msg.seq] = msg
+    while (p = @waiting.delete(@last + 1))
+      @shown << "#{p.seq}:#{p.text}"
+      @last = p.seq
+    end
+  end
+end
+
+c = Conversation.new
+b = Screen.new
+m1 = c.receive("a-1", "hi")
+re = c.receive("a-1", "hi") # resend
+puts "resend: seq #{re.seq}, log #{c.log.size}"
+b.arrived(m1)
+m2 = c.receive("a-2", "how are you?")
+m3 = c.receive("a-3", "lunch?")
+b.arrived(m3) # early
+puts "gap: #{b.shown} waiting #{b.waiting.keys}"
+b.arrived(m2)
+b.arrived(m3) # duplicate
+puts b.shown.inspect
+c.receive("a-4", "12:30") # B was offline
+c.since(b.last).each { b.arrived(it) }
+puts "sync: #{b.shown}"
+```
+
+```output
+resend: seq 1, log 1
+gap: ["1:hi"] waiting [3]
+["1:hi", "2:how are you?", "3:lunch?"]
+sync: ["1:hi", "2:how are you?", "3:lunch?", "4:12:30"]
+```
+
+```notes
+12 = "Same client id, same seq: the resend creates no message."
+17 = "It's the same request as someone coming out of a tunnel: everything after the last seq seen."
+33 = "It shows only what closes the gap; the rest keeps waiting."
+```
+
+```csharp name=message_order.cs
+var chat = new Conversation();
+var screen = new Screen();
+var m1 = chat.Receive("a-1", "hi");
+var again = chat.Receive("a-1", "hi"); // resend
+Console.WriteLine(
+    $"resend: seq {again.Seq}, log {chat.Count}");
+
+screen.Arrived(m1);
+var m2 = chat.Receive("a-2", "how are you?");
+var m3 = chat.Receive("a-3", "lunch?");
+screen.Arrived(m3); // early
+Console.WriteLine($"gap: {screen} waiting " +
+    $"[{string.Join(", ", screen.Waiting.Keys)}]");
+screen.Arrived(m2);
+screen.Arrived(m3); // duplicate
+Console.WriteLine(screen);
+
+chat.Receive("a-4", "12:30"); // B was offline
+foreach (var m in chat.Since(screen.Last))
+{
+    screen.Arrived(m);
+}
+Console.WriteLine($"sync: {screen}");
+
+record Msg(long Seq, string Id, string Text);
+
+class Conversation
+{
+    private readonly List<Msg> _log = [];
+    private readonly Dictionary<string, Msg> _byId = [];
+
+    public int Count => _log.Count;
+
+    public Msg Receive(string id, string text)
+    {
+        if (!_byId.TryGetValue(id, out var msg))
+        {
+            msg = new Msg(_log.Count + 1, id, text);
+            _byId.Add(id, msg);
+            _log.Add(msg);
+        }
+        return msg;
+    }
+
+    public IEnumerable<Msg> Since(long seq) =>
+        _log.Where(m => m.Seq > seq);
+}
+
+class Screen
+{
+    private readonly List<string> _shown = [];
+    public SortedDictionary<long, Msg> Waiting { get; } = [];
+    public long Last { get; private set; }
+
+    public void Arrived(Msg msg)
+    {
+        if (msg.Seq <= Last)
+        {
+            return;
+        }
+        Waiting[msg.Seq] = msg;
+        while (Waiting.Remove(Last + 1, out var next))
+        {
+            _shown.Add($"{next.Seq}:{next.Text}");
+            Last = next.Seq;
+        }
+    }
+
+    public override string ToString() =>
+        $"[{string.Join(", ", _shown)}]";
+}
+```
+
+```output
+resend: seq 1, log 1
+gap: [1:hi] waiting [3]
+[1:hi, 2:how are you?, 3:lunch?]
+sync: [1:hi, 2:how are you?, 3:lunch?, 4:12:30]
+```
+
+```notes
+4 = "Same client id, same seq: the resend creates no message."
+19 = "It's the same request as someone coming out of a tunnel: everything after the last seq seen."
+62 = "It shows only what closes the gap; the rest keeps waiting."
+```
+
 # History and seen per device
 
 - History is wide-column: partition by conversation and time bucket, ordered by seq. "After seq X" becomes a range read on a single partition.
@@ -858,6 +1083,62 @@ read: map[laptop:2 phone:2]
 ```notes
 15 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
 19 = "The read cursor becomes an event for the other devices and cancels pending pushes."
+```
+
+```ruby name=cursors.rb
+# B's cursors, per device
+delivered = { "phone" => 2, "laptop" => 0 }
+puts "delivered: #{delivered}"
+puts "A sees ✓✓ up to seq #{delivered.values.max}"
+read = delivered.dup
+# phone read it: the cursor goes to the laptop
+read["laptop"] = read["phone"]
+puts "read: #{read}"
+```
+
+```output
+delivered: {"phone" => 2, "laptop" => 0}
+A sees ✓✓ up to seq 2
+read: {"phone" => 2, "laptop" => 2}
+```
+
+```notes
+4 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
+7 = "The read cursor becomes an event for the other devices and cancels pending pushes."
+```
+
+```csharp name=cursors.cs
+// B's cursors, per device
+var delivered = new SortedDictionary<string, long>
+{
+    ["phone"] = 2,
+    ["laptop"] = 0,
+};
+Console.WriteLine($"delivered: {Show(delivered)}");
+Console.WriteLine(
+    $"A sees ✓✓ up to seq {delivered.Values.Max()}");
+
+var read = new SortedDictionary<string, long>(delivered);
+// phone read it: the cursor goes to the laptop
+read["laptop"] = read["phone"];
+Console.WriteLine($"read: {Show(read)}");
+
+static string Show(SortedDictionary<string, long> cursors)
+{
+    var pairs = cursors.Select(c => $"{c.Key}={c.Value}");
+    return $"{{{string.Join(", ", pairs)}}}";
+}
+```
+
+```output
+delivered: {laptop=0, phone=2}
+A sees ✓✓ up to seq 2
+read: {laptop=2, phone=2}
+```
+
+```notes
+9 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
+13 = "The read cursor becomes an event for the other devices and cancels pending pushes."
 ```
 
 # Going deeper: what the interviewer digs into
