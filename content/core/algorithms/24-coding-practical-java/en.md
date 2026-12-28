@@ -441,6 +441,92 @@ order: [ 3, 4 ]
 51 = "Full: the entry after the sentinel leaves, the least recent."
 ```
 
+```kotlin name=lru.kt
+class Lru<K, V>(private val cap: Int) {
+    private class Node<K, V>(val k: K?, var v: V?) {
+        lateinit var prev: Node<K, V>
+        lateinit var next: Node<K, V>
+    }
+
+    private val index = HashMap<K, Node<K, V>>()
+    // sentinels: never hold data
+    private val head = Node<K, V>(null, null)
+    private val tail = Node<K, V>(null, null)
+
+    init {
+        require(cap > 0) { "cap > 0" }
+        head.next = tail
+        tail.prev = head
+    }
+
+    private fun unlink(n: Node<K, V>) {
+        n.prev.next = n.next
+        n.next.prev = n.prev
+    }
+
+    private fun toEnd(n: Node<K, V>) {
+        n.prev = tail.prev
+        n.next = tail
+        tail.prev.next = n
+        tail.prev = n
+    }
+
+    fun get(k: K): V? {
+        val n = index[k] ?: return null
+        unlink(n)
+        toEnd(n)
+        return n.v
+    }
+
+    fun put(k: K, v: V) {
+        val found = index[k]
+        if (found != null) {
+            found.v = v
+            unlink(found)
+            toEnd(found)
+            return
+        }
+        if (index.size == cap) {
+            val oldest = head.next
+            unlink(oldest)
+            index.remove(oldest.k)
+        }
+        val n = Node(k, v)
+        index[k] = n
+        toEnd(n)
+    }
+
+    override fun toString(): String =
+        generateSequence(head.next) { it.next }
+            .takeWhile { it !== tail }
+            .map { it.k }.toList().toString()
+}
+
+fun main() {
+    val c = Lru<Int, Int>(2)
+    c.put(1, 1)
+    c.put(2, 2)
+    println("get(1) = ${c.get(1)}")
+    c.put(3, 3) // evicts 2
+    println("get(2) = ${c.get(2)}")
+    c.put(4, 4) // evicts 1
+    println("get(1) = ${c.get(1)}")
+    println("order: $c")
+}
+```
+
+```output
+get(1) = 1
+get(2) = null
+get(1) = null
+order: [3, 4]
+```
+
+```notes
+3 = "The node keeps its neighbors; the sentinels have no key or value."
+57 = "Walks from head to tail, leaving the sentinels out."
+```
+
 ```panel
 kind = "table"
 title = "By hand vs the library"
@@ -897,6 +983,106 @@ Atomics.add: 40000
 
 {{quiz:c2-incident-4}}
 
+# The ++ that drops counts {track=kotlin}
+
+- `v++` is read, add and write; two threads read the same value and one addition vanishes, with no exception.
+- `@Volatile` gives visibility, not atomicity: I use `@Synchronized`, `AtomicLong` or `LongAdder`.
+- A passing test proves nothing: I force contention and say which invariant the lock protects.
+
+## ideia.md
+
+```md
+# Three steps that look like one
+`total++` is three steps: read, add, write.
+- Every thread sees a `@Volatile var`, but `++` is still three steps.
+- `AtomicLong`: each call is atomic on its own.
+- `LongAdder`: many writes; `sum()` is not an atomic snapshot.
+- Check-then-act on a map is the same race: `computeIfAbsent`, `merge`, `putIfAbsent`.
+```
+
+## counters.kt
+
+```kotlin
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.LongAdder
+import kotlin.concurrent.thread
+
+interface Counter {
+    fun add()
+    fun value(): Long
+}
+
+class Naive : Counter {
+    @Volatile var v = 0L
+    override fun add() { v++ }
+    override fun value() = v
+}
+
+class Synced : Counter {
+    private var v = 0L
+    @Synchronized override fun add() { v++ }
+    @Synchronized override fun value() = v
+}
+
+class Atomic : Counter {
+    private val v = AtomicLong()
+    override fun add() { v.incrementAndGet() }
+    override fun value() = v.get()
+}
+
+class Adder : Counter {
+    private val v = LongAdder()
+    override fun add() = v.increment()
+    override fun value() = v.sum()
+}
+
+fun run(c: Counter, n: Int, each: Int): Long {
+    val start = CountDownLatch(1)
+    val ts = List(n) {
+        thread {
+            start.await()
+            repeat(each) { c.add() }
+        }
+    }
+    start.countDown()
+    ts.forEach { it.join() }
+    return c.value()
+}
+
+fun check(name: String, c: Counter) {
+    val expected = 8_000_000L
+    val v = run(c, 8, 1_000_000)
+    println("$name: " + if (v == expected) "$v ok"
+        else "lost increments")
+}
+
+fun main() {
+    check("volatile long++", Naive())
+    check("synchronized", Synced())
+    check("AtomicLong", Atomic())
+    check("LongAdder", Adder())
+}
+```
+
+```output
+volatile long++: lost increments
+synchronized: 8000000 ok
+AtomicLong: 8000000 ok
+LongAdder: 8000000 ok
+```
+
+```notes
+12 = "The naive one: visible to every thread, and it still drops additions."
+19 = "One thread at a time on the object's monitor."
+39 = "All start together: maximum contention."
+44 = "I read the total only after all of them finish."
+```
+
+## incidente-metricas.log
+
+{{quiz:c2-incident-5}}
+
 # The time the test controls
 
 - A token bucket refills at request time, time times rate capped at the capacity; refilling and spending share one synchronized.
@@ -1257,6 +1443,81 @@ t=60.5s PPPPPxx
 ## incidente-relogio.log
 
 {{quiz:c3-incident-4}}
+
+# The clock the test holds {track=kotlin}
+
+- A token bucket refills on request, time × rate capped at capacity; refill and spend share one `@Synchronized`.
+- The clock is a `() -> Long` in the constructor, `System::nanoTime` by default, and the test advances it with no sleep.
+- All the code reads time from that same injected clock.
+
+## ideia.md
+
+```md
+# A bucket that fills with time
+- **Capacity** is the largest burst; **rate** is the average pace.
+- The refill is computed on request; no thread fills the bucket.
+- `nanoTime` is monotonic and fit for measuring intervals.
+- With no injected clock, the test depends on the real one.
+```
+
+## bucket.kt
+
+```kotlin
+import java.util.concurrent.atomic.AtomicLong
+
+class Bucket(
+    private val cap: Long,
+    perSec: Double,
+    private val clock: () -> Long = System::nanoTime,
+) {
+    private val perNano = perSec / 1e9
+    private var tokens = cap.toDouble()
+    private var last = clock()
+
+    @Synchronized
+    fun tryTake(): Boolean { // refills and spends
+        val now = clock()
+        tokens = minOf(cap.toDouble(),
+            tokens + (now - last) * perNano)
+        last = now
+        if (tokens < 1) return false
+        tokens--
+        return true
+    }
+
+    fun requests(n: Int): String = // P = passed, x = 429
+        (1..n).joinToString("") {
+            if (tryTake()) "P" else "x"
+        }
+}
+
+fun main() {
+    val t = AtomicLong(0) // fake clock
+    val b = Bucket(5, 2.0, t::get)
+    println("t=0s    " + b.requests(7))
+    t.addAndGet(500_000_000)       // +0.5 s
+    println("t=0.5s  " + b.requests(2))
+    t.addAndGet(60_000_000_000)    // +60 s
+    println("t=60.5s " + b.requests(7))
+}
+```
+
+```output
+t=0s    PPPPPxx
+t=0.5s  Px
+t=60.5s PPPPPxx
+```
+
+```notes
+6 = "Injected clock; the default is the real one."
+12 = "Refill and spend together: otherwise two threads spend the same token."
+15 = "The cap is the capacity: 60 idle seconds are worth no more than 5."
+31 = "Fake clock: advancing is adding nanos."
+```
+
+## incidente-relogio.log
+
+{{quiz:c3-incident-5}}
 
 # Waiting without burning CPU: the blocking queue
 
@@ -1767,6 +2028,138 @@ producer done: true
 
 {{quiz:c4-trap-4}}
 
+# The queue that knows how to wait {track=kotlin}
+
+- One lock and two conditions: producers wait on notFull, consumers on notEmpty, and `await` releases the lock while it sleeps.
+- The condition goes in a `while`, because waking does not guarantee it: another thread may get there first and spurious wakeups happen.
+- I release the lock in `finally` (`withLock` already does that).
+
+## ideia.md
+
+```md
+# One lock, two waiting rooms
+- `await()` releases the lock and sleeps; on waking, the thread takes the lock back before going on.
+- `signal()` wakes one thread waiting on that condition; `signalAll()` wakes all.
+- After changing the state, signal the side that can now move.
+- Check the condition in a **while**, never in an `if`.
+```
+
+## bounded_queue.kt
+
+```kotlin
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+
+class BoundedQueue<E : Any>(private val cap: Int) {
+    private val items = ArrayDeque<E>(cap)
+    private val lock = ReentrantLock()
+    private val notFull = lock.newCondition()
+    private val notEmpty = lock.newCondition()
+
+    fun put(e: E) {
+        lock.lockInterruptibly()
+        try {
+            while (items.size == cap) notFull.await()
+            items.addLast(e)
+            notEmpty.signal()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun take(): E {
+        lock.lockInterruptibly()
+        try {
+            while (items.isEmpty()) notEmpty.await()
+            val e = items.removeFirst()
+            notFull.signal()
+            return e
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun size(): Int = lock.withLock { items.size }
+}
+
+fun awaitWaiting(t: Thread) {
+    while (t.state != Thread.State.WAITING) {
+        Thread.onSpinWait()
+    }
+}
+
+fun main() {
+    val f = BoundedQueue<Int>(3)
+    f.put(1); f.put(2); f.take()
+    f.put(3); f.put(4)
+    println("fifo: " + listOf(f.take(), f.take(), f.take()))
+
+    val full = BoundedQueue<String>(1)
+    full.put("a")
+    val prod = thread { full.put("b") }
+    awaitWaiting(prod)
+    println("producer: ${prod.state}")
+    full.take()
+    prod.join()
+
+    val q = BoundedQueue<Int>(8)
+    val sum = AtomicLong()
+    val largest = AtomicInteger()
+    val puts = List(4) {
+        thread {
+            for (i in 1..10_000) {
+                q.put(i)
+                largest.accumulateAndGet(q.size(), ::maxOf)
+            }
+        }
+    }
+    val takes = List(4) {
+        thread {
+            repeat(10_000) { sum.addAndGet(q.take().toLong()) }
+        }
+    }
+    (puts + takes).forEach { it.join() }
+    val expected = 4L * 10_000 * 10_001 / 2
+    println("sum matches = ${sum.get() == expected}," +
+        " largest size seen <= 8: ${largest.get() <= 8}")
+
+    val empty = BoundedQueue<Int>(1)
+    var outcome = "took"
+    val consumer = thread {
+        try {
+            empty.take()
+        } catch (e: InterruptedException) {
+            outcome = "interrupted"
+        }
+    }
+    awaitWaiting(consumer)
+    consumer.interrupt()
+    consumer.join()
+    println("take: $outcome")
+}
+```
+
+```output
+fifo: [2, 3, 4]
+producer: WAITING
+sum matches = true, largest size seen <= 8: true
+take: interrupted
+```
+
+```notes
+16 = "Waking does not guarantee room: I check again."
+18 = "One new item: waking one consumer is enough."
+19 = "Without the finally, an exception would leave the lock held."
+36 = "Reads the size under the lock."
+```
+
+## armadilha.kt
+
+{{quiz:c4-trap-5}}
+
 # The deadline that frees the thread
 
 - Fan-out goes on its own executor, never on the commonPool, with completeOnTimeout per call and overall, and Optional.empty() as the fallback.
@@ -2170,6 +2563,107 @@ still ran: late
 30 = "`toSorted` returns a new array, cheapest first."
 ```
 
+# The deadline and the thread {track=kotlin}
+
+- Fan-out goes on its own executor, with a deadline per call and overall, and `null` as the fallback.
+- The deadline completes the future, but the thread stays stuck in the slow call.
+- To free it, I cancel the task with `cancel(true)` and set the HTTP client's read timeout.
+
+## ideia.md
+
+```md
+# The future's deadline is not the thread's
+- `completeOnTimeout` gives the future its fallback; the task keeps running.
+- `get` with a deadline throws `TimeoutException` at the waiter and leaves the task alone.
+- `cancel(true)` requests an interrupt; `cancel(false)` does not interrupt a running task.
+- The interrupt is a request: `sleep` notices it; other code can ask with `Thread.interrupted()`.
+```
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-5}}
+
+## quote.kt
+
+```kotlin
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
+
+data class Price(val who: String, val cents: Int)
+typealias Supplier = () -> Price
+
+val interrupted = AtomicInteger()
+
+fun sim(q: String, c: Int, ms: Long,
+    fails: Boolean): Supplier = {
+    try {
+        Thread.sleep(ms)
+    } catch (e: InterruptedException) {
+        interrupted.incrementAndGet()
+        throw e
+    }
+    check(!fails) { "503" }
+    Price(q, c)
+}
+
+fun call(io: ExecutorService, f: Supplier):
+    CompletableFuture<Price?> {
+    val r = CompletableFuture<Price?>()
+    val task = io.submit {
+        try {
+            r.complete(f())
+        } catch (e: Exception) {
+            r.complete(null)
+        }
+    }
+    r.completeOnTimeout(null, 300, TimeUnit.MILLISECONDS)
+    r.whenComplete { _, _ -> task.cancel(true) }
+    return r
+}
+
+fun best(io: ExecutorService,
+    fs: List<Supplier>): Price? {
+    val futures = fs.map { call(io, it) }
+    CompletableFuture.allOf(*futures.toTypedArray())
+        .completeOnTimeout(null, 2, TimeUnit.SECONDS)
+        .join()
+    return futures.mapNotNull { it.join() }
+        .minByOrNull { it.cents }
+}
+
+fun main() {
+    var before = 0L
+    Executors.newFixedThreadPool(8).use { io ->
+        val r = best(io, listOf(
+            sim("Rapidex", 2590, 80, false),
+            sim("Cheapo", 1990, 5_000, false),
+            sim("Flaky", 1500, 50, true),
+        ))
+        println("best: ${r?.who}")
+        while (interrupted.get() < 1) Thread.sleep(10)
+        val n = interrupted.get()
+        println("slow calls interrupted: $n")
+        before = System.nanoTime()
+    }
+    val ms = (System.nanoTime() - before) / 1_000_000
+    println("close() without waiting for the" +
+        " slow one: ${ms < 1000}")
+}
+```
+
+```output
+best: Rapidex
+slow calls interrupted: 1
+close() without waiting for the slow one: true
+```
+
+```notes
+31 = "Past 300 ms: the future turns empty."
+32 = "Already done: nothing. Still running: interrupts."
+42 = "Never throws: every future completed with a value."
+48 = "Own bounded executor; `use` closes it and waits for the tasks."
+```
+
 # Going deeper: what the interviewer digs into
 
 - In an LRU the read-write lock does not help, because get also writes; striping becomes an approximate LRU and Caffeine defers the ordering with buffers.
@@ -2558,4 +3052,95 @@ check, await, store: 50
 ```notes
 16 = "`finally` drops the entry on success and on failure alike."
 24 = "While this call sleeps, the other 49 also find the map empty."
+```
+
+# Deeper: caches, stampedes and many instances {track=kotlin}
+
+- In an LRU a read-write lock does not help, because get writes too; striping gives an approximate LRU.
+- Against stampedes, I store the load's future with `computeIfAbsent`: one database hit per key.
+- With several instances, the bucket goes to Redis or the gateway, or the limit multiplies by the pods.
+
+## variants.md
+
+```md
+# Making the LRU thread-safe
+- **Single lock**: correct, but it serializes everything.
+- **Striping**: one LRU per hash slice, each with its share of capacity and its own lock.
+- **Single-flight** keeps the in-flight future, and other requests wait for the same result.
+- A failed future stays failed for whoever picks it up.
+- **Jitter**: add a random amount to the TTL to spread the expirations.
+```
+
+## incidente-replicas.log
+
+{{quiz:c6-incident-5}}
+
+## single_flight.kt
+
+```kotlin
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+val hits = AtomicInteger()
+val io: ExecutorService = Executors.newFixedThreadPool(4)
+val inFlight =
+    ConcurrentHashMap<String, CompletableFuture<String>>()
+
+fun load(id: String): String { // slow database
+    hits.incrementAndGet()
+    Thread.sleep(100)
+    return "customer-$id"
+}
+
+fun start(id: String): CompletableFuture<String> =
+    CompletableFuture.supplyAsync({ load(id) }, io)
+
+fun fetch(id: String): CompletableFuture<String> =
+    inFlight.computeIfAbsent(id) { start(it) }
+
+val allChecked = CyclicBarrier(50)
+
+fun naive(id: String): CompletableFuture<String> {
+    val f = inFlight[id] // check...
+    allChecked.await() // forces the overlap
+    // ...then act
+    return f ?: start(id).also { inFlight[id] = it }
+}
+
+fun run(
+    lookup: (String) -> CompletableFuture<String>,
+): Int {
+    hits.set(0)
+    inFlight.clear()
+    val gate = CountDownLatch(1)
+    val ts = List(50) {
+        thread {
+            gate.await()
+            lookup("42").join()
+        }
+    }
+    gate.countDown()
+    ts.forEach { it.join() }
+    return hits.get()
+}
+
+fun main() {
+    val dbHits = run(::fetch)
+    println("requests: 50, database hits: $dbHits")
+    val n = run(::naive)
+    println("get-then-put, hits: " +
+        if (n > 1) "more than 1" else "1")
+    io.shutdown()
+}
+```
+
+```output
+requests: 50, database hits: 1
+get-then-put, hits: more than 1
+```
+
+```notes
+20 = "Atomic per key: only the first thread creates the future."
+40 = "All wait on the future and get the same value."
 ```
