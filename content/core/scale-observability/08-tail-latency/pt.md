@@ -150,6 +150,31 @@ fan-out 100: 63,4% das telas lentas
 8 = "Todas rápidas: multiplique a chance de cada uma."
 ```
 
+```kotlin name=leque.kt
+import java.util.Locale
+import kotlin.math.pow
+
+fun main() {
+    val rapida = 0.99
+    for (n in listOf(1, 10, 50, 100)) {
+        val todas = rapida.pow(n)
+        val linha = "fan-out %3d: %.1f%% das telas lentas"
+        println(linha.format(Locale.of("pt", "BR"), n, 100 * (1 - todas)))
+    }
+}
+```
+
+```output
+fan-out   1: 1,0% das telas lentas
+fan-out  10: 9,6% das telas lentas
+fan-out  50: 39,5% das telas lentas
+fan-out 100: 63,4% das telas lentas
+```
+
+```notes
+7 = "Todas rápidas: multiplique a chance de cada uma."
+```
+
 ```panel
 kind = "bars"
 title = "Telas lentas, com 1% de chamadas lentas"
@@ -286,6 +311,33 @@ for (let i = 0; i < 1000; i++) {
 }
 console.log(`lentas para o servidor: ${atrasadas}`);
 console.log(`lentas para o usuário:  ${sentidas}`);
+```
+
+```output
+lentas para o servidor: 1
+lentas para o usuário:  100
+```
+
+```notes
+9 = "Contar só o tempo de serviço vê uma parada."
+10 = "Contar desde o horário marcado vê a fila que ela criou."
+```
+
+```kotlin name=omissao.kt
+fun main() {
+    var livre = 0
+    var atrasadas = 0
+    var sentidas = 0
+    for (i in 0..<1000) {
+        val marcada = i * 10 // uma a cada 10 ms
+        val servico = if (i == 500) 1000 else 1
+        livre = maxOf(marcada, livre) + servico
+        if (servico > 100) atrasadas++
+        if (livre - marcada > 100) sentidas++
+    }
+    println("lentas para o servidor: $atrasadas")
+    println("lentas para o usuário:  $sentidas")
+}
 ```
 
 ```output

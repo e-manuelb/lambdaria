@@ -1498,7 +1498,15 @@ impl Scene {
         }
     }
 
-    /// Whether it is night more than day now (the boss battle's stage
+    /// You as the world shows you: the name and the look (the boss battle's
+    /// plate and figure).
+    pub fn you(&self) -> Option<(String, Look)> {
+        let world = self.world.borrow();
+        let you = world.yourself()?;
+        Some((you.name.to_string(), you.look))
+    }
+
+    /// Whether it is night more than day now (the dock's world map
     /// follows the plaza's sky).
     pub fn is_night(&self, now: f64) -> bool {
         Fade::at(self.hour(now)).is_night()
@@ -2874,12 +2882,10 @@ impl DaisArt {
     /// `now`.
     fn compose(&mut self, island: &IslandRef, d: &Dais, object: &Object, now: f64) {
         let frame = boss::frame_at(BossPose::Idle, 0.0, now, crate::ui::battle::still_now());
-        let figure = self
-            .figures
-            .get_or_make(ArtKey::new(&d.boss, frame, false, false), || {
-                let look = BossLook::of(d.boss.as_str(), &island.to_string(), &d.name);
-                crate::ui::battle::to_canvas(&boss::standing(&look, frame))
-            });
+        let figure = self.figures.get_or_make(ArtKey::new(&d.boss, frame), || {
+            let look = BossLook::of(d.boss.as_str(), &island.to_string(), &d.name);
+            crate::ui::battle::to_canvas(&boss::standing(&look, frame))
+        });
         let ctx = &self.ctx;
         ctx.clear_rect(0.0, 0.0, f64::from(dais::ART_W), f64::from(dais::ART_H));
         if let Some(figure) = &figure {

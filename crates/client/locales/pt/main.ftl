@@ -431,7 +431,7 @@ ide-why = Por quê: { $text }
 answer-wrong = Ainda não.
 answer-right = Isso!
 incident-question = Pergunta do incidente
-quiz-question-of = Pergunta { $i } de { $n }
+quiz-question-of = pergunta { $i } de { $n }
 quiz-pick-line = Toque na linha com o problema.
 quiz-pick-option = Escolha o que completa o código.
 quiz-try-again = Tente de novo
@@ -529,7 +529,6 @@ battle-phase = { $phase ->
     *[2] Fase 2 · Perguntas
   }
 battle-island-chip = Ilha { $n } · { $island }
-battle-boss-life = Vida do chefe
 battle-life = { $left }/{ $total }
 battle-life-aria = Vida do chefe: { $left } de { $total }
 battle-you = Você
@@ -555,7 +554,6 @@ battle-come-back = Este vai voltar.
 battle-coffee-drunk = Café tomado: +{ $heal } de vida.
 battle-coffee-kept-turn = Não gastou o turno.
 battle-continue = Continuar
-battle-answer-to-go-on = Responda para seguir
 battle-start = Começar
 battle-rules-title = Como funciona
 battle-rule-items = Fase 1: ataques; escolha a técnica que resolve cada um. Fase 2: perguntas. { $total ->
@@ -569,7 +567,6 @@ battle-phase2-intro = Os ataques acabaram. Agora { $count ->
     *[other] vêm { $count } perguntas
   }.
 battle-which-technique = Qual técnica resolve?
-battle-technique-aria = Técnica { $n }: { $name }
 battle-pick-code = Escolha o trecho certo.
 battle-marked-right = Resposta certa
 battle-marked-wrong = Sua escolha
@@ -602,7 +599,6 @@ battle-locked-missing = { $count ->
   }
 battle-lost = A conexão caiu e a luta parou. Tente de novo.
 battle-caused-by = Causado por:
-battle-key-enter = Enter
 
 # M4 Task 10: the dock in the plaza and its destination panel (approved
 # reference m4-world-islands, keys.md). Island and track names come from the

@@ -53,6 +53,11 @@ track = "kotlin"
 name = "vendedor.kt"
 command = "kotlinc vendedor.kt -include-runtime -d vendedor.jar && java -jar vendedor.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "vendedor.php"
+command = "php vendedor.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -104,6 +109,11 @@ track = "kotlin"
 name = "dijkstra.kt"
 command = "kotlinc dijkstra.kt -include-runtime -d dijkstra.jar && java -jar dijkstra.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "dijkstra.php"
+command = "php dijkstra.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -149,6 +159,11 @@ track = "kotlin"
 name = "kahn.kt"
 command = "kotlinc kahn.kt -include-runtime -d kahn.jar && java -jar kahn.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "kahn.php"
+command = "php kahn.php"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -189,6 +204,11 @@ command = "node ciclo.ts"
 track = "kotlin"
 name = "ciclo.kt"
 command = "kotlinc ciclo.kt -include-runtime -d ciclo.jar && java -jar ciclo.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "ciclo.php"
+command = "php ciclo.php"
 
 [[chapters.files]]
 name = "incidente-subida.log"

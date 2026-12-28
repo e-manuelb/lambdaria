@@ -50,6 +50,11 @@ track = "kotlin"
 name = "mochila.kt"
 command = "kotlinc mochila.kt -include-runtime -d mochila.jar && java -jar mochila.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "mochila.rb"
+command = "ruby mochila.rb"
+
 [[chapters]]
 index = 2
 
@@ -88,6 +93,11 @@ command = "node palavras.ts"
 track = "kotlin"
 name = "palavras.kt"
 command = "kotlinc palavras.kt -include-runtime -d palavras.jar && java -jar palavras.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "palavras.rb"
+command = "ruby palavras.rb"
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -140,6 +150,11 @@ track = "kotlin"
 name = "mochila_memo.kt"
 command = "kotlinc mochila_memo.kt -include-runtime -d mochila_memo.jar && java -jar mochila_memo.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "mochila_memo.rb"
+command = "ruby mochila_memo.rb"
+
 [[chapters]]
 index = 4
 
@@ -188,6 +203,11 @@ command = "node mochila-por-valor.ts"
 track = "kotlin"
 name = "mochila_por_valor.kt"
 command = "kotlinc mochila_por_valor.kt -include-runtime -d mochila_por_valor.jar && java -jar mochila_por_valor.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "mochila_por_valor.rb"
+command = "ruby mochila_por_valor.rb"
 
 [[chapters.files]]
 name = "ideia.md"

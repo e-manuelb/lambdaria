@@ -1040,7 +1040,7 @@ fn question_view(ctx: Ctx, track: Track) -> AnyView {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use lambdaria_shared::build::{RepoRef, StageState};
 
     use super::*;
@@ -1078,7 +1078,7 @@ mod tests {
     }
 
     /// A panel with a Rust and a Java project linked, and Rust's on screen.
-    fn two_projects() -> Ctx {
+    pub(in crate::ui) fn two_projects() -> Ctx {
         let screen = BuildScreen {
             projects: vec![
                 project(Track::Rust, vec![stage(true)]),

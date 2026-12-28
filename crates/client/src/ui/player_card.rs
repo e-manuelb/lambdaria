@@ -203,9 +203,6 @@ const PORTRAIT_H: u32 = SPRITE_H.unsigned_abs() * PORTRAIT_ZOOM;
 // open; `Rc<dyn Fn>` shares one closure without copying what it captured.
 pub type DrawPortrait = Rc<dyn Fn(&HtmlCanvasElement, &Look, (u32, u32), u32)>;
 
-/// The close cross.
-pub const CLOSE_ICON: &str = r#"<path d="M6 6l12 12M18 6 6 18"/>"#;
-
 /// Puts the card or menu in `node` beside `anchor` once it is drawn and
 /// its size is known; on a phone the CSS makes it a sheet instead.
 pub fn place_pop(node: NodeRef<Div>, anchor: Anchor, wide: bool) {

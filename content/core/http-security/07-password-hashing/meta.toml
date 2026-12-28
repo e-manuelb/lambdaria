@@ -181,6 +181,16 @@ name = "bcrypt72.py"
 command = "python3 bcrypt72.py"
 
 [[chapters.files.variants]]
+track = "go"
+name = "bcrypt72.go"
+command = "go run bcrypt72.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "bcrypt72.ts"
+command = "node bcrypt72.ts"
+
+[[chapters.files.variants]]
 track = "kotlin"
 name = "bcrypt72.kt"
 command = "kotlinc bcrypt72.kt -include-runtime -d bcrypt72.jar && java -jar bcrypt72.jar"

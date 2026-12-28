@@ -16,6 +16,33 @@ The project has no releases yet; entries are grouped by delivery (see the
   shirt and extras, with a preview that turns and walks. A new look shows at
   once to everyone in the room.
 
+### C5 · Go track
+
+#### Added
+
+- The content of the Go track in PT and EN: 8 islands, 31 masters, 155
+  chapters and 8 bosses, and the Go variants of the core masters with Java
+  code. The staging check is pending
+  ([manual test](docs/manual-tests/c5-go-track.md)).
+
+### C4 · JavaScript and TypeScript track
+
+#### Added
+
+- The content of the JS/TS track in PT and EN: 8 islands, 31 masters, 155
+  chapters and 8 bosses, and the JS/TS variants of the core masters with Java
+  code. The staging check is pending
+  ([manual test](docs/manual-tests/c4-js-ts-track.md)).
+
+### C3 · Python track
+
+#### Added
+
+- The content of the Python track in PT and EN: 8 islands, 31 masters, 155
+  chapters and 8 bosses, and the Python variants of the core masters with Java
+  code. The staging check is pending
+  ([manual test](docs/manual-tests/c3-python-track.md)).
+
 ### M4.6 · Interface refresh
 
 #### Added

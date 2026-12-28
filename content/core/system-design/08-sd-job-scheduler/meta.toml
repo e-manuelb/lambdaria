@@ -77,6 +77,11 @@ name = "lease-na-fila.ts"
 command = "node lease-na-fila.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "leaseNaFila.kt"
+command = "kotlinc leaseNaFila.kt -include-runtime -d leaseNaFila.jar && java -jar leaseNaFila.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "lease_na_fila.go"
 command = "go run lease_na_fila.go"
@@ -110,6 +115,11 @@ command = "python3 fencing_token.py"
 track = "js-ts"
 name = "fencing-token.ts"
 command = "node fencing-token.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fencingToken.kt"
+command = "kotlinc fencingToken.kt -include-runtime -d fencingToken.jar && java -jar fencingToken.jar"
 
 [[chapters.files.variants]]
 track = "go"
@@ -153,6 +163,11 @@ name = "retencao.ts"
 command = "node retencao.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "retencao.kt"
+command = "kotlinc retencao.kt -include-runtime -d retencao.jar && java -jar retencao.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "retencao.go"
 command = "go run retencao.go"
@@ -182,6 +197,11 @@ command = "python3 horario_de_verao.py"
 track = "js-ts"
 name = "horario-de-verao.ts"
 command = "node horario-de-verao.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "horarioDeVerao.kt"
+command = "kotlinc horarioDeVerao.kt -include-runtime -d horarioDeVerao.jar && java -jar horarioDeVerao.jar"
 
 [[chapters.files.variants]]
 track = "go"

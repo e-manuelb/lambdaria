@@ -334,11 +334,17 @@ fn place_focus(offered: Option<&str>) {
     let link = offered.and_then(|id| document().get_element_by_id(&link_id(id)));
     let on_button = find(&format!("{GIVE}:focus")).is_some();
     match link.and_then(|link| link.dyn_into::<web_sys::HtmlElement>().ok()) {
-        Some(link) if on_button || focus_is_lost() => {
+        Some(link) if link_takes_focus(on_button, focus_is_lost()) => {
             let _ = link.focus();
         }
         _ => return_focus(Some(GIVE)),
     }
+}
+
+/// Whether the new link takes the focus: from the button that asked for it, or
+/// when nothing has it.
+fn link_takes_focus(on_button: bool, lost: bool) -> bool {
+    on_button || lost
 }
 
 /// Moves the focus to `target`, if what was redrawn left it nowhere; a
@@ -355,8 +361,92 @@ pub(super) fn give_focus(target: Option<web_sys::Element>) {
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::build::{IncidentPreview, IncidentState};
+
     use super::*;
     use crate::css;
+    use crate::incidents::tests::{preview, project, view};
+    use crate::ui::build::tests::two_projects;
+
+    /// The tab of a project with these tickets, after an offer that ended as
+    /// `phase`.
+    fn tab(asked: &[IncidentState], free: &[IncidentPreview], phase: OfferPhase) -> String {
+        let states = asked.iter().enumerate();
+        let asked = states.map(|(n, state)| view(&format!("asked-{n}"), *state));
+        let project = project(asked.collect(), free.to_vec());
+        Owner::new().with(|| {
+            let ctx = two_projects();
+            ctx.offer.set(phase);
+            incidents_view(ctx, &project).to_html()
+        })
+    }
+
+    /// What a button that drops the presses has (`ui/parts.rs`).
+    const OFF: &str = r#"aria-disabled="true""#;
+    const NONE_LEFT: &str = "No new tickets now.";
+    const LIST: &str = "bm-tickets";
+
+    #[test]
+    fn the_button_is_off_only_when_there_is_nothing_to_give() {
+        // Stage 0 has passed, and stage 3 has not (`project`).
+        let (free, locked) = (preview("free", 0), preview("locked", 3));
+        let offered = [IncidentState::Offered];
+
+        // A ticket is free again, such as after a check that passed a stage:
+        // what the last press said is over.
+        let html = tab(&offered, &[free, locked.clone()], OfferPhase::NoneLeft);
+        assert!(!html.contains(OFF), "{html}");
+        assert!(!html.contains(NONE_LEFT), "{html}");
+        assert!(html.contains(LIST), "{html}");
+
+        // Nothing is free: said once the player asks, and not before.
+        let html = tab(&offered, std::slice::from_ref(&locked), OfferPhase::Idle);
+        assert!(!html.contains(OFF), "{html}");
+        assert!(!html.contains(NONE_LEFT), "{html}");
+        let html = tab(&offered, &[locked], OfferPhase::NoneLeft);
+        assert!(html.contains(OFF), "{html}");
+        assert!(html.contains(NONE_LEFT), "{html}");
+    }
+
+    #[test]
+    fn a_track_without_tickets_says_so_at_once() {
+        let html = tab(&[], &[], OfferPhase::Idle);
+        let said = "Tickets for this track are still being prepared.";
+        assert!(html.contains(said), "{html}");
+        assert!(html.contains(OFF), "{html}");
+        // No list at all, not even an empty one.
+        assert!(!html.contains(LIST), "{html}");
+    }
+
+    /// With every ticket locked, the tab already says which stage to pass.
+    #[test]
+    fn a_locked_tab_says_the_stage_once() {
+        let html = |phase| tab(&[], &[preview("locked", 3)], phase);
+        let said = "Pass stage 3 to get tickets.";
+        let stage = OfferRefused::StageNotPassed { needs_stage: 3 };
+        for phase in [OfferPhase::Idle, OfferPhase::Refused(stage)] {
+            let html = html(phase);
+            assert_eq!(html.matches(said).count(), 1, "{html}");
+        }
+        // Anything else that went wrong is still said.
+        let html = html(OfferPhase::Failed(ApiError::Network));
+        assert!(html.contains("Could not reach the server."), "{html}");
+    }
+
+    #[test]
+    fn a_new_ticket_takes_the_focus_from_the_button_that_asked() {
+        assert!(link_takes_focus(true, false));
+        assert!(link_takes_focus(false, true));
+        // The player went on to something else.
+        assert!(!link_takes_focus(false, false));
+        let code = css::code("src/ui/incidents.rs");
+        for line in [
+            "let on_button = find(&format!(\"{GIVE}:focus\")).is_some();",
+            "if link_takes_focus(on_button, focus_is_lost())",
+        ] {
+            assert!(code.contains(line), "{line}");
+        }
+    }
 
     fn html(lang: Lang, state: RowState) -> String {
         let repo = RepoRef {

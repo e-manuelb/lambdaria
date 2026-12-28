@@ -1,7 +1,7 @@
-//! The boss figures of the battle screen (M3 Task 19), drawn by code as
-//! the approved reference `m3-boss-battle` (`boss.js`) draws them, one
-//! pixel at a time into a plain RGBA buffer. The battle screen hands the
-//! buffer to a canvas and shows it at a whole-number zoom.
+//! The boss figures of the battle and of the arena's dais (M3 Task 19),
+//! drawn by code as the approved reference `m3-boss-battle` (`boss.js`)
+//! draws them, one pixel at a time into a plain RGBA buffer. The browser
+//! side hands the buffer to a canvas and shows it at a whole-number zoom.
 //!
 //! The figure grammar (spec 11: large figures built from the world's
 //! shapes, each from its topic), shared by every boss:
@@ -32,9 +32,6 @@ use lambdaria_shared::content::BossId;
 pub const SIZE: i32 = 96;
 /// The ground line: shadows sit on it.
 const GROUND: i32 = 88;
-/// A portrait crop's side (the catalog row and the text box).
-pub const PORTRAIT: i32 = 36;
-
 /// An RGB colour.
 pub type Rgb = [u8; 3];
 
@@ -103,12 +100,6 @@ const ISLAND_BASE: [(&str, u32, u32); 14] = [
     ("kotlin-basics", 0x8a62c8, 0xffd75e),
 ];
 
-/// The island's base hue as a CSS colour, for the island chip.
-pub fn island_hex(island: &str) -> String {
-    let (base, _) = island_hues(island);
-    format!("#{:02x}{:02x}{:02x}", base[0], base[1], base[2])
-}
-
 /// The base and accent of `island` (its last path part, `networking` of
 /// `core/networking`). An island the reference has no palette for (the
 /// Rust track's, a new one) gets one of the reference's, picked by its
@@ -148,18 +139,6 @@ pub enum Figure {
     NullPointer,
     /// Every other boss: a square-headed sentinel with the boss's initials.
     Generic,
-}
-
-impl Figure {
-    /// The top-left corner of the head crop (the portrait), in the frame.
-    fn portrait_at(self) -> (i32, i32) {
-        match self {
-            Figure::Harbor => (28, 18),
-            Figure::Golem => (30, 4),
-            Figure::NullPointer => (30, 8),
-            Figure::Generic => (30, 6),
-        }
-    }
 }
 
 /// What one boss looks like: its figure, palette and initials.
@@ -1177,7 +1156,7 @@ impl GolemPart {
     }
 }
 
-fn golem(r: &mut Raster, p: &BossPalette, pose: Pose, f: i32, o: &Frame, portrait: bool) -> Shadow {
+fn golem(r: &mut Raster, p: &BossPalette, pose: Pose, f: i32, o: &Frame) -> Shadow {
     use GolemPart as G;
     // Book ch. 8 (HashMap): each part's box, changed by the pose.
     let mut at: HashMap<GolemPart, (i32, i32, i32, i32)> =
@@ -1205,8 +1184,7 @@ fn golem(r: &mut Raster, p: &BossPalette, pose: Pose, f: i32, o: &Frame, portrai
     ];
     let mut blink = o.blink;
     let mut mouth = Mouth::Flat;
-    // The portrait crop shows the head block only: no reference lines.
-    let mut lines = !portrait;
+    let mut lines = true;
     let mut pile = false;
     match pose {
         Pose::Idle | Pose::Hit if f == 1 => {
@@ -1889,9 +1867,9 @@ fn sentinel(
 }
 
 // ---------------------------------------------------------------------------
-// The stage and the whole picture.
+// The whole picture.
 
-/// A 96×96 RGBA picture (or a crop of one).
+/// An RGBA picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
     pub w: i32,
@@ -1900,14 +1878,6 @@ pub struct Picture {
 }
 
 impl Picture {
-    fn filled(w: i32, h: i32, c: Rgb) -> Picture {
-        let mut data = Vec::with_capacity((w * h * 4) as usize);
-        for _ in 0..w * h {
-            data.extend_from_slice(&[c[0], c[1], c[2], 255]);
-        }
-        Picture { w, h, data }
-    }
-
     /// A picture with nothing on it: every pixel transparent.
     fn transparent(w: i32, h: i32) -> Picture {
         Picture {
@@ -1922,27 +1892,11 @@ impl Picture {
         &self.data
     }
 
-    /// The colour at `(x, y)`.
+    /// The colour at `(x, y)` (tests only).
+    #[cfg(test)]
     pub fn at(&self, x: i32, y: i32) -> Rgb {
         let i = ((y * self.w + x) * 4) as usize;
         [self.data[i], self.data[i + 1], self.data[i + 2]]
-    }
-
-    /// Lays `c` over a rectangle at opacity `a` (a canvas `fillRect`).
-    fn fill(&mut self, (x, y, w, h): (i32, i32, i32, i32), c: Rgb, a: f64) {
-        for yy in y.max(0)..(y + h).min(self.h) {
-            for xx in x.max(0)..(x + w).min(self.w) {
-                self.blend(xx, yy, c, a);
-            }
-        }
-    }
-
-    fn blend(&mut self, x: i32, y: i32, c: Rgb, a: f64) {
-        let i = ((y * self.w + x) * 4) as usize;
-        for k in 0..3 {
-            let v = f64::from(self.data[i + k]) * (1.0 - a) + f64::from(c[k]) * a;
-            self.data[i + k] = v.round().clamp(0.0, 255.0) as u8;
-        }
     }
 
     /// The opacity at `(x, y)`, 0 (nothing) to 255 (tests only).
@@ -1966,126 +1920,32 @@ impl Picture {
         }
         self.data[i + 3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
     }
-
-    /// The `side`×`side` square whose top-left corner is `(x, y)`.
-    fn crop(&self, (x, y): (i32, i32), side: i32) -> Picture {
-        let mut out = Picture::filled(side, side, [0, 0, 0]);
-        for j in 0..side {
-            for i in 0..side {
-                let c = self.at(x + i, y + j);
-                let k = ((j * side + i) * 4) as usize;
-                out.data[k..k + 3].copy_from_slice(&c);
-            }
-        }
-        out
-    }
 }
 
-/// The stage behind a figure: a plain dark floor of 32×32 tiles in the
-/// island's palette, a stepped vignette, and the night's blue when
-/// `night`.
-fn stage(p: &BossPalette, night: bool) -> Picture {
-    let back = mix(p.shade, INK, 0.72);
-    let back_light = mix(p.shade, INK, 0.6);
-    let tile = mix(p.shade, INK, 0.38);
-    let tile_light = mix(p.shade, INK, 0.2);
-    let seam = mix(p.shade, INK, 0.7);
-    let mut pic = Picture::filled(SIZE, SIZE, back);
-    // Faint courses on the back wall.
-    pic.fill((0, 8, SIZE, 1), back_light, 1.0);
-    pic.fill((0, 24, SIZE, 1), back_light, 1.0);
-    pic.fill((0, 46, SIZE, 2), seam, 1.0);
-    for ty in (32..SIZE).step_by(32) {
-        let off = if (ty / 32) % 2 == 1 { 16 } else { 0 };
-        if ty + 32 <= 48 {
-            continue;
-        }
-        for tx in (-32..SIZE).step_by(32) {
-            let x = tx + off;
-            let y0 = ty.max(48);
-            let h = ty + 32 - y0;
-            pic.fill((x, y0, 32, h), tile, 1.0);
-            if ty >= 48 {
-                pic.fill((x, ty, 32, 1), tile_light, 1.0);
-            }
-            pic.fill((x, y0, 1, h), tile_light, 1.0);
-            pic.fill((x + 31, y0, 1, h), seam, 1.0);
-            pic.fill((x, ty + 31, 32, 1), seam, 1.0);
-            // A few fixed specks per tile.
-            pic.fill((x + 7, y0 + 5, 1, 1), tile_light, 1.0);
-            pic.fill((x + 21, y0 + 11, 2, 1), seam, 1.0);
-            pic.fill((x + 13, (ty + 25).min(SIZE - 1), 1, 1), tile_light, 1.0);
-        }
-    }
-    // A stepped vignette: two rings, then the corners once more.
-    let dark = [8, 6, 14];
-    for (i, a) in [(0, 0.24), (5, 0.12)] {
-        pic.fill((i, i, SIZE - 2 * i, 5), dark, a);
-        pic.fill((i, SIZE - i - 5, SIZE - 2 * i, 5), dark, a);
-        pic.fill((i, i + 5, 5, SIZE - 2 * i - 10), dark, a);
-        pic.fill((SIZE - i - 5, i + 5, 5, SIZE - 2 * i - 10), dark, a);
-    }
-    for (x, y) in [
-        (0, 0),
-        (SIZE - 12, 0),
-        (0, SIZE - 12),
-        (SIZE - 12, SIZE - 12),
-    ] {
-        pic.fill((x, y, 12, 12), dark, 0.12);
-    }
-    if night {
-        pic.fill((0, 0, SIZE, SIZE), [10, 12, 40], 0.32);
-    }
-    pic
-}
-
-/// What to draw: the boss, one frame, by day or night, whole or as the
-/// head crop.
+/// What to draw: the boss in one frame.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ArtKey {
     pub boss: String,
     pub frame: Frame,
-    pub night: bool,
-    pub portrait: bool,
 }
 
 impl ArtKey {
-    pub fn new(boss: &BossId, frame: Frame, night: bool, portrait: bool) -> ArtKey {
+    pub fn new(boss: &BossId, frame: Frame) -> ArtKey {
         ArtKey {
             boss: boss.to_string(),
             frame,
-            night,
-            portrait,
         }
-    }
-}
-
-/// The figure of `look` in `frame` on its stage: 96×96, or the 36×36 head
-/// crop when `portrait` (idle frame 0, no reference lines).
-pub fn draw(look: &BossLook, frame: Frame, night: bool, portrait: bool) -> Picture {
-    let frame = if portrait {
-        Frame::still(Pose::Idle, 0)
-    } else {
-        frame
-    };
-    let (r, sh, dx) = figure(look, frame, portrait);
-    let mut pic = stage(&look.palette, night);
-    lay_down(&mut pic, &r, &sh, dx, Picture::blend);
-    if portrait {
-        pic.crop(look.figure.portrait_at(), PORTRAIT)
-    } else {
-        pic
     }
 }
 
 /// The figure of `look` in `frame` with its shadow and nothing behind
 /// them: 96×96, transparent around the figure, for the arena's dais (M4
-/// Task 14), where the floor and the night are the scene's own. The feet
-/// stand on row 88 (`STANDING_FEET`), like on the stage.
+/// Task 14) and the battle's stage, where the floor and the night are the
+/// scene's own. The feet stand on row 88 (`STANDING_FEET`).
 pub fn standing(look: &BossLook, frame: Frame) -> Picture {
-    let (r, sh, dx) = figure(look, frame, false);
+    let (r, sh, dx) = figure(look, frame);
     let mut pic = Picture::transparent(SIZE, SIZE);
-    lay_down(&mut pic, &r, &sh, dx, Picture::over);
+    lay_down(&mut pic, &r, &sh, dx);
     pic
 }
 
@@ -2094,7 +1954,7 @@ pub const STANDING_FEET: i32 = GROUND;
 
 /// Draws the figure of `look` in `frame`: the raster, its shadow and how
 /// far the hit's knock-back moved it.
-fn figure(look: &BossLook, frame: Frame, portrait: bool) -> (Raster, Shadow, i32) {
+fn figure(look: &BossLook, frame: Frame) -> (Raster, Shadow, i32) {
     let p = &look.palette;
     let pose = frame.pose;
     let f = i32::from(frame.frame.min(pose.frames() - 1));
@@ -2114,7 +1974,7 @@ fn figure(look: &BossLook, frame: Frame, portrait: bool) -> (Raster, Shadow, i32
     };
     let sh = match look.figure {
         Figure::Harbor => harbor(&mut r, p, pose_drawn, f_drawn, &frame),
-        Figure::Golem => golem(&mut r, p, pose_drawn, f_drawn, &frame, portrait),
+        Figure::Golem => golem(&mut r, p, pose_drawn, f_drawn, &frame),
         Figure::NullPointer => null_pointer(&mut r, p, pose_drawn, f_drawn, &frame),
         Figure::Generic => sentinel(&mut r, p, pose_drawn, f_drawn, &frame, &look.initials),
     };
@@ -2133,18 +1993,8 @@ fn figure(look: &BossLook, frame: Frame, portrait: bool) -> (Raster, Shadow, i32
     (r, sh, dx)
 }
 
-/// Lays the shadow, then the figure, on `pic` with `paint` (blending onto
-/// an opaque stage, or laying over a transparent picture).
-// Book ch. 13 (closures and function pointers): `Picture::blend` and
-// `Picture::over` are both `fn(&mut Picture, i32, i32, Rgb, f64)`, so the
-// caller picks how each pixel is laid by passing the method itself.
-fn lay_down(
-    pic: &mut Picture,
-    r: &Raster,
-    sh: &Shadow,
-    dx: i32,
-    paint: fn(&mut Picture, i32, i32, Rgb, f64),
-) {
+/// Lays the shadow, then the figure, on `pic`.
+fn lay_down(pic: &mut Picture, r: &Raster, sh: &Shadow, dx: i32) {
     // The shadow on the ground: a stepped ellipse (it stays on the ground
     // under a floating figure).
     let cx = sh.sx + dx;
@@ -2157,14 +2007,14 @@ fn lay_down(
             continue;
         }
         for x in (cx - half).max(0)..=(cx + half).min(SIZE - 1) {
-            paint(pic, x, y, [0, 0, 0], sh.alpha);
+            pic.over(x, y, [0, 0, 0], sh.alpha);
         }
     }
     for y in 0..SIZE {
         for x in 0..SIZE {
             let i = (y * SIZE + x) as usize;
             if let Some(c) = r.col[i] {
-                paint(pic, x, y, c, f64::from(r.alpha[i]));
+                pic.over(x, y, c, f64::from(r.alpha[i]));
             }
         }
     }
@@ -2267,13 +2117,12 @@ mod tests {
         // The shadow under the feet is half see-through.
         let shade = pic.alpha_at(48 - 10, STANDING_FEET + 1);
         assert!((1..255).contains(&shade), "shadow alpha {shade}");
-        // The same pixels as on the stage where the figure is solid.
-        let staged = draw(&golem, Frame::still(Pose::Idle, 0), false, false);
+        // The head is the golem's own colours, not the shadow's black.
         let (x, y) = (0..SIZE)
             .flat_map(|y| (0..SIZE).map(move |x| (x, y)))
             .find(|&(x, y)| pic.alpha_at(x, y) == 255 && y < STANDING_FEET - 8)
             .unwrap();
-        assert_eq!(pic.at(x, y), staged.at(x, y));
+        assert_ne!(pic.at(x, y), [0, 0, 0]);
     }
 
     #[test]
@@ -2284,7 +2133,7 @@ mod tests {
         assert_eq!(library.figure, Figure::Generic);
         assert_eq!(library.palette, island_palette("data"));
         assert_eq!(library.palette.base, rgb(0xb04a7a));
-        let pic = draw(&library, Frame::still(Pose::Idle, 0), false, false);
+        let pic = standing(&library, Frame::still(Pose::Idle, 0));
         assert!(
             has_colour(&pic, library.palette.base),
             "the body in the island's base"
@@ -2331,22 +2180,20 @@ mod tests {
         let key = ArtKey {
             boss: "jvm-golem".to_string(),
             frame: Frame::still(Pose::Idle, 0),
-            night: false,
-            portrait: false,
         };
         for _ in 0..5 {
             cache.get_or_make(key.clone(), || {
                 draws += 1;
-                draw(&look, key.frame, false, false)
+                standing(&look, key.frame)
             });
         }
         assert_eq!(draws, 1, "the same picture is drawn once");
-        // Another frame, or the portrait, is its own picture.
+        // Another frame is its own picture.
         let mut other = key.clone();
-        other.portrait = true;
-        cache.get_or_make(other, || {
+        other.frame = Frame::still(Pose::Idle, 1);
+        cache.get_or_make(other.clone(), || {
             draws += 1;
-            draw(&look, key.frame, false, true)
+            standing(&look, other.frame)
         });
         assert_eq!(draws, 2);
         assert_eq!(cache.len(), 2);
@@ -2363,22 +2210,20 @@ mod tests {
             let look = BossLook::of(id, island, "Ab Cd");
             for pose in Pose::ALL {
                 for f in 0..pose.frames() {
-                    let pic = draw(&look, Frame::still(pose, f), true, false);
+                    let pic = standing(&look, Frame::still(pose, f));
                     assert_eq!((pic.w, pic.h), (SIZE, SIZE));
                     assert!(has_colour(&pic, INK), "{id} {pose:?} {f} has its outline");
                 }
             }
-            let head = draw(&look, Frame::still(Pose::Idle, 0), false, true);
-            assert_eq!((head.w, head.h), (PORTRAIT, PORTRAIT));
         }
     }
 
     #[test]
     fn hit_flashes_white_and_steps_back() {
         let look = BossLook::of("library-n1", "core/data", "Ab");
-        let flash = draw(&look, Frame::still(Pose::Hit, 0), false, false);
+        let flash = standing(&look, Frame::still(Pose::Hit, 0));
         assert!(!has_colour(&flash, look.palette.base));
-        let after = draw(&look, Frame::still(Pose::Hit, 1), false, false);
+        let after = standing(&look, Frame::still(Pose::Hit, 1));
         assert!(has_colour(&after, look.palette.base));
     }
 
@@ -2406,6 +2251,6 @@ mod tests {
             frame_at(Pose::Attack, 0.0, 10.0, true),
             Frame::still(Pose::Idle, 0)
         );
-        assert_eq!(island_hex("core/networking"), "#3f78b0");
+        assert_eq!(island_palette("networking").base, rgb(0x3f78b0));
     }
 }

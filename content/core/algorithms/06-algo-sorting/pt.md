@@ -304,6 +304,52 @@ dobrou n, trabalho x4
 6 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
 ```
 
+```php name=selecao.php
+<?php
+
+declare(strict_types=1);
+
+/** @param array<int, int> $a */
+function selecionar(array &$a, int &$comparacoes): void
+{
+    $n = count($a);
+    for ($i = 0; $i < $n - 1; $i++) {
+        $menor = $i;
+        for ($j = $i + 1; $j < $n; $j++) {
+            $comparacoes++;
+            if ($a[$j] < $a[$menor]) {
+                $menor = $j;
+            }
+        }
+        [$a[$i], $a[$menor]] = [$a[$menor], $a[$i]];
+    }
+}
+
+function contar(int $n): int
+{
+    $a = range(0, $n - 1);
+    $comparacoes = 0;
+    selecionar($a, $comparacoes); // lista JA em ordem
+    return $comparacoes;
+}
+
+$mil = contar(1000);
+$doisMil = contar(2000);
+echo "n = 1000: $mil\n";
+echo "n = 2000: $doisMil\n";
+echo "n dobrou, trabalho x", round($doisMil / $mil), "\n";
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n dobrou, trabalho x4
+```
+
+```notes
+11 = "Roda inteiro mesmo com a lista já em ordem: a seleção não percebe."
+```
+
 # O pivô decide
 
 - Quicksort: escolho um pivô, separo menores e maiores e repito em cada lado até sobrar grupo de 0 ou 1 item.
@@ -767,6 +813,68 @@ pivo sorteado:  659 comparacoes, pilha 13
 ```notes
 8 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
 10 = "Leva o sorteado para o começo; o resto do código não muda."
+```
+
+```php name=pivo_sorteado.php
+<?php
+
+declare(strict_types=1);
+
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+/**
+ * @param array<int, int> $a
+ * @param array{comparacoes: int, maiorPilha: int} $dados
+ */
+function quick(array &$a, int $lo, int $hi, ?Randomizer $sorteio,
+    array &$dados, int $nivel): void
+{
+    $dados['maiorPilha'] = max($dados['maiorPilha'], $nivel);
+    if ($lo >= $hi) {
+        return;
+    }
+    if ($sorteio !== null) {
+        $sorteado = $sorteio->getInt($lo, $hi);
+        [$a[$lo], $a[$sorteado]] = [$a[$sorteado], $a[$lo]];
+    }
+    $pivo = $a[$lo];
+    $i = $lo;
+    for ($j = $lo + 1; $j <= $hi; $j++) {
+        $dados['comparacoes']++;
+        if ($a[$j] < $pivo) {
+            $i++;
+            [$a[$i], $a[$j]] = [$a[$j], $a[$i]];
+        }
+    }
+    [$a[$lo], $a[$i]] = [$a[$i], $a[$lo]];
+    quick($a, $lo, $i - 1, $sorteio, $dados, $nivel + 1);
+    quick($a, $i + 1, $hi, $sorteio, $dados, $nivel + 1);
+}
+
+function rodar(?Randomizer $sorteio): string
+{
+    $a = range(0, 99);
+    $dados = ['comparacoes' => 0, 'maiorPilha' => 0];
+    quick($a, 0, 99, $sorteio, $dados, 1); // JA ordenada
+    return "{$dados['comparacoes']} comparacoes, stack {$dados['maiorPilha']}";
+}
+
+echo "100 itens ja em ordem\n";
+echo "pivo = primeiro: ", rodar(null), "\n";
+echo "pivo sorteado:   ", rodar(new Randomizer(new Mt19937(12))), "\n";
+```
+
+```output
+100 itens ja em ordem
+pivo = primeiro: 4950 comparacoes, stack 100
+pivo sorteado:   659 comparacoes, stack 13
+```
+
+```notes
+15 = "Cada chamada dentro de outra soma um nível. No pivô ruim, são 100 chamadas esperando ao mesmo tempo."
+21 = "Leva o sorteado para o começo; o resto do código não muda."
+47 = "Uma semente fixa faz o sorteio se repetir a cada execução."
 ```
 
 ## incidente-pilha.log
@@ -1422,6 +1530,117 @@ quicksort:  28672 escritas
 26 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
 ```
 
+```php name=merge_sort.php
+<?php
+
+declare(strict_types=1);
+
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+/**
+ * @param array<int, int> $a
+ * @param array<int, int> $mesa
+ */
+function mergeSort(array &$a, array &$mesa, int $lo, int $hi,
+    int &$escritas): void
+{
+    if ($hi <= $lo) {
+        return; // 1 item so
+    }
+    $meio = intdiv($lo + $hi, 2);
+    mergeSort($a, $mesa, $lo, $meio, $escritas);
+    mergeSort($a, $mesa, $meio + 1, $hi, $escritas);
+    intercalar($a, $mesa, $lo, $meio, $hi, $escritas);
+}
+
+/**
+ * @param array<int, int> $a
+ * @param array<int, int> $mesa
+ */
+function intercalar(array &$a, array &$mesa, int $lo, int $meio, int $hi,
+    int &$escritas): void
+{
+    for ($k = $lo; $k <= $hi; $k++) {
+        $mesa[$k] = $a[$k]; // copia para a mesa
+        $escritas++;
+    }
+    $i = $lo;
+    $j = $meio + 1;
+    for ($k = $lo; $k <= $hi; $k++) {
+        $escritas++;
+        if ($i > $meio) {
+            $a[$k] = $mesa[$j++];
+        } elseif ($j > $hi) {
+            $a[$k] = $mesa[$i++];
+        } elseif ($mesa[$j] < $mesa[$i]) {
+            $a[$k] = $mesa[$j++];
+        } else {
+            $a[$k] = $mesa[$i++]; // empate: esquerda
+        }
+    }
+}
+
+/** @param array<int, int> $a */
+function quick(array &$a, int $lo, int $hi, Randomizer $sorteio,
+    int &$escritas): void
+{
+    if ($lo >= $hi) {
+        return;
+    }
+    trocar($a, $lo, $sorteio->getInt($lo, $hi), $escritas);
+    $pivo = $a[$lo];
+    $i = $lo;
+    for ($j = $lo + 1; $j <= $hi; $j++) {
+        if ($a[$j] < $pivo) {
+            trocar($a, ++$i, $j, $escritas);
+        }
+    }
+    trocar($a, $lo, $i, $escritas);
+    quick($a, $lo, $i - 1, $sorteio, $escritas);
+    quick($a, $i + 1, $hi, $sorteio, $escritas);
+}
+
+/** @param array<int, int> $a */
+function trocar(array &$a, int $x, int $y, int &$escritas): void
+{
+    [$a[$x], $a[$y]] = [$a[$y], $a[$x]];
+    $escritas += 2;
+}
+
+$oito = [38, 27, 43, 3, 9, 82, 10, 3];
+$mesa = $oito;
+$escritas = 0;
+mergeSort($oito, $mesa, 0, 7, $escritas);
+echo "[", implode(", ", $oito), "]\n";
+
+$m = range(0, 1999);
+$embaralhador = new Randomizer(new Mt19937(7));
+for ($i = count($m) - 1; $i > 0; $i--) {
+    trocar($m, $i, $embaralhador->getInt(0, $i), $escritas);
+}
+$q = $m; // atribuir um array copia
+
+$escritas = 0;
+$mesa = $m;
+mergeSort($m, $mesa, 0, 1999, $escritas);
+echo "merge sort: $escritas escritas\n";
+$escritas = 0;
+quick($q, 0, 1999, new Randomizer(new Mt19937(3397)), $escritas);
+echo "quicksort:  $escritas escritas\n";
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 escritas
+quicksort:  28672 escritas
+```
+
+```notes
+32 = "Cada nível copia n itens para a mesa e de volta: é aqui que o custo fixo mora."
+46 = "É isso que faz o merge sort estável: no empate, sai primeiro o da esquerda, que veio antes."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas na mesma lista de 2.000 embaralhada"
@@ -1900,6 +2119,83 @@ Caio dia 1
 
 {{quiz:c4-incident-6}}
 
+# Ordenar no backend PHP {track=php}
+
+- `sort` e `usort` reordenam o array que você passa; desde o PHP 8.0 os dois são estáveis: empates mantêm a ordem.
+- Duas chaves: compare dois arrays com `<=>` dentro do `usort`. Ou duas passadas estáveis: chave secundária primeiro, depois a principal.
+- ORDER BY sem desempate único: a paginação repete ou pula itens. Ponho o id no fim.
+- Ordenação maior que o work_mem vai para o disco; com LIMIT, o PostgreSQL usa um heapsort top-N.
+
+## ideia.md
+
+```md
+# Ordenar um array
+- **`sort`** e **`usort`** mudam o array que você passa; não criam outro.
+- O motor mistura insertion sort e quicksort e é **estável** desde o PHP 8.0.
+- **Estável**: e-mails por remetente, depois por data. No mesmo dia, seguem por remetente.
+- Duas passadas: a chave **secundária** primeiro, a **principal** depois.
+- `<=>` responde -1, 0 ou 1; dois arrays são comparados elemento a elemento.
+```
+
+```panel
+kind = "table"
+title = "Qual sort chamar"
+header = ["Chamada", "Quem compara", "Estável?"]
+rows = [
+  ["`sort`", "o PHP, crescente", "sim"],
+  ["`rsort`", "o PHP, decrescente", "sim"],
+  ["`usort`", "a sua função", "sim"],
+]
+```
+
+## pedidos.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Pedido
+{
+    public function __construct(
+        public string $cliente,
+        public int $dia,
+    ) {}
+}
+
+$pedidos = [
+    new Pedido("Bia", 12),
+    new Pedido("Ana", 9),
+    new Pedido("Bia", 3),
+    new Pedido("Ana", 15),
+    new Pedido("Caio", 1),
+];
+
+usort($pedidos, fn (Pedido $x, Pedido $y): int =>
+    [$x->cliente, $x->dia] <=> [$y->cliente, $y->dia]);
+
+foreach ($pedidos as $o) {
+    echo "{$o->cliente} dia {$o->dia}\n";
+}
+```
+
+```output
+Ana dia 9
+Ana dia 15
+Bia dia 3
+Bia dia 12
+Caio dia 1
+```
+
+```notes
+21 = "O `usort` reordena o próprio array, e é estável."
+22 = "Desempate explícito, sem contar com a estabilidade. No banco, ORDER BY sem desempate devolve empates em qualquer ordem, variando entre consultas."
+```
+
+## incidente-versao.log
+
+{{quiz:c4-incident-7}}
+
 # Mais fundo: o que o entrevistador cava
 
 - Sorts de verdade escolhem o pivô por amostra, como a mediana de três; o introsort troca para heapsort quando a pilha passa de um limite proporcional a log n.
@@ -2203,6 +2499,43 @@ fun main() {
 19 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
+```php name=merge_k.php
+<?php
+
+declare(strict_types=1);
+
+$trechos = [ // ja no disco
+    [3, 17, 40], [1, 8, 22, 50],
+    [5, 9], [2, 30, 31],
+];
+$proximo = array_fill(0, count($trechos), 1);
+$heap = new SplMinHeap();
+foreach ($trechos as $c => $trecho) {
+    $heap->insert([$trecho[0], $c]);
+}
+
+$saida = [];
+while (!$heap->isEmpty()) {
+    [$valor, $c] = $heap->extract();
+    $saida[] = $valor;
+    if ($proximo[$c] < count($trechos[$c])) {
+        $heap->insert([$trechos[$c][$proximo[$c]++], $c]);
+    }
+}
+echo "[", implode(", ", $saida), "]\n";
+echo count($saida), " itens passaram por um heap de ", count($trechos), "\n";
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 itens passaram por um heap de 4
+```
+
+```notes
+10 = "O heap guarda só k itens: cada passo custa log k, não log N. Arrays são comparados elemento a elemento, então o valor decide."
+17 = "Tira o menor; abaixo, repõe o próximo do mesmo trecho."
+```
+
 ```panel
 kind = "list"
 title = "Ordenar 100 GB com 8 GB de memória"
@@ -2214,4 +2547,3 @@ items = [
   "Várias máquinas: cada uma ordena a sua parte, redistribui por faixa de chave e intercala a sua faixa.",
 ]
 ```
-

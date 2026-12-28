@@ -175,11 +175,11 @@ pub fn with_offered(screen: &mut BuildScreen, track: Track, id: &str, url: Strin
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use lambdaria_shared::build::{IncidentPreview, RepoRef, StageView};
 
-    fn preview(id: &str, needs_stage: u8) -> IncidentPreview {
+    pub(crate) fn preview(id: &str, needs_stage: u8) -> IncidentPreview {
         IncidentPreview {
             id: id.into(),
             title: format!("Title of {id}"),
@@ -188,7 +188,7 @@ mod tests {
         }
     }
 
-    fn view(id: &str, state: IncidentState) -> IncidentView {
+    pub(crate) fn view(id: &str, state: IncidentState) -> IncidentView {
         IncidentView {
             id: id.into(),
             needs_stage: 0,
@@ -202,7 +202,10 @@ mod tests {
 
     /// A project with stage 0 passed, 1 waiting for its island, 2 failed
     /// and 3 not checked.
-    fn project(incidents: Vec<IncidentView>, not_offered: Vec<IncidentPreview>) -> ProjectView {
+    pub(crate) fn project(
+        incidents: Vec<IncidentView>,
+        not_offered: Vec<IncidentPreview>,
+    ) -> ProjectView {
         let sha = || "abc".to_string();
         let states = [
             StageState::Passed { sha: sha() },

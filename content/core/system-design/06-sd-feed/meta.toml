@@ -37,6 +37,11 @@ name = "custo-do-feed.ts"
 command = "node custo-do-feed.ts"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "custoDoFeed.kt"
+command = "kotlinc custoDoFeed.kt -include-runtime -d custoDoFeed.jar && java -jar custoDoFeed.jar"
+
+[[chapters.files.variants]]
 track = "go"
 name = "custo_do_feed.go"
 command = "go run custo_do_feed.go"
@@ -64,6 +69,11 @@ command = "python3 feed_hibrido.py"
 track = "js-ts"
 name = "feed-hibrido.ts"
 command = "node feed-hibrido.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "feedHibrido.kt"
+command = "kotlinc feedHibrido.kt -include-runtime -d feedHibrido.jar && java -jar feedHibrido.jar"
 
 [[chapters.files.variants]]
 track = "go"
@@ -99,6 +109,11 @@ command = "python3 juntar_feed.py"
 track = "js-ts"
 name = "juntar-feed.ts"
 command = "node juntar-feed.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "juntarFeed.kt"
+command = "kotlinc juntarFeed.kt -include-runtime -d juntarFeed.jar && java -jar juntarFeed.jar"
 
 [[chapters.files.variants]]
 track = "go"
@@ -140,6 +155,11 @@ command = "python3 pagina_offset.py"
 track = "js-ts"
 name = "pagina-offset.ts"
 command = "node pagina-offset.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "paginaOffset.kt"
+command = "kotlinc paginaOffset.kt -include-runtime -d paginaOffset.jar && java -jar paginaOffset.jar"
 
 [[chapters.files.variants]]
 track = "go"

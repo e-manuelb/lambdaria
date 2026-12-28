@@ -293,6 +293,42 @@ lease on the claim: 0 expire
 23 = "The lease measures 200 ms of execution, not minutes of queue."
 ```
 
+```kotlin name=leaseInQueue.kt
+fun main() {
+    val jobs = 5_000_000L // due 00:00
+    val window = 600L // accepted: 10 min
+    val average = 100_000_000L / 86_400
+    val needed = (jobs + window - 1) / window
+    println("average: $average/s, " +
+        "drains in ${jobs / average / 60} min")
+    println("for 10 min: $needed/s")
+    // 5 min lease from enqueueing
+    val lease = 300L
+    for (rate in listOf(average, needed)) {
+        val onTime = minOf(jobs, rate * lease)
+        println("at $rate/s, expire in the queue: ${jobs - onTime}")
+    }
+    // lease on the claim: measures only the execution
+    val execMs = 200L
+    val leaseMs = 60_000L
+    val expired = if (execMs > leaseMs) jobs else 0L
+    println("lease on the claim: $expired expire")
+}
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+7 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+18 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
 ```go name=lease_in_queue.go
 package main
 
@@ -591,6 +627,75 @@ charges: R$ 39.90 of 4521
 50 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
 ```
 
+```kotlin name=fencingToken.kt
+var lastToken = 0L
+var expiresAt = 0L
+var highestToken = 0L
+var owner: String? = null
+val writes = mutableListOf<String>()
+
+// lock with lease: increasing token per grant
+fun acquire(who: String, now: Long): Long? {
+    if (owner != null && now < expiresAt) return null
+    owner = who
+    expiresAt = now + 10_000
+    return ++lastToken
+}
+
+fun write(token: Long, v: String, fencing: Boolean): Boolean {
+    if (fencing && token < highestToken) return false
+    highestToken = maxOf(highestToken, token)
+    writes += "$v (token $token)"
+    return true
+}
+
+fun gcPause(fencing: Boolean) {
+    owner = null
+    lastToken = 32
+    highestToken = 0
+    writes.clear()
+    val a = checkNotNull(acquire("A", 0))
+    // t=1s: A enters a 15 s GC pause
+    val b = checkNotNull(acquire("B", 11_000))
+    write(b, "invoice by B", fencing)
+    // t=16s: A wakes up thinking it still has the lock
+    val ok = write(a, "invoice by A", fencing)
+    println("fencing ${if (fencing) "on" else "off"}" +
+        ": A ${if (ok) "accepted" else "REFUSED"}")
+    println(writes)
+}
+
+fun main() {
+    gcPause(false)
+    gcPause(true)
+    val pspKeys = mutableSetOf<String>()
+    val charges = mutableListOf<String>()
+    val key = "9912001:2026-11-01T03:00:00Z"
+    for (w in listOf("worker-1", "worker-2")) {
+        val isNew = pspKeys.add(key)
+        if (isNew) charges += "R$ 39.90 of 4521"
+        println("$w: " + if (isNew) "new charge"
+            else "PSP returns the original")
+    }
+    println("charges: $charges")
+}
+```
+
+```output
+fencing off: A accepted
+[invoice by B (token 34), invoice by A (token 33)]
+fencing on: A REFUSED
+[invoice by B (token 34)]
+worker-1: new charge
+worker-2: PSP returns the original
+charges: [R$ 39.90 of 4521]
+```
+
+```notes
+16 = "The one who refuses is the one who holds the data, not the client."
+45 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+```
+
 ```go name=fencing_token.go
 package main
 
@@ -798,6 +903,30 @@ cleanup by DROP: +0
 5 = "A mass DELETE still adds one more dead version per job. DROP generates none."
 ```
 
+```kotlin name=retention.kt
+fun main() {
+    val jobsPerDay = 100_000_000L
+    // QUEUED, RUNNING, DONE and 1 heartbeat
+    val changes = 4
+    val dead = jobsPerDay * changes
+    val cleanup = jobsPerDay // cleans up the DONE
+    println("dead versions per day: $dead")
+    println("cleanup by DELETE: +$cleanup")
+    println("cleanup by DROP: +0")
+}
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+4 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+8 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
 ```go name=retention.go
 package main
 
@@ -947,6 +1076,38 @@ overlap 2nd: 2026-10-25T01:30:00+00:00 = 2026-10-25T01:30:00Z
 ```notes
 25 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: with \"compatible\", the default, Temporal pushes it to 2:30."
 30 = "In autumn, 1:30 happens twice. \"compatible\" keeps the first; \"later\" takes the second."
+```
+
+```kotlin name=daylightSaving.kt
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+fun show(name: String, z: ZonedDateTime) = println(
+    "$name: ${z.toLocalDateTime()}${z.offset}" +
+        " = ${z.toInstant()}")
+
+fun main() {
+    val lisbon = ZoneId.of("Europe/Lisbon")
+    val gap = ZonedDateTime.of(
+        2026, 3, 29, 1, 30, 0, 0, lisbon)
+    show("gap", gap)
+    val overlap = ZonedDateTime.of(
+        2026, 10, 25, 1, 30, 0, 0, lisbon)
+    show("overlap 1st", overlap)
+    show("overlap 2nd",
+        overlap.withLaterOffsetAtOverlap())
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1st: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2nd: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
+```
+
+```notes
+10 = "At **DST** (Daylight Saving Time), in spring 1:30 doesn't exist: ZonedDateTime pushes it to 2:30."
+16 = "In autumn, 1:30 happens twice. It keeps the earlier offset; the second comes from withLaterOffsetAtOverlap."
 ```
 
 ```go name=daylight_saving.go

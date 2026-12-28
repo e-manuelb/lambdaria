@@ -142,7 +142,7 @@ mod tests {
     use leptos::prelude::{GetUntracked, Owner};
 
     use super::*;
-    use crate::css::{Rule, read, rules, rules_for, value};
+    use crate::css::{Rule, read, rules, value};
     use crate::render::life::top::Fade;
     use crate::storage::Memory;
     use crate::ui::icon::{CLASSES, Icon};
@@ -428,7 +428,7 @@ mod tests {
     /// What `ide.css` gives `part` of the open lesson for `property`. The
     /// lesson's own rules (`.ide-les`) win over the ones it shares.
     fn lesson_value<'a>(ide: &'a [Rule], part: &str, property: &str) -> Option<&'a str> {
-        [".ide-les", ":is(.ide, .battle)", ".ide"]
+        [".ide-les", ".ide"]
             .iter()
             .find_map(|root| value(ide, "", &format!("{root} {part}"), property))
     }
@@ -554,26 +554,6 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{bad:#?}");
-    }
-
-    /// The boss battle still has the old look and shares the lesson's rules.
-    /// If it lacked a variable of `.ide`, it would get the theme's colour in
-    /// the middle of its dark ones.
-    #[test]
-    fn the_battle_keeps_every_color_of_its_own() {
-        let ide = rules(&read("styles/ide.css"));
-        let names = |selector: &str| -> Vec<String> {
-            let all = rules_for(&ide, selector).into_iter();
-            all.flat_map(Rule::variables).map(str::to_string).collect()
-        };
-        let (lesson, own) = (names(".ide"), names(".battle"));
-        assert!(lesson.len() > 20, "{lesson:?}");
-        let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
-        assert!(missing.is_empty(), "{missing:?}");
-        for name in &own {
-            let value = value(&ide, "", ".battle", name).unwrap_or_default();
-            assert!(!value.contains("var("), "{name}: {value}");
-        }
     }
 
     /// The contrast of `--bar-fill` only counts if the bar is painted with it.

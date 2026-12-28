@@ -348,23 +348,20 @@ impl Workshop {
     /// `step_back` for the player: the focus goes back to the "Open" they
     /// came from, once the list is there again.
     pub fn go_back(self) -> bool {
+        self.back_to(|index| request_animation_frame(move || focus_row(index)))
+    }
+
+    /// `step_back`, and `focus` gets the place in the list of the exercise
+    /// that was open or asked for.
+    // Book ch. 13 (closures): the browser's part comes in as `focus`, so a
+    // test can pass its own.
+    fn back_to(self, focus: impl FnOnce(usize)) -> bool {
         let opened = self.opened.get_untracked();
         let from = opened.or_else(|| self.card.get_untracked().map(|card| card.then));
         let Some(from) = from else {
             return false;
         };
-        request_animation_frame(move || {
-            // The window takes the focus as it is drawn; anything else the
-            // player went on to keeps it.
-            if !focus_is_lost() && find(".bm-win:focus").is_none() {
-                return;
-            }
-            let row = format!(".bm-exs > [data-n=\"{}\"] button", from.index);
-            let button = find(&row).and_then(|row| row.dyn_into::<HtmlElement>().ok());
-            if let Some(button) = button {
-                let _ = button.focus();
-            }
-        });
+        focus(from.index);
         self.step_back()
     }
 
@@ -385,6 +382,28 @@ impl Workshop {
         self.opened.set(demo.opened);
         self.run.set(demo.run);
     }
+}
+
+/// Puts the focus on the "Open" of row `index` of the list, once it is there.
+fn focus_row(index: usize) {
+    if !row_takes_focus(focus_is_lost(), find(".bm-win:focus").is_some()) {
+        return;
+    }
+    let button = find(&row_button(index)).and_then(|row| row.dyn_into::<HtmlElement>().ok());
+    if let Some(button) = button {
+        let _ = button.focus();
+    }
+}
+
+/// Whether the row may take the focus. The window takes it as it is drawn;
+/// anything else the player went on to keeps it.
+fn row_takes_focus(lost: bool, on_window: bool) -> bool {
+    lost || on_window
+}
+
+/// The selector of the button of row `index` (`exercise_row`).
+fn row_button(index: usize) -> String {
+    format!(".bm-exs > [data-n=\"{index}\"] button")
 }
 
 /// Why the runtime did not load, in the browser's console: a file and a
@@ -566,18 +585,11 @@ pub(super) fn card_view(ws: Workshop, lang: Lang) -> AnyView {
         // The second click of a double click on "Open" lands on the veil or, on
         // a phone, on a button of the card the first one opened: it must not
         // close it. `capture`: the card hears the click before its buttons.
-        <div class="bm-veil" on:click=move |ev| {
-            if !second_click(&ev) {
-                close.run(());
-            }
-        }></div>
+        <div class="bm-veil"
+            on:click=move |ev| on_veil(second_click(&ev), || close.run(()))></div>
         <div class="bm-ask" role="dialog" aria-modal="true" aria-labelledby="bm-dl-t"
             tabindex="-1" node_ref=ask
-            on:click:capture=move |ev| {
-                if second_click(&ev) {
-                    ev.stop_propagation();
-                }
-            }>
+            on:click:capture=move |ev| on_card(second_click(&ev), || ev.stop_propagation())>
             <Panel>
                 <TitleBar title=title icon=Icon::Download id="bm-dl-t"
                     close_label=t(lang, "dialog-close") on_close=close />
@@ -612,6 +624,22 @@ pub(super) fn card_view(ws: Workshop, lang: Lang) -> AnyView {
     .into_any()
 }
 
+/// A click on the veil closes the card, unless it is the `second` of a double
+/// click.
+fn on_veil(second: bool, close: impl FnOnce()) {
+    if !second {
+        close();
+    }
+}
+
+/// A click on the card goes on to its buttons, unless it is the `second` of a
+/// double click: `stop` keeps it from them.
+fn on_card(second: bool, stop: impl FnOnce()) {
+    if second {
+        stop();
+    }
+}
+
 /// A number of bytes for the progress bar, which counts in `u32`.
 fn bar(bytes: u64) -> u32 {
     // Book ch. 9 (Result): the runtime fits many times over; a number that
@@ -625,6 +653,7 @@ mod tests {
     use lambdaria_shared::workshop::{ExerciseView, Runtime};
 
     use super::*;
+    use crate::css;
 
     fn exercise() -> ExerciseView {
         ExerciseView {
@@ -661,6 +690,117 @@ mod tests {
             }
             assert_eq!(ws.tracks_beside(&[Track::Java]), [Track::Python]);
         });
+    }
+
+    /// A Python list of three, and the first of them is done.
+    fn three() -> Workshop {
+        let ws = Workshop::with(Kept::default());
+        let list = ["one", "two", "three"].map(|id| ExerciseView {
+            id: id.to_string(),
+            ..exercise()
+        });
+        ws.set_shelf(Track::Python, Lang::En, Shelf::Ready(list.to_vec()));
+        ws.kept.update(|kept| kept.mark_on_page("one"));
+        ws
+    }
+
+    fn opened(index: usize) -> Opened {
+        Opened {
+            track: Track::Python,
+            index,
+            exercise: exercise(),
+        }
+    }
+
+    /// The rows whose "Open" is the main button, by their number.
+    fn main_rows(ws: Workshop) -> Vec<usize> {
+        let html = workshop_view(ws, Lang::En, Track::Python).to_html();
+        let rows: Vec<&str> = html.split("<li data-n=").skip(1).collect();
+        assert_eq!(rows.len(), 3, "{html}");
+        (0..3).filter(|&n| rows[n].contains("ui-main")).collect()
+    }
+
+    #[test]
+    fn only_the_next_exercise_has_the_main_button() {
+        Owner::new().with(|| {
+            let ws = three();
+            assert_eq!(main_rows(ws), [1]);
+            // Done out of order: the next one is still the first not done.
+            ws.kept.update(|kept| kept.mark_on_page("three"));
+            assert_eq!(main_rows(ws), [1]);
+            ws.kept.update(|kept| kept.mark_on_page("two"));
+            assert!(main_rows(ws).is_empty(), "nothing left to do");
+        });
+    }
+
+    #[test]
+    fn going_back_gives_the_focus_to_the_row_it_came_from() {
+        Owner::new().with(|| {
+            let ws = three();
+            let back = |ws: Workshop| {
+                let mut row = None;
+                let went = ws.back_to(|index| row = Some(index));
+                (went, row)
+            };
+            assert_eq!(back(ws), (false, None), "nothing is open");
+
+            ws.opened.set(Some(opened(2)));
+            assert_eq!(back(ws), (true, Some(2)));
+            assert_eq!(ws.opened.get_untracked(), None);
+
+            ws.card.set(Some(Card {
+                phase: Phase::Ask,
+                then: opened(1),
+            }));
+            assert_eq!(back(ws), (true, Some(1)));
+            assert_eq!(ws.card.get_untracked(), None);
+
+            // The row is there under the name the focus looks for.
+            assert_eq!(row_button(1), ".bm-exs > [data-n=\"1\"] button");
+            let html = workshop_view(ws, Lang::En, Track::Python).to_html();
+            for part in ["bm-exs", "<li data-n=\"1\"", "<button"] {
+                assert!(html.contains(part), "{part}: {html}");
+            }
+        });
+        // A player who went on to something else keeps their place.
+        assert!(row_takes_focus(true, false));
+        assert!(row_takes_focus(false, true));
+        assert!(!row_takes_focus(false, false));
+    }
+
+    /// The second click of a double click on "Open" neither closes the card
+    /// nor presses a button of it.
+    #[test]
+    fn a_double_click_keeps_the_download_card() {
+        let veil_closes = |second| {
+            let mut closed = false;
+            on_veil(second, || closed = true);
+            closed
+        };
+        assert!(veil_closes(false));
+        assert!(!veil_closes(true));
+        let card_stops = |second| {
+            let mut stopped = false;
+            on_card(second, || stopped = true);
+            stopped
+        };
+        assert!(card_stops(true));
+        assert!(!card_stops(false));
+    }
+
+    /// The lines that need a browser hand their event to the rules above.
+    #[test]
+    fn the_card_and_the_way_back_use_their_rules() {
+        let code = css::code("src/ui/workshop.rs");
+        for line in [
+            "on:click=move |ev| on_veil(second_click(&ev), || close.run(()))",
+            "on:click:capture=move |ev| on_card(second_click(&ev), || ev.stop_propagation())",
+            "self.back_to(|index| request_animation_frame(move || focus_row(index)))",
+            "if !row_takes_focus(focus_is_lost(), find(\".bm-win:focus\").is_some())",
+            "find(&row_button(index))",
+        ] {
+            assert!(code.contains(line), "{line}");
+        }
     }
 
     /// The page asks for the lists too, and may know of a track first.

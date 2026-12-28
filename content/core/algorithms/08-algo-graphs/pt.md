@@ -331,6 +331,58 @@ pilha (DFS): thom
 18 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
 ```
 
+```php name=vendedor.php
+<?php
+
+declare(strict_types=1);
+
+const GRAFO = [
+    "voce" => ["alice", "bob", "claire"],
+    "alice" => ["peggy"],
+    "bob" => ["anuj", "peggy"],
+    "claire" => ["thom", "jonny"],
+    "anuj" => [], "peggy" => [],
+    "thom" => [], "jonny" => [],
+];
+// alice é amiga direta; thom, de 2º grau
+const VENDE = ["alice" => true, "thom" => true];
+
+function buscar(bool $usaFila): string
+{
+    $fila = new SplQueue();
+    foreach (GRAFO["voce"] as $amigo) {
+        $fila->push($amigo);
+    }
+    $vistos = [];
+    while (!$fila->isEmpty()) {
+        $p = $usaFila ? $fila->shift() : $fila->pop();
+        if (isset($vistos[$p])) {
+            continue; // já visto
+        }
+        $vistos[$p] = true;
+        if (isset(VENDE[$p])) {
+            return $p;
+        }
+        foreach (GRAFO[$p] as $amigo) {
+            $fila->push($amigo);
+        }
+    }
+    return "ninguém";
+}
+
+echo "fila (BFS):  ", buscar(true), "\n";
+echo "pilha (DFS): ", buscar(false), "\n";
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+24 = "Frente: BFS. Fim: DFS."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -726,6 +778,57 @@ piano: 35 via livro → lp → bateria → piano
 ```notes
 22 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
 28 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
+```
+
+```php name=dijkstra.php
+<?php
+
+declare(strict_types=1);
+
+const GRAFO = [
+    "livro" => ["poster" => 0, "lp" => 5],
+    "poster" => ["baixo" => 30, "bateria" => 35],
+    "lp" => ["baixo" => 15, "bateria" => 20],
+    "baixo" => ["piano" => 20],
+    "bateria" => ["piano" => 10],
+    "piano" => [],
+];
+
+/** @var array<string, int> $custos */
+$custos = ["livro" => 0];
+$pais = [];
+$fechados = [];
+$fila = new SplMinHeap();
+$fila->insert([0, "livro"]);
+while (!$fila->isEmpty()) {
+    [$custo, $u] = $fila->extract();
+    if (isset($fechados[$u])) {
+        continue;
+    }
+    $fechados[$u] = true;
+    foreach (GRAFO[$u] as $v => $peso) {
+        $novo = $custo + $peso;
+        if ($novo < ($custos[$v] ?? PHP_INT_MAX)) {
+            $custos[$v] = $novo;
+            $pais[$v] = $u;
+            $fila->insert([$novo, $v]);
+        }
+    }
+}
+$rota = [];
+for ($n = "piano"; $n !== null; $n = $pais[$n] ?? null) {
+    array_unshift($rota, $n);
+}
+echo "piano: {$custos["piano"]} via ", implode(" → ", $rota), "\n";
+```
+
+```output
+piano: 35 via livro → lp → bateria → piano
+```
+
+```notes
+18 = "Arrays são comparados item a item: o custo vai primeiro. A SplPriorityQueue recebe uma prioridade."
+25 = "O nó só fecha aqui."
 ```
 
 ## armadilha.java
@@ -1138,6 +1241,79 @@ build: [dominio, api, infra, app]
 ciclo: sobraram [app, api, infra, dominio]
 ```
 
+```php name=kahn.php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * @param array<string, list<string>> $deps
+ * @return list<string>
+ */
+function ordenar(array $deps): array
+{
+    $pendentes = [];
+    $libera = [];
+    foreach ($deps as $modulo => $precisa) {
+        $pendentes[$modulo] = count($precisa);
+        foreach ($precisa as $dep) {
+            $libera[$dep][] = $modulo;
+        }
+    }
+    $prontos = new SplQueue();
+    foreach ($pendentes as $modulo => $total) {
+        if ($total === 0) {
+            $prontos->enqueue($modulo);
+        }
+    }
+    $ordem = [];
+    while (!$prontos->isEmpty()) {
+        $modulo = $prontos->dequeue();
+        $ordem[] = $modulo;
+        foreach ($libera[$modulo] ?? [] as $proximo) {
+            if (--$pendentes[$proximo] === 0) {
+                $prontos->enqueue($proximo);
+            }
+        }
+    }
+    return $ordem;
+}
+
+/** @param array<string, list<string>> $deps */
+function build(array $deps): void
+{
+    $ordem = ordenar($deps);
+    if (count($ordem) === count($deps)) {
+        echo "build: [", implode(", ", $ordem), "]\n";
+        return;
+    }
+    $sobra = array_diff(array_keys($deps), $ordem);
+    echo "ciclo: sobraram [", implode(", ", $sobra), "]\n";
+}
+
+// módulo -> do que ele depende
+$deps = [
+    "app" => ["api", "infra"],
+    "api" => ["dominio"],
+    "infra" => ["dominio"],
+    "dominio" => [],
+];
+build($deps);
+$deps["dominio"] = ["app"];
+build($deps);
+```
+
+```output
+build: [dominio, api, infra, app]
+ciclo: sobraram [app, api, infra, dominio]
+```
+
+```notes
+14 = "Pendente = setas chegando."
+42 = "Comparar os tamanhos detecta o ciclo."
+58 = "Esta seta fecha um laço."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1505,6 +1681,82 @@ pedido → pagamento → pedido
 ```notes
 16 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
 23 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
+```
+
+```php name=ciclo.php
+<?php
+
+declare(strict_types=1);
+
+const BRANCO = 0;
+const CINZA = 1; // ainda no caminho atual
+const PRETO = 2;
+
+/**
+ * @param array<int, list<int>> $grafo
+ * @param array<int, int> $cor
+ * @param list<int> $trilha
+ */
+function temCiclo(array $grafo, int $u, array &$cor,
+    array &$trilha): bool
+{
+    $cor[$u] = CINZA;
+    $trilha[] = $u;
+    foreach ($grafo[$u] as $v) {
+        if ($cor[$v] === CINZA) {
+            $trilha[] = $v;
+            return true;
+        }
+        if ($cor[$v] === BRANCO
+            && temCiclo($grafo, $v, $cor, $trilha)) {
+            return true;
+        }
+    }
+    array_pop($trilha);
+    $cor[$u] = PRETO;
+    return false;
+}
+
+/**
+ * @param list<string> $nomes
+ * @param list<array{int, int}> $setas
+ */
+function testar(array $nomes, array $setas): void
+{
+    $grafo = array_fill(0, count($nomes), []);
+    foreach ($setas as [$de, $para]) {
+        $grafo[$de][] = $para;
+    }
+    $cor = array_fill(0, count($nomes), BRANCO);
+    foreach (array_keys($nomes) as $u) {
+        $trilha = [];
+        if ($cor[$u] === BRANCO
+            && temCiclo($grafo, $u, $cor, $trilha)) {
+            $inicio = (int) array_search(end($trilha), $trilha, true);
+            $ciclo = array_slice($trilha, $inicio);
+            echo implode(" → ",
+                array_map(fn (int $x) => $nomes[$x], $ciclo)), "\n";
+            return;
+        }
+    }
+    echo "sem ciclo\n";
+}
+
+$servicos = ["controller", "pedido", "pagamento"];
+// o controller usa os dois; o pedido usa o pagamento
+testar($servicos, [[0, 1], [0, 2], [1, 2]]);
+// e agora o pagamento usa o pedido de volta
+testar($servicos, [[0, 1], [1, 2], [2, 1]]);
+```
+
+```output
+sem ciclo
+pedido → pagamento → pedido
+```
+
+```notes
+20 = "Cinza = no caminho atual: ciclo."
+30 = "Preto = terminado."
 ```
 
 ```panel
