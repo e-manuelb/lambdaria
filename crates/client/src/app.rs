@@ -496,12 +496,12 @@ fn focus_the_chat() {
     });
 }
 
-/// Whether the keyboard's focus is on a line of the chat.
+/// Whether the keyboard's focus is on a line of the chat, or in its menu.
 fn keyboard_on_a_line() -> bool {
     document()
         .active_element()
         .filter(shows_focus)
-        .and_then(|el| el.closest(".chat-list").ok().flatten())
+        .and_then(|el| el.closest(".chat-list, .msg-menu").ok().flatten())
         .is_some()
 }
 
@@ -1309,6 +1309,17 @@ pub fn App() -> impl IntoView {
             }
             ServerMsg::Joined { .. } | ServerMsg::Said { .. } => {
                 chat_log.update(|log| log.apply(&msg));
+            }
+            // A moderator hid a line (M9 Task 26B): it goes, and so does the
+            // menu open about it. A report being written about it stays.
+            ServerMsg::MessageHidden { place, msg: gone } => {
+                if keyboard_on_a_line() {
+                    focus_the_chat();
+                }
+                chat_log.update(|log| log.apply(&msg));
+                if pop.with_untracked(|p| p.as_ref().is_some_and(|p| p.is_about(*place, *gone))) {
+                    pop.set(None);
+                }
             }
             ServerMsg::Hidden { ids } => {
                 // The keyboard may be on a line that goes now, as after a

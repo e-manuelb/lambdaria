@@ -161,7 +161,8 @@ impl Session {
                 | ServerMsg::IslandOpened { .. }
                 | ServerMsg::SailRefused { .. }
                 | ServerMsg::DoorRefused { .. }
-                | ServerMsg::LookChanged { .. }),
+                | ServerMsg::LookChanged { .. }
+                | ServerMsg::MessageHidden { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -814,6 +815,21 @@ mod tests {
         let msg = ServerMsg::LookChanged {
             id: PlayerId(3),
             look,
+        };
+        assert_eq!(session.on_text(&encode(&msg)), Action::None);
+        assert_eq!(session.take_room_msgs(), vec![msg]);
+    }
+
+    /// A line a moderator hid (M9 Task 26B): the chat and the bubble drop it.
+    #[test]
+    fn a_hidden_message_is_handed_over() {
+        use lambdaria_shared::protocol::{MessageId, MessagePlace};
+
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let msg = ServerMsg::MessageHidden {
+            place: MessagePlace::Chat,
+            msg: MessageId(3),
         };
         assert_eq!(session.on_text(&encode(&msg)), Action::None);
         assert_eq!(session.take_room_msgs(), vec![msg]);

@@ -12,7 +12,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use lambdaria_shared::chat::{ChatAccess, ChatRefusal, ChatText, ChatTextError, MessageId};
-use lambdaria_shared::protocol::{ClientMsg, Lang, PlayerId, RoomKind, RoomName, ServerMsg};
+use lambdaria_shared::protocol::{
+    ClientMsg, Lang, MessagePlace, PlayerId, RoomKind, RoomName, ServerMsg,
+};
 
 /// The most lines the panel keeps; older ones are dropped.
 pub const MAX_LINES: usize = 100;
@@ -146,6 +148,17 @@ impl ChatLog {
             ServerMsg::Hidden { ids } => {
                 self.hidden = ids.iter().copied().collect();
             }
+            // A moderator hid the line (ADR 066). A direct message may have the
+            // same number, so only the chat's own counts. `unread` counts the
+            // lines that are here, so it follows by itself.
+            // Book ch. 8 (removing from a collection): `retain` keeps what the
+            // closure says yes to, and an unknown number removes nothing.
+            ServerMsg::MessageHidden {
+                place: MessagePlace::Chat,
+                msg,
+            } => self.lines.retain(
+                |line| !matches!(&line.kind, LineKind::Said { msg: said, .. } if said == msg),
+            ),
             // Everything else is the world's business.
             _ => {}
         }
@@ -776,6 +789,56 @@ mod tests {
         assert_eq!(log.unread(), 0);
         assert_eq!(badge(0), None);
         assert_eq!(badge(12).as_deref(), Some("9+"));
+    }
+
+    fn hide(place: MessagePlace, msg: i64) -> ServerMsg {
+        ServerMsg::MessageHidden {
+            place,
+            msg: MessageId(msg),
+        }
+    }
+
+    /// M9 Task 26B: a line hidden before it was read is not waited for.
+    #[test]
+    fn it_is_not_counted_as_unread() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&said(2, 1, "oi"));
+        log.set_open(false);
+        log.apply(&said(2, 2, "tudo bem?"));
+        log.apply(&said(3, 3, "bora"));
+        assert_eq!(log.unread(), 2);
+        log.apply(&hide(MessagePlace::Chat, 2));
+        assert_eq!(log.unread(), 1);
+        // One already read was not counted, so its going changes nothing.
+        log.apply(&hide(MessagePlace::Chat, 1));
+        assert_eq!(log.unread(), 1);
+        // The last one that waited: the badge goes too.
+        log.apply(&hide(MessagePlace::Chat, 3));
+        assert_eq!(log.unread(), 0);
+        assert_eq!(badge(log.unread()), None);
+        // What comes later is counted as ever.
+        log.apply(&said(3, 4, "alguém?"));
+        assert_eq!(log.unread(), 1);
+    }
+
+    /// M9 Task 26B: the server may name a line that never came here, or say
+    /// it twice, or mean a direct message with the same number.
+    #[test]
+    fn an_unknown_line_changes_nothing() {
+        let mut log = ChatLog::new(false);
+        log.apply(&hide(MessagePlace::Chat, 1));
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&said(2, 1, "oi"));
+        log.apply(&said(3, 2, "bora"));
+        log.apply(&hide(MessagePlace::Chat, 9));
+        log.apply(&hide(MessagePlace::Direct, 1));
+        assert_eq!(texts(&log), ["Bia: oi", "Caio: bora"]);
+        assert_eq!(log.unread(), 2);
+        log.apply(&hide(MessagePlace::Chat, 1));
+        log.apply(&hide(MessagePlace::Chat, 1));
+        assert_eq!(texts(&log), ["Caio: bora"]);
+        assert_eq!(log.unread(), 1);
     }
 
     /// A card over the open panel, on a low window: what comes meanwhile was

@@ -17,8 +17,8 @@ use std::rc::Rc;
 
 use lambdaria_shared::path::{steps_walked, tile_after};
 use lambdaria_shared::protocol::{
-    DIAGONAL_STEP_MS, Gesture, Look, MAX_NAME_CHARS, MAX_PATH, MessageId, PlayerId, PlayerView,
-    STRAIGHT_STEP_MS, Seat, ServerMsg, TilePos,
+    DIAGONAL_STEP_MS, Gesture, Look, MAX_NAME_CHARS, MAX_PATH, MessageId, MessagePlace, PlayerId,
+    PlayerView, STRAIGHT_STEP_MS, Seat, ServerMsg, TilePos,
 };
 
 use crate::input::{Prediction, Reconcile};
@@ -940,9 +940,17 @@ impl World {
                     p.look = look;
                 }
             }
-            // A hidden message leaves the chat with M9 Task 26B; until then
-            // `Session::on_text` does not hand it over.
-            ServerMsg::MessageHidden { .. } => {}
+            // A moderator hid this line (ADR 066): only the bubble that says
+            // it goes, so a newer one of the same player stays.
+            ServerMsg::MessageHidden {
+                place: MessagePlace::Chat,
+                msg,
+            } => self.said.retain(|_, saying| saying.msg != msg),
+            // Direct messages have no bubble, and no screen yet (M5).
+            ServerMsg::MessageHidden {
+                place: MessagePlace::Direct,
+                ..
+            } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
@@ -2084,6 +2092,41 @@ mod tests {
         assert!(w.saying(ANA, until).is_none());
         w.tick(until);
         assert!(!w.says(MessageId(1)));
+    }
+
+    /// M9 Task 26B: a hidden message goes from the chat and from over the
+    /// player's head, with nothing in its place.
+    #[test]
+    fn a_hidden_line_leaves_the_list_and_the_bubble() {
+        use crate::chat_log::ChatLog;
+
+        let hide = |place, msg| ServerMsg::MessageHidden {
+            place,
+            msg: MessageId(msg),
+        };
+        let mut w = room();
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(vec![view(ANA, tile(10, 10))]));
+        let mut both = |msg: ServerMsg| {
+            log.apply(&msg);
+            w.apply(msg, 0.0);
+            let bubbles = [1, 2, 3].map(|n| w.says(MessageId(n)));
+            (log.lines().count(), bubbles)
+        };
+        both(joined(view(BIA, tile(12, 10))));
+        both(said(ANA, 1, "oi"));
+        // Three lines: "arrived", and one of each.
+        assert_eq!(both(said(BIA, 2, "ruim")), (3, [true, true, false]));
+        // A direct message with the same number is another message.
+        let direct = both(hide(MessagePlace::Direct, 2));
+        assert_eq!(direct, (3, [true, true, false]));
+        let gone = both(hide(MessagePlace::Chat, 2));
+        assert_eq!(gone, (2, [true, false, false]));
+        // Ana's older line is hidden while a newer one is over her head: the
+        // bubble stays, the line goes.
+        assert_eq!(both(said(ANA, 3, "de novo")), (3, [false, false, true]));
+        let older = both(hide(MessagePlace::Chat, 1));
+        assert_eq!(older, (2, [false, false, true]));
     }
 
     /// M2 Task 17: a player you do not hear has a dimmed pill (55%) and
