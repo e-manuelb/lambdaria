@@ -203,7 +203,7 @@ True
 ```
 
 ```notes
-9 = "Only the written part."
+10 = "Only the written part."
 14 = "Goes back even on an exception."
 17 = "`Memory` can go into an async method."
 ```

@@ -115,7 +115,7 @@ public class JoinBenchmarks
 3 = "About an eighth of the time."
 ```
 
-## trap-checksum.cs
+## trap-parsing.cs
 
 {{quiz:c1-trap-1}}
 
@@ -169,7 +169,7 @@ Timestamp,Provider,Counter Name,Counter Type,Mean/Increment
 4 = "Bytes allocated per second."
 ```
 
-## incident-export.log
+## incident-statement.log
 
 {{quiz:c2-incident-1}}
 

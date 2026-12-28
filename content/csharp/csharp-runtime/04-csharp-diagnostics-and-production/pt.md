@@ -115,7 +115,7 @@ public class JuncaoBenchmarks
 3 = "Cerca de um oitavo do tempo."
 ```
 
-## armadilha-soma.cs
+## armadilha-leitura.cs
 
 {{quiz:c1-trap-1}}
 
@@ -169,7 +169,7 @@ Timestamp,Provider,Counter Name,Counter Type,Mean/Increment
 4 = "Bytes alocados por segundo."
 ```
 
-## incidente-exportacao.log
+## incidente-extrato.log
 
 {{quiz:c2-incident-1}}
 

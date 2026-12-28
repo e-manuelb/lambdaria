@@ -94,7 +94,7 @@ lang = "csharp"
 slot = "c4-trap-1"
 
 [[chapters.files]]
-name = "incidente-paginas.log"
+name = "incidente-sessoes.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-1"

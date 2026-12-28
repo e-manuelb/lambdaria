@@ -203,7 +203,7 @@ True
 ```
 
 ```notes
-9 = "Só o trecho escrito."
+10 = "Só o trecho escrito."
 14 = "Volta mesmo com exceção."
 17 = "`Memory` pode ir para um método async."
 ```

@@ -35,7 +35,7 @@ role = "example"
 lang = "text"
 
 [[chapters.files]]
-name = "armadilha-soma.cs"
+name = "armadilha-leitura.cs"
 role = "trap"
 lang = "csharp"
 slot = "c1-trap-1"
@@ -65,7 +65,7 @@ role = "example"
 lang = "text"
 
 [[chapters.files]]
-name = "incidente-exportacao.log"
+name = "incidente-extrato.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"

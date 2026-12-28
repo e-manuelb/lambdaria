@@ -285,7 +285,7 @@ com inscricao cancelada, vivo: False
 
 {{quiz:c4-trap-1}}
 
-## incidente-paginas.log
+## incidente-sessoes.log
 
 {{quiz:c4-incident-1}}
 

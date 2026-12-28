@@ -285,7 +285,7 @@ unsubscribed, alive: False
 
 {{quiz:c4-trap-1}}
 
-## incident-pages.log
+## incident-sessions.log
 
 {{quiz:c4-incident-1}}
 
