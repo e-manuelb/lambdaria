@@ -1502,7 +1502,7 @@ Cannot access offset of type Cpf on array
 - `std::hash` escolhe a gaveta; `==` decide qual item dela é o certo.
 - Chaves iguais por `==` precisam ter o mesmo hash. O contrário não vale: hash igual é só colisão.
 - Um tipo seu precisa de `==` e de um hash: especialização de `std::hash` ou um hasher passado ao mapa. Sem eles não compila.
-- Dentro do mapa a chave é `const`, mas o que um ponteiro nela aponta não é.
+- A chave é `const` no mapa, o que ela aponta não: mudar o que o hash lê é comportamento indefinido.
 
 ## ideia.md
 
@@ -1512,7 +1512,7 @@ Cannot access offset of type Cpf on array
 - **Contrato**: chaves iguais têm o mesmo hash. O contrário não vale.
 - Sem `std::hash` nem hasher seu para o tipo: o mapa **não compila**. O `operator==` pode ser `= default`.
 - Uma chave ponteiro é comparada e tem o hash pelo **endereço**.
-- Mudar o que o hash lê depois da inserção deixa o item na gaveta antiga.
+- Mudar o que o hash lê depois da inserção é comportamento indefinido; na prática, a busca falha.
 ```
 
 ```panel
@@ -1589,7 +1589,7 @@ chave mudou: false (size 1)
 ```notes
 16 = "`std::hash<Cpf>` reaproveita o hash da string: mesmo `n`, mesma gaveta."
 38 = "Dois `make_shared` dão dois endereços, qualquer que seja o `n`."
-47 = "O hash do conteúdo mudou, mas o item ficou onde o hash antigo o pôs."
+47 = "Comportamento indefinido; aqui o hash mudou e a busca não achou o item."
 ```
 
 ## incidente-cache.log

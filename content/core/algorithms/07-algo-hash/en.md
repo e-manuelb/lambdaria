@@ -1502,7 +1502,7 @@ Cannot access offset of type Cpf on array
 - `std::hash` picks the bucket; `==` decides which item there is the right one.
 - Keys equal by `==` must have the same hash. The reverse doesn't hold: an equal hash is just a collision.
 - A type of yours needs `==` and a hash: a `std::hash` specialization or a hasher given to the map. Without them it doesn't compile.
-- Inside the map the key is `const`, but what a pointer in it points to isn't.
+- The key is `const` in the map, what it points to isn't: changing what the hash reads is undefined behavior.
 
 ## ideia.md
 
@@ -1512,7 +1512,7 @@ Cannot access offset of type Cpf on array
 - **Contract**: equal keys have the same hash. The reverse doesn't hold.
 - No `std::hash` and no hasher of your own: the map **doesn't compile**. `operator==` can be `= default`.
 - A pointer key is hashed and compared by **address**.
-- Changing what the hash reads after the insert leaves the item in the old bucket.
+- Changing what the hash reads after the insert is undefined behavior; in practice, the search fails.
 ```
 
 ```panel
@@ -1589,7 +1589,7 @@ key changed: false (size 1)
 ```notes
 16 = "`std::hash<Cpf>` reuses the string's hash: same `n`, same bucket."
 38 = "Two `make_shared` calls give two addresses, whatever `n` holds."
-47 = "The content's hash changed, but the item stayed where the old hash put it."
+47 = "Undefined behavior; here the hash changed and the search missed the item."
 ```
 
 ## incidente-cache.log
