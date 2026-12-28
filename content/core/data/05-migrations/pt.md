@@ -65,6 +65,15 @@ lines = [
 ]
 ```
 
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`bin/rails db:migrate` aplica o que falta em `schema_migrations`.",
+]
+```
+
 ## Migrations.java
 
 ```java
@@ -351,6 +360,43 @@ correção: uma V11 nova
 20 = "O Laravel não guarda checksum da migration: a edição passa despercebida."
 ```
 
+```ruby name=migracoes.rb
+require "zlib"
+
+# pasta: versão -> SQL; a ordem de inserção não importa
+pasta = {
+  10 => "create index ix on t(c);",
+  9 => "alter table t add c int;",
+  1 => "create table t(id int);"
+}
+# histórico no banco: versão -> checksum
+historico = pasta.sort.to_h do |versao, sql|
+  puts "aplicou V#{versao}"
+  [versao, Zlib.crc32(sql)]
+end
+# alguém "corrige" a V1, que já rodou
+pasta[1] = "create table t(id bigint);"
+pasta.sort.each do |versao, sql|
+  next if historico[versao] == Zlib.crc32(sql)
+
+  puts "RECUSADO: V#{versao} mudou depois de aplicada"
+end
+puts "correção: um V11 novo"
+```
+
+```output
+aplicou V1
+aplicou V9
+aplicou V10
+RECUSADO: V1 mudou depois de aplicada
+correção: um V11 novo
+```
+
+```notes
+10 = "`sort` ordena números: 9 antes de 10. Como texto, \"V10\" viria antes."
+17 = "O Active Record não faz essa conferência."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -385,6 +431,15 @@ steps = [
   "relatório",
   "ALTER",
   "SELECT, INSERT, SELECT",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "No Rails não há `init-sqls`: o limite vai na própria migration, com `execute`.",
 ]
 ```
 
@@ -957,6 +1012,88 @@ esperando: 0 de 5
 84 = "A migration falhou, a API não."
 ```
 
+```ruby name=fila_de_locks.rb
+# com quem cada modo conflita (doc. do Postgres)
+CONFLITOS = {
+  access_share: %i[access_exclusive],
+  row_exclusive: %i[share access_exclusive],
+  share_update_exclusive: %i[share_update_exclusive share access_exclusive],
+  share: %i[row_exclusive share_update_exclusive access_exclusive],
+  access_exclusive: %i[access_share row_exclusive share_update_exclusive share access_exclusive]
+}.freeze
+
+Pedido = Data.define(:quem, :modo)
+
+class Tabela
+  attr_reader :fila
+
+  def initialize
+    @tem = []
+    @fila = []
+  end
+
+  def chegam(pedidos)
+    pedidos.each do |pedido|
+      bloqueio = bloqueio_de(pedido.modo)
+      (bloqueio ? @fila : @tem) << pedido
+      estado = bloqueio ? "espera #{bloqueio}" : "roda"
+      puts "#{pedido.quem.ljust(9)} #{pedido.modo.upcase.to_s.ljust(16)} #{estado}"
+    end
+    puts "esperando: #{@fila.size} de 5"
+  end
+
+  private
+
+  # devolve quem bloqueia, ou nil se roda
+  def bloqueio_de(modo)
+    conflitos = CONFLITOS.fetch(modo)
+    dono = @tem.find { conflitos.include?(it.modo) }
+    return dono.quem if dono
+
+    na_frente = @fila.find { conflitos.include?(it.modo) }
+    "#{na_frente.quem}, na fila" if na_frente
+  end
+end
+
+tabela = Tabela.new
+puts "== ADD COLUMN"
+pedidos = [
+  Pedido.new("relatório", :access_share),
+  Pedido.new("migração", :access_exclusive),
+  Pedido.new("api-1", :access_share),
+  Pedido.new("api-2", :row_exclusive),
+  Pedido.new("api-3", :access_share)
+]
+tabela.chegam(pedidos)
+
+puts "== 3 s depois: lock_timeout"
+migracao = tabela.fila.shift
+puts "#{migracao.quem.ljust(9)} canceling statement due to lock timeout"
+resto = tabela.fila.slice!(0..)
+tabela.chegam(resto)
+```
+
+```output
+== ADD COLUMN
+relatório ACCESS_SHARE     roda
+migração  ACCESS_EXCLUSIVE espera relatório
+api-1     ACCESS_SHARE     espera migração, na fila
+api-2     ROW_EXCLUSIVE    espera migração, na fila
+api-3     ACCESS_SHARE     espera migração, na fila
+esperando: 4 de 5
+== 3 s depois: lock_timeout
+migração  canceling statement due to lock timeout
+api-1     ACCESS_SHARE     roda
+api-2     ROW_EXCLUSIVE    roda
+api-3     ACCESS_SHARE     roda
+esperando: 0 de 5
+```
+
+```notes
+23 = "O SELECT espera o ACCESS EXCLUSIVE pedido antes."
+56 = "Só a migration falhou."
+```
+
 ## incidente-pg-locks.log
 
 {{quiz:c2-incident-1}}
@@ -994,6 +1131,16 @@ rows = [
   ["SET NOT NULL", "ACCESS EXCLUSIVE", "tudo", "varre, sem CHECK válido"],
   ["CREATE INDEX", "SHARE", "INSERT, UPDATE, DELETE", "varre o build inteiro"],
   ["CREATE INDEX CONCURRENTLY", "SHARE UPDATE EXCLUSIVE", "só outro DDL", "varre duas vezes"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "Cada migration roda numa transação; `algorithm: :concurrently` pede `disable_ddl_transaction!`.",
+  "Há `validate: false` e `validate_foreign_key`.",
 ]
 ```
 
@@ -1049,6 +1196,15 @@ lines = [
   "`UPDATE pedido SET valor_centavos = (valor * 100)::bigint`",
   "`WHERE id > :ultimo AND id <= :ultimo + 5000`",
   "`AND valor_centavos IS NULL;`",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`self.ignored_columns` esconde colunas do model.",
 ]
 ```
 
@@ -1474,6 +1630,62 @@ V23 contract    v4 ok
 28 = "Coluna NOT NULL que a versão não grava quebra o INSERT: V22 vem antes da v4."
 ```
 
+```ruby name=expandir_contrair.rb
+Versao = Data.define(:nome, :usa, :grava) do
+  def self.de(nome, *colunas) = new(nome:, usa: colunas, grava: colunas)
+
+  # nil se a versão funciona com o esquema
+  def erro(cols, not_null)
+    falta = (usa - cols).first
+    return "falta #{falta}" if falta
+
+    sem = (not_null - grava).first
+    "INSERT sem #{sem}" if sem
+  end
+end
+
+V = "valor".freeze
+C = "valor_centavos".freeze
+# v2 lê valor, v3 lê valor_centavos
+v1 = Versao.de("v1", V)
+v2 = Versao.de("v2", V, C)
+v3 = Versao.de("v3", V, C)
+v4 = Versao.de("v4", C)
+
+def passo(nome, cols, not_null, *no_ar)
+  estados = no_ar.map do |v|
+    erro = v.erro(cols, not_null)
+    "#{v.nome} #{erro ? "QUEBRA: #{erro}" : "ok"}"
+  end
+  puts "#{nome.ljust(15)} #{estados.join(" ")}"
+end
+
+vc = [V, C]
+puts "== uma migration só"
+passo("V20 converte", [C], [C], v1, v4)
+puts "== expand/contract"
+passo("V20 expand", vc, [V], v1, v2)
+passo("V21 not null", vc, vc, v2, v3)
+passo("V22 valor nulo", vc, [C], v3, v4)
+passo("V23 contract", [C], [C], v4)
+```
+
+```output
+== uma migration só
+V20 converte    v1 QUEBRA: falta valor v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 valor nulo  v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+10 = "NOT NULL que a versão não grava quebra o INSERT."
+17 = "v1: pods antigos e alvo do rollback."
+19 = "v3 ainda grava valor."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - CONCURRENTLY que falha deixa o índice INVALID, e o IF NOT EXISTS esconde: o script refeito faz DROP INDEX CONCURRENTLY IF EXISTS antes.
@@ -1509,6 +1721,15 @@ rows = [
   ["duas V31", "recusa versão duplicada e falha na subida"],
   ["V31 entra depois da V32 aplicada", "não aplica; validate falha: Detected resolved migration not applied to database"],
   ["`outOfOrder=true`", "aplica, e produção roda uma ordem que nenhum ambiente testou"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`db:migrate` roda toda versão que falta em `schema_migrations`, mesmo mais antiga que a última aplicada.",
 ]
 ```
 

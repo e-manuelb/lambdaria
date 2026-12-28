@@ -65,6 +65,15 @@ lines = [
 ]
 ```
 
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`bin/rails db:migrate` applies what `schema_migrations` lacks.",
+]
+```
+
 ## Migrations.java
 
 ```java
@@ -351,6 +360,43 @@ fix: a new V11
 20 = "Laravel keeps no checksum of a migration: the edit goes unnoticed."
 ```
 
+```ruby name=migrations.rb
+require "zlib"
+
+# folder: version -> SQL; insertion order is irrelevant
+folder = {
+  10 => "create index ix on t(c);",
+  9 => "alter table t add c int;",
+  1 => "create table t(id int);"
+}
+# history in the database: version -> checksum
+history = folder.sort.to_h do |version, sql|
+  puts "applied V#{version}"
+  [version, Zlib.crc32(sql)]
+end
+# someone "fixes" V1, which already ran
+folder[1] = "create table t(id bigint);"
+folder.sort.each do |version, sql|
+  next if history[version] == Zlib.crc32(sql)
+
+  puts "REJECTED: V#{version} changed after being applied"
+end
+puts "fix: a new V11"
+```
+
+```output
+applied V1
+applied V9
+applied V10
+REJECTED: V1 changed after being applied
+fix: a new V11
+```
+
+```notes
+10 = "`sort` orders numbers: 9 before 10. As text, \"V10\" would come first."
+17 = "Active Record does not make this check."
+```
+
 ## incidente-typo.log
 
 {{quiz:c1-incident-1}}
@@ -385,6 +431,15 @@ steps = [
   "report",
   "ALTER",
   "SELECT, INSERT, SELECT",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "Rails has no `init-sqls`: the limit goes in the migration itself, with `execute`.",
 ]
 ```
 
@@ -957,6 +1012,88 @@ waiting: 0 of 5
 84 = "The migration failed, the API did not."
 ```
 
+```ruby name=lock_queue.rb
+# what each mode conflicts with (Postgres docs)
+CONFLICTS = {
+  access_share: %i[access_exclusive],
+  row_exclusive: %i[share access_exclusive],
+  share_update_exclusive: %i[share_update_exclusive share access_exclusive],
+  share: %i[row_exclusive share_update_exclusive access_exclusive],
+  access_exclusive: %i[access_share row_exclusive share_update_exclusive share access_exclusive]
+}.freeze
+
+Request = Data.define(:who, :mode)
+
+class LockTable
+  attr_reader :queue
+
+  def initialize
+    @held = []
+    @queue = []
+  end
+
+  def arrive(requests)
+    requests.each do |request|
+      blocker = blocker_of(request.mode)
+      (blocker ? @queue : @held) << request
+      state = blocker ? "waits for #{blocker}" : "runs"
+      puts "#{request.who.ljust(9)} #{request.mode.upcase.to_s.ljust(16)} #{state}"
+    end
+    puts "waiting: #{@queue.size} of 5"
+  end
+
+  private
+
+  # returns the blocker, or nil if it runs
+  def blocker_of(mode)
+    conflicts = CONFLICTS.fetch(mode)
+    holder = @held.find { conflicts.include?(it.mode) }
+    return holder.who if holder
+
+    ahead = @queue.find { conflicts.include?(it.mode) }
+    "#{ahead.who}, queued" if ahead
+  end
+end
+
+table = LockTable.new
+puts "== ADD COLUMN"
+requests = [
+  Request.new("report", :access_share),
+  Request.new("migration", :access_exclusive),
+  Request.new("api-1", :access_share),
+  Request.new("api-2", :row_exclusive),
+  Request.new("api-3", :access_share)
+]
+table.arrive(requests)
+
+puts "== 3 s later: lock_timeout"
+migration = table.queue.shift
+puts "#{migration.who.ljust(9)} canceling statement due to lock timeout"
+rest = table.queue.slice!(0..)
+table.arrive(rest)
+```
+
+```output
+== ADD COLUMN
+report    ACCESS_SHARE     runs
+migration ACCESS_EXCLUSIVE waits for report
+api-1     ACCESS_SHARE     waits for migration, queued
+api-2     ROW_EXCLUSIVE    waits for migration, queued
+api-3     ACCESS_SHARE     waits for migration, queued
+waiting: 4 of 5
+== 3 s later: lock_timeout
+migration canceling statement due to lock timeout
+api-1     ACCESS_SHARE     runs
+api-2     ROW_EXCLUSIVE    runs
+api-3     ACCESS_SHARE     runs
+waiting: 0 of 5
+```
+
+```notes
+23 = "SELECT waits behind the earlier ACCESS EXCLUSIVE."
+56 = "Only the migration failed."
+```
+
 ## incidente-pg-locks.log
 
 {{quiz:c2-incident-1}}
@@ -994,6 +1131,16 @@ rows = [
   ["SET NOT NULL", "ACCESS EXCLUSIVE", "everything", "scans, without a valid CHECK"],
   ["CREATE INDEX", "SHARE", "INSERT, UPDATE, DELETE", "scans the whole build"],
   ["CREATE INDEX CONCURRENTLY", "SHARE UPDATE EXCLUSIVE", "only another DDL", "scans twice"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "Each migration runs in a transaction; `algorithm: :concurrently` needs `disable_ddl_transaction!`.",
+  "There are `validate: false` and `validate_foreign_key`.",
 ]
 ```
 
@@ -1049,6 +1196,15 @@ lines = [
   "`UPDATE orders SET amount_cents = (amount * 100)::bigint`",
   "`WHERE id > :last AND id <= :last + 5000`",
   "`AND amount_cents IS NULL;`",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`self.ignored_columns` hides columns from a model.",
 ]
 ```
 
@@ -1474,6 +1630,62 @@ V23 contract    v4 ok
 28 = "A NOT NULL column the version does not write breaks its INSERT: V22 comes before v4."
 ```
 
+```ruby name=expand_contract.rb
+Version = Data.define(:name, :uses, :writes) do
+  def self.of(name, *columns) = new(name:, uses: columns, writes: columns)
+
+  # nil if the version works with the schema
+  def error(cols, not_null)
+    missing = (uses - cols).first
+    return "missing #{missing}" if missing
+
+    unset = (not_null - writes).first
+    "INSERT without #{unset}" if unset
+  end
+end
+
+V = "amount".freeze
+C = "amount_cents".freeze
+# v2 reads amount, v3 reads amount_cents
+v1 = Version.of("v1", V)
+v2 = Version.of("v2", V, C)
+v3 = Version.of("v3", V, C)
+v4 = Version.of("v4", C)
+
+def step(name, cols, not_null, *live)
+  states = live.map do |v|
+    error = v.error(cols, not_null)
+    "#{v.name} #{error ? "BREAKS: #{error}" : "ok"}"
+  end
+  puts "#{name.ljust(15)} #{states.join(" ")}"
+end
+
+vc = [V, C]
+puts "== a single migration"
+step("V20 converts", [C], [C], v1, v4)
+puts "== expand/contract"
+step("V20 expand", vc, [V], v1, v2)
+step("V21 not null", vc, vc, v2, v3)
+step("V22 null amount", vc, [C], v3, v4)
+step("V23 contract", [C], [C], v4)
+```
+
+```output
+== a single migration
+V20 converts    v1 BREAKS: missing amount v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 null amount v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+10 = "A NOT NULL the version does not write breaks INSERT."
+17 = "v1: old pods and rollback target."
+19 = "v3 still writes amount."
+```
+
 # Going deeper: what the interviewer digs into
 
 - A CONCURRENTLY that fails leaves the index INVALID, and IF NOT EXISTS hides it: the rewritten script does DROP INDEX CONCURRENTLY IF EXISTS first.
@@ -1509,6 +1721,15 @@ rows = [
   ["two V31", "refuses a duplicate version and fails on startup"],
   ["V31 enters after V32 was applied", "does not apply it; validate fails: Detected resolved migration not applied to database"],
   ["`outOfOrder=true`", "applies it, and production runs an order that no environment tested"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`db:migrate` runs every version missing from `schema_migrations`, even one older than the last applied.",
 ]
 ```
 
