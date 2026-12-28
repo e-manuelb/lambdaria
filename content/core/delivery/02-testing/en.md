@@ -413,6 +413,65 @@ test at bench.test.ts:20:1
 22 = "The charge passed `undefined` on: the error shows only in the assert."
 ```
 
+```cpp name=bench_test.cpp
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "doctest.h"
+
+#include <functional>
+#include <map>
+#include <stdexcept>
+#include <string>
+
+using Gateway = std::function<std::string(long)>;
+
+struct Charge {
+    Gateway gateway;
+
+    std::string charge(long c) const {
+        if (c <= 0)
+            throw std::invalid_argument("amount <= 0");
+        return gateway(c);
+    }
+};
+
+// double: returns what was agreed; otherwise, empty
+Gateway stubbed(std::map<long, std::string> m) {
+    return [m](long c) mutable { return m[c]; };
+}
+
+// arrange, act, assert; own scenario
+TEST_CASE("authorizes 1990") {
+    Charge s{stubbed({{1990, "AUT-7"}})};
+    CHECK(s.charge(1990) == "AUT-7");
+}
+
+TEST_CASE("forgotten script") {
+    Charge s{stubbed({})};
+    CHECK(s.charge(500) == "AUT-1");
+}
+```
+
+```output
+[doctest] doctest version is "2.5.3"
+[doctest] run with "--help" for options
+===============================================================================
+bench_test.cpp:32:
+TEST CASE:  forgotten script
+
+bench_test.cpp:34: ERROR: CHECK( s.charge(500) == "AUT-1" ) is NOT correct!
+  values: CHECK(  == AUT-1 )
+
+===============================================================================
+[doctest] test cases: 2 | 1 passed | 1 failed | 0 skipped
+[doctest] assertions: 2 | 1 passed | 1 failed |
+[doctest] Status: FAILURE!
+```
+
+```notes
+23 = "Unscripted key: the map's `operator[]` creates and returns an empty string, with no complaint."
+34 = "The double returned empty and the service passed it on: the error shows only at the `CHECK`, far from the missing script."
+```
+
 ## incidente-refatoracao.log
 
 {{quiz:c2-incident-1}}
@@ -897,6 +956,101 @@ red: ERROR: duplicate key value violates unique constraint "pix_key_value_unique
 
 {{quiz:c3-incident-5}}
 
+# Integration: a real database, a real transaction {track=c-cpp}
+
+- A handler gets a fake store; the code that talks SQL runs against a real PostgreSQL, through libpq.
+- `PQexec` throws no exception: I check the status of every result, in the code and in the test.
+- A rolled-back test never runs what waits for COMMIT: I force it before the assert.
+- A guard object rolls the test's transaction back in its destructor, even when a `REQUIRE` fails.
+
+## ideia.md
+
+```md
+# Dress rehearsal on the real stage
+- Handler: a fake store, no database at all.
+- Repository: a real PostgreSQL, URL in `DATABASE_URL`.
+- `PQexec` returns a `PGresult` even when the command fails.
+- `std::unique_ptr` with `PQclear` frees each result.
+- A guard sends `BEGIN` when built and `ROLLBACK` in its destructor.
+- After an error, the transaction refuses commands until it ends.
+- `SET CONSTRAINTS` picks when PostgreSQL checks a deferrable one.
+```
+
+```notes
+6 = "It runs on every way out of the test: the end, an early `return` or an exception."
+```
+
+```panel
+kind = "table"
+title = "What libpq answers"
+header = ["What happened", "Where to look", "Value"]
+rows = [
+  ["INSERT or DDL worked", "`PQresultStatus`", "`PGRES_COMMAND_OK`"],
+  ["SELECT worked", "`PQresultStatus`", "`PGRES_TUPLES_OK`"],
+  ["The command failed", "`PQresultStatus`", "`PGRES_FATAL_ERROR`"],
+  ["Duplicate key", "`PG_DIAG_SQLSTATE`", "`23505`"],
+]
+```
+
+## delayed_write.cpp
+
+```cpp
+#include <print>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+std::set<std::string> db;
+
+struct Tx {
+    std::vector<std::string> queue;
+
+    void save(const std::string& k) { queue.push_back(k); }
+
+    void flush() {
+        for (const auto& k : queue)
+            if (!db.insert(k).second)
+                throw std::runtime_error("duplicate key "
+                                         "value violates unique constraint");
+        queue.clear();
+    }
+};
+
+int main() {
+    {
+        Tx tx;
+        tx.save("ana@example.com");
+        tx.save("ana@example.com");
+    }
+    std::println("green: passed (false positive)");
+
+    Tx tx;
+    tx.save("ana@example.com");
+    tx.save("ana@example.com");
+    try {
+        tx.flush();
+    } catch (const std::runtime_error& e) {
+        std::println("red: {}", e.what());
+    }
+}
+```
+
+```output
+green: passed (false positive)
+red: duplicate key value violates unique constraint
+```
+
+```notes
+12 = "In libpq's pipeline mode too: a queued command only reports its error when you read the result."
+29 = "`tx` went out of scope and the queue died with it: no constraint ever saw the write."
+35 = "Forcing it out lets the check run."
+```
+
+## incidente-migracao.log
+
+{{quiz:c3-incident-6}}
+
 # End to end without a flaky test
 
 - End to end is @SpringBootTest with RANDOM_PORT and REST Assured: real HTTP, one test per critical flow.
@@ -1111,6 +1265,51 @@ steps = [
 ## incidente-lista.log
 
 {{quiz:c4-incident-5}}
+
+# End to end without a flaky test {track=c-cpp}
+
+- End to end starts the real server on a free port and calls it with a real client: one test per critical flow.
+- Calling the handler function directly starts no server.
+- For anything asynchronous, I wait for the condition with a deadline, never a fixed sleep.
+- A flaky test is a bug: quarantine, a ticket with an owner, and a hunt for the usual causes.
+
+## ideia.md
+
+```md
+# The mystery shopper
+- `bind_to_any_port` takes a free port and returns it (cpp-httplib).
+- `listen_after_bind` blocks: the test runs it on a `std::jthread`.
+- `wait_until_ready` holds the test until the server accepts.
+- `server.stop()` is what makes `listen_after_bind` return.
+- `std::chrono::steady_clock` never goes back: use it for deadlines.
+- What two threads touch needs a `std::atomic` or a mutex.
+- Few, only critical flows. The cousin is the smoke test, in the real environment, after the deploy.
+- An asynchronous effect (queue, Kafka) has no exact time: poll the condition, with a ceiling.
+- A flaky test is not bad luck: rerun teaches the team to ignore red. Take it out of the blocking pipeline (`doctest::skip()` with the ticket), give it an owner and find the cause: shared state, real clock, sleep.
+```
+
+```notes
+8 = "Each one is expensive: it starts the whole server and goes through the network."
+```
+
+```panel
+kind = "flow"
+title = "The order API test"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.cpp
+
+{{quiz:c4-trap-6}}
+
+## incidente-servidor.log
+
+{{quiz:c4-incident-6}}
 
 # The consumer writes the contract
 
@@ -1348,6 +1547,55 @@ byType=true
 ```notes
 5 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
 9 = "Exact comparison turns a normal price change into a red build."
+```
+
+```cpp name=matchers.cpp
+#include <map>
+#include <print>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+using Value = std::variant<int, double, std::string>;
+using Fields = std::map<std::string, Value>;
+
+std::vector<std::string> broken(const Fields& want, const Fields& got, bool by_type) {
+    std::vector<std::string> out;
+    for (const auto& [key, expected] : want) {
+        auto it = got.find(key);
+        bool ok = it != got.end() &&
+                  (by_type ? it->second.index() == expected.index() : it->second == expected);
+        if (!ok)
+            out.push_back(key);
+    }
+    return out;
+}
+
+int main() {
+    Fields want{{"price", 12.5}, {"days", 3}};
+    Fields dearer{{"price", 19.9}, {"days", 3}, {"carrier", "Sul"}};
+    Fields renamed{{"price", 12.5}, {"eta", 3}};
+    for (bool by_type : {false, true}) {
+        std::println("by_type={}", by_type);
+        std::println("  dearer: {::}", broken(want, dearer, by_type));
+        std::println("  renamed: {::}", broken(want, renamed, by_type));
+    }
+}
+```
+
+```output
+by_type=false
+  dearer: [price]
+  renamed: [days]
+by_type=true
+  dearer: []
+  renamed: [days]
+```
+
+```notes
+13 = "The loop walks the consumer's fields: `carrier`, which it never reads, is not looked at."
+16 = "Exact comparison turns a normal price change into a red build."
 ```
 
 ## incidente-contrato.log
