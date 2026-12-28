@@ -207,6 +207,43 @@ pub(crate) async fn rating_of(pool: &PgPool, account: i64) -> Result<u32, sqlx::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::duel::{Command, Duels};
+
+    /// Stands in for the writer: it takes the jobs and never does them.
+    fn stalled_writer(records: &Records) -> mpsc::UnboundedReceiver<Job> {
+        let (sender, jobs) = mpsc::unbounded_channel();
+        records.writer.set(sender).unwrap();
+        jobs
+    }
+
+    // Book ch. 17 (async): with a paused clock Tokio jumps to the next timer
+    // when every task waits, so no real time passes.
+    #[tokio::test(start_paused = true)]
+    async fn a_flush_gives_up_on_a_writer_that_does_not_answer() {
+        let records = Records::default();
+        // Kept, so the flush is sent and waits for its answer.
+        let _jobs = stalled_writer(&records);
+
+        tokio::time::timeout(Duration::from_secs(3), records.flush())
+            .await
+            .expect("the flush ends after its two seconds");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_that_cancels_a_duel_still_flushes_the_results() {
+        let duels = Duels::default();
+        let mut jobs = stalled_writer(&duels.records);
+        let (entry, mut inbox) = duels.open([1, 2]).unwrap();
+        let duel = tokio::spawn(async move {
+            let _entry = entry;
+            matches!(inbox.recv().await, Some(Command::Cancel))
+        });
+
+        duels.shut_down().await;
+
+        assert!(duel.await.unwrap(), "the duel was cancelled");
+        assert!(matches!(jobs.try_recv(), Ok(Job::Flush(_))));
+    }
 
     async fn account(pool: &PgPool) -> i64 {
         sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
@@ -229,6 +266,42 @@ mod tests {
             accounts,
             outcome: Outcome::Won(Side::A),
         }
+    }
+
+    #[sqlx::test]
+    async fn the_writer_goes_on_after_a_save_that_fails(pool: PgPool) {
+        let refused = [account(&pool).await, account(&pool).await];
+        let normal = [account(&pool).await, account(&pool).await];
+        sqlx::query(
+            "CREATE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let trigger = format!(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON duel_ratings FOR EACH ROW
+             WHEN (OLD.account_id = {}) EXECUTE FUNCTION refuse_change()",
+            refused[0]
+        );
+        sqlx::query(sqlx::AssertSqlSafe(trigger))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let records = Records::default();
+        let results = records.results(&pool);
+        results.save(refused, Outcome::Won(Side::A));
+        results.save(normal, Outcome::Won(Side::A));
+        records.flush().await;
+
+        assert_eq!(row(&pool, normal[0]).await, (1216, 1, 0, 0));
+        assert_eq!(row(&pool, normal[1]).await, (1184, 0, 0, 1));
+        let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM duel_ratings")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(rows, 2, "nothing of the refused save is stored");
     }
 
     #[sqlx::test]

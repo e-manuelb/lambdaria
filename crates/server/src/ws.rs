@@ -4297,6 +4297,23 @@ mod tests {
             .unwrap()
     }
 
+    #[tokio::test]
+    async fn a_rating_that_cannot_be_read_counts_as_the_first_one() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, _client) = socket_pair().await;
+        let member = rooms.join(Lang::Pt);
+        let mut session = session(socket, Arc::clone(&rooms), member);
+        session.chat.writer = Some(Writer {
+            account: 7,
+            pool: broken_pool(),
+            mute: None,
+            wait: None,
+            needs_lesson: false,
+        });
+
+        assert_eq!(session.stored_rating(7).await, rating::START);
+    }
+
     /// The next message, leaving out the friend lists: they come at a time
     /// of their own (ADR 055), and no test here is about them.
     async fn next_msg(
