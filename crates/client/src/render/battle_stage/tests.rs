@@ -424,7 +424,7 @@ fn plates_and_tags_never_cover_a_figure() {
         // At the reference's sizes there is room for everything, but for a
         // group before a boss on a low phone stage: the boss is whole there
         // and its face clear, so the "-1" may be left to the bar, and one of
-        // four names to the panel.
+        // four names (the last one's, before the boss) to the panel.
         let full = is_low(v) && matches!(far, Far::Boss { .. });
         let group = l.near.len();
         assert!(p.far_damage.is_some() || (full && group > 1), "{what}");
@@ -863,8 +863,13 @@ fn figures_keep_apart(v: View, far: &Far, l: &Layout, rows: &[(Pose, Area)], wha
     };
     for pair in l.near.windows(2) {
         let (a, b) = (pair[0].body, pair[1].body);
-        // Even there, about half of everybody is clear of the next one.
-        let least = if tight { a.w * 0.45 } else { a.w };
+        // Even there, about half of everybody is clear of the next one, and
+        // almost all on a low stage, where the last stands before the boss.
+        let least = match (tight, is_low(v)) {
+            (false, _) => a.w,
+            (true, true) => a.w * 0.9,
+            (true, false) => a.w * 0.45,
+        };
         let apart = b.x - a.x;
         assert!(apart >= least, "{apart} apart: {what}");
     }
@@ -1053,8 +1058,10 @@ fn a_name_with_no_room_to_be_read_is_left_out() {
         look: &all[1].1,
     };
     // Over the first of three there are 34 px between the stage's edge and
-    // the next head: free, but too narrow for three letters.
-    let tags = laid(view((320.0, 220.0), 1.0), &far, 3, 0).places.tags;
+    // the next head: free, but too narrow for three letters. The stage is 300
+    // high, not 220 as before: on a lower one the three stand further apart
+    // now, and that name fits.
+    let tags = laid(view((320.0, 300.0), 1.0), &far, 3, 0).places.tags;
     assert_eq!(tags[0], None);
     assert!(tags.iter().flatten().all(|tag| tag.w >= LEAST_TAG));
 }

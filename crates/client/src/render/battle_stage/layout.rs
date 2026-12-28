@@ -595,14 +595,25 @@ fn near_feet(
     // far side for a tag over its head, and off the plate: the group shifts
     // left first, and only then stands closer together. The limit of a narrow
     // phone: beside a boss, four people have no room for their whole width
-    // under about 400 px (nor have three under 350 px). At
-    // 320 px they stand about half a body apart, one before the other, every other
-    // one a step back.
+    // under about 400 px (nor have three under 350 px). At 320 px they stand
+    // about half a body apart, one before the other, every other one a step
+    // back.
     let least_tag = if phone { LEAST_TAG / 2.0 } else { 40.0 };
     let from = f64::from(Body::PLAYER.width / 2) * picture / f64::from(sprite::SPRITE_W);
     let half = from / f64::from(Body::PLAYER.width / 2)
         * f64::from(Body::PLAYER.right - Body::PLAYER.width / 2);
-    let to = (far.x - GAP - least_tag).min(plate.x - GAP - half);
+    let off_plate = plate.x - GAP - half;
+    let to = (far.x - GAP - least_tag).min(off_plate);
+    // On a low stage the boss stands further left, so its whole figure shows.
+    // There the last may stand before its feet, without a tag, so that the
+    // others keep room for theirs between the heads.
+    let to = if is_low(view) {
+        let head = f64::from(Body::PLAYER.width / 2 - Body::PLAYER.left) * art;
+        let named = (head + GAP + LEAST_TAG / 2.0).ceil();
+        to.max((from + named * gaps).min(off_plate))
+    } else {
+        to
+    };
     let space = space.min((to - from) / gaps).max(0.0);
     let first = (centre - space * gaps / 2.0)
         .min(to - space * gaps)
