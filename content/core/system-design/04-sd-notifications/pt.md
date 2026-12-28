@@ -1081,7 +1081,7 @@ email-D esgota: DLT em t=15
 ```
 
 ```notes
-23 = "Num envio de push com `HttpClient`, a resposta do provedor vem no `StatusCode` da exceção: `NotFound` é 404 e `Gone` é 410."
+23 = "O envio simulado dá certo quando `i` chega a `Falhas`: antes disso, cada tentativa falha e pode esperar."
 29 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 

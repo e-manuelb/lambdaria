@@ -1081,7 +1081,7 @@ email-D exhausts: DLT at t=15
 ```
 
 ```notes
-23 = "A push sender over `HttpClient` finds the provider's answer in the exception's `StatusCode`: `NotFound` is 404 and `Gone` is 410."
+23 = "The simulated send works once `i` reaches `Failures`: before that, each attempt fails and may wait."
 29 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
