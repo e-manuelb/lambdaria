@@ -55,6 +55,12 @@ track = "ruby"
 name = "vizinhos.rb"
 command = "ruby vizinhos.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "vizinhos.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app vizinhos.cpp && ./app"
+
+
 [[chapters]]
 index = 2
 
@@ -98,6 +104,12 @@ command = "kotlinc escala.kt -include-runtime -d escala.jar && java -jar escala.
 track = "ruby"
 name = "escala.rb"
 command = "ruby escala.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "escala.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app escala.cpp && ./app"
+
 
 [[chapters.files]]
 name = "incidente-similares.log"
@@ -153,6 +165,12 @@ command = "kotlinc vizinhos_heap.kt -include-runtime -d vizinhos_heap.jar && jav
 track = "ruby"
 name = "vizinhos_heap.rb"
 command = "ruby vizinhos_heap.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "vizinhos_heap.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app vizinhos_heap.cpp && ./app"
+
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -210,6 +228,12 @@ track = "ruby"
 name = "dimensoes.rb"
 command = "ruby dimensoes.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "dimensoes.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app dimensoes.cpp && ./app"
+
+
 [[chapters]]
 index = 5
 extra = true
@@ -260,3 +284,9 @@ command = "kotlinc unitarios.kt -include-runtime -d unitarios.jar && java -jar u
 track = "ruby"
 name = "unitarios.rb"
 command = "ruby unitarios.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "unitarios.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app unitarios.cpp && ./app"
+
