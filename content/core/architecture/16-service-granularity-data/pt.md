@@ -411,6 +411,71 @@ geleia: desconhecido
 54 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
 ```
 
+```typescript name=cache-de-preco.ts
+type Evento = { sku: string; centavos: number; versao: number };
+
+// dono: o único que escreve preços
+function criarCatalogo() {
+  const precos = new Map<string, number>();
+  let pendentes: Evento[] = [];
+  let versao = 0;
+  return {
+    definirPreco(sku: string, centavos: number): void {
+      precos.set(sku, centavos);
+      versao += 1;
+      pendentes.push({ sku, centavos, versao });
+    },
+    esvaziar(): Evento[] {
+      const saida = pendentes;
+      pendentes = [];
+      return saida;
+    },
+  };
+}
+
+// leitor: cópia local, mudada só por eventos
+function criarCopiaCarrinho() {
+  const copia = new Map<string, number>();
+  const vistos = new Map<string, number>();
+  return {
+    aplicar({ sku, centavos, versao }: Evento): void {
+      if (versao <= (vistos.get(sku) ?? 0)) return;
+      vistos.set(sku, versao);
+      copia.set(sku, centavos);
+    },
+    preco(sku: string): string {
+      const centavos = copia.get(sku);
+      return centavos === undefined ? "desconhecido" : `${centavos} centavos`;
+    },
+  };
+}
+
+const catalogo = criarCatalogo();
+const copia = criarCopiaCarrinho();
+catalogo.definirPreco("chá", 400);
+for (const evento of catalogo.esvaziar()) copia.aplicar(evento);
+console.log(`depois do envio: ${copia.preco("chá")}`);
+catalogo.definirPreco("chá", 450);
+console.log(`evento não entregue: ${copia.preco("chá")}`);
+catalogo.definirPreco("chá", 500);
+for (const evento of catalogo.esvaziar().reverse()) copia.aplicar(evento);
+console.log(`entrega invertida: ${copia.preco("chá")}`);
+console.log(`geleia: ${copia.preco("geleia")}`);
+```
+
+```output
+depois do envio: 400 centavos
+evento não entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
+```
+
+```notes
+28 = "A cópia ignora qualquer evento que não seja mais novo que a versão que ela já tem."
+45 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e isso é o orçamento em ação."
+47 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -633,6 +698,54 @@ tolerante: Mensagem(codigo='B2', centavos=480)
 ```notes
 20 = "O leitor estrito falha com qualquer campo desconhecido."
 25 = "O leitor tolerante nunca olha para as chaves de que não precisa."
+```
+
+```typescript name=leitor-tolerante.ts
+type Mensagem = { codigo: string; centavos: number };
+
+// formato: pares chave=valor separados por ponto e vírgula
+function campos(texto: string): Record<string, string> {
+  return Object.fromEntries(texto.split(";").map((par) => par.split("=")));
+}
+
+// estrito: campo que não conhece é erro
+function estrito(texto: string): Mensagem {
+  const dados = campos(texto);
+  for (const chave of Object.keys(dados)) {
+    if (chave !== "id" && chave !== "cents") {
+      throw new Error(`campo desconhecido ${chave}`);
+    }
+  }
+  return { codigo: dados.id, centavos: Number(dados.cents) };
+}
+
+// tolerante: pega os campos de que precisa e ignora o resto
+function tolerante(texto: string): Mensagem {
+  const dados = campos(texto);
+  return { codigo: dados.id, centavos: Number(dados.cents) };
+}
+
+for (const texto of ["id=A1;cents=1250", "id=B2;cents=480;currency=EUR"]) {
+  try {
+    console.log("estrito:  ", estrito(texto));
+  } catch (erro) {
+    if (!(erro instanceof Error)) throw erro;
+    console.log(`estrito:   falhou, ${erro.message}`);
+  }
+  console.log("tolerante:", tolerante(texto));
+}
+```
+
+```output
+estrito:   { codigo: 'A1', centavos: 1250 }
+tolerante: { codigo: 'A1', centavos: 1250 }
+estrito:   falhou, campo desconhecido currency
+tolerante: { codigo: 'B2', centavos: 480 }
+```
+
+```notes
+12 = "O leitor estrito falha com qualquer campo desconhecido."
+22 = "O leitor tolerante nunca olha para as chaves de que não precisa."
 ```
 
 ## incident-unit.txt

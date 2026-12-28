@@ -25,6 +25,11 @@ lang = "java"
 command = "java Upgrade.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "atualizacao.py"
+command = "python3 atualizacao.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "atualizacao.ts"
 command = "node atualizacao.ts"
@@ -54,6 +59,11 @@ name = "InvoiceCache.java"
 role = "example"
 lang = "java"
 command = "java InvoiceCache.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "cache_de_faturas.py"
+command = "python3 cache_de_faturas.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -98,6 +108,11 @@ lang = "java"
 command = "java Turns.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "rodizio.py"
+command = "python3 rodizio.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "rodizio.ts"
 command = "node rodizio.ts"
@@ -127,6 +142,11 @@ name = "Placement.java"
 role = "example"
 lang = "java"
 command = "java Placement.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "alocacao.py"
+command = "python3 alocacao.py"
 
 [[chapters.files.variants]]
 track = "js-ts"

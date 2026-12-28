@@ -273,6 +273,60 @@ login                  genérico -> comprar ou adotar
 27 = "Só área central chega aqui, e então pesa o histórico."
 ```
 
+```typescript name=escolher-padrao.ts
+type Tipo = "central" | "suporte" | "genérico";
+
+type Area = {
+  nome: string;
+  tipo: Tipo;
+  regrasRicas: boolean;
+  precisaHistorico: boolean;
+};
+
+// a árvore de decisão: o tipo do subdomínio vem primeiro
+function escolher(area: Area): string {
+  switch (area.tipo) {
+    case "genérico":
+      return "comprar ou adotar";
+    case "suporte":
+      return area.regrasRicas ? "active record" : "transaction script";
+    case "central":
+      // central: o histórico completo decide entre os dois últimos
+      return area.precisaHistorico
+        ? "modelo orientado a eventos"
+        : "modelo de domínio";
+  }
+}
+
+function area(nome: string, tipo: Tipo, regrasRicas: boolean, precisaHistorico = false): Area {
+  return { nome, tipo, regrasRicas, precisaHistorico };
+}
+
+const areas = [
+  area("planejar rotas", "central", true),
+  area("custódia do pacote", "central", true, true),
+  area("cadastro de entregador", "suporte", false),
+  area("avisos de entrega", "suporte", true),
+  area("login", "genérico", true),
+];
+for (const a of areas) {
+  console.log(`${a.nome.padEnd(22)} ${a.tipo.padEnd(8)} -> ${escolher(a)}`);
+}
+```
+
+```output
+planejar rotas         central  -> modelo de domínio
+custódia do pacote     central  -> modelo orientado a eventos
+cadastro de entregador suporte  -> transaction script
+avisos de entrega      suporte  -> active record
+login                  genérico -> comprar ou adotar
+```
+
+```notes
+12 = "O tipo é a primeira pergunta."
+17 = "Só área central chega aqui, e então pesa o histórico."
+```
+
 ## incident-pricing.txt
 
 {{quiz:c2-incident-1}}
@@ -542,6 +596,60 @@ ENTREGUE 2.3 kg
 26 = "Esta é a única classe que conhece os códigos de fora."
 37 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
 38 = "As unidades mudam aqui também: gramas entram, quilos saem."
+```
+
+```typescript name=anticorrupcao.ts
+// modelo do upstream: o feed de uma transportadora antiga, como chega
+type LinhaTransportadora = { codigo: string; gramas: string };
+
+// o nosso modelo, com as nossas palavras
+type Etapa = "COLETADO" | "EM_TRANSITO" | "ENTREGUE";
+type Pacote = { etapa: Etapa; quilos: number };
+
+// a camada anticorrupção: o único trecho que conhece o feed
+const ETAPAS = new Map<string, Etapa>([
+  ["07", "COLETADO"],
+  ["12", "EM_TRANSITO"],
+  ["13", "EM_TRANSITO"],
+  ["40", "ENTREGUE"],
+]);
+
+function traduzir(linha: LinhaTransportadora): Pacote {
+  const etapa = ETAPAS.get(linha.codigo);
+  if (etapa === undefined) {
+    throw new Error(`código desconhecido ${linha.codigo}`);
+  }
+  return { etapa, quilos: Number(linha.gramas) / 1000 };
+}
+
+const remessas: LinhaTransportadora[] = [
+  { codigo: "07", gramas: "2300" },
+  { codigo: "13", gramas: "850" },
+  { codigo: "99", gramas: "400" },
+  { codigo: "40", gramas: "2300" },
+];
+for (const linha of remessas) {
+  try {
+    const pacote = traduzir(linha);
+    console.log(`${pacote.etapa} ${pacote.quilos} kg`);
+  } catch (erro) {
+    if (!(erro instanceof Error)) throw erro;
+    console.log(`barrado na fronteira: ${erro.message}`);
+  }
+}
+```
+
+```output
+COLETADO 2.3 kg
+EM_TRANSITO 0.85 kg
+barrado na fronteira: código desconhecido 99
+ENTREGUE 2.3 kg
+```
+
+```notes
+9 = "Só esta tabela e `traduzir` conhecem os códigos de fora."
+19 = "Um código desconhecido para na fronteira em vez de virar um status errado lá dentro."
+21 = "As unidades mudam aqui também: gramas entram, quilos saem."
 ```
 
 ## incident-vendor.txt

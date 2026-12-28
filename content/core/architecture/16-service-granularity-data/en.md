@@ -411,6 +411,71 @@ jam: unknown
 54 = "Events delivered in reverse order still end on the newest price."
 ```
 
+```typescript name=price-cache.ts
+type PriceEvent = { sku: string; cents: number; version: number };
+
+// owner: the only writer of prices
+function createCatalog() {
+  const prices = new Map<string, number>();
+  let outbox: PriceEvent[] = [];
+  let version = 0;
+  return {
+    setPrice(sku: string, cents: number): void {
+      prices.set(sku, cents);
+      version += 1;
+      outbox.push({ sku, cents, version });
+    },
+    drain(): PriceEvent[] {
+      const out = outbox;
+      outbox = [];
+      return out;
+    },
+  };
+}
+
+// reader: a local copy, changed only by events
+function createCartCache() {
+  const copy = new Map<string, number>();
+  const seen = new Map<string, number>();
+  return {
+    apply({ sku, cents, version }: PriceEvent): void {
+      if (version <= (seen.get(sku) ?? 0)) return;
+      seen.set(sku, version);
+      copy.set(sku, cents);
+    },
+    price(sku: string): string {
+      const cents = copy.get(sku);
+      return cents === undefined ? "unknown" : `${cents} cents`;
+    },
+  };
+}
+
+const catalog = createCatalog();
+const cache = createCartCache();
+catalog.setPrice("tea", 400);
+for (const event of catalog.drain()) cache.apply(event);
+console.log(`after sync: ${cache.price("tea")}`);
+catalog.setPrice("tea", 450);
+console.log(`event not delivered: ${cache.price("tea")}`);
+catalog.setPrice("tea", 500);
+for (const event of catalog.drain().reverse()) cache.apply(event);
+console.log(`reversed delivery: ${cache.price("tea")}`);
+console.log(`jam: ${cache.price("jam")}`);
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+28 = "A copy ignores any event not newer than the version it already holds."
+45 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
+47 = "Events delivered in reverse order still end on the newest price."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -633,6 +698,54 @@ tolerant: Message(code='B2', cents=480)
 ```notes
 20 = "The strict reader fails on any unknown field."
 25 = "The tolerant reader never looks at keys it does not need."
+```
+
+```typescript name=tolerant-reader.ts
+type Message = { code: string; cents: number };
+
+// wire format: key=value pairs separated by semicolons
+function fields(wire: string): Record<string, string> {
+  return Object.fromEntries(wire.split(";").map((pair) => pair.split("=")));
+}
+
+// strict: a field it does not know is an error
+function strict(wire: string): Message {
+  const data = fields(wire);
+  for (const key of Object.keys(data)) {
+    if (key !== "id" && key !== "cents") {
+      throw new Error(`unknown field ${key}`);
+    }
+  }
+  return { code: data.id, cents: Number(data.cents) };
+}
+
+// tolerant: takes the fields it needs and ignores the rest
+function tolerant(wire: string): Message {
+  const data = fields(wire);
+  return { code: data.id, cents: Number(data.cents) };
+}
+
+for (const wire of ["id=A1;cents=1250", "id=B2;cents=480;currency=EUR"]) {
+  try {
+    console.log("strict:  ", strict(wire));
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    console.log(`strict:   failed, ${error.message}`);
+  }
+  console.log("tolerant:", tolerant(wire));
+}
+```
+
+```output
+strict:   { code: 'A1', cents: 1250 }
+tolerant: { code: 'A1', cents: 1250 }
+strict:   failed, unknown field currency
+tolerant: { code: 'B2', cents: 480 }
+```
+
+```notes
+12 = "The strict reader fails on any unknown field."
+22 = "The tolerant reader never looks at keys it does not need."
 ```
 
 ## incident-unit.txt

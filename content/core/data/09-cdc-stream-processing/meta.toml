@@ -26,6 +26,11 @@ lang = "java"
 command = "java CompactedLog.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "log_compactado.py"
+command = "python3 log_compactado.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "log-compactado.ts"
 command = "node log-compactado.ts"
@@ -55,6 +60,11 @@ name = "PollVsLog.java"
 role = "example"
 lang = "java"
 command = "java PollVsLog.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "consulta_vs_log.py"
+command = "python3 consulta_vs_log.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -87,6 +97,11 @@ lang = "java"
 command = "java Duality.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "dualidade.py"
+command = "python3 dualidade.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "dualidade.ts"
 command = "node dualidade.ts"
@@ -115,6 +130,11 @@ name = "Windows.java"
 role = "example"
 lang = "java"
 command = "java Windows.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "janelas.py"
+command = "python3 janelas.py"
 
 [[chapters.files.variants]]
 track = "js-ts"
@@ -146,6 +166,11 @@ name = "Replay.java"
 role = "example"
 lang = "java"
 command = "java Replay.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "releitura.py"
+command = "python3 releitura.py"
 
 [[chapters.files.variants]]
 track = "js-ts"

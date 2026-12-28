@@ -1,0 +1,113 @@
+id = "csharp-xunit-basics"
+order = 2
+techniques = ["csharp-theory-with-named-cases", "csharp-one-behavior-per-test", "csharp-fresh-state-per-test"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c68642"
+hair = "#d4d4d8"
+shirt = "#7c2d12"
+pants = "#1f2937"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-tasks-and-async-await"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PrecoTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
+
+[[chapters.files]]
+name = "incidente-testes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "DescontoTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
+
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incidente-compra.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ReservaTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ArquivoTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
+
+[[chapters.files]]
+name = "armadilha-lista.cs"
+role = "trap"
+lang = "csharp"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-ordem.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RegistroTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
