@@ -30,7 +30,7 @@ desc = "Turn the JIT on in the process that serves traffic, and confirm it there
 ```md
 # From source to bytecode
 - **Prism** reads your source and builds a syntax tree. The compiler turns that tree into **bytecode**, and **YARV**, the virtual machine, executes it.
-- `RubyVM::InstructionSequence.compile` takes a String of source. Compiling and running are separate steps.
+- `RubyVM::InstructionSequence.compile` takes a String of source and returns an object that holds the bytecode.
 - `disasm` returns the listing as text: an offset, an instruction and its operands. `[Li]` marks the start of a line.
 - YARV works on a stack: values are pushed, and an instruction consumes them.
 - `+` and `*` have their own instructions, `opt_plus` and `opt_mult`.

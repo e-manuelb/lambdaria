@@ -30,7 +30,7 @@ desc = "Ligar o JIT no processo que atende o tráfego, e conferir nele mesmo."
 ```md
 # Do código ao bytecode
 - O **Prism** lê o código-fonte e monta uma árvore sintática. O compilador transforma a árvore em **bytecode**, e o **YARV**, a máquina virtual, o executa.
-- `RubyVM::InstructionSequence.compile` recebe uma String com código. Compilar e executar são passos separados.
+- `RubyVM::InstructionSequence.compile` recebe uma String com código e devolve um objeto que guarda o bytecode.
 - `disasm` devolve a listagem em texto: posição, instrução e operandos. `[Li]` marca o começo de uma linha.
 - O YARV trabalha com uma pilha: valores são empilhados, e uma instrução os consome.
 - `+` e `*` têm instruções próprias, `opt_plus` e `opt_mult`.
