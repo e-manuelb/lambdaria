@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use lambdaria_shared::battle::HP;
+use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::group::HELPS;
 use lambdaria_shared::protocol::{BossView, GroupId, GroupMember, Pick};
 use tokio::sync::mpsc;
@@ -105,12 +106,20 @@ fn wrong_pick(view: &BossView) -> BossPick {
 }
 
 impl Party {
-    /// `players` in a lobby, who all read that they are together.
+    /// This many players who may fight, in a lobby.
     async fn new(players: u32, setup: FightSetup) -> Party {
+        Party::of((1..=players).map(fighter).collect(), setup).await
+    }
+
+    /// These players in a lobby, who all read that they are together. Their
+    /// ids are 1, 2, 3...
+    async fn of(players: Vec<Newcomer>, setup: FightSetup) -> Party {
+        let mut players = players.into_iter();
+        let first = players.next().expect("somebody leads");
         let groups = Arc::new(Groups::default());
         let (arena, room) = mpsc::unbounded_channel();
         let mut leader = GroupLink::new(Arc::clone(&groups));
-        leader.open(boss(), &arena, fighter(1), setup).unwrap();
+        leader.open(boss(), &arena, first, setup).unwrap();
         let ServerMsg::GroupState { group, .. } = said(&mut leader).await else {
             panic!("the first message is the group's state");
         };
@@ -121,12 +130,13 @@ impl Party {
             group,
             links: vec![leader],
         };
-        for id in 2..=players {
+        for player in players {
             let mut link = GroupLink::new(Arc::clone(&party.groups));
-            link.join(group, &party.arena, fighter(id)).await.unwrap();
+            link.join(group, &party.arena, player).await.unwrap();
             party.links.push(link);
+            let here = party.links.len();
             for link in &mut party.links {
-                assert_eq!(ids(&state(link).await.0).len(), id as usize);
+                assert_eq!(state(link).await.0.len(), here);
             }
         }
         party
@@ -792,6 +802,14 @@ async fn two_helps_at_once_take_two_wrong_options() {
 /// not end twice.
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_waits_as_the_time_ends_counts() {
+    // A `select!` that is not `biased` reads the inbox first by chance, half
+    // of the times. Forty times in a row it cannot.
+    for _ in 0..40 {
+        answer_as_the_time_ends().await;
+    }
+}
+
+async fn answer_as_the_time_ends() {
     let mut party = Party::new(2, setup()).await;
     let asked = party.start().await;
     let act = Act::Answer {
@@ -881,6 +899,29 @@ async fn a_slow_member_is_out_of_the_fight_and_the_others_win() {
     assert!(!slow.in_group());
 }
 
+/// Who was too slow is out before they know it. A "Continue" they send then
+/// is not theirs to give: nobody hears of it.
+#[tokio::test(start_paused = true)]
+async fn a_slow_member_who_is_out_says_nothing() {
+    let mut party = Party::new(3, setup()).await;
+    let asked = party.start().await;
+    let turn = asked.turn;
+    party.answer(&asked, true).await;
+    // With full health each coffee is refused, to them alone. They read none
+    // of it, and the last refusal does not fit in their queue.
+    let slow = party.links.pop().unwrap();
+    for _ in 0..=MEMBER_QUEUE {
+        slow.act(Act::Coffee).unwrap();
+    }
+    slow.act(Act::Ready { turn }).unwrap();
+    party.links[0].act(Act::Ready { turn }).unwrap();
+    for link in &mut party.links {
+        assert_eq!(ids(&state(link).await.0), [1, 2]);
+        let ready = vec![PlayerId(1)];
+        assert_eq!(said(link).await, ServerMsg::GroupWaiting { turn, ready });
+    }
+}
+
 /// During a fight nobody comes in, nobody is taken out and nothing starts;
 /// a block does not end it either.
 #[tokio::test(start_paused = true)]
@@ -923,6 +964,66 @@ async fn a_lobby_refuses_to_play_and_content_without_a_quiz_to_start() {
     let no = refused(GroupRefusal::AssessmentUnavailable);
     assert_eq!(said(&mut party.links[0]).await, no);
     assert_eq!(party.sign_open(), Some(true));
+}
+
+/// The leader starts, and hears why there is no fight.
+async fn no_fight(party: &mut Party, reason: GroupRefusal) {
+    party.links[0].start().unwrap();
+    assert_eq!(said(&mut party.links[0]).await, refused(reason));
+    assert_eq!(party.sign_open(), Some(true));
+}
+
+/// The way in checks each player, and the start does again: with one who may
+/// not fight, or content without this boss's quiz, the group stays a lobby.
+#[tokio::test(start_paused = true)]
+async fn a_player_who_may_not_fight_keeps_the_group_in_the_lobby() {
+    // Player 2 finished no master.
+    let mut party = Party::of(vec![fighter(1), player(2)], setup()).await;
+    no_fight(&mut party, GroupRefusal::NotAvailable).await;
+
+    let mut no_quiz = assessment();
+    no_quiz.bosses.clear();
+    let no_quiz = FightSetup {
+        catalog: Some(Arc::new(Catalog::of_bosses(outline(), no_quiz))),
+        ..setup()
+    };
+    let mut party = Party::new(2, no_quiz).await;
+    no_fight(&mut party, GroupRefusal::AssessmentUnavailable).await;
+}
+
+/// On a track's second island an account may fight and a guest may not,
+/// whatever they finished.
+#[tokio::test(start_paused = true)]
+async fn a_guest_does_not_fight_as_an_account() {
+    let guard = BossId::new("guard").unwrap();
+    // Another island comes before the boss's, with a boss of its own.
+    let mut outline = outline();
+    let islands = &mut outline.tracks[0].islands;
+    let mut before = islands[0].clone();
+    islands[0].order = 2;
+    before.island = IslandRef::try_from("core/zero".to_string()).unwrap();
+    before.masters.clear();
+    before.bosses[0].id = guard.clone();
+    before.bosses[0].requires.clear();
+    islands.push(before);
+    let setup = FightSetup {
+        catalog: Some(Arc::new(Catalog::of_bosses(outline, assessment()))),
+        ..setup()
+    };
+    let guest = |id: u32| {
+        let mut guest = fighter(id);
+        guest.progress.bosses.insert(guard.clone());
+        guest
+    };
+    let account = |id: u32| Newcomer {
+        who: Who::Account(i64::from(id)),
+        ..guest(id)
+    };
+
+    let mut party = Party::of(vec![account(1), guest(2)], setup.clone()).await;
+    no_fight(&mut party, GroupRefusal::NotAvailable).await;
+    let mut party = Party::of(vec![account(1), account(2)], setup).await;
+    party.start().await;
 }
 
 /// Everyone leaves in the middle of a fight: no sign, no entry, no task.
