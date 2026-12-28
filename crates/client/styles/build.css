@@ -508,7 +508,7 @@
   border: 2px solid var(--focus);
 }
 .ide.ws .edt textarea::selection {
-  background: color-mix(in srgb, var(--link) 35%, transparent);
+  background: color-mix(in oklab, var(--link) 35%, transparent);
   color: transparent;
 }
 .ide.ws .edt textarea,
