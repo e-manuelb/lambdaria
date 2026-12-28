@@ -47,7 +47,7 @@ use crate::circle::CircleLink;
 use crate::content::store::{Catalog, lang_of};
 use crate::direct_link::{self, DirectLink};
 use crate::duel::queue::{self, Accept, Joiner};
-use crate::duel::{self, Play};
+use crate::duel::{self, Play, StartError};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
@@ -664,6 +664,31 @@ enum StudyRequest {
     StartReview(MasterId),
 }
 
+/// Refuses unless the two are still friends.
+// A free function, not a method: a future that held `&self` across an
+// `.await` could not move between threads, as the socket is not `Sync`.
+async fn check_friends(
+    rooms: &Rooms,
+    pool: &PgPool,
+    me: i64,
+    other: i64,
+) -> Result<(), InviteRefusal> {
+    let turns = rooms.friend_turns();
+    let friends = {
+        // As in `invites::send`: one of the friendship turns.
+        let _turn = turns.acquire().await;
+        friends::still_friends(pool, me, other).await
+    };
+    match friends {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(InviteRefusal::NotAvailable),
+        Err(error) => {
+            tracing::error!("{error}");
+            Err(InviteRefusal::NotAvailable)
+        }
+    }
+}
+
 /// A message about the duel queue, once decoded.
 enum QueueRequest {
     Join,
@@ -674,9 +699,14 @@ enum QueueRequest {
 
 /// An invite message, once decoded (M5).
 enum InviteRequest {
-    Send { handle: String, kind: InviteKind },
+    Send {
+        handle: String,
+        kind: InviteKind,
+    },
     Accept(InviteId),
     Dismiss(InviteId),
+    /// A duel invite to a player of the room (M6).
+    Challenge(PlayerId),
 }
 
 /// A boss message, once decoded (ADR 033).
@@ -1663,6 +1693,9 @@ impl Session {
             Ok(ClientMsg::DismissInvite { invite }) => {
                 (Request::Invite(InviteRequest::Dismiss(invite)), false)
             }
+            Ok(ClientMsg::InvitePlayer { id }) => {
+                (Request::Invite(InviteRequest::Challenge(id)), false)
+            }
             // Reports count as moves too.
             Ok(ClientMsg::Report {
                 id,
@@ -1972,8 +2005,12 @@ impl Session {
             .collect()
     }
 
-    /// A lesson, a review or a boss fight that started gives the place up.
+    /// A lesson, a review or a boss fight that started gives the place up,
+    /// and the duel invites sent can no longer be accepted.
     async fn leave_queue(&mut self) -> Next {
+        if let Some(seat) = &self.member.seat {
+            self.rooms.invites().withdraw_duels(&[seat.account]);
+        }
         if self.queue.take().is_none() {
             return Next::Continue;
         }
@@ -2395,12 +2432,15 @@ impl Session {
         self.tell_access(access).await
     }
 
-    /// The invites of M5 (F8 of the M5 plan). Accounts only.
+    /// The invites of M5 (F8 of the M5 plan) and of the duel (M6). Accounts
+    /// only.
     async fn on_invite(&mut self, request: InviteRequest) -> Next {
         // Book ch. 6 (`let ... else`): only an account has a writer.
         let Some(writer) = &self.chat.writer else {
             return match request {
-                InviteRequest::Send { .. } => self.refuse_invite(None, InviteRefusal::Guest).await,
+                InviteRequest::Send { .. } | InviteRequest::Challenge(_) => {
+                    self.refuse_invite(None, InviteRefusal::Guest).await
+                }
                 InviteRequest::Accept(invite) => {
                     self.refuse_invite(Some(invite), InviteRefusal::Guest).await
                 }
@@ -2410,8 +2450,27 @@ impl Session {
         let (me, pool) = (writer.account, writer.pool.clone());
         match request {
             InviteRequest::Send { handle, kind } => {
-                match invites::send(&self.rooms, &pool, me, &handle, kind).await {
+                // Whoever sends a duel invite must be free to start the duel.
+                if kind == InviteKind::Duel && self.studying() {
+                    return self.refuse_invite(None, InviteRefusal::Busy).await;
+                }
+                let catalog = self.study.catalog.clone();
+                let catalog = catalog.as_deref();
+                match invites::send(&self.rooms, &pool, catalog, me, &handle, kind).await {
                     Ok(handle) => self.send(&ServerMsg::InviteSent { handle, kind }).await,
+                    Err(reason) => self.refuse_invite(None, reason).await,
+                }
+            }
+            InviteRequest::Challenge(id) => {
+                if self.studying() {
+                    return self.refuse_invite(None, InviteRefusal::Busy).await;
+                }
+                // Only a player of this room is found.
+                let target = self.member.identify(id).await.and_then(Who::account);
+                let catalog = self.study.catalog.clone();
+                let catalog = catalog.as_deref();
+                match invites::challenge(&self.rooms, &pool, catalog, me, target).await {
+                    Ok(()) => self.send(&ServerMsg::ChallengeSent { id }).await,
                     Err(reason) => self.refuse_invite(None, reason).await,
                 }
             }
@@ -2421,17 +2480,15 @@ impl Session {
             },
             // Silently: its sender is told nothing.
             InviteRequest::Dismiss(invite) => {
-                self.rooms.invites().close(invite, me);
+                let now = tokio::time::Instant::now();
+                self.rooms.invites().dismiss(invite, me, now);
                 Next::Continue
             }
         }
     }
 
-    /// Goes to where the friend who sent `invite` is now. Everything is
-    /// checked again at this moment: the invite, what the player is doing,
-    /// the friendship and blocks, then, in one step of the directory, the
-    /// friend's place, its gate and its plaza's cap. A refusal moves nobody
-    /// and leaves the invite open.
+    /// Accepts an invite, as its kind says. A refusal changes nothing and
+    /// leaves the invite open.
     async fn accept_invite(
         &mut self,
         pool: &PgPool,
@@ -2445,35 +2502,82 @@ impl Session {
             .invites()
             .find(id, me, tokio::time::Instant::now())
             .ok_or(InviteRefusal::Expired)?;
-        // Moving would not end these, but the player is busy with them.
-        if self.study.current.is_some() || self.study.fight.is_some() {
+        // Moving would not end these and a duel would drop them: the player
+        // is busy with them. The sender is told nothing.
+        if self.studying() {
             return Err(InviteRefusal::Busy);
         }
         // Book ch. 6 (match): a new kind of invite will not compile until it
         // says what accepting it does.
         match invite.kind {
-            InviteKind::Come => {}
+            InviteKind::Come => self.accept_come(pool, me, id, invite.from).await,
+            InviteKind::Duel => self.accept_challenge(pool, me, id, invite).await,
         }
+    }
+
+    /// Whether a lesson, a review or a boss fight is going on.
+    fn studying(&self) -> bool {
+        self.study.current.is_some() || self.study.fight.is_some()
+    }
+
+    /// Starts the duel `invite` asked for. Everything is judged again at this
+    /// moment. The duel's messages arrive by themselves ([`Notice::Duel`]),
+    /// so success sends nothing here.
+    async fn accept_challenge(
+        &mut self,
+        pool: &PgPool,
+        me: i64,
+        id: InviteId,
+        invite: invites::Invite,
+    ) -> Result<(), InviteRefusal> {
+        let from = invite.from;
+        if invite.by_friendship {
+            check_friends(&self.rooms, pool, me, from).await?;
+        }
+        let Some(catalog) = self.study.catalog.clone() else {
+            return Err(InviteRefusal::NotAvailable);
+        };
+        invites::judge(&self.rooms, pool, Some(&catalog), from, me).await?;
+        if self.rooms.whereabouts(from).is_none() {
+            return Err(if invite.by_friendship {
+                InviteRefusal::FriendOffline
+            } else {
+                InviteRefusal::NotAvailable
+            });
+        }
+        let invites = self.rooms.invites();
+        let claim = || invites.claim(id, me, tokio::time::Instant::now());
+        match duel::start_invited(&self.rooms, pool, &catalog, [from, me], claim).await {
+            Ok(_) => Ok(()),
+            // Run out, withdrawn, or taken by another accept.
+            Err(StartError::Withdrawn) => Err(InviteRefusal::Expired),
+            Err(StartError::TooFewTopics) => Err(InviteRefusal::TooFewTopics),
+            Err(_) => Err(InviteRefusal::NotAvailable),
+        }
+    }
+
+    /// Goes to where the friend `from` is now. Everything is checked again at
+    /// this moment: what the player is doing, the friendship and blocks,
+    /// then, in one step of the directory, the friend's place, its gate and
+    /// its plaza's cap.
+    async fn accept_come(
+        &mut self,
+        pool: &PgPool,
+        me: i64,
+        id: InviteId,
+        from: i64,
+    ) -> Result<(), InviteRefusal> {
         // Progress first: the gate is judged inside the directory, which
         // cannot wait for the database.
         self.reload_progress().await;
-        let turns = self.rooms.friend_turns();
-        let friends = {
-            // As in `invites::send`: one of the friendship turns.
-            let _turn = turns.acquire().await;
-            friends::still_friends(pool, me, invite.from).await
-        };
-        match friends {
-            Ok(true) => {}
-            Ok(false) => return Err(InviteRefusal::NotAvailable),
-            Err(error) => {
-                tracing::error!("{error}");
-                return Err(InviteRefusal::NotAvailable);
-            }
+        check_friends(&self.rooms, pool, me, from).await?;
+        // A player in a duel stays where they are.
+        if self.in_duel() {
+            return Err(InviteRefusal::Busy);
         }
         let way = self
             .rooms
-            .reserve(&self.member, invite.from, |place| self.judge(place))?;
+            .reserve(&self.member, from, |place| self.judge(place))?;
         // Book ch. 6 (match): `None` is already being in the friend's room.
         match way {
             Some(way) => {
@@ -3721,6 +3825,15 @@ impl Session {
                     invite,
                     handle,
                     kind,
+                    seconds,
+                })
+                .await
+            }
+            Notice::Challenged { invite, from } => {
+                let seconds = u16::try_from(invites::INVITE_LIFE.as_secs()).unwrap_or(u16::MAX);
+                self.send(&ServerMsg::Challenged {
+                    invite,
+                    from,
                     seconds,
                 })
                 .await

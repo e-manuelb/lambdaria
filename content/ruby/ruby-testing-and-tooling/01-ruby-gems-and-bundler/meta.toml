@@ -1,0 +1,146 @@
+id = "ruby-gems-and-bundler"
+order = 1
+techniques = ["ruby-commit-lockfile-checksums", "ruby-pin-version-file", "ruby-pessimistic-constraint", "ruby-bundle-exec"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c68863"
+hair = "#4a2f20"
+shirt = "#6b4c8a"
+pants = "#2c2c38"
+hat = "#c9a24b"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-first-program", "ruby-arrays-hashes-and-sets"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "carga.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "padrao_e_embutida.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Gemfile"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "Gemfile.lock"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "restricao.rb"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "incidente-versao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Gemfile.lock"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = ".ruby-version"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "versao_carregada.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "armadilha-checagens.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-servidor.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "revisao.rb"
+role = "example"
+lang = "ruby"
+deps = ["rack"]
+
+[[chapters.files]]
+name = "auditoria.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-segredos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "arvore.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "mare.gemspec"
+role = "example"
+lang = "ruby"
+
+[[chapters.files]]
+name = "ordem_de_versoes.rb"
+role = "example"
+lang = "ruby"

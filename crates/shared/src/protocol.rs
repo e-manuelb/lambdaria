@@ -546,9 +546,14 @@ pub enum ClientMsg {
     /// already in the friend's room gets the `Welcome` of that room again.
     /// A move to a plaza of the other language also leaves the lesson
     /// circle ([`ServerMsg::CircleLeft`] with the player's own id).
+    /// A duel invite starts the duel instead, and nobody moves.
     AcceptInvite { invite: InviteId },
     /// Put the invite away. Nobody is told.
     DismissInvite { invite: InviteId },
+    /// Invite the player `id` of the same room to a duel (M6): the way to
+    /// invite someone who is not a friend. Answered by
+    /// [`ServerMsg::ChallengeSent`] or [`ServerMsg::InviteRefused`].
+    InvitePlayer { id: PlayerId },
     // The group fight (M8, ADR 061 and 062). A connection is in one group at
     // most, so only joining names the group. A refused message changes
     // nothing and is answered by [`ServerMsg::GroupRefused`].
@@ -976,6 +981,16 @@ pub enum ServerMsg {
         invite: Option<InviteId>,
         reason: InviteRefusal,
     },
+    /// A player of your room invited you to a duel ([`ClientMsg::InvitePlayer`]);
+    /// the invite lasts `seconds`. Answered like [`ServerMsg::Invited`], with
+    /// `accept_invite` or `dismiss_invite`.
+    Challenged {
+        invite: InviteId,
+        from: DuelPlayer,
+        seconds: u16,
+    },
+    /// Your duel invite reached the player `id`.
+    ChallengeSent { id: PlayerId },
     /// The player `id`, who may be the receiver, changed their look
     /// (`POST /me/look`, ADR 060). The other members of its lesson circle
     /// get it too, so one in the same room may get it twice. An older client
