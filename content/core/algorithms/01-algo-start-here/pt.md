@@ -320,6 +320,48 @@ O(log n) ganha só +1 passo.
 9 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
 ```
 
+```cpp name=contar_passos.cpp
+#include <print>
+
+// olhar um por um: até n passos
+int um_por_um(int n) { return n; }
+
+// cortar ao meio até sobrar 1 carta
+int ao_meio(int n) {
+    int passos = 1;
+    while (n > 1) {
+        n /= 2;
+        passos++;
+    }
+    return passos;
+}
+
+int main() {
+    std::println("     n | um por um | ao meio");
+    for (int n = 16; n <= 256; n *= 2) {
+        std::println("{:6} | {:9} | {:7}", n, um_por_um(n), ao_meio(n));
+    }
+    std::println("n dobrou: O(n) dobra junto.");
+    std::println("O(log n) ganha só +1 passo.");
+}
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+8 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+10 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -585,6 +627,38 @@ O(n²):      10.000 s
 ```notes
 14 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
 15 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
+```
+
+```cpp name=estimar.cpp
+#include <cmath>
+#include <print>
+
+int main() {
+    double base = 1.0;   // s, medido com n0
+    double n0 = 1'000;   // no teste
+    double n1 = 100'000; // em produção
+    double r = n1 / n0;  // n cresceu 100x
+
+    double quad = base * r * r;
+    std::println("{:<11} {:6.0f} s", "O(n):", base * r);
+    std::println("{:<11} {:6.0f} s", "O(n log n):", base * r * std::log(n1) / std::log(n0));
+    std::println("{:<11} {:6.0f} s", "O(n²):", quad);
+
+    long long decimos = std::llround(quad / 360);
+    std::println("~{},{} h no O(n²)", decimos / 10, decimos % 10);
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):       10000 s
+~2,8 h no O(n²)
+```
+
+```notes
+12 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
+13 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -869,6 +943,55 @@ HashSet: 20000 passos, 3333 comuns
 ```notes
 15 = "Uma passada: O(n). É aqui que você paga a memória."
 20 = "Cada consulta vai direto à gaveta: O(1) em média."
+```
+
+```cpp name=interseccao.cpp
+#include <print>
+#include <unordered_set>
+#include <vector>
+
+int main() {
+    std::vector<int> a;
+    std::vector<int> b;
+    for (int i = 1; i <= 10'000; i++) {
+        a.push_back(i * 2); // pares
+        b.push_back(i * 3); // múltiplos de 3
+    }
+
+    long long passos = 0;
+    int comuns = 0;
+    for (int x : a) {
+        for (int y : b) {
+            passos++;
+            if (x == y) {
+                comuns++;
+            }
+        }
+    }
+    std::println("dois laços: {} passos, {} comuns", passos, comuns);
+
+    passos = 0;
+    comuns = 0;
+    std::unordered_set<int> vistos(a.begin(), a.end());
+    passos += std::ssize(a);
+    for (int y : b) {
+        passos++;
+        if (vistos.contains(y)) {
+            comuns++;
+        }
+    }
+    std::println("unordered_set: {} passos, {} comuns", passos, comuns);
+}
+```
+
+```output
+dois laços: 100000000 passos, 3333 comuns
+unordered_set: 20000 passos, 3333 comuns
+```
+
+```notes
+27 = "Uma passada: O(n). É aqui que você paga a memória."
+31 = "Cada consulta vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava
