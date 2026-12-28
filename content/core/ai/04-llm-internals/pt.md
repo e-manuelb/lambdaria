@@ -333,6 +333,73 @@ xqzv: 4 tokens [ 'x', 'q', 'z', 'v' ]
 40 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
 ```
 
+```kotlin name=tokens.kt
+// cola todo par vizinho (a, b) em um pedaco so
+fun juntar(pedacos: MutableList<String>, a: String, b: String) {
+    var i = 0
+    while (i + 1 < pedacos.size) {
+        if (pedacos[i] == a && pedacos[i + 1] == b) {
+            pedacos[i] = a + b
+            pedacos.removeAt(i + 1)
+        }
+        i++
+    }
+}
+
+fun main() {
+    // texto de treino: palavra -> quantas vezes aparece
+    val corpus = mapOf(
+        "order" to 5, "orders" to 4, "ordered" to 3,
+        "reorder" to 2, "border" to 1,
+    )
+    val palavras = corpus.keys.associateWith { palavra ->
+        palavra.map { it.toString() }.toMutableList()
+    }
+
+    val regras = mutableListOf<Pair<String, String>>()
+    for (rodada in 1..6) {
+        // conta cada par vizinho, pesado pela frequencia da palavra
+        val pares = mutableMapOf<Pair<String, String>, Int>()
+        for ((palavra, pedacos) in palavras) {
+            for (par in pedacos.zipWithNext()) {
+                pares[par] = (pares[par] ?: 0) + corpus.getValue(palavra)
+            }
+        }
+        // ordena antes: maxBy fica com o primeiro de um empate
+        val (melhor, vezes) = pares.entries
+            .sortedBy { "${it.key.first} ${it.key.second}" }
+            .maxBy { it.value }
+        regras += melhor
+        val (a, b) = melhor
+        palavras.values.forEach { juntar(it, a, b) }
+        println("regra $rodada: $a + $b -> $a$b (${vezes}x)")
+    }
+
+    // as mesmas regras, na mesma ordem, em palavras novas
+    for (palavra in listOf("ordering", "reordered", "xqzv")) {
+        val pedacos = palavra.map { it.toString() }.toMutableList()
+        for ((a, b) in regras) juntar(pedacos, a, b)
+        println("$palavra: ${pedacos.size} tokens $pedacos")
+    }
+}
+```
+
+```output
+regra 1: d + e -> de (15x)
+regra 2: de + r -> der (15x)
+regra 3: o + r -> or (15x)
+regra 4: or + der -> order (15x)
+regra 5: order + s -> orders (4x)
+regra 6: e + d -> ed (3x)
+ordering: 4 tokens [order, i, n, g]
+reordered: 4 tokens [r, e, order, ed]
+xqzv: 4 tokens [x, q, z, v]
+```
+
+```notes
+42 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -605,6 +672,63 @@ vetor novo: [0.47, 0.39]
 35 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
 ```
 
+```kotlin name=atencao.kt
+import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.sqrt
+
+fun escalar(a: DoubleArray, b: DoubleArray) = a.indices.sumOf { a[it] * b[it] }
+
+fun softmax(notas: List<Double>): List<Double> {
+    val saida = notas.map { exp(it) }
+    val total = saida.sum()
+    return saida.map { it / total }
+}
+
+class Token(val palavra: String, val chave: DoubleArray, val valor: DoubleArray)
+
+fun main() {
+    // uma chave e um valor por token (escolhidos a mao, 2 numeros)
+    val tokens = listOf(
+        Token("o", doubleArrayOf(0.1, 0.2), doubleArrayOf(0.0, 0.1)),
+        Token("reembolso", doubleArrayOf(1.0, 0.5), doubleArrayOf(1.0, 0.0)),
+        Token("falhou", doubleArrayOf(0.9, 0.9), doubleArrayOf(0.2, 0.8)),
+    )
+    // a consulta do ultimo token: o que ele procura
+    val consulta = doubleArrayOf(1.0, 1.0)
+
+    // nota = consulta . chave, dividida por raiz(largura)
+    val pesos = softmax(tokens.map { escalar(consulta, it.chave) / sqrt(2.0) })
+
+    val mistura = DoubleArray(2)
+    for ((token, peso) in tokens.zip(pesos)) {
+        println("%-9s peso %.2f".format(Locale.ROOT, token.palavra, peso))
+        for (d in mistura.indices) mistura[d] += peso * token.valor[d]
+    }
+    println("vetor novo: [%.2f, %.2f]".format(Locale.ROOT, mistura[0], mistura[1]))
+
+    // cada token so olha para tras: n(n+1)/2 pares por cabeca
+    for (n in listOf(1_000L, 2_000L, 4_000L)) {
+        println("$n tokens: ${n * (n + 1) / 2} pares")
+    }
+}
+```
+
+```output
+o         peso 0.16
+reembolso peso 0.38
+falhou    peso 0.46
+vetor novo: [0.47, 0.39]
+1000 tokens: 500500 pares
+2000 tokens: 2001000 pares
+4000 tokens: 8002000 pares
+```
+
+```notes
+26 = "Dividir pela raiz da largura mantém as notas pequenas, e o softmax não se concentra num token só."
+36 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -806,6 +930,46 @@ incerto p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
 4 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
 ```
 
+```kotlin name=amostrador.kt
+import java.util.Locale
+
+// guarda os tokens mais provaveis ate a soma chegar em p
+fun nucleo(ordenadas: List<Double>, p: Double): List<Double> {
+    var total = 0.0
+    val ultimo = ordenadas.indexOfFirst { total += it; total >= p }
+    return if (ultimo == -1) ordenadas else ordenadas.take(ultimo + 1)
+}
+
+fun mostrar(rotulo: String, ordenadas: List<Double>, p: Double) {
+    val ficam = nucleo(ordenadas, p)
+    val total = ficam.sum()
+    val fatias = ficam.joinToString(" ") {
+        "%.2f".format(Locale.ROOT, it / total)
+    }
+    println("$rotulo p=$p: guarda ${ficam.size} de ${ordenadas.size}, " +
+        "renormalizado: $fatias")
+}
+
+fun main() {
+    // probabilidades ja ordenadas, da maior para a menor
+    val certo = listOf(0.90, 0.05, 0.02, 0.01, 0.01, 0.01)
+    val incerto = listOf(0.40, 0.25, 0.15, 0.10, 0.06, 0.04)
+    mostrar("certo   ", certo, 0.85)
+    mostrar("incerto ", incerto, 0.85)
+    mostrar("incerto ", incerto, 0.5)
+}
+```
+
+```output
+certo    p=0.85: guarda 1 de 6, renormalizado: 1.00
+incerto  p=0.85: guarda 4 de 6, renormalizado: 0.44 0.28 0.17 0.11
+incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
+```
+
+```notes
+6 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -953,6 +1117,41 @@ por token: 128 KiB
 
 ```notes
 8 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
+```
+
+```kotlin name=cache_kv.kt
+import java.util.Locale
+
+fun main() {
+    // modelo ilustrativo, nao e um produto real
+    val camadas = 32
+    val cabecasKv = 8
+    val larguraCabeca = 128
+    val bytes = 2
+
+    // uma chave e um valor, por camada, por cabeca, por token
+    val porToken = 2L * camadas * cabecasKv * larguraCabeca * bytes
+    println("por token: ${porToken / 1024} KiB")
+
+    val livreGiB = 24.0 // memoria que sobra depois dos pesos
+    for (tokens in listOf(1_000, 8_000, 32_000)) {
+        val chatGiB = porToken * tokens / (1024.0 * 1024 * 1024)
+        val chats = (livreGiB / chatGiB).toInt()
+        println("%d tokens: %.2f GiB por chat, cabem %d chats"
+            .format(Locale.ROOT, tokens, chatGiB, chats))
+    }
+}
+```
+
+```output
+por token: 128 KiB
+1000 tokens: 0.12 GiB por chat, cabem 196 chats
+8000 tokens: 0.98 GiB por chat, cabem 24 chats
+32000 tokens: 3.91 GiB por chat, cabem 6 chats
+```
+
+```notes
+14 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
 ```
 
 ## incident-oom.log
@@ -1172,6 +1371,56 @@ com cache: 0.0031
 ```notes
 2 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
 20 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
+```
+
+```kotlin name=servindo.kt
+import java.util.Locale
+
+fun main() {
+    // ilustrativo: um passo de decode le os pesos uma vez
+    val passoBase = 20.0
+    val passoPorChat = 0.5 // ms
+    for (lote in listOf(1, 8, 32, 64)) {
+        val passo = passoBase + passoPorChat * lote
+        println("lote %2d: %.0f tokens/s por chat, %.0f no total"
+            .format(Locale.ROOT, lote, 1000 / passo, lote * 1000 / passo))
+    }
+
+    // pesos de um modelo de 8 bilhoes de parametros
+    for (bits in listOf(16, 8, 4)) {
+        println("$bits bits: ${8_000_000_000L * bits / 8 / 1_000_000_000} GB")
+    }
+
+    // preco ilustrativo por milhao de tokens
+    val precoEntrada = 1.00
+    val precoCache = 0.10
+    val precoSaida = 4.00
+    val prefixo = 5_000
+    val novos = 1_000
+    val resposta = 400
+    val sem = (prefixo + novos) * precoEntrada / 1e6 + resposta * precoSaida / 1e6
+    val com = prefixo * precoCache / 1e6 + novos * precoEntrada / 1e6 +
+        resposta * precoSaida / 1e6
+    println("sem cache: %.4f".format(Locale.ROOT, sem))
+    println("com cache: %.4f".format(Locale.ROOT, com))
+}
+```
+
+```output
+lote  1: 49 tokens/s por chat, 49 no total
+lote  8: 42 tokens/s por chat, 333 no total
+lote 32: 28 tokens/s por chat, 889 no total
+lote 64: 19 tokens/s por chat, 1231 no total
+16 bits: 16 GB
+8 bits: 8 GB
+4 bits: 4 GB
+sem cache: 0.0076
+com cache: 0.0031
+```
+
+```notes
+8 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
+26 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
 ```
 
 ## trap-prompt.java
