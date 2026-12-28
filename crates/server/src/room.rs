@@ -1270,6 +1270,7 @@ mod tests {
             outbox,
             who: author,
             hides: HashSet::new(),
+            studying: None,
             announce: true,
         });
         let mut other = join(&mut room, 2, 64);
