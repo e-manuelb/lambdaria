@@ -1298,7 +1298,6 @@ kind = "list"
 track = "php"
 title = "PHP atrás do Nginx"
 items = [
-  
   "Com FastCGI, o prazo é `fastcgi_read_timeout`.",
 ]
 ```
@@ -1727,6 +1726,7 @@ kind = "list"
 track = "php"
 title = "O essencial no PHP-FPM"
 items = [
+  "No PHP-FPM, o passo de parada do fluxo acima usa SIGQUIT, não SIGTERM.",
   "`process_control_timeout = 20s`: sem ele, o SIGQUIT não espera os pedidos em andamento.",
   "Pare com SIGQUIT (o `STOPSIGNAL` da imagem oficial); SIGTERM corta na hora.",
   "`readinessProbe` em `/health/ready`, `livenessProbe` em `/health/live`",

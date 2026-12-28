@@ -1053,7 +1053,7 @@ items = [
 # DNS cache in PHP {track=php}
 
 - Under PHP-FPM, the curl handle and its DNS cache die with the request.
-- In a long-running worker, the cache lasts 120 s, whatever the TTL.
+- In a worker that reuses the handle, the cache lasts 120 s, whatever the TTL.
 - An open connection does not look the name up.
 
 ## ideia.md
@@ -1063,7 +1063,7 @@ items = [
 - PHP has no DNS cache of its own: the system resolves, or libcurl does.
 - `curl_init('https://api.example.com')` gives a handle, with its own cache.
 - In PHP the lifetime is 120 s (plain curl, 60), not the **TTL** (Time To Live).
-- `curl_share_init_persistent` (PHP 8.5) keeps DNS and connections across requests.
+- `curl_share_init_persistent` (PHP 8.5) creates a share that outlives the request.
 - `CURLOPT_MAXAGE_CONN` limits idle time; `CURLOPT_MAXLIFETIME_CONN`, the connection's age.
 ```
 
@@ -1273,7 +1273,7 @@ kind = "list"
 track = "php"
 title = "In PHP"
 items = [
-  "There is no JVM cache: in a long-running process, count the curl cache (120 s by default).",
+  "There is no JVM cache: in a worker that reuses the handle, count the curl cache (120 s by default).",
   "An open connection stays on the old IP until it closes.",
 ]
 ```
