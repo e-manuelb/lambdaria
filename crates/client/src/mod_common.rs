@@ -3,7 +3,7 @@
 //! place read. Nothing here is the panel's alone, so no screen of a player
 //! has to import `moderation.rs`. Plain Rust, tested on the host.
 
-use lambdaria_shared::content::IslandRef;
+use lambdaria_shared::content::{IslandRef, MasterId};
 use lambdaria_shared::moderation::{ReportPlace, Role};
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use serde::Deserialize;
@@ -213,20 +213,40 @@ pub fn day_text(lang: Lang, at: u64, now: u64, clock: impl Fn(u64) -> LocalTime)
     date_line(lang, "sanction-date", at / 60 * 60, now, clock)
 }
 
-/// Where it happened: "Study room 2 · EN". `island_name` gives an island's
-/// name once the outline is here.
+/// What a place may need a name for from the content.
+// Book ch. 6 (enums with data): one question for both kinds, so the screens
+// pass a single function around.
+#[derive(Debug, Clone)]
+pub enum Named {
+    Island(IslandRef),
+    Lesson(MasterId),
+}
+
+/// Where it happened: "Study room 2 · EN". `content_name` gives an island's
+/// name or a lesson's title once the outline is here.
 pub fn place_text(
     lang: Lang,
     place: &ReportPlace,
-    island_name: impl Fn(&IslandRef) -> Option<String>,
+    content_name: impl Fn(Named) -> Option<String>,
 ) -> String {
-    let ReportPlace::Room { name } = place else {
-        return t(lang, "mod-room-other");
+    let name = match place {
+        ReportPlace::Room { name } => name,
+        ReportPlace::Lesson {
+            master,
+            lang: spoken,
+        } => {
+            let lesson = match content_name(Named::Lesson(master.clone())) {
+                Some(title) => t_args(lang, "mod-room-lesson", &[("name", Arg::Text(&title))]),
+                None => t(lang, "mod-room-lesson-unknown"),
+            };
+            return format!("{lesson} · {}", spoken_text(lang, *spoken));
+        }
+        ReportPlace::Direct | ReportPlace::Other => return t(lang, "mod-room-other"),
     };
     let RoomName { key, n, place, .. } = name;
     let number = i64::from(*n);
     let island = || {
-        let name = place.as_ref().and_then(&island_name);
+        let name = place.clone().map(Named::Island).and_then(&content_name);
         let island = match name {
             Some(name) => island_place(lang, &name),
             None => t(lang, "mod-room-island"),
@@ -239,11 +259,16 @@ pub fn place_text(
         RoomKind::Island => island(),
         RoomKind::Arena => t_args(lang, "place-arena", &[("place", Arg::Text(&island()))]),
     };
-    let spoken = match name.lang {
+    format!("{room} · {}", spoken_text(lang, name.lang))
+}
+
+/// The short name of the language a chat is in.
+fn spoken_text(lang: Lang, spoken: Lang) -> String {
+    let key = match spoken {
         Lang::Pt => "chat-lang-pt",
         Lang::En => "chat-lang-en",
     };
-    format!("{room} · {}", t(lang, spoken))
+    t(lang, key)
 }
 
 #[cfg(test)]
@@ -320,7 +345,12 @@ mod tests {
 
     #[test]
     fn every_place_has_its_text() {
-        let named = |_: &IslandRef| Some("JVM".to_string());
+        let named = |named: Named| {
+            Some(match named {
+                Named::Island(_) => "JVM".to_string(),
+                Named::Lesson(_) => "Paper boats".to_string(),
+            })
+        };
         let place = ReportPlace::from_key;
         for (key, pt, en) in [
             ("plaza:pt:2", "Praça 2 · PT", "Plaza 2 · PT"),
@@ -339,6 +369,11 @@ mod tests {
                 "Arena · Ilha JVM 1 · PT",
                 "Arena · JVM Island 1 · PT",
             ),
+            (
+                "lesson:paper-boats:en:1:0123456789abcdef",
+                "Lição: Paper boats · EN",
+                "Lesson: Paper boats · EN",
+            ),
             ("?", "outro lugar", "somewhere else"),
         ] {
             assert_eq!(place_text(Lang::Pt, &place(key), named), pt);
@@ -347,5 +382,8 @@ mod tests {
         // The outline is not here: an island, without saying which.
         let island = place("island:java/jvm:pt:1");
         assert_eq!(place_text(Lang::En, &island, |_| None), "Island 1 · PT");
+        let lesson = place("lesson:paper-boats:pt:1:0123456789abcdef");
+        assert_eq!(place_text(Lang::Pt, &lesson, |_| None), "Uma lição · PT");
+        assert_eq!(place_text(Lang::En, &lesson, |_| None), "A lesson · PT");
     }
 }

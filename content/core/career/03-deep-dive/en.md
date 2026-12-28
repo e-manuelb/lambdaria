@@ -258,6 +258,43 @@ in flight at p99: 69.4
 17 = "The peak factor comes from the dashboard, not from a guess."
 ```
 
+```kotlin name=sanity_check.kt
+import java.util.Locale
+
+const val DAY = 86_400 // seconds
+
+fun main() {
+    // "it handled 10k requests per second"
+    val customers = 2_000_000L
+    val perDay = 10_000L * DAY
+    println("calls/day: $perDay")
+    println("per customer/day: ${perDay / customers}")
+
+    // numbers you can defend: from the dashboard
+    val eventsPerDay = 3_000_000L
+    val avg = eventsPerDay / DAY.toDouble()
+    val peak = avg * 5 // peak factor
+    // Little: in flight = rate x time (80 ms)
+    val inFlight = peak * 0.080
+    println("avg %.1f rps, peak %.1f, in flight %.1f"
+        .format(Locale.ROOT, avg, peak, inFlight))
+    val atP99 = peak * 0.400 // p99: 400 ms
+    println("in flight at p99: %.1f".format(Locale.ROOT, atP99))
+}
+```
+
+```output
+calls/day: 864000000
+per customer/day: 432
+avg 34.7 rps, peak 173.6, in flight 13.9
+in flight at p99: 69.4
+```
+
+```notes
+10 = "It is the sum the interviewer does in his head while you talk."
+15 = "The peak factor comes from the dashboard, not from a guess."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -348,6 +385,22 @@ package main
 ```notes
 7 = "In Go, make no HTTP call between `Begin` and `Commit`."
 8 = "A bulkhead limits how many goroutines can be in the partner call at once."
+```
+
+```kotlin name=connections.kt
+// Little says how many. Next: holding what?
+
+// A request that holds a connection during an external
+// HTTP call sizes the pool by the partner latency.
+// At 10x, in flight x10. Read replicas do not help.
+// Fix 1: take the connection only around database work.
+// Fix 2: timeout and bulkhead on the partner call.
+// Fix 3, only then: a pooler or replicas.
+```
+
+```notes
+6 = "In Exposed, make no HTTP call inside a `transaction { }` block."
+7 = "A `Semaphore` is a simple bulkhead: it caps how many calls are waiting on the partner at once."
 ```
 
 ```panel
@@ -514,6 +567,41 @@ pool total: 30
 ```notes
 8 = "In Go the pool lives inside `sql.DB`; `SetMaxOpenConns` caps it."
 12 = "W is how long the resource stays held, not how long the request takes."
+```
+
+```kotlin name=held_pool.kt
+import java.util.Locale
+
+const val DB = 0.008      // s of query
+const val PARTNER = 0.072 // s waiting
+const val POOL = 30
+
+// Little: in use = rate x time HELD
+fun inUse(rps: Double, w: Double) = rps * w
+
+fun report(x: Int, what: String, value: Double) =
+    println("%dx, %s: ~%.1f".format(Locale.ROOT, x, what, value))
+
+fun main() {
+    for (x in listOf(1, 10)) {
+        val rps = 170.0 * x
+        report(x, "partner", inUse(rps, DB + PARTNER))
+        report(x, "DB only", inUse(rps, DB))
+    }
+    println("pool total: $POOL")
+}
+```
+
+```output
+1x, partner: ~13.6
+1x, DB only: ~1.4
+10x, partner: ~136.0
+10x, DB only: ~13.6
+pool total: 30
+```
+
+```notes
+8 = "W is how long the resource stays held, not how long the request takes. `Dispatchers.IO` is where blocking calls like JDBC run."
 ```
 
 # Deeper: live data and proving it was you

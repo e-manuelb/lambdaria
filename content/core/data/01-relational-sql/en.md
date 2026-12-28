@@ -408,6 +408,86 @@ FULL: 5 rows
 20 = "The leftover enters once, with NULL on the other side."
 ```
 
+```php name=hand_join.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Customer
+{
+    public function __construct(
+        public int $id, public string $name) {}
+}
+
+final readonly class Order
+{
+    public function __construct(
+        public int $id, public ?int $customerId) {}
+}
+
+/** @return list<string> */
+function nestedLoop(string $kind): array
+{
+    $customers = [new Customer(1, "Ana"),
+        new Customer(2, "Bruno"), new Customer(3, "Carla")];
+    $orders = [new Order(10, 1), new Order(11, 1),
+        new Order(12, 2), new Order(13, null)];
+    $output = [];
+    $matched = [];
+    foreach ($customers as $c) {
+        $found = false;
+        foreach ($orders as $o) {
+            if ($o->customerId === $c->id) {
+                $output[] = "{$c->name} | {$o->id}";
+                $matched[$o->id] = true;
+                $found = true;
+            }
+        }
+        if (!$found && $kind !== "INNER") {
+            $output[] = "{$c->name} | NULL";
+        }
+    }
+    if ($kind === "FULL") {
+        foreach ($orders as $o) {
+            if (!isset($matched[$o->id])) {
+                $output[] = "NULL | {$o->id}";
+            }
+        }
+    }
+    return $output;
+}
+
+foreach (["INNER", "LEFT", "FULL"] as $kind) {
+    $rows = nestedLoop($kind);
+    echo $kind, ": ", count($rows), " rows\n";
+    foreach ($rows as $row) {
+        echo "  ", $row, "\n";
+    }
+}
+```
+
+```output
+INNER: 3 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+29 = "`===` compares type and value: a null customer matches no id, while `null == 0` would be `true`. In SQL, `o.customer_id = c.id` never matches a NULL."
+```
+
 ```panel
 kind = "table"
 title = "Who shows up"
@@ -723,6 +803,71 @@ WHERE amount > 50:
 ```notes
 16 = "`ON` filters before this: no matching order still gives a row."
 23 = "Carla's `order` is null: `null == true` is false."
+```
+
+```php name=card_join.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Order
+{
+    public function __construct(public int $id,
+        public ?int $customer, public int $amount) {}
+}
+
+final readonly class Row
+{
+    public function __construct(
+        public string $name, public ?Order $order) {}
+}
+
+/**
+ * @param Closure(Order): bool $on
+ * @return list<Row>
+ */
+function leftJoin(Closure $on): array
+{
+    $customers = [1 => "Ana", 2 => "Bruno", 3 => "Carla"];
+    $orders = [new Order(10, 1, 120), new Order(11, 1, 35),
+        new Order(12, 2, 80), new Order(13, null, 42)];
+    $rows = [];
+    foreach ($customers as $id => $name) {
+        $mine = array_filter($orders, // null never matches
+            fn (Order $o) => $o->customer === $id && $on($o));
+        foreach ($mine ?: [null] as $o) { // leftover: null
+            $rows[] = new Row($name, $o);
+        }
+    }
+    return $rows;
+}
+
+/** @param array<Row> $rows */
+function show(array $rows): string
+{
+    $parts = array_map(fn (Row $r) =>
+        "{$r->name} | " . ($r->order->id ?? "NULL"), $rows);
+    return "[" . implode(", ", $parts) . "]";
+}
+
+$on = leftJoin(fn (Order $o) => $o->amount > 50);
+echo "ON amount > 50:\n  ", show($on), "\n";
+// WHERE runs later, over the joined rows
+$where = array_filter(leftJoin(fn (Order $o) => true),
+    fn (Row $r) => $r->order !== null
+        && $r->order->amount > 50);
+echo "WHERE amount > 50:\n  ", show($where), "\n";
+```
+
+```output
+ON amount > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE amount > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+49 = "WHERE runs after the join: Carla drops. For Carla there is no order: test it before reading `->amount`."
 ```
 
 ## armadilha.sql
@@ -1057,6 +1202,62 @@ Hash join: 21,000 operations, 20,000 pairs
 14 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
 ```
 
+```php name=join_cost.php
+<?php
+
+declare(strict_types=1);
+
+$customers = 1_000;
+$orders = 20_000;
+$customerOfOrder = [];
+for ($i = 0; $i < $orders; $i++) {
+    $customerOfOrder[] = 1 + $i % $customers;
+}
+
+// nested loop without index: each customer
+// walks all the orders
+$comparisons = 0;
+$pairs = 0;
+for ($c = 1; $c <= $customers; $c++) {
+    foreach ($customerOfOrder as $customer) {
+        $comparisons++;
+        if ($customer === $c) {
+            $pairs++;
+        }
+    }
+}
+
+// hash join: build with the smaller,
+// probe with the larger
+$hash = [];
+$operations = 0;
+$hashPairs = 0;
+for ($c = 1; $c <= $customers; $c++) {
+    $hash[$c] = true;
+    $operations++;
+}
+foreach ($customerOfOrder as $customer) {
+    $operations++;
+    if (isset($hash[$customer])) {
+        $hashPairs++;
+    }
+}
+
+echo "Nested loop: ", number_format($comparisons),
+    " comparisons, ", number_format($pairs), " pairs\n";
+echo "Hash join: ", number_format($operations),
+    " operations, ", number_format($hashPairs), " pairs\n";
+```
+
+```output
+Nested loop: 20,000,000 comparisons, 20,000 pairs
+Hash join: 21,000 operations, 20,000 pairs
+```
+
+```notes
+36 = "`isset()` on an array key is a hash lookup: one operation, however many customers there are."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -1257,6 +1458,53 @@ Caio  7000   3    3     2
 
 ```notes
 11 = "`groupBy` keeps the order in which each salary first appears, so the list must already be sorted."
+```
+
+```php name=top_n.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Employee
+{
+    public function __construct(public int $id,
+        public string $name, public int $salary) {}
+}
+
+$team = [
+    new Employee(3, "Caio", 7000),
+    new Employee(2, "Bia", 9000),
+    new Employee(1, "Ana", 9000),
+];
+// salary desc, then id: the tie has a fixed order
+usort($team, fn (Employee $a, Employee $b) =>
+    [$b->salary, $a->id] <=> [$a->salary, $b->id]);
+
+$rank = 0;
+$dense = 0;
+$previous = null;
+echo "name  sal  row rank dense\n";
+foreach ($team as $i => $e) {
+    $row = $i + 1;
+    if ($e->salary !== $previous) {
+        $rank = $row; // skips the tied
+        $dense++;    // doesn't skip
+        $previous = $e->salary;
+    }
+    printf("%-4s %5d %3d %4d %5d\n",
+        $e->name, $e->salary, $row, $rank, $dense);
+}
+```
+
+```output
+name  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+17 = "The id breaks the tie. Without it, the two 9000s would come out in whatever order they went in."
 ```
 
 ```panel

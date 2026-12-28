@@ -10,8 +10,8 @@ use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Link, Map, spawn_of};
 use lambdaria_shared::path::{is_valid_step, steps_walked, tile_after, walk_ms};
 use lambdaria_shared::protocol::{
-    Gesture, GroupId, GroupSign, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind,
-    RoomName, STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
+    Gesture, GroupId, GroupSign, Look, MAX_PATH, MasterId, MessageId, PlayerId, PlayerView,
+    RoomKind, RoomName, STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
 };
 use lambdaria_shared::walk::walk_path;
 use lambdaria_shared::world::{Barred, Place, map_of};
@@ -41,6 +41,9 @@ pub enum Command {
         /// Whether the chat announces the arrival; `false` when the
         /// player is only back (see `rooms::announces_arrival`).
         announce: bool,
+        /// The master whose lesson the player has open, carried from the
+        /// room they come from (M7).
+        studying: Option<MasterId>,
     },
     /// Sends the member `id` the room's `Welcome` and hidden list again,
     /// as on arrival. Nothing moves and the others hear nothing.
@@ -140,6 +143,12 @@ pub enum Command {
         id: PlayerId,
         look: Look,
     },
+    /// The member `id` has the lesson of `master` open from now on, or none
+    /// (M7). Those who hear them are told, and so is whoever arrives later.
+    Studying {
+        id: PlayerId,
+        master: Option<MasterId>,
+    },
     /// A boss group in this arena opened or changed (ADR 062). The room
     /// shows its sign to whoever may see it, and never waits for the group.
     ShowSign {
@@ -166,6 +175,8 @@ pub struct Exit {
     /// the outbox, so a mute holds in the next room too (ADR 027).
     pub who: Who,
     pub hides: HashSet<Who>,
+    /// The lesson they have open, which a door or a boat does not close.
+    pub studying: Option<MasterId>,
     pub to: Destination,
 }
 
@@ -435,6 +446,7 @@ impl Room {
                 who,
                 hides,
                 announce,
+                studying,
             } => {
                 let view = PlayerView {
                     id,
@@ -442,7 +454,7 @@ impl Room {
                     look,
                     pos: self.free_tile(at),
                     seat: None,
-                    studying: None,
+                    studying,
                 };
                 self.join(view, outbox, who, hides, announce);
             }
@@ -495,8 +507,11 @@ impl Room {
             }
             Command::SetHides { id, hides } => {
                 if let Some(member) = self.members.get_mut(&id) {
-                    member.hides = hides;
+                    // Book ch. 4 (ownership): `replace` puts the new list in
+                    // and hands the old one back, to compare the two.
+                    let before = std::mem::replace(&mut member.hides, hides);
                     self.send_hidden(id);
+                    self.refresh_marks(id, &before);
                     self.refresh_signs();
                 }
             }
@@ -508,6 +523,14 @@ impl Room {
                 {
                     member.view.look = look;
                     self.broadcast(ServerMsg::LookChanged { id, look });
+                }
+            }
+            Command::Studying { id, master } => {
+                if let Some(member) = self.members.get_mut(&id)
+                    && member.view.studying != master
+                {
+                    member.view.studying = master.clone();
+                    self.broadcast_from(id, ServerMsg::Studying { id, master });
                 }
             }
             Command::ShowSign { sign } => {
@@ -530,8 +553,10 @@ impl Room {
         announce: bool,
     ) {
         let id = view.id;
-        self.broadcast(ServerMsg::Joined {
-            player: view.clone(),
+        // Book ch. 13 (closures): each member gets their own copy, without
+        // the mark of a newcomer they do not hear.
+        self.broadcast_each(|member| ServerMsg::Joined {
+            player: seen_by(member, who, &view),
             quiet: !announce,
         });
         let member = Member {
@@ -561,7 +586,14 @@ impl Room {
     /// Sends the member `id` the room as it is now: `Welcome`, then who in
     /// it they do not hear, then, in an arena, the signs of its groups.
     fn welcome(&mut self, id: PlayerId) {
-        let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
+        let Some(reader) = self.members.get(&id) else {
+            return;
+        };
+        let mut players: Vec<PlayerView> = self
+            .members
+            .values()
+            .map(|m| seen_by(reader, m.who, &m.view))
+            .collect();
         // `HashMap` has no fixed order; sorting makes the snapshot stable.
         players.sort_by_key(|p| p.id);
         let welcome = ServerMsg::Welcome {
@@ -573,6 +605,37 @@ impl Room {
         self.send_hidden(id);
         if self.name.key == RoomKind::Arena {
             self.send_signs(id);
+        }
+    }
+
+    /// After the member `id` changed who they do not hear (`before` is the
+    /// old list): the marks of the newly hidden go, and those of the newly
+    /// heard come back.
+    fn refresh_marks(&mut self, id: PlayerId, before: &HashSet<Who>) {
+        let Some(reader) = self.members.get(&id) else {
+            return;
+        };
+        // Book ch. 13 (iterators): `filter_map` keeps only the members
+        // whose mark changes for this reader.
+        let news: Vec<ServerMsg> = self
+            .members
+            .values()
+            .filter(|m| m.view.id != id)
+            .filter_map(|m| {
+                let master = m.view.studying.as_ref()?;
+                let master = match (before.contains(&m.who), reader.hides.contains(&m.who)) {
+                    (false, true) => None,
+                    (true, false) => Some(master.clone()),
+                    _ => return None,
+                };
+                Some(ServerMsg::Studying {
+                    id: m.view.id,
+                    master,
+                })
+            })
+            .collect();
+        for msg in news {
+            self.send_to(id, msg);
         }
     }
 
@@ -855,6 +918,7 @@ impl Room {
             outbox: member.outbox,
             who: member.who,
             hides: member.hides,
+            studying: member.view.studying,
             to,
         })
     }
@@ -941,9 +1005,16 @@ impl Room {
 
     /// Sends `msg` to every member, dropping those who can't keep up.
     fn broadcast(&mut self, msg: ServerMsg) {
+        self.broadcast_each(|_| msg.clone());
+    }
+
+    /// [`Room::broadcast`], with a message made for each member.
+    // Book ch. 13 (closures): `impl Fn` takes any closure that only reads
+    // what it captured, so it may be called once per member.
+    fn broadcast_each(&mut self, msg: impl Fn(&Member) -> ServerMsg) {
         let mut slow = Vec::new();
         for member in self.members.values() {
-            if too_slow(member, msg.clone()) {
+            if too_slow(member, msg(member)) {
                 slow.push(member.view.id);
             }
         }
@@ -1004,6 +1075,16 @@ impl Room {
     fn len(&self) -> usize {
         self.members.len()
     }
+}
+
+/// `view`, the player `who`, as `reader` gets it: with no lesson mark when
+/// the reader does not hear them (ADR 027).
+fn seen_by(reader: &Member, who: Who, view: &PlayerView) -> PlayerView {
+    let mut view = view.clone();
+    if reader.hides.contains(&who) {
+        view.studying = None;
+    }
+    view
 }
 
 /// Queues `msg` for `member` and says whether they are too slow: their
@@ -1103,6 +1184,7 @@ mod tests {
             who: Who::Guest(PlayerId(id)),
             hides: HashSet::new(),
             announce: true,
+            studying: None,
         });
         rx
     }
@@ -1779,6 +1861,7 @@ mod tests {
             who: Who::Account(7),
             hides: HashSet::new(),
             announce: false,
+            studying: None,
         });
         let got = drain(&mut other);
         assert!(
@@ -1926,6 +2009,7 @@ mod tests {
             who: Who::Account(7),
             hides: HashSet::from([Who::Account(8)]),
             announce: true,
+            studying: None,
         });
         let mut other = join(&mut room, 2, 64);
         let now = Instant::now();
@@ -2120,6 +2204,7 @@ mod tests {
             who: Who::Guest(PlayerId(1)),
             hides: HashSet::new(),
             announce: true,
+            studying: None,
         });
         let now = Instant::now();
         room.handle_at(
@@ -2369,5 +2454,116 @@ mod tests {
             ]
         );
         assert_eq!(room.len(), 1);
+    }
+
+    fn study(room: &mut Room, id: u32, master: Option<&str>) {
+        room.handle(Command::Studying {
+            id: PlayerId(id),
+            master: master.map(|master| MasterId::new(master).unwrap()),
+        });
+    }
+
+    fn mark(id: u32, master: Option<&str>) -> ServerMsg {
+        ServerMsg::Studying {
+            id: PlayerId(id),
+            master: master.map(|master| MasterId::new(master).unwrap()),
+        }
+    }
+
+    /// Who studies what in the `Welcome` among `msgs`.
+    fn marks(msgs: &[ServerMsg]) -> Vec<(u32, Option<String>)> {
+        msgs.iter()
+            .find_map(|msg| match msg {
+                ServerMsg::Welcome { players, .. } => Some(
+                    players
+                        .iter()
+                        .map(|p| {
+                            let master = p.studying.as_ref().map(|m| m.as_str().to_string());
+                            (p.id.0, master)
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .expect("a Welcome")
+    }
+
+    #[test]
+    fn a_mark_is_told_once_and_kept_for_newcomers() {
+        let mut room = room();
+        let mut a = join(&mut room, 1, 64);
+        let mut b = join(&mut room, 2, 64);
+        drain(&mut a);
+        drain(&mut b);
+
+        study(&mut room, 1, Some("paper-boats"));
+        study(&mut room, 1, Some("paper-boats"));
+        assert_eq!(drain(&mut a), vec![mark(1, Some("paper-boats"))]);
+        assert_eq!(drain(&mut b), vec![mark(1, Some("paper-boats"))]);
+
+        let mut c = join(&mut room, 3, 64);
+        let seen = Some("paper-boats".to_string());
+        assert_eq!(marks(&drain(&mut c)), vec![(1, seen), (2, None), (3, None)]);
+        drain(&mut b);
+
+        study(&mut room, 1, None);
+        assert_eq!(drain(&mut b), vec![mark(1, None)]);
+        let mut d = join(&mut room, 4, 64);
+        assert!(marks(&drain(&mut d)).iter().all(|(_, m)| m.is_none()));
+    }
+
+    #[test]
+    fn whoever_does_not_hear_a_player_gets_no_mark() {
+        let mut room = room();
+        let mut a = join(&mut room, 1, 64);
+        let mut b = join(&mut room, 2, 64);
+        study(&mut room, 2, Some("paper-boats"));
+        drain(&mut a);
+        drain(&mut b);
+
+        // Hidden during the lesson: the mark goes, and only theirs.
+        hide(&mut room, 1, &[2]);
+        let news = drain(&mut a);
+        assert!(news.contains(&mark(2, None)), "{news:?}");
+        study(&mut room, 2, Some("tin-cans"));
+        assert_eq!(drain(&mut a), vec![]);
+        room.handle(Command::Resync { id: PlayerId(1) });
+        assert_eq!(marks(&drain(&mut a)), vec![(1, None), (2, None)]);
+
+        // Heard again: it comes back.
+        hide(&mut room, 1, &[]);
+        let news = drain(&mut a);
+        assert!(news.contains(&mark(2, Some("tin-cans"))), "{news:?}");
+    }
+
+    #[test]
+    fn an_arrival_keeps_its_mark_only_for_those_who_hear() {
+        let mut room = room();
+        let mut a = join(&mut room, 1, 64);
+        let mut b = join(&mut room, 2, 64);
+        hide(&mut room, 1, &[3]);
+        drain(&mut a);
+        drain(&mut b);
+        let (outbox, _c) = mpsc::channel(64);
+        room.handle(Command::Join {
+            id: PlayerId(3),
+            name: crate::guest::name(),
+            look: crate::guest::look(),
+            at: None,
+            outbox,
+            who: Who::Guest(PlayerId(3)),
+            hides: HashSet::new(),
+            announce: true,
+            studying: Some(MasterId::new("paper-boats").unwrap()),
+        });
+        let joined = |msgs: Vec<ServerMsg>| {
+            msgs.into_iter().find_map(|msg| match msg {
+                ServerMsg::Joined { player, .. } => Some(player.studying),
+                _ => None,
+            })
+        };
+        assert_eq!(joined(drain(&mut a)), Some(None));
+        let seen = Some(MasterId::new("paper-boats").unwrap());
+        assert_eq!(joined(drain(&mut b)), Some(seen));
     }
 }

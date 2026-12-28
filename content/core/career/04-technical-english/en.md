@@ -258,6 +258,33 @@ func main() {
 11 = "Say: \"otherwise, m at nums at i equals i\"."
 ```
 
+```kotlin name=two_sum_aloud.kt
+fun twoSum(nums: IntArray, target: Int): IntArray {
+    val map = mutableMapOf<Int, Int>()
+    for (i in nums.indices) {
+        if (target - nums[i] in map)
+            return intArrayOf(
+                map.getValue(target - nums[i]), i)
+        map[nums[i]] = i
+    }
+    return intArrayOf()
+}
+
+fun main() {
+    println(twoSum(intArrayOf(2, 7, 11, 15), 9).contentToString())
+}
+```
+
+```output
+[0, 1]
+```
+
+```notes
+3 = "Say: \"for i in nums dot indices\"."
+4 = "Say: \"if target minus nums of i is in map\"."
+7 = "Say: \"otherwise, map at nums of i equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Symbol → said"
