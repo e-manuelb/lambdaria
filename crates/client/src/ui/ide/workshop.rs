@@ -14,7 +14,8 @@ use super::mdline::{Block, md_line};
 use super::{
     CHECK_ICON, FILES_ICON, NOTES_ICON, PLAY_ICON, TERM_ICON, clicked_n, file_icon, html, icon,
 };
-use crate::i18n::{Arg, Lang, t, t_args};
+use crate::i18n::project::{t, t_args};
+use crate::i18n::{Arg, Lang};
 use crate::ui::build::track_mark;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};

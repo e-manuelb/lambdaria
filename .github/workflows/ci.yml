@@ -265,76 +265,82 @@ jobs:
         working-directory: crates/client
         # Written to the job summary and to the log (`tee`), so the numbers
         # can also be read from the API. A file over its limit fails the job,
-        # after both sizes are written: ADR 037 for the game, and for the
+        # after all the sizes are written: ADR 037 for the game, and for each
         # panel the 300 KiB it may grow to.
         run: |
           # nullglob: no match gives an empty list, not the literal pattern.
           shopt -s nullglob
-          # The game, which every player downloads, and the moderation panel,
-          # which only a moderator does.
-          game=(dist/*.wasm)
-          panel=(dist/moderation/*.wasm)
-          if [ "${#game[@]}" -ne 1 ]; then
-            echo "::error::expected exactly one .wasm in dist, found ${#game[@]}"
-            exit 1
-          fi
-          if [ "${#panel[@]}" -ne 1 ]; then
-            echo "::error::expected exactly one .wasm in dist/moderation, found ${#panel[@]}"
-            exit 1
-          fi
-          game_size=$(gzip -9c "${game[0]}" | wc -c)
-          panel_size=$(gzip -9c "${panel[0]}" | wc -c)
           game_limit=1048576
           panel_limit=307200
+          over=0
+          sizes=()
+          # The game, which every player downloads; the moderation panel, which
+          # only a moderator does; and the project panel, which a player does
+          # when they open it.
+          for dir in dist dist/moderation dist/project; do
+            files=("$dir"/*.wasm)
+            if [ "${#files[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one .wasm in $dir, found ${#files[@]}"
+              exit 1
+            fi
+            file=${files[0]}
+            size=$(gzip -9c "$file" | wc -c)
+            limit=$panel_limit
+            if [ "$dir" = dist ]; then
+              limit=$game_limit
+            fi
+            sizes+=("${file#dist/}: $(stat -c %s "$file") bytes")
+            sizes+=("gzip -9: $size bytes (limit $limit)")
+            if [ "$size" -gt "$limit" ]; then
+              echo "::error::$file is $size bytes after gzip -9, over its limit of $limit (ADR 037)"
+              over=1
+            fi
+          done
           {
             echo "### Client .wasm sizes"
             echo '```'
-            echo "${game[0]#dist/}: $(stat -c %s "${game[0]}") bytes"
-            echo "gzip -9: $game_size bytes (limit $game_limit)"
-            echo "${panel[0]#dist/}: $(stat -c %s "${panel[0]}") bytes"
-            echo "gzip -9: $panel_size bytes (limit $panel_limit)"
+            printf '%s\n' "${sizes[@]}"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          over=0
-          if [ "$game_size" -gt "$game_limit" ]; then
-            echo "::error::the game's .wasm is $game_size bytes after gzip -9, over its limit of $game_limit (ADR 037)"
-            over=1
-          fi
-          if [ "$panel_size" -gt "$panel_limit" ]; then
-            echo "::error::the moderation panel's .wasm is $panel_size bytes after gzip -9, over its limit of $panel_limit"
-            over=1
-          fi
           exit "$over"
 
-      # The panel is worth a file of its own only while players do not
+      # A panel is worth a file of its own only while the page does not
       # download it, so nothing of it may come back into the page or the game.
-      - name: Check that the panel stays out of the game
+      - name: Check that the panels stay out of the game
         if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         run: |
-          # The address of the panel, not `/styles/moderation-<hash>.css`.
-          # Comments of index.html stay in dist, so they must not name it.
-          if grep -nE 'moderation/|moderation(_bg)?\.(js|wasm)' dist/index.html; then
-            echo "::error::dist/index.html names a file of the moderation panel, so every player would download it"
-            exit 1
-          fi
-          # The page imports the panel's script, so it must be a module
-          # (data-bindgen-target="web" in index.html).
-          if ! grep -qE 'as default|export default' dist/moderation/moderation.js; then
-            echo "::error::dist/moderation/moderation.js exports nothing"
-            exit 1
-          fi
-          # A text of locales/en/panel.ftl (mod-queue-intro). It must be in
-          # the panel's file, or this check would prove nothing.
-          text='Child safety first, then the oldest.'
-          if ! grep -aqF "$text" dist/moderation/*.wasm; then
-            echo "::error::the panel's .wasm does not have the text \"$text\": did mod-queue-intro change?"
-            exit 1
-          fi
-          if grep -aqF "$text" dist/*.wasm; then
-            echo "::error::the game's .wasm has a text of the moderation panel"
-            exit 1
-          fi
+          # The name of a panel, which is also its folder, and a text of its
+          # own `.ftl` file, in English.
+          check() {
+            local name=$1 key=$2 text=$3
+            # The address of the panel, not `/styles/moderation-<hash>.css`.
+            # Comments of index.html stay in dist, so they must not name it.
+            if grep -nE "$name/|$name(_bg)?\.(js|wasm)" dist/index.html; then
+              echo "::error::dist/index.html names a file of the $name panel, so every player would download it"
+              exit 1
+            fi
+            # The page imports the panel's script, so it must be a module
+            # (data-bindgen-target="web" in index.html).
+            if ! grep -qE 'as default|export default' "dist/$name/$name.js"; then
+              echo "::error::dist/$name/$name.js exports nothing"
+              exit 1
+            fi
+            # The text must be in the panel's file, or this check would prove
+            # nothing.
+            if ! grep -aqF "$text" "dist/$name/"*.wasm; then
+              echo "::error::the $name panel's .wasm does not have the text \"$text\": did $key change?"
+              exit 1
+            fi
+            if grep -aqF "$text" dist/*.wasm; then
+              echo "::error::the game's .wasm has a text of the $name panel"
+              exit 1
+            fi
+          }
+          # locales/en/panel.ftl
+          check moderation mod-queue-intro 'Child safety first, then the oldest.'
+          # locales/en/project.ftl
+          check project oncall-how-2 'You review it and create the issue with your own click.'
 
   # The debug build of the client, for screen captures: the test screens
   # (`?map=plaza` and the like) exist only with debug assertions. A job of its

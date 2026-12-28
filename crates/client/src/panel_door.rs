@@ -1,16 +1,15 @@
 //! The way into the moderation panel, a second program that the page
-//! downloads the first time a moderator opens it. What happens to the file,
-//! what stands on the screen meanwhile and who has the focus are decided
-//! here, without a browser, so the tests go through every order of things.
-//! `app.rs` does what the door answers: a list of [`Act`]s.
+//! downloads the first time a moderator opens it. What it shares with the
+//! project panel's is in `file_door.rs`; here is what only moderation has:
+//! the role, the decision that waits to be sent, and the messages.
+//! `ui/panel_window.rs` does what the door answers: a list of [`Act`]s.
 
 use lambdaria_shared::moderation::Role;
 
+use crate::envelope::Unread;
+use crate::file_door::{FileDoor, Step, Window};
 use crate::mod_common::may_open;
-use crate::panel_link::{PanelNotice, ToPage, ToPanel, Unread};
-
-/// How long the page waits for the panel before it says that it did not load.
-pub const LIMIT_MS: f64 = 30_000.0;
+use crate::panel_link::{PanelNotice, ToPage, ToPanel};
 
 /// Who plays, for the rule of who may open the panel.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,66 +25,16 @@ impl Player {
     }
 }
 
-/// The second program.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-enum File {
-    /// Never asked for, or the last try broke.
-    #[default]
-    Missing,
-    /// On its way. `slow` once a player waited [`LIMIT_MS`] for it.
-    Coming { slow: bool },
-    /// Running, and it listens.
-    Here,
-    /// The server has a newer one, which does not go with this page. Asking
-    /// again would bring the same: only a new page helps.
-    OtherVersion,
-}
-
-/// What stands over the game.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub enum Window {
-    #[default]
-    Shut,
-    /// The page's own window, "Loading…", since this time.
-    Waiting { since: f64 },
-    /// The page's own window, saying why there is no panel.
-    Failed(Why),
-    /// The panel's window. The page draws nothing.
-    Open,
-}
-
-impl Window {
-    pub fn is_open(self) -> bool {
-        self != Window::Shut
-    }
-
-    /// Whether the page draws the window itself.
-    pub fn is_the_pages(self) -> bool {
-        matches!(self, Window::Waiting { .. } | Window::Failed(_))
-    }
-}
-
-/// Why there is no panel.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Why {
-    /// It took too long. It may still come.
-    Slow,
-    /// It could not be downloaded or started, or it stopped working.
-    Broken,
-    /// The game was updated since this page was loaded.
-    OtherVersion,
-}
-
 /// What the page has to do now, in this order.
 // Book ch. 6 (enums): what the door decides is a value, which a test compares
-// and `app.rs` carries out.
+// and the page carries out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
     /// Download the panel. The number names this try: what an older one
     /// brings counts no more. From the second on the address must be a new
     /// one, as a browser may remember that an address failed.
     Load(u32),
-    /// Ask [`PanelDoor::tick`] when [`LIMIT_MS`] have passed.
+    /// Ask [`PanelDoor::tick`] when the wait has been long enough.
     Timer,
     /// Tell the panel to open, with what the page knows now.
     Open,
@@ -103,13 +52,31 @@ pub enum Act {
     AskWho,
 }
 
+// Book ch. 10 (traits): with `From`, `Act::from(step)` turns what the shared
+// door asks for into this panel's own words.
+impl From<Step> for Act {
+    fn from(step: Step) -> Act {
+        match step {
+            Step::Load(load) => Act::Load(load),
+            Step::Timer => Act::Timer,
+            Step::Open => Act::Open,
+            Step::Escape => Act::Send(ToPanel::Escape),
+            Step::Close => Act::Send(ToPanel::Close),
+            Step::Forget => Act::Forget,
+            Step::FocusDialog => Act::FocusDialog,
+            Step::FocusBack => Act::FocusAccount,
+        }
+    }
+}
+
+fn acts(steps: Vec<Step>) -> Vec<Act> {
+    steps.into_iter().map(Act::from).collect()
+}
+
 /// See the top of this file.
 #[derive(Debug, Default)]
 pub struct PanelDoor {
-    file: File,
-    window: Window,
-    /// How many times the file was asked for.
-    tries: u32,
+    door: FileDoor,
     /// A written decision waits in the panel.
     draft: bool,
     /// The account that plays, as last told.
@@ -118,7 +85,7 @@ pub struct PanelDoor {
 
 impl PanelDoor {
     pub fn window(&self) -> Window {
-        self.window
+        self.door.window()
     }
 
     /// Whether a new page would lose something written in the panel. One that
@@ -126,7 +93,7 @@ impl PanelDoor {
     /// report, until the panel said that the role is gone: then it showed the
     /// text, to be copied, and `player` may not open it again.
     pub fn holds_writing(&self, player: Player) -> bool {
-        self.window == Window::Open || (self.draft && player.may_open())
+        self.window() == Window::Open || (self.draft && player.may_open())
     }
 
     /// The role to go by when the server tells that `login` has `told`, and
@@ -150,103 +117,54 @@ impl PanelDoor {
     /// "Moderation" was pressed in the account menu. Nothing else starts a
     /// download.
     pub fn press(&mut self, player: Player, now: f64) -> Vec<Act> {
-        // A second press finds the window there.
-        if !player.may_open() || self.window.is_open() {
+        if !player.may_open() {
             return Vec::new();
         }
-        self.go_in(now)
+        acts(self.door.press(now))
     }
 
     /// "Try again" was pressed.
     pub fn retry(&mut self, player: Player, now: f64) -> Vec<Act> {
-        if !player.may_open() || !matches!(self.window, Window::Failed(Why::Slow | Why::Broken)) {
+        if !player.may_open() {
             return Vec::new();
         }
-        let mut acts = self.go_in(now);
-        if self.window.is_the_pages() {
-            // The button that had the focus is gone.
-            acts.push(Act::FocusDialog);
-        }
-        acts
-    }
-
-    /// Opens the panel, or the window that waits for it.
-    fn go_in(&mut self, now: f64) -> Vec<Act> {
-        match self.file {
-            File::Here => {
-                self.window = Window::Open;
-                vec![Act::Open]
-            }
-            File::OtherVersion => {
-                self.window = Window::Failed(Why::OtherVersion);
-                Vec::new()
-            }
-            // Closed and opened again: the same download goes on.
-            File::Coming { slow: false } => {
-                self.window = Window::Waiting { since: now };
-                vec![Act::Timer]
-            }
-            File::Missing | File::Coming { slow: true } => {
-                self.tries += 1;
-                self.file = File::Coming { slow: false };
-                self.window = Window::Waiting { since: now };
-                vec![Act::Load(self.tries), Act::Timer]
-            }
-        }
+        acts(self.door.retry(now))
     }
 
     /// The close button, a tap on the veil or Escape on the page's own
-    /// window. A file on its way still comes, and opens nothing.
+    /// window.
     pub fn cancel(&mut self) -> Vec<Act> {
-        if !self.window.is_the_pages() {
-            return Vec::new();
-        }
-        self.window = Window::Shut;
-        vec![Act::FocusAccount]
+        acts(self.door.cancel())
     }
 
-    /// Escape with one of the two windows open. In the panel it is one step
-    /// back, and the panel says when that closed it.
+    /// Escape with one of the two windows open.
     pub fn escape(&mut self) -> Vec<Act> {
-        match self.window {
-            Window::Open => vec![Act::Send(ToPanel::Escape)],
-            _ => self.cancel(),
-        }
+        acts(self.door.escape())
     }
 
     /// The time is `now`: maybe the wait was too long.
     pub fn tick(&mut self, now: f64) {
-        // A timer of an earlier wait finds a younger one, and does nothing.
-        if let Window::Waiting { since } = self.window
-            && now - since >= LIMIT_MS
-        {
-            self.window = Window::Failed(Why::Slow);
-            self.file = File::Coming { slow: true };
-        }
+        self.door.tick(now);
     }
 
     /// Whether what comes of this try still counts.
     pub fn is_current(&self, load: u32) -> bool {
-        load == self.tries && matches!(self.file, File::Coming { .. } | File::Here)
+        self.door.is_current(load)
     }
 
     /// Try number `load` could not be downloaded or started, or the panel it
     /// brought stopped working.
     pub fn broke(&mut self, load: u32) -> Vec<Act> {
-        if !self.is_current(load) {
-            return Vec::new();
-        }
-        self.lose(File::Missing, Why::Broken)
+        let steps = self.door.broke(load);
+        self.lost(steps)
     }
 
-    /// There is no panel to talk to: `file` says what is known of it.
-    fn lose(&mut self, file: File, why: Why) -> Vec<Act> {
-        self.file = file;
-        self.draft = false;
-        if self.window.is_open() {
-            self.window = Window::Failed(why);
+    /// A panel that is gone took its written decision with it.
+    fn lost(&mut self, steps: Vec<Step>) -> Vec<Act> {
+        if steps.contains(&Step::Forget) {
+            self.draft = false;
         }
-        vec![Act::Forget]
+        acts(steps)
     }
 
     /// The panel of try number `load` said something.
@@ -256,35 +174,15 @@ impl PanelDoor {
         }
         let said = match said {
             Ok(said) => said,
-            // It listens already, so it is of this version: a defect of one
-            // message does not take the whole panel away.
-            Err(_) if self.file == File::Here => return Vec::new(),
-            Err(Unread::OtherVersion(_) | Unread::Unknown) => {
-                return self.lose(File::OtherVersion, Why::OtherVersion);
+            Err(unread) => {
+                let steps = self.door.unread(load, unread);
+                return self.lost(steps);
             }
-            Err(Unread::Broken) => return self.broke(load),
         };
         match said {
-            ToPage::Ready => {
-                self.file = File::Here;
-                match self.window {
-                    Window::Waiting { .. } => {
-                        self.window = Window::Open;
-                        vec![Act::Open]
-                    }
-                    // Too late, or no longer wanted: nothing opens by itself.
-                    _ => Vec::new(),
-                }
-            }
-            // Closed meanwhile: the panel must not stay over the game.
-            ToPage::Opened if !self.window.is_open() => vec![Act::Send(ToPanel::Close)],
-            ToPage::Opened => Vec::new(),
-            ToPage::Closed if self.window == Window::Open => {
-                self.window = Window::Shut;
-                vec![Act::FocusAccount]
-            }
-            // The page closed it, and the focus is where it should be.
-            ToPage::Closed => Vec::new(),
+            ToPage::Ready => acts(self.door.ready()),
+            ToPage::Opened => acts(self.door.opened()),
+            ToPage::Closed => acts(self.door.closed()),
             ToPage::Notice { notice } => vec![Act::Notice(notice)],
             ToPage::RoleLost | ToPage::SessionLost => vec![Act::HideEntry],
             ToPage::Draft { kept } => {
@@ -301,10 +199,10 @@ impl PanelDoor {
         let other = self.login != login;
         self.login = login.to_string();
         let mut acts = Vec::new();
-        if self.window.is_the_pages() && (other || role.is_none()) {
+        if self.window().is_the_pages() && (other || role.is_none()) {
             acts = self.cancel();
         } else if other {
-            self.window = Window::Shut;
+            self.door.shut();
         }
         acts.extend(self.tell(ToPanel::Account {
             login: login.to_string(),
@@ -317,15 +215,15 @@ impl PanelDoor {
     /// nothing waits for it, over the screen that says so. That screen has
     /// the focus. An open panel hears it from the server and says why itself.
     pub fn barred(&mut self) -> Vec<Act> {
-        if self.window.is_the_pages() {
-            self.window = Window::Shut;
+        if self.window().is_the_pages() {
+            self.door.shut();
         }
         Vec::new()
     }
 
     /// Another tab of the account plays now, and its notice has the focus.
     pub fn taken_over(&mut self) -> Vec<Act> {
-        self.window = Window::Shut;
+        self.door.shut();
         self.tell(ToPanel::TakenOver)
     }
 
@@ -341,7 +239,7 @@ impl PanelDoor {
     /// Sends a message, if there is a panel to read it. One that comes later
     /// learns it all from `Open`.
     pub fn tell(&self, message: ToPanel) -> Vec<Act> {
-        if self.file == File::Here {
+        if self.door.listens() {
             vec![Act::Send(message)]
         } else {
             Vec::new()
@@ -353,7 +251,7 @@ impl PanelDoor {
     #[cfg(debug_assertions)]
     pub fn made_up(window: Window) -> PanelDoor {
         PanelDoor {
-            window,
+            door: FileDoor::made_up(window),
             ..PanelDoor::default()
         }
     }
@@ -364,6 +262,7 @@ mod tests {
     use lambdaria_shared::Lang;
 
     use super::*;
+    use crate::file_door::Why;
 
     const MODERATOR: Player = Player {
         role: Some(Role::Moderator),

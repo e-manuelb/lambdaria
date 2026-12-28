@@ -26,7 +26,7 @@ mod build_texts;
 /// The messages of `main.ftl` that the moderation panel shows too. It is a
 /// program of its own, without the rest of that file. The ones these name
 /// come with them. A test of `src/i18n.rs` finds what is missing here.
-const SHARED: [&str; 25] = [
+const PANEL_SHARED: [&str; 25] = [
     "account-hidden-loading",
     "account-no-name",
     "appeal-error-already",
@@ -54,6 +54,51 @@ const SHARED: [&str; 25] = [
     "sanction-message",
 ];
 
+/// The same for the project panel (Project, Bench and On call), a program of
+/// its own too.
+const PROJECT_SHARED: [&str; 40] = [
+    "at-time",
+    "build-external",
+    "build-title",
+    "build-unlink",
+    "catalog-tracks",
+    "dialog-close",
+    "ide-files",
+    "ide-run",
+    "ide-terminal",
+    "insignia-incident",
+    "insignia-incident-untitled",
+    "insignia-portfolio",
+    "insignia-stage",
+    "insignia-unearned",
+    "legal-date",
+    "lessons-loading",
+    "month-1",
+    "month-2",
+    "month-3",
+    "month-4",
+    "month-5",
+    "month-6",
+    "month-7",
+    "month-8",
+    "month-9",
+    "month-10",
+    "month-11",
+    "month-12",
+    "profile-error-network",
+    "study-server-error",
+    "track-c-cpp",
+    "track-csharp",
+    "track-go",
+    "track-java",
+    "track-js-ts",
+    "track-kotlin",
+    "track-php",
+    "track-python",
+    "track-ruby",
+    "track-rust",
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_texts.rs");
@@ -69,8 +114,9 @@ fn main() {
         let read = |file: &str| {
             fs::read_to_string(format!("locales/{lang}/{file}")).expect("the locale file is there")
         };
-        let (main, panel) = (read("main.ftl"), read("panel.ftl"));
-        // Three tables: the page has the first and the panel the others.
+        let main = read("main.ftl");
+        let (panel, project) = (read("panel.ftl"), read("project.ftl"));
+        // The page has the first table, and each panel two of the others.
         for (file, name, texts) in [
             (
                 "main.ftl",
@@ -85,7 +131,17 @@ fn main() {
             (
                 "main.ftl",
                 format!("shared-{lang}.txt"),
-                build_texts::only(&main, &SHARED),
+                build_texts::only(&main, &PANEL_SHARED),
+            ),
+            (
+                "project.ftl",
+                format!("project-{lang}.txt"),
+                build_texts::messages_beside(&project, &main),
+            ),
+            (
+                "main.ftl",
+                format!("project-shared-{lang}.txt"),
+                build_texts::only(&main, &PROJECT_SHARED),
             ),
         ] {
             // Book ch. 9 (`panic!` or `Result`): a build script has nobody to

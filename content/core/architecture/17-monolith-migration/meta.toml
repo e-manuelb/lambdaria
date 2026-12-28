@@ -40,6 +40,11 @@ track = "js-ts"
 name = "troca-imposto.ts"
 command = "node troca-imposto.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "troca_imposto.kt"
+command = "kotlinc troca_imposto.kt -include-runtime -d troca_imposto.jar && java -jar troca_imposto.jar"
+
 [[chapters.files]]
 name = "armadilha-ramo.txt"
 role = "trap"
@@ -75,6 +80,11 @@ track = "js-ts"
 name = "gancho-fidelidade.ts"
 command = "node gancho-fidelidade.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "gancho_fidelidade.kt"
+command = "kotlinc gancho_fidelidade.kt -include-runtime -d gancho_fidelidade.jar && java -jar gancho_fidelidade.jar"
+
 [[chapters.files]]
 name = "incidente-notificacao.txt"
 role = "incident"
@@ -109,6 +119,11 @@ command = "python3 compara_sombra.py"
 track = "js-ts"
 name = "compara-sombra.ts"
 command = "node compara-sombra.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "compara_sombra.kt"
+command = "kotlinc compara_sombra.kt -include-runtime -d compara_sombra.jar && java -jar compara_sombra.jar"
 
 [[chapters.files]]
 name = "armadilha-sombra.txt"
