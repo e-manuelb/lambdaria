@@ -70,7 +70,7 @@ int main() {
 ```
 
 ```notes
-3 = "Same name, other parameter type: another function for the linker."
+5 = "Same name, other parameter type: another function for the linker."
 ```
 
 ## missing_member.cpp

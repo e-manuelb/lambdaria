@@ -70,7 +70,7 @@ int main() {
 ```
 
 ```notes
-3 = "Mesmo nome, outro tipo de parâmetro: outra função para o linker."
+5 = "Mesmo nome, outro tipo de parâmetro: outra função para o linker."
 ```
 
 ## metodo_sem_corpo.cpp
