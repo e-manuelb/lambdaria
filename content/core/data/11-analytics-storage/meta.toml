@@ -44,6 +44,11 @@ track = "python"
 name = "runs.py"
 command = "python3 runs.py"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "sequencias.rb"
+command = "ruby sequencias.rb"
+
 [[chapters.files]]
 name = "incidente-edicoes.log"
 role = "incident"
@@ -84,6 +89,11 @@ command = "node row-groups.ts"
 track = "python"
 name = "row_groups.py"
 command = "python3 row_groups.py"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "grupos_de_linhas.rb"
+command = "ruby grupos_de_linhas.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -132,6 +142,11 @@ track = "python"
 name = "raw_files.py"
 command = "python3 raw_files.py"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "arquivos_crus.rb"
+command = "ruby arquivos_crus.rb"
+
 [[chapters.files]]
 name = "incidente-pastas.log"
 role = "incident"
@@ -172,6 +187,11 @@ command = "node rerun.ts"
 track = "python"
 name = "rerun.py"
 command = "python3 rerun.py"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "reexecucao.rb"
+command = "ruby reexecucao.rb"
 
 [[chapters.files]]
 name = "incidente-correcao.log"

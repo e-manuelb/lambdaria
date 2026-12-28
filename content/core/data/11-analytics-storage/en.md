@@ -205,6 +205,28 @@ sorted:        3 runs
 9 = "Equal values end up side by side."
 ```
 
+```ruby name=runs.rb
+def count_runs(column)
+  # chunk_while keeps equal neighbors together
+  column.chunk_while { |a, b| a == b }.count
+end
+
+country = %w[BR PT DE BR PT DE BR BR PT]
+puts "as it arrived: #{count_runs(country)} runs"
+country.sort!
+puts "sorted:        #{count_runs(country)} runs"
+```
+
+```output
+as it arrived: 8 runs
+sorted:        3 runs
+```
+
+```notes
+3 = "A run ends when the value changes."
+8 = "Equal values end up side by side."
+```
+
 ## incidente-edicoes.log
 
 {{quiz:c1-incident-1}}
@@ -366,6 +388,27 @@ mixed : opened 3 of 3
 
 ```notes
 4 = "The range only says the value may be inside."
+```
+
+```ruby name=row_groups.rb
+def find(label, groups, day)
+  opened = groups.count do |group|
+    Range.new(*group.minmax).cover?(day)
+  end
+  puts "#{label}: opened #{opened} of #{groups.size}"
+end
+
+find("by day", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17)
+find("mixed ", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17)
+```
+
+```output
+by day: opened 1 of 3
+mixed : opened 3 of 3
+```
+
+```notes
+3 = "A range only says maybe."
 ```
 
 ## armadilha.java
@@ -530,6 +573,24 @@ orders: 3, total: 50
 5 = "Nothing fails; the sum is just smaller."
 ```
 
+```ruby name=raw_files.rb
+files = ["order=1;total=30", "order=2;total=20", "order=3;amount=50"]
+total = files.sum do |line|
+  record = line.split(";").to_h { it.split("=") }
+  record["total"].to_i
+end
+puts "orders: #{files.size}, total: #{total}"
+```
+
+```output
+orders: 3, total: 50
+```
+
+```notes
+1 = "The third file was written with a renamed field."
+4 = "Nothing fails; the sum is just smaller."
+```
+
 ## incidente-pastas.log
 
 {{quiz:c3-incident-1}}
@@ -677,6 +738,28 @@ replace: [30, 20]
 ```notes
 4 = "The same day is processed twice."
 6 = "Replacing means removing the slice and writing it again."
+```
+
+```ruby name=rerun.rb
+records = [30, 20]
+appended = []
+replaced = []
+2.times do
+  appended.concat(records)
+  replaced.replace(records)
+end
+puts "append:  #{appended}"
+puts "replace: #{replaced}"
+```
+
+```output
+append:  [30, 20, 30, 20]
+replace: [30, 20]
+```
+
+```notes
+4 = "Same day, twice."
+6 = "Remove the slice, write again."
 ```
 
 ```panel
