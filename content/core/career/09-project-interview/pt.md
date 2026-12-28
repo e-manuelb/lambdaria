@@ -1003,13 +1003,13 @@ Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repeti
 No delete, **SIGTERM** e a atualização dos endpoints começam juntos: o pod pode fechar antes de o tráfego parar.
 `preStop` com um `sleep` de poucos segundos: o pod atende enquanto sai dos endpoints.
 Ktor 3.6 no Netty: o `stop()` fecha as conexões na hora, mesmo com prazo longo. O handler continua rodando; o cliente fica sem resposta.
-Desligue o hook do Ktor (`io.ktor.server.engine.ShutdownHook=false`); no seu, espere zerar os pedidos e só então `stop()`.
+Desligue o hook do próprio Ktor (system property `io.ktor.server.engine.ShutdownHook=false`); no seu, espere zerar os pedidos e só então `stop()`.
 Pare seus laços com `cancelAndJoin` e dê limite a toda espera: depois do grace period vem o **SIGKILL** (Signal Kill).
-Evidência primeiro; depois uma mudança, repetida.
+Evidência primeiro (tipo de erro, tempo, log); depois uma mudança, repetida.
 ```
 
 ```notes
-3 = "Distroless não tem `sleep`: use `preStop.sleep` (Kubernetes 1.30+)."
+3 = "Distroless não tem `sleep`: O Kubernetes 1.30+ tem o `lifecycle.preStop.sleep` nativo; confira sua versão."
 5 = "Conte os pedidos com um `AtomicInteger` em volta de cada chamada."
 ```
 
@@ -1266,14 +1266,14 @@ preStop 10 + dreno 30 vs graça 30: SIGKILL no meio
 
 ```kotlin name=ideia.md
 # O esqueleto STAR do projeto
-**S**: um pequeno sistema de cobranças. **STAR** (Situation, Task, Action, Result).
+**S**: um pequeno sistema de cobranças, feito para fechar lacunas no que eu sabia. **STAR** (Situation, Task, Action, Result).
 **T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem derrubar pedidos.
 **A**: uma frase de arquitetura: dois serviços Ktor em Kotlin, Kafka com outbox e inbox, num Kubernetes local.
 **R**: "[N] req/s, p99 [X] ms com dois pods; matar um pod dava [Y] erros de [Z]; depois de [mudança], [novo número]."
 ```
 
 ```notes
-5 = "Colchetes: números do seu docs/diario.md."
+5 = "Colchetes: números do seu docs/diario.md, não deste exemplo."
 ```
 
 ```go name=ideia.go
