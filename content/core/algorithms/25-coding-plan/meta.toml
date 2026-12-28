@@ -68,6 +68,11 @@ track = "go"
 name = "plano.go"
 command = "go run plano.go"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "plano.kt"
+command = "kotlinc plano.kt -include-runtime -d plano.jar && java -jar plano.jar"
+
 [[chapters.files]]
 name = "incidente-semana.log"
 role = "incident"

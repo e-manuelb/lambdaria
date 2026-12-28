@@ -387,6 +387,56 @@ ADR 0013: missing negative consequence
 35 = "An ADR with only advantages is advertising, not a decision."
 ```
 
+```csharp name=adrs.cs
+// docs/adr: one file per decision
+var docs = new SortedDictionary<int, Adr>();
+
+string[] options = ["RabbitMQ", "Kafka"];
+Accept(new(7, "RabbitMQ for events", "accepted", options,
+    ["+ the team already runs it", "− does not keep events already read"]));
+Supersede(7, new(12, "Kafka for events", "accepted", options,
+    ["+ reprocesses events", "− one more cluster to operate"]));
+Console.WriteLine("docs/adr");
+foreach (var a in docs.Values)
+{
+    Console.WriteLine($"{a.Num:D4} {a.Title,-22} {a.Status}");
+}
+
+Check(new(13, "Cache on the catalog", "proposed",
+    ["Redis", "Caffeine"], ["+ fewer database reads"]));
+
+void Accept(Adr a) => docs[a.Num] = a;
+
+// the decision changed: add, don't edit
+void Supersede(int old, Adr fresh)
+{
+    docs[old] = docs[old] with { Status = $"superseded by {fresh.Num:D4}" };
+    Accept(fresh);
+}
+
+static void Check(Adr a)
+{
+    var id = $"ADR {a.Num:D4}: missing ";
+    if (a.Alts.Length < 2) Console.WriteLine(id + "alternative");
+    if (!a.Cons.Any(c => c.StartsWith('−')))
+        Console.WriteLine(id + "negative consequence");
+}
+
+record Adr(int Num, string Title, string Status, string[] Alts, string[] Cons);
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+23 = "0007 stays; only its status changes."
+31 = "Only advantages: that is advertising."
+```
+
 ## incidente-pr.txt
 
 {{quiz:c1-incident-1}}
@@ -779,6 +829,62 @@ P95: 33.8 days
 51 = "A percentile is a position in the sorted slice: P85 is the total 85% of simulations did not exceed."
 ```
 
+```csharp name=estimate.cs
+using System.Globalization;
+
+Activity[] project = [
+    new(2, 3, 6), new(3, 4, 8),
+    new(3, 5, 15),   // acquirer
+    new(2, 4, 9), new(1, 2, 4),
+    new(2, 3, 7)];
+var likely = project.Sum(t => t.Likely);
+
+var rnd = new Random(42);   // fixed seed
+var totals = new double[100_000];
+for (var i = 0; i < totals.Length; i++)
+{
+    totals[i] = project.Sum(t => t.Draw(rnd));
+}
+var met = totals.Count(t => t <= likely);
+Array.Sort(totals);
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+void Print(FormattableString s) => Console.WriteLine(s.ToString(culture));
+Print($"sum of likely:      {likely:F0} days");
+Print($"chance of meeting:  {100.0 * met / totals.Length:F0}%");
+foreach (var p in new[] { 50, 85, 95 })
+{
+    Print($"P{p}: {totals[totals.Length * p / 100]:F1} days");
+}
+
+record Activity(double Opt, double Likely, double Pess)
+{
+    // a draw from a triangular distribution
+    public double Draw(Random rnd)
+    {
+        var (a, c, b) = (Opt, Likely, Pess);
+        var u = rnd.NextDouble();
+        return u < (c - a) / (b - a)
+            ? a + Math.Sqrt(u * (b - a) * (c - a))
+            : b - Math.Sqrt((1 - u) * (b - a) * (b - c));
+    }
+}
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+10 = "Fixed seed: the same output on every run."
+25 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
+36 = "A triangular draw: simple and enough for an estimate. No need to memorize the formula."
+```
+
 ```panel
 kind = "bars"
 title = "Spike on the acquirer: 3/5/15 becomes 4/5/7, plus 2 days of spike"
@@ -1014,6 +1120,35 @@ search   2 to 9: discuss
 
 ```notes
 19 = "A wide gap between people is where the conversation starts, not a number to smooth out."
+```
+
+```csharp name=risks.cs
+Report("gateway", [
+    new("Ana", 3, 1), new("Bia", 3, 1), new("Caio", 2, 2)]);
+Report("search", [
+    new("Ana", 1, 2), new("Bia", 2, 1), new("Caio", 3, 3)]);
+
+static void Report(string part, Vote[] votes)
+{
+    var low = votes.Min(v => v.Score);
+    var high = votes.Max(v => v.Score);
+    var next = high - low >= 3 ? "discuss" : "agreed";
+    Console.WriteLine($"{part,-8} {low} to {high}: {next}");
+}
+
+record Vote(string Who, int Impact, int Likelihood)
+{
+    public int Score => Impact * Likelihood;
+}
+```
+
+```output
+gateway  3 to 4: agreed
+search   2 to 9: discuss
+```
+
+```notes
+10 = "A wide gap between people is where the conversation starts, not a number to smooth out."
 ```
 
 ## incidente-sessao-risco.log

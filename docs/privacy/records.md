@@ -27,9 +27,9 @@ recipient changes this file in the same PR.
 | Controller | The Lambdaria project, as the policy names it. No person is named. Whether that is enough (GDPR Art. 13(1)(a), LGPD Art. 9): to confirm |
 | Contact | privacy@lambdaria.dev |
 | Representative (GDPR Art. 27), data protection officer (LGPD Art. 41) | None named. Whether one is needed: to confirm |
-| Purposes | Run the game and its accounts; save progress; room chat; friends; safety and moderation; security; backups; answer requests |
+| Purposes | Run the game and its accounts; save progress; room chat; friends and direct messages; safety and moderation; security; backups; answer requests |
 | Categories of people | Players with an account; guests; moderators and owners; people who write to the contact address |
-| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; linked GitHub project; chat and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
+| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; linked GitHub project; chat, direct messages and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
 | Recipients | See [Who else gets data](#who-else-gets-data) |
 | Transfers to other countries | The providers below work outside the player's country. The regions used and the safeguards (GDPR Arts. 44 to 49, LGPD Arts. 33 to 36): to confirm |
 | Erasure time limits | In each entry below |
@@ -146,7 +146,7 @@ Where a table has an account column, each of its rows is personal data.
 - Why: friends (ADR 055)
 - Basis: contract
 - Kept: until either of the two removes the friend or blocks the other, or either account is deleted. No period
-- Who: each of the two sees the other's name in the friends list, and which friends are in the same room. The owner of the database
+- Who: each of the two sees the other's name in the friends list, whether they are online and which place of the game they are in. The owner of the database
 - On deletion: cascade, from either account
 - Export: the other person's display name and `since`
 
@@ -160,6 +160,17 @@ Where a table has an account column, each of its rows is personal data.
 - Who: the sender and the recipient see each other's name. A declined request leaves the recipient's list and stays in the sender's as waiting; the sender is never told of `declined_at`. The owner of the database
 - On deletion: cascade, from either account
 - Export: of requests sent, the recipient's display name and `sent_at`; of requests received, the sender's display name, `sent_at` and `declined_at`
+
+### `direct_messages`
+
+- Personal: `id`, `sender_id`, `recipient_id`, `text`, `created_at`, `read_at`
+- Other: none
+- Why: friends write to each other (ADR 059). `read_at` is when the recipient read it, for the count of unread messages
+- Basis: contract
+- Kept: 30 days (the job). Ending the friendship or a block hides them from both, but does not delete them
+- Who: the two friends. Moderators only through a report, which copies the reported message and the ones just before it. The owner of the database
+- On deletion: cascade, from either account
+- Export: of messages sent, the recipient's display name, `text` and `created_at`. Those received are not included
 
 ### `reports`
 
@@ -354,7 +365,7 @@ No personal data: sqlx's list of the migrations already applied.
 | GitHub | Sign-in provider; public API for linked repositories | That the player signs in to Lambdaria; names of linked repositories |
 | The mailbox provider | Receives the forwarded mail | The mail |
 | Moderators and the owner | People of the project | As in the tables above |
-| Other players | | Name, look, chat messages. Friends, and the two sides of a friend request, see each other's name in their lists; friends also see which of them are in the same room |
+| Other players | | Name, look, chat messages. Friends, and the two sides of a friend request, see each other's name in their lists; friends also see each other online, with the place of the game, and read the direct messages between them |
 | Anyone, while the player is online | | Build mode badges and project XP; the repository name only if the player turned it on |
 
 No ads, analytics or tracking, and no data is sold. Data processing terms with

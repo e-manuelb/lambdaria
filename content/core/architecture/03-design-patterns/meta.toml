@@ -51,6 +51,11 @@ track = "go"
 name = "estrategia.go"
 command = "go run estrategia.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "estrategia.cs"
+command = "dotnet run estrategia.cs"
+
 [[chapters]]
 index = 2
 
@@ -85,6 +90,11 @@ track = "go"
 name = "impostos.go"
 command = "go run impostos.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "impostos.cs"
+command = "dotnet run impostos.cs"
+
 [[chapters]]
 index = 3
 
@@ -118,6 +128,11 @@ command = "node cobranca.ts"
 track = "go"
 name = "cobranca.go"
 command = "go run cobranca.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "cobranca.cs"
+command = "dotnet run cobranca.cs"
 
 [[chapters.files]]
 name = "incidente-builder.log"
@@ -159,6 +174,11 @@ track = "go"
 name = "embrulho.go"
 command = "go run embrulho.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "embrulho.cs"
+command = "dotnet run embrulho.cs"
+
 [[chapters.files]]
 name = "incidente-email.log"
 role = "incident"
@@ -198,6 +218,11 @@ command = "node criacao.ts"
 track = "go"
 name = "criacao.go"
 command = "go run criacao.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "criacao.cs"
+command = "dotnet run criacao.cs"
 
 [[chapters.files]]
 name = "armadilha-familia.java"
@@ -239,6 +264,11 @@ track = "go"
 name = "cadeia.go"
 command = "go run cadeia.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "cadeia.cs"
+command = "dotnet run cadeia.cs"
+
 [[chapters.files]]
 name = "FluxoPedido.java"
 role = "example"
@@ -264,6 +294,11 @@ command = "node fluxo-pedido.ts"
 track = "go"
 name = "fluxo_pedido.go"
 command = "go run fluxo_pedido.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "fluxo_pedido.cs"
+command = "dotnet run fluxo_pedido.cs"
 
 [[chapters.files]]
 name = "incidente-cota.log"
@@ -305,6 +340,11 @@ track = "go"
 name = "regras.go"
 command = "go run regras.go"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "regras.cs"
+command = "dotnet run regras.cs"
+
 [[chapters.files]]
 name = "TelaInicial.java"
 role = "example"
@@ -330,6 +370,11 @@ command = "node tela-inicial.ts"
 track = "go"
 name = "tela_inicial.go"
 command = "go run tela_inicial.go"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "tela_inicial.cs"
+command = "dotnet run tela_inicial.cs"
 
 [[chapters.files]]
 name = "armadilha-fachada.java"

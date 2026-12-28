@@ -204,6 +204,43 @@ n=4: 16 = 2^4
 17 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
 ```
 
+```kotlin name=subconjuntos.kt
+fun subconjuntos(nums: IntArray): List<List<Int>> {
+    val saida = mutableListOf<List<Int>>()
+    val caminho = ArrayDeque<Int>()
+
+    fun andar(inicio: Int) {
+        saida.add(caminho.toList()) // copia
+        for (i in inicio until nums.size) {
+            caminho.addLast(nums[i]) // escolhe
+            andar(i + 1)             // explora
+            caminho.removeLast()     // desfaz
+        }
+    }
+
+    andar(0)
+    return saida
+}
+
+fun main() {
+    println(subconjuntos(intArrayOf(1, 2, 3)))
+    val n4 = subconjuntos(intArrayOf(1, 2, 3, 4)).size
+    println("n=4: $n4 = 2^4")
+}
+```
+
+```output
+[[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+6 = "Cópia: `toList()` cria uma lista nova com o que o caminho tem agora."
+8 = "Escolhe: o elemento entra no caminho."
+9 = "Explora: i + 1 só olha para a frente."
+10 = "Desfaz: o caminho volta ao que era, pronto para a próxima escolha."
+```
+
 ```panel
 kind = "flow"
 title = "O laço"
@@ -480,6 +517,60 @@ chamadas: 17 com break, 47 sem
 29 = "repetir: i mantém o candidato."
 ```
 
+```kotlin name=combinacoes.kt
+fun somaCombinacoes(
+    nums: IntArray, alvo: Int,
+    repetir: Boolean, podar: Boolean = true,
+): Pair<List<List<Int>>, Int> {
+    val a = nums.sortedArray()
+    val saida = mutableListOf<List<Int>>()
+    val caminho = ArrayDeque<Int>()
+    var chamadas = 0
+
+    fun andar(inicio: Int, resto: Int) {
+        chamadas++
+        if (resto < 0) return
+        if (resto == 0) {
+            saida.add(caminho.toList())
+            return
+        }
+        for (i in inicio until a.size) {
+            if (podar && a[i] > resto) break
+            if (!repetir && i > inicio && a[i] == a[i - 1]) continue
+            caminho.addLast(a[i])
+            andar(if (repetir) i else i + 1, resto - a[i])
+            caminho.removeLast()
+        }
+    }
+
+    andar(0, alvo)
+    return saida to chamadas
+}
+
+fun main() {
+    val b = intArrayOf(2, 3, 6, 7)
+    println(somaCombinacoes(b, 7, repetir = true).first)
+    val c = intArrayOf(10, 1, 2, 7, 6, 1, 5)
+    val (achadas, com) = somaCombinacoes(c, 8, repetir = false)
+    println(achadas)
+    val sem = somaCombinacoes(c, 8, repetir = false, podar = false)
+    println("chamadas: $com com break, ${sem.second} sem")
+}
+```
+
+```output
+[[2, 2, 3], [7]]
+[[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
+chamadas: 17 com break, 47 sem
+```
+
+```notes
+5 = "`sortedArray` devolve um array novo: a entrada de quem chamou fica como estava."
+18 = "Ordenado: o resto é ainda maior."
+19 = "Só pula igual no mesmo nível: i > inicio."
+21 = "repetir: i mantém o candidato. Sem repetir: i + 1, cada um entra uma vez."
+```
+
 ```panel
 kind = "text"
 title = "Onde o corte aparece"
@@ -674,6 +765,51 @@ n=8: 92 solucoes, 2057 nos
 13 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
 15 = "Poda: casa atacada, nem desce."
 19 = "Desfazer de graça: o estado vai por valor nos parâmetros."
+```
+
+```kotlin name=rainhas.kt
+// devolve solucoes e nos visitados
+fun colocar(
+    n: Int, linha: Int = 0,
+    cols: Int = 0, d1: Int = 0, d2: Int = 0,
+): Pair<Int, Int> {
+    if (linha == n) return 1 to 1
+    var total = 0
+    var nos = 1
+    for (c in 0 until n) {
+        val col = 1 shl c
+        val dg1 = 1 shl (linha + c)
+        val dg2 = 1 shl (linha - c + n - 1)
+        if (cols and col != 0 || d1 and dg1 != 0 || d2 and dg2 != 0)
+            continue
+        val (achadas, vistos) = colocar(
+            n, linha + 1, cols or col, d1 or dg1, d2 or dg2)
+        total += achadas
+        nos += vistos
+    }
+    return total to nos
+}
+
+fun main() {
+    for (n in 4..8) {
+        val (solucoes, nos) = colocar(n)
+        println("n=$n: $solucoes solucoes, $nos nos")
+    }
+}
+```
+
+```output
+n=4: 2 solucoes, 17 nos
+n=5: 10 solucoes, 54 nos
+n=6: 4 solucoes, 153 nos
+n=7: 40 solucoes, 552 nos
+n=8: 92 solucoes, 2057 nos
+```
+
+```notes
+11 = "Cada diagonal tem linha + coluna ou linha − coluna constante: esse número é o índice do bit."
+13 = "Poda: casa atacada, nem desce."
+16 = "Nada a desfazer: `or` cria um Int novo."
 ```
 
 ```panel
@@ -899,6 +1035,49 @@ ABCB=false
 35 = "Uma string é só de leitura: cada linha vira um `[]byte`, um byte por letra ASCII."
 ```
 
+```kotlin name=palavranagrade.kt
+fun existe(grade: Array<CharArray>, palavra: String): Boolean {
+    fun dfs(l: Int, c: Int, k: Int): Boolean {
+        if (k == palavra.length) return true
+        if (l !in grade.indices || c !in grade[0].indices) return false
+        if (grade[l][c] != palavra[k]) return false
+        val letra = grade[l][c]
+        grade[l][c] = '#'
+        val achou = dfs(l + 1, c, k + 1) ||
+            dfs(l - 1, c, k + 1) ||
+            dfs(l, c + 1, k + 1) ||
+            dfs(l, c - 1, k + 1)
+        grade[l][c] = letra
+        return achou
+    }
+
+    return grade.indices.any { l ->
+        grade[l].indices.any { c -> dfs(l, c, 0) }
+    }
+}
+
+fun main() {
+    val grade = arrayOf("ABCE", "SFCS", "ADEE")
+        .map { it.toCharArray() }
+        .toTypedArray()
+    for (p in listOf("ABCCED", "SEE", "ABCB")) {
+        println("$p=${existe(grade, p)}")
+    }
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+7 = "Marca: a casa está no caminho."
+12 = "Sem desmarcar, uma casa usada num ramo que falhou ficaria proibida nos seguintes."
+16 = "`any` para no primeiro ponto de partida que dá certo."
+```
+
 ```panel
 kind = "table"
 title = "Word Search contra Word Search II"
@@ -1080,6 +1259,42 @@ func main() {
 ```notes
 8 = "Candidatos fora: cada multiconjunto uma vez."
 19 = "Totais fora: a ordem passa a contar, então {2, 2, 3} vale 3 vezes."
+```
+
+```kotlin name=contar.kt
+fun candidatosFora(cand: IntArray, alvo: Int): Int {
+    val formas = IntArray(alvo + 1)
+    formas[0] = 1
+    for (x in cand) {
+        for (t in x..alvo) formas[t] += formas[t - x]
+    }
+    return formas[alvo]
+}
+
+fun totaisFora(cand: IntArray, alvo: Int): Int {
+    val formas = IntArray(alvo + 1)
+    formas[0] = 1
+    for (t in 1..alvo) {
+        for (x in cand) if (x <= t) formas[t] += formas[t - x]
+    }
+    return formas[alvo]
+}
+
+fun main() {
+    val c = intArrayOf(2, 3, 6, 7)
+    println(candidatosFora(c, 7))
+    println(totaisFora(c, 7))
+}
+```
+
+```output
+2
+4
+```
+
+```notes
+4 = "Candidatos por fora: cada multiconjunto uma vez."
+13 = "Totais por fora: a ordem passa a contar, e {2, 2, 3} vale 3."
 ```
 
 ```panel
