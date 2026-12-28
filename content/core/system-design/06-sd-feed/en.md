@@ -219,6 +219,36 @@ reads per write: 20x
 14 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
 ```
 
+```ruby name=feed_cost.rb
+posts = 2_300     # posts per second
+opens = 46_000    # feed opens/s
+followers = 200   # on average
+ratio = opens / posts
+
+# push: the id goes to each timeline
+push_writes = posts * followers
+# pull: each open fetches each followed account
+pull_reads = opens * followers
+
+puts "push: #{push_writes} writes/s, " \
+     "#{opens} reads/s"
+puts "pull: #{posts} writes/s, " \
+     "#{pull_reads} reads/s"
+puts "reads per write: #{ratio}x"
+```
+
+```output
+push: 460000 writes/s, 46000 reads/s
+pull: 2300 writes/s, 9200000 reads/s
+reads per write: 20x
+```
+
+```notes
+4 = "Opening the feed is 20x more frequent than posting."
+7 = "Push: 2,300 × 200 = 460 thousand inserts/s, on the rare side."
+9 = "Pull: 46 thousand × 200 = 9.2 million lookups/s, on the frequent side."
+```
+
 # The celebrity and the hybrid
 
 - The cost of push is proportional to followers: an account with 50 million becomes 50 million inserts.
@@ -497,6 +527,49 @@ last fan, push only: 500 s
 37 = "It goes back to push only below 800 thousand, not 1 million."
 ```
 
+```ruby name=hybrid_feed.rb
+LIMIT = 1_000_000
+BACK = 800_000
+RATE = 100_000 # ins./s
+
+authors = {
+  "ana" => 200, "bia" => 350, "singer" => 50_000_000
+}
+puts "push only: #{authors.values.sum}"
+puts "hybrid: #{authors.values.select { it < LIMIT }.sum}"
+puts "last fan, push only: #{authors["singer"] / RATE} s"
+
+# hysteresis: two limits, no flicker
+pull = false
+sizes = [990_000, 1_010_000, 950_000,
+         1_001_000, 790_000]
+sizes.each do |followers|
+  if !pull && followers > LIMIT
+    pull = true
+  elsif pull && followers < BACK
+    pull = false
+  end
+  puts "#{followers} -> #{pull ? "pull" : "push"}"
+end
+```
+
+```output
+push only: 50000550
+hybrid: 550
+last fan, push only: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Illustrative: 100 thousand inserts per second in total, with few consumers on the post."
+17 = "A single limit flickers: near 1 million, the account would switch mode on every follower."
+19 = "It goes back to push only below 800 thousand, not 1 million."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -755,6 +828,39 @@ feed: [95 90 80 70 60]
 34 = "The post pushed before the mode switch can also arrive through the celebrity: the map drops the duplicate."
 ```
 
+```ruby name=merge_feed.rb
+lists = [
+  [90, 70, 50, 30], # ready timeline
+  [95, 60],         # celebrity A
+  [80, 70]          # celebrity B
+]
+seen = Set.new
+feed = []
+while feed.size < 5
+  # the list whose head is newest (larger id)
+  newest = lists.reject(&:empty?).max_by(&:first)
+  break unless newest
+
+  id = newest.shift
+  if seen.add?(id)
+    feed << id
+  else
+    puts "duplicate dropped: #{id}"
+  end
+end
+puts "feed: #{feed}"
+```
+
+```output
+duplicate dropped: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+10 = "Ruby's standard library has no heap: `max_by` over the k heads costs O(k) per id. Fine for ~10 lists; with many, use a heap."
+14 = "`add?` returns nil if the id is already there: the post pushed before the mode switch also arrives through the celebrity."
+```
+
 ## incidente-timeline.log
 
 {{quiz:c3-incident-1}}
@@ -1007,6 +1113,33 @@ cursor: repeated []
 ```notes
 43 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
 44 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen ORDER BY id DESC LIMIT 20`, with the last id as a query parameter and no COUNT."
+```
+
+```ruby name=offset_page.rb
+# ids grow over time; the newest comes first
+feed = 100.downto(61).to_a
+
+offset = ->(skip) { feed[skip, 20] }
+cursor = lambda do |last|
+  feed.lazy.select { it < last }.first(20)
+end
+
+page1 = offset.call(0)
+feed.unshift(103, 102, 101) # 3 new posts arrive
+page2 = offset.call(20)
+next_page = cursor.call(page1.last)
+puts "offset: repeated #{page1 & page2}"
+puts "cursor: repeated #{page1 & next_page}"
+```
+
+```output
+offset: repeated [83, 82, 81]
+cursor: repeated []
+```
+
+```notes
+11 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
+12 = "In **SQL** (Structured Query Language): `WHERE id < :lastSeen`. In Active Record, `where(id: ...last).order(id: :desc).limit(20)`, with no COUNT."
 ```
 
 # Going deeper: what the interviewer digs into
