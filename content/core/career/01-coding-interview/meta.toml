@@ -31,6 +31,10 @@ name = "ideia.go"
 track = "kotlin"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-silencio.txt"
 role = "incident"
@@ -63,6 +67,11 @@ track = "kotlin"
 name = "soma_dois.kt"
 command = "kotlinc soma_dois.kt -include-runtime -d soma_dois.jar && java -jar soma_dois.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "soma_dois.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app soma_dois.cpp && ./app"
+
 [[chapters]]
 index = 2
 
@@ -91,6 +100,11 @@ command = "go run mais_vendidos.go"
 track = "kotlin"
 name = "mais_vendidos.kt"
 command = "kotlinc mais_vendidos.kt -include-runtime -d mais_vendidos.jar && java -jar mais_vendidos.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "mais_vendidos.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app mais_vendidos.cpp && ./app"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -126,6 +140,11 @@ command = "go run janela.go"
 track = "kotlin"
 name = "janela.kt"
 command = "kotlinc janela.kt -include-runtime -d janela.jar && java -jar janela.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "janela.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app janela.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-oraculo.log"
@@ -168,3 +187,7 @@ name = "detalhes_go.go"
 [[chapters.files.variants]]
 track = "kotlin"
 name = "detalhes_kotlin.kt"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "detalhes_cpp.cpp"

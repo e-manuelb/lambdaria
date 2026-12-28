@@ -1038,6 +1038,12 @@ pub enum ServerMsg {
         of: u8,
         phase: u8,
         can_help: bool,
+        /// The master that lent an extra question: a report about it names
+        /// [`QuestionPlace::Chapter`] and this source. Missing for an attack
+        /// and for the boss's own questions, whose report names
+        /// [`QuestionPlace::Boss`] and the boss.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lender: Option<String>,
     },
     /// `by` helped the player of turn number `turn`. `removed` is a wrong
     /// option, always: it keeps its place, and picking it is
@@ -3151,10 +3157,30 @@ mod tests {
             of: 8,
             phase: 1,
             can_help: true,
+            lender: None,
         }
     }
 
-    /// A turn with an attack, and one with each kind of question.
+    /// A turn with an extra question, which a master lent.
+    fn lent_turn() -> ServerMsg {
+        ServerMsg::GroupTurn {
+            turn: 13,
+            target: bia(),
+            seconds: Some(120),
+            view: BossView::Question {
+                id: QuestionId::new("c1-q1").unwrap(),
+                view: choice(),
+            },
+            n: 5,
+            of: 7,
+            phase: 2,
+            can_help: true,
+            lender: Some("round-trip-time".to_string()),
+        }
+    }
+
+    /// A turn with an attack, one with each kind of question, and one with
+    /// an extra question.
     fn group_turns() -> Vec<ServerMsg> {
         let questions = [
             QuestionView::Choice {
@@ -3183,6 +3209,7 @@ mod tests {
                 view,
             }))
             .map(group_turn)
+            .chain([lent_turn()])
             .collect()
     }
 
@@ -3316,7 +3343,8 @@ mod tests {
             group_helped(),
             r#"{"v":2,"msg":{"type":"group_helped","turn":3,"by":7,"removed":{"technique":"set-timeouts"},"can_help":false}}"#,
         );
-        // The last player left has no clock.
+        // The last player left has no clock. A question of the boss's own has
+        // no `lender`, and a turn without that field decodes.
         pinned(
             ServerMsg::GroupTurn {
                 turn: 4,
@@ -3330,6 +3358,7 @@ mod tests {
                 of: 4,
                 phase: 2,
                 can_help: false,
+                lender: None,
             },
             r#"{"v":2,"msg":{"type":"group_turn","turn":4,"target":9,"seconds":null,"view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":"How many legs?","options":["two","four"]}},"n":1,"of":4,"phase":2,"can_help":false}}"#,
         );
@@ -3439,6 +3468,115 @@ mod tests {
         }
     }
 
+    /// The messages of the fight itself (M8 Task 7), as a browser reads them.
+    #[test]
+    fn group_fight_wire_format() {
+        pinned(
+            ClientMsg::GroupAnswer {
+                turn: 3,
+                pick: technique("set-timeouts"),
+            },
+            r#"{"v":2,"msg":{"type":"group_answer","turn":3,"pick":{"technique":"set-timeouts"}}}"#,
+        );
+        pinned(
+            ClientMsg::GroupAnswer {
+                turn: 4,
+                pick: BossPick::Answer(Pick::Line(2)),
+            },
+            r#"{"v":2,"msg":{"type":"group_answer","turn":4,"pick":{"answer":{"line":2}}}}"#,
+        );
+        pinned(
+            ClientMsg::GroupHelp { turn: 3 },
+            r#"{"v":2,"msg":{"type":"group_help","turn":3}}"#,
+        );
+        pinned(
+            ClientMsg::GroupCoffee,
+            r#"{"v":2,"msg":{"type":"group_coffee"}}"#,
+        );
+        pinned(
+            ClientMsg::GroupReady { turn: 3 },
+            r#"{"v":2,"msg":{"type":"group_ready","turn":3}}"#,
+        );
+        // With a clock, and an attack with every field.
+        pinned(
+            group_turn(attack()),
+            r#"{"v":2,"msg":{"type":"group_turn","turn":3,"target":9,"seconds":120,"view":{"kind":"attack","id":"cold-start","format":"ticket","name":"Cold Start","title":"Slow after each deploy","text":"INC-1 - SEV-2 - The first calls time out.","options":["warm-up-before-ready","set-timeouts","add-an-index"],"ticket":{"id":"INC-1","severity":"SEV-2","body":"The first calls time out."}},"n":2,"of":8,"phase":1,"can_help":true}}"#,
+        );
+        // An extra question names the master that lent it.
+        pinned(
+            lent_turn(),
+            r#"{"v":2,"msg":{"type":"group_turn","turn":13,"target":9,"seconds":120,"view":{"kind":"question","id":"c1-q1","view":{"kind":"choice","q":"How many legs?","options":["two","four"]}},"n":5,"of":7,"phase":2,"can_help":true,"lender":"round-trip-time"}}"#,
+        );
+        // A help that took an option by its place.
+        pinned(
+            ServerMsg::GroupHelped {
+                turn: 4,
+                by: PlayerId(7),
+                removed: BossPick::Answer(Pick::Option(3)),
+                can_help: true,
+            },
+            r#"{"v":2,"msg":{"type":"group_helped","turn":4,"by":7,"removed":{"answer":{"option":3}},"can_help":true}}"#,
+        );
+        pinned(
+            ServerMsg::GroupResult {
+                turn: 3,
+                by: bia(),
+                pick: technique("add-an-index"),
+                right: false,
+                reveal: technique(RIGHT_TECHNIQUE),
+                why: "Warm it up first.".to_string(),
+                state: group_state(),
+            },
+            r#"{"v":2,"msg":{"type":"group_result","turn":3,"by":9,"pick":{"technique":"add-an-index"},"right":false,"reveal":{"technique":"warm-up-before-ready"},"why":"Warm it up first.","state":{"hp":75,"coffees":2,"boss_life":14,"total":15,"phase":1}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupPassed { turn: 3, by: bia() },
+            r#"{"v":2,"msg":{"type":"group_passed","turn":3,"by":9}}"#,
+        );
+        pinned(
+            ServerMsg::GroupCoffeeDrunk {
+                by: bia(),
+                state: group_state(),
+            },
+            r#"{"v":2,"msg":{"type":"group_coffee_drunk","by":9,"state":{"hp":75,"coffees":2,"boss_life":14,"total":15,"phase":1}}}"#,
+        );
+        pinned(
+            ServerMsg::GroupWaiting {
+                turn: 3,
+                ready: vec![bia(), PlayerId(7)],
+            },
+            r#"{"v":2,"msg":{"type":"group_waiting","turn":3,"ready":[9,7]}}"#,
+        );
+        // A guest's victory that counts carries the signed proof.
+        pinned(
+            ServerMsg::GroupOver {
+                won: true,
+                counted: true,
+                state: group_state(),
+                receipt: Some(Receipt {
+                    kind: ReceiptKind::Boss { boss: golem() },
+                    issued_at: 1_700_000_000,
+                    mac: "00".to_string(),
+                }),
+            },
+            r#"{"v":2,"msg":{"type":"group_over","won":true,"counted":true,"state":{"hp":75,"coffees":2,"boss_life":14,"total":15,"phase":1},"receipt":{"kind":{"type":"boss","boss":"jvm-golem"},"issued_at":1700000000,"mac":"00"}}}"#,
+        );
+        for (reason, kind) in [
+            (GroupRefusal::NotYourTurn, "not_your_turn"),
+            (GroupRefusal::CannotHelp, "cannot_help"),
+            (GroupRefusal::NoCoffee, "no_coffee"),
+            (GroupRefusal::InvalidPick, "invalid_pick"),
+            (GroupRefusal::ServerError, "server_error"),
+        ] {
+            pinned(
+                ServerMsg::GroupRefused { reason, line: None },
+                &format!(
+                    r#"{{"v":2,"msg":{{"type":"group_refused","reason":{{"kind":"{kind}"}}}}}}"#
+                ),
+            );
+        }
+    }
+
     /// ADR 020, as for the duel: a peer from before M8 cannot decode a group
     /// message, so a client drops it and a server answers `BadMessage`. No
     /// older type has `group` in it, so none is taken for a known one.
@@ -3488,9 +3626,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                "body", "can_help", "code", "format", "id", "kind", "lang", "n", "name", "nature",
-                "of", "options", "phase", "q", "seconds", "severity", "snippet", "target", "text",
-                "ticket", "title", "turn", "type", "view",
+                "body", "can_help", "code", "format", "id", "kind", "lang", "lender", "n", "name",
+                "nature", "of", "options", "phase", "q", "seconds", "severity", "snippet",
+                "target", "text", "ticket", "title", "turn", "type", "view",
             ]
         );
         // The right technique is there once: among the options.

@@ -68,7 +68,9 @@ pub(crate) enum Answer {
 
 /// What the connection has to do next.
 pub(crate) enum Event {
-    Answer(Answer),
+    /// Book ch. 15 (`Box`): an enum is as big as its largest variant, and a
+    /// `ServerMsg` is far bigger than the other one. Boxed, it is a pointer.
+    Answer(Box<Answer>),
     Unread(Result<Vec<DirectUnread>, DirectError>),
 }
 
@@ -321,7 +323,7 @@ impl DirectLink {
     pub(crate) async fn next(&mut self) -> Event {
         loop {
             tokio::select! {
-                Some(answer) = self.answers.recv() => return Event::Answer(answer),
+                Some(answer) = self.answers.recv() => return Event::Answer(Box::new(answer)),
                 Some(()) = self.messages.recv() => self.due = true,
                 Some(()) = self.friends.recv() => self.due = true,
                 Some(()) = self.hides.recv() => self.due = true,

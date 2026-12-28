@@ -391,11 +391,14 @@ pub(crate) async fn challenge(
 mod tests {
     use std::collections::HashSet;
 
+    use lambdaria_shared::content::Lang;
+    use lambdaria_shared::progress::Progress;
     use lambdaria_shared::protocol::{BossId, PlayerId};
     use tokio::sync::mpsc;
 
     use super::*;
     use crate::Settings;
+    use crate::group::fight::FightSetup;
     use crate::group::{GroupLink, Newcomer};
     use crate::safety::Who;
 
@@ -545,9 +548,18 @@ mod tests {
             look: crate::guest::look(),
             who: Who::Account(ANA),
             hides: HashSet::new(),
+            progress: Progress::default(),
+            track: None,
+        };
+        // No fight starts here.
+        let setup = FightSetup {
+            catalog: None,
+            lang: Lang::Pt,
+            turn: INVITE_LIFE,
+            result: INVITE_LIFE,
         };
         let mut link = GroupLink::new(rooms.groups());
-        link.open(BossId::new("jvm-golem").unwrap(), &arena, ana)
+        link.open(BossId::new("jvm-golem").unwrap(), &arena, ana, setup)
             .unwrap();
         assert!(!claim_duel(&rooms, id, [ANA, BIA], now));
         link.leave();

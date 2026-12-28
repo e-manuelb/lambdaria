@@ -203,16 +203,126 @@ fn masters_that_share_ids_lend_all_their_questions() {
     // The text still names the master, so it tells the questions apart.
     let texts: BTreeSet<&str> = drawn
         .iter()
-        .filter_map(|item| item.texts[&Lang::Pt].q.as_deref())
+        .filter_map(|(_, item)| item.texts[&Lang::Pt].q.as_deref())
         .collect();
     assert_eq!(texts.len(), 10, "no question twice");
-    let ids: BTreeSet<&str> = drawn.iter().map(|item| item.id.as_str()).collect();
+    let ids: BTreeSet<&str> = drawn.iter().map(|(_, item)| item.id.as_str()).collect();
     assert_eq!(ids.len(), 5);
     assert!(!ids.contains("p2-2"));
+
+    // Each comes with the master whose question it is.
+    for (master, item) in &drawn {
+        let text = item.texts[&Lang::Pt].q.as_deref().unwrap();
+        assert!(text.contains(&format!("{master}-")), "{master}: {text}");
+    }
 
     // The biggest group gets all it wants.
     let turns = play_all(&mut fight_of(4, &assessment));
     assert_eq!(turns.len(), 12 + 9);
+}
+
+/// What a report about each answered question would name (ADR 050).
+#[test]
+fn an_answer_says_which_question_it_was() {
+    let mut assessment = assessment();
+    // Two masters that share every id, as real ones do.
+    for (master, name) in assessment.masters.iter_mut().zip(["alpha-", "beta-"]) {
+        for item in &mut master.questions {
+            let id = item.id.as_str().trim_start_matches(name).to_string();
+            item.id = QuestionId::new(id).unwrap();
+        }
+    }
+    let progress = done(&["alpha", "beta"]);
+    let players = [
+        account(&progress, None),
+        account(&progress, Some(Track::Rust)),
+    ];
+    let mut fight = try_start(&assessment, &players, 1).unwrap();
+    let mut lenders = BTreeSet::new();
+    while let Some(asked) = fight.turn() {
+        let pick = right_pick(&asked.view);
+        let answered = fight.answer(asked.seat, asked.turn, &pick).unwrap();
+        match &asked.view {
+            BossView::Question { id, view } => {
+                let served = answered.question.unwrap();
+                assert_eq!(&served.question, id);
+                if id.as_str().starts_with("p2-") {
+                    assert_eq!(served.place, QuestionPlace::Boss);
+                    assert_eq!(served.source, boss().as_str());
+                } else {
+                    assert_eq!(served.place, QuestionPlace::Chapter);
+                    let QuestionView::Choice { q: Some(q), .. } = view else {
+                        panic!("an extra is a choice: {view:?}");
+                    };
+                    assert!(q.contains(&format!("{}-", served.source)), "{q}");
+                    lenders.insert(served.source);
+                    // The version the target saw, not the one of the group.
+                    // The Rust one has only a Portuguese text.
+                    let shown = match asked.seat {
+                        1 => (Some(Track::Rust), Lang::Pt),
+                        _ => (None, Lang::En),
+                    };
+                    assert_eq!((served.variant, served.lang), shown);
+                }
+            }
+            _ => assert_eq!(answered.question, None),
+        }
+        if answered.outcome != Outcome::Won {
+            fight.next_turn(asked.turn).unwrap();
+        }
+    }
+    assert_eq!(lenders, BTreeSet::from(["alpha".into(), "beta".into()]));
+}
+
+/// A report names what the turn told the player, so that must be the
+/// question the server remembers.
+#[test]
+fn a_turn_names_the_lender_that_a_report_needs() {
+    let fought = boss();
+    let mut fight = fight_of(3, &assessment());
+    let (mut own, mut lent) = (0, 0);
+    while let Some(asked) = fight.turn() {
+        let pick = right_pick(&asked.view);
+        let answered = fight.answer(asked.seat, asked.turn, &pick).unwrap();
+        if let BossView::Question { id, .. } = &asked.view {
+            let told = match &asked.lender {
+                Some(master) => {
+                    assert!(id.as_str().starts_with(master.as_str()), "{master}: {id}");
+                    lent += 1;
+                    (QuestionPlace::Chapter, master.as_str())
+                }
+                None => {
+                    own += 1;
+                    (QuestionPlace::Boss, fought.as_str())
+                }
+            };
+            let served = answered.question.unwrap();
+            assert_eq!((served.place, served.source.as_str()), told, "{id}");
+        } else {
+            assert_eq!(asked.lender, None, "nobody lends an attack");
+            assert_eq!(answered.question, None);
+        }
+        if answered.outcome != Outcome::Won {
+            fight.next_turn(asked.turn).unwrap();
+        }
+    }
+    assert_eq!((own, lent), (4, 6));
+}
+
+/// The button of a help is for who can press it: not the player asked, not
+/// who already helped, and nobody between two turns.
+#[test]
+fn only_who_may_help_now_is_told_so() {
+    let mut fight = fight_of(3, &assessment());
+    let asked = fight.turn().unwrap();
+    let others: Vec<usize> = (0..3).filter(|seat| *seat != asked.seat).collect();
+    let told = |fight: &GroupFight| [0, 1, 2].map(|seat| fight.can_help_from(seat));
+    assert_eq!(told(&fight), [0, 1, 2].map(|seat| seat != asked.seat));
+    fight.help(others[0], asked.turn).unwrap();
+    assert_eq!(told(&fight), [0, 1, 2].map(|seat| seat == others[1]));
+    assert_eq!(fight.battle().members()[others[1]].helps, HELPS, "a try");
+    fight.pass(asked.turn).unwrap();
+    assert_eq!(told(&fight), [false; 3]);
 }
 
 /// A question that only one player's version of a chapter asks is not for
@@ -232,7 +342,7 @@ fn extras_are_questions_every_track_is_asked() {
         }];
         Some(lesson)
     };
-    let id = |item: &&QuestionItem| item.id.as_str().to_string();
+    let id = |(_, item): &(&MasterId, &QuestionItem)| item.id.as_str().to_string();
     let drawn = |tracks: &[Option<Track>]| -> BTreeSet<String> {
         extras(
             &assessment,
