@@ -430,8 +430,8 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** modify `src/ui/{backpack,review,pixel}.rs`, `styles/backpack.css`, both `main.ftl`.
 
-- [ ] Techniques by island, the reviews tab, the empty backpack, the review itself and its two endings with the ladder.
-- [ ] The technique tokens keep each island's colours and stay visible on the light background.
+- [x] Techniques by island, the reviews tab, the empty backpack, the review itself and its two endings with the ladder.
+- [x] The technique tokens keep each island's colours and stay visible on the light background.
 
 **Done when:** today's tests pass; empty, few and many techniques, a late review and both endings were seen.
 

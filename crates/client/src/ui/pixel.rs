@@ -1,9 +1,7 @@
-//! Small pixel-art pictures drawn by code (M3 Task 18), as the approved
-//! reference `m3-backpack-review` draws them: the backpack, the technique
-//! tokens in each island's palette, the empty backpack, the calendar and
-//! the review endings' marks. Each picture is a few rows of characters,
-//! one per pixel, turned into an SVG of crisp rectangles at a whole-number
-//! scale (no image files).
+//! Small pixel-art pictures drawn by code (M3 Task 18): the technique tokens
+//! in each island's palette, the battle's cup and marks, and the build mode's
+//! hammer. Each picture is a few rows of characters, one per pixel, turned
+//! into an SVG of crisp rectangles at a whole-number scale (no image files).
 
 /// A colour (or, in [`pix_classed`], a CSS class) for each character of a
 /// picture's rows; other characters are transparent.
@@ -58,121 +56,6 @@ fn draw(rows: &[&str], attribute: &str, palette: Palette<'_>, name: &str, scale:
     out
 }
 
-/// The backpack window's picture, 12×12 (shown at 2×).
-const BAG_ROWS: [&str; 12] = [
-    "....BBBB....",
-    "...B....B...",
-    ".oooooooooo.",
-    "oLLLLLLLLLLo",
-    "oFFFFFFFFFDo",
-    "oFFFFkkFFFDo",
-    "oBBBBkkBBBDo",
-    "oBppppppBBDo",
-    "oBpPPPPPBBDo",
-    "oBpPPPPPBBDo",
-    "oBBBBBBBBBDo",
-    ".oooooooooo.",
-];
-const BAG_PALETTE: Palette<'static> = &[
-    ('o', "#3a2a10"),
-    ('L', "#ffeaa0"),
-    ('F', "#ffd75e"),
-    ('D', "#a8822a"),
-    ('k', "#7a5a14"),
-    ('B', "#d8a93a"),
-    ('p', "#f2c14a"),
-    ('P', "#bb8a2a"),
-];
-
-pub fn bag(scale: u32) -> String {
-    pix(&BAG_ROWS, BAG_PALETTE, scale)
-}
-
-/// The empty backpack, open, 19×22 (shown at 4×).
-const EMPTY_ROWS: [&str; 22] = [
-    ".m...............m.",
-    ".......ooooo.......",
-    "......oBBBBBo......",
-    "......oB...Bo......",
-    "...ooooooooooooo...",
-    "..oiiiiiiiiiiiiio..",
-    ".oijjjjjjjjjjjjjio.",
-    ".oijjjjjjjjjjjjjio.",
-    "oLLLLLLLLLLLLLLLLLo",
-    "oBBBBBBBBBBBBBBBBDo",
-    "oBffffffffffffffBDo",
-    "oBffffffffffffffBDo",
-    "oBfffffffkfffffBBDo",
-    "oBBfffffffffffBBBDo",
-    "oBBBBBBBBBBBBBBBBDo",
-    "oBBpppppppppppBBBDo",
-    "oBBpPPPPPPPPPPBBBDo",
-    "oBBpPPPPPPPPPPBBBDo",
-    "oBBBBBBBBBBBBBBBBDo",
-    "oDDDDDDDDDDDDDDDDDo",
-    ".ooooooooooooooooo.",
-    "..sssssssssssssss..",
-];
-
-pub fn empty_bag() -> String {
-    let palette: Palette<'static> = &[
-        ('o', "#3a2a10"),
-        ('L', "#ffeaa0"),
-        ('D', "#a8822a"),
-        ('k', "#7a5a14"),
-        ('B', "#d8a93a"),
-        ('p', "#f2c14a"),
-        ('P', "#bb8a2a"),
-        ('i', "#6a4a18"),
-        ('j', "#4a3210"),
-        ('f', "#c8962e"),
-        ('m', "#8b8299"),
-        ('s', "rgba(0,0,0,0.35)"),
-    ];
-    pix(&EMPTY_ROWS, palette, 4)
-}
-
-/// The calendar of "no reviews due", 14×14 (shown at 4×).
-const CAL_ROWS: [&str; 14] = [
-    "...o......o...",
-    "ooooooooooooo.",
-    "oHHHHHHHHHHHo.",
-    "oHHHHHHHHHHDo.",
-    "oDDDDDDDDDDDo.",
-    "oWWWWWWWWWWSo.",
-    "oWgWgWgWgWgSo.",
-    "oWWWWWWWWWWSo.",
-    "oWgWgWYYWgWSo.",
-    "oWWWWWYYWWWSo.",
-    "oWgWgWgWgWgSo.",
-    "oSSSSSSSSSSSo.",
-    "ooooooooooooo.",
-    ".ssssssssssss.",
-];
-
-pub fn calendar() -> String {
-    let palette: Palette<'static> = &[
-        ('o', "#120f18"),
-        ('H', "#5aa6ee"),
-        ('D', "#2c6cae"),
-        ('W', "#f4efe4"),
-        ('S', "#cfc7b8"),
-        ('g', "#a59cb5"),
-        ('Y', "#ffd75e"),
-        ('s', "rgba(0,0,0,0.35)"),
-    ];
-    pix(&CAL_ROWS, palette, 4)
-}
-
-/// The ladder's "you are here" arrow, 7×4.
-pub fn here_arrow() -> String {
-    pix(
-        &["ooooooo", ".ooooo.", "..ooo..", "...o..."],
-        &[('o', "#ffd75e")],
-        2,
-    )
-}
-
 /// An island's colours: fill, lit edge, shaded edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IslandPalette {
@@ -187,7 +70,7 @@ pub const fn palette(base: &'static str, light: &'static str, dark: &'static str
 
 /// The reference's palettes, by island id (spec 11: one palette per
 /// region).
-const ISLANDS: [(&str, IslandPalette); 8] = [
+pub const ISLANDS: [(&str, IslandPalette); 8] = [
     ("networking", palette("#3f78b0", "#7fb4e6", "#244a72")),
     ("algorithms", palette("#2f9a8a", "#6fd2c0", "#1c5e55")),
     ("delivery", palette("#cf7a34", "#f2ab6a", "#834a1c")),
@@ -197,10 +80,6 @@ const ISLANDS: [(&str, IslandPalette); 8] = [
     ("spring", palette("#4f9a45", "#88cf7a", "#2e5e28")),
     ("kotlin-basics", palette("#8a62c8", "#bb9af0", "#523882")),
 ];
-
-/// The green of a passed review and the orange of a failed one.
-pub const PASSED: IslandPalette = palette("#3f9a4f", "#7fe08a", "#245e2e");
-pub const FAILED: IslandPalette = palette("#c8783a", "#f2ab6a", "#7a4418");
 
 /// A number from `text`, the same every time: an island or technique
 /// without its own palette or glyph keeps the one it gets.
@@ -257,13 +136,8 @@ const GLYPHS: [[&str; 7]; 12] = [
         "..#.#..", ".#####.", "##...##", ".#.#.#.", "##...##", ".#####.", "..#.#..",
     ],
 ];
-/// The tick and the circling arrow of the review endings.
-const CHECK_GLYPH: [&str; 7] = [
-    ".......", "......#", ".....##", "#...##.", "##.##..", ".###...", "..#....",
-];
-const RETRY_GLYPH: [&str; 7] = [
-    "..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###..",
-];
+/// The dark frame of a token: what keeps it visible on a light card.
+pub const TOKEN_EDGE: &str = "#120f18";
 
 /// A 12×12 token in `colours`, lit from the top left, with a cream 7×7
 /// glyph and its shadow toward the bottom right.
@@ -300,7 +174,7 @@ fn token(glyph: &[&str; 7], colours: IslandPalette, scale: u32) -> String {
     let rows: Vec<String> = grid.iter().map(|r| r.iter().collect()).collect();
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
     let palette = [
-        ('o', "#120f18"),
+        ('o', TOKEN_EDGE),
         ('L', colours.light),
         ('B', colours.base),
         ('D', colours.dark),
@@ -313,15 +187,6 @@ fn token(glyph: &[&str; 7], colours: IslandPalette, scale: u32) -> String {
 /// The token of technique `id` in its island's colours, at 3×.
 pub fn technique(id: &str, colours: IslandPalette) -> String {
     token(&GLYPHS[pick(id, GLYPHS.len())], colours, 3)
-}
-
-/// The mark of a review ending at 4×: a green tick, or an orange arrow.
-pub fn ending(passed: bool) -> String {
-    if passed {
-        token(&CHECK_GLYPH, PASSED, 4)
-    } else {
-        token(&RETRY_GLYPH, FAILED, 4)
-    }
 }
 
 /// The token of technique `id` at `scale` (the battle's buttons use 2×).
