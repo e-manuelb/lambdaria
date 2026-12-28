@@ -1,6 +1,8 @@
 //! A workshop exercise on screen (M4.5 Task 17): the lessons' IDE frame
-//! with code the player can edit, the visible tests and the statement. The
-//! state and the runs are in `ui/workshop.rs`.
+//! with code the player can edit, the visible tests and the statement. It has
+//! the lesson's look (`.ide-les` in `styles/ide.css`), and what only the
+//! exercise has is in `styles/build.css`. The state and the runs are in
+//! `ui/workshop.rs`.
 
 use lambdaria_shared::workshop::RunOutcome;
 use leptos::attr::custom::custom_attribute;
@@ -11,14 +13,13 @@ use web_sys::{HtmlDocument, HtmlTextAreaElement, ScrollIntoViewOptions, ScrollLo
 
 use super::highlight::{Code, Highlighter};
 use super::mdline::{Block, md_line};
-use super::{
-    CHECK_ICON, FILES_ICON, NOTES_ICON, PLAY_ICON, TERM_ICON, clicked_n, file_icon, html, icon,
-};
+use super::{clicked_n, file_icon, html};
 use crate::i18n::project::{t, t_args};
 use crate::i18n::{Arg, Lang};
 use crate::ui::build::track_mark;
-use crate::ui::pixel;
-use crate::ui::player_card::{CLOSE_ICON, Icon};
+use crate::ui::focus::{hold_focus, keep_focus, wrap_focus};
+use crate::ui::icon::{Glyph, Icon, svg};
+use crate::ui::parts::{Chip, Loading, Tone};
 use crate::ui::workshop::{Opened, Workshop, exercise_number};
 use crate::workshop::RUN_TIMEOUT;
 use crate::workshop::indent::{Edit, EditKey, edit, line_at};
@@ -70,7 +71,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
     let done = Memo::new(move |_| ws.kept.with(|kept| id.with_value(|id| kept.is_done(id))));
     let can_mark = Memo::new(move |_| ws.run.with(|run| code.with(|code| run.passed(code))));
     let close = move |_| {
-        ws.step_back();
+        ws.go_back();
     };
     let shut = move |_| drawer.set(None);
     let run = move |_| {
@@ -79,61 +80,78 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
     };
 
     // The dialog takes the focus when it opens, so the keyboard and the
-    // screen reader start inside it.
+    // screen reader start inside it, and again when the button that had it
+    // goes away: "Mark as done" once pressed, or a drawer's "Close".
     let dialog = NodeRef::<leptos::html::Div>::new();
-    dialog.on_load(|el| {
-        let _ = el.focus();
+    keep_focus(dialog, move || {
+        done.track();
+        drawer.track();
     });
+    hold_focus(dialog);
+    let on_tab = move |ev: KeyboardEvent| {
+        // The code field keeps its own Tab, which indents.
+        if ev.key() != "Tab" || ev.default_prevented() {
+            return;
+        }
+        let dialog = dialog.get_untracked();
+        if dialog.is_some_and(|dialog| wrap_focus(&dialog, ev.shift_key())) {
+            ev.prevent_default();
+        }
+    };
 
+    // Neither button is ever `disabled`: that would take the focus from
+    // under the player. `run` and `mark_done` drop a press that comes too
+    // soon by themselves.
     let run_button = move || {
+        // Only one main button at a time: after a pass it is the other.
+        let main = move || !can_mark.get() || done.get();
         view! {
-            <button class="pbtn run" type="button" disabled=running
-                aria-busy=move || running().then_some("true") on:click=run>
-                {move || if running() {
-                    view! { <span class="spin" aria-hidden="true"></span> }.into_any()
-                } else {
-                    view! { <Icon paths=PLAY_ICON /> }.into_any()
-                }}
-                {t(l, "ide-run")}
+            <button type="button" on:click=run
+                class=move || if main() { "ui-btn ui-main" } else { "ui-btn" }
+                aria-busy=move || running().then_some("true")
+                aria-disabled=move || running().then_some("true")>
+                <Glyph icon=Icon::Play />
+                <span>{t(l, "ide-run")}</span>
+                {move || running().then(|| view! { <Loading /> })}
             </button>
         }
     };
     let mark_button = move || {
         let locked = move || !can_mark.get();
+        let hint = move || locked().then(|| t(l, "workshop-mark-hint"));
         view! {
-            <button type="button" disabled=locked
-                class=move || if locked() { "pbtn locked" } else { "pbtn go" }
-                title=move || locked().then(|| t(l, "workshop-mark-hint"))
+            <button type="button" aria-disabled=move || locked().then_some("true")
+                class=move || if locked() { "ui-btn" } else { "ui-btn ui-main" }
+                title=hint
+                aria-label=move || hint().map(|hint| format!("{} · {hint}", t(l, "workshop-mark-done")))
                 on:click=move |_| code.with_untracked(|code| ws.mark_done(code))>
-                <Icon paths=CHECK_ICON />
-                {t(l, "workshop-mark-done")}
+                <Glyph icon=Icon::Check />
+                <span>{t(l, "workshop-mark-done")}</span>
             </button>
         }
     };
-    let done_chip = move |class: &'static str| {
+    let done_chip = move || {
         view! {
-            <span class=class>
-                <Icon paths=CHECK_ICON />
-                {t(l, "workshop-done")}
-            </span>
+            <Chip tone=Tone::Good><Glyph icon=Icon::Check />{t(l, "workshop-done")}</Chip>
         }
     };
     // A drawer's title bar, on phones.
     let drawer_close = move || {
         view! {
-            <button class="icon-btn" type="button" aria-label=t(l, "dialog-close") on:click=shut>
-                <Icon paths=CLOSE_ICON />
+            <button class="ui-btn ui-square" type="button" aria-label=t(l, "dialog-close")
+                on:click=shut>
+                <Glyph icon=Icon::Close />
             </button>
         }
     };
-    let toggle = move |which: Drawer, paths: &'static str, key: &'static str| {
+    let toggle = move |which: Drawer, icon: Icon, key: &'static str| {
         view! {
             <button class="tg" type="button"
                 aria-pressed=move || (drawer.get() == Some(which)).to_string()
                 on:click=move |_| drawer.update(|d| {
                     *d = (*d != Some(which)).then_some(which);
                 })>
-                <Icon paths=paths />
+                <Glyph icon=icon />
                 <span>{t(l, key)}</span>
             </button>
         }
@@ -253,27 +271,34 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
         .into_any()
     };
     let terminal = move || {
-        ws.run
-            .with(|run| term_html(l, run, ws.note.get().map(|key| t(l, key))))
+        let note = ws.note.get().map(|key| {
+            // A mark the browser did not keep is still a mark, but the
+            // player has to know.
+            let kept = key != "workshop-mark-not-kept";
+            (if kept { "good" } else { "hint" }, t(l, key))
+        });
+        ws.run.with(|run| term_html(l, run, note))
     };
     let head = t_args(l, "workshop-ide-title", &[("title", Arg::Text(&title))]);
     let number = exercise_number(l, index);
 
     view! {
         <div class="scrim"></div>
-        <div class="ide ws" role="dialog" aria-modal="true" aria-labelledby="ide-t" tabindex="-1"
-            node_ref=dialog data-open=move || drawer.get().map(Drawer::id)>
+        <div class="ide ide-les ws" role="dialog" aria-modal="true" aria-labelledby="ide-t"
+            tabindex="-1" node_ref=dialog on:keydown=on_tab data-open=move || drawer.get().map(Drawer::id)>
             <div class="ide-h">
-                <span class="lam" inner_html=pixel::hammer(2)></span>
+                <span class="lam"><Glyph icon=Icon::Hammer /></span>
                 <h2 id="ide-t">{head}</h2>
-                {move || if done.get() {
-                    done_chip("dchip hd").into_any()
-                } else {
-                    view! { <span class="stp">{number.clone()}</span> }.into_any()
-                }}
-                <button class="btn ghost small" type="button" aria-label=t(l, "dialog-close")
+                <span class="stp">
+                    {move || if done.get() {
+                        done_chip().into_any()
+                    } else {
+                        number.clone().into_any()
+                    }}
+                </span>
+                <button class="ui-btn close" type="button" aria-label=t(l, "dialog-close")
                     on:click=close>
-                    <Icon paths=CLOSE_ICON />
+                    <Glyph icon=Icon::Close />
                     <span class="lbl">{t(l, "dialog-close")}</span>
                 </button>
             </div>
@@ -281,7 +306,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                 <nav class="exp" aria-label=t(l, "workshop-exercises")>
                     <div class="drw-h"><h3>{t(l, "workshop-exercises")}</h3>{drawer_close()}</div>
                     <p class="sec-h">
-                        <Icon paths=FILES_ICON />
+                        <Glyph icon=Icon::Files />
                         <span>{t(l, "workshop-exercises")}</span>
                     </p>
                     <ul class="fl" inner_html=files on:click=on_file></ul>
@@ -302,7 +327,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                         </div>
                         <div class="term-h">
                             <p class="sec-h">
-                                <Icon paths=TERM_ICON />
+                                <Glyph icon=Icon::Terminal />
                                 <span>{t(l, "ide-terminal")}</span>
                             </p>
                         </div>
@@ -314,7 +339,7 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                     <div class="side-scroll">
                         <div class="side-h notes-h">
                             <p class="sec-h">
-                                <Icon paths=NOTES_ICON />
+                                <Glyph icon=Icon::Doc />
                                 <span>{t(l, "workshop-statement")}</span>
                             </p>
                         </div>
@@ -330,15 +355,15 @@ pub fn exercise_view(ws: Workshop, lang: Lang, opened: Opened) -> AnyView {
                 </span>
                 {run_button()}
                 {move || if done.get() {
-                    done_chip("dchip").into_any()
+                    done_chip().into_any()
                 } else {
                     mark_button().into_any()
                 }}
             </div>
             <div class="ide-bar">
-                {toggle(Drawer::Files, FILES_ICON, "ide-files")}
-                {toggle(Drawer::Notes, NOTES_ICON, "workshop-statement")}
-                {toggle(Drawer::Terminal, TERM_ICON, "ide-terminal")}
+                {toggle(Drawer::Files, Icon::Files, "ide-files")}
+                {toggle(Drawer::Notes, Icon::Doc, "workshop-statement")}
+                {toggle(Drawer::Terminal, Icon::Terminal, "ide-terminal")}
                 {run_button()}
             </div>
         </div>
@@ -443,7 +468,7 @@ fn files_html<'a>(titles: impl Iterator<Item = (&'a str, bool)>, current: usize)
         html::span(&mut out, "nm", title);
         html::open(&mut out, "span", "fs");
         if done {
-            icon(&mut out, CHECK_ICON);
+            out.push_str(&svg(Icon::Check));
         } else if i == current {
             out.push_str("<i></i>");
         }
@@ -524,8 +549,9 @@ fn statement_html(title: &str, text: &str) -> String {
 }
 
 /// The terminal's body: the hint before a run, then the command and how it
-/// ended. `note` is the line after marking the exercise as done.
-fn term_html(l: Lang, run: &RunState, note: Option<String>) -> String {
+/// ended. `note` is the line after marking the exercise as done, with its
+/// class.
+fn term_html(l: Lang, run: &RunState, note: Option<(&'static str, String)>) -> String {
     let mut out = String::new();
     let mut line = |class: &str, text: &str| {
         html::open(&mut out, "div", class);
@@ -583,7 +609,7 @@ fn term_html(l: Lang, run: &RunState, note: Option<String>) -> String {
         ],
     };
     command(&mut out);
-    for (class, text) in lines.into_iter().chain(note.map(|note| ("good", note))) {
+    for (class, text) in lines.into_iter().chain(note) {
         html::open(&mut out, "div", class);
         html::text(&mut out, &text);
         html::close(&mut out, "div");
@@ -648,7 +674,7 @@ mod tests {
             "{out}"
         );
         let pass = ended(RunOutcome::Pass { total: 4 });
-        let out = term_html(Lang::En, &pass, Some("Kept.".into()));
+        let out = term_html(Lang::En, &pass, Some(("good", "Kept.".into())));
         assert!(out.contains("✓ 4 of 4 tests passed"), "{out}");
         assert!(out.ends_with("<div class=\"good\">Kept.</div>"), "{out}");
     }

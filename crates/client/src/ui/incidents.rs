@@ -1,11 +1,11 @@
-//! Build mode's On call tab (M4.5 Task 20): the project's incidents, "Give
-//! me an incident", and how the exercise works.
+//! Build mode's On call tab (M4.5 Task 20), in the look of the approved
+//! interface (M4.6 Task 19): the project's tickets, "Give me a ticket", and
+//! how the exercise works. The code and the protocol call a ticket an
+//! *incident*, its first name; the player only reads "ticket".
 //!
-//! The look follows the approved reference
-//! `docs/superpowers/specs/assets/m4-5-build-mode/index.html`
-//! (`?view=build&state=oncall-...`). What each row is and which incident
-//! to ask for are decided in `crate::incidents`, tested on the host; this
-//! file draws it and sends the request.
+//! What each row is and which incident to ask for are decided in
+//! `crate::incidents`, tested on the host; this file draws it
+//! (`styles/build.css`) and sends the request.
 //!
 //! The game never writes to GitHub: the player opens the filled-in page
 //! through a plain link and submits it (ADR 044).
@@ -20,10 +20,10 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
-use super::build::{BuildTab, Ctx, PASSED_ICON, WARN_ICON};
-use super::catalog::LOCK_ICON;
-use super::ide::judge::INFO_ICON;
-use super::player_card::Icon;
+use super::build::{BuildTab, Ctx, find, link_out, note, return_focus};
+use super::focus::focus_is_lost;
+use super::icon::{Glyph, Icon};
+use super::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Tone};
 use crate::api::{self, ApiError, OfferFailure};
 use crate::build::{failure_key, issue_url};
 use crate::build_profile::insignia_label;
@@ -36,21 +36,15 @@ use crate::incidents::{
 use crate::net::SERVER_URL;
 use crate::render::insignia::incident_insignia;
 
-/// A bell, on "Give me an incident" and on an open incident.
-const BELL_ICON: &str =
-    r#"<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5h4"/>"#;
-/// The square with an arrow out: the link opens in a new tab.
-const EXT_ICON: &str =
-    r#"<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/>"#;
-/// The button, which takes the focus back after an offer that failed.
-const GIVE_ID: &str = "oncall-give";
+/// "Give me a ticket", which keeps the focus after an offer that failed.
+const GIVE: &str = ".bm-give button";
 /// The shortest time an offer shows as running, in milliseconds. The
 /// second click of a double click always falls inside it, so it can never
 /// ask for a second incident.
 const OFFER_MIN_MS: f64 = 500.0;
 
 /// Where the offer request is.
-// Book ch. 6 (enums): one value for the button and the banner, so they
+// Book ch. 6 (enums): one value for the button and the message, so they
 // can never disagree.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum OfferPhase {
@@ -67,77 +61,75 @@ pub enum OfferPhase {
 pub(super) fn no_project_view(ctx: Ctx) -> AnyView {
     let l = ctx.lang;
     view! {
-        <div class="empty oc">
-            <span class="ins" aria-hidden="true" inner_html=incident_insignia(false, 4)></span>
-            <p>{t(l, "oncall-no-project")}</p>
-            <button class="btn primary" type="button"
-                on:click=move |_| ctx.tab.set(BuildTab::Project)>
-                {t(l, "oncall-go-project")}
-            </button>
-        </div>
+        <EmptyState mark=Mark::Icon(Icon::Bell)>
+            <p class="bm-text">{t(l, "oncall-no-project")}</p>
+            <Button label=t(l, "oncall-go-project") kind=ButtonKind::Main
+                on_press=Callback::new(move |()| ctx.tab.set(BuildTab::Project)) />
+        </EmptyState>
         {how_view(l)}
     }
     .into_any()
 }
 
-/// The tab of a linked project.
+/// The tab of a linked project. How an offer goes changes only the button
+/// and the message, so the button keeps the focus.
 pub(super) fn incidents_view(ctx: Ctx, project: &ProjectView) -> AnyView {
     let l = ctx.lang;
     let track = project.track;
     let rows = rows(project);
-    let phase = ctx.offer.get();
     // Every incident is locked: only which stage to pass first.
     if let Some(n) = first_stage_needed(&rows) {
         // The text below already says what a stage refusal says.
-        let said = matches!(
-            phase,
-            OfferPhase::Refused(OfferRefused::StageNotPassed { .. })
-        );
+        let refusal = move || {
+            ctx.offer.with(|phase| match phase {
+                OfferPhase::Refused(OfferRefused::StageNotPassed { .. }) => None,
+                phase => refusal_note(l, phase),
+            })
+        };
         return view! {
-            {(!said).then(|| refusal_banner(l, &phase))}
-            <div class="empty oc">
-                <span class="ins" aria-hidden="true" inner_html=incident_insignia(false, 4)></span>
-                <p>{t_args(l, "oncall-empty", &[("n", Arg::Num(i64::from(n)))])}</p>
-            </div>
+            <div role="alert">{refusal}</div>
+            <EmptyState mark=Mark::Icon(Icon::Bell)>
+                <p class="bm-text">{t_args(l, "oncall-empty", &[("n", Arg::Num(i64::from(n)))])}</p>
+            </EmptyState>
             {how_view(l)}
         }
         .into_any();
     }
-    let offering = phase == OfferPhase::Offering;
+    let nothing_free = first_available(&rows).is_none();
+    let no_rows = rows.is_empty();
     // Said once the player asked, or at once when the catalog is empty,
     // and only while it is true: a check that passes a stage clears it.
     let none_left =
-        first_available(&rows).is_none() && (phase == OfferPhase::NoneLeft || rows.is_empty());
-    let icon = if offering {
-        view! { <span class="spin" aria-hidden="true"></span> }.into_any()
-    } else {
-        view! { <Icon paths=BELL_ICON /> }.into_any()
-    };
+        move || nothing_free && (no_rows || ctx.offer.with(|phase| *phase == OfferPhase::NoneLeft));
+    let none_left_text = t(l, none_left_key(&rows));
     let list = rows
         .iter()
         .map(|row| incident_row(l, track, &project.repo, row))
         .collect_view();
     view! {
-        <p class="intro">{t(l, "oncall-intro")}</p>
-        {none_left.then(|| banner("info", INFO_ICON, t(l, none_left_key(&rows))))}
-        {refusal_banner(l, &phase)}
-        <div class="gme">
-            <button id=GIVE_ID class="btn primary" type="button"
-                disabled=offering || none_left
-                aria-busy=offering.then_some("true")
-                on:click=move |_| give(ctx, track)>
-                {icon}
-                {t(l, "oncall-give-me")}
-            </button>
+        <div class="bm-row bm-call">
+            <p class="bm-small">{t(l, "oncall-intro")}</p>
+            <div class="bm-give">
+                <Button label=t(l, "oncall-give-me") kind=ButtonKind::Main icon=Icon::Bell
+                    busy=Signal::derive(move || {
+                        ctx.offer.with(|phase| *phase == OfferPhase::Offering)
+                    })
+                    off=Signal::derive(none_left)
+                    on_press=Callback::new(move |()| give(ctx, track)) />
+            </div>
         </div>
-        {(!rows.is_empty()).then(|| view! { <ol class="ilist">{list}</ol> })}
+        <div role="status">
+            {move || none_left().then(|| note("bm-note", Icon::Info, none_left_text.clone()))}
+        </div>
+        <div role="alert">{move || ctx.offer.with(|phase| refusal_note(l, phase))}</div>
+        {(!no_rows).then(|| view! { <ol class="bm-tickets">{list}</ol> })}
         {how_view(l)}
     }
     .into_any()
 }
 
 /// Why the last offer did not go through, if it did not.
-fn refusal_banner(l: Lang, phase: &OfferPhase) -> Option<AnyView> {
+fn refusal_note(l: Lang, phase: &OfferPhase) -> Option<AnyView> {
     // Book ch. 6 (match): only two phases have something to say.
     match phase {
         OfferPhase::Refused(refused) => {
@@ -145,28 +137,18 @@ fn refusal_banner(l: Lang, phase: &OfferPhase) -> Option<AnyView> {
             Some(match refused {
                 OfferRefused::StageNotPassed { needs_stage } => {
                     let n = Arg::Num(i64::from(*needs_stage));
-                    banner("info", INFO_ICON, t_args(l, key, &[("n", n)]))
+                    note("bm-note", Icon::Info, t_args(l, key, &[("n", n)]))
                 }
                 OfferRefused::NoIncident | OfferRefused::AlreadyClosed => {
-                    banner("err", WARN_ICON, t(l, key))
+                    note("bm-note bm-warn", Icon::Warn, t(l, key))
                 }
             })
         }
-        OfferPhase::Failed(error) => Some(banner("err", WARN_ICON, t(l, failure_key(error)))),
+        OfferPhase::Failed(error) => {
+            Some(note("bm-note bm-bad", Icon::Warn, t(l, failure_key(error))))
+        }
         OfferPhase::Idle | OfferPhase::Offering | OfferPhase::NoneLeft => None,
     }
-}
-
-/// A banner over the list: `kind` is `"info"` or `"err"`.
-fn banner(kind: &'static str, icon: &'static str, text: String) -> AnyView {
-    let role = if kind == "err" { "alert" } else { "status" };
-    view! {
-        <div class=format!("banner {kind}") role=role>
-            <Icon paths=icon />
-            <span>{text}</span>
-        </div>
-    }
-    .into_any()
 }
 
 /// The id of an offered incident's link, which takes the focus once the
@@ -175,42 +157,47 @@ fn link_id(incident: &str) -> String {
     format!("oncall-open-{incident}")
 }
 
-/// One incident: its insignia (in colour once fixed), title, summary, stage,
-/// state and its link on GitHub, when it has one.
-fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoView {
+/// One ticket: its insignia (in colour once fixed), title, state, summary,
+/// stage and its link on GitHub, when it has one.
+fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> AnyView {
     let n = || Arg::Num(i64::from(row.needs_stage));
-    let issue_link = |issue: u32| {
-        let text = t_args(l, "oncall-view-issue", &[("n", Arg::Num(i64::from(issue)))]);
-        gh_link(l, text, issue_url(repo, issue))
-    };
-    // The row's class, its mark's class and icon, and its link.
-    let (class, mark, link) = match &row.state {
+    let see = |issue: u32| t_args(l, "oncall-view-issue", &[("n", Arg::Num(i64::from(issue)))]);
+    // The chip's colour and icon, and the link.
+    let (chip, link) = match &row.state {
         RowState::Closed { issue } => (
-            "irow closed",
-            Some(("smark ok", PASSED_ICON)),
-            issue.map(issue_link),
+            Some((Tone::Good, Icon::Check)),
+            issue.map(|issue| link_out(l, see(issue), issue_url(repo, issue))),
         ),
         RowState::Open { issue } => (
-            "irow open",
-            Some(("smark bad", BELL_ICON)),
-            Some(issue_link(*issue)),
+            Some((Tone::Bad, Icon::Warn)),
+            Some(link_button(
+                l,
+                None,
+                "ui-btn bm-create",
+                see(*issue),
+                issue_url(repo, *issue),
+            )),
         ),
+        // A real link whose address came with the incident: a tab opened by
+        // code after a request is blocked as a popup.
         RowState::Offered { link } => (
-            "irow offered",
-            Some(("smark offer", INFO_ICON)),
-            link.clone().map(|href| open_link(l, &row.id, href)),
+            Some((Tone::Plain, Icon::Bell)),
+            link.clone().map(|href| {
+                link_button(
+                    l,
+                    Some(link_id(&row.id)),
+                    "ui-btn ui-main bm-create",
+                    t(l, "oncall-open-issue"),
+                    href,
+                )
+            }),
         ),
-        RowState::Available => ("irow", None, None),
-        RowState::Locked => ("irow locked", Some(("smark nil", LOCK_ICON)), None),
+        RowState::Available => (None, None),
+        RowState::Locked => (Some((Tone::Off, Icon::Lock)), None),
     };
-    // `None` for an available incident: it has no mark.
-    let mark = mark.zip(row.state.key()).map(|((class, icon), key)| {
-        view! {
-            <span class=class>
-                <Icon paths=icon />
-                <span>{t_args(l, key, &[("n", n())])}</span>
-            </span>
-        }
+    // `None` for an available incident: it has no state to tell.
+    let chip = chip.zip(row.state.key()).map(|((tone, icon), key)| {
+        view! { <Chip tone=tone><Glyph icon=icon />{t_args(l, key, &[("n", n())])}</Chip> }
     });
     let earned = matches!(row.state, RowState::Closed { .. });
     let insignia = Insignia::Incident {
@@ -218,72 +205,63 @@ fn incident_row(l: Lang, track: Track, repo: &RepoRef, row: &Row) -> impl IntoVi
         id: row.id.clone(),
     };
     view! {
-        <li class=class>
-            <span class="ins" role="img"
-                aria-label=insignia_label(l, &insignia, Some(&row.title), earned)
-                inner_html=incident_insignia(earned, 2)></span>
-            <div class="it">
-                <b>{row.title.clone()}</b>
-                // Book ch. 6 (`Option`): `map` on `None` stays `None`, and
-                // Leptos draws nothing for it, not even an empty `<p>`.
-                {row.summary.clone().map(|summary| view! { <p>{summary}</p> })}
-                <p class="sey">{t_args(l, "oncall-needs", &[("n", n())])}</p>
-                {link.map(|link| view! { <div class="iact">{link}</div> })}
+        <li class="bm-box">
+            <div class="bm-h">
+                <span class="bm-ins" role="img"
+                    aria-label=insignia_label(l, &insignia, Some(&row.title), earned)
+                    inner_html=incident_insignia(earned, 2)></span>
+                <h3>{row.title.clone()}</h3>
+                {chip}
             </div>
-            {mark}
+            // Book ch. 6 (`Option`): `map` on `None` stays `None`, and
+            // Leptos draws nothing for it, not even an empty `<p>`.
+            {row.summary.clone().map(|summary| view! { <p class="bm-text">{summary}</p> })}
+            <p class="bm-small">{t_args(l, "oncall-needs", &[("n", n())])}</p>
+            {link}
         </li>
-    }
-}
-
-/// A link to GitHub that opens in a new tab, read out as such.
-fn gh_link(l: Lang, text: String, href: String) -> AnyView {
-    let label = t_args(l, "build-external", &[("label", Arg::Text(&text))]);
-    view! {
-        <a class="xlink" href=href target="_blank" rel="noopener noreferrer" aria-label=label>
-            <span>{text}</span>
-            <Icon paths=EXT_ICON />
-        </a>
     }
     .into_any()
 }
 
-/// "Open the issue on GitHub". A real link whose address came with the
-/// incident: a tab opened by code after a request is blocked as a popup.
-fn open_link(l: Lang, incident: &str, href: String) -> AnyView {
-    let text = t(l, "oncall-open-issue");
+/// A link to GitHub drawn as a button. It opens in a new tab, and is read out
+/// as such.
+fn link_button(
+    l: Lang,
+    id: Option<String>,
+    class: &'static str,
+    text: String,
+    href: String,
+) -> AnyView {
     let label = t_args(l, "build-external", &[("label", Arg::Text(&text))]);
     view! {
-        <a id=link_id(incident) class="btn small primary" href=href target="_blank"
-            rel="noopener noreferrer" aria-label=label>
+        <a id=id class=class href=href target="_blank" rel="noopener noreferrer" aria-label=label>
             <span>{text}</span>
-            <Icon paths=EXT_ICON />
+            <Glyph icon=Icon::External />
         </a>
     }
     .into_any()
 }
 
 /// "How it works": what the player does on GitHub.
-fn how_view(l: Lang) -> impl IntoView {
+fn how_view(l: Lang) -> AnyView {
     let label = format!("{INCIDENT_LABEL_PREFIX}<id>");
     let first = t_args(l, "oncall-how-1", &[("label", Arg::Text(&label))]);
     // The label is drawn as code, so the sentence is cut around it.
     let (before, after) = first.split_once(&label).unwrap_or((&first, ""));
     view! {
-        <section class="how">
-            <h3 class="sec-h">
-                <Icon paths=INFO_ICON />
-                <span>{t(l, "oncall-how-title")}</span>
-            </h3>
-            <ol>
+        <section class="bm-box">
+            <div class="bm-h"><Glyph icon=Icon::Info /><h3>{t(l, "oncall-how-title")}</h3></div>
+            <ol class="bm-how">
                 <li>{before.to_string()}<code>{label.clone()}</code>{after.to_string()}</li>
                 <li>{t(l, "oncall-how-2")}</li>
                 <li>{t(l, "oncall-how-3")}</li>
             </ol>
         </section>
     }
+    .into_any()
 }
 
-/// "Give me an incident": asks for the first available one, or says there
+/// "Give me a ticket": asks for the first available one, or says there
 /// is none.
 fn give(ctx: Ctx, track: Track) {
     if ctx.offer.get_untracked() == OfferPhase::Offering {
@@ -322,50 +300,152 @@ fn give(ctx: Ctx, track: Track) {
                 if fresh.is_some() {
                     ctx.screen.set(fresh);
                 }
-                let (phase, focus) = match answer {
+                let (phase, offered) = match answer {
                     Ok(offer) => {
                         ctx.screen.update(|screen| {
                             if let Some(screen) = screen {
                                 with_offered(screen, track, &id, offer.url);
                             }
                         });
-                        (OfferPhase::Idle, link_id(&id))
+                        (OfferPhase::Idle, Some(id))
                     }
-                    Err(OfferFailure::Refused(why)) => {
-                        (OfferPhase::Refused(why), GIVE_ID.to_string())
-                    }
-                    Err(OfferFailure::Failed(error)) => {
-                        (OfferPhase::Failed(error), GIVE_ID.to_string())
-                    }
+                    Err(OfferFailure::Refused(why)) => (OfferPhase::Refused(why), None),
+                    Err(OfferFailure::Failed(error)) => (OfferPhase::Failed(error), None),
                 };
                 // `try_`: the panel, which owns these signals, may be
                 // closed by now, or show another track.
                 let here = ctx.track.try_get_untracked() == Some(Some(track));
                 ctx.offer
                     .try_set(if here { phase } else { OfferPhase::Idle });
-                request_animation_frame(move || take_focus(&focus));
+                request_animation_frame(move || place_focus(offered.as_deref()));
             },
             Duration::from_millis(left as u64),
         );
     });
 }
 
-/// Moves the focus to the element `id`, once the list is redrawn.
-fn take_focus(id: &str) {
-    give_focus(document().get_element_by_id(id));
+/// Once the list is redrawn: the focus goes from the button to the link of
+/// the ticket just `offered`, the next thing to press. A player who went on
+/// to something else keeps their place.
+fn place_focus(offered: Option<&str>) {
+    let link = offered.and_then(|id| document().get_element_by_id(&link_id(id)));
+    let on_button = find(&format!("{GIVE}:focus")).is_some();
+    match link.and_then(|link| link.dyn_into::<web_sys::HtmlElement>().ok()) {
+        Some(link) if on_button || focus_is_lost() => {
+            let _ = link.focus();
+        }
+        _ => return_focus(Some(GIVE)),
+    }
 }
 
 /// Moves the focus to `target`, if what was redrawn left it nowhere; a
 /// player who went on to something else keeps their place.
 pub(super) fn give_focus(target: Option<web_sys::Element>) {
-    let nowhere = document()
-        .active_element()
-        .is_none_or(|active| active.tag_name() == "BODY");
-    if !nowhere {
+    if !focus_is_lost() {
         return;
     }
     let target = target.and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(target) = target {
         let _ = target.focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::css;
+
+    fn html(lang: Lang, state: RowState) -> String {
+        let repo = RepoRef {
+            owner: "ana".into(),
+            name: "helpdesk".into(),
+        };
+        let row = Row {
+            id: "slow-query".into(),
+            title: "Lista".into(),
+            summary: None,
+            needs_stage: 3,
+            state,
+        };
+        Owner::new().with(|| incident_row(lang, Track::Rust, &repo, &row).to_html())
+    }
+
+    /// The game does not know why a ticket is still open: it says that the
+    /// ticket waits for the player, and never that something failed.
+    #[test]
+    fn open_ticket_never_claims_a_failure() {
+        for (lang, said) in [
+            (Lang::Pt, ["esperando você", "Ver a issue #15"]),
+            (Lang::En, ["waiting for you", "See issue #15"]),
+        ] {
+            let html = html(lang, RowState::Open { issue: 15 });
+            for text in said {
+                assert!(html.contains(text), "{text}: {html}");
+            }
+            assert!(html.contains("https://github.com/ana/helpdesk/issues/15"));
+            let html = html.to_lowercase();
+            // Whole words: "red" is also in the middle of others.
+            let words: Vec<&str> = html.split(|c: char| !c.is_alphanumeric()).collect();
+            for claim in [
+                "ci",
+                "red",
+                "failed",
+                "failing",
+                "failure",
+                "broken",
+                "error",
+                "vermelho",
+                "vermelhos",
+                "falhou",
+                "falhando",
+                "falha",
+                "quebrado",
+                "erro",
+            ] {
+                assert!(!words.contains(&claim), "{claim}: {html}");
+            }
+        }
+    }
+
+    /// Only a ticket just offered has the main button, and only one with an
+    /// address has a link at all.
+    #[test]
+    fn each_state_has_its_own_link() {
+        let offered = |link: Option<&str>| RowState::Offered {
+            link: link.map(str::to_string),
+        };
+        let new = html(Lang::En, offered(Some("https://github.com/new")));
+        assert!(new.contains("Open the issue on GitHub"), "{new}");
+        assert!(new.contains("ui-main"), "{new}");
+        assert!(new.contains(r#"id="oncall-open-slow-query""#), "{new}");
+        let open = html(Lang::En, RowState::Open { issue: 15 });
+        assert!(!open.contains("ui-main"), "{open}");
+        for state in [
+            offered(None),
+            RowState::Closed { issue: None },
+            RowState::Available,
+            RowState::Locked,
+        ] {
+            let html = html(Lang::En, state);
+            assert!(!html.contains("<a "), "{html}");
+        }
+    }
+
+    /// "Ticket" is the player's word on this tab, in both languages.
+    #[test]
+    fn the_tab_never_says_incident() {
+        for lang in Lang::ALL {
+            for name in ["project", "main"] {
+                let file = format!("locales/{}/{name}.ftl", lang.tag());
+                let texts = css::read(&file);
+                let of_the_tab = texts
+                    .lines()
+                    .filter(|line| line.starts_with("oncall-") || line.starts_with("insignia-"))
+                    .filter_map(|line| line.split_once(" = "));
+                for (key, text) in of_the_tab {
+                    assert!(!text.to_lowercase().contains("inciden"), "{key}: {text}");
+                }
+            }
+        }
     }
 }

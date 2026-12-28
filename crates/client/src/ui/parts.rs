@@ -120,7 +120,7 @@ pub fn TitleBar(
 /// The three blocks that light up while something loads. A text or
 /// `aria-busy` beside them says so to screen readers.
 #[component]
-fn Loading() -> impl IntoView {
+pub(super) fn Loading() -> impl IntoView {
     view! { <span class="ui-load" aria-hidden="true"><i></i><i></i><i></i></span> }
 }
 

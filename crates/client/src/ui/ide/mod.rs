@@ -59,15 +59,8 @@ use panels::panel_html;
 use question::QuizHead;
 use terminal::{RUN_TICK_MS, Run, term_html};
 
-/// A tick: done.
-pub(crate) const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3"/>"#;
-pub(crate) const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
+/// An arrow: what comes next (the battle's buttons).
 pub(crate) const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
-pub(crate) const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
-pub(crate) const NOTES_ICON: &str =
-    r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
-pub(crate) const TERM_ICON: &str =
-    r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
 /// One IDE file, ready to show: its lines laid out once, when the chapter
 /// opens.
 #[derive(Debug, Clone, PartialEq)]

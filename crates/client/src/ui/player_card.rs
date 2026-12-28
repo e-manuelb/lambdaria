@@ -203,16 +203,6 @@ const PORTRAIT_H: u32 = SPRITE_H.unsigned_abs() * PORTRAIT_ZOOM;
 // open; `Rc<dyn Fn>` shares one closure without copying what it captured.
 pub type DrawPortrait = Rc<dyn Fn(&HtmlCanvasElement, &Look, (u32, u32), u32)>;
 
-/// An outline icon from its SVG paths.
-#[component]
-pub fn Icon(paths: &'static str) -> impl IntoView {
-    view! {
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" inner_html=paths>
-        </svg>
-    }
-}
-
 /// The close cross.
 pub const CLOSE_ICON: &str = r#"<path d="M6 6l12 12M18 6 6 18"/>"#;
 

@@ -556,26 +556,23 @@ mod tests {
         assert!(bad.is_empty(), "{bad:#?}");
     }
 
-    /// The screens that still have the old look sit in or beside the lesson
-    /// and share its rules. One that lacked a variable of `.ide` would get the
-    /// theme's colour in the middle of its dark ones.
+    /// The boss battle still has the old look and shares the lesson's rules.
+    /// If it lacked a variable of `.ide`, it would get the theme's colour in
+    /// the middle of its dark ones.
     #[test]
-    fn older_screens_keep_every_color_of_their_own() {
+    fn the_battle_keeps_every_color_of_its_own() {
         let ide = rules(&read("styles/ide.css"));
         let names = |selector: &str| -> Vec<String> {
             let all = rules_for(&ide, selector).into_iter();
             all.flat_map(Rule::variables).map(str::to_string).collect()
         };
-        let lesson = names(".ide");
+        let (lesson, own) = (names(".ide"), names(".battle"));
         assert!(lesson.len() > 20, "{lesson:?}");
-        for older in [".ide.ws", ".battle"] {
-            let own = names(older);
-            let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
-            assert!(missing.is_empty(), "{older}: {missing:?}");
-            for name in &own {
-                let value = value(&ide, "", older, name).unwrap_or_default();
-                assert!(!value.contains("var("), "{older} {name}: {value}");
-            }
+        let missing: Vec<_> = lesson.iter().filter(|n| !own.contains(n)).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        for name in &own {
+            let value = value(&ide, "", ".battle", name).unwrap_or_default();
+            assert!(!value.contains("var("), "{name}: {value}");
         }
     }
 

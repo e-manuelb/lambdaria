@@ -298,9 +298,8 @@
   }
 }
 
-/* ===== M3 Task 15, in the look of that time: the panel that the workshop
-   still uses (`.cat`), and what the battle shares with it. ===== */
-.cat,
+/* ===== M3 Task 15, in the look of that time: what the
+   battle still uses. ===== */
 .battle {
   position: fixed;
   z-index: 10;
@@ -312,31 +311,21 @@
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
-.cat *,
 .battle * {
   box-sizing: border-box;
 }
 /* `:where` keeps this reset weaker than any class below. */
-:where(.cat, .battle) button {
+:where(.battle) button {
   font: inherit;
   color: inherit;
   -webkit-tap-highlight-color: transparent;
 }
-.cat button:focus,
 .battle button:focus {
   outline: none;
 }
-.cat button:focus-visible,
 .battle button:focus-visible {
   outline: 3px solid #ffd75e;
   outline-offset: 2px;
-}
-.cat .btn.small {
-  width: auto;
-  min-height: 44px;
-  font-size: 13px;
-  padding: 0 12px;
-  box-shadow: none;
 }
 .sec-h {
   display: flex;
@@ -346,27 +335,6 @@
   font: 700 12px/1.3 system-ui, sans-serif;
   color: #cfc8dc;
   letter-spacing: 0.2px;
-}
-/* The panel. */
-.cat {
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(880px, calc(100vw - 48px));
-  height: calc(100vh - 56px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.cat-b {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px 16px 20px;
-}
-.cat-b > .banner {
-  margin-bottom: 12px;
 }
 .cat-msg {
   display: flex;
@@ -416,19 +384,4 @@
   display: block;
   flex: none;
   image-rendering: pixelated;
-}
-@media (max-width: 699px) {
-  .cat {
-    inset: 0;
-    transform: none;
-    width: auto;
-    height: auto;
-    border-radius: 0;
-    border-width: 0;
-    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  }
-  .cat-b {
-    padding: 12px 12px 20px;
-  }
 }

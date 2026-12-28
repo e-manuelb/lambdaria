@@ -8,9 +8,9 @@
 
 /* M4.6 Task 13 gave the lesson the new look. Its colours, below, are only
    names of tokens (styles/tokens.css), so they follow Light and Night; the
-   rules that are the lesson's alone start with `.ide-les`. The screens after
-   them keep the old look until their own tasks, 16 to 18, and lose their
-   line of that list there. */
+   rules that are the lesson's alone start with `.ide-les`, which the review
+   and an exercise of the Bench have too. The battle keeps the old look, and
+   the colours of the list after them, until its own task. */
 .ide {
   --ide-bg: var(--bg);
   --ide-bar: var(--bg);
@@ -55,7 +55,6 @@
   --good: var(--ok-bg);
   --good-g: var(--ok-bg);
 }
-.ide.ws,
 .battle {
   --ide-bg: #1b1724;
   --ide-bar: #241e30;
@@ -97,9 +96,6 @@
   --bad-e: #ff6a5a;
   --good: rgba(127, 224, 138, 0.18);
   --good-g: #1e3324;
-}
-.ide.ws {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .ide {
   position: fixed;
@@ -168,18 +164,6 @@
   font: 700 12px/1 var(--txt);
   color: var(--muted);
   white-space: nowrap;
-}
-.ide-h .btn.small {
-  width: auto;
-  min-height: 44px;
-  gap: 6px;
-  padding: 0 12px 0 8px;
-  font-size: 13px;
-  box-shadow: none;
-}
-.ide-h .btn.small svg {
-  width: 20px;
-  height: 20px;
 }
 .ide .sumbtn {
   display: none;
@@ -687,6 +671,13 @@
   padding: 3px 6px;
 }
 .ide .note.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100%;
+  text-align: center;
   box-shadow: none;
   color: var(--muted);
 }
@@ -1302,17 +1293,11 @@
   }
   .ide-h .stp,
   .ide-h .lam,
-  .ide-h .btn.small .lbl,
   .ide-f,
   .ide .exp > .sec-h,
   .ide .notes-h,
   .ide .term .term-h {
     display: none;
-  }
-  .ide-h .btn.small {
-    width: 44px;
-    padding: 0;
-    border-color: transparent;
   }
   .ide .sumbtn {
     display: inline-flex;
@@ -1389,11 +1374,6 @@
     font: 800 14px/1 var(--txt);
     color: #fff3c4;
   }
-  .ide .drw-h .pbtn {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 13.5px;
-  }
   .ide .nnav button {
     width: 44px;
     min-height: 44px;
@@ -1416,15 +1396,6 @@
     background: var(--ide-bar);
     border-top: 2px solid var(--pxd);
     flex: none;
-  }
-  .ide-bar .pbtn {
-    flex: 1;
-    min-width: 0;
-    margin-left: 6px;
-    padding: 0 10px;
-    white-space: normal;
-    text-align: center;
-    font-size: 14px;
   }
   .ide .ed {
     padding-bottom: 64px;

@@ -1,5 +1,5 @@
-/* ===== The Workshop (M4.6 Task 18): src/ui/build.rs builds its window and
-   the "Your project" tab from the parts of styles/parts.css, in the colours
+/* ===== The Workshop (M4.6 Tasks 18 and 19): src/ui/build.rs builds its
+   window and tabs from the parts of styles/parts.css, in the colours
    and sizes of styles/tokens.css. The head and the tabs stay; what does not
    fit scrolls under them. ===== */
 .bm {
@@ -350,494 +350,85 @@
   }
 }
 
-/* ===== The older look (M4.5 Tasks 10, 17 and 20): the Bench and On call
-   tabs, on a dark plate, and the exercise's screen, until their own task.
-   The colours are named once here, for the plate and what is on it. ===== */
-.cat.bm-old {
-  position: relative;
-  inset: auto;
-  z-index: auto;
-  width: auto;
-  height: auto;
-  max-width: none;
-  max-height: none;
-  transform: none;
-  box-shadow: none;
-  overflow: visible;
-  color-scheme: dark;
-  --line: #3a3346;
-  --ink: #f4efe4;
-  --muted: #cfc8dc;
-  --acc: #ffd75e;
-  --dark: #1d1a24;
-  --pxd: #120f18;
-  --ok: #7fe08a;
-  --err: #ff8a7a;
-  --info: #7fc8ff;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --sb: env(safe-area-inset-bottom, 0px);
-}
-.bm-old > .cat-b {
-  overflow: visible;
-}
-/* The download card covers the window, not a box of its own. */
-.cat.bm-dl {
-  display: contents;
-}
-.bm .cfm {
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-}
-.bm .ins {
-  display: flex;
-}
-.bm a.btn {
-  text-decoration: none;
-}
-@keyframes bm-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-:is(.bm, .ide) .tchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 9px 5px 6px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff3c4;
-  font: 700 12.5px/1 system-ui, sans-serif;
-  white-space: nowrap;
-  box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
-  margin: 2px;
-}
-:is(.bm, .ide) .tchip i {
-  display: block;
-  width: 14px;
-  height: 10px;
-}
-.bm .intro {
-  margin: 0 0 14px;
-  max-width: 640px;
-  font: 14px/1.5 system-ui, sans-serif;
-  color: var(--ink);
-}
-.bm .sey {
-  margin: 0;
-  font: 700 11.5px/1.2 system-ui, sans-serif;
-  color: var(--muted);
-}
-.bm .sec-h .cnt {
-  margin-left: auto;
-  font-weight: 600;
-  color: var(--muted);
-}
-.bm .btn svg.pxi {
-  width: auto;
-  height: auto;
-}
-:is(.bm, .ide) .spin {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border: 3px solid rgba(0, 0, 0, 0.25);
-  border-top-color: currentColor;
-  border-radius: 50%;
-}
-.bm .ferr {
-  display: flex;
-  gap: 8px;
+/* ===== The On call and Bench tabs (Task 19). ===== */
+.bm-call {
   align-items: flex-start;
-  margin: 12px 0 0;
-  font: 600 13px/1.45 system-ui, sans-serif;
-  color: #ffc9bf;
-  overflow-wrap: anywhere;
 }
-.bm .ferr svg {
-  width: 18px;
-  height: 18px;
+.bm-call > .bm-small {
+  max-width: 480px;
+}
+.bm-give {
   flex: none;
-  color: var(--err);
-  margin-top: 1px;
 }
-.bm .empty.oc {
-  min-height: 0;
-  padding: 40px 12px 24px;
-}
-.bm .cat-b > .banner {
-  max-width: 680px;
-}
-.bm .gme {
-  margin: 0 0 12px;
-}
-.bm .gme .btn {
-  width: auto;
-  display: inline-flex;
-}
-.bm .ilist {
-  list-style: none;
+.bm-tickets {
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+/* A long title goes on under itself, and the chip under the title. */
+.bm-tickets .bm-h {
+  flex-wrap: wrap;
+}
+.bm-tickets .bm-h > h3 {
+  flex: 1 1 200px;
+}
+.bm-ins {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 680px;
-}
-.bm .irow {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 2px solid var(--line);
-}
-.bm .irow.open {
-  border-color: #8a3a34;
-  background: rgba(217, 83, 79, 0.07);
-}
-.bm .irow.offered {
-  border-color: #4f6f8f;
-  background: rgba(127, 200, 255, 0.06);
-}
-.bm .irow.locked {
-  border-style: dashed;
-  background: rgba(0, 0, 0, 0.12);
-}
-.bm .irow .ins {
-  margin-top: 2px;
-}
-.bm .it {
-  flex: 1;
-  min-width: 0;
-}
-.bm .it b {
-  display: block;
-  font: 700 14px/1.3 system-ui, sans-serif;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.bm .it p {
-  margin: 2px 0 0;
-  font: 13px/1.4 system-ui, sans-serif;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.bm .it .sey {
-  margin-top: 5px;
-  font: 13px/1.4 system-ui, sans-serif;
-}
-.bm .iact {
-  margin-top: 6px;
-}
-.bm .iact .btn {
-  display: inline-flex;
-  box-shadow: 0 2px 0 #8a6d1c;
-}
-.bm .how {
-  margin: 16px 0 0;
-  max-width: 680px;
-  padding: 12px 14px;
-  background: rgba(0, 0, 0, 0.2);
-  border: 2px dashed var(--line);
-  border-radius: 10px;
-}
-.bm :is(.how, .wsh) .sec-h svg {
-  width: 16px;
-  height: 16px;
   flex: none;
 }
-.bm .how ol {
-  margin: 8px 0 0;
+.bm-how {
+  margin: 6px 0 0;
   padding-left: 20px;
-  font: 13px/1.5 system-ui, sans-serif;
-  color: var(--ink);
+  color: var(--text);
+  font-size: var(--fs-small);
 }
-.bm .how li {
-  margin: 0 0 4px;
+.bm-how > li {
   overflow-wrap: anywhere;
 }
-.bm .how code {
-  font: 12px var(--mono);
-  color: #8fd0ff;
-  background: #2a2335;
-  padding: 1px 4px;
+.bm-how > li + li {
+  margin-top: var(--s1);
 }
-.bm .xlink {
-  display: inline-flex;
+.bm-how code {
+  font-family: var(--font-mono);
+}
+.bm-exs > li {
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 0 6px;
-  margin-left: -6px;
-  border-radius: 8px;
-  color: var(--acc);
-  font: 700 14px/1.25 system-ui, sans-serif;
-  text-decoration: none;
 }
-.bm .xlink span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.bm-got {
+  margin-top: var(--s3);
 }
-.bm .xlink svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.bm .xlink:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-.bm .smark {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font: 700 12px/1.15 system-ui, sans-serif;
-  color: var(--muted);
-  text-align: right;
-  max-width: 46%;
-}
-.bm .smark svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.bm .smark.ok {
-  color: var(--ok);
-}
-.bm .smark.bad {
-  color: var(--err);
-}
-.bm .smark.wait {
-  color: #ffcf8a;
-}
-.bm .smark.nil {
-  color: #a59cb5;
-}
-.bm .smark.offer {
-  color: var(--info);
-}
-.bm .scrim2 {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  background: rgba(10, 8, 16, 0.6);
-}
-.bm .cfm {
-  position: absolute;
-  z-index: 21;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
-  overflow-y: auto;
-  padding: 16px 16px 18px;
-  background: rgba(28, 23, 38, 0.99);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-}
-.bm .cfm h3 {
-  margin: 0 0 8px;
-  font: 800 16px/1.3 system-ui, sans-serif;
-  color: #fff3c4;
-  overflow-wrap: anywhere;
-}
-.bm .cfm p {
-  margin: 0 0 8px;
-  font: 13.5px/1.45 system-ui, sans-serif;
-  color: var(--ink);
-}
-.bm .dlh {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-}
-.bm .dlh svg {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  color: var(--acc);
-}
-.bm .dlh h3 {
-  margin: 0;
-}
-.bm .mobw {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 8px 10px;
-  background: rgba(255, 194, 94, 0.10);
-  border-left: 4px solid #a8822a;
-  color: #fff0cc!important;
-}
-.bm .mobw svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  color: #ffc25e;
-}
-.bm .pbar {
-  position: relative;
-  height: 14px;
-  margin: 10px 0 6px;
-  background: #2a2335;
-  box-shadow: inset 0 2px 0 var(--pxd);
-}
-.bm .pbar i {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: var(--acc);
-  box-shadow: inset 0 -3px 0 #d8a93a;
-}
-.bm .pval {
-  font: 700 12.5px/1.2 var(--mono)!important;
-  color: var(--muted)!important;
-}
-.bm .banner .btn.small {
-  margin-left: auto;
-  flex: none;
-  align-self: center;
-}
-.bm .banner span {
-  flex: 1;
-  min-width: 0;
+.bm-got > .bm-small {
+  margin-top: var(--s1);
 }
 @media (max-width: 699px) {
-  .bm .irow {
-    flex-wrap: wrap;
+  .bm-give,
+  .bm-give > button {
+    width: 100%;
   }
-  .bm .irow .smark {
-    margin-left: auto;
-    max-width: none;
+  /* "Open" stays at the end of its row, and "Done" goes under the title. */
+  .bm-exs > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--s1) 10px;
   }
-  .bm .irow .it {
-    flex-basis: 100%;
-    order: 2;
+  .bm-exs > li > :nth-child(3):not(:last-child) {
+    grid-area: 2 / 2;
+    justify-self: start;
   }
-  .bm .cfm {
-    top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    transform: none;
-    width: auto;
-    max-height: 90%;
-    border-radius: 16px 16px 0 0;
-    border-width: 2px 0 0;
-    padding: 16px 14px calc(16px + var(--sb));
-  }
-  .bm .row-btns {
-    flex-direction: column-reverse;
+  .bm-stages.bm-exs > li > :last-child {
+    grid-area: 1 / 3;
+    margin: 0;
   }
 }
-:is(.bm, .ide) .spin {
-  animation: bm-spin 0.9s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.bm, .ide) .spin {
-    animation: none;
-  }
-}
-/* ===== The Workshop (M4.5 Task 17, reference m4-5-build-mode):
-   the list of exercises, then the IDE frame in workshop mode. ===== */
-.bm .wsh {
-  margin: 0 0 8px;
-  max-width: 680px;
-}
-.bm .exl {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 680px;
-}
-.bm .exr {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 60px;
-  padding: 6px 8px 6px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 2px solid var(--line);
-}
-.bm .exr.done {
-  background: rgba(127, 224, 138, 0.05);
-}
-:is(.bm, .ide) .fi,
-.bm .fico {
-  flex: none;
-  display: block;
-  image-rendering: pixelated;
-}
-.bm .et {
-  flex: 1;
-  min-width: 0;
-}
-.bm .et b {
-  display: block;
-  font: 700 14px/1.25 var(--mono);
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.bm .exr .eo {
-  flex: none;
-  width: auto;
-  min-width: 84px;
-}
-.bm .exr .btn.primary.small {
-  box-shadow: 0 2px 0 #8a6d1c;
-}
-.bm .lnote {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  margin: 14px 0 0;
-  max-width: 680px;
-  font: 12.5px/1.45 system-ui, sans-serif;
-  color: var(--muted);
-}
-.bm .lnote svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: var(--info);
-  margin-top: 1px;
-}
+
+/* ===== An exercise's screen: the lesson's (`.ide-les` in styles/ide.css),
+   with a code field and a statement. ===== */
 .ide.ws:focus {
   outline: none;
 }
-.ide.ws .ide-h .lam {
-  width: auto;
-  height: auto;
-}
-.ide .dchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 12px;
-  background: rgba(127, 224, 138, 0.14);
-  color: #b8f0be;
-  font: 800 13.5px/1 system-ui, sans-serif;
-  white-space: nowrap;
-  margin: 2px;
-}
-.ide .dchip svg {
-  width: 16px;
-  height: 16px;
-  color: var(--ok);
-}
-.ide-h .dchip.hd {
-  min-height: 28px;
-  font-size: 12px;
+.ide.ws .lam svg {
+  width: var(--icon-title);
+  height: var(--icon-title);
 }
 .ide.ws .ide-f .where {
   gap: 10px;
@@ -849,24 +440,21 @@
 .ide.ws .tg {
   width: auto;
   min-width: 52px;
-  padding: 0 4px;
-}
-.ide.ws .pbtn:disabled {
-  cursor: not-allowed;
+  padding: 0 var(--s1);
 }
 .ide.ws .fr .fs i {
   width: 8px;
   height: 8px;
-  background: var(--acc);
+  background: var(--edge);
 }
 .ide.ws .pn pre {
   margin: 0 0 6px;
-  font: 12px/1.45 var(--mono);
-  color: #e6e0d4;
+  color: var(--text);
+  font: 12px/1.45 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ide .ldots i {
+.ide.ws .ldots i {
   display: inline-block;
   width: 4px;
   height: 4px;
@@ -874,10 +462,10 @@
   background: currentColor;
   animation: ws-dot 1.2s steps(2) infinite;
 }
-.ide .ldots i:nth-child(2) {
+.ide.ws .ldots i:nth-child(2) {
   animation-delay: 0.2s;
 }
-.ide .ldots i:nth-child(3) {
+.ide.ws .ldots i:nth-child(3) {
   animation-delay: 0.4s;
 }
 @keyframes ws-dot {
@@ -893,7 +481,7 @@
   min-height: 100%;
 }
 /* The space after the last line is inside the field, so a tap there
-   lands in it and the focus bar goes down to the terminal. */
+   lands in it. */
 .ide.ws .ed {
   padding-bottom: 0;
 }
@@ -909,30 +497,25 @@
   margin: 0;
   padding: 0 16px 0 0;
   border: 0;
-  border-radius: 0;
   background: none;
   color: transparent;
-  caret-color: var(--acc);
+  caret-color: var(--text);
   resize: none;
   overflow: hidden;
   outline: none;
 }
-/* The focus bar, over the line numbers (they have a background). */
-.ide.ws .edt:focus-within::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--acc);
-  pointer-events: none;
+/* The field's ring goes round the box that scrolls, over its numbers. */
+.ide.ws .edw:has(textarea:focus)::after {
+  border: 2px solid var(--focus);
 }
 .ide.ws .edt textarea::selection {
-  background: rgba(143, 208, 255, 0.3);
+  background: color-mix(in srgb, var(--link) 35%, transparent);
   color: transparent;
 }
 .ide.ws .edt textarea,
 .ide.ws .l {
-  font: 13.5px/22px var(--mono);
+  font: 13.5px/22px var(--font-mono);
+  font-variant-ligatures: none;
   letter-spacing: normal;
   tab-size: 4;
 }
@@ -944,21 +527,8 @@
   word-break: normal;
 }
 @media (max-width: 699px) {
-  .bm .exr {
-    gap: 8px;
-    padding: 6px 6px 6px 10px;
-    flex-wrap: wrap;
-  }
-  .bm .exr .smark span,
-  .ide-h .dchip.hd {
-    display: none;
-  }
   .ide.ws .ed > div {
     padding-bottom: 64px;
-  }
-  /* Room above "Mark as done", whose border is drawn outside it. */
-  .ide.ws .term .drw-h {
-    min-height: 55px;
   }
   .ide.ws .edt textarea {
     inset: 0 0 0 40px;
@@ -975,7 +545,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ide .ldots i {
+  .ide.ws .ldots i {
     animation: none;
   }
 }
