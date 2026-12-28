@@ -847,6 +847,7 @@ items = [
 - **DatabaseSelector**, a middleware, chooses per HTTP (HyperText Transfer Protocol) request: GET and HEAD read from the replica.
 - The time of the last write stays in the session: for 2 s after it, a GET reads from the primary.
 - Whoever did not ask to read goes to the primary: erring that way only costs load.
+- `find_or_create_by!` looks for a row and, if there is none, writes one.
 ```
 
 ## routing.rb
