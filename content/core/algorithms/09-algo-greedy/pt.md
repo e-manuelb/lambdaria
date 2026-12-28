@@ -346,13 +346,13 @@ end
 
 [[90, [100, 50, 25, 10, 5, 1]], [6, [4, 3, 1]]].each do |valor, moedas|
   dadas = guloso(valor, moedas).join("+")
-  puts "troco #{valor}: guloso #{dadas}, minimo #{minimo(valor, moedas)}"
+  puts "troco #{valor}: guloso #{dadas}, mínimo #{minimo(valor, moedas)}"
 end
 ```
 
 ```output
-troco 90: guloso 50+25+10+5, minimo 4
-troco 6: guloso 4+1+1, minimo 2
+troco 90: guloso 50+25+10+5, mínimo 4
+troco 6: guloso 4+1+1, mínimo 2
 ```
 
 ```notes
@@ -737,30 +737,30 @@ def testar(titulo, aulas)
   fim = agendar(aulas, &:fim)
   ini = agendar(aulas, &:inicio)
   curta = agendar(aulas) { it.fim - it.inicio }
-  puts "#{titulo}: fim #{fim}, inicio #{ini}, curta #{curta}"
+  puts "#{titulo}: fim #{fim}, início #{ini}, curta #{curta}"
 end
 
 # minutos desde 0h: 8h = 480, 8h30 = 510
 armadilha1 = [
   Aula.new("Palestra", 480, 780),
-  Aula.new("Quimica", 510, 570),
-  Aula.new("Fisica", 570, 630),
-  Aula.new("Historia", 630, 690),
+  Aula.new("Química", 510, 570),
+  Aula.new("Física", 570, 630),
+  Aula.new("História", 630, 690),
   Aula.new("Geografia", 690, 750)
 ]
 testar("Armadilha 1", armadilha1)
 armadilha2 = [
   Aula.new("Biologia", 480, 660),
-  Aula.new("Reuniao", 630, 690),
+  Aula.new("Reunião", 630, 690),
   Aula.new("Filosofia", 660, 840),
-  Aula.new("Redacao", 840, 900)
+  Aula.new("Redação", 840, 900)
 ]
 testar("Armadilha 2", armadilha2)
 ```
 
 ```output
-Armadilha 1: fim 4, inicio 1, curta 4
-Armadilha 2: fim 3, inicio 3, curta 2
+Armadilha 1: fim 4, início 1, curta 4
+Armadilha 2: fim 3, início 3, curta 2
 ```
 
 ```notes
