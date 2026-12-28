@@ -556,7 +556,8 @@ fn near_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     out.push_str("<i style=\"width:");
     out.push_str(&hp.to_string());
     out.push_str("%\"></i>");
-    if play.result().is_some_and(|r| !r.right) {
+    // The health a wrong answer just took, until a coffee gives it back.
+    if play.healed().is_none() && play.result().is_some_and(|r| !r.right) {
         out.push_str("<s></s>");
     }
     out.push_str("</div><p class=\"bt-sub\">");
@@ -595,13 +596,29 @@ fn coffee_line(l: Lang, play: &BattlePlay) -> Option<String> {
     Some(line)
 }
 
+/// The name to put before the boss's own `line`: none when the line starts
+/// with it already.
+// Book ch. 10 (lifetimes): `'a` says that the name lives in the `Ctx`, and
+// has nothing to do with how long `line` lives.
+fn speaker<'a>(c: &'a Ctx, line: &str) -> Option<&'a str> {
+    let name = c.info.name.as_str();
+    let named = line
+        .trim_start()
+        .strip_prefix(name)
+        // "Golems" is not the name "Golem".
+        .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
+    (!named).then_some(name)
+}
+
 /// The line beside the boss: its own words, what it does this turn, or the
 /// coffee. In the balloon where the stage has one, and else in the panel;
 /// it is written in both, and the styles show one of them.
 fn say_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     if let Some(line) = play.boss_line() {
         // The boss speaks: the start, phase 2, an ending or the lock.
-        classed(out, "b", "", &c.info.name);
+        if let Some(name) = speaker(c, line) {
+            classed(out, "b", "", name);
+        }
         classed(out, "span", "", line);
     } else if let Some(line) = coffee_line(c.l, play) {
         html::text(out, &line);
@@ -631,8 +648,15 @@ fn live_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     let hp = play.state().map_or(100, |s| s.hp);
     let health = || t_args(l, "battle-hp-aria", &[("hp", Arg::Num(hp.into()))]);
     if let Some(line) = play.boss_line() {
-        say(&c.info.name);
+        if let Some(name) = speaker(c, line) {
+            say(name);
+        }
         say(line);
+    } else if let Some(line) = coffee_line(l, play) {
+        // Before the result: a coffee drunk after it is the news, and the
+        // result was said already.
+        say(&line);
+        say(&health());
     } else if let Some(result) = play.result() {
         if result.right {
             let boss = [("boss", Arg::Text(&c.info.name))];
@@ -643,9 +667,6 @@ fn live_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
             say(&t(l, "battle-come-back"));
         }
         say(&t_args(l, "ide-why", &[("text", Arg::Text(&result.why))]));
-    } else if let Some(line) = coffee_line(l, play) {
-        say(&line);
-        say(&health());
     } else if let (Screen::Turn, Some(turn)) = (play.screen(), play.turn()) {
         say(&turn_line(c, turn));
     }
@@ -876,17 +897,19 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
         }
         QuestionView::Bug { code, lang, .. } => {
             classed(out, "p", "bt-ask", &t(l, "quiz-pick-line"));
-            out.push_str(if play.can_pick() {
-                "<div class=\"qcode pick\">"
-            } else {
-                "<div class=\"qcode\">"
+            let result = play.result();
+            // A line on its way is off but keeps the focus, for the player
+            // to pick again there if the server refuses it.
+            out.push_str(match (result, play.can_pick()) {
+                (Some(_), _) => "<div class=\"qcode\">",
+                (None, true) => "<div class=\"qcode pick\">",
+                (None, false) => "<div class=\"qcode pick\" role=\"group\" aria-disabled=\"true\">",
             });
             let lines = lay_out(code, lang.as_deref().unwrap_or("text"));
-            let result = play.result();
             let marks = Marks {
                 bad: result.filter(|r| !r.right).and_then(|r| line_of(&r.pick)),
                 good: result.and_then(|r| line_of(&r.reveal)),
-                pick: play.can_pick(),
+                pick: result.is_none(),
                 ..Marks::default()
             };
             out.push_str(&lines_html(&lines, &Default::default(), marks));
@@ -1316,7 +1339,7 @@ fn give_focus_back(root: &HtmlElement, held: Option<String>) {
     if let Some(to) = same.or(next) {
         let _ = to.focus();
     }
-    // Nothing to give it to, or a line that is off and cannot take it.
+    // Nothing to give it to.
     if focus_is_lost()
         && let Some(mid) = part(root, ".bt-mid")
     {
@@ -1389,7 +1412,8 @@ pub fn Battle(
     canvas.on_load(move |canvas| {
         watch.set_value(SizeWatch::new(&canvas, move || stage.ask()));
     });
-    // A new pixel ratio, the tab back in front, or the world's night.
+    stage.watch_page();
+    // The window's size, the tab back in front, or the world's night.
     let on_resize = window_event_listener(leptos::ev::resize, move |_| stage.ask());
     let on_show = window_event_listener(leptos::ev::visibilitychange, move |_| stage.ask());
     on_cleanup(move || {
@@ -1647,8 +1671,24 @@ pub fn Battle(
     }
 }
 
+/// Whether the panel starts again at its top left: on a new screen, attack or
+/// question. The result of the one on screen leaves it where it was.
+fn starts_over(new_top: bool, new_moment: bool, play: &BattlePlay) -> bool {
+    new_top || (new_moment && play.result().is_none())
+}
+
+/// The boxes of the panel whose code scrolls sideways, in the page's order.
+fn code_boxes(root: &HtmlElement) -> Vec<HtmlElement> {
+    let Ok(found) = root.query_selector_all(".bt-code, .qcode, .tx") else {
+        return Vec::new();
+    };
+    (0..found.length())
+        .filter_map(|i| found.item(i)?.dyn_into::<HtmlElement>().ok())
+        .collect()
+}
+
 /// Writes the parts of the screen whose HTML changed, keeping the focus and,
-/// within a turn, how far the panel is scrolled.
+/// within a turn, how far the panel and its code are scrolled.
 fn write_parts(
     root: &HtmlElement,
     c: &Ctx,
@@ -1659,7 +1699,8 @@ fn write_parts(
     let held = held_control(root);
     let mid = part(root, ".bt-mid");
     let top = mid.as_ref().map_or(0, |mid| mid.scroll_top());
-    let mut fresh = new_moment;
+    let sides: Vec<i32> = code_boxes(root).iter().map(|b| b.scroll_left()).collect();
+    let mut new_top = false;
     let mut changed = false;
     for ((selector, write), old) in PARTS.iter().zip(written) {
         // Nothing new to say while an answer is on its way.
@@ -1677,15 +1718,23 @@ fn write_parts(
             el.set_inner_html(&html);
         }
         changed = true;
-        fresh |= *selector == ".bt-top";
+        new_top |= *selector == ".bt-top";
         *old = html;
     }
     if !changed {
         return;
     }
+    // The focus first: the browser may scroll to what takes it.
     give_focus_back(root, held);
+    let fresh = starts_over(new_top, new_moment, play);
     if let Some(mid) = mid {
         mid.set_scroll_top(if fresh { 0 } else { top });
+    }
+    if !fresh {
+        // The same boxes, written again: `zip` pairs each with its place.
+        for (code, side) in code_boxes(root).iter().zip(sides) {
+            code.set_scroll_left(side);
+        }
     }
 }
 
@@ -1960,8 +2009,10 @@ mod tests {
     use std::collections::BTreeMap;
 
     use lambdaria_shared::content::MasterId;
+    use lambdaria_shared::protocol::{BossRefusal, ServerMsg};
 
     use super::*;
+    use crate::css;
     use crate::render::battle_stage::moments::Moment;
 
     /// Every part of the screen, one after the other.
@@ -2092,7 +2143,7 @@ mod tests {
             snippet: snippet.map(str::to_string),
             lang: lang.map(str::to_string),
         };
-        question_screen(view, None)
+        play_screen(&asked(view))
     }
 
     /// A fight at full health, on a phase 2 question.
@@ -2121,15 +2172,6 @@ mod tests {
         });
         play.begin();
         play
-    }
-
-    /// The screen of a phase 2 question, after the player's `pick` if any.
-    fn question_screen(view: QuestionView, pick: Option<Pick>) -> String {
-        let mut play = asked(view);
-        if let Some(pick) = pick {
-            assert!(play.answer(BossPick::Answer(pick)).is_some());
-        }
-        play_screen(&play)
     }
 
     /// The screen of `play`.
@@ -2223,20 +2265,119 @@ mod tests {
         assert_eq!(moment_of(&waiting), Moment::Idle);
     }
 
+    /// The server's answer to the pick on its way, with the health after it.
+    fn answered(play: &mut BattlePlay, right: bool, reveal: BossPick, hp: u8) {
+        let mut state = play.state().expect("a fight");
+        state.hp = hp;
+        play.on_server(&ServerMsg::BossResult {
+            right,
+            reveal,
+            why: "It only waits.".to_string(),
+            state,
+        });
+    }
+
+    /// A coffee that heals 25.
+    fn coffee(play: &mut BattlePlay) {
+        let mut state = play.state().expect("a fight");
+        state.hp += 25;
+        state.coffees -= 1;
+        play.on_server(&ServerMsg::BossCoffee { healed: 25, state });
+    }
+
+    /// A fight whose first attack was answered wrong: 75 of health left.
+    fn hurt() -> BattlePlay {
+        let mut play = attacked(AttackFormat::Stack);
+        let pick = play.key_pick("1").expect("the first technique");
+        assert!(play.answer(pick).is_some());
+        let right = BossPick::Technique(TechniqueId::new("t2").unwrap());
+        answered(&mut play, false, right, 75);
+        play
+    }
+
+    /// One part of the screen of `play`.
+    fn part_html(write: fn(&mut String, &Ctx, &BattlePlay), play: &BattlePlay) -> String {
+        let mut out = String::new();
+        write(&mut out, &ctx(&golem()), play);
+        out
+    }
+
     #[test]
-    fn bug_lines_take_the_focus_until_one_is_sent() {
-        let stops = |pick| {
-            let view = QuestionView::Bug {
-                q: None,
-                code: "a();\nb();".to_string(),
-                lang: None,
-                nature: None,
-            };
-            let html = question_screen(view, pick);
-            html.matches("tabindex=\"0\" role=\"button\"").count()
+    fn a_coffee_after_a_result_is_told_without_the_result() {
+        let mut play = hurt();
+        assert!(part_html(live_html, &play).contains("It only waits."));
+        coffee(&mut play);
+        let told = part_html(live_html, &play);
+        let line = coffee_line(Lang::En, &play).expect("a coffee");
+        let mut escaped = String::new();
+        html::text(&mut escaped, &line);
+        assert_eq!(told.matches(&escaped).count(), 1, "{told}");
+        assert!(!told.contains("It only waits."), "said already: {told}");
+    }
+
+    #[test]
+    fn a_coffee_takes_the_lost_health_off_the_bar() {
+        let mut play = hurt();
+        assert!(part_html(near_html, &play).contains("<s></s>"));
+        coffee(&mut play);
+        let bar = part_html(near_html, &play);
+        assert!(bar.contains("width:100%"), "{bar}");
+        assert!(!bar.contains("<s>"), "{bar}");
+    }
+
+    /// The styles hide a balloon with nothing in it.
+    #[test]
+    fn a_lost_fight_shows_and_says_nothing_of_its_turn() {
+        let mut play = hurt();
+        play.on_disconnect();
+        assert_eq!(part_html(say_html, &play), "");
+        assert!(!play_screen(&play).contains("It only waits."));
+
+        let (waiting, _) = BattlePlay::start(BossId::new("jvm-golem").unwrap());
+        assert_eq!(part_html(say_html, &waiting), "");
+        let rules = css::rules(&css::read("styles/battle.css"));
+        let hidden = css::rules_for(&rules, ".bt-stage > .bt-bub:empty");
+        assert!(hidden.iter().any(|r| r.value("display") == Some("none")));
+    }
+
+    #[test]
+    fn a_result_and_a_refusal_keep_the_scroll() {
+        let mut play = attacked(AttackFormat::Stack);
+        assert!(starts_over(true, true, &play), "a new screen");
+        assert!(starts_over(false, true, &play), "a new attack");
+        assert!(!starts_over(false, false, &play), "a coffee or a refusal");
+        play = hurt();
+        assert!(!starts_over(false, true, &play), "its result");
+        play.on_disconnect();
+        assert!(starts_over(true, true, &play));
+    }
+
+    #[test]
+    fn bug_lines_take_the_focus_until_the_result() {
+        let stops = |play: &BattlePlay| {
+            let html = play_screen(play);
+            let off = html.contains("role=\"group\" aria-disabled=\"true\"");
+            let lines = html.matches("tabindex=\"0\" role=\"button\"").count();
+            (lines, off)
         };
-        assert_eq!(stops(None), 2);
-        assert_eq!(stops(Some(Pick::Line(1))), 0, "on its way");
+        let mut play = asked(QuestionView::Bug {
+            q: None,
+            code: "a();\nb();".to_string(),
+            lang: None,
+            nature: None,
+        });
+        let line = |n| BossPick::Answer(Pick::Line(n));
+        assert_eq!(stops(&play), (2, false));
+        for reason in [BossRefusal::SlowDown, BossRefusal::InvalidPick] {
+            assert!(play.answer(line(1)).is_some());
+            assert_eq!(stops(&play), (2, true), "on its way");
+            assert!(play.answer(line(2)).is_none(), "one at a time");
+            play.on_server(&ServerMsg::BossRefused { reason, line: None });
+            assert_eq!(stops(&play), (2, false), "refused: pick again");
+        }
+        assert!(play.answer(line(1)).is_some());
+        answered(&mut play, true, line(1), 100);
+        assert_eq!(stops(&play), (0, false));
     }
 
     /// The screen is written again only when its HTML changes, so a key with
@@ -2356,6 +2497,36 @@ mod tests {
         let html = play_screen(&play);
         assert_eq!(html.matches(line).count(), 2, "balloon and panel: {html}");
         assert!(!html.contains("<mine>"), "escaped");
+    }
+
+    #[test]
+    fn a_line_with_the_boss_name_does_not_repeat_it() {
+        let boss = BossId::new("jvm-golem").unwrap();
+        let locked = |line: &str| {
+            let (mut play, _) = BattlePlay::start(boss.clone());
+            play.on_server(&ServerMsg::BossRefused {
+                reason: BossRefusal::Locked {
+                    missing: Missing::Masters(Vec::new()),
+                },
+                line: Some(line.to_string()),
+            });
+            play
+        };
+        let named = locked("JVM Golem: not yet.");
+        assert_eq!(
+            part_html(say_html, &named),
+            "<span>JVM Golem: not yet.</span>"
+        );
+        assert_eq!(
+            part_html(live_html, &named).matches("JVM Golem").count(),
+            part_html(live_html, &locked("Not yet."))
+                .matches("JVM Golem")
+                .count(),
+            "the line's own name, or the one put before it"
+        );
+        // Another word that only begins like the name.
+        let other = locked("JVM Golems never sleep.");
+        assert!(part_html(say_html, &other).starts_with("<b>JVM Golem</b>"));
     }
 
     #[test]

@@ -12,6 +12,8 @@ use leptos::leptos_dom::helpers::{
     AnimationFrameRequestHandle, request_animation_frame_with_handle,
 };
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::Closure;
 use web_sys::{Element, HtmlCanvasElement};
 
 use super::{now_ms, still_now};
@@ -91,6 +93,21 @@ impl Stage {
         }
     }
 
+    /// Asks for a frame when reduced motion goes on or off, or the page moves
+    /// to a screen with another pixel ratio: neither is always a resize.
+    pub fn watch_page(self) {
+        on_media("(prefers-reduced-motion: reduce)", move || self.ask());
+        // The query names the ratio of now, so each new one needs its own.
+        let ratio = RwSignal::new(window().device_pixel_ratio());
+        Effect::new(move |_| {
+            let query = format!("(resolution: {}dppx)", ratio.get());
+            on_media(&query, move || {
+                ratio.try_set(window().device_pixel_ratio());
+                self.ask();
+            });
+        });
+    }
+
     /// Plays `moment` from its start, unless it is on already. Answers
     /// whether it is a new one.
     pub fn play(self, moment: Moment) -> bool {
@@ -131,6 +148,25 @@ impl Stage {
             self.ask();
         }
     }
+}
+
+/// Runs `change` when the media `query` starts or stops matching, until the
+/// component or effect that called this goes away.
+fn on_media(query: &str, change: impl Fn() + 'static) {
+    let Some(list) = window().match_media(query).ok().flatten() else {
+        return;
+    };
+    // Book ch. 15 (Drop): the browser may call the closure only while it is
+    // alive, so it is kept here and taken off the list before it goes.
+    let change = Closure::<dyn Fn()>::new(change);
+    let _ = list.add_event_listener_with_callback("change", change.as_ref().unchecked_ref());
+    let kept = StoredValue::new_local((list, change));
+    on_cleanup(move || {
+        kept.try_with_value(|(list, change)| {
+            let _ =
+                list.remove_event_listener_with_callback("change", change.as_ref().unchecked_ref());
+        });
+    });
 }
 
 impl Parts {

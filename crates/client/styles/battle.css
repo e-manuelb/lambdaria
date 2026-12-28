@@ -167,13 +167,16 @@
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
+.bt-stage > .bt-bub:empty {
+  display: none;
+}
 .bt-bub b {
   display: block;
   color: var(--title);
   font: 600 14px/1.35 var(--font-title);
 }
-/* The tail, on the name's line. */
-.bt-bub b::after {
+/* The tail, on the first line of the boss's own words. */
+.bt-bub > :first-child::after {
   content: "";
   position: absolute;
   top: 14px;
@@ -510,9 +513,13 @@
 .battle .pick .g {
   color: var(--teal-text);
 }
-.battle .pick .l:hover,
-.battle .pick .l:hover .g {
+.battle .pick:not([aria-disabled]) .l:hover,
+.battle .pick:not([aria-disabled]) .l:hover .g {
   background: var(--bg-hover);
+}
+/* One is on its way. */
+.battle .pick[aria-disabled] .l {
+  cursor: default;
 }
 /* Inside the line, as the box that scrolls would cut it. */
 .battle .pick .l:focus-visible {
