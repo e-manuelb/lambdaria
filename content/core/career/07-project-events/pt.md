@@ -364,6 +364,52 @@ notificações enviadas=2
 31 = "A linha da inbox, no mesmo COMMIT do efeito."
 ```
 
+```kotlin name=outbox.kt
+import java.util.concurrent.atomic.AtomicLong
+
+val outbox = mutableListOf<String>()
+val topico = mutableListOf<String>()
+val pendentes = AtomicLong() // o gauge
+var kafkaNoAr = false
+
+// relay por polling: uma rodada
+fun relay(morreAposAck: Boolean = false) {
+    for (evento in outbox.toList()) {
+        if (!kafkaNoAr) break
+        topico += evento
+        if (morreAposAck) break
+        outbox -= evento
+    }
+    pendentes.set(outbox.size.toLong())
+}
+
+fun main() {
+    // um só commit
+    outbox += listOf("ev-1", "ev-2")
+    relay()
+    println("kafka fora: pendentes=$pendentes")
+    kafkaNoAr = true
+    relay(morreAposAck = true)
+    relay()
+    println("topico=$topico pendentes=$pendentes")
+    val inbox = mutableSetOf<String>()
+    val enviadas = topico.count { inbox.add(it) }
+    println("notificações enviadas=$enviadas")
+}
+```
+
+```output
+kafka fora: pendentes=2
+topico=[ev-1, ev-1, ev-2] pendentes=0
+notificações enviadas=2
+```
+
+```notes
+12 = "Sem marca."
+13 = "Duplicata."
+29 = "ON CONFLICT."
+```
+
 # A mensagem que não melhora
 
 - Erro transitório (banco fora) melhora com retry e backoff. Erro permanente (JSON inválido, versão de evento desconhecida) vai direto para a DLT.
@@ -780,6 +826,58 @@ restaurado: mesmo trace = true
 ```notes
 29 = "Versão, trace-id, parent-id, flags; 01 é amostrado."
 31 = "O contexto do relay é outro."
+```
+
+```kotlin name=traceparent.kt
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.*
+
+class Trace(val pai: String) :
+    AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<Trace>
+}
+
+// o span desta coroutine; sem um, um trace novo
+suspend fun spanAtual(): String =
+    currentCoroutineContext()[Trace]?.pai
+        ?: ("00-0af7651916cd43dd8448eb211c80319c" +
+            "-b7ad6b7169203331-01")
+
+fun mostrar(rotulo: String, a: String, b: String) {
+    val igual = a.split("-")[1] == b.split("-")[1]
+    println("$rotulo: mesmo trace = $igual")
+}
+
+fun main() = runBlocking {
+    // o relay tem escopo próprio, fora de qualquer requisição
+    val relay = CoroutineScope(Dispatchers.Default)
+    val linha = mutableMapOf<String, String>() // linha da outbox
+    val tp = "00-4bf92f3577b34da6" +
+        "a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+    withContext(Trace(tp)) { // a requisição
+        linha["traceparent"] = spanAtual()
+        val novo = relay.async { spanAtual() }.await()
+        mostrar("sem restaurar", tp, novo)
+    }
+
+    val salvo = Trace(linha.getValue("traceparent"))
+    val mantido = relay.async(salvo) { spanAtual() }.await()
+    mostrar("restaurado", tp, mantido)
+    println(mantido) // o cabeçalho
+}
+```
+
+```output
+sem restaurar: mesmo trace = false
+restaurado: mesmo trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+25 = "Quatro campos: versão, trace-id, parent-id, flags. A flag 01 significa amostrado."
+30 = "`relay.async` usa o escopo do relay: o contexto da requisição não vai junto."
 ```
 
 ```panel
