@@ -118,8 +118,7 @@ rows = [
 - O 1º serviço cria o **trace id**. Cada operação vira um **span**, com o id do span pai.
 - Ao chamar o próximo, o serviço manda o cabeçalho `traceparent`: `00-<trace id>-<span pai>-<flags>`. É o padrão W3C (World Wide Web Consortium, Consórcio da Web Mundial).
 - Como o rastreio da encomenda: se um centro troca a etiqueta, o rastreio para ali.
-- Uma variável do PHP não atravessa a rede: o contexto só chega ao outro serviço se for enviado.
-- Numa **fila de mensagens** o traceparent vai junto da mensagem, que a instrumentação de HTTP não toca.
+- Um worker de fila é outro processo: confira o que cada salto realmente envia.
 ```
 
 ```panel
@@ -548,7 +547,7 @@ pedidos sem cabeçalho:
 ```notes
 15 = "Versão 00, trace id de 32 hex, span pai de 16 hex, 01 = amostrado."
 45 = "O contexto é um objeto desta operação. Quem vem depois só o conhece pelo cabeçalho."
-51 = "O bug clássico: pedidos chama sem o cabeçalho, por ex. com um `curl_init()` sem ele."
+51 = "O bug clássico: pedidos chama sem o cabeçalho."
 ```
 
 ## armadilha.java
@@ -1291,7 +1290,7 @@ métrica estornos: {em revisão=1, na hora=3}
 # Uma configuração, métricas e traces
 - **OpenTelemetry** é a camada comum: o serviço registra, o **Collector** recebe por OTLP (OpenTelemetry Protocol, Protocolo do OpenTelemetry) e repassa a Jaeger, Tempo ou Datadog.
 - Com `OTEL_PHP_AUTOLOAD_ENABLED=true`, o autoload do Composer monta o SDK a partir das variáveis de ambiente.
-- Sem thread de fundo, o `BatchSpanProcessor` envia no próprio processo: deixe o Collector perto.
+- O PHP não tem thread de fundo: o `BatchSpanProcessor` exporta dentro do próprio processo.
 - `Psr\Log\LoggerInterface` recebe mensagem e contexto, e não sabe de traces: um logger em volta acrescenta o id.
 - **Amostragem na cabeça** decide antes de saber o resultado. A **na cauda**, no Collector, decide depois de ver o trace inteiro.
 ```
@@ -1357,7 +1356,7 @@ final class ComTrace extends AbstractLogger
 
 $log = new ComTrace(new SaidaJson(), '4bf92f35');
 $series = [];
-$pedidos = [['pix', 'A-101'], ['pix', 'A-102'], ['cartao', 'A-103']];
+$pedidos = [['pix', 'A-101'], ['pix', 'A-102'], ['cartão', 'A-103']];
 
 foreach ($pedidos as [$metodo, $pedido]) {
     $chave = "metodo=$metodo";
@@ -1375,7 +1374,7 @@ foreach ($series as $serie => $total) {
 {"level":"info","msg":"cobrança feita","trace_id":"4bf92f35","pedido":"A-102"}
 {"level":"info","msg":"cobrança feita","trace_id":"4bf92f35","pedido":"A-103"}
 série metodo=pix: 2
-série metodo=cartao: 1
+série metodo=cartão: 1
 ```
 
 ```notes

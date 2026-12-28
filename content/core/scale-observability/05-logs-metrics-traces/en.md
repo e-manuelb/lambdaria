@@ -118,8 +118,7 @@ rows = [
 - The 1st service creates the **trace id**. Each operation becomes a **span**, with the id of its parent span.
 - When it calls the next one, the service sends the `traceparent` header: `00-<trace id>-<parent span>-<flags>`. It is the W3C (World Wide Web Consortium) standard.
 - Like package tracking: if a hub swaps the label, tracking stops there.
-- A PHP variable doesn't cross the network: the context only reaches the other service if it is sent.
-- In a **message queue** the traceparent travels with the message, which HTTP instrumentation does not touch.
+- A queue worker is another process: check what each hop actually sends.
 ```
 
 ```panel
@@ -548,7 +547,7 @@ orders without header:
 ```notes
 15 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
 45 = "The context is an object of this operation. Whoever comes next only knows it through the header."
-51 = "The classic bug: orders calls without the header, e.g. with a `curl_init()` that lacks it."
+51 = "The classic bug: orders calls without the header."
 ```
 
 ## armadilha.java
@@ -1291,7 +1290,7 @@ refunds metric: {in review=1, instant=3}
 # One setup, metrics and traces
 - **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards to Jaeger, Tempo or Datadog.
 - With `OTEL_PHP_AUTOLOAD_ENABLED=true`, Composer's autoload sets up the SDK from environment variables.
-- With no background thread, `BatchSpanProcessor` sends from the process itself: keep the Collector near.
+- PHP has no background thread: `BatchSpanProcessor` exports inside the PHP process itself.
 - `Psr\Log\LoggerInterface` takes a message and a context, and knows nothing about traces: a logger around it adds the id.
 - **Head sampling** decides before the outcome is known. **Tail sampling** in the Collector decides after seeing the whole trace.
 ```
