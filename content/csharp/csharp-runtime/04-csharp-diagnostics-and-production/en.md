@@ -169,6 +169,31 @@ Timestamp,Provider,Counter Name,Counter Type,Mean/Increment
 4 = "Bytes allocated per second."
 ```
 
+## stuck.txt
+
+```text
+// excerpt of a dump on Linux, with columns and frames cut
+$ dotnet-dump analyze core
+> syncblk
+MonitorHeld Recursion  Owning Thread Info  SyncBlock Owner
+          1         1  98   6              System.Object
+> clrstack -all
+OS Thread Id: 0x98
+System.Threading.Thread.Sleep(Int32)
+Program+<>c__DisplayClass0_0.<<Main>$>b__1() [Stuck.cs @ 4]
+OS Thread Id: 0x99
+System.Threading.Monitor.Enter(System.Object)
+Program.<<Main>$>g__Charge|0_0(System.Object) [Stuck.cs @ 11]
+OS Thread Id: 0x9a
+System.Threading.Monitor.Enter(System.Object)
+Program.<<Main>$>g__Charge|0_0(System.Object) [Stuck.cs @ 11]
+```
+
+```notes
+5 = "One thread holds the lock."
+12 = "Another waits to get in."
+```
+
 ## incident-statement.log
 
 {{quiz:c2-incident-1}}

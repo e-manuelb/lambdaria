@@ -37,7 +37,7 @@ desc = "Publish with ReadyToRun to ship machine code next to the IL, so the JIT 
 - In IL, `ldarg.0` pushes the first argument and `ldarg.1` the second.
 - An IL disassembler shows what the compiler produced.
 - See the .NET docs, "Managed execution process".
-- Compare: Lambdaria's server, in Rust, is compiled ahead of time, with `cargo build --release` in `crates/server/Dockerfile`.
+- Compare: Lambdaria's server, in Rust, is compiled ahead of time, with `cargo build --release` in `crates/server/Dockerfile`. The Java track's `java-code-to-jvm` master takes a path close to C#'s: bytecode first, JIT at run time.
 ```
 
 ```notes
@@ -169,7 +169,7 @@ measured total: 4800040
 - `IL2xxx` (trimming) and `IL3xxx` (AOT) warnings point at those places. `[DynamicallyAccessedMembers]` tells the trimmer which members to keep.
 - `JsonSerializerContext` generates JSON serialization at build time, without reflection.
 - A file-based app (`dotnet run App.cs`) has `PublishAot` turned on.
-- .NET docs: "Native AOT deployment".
+- .NET docs: "ReadyToRun deployment overview" and "Native AOT deployment".
 ```
 
 ```notes

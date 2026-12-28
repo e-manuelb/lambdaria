@@ -107,8 +107,8 @@ public class JuncaoBenchmarks
 
 ```text
 | Method        | Mean       | Error    | StdDev   | Ratio | Gen0   | Gen1   | Allocated | Alloc Ratio |
-| Concatenacao  | 2,412.5 ns | 21.19 ns | 17.69 ns |  1.00 | 6.3324 | 0.0153 |  51.73 KB |        1.00 |
-| Construtor    |   308.7 ns |  4.10 ns |  3.83 ns |  0.13 | 0.2961 | 0.0005 |   2.42 KB |        0.05 |
+| Concatenacao  | 2,481.4 ns | 49.10 ns | 41.00 ns |  1.00 | 6.3324 | 0.0153 |  51.73 KB |        1.00 |
+| Construtor    |   316.5 ns |  2.27 ns |  2.02 ns |  0.13 | 0.2961 | 0.0005 |   2.42 KB |        0.05 |
 ```
 
 ```notes
@@ -167,6 +167,31 @@ Timestamp,Provider,Counter Name,Counter Type,Mean/Increment
 
 ```notes
 4 = "Bytes alocados por segundo."
+```
+
+## travado.txt
+
+```text
+// trecho de um dump no Linux, com colunas e quadros cortados
+$ dotnet-dump analyze core
+> syncblk
+MonitorHeld Recursion  Owning Thread Info  SyncBlock Owner
+          1         1  9a   6              System.Object
+> clrstack -all
+OS Thread Id: 0x9a
+System.Threading.Thread.Sleep(Int32)
+Program+<>c__DisplayClass0_0.<<Main>$>b__1() [Travado.cs @ 4]
+OS Thread Id: 0x9b
+System.Threading.Monitor.Enter(System.Object)
+Program.<<Main>$>g__Cobrar|0_0(System.Object) [Travado.cs @ 11]
+OS Thread Id: 0x9c
+System.Threading.Monitor.Enter(System.Object)
+Program.<<Main>$>g__Cobrar|0_0(System.Object) [Travado.cs @ 11]
+```
+
+```notes
+5 = "Uma thread segura o lock."
+12 = "Outra espera para entrar."
 ```
 
 ## incidente-extrato.log

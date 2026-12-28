@@ -65,6 +65,11 @@ role = "example"
 lang = "text"
 
 [[chapters.files]]
+name = "travado.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
 name = "incidente-extrato.log"
 role = "incident"
 lang = "log"

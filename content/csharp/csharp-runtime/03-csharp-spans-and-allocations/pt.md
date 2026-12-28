@@ -115,10 +115,10 @@ True
 ## Fatias.cs
 
 ```csharp
-var linha = "lot=7;caixas=42";
+var linha = "lote=7;caixas=42";
 var resto = linha.AsSpan();
 var corte = resto.IndexOf(';');
-var lote = int.Parse(resto[4..corte]);
+var lote = int.Parse(resto[5..corte]);
 var caixas = int.Parse(resto[(corte + 8)..]);
 Console.WriteLine($"{lote} {caixas}");
 
@@ -139,7 +139,7 @@ Console.WriteLine(notas[1]);
 ```
 
 ```notes
-4 = "`resto[4..corte]` não cria string."
+4 = "`resto[5..corte]` não cria string."
 8 = "Dezesseis caracteres na pilha."
 14 = "Escrever na fatia muda o vetor."
 ```
@@ -277,7 +277,7 @@ True
 - Guardar um `int` em um `object` faz boxing: um objeto novo.
 - `params int[]` cria um vetor em cada chamada com argumentos soltos; `params ReadOnlySpan<int>` não precisa dele.
 - Uma lambda que usa uma variável de fora (uma closure) pede um objeto para guardar a captura.
-- LINQ monta iteradores e delegados; `OrderBy` e `ToList` também montam buffers.
+- LINQ monta iteradores e delegados; `ToList` e um `OrderBy` lido por inteiro também montam buffers.
 - Nada disso é erro. Em um caminho que roda o tempo todo, meça e, se pesar, escreva o laço.
 - Veja a documentação do .NET, "Avoid memory allocations and data copies".
 ```

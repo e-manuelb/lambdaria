@@ -277,7 +277,7 @@ True
 - Putting an `int` in an `object` boxes it: a new object.
 - `params int[]` builds an array on each call with loose arguments; `params ReadOnlySpan<int>` needs none.
 - A lambda that uses an outside variable (a closure) needs an object to hold the capture.
-- LINQ builds iterators and delegates; `OrderBy` and `ToList` also build buffers.
+- LINQ builds iterators and delegates; `ToList` and a fully read `OrderBy` also build buffers.
 - None of this is an error. In code that runs all the time, measure and, if it weighs, write the loop.
 - See the .NET docs, "Avoid memory allocations and data copies".
 ```

@@ -37,7 +37,7 @@ desc = "Publique com ReadyToRun para levar código de máquina junto com o IL e 
 - No IL, `ldarg.0` empilha o primeiro argumento e `ldarg.1` o segundo.
 - Um disassembler de IL mostra o que o compilador gerou.
 - Veja a documentação do .NET, "Managed execution process".
-- Compare: o servidor da Lambdaria, em Rust, é compilado antes, com `cargo build --release` em `crates/server/Dockerfile`.
+- Compare: o servidor da Lambdaria, em Rust, é compilado antes, com `cargo build --release` em `crates/server/Dockerfile`. Já o mestre `java-code-to-jvm`, da trilha Java, segue caminho parecido ao do C#: bytecode primeiro, JIT na execução.
 ```
 
 ```notes
@@ -169,7 +169,7 @@ total medido: 4800040
 - Avisos `IL2xxx` (corte) e `IL3xxx` (AOT) apontam esses lugares. `[DynamicallyAccessedMembers]` diz ao cortador quais membros guardar.
 - `JsonSerializerContext` gera a serialização de JSON na compilação, sem reflexão.
 - Um app de arquivo (`dotnet run App.cs`) vem com `PublishAot` ligado.
-- Documentação do .NET: "Native AOT deployment".
+- Documentação do .NET: "ReadyToRun deployment overview" e "Native AOT deployment".
 ```
 
 ```notes
