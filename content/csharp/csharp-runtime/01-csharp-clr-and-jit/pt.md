@@ -169,7 +169,7 @@ total medido: 4800040
 - Avisos `IL2xxx` (corte) e `IL3xxx` (AOT) apontam esses lugares. `[DynamicallyAccessedMembers]` diz ao cortador quais membros guardar.
 - `JsonSerializerContext` gera a serialização de JSON na compilação, sem reflexão.
 - Um app de arquivo (`dotnet run App.cs`) vem com `PublishAot` ligado.
-- Documentação do .NET: "ReadyToRun deployment overview" e "Native AOT deployment".
+- Documentação do .NET: "ReadyToRun deployment overview" e "Native AOT deployment overview".
 ```
 
 ```notes

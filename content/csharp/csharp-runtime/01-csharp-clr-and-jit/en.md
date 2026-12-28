@@ -169,7 +169,7 @@ measured total: 4800040
 - `IL2xxx` (trimming) and `IL3xxx` (AOT) warnings point at those places. `[DynamicallyAccessedMembers]` tells the trimmer which members to keep.
 - `JsonSerializerContext` generates JSON serialization at build time, without reflection.
 - A file-based app (`dotnet run App.cs`) has `PublishAot` turned on.
-- .NET docs: "ReadyToRun deployment overview" and "Native AOT deployment".
+- .NET docs: "ReadyToRun deployment overview" and "Native AOT deployment overview".
 ```
 
 ```notes
