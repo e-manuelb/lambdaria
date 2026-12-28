@@ -478,7 +478,7 @@ mod tests {
         let drawing = {
             let draws = Arc::clone(&draws);
             Memo::new(move |_| {
-                shot.track();
+                let _ = shot.get();
                 draws.fetch_add(1, Ordering::Relaxed)
             })
         };
@@ -503,7 +503,7 @@ mod tests {
     fn each_option_has_its_mark() {
         let page = html(Lang::En, LOOK);
         let options = page.matches("look-opt").count();
-        let mark = r#"<span class="look-mark"><span class="ui-glyph""#;
+        let mark = r#"class="look-mark"><span aria-hidden="true" class="ui-glyph"><svg"#;
         assert_eq!(page.matches(mark).count(), options, "{page}");
 
         let rules = css::rules(&css::read("styles/look.css"));
