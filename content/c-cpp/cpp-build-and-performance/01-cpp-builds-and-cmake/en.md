@@ -42,6 +42,12 @@ desc = "Build the release with fortified library calls, a stack protector and a 
 - See cppreference, "Definitions and ODR".
 ```
 
+```panel
+kind = "flow"
+title = "From sources to program"
+steps = [["`main.cpp` to `main.o`", "`price.cpp` to `price.o`"], "linker", "program"]
+```
+
 ## overloads.cpp
 
 ```cpp
@@ -177,9 +183,9 @@ redefinition.cpp:1:8: note: previous definition is here
 - `add_library` and `add_executable` declare targets.
 - `target_link_libraries(app PRIVATE price)` says that `app` uses `price`.
 - `PUBLIC` settings reach the target and those who link to it; `PRIVATE` ones stay in the target; `INTERFACE` ones reach only the users.
-- Commands such as `add_compile_options` and `include_directories` act on the targets of the folder, and of the subfolders added after them.
+- `add_compile_options` acts on targets created after it, in that folder and below.
 - `-Werror` turns every compiler warning into an error.
-- `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` writes `compile_commands.json`, one command per source file.
+- With Makefile or Ninja generators, `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` writes `compile_commands.json`.
 - See the CMake manual "cmake-buildsystem(7)". Compare the workspace in the `Cargo.toml` at the root of Lambdaria.
 ```
 
@@ -339,7 +345,7 @@ SUMMARY: AddressSanitizer: stack-buffer-overflow name_tag.cpp:6:5 in print_tag(c
 ```
 
 ```notes
-7 = "`label` has room for 7 characters and the end mark."
+5 = "`label` has room for 7 characters and the end mark."
 ```
 
 ## name_tag_release.cpp
@@ -366,7 +372,7 @@ Aborted
 ```
 
 ```notes
-7 = "Same code, built with `-O2 -D_FORTIFY_SOURCE=3`: the copy is checked and the process stops."
+6 = "Same code, built with `-O2 -D_FORTIFY_SOURCE=3`: the copy is checked and the process stops."
 ```
 
 ## incident_release.log

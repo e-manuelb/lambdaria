@@ -291,8 +291,8 @@ TEST_CASE("conversion with a fake rate source") {
 ```
 
 ```notes
-11 = "Stands in for a service on the network."
-25 = "The failure path is as easy to test as the success."
+10 = "Stands in for a service on the network."
+24 = "The failure path is as easy to test as the success."
 ```
 
 ## trap_coupon.cpp

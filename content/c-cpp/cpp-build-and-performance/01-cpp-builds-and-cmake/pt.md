@@ -42,6 +42,12 @@ desc = "Gere o release com as funções de biblioteca fortificadas, protetor de 
 - Veja no cppreference, "Definitions and ODR".
 ```
 
+```panel
+kind = "flow"
+title = "Dos fontes ao programa"
+steps = [["`main.cpp` vira `main.o`", "`preco.cpp` vira `preco.o`"], "linker", "programa"]
+```
+
 ## sobrecargas.cpp
 
 ```cpp
@@ -177,9 +183,9 @@ definicao_dupla.cpp:1:8: note: previous definition is here
 - `add_library` e `add_executable` declaram alvos.
 - `target_link_libraries(app PRIVATE preco)` diz que `app` usa `preco`.
 - Ajustes `PUBLIC` valem para o alvo e para quem liga com ele; `PRIVATE` ficam no alvo; `INTERFACE` valem só para quem usa.
-- Comandos como `add_compile_options` e `include_directories` agem sobre os alvos da pasta e das subpastas adicionadas depois deles.
+- `add_compile_options` age sobre os alvos criados depois dele, naquela pasta e abaixo.
 - `-Werror` transforma todo aviso do compilador em erro.
-- `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` grava o `compile_commands.json`, um comando por arquivo fonte.
+- Com geradores Makefile ou Ninja, `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` grava o `compile_commands.json`.
 - Veja o manual do CMake "cmake-buildsystem(7)". Compare o workspace no `Cargo.toml` da raiz do Lambdaria.
 ```
 
@@ -339,7 +345,7 @@ SUMMARY: AddressSanitizer: stack-buffer-overflow cracha.cpp:6:5 in imprimir_crac
 ```
 
 ```notes
-7 = "`rotulo` tem lugar para 7 caracteres e a marca de fim."
+5 = "`rotulo` tem lugar para 7 caracteres e a marca de fim."
 ```
 
 ## cracha_release.cpp
@@ -366,7 +372,7 @@ Aborted
 ```
 
 ```notes
-7 = "Mesmo código, gerado com `-O2 -D_FORTIFY_SOURCE=3`: a cópia é conferida e o processo para."
+6 = "Mesmo código, gerado com `-O2 -D_FORTIFY_SOURCE=3`: a cópia é conferida e o processo para."
 ```
 
 ## incidente_release.log

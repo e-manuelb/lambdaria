@@ -291,8 +291,8 @@ TEST_CASE("conversao com uma fonte de cambio falsa") {
 ```
 
 ```notes
-11 = "Ocupa o lugar de um serviço na rede."
-25 = "O caminho de falha é tão fácil de testar quanto o de sucesso."
+10 = "Ocupa o lugar de um serviço na rede."
+24 = "O caminho de falha é tão fácil de testar quanto o de sucesso."
 ```
 
 ## armadilha_cupom.cpp
