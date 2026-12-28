@@ -235,6 +235,50 @@ bytes   new connection   warm connection
 9 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
 ```
 
+```kotlin name=slow_start.kt
+import java.util.Locale
+
+const val MSS = 1460
+const val INIT_WINDOW = 10
+const val WARM_WINDOW = 64
+const val RTT_MS = 50
+const val SETUP_RTTS = 2
+
+fun rounds(size: Int, window: Int): Int =
+    generateSequence(window.toLong()) { it * 2 }
+        .runningFold(0L) { sent, segments -> sent + segments * MSS }
+        .indexOfFirst { it >= size }
+
+fun main() {
+    println("bytes   new connection   warm connection")
+    for (size in listOf(8_000, 14_000, 15_000, 60_000, 200_000)) {
+        val cold = rounds(size, INIT_WINDOW)
+        val warm = rounds(size, WARM_WINDOW)
+        println(
+            "%-7d %d RTT, %3d ms      %d RTT, %3d ms".format(
+                Locale.ROOT, size, cold, (SETUP_RTTS + cold) * RTT_MS,
+                warm, warm * RTT_MS,
+            )
+        )
+    }
+}
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+4 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+7 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+10 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -487,6 +531,54 @@ C         79 ms      36 ms
 29 = "One queue per stream: wait only for this stream's earlier packets."
 ```
 
+```kotlin name=head_of_line.kt
+import java.util.Locale
+
+const val ONE_WAY_MS = 25
+const val RTT_MS = 50
+
+data class Packet(val stream: Char, val sentAt: Int, val lost: Boolean) {
+    val arrival get() = sentAt + ONE_WAY_MS + if (lost) RTT_MS else 0
+}
+
+fun main() {
+    val wire = (1..4)
+        .flatMap { seq -> "ABC".map { it to seq } }
+        .mapIndexed { sentAt, (stream, seq) ->
+            Packet(stream, sentAt, lost = stream == 'B' && seq == 2)
+        }
+    val oneQueue = mutableMapOf<Char, Int>()
+    var running = 0
+    for (p in wire) {
+        running = maxOf(running, p.arrival)
+        oneQueue[p.stream] = running
+    }
+    val perStream = wire.groupBy { it.stream }
+        .mapValues { (_, packets) -> packets.maxOf { it.arrival } }
+    println("stream  one queue  queue per stream")
+    for ((stream, ms) in oneQueue) {
+        println(
+            "%c       %4d ms    %4d ms".format(
+                Locale.ROOT, stream, ms, perStream[stream],
+            )
+        )
+    }
+}
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+14 = "Only the second packet of stream B is lost. It arrives one RTT late."
+19 = "One queue: nothing is delivered before everything sent earlier has arrived."
+22 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
 ## incidente-celular.log
 
 {{quiz:c2-incident-1}}
@@ -716,6 +808,40 @@ rtt     needed window   throughput
 ```notes
 1 = "Illustrative: a fixed 64 KB window."
 7 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```kotlin name=window.kt
+import java.util.Locale
+
+const val WINDOW_BYTES = 65_536
+const val LINK_MBIT = 1_000.0
+
+fun main() {
+    println("rtt     needed window   throughput")
+    for (rtt in listOf(1, 20, 80, 150)) {
+        val seconds = rtt / 1000.0
+        val needed = LINK_MBIT * 1e6 / 8 * seconds
+        val limit = WINDOW_BYTES * 8 / seconds / 1e6
+        println(
+            "%3d ms  %8.0f KB     %6.1f Mbit/s".format(
+                Locale.ROOT, rtt, needed / 1024, minOf(LINK_MBIT, limit),
+            )
+        )
+    }
+}
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+3 = "Illustrative: a fixed 64 KB window."
+11 = "Window / RTT: the ceiling of one connection, whatever the link."
 ```
 
 ## incidente-replicacao.log

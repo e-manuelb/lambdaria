@@ -296,6 +296,54 @@ wandering: stopped: step cap
 12 = "The key is tool plus arguments: other arguments make a new call."
 ```
 
+```kotlin name=run_budget.kt
+data class Call(val tool: String, val arg: String, val tokens: Int)
+
+const val MAX_STEPS = 5
+const val MAX_TOKENS = 900
+
+fun run(script: List<Call>): String {
+    val seen = mutableSetOf<Pair<String, String>>()
+    var spent = 0
+    for ((index, call) in script.withIndex()) {
+        val step = index + 1
+        if (step > MAX_STEPS) return "stopped: step cap"
+        if (!seen.add(call.tool to call.arg)) {
+            return "stopped at step $step: repeated call"
+        }
+        spent += call.tokens
+        if (spent > MAX_TOKENS) {
+            return "stopped at step $step: token budget, spent $spent"
+        }
+    }
+    return "finished, spent $spent"
+}
+
+fun main() {
+    val steady = listOf(Call("search", "warranty", 200),
+        Call("read", "doc-7", 300))
+    val looping = List(3) { Call("search", "part", 150) }
+    val heavy = listOf(Call("search", "terms", 300),
+        Call("read", "doc-1", 400), Call("read", "doc-2", 500))
+    val wandering = (1..6).map { Call("a", "$it", 50) }
+    println("steady:    ${run(steady)}")
+    println("looping:   ${run(looping)}")
+    println("heavy:     ${run(heavy)}")
+    println("wandering: ${run(wandering)}")
+}
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+12 = "The key is tool plus arguments: other arguments make a new call."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -516,6 +564,42 @@ ana, post: []
 12 = "The owner filter runs on every read, not only on write."
 ```
 
+```kotlin name=memory.kt
+data class Note(val owner: String, val text: String, val day: Int)
+
+const val TTL_DAYS = 30
+val store = mutableListOf<Note>()
+
+fun remember(owner: String, text: String, day: Int) {
+    store += Note(owner, text, day)
+}
+
+fun recall(owner: String, word: String, today: Int): List<String> =
+    store
+        .filter { it.owner == owner && today - it.day <= TTL_DAYS }
+        .filter { word in it.text }
+        .map { it.text }
+
+fun main() {
+    remember("ana", "prefers invoices by email", 10)
+    remember("ana", "prefers short answers", 70)
+    remember("bia", "prefers invoices by post", 75)
+    println("ana, prefers: ${recall("ana", "prefers", 80)}")
+    println("bia, invoices: ${recall("bia", "invoices", 80)}")
+    println("ana, post: ${recall("ana", "post", 80)}")
+}
+```
+
+```output
+ana, prefers: [prefers short answers]
+bia, invoices: [prefers invoices by post]
+ana, post: []
+```
+
+```notes
+12 = "The owner filter runs on every read, not only on write."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -721,6 +805,47 @@ kb-05 0.0159
 
 ```notes
 18 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```kotlin name=fusion.kt
+import java.util.Locale
+
+const val K = 60
+
+fun fuse(rankings: List<List<String>>): Map<String, Double> {
+    val score = mutableMapOf<String, Double>()
+    for (ranking in rankings) {
+        ranking.forEachIndexed { i, doc ->
+            score[doc] = (score[doc] ?: 0.0) + 1.0 / (K + i + 1)
+        }
+    }
+    return score
+}
+
+fun main() {
+    val vector = listOf("kb-02", "kb-17", "kb-05")
+    val keyword = listOf("kb-17", "kb-31", "kb-02")
+    println("vector first:  ${vector.first()}")
+    println("keyword first: ${keyword.first()}")
+    fuse(listOf(vector, keyword)).entries
+        .sortedByDescending { it.value }
+        .forEach { (doc, score) ->
+            println("%s %.4f".format(Locale.ROOT, doc, score))
+        }
+}
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+9 = "kb-17 wins by being high in both lists, not by topping one."
 ```
 
 ## armadilha.java
@@ -1009,6 +1134,59 @@ new prompt version: miss
 31 = "Different intent, similar words: the vectors sit close, as real ones can."
 ```
 
+```kotlin name=semantic_cache.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+data class Entry(
+    val tenant: String, val version: Int,
+    val vec: List<Double>, val answer: String,
+)
+
+val cache = mutableListOf<Entry>()
+
+fun cos(a: List<Double>, b: List<Double>): Double {
+    val dot = a.zip(b).sumOf { (x, y) -> x * y }
+    return dot / sqrt(a.sumOf { it * it } * b.sumOf { it * it })
+}
+
+fun lookup(tenant: String, version: Int, q: List<Double>,
+           threshold: Double): String {
+    val hit = cache
+        .filter { it.tenant == tenant && it.version == version }
+        .any { cos(it.vec, q) >= threshold }
+    return if (hit) "hit" else "miss"
+}
+
+fun main() {
+    val stored = Entry("acme", 3, listOf(0.90, 0.40, 0.10),
+        "cancel an order")
+    cache += stored
+    val same = listOf(0.88, 0.42, 0.12) // cancel an order
+    val other = listOf(0.90, 0.10, 0.40) // cancel a plan
+    println("similarity same=%.3f other=%.3f"
+        .format(Locale.ROOT, cos(stored.vec, same), cos(stored.vec, other)))
+    for (t in listOf(0.85, 0.95)) {
+        println("threshold $t: same ${lookup("acme", 3, same, t)}, " +
+            "other ${lookup("acme", 3, other, t)}")
+    }
+    println("another tenant: ${lookup("zeta", 3, same, 0.95)}")
+    println("new prompt version: ${lookup("acme", 4, same, 0.95)}")
+}
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+29 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1229,6 +1407,47 @@ eval case from t4: change delivery address
 
 ```notes
 20 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```kotlin name=feedback_cases.kt
+data class Trace(
+    val id: String,
+    val question: String,
+    val thumbsDown: Boolean = false,
+    val reAsked: Boolean = false,
+    val escalated: Boolean = false,
+)
+
+val separators = Regex("""[^\p{L}\p{N}]+""")
+
+fun main() {
+    val traces = listOf(
+        Trace("t1", "Where is my invoice?"),
+        Trace("t2", "How do I export the report?", thumbsDown = true),
+        Trace("t3", "how do I export the report ?", reAsked = true),
+        Trace("t4", "Change delivery address", escalated = true),
+        Trace("t5", "Opening hours?"),
+    )
+    val seen = mutableSetOf<String>()
+    for (t in traces) {
+        val bad = t.thumbsDown || t.reAsked || t.escalated
+        val key = t.question.lowercase().replace(separators, " ").trim()
+        if (bad && seen.add(key)) {
+            println("eval case from ${t.id}: $key")
+        }
+    }
+    println("${seen.size} new cases from ${traces.size} traces")
+}
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+22 = "Normalizing merges one complaint written two ways into one case."
 ```
 
 ## incidente-painel.log

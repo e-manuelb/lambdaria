@@ -296,6 +296,54 @@ vagando: parou: teto de passos
 12 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
 ```
 
+```kotlin name=orcamento_rodada.kt
+data class Chamada(val tool: String, val arg: String, val tokens: Int)
+
+const val MAX_PASSOS = 5
+const val MAX_TOKENS = 900
+
+fun rodar(roteiro: List<Chamada>): String {
+    val vistas = mutableSetOf<Pair<String, String>>()
+    var gasto = 0
+    for ((indice, chamada) in roteiro.withIndex()) {
+        val passo = indice + 1
+        if (passo > MAX_PASSOS) return "parou: teto de passos"
+        if (!vistas.add(chamada.tool to chamada.arg)) {
+            return "parou no passo $passo: chamada repetida"
+        }
+        gasto += chamada.tokens
+        if (gasto > MAX_TOKENS) {
+            return "parou no passo $passo: orcamento de tokens, gasto $gasto"
+        }
+    }
+    return "terminou, gasto $gasto"
+}
+
+fun main() {
+    val estavel = listOf(Chamada("buscar", "garantia", 200),
+        Chamada("ler", "doc-7", 300))
+    val emLaco = List(3) { Chamada("buscar", "peca", 150) }
+    val pesado = listOf(Chamada("buscar", "termos", 300),
+        Chamada("ler", "doc-1", 400), Chamada("ler", "doc-2", 500))
+    val vagando = (1..6).map { Chamada("a", "$it", 50) }
+    println("estavel: ${rodar(estavel)}")
+    println("em laco: ${rodar(emLaco)}")
+    println("pesado:  ${rodar(pesado)}")
+    println("vagando: ${rodar(vagando)}")
+}
+```
+
+```output
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orcamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+12 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -516,6 +564,42 @@ ana, correio: []
 12 = "O filtro de dono roda em toda leitura, não só na escrita."
 ```
 
+```kotlin name=memoria.kt
+data class Nota(val dono: String, val texto: String, val dia: Int)
+
+const val VALIDADE_DIAS = 30
+val repositorio = mutableListOf<Nota>()
+
+fun lembrar(dono: String, texto: String, dia: Int) {
+    repositorio += Nota(dono, texto, dia)
+}
+
+fun recuperar(dono: String, palavra: String, hoje: Int): List<String> =
+    repositorio
+        .filter { it.dono == dono && hoje - it.dia <= VALIDADE_DIAS }
+        .filter { palavra in it.texto }
+        .map { it.texto }
+
+fun main() {
+    lembrar("ana", "prefere fatura por email", 10)
+    lembrar("ana", "prefere respostas curtas", 70)
+    lembrar("bia", "prefere fatura por correio", 75)
+    println("ana, prefere: ${recuperar("ana", "prefere", 80)}")
+    println("bia, fatura: ${recuperar("bia", "fatura", 80)}")
+    println("ana, correio: ${recuperar("ana", "correio", 80)}")
+}
+```
+
+```output
+ana, prefere: [prefere respostas curtas]
+bia, fatura: [prefere fatura por correio]
+ana, correio: []
+```
+
+```notes
+12 = "O filtro de dono roda em toda leitura, não só na escrita."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -721,6 +805,47 @@ kb-05 0.0159
 
 ```notes
 18 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+```kotlin name=fusao.kt
+import java.util.Locale
+
+const val K = 60
+
+fun fundir(listas: List<List<String>>): Map<String, Double> {
+    val nota = mutableMapOf<String, Double>()
+    for (lista in listas) {
+        lista.forEachIndexed { i, doc ->
+            nota[doc] = (nota[doc] ?: 0.0) + 1.0 / (K + i + 1)
+        }
+    }
+    return nota
+}
+
+fun main() {
+    val vetor = listOf("kb-02", "kb-17", "kb-05")
+    val palavra = listOf("kb-17", "kb-31", "kb-02")
+    println("vetor primeiro:   ${vetor.first()}")
+    println("palavra primeiro: ${palavra.first()}")
+    fundir(listOf(vetor, palavra)).entries
+        .sortedByDescending { it.value }
+        .forEach { (doc, nota) ->
+            println("%s %.4f".format(Locale.ROOT, doc, nota))
+        }
+}
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+9 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
 ```
 
 ## armadilha.java
@@ -1009,6 +1134,59 @@ nova versão do prompt: falha
 31 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
 ```
 
+```kotlin name=cache_semantico.kt
+import java.util.Locale
+import kotlin.math.sqrt
+
+data class Entrada(
+    val tenant: String, val versao: Int,
+    val vet: List<Double>, val resposta: String,
+)
+
+val cache = mutableListOf<Entrada>()
+
+fun cos(a: List<Double>, b: List<Double>): Double {
+    val escalar = a.zip(b).sumOf { (x, y) -> x * y }
+    return escalar / sqrt(a.sumOf { it * it } * b.sumOf { it * it })
+}
+
+fun consultar(tenant: String, versao: Int, q: List<Double>,
+              limite: Double): String {
+    val achou = cache
+        .filter { it.tenant == tenant && it.versao == versao }
+        .any { cos(it.vet, q) >= limite }
+    return if (achou) "acerto" else "falha"
+}
+
+fun main() {
+    val guardada = Entrada("acme", 3, listOf(0.90, 0.40, 0.10),
+        "cancelar um pedido")
+    cache += guardada
+    val igual = listOf(0.88, 0.42, 0.12) // cancelar um pedido
+    val outra = listOf(0.90, 0.10, 0.40) // cancelar um plano
+    println("similaridade igual=%.3f outra=%.3f"
+        .format(Locale.ROOT, cos(guardada.vet, igual), cos(guardada.vet, outra)))
+    for (t in listOf(0.85, 0.95)) {
+        println("limite $t: igual ${consultar("acme", 3, igual, t)}, " +
+            "outra ${consultar("acme", 3, outra, t)}")
+    }
+    println("outro tenant: ${consultar("zeta", 3, igual, 0.95)}")
+    println("nova versao do prompt: ${consultar("acme", 4, igual, 0.95)}")
+}
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versao do prompt: falha
+```
+
+```notes
+29 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1229,6 +1407,47 @@ caso de avaliação de t4: mudar endereço de entrega
 
 ```notes
 20 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
+```
+
+```kotlin name=casos_de_feedback.kt
+data class Trace(
+    val id: String,
+    val pergunta: String,
+    val polegarBaixo: Boolean = false,
+    val repergunta: Boolean = false,
+    val escalou: Boolean = false,
+)
+
+val separadores = Regex("""[^\p{L}\p{N}]+""")
+
+fun main() {
+    val traces = listOf(
+        Trace("t1", "Cade minha fatura?"),
+        Trace("t2", "Como exporto o relatorio?", polegarBaixo = true),
+        Trace("t3", "como exporto o relatorio ?", repergunta = true),
+        Trace("t4", "Mudar endereco de entrega", escalou = true),
+        Trace("t5", "Horario de atendimento?"),
+    )
+    val vistos = mutableSetOf<String>()
+    for (t in traces) {
+        val ruim = t.polegarBaixo || t.repergunta || t.escalou
+        val chave = t.pergunta.lowercase().replace(separadores, " ").trim()
+        if (ruim && vistos.add(chave)) {
+            println("caso de avaliacao de ${t.id}: $chave")
+        }
+    }
+    println("${vistos.size} casos novos de ${traces.size} traces")
+}
+```
+
+```output
+caso de avaliacao de t2: como exporto o relatorio
+caso de avaliacao de t4: mudar endereco de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+22 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
 ```
 
 ## incidente-painel.log
