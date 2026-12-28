@@ -2033,7 +2033,7 @@ def rodar(pedido, chave)
   gateway = GatewayInstavel.new(chave)
   embrulhado = ComLog.new(ComRetry.new(gateway, 3))
   embrulhado.cobrar(pedido, 19_990)
-  puts "cobrancas efetivas: [#{gateway.efetivas.join(", ")}]"
+  puts "cobranças efetivas: [#{gateway.efetivas.join(", ")}]"
 end
 
 puts "== sem chave"
@@ -2047,12 +2047,12 @@ rodar("P-8", true)
   log: P-7
   retry: 1 falhou
   log: ok CB-2
-cobrancas efetivas: [CB-1 (P-7), CB-2 (P-7)]
+cobranças efetivas: [CB-1 (P-7), CB-2 (P-7)]
 == com chave
   log: P-8
   retry: 1 falhou
   log: ok CB-1
-cobrancas efetivas: [CB-1 (P-8)]
+cobranças efetivas: [CB-1 (P-8)]
 ```
 
 ```notes
