@@ -252,7 +252,7 @@ compactação  -> map[user-1:ana@new.example user-3:caio@example]
 
 ```notes
 39 = "Retenção: sobram só os dois registros mais novos, e user-1 se perde."
-45 = "Compactação: vence o último registro de cada chave. A tombstone fica até acabar o prazo de retenção de remoções."
+45 = "Compactação: vence o último registro de cada chave. A tumba fica até acabar o prazo de retenção de remoções."
 ```
 
 ## trap-tombstone.txt
