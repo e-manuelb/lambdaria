@@ -274,7 +274,7 @@ login                  genérico -> comprar ou adotar
 ```
 
 ```typescript name=escolher-padrao.ts
-type Tipo = "central" | "suporte" | "generico";
+type Tipo = "central" | "suporte" | "genérico";
 
 type Area = {
   nome: string;
@@ -286,7 +286,7 @@ type Area = {
 // a árvore de decisão: o tipo do subdomínio vem primeiro
 function escolher(area: Area): string {
   switch (area.tipo) {
-    case "generico":
+    case "genérico":
       return "comprar ou adotar";
     case "suporte":
       return area.regrasRicas ? "active record" : "transaction script";
@@ -294,7 +294,7 @@ function escolher(area: Area): string {
       // central: o histórico completo decide entre os dois últimos
       return area.precisaHistorico
         ? "modelo orientado a eventos"
-        : "modelo de dominio";
+        : "modelo de domínio";
   }
 }
 
@@ -304,10 +304,10 @@ function area(nome: string, tipo: Tipo, regrasRicas: boolean, precisaHistorico =
 
 const areas = [
   area("planejar rotas", "central", true),
-  area("custodia do pacote", "central", true, true),
+  area("custódia do pacote", "central", true, true),
   area("cadastro de entregador", "suporte", false),
   area("avisos de entrega", "suporte", true),
-  area("login", "generico", true),
+  area("login", "genérico", true),
 ];
 for (const a of areas) {
   console.log(`${a.nome.padEnd(22)} ${a.tipo.padEnd(8)} -> ${escolher(a)}`);
@@ -315,11 +315,11 @@ for (const a of areas) {
 ```
 
 ```output
-planejar rotas         central  -> modelo de dominio
-custodia do pacote     central  -> modelo orientado a eventos
+planejar rotas         central  -> modelo de domínio
+custódia do pacote     central  -> modelo orientado a eventos
 cadastro de entregador suporte  -> transaction script
 avisos de entrega      suporte  -> active record
-login                  generico -> comprar ou adotar
+login                  genérico -> comprar ou adotar
 ```
 
 ```notes
@@ -617,7 +617,7 @@ const ETAPAS = new Map<string, Etapa>([
 function traduzir(linha: LinhaTransportadora): Pacote {
   const etapa = ETAPAS.get(linha.codigo);
   if (etapa === undefined) {
-    throw new Error(`codigo desconhecido ${linha.codigo}`);
+    throw new Error(`código desconhecido ${linha.codigo}`);
   }
   return { etapa, quilos: Number(linha.gramas) / 1000 };
 }
@@ -642,7 +642,7 @@ for (const linha of remessas) {
 ```output
 COLETADO 2.3 kg
 EM_TRANSITO 0.85 kg
-barrado na fronteira: codigo desconhecido 99
+barrado na fronteira: código desconhecido 99
 ENTREGUE 2.3 kg
 ```
 

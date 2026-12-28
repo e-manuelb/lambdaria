@@ -269,13 +269,13 @@ console.log(`chave desligada: ${atual().name} -> ${totalDaNota(4000)}`);
 usarNova = true;
 console.log(`chave ligada:    ${atual().name} -> ${totalDaNota(4000)}`);
 usarNova = false;
-console.log(`volta atras:     ${atual().name} -> ${totalDaNota(4000)}`);
+console.log(`volta atrás:     ${atual().name} -> ${totalDaNota(4000)}`);
 ```
 
 ```output
 chave desligada: impostoAntigo -> 4800
 chave ligada:    impostoPorTabela -> 4800
-volta atras:     impostoAntigo -> 4800
+volta atrás:     impostoAntigo -> 4800
 ```
 
 ```notes
@@ -796,14 +796,14 @@ function atender(gramas: number): Cotacao {
 const entradas = [100, 250, 1000, 333, 840];
 const total = entradas.reduce((soma, gramas) => soma + atender(gramas).taxaCentavos, 0);
 console.log(`total entregue: ${total}`);
-console.log(`diferencas: ${diferencas} de ${entradas.length}`);
+console.log(`diferenças: ${diferencas} de ${entradas.length}`);
 ```
 
 ```output
 DIFF gramas=250 antiga=8 nova=7
 DIFF gramas=333 antiga=10 nova=9
 total entregue: 76
-diferencas: 2 de 5
+diferenças: 2 de 5
 ```
 
 ```notes

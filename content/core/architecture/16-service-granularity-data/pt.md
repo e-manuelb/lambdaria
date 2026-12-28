@@ -452,20 +452,20 @@ function criarCopiaCarrinho() {
 
 const catalogo = criarCatalogo();
 const copia = criarCopiaCarrinho();
-catalogo.definirPreco("cha", 400);
+catalogo.definirPreco("chá", 400);
 for (const evento of catalogo.esvaziar()) copia.aplicar(evento);
-console.log(`depois do envio: ${copia.preco("cha")}`);
-catalogo.definirPreco("cha", 450);
-console.log(`evento nao entregue: ${copia.preco("cha")}`);
-catalogo.definirPreco("cha", 500);
+console.log(`depois do envio: ${copia.preco("chá")}`);
+catalogo.definirPreco("chá", 450);
+console.log(`evento não entregue: ${copia.preco("chá")}`);
+catalogo.definirPreco("chá", 500);
 for (const evento of catalogo.esvaziar().reverse()) copia.aplicar(evento);
-console.log(`entrega invertida: ${copia.preco("cha")}`);
+console.log(`entrega invertida: ${copia.preco("chá")}`);
 console.log(`geleia: ${copia.preco("geleia")}`);
 ```
 
 ```output
 depois do envio: 400 centavos
-evento nao entregue: 400 centavos
+evento não entregue: 400 centavos
 entrega invertida: 500 centavos
 geleia: desconhecido
 ```
