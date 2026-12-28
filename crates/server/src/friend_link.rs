@@ -4,8 +4,9 @@
 //! - what the player asks for runs, one at a time, in a task of its own;
 //! - the lists are read in another task when something says they may have
 //!   changed, at most once per second, and sent only if they differ from what
-//!   the client has. Where each friend is (F7) goes in the same list, so a
-//!   friend who moves brings a new read.
+//!   the client has. Where each friend is (F7) and which lesson they are in
+//!   (M7) go in the same list, so a friend who moves, or opens or leaves a
+//!   lesson, brings a new read.
 //!
 //! None of it goes through the room's outbox, so a busy friends list never
 //! fills it (and a full outbox is what disconnects a player).
@@ -382,9 +383,12 @@ async fn read(
     let places = presence.look(watcher, &friends);
     let (mut lists, of) = friends::list_with_ids(&pool, account).await?;
     // Book ch. 13 (`zip`): the entries and their ids, side by side. Only the
-    // friends get a place, never the requests.
+    // friends get a place and a lesson, never the requests.
     for (entry, id) in lists.friends.iter_mut().zip(of) {
-        entry.online = places.get(&id).cloned();
+        if let Some(shown) = places.get(&id) {
+            entry.online = Some(shown.room.clone());
+            entry.studying = shown.studying.clone();
+        }
     }
     Ok((lists, friends.into_iter().map(Who::Account).collect()))
 }
