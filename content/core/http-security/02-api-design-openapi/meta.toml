@@ -47,6 +47,11 @@ track = "kotlin"
 name = "paginas.kt"
 command = "kotlinc paginas.kt -include-runtime -d paginas.jar && java -jar paginas.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "paginas.rb"
+command = "ruby paginas.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -96,6 +101,12 @@ name = "cobranca_nao_encontrada.kt"
 command = "kotlinc -cp \"libs/*\" cobranca_nao_encontrada.kt -d out && java -cp \"out:libs/*\" Cobranca_nao_encontradaKt"
 deps = ["ktor-server", "ktor-test", "serialization-json"]
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "cobranca_nao_encontrada.rb"
+command = "ruby cobranca_nao_encontrada.rb"
+deps = ["rails"]
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -139,6 +150,11 @@ track = "kotlin"
 name = "enum_novo.kt"
 command = "kotlinc -cp \"libs/*\" enum_novo.kt -d out && java -cp \"out:libs/*\" Enum_novoKt"
 deps = ["serialization-json"]
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "enum_novo.rb"
+command = "ruby enum_novo.rb"
 
 [[chapters.files]]
 name = "incidente-estornada.log"
@@ -212,3 +228,8 @@ command = "node janela.ts"
 track = "kotlin"
 name = "janela.kt"
 command = "kotlinc janela.kt -include-runtime -d janela.jar && java -jar janela.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "janela.rb"
+command = "ruby janela.rb"
