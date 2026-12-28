@@ -727,6 +727,9 @@ mod-panel-draft-lost = O texto que você não enviou no chat vai se perder.
 mod-room-other = outro lugar
 # An island whose name is not known yet.
 mod-room-island = Ilha
+# The chat of a lesson, and one whose title is not known.
+mod-room-lesson = Lição: { $name }
+mod-room-lesson-unknown = Uma lição
 
 # A player's own appeal, on the ban screen and in "See why".
 sanction-appeal = Recorrer

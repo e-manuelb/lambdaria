@@ -1236,6 +1236,7 @@ mod tests {
                     "study:en:12",
                     "island:java/jvm:pt:1",
                     "arena:java/jvm:pt:1",
+                    "lesson:paper-boats:en:1:0123456789abcdef",
                     "?",
                 ] {
                     let place = ReportPlace::from_key(key);

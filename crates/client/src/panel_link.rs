@@ -11,7 +11,7 @@
 //! that the panel says something ([`ToPage::Ready`]) as it starts.
 
 use lambdaria_shared::Lang;
-use lambdaria_shared::content::IslandRef;
+use lambdaria_shared::content::{IslandRef, MasterId};
 use lambdaria_shared::moderation::Role;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -57,13 +57,22 @@ pub enum ToPanel {
         login: String,
         role: Role,
         islands: Vec<IslandName>,
+        // Book ch. 10 (serde defaults): a page loaded before a deploy does
+        // not send the field, and the panel reads it as empty. An older
+        // panel skips a field it does not know, so `VERSION` stays.
+        #[serde(default)]
+        lessons: Vec<LessonName>,
     },
     /// Who plays, as the server just told the page: after a sign-in, or when
     /// a draft waits for the session or the role to come back.
     Account { login: String, role: Option<Role> },
-    /// The names of the islands, which may arrive after the panel opens and
-    /// change with the language.
-    Islands { islands: Vec<IslandName> },
+    /// The names of the islands and the titles of the lessons, which may
+    /// arrive after the panel opens and change with the language.
+    Islands {
+        islands: Vec<IslandName>,
+        #[serde(default)]
+        lessons: Vec<LessonName>,
+    },
     /// The player changed the language.
     Lang { lang: Lang },
     /// Escape was pressed: one step back.
@@ -79,6 +88,13 @@ pub enum ToPanel {
 pub struct IslandName {
     pub island: IslandRef,
     pub name: String,
+}
+
+/// The title of a master's lesson in the player's language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LessonName {
+    pub master: MasterId,
+    pub title: String,
 }
 
 /// What the panel tells the page.
@@ -150,16 +166,22 @@ mod tests {
             name: "Primeiros passos".into(),
         }];
         let named = json!([{ "island": "python/python-basics", "name": "Primeiros passos" }]);
+        let lessons = vec![LessonName {
+            master: MasterId::new("paper-boats").unwrap(),
+            title: "Barcos de papel".into(),
+        }];
+        let titled = json!([{ "master": "paper-boats", "title": "Barcos de papel" }]);
         travels(
             ToPanel::Open {
                 lang: Lang::Pt,
                 login: "ana".into(),
                 role: Role::Moderator,
                 islands: islands.clone(),
+                lessons: lessons.clone(),
             },
             json!({
                 "kind": "open", "lang": "pt", "login": "ana", "role": "moderator",
-                "islands": named,
+                "islands": named, "lessons": titled,
             }),
         );
         for (role, id) in [
@@ -173,9 +195,16 @@ mod tests {
             );
         }
         travels(
-            ToPanel::Islands { islands },
-            json!({ "kind": "islands", "islands": named }),
+            ToPanel::Islands { islands, lessons },
+            json!({ "kind": "islands", "islands": named, "lessons": titled }),
         );
+        // A page from before the lesson titles were sent.
+        let old = json!({ "v": VERSION, "message": { "kind": "islands", "islands": [] } });
+        let empty = ToPanel::Islands {
+            islands: Vec::new(),
+            lessons: Vec::new(),
+        };
+        assert_eq!(read(&old.to_string()), Ok(empty));
         travels(
             ToPanel::Lang { lang: Lang::En },
             json!({ "kind": "lang", "lang": "en" }),

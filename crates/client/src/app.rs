@@ -38,6 +38,7 @@ use crate::debug::{ModerationShown, QuestionPlay, SanctionDemo};
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
+use crate::mod_common::Named;
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
@@ -3261,9 +3262,18 @@ pub fn App() -> impl IntoView {
             })
         }))
     });
-    let island_name = Callback::new(move |island: IslandRef| {
-        outline.with(|outline| match outline {
-            Load::Ready(outline) => island_of(outline, &island).map(|(i, _)| i.name.clone()),
+    let content_name = Callback::new(move |named: Named| {
+        outline.with(|outline| match (outline, named) {
+            (Load::Ready(outline), Named::Island(island)) => {
+                island_of(outline, &island).map(|(i, _)| i.name.clone())
+            }
+            (Load::Ready(outline), Named::Lesson(master)) => outline
+                .tracks
+                .iter()
+                .flat_map(|track| &track.islands)
+                .flat_map(|island| &island.masters)
+                .find(|found| found.id == master)
+                .map(|found| found.title.clone()),
             _ => None,
         })
     });
@@ -3280,7 +3290,7 @@ pub fn App() -> impl IntoView {
             view! {
                 <Profile lang=lang account=account state=profile_state choice=choice path=path
                     project=Signal::from(own_build) moderates=Signal::from(moderates)
-                    on_moderation=open_moderation reports=my_reports island_name=island_name
+                    on_moderation=open_moderation reports=my_reports content_name=content_name
                     on_reports_read=on_reports_read
                     on_close=close_profile on_leave=on_leave on_toast=on_undone />
             }

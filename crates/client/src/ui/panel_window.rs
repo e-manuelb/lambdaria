@@ -18,7 +18,7 @@ use crate::file_door::{LIMIT_MS, Window};
 use crate::i18n::Lang;
 use crate::net::SERVER_URL;
 use crate::panel_door::{Act, PanelDoor, Player};
-use crate::panel_link::{self, IslandName, ToPanel};
+use crate::panel_link::{self, IslandName, LessonName, ToPanel};
 use crate::panel_load::{self, Program};
 use crate::sanction::Ban;
 use crate::ui::account_menu::Account;
@@ -82,8 +82,8 @@ impl ModPanel {
         });
         Effect::new(move |_| {
             page.outline.track();
-            let islands = panel.islands();
-            panel.tell(ToPanel::Islands { islands });
+            let (islands, lessons) = (panel.islands(), panel.lessons());
+            panel.tell(ToPanel::Islands { islands, lessons });
         });
         // Only when it ends: the value before is what the last run returned.
         Effect::new(move |before: Option<bool>| {
@@ -204,6 +204,7 @@ impl ModPanel {
                         login,
                         role,
                         islands: self.islands(),
+                        lessons: self.lessons(),
                     });
                 }
             }
@@ -253,6 +254,28 @@ impl ModPanel {
             _ => Vec::new(),
         })
     }
+
+    /// The titles of the lessons, once the outline is here.
+    fn lessons(self) -> Vec<LessonName> {
+        self.page.outline.with_untracked(|outline| match outline {
+            Load::Ready(outline) => lesson_names(outline),
+            _ => Vec::new(),
+        })
+    }
+}
+
+/// The title of every master's lesson, for the moderation panel.
+fn lesson_names(outline: &Outline) -> Vec<LessonName> {
+    outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| &island.masters)
+        .map(|master| LessonName {
+            master: master.id.clone(),
+            title: master.title.clone(),
+        })
+        .collect()
 }
 
 /// The names the two panels show for the islands.
