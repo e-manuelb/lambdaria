@@ -74,6 +74,11 @@ track = "js-ts"
 name = "fila.ts"
 command = "node fila.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "fila.kt"
+command = "kotlinc fila.kt -include-runtime -d fila.jar && java -jar fila.jar"
+
 [[chapters.files]]
 name = "incidente-nota.log"
 role = "incident"
