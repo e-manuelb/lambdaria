@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 
 use lambdaria_server::retention::Rule;
 use lambdaria_shared::moderation::MessageState;
-use lambdaria_shared::protocol::{ClientMsg, MessageId, MessagePlace, TilePos};
+use lambdaria_shared::protocol::{ClientMsg, MasterId, MessageId, MessagePlace, TilePos};
 
 use crate::circle::{ask, circle_msg};
 use crate::direct::{Person, befriend, history, next_unread, read_up_to, stored, texts};
@@ -277,10 +277,17 @@ async fn a_lesson_line_goes_in_every_plaza(pool: PgPool) {
     while next_msg(&mut bia.client).await != ServerMsg::Reported {}
 
     let id: i64 = scalar(&pool, "SELECT id FROM reports").await;
-    let state = open(&c, &c.moderator, id).await.message;
-    assert_eq!(state, Some(MessageState::Shown));
+    let detail = open(&c, &c.moderator, id).await;
+    let lesson = ReportPlace::Lesson {
+        master: MasterId::new(JVM_MASTER).unwrap(),
+        lang: Lang::Pt,
+    };
+    assert_eq!(detail.place, lesson);
+    assert_eq!(detail.message, Some(MessageState::Shown));
     assert_eq!(hide_there(addr, &c.moderator, id).await, 204);
     assert_eq!(next_hidden(&mut bia).await, (MessagePlace::Chat, msg));
+    let state = open(&c, &c.moderator, id).await.message;
+    assert_eq!(state, Some(MessageState::Hidden));
     assert_eq!(marks(&pool, msg.0).await, (Some(true), None));
     // The notice comes through the rooms, so Ana would have it before her own
     // next line there.

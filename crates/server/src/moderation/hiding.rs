@@ -37,7 +37,10 @@ impl ReportedMessage {
         // not know, means the table of the room chat.
         let place = match ReportPlace::from_key(room) {
             ReportPlace::Direct => MessagePlace::Direct,
-            ReportPlace::Room { .. } | ReportPlace::Other => MessagePlace::Chat,
+            // The lines of a lesson's chat are in the table of the rooms.
+            ReportPlace::Room { .. } | ReportPlace::Lesson { .. } | ReportPlace::Other => {
+                MessagePlace::Chat
+            }
         };
         // Book ch. 13 (closures): `map` builds the struct only when there is
         // an id.

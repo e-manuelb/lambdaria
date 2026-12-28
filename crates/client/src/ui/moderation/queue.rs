@@ -1,6 +1,5 @@
 //! The queue: the open reports in the server's order, 30 at a time.
 
-use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::moderation::{ReportSummary, Role};
 use leptos::prelude::*;
 
@@ -8,7 +7,7 @@ use super::ModState;
 use super::list::{Listing, Texts};
 use crate::i18n::Lang;
 use crate::i18n::panel::{t, t_with};
-use crate::mod_common::{day_text, place_text};
+use crate::mod_common::{Named, day_text, place_text};
 use crate::moderation::{Desk, Pages, Shown, is_urgent};
 use crate::ui::chat::{local_time, unix_now};
 use crate::ui::icon::{Glyph, Icon};
@@ -39,7 +38,7 @@ fn pages(desk: &Desk) -> &Pages<ReportSummary> {
 pub fn QueueView(
     lang: RwSignal<Lang>,
     state: ModState,
-    island_name: Callback<IslandRef, Option<String>>,
+    content_name: Callback<Named, Option<String>>,
 ) -> impl IntoView {
     let desk = state.desk;
     let rows = Memo::new(move |_| desk.with(|desk| desk.queue.rows().to_vec()));
@@ -50,7 +49,7 @@ pub fn QueueView(
             top=view! { <Bar lang=lang state=state refresh=refresh /> }.into_any()>
             <ul class="mod-rows">
                 <For each=move || rows.get() key=|report| report.id let(report)>
-                    <Row lang=lang state=state report=report island_name=island_name />
+                    <Row lang=lang state=state report=report content_name=content_name />
                 </For>
             </ul>
         </Listing>
@@ -99,7 +98,7 @@ fn Row(
     lang: RwSignal<Lang>,
     state: ModState,
     report: ReportSummary,
-    island_name: Callback<IslandRef, Option<String>>,
+    content_name: Callback<Named, Option<String>>,
 ) -> impl IntoView {
     let ReportSummary {
         id,
@@ -111,7 +110,7 @@ fn Row(
     let place_and_day = move || {
         let lang = lang.get();
         let day = day_text(lang, reported_at, unix_now(), local_time);
-        let place = place_text(lang, &place, |island| island_name.run(island.clone()));
+        let place = place_text(lang, &place, |named| content_name.run(named));
         format!("{day} · {place}")
     };
     // Every button says "Open": its name also says which report.
