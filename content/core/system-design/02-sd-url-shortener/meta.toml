@@ -47,6 +47,11 @@ track = "js-ts"
 name = "base62.ts"
 command = "node base62.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "base62.rb"
+command = "ruby base62.rb"
+
 [[chapters.files]]
 name = "incidente-boletos.log"
 role = "incident"
@@ -71,6 +76,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "ruby"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -104,6 +113,11 @@ command = "go run carga_no_banco.go"
 track = "js-ts"
 name = "carga-no-banco.ts"
 command = "node carga-no-banco.ts"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "carga_no_banco.rb"
+command = "ruby carga_no_banco.rb"
 
 [[chapters.files]]
 name = "incidente-kafka.log"
@@ -151,6 +165,11 @@ track = "js-ts"
 name = "chave-quente.ts"
 command = "node chave-quente.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "chave_quente.rb"
+command = "ruby chave_quente.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -188,4 +207,8 @@ name = "fundo.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "fundo.md"
+
+[[chapters.files.variants]]
+track = "ruby"
 name = "fundo.md"
