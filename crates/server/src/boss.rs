@@ -41,13 +41,6 @@ use crate::study::{self, Player, Question, Rng, Served};
 // Book ch. 7 (modules): a child module, in `src/boss/group.rs`. It can use
 // the private items of this file, its parent, so the functions both fights
 // share are not opened to the rest of the crate.
-//
-// Nothing starts a group fight until the group task exists (M8 Tasks 6 and
-// 7), which must remove this attribute.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the group task (M8 Tasks 6 and 7)")
-)]
 pub mod group;
 
 /// The most technique buttons an attack offers (the Atlas
@@ -189,6 +182,21 @@ pub fn start(
         shown: Shown::default(),
         rng,
     })
+}
+
+/// Whether `player` may fight `boss`, by the same rules as [`start`], and
+/// the content has a quiz for it. A group asks this of whoever opens it or
+/// joins it (ADR 061); nothing is started.
+pub fn may_fight(
+    outline: &Outline,
+    assessment: Option<&Assessment>,
+    boss: &BossId,
+    player: Player<'_>,
+) -> Result<(), BossRefusal> {
+    let assessment = assessment.ok_or(BossRefusal::AssessmentUnavailable)?;
+    admit(outline, boss, player)?;
+    find_item(assessment, boss)?;
+    Ok(())
 }
 
 /// Checks that `player` may fight `boss` (see [`start`]) and gathers what
@@ -339,7 +347,7 @@ fn format(format: quiz::AttackFormat) -> AttackFormat {
 }
 
 /// The island of boss `id`.
-fn find_island<'a>(outline: &'a Outline, id: &BossId) -> Option<&'a IslandRef> {
+pub fn find_island<'a>(outline: &'a Outline, id: &BossId) -> Option<&'a IslandRef> {
     outline
         .tracks
         .iter()
@@ -658,6 +666,61 @@ mod tests {
             })
             .collect();
         assert!(places.len() > 1, "{places:?}");
+    }
+
+    /// Who may be in a group against a boss: whoever could fight it alone.
+    #[test]
+    fn may_fight_asks_what_a_solo_fight_asks() {
+        let assessment = assessment();
+        let (ready, new) = (done(&["alpha", "beta"]), done(&["alpha"]));
+        let account = |progress| Player::Account {
+            progress,
+            track: None,
+        };
+        let check =
+            |outline: &Outline, player| may_fight(outline, Some(&assessment), &boss(), player);
+        assert_eq!(check(&outline(), account(&ready)), Ok(()));
+        assert_eq!(check(&outline(), Player::Guest(&ready)), Ok(()));
+        for player in [account(&new), Player::Guest(&new)] {
+            assert!(matches!(
+                check(&outline(), player),
+                Err(BossRefusal::Locked {
+                    missing: Missing::Masters(_)
+                })
+            ));
+        }
+
+        // The same island as the second of its track: guests stop there,
+        // whatever they finished.
+        let mut later = outline();
+        let mut first = outline().tracks.remove(0).islands.remove(0);
+        first.island = IslandRef::try_from("core/zero".to_string()).unwrap();
+        first.order = 0;
+        first.bosses.clear();
+        later.tracks[0].islands.insert(0, first);
+        assert_eq!(
+            check(&later, Player::Guest(&ready)),
+            Err(BossRefusal::SignInToPlay)
+        );
+
+        // No quiz at all, no quiz for this boss, and no such boss.
+        assert_eq!(
+            may_fight(&outline(), None, &boss(), account(&ready)),
+            Err(BossRefusal::AssessmentUnavailable)
+        );
+        let mut without = assessment.clone();
+        without.bosses.clear();
+        assert_eq!(
+            may_fight(&outline(), Some(&without), &boss(), account(&ready)),
+            Err(BossRefusal::AssessmentUnavailable)
+        );
+        let nobody = BossId::new("nobody").unwrap();
+        assert_eq!(
+            may_fight(&outline(), Some(&assessment), &nobody, account(&ready)),
+            Err(BossRefusal::Locked {
+                missing: Missing::UnknownBoss
+            })
+        );
     }
 
     /// Every turn of one seed, with a wrong first answer: the split of

@@ -326,6 +326,41 @@ troco 6: guloso [4, 1, 1], mínimo 2
 29 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```ruby name=troco.rb
+def guloso(valor, moedas)
+  moedas.flat_map do |moeda| # da maior p/ a menor
+    quantas, valor = valor.divmod(moeda)
+    [moeda] * quantas
+  end
+end
+
+# gabarito: menor[v] = menos moedas para v
+def minimo(valor, moedas)
+  menor = [0]
+  (1..valor).each do |v|
+    cabem = moedas.filter { it <= v }
+    menor << (1 + cabem.map { menor[v - it] }.min)
+  end
+  menor[valor]
+end
+
+[[90, [100, 50, 25, 10, 5, 1]], [6, [4, 3, 1]]].each do |valor, moedas|
+  dadas = guloso(valor, moedas).join("+")
+  puts "troco #{valor}: guloso #{dadas}, mínimo #{minimo(valor, moedas)}"
+end
+```
+
+```output
+troco 90: guloso 50+25+10+5, mínimo 4
+troco 6: guloso 4+1+1, mínimo 2
+```
+
+```notes
+3 = "As moedas precisam vir da maior para a menor; o `divmod` leva todas de uma moeda de uma vez."
+13 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+18 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -682,6 +717,54 @@ Armadilha 2: fim 3, início 3, curta 2
 
 ```notes
 6 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+7 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+```
+
+```ruby name=agenda.rb
+Aula = Data.define(:nome, :inicio, :fim)
+
+def agendar(aulas, &regra)
+  ordem = aulas.sort_by.with_index { |aula, i| [regra.call(aula), i] }
+  livre_desde = 0
+  ordem.count do |aula|
+    cabe = aula.inicio >= livre_desde
+    livre_desde = aula.fim if cabe
+    cabe
+  end
+end
+
+def testar(titulo, aulas)
+  fim = agendar(aulas, &:fim)
+  ini = agendar(aulas, &:inicio)
+  curta = agendar(aulas) { it.fim - it.inicio }
+  puts "#{titulo}: fim #{fim}, início #{ini}, curta #{curta}"
+end
+
+# minutos desde 0h: 8h = 480, 8h30 = 510
+armadilha1 = [
+  Aula.new("Palestra", 480, 780),
+  Aula.new("Química", 510, 570),
+  Aula.new("Física", 570, 630),
+  Aula.new("História", 630, 690),
+  Aula.new("Geografia", 690, 750)
+]
+testar("Armadilha 1", armadilha1)
+armadilha2 = [
+  Aula.new("Biologia", 480, 660),
+  Aula.new("Reunião", 630, 690),
+  Aula.new("Filosofia", 660, 840),
+  Aula.new("Redação", 840, 900)
+]
+testar("Armadilha 2", armadilha2)
+```
+
+```output
+Armadilha 1: fim 4, início 1, curta 4
+Armadilha 2: fim 3, início 3, curta 2
+```
+
+```notes
+4 = "A ordenação domina: O(n log n). O laço depois é O(n). O índice `i` mantém os empates na ordem da lista."
 7 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 

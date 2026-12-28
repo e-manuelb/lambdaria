@@ -400,6 +400,45 @@ K=15: toranja (3x12)
 32 = "K=1 copiou a laranja perdida: overfitting. Com K=15, metade das frutas vota, até as distantes."
 ```
 
+```ruby name=vizinhos.rb
+LARANJAS = [
+  [9.7, 4.9], [9.8, 5.4], [10.8, 3.5], [6.6, 4.0], [7.3, 4.7],
+  [6.3, 3.8], [7.5, 6.0], [5.6, 5.0], [6.2, 4.5], [9.1, 2.2],
+  [7.3, 3.5], [9.0, 3.4], [9.7, 4.4], [9.7, 2.6], [12.2, 6.4]
+].freeze
+TORANJAS = [
+  [10.2, 8.9], [12.7, 4.8], [13.4, 5.6], [13.2, 5.6], [13.5, 8.1],
+  [12.2, 6.8], [14.9, 7.7], [12.9, 7.0], [11.7, 7.3], [12.8, 6.6],
+  [12.4, 6.3], [10.3, 6.9], [12.7, 6.2], [13.9, 7.3], [8.6, 4.6]
+].freeze
+FRUTAS = (LARANJAS.map { [it, :laranja] } +
+          TORANJAS.map { [it, :toranja] }).freeze
+
+def knn(consulta, quantos)
+  x, y = consulta
+  proximas = FRUTAS.sort_by { |(cm, cor), _| Math.hypot(cm - x, cor - y) }
+                   .first(quantos)
+  laranjas = proximas.count { |_, tipo| tipo == :laranja }
+  voto = laranjas > quantos - laranjas ? "laranja" : "toranja"
+  "#{voto} (#{laranjas}x#{quantos - laranjas})"
+end
+
+[1, 3, 5, 15].each { puts "K=#{it}: #{knn([12.0, 6.2], it)}" }
+```
+
+```output
+K=1: laranja (1x0)
+K=3: toranja (1x2)
+K=5: toranja (1x4)
+K=15: toranja (3x12)
+```
+
+```notes
+4 = "Nesta linha, (12,2; 6,4) é a laranja perdida, no meio das toranjas. A fruta nova cai bem do lado dela."
+16 = "Ordenar tudo é O(n log n). O cap. 3 faz melhor."
+23 = "K=1 copiou a laranja perdida: overfitting. Com K=15, metade das frutas vota, até as distantes."
+```
+
 # A régua decide quem é vizinho
 
 - A distância soma as diferenças, então a característica de faixa maior manda: trocar cm por mm muda o vizinho, se eu não normalizar.
@@ -805,6 +844,61 @@ norm: toranja (1x4)
 ```notes
 46 = "Mínimo e máximo saem do histórico."
 49 = "Só a unidade mudou."
+```
+
+```ruby name=escala.rb
+# [tamanho cm, vermelhidão 0-10]
+LARANJAS = [
+  [9.7, 4.9], [9.8, 5.4], [10.8, 3.5], [6.6, 4.0], [7.3, 4.7],
+  [6.3, 3.8], [7.5, 6.0], [5.6, 5.0], [6.2, 4.5], [9.1, 2.2],
+  [7.3, 3.5], [9.0, 3.4], [9.7, 4.4], [9.7, 2.6], [12.2, 6.4]
+].freeze
+TORANJAS = [
+  [10.2, 8.9], [12.7, 4.8], [13.4, 5.6], [13.2, 5.6], [13.5, 8.1],
+  [12.2, 6.8], [14.9, 7.7], [12.9, 7.0], [11.7, 7.3], [12.8, 6.6],
+  [12.4, 6.3], [10.3, 6.9], [12.7, 6.2], [13.9, 7.3], [8.6, 4.6]
+].freeze
+FRUTAS = (LARANJAS.map { [it, :laranja] } +
+          TORANJAS.map { [it, :toranja] }).freeze
+
+def vizinhas(consulta, quantas, reguas)
+  medir = ->(ponto) { reguas.zip(ponto).map { |regua, x| regua.call(x) } }
+  x, y = medir.call(consulta)
+  FRUTAS.sort_by do |ponto, _|
+    a, b = medir.call(ponto)
+    Math.hypot(a - x, b - y)
+  end.first(quantas)
+end
+
+def knn(consulta, quantas, reguas)
+  proximas = vizinhas(consulta, quantas, reguas)
+  laranjas = proximas.count { |_, tipo| tipo == :laranja }
+  voto = laranjas > quantas - laranjas ? "laranja" : "toranja"
+  "#{voto} (#{laranjas}x#{quantas - laranjas})"
+end
+
+def min_max(coluna)
+  menor, maior = coluna.minmax
+  ->(x) { (x - menor) / (maior - menor) }
+end
+
+igual = ->(x) { x }
+tamanhos, cores = FRUTAS.map(&:first).transpose
+fruta = [9.0, 8.0]
+puts "cm:   #{knn(fruta, 5, [igual, igual])}"
+puts "mm:   #{knn(fruta, 5, [->(x) { x * 10 }, igual])}"
+puts "norm: #{knn(fruta, 5, [min_max(tamanhos), min_max(cores)])}"
+```
+
+```output
+cm:   toranja (2x3)
+mm:   laranja (4x1)
+norm: toranja (1x4)
+```
+
+```notes
+32 = "Mínimo e máximo saem do histórico."
+40 = "Só a unidade mudou."
 ```
 
 ## incidente-similares.log
@@ -1281,6 +1375,79 @@ votos: 4 laranja x 1 toranja
 37 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
 ```
 
+```ruby name=vizinhos_heap.rb
+# coloca no heap de máximo: sobe enquanto for maior que o pai
+def empurrar(heap, item)
+  heap << item
+  i = heap.size - 1
+  while i.positive?
+    pai = (i - 1) / 2
+    break if heap[pai][0] >= heap[i][0]
+
+    heap[pai], heap[i] = heap[i], heap[pai]
+    i = pai
+  end
+end
+
+def maior_filho(heap, pos)
+  filhos = [(2 * pos) + 1, (2 * pos) + 2].select { it < heap.size }
+  filhos.max_by { heap[it][0] }
+end
+
+# troca a raiz (o mais distante) e desce o novo item
+def trocar_topo(heap, item)
+  heap[0] = item
+  i = 0
+  loop do
+    maior = maior_filho(heap, i)
+    break if maior.nil? || heap[maior][0] <= heap[i][0]
+
+    heap[maior], heap[i] = heap[i], heap[maior]
+    i = maior
+  end
+end
+
+frutas = [
+  [[9.8, 5.4], "laranja"], [[12.7, 6.2], "toranja"],
+  [[9.7, 4.9], "laranja"], [[9.7, 4.4], "laranja"],
+  [[10.3, 6.9], "toranja"], [[10.8, 3.5], "laranja"]
+]
+x = 10.4
+y = 5.4
+k = 5
+heap = []
+frutas.each do |(cm, cor), tipo|
+  d = Math.hypot(cm - x, cor - y)
+  if heap.size < k
+    empurrar(heap, [d, tipo]) # (A) heap ainda não encheu
+  elsif d < heap[0][0]
+    trocar_topo(heap, [d, tipo]) # (B) sai o mais distante dos K
+  end
+end
+
+laranjas = heap.count { |_, tipo| tipo == "laranja" }
+heap.each do |d, tipo|
+  longe = format("%.2f", d).tr(".", ",")
+  puts "#{tipo} a #{longe}"
+end
+puts "votos: #{laranjas} laranja x #{k - laranjas} toranja"
+```
+
+```output
+laranja a 1,94
+toranja a 1,50
+laranja a 0,86
+laranja a 0,60
+laranja a 1,22
+votos: 4 laranja x 1 toranja
+```
+
+```notes
+2 = "A stdlib do Ruby não traz heap: subir e descer o item num array resolve."
+45 = "Mais perto que o topo, o pior dos K? Então troca."
+51 = "A saída segue a ordem do array do heap, não a das distâncias; só o primeiro é garantidamente o mais longe."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1586,6 +1753,32 @@ d=1000 longe/perto = 1,13
 15 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
 ```
 
+```ruby name=dimensoes.rb
+def distancia(ponto, outro)
+  Math.sqrt(ponto.zip(outro).sum { |x, y| (x - y)**2 })
+end
+
+sorteio = Random.new(42)
+[2, 10, 100, 1000].each do |d|
+  ponto = -> { Array.new(d) { sorteio.rand } }
+  consulta = ponto.call
+  dist = Array.new(1000) { distancia(consulta, ponto.call) }
+  razao = dist.max / dist.min
+  puts format("d=%<d>-4d longe/perto = %<razao>.2f", d:, razao:).tr(".", ",")
+end
+```
+
+```output
+d=2    longe/perto = 46,31
+d=10   longe/perto = 5,98
+d=100  longe/perto = 1,44
+d=1000 longe/perto = 1,11
+```
+
+```notes
+10 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
+```
+
 # Mais fundo: milhões de vetores
 
 - Com dezenas de milhões de vetores, a força bruta O(n·d) estoura a latência; um índice ANN olha só uma fração e troca um pouco de recall por velocidade.
@@ -1866,6 +2059,33 @@ doc2: |q-d|²=0,3834  2-2cos=0,3834
 
 ```notes
 21 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```ruby name=unitarios.rb
+def unitario(vetor)
+  norma = Math.sqrt(vetor.sum { it * it })
+  vetor.map { it / norma }
+end
+
+q = unitario([3.0, 4.0, 0.0])
+docs = [[4.0, 3.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.0, 1.0]]
+docs.map { unitario(it) }.each_with_index do |d, i|
+  quadrado = q.zip(d).sum { |a, b| (a - b)**2 } # |q - d|²
+  cosseno = q.zip(d).sum { |a, b| a * b } # unitários: produto interno
+  outro = 2 - (2 * cosseno)
+  puts format("doc%<i>d: |q-d|²=%<quadrado>.4f  2-2cos=%<outro>.4f",
+              i:, quadrado:, outro:)
+end
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+9 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

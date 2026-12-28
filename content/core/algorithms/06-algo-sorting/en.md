@@ -304,6 +304,52 @@ n doubled, work x4
 6 = "Runs in full even if the list is already in order: selection doesn't notice."
 ```
 
+```php name=selection.php
+<?php
+
+declare(strict_types=1);
+
+/** @param array<int, int> $a */
+function selection(array &$a, int &$comparisons): void
+{
+    $n = count($a);
+    for ($i = 0; $i < $n - 1; $i++) {
+        $smallest = $i;
+        for ($j = $i + 1; $j < $n; $j++) {
+            $comparisons++;
+            if ($a[$j] < $a[$smallest]) {
+                $smallest = $j;
+            }
+        }
+        [$a[$i], $a[$smallest]] = [$a[$smallest], $a[$i]];
+    }
+}
+
+function countFor(int $n): int
+{
+    $a = range(0, $n - 1);
+    $comparisons = 0;
+    selection($a, $comparisons); // list ALREADY in order
+    return $comparisons;
+}
+
+$thousand = countFor(1000);
+$twoK = countFor(2000);
+echo "n = 1000: $thousand\n";
+echo "n = 2000: $twoK\n";
+echo "n doubled, work x", round($twoK / $thousand), "\n";
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n doubled, work x4
+```
+
+```notes
+11 = "Runs in full even if the list is already in order: selection doesn't notice."
+```
+
 # The pivot decides
 
 - Quicksort: I pick a pivot, split the smaller from the bigger and repeat on each side until a group of 0 or 1 item is left.
@@ -767,6 +813,68 @@ random pivot:  659 comparisons, stack 13
 ```notes
 8 = "Each call inside another adds a level. With the bad pivot, 100 calls are waiting at the same time."
 10 = "Moves the drawn one to the start; the rest of the code doesn't change."
+```
+
+```php name=random_pivot.php
+<?php
+
+declare(strict_types=1);
+
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+/**
+ * @param array<int, int> $a
+ * @param array{comparisons: int, maxStack: int} $stats
+ */
+function quick(array &$a, int $lo, int $hi, ?Randomizer $random,
+    array &$stats, int $level): void
+{
+    $stats['maxStack'] = max($stats['maxStack'], $level);
+    if ($lo >= $hi) {
+        return;
+    }
+    if ($random !== null) {
+        $drawn = $random->getInt($lo, $hi);
+        [$a[$lo], $a[$drawn]] = [$a[$drawn], $a[$lo]];
+    }
+    $pivot = $a[$lo];
+    $i = $lo;
+    for ($j = $lo + 1; $j <= $hi; $j++) {
+        $stats['comparisons']++;
+        if ($a[$j] < $pivot) {
+            $i++;
+            [$a[$i], $a[$j]] = [$a[$j], $a[$i]];
+        }
+    }
+    [$a[$lo], $a[$i]] = [$a[$i], $a[$lo]];
+    quick($a, $lo, $i - 1, $random, $stats, $level + 1);
+    quick($a, $i + 1, $hi, $random, $stats, $level + 1);
+}
+
+function run(?Randomizer $random): string
+{
+    $a = range(0, 99);
+    $stats = ['comparisons' => 0, 'maxStack' => 0];
+    quick($a, 0, 99, $random, $stats, 1); // ALREADY sorted
+    return "{$stats['comparisons']} comparisons, stack {$stats['maxStack']}";
+}
+
+echo "100 items already in order\n";
+echo "pivot = first: ", run(null), "\n";
+echo "random pivot:  ", run(new Randomizer(new Mt19937(12))), "\n";
+```
+
+```output
+100 items already in order
+pivot = first: 4950 comparisons, stack 100
+random pivot:  659 comparisons, stack 13
+```
+
+```notes
+15 = "Each call inside another adds a level. With the bad pivot, 100 calls are waiting at the same time."
+21 = "Moves the drawn one to the start; the rest of the code doesn't change."
+47 = "A fixed seed makes the draw repeat on every run."
 ```
 
 ## incidente-pilha.log
@@ -1422,6 +1530,117 @@ quicksort:  28672 writes
 26 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
 ```
 
+```php name=merge_sort.php
+<?php
+
+declare(strict_types=1);
+
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+/**
+ * @param array<int, int> $a
+ * @param array<int, int> $desk
+ */
+function mergeSort(array &$a, array &$desk, int $lo, int $hi,
+    int &$writes): void
+{
+    if ($hi <= $lo) {
+        return; // 1 item
+    }
+    $mid = intdiv($lo + $hi, 2);
+    mergeSort($a, $desk, $lo, $mid, $writes);
+    mergeSort($a, $desk, $mid + 1, $hi, $writes);
+    merge($a, $desk, $lo, $mid, $hi, $writes);
+}
+
+/**
+ * @param array<int, int> $a
+ * @param array<int, int> $desk
+ */
+function merge(array &$a, array &$desk, int $lo, int $mid, int $hi,
+    int &$writes): void
+{
+    for ($k = $lo; $k <= $hi; $k++) {
+        $desk[$k] = $a[$k]; // copy to the desk
+        $writes++;
+    }
+    $i = $lo;
+    $j = $mid + 1;
+    for ($k = $lo; $k <= $hi; $k++) {
+        $writes++;
+        if ($i > $mid) {
+            $a[$k] = $desk[$j++];
+        } elseif ($j > $hi) {
+            $a[$k] = $desk[$i++];
+        } elseif ($desk[$j] < $desk[$i]) {
+            $a[$k] = $desk[$j++];
+        } else {
+            $a[$k] = $desk[$i++]; // tie: left
+        }
+    }
+}
+
+/** @param array<int, int> $a */
+function quick(array &$a, int $lo, int $hi, Randomizer $random,
+    int &$writes): void
+{
+    if ($lo >= $hi) {
+        return;
+    }
+    swap($a, $lo, $random->getInt($lo, $hi), $writes);
+    $pivot = $a[$lo];
+    $i = $lo;
+    for ($j = $lo + 1; $j <= $hi; $j++) {
+        if ($a[$j] < $pivot) {
+            swap($a, ++$i, $j, $writes);
+        }
+    }
+    swap($a, $lo, $i, $writes);
+    quick($a, $lo, $i - 1, $random, $writes);
+    quick($a, $i + 1, $hi, $random, $writes);
+}
+
+/** @param array<int, int> $a */
+function swap(array &$a, int $x, int $y, int &$writes): void
+{
+    [$a[$x], $a[$y]] = [$a[$y], $a[$x]];
+    $writes += 2;
+}
+
+$eight = [38, 27, 43, 3, 9, 82, 10, 3];
+$desk = $eight;
+$writes = 0;
+mergeSort($eight, $desk, 0, 7, $writes);
+echo "[", implode(", ", $eight), "]\n";
+
+$m = range(0, 1999);
+$shuffler = new Randomizer(new Mt19937(7));
+for ($i = count($m) - 1; $i > 0; $i--) {
+    swap($m, $i, $shuffler->getInt(0, $i), $writes);
+}
+$q = $m; // arrays are copied on assignment
+
+$writes = 0;
+$desk = $m;
+mergeSort($m, $desk, 0, 1999, $writes);
+echo "merge sort: $writes writes\n";
+$writes = 0;
+quick($q, 0, 1999, new Randomizer(new Mt19937(3397)), $writes);
+echo "quicksort:  $writes writes\n";
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 writes
+quicksort:  28672 writes
+```
+
+```notes
+32 = "Each level copies n items to the desk and back: this is where the fixed cost lives."
+46 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
+```
+
 ```panel
 kind = "bars"
 title = "Writes on the same shuffled list of 2,000"
@@ -1900,6 +2119,83 @@ Caio day 1
 
 {{quiz:c4-incident-6}}
 
+# Sorting in the PHP backend {track=php}
+
+- `sort` and `usort` reorder the array you pass; since PHP 8.0 both are stable: ties keep their order.
+- Two keys: compare two arrays with `<=>` inside `usort`. Or two stable passes: secondary key first, then primary.
+- ORDER BY without a unique tiebreaker: pagination repeats or skips items. I put the id last.
+- A sort bigger than work_mem goes to disk; with LIMIT, PostgreSQL uses a top-N heapsort.
+
+## ideia.md
+
+```md
+# Sorting an array
+- **`sort`** and **`usort`** change the array you pass; they don't build a new one.
+- The engine mixes insertion sort and quicksort and is **stable** since PHP 8.0.
+- **Stable**: emails by sender, then by date. On the same day, still by sender.
+- Two passes: **secondary** key first, **primary** after.
+- `<=>` answers -1, 0 or 1; two arrays are compared element by element.
+```
+
+```panel
+kind = "table"
+title = "Which sort to call"
+header = ["Call", "Who compares", "Stable?"]
+rows = [
+  ["`sort`", "PHP, ascending", "yes"],
+  ["`rsort`", "PHP, descending", "yes"],
+  ["`usort`", "your function", "yes"],
+]
+```
+
+## orders.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Order
+{
+    public function __construct(
+        public string $customer,
+        public int $day,
+    ) {}
+}
+
+$orders = [
+    new Order("Bia", 12),
+    new Order("Ana", 9),
+    new Order("Bia", 3),
+    new Order("Ana", 15),
+    new Order("Caio", 1),
+];
+
+usort($orders, fn (Order $x, Order $y): int =>
+    [$x->customer, $x->day] <=> [$y->customer, $y->day]);
+
+foreach ($orders as $o) {
+    echo "{$o->customer} day {$o->day}\n";
+}
+```
+
+```output
+Ana day 9
+Ana day 15
+Bia day 3
+Bia day 12
+Caio day 1
+```
+
+```notes
+21 = "`usort` reorders the array itself, and it is stable."
+22 = "An explicit tiebreaker, not relying on stability. In the database, ORDER BY with no tiebreaker returns ties in any order, varying between queries."
+```
+
+## incidente-versao.log
+
+{{quiz:c4-incident-7}}
+
 # Going deeper: what the interviewer digs into
 
 - Real sorts pick the pivot from a sample, like the median of three; introsort switches to heapsort when the stack goes past a limit proportional to log n.
@@ -2203,6 +2499,43 @@ fun main() {
 19 = "Takes the smallest; below, puts back the next one from the same run."
 ```
 
+```php name=merge_k.php
+<?php
+
+declare(strict_types=1);
+
+$runs = [ // already on disk
+    [3, 17, 40], [1, 8, 22, 50],
+    [5, 9], [2, 30, 31],
+];
+$next = array_fill(0, count($runs), 1);
+$heap = new SplMinHeap();
+foreach ($runs as $c => $run) {
+    $heap->insert([$run[0], $c]);
+}
+
+$out = [];
+while (!$heap->isEmpty()) {
+    [$value, $c] = $heap->extract();
+    $out[] = $value;
+    if ($next[$c] < count($runs[$c])) {
+        $heap->insert([$runs[$c][$next[$c]++], $c]);
+    }
+}
+echo "[", implode(", ", $out), "]\n";
+echo count($out), " items went through a heap of ", count($runs), "\n";
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 items went through a heap of 4
+```
+
+```notes
+10 = "The heap holds only k items: each pass costs log k, not log N. Arrays compare element by element, so the value decides."
+17 = "Takes the smallest; below, puts back the next one from the same run."
+```
+
 ```panel
 kind = "list"
 title = "Sorting 100 GB with 8 GB of memory"
@@ -2214,4 +2547,3 @@ items = [
   "Several machines: each one sorts its part, redistributes by key range and merges its own range.",
 ]
 ```
-

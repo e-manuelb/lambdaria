@@ -385,6 +385,46 @@ TreeSet, first > 5: 6
 31 = "sortedSetOf() and sortedMapOf() use these trees."
 ```
 
+```ruby name=tree.rb
+Node = Struct.new(:key, :low, :high)
+
+def insert(root, key)
+  return Node.new(key) if root.nil?
+
+  if key < root.key
+    root.low = insert(root.low, key)
+  elsif key > root.key
+    root.high = insert(root.high, key)
+  end
+  root # repeated key: nothing changes
+end
+
+def height(node)
+  return 0 if node.nil?
+
+  1 + [height(node.low), height(node.high)].max
+end
+
+[[1, 2, 3, 4, 5, 6, 7], [4, 2, 6, 1, 3, 5, 7]].each do |order|
+  root = order.reduce(nil) { |r, key| insert(r, key) }
+  puts "inserted #{order} -> height #{height(root)}"
+end
+
+# Ruby ships no balanced tree: sorted array and binary search
+sorted = [4, 2, 6, 1, 3, 5, 7].sort
+puts "first above 5: #{sorted.bsearch { it > 5 }}"
+```
+
+```output
+inserted [1, 2, 3, 4, 5, 6, 7] -> height 7
+inserted [4, 2, 6, 1, 3, 5, 7] -> height 3
+first above 5: 6
+```
+
+```notes
+22 = "The same 7 numbers, only the order changes."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -719,6 +759,45 @@ hi go: none
 ```notes
 6 = "Each word is found by its hashCode(). sortedSetOf() keeps the output in order."
 13 = "Keeps only what is in both sets: it is the AND of the search."
+```
+
+```ruby name=index.rb
+# word -> set of pages where it appears
+def build_index(pages)
+  index = Hash.new { |h, word| h[word] = Set.new }
+  pages.each do |page, text|
+    text.split.each { |word| index[word] << page }
+  end
+  index
+end
+
+def search(index, query)
+  sets = query.split.map { index.fetch(it, Set.new) }
+  sets.reduce(:&).to_a
+end
+
+pages = {
+  "A" => "hi all well over there",
+  "B" => "hi this is adit",
+  "C" => "there we go"
+}
+index = build_index(pages)
+["hi", "hi adit", "hi go"].each do |query|
+  found = search(index, query)
+  list = found.empty? ? "none" : "[#{found.join(", ")}]"
+  puts "#{query}: #{list}"
+end
+```
+
+```output
+hi: [A, B]
+hi adit: [B]
+hi go: none
+```
+
+```notes
+3 = "Each word is found by hashing. The block creates a new `Set` for each unseen word."
+12 = "Only what is in both sets remains: that is the AND of the search."
 ```
 
 # Certainty or memory: Bloom filter
@@ -1196,6 +1275,57 @@ memory: 16 bytes, for 1 or 1 million
 41 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
 ```
 
+```ruby name=bloom.rb
+require "openssl"
+
+class Bloom
+  def initialize(size, hashes)
+    @m = size
+    @k = hashes
+    @bits = Array.new(size, false)
+  end
+
+  # two base hashes from one SHA-256; the i-th one is a + i*b
+  def positions(key)
+    a, b = OpenSSL::Digest::SHA256.digest(key).unpack("L>L>")
+    Array.new(@k) { (a + (it * b)) % @m }
+  end
+
+  def add(key) = positions(key).each { @bits[it] = true }
+
+  def maybe_include?(key) = positions(key).all? { @bits[it] }
+
+  def bytes = (@m + 7) / 8
+end
+
+filter = Bloom.new(128, 3)
+filter.add("phish.example")
+puts "phish.example: #{filter.maybe_include?("phish.example")}"
+puts "bank.example: #{filter.maybe_include?("bank.example")}"
+(1..49).each { filter.add("site-#{it}.example") }
+false_hits = (1..1000).count { filter.maybe_include?("test-#{it}.test") }
+formula = (1 - Math.exp(-3.0 * 50 / 128))**3
+measured = format("%.1f", false_hits / 10.0)
+expected = format("%.1f", formula * 100)
+puts "false positives: #{measured}%"
+puts "formula (1-e^(-kn/m))^k: #{expected}%"
+puts "filter memory: #{filter.bytes} bytes"
+```
+
+```output
+phish.example: true
+bank.example: false
+false positives: 37.0%
+formula (1-e^(-kn/m))^k: 32.9%
+filter memory: 16 bytes
+```
+
+```notes
+12 = "Two hashes produce the k positions: a + i·b."
+18 = "A single unlit one is enough to be sure."
+28 = "With 50 items, much of the 128 bulbs is already lit: a new item's k may all have been lit by others. That is the false alarm."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1605,6 +1735,48 @@ ana's login: true
 25 = "The random salt is stored next to the key, so the check can redo the math."
 ```
 
+```ruby name=passwords.rb
+require "openssl"
+require "securerandom"
+
+# fast digest, no salt
+def fast(password) = OpenSSL::Digest::SHA256.hexdigest(password)
+
+# scrypt: slow and memory-hungry, with each user's salt
+def slow(password, salt)
+  OpenSSL::KDF.scrypt(password, salt: salt, N: 2**14, r: 8, p: 1, length: 32)
+end
+
+def verify?(attempt, salt, stored)
+  OpenSSL.fixed_length_secure_compare(slow(attempt, salt), stored)
+end
+
+password = "orange123"
+%w[ana bia].each do |user|
+  puts "fast #{user}: #{fast(password)[0, 16]}..."
+end
+
+salt_ana = SecureRandom.random_bytes(16)
+salt_bia = SecureRandom.random_bytes(16)
+hash_ana = slow(password, salt_ana)
+hash_bia = slow(password, salt_bia)
+puts "scrypt, ana equals bia? #{hash_ana == hash_bia}"
+puts "ana's login: #{verify?(password, salt_ana, hash_ana)}"
+```
+
+```output
+fast ana: b3c1dff0ef0e8461...
+fast bia: b3c1dff0ef0e8461...
+scrypt, ana equals bia? false
+ana's login: true
+```
+
+```notes
+9 = "scrypt ships with `openssl`: each try costs time and about 16 MB, for the attacker and for you. bcrypt and Argon2 come from gems."
+18 = "Only the first 8 bytes, in hex, to fit the screen."
+21 = "The random salt is stored next to the hash, so verification can redo the math."
+```
+
 # Deeper: what the interviewer digs into
 
 - The red-black tree guarantees the longest path is at most double the shortest: height up to ~2 log n, still O(log n).
@@ -1889,6 +2061,41 @@ with triple the items: 44%
 13 = "In practice, Guava's BloomFilter.create(funnel, expected, 0.01) does this math."
 15 = "The ideal k is ~0.7 × bits per item."
 24 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
+```
+
+```ruby name=sizing.rb
+# ideal bits per item and k for the wanted error rate
+def size_for(error)
+  bits = -Math.log(error) / (Math.log(2)**2)
+  [bits, (bits * Math.log(2)).round]
+end
+
+items = 100_000_000
+[0.1, 0.01, 0.001].each do |error|
+  bits, k = size_for(error)
+  mb = (bits * items / 8 / 1_000_000).round
+  rate = format("%4.1f", error * 100)
+  per_item = format("%4.1f", bits)
+  hashes = k.to_s.rjust(2)
+  puts "#{rate}%: #{per_item} bits/item, k=#{hashes}, #{mb} MB"
+end
+
+# the same filter, with three times the planned items
+bits, k = size_for(0.01)
+error = (1 - Math.exp(-k * 3 / bits))**k
+puts "with triple the items: #{(error * 100).round}%"
+```
+
+```output
+10.0%:  4.8 bits/item, k= 3, 60 MB
+ 1.0%:  9.6 bits/item, k= 7, 120 MB
+ 0.1%: 14.4 bits/item, k=10, 180 MB
+with triple the items: 44%
+```
+
+```notes
+3 = "Bits per item depend only on the error rate. The ideal k is ~0.7 × bits per item."
+19 = "The page's formula: (1 − e^(−k·n/m))^k, with the filter sized for n, receiving 3n."
 ```
 
 ## incidente-bloom.log
