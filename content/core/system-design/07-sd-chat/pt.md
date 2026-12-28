@@ -270,11 +270,11 @@ var media = Ativos * PorUsuario / 86_400;
 var pico = media * 2;
 var online = Ativos / 5; // 20% online
 var gateways = online / 100_000;
-Console.WriteLine($"msgs/s: media {media}, pico {pico}");
+Console.WriteLine($"msgs/s: média {media}, pico {pico}");
 Console.WriteLine(
-    $"{online} conexoes, {gateways} gateways");
+    $"{online} conexões, {gateways} gateways");
 
-// heartbeat por usuario: online / intervalo
+// heartbeat por usuário: online / intervalo
 foreach (var segundos in (int[])[30, 5])
 {
     Console.WriteLine(
@@ -287,8 +287,8 @@ Console.WriteLine(
 ```
 
 ```output
-msgs/s: media 23148, pico 46296
-10000000 conexoes, 100 gateways
+msgs/s: média 23148, pico 46296
+10000000 conexões, 100 gateways
 heartbeat 30 s: 333333 escritas/s
 heartbeat 5 s: 2000000 escritas/s
 lease por gateway: 3 escritas/s
@@ -840,7 +840,7 @@ Console.WriteLine(
 
 tela.Chegou(m1);
 var m2 = conversa.Receber("a-2", "tudo bem?");
-var m3 = conversa.Receber("a-3", "almoco?");
+var m3 = conversa.Receber("a-3", "almoço?");
 tela.Chegou(m3); // adiantada
 Console.WriteLine($"buraco: {tela} espera " +
     $"[{string.Join(", ", tela.Espera.Keys)}]");
@@ -907,8 +907,8 @@ class Tela
 ```output
 reenvio: seq 1, log 1
 buraco: [1:oi] espera [3]
-[1:oi, 2:tudo bem?, 3:almoco?]
-sync: [1:oi, 2:tudo bem?, 3:almoco?, 4:12h30]
+[1:oi, 2:tudo bem?, 3:almoço?]
+sync: [1:oi, 2:tudo bem?, 3:almoço?, 4:12h30]
 ```
 
 ```notes
@@ -1116,7 +1116,7 @@ var entregue = new SortedDictionary<string, long>
 };
 Console.WriteLine($"entregue: {Formatar(entregue)}");
 Console.WriteLine(
-    $"A ve ✓✓ ate a seq {entregue.Values.Max()}");
+    $"A vê ✓✓ até a seq {entregue.Values.Max()}");
 
 var lido = new SortedDictionary<string, long>(entregue);
 // celular leu: o cursor vai ao notebook
@@ -1132,7 +1132,7 @@ static string Formatar(SortedDictionary<string, long> cursores)
 
 ```output
 entregue: {celular=2, notebook=0}
-A ve ✓✓ ate a seq 2
+A vê ✓✓ até a seq 2
 lido: {celular=2, notebook=2}
 ```
 

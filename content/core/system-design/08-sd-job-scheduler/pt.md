@@ -217,6 +217,7 @@ items = [
 ```
 
 ```notes
+2 = "Para apagar linhas, o EF Core tem `ExecuteDeleteAsync`: um `DELETE` no banco, sem carregar nada."
 3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
 ```
 
@@ -469,7 +470,7 @@ const long Jobs = 5_000_000; // vencem 00:00
 const long Janela = 600; // aceito: 10 min
 const long Media = 100_000_000 / 86_400;
 const long Precisa = (Jobs + Janela - 1) / Janela;
-Console.WriteLine($"media: {Media}/s, " +
+Console.WriteLine($"média: {Media}/s, " +
     $"drena em {Jobs / Media / 60} min");
 Console.WriteLine($"para 10 min: {Precisa}/s");
 
@@ -482,7 +483,7 @@ foreach (var taxa in (long[])[Media, Precisa])
         $"a {taxa}/s, vencem na fila: {Jobs - aTempo}");
 }
 
-// lease no claim: mede so a execucao
+// lease no claim: mede só a execução
 var execucao = TimeSpan.FromMilliseconds(200);
 var prazo = TimeSpan.FromSeconds(60);
 Console.WriteLine("lease no claim: " +
@@ -490,7 +491,7 @@ Console.WriteLine("lease no claim: " +
 ```
 
 ```output
-media: 1157/s, drena em 72 min
+média: 1157/s, drena em 72 min
 para 10 min: 8334/s
 a 1157/s, vencem na fila: 4652900
 a 8334/s, vencem na fila: 2499800
@@ -1001,11 +1002,11 @@ foreach (var worker in (string[])["worker-1", "worker-2"])
         cobrancas.Add("R$ 39,90 de 4521");
     }
     var resultado = nova
-        ? "cobranca nova"
+        ? "cobrança nova"
         : "PSP devolve a original";
     Console.WriteLine($"{worker}: {resultado}");
 }
-Console.WriteLine($"cobrancas: [{string.Join(", ", cobrancas)}]");
+Console.WriteLine($"cobranças: [{string.Join(", ", cobrancas)}]");
 
 static void RodarPausaDeGc(bool fencing)
 {
@@ -1022,7 +1023,7 @@ static void RodarPausaDeGc(bool fencing)
     Console.WriteLine($"[{string.Join(", ", banco.Escritas)}]");
 }
 
-// lock com lease: token crescente por concessao
+// lock com lease: token crescente por concessão
 class LockComLease(long ultimoToken)
 {
     private long _ultimoToken = ultimoToken;
@@ -1062,9 +1063,9 @@ fencing desligado: A aceita
 [fatura por B (token 34), fatura por A (token 33)]
 fencing ligado: A RECUSADA
 [fatura por B (token 34)]
-worker-1: cobranca nova
+worker-1: cobrança nova
 worker-2: PSP devolve a original
-cobrancas: [R$ 39,90 de 4521]
+cobranças: [R$ 39,90 de 4521]
 ```
 
 ```notes
@@ -1268,20 +1269,20 @@ const long Mudancas = 4;
 
 var mortas = JobsPorDia * Mudancas;
 var porDelete = JobsPorDia; // limpa os DONE
-Console.WriteLine($"versoes mortas por dia: {mortas}");
+Console.WriteLine($"versões mortas por dia: {mortas}");
 Console.WriteLine($"limpeza por DELETE: +{porDelete}");
 Console.WriteLine("limpeza por DROP: +0");
 ```
 
 ```output
-versoes mortas por dia: 400000000
+versões mortas por dia: 400000000
 limpeza por DELETE: +100000000
 limpeza por DROP: +0
 ```
 
 ```notes
 3 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
-6 = "O DELETE em massa soma mais uma versão morta por job, inclusive o `ExecuteDeleteAsync` do EF Core. O DROP não gera nenhuma."
+6 = "O DELETE em massa soma mais uma versão morta por job. O DROP não gera nenhuma."
 ```
 
 # Mais fundo: o que o entrevistador cava
