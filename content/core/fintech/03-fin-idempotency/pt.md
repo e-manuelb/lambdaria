@@ -322,6 +322,59 @@ cobranças: 1
 18 = "Sem `await` entre o `get` e o `set`, nenhum outro pedido entra no meio. Vale para um processo só."
 ```
 
+```csharp name=Idempotencia.cs
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+
+var chaves = new ConcurrentDictionary<string, Reg>();
+var cobrancas = 0;
+
+// a chave nasce uma vez, antes da 1a tentativa
+var k = "k-123";
+Console.WriteLine(Pagar(k, "valor=4990"));
+Console.WriteLine(Pagar(k, "valor=4990"));
+Console.WriteLine(Pagar(k, "valor=9990"));
+Console.WriteLine($"cobrancas: {cobrancas}");
+
+string Pagar(string chave, string corpo)
+{
+    var hash = Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(corpo)));
+    // grava a chave ANTES do efeito, de forma atomica
+    var minha = new Reg(hash, null);
+    if (!chaves.TryAdd(chave, minha))
+    {
+        var r = chaves[chave];
+        if (r.HashCorpo != hash)
+            return "422 outro corpo";
+        if (r.Resposta is null)
+            return "409 em andamento";
+        return $"200 {r.Resposta} (replay)";
+    }
+    // efeito: cobrar
+    var resposta = $"ch_{Interlocked.Increment(ref cobrancas)}";
+    chaves[chave] = minha with { Resposta = resposta };
+    return $"201 {resposta}";
+}
+
+// resposta null = ainda em andamento
+record Reg(string HashCorpo, string? Resposta);
+```
+
+```output
+201 ch_1
+200 ch_1 (replay)
+422 outro corpo
+cobrancas: 1
+```
+
+```notes
+18 = "Na vida real, o hash é um SHA-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo canônico."
+21 = "TryAdd é atômico: só um chamador grava. Os outros leem o registro que já existe."
+26 = "Resposta nula: outra cópia ainda processa. O cliente espera e repete com a mesma chave."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -613,6 +666,56 @@ cobranças no adquirente: 1
 20 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo do lock já venceu; antes dele, 409."
 ```
 
+```csharp name=QuedaNoMeio.cs
+using System.Collections.Concurrent;
+
+var adquirente = new Dictionary<string, string>();
+var respostas = new ConcurrentDictionary<string, string>();
+
+try
+{
+    Pagar("k-1", cai: true);
+}
+catch (InvalidOperationException)
+{
+    Console.WriteLine("1a tentativa: caiu depois de cobrar");
+}
+Console.WriteLine($"retry: {Pagar("k-1", cai: false)}");
+Console.WriteLine($"cobrancas no adquirente: {adquirente.Count}");
+
+// o adquirente deduplica pela chave
+string Cobrar(string chave)
+{
+    if (!adquirente.TryGetValue(chave, out var id))
+        adquirente[chave] = id = $"ch_{adquirente.Count + 1}";
+    return id;
+}
+
+string Pagar(string chave, bool cai)
+{
+    var antes = respostas.GetOrAdd(chave, "");
+    if (antes != "")
+        return $"200 {antes} (replay)";
+    // novo, ou em andamento de uma copia que caiu
+    var cobranca = Cobrar(chave);
+    if (cai)
+        throw new InvalidOperationException();
+    respostas[chave] = cobranca;
+    return $"201 {cobranca}";
+}
+```
+
+```output
+1a tentativa: caiu depois de cobrar
+retry: 201 ch_1
+cobrancas no adquirente: 1
+```
+
+```notes
+31 = "Sem repassar a chave, o adquirente cobraria de novo e o total seria 2."
+27 = "A chave ficou \"em andamento\" porque a cópia caiu. Aqui o prazo da trava já venceu. Antes dele, seria 409."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -632,6 +735,17 @@ items = [
   "`Header(default=None)` lê a chave. POST sem ela: 400.",
   "Grave-a como única, junto do lançamento.",
   "`dict` com `threading.Lock` vale só num processo.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "No ASP.NET Core"
+items = [
+  "Um filtro de endpoint (`IEndpointFilter`) ou middleware lê o cabeçalho. Sem chave num POST, 400.",
+  "A chave vai numa tabela com índice único, na mesma transação do lançamento interno.",
+  "Um `ConcurrentDictionary` vale só num processo.",
 ]
 ```
 
@@ -959,6 +1073,67 @@ AUTORIZADO → ESTORNADO ilegal
 4 = "`Record<Status, ...>`: estado sem linha não compila."
 16 = "Em produção, o UPDATE condicional garante isso."
 17 = "É isto que torna o webhook duplicado inofensivo."
+```
+
+```csharp name=Pagamento.cs
+using System.Diagnostics;
+
+var p = new Pagamento();
+var a = Status.Autorizado;
+Console.WriteLine($"Criado -> Autorizado: {p.Mudar(a)}");
+Console.WriteLine($"de novo: {p.Mudar(a)}, versao {p.Versao}");
+try
+{
+    p.Mudar(Status.Estornado);
+}
+catch (InvalidOperationException e)
+{
+    Console.WriteLine(e.Message);
+}
+
+enum Status { Criado, Autorizado, Capturado, Falhou, Estornado }
+
+class Pagamento
+{
+    private readonly Lock _trava = new();
+    public Status Status { get; private set; } = Status.Criado;
+    public int Versao { get; private set; }
+
+    static Status[] Proximos(Status de) => de switch
+    {
+        Status.Criado => [Status.Autorizado, Status.Falhou],
+        Status.Autorizado => [Status.Capturado, Status.Falhou],
+        Status.Capturado => [Status.Estornado],
+        Status.Falhou or Status.Estornado => [],
+        _ => throw new UnreachableException(),
+    };
+
+    public bool Mudar(Status novo)
+    {
+        lock (_trava)
+        {
+            if (Status == novo)
+                return false;
+            if (!Proximos(Status).Contains(novo))
+                throw new InvalidOperationException(
+                    $"{Status} -> {novo} ilegal");
+            Status = novo;
+            Versao++;
+            return true;
+        }
+    }
+}
+```
+
+```output
+Criado -> Autorizado: True
+de novo: False, versao 1
+Autorizado -> Estornado ilegal
+```
+
+```notes
+30 = "Um enum aceita qualquer int, daí o braço `_`."
+37 = "É isto que torna o webhook duplicado inofensivo."
 ```
 
 ## incidente-webhook.log
