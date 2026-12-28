@@ -3067,7 +3067,6 @@ check, await, store: 50
 - **Single lock**: correct, but it serializes everything.
 - **Striping**: one LRU per hash slice, each with its share of capacity and its own lock.
 - **Single-flight** keeps the in-flight future, and other requests wait for the same result.
-- A failed future stays failed for whoever picks it up.
 - **Jitter**: add a random amount to the TTL to spread the expirations.
 ```
 

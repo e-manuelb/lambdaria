@@ -875,7 +875,7 @@ ab0a
 8 = "`toUByte()` reads the same bits as 0 to 255."
 11 = "`toHexString` writes two digits per byte."
 16 = "`ordinal` is the bit position: never reorder the constants."
-23 = "`%` keeps the sign; `mod` with a positive divisor is never negative."
+22 = "`%` keeps the sign; `mod` with a positive divisor is never negative."
 ```
 
 ```panel
