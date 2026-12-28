@@ -314,8 +314,11 @@ fn group_view(l: Lang, group: &Group<'_>, mine: Option<Track>) -> AnyView {
             ("track", Arg::Text(&group.track.name)),
         ],
     );
+    // Book ch. 4 (ownership): `view!` builds what is inside the section first,
+    // and the title takes `id` there, so the section needs its own copy.
+    let labelled_by = id.clone();
     view! {
-        <section class="bp-isl" aria-labelledby=id.clone()>
+        <section class="bp-isl" aria-labelledby=labelled_by>
             <p class="les-small">{eyebrow}</p>
             <div class="les-top">
                 <h3 id=id>{group.island.name.clone()}</h3>
