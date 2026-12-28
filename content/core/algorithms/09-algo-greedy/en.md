@@ -326,6 +326,41 @@ change 6: greedy [4, 1, 1], minimum 2
 29 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
 ```
 
+```ruby name=change.rb
+def greedy(amount, coins)
+  coins.flat_map do |coin| # largest to smallest
+    count, amount = amount.divmod(coin)
+    [coin] * count
+  end
+end
+
+# answer key: fewest[v] = fewest coins for v
+def minimum(amount, coins)
+  fewest = [0]
+  (1..amount).each do |v|
+    fit = coins.filter { it <= v }
+    fewest << (1 + fit.map { fewest[v - it] }.min)
+  end
+  fewest[amount]
+end
+
+[[90, [100, 50, 25, 10, 5, 1]], [6, [4, 3, 1]]].each do |amount, coins|
+  given = greedy(amount, coins).join("+")
+  puts "change #{amount}: greedy #{given}, minimum #{minimum(amount, coins)}"
+end
+```
+
+```output
+change 90: greedy 50+25+10+5, minimum 4
+change 6: greedy 4+1+1, minimum 2
+```
+
+```notes
+3 = "The coins must come from largest to smallest; `divmod` takes all of one coin at once."
+13 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+18 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
 # The right rule and the proof
 
 - To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
@@ -682,6 +717,54 @@ Trap 2: end 3, start 3, shortest 2
 
 ```notes
 6 = "The sort dominates: O(n log n). The loop after it is O(n)."
+7 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
+```
+
+```ruby name=schedule.rb
+Lesson = Data.define(:name, :start, :finish)
+
+def schedule(lessons, &rule)
+  order = lessons.sort_by.with_index { |lesson, i| [rule.call(lesson), i] }
+  free_from = 0
+  order.count do |lesson|
+    fits = lesson.start >= free_from
+    free_from = lesson.finish if fits
+    fits
+  end
+end
+
+def test(title, lessons)
+  by_end = schedule(lessons, &:finish)
+  by_start = schedule(lessons, &:start)
+  shortest = schedule(lessons) { it.finish - it.start }
+  puts "#{title}: end #{by_end}, start #{by_start}, shortest #{shortest}"
+end
+
+# minutes since midnight: 8:00 = 480, 8:30 = 510
+trap1 = [
+  Lesson.new("Talk", 480, 780),
+  Lesson.new("Chemistry", 510, 570),
+  Lesson.new("Physics", 570, 630),
+  Lesson.new("History", 630, 690),
+  Lesson.new("Geography", 690, 750)
+]
+test("Trap 1", trap1)
+trap2 = [
+  Lesson.new("Biology", 480, 660),
+  Lesson.new("Meeting", 630, 690),
+  Lesson.new("Philosophy", 660, 840),
+  Lesson.new("Writing", 840, 900)
+]
+test("Trap 2", trap2)
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+4 = "The sort dominates: O(n log n). The loop after it is O(n). The index `i` keeps ties in list order."
 7 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 
