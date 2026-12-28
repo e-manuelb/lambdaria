@@ -606,6 +606,7 @@ fn routes() -> Vec<Row> {
         row("POST", "/mod/reports/{id}/decide", "{}", Closed),
         row("POST", "/mod/reports/{id}/hold", "", Closed),
         row("POST", "/mod/reports/{id}/release", "", Closed),
+        row("POST", "/mod/reports/{id}/hide-message", "", Closed),
         row("POST", "/mod/sanctions/{id}/lift", "{}", Closed),
         row("GET", "/mod/appeals", "", Closed),
         row("POST", "/mod/appeals/{id}/decide", "{}", Closed),

@@ -601,6 +601,48 @@ async fn export_of(app: &Router, cookie: &str) -> (String, serde_json::Value) {
     (text, json)
 }
 
+/// A moderator hid two of Ana's messages (ADR 066). She still gets them, and
+/// nothing that says so: she would know that somebody reported her, and in a
+/// conversation of two also who.
+#[sqlx::test]
+async fn the_export_has_the_text_and_no_mark(pool: PgPool) {
+    let w = world(&pool).await;
+    let in_room = message(&pool, w.ana, "hidden-walrus-1").await;
+    let direct: i64 = sqlx::query_scalar(
+        "INSERT INTO direct_messages (sender_id, recipient_id, text)
+         VALUES ($1, $2, 'hidden-walrus-2') RETURNING id",
+    )
+    .bind(w.ana)
+    .bind(w.bia)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let app = app_with(settings(), Some(pool.clone()));
+    let (_, before) = export_of(&app, &w.ana_cookie).await;
+    for (sql, id) in [
+        (
+            "UPDATE messages SET hidden_at = now() WHERE id = $1",
+            in_room,
+        ),
+        (
+            "UPDATE direct_messages SET hidden_at = now() WHERE id = $1",
+            direct,
+        ),
+    ] {
+        let done = sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1);
+    }
+    let (text, after) = export_of(&app, &w.ana_cookie).await;
+    for (list, line) in [
+        ("messages", "hidden-walrus-1"),
+        ("direct_messages_sent", "hidden-walrus-2"),
+    ] {
+        assert_eq!(after[list], before[list]);
+        assert!(after[list].to_string().contains(line), "{list}");
+    }
+    assert!(!text.contains("hidden_at"));
+}
+
 /// A locked table fails the export instead of holding it, and its connection,
 /// for as long as the lock lasts.
 #[sqlx::test]

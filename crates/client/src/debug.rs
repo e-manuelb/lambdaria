@@ -1545,6 +1545,7 @@ fn made_up_report(now: u64) -> ReportDetail {
         details: Some("Já é a terceira vez hoje. <b>Olhem</b> https://exemplo.test".to_string()),
         status: ReportStatus::Open,
         held: false,
+        message: None,
         context: vec![
             line("Lia", "alguém me ajuda com o borrow checker?", 7_290, false),
             line("Caio", "claro, manda o código", 7_270, false),

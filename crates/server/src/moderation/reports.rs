@@ -9,8 +9,9 @@
 //! before the larger ([`lock_accounts`]), then the report, then the sanction.
 //! Deleting an account does the same (`privacy::delete`), so a request that
 //! took the report first could wait for the deletion while the deletion
-//! waits for it. The entries of the history come last, by id. The purge of
-//! old reports (`retention.rs`) takes no account, but follows the rest.
+//! waits for it. A reported message (`hiding.rs`) comes after its report. The
+//! entries of the history come last, by id. The purge of old reports
+//! (`retention.rs`) takes no account, but follows the rest.
 
 use lambdaria_shared::moderation::{
     ContextLineView, Decision, ModAction, ModMessage, REPORTS_PAGE, ReportCategory, ReportDetail,
@@ -24,7 +25,7 @@ use super::history::{self, Action, sanction_view, secs};
 use super::routes::{Actor, ModError};
 use super::sanctions::{self, NewSanction, Standing};
 use super::seal::HoldKeys;
-use super::{holding, role_of};
+use super::{hiding, holding, role_of};
 use crate::auth::AuthError;
 use crate::config::Owners;
 use crate::guest;
@@ -204,6 +205,7 @@ pub(super) async fn lock_accounts(
 struct ReportRow {
     category: Option<String>,
     room: String,
+    message_id: Option<i64>,
     details: Option<String>,
     status: String,
     held: bool,
@@ -235,7 +237,8 @@ pub(super) async fn detail(
     let target = lock(&mut tx, owners, actor, id).await?;
 
     let report: ReportRow = sqlx::query_as(
-        "SELECT r.category, r.room, r.details, r.status, r.held_at IS NOT NULL AS held,
+        "SELECT r.category, r.room, r.message_id, r.details, r.status,
+                r.held_at IS NOT NULL AS held,
                 floor(extract(epoch FROM r.created_at))::bigint AS at,
                 r.reporter_id, COALESCE(a.display_name, '') AS reporter_name
          FROM reports r JOIN accounts a ON a.id = r.reporter_id
@@ -252,6 +255,8 @@ pub(super) async fn detail(
     }
     let reporter_dismissed = dismissed_reports(&mut tx, report.reporter_id).await?;
     let context = context(&mut tx, id).await?;
+    let message = hiding::ReportedMessage::new(&report.room, report.message_id);
+    let message = hiding::state(&mut tx, message, target).await?;
     let reported = match target {
         Some(target) => Some(player(&mut tx, target).await?),
         None => None,
@@ -289,6 +294,7 @@ pub(super) async fn detail(
         // A status from a newer server is some decision: only `open` waits.
         status: ReportStatus::from_id(&report.status).unwrap_or(ReportStatus::Acted),
         held: false,
+        message,
         context,
         reported,
         held_name: None,
@@ -380,7 +386,7 @@ pub(super) async fn player(
     })
 }
 
-/// A report locked for its decision.
+/// A report locked for its decision, or to hide its message.
 // Book ch. 5 (structs): two ids of the same type, so each gets a name.
 pub(super) struct ToDecide {
     /// The reported account (`None`: deleted).
@@ -388,6 +394,24 @@ pub(super) struct ToDecide {
     /// The report, for the sanction and the history to name it. `None` for a
     /// held one whose row in `reports` is gone: they could not point at it.
     pub report: Option<i64>,
+}
+
+/// Locks report `id` for whatever `actor` is about to do with it, with the
+/// accounts it names, until the transaction ends. An owner's may be held.
+/// [`ModError::NotFound`] if the actor may not see the report.
+pub(super) async fn lock_to_act(
+    tx: &mut PgTransaction<'_>,
+    owners: &Owners,
+    actor: Actor,
+    id: i64,
+) -> Result<ToDecide, ModError> {
+    match actor.role {
+        Role::Owner => holding::lock_to_decide(tx, owners, actor, id).await,
+        Role::Moderator => Ok(ToDecide {
+            target: lock(tx, owners, actor, id).await?,
+            report: Some(id),
+        }),
+    }
 }
 
 /// Closes report `id` with `status`, if it is still open, and returns whether
@@ -452,13 +476,7 @@ pub(super) async fn decide(
         }
     };
 
-    let ToDecide { target, report } = match actor.role {
-        Role::Owner => holding::lock_to_decide(tx, owners, actor, id).await?,
-        Role::Moderator => ToDecide {
-            target: lock(tx, owners, actor, id).await?,
-            report: Some(id),
-        },
-    };
+    let ToDecide { target, report } = lock_to_act(tx, owners, actor, id).await?;
     if !close(tx, id, report.is_some(), status).await? {
         return Err(ModError::AlreadyDecided);
     }
@@ -524,10 +542,10 @@ pub(super) async fn decide(
     }
 }
 
-/// The reported account, when `actor` may sanction it or reset its name:
-/// it still exists, and is neither their own nor an owner's. That a moderator
-/// does not act on another one is checked for every decision.
-fn may_act_on(
+/// The reported account, when `actor` may sanction it, reset its name or hide
+/// its message: it still exists, and is neither their own nor an owner's. That
+/// a moderator does not act on another one is checked by each caller.
+pub(super) fn may_act_on(
     actor: Actor,
     target: Option<i64>,
     target_role: Option<Role>,
