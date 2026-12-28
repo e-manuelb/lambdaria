@@ -19,7 +19,7 @@ use crate::content::ContentError;
 use crate::i18n::project::t_args;
 use crate::i18n::{Arg, Lang};
 
-/// Whether the HUD shows the Project button: never for a guest; for an
+/// Whether the HUD shows the Workshop button: never for a guest; for an
 /// account, when some track has a project (linked or to link) or workshop
 /// exercises. `screen` is `None` until `GET /me/build` answered (or when
 /// it failed): then there is nothing to show yet.
@@ -148,7 +148,7 @@ pub fn pick_track(tracks: &[Track], mine: Option<Track>) -> Option<Track> {
     }
 }
 
-/// What the Project tab shows for one track.
+/// What the "Your project" tab shows for one track.
 // Book ch. 6 (enums): the four cases are four variants, and only the
 // linked one carries a project; a `match` in the view must draw all four.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +165,7 @@ pub enum ProjectTab<'a> {
     Dormant,
 }
 
-/// The Project tab of `track`, when `workshop` lists the tracks with
+/// The "Your project" tab of `track`, when `workshop` lists the tracks with
 /// workshop exercises.
 pub fn project_tab<'a>(
     screen: &'a BuildScreen,
@@ -662,7 +662,7 @@ mod tests {
         assert!(entry_visible(false, Some(&screen), &[Track::Python]));
         // (not before the account's screen is here: the panel needs it)
         assert!(!entry_visible(false, None, &[Track::Python]));
-        // ...the panel offers that track, with a dormant Project tab.
+        // ...the panel offers that track, with a dormant project tab.
         assert_eq!(tracks(&screen, &[Track::Python], None), vec![Track::Python]);
         assert_eq!(
             project_tab(&screen, Track::Python, &[Track::Python]),

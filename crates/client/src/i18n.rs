@@ -1167,7 +1167,7 @@ mod tests {
         for key in &mine {
             assert_eq!(t(Lang::En, key), *key);
         }
-        assert_eq!(project::t(Lang::En, "build-title"), "Build mode");
+        assert_eq!(project::t(Lang::En, "build-title"), "Workshop");
         assert_eq!(project::t(Lang::En, "hud-build"), "hud-build");
         // A text of the panel that holds one of the main file.
         let time = [("time", Arg::Text("18:42"))];

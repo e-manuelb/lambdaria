@@ -1,4 +1,4 @@
-//! The way into the project panel (Project, Bench and On call), a second
+//! The way into the project panel (Your project, Bench and On call), a second
 //! program that the page downloads the first time a player opens it. What it
 //! shares with the moderation panel's is in `file_door.rs`; here are the
 //! account it is for and its messages. `ui/project_window.rs` does what the
@@ -43,7 +43,7 @@ impl ProjectDoor {
         self.door.window()
     }
 
-    /// The Project button or the P key. `may`: the HUD shows the button.
+    /// The Workshop button or the P key. `may`: the HUD shows the button.
     /// Nothing else starts a download.
     pub fn press(&mut self, may: bool, now: f64) -> Vec<Act> {
         if !may {

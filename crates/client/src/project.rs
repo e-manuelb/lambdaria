@@ -1,4 +1,4 @@
-//! The project panel (Project, Bench and On call) as a program of its own
+//! The project panel (Your project, Bench and On call) as a program of its own
 //! (`bin/project.rs`): it draws itself in an element the page keeps for it,
 //! makes its own requests with the same cookie, and talks to the page with
 //! the messages of `project_link.rs`. What it shows is in `ui/build.rs`,
@@ -244,7 +244,7 @@ impl Signals {
         })
     }
 
-    /// How the panel opens: on the Project tab, or as `?build=` asks for
+    /// How the panel opens: on the "Your project" tab, or as `?build=` asks for
     /// (debug.rs).
     fn start(self) -> Start {
         #[cfg(debug_assertions)]

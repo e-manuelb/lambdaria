@@ -254,7 +254,7 @@ cd crates/client && trunk serve
 ```
 
 Open <http://127.0.0.1:8080/auth/dev?login=alice>, finish the first-login
-form if it shows, then press the Project button (or the P key) and the
+form if it shows, then press the Workshop button (or the P key) and the
 Bench tab. The list opens on your account's track, with a chip for each
 other track that has exercises: if that track is not Python, choose the
 **Python** chip. Open your exercise and accept the download.

@@ -1,4 +1,4 @@
-//! The project panel's program (Project, Bench and On call), which Trunk
+//! The project panel's program (Your project, Bench and On call), which Trunk
 //! compiles to a `.wasm` of its own. The page (`main.rs`) downloads it when a
 //! player opens the panel. All of it is in `lib.rs`.
 //!

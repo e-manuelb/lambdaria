@@ -40,7 +40,7 @@ pub const LOOK: Look = Look {
     state_id: "project-load-state",
 };
 
-/// The HUD's Project button. It gets the focus back when the panel closes;
+/// The HUD's Workshop button. It gets the focus back when the panel closes;
 /// the HUD draws it again and again, so it is looked for at that moment.
 const BUTTON: &str = ".hud-row [aria-keyshortcuts='P']";
 
@@ -56,7 +56,7 @@ pub struct Page {
     pub build: RwSignal<Option<BuildScreen>>,
     /// The tracks with exercises, sorted.
     pub benches: RwSignal<Vec<Track>>,
-    /// Whether the HUD shows the Project button.
+    /// Whether the HUD shows the Workshop button.
     pub entry: Memo<bool>,
 }
 
@@ -111,7 +111,7 @@ impl ProjectPanel {
         self.door.with(ProjectDoor::window)
     }
 
-    /// The Project button, or the P key.
+    /// The Workshop button, or the P key.
     pub fn press(self) {
         let may = self.page.entry.get_untracked();
         self.change(|door| door.press(may, page_now_ms()));

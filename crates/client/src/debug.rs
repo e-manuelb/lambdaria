@@ -217,7 +217,7 @@
 //!   (a Python player), `workshop-<state>` (M4.5 Task 17, see
 //!   `workshop_demo`), `oncall` (a catalog with no incident) or
 //!   `oncall-<state>` (M4.5 Task 20, see `oncall_demo`); `no-project-java` is a Java player
-//!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
+//!   while only Rust has a project file. `hud` shows the HUD with the Workshop button and no panel;
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
 //!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
 //!   profile no, one or every build insignia, with no panel open.
