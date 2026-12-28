@@ -47,6 +47,11 @@ track = "js-ts"
 name = "noves.ts"
 command = "node noves.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "noves.rb"
+command = "ruby noves.rb"
+
 [[chapters.files]]
 name = "incidente-entrevista.txt"
 role = "incident"
@@ -87,6 +92,11 @@ track = "js-ts"
 name = "estimativa.ts"
 command = "node estimativa.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "estimativa.rb"
+command = "ruby estimativa.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -126,6 +136,11 @@ command = "go run gargalo.go"
 track = "js-ts"
 name = "gargalo.ts"
 command = "node gargalo.ts"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "gargalo.rb"
+command = "ruby gargalo.rb"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -187,3 +202,8 @@ command = "go run quorum.go"
 track = "js-ts"
 name = "quorum.ts"
 command = "node quorum.ts"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "quorum.rb"
+command = "ruby quorum.rb"

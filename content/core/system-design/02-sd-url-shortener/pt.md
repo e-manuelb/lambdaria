@@ -312,6 +312,55 @@ api-2: 1001 a 2000, sem rede
 17 = "No Postgres, uma SEQUENCE com INCREMENT BY 1000 dá uma faixa por nextval. Buracos não importam."
 ```
 
+```ruby name=base62.rb
+ALFABETO = [*"0".."9", *"a".."z", *"A".."Z"].join
+
+def codificar(numero)
+  digitos = +""
+  loop do
+    numero, resto = numero.divmod(62)
+    digitos << ALFABETO[resto]
+    break if numero.zero?
+  end
+  digitos.reverse
+end
+
+# SEQUENCE no banco
+class Sequencia
+  def initialize = @proximo = 1
+
+  def reservar(tamanho)
+    inicio = @proximo # 1 ida ao banco
+    @proximo += tamanho
+    inicio...@proximo
+  end
+end
+
+[61, 62, 1_000_000].each do |id|
+  puts "#{id} -> #{codificar(id)}"
+end
+sequencia = Sequencia.new
+%w[api-1 api-2].each do |api|
+  faixa = sequencia.reservar(1000)
+  puts "#{api}: #{faixa.min} a #{faixa.max}, sem rede"
+end
+puts "62^7 = #{62**7}"
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+6 = "O primeiro resto é o último dígito: daí o reverse."
+19 = "No Postgres: sequência com INCREMENT BY 1000. Buracos não importam."
+```
+
 ```panel
 kind = "list"
 title = "Por que faixa e não um id por link"
@@ -391,6 +440,21 @@ items = [
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
 6 = "No KafkaJS, send() devolve uma promise que é rejeitada se a entrega falha: uma rejeição que ninguém trata derruba o Node."
+```
+
+```ruby name=ideia.md
+# Dois caminhos, um é o produto
+- **Criar** é raro: id da faixa, base62, grava.
+- **Redirecionar** é o produto: Redis primeiro e, na falta, o banco, com **TTL** (Time To Live, Tempo de Vida). É o cache-aside.
+- O 404 também vai ao cache, por pouco tempo.
+- **302**: todo acesso volta ao servidor. O 301 o navegador guarda.
+- O **clique** sai como evento, sem esperar.
+```
+
+```notes
+2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
+4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
+6 = "No WaterDrop, o produtor do Karafka, produce_sync espera o broker confirmar; produce_async devolve um handle sem esperar."
 ```
 
 ```panel
@@ -586,6 +650,36 @@ cache 95%, clique na fila:  6000
 ```notes
 7 = "Cada leitura vira uma escrita."
 13 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
+```ruby name=carga_no_banco.rb
+LER = 100_000
+CRIAR = 1_000
+
+# operações no banco para LER redirecionamentos
+def banco(acerto, sincrono:)
+  faltas = (LER * (1 - acerto)).round
+  cliques = sincrono ? LER : 0
+  faltas + cliques + CRIAR
+end
+
+puts "sem cache, clique síncrono: " \
+     "#{banco(0, sincrono: true)}"
+puts "cache 95%, clique síncrono: " \
+     "#{banco(0.95, sincrono: true)}"
+puts "cache 95%, clique na fila:  " \
+     "#{banco(0.95, sincrono: false)}"
+```
+
+```output
+sem cache, clique síncrono: 201000
+cache 95%, clique síncrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+7 = "Cada leitura vira uma escrita."
+16 = "O Kafka absorve, e o banco principal só vê faltas e criações."
 ```
 
 ## incidente-kafka.log
@@ -823,6 +917,39 @@ cache local 1 s, 50 pods:
 14 = "O preço: um link desativado segue redirecionando até o TTL vencer."
 ```
 
+```ruby name=chave_quente.rb
+require "zlib"
+
+RPS = 200_000 # um link viral
+
+# a chave mora em um nó só: os outros ficam livres
+def no_mais_cheio(nos)
+  carga = Array.new(nos, 0)
+  carga[Zlib.crc32("aZ3k9Qx") % nos] = RPS
+  carga.max
+end
+
+# cada instância busca no Redis 1 vez por TTL
+def redis_ve(instancias, ttl_seg) = instancias / ttl_seg
+
+[3, 12].each do |nos|
+  puts "#{nos} nós: mais cheio #{no_mais_cheio(nos)} req/s"
+end
+puts "cache local 1 s, 50 pods:"
+puts "  Redis vê #{redis_ve(50, 1)} req/s"
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+19 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -880,6 +1007,18 @@ cache local 1 s, 50 pods:
 ```
 
 ```typescript name=fundo.md
+# Mais fundo
+- Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
+- Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
+- Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
+- Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
+```
+
+```notes
+3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
+```
+
+```ruby name=fundo.md
 # Mais fundo
 - Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
 - Cliques contam pela hora do evento, com tolerância a atraso (janela com período de carência).
