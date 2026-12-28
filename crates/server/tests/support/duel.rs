@@ -18,8 +18,8 @@ use lambdaria_server::content::store::{Catalog, ContentStore};
 use lambdaria_server::{DuelHandle, Settings, app_and_duels, progress};
 use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
-    ClientMsg, DraftState, DuelResult, DuelScore, DuelSide, DuelStage, Lang, Pick, RoundQuestion,
-    ServerMsg, decode, encode,
+    ClientMsg, DraftState, DuelId, DuelResult, DuelScore, DuelSide, DuelStage, Lang, Pick,
+    RoundQuestion, ServerMsg, decode, encode,
 };
 use lambdaria_shared::study::QuestionView;
 use sqlx::PgPool;
@@ -124,6 +124,7 @@ pub fn duel_settings() -> Settings {
         duel_round: long,
         duel_pause: Duration::from_millis(100),
         duel_step: long,
+        duel_queue_tick: Duration::from_millis(50),
         moves_per_second: 1_000,
         gestures_per_second: 1_000,
         ..study_settings()
@@ -229,6 +230,8 @@ impl Dueler {
                     | ServerMsg::DuelOver { .. }
                     | ServerMsg::DuelRefused { .. }
                     | ServerMsg::DuelSnapshot { .. }
+                    | ServerMsg::DuelQueue { .. }
+                    | ServerMsg::DuelFound { .. }
             ) {
                 self.frames.push(text.to_string());
                 return msg;
@@ -243,6 +246,20 @@ impl Dueler {
             if !matches!(msg, ServerMsg::DuelOpponent { .. }) {
                 return msg;
             }
+        }
+    }
+
+    /// Joins the queue and reads that it has a place.
+    pub async fn queue(&mut self) {
+        self.send(ClientMsg::JoinDuelQueue).await;
+        assert_eq!(self.next().await, ServerMsg::DuelQueue { waiting: true });
+    }
+
+    /// The duel the queue offers this player next.
+    pub async fn found(&mut self) -> DuelId {
+        match self.next().await {
+            ServerMsg::DuelFound { duel, .. } => duel,
+            msg => panic!("expected DuelFound, got {msg:?}"),
         }
     }
 

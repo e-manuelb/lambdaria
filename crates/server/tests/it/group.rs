@@ -15,8 +15,8 @@ use lambdaria_server::content::store::Catalog;
 use lambdaria_server::{DuelHandle, GroupsHandle, Settings, app_and_groups, progress};
 use lambdaria_shared::progress::{ChapterProgress, Missing};
 use lambdaria_shared::protocol::{
-    BossId, BossPick, BossRefusal, ClientMsg, GroupId, GroupRefusal, GroupSign, Lang, Look, Pick,
-    PlayerId, RoomKind, ServerMsg,
+    BossId, BossPick, BossRefusal, ClientMsg, DuelRefusal, GroupId, GroupRefusal, GroupSign, Lang,
+    Look, Pick, PlayerId, RoomKind, ServerMsg,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -518,6 +518,92 @@ async fn a_duel_takes_its_player_out_of_the_group(pool: PgPool) {
     drop(ana);
     assert_eq!(sign_gone(&mut caio).await, group);
     world.nothing_left().await;
+}
+
+/// The duel queue and a group exclude each other: a group opened or joined
+/// gives the place in the queue up, a refused one does not, and a member is
+/// too busy to queue. So nobody is offered a duel while in a group.
+#[sqlx::test]
+async fn a_group_and_the_duel_queue_exclude_each_other(pool: PgPool) {
+    let catalog = java_and_duel_catalog(&pool).await;
+    let world = World::start_with(&pool, catalog).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    for id in [ana.id, bia.id, caio.id] {
+        world.learn_to_duel(id).await;
+    }
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+
+    queue(&mut ana).await;
+    let nobody = ClientMsg::OpenGroup { boss: b("nobody") };
+    let missing = Missing::UnknownBoss;
+    assert_eq!(
+        refused(&mut ana, nobody).await,
+        no(GroupRefusal::Locked { missing })
+    );
+    assert_eq!(world.duels.queued(), 1);
+    send(&mut ana, ClientMsg::OpenGroup { boss: b(GOLEM) }).await;
+    assert_eq!(duel_news(&mut ana).await, OUT);
+    let group = lobby(&mut ana).await.group;
+    assert_eq!(world.duels.queued(), 0);
+
+    // Bia waits, with nobody to meet: Ana cannot come back to the queue.
+    queue(&mut bia).await;
+    send(&mut ana, ClientMsg::JoinDuelQueue).await;
+    let busy = ServerMsg::DuelRefused {
+        reason: DuelRefusal::Busy,
+    };
+    assert_eq!(duel_news(&mut ana).await, busy);
+    assert_eq!(world.duels.queued(), 1);
+
+    // Caio meets her, and she joins the group instead of accepting.
+    send(&mut caio, ClientMsg::JoinDuelQueue).await;
+    assert_eq!(duel_news(&mut caio).await, WAITING);
+    let found = duel_news(&mut bia).await;
+    assert!(matches!(found, ServerMsg::DuelFound { .. }), "{found:?}");
+    assert_eq!(duel_news(&mut caio).await, found);
+    send(&mut bia, ClientMsg::JoinGroup { group }).await;
+    assert_eq!(duel_news(&mut bia).await, OUT);
+    members_are(&mut ana, &[ana.id, bia.id]).await;
+    assert_eq!(duel_news(&mut caio).await, WAITING);
+    assert_eq!((world.duels.queued(), world.duels.players()), (1, 0));
+
+    // Out of the group, Ana may queue again, and she meets Caio.
+    send(&mut ana, ClientMsg::LeaveGroup).await;
+    queue(&mut ana).await;
+    let found = duel_news(&mut ana).await;
+    assert!(matches!(found, ServerMsg::DuelFound { .. }), "{found:?}");
+    assert_eq!(duel_news(&mut caio).await, found);
+
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+const WAITING: ServerMsg = ServerMsg::DuelQueue { waiting: true };
+const OUT: ServerMsg = ServerMsg::DuelQueue { waiting: false };
+
+/// Joins the duel queue and reads that it has a place.
+async fn queue(player: &mut Player) {
+    send(player, ClientMsg::JoinDuelQueue).await;
+    assert_eq!(duel_news(player).await, WAITING);
+}
+
+/// The next message of the duel queue, skipping everything else.
+async fn duel_news(player: &mut Player) -> ServerMsg {
+    loop {
+        let msg = next_msg(&mut player.client).await;
+        if matches!(
+            msg,
+            ServerMsg::DuelQueue { .. }
+                | ServerMsg::DuelFound { .. }
+                | ServerMsg::DuelRefused { .. }
+        ) {
+            return msg;
+        }
+    }
 }
 
 /// Somebody outside the group reads the next signs, all of `group`, with

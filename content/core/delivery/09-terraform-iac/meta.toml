@@ -42,6 +42,11 @@ track = "js-ts"
 name = "plan.ts"
 command = "node plan.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "plan.kt"
+command = "kotlinc plan.kt -include-runtime -d plan.jar && java -jar plan.jar"
+
 [[chapters.files]]
 name = "incidente-drift.log"
 role = "incident"
@@ -96,6 +101,11 @@ command = "go run trava.go"
 track = "js-ts"
 name = "trava.ts"
 command = "node trava.ts"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "trava.kt"
+command = "kotlinc trava.kt -include-runtime -d trava.jar && java -jar trava.jar"
 
 [[chapters.files]]
 name = "incidente-orfao.log"

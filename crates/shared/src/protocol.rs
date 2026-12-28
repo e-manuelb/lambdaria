@@ -1301,7 +1301,7 @@ pub struct DuelMissed {
 pub enum DuelRefusal {
     /// Duels need an account.
     SignInToPlay,
-    /// In a chapter, a review or a boss fight.
+    /// In a chapter, a review, a boss fight or a boss group.
     Busy,
     /// Already in a duel.
     InDuel,

@@ -34,6 +34,11 @@ track = "go"
 name = "retomada.go"
 command = "go run retomada.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "resume.ts"
+command = "node resume.ts"
+
 [[chapters.files]]
 name = "incidente-onboarding.log"
 role = "incident"
@@ -64,6 +69,11 @@ command = "python3 desvio.py"
 track = "go"
 name = "desvio.go"
 command = "go run desvio.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "drift.ts"
+command = "node drift.ts"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -101,6 +111,11 @@ command = "python3 janela_de_falha.py"
 track = "go"
 name = "janela_de_falha.go"
 command = "go run janela_de_falha.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "failure-gap.ts"
+command = "node failure-gap.ts"
 
 [[chapters.files]]
 name = "incidente-video.log"
