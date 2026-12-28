@@ -2465,7 +2465,7 @@ impl Session {
     /// What the direct message task has for the client.
     async fn on_direct(&mut self, event: direct_link::Event) -> Next {
         let answer = match event {
-            direct_link::Event::Answer(answer) => answer,
+            direct_link::Event::Answer(answer) => *answer,
             direct_link::Event::Unread(read) => {
                 let msg = self.direct.as_mut().and_then(|direct| direct.learn(read));
                 return match msg {
