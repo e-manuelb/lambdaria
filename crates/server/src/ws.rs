@@ -48,6 +48,7 @@ use crate::circle::{CircleLink, CircleName};
 use crate::content::store::{Catalog, lang_of};
 use crate::direct_link::{self, DirectLink};
 use crate::duel::queue::{self, Accept, Joiner};
+use crate::duel::record;
 use crate::duel::{self, Play, StartError};
 use crate::friend_link::{self, FriendLink};
 use crate::friends::{self, RequestLimit};
@@ -2115,10 +2116,10 @@ impl Session {
         let Some(progress) = self.progress.as_ref().map(|view| view.progress.clone()) else {
             return self.refuse_duel(DuelRefusal::NotAvailable).await;
         };
+        let rating = self.stored_rating(account).await;
         let joiner = Joiner {
             account,
-            // Every rating is the first one until it is stored (M6 Task 13).
-            rating: rating::START,
+            rating,
             progress,
             track: self.study.track,
             hidden: self.hidden_accounts(),
@@ -2128,6 +2129,22 @@ impl Session {
         let next = self.send(&ServerMsg::DuelQueue { waiting: true }).await;
         queue::advance(&self.rooms, &catalog);
         next
+    }
+
+    /// The rating the queue pairs by. A read that fails leaves the first
+    /// rating, which only changes who is offered.
+    async fn stored_rating(&mut self, account: i64) -> u32 {
+        let Some(writer) = &self.chat.writer else {
+            return rating::START;
+        };
+        // Book ch. 9 (errors): the failure is logged, and there is a value
+        // to go on with.
+        record::rating_of(&writer.pool, account)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!("reading a duel rating failed: {error}");
+                rating::START
+            })
     }
 
     async fn accept_duel(&mut self, duel: DuelId) -> Next {
@@ -4716,6 +4733,23 @@ mod tests {
             .acquire_timeout(Duration::from_millis(500))
             .connect_lazy("postgres://lambdaria@127.0.0.1:1/lambdaria")
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_rating_that_cannot_be_read_counts_as_the_first_one() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, _client) = socket_pair().await;
+        let member = rooms.join(Lang::Pt);
+        let mut session = session(socket, Arc::clone(&rooms), member);
+        session.chat.writer = Some(Writer {
+            account: 7,
+            pool: broken_pool(),
+            mute: None,
+            wait: None,
+            needs_lesson: false,
+        });
+
+        assert_eq!(session.stored_rating(7).await, rating::START);
     }
 
     /// The next message, leaving out the friend lists: they come at a time
