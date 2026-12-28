@@ -257,6 +257,8 @@ Client `https://staging.lambdaria.dev`, server
    present (QA: note which chapter and which question types in the result).
    **Expected:** the trap, the incident and each question type render and
    judge correctly; the chapter ends and the progress shows it.
+   Since M4.6 (Task 14) choosing an option only marks it, and "Answer"
+   ("Responder") sends it; in an incident, a tap on the option still answers.
    - [x] B3
 4. **Progress after reload.** Reload the page. **Expected:** the finished
    chapter is still shown as done (receipts in the browser, A6).

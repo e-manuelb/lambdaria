@@ -1,4 +1,4 @@
 id = "php-testing-and-tooling"
 order = 7
 atlas_regions = []
-bosses = []
+bosses = ["php-mocked-everything"]

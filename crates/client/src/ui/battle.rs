@@ -35,6 +35,7 @@ use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
 use crate::ui::ide::judge::{INFO_ICON, WARN_ICON, snippet_html};
+use crate::ui::ide::question::{line_key, second_click};
 use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon, keep_snippet};
 use crate::ui::npc::portrait_look;
 use crate::ui::pixel;
@@ -1066,6 +1067,7 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
             let marks = Marks {
                 bad: result.filter(|r| !r.right).and_then(|r| line_of(&r.pick)),
                 good: result.and_then(|r| line_of(&r.reveal)),
+                pick: play.can_pick(),
                 ..Marks::default()
             };
             out.push_str(&lines_html(&lines, &Default::default(), marks));
@@ -1784,6 +1786,21 @@ fn now_ms() -> f64 {
     window().performance().map_or(0.0, |p| p.now())
 }
 
+/// Where the focused line, option or technique of the battle will be once
+/// the screen is written again; `None` when none of them has the focus.
+fn held_choice() -> Option<String> {
+    let focused = document().active_element()?;
+    focused.closest(".battle").ok().flatten()?;
+    // Book ch. 13 (iterators): `find_map` stops at the first name that gives
+    // a selector.
+    ["data-n", "data-opt", "data-tech"]
+        .into_iter()
+        .find_map(|name| {
+            let value = focused.get_attribute(name)?;
+            Some(format!("[{name}=\"{value}\"]"))
+        })
+}
+
 /// What a key press does in the battle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BattleKey {
@@ -1791,7 +1808,7 @@ pub enum BattleKey {
     Nothing,
     /// C: a coffee.
     Coffee,
-    /// Enter: start, go on, or answer the focused line.
+    /// Enter: start or go on.
     Enter,
     /// 1–8: pick the option with that number (if the turn has it).
     Pick,
@@ -1862,6 +1879,8 @@ pub fn Battle(
     // ending's pose; and when it started.
     let anim = StoredValue::new((Pose::Idle, 0.0_f64));
     let shown_result = StoredValue::new(false);
+    // The HTML on the screen now.
+    let written = StoredValue::new(String::new());
     let painted = StoredValue::new(None::<Frame>);
     let looks = StoredValue::new_local(Vec::<Look>::new());
 
@@ -1917,6 +1936,7 @@ pub fn Battle(
     // Writes the screen whenever the fight, the technique names or the
     // layout change, then paints its canvases.
     Effect::new(move |_| {
+        use wasm_bindgen::JsCast;
         let wide = wide.get();
         let names = techniques.get();
         let Some(el) = root.get() else {
@@ -1995,15 +2015,30 @@ pub fn Battle(
                         opened: p.opened(),
                     };
                     el.set_class_name(panel_class(&c, p));
+                    let html = screen_html(&c, p);
+                    // Writing the same screen again would only drop the focus:
+                    // most updates of the fight (a key with nothing to do)
+                    // change nothing.
+                    if written.with_value(|old| *old == html) {
+                        return;
+                    }
                     keep_snippet();
-                    el.set_inner_html(&screen_html(&c, p));
+                    let held = held_choice();
+                    el.set_inner_html(&html);
+                    written.set_value(html);
+                    // A coffee does change it, and the turn goes on.
+                    if let Some(same) = held
+                        .and_then(|selector| el.query_selector(&selector).ok().flatten())
+                        .and_then(|same| same.dyn_into::<web_sys::HtmlElement>().ok())
+                    {
+                        let _ = same.focus();
+                    }
                 });
             });
         });
         // The masters' portraits of the locked screen.
         if let Ok(list) = el.query_selector_all("canvas.npc[data-npc]") {
             for k in 0..list.length() {
-                use wasm_bindgen::JsCast;
                 let Some(canvas) = list
                     .item(k)
                     .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
@@ -2093,6 +2128,9 @@ pub fn Battle(
             return;
         }
         if let Some(line) = clicked_n::<u16>(&ev, ".qcode.pick .l") {
+            if second_click(&ev) {
+                return;
+            }
             act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
             return;
         }
@@ -2124,6 +2162,10 @@ pub fn Battle(
     // The keys: 1–8 pick, C drinks, Enter goes on.
     let on_key = window_event_listener(leptos::ev::keydown, move |e| {
         use wasm_bindgen::JsCast;
+        // A focused line of a `bug` question takes its keys first.
+        if line_key(&e) {
+            return;
+        }
         if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
             return;
         }
@@ -2139,16 +2181,6 @@ pub fn Battle(
                 let target = e
                     .target()
                     .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
-                // A focused line of a `bug` question answers it.
-                if let Some(line) = target
-                    .as_ref()
-                    .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
-                    .and_then(|el| el.get_attribute("data-n"))
-                    .and_then(|n| n.parse::<u16>().ok())
-                {
-                    act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
-                    return;
-                }
                 // A focused button does its own thing.
                 if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
                     return;
@@ -2531,10 +2563,21 @@ mod tests {
     /// The screen of a phase 2 choice with these options and this code, for
     /// a boss of the Java track.
     fn choice_screen(options: &[&str], snippet: Option<&str>, lang: Option<&str>) -> String {
+        let view = QuestionView::Choice {
+            q: Some("Which one?".to_string()),
+            options: options.iter().map(|o| o.to_string()).collect(),
+            snippet: snippet.map(str::to_string),
+            lang: lang.map(str::to_string),
+        };
+        question_screen(view, None)
+    }
+
+    /// A fight at full health, on a phase 2 question.
+    fn asked(view: QuestionView) -> BattlePlay {
         let boss = BossId::new("jvm-golem").unwrap();
         let (mut play, _) = BattlePlay::start(boss.clone());
         play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
-            boss: boss.clone(),
+            boss,
             state: lambdaria_shared::battle::BattleState {
                 hp: 100,
                 coffees: 2,
@@ -2547,20 +2590,29 @@ mod tests {
         play.on_server(&lambdaria_shared::protocol::ServerMsg::BossTurn {
             view: BossView::Question {
                 id: lambdaria_shared::content::QuestionId::new("q1").unwrap(),
-                view: QuestionView::Choice {
-                    q: Some("Which one?".to_string()),
-                    options: options.iter().map(|o| o.to_string()).collect(),
-                    snippet: snippet.map(str::to_string),
-                    lang: lang.map(str::to_string),
-                },
+                view,
             },
             n: 1,
             of: 2,
             phase: 2,
         });
         play.begin();
+        play
+    }
+
+    /// The screen of a phase 2 question, after the player's `pick` if any.
+    fn question_screen(view: QuestionView, pick: Option<Pick>) -> String {
+        let mut play = asked(view);
+        if let Some(pick) = pick {
+            assert!(play.answer(BossPick::Answer(pick)).is_some());
+        }
+        play_screen(&play)
+    }
+
+    /// The screen of `play`, on a computer.
+    fn play_screen(play: &BattlePlay) -> String {
         let info = BattleInfo {
-            boss,
+            boss: BossId::new("jvm-golem").unwrap(),
             name: "JVM Golem".to_string(),
             island: IslandRef::try_from("java/jvm".to_string()).unwrap(),
             island_name: "JVM".to_string(),
@@ -2580,7 +2632,39 @@ mod tests {
             missing: Vec::new(),
             opened: None,
         };
-        screen_html(&c, &play)
+        screen_html(&c, play)
+    }
+
+    #[test]
+    fn bug_lines_take_the_focus_until_one_is_sent() {
+        let stops = |pick| {
+            let view = QuestionView::Bug {
+                q: None,
+                code: "a();\nb();".to_string(),
+                lang: None,
+                nature: None,
+            };
+            let html = question_screen(view, pick);
+            html.matches("tabindex=\"0\" role=\"button\"").count()
+        };
+        assert_eq!(stops(None), 2);
+        assert_eq!(stops(Some(Pick::Line(1))), 0, "on its way");
+    }
+
+    /// The screen is written again only when its HTML changes, so a key with
+    /// nothing to do leaves the focus on the line.
+    #[test]
+    fn a_key_with_nothing_to_do_keeps_the_screen() {
+        let mut play = asked(QuestionView::Bug {
+            q: None,
+            code: "a();\nb();".to_string(),
+            lang: None,
+            nature: None,
+        });
+        let before = play_screen(&play);
+        assert_eq!(play.key_pick("1"), None);
+        assert!(play.drink().is_none(), "full health");
+        assert_eq!(play_screen(&play), before);
     }
 
     #[test]

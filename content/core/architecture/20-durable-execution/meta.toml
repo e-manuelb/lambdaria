@@ -25,6 +25,11 @@ lang = "java"
 command = "java Resume.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "retomada.py"
+command = "python3 retomada.py"
+
+[[chapters.files.variants]]
 track = "go"
 name = "retomada.go"
 command = "go run retomada.go"
@@ -49,6 +54,11 @@ name = "Drift.java"
 role = "example"
 lang = "java"
 command = "java Drift.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "desvio.py"
+command = "python3 desvio.py"
 
 [[chapters.files.variants]]
 track = "go"
@@ -81,6 +91,11 @@ name = "FailureGap.java"
 role = "example"
 lang = "java"
 command = "java FailureGap.java"
+
+[[chapters.files.variants]]
+track = "python"
+name = "janela_de_falha.py"
+command = "python3 janela_de_falha.py"
 
 [[chapters.files.variants]]
 track = "go"
